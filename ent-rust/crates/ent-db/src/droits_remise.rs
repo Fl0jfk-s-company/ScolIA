@@ -145,7 +145,20 @@ pub fn lignes_pdf(c: &ContenuExtrait, reference: &str, version: i32) -> Vec<Stri
         "--------".into(),
     ];
     if !c.complet {
-        l.push("Cet extrait est incomplet : certaines sections n'ont pas pu être assemblées (voir ci-dessous).".into());
+        l.push(
+            "Cet extrait n'est pas complet. Ce qui n'y figure pas est nommé, section par section, aux lignes « Non remis » ; \
+             ces mentions sont les mêmes pour tous et ne disent pas si vous êtes concerné."
+                .into(),
+        );
+        let manquantes: Vec<&str> = c
+            .sections
+            .iter()
+            .filter(|s| s.statut.incomplete())
+            .map(|s| s.fournisseur.as_str())
+            .collect();
+        if !manquantes.is_empty() {
+            l.push(format!("Sections non assemblées : {}.", manquantes.join(", ")));
+        }
     }
     l.push("Destinataires des données".into());
     for d in &c.destinataires_internes {

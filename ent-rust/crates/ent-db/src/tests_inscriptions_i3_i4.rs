@@ -1116,6 +1116,61 @@ async fn i4_parent_sans_autorite_ne_decide_pas() {
     assert!(!accords(&ent, &c, d2).await.bloque_desaccord);
 }
 
+/// Le déposant déclare seul que l'autre parent n'a pas l'autorité parentale : sa parole ne suffit pas. Le dossier attend
+/// une pièce acceptée, enregistrée par un agent nommé ; personne n'écrit à l'autre parent.
+#[tokio::test]
+async fn i4_parent_declare_sans_autorite_a_confirmer_sur_piece() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (a, ar) = adm(&c);
+    let (d, dr) = dir(&c);
+    let camp = campagne_avec(&ent, &c, "tous_les_titulaires", &[regle("livret_famille", "Livret de famille", false, "dossier", vec![])]).await;
+    let pere = email("pere");
+    let jeton = verifier(&ent, etab, &email("mere")).await;
+    let mut second = second_parent(&pere);
+    second.autorite_parentale = false;
+    second.lien = Some("pere".into());
+    let dossier = deposer(&ent, etab, &jeton, camp, "Seule", Some(second)).await;
+    expedier(&ent).await;
+    assert_eq!(courriels_vers(&ent, &pere), 0, "aucun message au parent déclaré sans autorité");
+    let ac = accords(&ent, &c, dossier).await;
+    assert!(!ac.complet, "la seule déclaration du déposant ne suffit pas");
+    assert_eq!(ac.accords.iter().find(|x| x.rang == 2).unwrap().reponse, "attendu");
+    ent.changer_statut_for_actor(etab, a, ar, dossier, &mise_en_en_instruction(dossier)).await.unwrap();
+    let admis = DecisionBody { decision: "admis".into(), motif: None };
+    let e = ent.decider_for_actor(etab, d, dr, dossier, &admis).await.unwrap_err().to_string();
+    assert!(e.contains("sans autorité parentale"), "{e}");
+    // Une relance ne lui écrit pas, et son désaccord ne se saisit pas tant qu'il n'est pas titulaire.
+    assert_eq!(ent.demander_accords_for_actor(etab, a, ar, dossier, &DemanderAccordsBody::default()).await.unwrap(), 0);
+    assert!(ent
+        .declarer_desaccord_for_actor(etab, a, ar, dossier, &DesaccordBody { rang: 2, motif: "il a téléphoné".into() })
+        .await
+        .is_err());
+    // La direction confirme, avec une pièce acceptée ; sans pièce, refus.
+    let sans = DispenseAccordBody { rang: 2, motif: "un seul parent sur l'acte".into(), piece_code: None };
+    assert!(ent.dispenser_accord_for_actor(etab, d, dr, dossier, &sans).await.is_err());
+    let avec = DispenseAccordBody { piece_code: Some("livret_famille".into()), ..sans };
+    assert!(ent.dispenser_accord_for_actor(etab, d, dr, dossier, &avec).await.is_err(), "pièce pas encore acceptée");
+    ent.deposer_reel(etab, &jeton, dossier, "livret_famille").await;
+    ent.controler_piece_inscription_for_actor(etab, a, ar, dossier, "livret_famille", &controle("accepter", None)).await.unwrap();
+    let ac = ent.dispenser_accord_for_actor(etab, d, dr, dossier, &avec).await.unwrap();
+    assert!(ac.complet);
+    let (traces,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM ent_inscription_accord_trace
+          WHERE etablissement_id = $1 AND acteur_user_id = $2 AND vers_reponse = 'dispense' AND piece_id IS NOT NULL",
+    )
+    .bind(etab)
+    .bind(d)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(traces, 1, "l'agent et la pièce sont au journal");
+    ent.decider_for_actor(etab, d, dr, dossier, &admis).await.unwrap();
+}
+
 /// Parent sans adresse : accord sur papier, scanné et déposé au guichet, saisi par le secrétariat avec son nom ;
 /// sans pièce acceptée, rien ne prouve l'accord.
 #[tokio::test]

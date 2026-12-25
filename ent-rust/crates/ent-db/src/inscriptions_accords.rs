@@ -7,6 +7,10 @@
 //!   autorité (« non », ou « inconnue » tant que l'établissement n'a pas tranché) **ne décide pas** : sa
 //!   réponse est refusée côté serveur, même avec un lien valide. L'autorité exclusive déclarée ne vaut que si une
 //!   décision de justice **acceptée** est au dossier (sinon un parent pourrait écarter l'autre en la déclarant).
+//! * **Déclaration à confirmer** : sous `tous_les_titulaires`, un père ou une mère que le déposant déclare **sans**
+//!   autorité parentale n'est pas écarté sur cette seule parole. Le dossier attend une décision de justice acceptée,
+//!   une dispense de la direction appuyée sur une pièce acceptée, ou l'accord écrit de ce parent. Personne ne lui
+//!   écrit : la déclaration peut être vraie.
 //! * **Réponses** : en ligne **sans compte** (lien à usage unique dérivé d'un secret serveur + code à six chiffres
 //!   envoyé à la même adresse, dix minutes, cinq essais), depuis un compte (session vérifiée, lien d'autorité
 //!   actif quand l'élève existe), ou sur **papier** (scanné, pièce acceptée, saisi par le secrétariat avec son
@@ -104,6 +108,7 @@ pub(crate) struct Titulaire {
     pub exclusive: bool,
     pub ne_pas_solliciter: bool,
     pub est_deposant: bool,
+    pub lien: String,
 }
 
 async fn declarations_tx(
@@ -111,8 +116,8 @@ async fn declarations_tx(
     etab: Uuid,
     d: &DossierRow,
 ) -> Result<Vec<Titulaire>, EntDbError> {
-    let rows: Vec<(Uuid, i16, String, Option<String>, String, bool, bool, bool)> = sqlx::query_as(
-        "SELECT id, ordre, nom, email, autorite_parentale, autorite_exclusive_declaree, ne_pas_solliciter, est_deposant
+    let rows: Vec<(Uuid, i16, String, Option<String>, String, bool, bool, bool, String)> = sqlx::query_as(
+        "SELECT id, ordre, nom, email, autorite_parentale, autorite_exclusive_declaree, ne_pas_solliciter, est_deposant, lien_code
            FROM ent_inscription_declaration_responsable
           WHERE etablissement_id = $1 AND demarche_id = $2
             AND (cardinality(pour_enfants) = 0 OR $3 = ANY (pour_enfants))
@@ -126,7 +131,7 @@ async fn declarations_tx(
     .map_err(db)?;
     Ok(rows
         .into_iter()
-        .map(|(id, ordre, nom, email, autorite, exclusive, nps, dep)| Titulaire {
+        .map(|(id, ordre, nom, email, autorite, exclusive, nps, dep, lien)| Titulaire {
             id,
             ordre,
             nom,
@@ -135,6 +140,7 @@ async fn declarations_tx(
             exclusive,
             ne_pas_solliciter: nps,
             est_deposant: dep,
+            lien,
         })
         .collect())
 }
@@ -171,6 +177,34 @@ async fn titulaires_requis_tx(
         requis.retain(|t| t.exclusive);
     }
     Ok(requis)
+}
+
+/// Père ou mère que le déposant déclare sans autorité parentale : sa parole seule ne l'écarte pas.
+fn declare_sans_autorite(t: &Titulaire) -> bool {
+    !t.est_deposant && t.autorite != "oui" && matches!(t.lien.as_str(), "mere" | "pere")
+}
+
+/// Les déclarations « sans autorité » que l'établissement doit encore confirmer. Aucune sous `un_seul` (l'accord de
+/// l'autre parent n'y est pas attendu), ni quand une décision de justice acceptée est au dossier.
+async fn a_confirmer_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    d: &DossierRow,
+    regle: &str,
+    toutes: &[Titulaire],
+) -> Result<Vec<Titulaire>, EntDbError> {
+    let v: Vec<Titulaire> = toutes.iter().filter(|t| declare_sans_autorite(t)).cloned().collect();
+    if regle != "tous_les_titulaires" || v.is_empty() || decision_de_justice_acceptee_tx(conn, etab, d.id).await? {
+        return Ok(Vec::new());
+    }
+    Ok(v)
+}
+
+/// Chaque déclaration « sans autorité » est confirmée (dispense sur pièce) ou sans objet (accord écrit de ce parent).
+fn confirmes(attendus: &[Titulaire], accords: &[LigneAccord]) -> bool {
+    attendus
+        .iter()
+        .all(|t| accords.iter().any(|a| a.1 == t.id && matches!(a.3.as_str(), "donne" | "dispense")))
 }
 
 /// Marque « à ne pas solliciter » : sur la déclaration, ou sur la fiche (réserve du socle 4) de la même adresse.
@@ -311,6 +345,12 @@ pub(crate) async fn exiger_accords_tx(
     {
         return Ok(());
     }
+    let a_confirmer = a_confirmer_tx(&mut *conn, etab, d, &regle, &toutes).await?;
+    if !confirmes(&a_confirmer, &accords) {
+        return Err(conflit(
+            "un parent est déclaré sans autorité parentale : pièce à l'appui, la direction le confirme, ou son accord écrit est enregistré",
+        ));
+    }
     if complet(&regle, &requis, &accords) {
         Ok(())
     } else if regle == "tous_les_titulaires" {
@@ -397,7 +437,8 @@ async fn ecrire_reponse_tx(
     Ok(())
 }
 
-/// Crée (si besoin) les lignes d'accord « attendu » d'un dossier pour les titulaires requis.
+/// Crée (si besoin) les lignes d'accord « attendu » d'un dossier pour les titulaires, et pour les parents déclarés sans
+/// autorité dont la situation reste à confirmer.
 async fn assurer_accords_tx(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -405,7 +446,9 @@ async fn assurer_accords_tx(
     objet: &str,
     toutes: &[Titulaire],
 ) -> Result<(), EntDbError> {
-    for t in toutes.iter().filter(|t| t.autorite == "oui") {
+    let regle = regle_campagne_tx(&mut *conn, etab, d.campagne_id).await?;
+    let a_confirmer = a_confirmer_tx(&mut *conn, etab, d, &regle, toutes).await?;
+    for t in toutes.iter().filter(|t| t.autorite == "oui").chain(&a_confirmer) {
         sqlx::query(
             "INSERT INTO ent_inscription_accord (id, etablissement_id, dossier_id, declaration_id, objet)
              VALUES ($1,$2,$3,$4,$5) ON CONFLICT (dossier_id, declaration_id, objet) DO NOTHING",
@@ -605,6 +648,20 @@ pub(crate) async fn initialiser_accords_tx(
             demandes += 1;
         }
     }
+    // Le déposant n'a déclaré personne d'autre : rien ne le dit au dossier, le secrétariat le vérifie.
+    if regle == "tous_les_titulaires" && toutes.len() == 1 {
+        suivi_tx(
+            &mut *conn,
+            etab,
+            d.id,
+            "commentaire",
+            None,
+            Some("Un seul responsable déclaré : vérifier sur le livret de famille s'il y a un second titulaire de l'autorité parentale"),
+            false,
+            None,
+        )
+        .await?;
+    }
     Ok(demandes)
 }
 
@@ -619,6 +676,11 @@ pub(crate) async fn accords_dossier_tx(
     let regle = regle_campagne_tx(&mut *conn, etab, d.campagne_id).await?;
     let toutes = declarations_tx(&mut *conn, etab, d).await?;
     let requis = titulaires_requis_tx(&mut *conn, etab, d, &toutes).await?;
+    let a_confirmer = a_confirmer_tx(&mut *conn, etab, d, &regle, &toutes).await?;
+    if !a_confirmer.is_empty() {
+        // Dossier déposé avant cette règle : la ligne à confirmer apparaît quand même.
+        assurer_accords_tx(&mut *conn, etab, d, objet, &toutes).await?;
+    }
     let accords = accords_tx(&mut *conn, etab, d.id, objet).await?;
     let en_cours: HashSet<Uuid> = sqlx::query_scalar(
         "SELECT accord_id FROM ent_inscription_accord_demande
@@ -651,7 +713,7 @@ pub(crate) async fn accords_dossier_tx(
     Ok(AccordsDossierDto {
         objet: objet.into(),
         regle: regle.clone(),
-        complet: complet(&regle, &requis, &accords),
+        complet: complet(&regle, &requis, &accords) && confirmes(&a_confirmer, &accords),
         accords: dtos,
         bloque_desaccord: d.etat == "bloque_desaccord",
     })
@@ -767,7 +829,10 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = dossier_tx(&mut tx, etab, dossier_id).await?;
         refuser_si_clos(&d)?;
-        let (accord_id, _) = accord_du_rang_tx(&mut tx, etab, &d, b.rang).await?;
+        let (accord_id, t) = accord_du_rang_tx(&mut tx, etab, &d, b.rang).await?;
+        if b.reponse == "refuse" {
+            exiger_titulaire(&t)?;
+        }
         let piece = match (&b.piece_code, b.reponse.as_str()) {
             (Some(code), _) => Some(piece_acceptee_tx(&mut tx, etab, dossier_id, code, "accord_responsable").await?),
             (None, "donne") => return Err(invalide("un accord papier s'appuie sur la pièce scannée (accord_responsable)")),
@@ -806,7 +871,8 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = dossier_tx(&mut tx, etab, dossier_id).await?;
         refuser_si_clos(&d)?;
-        let (accord_id, _) = accord_du_rang_tx(&mut tx, etab, &d, b.rang).await?;
+        let (accord_id, t) = accord_du_rang_tx(&mut tx, etab, &d, b.rang).await?;
+        exiger_titulaire(&t)?;
         ecrire_reponse_tx(
             &mut tx,
             etab,
@@ -840,9 +906,14 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = dossier_tx(&mut tx, etab, dossier_id).await?;
         refuser_si_clos(&d)?;
-        let (accord_id, _) = accord_du_rang_tx(&mut tx, etab, &d, b.rang).await?;
+        let (accord_id, t) = accord_du_rang_tx(&mut tx, etab, &d, b.rang).await?;
         let piece = match b.piece_code.as_deref() {
             Some(c) => Some(piece_acceptee_tx(&mut tx, etab, dossier_id, c, "").await?),
+            None if declare_sans_autorite(&t) => {
+                return Err(invalide(
+                    "ce parent est déclaré sans autorité parentale par le déposant : une pièce acceptée doit le confirmer",
+                ))
+            }
             None => None,
         };
         ecrire_reponse_tx(
@@ -1310,6 +1381,15 @@ impl PgEnt {
     }
 }
 
+/// Un désaccord ne se déclare qu'au nom d'un titulaire de l'autorité parentale.
+fn exiger_titulaire(t: &Titulaire) -> Result<(), EntDbError> {
+    if t.autorite == "oui" {
+        Ok(())
+    } else {
+        Err(conflit("ce responsable n'a pas l'autorité parentale : il ne donne pas d'accord"))
+    }
+}
+
 fn lien_invalide() -> EntDbError {
     invalide("lien invalide ou expiré")
 }
@@ -1375,6 +1455,7 @@ mod tests {
             exclusive,
             ne_pas_solliciter: false,
             est_deposant: n == 1,
+            lien: if n == 1 { "mere".into() } else { "pere".into() },
         }
     }
 
