@@ -135,6 +135,7 @@ async fn les_repas_vont_au_seul_payeur_de_rang_1_et_une_seule_fois() {
         (eleve(&ent, etab, "Suivant").await, eleve(&ent, etab, "Organisme").await, eleve(&ent, etab, "Change").await);
     for e in [suivi, pris_en_charge, change] {
         lien_non_payeur(&ent, etab, e, fa).await;
+        lien_non_payeur(&ent, etab, e, fb).await;
     }
     let doc = document_de(&ent, etab, suivi).await;
     ent.designer_payeurs_for_actor(etab, su, sr, suivi, &DesignerPayeursBody {
@@ -146,6 +147,18 @@ async fn les_repas_vont_au_seul_payeur_de_rang_1_et_une_seule_fois() {
         date_effet: d(2026, 9, 1),
         piece: Some(PieceBody { nature: "convention_homologuee".into(), reference: "Convention".into(), document_id: Some(doc) }),
         motif: None,
+    })
+    .await
+    .unwrap();
+    // Un organisme ne se désigne que pour un élève qu'il prend en charge.
+    ent.creer_prise_en_charge_for_actor(etab, u, r, &PriseEnChargeBody {
+        compte_id: organisme,
+        eleve_id: pris_en_charge,
+        reference: "PEC".into(),
+        du: d(2026, 9, 1),
+        au: d(2027, 6, 30),
+        categories: vec!["restauration".into()],
+        plafond_centimes: Some(90_000),
     })
     .await
     .unwrap();

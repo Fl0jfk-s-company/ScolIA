@@ -1,13 +1,12 @@
 //! Passe de sécurité du 2026-12-25 (assistant IA, bulletins, parcours, suivi). Contre PostgreSQL (feature `labo`).
 
-use super::*;
 use crate::brouillons::{NouveauBrouillon, NouvelElement, OrigineBrouillon};
 use crate::eleve_confidentialite::PoserConfidentialite;
 use crate::ia_journal::{DecisionJournal, EntreeJournal};
 use crate::ia_repo::IaReglageModif;
 use crate::ref_commun::Acteur;
 use crate::service::EntDbError;
-use crate::tests_evaluations::{devoir, monde, r, statut};
+use crate::tests_evaluations::{GrilleHistorique, devoir, monde, r, statut};
 use crate::tests_paie_rh1::donner;
 use crate::tests_sante_s3::labo;
 use crate::tests_suivi_so1::agent;
@@ -107,14 +106,25 @@ async fn un_agent_parti_n_est_plus_un_lecteur_de_preoccupation() {
 async fn les_noms_a_masquer_couvrent_naissance_et_autres_prenoms() {
     let Some((ent, c)) = labo().await else { return };
     let etab = c.etablissement_id;
+    let eleve = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, classe, date_naissance, nom_naissance, prenoms)
-         VALUES (gen_random_uuid(), $1, 'Usage', 'Alix', 'actif', '3C', '2012-05-02', 'Naissance', ARRAY['Alix', 'Capucine'])",
+        "INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, classe, date_naissance)
+         VALUES ($1, $2, 'Usage', 'Alix', 'actif', '3C', '2012-05-02')",
     )
+    .bind(eleve)
     .bind(etab)
     .execute(ent.pool_verif())
     .await
     .unwrap();
+    // L'identité ne s'écrit que par sa projection : même voie que les commandes d'état civil.
+    let mut tx = ent.pool_verif().begin().await.unwrap();
+    sqlx::query("SELECT set_config('ent.identite_projection', 'on', true)").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE ent_eleve SET nom_naissance = 'Naissance', prenoms = ARRAY['Alix', 'Capucine'] WHERE id = $1")
+        .bind(eleve)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
     let (personnes, _) = ent.ia_noms_a_masquer(etab).await.unwrap();
     for nom in ["Alix Usage", "Alix Naissance", "Capucine Usage"] {
         assert!(personnes.iter().any(|p| p.nom == nom), "{nom}");
