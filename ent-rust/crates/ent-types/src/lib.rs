@@ -183,6 +183,8 @@ pub mod structure_periodes;
 pub mod transversaux;
 pub mod vie_scolaire;
 pub mod voyages;
+pub mod voyages_achats;
+pub mod voyages_familles;
 
 #[cfg(test)]
 mod tests;

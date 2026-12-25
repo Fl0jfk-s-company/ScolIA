@@ -723,6 +723,22 @@ impl PgEnt {
         })
     }
 
+    /// Libellés courts (« en sortie », « en stage »…) des élèves d'un appel, jamais un motif : pour les
+    /// écrans qui n'affichent que l'état de la ligne (applis). L'appelant a déjà contrôlé l'accès à l'appel.
+    pub async fn libelles_courts_appel(
+        &self,
+        etablissement_id: Uuid,
+        appel_id: Uuid,
+    ) -> Result<HashMap<Uuid, String>, EntDbError> {
+        Ok(self
+            .assembler_appel(etablissement_id, appel_id)
+            .await?
+            .lignes
+            .into_iter()
+            .filter_map(|l| l.libelle_court.map(|c| (l.eleve_id, c)))
+            .collect())
+    }
+
     /// Pour l'écran mobile : « à 15 h 35 » si l'appel ouvert porte sur un cours pas encore commencé.
     pub async fn cours_a_venir_appel(
         &self,

@@ -8368,6 +8368,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .get_by_creneau_jour(etablissement_id, creneau_id, jour)
             .await?
         {
+            self.rafraichir_appel_ouvert(&existing).await?;
             let lignes = self.appels.list_lignes(etablissement_id, existing.id).await?;
             return Ok((existing, lignes));
         }
@@ -8771,8 +8772,21 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         };
         self.autoriser_acces_appel(&appel, acteur_user_id, role)
             .await?;
+        self.rafraichir_appel_ouvert(&appel).await?;
         let lignes = self.appels.list_lignes(etablissement_id, appel_id).await?;
         Ok(Some((appel, lignes)))
+    }
+
+    /// Tant que l'appel est ouvert, les lignes que personne n'a touchées suivent les situations connues
+    /// (sortie confirmée ou annulée depuis l'ouverture, par exemple), comme sur l'écran v2.
+    async fn rafraichir_appel_ouvert(&self, appel: &Appel) -> Result<(), EntDbError> {
+        if appel.statut != AppelStatut::Ouvert {
+            return Ok(());
+        }
+        let mut tx = TenantTx::begin(&self.pool, appel.etablissement_id).await?;
+        self.preremplir_appel_tx(&mut tx, appel.etablissement_id, appel.id).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Charge un élève **si** l'acteur est autorisé à lire son dossier : staff,

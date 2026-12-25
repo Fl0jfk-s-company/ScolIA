@@ -961,7 +961,7 @@ impl PgEnt {
             )
             .await?
             .as_bool()
-            .unwrap_or(false),
+            .unwrap_or(true),
         };
         let id = Uuid::new_v4();
         sqlx::query(
@@ -1064,6 +1064,20 @@ impl PgEnt {
         .execute(&mut *t)
         .await
         .map_err(db)?;
+        // Un seul réglage « réservable » : un changement ici vaut pour l'agenda (la règle « jamais »
+        // tombe ou se pose ; « sur validation » est gardée).
+        if s.reservable.is_some_and(|r| r != avant.reservable) {
+            sqlx::query(
+                "UPDATE ent_agenda_lieu_regle SET mode = 'toujours', updated_at = now()
+                  WHERE etablissement_id = $1 AND salle_id = $2 AND mode = 'jamais' AND $3",
+            )
+            .bind(a.etablissement_id)
+            .bind(id)
+            .bind(s.reservable == Some(true))
+            .execute(&mut *t)
+            .await
+            .map_err(db)?;
+        }
         let apres = lire_salle(&mut t, a.etablissement_id, id).await?;
         journaliser(
             &mut t,
@@ -1926,7 +1940,7 @@ impl PgEnt {
             structure::parametre(&mut t, etab, "structure.salles_reservables_par_defaut")
                 .await?
                 .as_bool()
-                .unwrap_or(false);
+                .unwrap_or(true);
 
         let mut rapport = RapportImportSalles {
             apercu,

@@ -45,6 +45,8 @@ pub fn routes() -> Router<AppState> {
         .route("/agenda/evenements/{id}/historique", get(historique))
         .route("/agenda/evenements/{id}/ics", get(ics))
         // Lots AG2/AG3 : lieux, réservations, disponibilités.
+        .route("/agenda/lieux", get(lieux_liste))
+        .route("/agenda/lieux/contexte", get(lieux_contexte))
         .route("/agenda/lieux/recherche", post(lieux_recherche))
         .route("/agenda/lieux/{salle_id}/planning", get(lieux_planning))
         .route(
@@ -58,6 +60,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/agenda/reservations/{id}/annuler",
             post(reservation_annuler),
+        )
+        .route(
+            "/agenda/reservations/{id}/modifier",
+            post(reservation_modifier),
         )
         .route(
             "/agenda/reservations/{id}/decision",
@@ -78,17 +84,29 @@ pub fn routes() -> Router<AppState> {
         .route("/agenda/rdv/{id}/suite", post(rdv_suite))
         .route("/agenda/rdv/{id}/participants", post(rdv_participant))
         // Lot AG5 (tranche 1) : campagnes de rendez-vous.
-        .route("/agenda/campagnes", get(campagnes_liste).post(campagne_creer))
+        .route(
+            "/agenda/campagnes",
+            get(campagnes_liste).post(campagne_creer),
+        )
         .route("/agenda/campagnes/{id}", get(campagne_lire))
         .route("/agenda/campagnes/{id}/hotes", post(campagne_hote))
         .route("/agenda/campagnes/{id}/generer", post(campagne_generer))
-        .route("/agenda/campagnes/{id}/statut/{action}", post(campagne_statut))
+        .route(
+            "/agenda/campagnes/{id}/statut/{action}",
+            post(campagne_statut),
+        )
         .route("/agenda/campagnes/{id}/creneaux", get(campagne_creneaux))
         .route("/agenda/campagnes/{id}/attente", post(attente_inscrire))
         .route("/agenda/attentes", get(attentes_liste))
         .route("/agenda/attentes/{id}/retirer", post(attente_retirer))
-        .route("/agenda/campagne-creneaux/{id}/reserver", post(campagne_reserver))
-        .route("/agenda/campagne-creneaux/{id}/bloquer", post(campagne_bloquer))
+        .route(
+            "/agenda/campagne-creneaux/{id}/reserver",
+            post(campagne_reserver),
+        )
+        .route(
+            "/agenda/campagne-creneaux/{id}/bloquer",
+            post(campagne_bloquer),
+        )
         .route("/agenda/disponibilites", post(disponibilites))
         .route("/agenda/creneau-commun", post(creneau_commun))
 }
@@ -410,6 +428,35 @@ fn acteur(se: &EntSession) -> ent_db::Acteur<'_> {
     }
 }
 
+async fn lieux_liste(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<LieuResume>>> {
+    s.ent
+        .agenda_lieux(&acteur(&se))
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn lieux_contexte(State(s): State<AppState>, se: EntSession) -> Res<Json<ContexteLieux>> {
+    s.ent
+        .agenda_contexte_lieux(&acteur(&se))
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn reservation_modifier(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(m): Json<ModificationReservation>,
+) -> Res<Json<RapportReservation>> {
+    s.ent
+        .agenda_modifier_reservation(&acteur(&se), id, m)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
 async fn lieux_recherche(
     State(s): State<AppState>,
     se: EntSession,
@@ -726,7 +773,11 @@ struct EleveParam {
 }
 
 async fn campagnes_liste(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<CampagneVue>>> {
-    s.ent.agenda_campagnes(&acteur(&se)).await.map(Json).map_err(map_db)
+    s.ent
+        .agenda_campagnes(&acteur(&se))
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn campagne_creer(
@@ -734,7 +785,11 @@ async fn campagne_creer(
     se: EntSession,
     Json(n): Json<NouvelleCampagne>,
 ) -> Res<Json<CampagneVue>> {
-    s.ent.agenda_campagne_creer(&acteur(&se), n).await.map(Json).map_err(map_db)
+    s.ent
+        .agenda_campagne_creer(&acteur(&se), n)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn campagne_lire(
@@ -742,7 +797,11 @@ async fn campagne_lire(
     se: EntSession,
     Path(id): Path<Uuid>,
 ) -> Res<Json<CampagneVue>> {
-    s.ent.agenda_campagne_lire(&acteur(&se), id).await.map(Json).map_err(map_db)
+    s.ent
+        .agenda_campagne_lire(&acteur(&se), id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn campagne_hote(
@@ -764,7 +823,11 @@ async fn campagne_generer(
     Path(id): Path<Uuid>,
     Json(g): Json<GenererCreneaux>,
 ) -> Res<Json<i64>> {
-    s.ent.agenda_campagne_generer(&acteur(&se), id, g).await.map(Json).map_err(map_db)
+    s.ent
+        .agenda_campagne_generer(&acteur(&se), id, g)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn campagne_statut(
@@ -844,7 +907,11 @@ async fn attente_inscrire(
 }
 
 async fn attentes_liste(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<AttenteVue>>> {
-    s.ent.agenda_campagne_attentes(&acteur(&se)).await.map(Json).map_err(map_db)
+    s.ent
+        .agenda_campagne_attentes(&acteur(&se))
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn attente_retirer(

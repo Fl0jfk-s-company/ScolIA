@@ -736,9 +736,9 @@ async fn la_liste_des_classes_ne_montre_aucun_nom() {
     );
 }
 
-/// CH6a : effectifs des présents, refus sans portée établissement ; une fonction à venir n'est ni montrée ni ouvrable.
+/// CH6a : effectifs des présents, un professeur ne voit que ses classes ; une fonction à venir n'est ni montrée ni ouvrable.
 #[tokio::test]
-async fn la_liste_des_classes_compte_les_presents_et_exige_la_portee() {
+async fn la_liste_des_classes_compte_les_presents_et_suit_le_perimetre() {
     let Some((ent, cast)) = labo().await else {
         return;
     };
@@ -775,12 +775,13 @@ async fn la_liste_des_classes_compte_les_presents_et_exige_la_portee() {
         .await
         .unwrap();
     assert!(tout.texte.contains(&ligne(&ailleurs, n)), "{tout:?}");
-    // Le professeur n'a l'annuaire que pour ses classes : la porte de décision exige aujourd'hui une portée établissement.
-    assert!(matches!(
-        ent.ia_tache_executer(etab, prof, "prof", "classes.lister")
-            .await,
-        Err(EntDbError::Forbidden)
-    ));
+    // Le professeur n'a l'annuaire que pour ses classes : il les liste, et elles seules.
+    let siennes = ent
+        .ia_tache_executer(etab, prof, "prof", "classes.lister")
+        .await
+        .unwrap();
+    assert!(!siennes.texte.contains(&ligne(&ailleurs, n)), "{siennes:?}");
+    assert!(siennes.texte.starts_with("Classes de votre périmètre"), "{siennes:?}");
     let etat = ent
         .ia_taches_etat(etab, admin, "admin", Profil::Personnel)
         .await

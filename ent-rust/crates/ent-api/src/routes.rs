@@ -875,6 +875,8 @@ pub fn router() -> Router<AppState> {
 
     // Socle 42, lot V0d : restauration, journal de voyage des familles, reprise de Next.js (`voyages_v0d.rs`).
     let r = r.merge(crate::voyages_v0d::routes());
+    // Sorties : espace famille (information, pièces, panier, téléphone ; `voyages_familles.rs`).
+    let r = r.merge(crate::voyages_familles::routes());
 
     // Socle 42, lot V1 : exigences, autorisations, relances, ordres de mission, liste nominative (`voyages_v1.rs`).
     let r = r.merge(crate::voyages_v1::routes());
@@ -2337,6 +2339,7 @@ fn appel_dto(appel: &Appel, lignes: &[AppelLigne]) -> AppelDto {
                 eleve_id: l.eleve_id,
                 eleve_label: None,
                 etat: l.etat.as_str().to_string(),
+                libelle_court: None,
             })
             .collect(),
     }
@@ -2353,8 +2356,14 @@ async fn enrich_appel(
         .eleve_labels(etablissement_id, &ids)
         .await
         .map_err(map_db)?;
+    let situes = state
+        .ent
+        .libelles_courts_appel(etablissement_id, dto.id)
+        .await
+        .map_err(map_db)?;
     for l in &mut dto.lignes {
         l.eleve_label = labels.get(&l.eleve_id).cloned();
+        l.libelle_court = situes.get(&l.eleve_id).cloned();
     }
     if !dto.est_clos() {
         dto.cours_a_venir =

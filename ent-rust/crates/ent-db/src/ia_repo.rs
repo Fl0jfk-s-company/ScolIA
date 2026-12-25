@@ -783,7 +783,18 @@ impl PgEnt {
         }
         let mut droits = Vec::new();
         for a in std::iter::once(Action::IaUtiliser).chain(tache.droits_requis()) {
-            if !droits.contains(&a) && self.a_action_etablissement(etab, acteur, role, a).await? {
+            if droits.contains(&a) {
+                continue;
+            }
+            let mut tenu = self.a_action_etablissement(etab, acteur, role, a).await?;
+            // Lecture filtrée au périmètre : un droit limité (« mes classes ») suffit, s'il désigne au moins un élève.
+            if !tenu && ent_ia::TACHES_PORTEE_FILTREE.contains(&tache.code) {
+                tenu = self
+                    .eleves_autorises(etab, acteur, role, a)
+                    .await?
+                    .is_none_or(|e| !e.is_empty());
+            }
+            if tenu {
                 droits.push(a);
             }
         }
