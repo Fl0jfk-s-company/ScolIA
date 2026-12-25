@@ -72,6 +72,7 @@ mod edt_publication;
 mod edt_s2;
 mod edt_t13;
 mod eleves;
+mod eleves_gestion;
 mod eleves_qualite;
 mod evaluations;
 mod evaluations_v10;
@@ -192,6 +193,7 @@ mod registre_statistiques;
 pub mod restauration;
 mod retards;
 mod rgpd_droits;
+mod rgpd_effacement;
 mod rgpd_extrait;
 mod rgpd_violations;
 mod roles;
@@ -242,6 +244,7 @@ pub use edt_t13::{
     AbonnementApi, AbonnementCreeApi, ConflitDemandeApi, DemandeApi, ResultatDemandeApi,
 };
 pub use eleves::{adresse_photo_eleve, FiltreListeEleves};
+pub use eleves_gestion::{AffectationDuJour, CompositionRecue, GrilleRepasEleve, JoursGrille};
 pub use eleves_qualite::chemin_propositions;
 pub use ent_types::assiduite as assiduite_types;
 pub use ent_types::eleve_protection::ConsultationDto;
@@ -363,8 +366,10 @@ pub use ent_types::referentiel::{
     ServiceDto as ServiceApi,
 };
 pub use ent_types::rgpd_droits as rgpd_droits_types;
+pub use ent_types::rgpd_effacement as rgpd_effacement_types;
 pub use ent_types::rgpd_extrait as rgpd_extrait_types;
 pub use ent_types::rgpd_violations as rgpd_violations_types;
+pub use ent_types::sortie_acces as sortie_acces_types;
 pub use ent_types::vie_scolaire::{
     AbsenceDto as Absence, AbsenceMotifDto as MotifAbsence, EleveFicheDto as FicheEleve,
     EnfantFamilleDto as Enfant, FamilleResumeDto as ResumeFamille, RetardDto as Retard,

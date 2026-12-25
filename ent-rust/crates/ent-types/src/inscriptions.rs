@@ -662,6 +662,157 @@ pub struct DepartBody {
 }
 
 // ---------------------------------------------------------------------------
+// Départ d'un élève (EQ029, EQ034)
+// ---------------------------------------------------------------------------
+
+/// Une ligne de la fiche de départ.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DepartLigneDto {
+    pub code: String,
+    pub libelle: String,
+    /// `a_faire`, `fait` ou `sans_objet`.
+    pub statut: String,
+    /// Détail calculé (« 2 livres à rendre »).
+    #[serde(default)]
+    pub detail: Option<String>,
+    #[serde(default)]
+    pub motif: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DepartDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve: String,
+    pub classe: Option<String>,
+    pub statut: String,
+    pub source: String,
+    pub date_depart: NaiveDate,
+    pub motif: Option<String>,
+    pub etablissement_accueil: Option<String>,
+    /// Déclaration d'origine de la famille (la saisie du secrétariat ne l'efface pas).
+    #[serde(default)]
+    pub annonce_par: Option<String>,
+    #[serde(default)]
+    pub date_annoncee: Option<NaiveDate>,
+    #[serde(default)]
+    pub motif_annonce: Option<String>,
+    /// Un titulaire est visé par une interdiction : ne pas le contacter.
+    #[serde(default)]
+    pub responsable_ecarte: bool,
+    /// Deux responsables au moins ont l'autorité parentale : vérifier l'accord de l'autre.
+    pub autorite_partagee: bool,
+    pub lignes: Vec<DepartLigneDto>,
+}
+
+/// Départ saisi par le secrétariat.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DepartSaisieBody {
+    pub eleve_id: Uuid,
+    pub date_depart: NaiveDate,
+    #[serde(default)]
+    pub motif: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DepartConfirmationBody {
+    pub date_depart: NaiveDate,
+    /// Motif codé de la sortie (`changement_etablissement`, `demenagement`…).
+    pub motif_code: String,
+    /// Autorité partagée : la personne atteste avoir vérifié l'accord de l'autre titulaire.
+    #[serde(default)]
+    pub accord_autre_titulaire: bool,
+    /// Autre titulaire injoignable : motif court, à la place de l'accord.
+    #[serde(default)]
+    pub motif_sans_accord: Option<String>,
+    #[serde(default)]
+    pub etablissement_accueil: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DepartEcartBody {
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DepartLigneBody {
+    pub statut: String,
+    #[serde(default)]
+    pub motif: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Validation et relances groupées (EQ038, EQ040)
+// ---------------------------------------------------------------------------
+
+/// Réinscription confirmée et complète, prête à valider.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DossierPretDto {
+    pub dossier_id: Uuid,
+    pub eleve: String,
+    #[serde(default)]
+    pub niveau: Option<String>,
+    /// Facture émise depuis plus de 30 jours et non soldée : à regarder avant de cocher.
+    pub impaye: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LotValidationBody {
+    pub dossiers: Vec<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RefusLotDto {
+    pub dossier_id: Uuid,
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LotValidationDto {
+    pub valides: i64,
+    pub refus: Vec<RefusLotDto>,
+}
+
+/// Une famille à relancer, tous enfants réunis.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelanceFamilleDto {
+    pub email: String,
+    pub enfants: Vec<String>,
+    /// Pièces obligatoires manquantes, toutes fiches confondues.
+    pub pieces: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelanceFamillesBody {
+    pub emails: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelanceFamillesDto {
+    pub familles: i64,
+    /// Adresses dont le message n'est pas parti.
+    pub echecs: Vec<String>,
+}
+
+/// Invitation de responsable restée sans suite, à renvoyer (EQ055).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InvitationARenvoyerDto {
+    pub id: Uuid,
+    pub eleve: String,
+    pub responsable: String,
+    pub email: String,
+    pub expire_le: chrono::DateTime<chrono::Utc>,
+    pub expiree: bool,
+}
+
+/// Renvoi d'une invitation ; `email` corrige l'adresse (un nouveau lien est alors créé).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct RenvoiInvitationBody {
+    #[serde(default)]
+    pub email: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
 // Import (IOP-01 format ScolIA documenté, IOP-04 rejets)
 // ---------------------------------------------------------------------------
 

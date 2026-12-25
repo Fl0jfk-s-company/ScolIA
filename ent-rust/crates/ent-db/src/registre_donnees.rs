@@ -429,10 +429,12 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Socle 27, G1 : règles de conservation décidées par l'établissement ; le catalogue est dans le code.
     t("cons_regle", "conformite", Portee::Etablissement).perso(),
     t("cons_regle_journal", "conformite", Portee::Etablissement).perso(),
+    t("cons_reglage_sortie", "conformite", Portee::Etablissement).perso(),
     t("cons_requisition", "conformite", Portee::Etablissement).perso(),
     t("cons_requisition_remise", "conformite", Portee::Etablissement).perso(),
     t("cons_sortie", "conformite", Portee::Etablissement).perso(),
     t("cons_visa", "conformite", Portee::Etablissement).perso(),
+    t("eleve_acces_famille_ferme", "conformite", Portee::Etablissement).perso(),
     t("eleve_compte_suspendu", "conformite", Portee::Etablissement).perso(),
     t("eleve_diffusion_coupee", "conformite", Portee::Etablissement).perso(),
     t("ent_absence", "assiduite", Portee::Etablissement).perso().export(),
@@ -792,6 +794,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cg_fournisseur", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_fournisseur_banque", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_fournisseur_contact", "comptabilite", Portee::Etablissement).export(),
+    t("ent_cg_fournisseur_fusion", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_fournisseur_vigilance", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_geste", "comptabilite", Portee::Etablissement).export(),
     t("ent_cg_immobilisation", "comptabilite", Portee::Etablissement).export(),
@@ -917,6 +920,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_dem_repro_site_reglage", "demandes", Portee::Etablissement),
     t("ent_dem_routage_regle", "demandes", Portee::Etablissement),
     t("ent_dem_valeur", "demandes", Portee::Etablissement).perso().export(),
+    t("ent_depart", "dossier_eleve", Portee::Etablissement).perso().export().hors_export(&["motif", "ecarte_motif", "motif_annonce", "motif_sans_accord", "cree_par", "traite_par"]),
+    t("ent_depart_ligne", "dossier_eleve", Portee::Etablissement).perso().export().hors_export(&["motif", "maj_par"]),
     // Contre-revue du pilote (passe 6, M-B) : archive des devoirs de l'ancienne grille (classe, titre, date, auteur) : SANS
     // `eleve_id`, elle couvre tous les devoirs de l'établissement, publiés ou non. L'exporter livrerait à un élève les devoirs
     // des autres classes et des devoirs jamais publiés : hors export. Le devoir d'une note publiée est déjà rendu par

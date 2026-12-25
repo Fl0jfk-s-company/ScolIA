@@ -1979,3 +1979,108 @@ async fn sortie_saisie_au_dossier_prise_en_compte_par_la_facture() {
     dist.distribuer_tout().await.unwrap();
     assert_eq!(brouillons(&ent, etab, fa, "avoir").await.len(), 1, "avoir de sortie");
 }
+
+async fn facturer_annee(ent: &PgEnt, etab: Uuid, eleve: Uuid) {
+    let mut tx = ent.pool_verif().begin().await.unwrap();
+    crate::finances::facturer_annee_eleve(&mut tx, etab, ANNEE, eleve, None, None, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn desister_annee(
+    ent: &PgEnt,
+    etab: Uuid,
+    eleve: Uuid,
+    dossier: Uuid,
+) -> crate::finances::ResultatInsertion {
+    let mut tx = ent.pool_verif().begin().await.unwrap();
+    let res = crate::finances::facturer_desistement(
+        &mut tx, etab, ANNEE, eleve, dossier, None, Default::default(),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    res
+}
+
+/// Bascule d'année : la facture prend le régime du dossier validé de l'année facturée (EQ025) ;
+/// un désistement retire les brouillons, puis propose un avoir une fois la facture émise (EQ027).
+#[tokio::test]
+async fn regime_du_dossier_et_desistement() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    grille(&ent, &c).await;
+    let f = foyer(&ent, etab, "Foyer désistement").await;
+    let e = eleve(&ent, etab, "Dora", d(2016, 6, 6), "externe").await;
+    payeur_personne(&ent, etab, e, "Tonks", f, 100).await;
+    sqlx::query(
+        "INSERT INTO ent_eleve_scolarite_annee (id, etablissement_id, eleve_id, annee_scolaire, regime, statut)
+         VALUES ($1,$2,$3,$4,'demi_pension','projetee')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(e)
+    .bind(ANNEE)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let facturer = || facturer_annee(&ent, etab, e);
+    facturer().await;
+    let lignes = lignes_foyer(&ent, etab, f).await;
+    assert!(lignes.iter().any(|l| l.1 == 300_000), "demi-pension du dossier : {lignes:?}");
+
+    let desister = |dossier: Uuid| desister_annee(&ent, etab, e, dossier);
+    // Brouillon : retiré, aucun avoir.
+    let res = desister(Uuid::new_v4()).await;
+    assert_eq!(res.creees, 0);
+    assert!(lignes_foyer(&ent, etab, f).await.is_empty());
+
+    // Facture émise : avoir brouillon de toute l'année, une seule fois.
+    facturer().await;
+    let b = brouillons(&ent, etab, f, "facture").await;
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: b }).await.unwrap();
+    let dossier = Uuid::new_v4();
+    let res = desister(dossier).await;
+    assert_eq!(res.montant, -(1_000_001 + 300_000));
+    assert_eq!(brouillons(&ent, etab, f, "avoir").await.len(), 1);
+    assert_eq!(desister(dossier).await.creees, 0);
+
+    // La famille revient. Avoir encore en brouillon : supprimé, la facture émise vaut de nouveau.
+    let retablir = || async {
+        let mut tx = ent.pool_verif().begin().await.unwrap();
+        crate::finances::retablir_apres_desistement(&mut tx, etab, ANNEE, e, None, Default::default())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    retablir().await;
+    assert!(brouillons(&ent, etab, f, "avoir").await.is_empty());
+    assert!(brouillons(&ent, etab, f, "facture").await.is_empty());
+
+    // Avoir déjà émis : ce qu'il a rendu est refacturé, une seule fois.
+    assert_eq!(desister(Uuid::new_v4()).await.montant, -(1_000_001 + 300_000));
+    let a = brouillons(&ent, etab, f, "avoir").await;
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: a }).await.unwrap();
+    retablir().await;
+    retablir().await;
+    let refacture: i64 = sqlx::query_scalar(
+        "SELECT sum(l.quantite::bigint * l.montant_unitaire_centimes)::bigint FROM ent_fac_ligne l
+           JOIN ent_fac_facture f ON f.id = l.facture_id
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND f.statut = 'brouillon' AND f.type_piece = 'facture'",
+    )
+    .bind(etab)
+    .bind(e)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(refacture, 1_000_001 + 300_000);
+    // Nouveau désistement avant l'émission : la refacturation en brouillon disparaît, sans avoir de plus.
+    assert_eq!(desister(Uuid::new_v4()).await.creees, 0);
+    assert!(brouillons(&ent, etab, f, "facture").await.is_empty());
+}

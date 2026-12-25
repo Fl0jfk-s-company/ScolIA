@@ -464,6 +464,8 @@ mod tests_rgpd_g10;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g11;
 #[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g12;
+#[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g3a_correctifs;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g9;
@@ -638,6 +640,7 @@ mod comptabilite_notes_frais;
 mod comptabilite_justificatifs;
 mod comptabilite_recurrences;
 mod comptabilite_fournisseurs;
+mod comptabilite_fusions;
 mod comptabilite_lecture;
 mod comptabilite_pieces;
 mod comptabilite_plan;
@@ -705,6 +708,9 @@ pub mod structure_lieux;
 pub mod structure_offre;
 pub mod structure_periodes;
 mod referentiel_annee;
+mod bascule_regime;
+mod bascule_annee;
+mod departs;
 mod referentiel_seances;
 pub mod edt_admin;
 pub mod edt_remplacement;
@@ -809,6 +815,9 @@ pub mod inscriptions_pieces;
 pub mod documents_pieces_dossier;
 pub mod inscriptions_accords;
 pub mod inscriptions_reactions;
+mod inscriptions_reprise;
+mod suivi_inscriptions;
+mod options_reconduites;
 pub mod imports;
 pub mod imports_sts;
 // Finances reliées (socle 2, lot S2-9).
@@ -833,8 +842,10 @@ pub mod conservation;
 pub mod conservation_regles;
 pub mod conservation_moteur;
 pub mod conservation_sortie;
+pub mod conservation_taches;
 pub mod conservation_ports_ent;
 pub mod conservation_effacement;
+pub mod conservation_effacement_ent;
 pub mod conservation_lots;
 pub mod conservation_execution;
 pub mod conservation_fin;
@@ -1400,6 +1411,8 @@ mod tests_inscriptions_i5_suites6;
 mod tests_inscriptions_i5_suites7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cahier;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bascule;
 #[cfg(all(test, feature = "labo"))]
 mod tests_finances;
 #[cfg(all(test, feature = "labo"))]

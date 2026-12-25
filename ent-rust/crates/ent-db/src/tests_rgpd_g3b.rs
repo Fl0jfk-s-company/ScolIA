@@ -51,7 +51,7 @@ async fn demande_prete(ent: &PgEnt, cast: &LaboCast) -> Uuid {
         )
         .await
         .expect("saisie au guichet");
-    ent.droits_verifier_identite(etab, dir, DIR, v.id, "code_courriel", true, None, None)
+    ent.droits_verifier_identite(etab, cast.administratif.user_id, "administratif", v.id, "code_courriel", true, None, None)
         .await
         .expect("identité établie");
     v.id
@@ -87,6 +87,25 @@ pub(super) async fn donner_role_dpo(ent: &PgEnt, cast: &LaboCast) -> Uuid {
 }
 
 // ─────────────────────────────── Assemblage d'un extrait d'élève ───────────────────────────────
+
+/// Audit du 2026-12-22 (sante-01) : qui établit l'identité du demandeur n'assemble pas l'extrait ; l'école où une seule personne traite ces
+/// demandes décoche le réglage.
+#[tokio::test]
+async fn g3b_la_meme_personne_ne_verifie_pas_l_identite_puis_assemble() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir, adm) = (cast.etablissement_id, cast.direction.user_id, cast.administratif.user_id);
+    let demande = demande_prete(&ent, &cast).await;
+    // Vérifiée par le secrétariat : le secrétariat n'assemble pas, la direction oui.
+    let r = ent.droits_extrait_assembler(etab, adm, "administratif", demande, None).await;
+    assert!(matches!(r, Err(EntDbError::ConflitDossier(_))), "{r:?}");
+    ent.droits_extrait_assembler(etab, dir, DIR, demande, None).await.expect("une autre personne");
+    // Réglage décoché : la même personne suffit. Une valeur autre que 0 ou 1 est refusée.
+    assert!(ent.acces_reglage_modifier(etab, dir, DIR, "extrait_deux_personnes", 2).await.is_err());
+    ent.acces_reglage_modifier(etab, dir, DIR, "extrait_deux_personnes", 0).await.unwrap();
+    ent.droits_extrait_assembler(etab, adm, "administratif", demande, None).await.expect("réglage décoché");
+}
 
 /// L'extrait d'un élève a des sections, des lignes, une empreinte ; il n'est **jamais stocké** : la fiche ne
 /// porte que la structure, et la lecture reconstruit le contenu.
