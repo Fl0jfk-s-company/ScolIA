@@ -100,6 +100,7 @@ impl PgEnt {
         jour: NaiveDate,
         demain: bool,
         heure: Option<u32>,
+        places: Option<i32>,
     ) -> Reponse {
         const I: &str = "salles_libres";
         if !self.copilote_capacite_autorisee(etab, user, role, CAP_SALLES, false).await? {
@@ -120,7 +121,7 @@ impl PgEnt {
             return simple(I, question, "Je ne comprends pas cette heure.", 0);
         };
         let a = Acteur { etablissement_id: etab, user_id: user, role };
-        let q = ent_types::agenda::RechercheSalle { jour, heure_debut: debut, heure_fin: fin, capacite_min: None, type_salle: None };
+        let q = ent_types::agenda::RechercheSalle { jour, heure_debut: debut, heure_fin: fin, capacite_min: places, type_salle: None };
         let salles = match self.agenda_rechercher_salles(&a, q).await {
             Ok(v) => v,
             Err(EntDbError::Forbidden) => return refus(I, question),

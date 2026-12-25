@@ -140,8 +140,8 @@ impl PgEnt {
             Intention::EmploiDuTemps { perimetre, demain } => {
                 self.copilote_edt(etablissement_id, acteur, role, question, jour, &perimetre, demain).await
             }
-            Intention::SallesLibres { demain, heure } => {
-                self.copilote_salles(etablissement_id, acteur, role, question, jour, demain, heure).await
+            Intention::SallesLibres { demain, heure, places } => {
+                self.copilote_salles(etablissement_id, acteur, role, question, jour, demain, heure, places).await
             }
             Intention::MenuCantine { demain } => self.copilote_menu(etablissement_id, acteur, role, question, jour, demain).await,
             Intention::ProgrammeSemaine { prochaine } => {
