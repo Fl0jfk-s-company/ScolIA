@@ -96,6 +96,31 @@ pub fn peut_valider(lot: &LotImportDto) -> bool {
     lot.statut == "previsualise" && (lot.nb_a_creer > 0 || lot.nb_changements_classe > 0)
 }
 
+/// Couples de responsables légaux des élèves à créer : (nom du couple, ligne à traiter,
+/// nombre d'élèves, séparés), filtrés par nom ; et le nombre de couples non montrés.
+pub fn couples(
+    lot: &LotImportDto,
+    filtre: &str,
+) -> (Vec<(String, uuid::Uuid, usize, bool)>, usize) {
+    let filtre = filtre.trim().to_lowercase();
+    let mut m = std::collections::BTreeMap::<String, (uuid::Uuid, usize, bool)>::new();
+    for l in &lot.lignes {
+        if let Some(f) = &l.foyer_parents {
+            if f.parents.to_lowercase().contains(&filtre) {
+                m.entry(f.parents.clone()).or_insert((l.id, 0, f.separes)).1 += 1;
+            }
+        }
+    }
+    let total = m.len();
+    let v: Vec<_> = m
+        .into_iter()
+        .take(LIGNES_AFFICHEES)
+        .map(|(nom, (id, n, separes))| (nom, id, n, separes))
+        .collect();
+    let cachees = total - v.len();
+    (v, cachees)
+}
+
 /// Mouvements « 6A → 5B » et leur nombre, sur les changements prévus ou faits.
 pub fn mouvements(lot: &LotImportDto) -> Vec<(String, usize)> {
     let mut m = std::collections::BTreeMap::<String, usize>::new();
@@ -285,6 +310,8 @@ fn Apercu(apercu: ApercuSiecleDto, courant: RwSignal<Option<ApercuSiecleDto>>) -
     let valider_ok = peut_valider(&lot);
     let lot_id = lot.id;
     let lot_classes = lot.clone();
+    let lot_couples = lot.clone();
+    let avertissements_lot = lot.avertissements.clone();
     let nb_classes = lot.nb_changements_classe;
     let (nb_creer, nb_exist, nb_rejets, nb_creees) = (
         lot.nb_a_creer,
@@ -355,7 +382,9 @@ fn Apercu(apercu: ApercuSiecleDto, courant: RwSignal<Option<ApercuSiecleDto>>) -
                 }
             }).collect_view()}
             {(cachees > 0).then(|| view! { <p>{format!("{cachees} autre(s) ligne(s) non affichée(s).")}</p> })}
+            {avertissements_lot.into_iter().map(|a| view! { <Alerte niveau=Niveau::Info titre=a/> }).collect_view()}
             <ChangementsClasse lot=lot_classes courant=courant/>
+            <FoyersDesParents lot=lot_couples courant=courant/>
             {if valider_ok {
                 view! {
                     <div class="fgc-formulaire">
@@ -465,6 +494,66 @@ fn ChangementsClasse(
     .into_any()
 }
 
+#[component]
+fn FoyersDesParents(
+    lot: LotImportDto,
+    courant: RwSignal<Option<ApercuSiecleDto>>,
+) -> impl IntoView {
+    if lot.lignes.iter().all(|l| l.foyer_parents.is_none()) {
+        return ().into_any();
+    }
+    let lot_id = lot.id;
+    let modifiable = lot.statut == "previsualise";
+    let filtre = RwSignal::new(String::new());
+    let lot = StoredValue::new(lot);
+    let ecr = Ecriture::nouveau(Callback::new(|_| {}));
+    let choisir = move |ligne: uuid::Uuid, action: &'static str| {
+        ecr.lancer(async move {
+            let b = TraiterLigneBody {
+                action: action.to_string(),
+                corrections: Default::default(),
+            };
+            session::client().traiter_ligne_import(ligne, &b).await?;
+            let l = session::client().lot_import(lot_id).await?;
+            courant.update(|c| {
+                if let Some(a) = c {
+                    a.lot = l;
+                }
+            });
+            Ok("Choix enregistré.".to_string())
+        });
+    };
+    view! {
+        <RetourEcriture ecriture=ecr/>
+        <h3>"Foyers des parents"</h3>
+        <p>"Le fichier ne dit pas si les parents vivent ensemble. Sans choix de votre part, les deux responsables légaux sont dans le même foyer."</p>
+        <div class="ui-champ">
+            <label class="ui-champ__libelle" for="sie-filtre-parents">"Chercher un parent"</label>
+            <input id="sie-filtre-parents" class="ui-champ__controle" type="search" on:input=move |ev| filtre.set(event_target_value(&ev))/>
+        </div>
+        {move || {
+            let (liste, cachees) = lot.with_value(|l| couples(l, &filtre.get()));
+            view! {
+                {liste.into_iter().map(|(parents, ligne, n, separes)| view! {
+                    <article class="pile carte">
+                        <h4>{parents}" "<Badge libelle=if separes { "Deux foyers" } else { "Même foyer" }.to_string() ton=TonEtat::Neutre/></h4>
+                        <p>{format!("{n} élève(s)")}</p>
+                        {modifiable.then(|| view! {
+                            <div class="fgc-actions">
+                                <Bouton en_cours=ecr.en_cours on_click=Callback::new(move |()| choisir(ligne, if separes { "parents_reunir" } else { "parents_separer" }))>
+                                    {if separes { "Remettre dans le même foyer" } else { "Ils sont séparés : deux foyers" }}
+                                </Bouton>
+                            </div>
+                        })}
+                    </article>
+                }).collect_view()}
+                {(cachees > 0).then(|| view! { <p>{format!("{cachees} autre(s) couple(s) : cherchez un nom pour les voir.")}</p> })}
+            }
+        }}
+    }
+    .into_any()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -481,6 +570,7 @@ mod tests {
             eleve_prenom: "B".into(),
             eleve_id: None,
             changement_classe: None,
+            foyer_parents: None,
         }
     }
 

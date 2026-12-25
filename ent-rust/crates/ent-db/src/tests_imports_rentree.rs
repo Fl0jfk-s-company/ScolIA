@@ -305,3 +305,77 @@ async fn premiere_classe_d_un_eleve_present() {
     appliquer(&ent, &c, lot.id).await;
     assert_eq!(ouverte(&affectations(&ent, eleve).await), ids[0]);
 }
+
+const ENTETE_PARENTS: &str = "nom;prenom;date_naissance;sexe;ine;classe;resp1_nom;resp1_prenom;resp1_email;resp1_lien;resp1_legal;resp2_nom;resp2_prenom;resp2_email;resp2_lien;resp2_legal\n";
+
+/// Foyers distincts des responsables des élèves donnés.
+async fn foyers(ent: &PgEnt, eleves: &[Uuid]) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(DISTINCT foyer_id) FROM ent_eleve_lien WHERE eleve_id = ANY($1)",
+    )
+    .bind(eleves)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn parents_signales_au_meme_foyer_et_separables_avant_validation() {
+    let Some((ent, c)) = labo().await else { return };
+    let s = nom();
+    let parents = format!(
+        "Fictif{s};Anne;anne-{s}@exemple.test;mere;oui;Fictif{s};Paul;paul-{s}@exemple.test;pere;oui"
+    );
+    let (a, ar) = adm(&c);
+    let importer = |lignes: String| {
+        let body = ImportBody {
+            tous_responsables_legaux: false,
+            nom_fichier: "parents.csv".into(),
+            contenu: format!("{ENTETE_PARENTS}{lignes}"),
+        };
+        let ent = &ent;
+        let etab = c.etablissement_id;
+        async move {
+            ent.previsualiser_import_for_actor(etab, a, ar, &body)
+                .await
+                .unwrap()
+        }
+    };
+    let lot = importer(format!(
+        "{s};Lou;02/05/2014;F;;;{parents}\n{s};Max;03/06/2012;M;;;{parents}\n"
+    ))
+    .await;
+    assert!(lot.avertissements.iter().any(|x| x.contains("même foyer")));
+    assert!(lot
+        .lignes
+        .iter()
+        .all(|l| !l.foyer_parents.as_ref().unwrap().separes));
+    let l = choisir(&ent, &c, lot.lignes[0].id, "parents_separer", None)
+        .await
+        .unwrap();
+    assert!(l.foyer_parents.unwrap().separes);
+    let relu = ent
+        .lot_import_for_actor(c.etablissement_id, a, ar, lot.id)
+        .await
+        .unwrap();
+    assert!(
+        relu.lignes
+            .iter()
+            .all(|l| l.foyer_parents.as_ref().unwrap().separes),
+        "la fratrie suit"
+    );
+    assert!(relu
+        .avertissements
+        .iter()
+        .all(|x| !x.contains("même foyer")));
+    let fait = appliquer(&ent, &c, lot.id).await;
+    let eleves: Vec<Uuid> = fait.lignes.iter().map(|l| l.eleve_id.unwrap()).collect();
+    assert_eq!(
+        foyers(&ent, &eleves).await,
+        2,
+        "un foyer par parent, partagé par la fratrie"
+    );
+    assert!(choisir(&ent, &c, fait.lignes[0].id, "parents_reunir", None)
+        .await
+        .is_err());
+}

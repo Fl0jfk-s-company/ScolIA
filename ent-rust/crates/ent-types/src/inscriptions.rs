@@ -827,6 +827,14 @@ pub struct ImportBody {
     pub tous_responsables_legaux: bool,
 }
 
+/// Les deux responsables légaux d'un élève à créer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoyerParentsImportDto {
+    pub parents: String,
+    /// `false` : même foyer (le fichier ne dit pas s'ils sont séparés).
+    pub separes: bool,
+}
+
 /// Changement de classe d'un élève déjà présent, vu à l'aperçu du réimport.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChangementClasseImportDto {
@@ -851,6 +859,9 @@ pub struct LigneImportDto {
     /// Élève déjà présent dont le fichier donne une autre classe (rien pour les autres lignes).
     #[serde(default)]
     pub changement_classe: Option<ChangementClasseImportDto>,
+    /// Élève à créer avec deux responsables légaux : leur foyer, réglable avant validation.
+    #[serde(default)]
+    pub foyer_parents: Option<FoyerParentsImportDto>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

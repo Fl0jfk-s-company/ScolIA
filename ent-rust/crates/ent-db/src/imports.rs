@@ -22,7 +22,8 @@ use domain_eleve::DomainError;
 use ent_auth::Action;
 use ent_events::{types, AggregateKind, MetierEventDraft};
 use ent_types::inscriptions::{
-    ChangementClasseImportDto, ImportBody, LigneImportDto, LotImportDto, TraiterLigneBody,
+    ChangementClasseImportDto, FoyerParentsImportDto, ImportBody, LigneImportDto, LotImportDto,
+    TraiterLigneBody,
 };
 use serde_json::{json, Map, Value};
 use sqlx::PgConnection;
@@ -445,11 +446,37 @@ struct LigneRow {
     classe_origine: Option<String>,
     #[sqlx(default)]
     classe_decision: Option<String>,
+    #[sqlx(default)]
+    resp_separes: bool,
+}
+
+/// Les deux responsables légaux d'une ligne (ceux qui partageraient un foyer), et la clé du couple.
+fn couple_legal(m: &BTreeMap<String, String>) -> Option<(String, String)> {
+    let (l, _) = valider_ligne(m);
+    let legaux: Vec<&Resp> = l.responsables.iter().filter(|r| r.legal).collect();
+    let [a, b] = legaux.as_slice() else {
+        return None;
+    };
+    let nom = |r: &Resp| match &r.prenom {
+        Some(p) => format!("{p} {}", r.nom),
+        None => r.nom.clone(),
+    };
+    let cle = |r: &Resp| {
+        format!(
+            "{}|{}|{}",
+            cle_nom(&r.nom),
+            r.prenom.as_deref().map(cle_nom).unwrap_or_default(),
+            r.email.as_deref().unwrap_or_default().to_lowercase()
+        )
+    };
+    let mut cles = [cle(a), cle(b)];
+    cles.sort();
+    Some((format!("{} et {}", nom(a), nom(b)), cles.join("/")))
 }
 
 /// Lignes d'un lot avec les codes des classes du changement prévu.
 const SQL_LIGNES: &str = "SELECT l.id, l.numero, ent_import_ligne_donnees(l) AS donnees, l.statut, l.motifs,
-        l.eleve_id, l.classe_origine, l.classe_decision, av.code AS classe_avant, ap.code AS classe_apres
+        l.eleve_id, l.classe_origine, l.classe_decision, l.resp_separes, av.code AS classe_avant, ap.code AS classe_apres
    FROM ent_import_ligne l
    LEFT JOIN ent_classe av ON av.etablissement_id = l.etablissement_id AND av.id = l.classe_avant_id
    LEFT JOIN ent_classe ap ON ap.etablissement_id = l.etablissement_id AND ap.id = l.classe_cible_id
@@ -466,7 +493,15 @@ fn ligne_dto(l: LigneRow) -> LigneImportDto {
         }),
         _ => None,
     };
+    // Le foyer ne se décide que pour un élève à créer (ou créé par ce lot).
+    let foyer_parents = couple_legal(&m)
+        .filter(|_| matches!(l.statut.as_str(), "a_creer" | "creee"))
+        .map(|(parents, _)| FoyerParentsImportDto {
+            parents,
+            separes: l.resp_separes,
+        });
     LigneImportDto {
+        foyer_parents,
         id: l.id,
         numero: l.numero,
         statut: l.statut,
@@ -786,7 +821,7 @@ impl PgEnt {
         let compte = |s: &str| {
             i32::try_from(lignes.iter().filter(|l| l.statut == s).count()).unwrap_or(i32::MAX)
         };
-        let avertissements = match responsables_legaux.as_str() {
+        let mut avertissements = match responsables_legaux.as_str() {
             "aucun_droit" => vec![
                 "Colonne « responsable légal » absente : les responsables sont \
                 repris sans aucun droit, à vérifier. Pour les considérer tous légaux, relancez \
@@ -800,6 +835,21 @@ impl PgEnt {
             ],
             _ => Vec::new(),
         };
+        let reunis = lignes
+            .iter()
+            .filter(|l| {
+                matches!(l.statut.as_str(), "a_creer" | "creee")
+                    && !l.resp_separes
+                    && couple_legal(&donnees_map(&l.donnees)).is_some()
+            })
+            .count();
+        if reunis > 0 {
+            avertissements.push(format!(
+                "{reunis} élève(s) avec deux responsables légaux placés dans le même foyer, \
+                 même s'ils sont séparés : le fichier ne le dit pas. Séparez les couples \
+                 concernés avant de valider."
+            ));
+        }
         Ok(LotImportDto {
             responsables_legaux,
             avertissements,
@@ -852,6 +902,7 @@ impl PgEnt {
         classe_id: Option<Uuid>,
         lot_id: Uuid,
         actor: Uuid,
+        parents_separes: bool,
     ) -> Result<Uuid, EntDbError> {
         let eleve_id = eleve_ports::creer_eleve_tx(
             conn,
@@ -894,7 +945,7 @@ impl PgEnt {
                 adresse: None,
                 lien: r.lien.clone(),
                 // Foyer du premier responsable partagé entre responsables légaux seulement.
-                meme_foyer: r.legal && premier_legal,
+                meme_foyer: r.legal && premier_legal && !(parents_separes && i > 0),
                 autorite_parentale: r.legal,
                 droits: dossier_personnes::DroitsDeclares {
                     notes: r.legal,
@@ -946,8 +997,10 @@ impl PgEnt {
                             .await
                             .map_err(db)?;
                             let tous_sur_la_ligne = membres.iter().all(|(n, p)| {
-                                l.responsables.iter().any(|x| {
+                                l.responsables.iter().enumerate().any(|(j, x)| {
                                     x.legal
+                                        // Séparés : un foyer qui compte l'autre n'est pas repris.
+                                        && (!parents_separes || j == i)
                                         && cle_nom(&x.nom) == cle_nom(n)
                                         && x.prenom.as_deref().map(cle_nom)
                                             == p.as_deref().map(cle_nom)
@@ -1047,7 +1100,8 @@ impl PgEnt {
             Some((_, c)) => c,
         };
         let lignes = sqlx::query_as::<_, LigneRow>(
-            "SELECT id, numero, ent_import_ligne_donnees(l) AS donnees, statut, motifs, eleve_id
+            "SELECT id, numero, ent_import_ligne_donnees(l) AS donnees, statut, motifs, eleve_id,
+                    resp_separes
                FROM ent_import_ligne l
               WHERE etablissement_id = $1 AND lot_id = $2 AND statut = 'a_creer' ORDER BY numero",
         )
@@ -1079,7 +1133,8 @@ impl PgEnt {
                 .as_ref()
                 .and_then(|c| classes.get(&c.to_lowercase()).copied());
             let eleve_id =
-                Self::creer_depuis_ligne(&mut tx, etab, &l, classe, lot_id, actor).await?;
+                Self::creer_depuis_ligne(&mut tx, etab, &l, classe, lot_id, actor, lr.resp_separes)
+                    .await?;
             sqlx::query(
                 "UPDATE ent_import_ligne SET statut = 'creee', eleve_id = $2, traite_par = $3, traite_le = now()
                   WHERE id = $1 AND etablissement_id = $4",
@@ -1179,6 +1234,45 @@ impl PgEnt {
             .map_err(db)?;
         }
         Ok(changees)
+    }
+
+    /// Sépare (ou réunit) un couple : toutes les lignes du lot qui le citent suivent, pour que
+    /// les frères et sœurs soient traités de la même façon.
+    async fn decider_foyer_couple(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        lot_id: Uuid,
+        donnees: &Value,
+        action: &str,
+    ) -> Result<(), EntDbError> {
+        let Some((_, couple)) = couple_legal(&donnees_map(donnees)) else {
+            return Err(invalide("cette ligne n'a pas deux responsables légaux"));
+        };
+        let lignes: Vec<(Uuid, Value)> = sqlx::query_as(
+            "SELECT id, ent_import_ligne_donnees(l) FROM ent_import_ligne l
+              WHERE etablissement_id = $1 AND lot_id = $2 AND statut = 'a_creer'",
+        )
+        .bind(etab)
+        .bind(lot_id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        let ids: Vec<Uuid> = lignes
+            .into_iter()
+            .filter(|(_, d)| couple_legal(&donnees_map(d)).is_some_and(|(_, c)| c == couple))
+            .map(|(id, _)| id)
+            .collect();
+        sqlx::query(
+            "UPDATE ent_import_ligne SET resp_separes = $3
+              WHERE etablissement_id = $1 AND id = ANY($2)",
+        )
+        .bind(etab)
+        .bind(&ids)
+        .bind(action == "parents_separer")
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+        Ok(())
     }
 
     /// Correction à la main d'un changement de classe, avant validation : le garder ou le faire,
@@ -1356,6 +1450,22 @@ impl PgEnt {
         .map_err(db)?;
         let (lot_id, donnees, statut, statut_lot) =
             r.ok_or(EntDbError::Domain(DomainError::NotFound))?;
+        if matches!(b.action.as_str(), "parents_separer" | "parents_reunir") {
+            if statut != "a_creer" || statut_lot != "previsualise" {
+                return Err(EntDbError::ConflitDossier(
+                    "le foyer se choisit sur un élève à créer, avant validation",
+                ));
+            }
+            Self::decider_foyer_couple(&mut tx, etab, lot_id, &donnees, &b.action).await?;
+            let ligne: LigneRow = sqlx::query_as(&format!("{SQL_LIGNES} AND l.id = $2"))
+                .bind(etab)
+                .bind(ligne_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            tx.commit().await.map_err(db)?;
+            return Ok(ligne_dto(ligne));
+        }
         if matches!(b.action.as_str(), "classe_appliquer" | "classe_garder") {
             if statut != "existant" || statut_lot != "previsualise" {
                 return Err(EntDbError::ConflitDossier(
@@ -1405,8 +1515,17 @@ impl PgEnt {
                         .classe
                         .as_ref()
                         .and_then(|c| classes.get(&c.to_lowercase()).copied());
+                    let (separes,): (bool,) = sqlx::query_as(
+                        "SELECT resp_separes FROM ent_import_ligne WHERE etablissement_id = $1 AND id = $2",
+                    )
+                    .bind(etab)
+                    .bind(ligne_id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(db)?;
                     let e =
-                        Self::creer_depuis_ligne(&mut tx, etab, &l, classe, lot_id, actor).await?;
+                        Self::creer_depuis_ligne(&mut tx, etab, &l, classe, lot_id, actor, separes)
+                            .await?;
                     ("creee".to_string(), Vec::new(), Some(e), m)
                 } else {
                     (statut, motifs, existant, m)
@@ -1414,7 +1533,7 @@ impl PgEnt {
             }
             _ => {
                 return Err(invalide(
-                    "action : ignorer, corriger, classe_appliquer ou classe_garder",
+                    "action : ignorer, corriger, classe_appliquer, classe_garder, parents_separer ou parents_reunir",
                 ))
             }
         };
