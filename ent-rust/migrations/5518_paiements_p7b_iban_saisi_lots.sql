@@ -1,4 +1,4 @@
--- 5516 — Socle 25 (paiements), lot P7b : IBAN de remboursement **saisi** par le payeur et signé par passkey, et **lot de
+-- 5518 — Socle 25 (paiements), lot P7b : IBAN de remboursement **saisi** par le payeur et signé par passkey, et **lot de
 -- virements sortants** (pain.001) à double validation. Complète 5510 (crédits et remboursements). Plage 5500–5599.
 --
 -- * IBAN saisi : contrôlé modulo 97, chiffré, empreinte HMAC ; il n'est utilisable qu'une fois **signé** par le payeur du foyer

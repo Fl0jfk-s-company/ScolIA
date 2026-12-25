@@ -33,12 +33,13 @@ use crate::paiements_mandats::{
     bic_valide, iban_valide, titulaire_valide, T_MANDAT, USAGE_EMPREINTE,
 };
 use crate::paiements_recouvrement::{
-    charger_remb, demander_tx, est_famille, exiger_mandat_utilisable, EVT_REMBOURSEMENT,
+    charger_remb, demander_tx, est_famille, exiger_mandat_utilisable, figer_ou_verifier_mandat,
+    EVT_REMBOURSEMENT,
 };
 use crate::paiements_signature::{ecrire_preuve, haché};
 use crate::service::{EntDbError, PgEnt};
 
-const T_IBAN: &str = "ent_pay_iban_saisi";
+pub(crate) const T_IBAN: &str = "ent_pay_iban_saisi";
 const T_LOT: &str = "ent_pay_lot_remboursement";
 const T_EMETTEUR: &str = "ent_cg_virement_emetteur";
 pub const TEXTE_VERSION: &str = "iban-remboursement-v1";
@@ -146,6 +147,13 @@ impl PgEnt {
         let empreinte = champs.empreinte(USAGE_EMPREINTE, &iban)?;
         let mut tx = self.fin_tx(etab).await?;
         verrou_foyer(&mut tx, etab, b.foyer_id).await?;
+        // Deux foyers qui déclarent le même compte en même temps passent l'un après l'autre.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('iban_saisi:' || $1::text || $2, 0))")
+            .bind(etab)
+            .bind(&empreinte)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         // L'IBAN d'un autre foyer est refusé : mandats (toutes versions) et IBAN déjà déclarés.
         let (autre,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id <> $2 AND iban_empreinte = $3)
@@ -494,27 +502,27 @@ async fn evt_lot(
     Ok(())
 }
 
-/// Destination d'un virement : (iban, bic, titulaire) en clair, pour le seul fichier.
-impl PgEnt {
-    /// Un IBAN saisi ne part que s'il a été signé par un payeur **actuel** du foyer : l'IBAN d'une personne qui n'est plus payeuse
-    /// est refusé (demander un nouvel IBAN ou mandat au payeur actuel). Sans effet pour un chèque ou un mandat.
-    pub(crate) async fn exiger_payeur_iban_actuel(&self, etab: Uuid, remboursement: Uuid) -> Result<(), EntDbError> {
-        let mut tx = self.fin_tx(etab).await?;
-        let r: Option<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT s.payeur_user_id, s.foyer_id FROM ent_pay_remboursement r
-               JOIN ent_pay_iban_saisi s ON s.etablissement_id = r.etablissement_id AND s.id = r.iban_saisi_id
-              WHERE r.etablissement_id = $1 AND r.id = $2",
-        )
-        .bind(etab)
-        .bind(remboursement)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
-        if let Some((payeur, foyer)) = r {
-            exiger_payeur_actuel(&mut tx, etab, payeur, foyer).await?;
-        }
-        Ok(())
+/// Un IBAN saisi ne part que s'il a été signé par un payeur **actuel** du foyer : l'IBAN d'une personne qui n'est plus payeuse
+/// est refusé (demander un nouvel IBAN ou mandat au payeur actuel). Sans effet pour un chèque ou un mandat.
+pub(crate) async fn exiger_payeur_iban_actuel(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    remboursement: Uuid,
+) -> Result<(), EntDbError> {
+    let r: Option<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT s.payeur_user_id, s.foyer_id FROM ent_pay_remboursement r
+           JOIN ent_pay_iban_saisi s ON s.etablissement_id = r.etablissement_id AND s.id = r.iban_saisi_id
+          WHERE r.etablissement_id = $1 AND r.id = $2",
+    )
+    .bind(etab)
+    .bind(remboursement)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    if let Some((payeur, foyer)) = r {
+        exiger_payeur_actuel(conn, etab, payeur, foyer).await?;
     }
+    Ok(())
 }
 
 /// Payeur **actuel** du foyer : un ancien payeur garde la lecture des factures qu'il devait (`ancien`), pas le droit de faire
@@ -569,6 +577,7 @@ async fn exiger_destination_figee(
     Ok(())
 }
 
+/// Destination d'un virement : (iban, bic, titulaire) en clair, pour le seul fichier.
 async fn destination(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -717,7 +726,9 @@ impl PgEnt {
                 ));
             }
             exiger_mandat_utilisable(&mut tx, etab, *id).await?;
-            self.exiger_payeur_iban_actuel(etab, *id).await?;
+            exiger_payeur_iban_actuel(&mut tx, etab, *id).await?;
+            // L'IBAN mis au lot est celui que le valideur a vu : un mandat renouvelé depuis la validation bloque ici aussi.
+            figer_ou_verifier_mandat(&mut tx, etab, *id, false).await?;
             total += montant;
         }
         let annee = aujourdhui.year();
@@ -874,7 +885,7 @@ impl PgEnt {
         let champs = ChampsSensibles::depuis_env();
         for (rid, _) in &ids {
             exiger_mandat_utilisable(&mut tx, etab, *rid).await?;
-            self.exiger_payeur_iban_actuel(etab, *rid).await?;
+            exiger_payeur_iban_actuel(&mut tx, etab, *rid).await?;
             exiger_destination_figee(&mut tx, etab, *rid, &champs).await?;
         }
         if !seconde {
@@ -997,7 +1008,7 @@ impl PgEnt {
         let mut virements = Vec::with_capacity(rows.len());
         for (rid, montant, e2e, _) in rows {
             exiger_mandat_utilisable(&mut tx, etab, rid).await?;
-            self.exiger_payeur_iban_actuel(etab, rid).await?;
+            exiger_payeur_iban_actuel(&mut tx, etab, rid).await?;
             exiger_destination_figee(&mut tx, etab, rid, &champs).await?;
             let (iban, bic, nom_benef) = destination(&mut tx, etab, rid, &champs).await?;
             virements.push(LigneVirement {

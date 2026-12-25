@@ -256,7 +256,6 @@ pub(crate) async fn exiger_hors_lot(conn: &mut PgConnection, etab: Uuid, id: Uui
     Ok(())
 }
 
-
 /// Mandat (donc IBAN) vers lequel rembourser un crédit : celui du **payeur bénéficiaire**, jamais simplement le dernier mandat
 /// du foyer (parents séparés : un mandat par payeur). `famille` = le payeur qui demande ; `None` = la comptabilité, où le
 /// bénéficiaire est le payeur du prélèvement à l'origine du crédit, sinon le titulaire du seul mandat utilisable, sinon le mandat
@@ -331,7 +330,7 @@ async fn mandat_du_beneficiaire(
 
 /// Fige (première validation) ou revérifie (seconde validation, remise) la version et l'empreinte de l'IBAN du mandat d'un
 /// remboursement par virement : un IBAN changé depuis la validation bloque l'opération.
-async fn figer_ou_verifier_mandat(
+pub(crate) async fn figer_ou_verifier_mandat(
     conn: &mut PgConnection,
     etab: Uuid,
     id: Uuid,
@@ -408,7 +407,11 @@ async fn dto_remb(
                 .await
                 .map_err(db)?;
             match r {
-                Some((m, t)) => (Some(m), Some(t)),
+                Some((m, t)) => {
+                    let champs = crate::champs_chiffres::ChampsSensibles::depuis_env();
+                    let t = champs.ouvrir(crate::paiements_virements::T_IBAN, "titulaire", i, &t)?;
+                    (Some(m), Some(t))
+                }
                 None => (None, None),
             }
         }
@@ -1276,7 +1279,7 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         exiger_mandat_utilisable(&mut tx, etab, id).await?;
-        self.exiger_payeur_iban_actuel(etab, id).await?;
+        crate::paiements_virements::exiger_payeur_iban_actuel(&mut tx, etab, id).await?;
         let Some(suite) = statut_apres_validation(montant, seuil, &statut) else {
             return Err(conflit("ce remboursement n'attend plus de validation"));
         };
@@ -1383,7 +1386,7 @@ impl PgEnt {
         }
         exiger_hors_lot(&mut tx, etab, id).await?;
         exiger_mandat_utilisable(&mut tx, etab, id).await?;
-        self.exiger_payeur_iban_actuel(etab, id).await?;
+        crate::paiements_virements::exiger_payeur_iban_actuel(&mut tx, etab, id).await?;
         figer_ou_verifier_mandat(&mut tx, etab, id, false).await?;
         sqlx::query("UPDATE ent_pay_remboursement SET statut = 'remis', remis_par = $3, remis_le = now(), reference_remise = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)

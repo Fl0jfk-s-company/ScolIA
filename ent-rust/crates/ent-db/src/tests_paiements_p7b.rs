@@ -196,6 +196,8 @@ async fn iban_saisi_declare_et_signe_par_le_payeur_seul_jamais_celui_d_un_autre_
         .unwrap();
     let r = &credits[0].remboursements[0];
     assert_eq!(r.iban_masque.as_deref(), Some(signe.iban_masque.as_str()));
+    // Le valideur lit le nom du titulaire, jamais le champ scellé.
+    assert_eq!(r.titulaire_mandat.as_deref(), Some("Lily Potter"));
     let (mandat, saisi): (Option<Uuid>, Option<Uuid>) =
         sqlx::query_as("SELECT mandat_id, iban_saisi_id FROM ent_pay_remboursement WHERE id = $1")
             .bind(r.id)
@@ -230,7 +232,7 @@ async fn iban_saisi_declare_et_signe_par_le_payeur_seul_jamais_celui_d_un_autre_
 
     // Tant que la signataire est payeuse du foyer, le virement part ; si elle ne l'est plus, l'IBAN qu'elle a signé est refusé
     // (demander un nouvel IBAN ou mandat au payeur actuel).
-    ent.exiger_payeur_iban_actuel(etab, r.id)
+    payeur_actuel(&ent, etab, r.id)
         .await
         .expect("payeuse actuelle");
     sqlx::query("UPDATE ent_eleve_lien SET est_payeur = false WHERE etablissement_id = $1 AND user_id = $2 AND foyer_id = $3")
@@ -241,7 +243,7 @@ async fn iban_saisi_declare_et_signe_par_le_payeur_seul_jamais_celui_d_un_autre_
         .await
         .expect("retrait du lien payeur");
     assert!(matches!(
-        ent.exiger_payeur_iban_actuel(etab, r.id).await,
+        payeur_actuel(&ent, etab, r.id).await,
         Err(EntDbError::ConflitDossier(_))
     ));
 }
@@ -505,4 +507,123 @@ async fn statut_remb(ent: &PgEnt, id: Uuid) -> String {
         .await
         .unwrap();
     s
+}
+
+async fn payeur_actuel(ent: &PgEnt, etab: Uuid, remboursement: Uuid) -> Result<(), EntDbError> {
+    let mut tx = ent.fin_tx(etab).await?;
+    crate::paiements_virements::exiger_payeur_iban_actuel(&mut tx, etab, remboursement).await
+}
+
+/// Le chemin entier d'un lot : un IBAN de mandat changé depuis la validation n'entre pas au lot ; le préparateur ne valide pas ;
+/// le fichier est relu à l'identique ; la remise solde les remboursements et ne se rejoue pas.
+#[tokio::test]
+async fn lot_complet_de_la_preparation_a_la_remise() {
+    use ent_types::comptabilite_achats::{DefinirEmetteurBody, RemettreLotBody, ValiderLotBody};
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (gu, gr) = compta(&c);
+    let (du, dr) = crate::tests_paiements_p3::direction(&c);
+    let (f, credit) = credit_prepare(&ent, &c, 4_000).await;
+    sqlx::query(
+        "INSERT INTO ent_cg_entite (id, etablissement_id, raison_sociale, cree_par_user_id)
+         SELECT $1, $2, 'OGEC', $3 WHERE NOT EXISTS (SELECT 1 FROM ent_cg_entite WHERE etablissement_id = $2)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(gu)
+    .execute(ent.pool_verif())
+    .await
+    .expect("entité comptable");
+    donner(&ent, etab, gu, &["comptabilite.parametrer"]).await;
+    donner(&ent, etab, du, &["paiements_fournisseurs.valider"]).await;
+    let emetteur = DefinirEmetteurBody {
+        libelle: "Compte courant".into(),
+        iban: iban_alea(),
+        bic: None,
+        titulaire: "Ecole".into(),
+    };
+    ent.cg_definir_emetteur_a(etab, gu, gr, &emetteur, chrono::Utc::now())
+        .await
+        .expect("compte émetteur");
+    let corps = DemanderRemboursementBody {
+        mode: "virement".into(),
+        montant_centimes: None,
+    };
+    let dem = ent
+        .demander_remboursement_for_actor(etab, gu, gr, credit, &corps)
+        .await
+        .expect("demande");
+    ent.valider_remboursement_for_actor(etab, du, dr, dem.id)
+        .await
+        .expect("validation");
+    let b = PreparerLotRemboursementBody {
+        remboursement_ids: vec![dem.id],
+        date_execution: crate::comptabilite_paiements::jour_ouvre(
+            aujourd_hui() + chrono::Duration::days(3),
+        ),
+    };
+    // Mandat renouvelé sur un autre compte entre la validation et le lot : refus.
+    let versions = |pas: i32| {
+        sqlx::query("UPDATE ent_fac_sepa_mandat SET version = version + $2 WHERE id = $1")
+            .bind(f.mandat)
+            .bind(pas)
+            .execute(ent.pool_verif())
+    };
+    versions(1).await.unwrap();
+    assert!(matches!(
+        ent.preparer_lot_remboursements_for_actor(etab, gu, gr, &b).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    versions(-1).await.unwrap();
+    let lot = ent
+        .preparer_lot_remboursements_for_actor(etab, gu, gr, &b)
+        .await
+        .expect("lot");
+    assert_eq!((lot.nb_paiements, lot.total_centimes), (1, 4_000));
+    // Un remboursement n'entre que dans un lot, et ne se remet plus seul.
+    assert!(ent
+        .preparer_lot_remboursements_for_actor(etab, gu, gr, &b)
+        .await
+        .is_err());
+    ent.soumettre_lot_remboursements_for_actor(etab, gu, gr, lot.id)
+        .await
+        .expect("soumission");
+    donner(&ent, etab, gu, &["paiements_fournisseurs.valider"]).await;
+    let mdp = ValiderLotBody {
+        mot_de_passe: crate::seed::LABO_PASSWORD.into(),
+    };
+    assert!(ent
+        .valider_lot_remboursements_for_actor(etab, gu, gr, lot.id, &mdp)
+        .await
+        .is_err());
+    assert!(ent
+        .fichier_lot_remboursements_for_actor(etab, du, dr, lot.id)
+        .await
+        .is_err());
+    let v = ent
+        .valider_lot_remboursements_for_actor(etab, du, dr, lot.id, &mdp)
+        .await
+        .expect("validation du lot");
+    assert_eq!(v.etat, "valide");
+    let un = ent
+        .fichier_lot_remboursements_for_actor(etab, du, dr, lot.id)
+        .await
+        .expect("fichier");
+    let deux = ent
+        .fichier_lot_remboursements_for_actor(etab, du, dr, lot.id)
+        .await
+        .expect("fichier relu");
+    assert_eq!((&un.contenu, &un.sha256), (&deux.contenu, &deux.sha256));
+    assert!(un.contenu.contains("40.00") && un.contenu.contains(&emetteur.iban));
+    let r = RemettreLotBody::default();
+    let remis = ent
+        .remettre_lot_remboursements_for_actor(etab, du, dr, lot.id, &r)
+        .await
+        .expect("remise");
+    assert_eq!(remis.etat, "remis");
+    assert_eq!(statut_remb(&ent, dem.id).await, "remis");
+    assert!(ent
+        .remettre_lot_remboursements_for_actor(etab, du, dr, lot.id, &r)
+        .await
+        .is_err());
 }

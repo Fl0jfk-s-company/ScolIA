@@ -92,12 +92,16 @@ pub fn PageMesIbans() -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
             Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun compte" message="Aucun compte de remboursement n'est déclaré. Ajoutez-en un ci-dessous."/> }.into_any(),
             Some(Ok(l)) => {
-                let a_rembourser: Vec<(Uuid, String)> = credits
+                let a_rembourser: Vec<(Uuid, Uuid, String)> = credits
                     .get()
                     .and_then(|r| r.ok())
-                    .map(|c| c.into_iter().filter(|x| x.reste_centimes > 0).map(|x| (x.id, format!("{} — {}", euros(x.reste_centimes), x.libelle_origine))).collect())
+                    .map(|c| c.into_iter().filter(|x| x.reste_centimes > 0).map(|x| (x.foyer_id, x.id, format!("{} — {}", euros(x.reste_centimes), x.libelle_origine))).collect())
                     .unwrap_or_default();
-                l.into_iter().map(|i| view! { <CarteIban iban=i credits=a_rembourser.clone() ecriture=ecriture defis=defis/> }).collect_view().into_any()
+                l.into_iter().map(|i| {
+                    // Un compte ne reçoit que les crédits de son foyer.
+                    let siens: Vec<(Uuid, String)> = a_rembourser.iter().filter(|c| c.0 == i.foyer_id).map(|c| (c.1, c.2.clone())).collect();
+                    view! { <CarteIban iban=i credits=siens ecriture=ecriture defis=defis/> }
+                }).collect_view().into_any()
             }
         }}
         <section class="pile carte" aria-labelledby="iban-nouveau">
