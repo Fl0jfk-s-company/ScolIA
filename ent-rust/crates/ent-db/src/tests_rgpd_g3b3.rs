@@ -1628,7 +1628,7 @@ async fn g3c_fratrie_qualite_perdue_puis_arbitree_de_nouveau() {
     let (etab, dir, parent) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
     let frere = cast.eleve_tom_id;
     let suspendre = |v: &'static str, qui: Uuid| {
-        let sql = format!("UPDATE ent_eleve_lien SET suspendu_le = {v} WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3");
+        let sql = format!("UPDATE ent_eleve_lien SET suspendu_le = {v}, suspension_motif = 'décision du juge' WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3");
         let pool = ent.pool_verif().clone();
         async move {
             let n = sqlx::query(&sql).bind(etab).bind(frere).bind(qui).execute(&pool).await.unwrap().rows_affected();

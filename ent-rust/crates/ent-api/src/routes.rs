@@ -11536,6 +11536,7 @@ pub(crate) fn attachment_response_dyn(
         HeaderValue::from_static("application/octet-stream")
     });
     headers.insert(header::CONTENT_TYPE, ct);
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     headers.insert(
         header::CONTENT_DISPOSITION,
         HeaderValue::from_str(&disp).map_err(|_| {

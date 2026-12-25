@@ -2121,8 +2121,10 @@ impl PgEnt {
         let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
         let mut vues = Vec::new();
         for (st, sid, qualite) in choisis {
-            // Le lien a pu se fermer depuis la vérification : on ne rassemble pas un dossier qu'on ne pourra pas remettre.
-            if !crate::droits_demandes::qualite_du_sujet_toujours_valable(&mut tx, etab, demande, st, *sid, jour).await? {
+            // Frère ou sœur ajouté : le lien a pu se fermer depuis. La personne concernée principale garde son parcours : la
+            // direction prépare l'extrait, et la remise exige l'arbitrage.
+            let principal = *st == info.sujet_type && Some(*sid) == info.sujet_id;
+            if !principal && !crate::droits_demandes::qualite_du_sujet_toujours_valable(&mut tx, etab, demande, st, *sid, jour).await? {
                 return Err(EntDbError::ConflitDossier(
                     "la qualité du demandeur doit être arbitrée de nouveau",
                 ));

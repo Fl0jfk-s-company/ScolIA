@@ -19621,6 +19621,35 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?
             .ok_or(DomainError::NotFound)?;
         let rejected = plan_rejeter_prelevement(&current, motif)?;
+        // Transmis à la banque : le rejet est une R-transaction (échéance rouverte, motif du référentiel, famille prévenue, mandat
+        // protégé), quel que soit le chemin (relevé, ancien rapprochement CSV, saisie). Le reste ci-dessous ne vaut que pour un
+        // prélèvement encore prévu, que la banque n'a jamais vu.
+        if current.statut == domain_eleve::PrelevementStatut::Exporte {
+            let connu = crate::paiements_rtransactions::motif_du_referentiel(motif);
+            let (code, nature) = match connu {
+                Some(m) if m.types.contains(&"reject") => (m.code, "reject"),
+                Some(m) if m.types.contains(&"refund") => (m.code, "refund"),
+                _ => ("MS03", "reject"),
+            };
+            self.enregistrer_rtransaction_for_actor(
+                etablissement_id,
+                actor_user_id,
+                role,
+                &ent_types::paiements_rtransactions::EnregistrerRtransactionBody {
+                    type_rtransaction: nature.into(),
+                    prelevement_id,
+                    code: code.into(),
+                    recue_le: None,
+                    motif: (code == "MS03" && connu.is_none()).then(|| motif.trim().to_string()),
+                },
+            )
+            .await?;
+            return Ok(self
+                .facturation
+                .get_sepa_prelevement(etablissement_id, prelevement_id)
+                .await?
+                .ok_or(DomainError::NotFound)?);
+        }
         let acte = Acte::new(
             etablissement_id,
             Some(actor_user_id),

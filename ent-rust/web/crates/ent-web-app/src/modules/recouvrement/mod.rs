@@ -364,6 +364,15 @@ fn CarteCredit(c: CreditDto, ecriture: Ecriture) -> impl IntoView {
     }
 }
 
+/// Pourquoi une seconde personne doit valider ce remboursement.
+fn texte_second_regard(motif: Option<&str>) -> &'static str {
+    match motif {
+        Some("iban_recent") => " — IBAN enregistré depuis moins de 30 jours : validation par une seconde personne, remise 48 heures après la première validation",
+        Some("cumul") => " — seconde validation par une autre personne requise : seuil dépassé avec les remboursements des 30 derniers jours",
+        _ => " — seconde validation par une autre personne requise",
+    }
+}
+
 #[component]
 fn LigneRemboursement(r: RemboursementDto, ecriture: Ecriture) -> impl IntoView {
     let id = r.id;
@@ -436,7 +445,7 @@ fn LigneRemboursement(r: RemboursementDto, ecriture: Ecriture) -> impl IntoView 
                 {format!(" Remboursement n° {} — {} — {}", r.numero, euros(r.montant_centimes), libelle_mode(&r.mode))}
                 {r.iban_masque.clone().map(|m| format!(" ({m})"))}
                 {r.titulaire_mandat.clone().map(|t| format!(", compte de {t}"))}
-                {r.seconde_validation_requise.then_some(" — seconde validation par une autre personne requise")}
+                {r.seconde_validation_requise.then(|| texte_second_regard(r.second_regard_motif.as_deref()))}
             </p>
             {r.reference_remise.clone().map(|m| view! { <p class="texte-attenue">"Remis : "{m}</p> })}
             {r.execute_le.map(|d| view! { <p class="texte-attenue">{format!("Exécuté le {} ({})", d.format("%d/%m/%Y"), r.execute_mention.clone().unwrap_or_default())}</p> })}

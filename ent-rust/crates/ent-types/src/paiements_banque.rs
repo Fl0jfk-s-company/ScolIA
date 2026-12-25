@@ -69,6 +69,9 @@ pub struct ImporterReleveBody {
     /// Obligatoire pour un CSV.
     #[serde(default)]
     pub profil_id: Option<Uuid>,
+    /// Vrai : la comptabilité a vérifié que le compte du relevé est bien le sien (demandé la première fois qu'il est inconnu).
+    #[serde(default)]
+    pub compte_confirme: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
