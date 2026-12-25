@@ -175,6 +175,8 @@ struct LigneRemb {
     montant_centimes: i64,
     mode: String,
     mandat_id: Option<Uuid>,
+    iban_saisi_id: Option<Uuid>,
+    lot_id: Option<Uuid>,
     statut: String,
     seuil_seconde_validation_centimes: i64,
     demande_le: DateTime<Utc>,
@@ -189,7 +191,7 @@ struct LigneRemb {
     remise_possible_le: Option<DateTime<Utc>>,
 }
 
-const SELECT_REMB: &str = "SELECT id, numero, credit_id, foyer_id, montant_centimes, mode, mandat_id, statut, seuil_seconde_validation_centimes,
+const SELECT_REMB: &str = "SELECT id, numero, credit_id, foyer_id, montant_centimes, mode, mandat_id, iban_saisi_id, lot_id, statut, seuil_seconde_validation_centimes,
         demande_le, valide_1_le, valide_2_le, remis_le, reference_remise, execute_le, execute_mention, motif_annulation,
         second_regard_motif, remise_possible_le
    FROM ent_pay_remboursement";
@@ -216,7 +218,7 @@ async fn iban_masque(
 
 /// Un remboursement vers l'IBAN d'un mandat ne se valide ni ne se remet si ce mandat n'est plus utilisable (révoqué,
 /// suspendu, caduc ou remplacé depuis la demande) : l'IBAN du valideur doit être celui qui a été vérifié.
-async fn exiger_mandat_utilisable(
+pub(crate) async fn exiger_mandat_utilisable(
     conn: &mut PgConnection,
     etab: Uuid,
     id: Uuid,
@@ -239,6 +241,20 @@ async fn exiger_mandat_utilisable(
         if !ok {
             return Err(conflit("le mandat de ce remboursement n'est plus utilisable : refaire la demande avec un IBAN vérifié"));
         }
+    }
+    Ok(())
+}
+
+/// Un remboursement placé dans un lot de virements ne se remet ni ne s'annule seul : le lot décide (P7b).
+pub(crate) async fn exiger_hors_lot(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(), EntDbError> {
+    let (en_lot,): (bool,) = sqlx::query_as("SELECT lot_id IS NOT NULL FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+    if en_lot {
+        return Err(conflit("ce remboursement est dans un lot de virements : agir sur le lot"));
     }
     Ok(())
 }
@@ -317,7 +333,7 @@ async fn mandat_du_beneficiaire(
 
 /// Fige (première validation) ou revérifie (seconde validation, remise) la version et l'empreinte de l'IBAN du mandat d'un
 /// remboursement par virement : un IBAN changé depuis la validation bloque l'opération.
-async fn figer_ou_verifier_mandat(
+pub(crate) async fn figer_ou_verifier_mandat(
     conn: &mut PgConnection,
     etab: Uuid,
     id: Uuid,
@@ -449,9 +465,25 @@ async fn dto_remb(
     etab: Uuid,
     l: LigneRemb,
 ) -> Result<RemboursementDto, EntDbError> {
-    let (iban, titulaire) = match l.mandat_id {
-        Some(m) => (iban_masque(conn, etab, m).await?, titulaire_mandat(conn, etab, m).await?),
-        None => (None, None),
+    let (iban, titulaire) = match (l.mandat_id, l.iban_saisi_id) {
+        (Some(m), _) => (iban_masque(conn, etab, m).await?, titulaire_mandat(conn, etab, m).await?),
+        (None, Some(i)) => {
+            let r: Option<(String, String)> = sqlx::query_as("SELECT iban_masque, titulaire FROM ent_pay_iban_saisi WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(i)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(db)?;
+            match r {
+                Some((m, t)) => {
+                    let champs = crate::champs_chiffres::ChampsSensibles::depuis_env();
+                    let t = champs.ouvrir(crate::paiements_virements::T_IBAN, "titulaire", i, &t)?;
+                    (Some(m), Some(t))
+                }
+                None => (None, None),
+            }
+        }
+        (None, None) => (None, None),
     };
     // Avant la première validation, la raison se calcule ; ensuite elle est celle retenue ce jour-là.
     let regard = if l.statut == "a_valider" {
@@ -468,6 +500,7 @@ async fn dto_remb(
         mode: l.mode,
         statut: l.statut,
         iban_masque: iban,
+        en_lot: l.lot_id.is_some(),
         titulaire_mandat: titulaire,
         seconde_validation_requise: regard.is_some()
             || seconde_validation_requise(l.montant_centimes, l.seuil_seconde_validation_centimes),
@@ -554,7 +587,7 @@ async fn foyer_existe(conn: &mut PgConnection, etab: Uuid, foyer: Uuid) -> Resul
     r.map(|_| ()).ok_or_else(introuvable)
 }
 
-fn est_famille(role: &str) -> bool {
+pub(crate) fn est_famille(role: &str) -> bool {
     matches!(
         ent_auth::Role::parse(role),
         Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)
@@ -1227,7 +1260,7 @@ impl PgEnt {
         if !foyers.contains(&foyer) {
             return Err(introuvable());
         }
-        let id = demander_tx(&mut tx, etab, actor, role, credit, foyer, true, b).await?;
+        let id = demander_tx(&mut tx, etab, actor, role, credit, foyer, true, b, None).await?;
         let r: LigneRemb = sqlx::query_as(&format!(
             "{SELECT_REMB} WHERE etablissement_id = $1 AND id = $2"
         ))
@@ -1267,7 +1300,7 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        let id = demander_tx(&mut tx, etab, actor, role, credit, foyer, false, b).await?;
+        let id = demander_tx(&mut tx, etab, actor, role, credit, foyer, false, b, None).await?;
         let d = charger_remb(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -1326,6 +1359,7 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         exiger_mandat_utilisable(&mut tx, etab, id).await?;
+        crate::paiements_virements::exiger_payeur_iban_actuel(&mut tx, etab, id).await?;
         let regard = raison_seconde_validation(&mut tx, etab, id).await?;
         let Some(suite) = statut_apres_validation(regard.is_some(), &statut) else {
             return Err(conflit("ce remboursement n'attend plus de validation"));
@@ -1449,7 +1483,9 @@ impl PgEnt {
         if trop_tot {
             return Err(conflit("IBAN enregistré depuis moins de 30 jours : la remise attend 48 heures après la première validation, le temps que le payeur puisse réagir"));
         }
+        exiger_hors_lot(&mut tx, etab, id).await?;
         exiger_mandat_utilisable(&mut tx, etab, id).await?;
+        crate::paiements_virements::exiger_payeur_iban_actuel(&mut tx, etab, id).await?;
         figer_ou_verifier_mandat(&mut tx, etab, id, false).await?;
         sqlx::query("UPDATE ent_pay_remboursement SET statut = 'remis', remis_par = $3, remis_le = now(), reference_remise = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -1606,6 +1642,7 @@ async fn annuler_remboursement_tx(
             "un remboursement remis ou exécuté ne s'annule plus : c'est un retour bancaire",
         ));
     }
+    exiger_hors_lot(conn, etab, id).await?;
     sqlx::query("UPDATE ent_pay_remboursement SET statut = 'annule', annule_par = $3, annule_le = now(), motif_annulation = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
@@ -1914,7 +1951,7 @@ async fn sorties_en_defaut(
     .map_err(db)
 }
 
-async fn charger_remb(
+pub(crate) async fn charger_remb(
     conn: &mut PgConnection,
     etab: Uuid,
     id: Uuid,
@@ -2012,7 +2049,7 @@ pub(crate) async fn credit_prelevement_en_trop(
 }
 
 /// Création d'une demande (payeur ou comptabilité) : le montant est **réservé** tout de suite par un mouvement.
-async fn demander_tx(
+pub(crate) async fn demander_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     actor: Uuid,
@@ -2021,6 +2058,7 @@ async fn demander_tx(
     foyer: Uuid,
     famille: bool,
     b: &DemanderRemboursementBody,
+    iban_saisi: Option<Uuid>,
 ) -> Result<Uuid, EntDbError> {
     if !matches!(b.mode.as_str(), "virement" | "cheque") {
         return Err(invalide("mode inconnu : virement ou chèque"));
@@ -2036,7 +2074,25 @@ async fn demander_tx(
     if montant <= 0 || montant > reste {
         return Err(invalide("montant invalide : au plus le reste du crédit"));
     }
-    let mandat = if b.mode == "virement" {
+    if iban_saisi.is_some() && b.mode != "virement" {
+        return Err(invalide("un IBAN ne sert qu'à un virement"));
+    }
+    if let Some(i) = iban_saisi {
+        let (ok,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_pay_iban_saisi WHERE etablissement_id = $1 AND id = $2 AND foyer_id = $3 AND preuve_id IS NOT NULL AND payeur_user_id = $4)",
+        )
+        .bind(etab)
+        .bind(i)
+        .bind(foyer)
+        .bind(actor)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+        if !ok {
+            return Err(conflit("cet IBAN n'est pas un compte signé par vous pour ce foyer"));
+        }
+    }
+    let mandat = if b.mode == "virement" && iban_saisi.is_none() {
         let famille = famille.then_some(actor);
         Some(
             mandat_du_beneficiaire(conn, etab, foyer, credit, famille)
@@ -2051,8 +2107,8 @@ async fn demander_tx(
     let numero = prochain_numero(conn, etab, "pay_remboursement").await?;
     sqlx::query(
         "INSERT INTO ent_pay_remboursement (id, etablissement_id, numero, credit_id, foyer_id, montant_centimes, mode, mandat_id,
-                seuil_seconde_validation_centimes, demande_par)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                seuil_seconde_validation_centimes, demande_par, iban_saisi_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(id)
     .bind(etab)
@@ -2064,6 +2120,7 @@ async fn demander_tx(
     .bind(mandat)
     .bind(seuil)
     .bind(actor)
+    .bind(iban_saisi)
     .execute(&mut *conn)
     .await
     .map_err(db)?;

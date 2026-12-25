@@ -137,6 +137,7 @@ pub mod paiements_recouvrement;
 pub mod paiements_reglement;
 pub mod paiements_rtransactions;
 pub mod paiements_surendettement;
+pub mod paiements_virements;
 pub mod palette;
 pub mod partenariats;
 pub mod periscolaire;

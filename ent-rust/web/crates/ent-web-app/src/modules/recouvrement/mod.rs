@@ -5,6 +5,8 @@
 
 mod modele;
 
+pub use modele::euros;
+
 use ent_types::paiements_recouvrement::{
     CreditDto, CreditFamilleDto, RemboursementDto, SituationDto,
 };
@@ -47,6 +49,7 @@ pub fn SectionCreditsFamille() -> impl IntoView {
     view! {
         <section class="pile" aria-labelledby="credits-famille">
             <h2 id="credits-famille" class="vs-section-titre">"Mes crédits"</h2>
+            <p><a href="/web/mes-ibans">"Gérer mes comptes de remboursement (IBAN signé)"</a></p>
             <RetourEcriture ecriture=ecriture/>
             {move || match liste.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement de vos crédits…"/> }.into_any(),
@@ -154,6 +157,7 @@ pub fn PageRecouvrement() -> impl IntoView {
         <EnTetePage titre="Recouvrement et remboursements"
             sous_titre="Situations des foyers, prescription, crédits à restituer : rien ne part sans votre décision".to_string()/>
         <p><a href="/web/prelevements">"Retour aux prélèvements"</a></p>
+        <p><a href="/web/lots-remboursement">"Lots de virements de remboursement"</a></p>
         <RetourEcriture ecriture=ecriture/>
         {move || match situations.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
