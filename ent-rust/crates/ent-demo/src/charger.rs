@@ -2825,8 +2825,6 @@ pub async fn charger_achats_fournisseurs(
         .await
         .map_err(etape("connexion direction"))?;
     let now = chrono::Utc::now();
-    // Les IBAN du jeu sont validés depuis longtemps : la carence (R-CG26) est passée et les factures sont payables.
-    let iban_le = now - chrono::Duration::days(45);
 
     // Compte émetteur des virements (IBAN fictif de forme valide).
     if let Err(e) = ent
