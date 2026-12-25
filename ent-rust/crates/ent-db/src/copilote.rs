@@ -153,6 +153,8 @@ pub enum Perimetre {
     Classe(String),
     Niveau(Niveau),
     Cycle(Cycle),
+    /// « mes classes », « ma classe » : les élèves de la portée de la personne, si elle est limitée.
+    MesClasses,
 }
 
 /// Regroupement demandé : « par niveau », « par classe ».
@@ -209,6 +211,14 @@ pub enum Intention {
     Sante,
     /// Demande de courrier ou de message aux familles : renvoi vers l'écran de préparation, sans lecture.
     CourrierFamilles,
+    /// Élèves absents un jour donné (aujourd'hui, ou la veille).
+    Absents { perimetre: Perimetre, hier: bool },
+    /// Liste nominative des élèves d'une classe.
+    ListeEleves { perimetre: Perimetre },
+    /// Équipe pédagogique d'une classe.
+    Professeurs { perimetre: Perimetre },
+    /// Adresse ou téléphone d'une personne : renvoi vers la fiche, sans lecture.
+    Coordonnees,
     /// Liste des questions supportées.
     Capacites,
     /// Question non reconnue → aide.
@@ -265,6 +275,8 @@ pub const CAPACITES: &[&str] = &[
     "Quelle est la moyenne des 3e ? du collège ? par niveau ?",
     "Quels élèves de 4e sont en difficulté ? Quels élèves de 3e ont une moyenne inférieure à 8 ?",
     "Factures impayées ? (reste dû) Impayés des familles de 6e ?",
+    "Qui est absent aujourd'hui ? Qui était absent hier en 4B ?",
+    "Liste des élèves de la 4B ? Qui sont les professeurs de la 4B ?",
     "Combien d'élèves sans compte ?",
     "Alertes CPE ouvertes ?",
     "Quels appels manquent aujourd'hui ?",
@@ -321,6 +333,46 @@ pub fn analyser(question: &str) -> Intention {
         return if autre_jour || autre_semaine || demain { Intention::Inconnu } else { Intention::AppelsManquants };
     }
 
+    if mots.iter().any(|m| matches!(*m, "adresse" | "telephone")) && !contient_un(&q, &["absen", "facture", "impaye", "salle"]) {
+        return Intention::Coordonnees;
+    }
+
+    // Absents d'un jour : aucun autre mot que ceux-ci, sinon la question dit autre chose (« depuis », « justifiés »…).
+    let absent = mots.iter().any(|m| matches!(*m, "absent" | "absents" | "absente" | "absentes"));
+    let un_jour = mots.iter().any(|m| matches!(*m, "aujourd" | "hier")) || mots.windows(2).any(|m| m[0] == "qui" && matches!(m[1], "est" | "sont"));
+    if absent
+        && un_jour
+        && seulement(&mots, &[
+            "qui", "est", "sont", "etait", "etaient", "les", "des", "la", "le", "absent", "absents", "absente", "absentes", "aujourd",
+            "hui", "hier", "combien", "de", "en", "a", "il", "y", "eleve", "eleves", "liste", "quel", "quels", "classe", "mes", "ma", "classes",
+        ])
+    {
+        return Intention::Absents { perimetre, hier: mots.contains(&"hier") };
+    }
+
+    if mots.iter().any(|m| matches!(*m, "professeur" | "professeurs" | "prof" | "profs" | "enseignant" | "enseignants"))
+        && matches!(perimetre, Perimetre::Classe(_))
+        && seulement(&mots, &[
+            "qui", "sont", "est", "les", "le", "la", "des", "de", "en", "classe", "quel", "quels", "liste", "professeur", "professeurs",
+            "prof", "profs", "enseignant", "enseignants", "equipe", "pedagogique",
+        ])
+    {
+        return Intention::Professeurs { perimetre };
+    }
+
+    let demande_liste = mots.contains(&"liste")
+        || mots.windows(3).any(|m| m[0] == "qui" && m[1] == "est" && matches!(m[2], "dans" | "en"))
+        || mots.windows(4).any(|m| m == ["quels", "sont", "les", "eleves"]);
+    if demande_liste
+        && perimetre != Perimetre::Etablissement
+        && seulement(&mots, &[
+            "qui", "sont", "est", "dans", "en", "les", "le", "la", "des", "de", "classe", "classes", "mes", "ma", "quels", "liste", "eleve",
+            "eleves", "donne", "moi", "montre", "affiche", "voir",
+        ])
+    {
+        return Intention::ListeEleves { perimetre };
+    }
+
     if contient_un(&q, &["salle", "salles"]) && contient_un(&q, &["libre", "disponible", "dispo"]) {
         return if autre_jour { Intention::Inconnu } else { Intention::SallesLibres { demain, heure: extraire_heure(&q), places: extraire_places(&q) } };
     }
@@ -353,7 +405,7 @@ pub fn analyser(question: &str) -> Intention {
     {
         // Le reste dû est celui d'aujourd'hui : « les impayés du mois » ne sont pas compris.
         let periode = mots.iter().any(|m| matches!(*m, "semaine" | "semaines" | "mois" | "trimestre" | "semestre"));
-        return if question_comprise(&q, &perimetre) && !comparaison(&q) && !periode && !nombre_ignore(&mots, Nombres::Aucun) {
+        return if question_comprise(&q, &perimetre) && perimetre != Perimetre::MesClasses && !comparaison(&q) && !periode && !nombre_ignore(&mots, Nombres::Aucun) {
             Intention::Impayes { perimetre }
         } else {
             Intention::Inconnu
@@ -516,7 +568,19 @@ pub fn extraire_perimetre(q_normalisee: &str) -> Perimetre {
             _ => {}
         }
     }
-    Perimetre::Etablissement
+    let possessif = toks.windows(2).any(|m| matches!(m[0], "mes" | "ma") && matches!(m[1], "classes" | "classe" | "eleves"));
+    if possessif { Perimetre::MesClasses } else { Perimetre::Etablissement }
+}
+
+/// Vrai si la question ne contient que ces mots, des codes de classe ou de niveau, des politesses et des élisions.
+fn seulement(mots: &[&str], compris: &[&str]) -> bool {
+    mots.iter().all(|m| {
+        m.len() == 1
+            || compris.contains(m)
+            || matches!(*m, "bonjour" | "merci" | "stp" | "svp")
+            || classe_du_mot(m).is_some()
+            || Niveau::depuis_mot(m).is_some()
+    })
 }
 
 /// Code de classe contenu dans un mot : un chiffre suivi de une ou deux lettres (`4B`, `6A`, `3C`).
@@ -671,7 +735,12 @@ fn question_comprise(q_normalisee: &str, perimetre: &Perimetre) -> bool {
         && !niveau_perdu
         && !restriction_perdue(&mots, perimetre)
         // Un chiffre : code de classe, niveau, seuil ou durée. Une lettre seule : élision (« d », « l ») ou « a ».
-        && mots.iter().all(|m| m.len() == 1 || m.chars().any(|c| c.is_ascii_digit()) || MOTS.contains(m))
+        && mots.iter().all(|m| {
+            m.len() == 1
+                || m.chars().any(|c| c.is_ascii_digit())
+                || MOTS.contains(m)
+                || (*perimetre == Perimetre::MesClasses && matches!(*m, "mes" | "ma"))
+        })
 }
 
 /// Vrai si la question cite, avec des mots connus, une restriction que la réponse ne suivrait pas.
@@ -908,7 +977,7 @@ mod tests {
         // Questions de l'essai à l'écran qui recevaient une réponse à côté.
         for q in [
             "effectif de la seconde A", "Absences de Lucas", "Retards de Martin en 4e", "Factures impayées de la famille Boyer ?",
-            "impayés des internes", "Qui est absent aujourd'hui ?", "Combien d'élèves absents aujourd'hui ?",
+            "impayés des internes",
             "Quels élèves de 3e sont en difficulté en maths ?", "emploi du temps de M. Chevalier",
             "Combien d'élèves sans compte en 3e ?", "alertes CPE de la 4B",
         ] {
@@ -1129,6 +1198,26 @@ mod tests {
         assert!(matches!(analyser("Quels élèves de 3e ont une moyenne sous 8 ?"), Intention::ElevesEnDifficulte { seuil: Some(8), .. }));
         assert!(matches!(analyser("Absences pas justifiées des 3e depuis 7 jours"), Intention::AbsencesNonJustifiees { jours: 7, .. }));
         assert!(matches!(analyser("Qui a au moins 3 retards depuis 15 jours ?"), Intention::Retards { jours: 15, plus_de: Some(2), .. }));
+    }
+
+
+    #[test]
+    fn les_questions_du_quotidien_sont_reconnues() {
+        // Autrefois non comprises ; la liste du jour existe désormais (jamais la fenêtre de 30 jours à sa place).
+        for q in ["Qui est absent aujourd'hui ?", "Combien d'élèves absents aujourd'hui ?"] {
+            assert_eq!(analyser(q), Intention::Absents { perimetre: Perimetre::Etablissement, hier: false }, "{q}");
+        }
+        let c4b = || Perimetre::Classe("4B".into());
+        assert_eq!(analyser("Qui est absent aujourd'hui ?"), Intention::Absents { perimetre: Perimetre::Etablissement, hier: false });
+        assert_eq!(analyser("Combien d'absents hier en 4B ?"), Intention::Absents { perimetre: c4b(), hier: true });
+        assert_eq!(analyser("Liste des élèves de la 4B"), Intention::ListeEleves { perimetre: c4b() });
+        assert_eq!(analyser("Qui est dans la classe 4B ?"), Intention::ListeEleves { perimetre: c4b() });
+        assert_eq!(analyser("Qui sont les professeurs de la 4B ?"), Intention::Professeurs { perimetre: c4b() });
+        assert_eq!(analyser("Numéro de téléphone des parents de Tom"), Intention::Coordonnees);
+        assert!(matches!(analyser("absences de mes classes"), Intention::AbsencesNonJustifiees { perimetre: Perimetre::MesClasses, .. }));
+        for q in ["Liste des élèves internes de la 4B", "Liste des élèves absents depuis lundi", "Qui est le professeur de maths de la 4B ?", "Impayés de mes classes"] {
+            assert_eq!(analyser(q), Intention::Inconnu, "{q}");
+        }
     }
 
 }

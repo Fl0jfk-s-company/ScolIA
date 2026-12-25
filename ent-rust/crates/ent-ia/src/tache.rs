@@ -176,6 +176,8 @@ pub const TACHES: &[Tache] = &[
             "copilote.salles_libres.lire",
             "copilote.menu.lire",
             "copilote.programme_semaine.lire",
+            "copilote.classe.lister",
+            "copilote.equipe.lire",
         ],
         classe: ClasseTraitement::Local,
         avec_modele: false,
