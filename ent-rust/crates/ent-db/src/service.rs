@@ -4635,6 +4635,10 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .get(cmd.etablissement_id, cmd.eleve_id)
             .await?
             .ok_or(DomainError::NotFound)?;
+        {
+            let mut tx = self.ouvrir_tx_eleve(cmd.etablissement_id, cmd.eleve_id).await?;
+            Self::refuser_apres_depart(&mut tx, cmd.etablissement_id, cmd.eleve_id, cmd.date_effet).await?;
+        }
         if cmd.kind == AttributKind::Regime {
             let mut tx = TenantTx::begin(&self.pool, cmd.etablissement_id).await?;
             crate::bascule_regime::abandonner_apres_tx(
@@ -4734,6 +4738,12 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .get(cmd.etablissement_id, cmd.eleve_id)
             .await?
             .ok_or(DomainError::NotFound)?;
+        // Un élève déjà sorti garde sa date et son motif : ils ne se réécrivent pas par une seconde sortie.
+        if current.status == EleveStatus::Sorti {
+            return Err(EntDbError::ConflitDossier(
+                "cet élève est déjà sorti : la date et le motif de son départ sont conservés",
+            ));
+        }
         let planned = plan_sortir(&current, cmd.clone(), today_utc())?;
         let etab = planned.eleve.etablissement_id;
         let eleve_id = planned.eleve.id;
@@ -7566,9 +7576,26 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         etablissement_id: Uuid,
         jour: NaiveDate,
     ) -> Result<Vec<EdtCreneau>, EntDbError> {
+        // Vacances, férié, pont, fermeture : aucun cours, donc aucun appel attendu ni compté comme manquant.
+        if self.jour_sans_cours(etablissement_id, jour).await? {
+            return Ok(Vec::new());
+        }
         let list = self.edt.list_pour_jour(etablissement_id, jour).await?;
         self.filtrer_creneaux_semaine_ab(etablissement_id, jour, list)
             .await
+    }
+
+    /// Jour fermé par une période de vacances ou un événement du calendrier. Les week-ends et les jours hors
+    /// année ne sont pas jugés ici : la grille de l'emploi du temps s'en charge.
+    async fn jour_sans_cours(&self, etab: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
+        use crate::structure_calendrier::{calendrier, Cible};
+        if jour_est_ferme(&self.vacances.list_couvrant(etab, jour).await?, jour) {
+            return Ok(true);
+        }
+        let mut tx = crate::TenantTx::begin(self.pool(), etab).await?;
+        let cible = Cible { site_id: None, niveau_id: None, classe_id: None, groupe_id: None };
+        let j = calendrier::jour(&mut tx, etab, jour, &cible).await?;
+        Ok(!j.ouvre && !matches!(j.type_jour.as_str(), "non_travaille" | "hors_annee"))
     }
 
     /// EDT classe de l'élève au jour J — staff ou parent lié.
@@ -7615,7 +7642,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .get(etablissement_id, eleve_id)
             .await?
             .ok_or(DomainError::NotFound)?;
-        let classe = eleve.classe.ok_or(DomainError::NotFound)?;
+        // Sans classe (étudiant de prépa, élève pas encore affecté) : emploi du temps vide, pas une erreur.
+        let Some(classe) = eleve.classe else {
+            return Ok(Vec::new());
+        };
         let list = self
             .list_edt_creneaux_jour(etablissement_id, jour)
             .await?
@@ -9197,7 +9227,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
     ) -> Result<Vec<AbsenceMotif>, EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
-        if !parsed.is_staff() && parsed != Role::Parent {
+        // Libellés seuls ; l'élève majeur en a besoin pour prévenir (la déclaration, elle, vérifie la majorité).
+        if !parsed.is_staff() && !matches!(parsed, Role::Parent | Role::Eleve) {
             return Err(EntDbError::Forbidden);
         }
         self.list_motifs_absence(etablissement_id).await
@@ -10278,6 +10309,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .ok_or(DomainError::NotFound)?;
         let actor = cmd.actor_user_id.clone();
         let grille = plan_poser_grille_repas(cmd)?;
+        {
+            let mut tx = self.ouvrir_tx_eleve(grille.etablissement_id, grille.eleve_id).await?;
+            Self::refuser_apres_depart(&mut tx, grille.etablissement_id, grille.eleve_id, grille.date_debut).await?;
+        }
         // R0 (RR-06) : la grille précédente du même service est close la veille ; jamais de chevauchement.
         let grille = self.repas.poser_grille_sans_chevauchement(&grille).await?;
         self.events
@@ -20195,7 +20230,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             | copilote::Intention::Retards { .. }
             | copilote::Intention::Moyennes { .. }
             | copilote::Intention::ElevesEnDifficulte { .. }
-            | copilote::Intention::Impayes { .. }) => {
+            | copilote::Intention::Impayes { .. }
+            | copilote::Intention::AppelsManquants
+            | copilote::Intention::EmploiDuTemps { .. }
+            | copilote::Intention::SallesLibres { .. }
+            | copilote::Intention::MenuCantine { .. }
+            | copilote::Intention::ProgrammeSemaine { .. }) => {
                 let (reponse, v) = self
                     .copilote_agreger(etablissement_id, actor_user_id, role, question, jour, i)
                     .await?;
@@ -20217,7 +20257,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     ReponseCopilote::new(
                         "sans_compte",
                         question,
-                        format!("{n} élève(s) actif(s) sans compte ENT."),
+                        // La liste des élèves sans compte s'arrête à 100 : ne pas l'annoncer comme un total.
+                        format!("{}{n} élève(s) actif(s) sans compte ENT.", if n >= 100 { "Au moins " } else { "" }),
                         json!({ "sans_compte": n }),
                     )
                 }

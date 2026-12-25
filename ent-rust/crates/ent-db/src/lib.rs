@@ -386,6 +386,7 @@ pub fn question_besoins_particuliers(texte: &str) -> bool {
 }
 mod copilote_agregats;
 mod copilote_garde;
+mod copilote_quotidien;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::edt_repo;
 #[allow(unused_imports)]
@@ -652,6 +653,7 @@ mod conseils_b1;
 mod conseils_b2;
 mod paie_rh1;
 mod paie_rh1b;
+mod paie_rh1c;
 /// Socle 51, lot PBA5 : boursiers, dispenses, justificatifs et liste CROUS signée.
 pub mod postbac_pba5;
 /// Socle 51, lots PBA0 et PBA1 : statut d'apprenant daté (périodes, journal, projection, reprise).
@@ -858,6 +860,9 @@ mod personnels_fiche;
 pub mod personnels_import;
 // Remplacements de surveillants.
 pub mod remplacements_surveillants;
+/// Annuaire téléphonique « Qui appeler ? » (numéros professionnels).
+pub mod annuaire_telephones;
+pub mod personnels_suivi;
 pub mod personnels_delegations;
 pub mod paiements_caisse;
 pub mod paiements_enveloppe;
@@ -1795,6 +1800,8 @@ mod tests_paie_rh0;
 mod tests_paie_rh1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh1b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh1c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_pilotage_pi1;
 #[cfg(all(test, feature = "labo"))]

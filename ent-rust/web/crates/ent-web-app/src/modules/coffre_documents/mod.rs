@@ -106,7 +106,7 @@ fn Coffre(famille: bool) -> impl IntoView {
                 <Selection id="cf-famille" libelle="Type de document" valeur=fam options=options_familles("Tous les types")/>
                 <ChampTexte id="cf-annee" libelle="Année" valeur=annee inputmode="numeric" placeholder="2026"
                     erreur=Signal::derive(move || analyser_annee(&annee.get()).err())/>
-                <Case id="cf-pour-moi" libelle="Seulement mes documents personnels (qui ne concernent aucun enfant)" coche=pour_moi/>
+                {famille.then(|| view! { <Case id="cf-pour-moi" libelle="Seulement mes documents personnels (qui ne concernent aucun enfant)" coche=pour_moi/> })}
                 {move || erreur_filtre.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
                 <div class="ra-actions">
                     <Bouton soumettre=true>"Filtrer"</Bouton>

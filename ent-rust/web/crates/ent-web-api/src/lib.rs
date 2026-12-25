@@ -169,6 +169,7 @@ pub use orientation_suivi::{ActionSuiviOri, ReorientationOri, SuiviOri};
 pub use personnels_invitation::SaisieAcceptation;
 mod absences_boursiers;
 mod alertes_suivi;
+mod annuaire_tel;
 mod appel_hors_ligne;
 mod automatismes;
 mod dispenses_presence;
@@ -187,6 +188,7 @@ pub mod internat_temps;
 mod internat_vie;
 mod internat_vigilances;
 mod mot_classe;
+mod paie_contrats;
 mod paie_rh;
 mod paie_rh12;
 mod paie_rh12c;
@@ -204,8 +206,10 @@ mod personnels_moi;
 mod personnels_repartition;
 mod personnels_revue;
 mod personnels_services;
+mod personnels_suivi;
 mod personnels_types_mission;
 pub mod pilotage;
+mod planning_service;
 mod portail;
 mod publications;
 mod referentiel;
@@ -258,9 +262,10 @@ pub use communication::{
 };
 pub use communication_suivi::{FilNonTraite, LienAVerifier, NotificationRecue, ReglagePlageCalme};
 pub use courriers::{
-    ApercuCourrier, ApercuSerie, CasSerie, ChampCourrier, CibleCourrier, CourrierPrepare,
-    DemandeCourrier, DepotSerie, DestinataireCourrier, EcarteSerie, FichierSerie, LigneSerie,
-    LotSerie, ModeleCourrier, ProduitSerie, ReglageCourrier, SelectionSerie, TableCourrier,
+    ApercuCourrier, ApercuSerie, CasSerie, CertificatEmis, ChampCourrier, CibleCourrier,
+    CourrierPrepare, DemandeCourrier, DepotSerie, DestinataireCourrier, EcarteSerie, FichierSerie,
+    LigneSerie, LotSerie, ModeleCourrier, ProduitSerie, ReglageCourrier, SelectionSerie,
+    TableCourrier,
 };
 pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,

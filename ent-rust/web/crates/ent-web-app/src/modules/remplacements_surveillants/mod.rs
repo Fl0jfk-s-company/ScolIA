@@ -40,6 +40,13 @@ pub fn PageRemplacementsSurveillants() -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| demandes.refetch()));
     let moteur = use_droits_moteur();
     // Même règle que le serveur, qui reste juge : ces rôles, ou le droit de valider les absences.
+    // La durée de conservation est à la main de la direction et de l'administration.
+    let regle = move || {
+        ctx.moi
+            .get()
+            .and_then(Result::ok)
+            .is_some_and(|m| matches!(m.role.as_str(), "admin" | "direction"))
+    };
     let gestion = move || {
         moteur.get().a("personnels.absences.valider")
             || ctx
@@ -57,6 +64,7 @@ pub fn PageRemplacementsSurveillants() -> impl IntoView {
         />
         <RetourEcriture ecriture=ecriture/>
         {move || gestion().then(|| view! { <NouvelleDemande ecriture=ecriture/> })}
+        {move || regle().then(|| view! { <Conservation/> })}
         {move || match demandes.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des demandes…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| demandes.refetch())/> }.into_any(),
@@ -150,6 +158,43 @@ fn NouvelleDemande(ecriture: Ecriture) -> impl IntoView {
             </fieldset>
             <Bouton en_cours=ecriture.en_cours on_click=envoyer>"Envoyer"</Bouton>
         </section>
+    }
+}
+
+/// Durée pendant laquelle les demandes sont gardées (réglée par la direction).
+#[component]
+fn Conservation() -> impl IntoView {
+    let lu = LocalResource::new(|| async { session::client().rsv_conservation().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| lu.refetch()));
+    view! {
+        <details class="classe-section">
+            <summary>"Conservation des demandes"</summary>
+            <RetourEcriture ecriture=ecriture/>
+            {move || lu.get().and_then(Result::ok).map(|r| view! {
+                <label class="ui-champ" for="rsv-garde">
+                    <span class="ui-champ__libelle">"Garder chaque demande après son année scolaire"</span>
+                    <select id="rsv-garde" class="ui-champ__controle" on:change=move |ev| {
+                        let Ok(n) = event_target_value(&ev).parse::<i16>() else { return };
+                        ecriture.lancer(async move {
+                            session::client().rsv_regler_conservation(&ConservationRsvDto { annees_apres: n }).await?;
+                            Ok("Durée enregistrée.".to_string())
+                        });
+                    }>
+                        {(0..=5i16).map(|n| view! {
+                            <option value=n.to_string() selected=n == r.annees_apres>{libelle_garde(n)}</option>
+                        }).collect_view()}
+                    </select>
+                </label>
+            })}
+        </details>
+    }
+}
+
+pub fn libelle_garde(n: i16) -> String {
+    match n {
+        0 => "Jusqu'à la fin de cette année scolaire".to_string(),
+        1 => "Jusqu'à la fin de l'année scolaire suivante".to_string(),
+        n => format!("Encore {n} années scolaires"),
     }
 }
 
