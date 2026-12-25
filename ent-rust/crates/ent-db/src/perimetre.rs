@@ -163,7 +163,14 @@ impl PgEnt {
         jour: NaiveDate,
     ) -> Result<Vec<Uuid>, EntDbError> {
         let rows: Vec<(Uuid,)> = sqlx::query_as(
-            "SELECT p.eleve_id FROM ent_public_cours_jour($1, $3, NULL, $2, NULL) p
+            // Rapidité (appel, notes) : les cours du professeur sont retenus une fois chacun, puis leur public ; passer le
+            // professeur à `ent_public_cours_jour` évaluait ses services pour chaque couple cours × élève.
+            "SELECT p.eleve_id
+               FROM (SELECT c.id FROM ent_cours c
+                      WHERE c.etablissement_id = $1
+                        AND NOT (c.source = 'reprise' AND c.a_verifier)
+                        AND ent_prof_sur_cours($1, c.id, $2, $3, false)) k
+              CROSS JOIN LATERAL ent_public_cours_jour($1, $3, k.id, NULL, NULL) p
              UNION
              SELECT e.id
                FROM ent_eleve e
@@ -171,13 +178,18 @@ impl PgEnt {
                  ON c.etablissement_id = e.etablissement_id AND c.classe = e.classe
               WHERE e.etablissement_id = $1
                 AND (e.date_sortie IS NULL OR e.date_sortie > $3)
+                -- Condition commune aux deux cas ci-dessous : seuls ses créneaux (titulaire ou remplaçant) sont joints.
+                AND (c.prof_user_id = $2 OR EXISTS (
+                          SELECT 1 FROM ent_edt_exception xr
+                           WHERE xr.etablissement_id = c.etablissement_id AND xr.creneau_id = c.id
+                             AND xr.remplacant_user_id = $2))
                 AND (c.groupe_id IS NULL OR EXISTS (
                           SELECT 1 FROM ent_affectation ga
                            WHERE ga.etablissement_id = e.etablissement_id
                              AND ga.groupe_id = c.groupe_id AND ga.eleve_id = e.id
                              AND ga.date_debut <= $3
                              AND (ga.date_fin IS NULL OR ga.date_fin >= $3)))
-                AND ((ent_repli_texte_actif(c.etablissement_id) AND NOT EXISTS (
+                AND (((SELECT ent_repli_texte_actif($1)) AND NOT EXISTS (
                           SELECT 1 FROM ent_affectation fa
                             JOIN ent_annee_scolaire fy
                               ON fy.id = fa.annee_id AND fy.etablissement_id = fa.etablissement_id
