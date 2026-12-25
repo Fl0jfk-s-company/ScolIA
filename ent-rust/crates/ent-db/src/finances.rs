@@ -5527,6 +5527,20 @@ pub(crate) async fn detail_tx(
     })
 }
 
+/// Adresse à imprimer : tous les payeurs du compte lisent la pièce, donc une adresse qu'ils n'ont pas tous n'y figure pas (elle
+/// apprendrait à l'un où vit l'autre).
+pub(crate) fn adresse_commune<'a>(
+    adresses: impl IntoIterator<Item = Option<&'a str>>,
+) -> Option<String> {
+    let mut l = adresses.into_iter().map(|a| {
+        a.map(|a| a.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|a| !a.is_empty())
+    });
+    let premiere = l.next()??;
+    l.all(|a| a.is_some_and(|a| a.to_lowercase() == premiere.to_lowercase()))
+        .then_some(premiere)
+}
+
 impl PgEnt {
     /// Mentions de la pièce imprimée. L'appelant a déjà vérifié le droit de lire la facture.
     pub async fn mentions_facture(
@@ -5575,6 +5589,7 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let adresse = adresse_commune(payeurs.iter().map(|p| p.1.as_deref()));
         let destinataire = match payeurs
             .iter()
             .map(|p| p.0.as_str())
@@ -5587,10 +5602,7 @@ impl PgEnt {
         Ok(domain_eleve::MentionsFacture {
             avoir: type_piece == "avoir",
             destinataire,
-            adresse: payeurs
-                .into_iter()
-                .find_map(|p| p.1)
-                .map(|a| a.split_whitespace().collect::<Vec<_>>().join(" ")),
+            adresse,
             echeances,
             avoirs_imputes_centimes: avoirs,
         })

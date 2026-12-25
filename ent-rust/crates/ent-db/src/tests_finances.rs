@@ -2551,3 +2551,20 @@ async fn retrait_refuse_une_fois_le_prelevement_cree() {
     let inconnu = ReportLotBody { foyer_id: Uuid::new_v4(), ..report };
     assert!(ent.reporter_du_lot_for_actor(etab, u, r, &inconnu).await.is_err(), "foyer d'ailleurs");
 }
+
+/// Parents séparés sur un même compte : la facture ne donne pas à l'un l'adresse de l'autre.
+#[test]
+fn la_facture_ne_porte_qu_une_adresse_commune() {
+    use crate::finances::adresse_commune;
+    let a = Some("1 rue A\n14000 Caen");
+    assert_eq!(adresse_commune([a]).as_deref(), Some("1 rue A 14000 Caen"));
+    assert_eq!(
+        adresse_commune([a, Some("1 RUE A  14000 Caen")]).as_deref(),
+        Some("1 rue A 14000 Caen")
+    );
+    assert_eq!(adresse_commune([a, Some("2 rue B")]), None);
+    // Adresse absente ou protégée chez l'un : rien n'est imprimé.
+    assert_eq!(adresse_commune([a, None]), None);
+    assert_eq!(adresse_commune([None, a]), None);
+    assert_eq!(adresse_commune([]), None);
+}
