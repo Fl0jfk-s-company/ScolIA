@@ -364,6 +364,7 @@ impl PgEnt {
         if !foyers.contains(&foyer) {
             return Err(introuvable());
         }
+        exiger_payeur_actuel(&mut tx, etab, actor, foyer).await?;
         let corps = DemanderRemboursementBody {
             mode: "virement".into(),
             montant_centimes: b.montant_centimes,
@@ -509,16 +510,31 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        drop(tx);
         if let Some((payeur, foyer)) = r {
-            if !self.foyer_ids_payeur(etab, payeur).await?.contains(&foyer) {
-                return Err(conflit(
-                    "l'IBAN a été signé par une personne qui n'est plus payeuse de ce foyer : demander un nouvel IBAN ou mandat au payeur actuel",
-                ));
-            }
+            exiger_payeur_actuel(&mut tx, etab, payeur, foyer).await?;
         }
         Ok(())
     }
+}
+
+/// Payeur **actuel** du foyer : un ancien payeur garde la lecture des factures qu'il devait (`ancien`), pas le droit de faire
+/// partir de l'argent.
+async fn exiger_payeur_actuel(conn: &mut PgConnection, etab: Uuid, user: Uuid, foyer: Uuid) -> Result<(), EntDbError> {
+    let (ok,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM ent_fin_payeur_compte WHERE etablissement_id = $1 AND user_id = $2 AND foyer_id = $3 AND NOT ancien)",
+    )
+    .bind(etab)
+    .bind(user)
+    .bind(foyer)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    if !ok {
+        return Err(conflit(
+            "l'IBAN a été signé par une personne qui n'est plus payeuse de ce foyer : demander un nouvel IBAN ou mandat au payeur actuel",
+        ));
+    }
+    Ok(())
 }
 
 /// Empreinte HMAC du compte de destination actuel (mandat ou IBAN saisi) : figée au lot, recomparée avant validation et fichier.

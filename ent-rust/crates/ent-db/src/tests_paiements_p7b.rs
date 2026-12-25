@@ -233,7 +233,7 @@ async fn iban_saisi_declare_et_signe_par_le_payeur_seul_jamais_celui_d_un_autre_
     ent.exiger_payeur_iban_actuel(etab, r.id)
         .await
         .expect("payeuse actuelle");
-    sqlx::query("DELETE FROM ent_fin_payeur_compte WHERE etablissement_id = $1 AND user_id = $2 AND foyer_id = $3")
+    sqlx::query("UPDATE ent_eleve_lien SET est_payeur = false WHERE etablissement_id = $1 AND user_id = $2 AND foyer_id = $3")
         .bind(etab)
         .bind(lea)
         .bind(f.foyer)
