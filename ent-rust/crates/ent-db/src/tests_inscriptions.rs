@@ -2517,6 +2517,32 @@ async fn relance_refusee_vers_un_responsable_au_lien_suspendu() {
         .await
         .unwrap();
     assert_eq!(ent.relancer_for_actor(etab, a, ar, d.id).await.unwrap(), 1);
+    // Interdit de remise, il garde son autorité parentale et répond encore ; interdit de communication, non.
+    let interdiction = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+         SELECT $1, $2, $3, id, ARRAY['remise'], 'decision_justice', 'Appeler la direction', ent_aujourdhui_etab($2) - 1, $5
+           FROM ent_personne WHERE etablissement_id = $2 AND user_id = $4",
+    )
+    .bind(interdiction)
+    .bind(etab)
+    .bind(c.eleve_lea_id)
+    .bind(parent)
+    .bind(a)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let ferme = || async {
+        let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool_verif(), etab).await.unwrap();
+        crate::inscriptions_accords::lien_ferme_tx(&mut tx, etab, Some(c.eleve_lea_id), &mail).await.unwrap()
+    };
+    assert!(!ferme().await, "interdiction de remise : la réponse reste ouverte");
+    sqlx::query("UPDATE ent_eleve_interdiction SET objet = ARRAY['communication'] WHERE id = $1")
+        .bind(interdiction)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(ferme().await, "interdiction de communication : la réponse est fermée");
 }
 
 /// A0-d — le second parent qui a déjà un compte confirme « Vous êtes déclaré responsable de X »
