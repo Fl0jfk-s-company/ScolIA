@@ -45,7 +45,11 @@ fn Photo(sortie: Uuid, photo: PhotoFilDto) -> impl IntoView {
 
 #[component]
 fn Publication(sortie: Uuid, p: PublicationFilDto) -> impl IntoView {
-    let titre = format!("{} · {}", intitule(&p), a_paris(p.publiee_le).format("%d/%m %H:%M"));
+    let titre = format!(
+        "{} · {}",
+        intitule(&p),
+        a_paris(p.publiee_le).format("%d/%m %H:%M")
+    );
     let masquees = p.photos_masquees.unwrap_or(0);
     view! {
         <p><strong>{titre}</strong>{(p.retiree == Some(true)).then_some(" · retirée")}</p>
