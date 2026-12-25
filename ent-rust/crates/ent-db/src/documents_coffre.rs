@@ -788,10 +788,6 @@ impl PgEnt {
         Ok(mad)
     }
 
-    /// Les destinataires **possibles** d'un document émis, pour l'écran de mise à disposition : les titulaires de
-    /// l'autorité parentale (lien actif et non suspendu au jour) et l'élève lui-même. Même contrôle d'accès que la mise à
-    /// disposition (`documents.emettre`, lecture du domaine sur le sujet) ; la liste est une aide, jamais un droit : la
-    /// mise à disposition relit les droits du destinataire et refuse ce qui ne convient pas (mineur, sensibilité, nature).
     /// Vrai si au moins une personne retrouve ce document dans son espace (un destinataire avec un compte).
     pub async fn document_dans_un_espace(
         &self,
@@ -812,6 +808,10 @@ impl PgEnt {
         Ok(oui)
     }
 
+    /// Les destinataires **possibles** d'un document émis, pour l'écran de mise à disposition : les titulaires de
+    /// l'autorité parentale (lien actif et non suspendu au jour) et l'élève lui-même. Même contrôle d'accès que la mise à
+    /// disposition (`documents.emettre`, lecture du domaine sur le sujet) ; la liste est une aide, jamais un droit : la
+    /// mise à disposition relit les droits du destinataire et refuse ce qui ne convient pas (mineur, sensibilité, nature).
     pub async fn destinataires_possibles_for_actor(
         &self,
         a: &Acteur<'_>,
