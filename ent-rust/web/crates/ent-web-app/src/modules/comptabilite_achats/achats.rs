@@ -354,7 +354,7 @@ fn ActionDemande(
     ecriture: Ecriture,
 ) -> impl IntoView {
     let libelle = libelle_action_demande(action);
-    let message = format!("Demande : {}.", libelle.to_lowercase());
+    let message = confirmation_action_demande(action).to_string();
     if motif_requis(action, depassement) {
         view! {
             <ActionMotif id=format!("ac-{action}-{id}") libelle_bouton=libelle libelle_motif="Motif" ecriture=ecriture
@@ -420,6 +420,10 @@ fn NouvelleCommande(
 ) -> impl IntoView {
     let cochees = RwSignal::new(Vec::<Uuid>::new());
     let erreur = RwSignal::new(None::<String>);
+    let fournisseur = RwSignal::new(String::new());
+    let fournisseurs = LocalResource::new(|| async {
+        session::client().cg_fournisseurs(Some("actif"), None).await
+    });
     view! {
         <section aria-labelledby="ac-cmd-nouvelle">
             <h2 id="ac-cmd-nouvelle" class="vs-section-titre">"Passer commande"</h2>
@@ -448,6 +452,14 @@ fn NouvelleCommande(
                     </ul>
                 }.into_any() }
             }}
+            {move || {
+                let mut options = vec![(String::new(), "— celui de la demande —".to_string())];
+                if let Some(Ok(f)) = fournisseurs.get() {
+                    options.extend(f.into_iter().map(|f| (f.id.to_string(), f.raison_sociale)));
+                }
+                view! { <Selection id="ac-cmd-fournisseur" libelle="Fournisseur" valeur=fournisseur options=options
+                    aide="À choisir quand aucune demande ne désigne de fournisseur."/> }
+            }}
             {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
             <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                 let ids = cochees.get_untracked();
@@ -456,9 +468,10 @@ fn NouvelleCommande(
                     return;
                 }
                 erreur.set(None);
+                let fournisseur_id = Uuid::parse_str(fournisseur.get_untracked().trim()).ok();
                 ecriture.lancer(async move {
                     let c = session::client()
-                        .cg_creer_commande(&CreerCommandeBody { demande_ids: ids, ..Default::default() })
+                        .cg_creer_commande(&CreerCommandeBody { demande_ids: ids, fournisseur_id, ..Default::default() })
                         .await?;
                     Ok(format!("Commande {} créée.", c.commande.numero))
                 })

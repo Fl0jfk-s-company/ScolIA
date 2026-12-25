@@ -2387,6 +2387,8 @@ pub async fn charger_achats_fournisseurs(
     let compta = ent.login(c.0, c.1, etab).await.map_err(etape("connexion comptable"))?;
     let dir = ent.login(d.0, d.1, etab).await.map_err(etape("connexion direction"))?;
     let now = chrono::Utc::now();
+    // Les IBAN du jeu sont validés depuis longtemps : la carence (R-CG26) est passée et les factures sont payables.
+    let iban_le = now - chrono::Duration::days(45);
 
     // Compte émetteur des virements (IBAN fictif de forme valide).
     if let Err(e) = ent
@@ -2405,6 +2407,11 @@ pub async fn charger_achats_fournisseurs(
         .await
     {
         refus_vus.push(format!("compte émetteur : {e}"));
+    }
+
+    // Catalogue d'achat livré : sans lui, aucune demande d'achat ne peut être saisie.
+    if let Err(e) = ent.cg_initialiser_categories_achat_a(etab, admin, "admin", now).await {
+        refus_vus.push(format!("catégories d'achat : {e}"));
     }
 
     // Fournisseurs du jeu (nom -> id) et leur IBAN.
@@ -2442,7 +2449,7 @@ pub async fn charger_achats_fournisseurs(
                     telephone: Some(tel.clone()),
                     principal: true,
                 },
-                now - chrono::Duration::days(2),
+                now - chrono::Duration::days(47),
             )
             .await
         {
@@ -2461,7 +2468,7 @@ pub async fn charger_achats_fournisseurs(
                     titulaire: fnom[i].to_string(),
                     rib_reference: Some(format!("RIB-DEMO-{:02}", i + 1)),
                 },
-                now,
+                iban_le,
             )
             .await;
         let banque = match prop {
@@ -2485,14 +2492,14 @@ pub async fn charger_achats_fournisseurs(
                     numero: tel.clone(),
                     note: "Contre-appel au numéro connu du fournisseur (démo)".into(),
                 },
-                now,
+                iban_le,
             )
             .await;
         if let Err(e) = contre {
             refus_vus.push(format!("contre-appel {} : {e}", fnom[i]));
             continue;
         }
-        if let Err(e) = ent.cg_valider_iban_a(etab, compta.user_id, &compta.role, banque, now).await {
+        if let Err(e) = ent.cg_valider_iban_a(etab, compta.user_id, &compta.role, banque, iban_le).await {
             refus_vus.push(format!("validation de l'IBAN {} : {e}", fnom[i]));
         }
     }
@@ -3076,14 +3083,18 @@ pub async fn charger_facturation_familles(
             for e in prep.ecartes.iter().take(4) {
                 rap.refus.push(format!("prélèvement écarté ({}) : {}", e.foyer, e.motif));
             }
-            ent.exporter_prelevements_for_actor(
-                etab,
-                admin,
-                role,
-                &ExportPrelevementsBody { date_execution: execution, format: Some("csv".into()) },
-            )
-            .await
-            .map_err(etape("export des prélèvements"))?;
+            // Sans créancier validé à deux, l'export est refusé : le chargeur le dit et continue (la démo ne vit pas de ce palier).
+            if let Err(e) = ent
+                .exporter_prelevements_for_actor(
+                    etab,
+                    admin,
+                    role,
+                    &ExportPrelevementsBody { date_execution: execution, format: Some("csv".into()) },
+                )
+                .await
+            {
+                rap.refus.push(format!("export des prélèvements : {e}"));
+            }
             let exportes = ent
                 .prelevements_for_actor(etab, admin, role, Some("exporte".into()), Some(execution))
                 .await
