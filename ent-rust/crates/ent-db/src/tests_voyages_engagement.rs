@@ -182,6 +182,10 @@ async fn ve_a2_un_titulaire_s_oppose_depuis_son_espace_seulement_apres_l_accord_
     assert_eq!(apres, avant, "la mère n'est pas informée de la position du père");
     c.ent.voyage_desaccord_decider(&c.dir_a(), s.id, p0, "Décision motivée").await.unwrap();
     assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "pret");
+    // Tranchée par la direction : le père ne rebloque pas l'élève, et le refus ne dit rien de plus.
+    let apres_decision = c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap_err();
+    assert_eq!(format!("{apres_decision:?}"), m1);
+    assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "pret");
 }
 
 /// D-342 : la sortie dit où sera l'enfant et à quelle heure. Un parent visé par une interdiction, quel qu'en soit l'objet, n'est
