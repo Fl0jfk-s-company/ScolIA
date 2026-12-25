@@ -620,6 +620,11 @@ pub async fn charger_compta(
                 Action::AchatsValider,
                 Action::AchatsCommander,
                 Action::AchatsReceptionner,
+                Action::ImmobilisationsLire,
+                Action::ImmobilisationsGerer,
+                Action::TresorerieLire,
+                Action::TresorerieGerer,
+                Action::TresorerieSigner,
             ]
             .into_iter()
             .map(|action| Droit {
