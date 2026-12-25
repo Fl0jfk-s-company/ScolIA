@@ -348,8 +348,8 @@ mod tests {
     #[test]
     fn un_parent_declare_sans_autorite_est_signale_jusqu_a_confirmation() {
         let mut x = AccordDto {
-            id: Uuid::nil(),
-            declaration_id: Uuid::nil(),
+            id: uuid::Uuid::nil(),
+            declaration_id: uuid::Uuid::nil(),
             rang: 2,
             nom: "Paul".into(),
             objet: "admission".into(),
