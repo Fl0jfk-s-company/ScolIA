@@ -12,7 +12,11 @@ use crate::noyau::session;
 
 /// Liste du personnel ; `vide` est le premier choix.
 #[component]
-pub fn ChoixResponsable(valeur: RwSignal<String>, vide: &'static str, id: &'static str) -> impl IntoView {
+pub fn ChoixResponsable(
+    valeur: RwSignal<String>,
+    vide: &'static str,
+    id: &'static str,
+) -> impl IntoView {
     let agents = LocalResource::new(|| async { session::client().agents_pour_encadrement().await });
     view! {
         {move || match agents.get() {

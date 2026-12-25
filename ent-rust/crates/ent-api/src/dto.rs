@@ -2192,6 +2192,10 @@ pub struct RecapSortieDto {
     pub eleve_label: Option<String>,
     pub autorisation: Option<AutorisationSortieDto>,
     pub demandes_ouvertes: Vec<DemandeSortieDto>,
+    /// L'accord date d'une année passée : rien n'est ouvert tant que la famille ne le confirme pas.
+    pub a_reconfirmer: bool,
+    /// Jours où l'accord vaut, un bit par jour (lundi = 1).
+    pub jours: i16,
 }
 
 impl From<&domain_eleve::RecapSortieEleve> for RecapSortieDto {
@@ -2205,6 +2209,8 @@ impl From<&domain_eleve::RecapSortieEleve> for RecapSortieDto {
                 .iter()
                 .map(DemandeSortieDto::from)
                 .collect(),
+            a_reconfirmer: false,
+            jours: 127,
         }
     }
 }

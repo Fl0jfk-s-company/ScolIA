@@ -306,6 +306,8 @@ public struct Appel: Codable, Identifiable, Equatable, Sendable {
     public let creneauId: String?
     public let matiereLibelle: String?
     public var lignes: [AppelLigne]
+    /// « à 15 h 35 » : cours pas commencé, confirmation à demander avant de valider.
+    public var coursAVenir: String? = nil
     public var estClos: Bool { statut == "clos" }
 }
 

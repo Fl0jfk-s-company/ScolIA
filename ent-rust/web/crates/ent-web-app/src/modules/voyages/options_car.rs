@@ -23,6 +23,7 @@ pub fn OptionsCar(
 pub fn appliquer(dto: &mut SortieSaisieDto, sur_place: bool, consignes: &str) {
     if dto.besoin_car {
         dto.car_sur_place = sur_place;
-        dto.consignes_transport = (!consignes.trim().is_empty()).then(|| consignes.trim().to_string());
+        dto.consignes_transport =
+            (!consignes.trim().is_empty()).then(|| consignes.trim().to_string());
     }
 }

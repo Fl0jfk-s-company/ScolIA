@@ -14,7 +14,9 @@ pub(super) fn montant(centimes: i64) -> String {
 }
 
 /// Compte des réponses au panier : (établissement, maison, sans réponse).
-pub(super) fn compte_paniers<'a>(choix: impl Iterator<Item = Option<&'a str>>) -> (usize, usize, usize) {
+pub(super) fn compte_paniers<'a>(
+    choix: impl Iterator<Item = Option<&'a str>>,
+) -> (usize, usize, usize) {
     choix.fold((0, 0, 0), |(e, f, s), c| match c {
         Some("etablissement") => (e + 1, f, s),
         Some("famille") => (e, f + 1, s),
@@ -32,7 +34,15 @@ mod tests {
         assert_eq!(montant(5), "0,05 €");
         assert_eq!(libelle_panier(None), "Aucun choix pour le moment.");
         assert_eq!(
-            compte_paniers([Some("famille"), None, Some("etablissement"), Some("famille")].into_iter()),
+            compte_paniers(
+                [
+                    Some("famille"),
+                    None,
+                    Some("etablissement"),
+                    Some("famille")
+                ]
+                .into_iter()
+            ),
             (1, 2, 1)
         );
     }

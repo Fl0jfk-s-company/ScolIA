@@ -139,8 +139,12 @@ impl ApiClient {
         let b = ReglageSortiesProfesseursDto {
             professeurs_peuvent_creer: autorise,
         };
-        self.appel::<()>(Methode::Put, "/internat/sorties-groupe-reglage", Some(corps(&b)?))
-            .await
+        self.appel::<()>(
+            Methode::Put,
+            "/internat/sorties-groupe-reglage",
+            Some(corps(&b)?),
+        )
+        .await
     }
 
     /// `POST …/relance` : familles sans réponse, ou direction.
@@ -161,7 +165,11 @@ impl ApiClient {
         id: Uuid,
         user_id: Uuid,
     ) -> Result<SortieGroupeDto, ApiError> {
-        self.geste_groupe(id, "encadrants", Some(corps(&EncadrantAjoutDto { user_id })?))
-            .await
+        self.geste_groupe(
+            id,
+            "encadrants",
+            Some(corps(&EncadrantAjoutDto { user_id })?),
+        )
+        .await
     }
 }

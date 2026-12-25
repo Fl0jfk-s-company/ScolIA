@@ -6,6 +6,7 @@
 
 @import "../crates/ent-web-ui/style/ui.css";
 @import "absences-personnels.css";
+@import "reglages.css";
 @import "achats.css";
 @import "salles.css";
 @import "pieces.css";
@@ -46,6 +47,7 @@
 @import "examens.css";
 @import "cahier-exercices.css";
 @import "rgpd-violations.css";
+@import "ia.css";
 @import "sante-consignes.css";
 @import "finances-comptes.css";
 @import "sante-inaptitudes.css";
@@ -430,6 +432,8 @@
 .msg__date { margin-left: auto; font-size: var(--taille-s); color: var(--c-attenue); }
 .msg__corps { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg__pieces { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+.msg__carte blockquote { margin: 0; padding-left: var(--esp-3); border-left: 3px solid var(--c-ligne); color: var(--c-attenue); overflow-wrap: anywhere; }
+.ui-champ[hidden] { display: none; }
 .msg__accuse { margin: 0; font-size: var(--taille-xs); color: var(--c-attenue); text-align: right; }
 
 .msg-reponse, .msg-nouveau { display: grid; gap: var(--esp-4); }
@@ -820,3 +824,4 @@
 .voy-texte-libre {
   white-space: pre-line;
 }
+.br-apercu { width: 100%; height: 70vh; border: 1px solid var(--c-ligne); }

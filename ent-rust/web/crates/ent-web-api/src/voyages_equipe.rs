@@ -68,43 +68,71 @@ pub struct MessageTransporteurDto {
 
 impl ApiClient {
     async fn octets_de(&self, chemin: &str) -> Result<Vec<u8>, ApiError> {
-        let (statut, octets) = crate::transport::envoyer_octets(&self.url(chemin), self.auth()).await?;
+        let (statut, octets) =
+            crate::transport::envoyer_octets(&self.url(chemin), self.auth()).await?;
         if (200..300).contains(&statut) {
             Ok(octets)
         } else {
-            Err(ApiError::depuis_statut(statut, String::from_utf8_lossy(&octets).into_owned()))
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
         }
     }
 
     /// `PUT /voyages/{id}/porteur` : attribue la sortie à un agent du personnel.
-    pub async fn voyage_changer_porteur(&self, id: Uuid, agent: Uuid) -> Result<SortieDto, ApiError> {
-        self.appel(Methode::Put, &format!("/voyages/{id}/porteur"), Some(json!({ "agent_id": agent })))
-            .await
+    pub async fn voyage_changer_porteur(
+        &self,
+        id: Uuid,
+        agent: Uuid,
+    ) -> Result<SortieDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/voyages/{id}/porteur"),
+            Some(json!({ "agent_id": agent })),
+        )
+        .await
     }
 
     /// `PUT /voyages/{id}/restauration` : remplace les lignes et les convives extérieurs.
-    pub async fn voyage_repas_ecrire(&self, id: Uuid, saisie: Value) -> Result<crate::RepasDto, ApiError> {
-        self.appel(Methode::Put, &format!("/voyages/{id}/restauration"), Some(saisie)).await
+    pub async fn voyage_repas_ecrire(
+        &self,
+        id: Uuid,
+        saisie: Value,
+    ) -> Result<crate::RepasDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/voyages/{id}/restauration"),
+            Some(saisie),
+        )
+        .await
     }
 
     /// `GET /voyages/{id}/exigences` : qui manque quoi.
     pub async fn voyage_suivi_signatures(&self, id: Uuid) -> Result<SuiviSignaturesDto, ApiError> {
-        self.appel(Methode::Get, &format!("/voyages/{id}/exigences"), None).await
+        self.appel(Methode::Get, &format!("/voyages/{id}/exigences"), None)
+            .await
     }
 
     /// `GET /voyages/{id}/suivi-signatures.csv`.
     pub async fn voyage_suivi_signatures_csv(&self, id: Uuid) -> Result<Vec<u8>, ApiError> {
-        self.octets_de(&format!("/voyages/{id}/suivi-signatures.csv")).await
+        self.octets_de(&format!("/voyages/{id}/suivi-signatures.csv"))
+            .await
     }
 
     pub async fn voyage_relance_apercu(&self, id: Uuid) -> Result<SuiviRelanceDto, ApiError> {
-        self.appel(Methode::Get, &format!("/voyages/{id}/relance/apercu"), None).await
+        self.appel(Methode::Get, &format!("/voyages/{id}/relance/apercu"), None)
+            .await
     }
 
     /// Envoie la relance, après l'aperçu lu et confirmé.
     pub async fn voyage_relance_envoyer(&self, id: Uuid) -> Result<SuiviRelanceDto, ApiError> {
-        self.appel(Methode::Post, &format!("/voyages/{id}/relance"), Some(json!({ "confirme": true })))
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/relance"),
+            Some(json!({ "confirme": true })),
+        )
+        .await
     }
 
     /// Dispense (non légale : soins, image) accordée par la direction, motivée.
@@ -124,7 +152,8 @@ impl ApiClient {
     }
 
     pub async fn voyage_pieces_jointes(&self, id: Uuid) -> Result<PiecesJointesDto, ApiError> {
-        self.appel(Methode::Get, &format!("/voyages/{id}/pieces-jointes"), None).await
+        self.appel(Methode::Get, &format!("/voyages/{id}/pieces-jointes"), None)
+            .await
     }
 
     pub async fn voyage_piece_jointe_ajouter(
@@ -146,13 +175,26 @@ impl ApiClient {
         .await
     }
 
-    pub async fn voyage_piece_jointe_retirer(&self, id: Uuid, piece: Uuid) -> Result<PiecesJointesDto, ApiError> {
-        self.appel(Methode::Delete, &format!("/voyages/{id}/pieces-jointes/{piece}"), None)
-            .await
+    pub async fn voyage_piece_jointe_retirer(
+        &self,
+        id: Uuid,
+        piece: Uuid,
+    ) -> Result<PiecesJointesDto, ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/voyages/{id}/pieces-jointes/{piece}"),
+            None,
+        )
+        .await
     }
 
-    pub async fn voyage_piece_jointe_contenu(&self, id: Uuid, piece: Uuid) -> Result<Vec<u8>, ApiError> {
-        self.octets_de(&format!("/voyages/{id}/pieces-jointes/{piece}")).await
+    pub async fn voyage_piece_jointe_contenu(
+        &self,
+        id: Uuid,
+        piece: Uuid,
+    ) -> Result<Vec<u8>, ApiError> {
+        self.octets_de(&format!("/voyages/{id}/pieces-jointes/{piece}"))
+            .await
     }
 
     /// Message libre au transporteur : aperçu (`envoyer = false`) ou envoi confirmé.

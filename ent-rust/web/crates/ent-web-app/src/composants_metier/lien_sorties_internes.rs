@@ -8,9 +8,10 @@ use crate::noyau::session;
 
 #[component]
 pub fn LienSortiesInternes() -> impl IntoView {
-    let p = LocalResource::new(move || async move {
-        session::client().internat_preparation_groupe().await
-    });
+    let p =
+        LocalResource::new(
+            move || async move { session::client().internat_preparation_groupe().await },
+        );
     view! {
         {move || p.get().and_then(Result::ok).filter(|p| p.peut_preparer && !p.peut_regler).map(|_| view! {
             <p>

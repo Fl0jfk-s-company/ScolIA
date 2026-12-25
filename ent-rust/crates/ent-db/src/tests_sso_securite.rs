@@ -37,8 +37,14 @@ async fn ctx() -> Option<Ctx> {
     let transport = Arc::new(FakeOidcTransport::new(idp.clone()));
     ent.set_oidc_transport(transport.clone());
     let slug = "idp-secu".to_string();
+    let direction = ent
+        .register_user(&format!("dir-{}@ent.local", Uuid::new_v4()), "SsoSecu1!SsoSecu", Some("Direction"), etab, Role::Direction.as_str())
+        .await
+        .expect("direction")
+        .id;
     ent.upsert_oidc_provider_for_actor(
         etab,
+        direction,
         Role::Direction.as_str(),
         OidcProviderParams {
             slug: slug.clone(),

@@ -12,18 +12,29 @@
 //!   un `inflate` maison (`inflate`) ouvre les flux d'objets des PDF modernes.
 
 mod afm;
+mod carte;
+mod code128;
 mod compositions;
 mod doc;
 mod ecrit;
 mod fonte;
+mod gabarit;
+mod habillage;
 mod image;
-pub use image::{Image, PIXELS_IMAGE_MAX};
+mod image_incorporee;
+pub use image_incorporee::{Image, PIXELS_IMAGE_MAX};
+pub use image::lire_image;
+pub use gabarit::{rendre_document, rendre_documents, Bloc, Contenu, Gabarit, Signature};
+pub use habillage::{Couleur, Habillage, Style};
 pub mod inflate;
 mod jpeg;
 mod normalise;
 pub mod piece;
 mod signatures;
+mod trombi;
 pub use signatures::{ajouter_page_signatures, ErreurSignatures};
+pub use trombi::{rendre_trombinoscope, Portrait};
+pub use carte::{rendre_cartes, CarteEleve};
 mod piece_flux;
 mod qr;
 pub mod releve;
@@ -46,6 +57,7 @@ pub use winansi::{depuis_octet, encoder as encoder_winansi, octet as octet_winan
 pub enum PdfErreur {
     Jpeg(&'static str),
     Image(&'static str),
+    Png(&'static str),
     Qr(QrErreur),
 }
 
@@ -60,6 +72,7 @@ impl std::fmt::Display for PdfErreur {
         match self {
             PdfErreur::Jpeg(m) => write!(f, "image JPEG refusée : {m}"),
             PdfErreur::Image(m) => write!(f, "image refusée : {m}"),
+            PdfErreur::Png(m) => write!(f, "image PNG refusée : {m}"),
             PdfErreur::Qr(e) => write!(f, "{e}"),
         }
     }

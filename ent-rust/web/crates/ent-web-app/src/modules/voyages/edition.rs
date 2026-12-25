@@ -10,8 +10,8 @@ use leptos::prelude::*;
 use uuid::Uuid;
 
 use super::modele::{SaisieVoyage, DESTINATIONS, FORMES, NATURES};
-use super::options_car::{appliquer, OptionsCar};
 use super::modele_edition::{composer_modification, est_conflit_de_version, saisie_depuis};
+use super::options_car::{appliquer, OptionsCar};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -90,7 +90,11 @@ pub fn Edition(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         match composer_modification(&saisie, &d_envoi) {
             Err(e) => erreurs.set(e),
             Ok(mut corps) => {
-                appliquer(&mut corps.saisie, sur_place.get_untracked(), &consignes.get_untracked());
+                appliquer(
+                    &mut corps.saisie,
+                    sur_place.get_untracked(),
+                    &consignes.get_untracked(),
+                );
                 erreurs.set(Vec::new());
                 conflit.set(false);
                 ecriture.lancer(async move {

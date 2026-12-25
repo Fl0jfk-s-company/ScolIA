@@ -10,6 +10,7 @@ BEGIN
         CHECK (statut IN ('a_envoyer', 'envoye', 'echec', 'sans_destinataire', 'annule'));
     ALTER TABLE ent_sortie_envoi DROP CONSTRAINT IF EXISTS ent_sortie_envoi_type_v1_chk;
     ALTER TABLE ent_sortie_envoi ADD CONSTRAINT ent_sortie_envoi_type_v1_chk CHECK (
-        type IN ('demande_devis', 'relance', 'bon_commande', 'avenant', 'liste_nominative', 'annulation'));
+        -- 'message' : message libre à un transporteur, sans pièce jointe.
+        type IN ('demande_devis', 'relance', 'bon_commande', 'avenant', 'liste_nominative', 'annulation', 'message'));
 END
 $$;

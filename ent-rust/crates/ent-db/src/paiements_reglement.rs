@@ -460,6 +460,11 @@ impl PgEnt {
             if !crate::paiements_caisse::especes_dans_le_plafond(deja, b.montant_centimes) {
                 return Err(invalide(crate::paiements_caisse::HORS_PLAFOND_ESPECES));
             }
+            // Et le total saisi aujourd'hui, quelle que soit la date de réception déclarée (date passée libre).
+            let saisi = crate::paiements_caisse::especes_saisies_aujourd_hui(&mut tx, etab, b.foyer_id).await?;
+            if !crate::paiements_caisse::especes_dans_le_plafond(saisi, b.montant_centimes) {
+                return Err(invalide(crate::paiements_caisse::HORS_PLAFOND_ESPECES));
+            }
         }
         let factures: Vec<FactureRow> = sqlx::query_as(&format!(
             "{SELECT_FACTURE} WHERE f.etablissement_id = $1 AND f.foyer_id = $2 AND f.statut = 'emise'

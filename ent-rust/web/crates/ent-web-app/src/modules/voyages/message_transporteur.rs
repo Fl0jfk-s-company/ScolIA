@@ -11,7 +11,10 @@ use crate::noyau::session;
 
 #[component]
 pub fn MessageTransporteur(id: Uuid, devis_de: Vec<Uuid>, ecriture: Ecriture) -> impl IntoView {
-    let choix = LocalResource::new(move || async move { session::client().voyage_prestataires_choix(id).await });
+    let choix =
+        LocalResource::new(
+            move || async move { session::client().voyage_prestataires_choix(id).await },
+        );
     let destinataire = RwSignal::new(String::new());
     let objet = RwSignal::new(String::new());
     let message = RwSignal::new(String::new());
@@ -26,23 +29,33 @@ pub fn MessageTransporteur(id: Uuid, devis_de: Vec<Uuid>, ecriture: Ecriture) ->
     });
     let demander = move |envoyer: bool| {
         let Ok(p) = Uuid::parse_str(&destinataire.get_untracked()) else {
-            ecriture.erreur.set(Some("Choisissez le transporteur.".into()));
+            ecriture
+                .erreur
+                .set(Some("Choisissez le transporteur.".into()));
             return;
         };
         let (o, m) = (objet.get_untracked(), message.get_untracked());
         if envoyer {
             ecriture.lancer(async move {
-                let r = session::client().voyage_message_transporteur(id, p, &o, &m, true).await?;
+                let r = session::client()
+                    .voyage_message_transporteur(id, p, &o, &m, true)
+                    .await?;
                 Ok(if r.statut.as_deref() == Some("envoye") {
                     format!("Message envoyé à {}.", r.destinataire)
                 } else {
-                    format!("Message à {} enregistré, en attente d'envoi.", r.destinataire)
+                    format!(
+                        "Message à {} enregistré, en attente d'envoi.",
+                        r.destinataire
+                    )
                 })
             });
         } else {
             ecriture.erreur.set(None);
             leptos::task::spawn_local(async move {
-                match session::client().voyage_message_transporteur(id, p, &o, &m, false).await {
+                match session::client()
+                    .voyage_message_transporteur(id, p, &o, &m, false)
+                    .await
+                {
                     Ok(a) => {
                         let _ = apercu.try_set(Some(a));
                     }

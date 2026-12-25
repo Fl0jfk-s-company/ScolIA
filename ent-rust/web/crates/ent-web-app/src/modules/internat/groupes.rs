@@ -408,9 +408,10 @@ fn VueGroupe(g: SortieGroupeDto, version: RwSignal<u32>) -> impl IntoView {
 /// Inviter un interne : une demande d'accord part aussitôt aux titulaires si la sortie est soumise.
 #[component]
 fn InviterEleves(id: Uuid, ecriture: Ecriture) -> impl IntoView {
-    let eleves = LocalResource::new(move || async move {
-        session::client().internat_preparation_groupe().await
-    });
+    let eleves =
+        LocalResource::new(
+            move || async move { session::client().internat_preparation_groupe().await },
+        );
     view! {
         <section class="classe-section" aria-labelledby="gv-inv">
             <h2 id="gv-inv">"Inviter un élève"</h2>

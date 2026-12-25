@@ -354,14 +354,21 @@ pub fn PageNouveauVoyage() -> impl IntoView {
             Err(e) => erreurs.set(e),
             Ok(mut corps) => {
                 erreurs.set(Vec::new());
-                options_car::appliquer(&mut corps, sur_place.get_untracked(), &consignes.get_untracked());
+                options_car::appliquer(
+                    &mut corps,
+                    sur_place.get_untracked(),
+                    &consignes.get_untracked(),
+                );
                 let pour = Uuid::parse_str(&responsable.get_untracked()).ok();
                 let navigate = navigate.clone();
                 ecriture.lancer(async move {
                     let cree = session::client().voyage_creer(&corps).await?;
                     // La sortie existe même si le transfert échoue : la fiche le dit et permet de recommencer.
                     let transfert = match pour {
-                        Some(p) => session::client().voyage_changer_porteur(cree.id, p).await.err(),
+                        Some(p) => session::client()
+                            .voyage_changer_porteur(cree.id, p)
+                            .await
+                            .err(),
                         None => None,
                     };
                     navigate(&adresse(cree.id), Default::default());

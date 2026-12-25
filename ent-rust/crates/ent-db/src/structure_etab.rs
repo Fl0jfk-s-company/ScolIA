@@ -100,6 +100,24 @@ pub mod structure {
         .map_err(db)?;
         Ok(v.unwrap_or_else(|| def.defaut.clone()))
     }
+
+    /// Paramètre entier du registre (valeur de départ si l'établissement n'a rien réglé).
+    pub async fn entier(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        cle: &str,
+    ) -> Result<i64, EntDbError> {
+        parametre(conn, etab, cle).await?.as_i64().ok_or_else(invalide)
+    }
+
+    /// Paramètre oui / non du registre.
+    pub async fn booleen(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        cle: &str,
+    ) -> Result<bool, EntDbError> {
+        parametre(conn, etab, cle).await?.as_bool().ok_or_else(invalide)
+    }
 }
 
 // ───────────────────────── Aides communes (journal, événements) ─────────────────────────
@@ -691,6 +709,60 @@ pub fn registre() -> Vec<DefinitionParam> {
             socle_proprietaire: 5,
         },
         DefinitionParam {
+            cle: "appel.confirmation_avance_min",
+            libelle: "Minutes avant le cours à partir desquelles l'appel se valide sans confirmation",
+            type_param: TypeParam::Entier,
+            min: Some(0),
+            max: Some(720),
+            defaut: json!(15),
+            socle_proprietaire: 12,
+        },
+        DefinitionParam {
+            cle: "sorties.midi_debut",
+            libelle: "Heure à partir de laquelle une sortie « midi » commence",
+            type_param: TypeParam::Heure,
+            min: None,
+            max: None,
+            defaut: json!("12:00"),
+            socle_proprietaire: 12,
+        },
+        DefinitionParam {
+            cle: "sorties.apres_midi_debut",
+            libelle: "Heure à partir de laquelle une sortie « après-midi » commence",
+            type_param: TypeParam::Heure,
+            min: None,
+            max: None,
+            defaut: json!("14:00"),
+            socle_proprietaire: 12,
+        },
+        DefinitionParam {
+            cle: "sorties.soir_debut",
+            libelle: "Heure à partir de laquelle une sortie « soir » commence",
+            type_param: TypeParam::Heure,
+            min: None,
+            max: None,
+            defaut: json!("15:00"),
+            socle_proprietaire: 12,
+        },
+        DefinitionParam {
+            cle: "sorties.autorisation_annuelle",
+            libelle: "Les autorisations de sortie se reconfirment à chaque année scolaire",
+            type_param: TypeParam::Booleen,
+            min: None,
+            max: None,
+            defaut: json!(true),
+            socle_proprietaire: 12,
+        },
+        DefinitionParam {
+            cle: "dispense.dispense_de_venir_a_partir_de_jours",
+            libelle: "Une dispense d'au moins tant de jours propose « dispensé de venir » (0 : jamais)",
+            type_param: TypeParam::Entier,
+            min: Some(0),
+            max: Some(365),
+            defaut: json!(0),
+            socle_proprietaire: 12,
+        },
+        DefinitionParam {
             cle: "edt.heure_message_veille",
             libelle: "Heure du message de la veille (changements d'emploi du temps du lendemain matin)",
             type_param: TypeParam::Heure,
@@ -791,7 +863,55 @@ pub fn registre() -> Vec<DefinitionParam> {
             defaut: json!(true),
             socle_proprietaire: 19,
         },
+        booleen("suivi.avis_danger_immediat", "En cas de danger immédiat signalé, envoyer à la cellule de protection un avis sans aucun détail", true, 36),
+        booleen("repas.annulation_eleve_majeur", "Un élève majeur peut lui-même annuler ou remettre son repas", true, 40),
+        booleen("repas.annulation_eleve_mineur", "Un élève mineur peut lui-même annuler ou remettre son repas", false, 40),
+        entier("publications.seuil_validation", "Nombre de personnes au-delà duquel une publication attend une seconde personne (0 : seulement pour tout l'établissement)", 0, 2000, 200, 17),
+        entier("discipline.preavis_retenue_jours", "Jours ouvrés de préavis aux familles avant une retenue", 0, 10, 2, 13),
+        booleen("inscriptions.messages_tous_responsables", "Messages d'inscription (décision, report de date, relance de pièces) envoyés à tous les titulaires de l'autorité parentale, et non au seul premier responsable", true, 3),
+        entier("inscriptions.invitation_jours", "Durée de validité (jours) d'une invitation aux familles", 3, 60, 14, 3),
+        entier("inscriptions.accord_jours", "Durée (jours) laissée au second responsable pour donner son accord", 7, 45, 15, 3),
+        entier("inscriptions.purge_non_aboutis_jours", "Jours avant destruction des pièces d'un dossier d'inscription non abouti", 60, 730, 180, 3),
+        entier("dossier.echange_garde_jours_max", "Durée maximale (jours) d'un échange ponctuel de résidence", 1, 62, 14, 2),
+        entier("personnels.invitation_jours", "Durée de validité (jours) du lien d'invitation d'un personnel envoyé par courriel", 1, 30, 7, 6),
+        entier("rendezvous.annulation_famille_heures", "Heures avant un rendez-vous en deçà desquelles une famille ne peut plus l'annuler en ligne", 0, 72, 2, 19),
     ]
+}
+
+fn entier(
+    cle: &'static str,
+    libelle: &'static str,
+    min: i64,
+    max: i64,
+    defaut: i64,
+    socle_proprietaire: i16,
+) -> DefinitionParam {
+    DefinitionParam {
+        cle,
+        libelle,
+        type_param: TypeParam::Entier,
+        min: Some(min),
+        max: Some(max),
+        defaut: json!(defaut),
+        socle_proprietaire,
+    }
+}
+
+fn booleen(
+    cle: &'static str,
+    libelle: &'static str,
+    defaut: bool,
+    socle_proprietaire: i16,
+) -> DefinitionParam {
+    DefinitionParam {
+        cle,
+        libelle,
+        type_param: TypeParam::Booleen,
+        min: None,
+        max: None,
+        defaut: json!(defaut),
+        socle_proprietaire,
+    }
 }
 
 /// Nom du type en base (`ent_parametre.type_param`, D-036).

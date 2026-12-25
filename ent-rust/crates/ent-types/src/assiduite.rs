@@ -59,6 +59,9 @@ pub struct AppelV2Dto {
     pub delegue_a: Option<Uuid>,
     pub lignes: Vec<LigneAppelV2Dto>,
     pub recapitulatif: RecapAppelDto,
+    /// « à 15 h 35 » : cours pas commencé, confirmation à demander avant de valider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cours_a_venir: Option<String>,
 }
 
 /// Corps de `POST /appels/{id}/v2/lignes`.
@@ -322,6 +325,10 @@ pub struct MotifAsdDto {
     pub libelle_famille: Option<String>,
     pub visible_famille: bool,
     pub actif: bool,
+    #[serde(default)]
+    pub piece_demandee: bool,
+    #[serde(default)]
+    pub sans_piece_jours: i16,
 }
 
 /// Nature de motif (liste fermée dont les cinq motifs de L131-8).
@@ -373,6 +380,18 @@ pub struct EpisodeSansReponseDto {
     pub jour_fin: NaiveDate,
     pub derniere_etape: String,
     pub courrier_en_cours: bool,
+}
+
+/// Pause des relances d'absence d'un élève, en cours ou terminée depuis peu.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PauseRelanceDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub du: NaiveDate,
+    pub jusqu_au: NaiveDate,
+    pub motif: String,
+    pub terminee: bool,
 }
 
 /// Ce que la famille voit de ses contacts avec la vie scolaire (jamais la note, ni l'auteur).
@@ -512,6 +531,9 @@ pub struct FileDuMatinDto {
     pub entrees: Vec<EntreeFileDto>,
     #[serde(default)]
     pub compteurs: std::collections::BTreeMap<String, i64>,
+    /// Classes dont la personne est CPE référent ce jour-là ; vide : elle voit tout.
+    #[serde(default)]
+    pub mes_classes: Vec<String>,
 }
 
 /// Un élève exclu de cours ce jour, arrivée non confirmée (`GET /assiduite/exclus-du-jour`).

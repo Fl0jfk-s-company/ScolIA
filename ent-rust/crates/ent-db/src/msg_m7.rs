@@ -100,6 +100,16 @@ pub struct EcrireMot {
     pub responsables_seulement: bool,
 }
 
+/// Nombre d'élèves d'un envoi à une classe ou un groupe.
+pub const MOT_CLASSE_MAX: usize = 200;
+
+/// Bilan d'un mot de classe : les élèves pour qui il est parti, ceux pour qui il n'a pas pu l'être.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct MotDeClasse {
+    pub ecrits: Vec<Uuid>,
+    pub non_ecrits: Vec<Uuid>,
+}
+
 /// Un mot écrit, dans l'un des fils (un par foyer).
 #[derive(Debug, Clone, Serialize)]
 pub struct MotEcrit {
@@ -222,6 +232,42 @@ impl PgEnt {
         cmd: EcrireMot,
     ) -> Result<Vec<MotEcrit>, EntDbError> {
         self.ecrire_mot_a(role, cmd, Utc::now()).await
+    }
+
+    /// EQ097 : le même mot pour une classe ou un groupe, un mot par élève, chacun avec sa signature. Les droits,
+    /// le gel et l'envoi sont ceux du mot unitaire, élève par élève ; ce qui est refusé pour l'un est dit à
+    /// l'auteur et n'arrête pas les autres. Le texte, vérifié avant tout envoi, ne part à personne s'il est refusé.
+    pub async fn ecrire_mot_classe_for_actor(
+        &self,
+        role: &str,
+        modele: EcrireMot,
+        eleves: &[Uuid],
+    ) -> Result<MotDeClasse, EntDbError> {
+        if !Role::parse(role).is_some_and(|r| r.is_staff()) {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut uniques = eleves.to_vec();
+        uniques.sort_unstable();
+        uniques.dedup();
+        if uniques.is_empty() || uniques.len() > MOT_CLASSE_MAX {
+            return Err(EntDbError::SaisieInvalide("choisissez de 1 à 200 élèves"));
+        }
+        valider_mot(&modele)?;
+        let mut bilan = MotDeClasse::default();
+        for eleve_id in uniques {
+            let cmd = EcrireMot {
+                eleve_id,
+                ..modele.clone()
+            };
+            match self.ecrire_mot_for_actor(role, cmd).await {
+                Ok(_) => bilan.ecrits.push(eleve_id),
+                Err(e) => {
+                    tracing::warn!(erreur = %e, "mot de classe non écrit pour un élève");
+                    bilan.non_ecrits.push(eleve_id);
+                }
+            }
+        }
+        Ok(bilan)
     }
 
     pub(crate) async fn ecrire_mot_a(

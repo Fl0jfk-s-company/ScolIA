@@ -104,6 +104,8 @@ pub struct AppelV2 {
     pub delegue_a: Option<Uuid>,
     pub lignes: Vec<LigneAppelV2>,
     pub recapitulatif: RecapAppel,
+    /// « à 15 h 35 » quand le cours n'a pas commencé : la validation demande alors une confirmation.
+    pub cours_a_venir: Option<String>,
 }
 
 /// Ouverture de l'appel d'une activité sans séance (permanence, étude, CDI…).
@@ -208,7 +210,7 @@ pub struct AnnoncerRetard {
     pub declarant_nom: Option<String>,
 }
 
-const COLONNES_SITUATION: &str = "id, eleve_id, nature, debut_jour, debut_heure, fin_jour, fin_heure,
+pub(crate) const COLONNES_SITUATION: &str = "id, eleve_id, nature, debut_jour, debut_heure, fin_jour, fin_heure,
     heure_arrivee_prevue, source, lieu_code, etat";
 
 // ── Calcul pur du pré-remplissage ───────────────────────────────────────────────────────────
@@ -243,7 +245,17 @@ pub fn situation_couvre(
         d = minuit;
         f = arrivee;
     }
-    d < fin && f > debut
+    if d >= fin || f <= debut {
+        return false;
+    }
+    // Sortie ou examen qui n'occupe que le début ou la fin de la séance : l'élève y est attendu, et l'enseignant
+    // pointe un retard ou une absence. « Ailleurs » n'est proposé que si la moitié de la séance au moins est prise.
+    // Un passage contenu dans la séance (oral de vingt minutes) la concerne toujours : l'enseignant voit l'élève partir.
+    let deborde = d < debut || f > fin;
+    if deborde && matches!(s.nature.as_str(), "sortie" | "examen") {
+        return (f.min(fin) - d.max(debut)) * 2 >= fin - debut;
+    }
+    true
 }
 
 /// Rang de priorité d'une nature : une localisation constatée l'emporte sur un « attendu ailleurs »,
@@ -315,6 +327,9 @@ pub fn libelle_court(nature: &str, lieu: Option<&str>) -> &'static str {
             _ => "à la vie scolaire",
         },
         "sortie" | "sortie_anticipee" => "en sortie",
+        "sortie_autorisee" => "sortie autorisée",
+        "entreprise" => "en entreprise",
+        "conge" => "en congé",
         "examen" => "examen",
         "mission" => "instance",
         "pfmp" => "en stage",
@@ -584,8 +599,14 @@ impl PgEnt {
         let rows: Vec<(Uuid, String, Option<i32>, Option<String>, Option<Uuid>, i32, Option<String>, bool)> =
             sqlx::query_as(
                 "SELECT l.eleve_id, l.etat, l.minutes_retard, l.lieu_code, l.situation_id, l.version,
-                        COALESCE(s.nature, CASE WHEN dp.id IS NULL THEN NULL
-                                                WHEN dp.presence_requise THEN 'dispense_pratique' ELSE 'dispense_presence' END),
+                        COALESCE(CASE WHEN s.origine_ref_type = 'socle_demande_sortie' THEN 'sortie_autorisee'
+                                      WHEN s.origine_ref_type = 'socle_alternance' AND s.nature = 'pfmp' THEN 'entreprise'
+                                      WHEN s.origine_ref_type = 'socle_alternance' THEN 'conge'
+                                      ELSE s.nature END,
+                                 CASE WHEN dp.id IS NULL THEN
+                                           CASE WHEN l.situation_id IS NOT NULL AND l.etat = 'present_dispense'
+                                                THEN 'dispense_pratique' END
+                                      WHEN dp.presence_requise THEN 'dispense_pratique' ELSE 'dispense_presence' END),
                         (l.exclusion_cours_le IS NOT NULL AND l.arrivee_vs_confirmee_le IS NULL)
                    FROM ent_appel_ligne l
                    LEFT JOIN ent_asd_situation s
@@ -624,7 +645,12 @@ impl PgEnt {
             })
             .collect();
         let recapitulatif = recapituler(&lignes);
+        let cours_a_venir = match (meta.etat.as_str(), meta.heure_debut) {
+            ("en_cours", Some(debut)) => self.cours_a_venir(etablissement_id, meta.jour, debut).await?,
+            _ => None,
+        };
         Ok(AppelV2 {
+            cours_a_venir,
             id: appel_id,
             jour: meta.jour,
             classe: meta.classe,
@@ -655,6 +681,43 @@ impl PgEnt {
             .into_iter()
             .filter_map(|l| l.libelle_court.map(|c| (l.eleve_id, c)))
             .collect())
+    }
+
+    /// Pour l'écran mobile : « à 15 h 35 » si l'appel ouvert porte sur un cours pas encore commencé.
+    pub async fn cours_a_venir_appel(
+        &self,
+        etablissement_id: Uuid,
+        appel_id: Uuid,
+    ) -> Result<Option<String>, EntDbError> {
+        let meta = self.meta_appel(etablissement_id, appel_id).await?;
+        match meta.heure_debut {
+            Some(debut) => self.cours_a_venir(etablissement_id, meta.jour, debut).await,
+            None => Ok(None),
+        }
+    }
+
+    /// Le cours commence-t-il plus tard que la tolérance réglée par l'établissement ?
+    async fn cours_a_venir(
+        &self,
+        etablissement_id: Uuid,
+        jour: NaiveDate,
+        debut: NaiveTime,
+    ) -> Result<Option<String>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let tolerance =
+            crate::structure_etab::structure::parametre(&mut tx, etablissement_id, "appel.confirmation_avance_min")
+                .await?
+                .as_i64()
+                .unwrap_or(15);
+        let maintenant: NaiveDateTime = sqlx::query_scalar(
+            "SELECT now() AT TIME ZONE COALESCE(
+                (SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1), 'Europe/Paris')",
+        )
+        .bind(etablissement_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(pas_commence(maintenant, jour.and_time(debut), tolerance))
     }
 
     /// Accès à un appel existant (voir `autoriser_acces_appel`), exposé au reste du crate.
@@ -786,6 +849,8 @@ impl PgEnt {
             return Ok(());
         }
         let eleves: Vec<Uuid> = lignes.iter().map(|l| l.1).collect();
+        // Voyage, stage, examen, entreprise, sortie acceptée : recalculés depuis leur source (EQ002, EQ003).
+        crate::assiduite_attendus::synchroniser(&mut *tx, etablissement_id, meta.jour, &eleves).await?;
         let sql = format!(
             "SELECT {COLONNES_SITUATION} FROM ent_asd_situation
               WHERE etablissement_id = $1 AND etat = 'active' AND debut_jour <= $2 AND fin_jour >= $2
@@ -802,6 +867,11 @@ impl PgEnt {
         let mut situations = situations;
         situations.extend(
             self.dispenses_applicables_tx(&mut *tx, etablissement_id, appel_id, meta.creneau_id, meta.jour, &eleves)
+                .await?,
+        );
+        // EQ036 : l'inaptitude d'EPS saisie par l'infirmerie vaut « présent, dispensé de pratique » en EPS.
+        situations.extend(
+            crate::assiduite_as8::inaptitudes_eps_tx(&mut *tx, etablissement_id, meta.creneau_id, meta.jour, &eleves)
                 .await?,
         );
         let mut par_eleve: HashMap<Uuid, Vec<SituationAsd>> = HashMap::new();
@@ -2216,6 +2286,18 @@ mod tests {
     }
 
     #[test]
+    fn une_sortie_qui_deborde_a_peine_ne_masque_pas_la_seance() {
+        let ex = sit("examen", 8, Some(t(8, 0)), 8, Some(t(10, 10)));
+        assert!(situation_couvre(&ex, d(8), t(9, 0), t(10, 0)));
+        assert!(!situation_couvre(&ex, d(8), t(10, 0), t(11, 0)), "dix minutes de retard, pas une heure d'examen");
+        let voyage = sit("sortie", 8, Some(t(10, 50)), 8, None);
+        assert!(!situation_couvre(&voyage, d(8), t(10, 0), t(11, 0)), "présent jusqu'au départ");
+        assert!(situation_couvre(&voyage, d(8), t(10, 30), t(11, 10)), "la moitié de la séance");
+        let oral = sit("examen", 8, Some(t(9, 10)), 8, Some(t(9, 30)));
+        assert!(situation_couvre(&oral, d(8), t(9, 0), t(10, 0)), "passage à l'oral pendant la séance");
+    }
+
+    #[test]
     fn periode_de_plusieurs_jours_heures_aux_bornes() {
         let s = sit("declaration", 8, Some(t(14, 0)), 10, Some(t(10, 0)));
         assert!(!situation_couvre(&s, d(8), t(8, 0), t(9, 0)), "le premier jour, après 14 h seulement");
@@ -2304,5 +2386,33 @@ mod tests {
         let r = recapituler(&[l("present", false), l("present", false), l("absent", true), l("absent", false),
                               l("retard", false), l("non_pointe", false)]);
         assert_eq!((r.presents, r.absents, r.absents_prevenus, r.retards, r.non_pointes), (2, 2, 1, 1, 1));
+    }
+}
+
+/// « à 15 h 35 », ou « le 18/12 à 15 h 35 », si le début est plus loin que la tolérance (en minutes).
+fn pas_commence(maintenant: NaiveDateTime, debut: NaiveDateTime, tolerance: i64) -> Option<String> {
+    if (debut - maintenant).num_minutes() <= tolerance {
+        return None;
+    }
+    let heure = debut.format("à %H h %M");
+    Some(if debut.date() == maintenant.date() {
+        heure.to_string()
+    } else {
+        format!("le {} {heure}", debut.format("%d/%m"))
+    })
+}
+
+#[cfg(test)]
+mod tests_avance {
+    use super::*;
+
+    #[test]
+    fn seul_un_cours_a_venir_demande_confirmation() {
+        let t = |j, h, m| NaiveDate::from_ymd_opt(2026, 12, j).unwrap().and_hms_opt(h, m, 0).unwrap();
+        assert_eq!(pas_commence(t(17, 12, 8), t(17, 15, 35), 15).as_deref(), Some("à 15 h 35"));
+        assert_eq!(pas_commence(t(17, 15, 25), t(17, 15, 35), 15), None);
+        assert_eq!(pas_commence(t(17, 18, 0), t(17, 15, 35), 15), None);
+        assert_eq!(pas_commence(t(17, 18, 0), t(18, 8, 0), 15).as_deref(), Some("le 18/12 à 08 h 00"));
+        assert_eq!(pas_commence(t(17, 15, 34), t(17, 15, 35), 0).as_deref(), Some("à 15 h 35"));
     }
 }

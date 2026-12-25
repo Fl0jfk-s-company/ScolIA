@@ -19,7 +19,9 @@ use super::modele_famille::compte_paniers;
 
 #[component]
 pub fn EspaceFamille(id: Uuid) -> impl IntoView {
-    let g = LocalResource::new(move || async move { session::client().voyage_espace_famille(id).await });
+    let g = LocalResource::new(
+        move || async move { session::client().voyage_espace_famille(id).await },
+    );
     let ecriture = Ecriture::nouveau(Callback::new(move |_| g.refetch()));
     view! {
         {move || match g.get() {
@@ -159,11 +161,22 @@ fn DemandePiece(id: Uuid, ecriture: Ecriture) -> impl IntoView {
 }
 
 #[component]
-fn Suivi(id: Uuid, s: SuiviFamilleDto, pieces: StoredValue<Vec<ent_types::voyages_familles::PieceDemandeeDto>>) -> impl IntoView {
+fn Suivi(
+    id: Uuid,
+    s: SuiviFamilleDto,
+    pieces: StoredValue<Vec<ent_types::voyages_familles::PieceDemandeeDto>>,
+) -> impl IntoView {
     let erreur = RwSignal::new(None::<String>);
     let nom = format!("{} {}", s.nom, s.prenom);
-    let tel = (!s.telephones.is_empty()).then(|| format!("Téléphone : {}", s.telephones.join(", ")));
-    let panier = s.panier.as_deref().map(|p| if p == "famille" { "Repas de la maison" } else { "Panier de l'établissement" });
+    let tel =
+        (!s.telephones.is_empty()).then(|| format!("Téléphone : {}", s.telephones.join(", ")));
+    let panier = s.panier.as_deref().map(|p| {
+        if p == "famille" {
+            "Repas de la maison"
+        } else {
+            "Panier de l'établissement"
+        }
+    });
     let depots = s.depots;
     view! {
         <li class="ui-liste__element">

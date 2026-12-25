@@ -1043,8 +1043,14 @@ async fn g3c_e1_demandeur_sans_compte_autre_parent_protege_avec_compte() {
         )
         .await
         .expect("saisie");
+    let (adm, id_demande) = (cast.administratif.user_id, d.id);
+    let r = ent
+        .droits_verifier_identite(etab, adm, "administratif", id_demande, "mandat", true, Some("pièce vue au guichet"), None)
+        .await;
+    assert!(matches!(r, Err(EntDbError::SaisieInvalide(_))), "un mandat se prouve par une pièce : {r:?}");
+    let (piece, _, _) = crate::tests_rgpd_g3a_correctifs::piece_identite(&ent, &cast).await;
     let d = ent
-        .droits_verifier_identite(etab, dir, DIR, d.id, "mandat", true, Some("pièce vue au guichet"), None)
+        .droits_verifier_identite(etab, adm, "administratif", id_demande, "mandat", true, Some("mandat vu au guichet"), Some(piece))
         .await
         .expect("identité");
     // Sans compte, la qualité n'est pas constatable par le lien : la direction l'arbitre (motif tracé).

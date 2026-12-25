@@ -14,7 +14,9 @@ use crate::noyau::session;
 
 #[component]
 pub fn Pieces(id: Uuid) -> impl IntoView {
-    let l = LocalResource::new(move || async move { session::client().voyage_pieces_jointes(id).await });
+    let l = LocalResource::new(
+        move || async move { session::client().voyage_pieces_jointes(id).await },
+    );
     let ecriture = Ecriture::nouveau(Callback::new(move |_| l.refetch()));
     view! {
         {move || match l.get() {

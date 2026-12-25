@@ -148,6 +148,8 @@ Refactor sans changement visible de `PLAN_DECOUPE_MOBILE` (D1 en partie, D3). Un
 
 Ne plus modifier `Capacites`, le `when` d'`EcranModule`, `icone()`, `routes.txt` ni `cles_ignorees.txt`. Le test de caractérisation `CapacitesCaracterisationTest` / `CapacitesCaracterisationTests` fige l’espace des 19 modules d’origine (20 avec Autorisations, famille seulement ; empreinte mise à jour) sur 4 096 jeux de droits par profil (empreinte FNV-1a partagée : `contrat/mobile/regles/espaces_fnv.txt`) ; `RegistreModulesTest` garde identifiants et ordres uniques. Si un module neuf change volontairement l'espace d'un profil, mettre à jour l'empreinte **dans la même PR, avec la justification de droits**. Les paliers D2 (client et modèles éclatés), D4 et D5 restent à faire.
 
+**Premier degré (socle 50, E50-8, 2026-12-19)** : module `École` (Android et iOS) : appel par demi-journée, cahier journal, livret par période, équipe de classe (lecture), sur les routes `/ecoles/*` ; liste des routes dans `contrat/mobile/routes.d/ecole.txt`. Détail : `socles/50_PREMIER_DEGRE_E50_8_LIVRAISON.md`.
+
 ## 9. API manquantes ou à adapter pour le mobile
 
 | # | Besoin | État | Proposition |

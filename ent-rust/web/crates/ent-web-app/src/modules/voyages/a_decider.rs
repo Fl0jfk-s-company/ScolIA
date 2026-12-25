@@ -15,7 +15,11 @@ use crate::noyau::session;
 pub const A_DECIDER: [(&str, &str, &str); 4] = [
     ("voyages.valider", "soumise", "Pédagogie à valider"),
     ("voyages.autoriser", "a_signer", "Devis à signer"),
-    ("voyages.budget_valider", "budget_a_valider", "Budget à valider"),
+    (
+        "voyages.budget_valider",
+        "budget_a_valider",
+        "Budget à valider",
+    ),
     ("voyages.autoriser", "a_autoriser", "Sortie à autoriser"),
 ];
 
@@ -32,7 +36,10 @@ pub fn ADecider() -> impl IntoView {
         async move {
             let mut tout: Vec<(&'static str, SortieResumeDto)> = Vec::new();
             for (etat, titre) in voulus {
-                if let Ok(l) = session::client().voyages("", Some(etat), false, false).await {
+                if let Ok(l) = session::client()
+                    .voyages("", Some(etat), false, false)
+                    .await
+                {
                     tout.extend(l.into_iter().map(|s| (titre, s)));
                 }
             }

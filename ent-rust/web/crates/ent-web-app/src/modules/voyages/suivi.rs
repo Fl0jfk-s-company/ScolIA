@@ -15,7 +15,10 @@ use crate::noyau::session;
 
 #[component]
 pub fn SuiviSignatures(id: Uuid, direction: bool) -> impl IntoView {
-    let donnees = LocalResource::new(move || async move { session::client().voyage_suivi_signatures(id).await });
+    let donnees =
+        LocalResource::new(
+            move || async move { session::client().voyage_suivi_signatures(id).await },
+        );
     let ecriture = Ecriture::nouveau(Callback::new(move |_| donnees.refetch()));
     let filtre = RwSignal::new("tous".to_string());
     view! {

@@ -1,0 +1,7 @@
+/* Réglages de l'établissement. */
+.reg-section { display: grid; gap: 0.75rem; margin-block: 1.5rem; max-width: 40rem; }
+.reg-formulaire { display: grid; gap: 0.75rem; }
+.reg-semaine, .reg-groupe { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.reg-jour { display: grid; gap: 0.25rem; }
+.reg-parametre { display: grid; gap: 0.5rem; margin-block-end: 1rem; }
+.reg-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }

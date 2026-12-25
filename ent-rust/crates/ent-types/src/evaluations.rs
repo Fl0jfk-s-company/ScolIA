@@ -60,18 +60,85 @@ pub struct JournalPeriodeDto {
     pub cree_le: DateTime<Utc>,
 }
 
-/// Règles de calcul de l'établissement (`arrondi` : `centieme`, `dixieme`, `demi_point`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Règles de calcul de l'année en cours (`arrondi` : `centieme`, `dixieme`, `demi_point`).
+/// En écriture, un champ absent garde sa valeur actuelle.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ReglesCalculDto {
     pub arrondi: String,
     pub absent_compte_zero: bool,
+    /// Devoir non rendu : `exclu` ou `zero`.
+    #[serde(default)]
+    pub non_rendu: Option<String>,
+    /// Évaluation bonus : `ignore`, `comme_normale` ou `points_au_dessus`.
+    #[serde(default)]
+    pub bonus: Option<String>,
+    /// Seuil, en points, au-dessus duquel les points comptent (`points_au_dessus`).
+    #[serde(default)]
+    pub bonus_seuil: Option<f64>,
+    /// Moyenne générale : `ponderee` (coefficients) ou `non_ponderee`.
+    #[serde(default)]
+    pub generale: Option<String>,
+    /// Moyenne annuelle : `moyenne_periodes` ou `toutes_evaluations`.
+    #[serde(default)]
+    pub annuelle: Option<String>,
+    /// Arrêt automatique des notes à la date prévue (coché par défaut). Absent : inchangé.
+    #[serde(default)]
+    pub arret_auto: Option<bool>,
+    /// Lecture seule : posé au premier arrêt de période, la méthode annuelle ne change plus.
+    #[serde(default)]
+    pub figees: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CoefMatiereBody {
+    /// Cible : une classe (exception) ou un niveau, jamais les deux.
+    #[serde(default)]
+    pub classe_id: Option<Uuid>,
+    #[serde(default)]
+    pub niveau_id: Option<Uuid>,
+    pub matiere_id: Uuid,
+    pub coef: f64,
+    /// Absent : garde la valeur actuelle de la cible.
+    #[serde(default)]
+    pub hors_moyenne_generale: Option<bool>,
+    /// Retire le coefficient propre à la cible, qui reprend alors celui hérité.
+    #[serde(default)]
+    pub retirer: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CoefMatiereBody {
-    pub classe_id: Uuid,
+pub struct ChoixNomDto {
+    pub id: Uuid,
+    pub libelle: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChoixClasseDto {
+    pub id: Uuid,
+    pub code: String,
+    pub mef_id: Option<Uuid>,
+    pub niveau_id: Option<Uuid>,
+    /// Matières enseignées à la classe (vide tant qu'aucun enseignement n'est attribué).
+    pub matieres: Vec<Uuid>,
+}
+
+/// Coefficient en vigueur aujourd'hui ; sans cible renseignée, c'est le coefficient par défaut.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CoefLigneDto {
     pub matiere_id: Uuid,
+    pub classe_id: Option<Uuid>,
+    pub mef_id: Option<Uuid>,
+    pub niveau_id: Option<Uuid>,
     pub coef: f64,
+    pub hors_moyenne_generale: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CoefficientsDto {
+    pub matieres: Vec<ChoixNomDto>,
+    pub niveaux: Vec<ChoixNomDto>,
+    pub classes: Vec<ChoixClasseDto>,
+    pub lignes: Vec<CoefLigneDto>,
 }
 
 // ───────────────────────────── Grille ─────────────────────────────
@@ -377,6 +444,16 @@ pub struct BulletinLigneDto {
     pub min: Option<f64>,
     pub max: Option<f64>,
     pub appreciation: Option<String>,
+    /// Présentation réglable : absents des bulletins générés avant elle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub professeur: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regroupement: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evolution: Option<f64>,
+    /// Éléments du programme travaillés sur la période, saisis par le professeur.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elements: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -409,6 +486,49 @@ pub struct BulletinContenuDto {
     pub retards: i64,
     pub version: i32,
     pub motif: Option<String>,
+    /// Présentation figée à la génération. `None` : bulletin antérieur aux réglages (ancienne mise en page).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presentation: Option<crate::bulletin_reglages::PresentationBulletinDto>,
+    /// Rubriques hors notes, figées à la génération ; chacune est vide quand il n'y a rien à montrer.
+    #[serde(default, skip_serializing_if = "RubriquesBulletinDto::est_vide")]
+    pub rubriques: RubriquesBulletinDto,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RubriquesBulletinDto {
+    pub projets: Vec<ProjetBulletinDto>,
+    pub stages: Vec<StageBulletinDto>,
+    pub attestations: Vec<String>,
+    /// Imprimés sur le seul exemplaire de la famille.
+    pub accompagnements: Vec<String>,
+    pub bilan_cycle: Option<BilanCycleBulletinDto>,
+}
+
+impl RubriquesBulletinDto {
+    pub fn est_vide(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjetBulletinDto {
+    pub genre: String,
+    pub intitule: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StageBulletinDto {
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub lieu: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BilanCycleBulletinDto {
+    pub cycle: String,
+    /// (domaine du socle, niveau de maîtrise en mots).
+    pub domaines: Vec<(String, String)>,
 }
 
 /// Une version de bulletin (`genere`, `publie`, `remplace`).

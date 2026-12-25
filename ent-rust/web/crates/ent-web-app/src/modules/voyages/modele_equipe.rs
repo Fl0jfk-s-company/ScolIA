@@ -8,13 +8,22 @@ use uuid::Uuid;
 
 /// Élèves d'une classe du registre qui ne sont pas encore inscrits.
 pub fn non_inscrits(g: &CandidatsClasseDto) -> Vec<Uuid> {
-    g.eleves.iter().filter(|e| !e.deja_inscrit).map(|e| e.eleve_id).collect()
+    g.eleves
+        .iter()
+        .filter(|e| !e.deja_inscrit)
+        .map(|e| e.eleve_id)
+        .collect()
 }
 
 /// Participants encore présents, regroupés par classe : `(classe, participants)`, triés par classe.
 pub fn actifs_par_classe(l: &[ParticipantDto]) -> Vec<(String, Vec<Uuid>)> {
     let mut m = std::collections::BTreeMap::<String, Vec<Uuid>>::new();
-    for p in l.iter().filter(|p| !matches!(p.etat.as_str(), "desiste" | "retire" | "exclu_disciplinaire")) {
+    for p in l.iter().filter(|p| {
+        !matches!(
+            p.etat.as_str(),
+            "desiste" | "retire" | "exclu_disciplinaire"
+        )
+    }) {
         if let Some(c) = &p.classe {
             m.entry(c.clone()).or_default().push(p.id);
         }
@@ -37,7 +46,11 @@ pub const CATEGORIES_REPAS: [(&str, &str); 4] = [
 ];
 
 pub fn libelle_categorie_repas(c: &str) -> &'static str {
-    CATEGORIES_REPAS.iter().find(|(x, _)| *x == c).map(|(_, l)| *l).unwrap_or("Paniers-repas")
+    CATEGORIES_REPAS
+        .iter()
+        .find(|(x, _)| *x == c)
+        .map(|(_, l)| *l)
+        .unwrap_or("Paniers-repas")
 }
 
 /// Lignes après ajout ou remplacement d'une ligne (même jour, catégorie et variante) ; une quantité
@@ -46,7 +59,9 @@ pub fn poser_ligne(lignes: &[LigneRepasDto], nouvelle: LigneRepasDto) -> Vec<Lig
     let mut v: Vec<LigneRepasDto> = lignes
         .iter()
         .filter(|l| {
-            !(l.jour == nouvelle.jour && l.categorie == nouvelle.categorie && l.variante == nouvelle.variante)
+            !(l.jour == nouvelle.jour
+                && l.categorie == nouvelle.categorie
+                && l.variante == nouvelle.variante)
         })
         .cloned()
         .collect();
@@ -120,7 +135,11 @@ pub const CATEGORIES_PIECE: [(&str, &str); 4] = [
 ];
 
 pub fn libelle_categorie_piece(c: &str) -> &'static str {
-    CATEGORIES_PIECE.iter().find(|(x, _)| *x == c).map(|(_, l)| *l).unwrap_or("Fichier")
+    CATEGORIES_PIECE
+        .iter()
+        .find(|(x, _)| *x == c)
+        .map(|(_, l)| *l)
+        .unwrap_or("Fichier")
 }
 
 pub fn taille_lisible(octets: i32) -> String {
@@ -137,14 +156,28 @@ mod tests {
     use ent_web_api::CelluleSuiviDto;
 
     fn ligne(jour: &str, cat: &str, q: i32) -> LigneRepasDto {
-        LigneRepasDto { jour: jour.into(), categorie: cat.into(), variante: "standard".into(), quantite: q }
+        LigneRepasDto {
+            jour: jour.into(),
+            categorie: cat.into(),
+            variante: "standard".into(),
+            quantite: q,
+        }
     }
 
     #[test]
     fn une_ligne_de_repas_remplace_la_meme_et_garde_les_paniers() {
-        let l = [ligne("2027-03-10", "panier", 30), ligne("2027-03-10", "gouter", 30)];
+        let l = [
+            ligne("2027-03-10", "panier", 30),
+            ligne("2027-03-10", "gouter", 30),
+        ];
         let v = poser_ligne(&l, ligne("2027-03-10", "gouter", 12));
-        assert_eq!(v, vec![ligne("2027-03-10", "panier", 30), ligne("2027-03-10", "gouter", 12)]);
+        assert_eq!(
+            v,
+            vec![
+                ligne("2027-03-10", "panier", 30),
+                ligne("2027-03-10", "gouter", 12)
+            ]
+        );
         assert_eq!(poser_ligne(&l, ligne("2027-03-10", "gouter", 0)).len(), 1);
         assert!(lire_quantite("0").is_err() && lire_quantite("abc").is_err());
         assert_eq!(lire_quantite(" 25 "), Ok(25));
@@ -165,10 +198,18 @@ mod tests {
             prenom: "L".into(),
             classe: None,
             etat: "bloque".into(),
-            cellules: vec![CelluleSuiviDto { code: "autorisation_participation".into(), etat: "refusee".into() }],
+            cellules: vec![CelluleSuiviDto {
+                code: "autorisation_participation".into(),
+                etat: "refusee".into(),
+            }],
             manque: true,
         };
-        assert!(garder(&l, "tous") && garder(&l, "refus") && garder(&l, "bloques") && garder(&l, "incomplets"));
+        assert!(
+            garder(&l, "tous")
+                && garder(&l, "refus")
+                && garder(&l, "bloques")
+                && garder(&l, "incomplets")
+        );
         assert!(!garder(&l, "prets") && !garder(&l, "revoir"));
         assert!(dispensable("droit_image", "attendue"));
         assert!(!dispensable("droit_image", "refusee"));

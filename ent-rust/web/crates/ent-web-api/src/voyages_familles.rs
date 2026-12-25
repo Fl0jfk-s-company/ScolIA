@@ -34,7 +34,11 @@ impl ApiClient {
             .await
     }
 
-    pub async fn voyage_info_famille_ecrire(&self, id: Uuid, info: &InfoFamilleDto) -> Result<(), ApiError> {
+    pub async fn voyage_info_famille_ecrire(
+        &self,
+        id: Uuid,
+        info: &InfoFamilleDto,
+    ) -> Result<(), ApiError> {
         self.appel(
             Methode::Put,
             &format!("/voyages/{id}/espace-famille/information"),
@@ -43,9 +47,17 @@ impl ApiClient {
         .await
     }
 
-    pub async fn voyage_piece_demander(&self, id: Uuid, p: &PieceDemandeeSaisieDto) -> Result<(), ApiError> {
-        self.appel(Methode::Post, &format!("/voyages/{id}/pieces-demandees"), corps(p)?)
-            .await
+    pub async fn voyage_piece_demander(
+        &self,
+        id: Uuid,
+        p: &PieceDemandeeSaisieDto,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/pieces-demandees"),
+            corps(p)?,
+        )
+        .await
     }
 
     pub async fn voyage_piece_retirer(&self, id: Uuid, piece: Uuid) -> Result<(), ApiError> {
@@ -97,7 +109,12 @@ impl ApiClient {
         .await
     }
 
-    pub async fn voyage_famille_relire(&self, id: Uuid, participant: Uuid, piece: Uuid) -> Result<Vec<u8>, ApiError> {
+    pub async fn voyage_famille_relire(
+        &self,
+        id: Uuid,
+        participant: Uuid,
+        piece: Uuid,
+    ) -> Result<Vec<u8>, ApiError> {
         self.octets_famille(&format!(
             "/voyages-familles/{id}/enfants/{participant}/pieces/{piece}"
         ))

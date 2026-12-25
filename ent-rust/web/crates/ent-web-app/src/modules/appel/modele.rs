@@ -396,6 +396,7 @@ mod tests {
             statut: "ouvert".into(),
             creneau_id: Some(id(1000)),
             matiere_libelle: Some("Potions".into()),
+            cours_a_venir: None,
             lignes: lignes
                 .iter()
                 .enumerate()

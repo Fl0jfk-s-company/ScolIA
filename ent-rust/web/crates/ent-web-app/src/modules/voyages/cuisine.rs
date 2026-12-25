@@ -108,7 +108,9 @@ fn Contenu(
         .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
         .collect();
     let choix = StoredValue::new(lignes.clone());
-    let autres = modifiable.then(|| view! { <super::autres_repas::AutresRepas d=d.clone() r=r.clone() ecriture=ecriture/> });
+    let autres = modifiable.then(
+        || view! { <super::autres_repas::AutresRepas d=d.clone() r=r.clone() ecriture=ecriture/> },
+    );
     let calculer = Callback::new(move |_| {
         let choix: Vec<(Personne, String)> = choix.with_value(|l| {
             l.iter()

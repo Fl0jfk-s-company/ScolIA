@@ -56,6 +56,13 @@ pub fn options_leptos() -> LeptosOptions {
 #[derive(Clone)]
 struct NonceCsp(Nonce);
 
+fn script(corps: &'static str) -> ([(header::HeaderName, &'static str); 1], &'static str) {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        corps,
+    )
+}
+
 /// Politique de sécurité du contenu des pages `/web` et de `/pkg`, pour un nonce donné.
 ///
 /// Scripts : uniquement `'self'` (paquet WebAssembly/JS) et les scripts d'amorçage de
@@ -142,6 +149,15 @@ pub fn routeur_web(options: LeptosOptions) -> Router {
             ServeDir::new(pkg_dir)
                 .precompressed_br()
                 .precompressed_gzip(),
+        )
+        // Notifications du navigateur : script d'activation et service worker (portée `/web/`).
+        .route(
+            "/web/push.js",
+            axum::routing::get(|| async { script(include_str!("../static/push.js")) }),
+        )
+        .route(
+            "/web/push-sw.js",
+            axum::routing::get(|| async { script(include_str!("../static/push-sw.js")) }),
         )
         // Polices auto-hébergées et images de marque (copiées depuis `assets/` par cargo-leptos).
         // Fichiers non empreints : cache d'une semaine (les polices et logos changent rarement).

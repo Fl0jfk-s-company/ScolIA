@@ -37,6 +37,7 @@ use crate::evaluations_v1::{
     moyennes_tx, periode_eleve_tx, regles_tx, types_v1, Attendu, EcrireResultat, MoyennesEleve,
     PeriodeEleve, SourceResultat,
 };
+use crate::evaluations_bulletin::{bulletins_de_classe_tx, signaler_bulletins_a_refaire_tx};
 use crate::evaluations_v3::types_v3;
 use crate::evaluations_v3_eval::{publier_auto, publier_evt_sys};
 use crate::outbox::Publier;
@@ -106,6 +107,8 @@ struct LigneCalc {
     eleve: Uuid,
     nature: &'static str,
     matiere: Option<Uuid>,
+    /// Ligne d'un cours sans matière (`matiere` est alors vide).
+    cours: Option<Uuid>,
     num: Option<i128>,
     den: Option<i128>,
     affichee_m: Option<i64>,
@@ -287,6 +290,7 @@ fn ligne_moyenne(eleve: Uuid, nature: &'static str, matiere: Option<Uuid>, m: &d
         eleve,
         nature,
         matiere,
+        cours: None,
         num: m.exacte.map(|r| r.numerateur()),
         den: m.exacte.map(|r| r.denominateur()),
         affichee_m: m.affichee_m,
@@ -299,8 +303,10 @@ fn lignes_eleve(eleve: Uuid, m: &MoyennesEleve) -> Vec<LigneCalc> {
         .matieres
         .iter()
         .map(|x| {
-            let matiere = (x.matiere_id != Uuid::nil()).then_some(x.matiere_id);
-            ligne_moyenne(eleve, "moyenne_matiere", matiere, &x.moyenne, Some(x.coef_m))
+            let matiere = (!x.sans_matiere).then_some(x.matiere_id);
+            let mut l = ligne_moyenne(eleve, "moyenne_matiere", matiere, &x.moyenne, Some(x.coef_m));
+            l.cours = x.sans_matiere.then_some(x.matiere_id);
+            l
         })
         .collect();
     out.push(ligne_moyenne(eleve, "moyenne_generale", None, &m.generale, None));
@@ -316,7 +322,7 @@ fn empreinte(lignes: &[LigneCalc], appreciations: &[(Uuid, i32)]) -> String {
                 "L|{}|{}|{}|{}|{}|{}|{}\n",
                 l.eleve,
                 l.nature,
-                l.matiere.map(|m| m.to_string()).unwrap_or_default(),
+                l.matiere.or(l.cours).map(|m| m.to_string()).unwrap_or_default(),
                 l.num.map(|n| n.to_string()).unwrap_or_default(),
                 l.den.map(|n| n.to_string()).unwrap_or_default(),
                 l.affichee_m.map(|n| n.to_string()).unwrap_or_default(),
@@ -331,12 +337,14 @@ fn empreinte(lignes: &[LigneCalc], appreciations: &[(Uuid, i32)]) -> String {
     format!("{:x}", h.finalize())
 }
 
-/// Calcule ce que serait l'instantané de la classe maintenant (moteur du personnel : toutes les évaluations ouvertes).
+/// Calcule ce que serait l'instantané de la classe maintenant (évaluations publiées : la moyenne des familles).
 async fn calculer_tx(tx: &mut TenantTx<'_>, etab: Uuid, cp: &ClassePeriode) -> Result<Calcul, EntDbError> {
     let eleves = eleves_classe_tx(tx, etab, cp).await?;
     let mut lignes = Vec::new();
     for eleve in &eleves {
-        let m = moyennes_tx(tx, etab, *eleve, cp.periode_id, false).await?;
+        // Les évaluations publiées seulement, comme la famille et le bulletin : l'arrêt vient de publier tout ce qui
+        // devait l'être ; une évaluation partagée encore attendue entrera à la reprise de l'instantané.
+        let m = moyennes_tx(tx, etab, *eleve, cp.periode_id, true).await?;
         lignes.extend(lignes_eleve(*eleve, &m));
     }
     let appreciations: Vec<(Uuid, i32)> = sqlx::query_as(
@@ -417,8 +425,8 @@ async fn prendre_instantane_tx(
     for l in &calcul.lignes {
         sqlx::query(
             "INSERT INTO eva_instantane_ligne (id, etablissement_id, instantane_id, eleve_id, nature, matiere_id,
-                                               valeur_num, valeur_den, valeur_affichee, coef)
-             VALUES ($1, $2, $3, $4, $5, $6, $7::numeric, $8::numeric, $9::bigint / 1000.0, $10::bigint / 1000.0)",
+                                               valeur_num, valeur_den, valeur_affichee, coef, cours_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7::numeric, $8::numeric, $9::bigint / 1000.0, $10::bigint / 1000.0, $11)",
         )
         .bind(Uuid::new_v4())
         .bind(etab)
@@ -430,6 +438,7 @@ async fn prendre_instantane_tx(
         .bind(l.den.map(|n| n.to_string()))
         .bind(l.affichee_m)
         .bind(l.coef_m)
+        .bind(l.cours)
         .execute(&mut **tx)
         .await
         .map_err(db)?;
@@ -476,6 +485,110 @@ async fn reversionner_tx(
     Ok(Some(v))
 }
 
+/// Verrou exclusif sur l'état de chaque classe du public (la reprise de l'instantané écrit ensuite : un verrou partagé
+/// ferait s'attendre deux publications l'une l'autre) : un arrêt concurrent attend la fin de la transaction, ou la
+/// transaction attend l'arrêt puis en voit l'effet. À prendre avant de décider d'après [`classes_arretees_tx`].
+pub(crate) async fn verrouiller_etats_public_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    evaluation: Uuid,
+) -> Result<(), EntDbError> {
+    let classes: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT g.classe_id, g.periode_id FROM eva_grille_eleves($1, $2) g
+          WHERE g.classe_id IS NOT NULL AND g.periode_id IS NOT NULL
+          ORDER BY g.classe_id, g.periode_id",
+    )
+    .bind(etab)
+    .bind(evaluation)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)?;
+    for (classe, periode) in classes {
+        sqlx::query("SELECT eva_etat_assurer($1, $2, $3)")
+            .bind(etab)
+            .bind(periode)
+            .bind(classe)
+            .execute(&mut **tx)
+            .await
+            .map_err(db)?;
+        sqlx::query(
+            "SELECT 1 FROM eva_periode_etat WHERE etablissement_id = $1 AND periode_id = $2 AND classe_id = $3 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(periode)
+        .bind(classe)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(db)?;
+    }
+    Ok(())
+}
+
+/// Classes du public d'une évaluation dont les notes sont arrêtées (ou plus) : `(classe, période, état)`.
+pub(crate) async fn classes_arretees_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    evaluation: Uuid,
+) -> Result<Vec<(Uuid, Uuid, String)>, EntDbError> {
+    sqlx::query_as(
+        "SELECT DISTINCT g.classe_id, g.periode_id, g.etat FROM eva_grille_eleves($1, $2) g
+          WHERE g.classe_id IS NOT NULL AND g.periode_id IS NOT NULL AND g.etat <> 'ouverte'
+          ORDER BY g.classe_id, g.periode_id",
+    )
+    .bind(etab)
+    .bind(evaluation)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)
+}
+
+/// Après une publication ou un retrait : nouvelle version de l'instantané de chaque classe arrêtée du public (sauf
+/// `sauf`), si elle en a un, n'est pas close et que ses moyennes changent. Rend les classes reprises avec leur période.
+pub(crate) async fn reprendre_instantanes_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    evaluation: Uuid,
+    sauf: Option<Uuid>,
+    par: Option<Uuid>,
+    motif: &str,
+) -> Result<Vec<(Uuid, Uuid)>, EntDbError> {
+    let mut reprises = Vec::new();
+    for (classe, periode, _) in classes_arretees_tx(tx, etab, evaluation).await? {
+        if Some(classe) == sauf {
+            continue;
+        }
+        let cp = classe_periode_tx(tx, etab, periode, classe, true).await?;
+        if !(1..=3).contains(&rang(&cp.etat)) || derniere_version_tx(tx, etab, &cp).await?.is_none() {
+            continue;
+        }
+        if prendre_instantane_tx(tx, etab, &cp, par, Some(motif), false).await?.2 {
+            reprises.push((classe, periode));
+        }
+    }
+    Ok(reprises)
+}
+
+/// Après l'arrêt, publier ou retirer une évaluation est une correction : droit `notes.corriger`, motif écrit, et jamais
+/// sur une période dont le conseil est tenu.
+pub(crate) fn exiger_publication_apres_arret(
+    arretees: &[(Uuid, Uuid, String)],
+    corriger: bool,
+    motif: &str,
+) -> Result<(), EntDbError> {
+    if !corriger {
+        return Err(refus(
+            "les notes sont arrêtées : la direction seule publie ou retire une évaluation, comme une correction",
+        ));
+    }
+    for (_, _, etat) in arretees {
+        exiger_fenetre_correction(etat)?;
+    }
+    if !(3..=500).contains(&motif.chars().count()) {
+        return Err(refus("les notes sont arrêtées : un motif écrit de 3 à 500 caractères est obligatoire"));
+    }
+    Ok(())
+}
+
 /// Publication à l'arrêt (R-V9) puis instantané (forcé : chaque arrêt a sa version). Rend (publiées, version, empreinte).
 async fn finaliser_arret_tx(
     tx: &mut TenantTx<'_>,
@@ -483,13 +596,22 @@ async fn finaliser_arret_tx(
     cp: &ClassePeriode,
     par: Option<Uuid>,
     maintenant: DateTime<Utc>,
-) -> Result<(i64, i32, String), EntDbError> {
+) -> Result<(i64, i32, String, Vec<(Uuid, Uuid)>), EntDbError> {
     let evaluations = evaluations_classe_tx(tx, etab, cp).await?;
     let mut publiees = 0i64;
+    // Classes déjà arrêtées dont cette publication change la moyenne.
+    let mut reprises = Vec::new();
     // Contre-revue V8, E1 (défaut prudent, D-069) : une évaluation dont le public compte une autre classe encore
     // ouverte n'est pas publiée par cet arrêt : ses familles la verraient avant la date d'arrêt de leur classe (R-V7).
-    // Elle le sera à l'arrêt de la dernière classe de son public. L'instantané de cette classe la compte déjà.
-    for e in evaluations.iter().filter(|e| e.a_publier && !e.attend_autres_classes) {
+    // Elle le sera à l'arrêt de la dernière classe de son public ; les instantanés des classes déjà arrêtées sont alors
+    // repris.
+    // PE01 : un arrêt ne met jamais en ligne une évaluation retirée ou « en cours de correction » : elle reste cachée et
+    // ne compte pas dans les moyennes arrêtées. Le professeur ou la direction la publie avant l'arrêt pour qu'elle compte.
+    for e in evaluations
+        .iter()
+        .filter(|e| e.a_publier && !e.attend_autres_classes)
+        .filter(|e| !(e.retiree || e.en_cours_de_correction))
+    {
         let auteur: Option<Uuid> = sqlx::query_scalar(
             "SELECT cree_par FROM eva_evaluation WHERE etablissement_id = $1 AND id = $2 AND publiee_le IS NULL FOR UPDATE",
         )
@@ -501,12 +623,20 @@ async fn finaliser_arret_tx(
         .flatten();
         publier_auto(tx, etab, e.evaluation_id, maintenant, "publiee_auto_arret").await?;
         publier_evt_sys(tx, etab, types_v3::EVALUATION_PUBLIEE, e.evaluation_id, auteur).await?;
+        for (classe, periode) in
+            reprendre_instantanes_tx(tx, etab, e.evaluation_id, Some(cp.classe_id), par, "évaluation partagée publiée").await?
+        {
+            if !bulletins_de_classe_tx(tx, etab, classe, periode).await?.is_empty() {
+                signaler_bulletins_a_refaire_tx(tx, etab, classe, periode, par, maintenant).await?;
+                reprises.push((classe, periode));
+            }
+        }
         publiees += 1;
     }
     let premiere = derniere_version_tx(tx, etab, cp).await?.is_none();
     let motif = (!premiere).then_some("nouvel arrêt des notes");
     let (v, emp, _) = prendre_instantane_tx(tx, etab, cp, par, motif, true).await?;
-    Ok((publiees, v, emp))
+    Ok((publiees, v, emp, reprises))
 }
 
 async fn refermer_reouverture_tx(
@@ -723,8 +853,8 @@ async fn ecrire_avec_effet_tx(
             eleve_id: corps.eleve_id,
             periode_id: cible.periode.periode_id,
             matiere_id: cible.matiere,
-            matiere_avant_m: moyenne_de(&avant, cible.matiere),
-            matiere_apres_m: moyenne_de(&apres, cible.matiere),
+            matiere_avant_m: moyenne_de(&avant, Some(cible.matiere.unwrap_or(cible.cours_id))),
+            matiere_apres_m: moyenne_de(&apres, Some(cible.matiere.unwrap_or(cible.cours_id))),
             generale_avant_m: generale_avant,
             generale_apres_m: generale_apres,
             seuils_franchis_m: seuils,
@@ -1116,22 +1246,51 @@ impl PgEnt {
         let evaluations = evaluations_classe_tx(&mut tx, etab, &cp).await?;
         tx.rollback().await.map_err(db)?;
         let mut avertissements = Vec::new();
-        let retirees = evaluations.iter().filter(|e| e.a_publier && e.retiree).count();
-        if retirees > 0 {
-            avertissements.push(format!(
-                "{retirees} évaluation(s) retirée(s) pour vérification seront publiées à l'arrêt : vérifiez-les avant."
-            ));
+        for (libelle, cachees) in [
+            (
+                "retirée(s) pour vérification",
+                evaluations.iter().filter(|e| e.a_publier && e.retiree).collect::<Vec<_>>(),
+            ),
+            (
+                "« en cours de correction »",
+                evaluations.iter().filter(|e| e.a_publier && !e.retiree && e.en_cours_de_correction).collect(),
+            ),
+        ] {
+            if !cachees.is_empty() {
+                let liste = cachees
+                    .iter()
+                    .map(|e| format!("« {} » du {}", e.titre, e.date_eval.format("%d/%m/%Y")))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                avertissements.push(format!(
+                    "{} évaluation(s) {libelle} ne seront pas publiées et ne compteront pas dans les moyennes arrêtées : \
+                     {liste}. Pour qu'elles comptent, publiez-les avant d'arrêter les notes.",
+                    cachees.len()
+                ));
+            }
         }
-        let en_correction = evaluations.iter().filter(|e| e.a_publier && e.en_cours_de_correction).count();
-        if en_correction > 0 {
+        // Cours sans matière : leurs notes comptent, sur une ligne au nom du cours ; la direction peut les relier.
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let sans_matiere: Vec<String> = sqlx::query_scalar(
+            "SELECT libelle FROM ent_cours WHERE etablissement_id = $1 AND id = ANY($2) AND matiere_id IS NULL ORDER BY 1",
+        )
+        .bind(etab)
+        .bind(evaluations.iter().map(|e| e.cours_id).collect::<Vec<_>>())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.rollback().await.map_err(db)?;
+        if !sans_matiere.is_empty() {
             avertissements.push(format!(
-                "{en_correction} évaluation(s) « en cours de correction » seront publiées à l'arrêt, telles quelles."
+                "Cours sans matière avec des évaluations : {}. Chacun a sa propre ligne au bulletin, sous le nom du cours : \
+                 reliez-les à une matière.",
+                sans_matiere.iter().map(|l| format!("« {l} »")).collect::<Vec<_>>().join(", ")
             ));
         }
         let partagees = evaluations.iter().filter(|e| e.a_publier && e.attend_autres_classes).count();
         if partagees > 0 {
             avertissements.push(format!(
-                "{partagees} évaluation(s) partagée(s) avec une classe encore ouverte ne seront publiées qu'à l'arrêt de la dernière classe de leur public ; elles comptent déjà dans les moyennes de cette classe."
+                "{partagees} évaluation(s) partagée(s) avec une classe encore ouverte ne seront publiées qu'à l'arrêt de la dernière classe de leur public ; elles ne compteront dans les moyennes de cette classe qu'à ce moment-là."
             ));
         }
         if rang(&cp.etat) > 0 {
@@ -1143,7 +1302,10 @@ impl PgEnt {
             etat: cp.etat.clone(),
             date_arret: cp.date_arret,
             eleves: eleves.len() as i64,
-            a_publier: evaluations.iter().filter(|e| e.a_publier && !e.attend_autres_classes).count() as i64,
+            a_publier: evaluations
+                .iter()
+                .filter(|e| e.a_publier && !e.attend_autres_classes && !e.retiree && !e.en_cours_de_correction)
+                .count() as i64,
             cases_vides: evaluations.iter().map(|e| e.cases_vides).sum(),
             evaluations,
             avertissements,
@@ -1164,6 +1326,7 @@ impl PgEnt {
         let classes = classes_du_geste(&body.classes)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut out = Vec::new();
+        let mut a_refaire = Vec::new();
         for c in classes {
             let cp = classe_periode_tx(&mut tx, etab, periode, c, true).await?;
             if cp.etat != "ouverte" {
@@ -1172,7 +1335,8 @@ impl PgEnt {
             changer_etat_tx(&mut tx, etab, &cp, "notes_arretees", "geste", Some(acteur), "arrêt des notes").await?;
             refermer_reouverture_tx(&mut tx, etab, &cp, "geste").await?;
             let cp = ClassePeriode { etat: "notes_arretees".into(), ..cp };
-            let (publiees, v, emp) = finaliser_arret_tx(&mut tx, etab, &cp, Some(acteur), maintenant).await?;
+            let (publiees, v, emp, reprises) = finaliser_arret_tx(&mut tx, etab, &cp, Some(acteur), maintenant).await?;
+            a_refaire.extend(reprises);
             out.push(GesteClasseDto {
                 classe_id: c,
                 etat: cp.etat.clone(),
@@ -1182,6 +1346,21 @@ impl PgEnt {
             });
         }
         tx.commit().await.map_err(db)?;
+        // Bulletins pas encore publiés : refaits tout de suite (la génération clôt la tâche). Publiés : la tâche reste, la
+        // direction décide de la nouvelle version.
+        for (classe, p) in a_refaire {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let publies = bulletins_de_classe_tx(&mut tx, etab, classe, p).await?.iter().any(|(_, publie)| *publie);
+            tx.rollback().await.map_err(db)?;
+            if !publies {
+                if let Err(e) = self
+                    .eva_refaire_bulletins(etab, acteur, role, &[(classe, p)], "Évaluation partagée publiée après l'arrêt")
+                    .await
+                {
+                    tracing::warn!("bulletins à générer de nouveau, tâche laissée ouverte : {e}");
+                }
+            }
+        }
         Ok(out)
     }
 
@@ -2159,7 +2338,7 @@ impl PgEnt {
                 if cp.etat != "notes_arretees" || !encore {
                     return Ok::<_, EntDbError>(None);
                 }
-                let (publiees, _, _) = finaliser_arret_tx(&mut tx, etab, &cp, None, maintenant).await?;
+                let (publiees, _, _, _) = finaliser_arret_tx(&mut tx, etab, &cp, None, maintenant).await?;
                 Ok(Some(publiees))
             }
             .await;
@@ -2299,12 +2478,12 @@ async fn lignes_version_tx(
     version: i32,
 ) -> Result<Vec<LigneInstantaneDto>, EntDbError> {
     let lignes = sqlx::query(
-        "SELECT l.eleve_id, l.nature, l.matiere_id, (l.valeur_affichee * 1000)::bigint AS valeur_m,
+        "SELECT l.eleve_id, l.nature, COALESCE(l.matiere_id, l.cours_id) AS matiere_id, (l.valeur_affichee * 1000)::bigint AS valeur_m,
                 (l.coef * 1000)::bigint AS coef_m
            FROM eva_instantane_ligne l
            JOIN eva_instantane i ON i.id = l.instantane_id AND i.etablissement_id = l.etablissement_id
           WHERE i.etablissement_id = $1 AND i.periode_id = $2 AND i.classe_id = $3 AND i.version = $4
-          ORDER BY l.eleve_id, l.nature DESC, l.matiere_id NULLS LAST",
+          ORDER BY l.eleve_id, l.nature DESC, l.matiere_id NULLS LAST, l.cours_id",
     )
     .bind(etab)
     .bind(cp.periode_id)
@@ -2425,6 +2604,7 @@ mod tests {
             eleve: Uuid::from_u128(1),
             nature: "moyenne_generale",
             matiere: None,
+            cours: None,
             num: Some(249),
             den: Some(25),
             affichee_m: Some(9_960),

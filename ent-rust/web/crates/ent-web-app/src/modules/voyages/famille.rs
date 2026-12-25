@@ -1,8 +1,10 @@
 //! Page d'une sortie pour la famille (`/web/voyages/:id/famille`) : informations pratiques saisies par l'organisateur,
 //! panier-repas, téléphone et pièces à déposer pour chacun de ses enfants. Le serveur décide de qui peut répondre.
 
+use ent_types::voyages_familles::{
+    DepotDto, EnfantPageDto, InfoFamilleDto, PageFamilleDto, PieceDemandeeDto, ReponseFamilleDto,
+};
 use ent_web_api::{depot_fichier, ApiError};
-use ent_types::voyages_familles::{DepotDto, EnfantPageDto, InfoFamilleDto, PageFamilleDto, PieceDemandeeDto, ReponseFamilleDto};
 use ent_web_ui::{Alerte, Bouton, ChampTexte, EnTetePage, LienBouton, Niveau, Squelette, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -22,7 +24,12 @@ use super::modele_famille::{libelle_panier, montant};
 #[component]
 pub fn PageSortieFamille() -> impl IntoView {
     let params = use_params_map();
-    let id = move || params.read().get("id").and_then(|s| Uuid::parse_str(&s).ok());
+    let id = move || {
+        params
+            .read()
+            .get("id")
+            .and_then(|s| Uuid::parse_str(&s).ok())
+    };
     let page = LocalResource::new(move || async move {
         match id() {
             Some(i) => session::client().voyage_page_famille(i).await,
@@ -44,11 +51,13 @@ pub fn PageSortieFamille() -> impl IntoView {
 #[component]
 pub(super) fn InformationsPratiques(info: InfoFamilleDto) -> impl IntoView {
     let bloc = |titre: &'static str, texte: Option<String>| {
-        texte.map(|t| view! {
-            <section class="classe-section">
-                <h3>{titre}</h3>
-                <p class="voy-texte-libre">{t}</p>
-            </section>
+        texte.map(|t| {
+            view! {
+                <section class="classe-section">
+                    <h3>{titre}</h3>
+                    <p class="voy-texte-libre">{t}</p>
+                </section>
+            }
         })
     };
     view! {
@@ -115,7 +124,9 @@ fn Enfant(
     }
     let repondre = move |r: ReponseFamilleDto, fait: &'static str| {
         ecriture.lancer(async move {
-            session::client().voyage_famille_repondre(sortie, participant, &r).await?;
+            session::client()
+                .voyage_famille_repondre(sortie, participant, &r)
+                .await?;
             Ok(fait.to_string())
         })
     };

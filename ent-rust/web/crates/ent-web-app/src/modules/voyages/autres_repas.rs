@@ -20,7 +20,12 @@ use crate::noyau::temps::a_paris;
 pub fn AutresRepas(d: SortieDetailDto, r: RepasDto, ecriture: Ecriture) -> impl IntoView {
     let id = d.sortie.id;
     let liste_jours = jours(a_paris(d.sortie.debut).date(), a_paris(d.sortie.fin).date());
-    let jour = RwSignal::new(liste_jours.first().map(|j| j.to_string()).unwrap_or_default());
+    let jour = RwSignal::new(
+        liste_jours
+            .first()
+            .map(|j| j.to_string())
+            .unwrap_or_default(),
+    );
     let categorie = RwSignal::new("self_eleve".to_string());
     let variante = RwSignal::new("standard".to_string());
     let quantite = RwSignal::new(String::new());
@@ -29,14 +34,22 @@ pub fn AutresRepas(d: SortieDetailDto, r: RepasDto, ecriture: Ecriture) -> impl 
         .map(|j| (j.to_string(), j.format("%d/%m/%Y").to_string()))
         .collect();
     let options = |l: &[(&str, &str)]| -> Vec<(String, String)> {
-        l.iter().map(|(c, l)| ((*c).to_string(), (*l).to_string())).collect()
+        l.iter()
+            .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
+            .collect()
     };
     let lignes = StoredValue::new(r.lignes.clone());
     let externes = StoredValue::new(r.externes.clone());
     let (rev, heure, lieu) = r
         .commande
         .as_ref()
-        .map(|c| (Some(c.rev), c.livraison_heure.clone(), c.livraison_lieu.clone()))
+        .map(|c| {
+            (
+                Some(c.rev),
+                c.livraison_heure.clone(),
+                c.livraison_lieu.clone(),
+            )
+        })
         .unwrap_or_default();
     let livraison = StoredValue::new((heure, lieu));
     let ecrire = Callback::new(move |nouvelles: Vec<LigneRepasDto>| {
@@ -52,10 +65,17 @@ pub fn AutresRepas(d: SortieDetailDto, r: RepasDto, ecriture: Ecriture) -> impl 
             session::client()
                 .voyage_repas_ecrire(id, corps)
                 .await
-                .map(|_| "Commande enregistrée : relisez le message avant de l'envoyer.".to_string())
+                .map(|_| {
+                    "Commande enregistrée : relisez le message avant de l'envoyer.".to_string()
+                })
         });
     });
-    let presentes: Vec<LigneRepasDto> = r.lignes.iter().filter(|l| l.categorie != "panier").cloned().collect();
+    let presentes: Vec<LigneRepasDto> = r
+        .lignes
+        .iter()
+        .filter(|l| l.categorie != "panier")
+        .cloned()
+        .collect();
     view! {
         <details class="voy-registre">
             <summary>"Self, boissons et goûters"</summary>

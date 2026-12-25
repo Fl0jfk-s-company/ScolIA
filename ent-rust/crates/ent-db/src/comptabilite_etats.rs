@@ -30,10 +30,21 @@ pub(crate) fn calculer(soldes: &[(String, i64)]) -> (Vec<Poste>, i64, i64, i64) 
     let (mut c1, mut c2, mut c3) = (0_i64, 0_i64, 0_i64);
     let (mut cr_deb, mut dettes, mut dispo, mut concours) = (0_i64, 0_i64, 0_i64, 0_i64);
     let mut resultat = 0_i64;
+    // Classe 1 hors fonds propres : provisions (15), emprunts (16, 17), fonds dédiés (19). Dépréciations de tiers et de trésorerie.
+    let (mut provisions, mut emprunts, mut dedies) = (0_i64, 0_i64, 0_i64);
+    let (mut dep_tiers, mut dep_tresorerie) = (0_i64, 0_i64);
     let mut gestion: BTreeMap<String, i64> = BTreeMap::new();
     for (numero, solde) in soldes {
         match classe(numero) {
-            1 => c1 += solde,
+            1 => match numero.get(..2) {
+                Some("15") => provisions += solde,
+                Some("16" | "17") => emprunts += solde,
+                Some("19") => dedies += solde,
+                _ => c1 += solde,
+            },
+            // Les dépréciations 29x et 39x se déduisent déjà en restant dans le solde de leur classe.
+            4 if numero.starts_with("49") && *solde < 0 => dep_tiers += solde,
+            5 if numero.starts_with("59") && *solde < 0 => dep_tresorerie += solde,
             2 => c2 += solde,
             3 => c3 += solde,
             4 => {
@@ -58,6 +69,13 @@ pub(crate) fn calculer(soldes: &[(String, i64)]) -> (Vec<Poste>, i64, i64, i64) 
             _ => {}
         }
     }
+    // Un groupe anormalement débiteur reste dans les fonds propres : l'équilibre est préservé.
+    for groupe in [&mut provisions, &mut emprunts, &mut dedies] {
+        if *groupe > 0 {
+            c1 += *groupe;
+            *groupe = 0;
+        }
+    }
     let mut p: Vec<Poste> = Vec::new();
     let actif = |code: &str, libelle: &str, m: i64, toujours: bool, p: &mut Vec<Poste>| {
         if m != 0 || toujours {
@@ -74,8 +92,14 @@ pub(crate) fn calculer(soldes: &[(String, i64)]) -> (Vec<Poste>, i64, i64, i64) 
         &mut p,
     );
     total_actif += actif("stocks", "Stocks", c3.max(0), true, &mut p);
-    total_actif += actif("creances", "Créances", cr_deb, true, &mut p);
-    total_actif += actif("disponibilites", "Disponibilités", dispo, true, &mut p);
+    total_actif += actif("creances", "Créances", cr_deb + dep_tiers, true, &mut p);
+    total_actif += actif(
+        "disponibilites",
+        "Disponibilités",
+        dispo + dep_tresorerie,
+        true,
+        &mut p,
+    );
     total_actif += actif(
         "fonds_propres_debiteur",
         "Fonds propres débiteurs",
@@ -105,6 +129,9 @@ pub(crate) fn calculer(soldes: &[(String, i64)]) -> (Vec<Poste>, i64, i64, i64) 
         true,
         &mut p,
     );
+    total_passif += passif("fonds_dedies", "Fonds dédiés", -dedies, false, &mut p);
+    total_passif += passif("provisions", "Provisions", -provisions, false, &mut p);
+    total_passif += passif("emprunts", "Emprunts et dettes assimilées", -emprunts, false, &mut p);
     total_passif += passif("dettes", "Dettes", dettes, true, &mut p);
     total_passif += passif(
         "concours_bancaires",
