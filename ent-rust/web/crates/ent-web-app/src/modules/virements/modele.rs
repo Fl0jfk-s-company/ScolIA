@@ -63,6 +63,7 @@ mod tests {
             statut: statut.into(),
             iban_masque: None,
             en_lot,
+            titulaire_mandat: None,
             seconde_validation_requise: false,
             demande_le: Utc::now(),
             valide_1_le: None,
