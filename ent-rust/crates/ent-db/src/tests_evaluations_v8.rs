@@ -922,6 +922,10 @@ async fn un_cours_sans_matiere_a_sa_ligne_et_la_moyenne_se_recalcule() {
     let potions = releve.matieres.iter().find(|m| m.matiere_libelle == "Potions").expect("ligne du cours au relevé");
     assert_eq!((potions.moyenne, potions.evaluations.len()), (Some(16.0), 1));
     assert_eq!(releve.moyenne_generale, Some(14.0));
+    // Évolution depuis le dernier conseil : nommée comme le cours, sans identifiant de matière inventé.
+    let evolution = ent.eva_v11_changements_for_actor(w.etab, w.direction, DIR, jour(), eleve, w.t1).await.unwrap();
+    let ligne = evolution.matieres.iter().find(|m| m.libelle == "Potions").expect("ligne du cours dans l'évolution");
+    assert_eq!(ligne.matiere_id, None);
     // Instantané : la ligne porte le cours, faute de matière.
     let du_cours: i64 = sqlx::query_scalar("SELECT count(*) FROM eva_instantane_ligne WHERE cours_id = $1 AND eleve_id = $2")
         .bind(potions_cours)

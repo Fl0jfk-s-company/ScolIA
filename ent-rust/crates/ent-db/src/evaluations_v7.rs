@@ -383,18 +383,19 @@ impl PgEnt {
         let mut ids_matieres: BTreeSet<Uuid> = calc.matieres.iter().map(|m| m.matiere_id).collect();
         ids_matieres.extend(par_matiere.keys().copied());
         let ids_matieres: Vec<Uuid> = ids_matieres.into_iter().filter(|m| !m.is_nil()).collect();
-        let libelles: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
-            "SELECT id, libelle FROM ent_matiere WHERE etablissement_id = $1 AND id = ANY($2)
+        let nommees = sqlx::query_as::<_, (Uuid, String, bool)>(
+            "SELECT id, libelle, false FROM ent_matiere WHERE etablissement_id = $1 AND id = ANY($2)
              UNION ALL
-             SELECT id, libelle FROM ent_cours WHERE etablissement_id = $1 AND id = ANY($2) AND matiere_id IS NULL",
+             SELECT id, libelle, true FROM ent_cours WHERE etablissement_id = $1 AND id = ANY($2) AND matiere_id IS NULL",
         )
         .bind(etab)
         .bind(&ids_matieres)
         .fetch_all(&mut *tx)
         .await
-        .map_err(db)?
-        .into_iter()
-        .collect();
+        .map_err(db)?;
+        // Lignes tenues par un cours sans matière : aucun identifiant de matière à rendre.
+        let cours_seuls: BTreeSet<Uuid> = nommees.iter().filter(|x| x.2).map(|x| x.0).collect();
+        let libelles: HashMap<Uuid, String> = nommees.into_iter().map(|(id, l, _)| (id, l)).collect();
         let libelle = |m: Uuid| {
             libelles
                 .get(&m)
@@ -417,7 +418,7 @@ impl PgEnt {
         // Une matière qui n'a que des résultats sans effet (le moteur l'ignore) reste montrée, sans moyenne.
         for (m, resultats) in par_matiere {
             matieres.push(MatiereReleveDto {
-                matiere_id: (!m.is_nil()).then_some(m),
+                matiere_id: (!m.is_nil() && !cours_seuls.contains(&m)).then_some(m),
                 matiere_libelle: libelle(m),
                 moyenne_m: None,
                 coef_m: 0,
@@ -430,7 +431,7 @@ impl PgEnt {
 
         // Retirées après publication (§10.1) : l'élève y avait un résultat, l'évaluation n'est plus publiée.
         let retirees = sqlx::query(
-            "SELECT ev.id, ev.titre, ev.date_eval, COALESCE(m.libelle, 'Autre enseignement') AS matiere_libelle
+            "SELECT ev.id, ev.titre, ev.date_eval, COALESCE(m.libelle, co.libelle) AS matiere_libelle
                FROM eva_evaluation ev
                JOIN ent_cours co ON co.id = ev.cours_id AND co.etablissement_id = ev.etablissement_id
                LEFT JOIN ent_matiere m ON m.id = co.matiere_id AND m.etablissement_id = co.etablissement_id
