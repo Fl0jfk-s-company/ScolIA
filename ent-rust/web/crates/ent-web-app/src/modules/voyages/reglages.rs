@@ -55,6 +55,15 @@ fn Formulaire(r: ReglageSortiesDto, ecriture: Ecriture) -> impl IntoView {
         });
     };
     let direction = r.peut_modifier_restauration;
+    let relances = RwSignal::new(r.relances_familles_auto);
+    let basculer = move |ev: leptos::ev::Event| {
+        let actives = event_target_checked(&ev);
+        relances.set(actives);
+        ecriture.lancer(async move {
+            session::client().voyages_relances_familles(actives).await?;
+            Ok(if actives { "Les familles seront relancées automatiquement." } else { "Relances automatiques coupées." }.to_string())
+        });
+    };
     view! {
         <form class="voy-motif" on:submit=envoyer>
             <ChampTexte id="voy-reg-reponse" libelle="Adresse de réponse des e-mails" valeur=reponse genre="email"/>
@@ -63,6 +72,12 @@ fn Formulaire(r: ReglageSortiesDto, ecriture: Ecriture) -> impl IntoView {
             <ZoneTexte id="voy-reg-pied" libelle="Pied de page des documents" valeur=pied/>
             <Bouton soumettre=true en_cours=ecriture.en_cours>"Enregistrer"</Bouton>
         </form>
+        {direction.then(|| view! {
+            <p><label>
+                <input type="checkbox" prop:checked=relances on:change=basculer/>
+                " Relancer automatiquement les familles (J-21, J-10, J-5) pour les autorisations manquantes"
+            </label></p>
+        })}
         {if direction {
             view! {
                 <form class="voy-motif" on:submit=move |ev: leptos::ev::SubmitEvent| {

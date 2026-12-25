@@ -1,5 +1,5 @@
-//! Contacts d'urgence des participants d'une sortie : `POST /sante/sorties/{id}/fiches-hors-ligne`. Le serveur
-//! décide qui y a droit et journalise l'accès avant de répondre. Seuls les contacts sont lus ici.
+//! Contacts d'urgence des participants d'une sortie : `POST /sante/sorties/{id}/contacts-urgence`. Le serveur
+//! décide qui y a droit et journalise l'accès avant de répondre ; aucune donnée de santé n'est envoyée.
 
 use serde::Deserialize;
 use uuid::Uuid;
@@ -33,7 +33,7 @@ impl ApiClient {
     pub async fn voyage_contacts_urgence(&self, id: Uuid) -> Result<ContactsSortieDto, ApiError> {
         self.appel(
             Methode::Post,
-            &format!("/sante/sorties/{id}/fiches-hors-ligne"),
+            &format!("/sante/sorties/{id}/contacts-urgence"),
             None,
         )
         .await

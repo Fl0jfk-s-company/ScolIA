@@ -736,6 +736,15 @@ pub fn registre() -> Vec<DefinitionParam> {
             socle_proprietaire: 42,
         },
         DefinitionParam {
+            cle: "voyages.relances_familles_automatiques",
+            libelle: "Les familles sont relancées automatiquement (J-21, J-10, J-5) pour les autorisations de sortie manquantes",
+            type_param: TypeParam::Booleen,
+            min: None,
+            max: None,
+            defaut: json!(true),
+            socle_proprietaire: 42,
+        },
+        DefinitionParam {
             cle: "structure.salles_reservables_par_defaut",
             libelle: "Une salle nouvellement créée est réservable",
             type_param: TypeParam::Booleen,

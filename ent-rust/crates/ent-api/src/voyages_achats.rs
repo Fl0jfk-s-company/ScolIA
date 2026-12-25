@@ -35,6 +35,7 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/prestataires/{pid}", put(prestataire_modifier))
         .route("/voyages/prestataires/{pid}/adresses", post(adresse_ajouter))
         .route("/voyages/prestataires/{pid}/adresses/{aid}", delete(adresse_desactiver))
+        .route("/voyages/reglage/relances", put(reglage_relances))
         .route("/voyages/reglage", get(reglage_lire).put(reglage))
         .route("/voyages/envois/traiter", post(envois_traiter))
         .route("/voyages/courrier/tri", get(tri))
@@ -111,6 +112,20 @@ struct ReglageBody {
     pied_de_page: Option<String>,
     #[serde(default)]
     reponse_email: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RelancesBody {
+    actives: bool,
+}
+
+/// Couper ou rétablir les relances automatiques aux familles (le droit est celui des paramètres d'établissement).
+async fn reglage_relances(State(s): State<AppState>, session: EntSession, Json(b): Json<RelancesBody>) -> Res<StatusCode> {
+    s.ent
+        .structure_parametre_definir(&acteur(&session), "voyages.relances_familles_automatiques", serde_json::json!(b.actives), None)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn reglage_lire(State(s): State<AppState>, session: EntSession) -> Res<Json<ReglageSorties>> {

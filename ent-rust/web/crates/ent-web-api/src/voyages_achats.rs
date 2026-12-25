@@ -22,6 +22,7 @@ pub struct ReglageSortiesDto {
     pub reponse_defaut: Option<String>,
     pub boite_restauration: Option<String>,
     pub peut_modifier_restauration: bool,
+    pub relances_familles_auto: bool,
 }
 
 fn corps<T: serde::Serialize>(valeur: &T) -> Result<Value, ApiError> {
@@ -45,6 +46,11 @@ impl ApiClient {
     /// `GET /voyages/reglage` (direction et comptabilité).
     pub async fn voyages_reglage(&self) -> Result<ReglageSortiesDto, ApiError> {
         self.appel(Methode::Get, "/voyages/reglage", None).await
+    }
+
+    /// `PUT /voyages/reglage/relances` : relances automatiques aux familles.
+    pub async fn voyages_relances_familles(&self, actives: bool) -> Result<(), ApiError> {
+        self.appel::<()>(Methode::Put, "/voyages/reglage/relances", Some(json!({ "actives": actives }))).await
     }
 
     /// `PUT /voyages/reglage` : un champ vide efface le réglage.

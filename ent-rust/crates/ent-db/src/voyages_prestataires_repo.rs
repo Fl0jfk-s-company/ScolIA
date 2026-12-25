@@ -306,6 +306,8 @@ pub struct ReglageSorties {
     pub boite_restauration: Option<String>,
     /// La boîte de la cuisine ne se change que par la direction.
     pub peut_modifier_restauration: bool,
+    /// Réglage d'établissement : relances automatiques aux familles.
+    pub relances_familles_auto: bool,
 }
 
 async fn courriel_etablissement(conn: &mut PgConnection, etab: Uuid) -> Result<Option<String>, EntDbError> {
@@ -685,6 +687,7 @@ impl PgEnt {
         let (boite_comptabilite, pied_de_page, reponse_email, boite_restauration) = r.unwrap_or((None, None, None, None));
         let reponse_defaut = courriel_etablissement(&mut t, a.etablissement_id).await?;
         t.commit().await.map_err(db)?;
+        let relances_familles_auto = self.voyages_relances_auto(a.etablissement_id).await?;
         Ok(ReglageSorties {
             boite_comptabilite,
             pied_de_page,
@@ -692,6 +695,7 @@ impl PgEnt {
             reponse_defaut,
             boite_restauration,
             peut_modifier_restauration: direction,
+            relances_familles_auto,
         })
     }
 

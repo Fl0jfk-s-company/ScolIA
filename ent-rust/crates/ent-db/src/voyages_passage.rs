@@ -37,8 +37,16 @@ impl PgEnt {
     ) -> Result<usize, EntDbError> {
         self.voyages_echeances_anciennes_omettre(etab, maintenant).await?;
         let rappels = self.voyages_rappels_traiter(etab, maintenant).await?;
-        let relances = self.voyages_relances_traiter(etab).await?;
+        // Coupées par l'établissement : rien ne part seul (la relance à la main reste possible).
+        let relances = if self.voyages_relances_auto(etab).await? { self.voyages_relances_traiter(etab).await? } else { 0 };
         Ok(rappels + relances)
+    }
+
+    pub(crate) async fn voyages_relances_auto(&self, etab: Uuid) -> Result<bool, EntDbError> {
+        let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let v = crate::structure_etab::structure::parametre(&mut t, etab, "voyages.relances_familles_automatiques").await?;
+        t.commit().await.map_err(db)?;
+        Ok(v.as_bool().unwrap_or(true))
     }
 
     async fn voyages_echeances_anciennes_omettre(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<(), EntDbError> {
