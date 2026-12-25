@@ -8,6 +8,7 @@
 @import "absences-personnels.css";
 @import "reglages.css";
 @import "achats.css";
+@import "salles.css";
 @import "pieces.css";
 @import "absences-rattrapages.css";
 @import "eleves-qualite.css";
@@ -825,4 +826,8 @@
 .asd-relecture summary { cursor: pointer; font-weight: var(--graisse-forte); padding-block: var(--esp-1); }
 .asd-signalement { align-items: flex-start; }
 
+/* Sorties : textes saisis par l'organisateur, retours à la ligne conservés. */
+.voy-texte-libre {
+  white-space: pre-line;
+}
 .br-apercu { width: 100%; height: 70vh; border: 1px solid var(--c-ligne); }

@@ -33,6 +33,7 @@ enum RegistreEcrans {
             ecranExamensCentre,
             ecranPaieCompteurs,
             ecranArretPaie,
+            ecranEcole,
             ecranMonService,
             ecranCourrier,
             ecranAnnonces,

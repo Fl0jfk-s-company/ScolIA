@@ -37,6 +37,7 @@ object RegistreEcrans {
         ecranExamensCentre,
         ecranPaieCompteurs,
         ecranArretPaie,
+        ecranEcole,
         ecranMonService,
         ecranCourrier,
         ecranAnnonces,

@@ -34,6 +34,7 @@ public enum RegistreModules {
             ExamensCentre.declaration,
             PaieCompteurs.declaration,
             ArretPaie.declaration,
+            Ecole.declaration,
             .annonces,
             .cantine,
             .competences,

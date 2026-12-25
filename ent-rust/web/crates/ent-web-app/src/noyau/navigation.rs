@@ -146,6 +146,8 @@ pub const ACCUEIL_ELEVE: &str = "/web/assiduite/accueil";
 pub const REFERENTIEL: &str = "/web/referentiel";
 /// Sites, bâtiments et salles (socle 5, S2) : proposés à qui gère le référentiel.
 pub const SITES_SALLES: &str = "/web/structure/salles";
+/// Réservation de salles (socle 19, lot AG3).
+pub const SALLES: &str = "/web/salles";
 /// Page centrale des réglages de l'établissement (`referentiel.gerer`).
 pub const REGLAGES_ETABLISSEMENT: &str = "/web/parametres/etablissement";
 /// Règles de calcul et coefficients (`periodes.verrouiller`, `matieres.gerer`).
@@ -1184,6 +1186,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     // Socle 44 : tout le personnel signale un problème ; le gestionnaire voit l'inventaire (le serveur reste juge).
     if moteur.a("agenda.lieux.lire") {
+        v.push(entree("Salles", SALLES, NomIcone::Salle));
         v.push(entree("Matériel", MATERIEL, NomIcone::Ecole));
     }
     if moteur.a("ia.utiliser") {

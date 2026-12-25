@@ -5,7 +5,9 @@
 use chrono::NaiveDate;
 use ent_types::internat_vie::{
     AnnulationGroupeDto, AppelGroupeDto, ClotureGroupeDto, DecisionGroupeDto, ElevesAjoutDto,
-    ResultatAppelDto, SortieGroupeDto, SortieGroupeResumeDto, SortieGroupeSaisieDto,
+    EncadrantAjoutDto, PreparationSortieDto, ReglageSortiesProfesseursDto, RelanceSortieDto,
+    ResultatAppelDto, ResultatRelanceDto, SortieGroupeDto, SortieGroupeResumeDto,
+    SortieGroupeSaisieDto,
 };
 use uuid::Uuid;
 
@@ -124,5 +126,50 @@ impl ApiClient {
         c: &ClotureGroupeDto,
     ) -> Result<SortieGroupeDto, ApiError> {
         self.geste_groupe(id, "cloture", Some(corps(c)?)).await
+    }
+
+    /// `GET /internat/sorties-groupe-preparation` : droit de préparer, réglage, internes invitables.
+    pub async fn internat_preparation_groupe(&self) -> Result<PreparationSortieDto, ApiError> {
+        self.appel(Methode::Get, "/internat/sorties-groupe-preparation", None)
+            .await
+    }
+
+    /// `PUT /internat/sorties-groupe-reglage` : les professeurs peuvent-ils préparer des sorties ?
+    pub async fn internat_regler_groupes(&self, autorise: bool) -> Result<(), ApiError> {
+        let b = ReglageSortiesProfesseursDto {
+            professeurs_peuvent_creer: autorise,
+        };
+        self.appel::<()>(
+            Methode::Put,
+            "/internat/sorties-groupe-reglage",
+            Some(corps(&b)?),
+        )
+        .await
+    }
+
+    /// `POST …/relance` : familles sans réponse, ou direction.
+    pub async fn internat_relancer_groupe(
+        &self,
+        id: Uuid,
+        cible: &str,
+    ) -> Result<ResultatRelanceDto, ApiError> {
+        let b = RelanceSortieDto {
+            cible: cible.to_string(),
+        };
+        self.geste_groupe(id, "relance", Some(corps(&b)?)).await
+    }
+
+    /// `POST …/encadrants` : ajoute un accompagnateur (compte du personnel).
+    pub async fn internat_ajouter_accompagnateur(
+        &self,
+        id: Uuid,
+        user_id: Uuid,
+    ) -> Result<SortieGroupeDto, ApiError> {
+        self.geste_groupe(
+            id,
+            "encadrants",
+            Some(corps(&EncadrantAjoutDto { user_id })?),
+        )
+        .await
     }
 }
