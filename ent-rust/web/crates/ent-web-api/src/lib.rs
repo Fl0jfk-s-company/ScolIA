@@ -240,8 +240,23 @@ mod structure_periodes;
 mod transversaux;
 mod vie_scolaire;
 mod voyages;
+mod voyages_achats;
+mod voyages_cuisine;
 mod voyages_engagement;
+mod voyages_equipe;
+mod voyages_familles;
 mod voyages_series;
+mod voyages_urgence;
+pub use voyages_achats::{ImageSignatureDto, ImagesSignatureDto, ReglageSortiesDto};
+pub use voyages_cuisine::{
+    AnnulationDto, ApercuRepasDto, AvisRepasDto, CommandeRepasDto, ExterneRepasDto, LigneRepasDto,
+    PanierDto, RepasDto, SansPanierDto,
+};
+pub use voyages_equipe::{
+    CelluleSuiviDto, LigneSuiviSignaturesDto, MessageTransporteurDto, PieceJointeDto,
+    PiecesJointesDto, SuiviRelanceDto, SuiviSignaturesDto,
+};
+pub use voyages_urgence::{ContactsEleveDto, ContactsSortieDto, JoignableDto};
 
 pub use absences_boursiers::{JoursInjustifiesBourse, ADRESSE_EXPORT_BOURSES_CSV};
 pub use absences_personnels::ActionDecision;

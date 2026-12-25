@@ -36,6 +36,7 @@ object RegistreModules {
         ExamensCentre.DECLARATION,
         PaieCompteurs.DECLARATION,
         ArretPaie.DECLARATION,
+        Ecole.DECLARATION,
         DECLARATION_ANNONCES,
         DECLARATION_CANTINE,
         DECLARATION_COMPETENCES,

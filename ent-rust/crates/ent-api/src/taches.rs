@@ -534,6 +534,7 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                                 + b.fin_de_periode
                                 + b.regie_relances
                                 + b.pilotage_calculs
+                                + b.voyages_rappels_relances
                                 + b.erreurs
                                 > 0 =>
                         {
