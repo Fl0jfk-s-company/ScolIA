@@ -202,6 +202,7 @@ pub fn rubrique(cle: &str) -> &'static str {
         "personnels" => "Personnels",
         "rendezvous" | "rencontres" => "Rendez-vous",
         "retards" => "Retards",
+        "dispense" => "Dispenses",
         "evaluations" => "Notes et bulletins",
         "conseils" => "Conseils de classe",
         "afaire" => "Délais laissés aux familles",
