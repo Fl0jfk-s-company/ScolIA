@@ -708,3 +708,87 @@ async fn taches_sans_modele_decision_journal_et_refus_neutre() {
         Err(EntDbError::Forbidden)
     ));
 }
+
+/// CH6a : « classes.lister » répond sans modèle, avec des effectifs et aucun nom d'élève.
+#[tokio::test]
+async fn la_liste_des_classes_ne_montre_aucun_nom() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, admin) = (cast.etablissement_id, cast.admin.user_id);
+    donner(&ent, etab, admin, &["ia.parametrer", "ia.utiliser"]).await;
+    ouvrir_ia(&ent, etab, admin).await;
+    let noms: Vec<(String,)> =
+        sqlx::query_as("SELECT nom FROM ent_eleve WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_all(ent.pool_verif())
+            .await
+            .unwrap();
+    let r = ent
+        .ia_tache_executer(etab, admin, "admin", "classes.lister")
+        .await
+        .unwrap();
+    assert!(!r.avec_modele);
+    assert!(r.texte.starts_with("Classes de votre périmètre"), "{r:?}");
+    assert!(
+        noms.iter().all(|(n,)| !r.texte.contains(n.as_str())),
+        "{r:?}"
+    );
+}
+
+/// CH6a : effectifs des présents, refus sans portée établissement ; une fonction à venir n'est ni montrée ni ouvrable.
+#[tokio::test]
+async fn la_liste_des_classes_compte_les_presents_et_exige_la_portee() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, admin, prof) = (
+        cast.etablissement_id,
+        cast.admin.user_id,
+        cast.prof.user_id,
+    );
+    donner(&ent, etab, admin, &["ia.parametrer", "ia.utiliser"]).await;
+    donner(&ent, etab, prof, &["ia.utiliser"]).await;
+    ouvrir_ia(&ent, etab, admin).await;
+    let ligne = |classe: &str, n: i64| format!("{classe} : {n} élève(s)");
+    let (ailleurs, n): (String, i64) = {
+        let miennes: Vec<String> = ent
+            .classes_dans_perimetre(etab, prof, "prof")
+            .await
+            .unwrap()
+            .expect("un professeur a un périmètre")
+            .into_iter()
+            .collect();
+        sqlx::query_as(
+            "SELECT classe, count(*) FROM ent_eleve WHERE etablissement_id = $1 AND classe IS NOT NULL AND NOT classe = ANY($2)
+                AND COALESCE(statut, 'scolarise') NOT IN ('sorti', 'archive') AND fusionne_dans IS NULL
+              GROUP BY classe ORDER BY classe LIMIT 1",
+        )
+        .bind(etab)
+        .bind(&miennes)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap()
+    };
+    let tout = ent
+        .ia_tache_executer(etab, admin, "admin", "classes.lister")
+        .await
+        .unwrap();
+    assert!(tout.texte.contains(&ligne(&ailleurs, n)), "{tout:?}");
+    // Le professeur n'a l'annuaire que pour ses classes : la porte de décision exige aujourd'hui une portée établissement.
+    assert!(matches!(
+        ent.ia_tache_executer(etab, prof, "prof", "classes.lister")
+            .await,
+        Err(EntDbError::Forbidden)
+    ));
+    let etat = ent
+        .ia_taches_etat(etab, admin, "admin", Profil::Personnel)
+        .await
+        .unwrap();
+    assert!(etat.iter().any(|(c, _, ouverte)| *c == "classes.lister" && *ouverte));
+    assert!(etat.iter().all(|(c, _, _)| !ent_ia::TACHES_A_VENIR.contains(c)));
+    assert!(ent
+        .ia_tache_ouvrir(etab, admin, "admin", "paiements.preparer_relance", Profil::Personnel, true, None)
+        .await
+        .is_err());
+}

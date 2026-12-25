@@ -11,6 +11,7 @@ pub fn libelle_tache(code: &str) -> String {
         "message.preparer" => "Préparer un message".to_string(),
         "assistant.etat" => "État de l'assistant".to_string(),
         "assistant.journal" => "Résumé du journal de l'assistant".to_string(),
+        "classes.lister" => "Classes et effectifs".to_string(),
         "question.frequente" => "Question fréquente".to_string(),
         "conversation.repondre" => "Conversation".to_string(),
         "document.repondre" => "Question sur un document".to_string(),
