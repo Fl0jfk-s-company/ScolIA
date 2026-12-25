@@ -9,7 +9,8 @@
 #![allow(clippy::needless_range_loop, clippy::map_entry)]
 
 use crate::{ErreurDemo, Jeu};
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use ent_db::AppelStatut;
 use ent_db::PgEnt;
 use std::collections::BTreeMap;
 use uuid::Uuid;
@@ -449,16 +450,166 @@ async fn instruire_absences(
     Ok(())
 }
 
+/// Rang (dans la journée, séances triées par heure) des séances laissées sans appel : le dernier jour de cours, puis le
+/// précédent. La vie scolaire a ainsi quelques « appels non faits » à relancer, sans que toute l'année soit en alerte.
+const SANS_APPEL: [&[usize]; 2] = [&[4, 57, 101], &[12, 80]];
+
+/// Une absence du jeu couvre la séance si celle-ci commence dans sa plage horaire.
+fn couvre(plage: &(NaiveTime, NaiveTime), debut_seance: NaiveTime) -> bool {
+    plage.0 <= debut_seance && debut_seance < plage.1
+}
+
+fn heure(v: &str) -> Result<NaiveTime, ErreurDemo> {
+    NaiveTime::parse_from_str(v, "%H:%M").map_err(|_| ErreurDemo::Lecture(format!("heure « {v} »")))
+}
+
+/// Appels des séances passées, faits par le professeur de chaque séance depuis la rentrée jusqu'à la veille : les absents
+/// du fichier 19 aux séances de leur plage, les retards sans motif du fichier 20 à la séance d'arrivée (ceux qui ont un
+/// motif restent saisis par la vie scolaire), présents les autres. Aucun appel les jours sans cours. Rejouable : un appel
+/// déjà fait est laissé tel quel. Retourne le nombre d'appels faits.
+async fn charger_appels(v: &Vie<'_>) -> Result<usize, ErreurDemo> {
+    use ent_db::{SaisieLigne, ValidationAppel};
+
+    let mut absents: BTreeMap<(NaiveDate, Uuid), (NaiveTime, NaiveTime)> = BTreeMap::new();
+    let abs = v
+        .jeu
+        .tables
+        .get("19_absences")
+        .ok_or(ErreurDemo::Lecture("19_absences".into()))?;
+    let (eleve, jour, debut, fin) = (
+        abs.colonne("eleve_id"),
+        abs.colonne("date"),
+        abs.colonne("debut"),
+        abs.colonne("fin"),
+    );
+    for i in 0..eleve.len() {
+        if let Some(e) = v.eleve(eleve[i]) {
+            absents.insert((date(jour[i])?, e), (heure(debut[i])?, heure(fin[i])?));
+        }
+    }
+    let mut retards: BTreeMap<(NaiveDate, Uuid), (NaiveTime, i32)> = BTreeMap::new();
+    let ret = v
+        .jeu
+        .tables
+        .get("20_retards")
+        .ok_or(ErreurDemo::Lecture("20_retards".into()))?;
+    let (eleve, jour, h, minutes, motif) = (
+        ret.colonne("eleve_id"),
+        ret.colonne("date"),
+        ret.colonne("heure"),
+        ret.colonne("minutes"),
+        ret.colonne("motif"),
+    );
+    for i in 0..eleve.len() {
+        let (Some(e), Ok(m)) = (v.eleve(eleve[i]), minutes[i].parse()) else {
+            continue;
+        };
+        if motif[i].is_empty() {
+            retards.insert((date(jour[i])?, e), (heure(h[i])?, m));
+        }
+    }
+
+    let rentree = v
+        .jeu
+        .tables
+        .get("02_annees_periodes")
+        .and_then(|t| t.colonne("debut").first().copied())
+        .ok_or(ErreurDemo::Lecture("02_annees_periodes".into()))
+        .and_then(date)?;
+    let aujourdhui = v
+        .ent
+        .aujourdhui_etablissement(v.etab)
+        .await
+        .map_err(etape("jour de l'établissement"))?;
+
+    // Jours de cours passés, du plus récent au plus ancien : les deux premiers gardent des séances sans appel.
+    let mut jours_de_cours = 0;
+    let mut faits = 0;
+    let mut jr = aujourdhui;
+    while let Some(veille) = jr.pred_opt().filter(|j| *j >= rentree) {
+        jr = veille;
+        let mut seances = v
+            .ent
+            .seances_du_jour(v.etab, jr)
+            .await
+            .map_err(etape("séances du jour"))?;
+        if seances.is_empty() {
+            continue;
+        }
+        seances.sort_by(|a, b| {
+            (a.heure_debut, &a.classe, a.seance_ref).cmp(&(b.heure_debut, &b.classe, b.seance_ref))
+        });
+        let sans: &[usize] = SANS_APPEL.get(jours_de_cours).copied().unwrap_or(&[]);
+        jours_de_cours += 1;
+        for (rang, s) in seances.iter().enumerate() {
+            if sans.contains(&rang) {
+                continue;
+            }
+            let (appel, lignes) = v
+                .ent
+                .ouvrir_appel(v.etab, s.seance_ref, jr, s.prof_user_id, "prof")
+                .await
+                .map_err(etape("ouverture d'appel"))?;
+            if appel.statut != AppelStatut::Ouvert {
+                continue;
+            }
+            for l in &lignes {
+                let cle = (jr, l.eleve_id);
+                let saisie = if absents.get(&cle).is_some_and(|p| couvre(p, s.heure_debut)) {
+                    Some(("absent", None))
+                } else if retards.get(&cle).is_some_and(|(h, _)| *h == s.heure_debut) {
+                    retards.get(&cle).map(|(_, m)| ("retard", Some(*m)))
+                } else {
+                    None
+                };
+                let Some((etat, minutes)) = saisie else { continue };
+                v.ent
+                    .pointer_ligne_v2(
+                        v.etab,
+                        appel.id,
+                        l.eleve_id,
+                        s.prof_user_id,
+                        "prof",
+                        SaisieLigne {
+                            etat: etat.into(),
+                            minutes,
+                            lieu_code: None,
+                        },
+                        "web",
+                    )
+                    .await
+                    .map_err(etape("pointage"))?;
+            }
+            v.ent
+                .valider_appel_v2(
+                    v.etab,
+                    appel.id,
+                    s.prof_user_id,
+                    "prof",
+                    ValidationAppel {
+                        confirme_non_pointes: true,
+                        canal: None,
+                    },
+                )
+                .await
+                .map_err(etape("validation d'appel"))?;
+            faits += 1;
+        }
+    }
+    Ok(faits)
+}
+
 /// Absences (fichier 19) et retards (fichier 20), saisis par la vie scolaire (CPE) : une absence par élève et par jour,
-/// justifiée, refusée ou laissée à traiter selon le jeu ; retards avec leur durée. Retourne (absences, retards) créés.
-pub async fn charger_absences_retards(v: &mut Vie<'_>) -> Result<(usize, usize), ErreurDemo> {
+/// justifiée, refusée ou laissée à traiter selon le jeu ; retards avec leur durée. Les appels des séances passées sont
+/// faits au passage (voir [`charger_appels`]). Retourne (absences, retards, appels) créés.
+pub async fn charger_absences_retards(v: &mut Vie<'_>) -> Result<(usize, usize, usize), ErreurDemo> {
     let cpe = v
         .personnel_par_fonction("CPE collège")
         .ok_or(ErreurDemo::Ecriture("pas de CPE dans le jeu".into()))?;
     let cpe = v.personnel(&cpe).await?;
 
     let mut crees_a = 0;
-    let abs = v
+        let abs = v
         .jeu
         .tables
         .get("19_absences")
@@ -514,6 +665,9 @@ pub async fn charger_absences_retards(v: &mut Vie<'_>) -> Result<(usize, usize),
             crees_a += 1;
         }
     }
+    // Les appels se font entre la déclaration et l'instruction : l'absent d'une séance est rattaché à l'absence encore
+    // à traiter du jour, sans doublon.
+    let crees_appels = charger_appels(v).await?;
     instruire_absences(v, &cpe, a_instruire).await?;
 
     let mut crees_r = 0;
@@ -568,7 +722,7 @@ pub async fn charger_absences_retards(v: &mut Vie<'_>) -> Result<(usize, usize),
             crees_r += 1;
         }
     }
-    Ok((crees_a, crees_r))
+    Ok((crees_a, crees_r, crees_appels))
 }
 
 /// Trimestre 1 déjà clôturé par un chargement précédent (un conseil du T1 est « tenu ») : appréciations et décisions sont

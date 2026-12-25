@@ -262,7 +262,9 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             }
                         }
                         match ent_demo::charger_vie::charger_absences_retards(&mut vie).await {
-                            Ok((a, r)) => println!("vie scolaire : {a} absence(s), {r} retard(s) créés"),
+                            Ok((a, r, n)) => println!(
+                                "vie scolaire : {a} absence(s), {r} retard(s) créés ; {n} appel(s) fait(s)"
+                            ),
                             Err(e) => {
                                 eprintln!("{e}");
                                 return ExitCode::from(1);
