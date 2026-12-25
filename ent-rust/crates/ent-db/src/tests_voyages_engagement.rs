@@ -128,9 +128,10 @@ async fn ve_a2_un_titulaire_s_oppose_depuis_son_espace() {
     let s = c.facultative("Voyage Prague").await;
     let prof = c.prof_a();
     c.campagne(s.id, false, false).await;
+    // Le père est rattaché AVANT l'envoi : sans invitation, pas d'engagement.
+    let (pere_user, _) = c.titulaire_de(c.eleves[0]).await;
     c.ent.voyage_engagement_envoyer(&prof, s.id, true).await.unwrap();
     let p0 = c.participant(s.id, c.eleves[0]).await;
-    let (pere_user, _) = c.titulaire_de(c.eleves[0]).await;
     let pere = c.a(pere_user, Role::Parent);
     // La mère accepte ; le père s'oppose.
     c.ent.voyage_engagement_signer(&parent_a(&c), s.id, p0, "accepte").await.unwrap();
@@ -398,4 +399,50 @@ async fn ve_a_parent_interdit_ni_invite_ni_lecteur() {
         sqlx::query("DELETE FROM ent_eleve_interdiction WHERE id = $1").bind(interdiction).execute(c.ent.pool()).await.unwrap();
         assert!(c.ent.voyage_engagement_lire(&parent, invite_avant.id, p).await.is_ok(), "{objet}");
     }
+}
+
+/// D-342 : rubrique « activités » rouverte sous interdiction, le parent lit la sortie mais ne s'y oppose pas.
+#[tokio::test]
+async fn ve_a2_parent_interdit_rubrique_rouverte_ne_s_oppose_pas() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage Vienne").await;
+    c.campagne(s.id, false, false).await;
+    let (pere_user, _) = c.titulaire_de(c.eleves[0]).await;
+    c.ent.voyage_engagement_envoyer(&c.prof_a(), s.id, true).await.unwrap();
+    let p = c.participant(s.id, c.eleves[0]).await;
+    let pere = c.a(pere_user, Role::Parent);
+    c.ent.voyage_engagement_signer(&parent_a(&c), s.id, p, "accepte").await.unwrap();
+
+    let interdiction = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+         VALUES ($1,$2,$3,$4,ARRAY['remise'],'decision_justice','Prévenir la direction', ent_aujourdhui_etab($2), $5)",
+    )
+    .bind(interdiction)
+    .bind(c.etab)
+    .bind(c.eleves[0])
+    .bind(c.personne(pere_user).await)
+    .bind(c.dir)
+    .execute(c.ent.pool())
+    .await
+    .unwrap();
+    let lien: Uuid = sqlx::query_scalar("SELECT id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+        .bind(c.etab)
+        .bind(c.eleves[0])
+        .bind(pere_user)
+        .fetch_one(c.ent.pool())
+        .await
+        .unwrap();
+    let ouvrir = ent_types::dossier_droits_parents::ReglerRubriquesBody {
+        rubriques: vec![ent_types::dossier_droits_parents::ReglageRubrique { code: "activites".into(), ouverte: true }],
+        motif: "Droit d'être informé".into(),
+    };
+    c.ent.regler_rubriques_lien_for_actor(c.etab, c.dir, "direction", lien, &ouvrir).await.unwrap();
+    assert!(c.ent.voyage_engagement_lire(&pere, s.id, p).await.is_ok());
+    assert!(est_refus(&c.ent.voyage_engagement_opposer(&pere, s.id, p).await.unwrap_err()));
+    assert!(c.ent.voyage_desaccords_en_attente(&c.dir_a(), s.id).await.unwrap().is_empty());
+
+    // Témoin : interdiction levée, l'opposition passe.
+    sqlx::query("DELETE FROM ent_eleve_interdiction WHERE id = $1").bind(interdiction).execute(c.ent.pool()).await.unwrap();
+    c.ent.voyage_engagement_opposer(&pere, s.id, p).await.unwrap();
 }
