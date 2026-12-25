@@ -858,6 +858,9 @@ mod personnels_fiche;
 pub mod personnels_import;
 // Remplacements de surveillants.
 pub mod remplacements_surveillants;
+/// Annuaire téléphonique « Qui appeler ? » (numéros professionnels).
+pub mod annuaire_telephones;
+pub mod personnels_suivi;
 pub mod personnels_delegations;
 pub mod paiements_caisse;
 pub mod paiements_enveloppe;

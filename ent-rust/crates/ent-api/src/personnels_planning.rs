@@ -21,7 +21,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/planning/postes", get(postes).post(creer_poste))
         .route("/planning/postes/{id}/fermeture", post(fermer_poste))
-        .route("/planning/regles", post(poser_regle))
+        .route("/planning/regles", get(regles).post(poser_regle))
         .route("/planning/regles/{id}/annulation", post(annuler_regle))
         .route("/planning/exceptions", post(poser_exception))
         .route("/planning/exceptions/{id}/annulation", post(annuler_exception))
@@ -47,6 +47,10 @@ async fn creer_poste(State(s): State<AppState>, se: EntSession, Json(b): Json<Cr
 
 async fn fermer_poste(State(s): State<AppState>, se: EntSession, Path(id): Path<Uuid>, Json(b): Json<FermerPosteBody>) -> Res<Json<PosteDto>> {
     s.ent.fermer_poste_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
+}
+
+async fn regles(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<RegleSuivieDto>>> {
+    s.ent.regles_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
 }
 
 async fn poser_regle(State(s): State<AppState>, se: EntSession, Json(b): Json<PoserRegleBody>) -> Res<(StatusCode, Json<RegleDto>)> {

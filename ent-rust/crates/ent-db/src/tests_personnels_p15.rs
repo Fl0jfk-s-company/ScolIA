@@ -374,3 +374,111 @@ async fn attendus_du_jour_intervenants_et_droits() {
     assert!(c.ent.attendus_for_actor(c.etab, c.accueil, "accueil", Some(jour + Duration::days(2))).await.unwrap().is_empty());
     assert!(est_interdit(&c.ent.attendus_for_actor(c.etab, c.u1, "prof", None).await.unwrap_err()));
 }
+
+/// Une affectation se relit et se termine ; un terme déjà passé n'est jamais repoussé par ce geste.
+#[tokio::test]
+async fn affectations_relues_puis_terminees() {
+    let Some(c) = Cadre::nouveau().await else { return };
+    let jour = c.ent.aujourdhui_etablissement(c.etab).await.unwrap();
+    let p = c.poste("portail", None, 1).await;
+    let r = c.regle(c.a1, p.id).await;
+    let l = c.ent.regles_for_actor(c.etab, c.direction, "direction").await.unwrap();
+    assert_eq!((l.len(), l[0].id, l[0].au), (1, r.id, None));
+    assert_eq!(l[0].poste_libelle, "Poste portail");
+    assert!(!l[0].agent_nom.is_empty());
+    assert!(est_interdit(&c.ent.regles_for_actor(c.etab, c.u1, "prof").await.unwrap_err()));
+    for (demande, attendu) in [(jour, jour), (jour + Duration::days(40), jour)] {
+        c.ent.annuler_regle_for_actor(c.etab, c.direction, "direction", r.id, Some(demande)).await.unwrap();
+        assert_eq!(c.ent.regles_for_actor(c.etab, c.direction, "direction").await.unwrap()[0].au, Some(attendu));
+    }
+    c.ent.annuler_regle_for_actor(c.etab, c.direction, "direction", r.id, Some(jour - Duration::days(1))).await.unwrap();
+    assert!(c.ent.regles_for_actor(c.etab, c.direction, "direction").await.unwrap().is_empty());
+}
+
+async fn contrat(c: &Cadre, agent: Uuid, du: NaiveDate, au: Option<NaiveDate>) {
+    sqlx::query(
+        "INSERT INTO ent_agent_engagement (id, etablissement_id, agent_id, du, au, nature, employeur_type)
+         VALUES ($1, $2, $3, $4, $5, 'aed', 'etat')",
+    )
+    .bind(Uuid::new_v4()).bind(c.etab).bind(agent).bind(du).bind(au).execute(c.ent.pool()).await.expect("contrat");
+}
+
+/// Un contrat renouvelé n'est pas une arrivée ; un retour après un départ repart d'une liste vierge.
+#[tokio::test]
+async fn arrivees_renouvellement_et_retour() {
+    use ent_types::personnels_suivi::CocherArriveeBody;
+    let Some(c) = Cadre::nouveau().await else { return };
+    let jour = c.ent.aujourdhui_etablissement(c.etab).await.unwrap();
+    let j = |n: i64| jour - Duration::days(n);
+    for a in [c.a1, c.a2] {
+        sqlx::query("DELETE FROM ent_agent_engagement WHERE agent_id = $1").bind(a).execute(c.ent.pool()).await.unwrap();
+    }
+    // a1 : présent sans interruption depuis 300 jours, renouvelé il y a 10 jours. a2 : parti, puis revenu.
+    contrat(&c, c.a1, j(300), Some(j(11))).await;
+    contrat(&c, c.a1, j(10), None).await;
+    contrat(&c, c.a2, j(300), Some(j(60))).await;
+    contrat(&c, c.a2, j(5), None).await;
+    let vu = |r: &ent_types::personnels_suivi::ArriveesDto, a: Uuid| r.arrivants.iter().find(|x| x.agent_id == a).cloned();
+    let (r1, r2) = tokio::join!(
+        c.ent.arrivees_for_actor(c.etab, c.direction, "direction"),
+        c.ent.arrivees_for_actor(c.etab, c.direction, "direction"),
+    );
+    let (r, r2) = (r1.unwrap(), r2.unwrap());
+    assert_eq!((r.points.len(), r2.points.len()), (7, 7), "la liste proposée n'est posée qu'une fois");
+    assert!(vu(&r, c.a1).is_none(), "un renouvellement n'est pas une arrivée");
+    assert_eq!(vu(&r, c.a2).unwrap().du, j(5));
+    let point = r.points[0].id;
+    let coche = CocherArriveeBody { point_id: point, fait: true };
+    c.ent.cocher_arrivee_for_actor(c.etab, c.direction, "direction", c.a2, &coche).await.unwrap();
+    // Coché lors du premier séjour : ne vaut plus.
+    sqlx::query("UPDATE ent_arrivee_fait SET fait_le = now() - interval '200 days' WHERE agent_id = $1")
+        .bind(c.a2).execute(c.ent.pool()).await.unwrap();
+    let r = c.ent.arrivees_for_actor(c.etab, c.direction, "direction").await.unwrap();
+    assert!(vu(&r, c.a2).unwrap().faits.is_empty());
+    let r = c.ent.cocher_arrivee_for_actor(c.etab, c.direction, "direction", c.a2, &coche).await.unwrap();
+    assert_eq!(vu(&r, c.a2).unwrap().faits, vec![point]);
+    assert!(est_interdit(&c.ent.arrivees_for_actor(c.etab, c.u1, "prof").await.unwrap_err()));
+}
+
+/// Un import partiel ne vide pas les colonnes qu'il ne donne pas ; le numéro d'une personne partie n'est plus
+/// proposé aux collègues, et reste visible de qui tient la liste.
+#[tokio::test]
+async fn telephones_import_partiel_et_personne_partie() {
+    use ent_types::annuaire_tel::{EnregistrerNumeroBody, ImportNumerosBody};
+    let Some(c) = Cadre::nouveau().await else { return };
+    let jour = c.ent.aujourdhui_etablissement(c.etab).await.unwrap();
+    let corps = EnregistrerNumeroBody {
+        libelle: "Infirmerie".into(), categorie: "urgence".into(), poste: Some("220".into()), ligne_directe: None,
+        portable: None, synonymes: Some("santé".into()), agent_id: Some(c.a2),
+    };
+    c.ent.enregistrer_numero_for_actor(c.etab, c.direction, "direction", None, &corps).await.unwrap();
+    let tableau = ImportNumerosBody { contenu: "Libellé;Portable\ninfirmerie;06 00 00 00 00\nInconnue;".into() };
+    let r = c.ent.importer_numeros_for_actor(c.etab, c.direction, "direction", &tableau).await.unwrap();
+    assert_eq!((r.ajoutes, r.mis_a_jour, r.refusees.len()), (0, 1, 1));
+    let l = c.ent.numeros_for_actor(c.etab, c.u1, "prof").await.unwrap();
+    assert_eq!(l.len(), 1);
+    assert_eq!((l[0].categorie.as_str(), l[0].poste.as_deref(), l[0].synonymes.as_deref()), ("urgence", Some("220"), Some("santé")));
+    assert_eq!((l[0].portable.as_deref(), l[0].agent_id), (Some("06 00 00 00 00"), Some(c.a2)));
+    sqlx::query("UPDATE ent_agent_engagement SET au = $2 WHERE agent_id = $1")
+        .bind(c.a2).bind(jour - Duration::days(1)).execute(c.ent.pool()).await.unwrap();
+    assert!(c.ent.numeros_for_actor(c.etab, c.u1, "prof").await.unwrap().is_empty());
+    assert_eq!(c.ent.numeros_for_actor(c.etab, c.direction, "direction").await.unwrap().len(), 1);
+}
+
+/// Conservation : l'année réglée se compte après celle du jour demandé, qui finit le 31 août.
+#[tokio::test]
+async fn purge_des_demandes_de_remplacement_selon_le_reglage() {
+    use ent_types::remplacements_surveillants::ConservationRsvDto;
+    let Some(c) = Cadre::nouveau().await else { return };
+    let jour = c.ent.aujourdhui_etablissement(c.etab).await.unwrap();
+    // 31 août et 1er septembre de part et d'autre de la fin de l'année scolaire précédente.
+    let fin = NaiveDate::from_ymd_opt(if jour.month() >= 9 { jour.year() } else { jour.year() - 1 }, 8, 31).unwrap();
+    for d in [fin, fin + Duration::days(1), jour] {
+        sqlx::query("INSERT INTO ent_rsv_demande (id, etablissement_id, jour, remplace, mission, limite, cree_par_user_id)
+                     VALUES ($1, $2, $3, 'X', 'Étude', now(), $4)")
+            .bind(Uuid::new_v4()).bind(c.etab).bind(d).bind(c.direction).execute(c.ent.pool()).await.unwrap();
+    }
+    assert_eq!(c.ent.purger_remplacements_echus_etab(c.etab).await.unwrap(), 0, "un an par défaut : rien n'est échu");
+    c.ent.regler_conservation_remplacements_for_actor(c.etab, c.direction, "direction", ConservationRsvDto { annees_apres: 0 }).await.unwrap();
+    assert_eq!(c.ent.purger_remplacements_echus_etab(c.etab).await.unwrap(), 1, "seule l'année finie part");
+}

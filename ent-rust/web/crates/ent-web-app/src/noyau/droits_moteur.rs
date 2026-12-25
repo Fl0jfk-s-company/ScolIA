@@ -275,6 +275,15 @@ impl DroitsMoteur {
         self.a("personnels.gerer")
     }
 
+    /// Voir qui est de service (`planning.lire`) ou tenir le planning (`planning.gerer`).
+    pub fn peut_lire_planning(&self) -> bool {
+        self.a("planning.lire") || self.peut_gerer_planning()
+    }
+
+    pub fn peut_gerer_planning(&self) -> bool {
+        self.a("planning.gerer")
+    }
+
     /// Revue des accès du personnel et tableau de qualité (`acces.revue`, administration et direction).
     pub fn peut_revoir_acces(&self) -> bool {
         self.a("acces.revue")
