@@ -5,7 +5,7 @@
 
 mod modele;
 
-pub use modele::euros;
+pub use modele::{euros, le_jour, remise_retenue};
 
 use ent_types::paiements_recouvrement::{
     CreditDto, CreditFamilleDto, RemboursementDto, SituationDto,
@@ -25,9 +25,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
 use modele::{
-    consigne_second_regard, jour_valide, libelle_mode, libelle_statut,
-    libelle_statut_famille, libelle_valider, montant_en_centimes, remise_retenue, ton_statut,
-    ORIGINES, SITUATIONS,
+    consigne_second_regard, jour_valide, libelle_mode, libelle_statut, libelle_statut_famille,
+    libelle_valider, montant_en_centimes, ton_statut, ORIGINES, SITUATIONS,
 };
 
 pub const ADRESSE_RECOUVREMENT: &str = "/web/recouvrement";

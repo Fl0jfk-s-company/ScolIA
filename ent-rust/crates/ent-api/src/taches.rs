@@ -1043,6 +1043,12 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                     Ok(_) => {}
                     Err(e) => tracing::warn!("effacement des conversations de l'assistant : {e}"),
                 }
+                // Socle 30 (CH3) : contenu des actions proposées et jamais confirmées, effacé après leur délai.
+                match ent.brouillon_purger_tous().await {
+                    Ok(n) if n > 0 => tracing::info!(n, "contenus de brouillons de l'assistant effacés"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("effacement des brouillons de l'assistant : {e}"),
+                }
                 // Socle 27 (G4) : partitions mensuelles des traces d'accès créées à l'avance (mois courant et deux suivants).
                 if let Err(e) = ent.acces_partitions_assurer().await {
                     tracing::warn!("partitions des traces d'accès : {e}");

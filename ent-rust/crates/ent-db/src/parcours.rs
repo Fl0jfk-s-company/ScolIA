@@ -275,6 +275,9 @@ impl PgEnt {
         for e in eleves {
             self.exiger_perimetre_prof(a.etablissement_id, a.user_id, a.role, *e)
                 .await?;
+            // Élève protégé : introuvable pour un tiers, sinon l'inscrire le révélerait.
+            self.exiger_eleve_visible(a.etablissement_id, a.user_id, a.role, *e)
+                .await?;
             ids.insert(*e);
         }
         if let Some(c) = classe.map(str::trim).filter(|c| !c.is_empty()) {
@@ -645,6 +648,10 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let mut lignes = lignes;
+        // Élèves protégés : retirés pour un tiers, même membre de l'équipe du parcours.
+        self.retirer_eleves_caches(a.etablissement_id, a.user_id, a.role, &mut lignes, |l| l.3)
+            .await?;
         let mut out = Vec::with_capacity(lignes.len());
         for (id, parcours_id, parcours, eleve_id, nom, prenom, classe, statut, motif_retour) in
             lignes

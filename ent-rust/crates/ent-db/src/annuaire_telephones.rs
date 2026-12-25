@@ -184,9 +184,7 @@ impl PgEnt {
         let l: Vec<Ligne> = sqlx::query_as(&format!(
             "SELECT {COLONNES} FROM ent_annuaire_tel t WHERE etablissement_id = $1
                 AND ($2 OR agent_id IS NULL
-                     OR EXISTS (SELECT 1 FROM ent_agent_engagement e
-                                 WHERE e.etablissement_id = t.etablissement_id AND e.agent_id = t.agent_id
-                                   AND (e.au IS NULL OR e.au >= ent_jour_etablissement($1))))
+                     OR ent_agent_etat(t.etablissement_id, t.agent_id, ent_jour_etablissement($1)) <> 'parti')
               ORDER BY (categorie <> 'urgence'), lower(libelle)"
         ))
         .bind(etab)

@@ -42,3 +42,11 @@ Faits, vérifiés en SQL sur PG16 (les tests labo d'`ent-db` ne se compilent tou
 - **Web** : motif obligatoire, lien d'enregistrement du fichier pain.001, texte et intention affichés avant la signature par passkey, foyer choisi dans une liste.
 
 Reste ouvert (mineur M2) : à la restauration, la table de lots reste en `Verification` (pas d'annulation d'office, car les remboursements resteraient rattachés à un lot annulé).
+
+## Passe de sécurité (2026-12-25, migration `6978_paiements_iban_saisi_gardes.sql`)
+
+- **R-P28 vaut pour un IBAN saisi** : signé depuis moins de 30 jours (l'âge part de la **signature**, pas de la déclaration), il demande deux personnes, 48 heures et un avis au payeur. Le délai vaut aussi pour les **lots** (préparation, fichier) et il est garanti en base ; l'écran des lots montre les virements retenus et leur date.
+- **Cumul** : le seuil additionne aussi les remboursements vers le même IBAN saisi.
+- **Retrait d'un compte** (`POST /paiements/mes-ibans/{id}/retrait`, bouton « Retirer ce compte ») : par le seul payeur qui l'a déclaré, définitif ; un virement demandé ou validé vers ce compte ne part plus, sauf fichier bancaire déjà produit.
+- **Compte d'un autre foyer** : seul un IBAN **signé** et non retiré bloque un autre foyer (un IBAN seulement déclaré privait le vrai titulaire du sien) ; contrôle refait à la signature, sous le même verrou.
+- Chaque payeur ne voit que **ses** comptes déclarés, pas ceux d'un autre payeur du foyer.
