@@ -101,8 +101,8 @@ pub fn seconde_validation_requise(montant: i64, seuil: i64) -> bool {
     montant > seuil
 }
 
-pub fn statut_apres_validation(montant: i64, seuil: i64, statut: &str) -> Option<&'static str> {
-    match (statut, seconde_validation_requise(montant, seuil)) {
+pub fn statut_apres_validation(seconde: bool, statut: &str) -> Option<&'static str> {
+    match (statut, seconde) {
         ("a_valider", true) => Some("attente_seconde_validation"),
         ("a_valider", false) | ("attente_seconde_validation", _) => Some("valide"),
         _ => None,
@@ -175,6 +175,8 @@ struct LigneRemb {
     montant_centimes: i64,
     mode: String,
     mandat_id: Option<Uuid>,
+    iban_saisi_id: Option<Uuid>,
+    lot_id: Option<Uuid>,
     statut: String,
     seuil_seconde_validation_centimes: i64,
     demande_le: DateTime<Utc>,
@@ -185,10 +187,13 @@ struct LigneRemb {
     execute_le: Option<NaiveDate>,
     execute_mention: Option<String>,
     motif_annulation: Option<String>,
+    second_regard_motif: Option<String>,
+    remise_possible_le: Option<DateTime<Utc>>,
 }
 
-const SELECT_REMB: &str = "SELECT id, numero, credit_id, foyer_id, montant_centimes, mode, mandat_id, statut, seuil_seconde_validation_centimes,
-        demande_le, valide_1_le, valide_2_le, remis_le, reference_remise, execute_le, execute_mention, motif_annulation
+const SELECT_REMB: &str = "SELECT id, numero, credit_id, foyer_id, montant_centimes, mode, mandat_id, iban_saisi_id, lot_id, statut, seuil_seconde_validation_centimes,
+        demande_le, valide_1_le, valide_2_le, remis_le, reference_remise, execute_le, execute_mention, motif_annulation,
+        second_regard_motif, remise_possible_le
    FROM ent_pay_remboursement";
 
 /// IBAN du mandat, **masqué** (le clair ne sort jamais de cette fonction).
@@ -213,7 +218,7 @@ async fn iban_masque(
 
 /// Un remboursement vers l'IBAN d'un mandat ne se valide ni ne se remet si ce mandat n'est plus utilisable (révoqué,
 /// suspendu, caduc ou remplacé depuis la demande) : l'IBAN du valideur doit être celui qui a été vérifié.
-async fn exiger_mandat_utilisable(
+pub(crate) async fn exiger_mandat_utilisable(
     conn: &mut PgConnection,
     etab: Uuid,
     id: Uuid,
@@ -240,20 +245,219 @@ async fn exiger_mandat_utilisable(
     Ok(())
 }
 
-async fn mandat_actif(
+/// Un remboursement placé dans un lot de virements ne se remet ni ne s'annule seul : le lot décide (P7b).
+pub(crate) async fn exiger_hors_lot(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(), EntDbError> {
+    let (en_lot,): (bool,) = sqlx::query_as("SELECT lot_id IS NOT NULL FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+    if en_lot {
+        return Err(conflit("ce remboursement est dans un lot de virements : agir sur le lot"));
+    }
+    Ok(())
+}
+
+/// Mandat (donc IBAN) vers lequel rembourser un crédit : celui du **payeur bénéficiaire**, jamais simplement le dernier mandat
+/// du foyer (parents séparés : un mandat par payeur). `famille` = le payeur qui demande ; `None` = la comptabilité, où le
+/// bénéficiaire est le payeur du prélèvement à l'origine du crédit, sinon le titulaire du seul mandat utilisable, sinon le mandat
+/// désigné sur le compte. `Err` = raison du refus.
+async fn mandat_du_beneficiaire(
     conn: &mut PgConnection,
     etab: Uuid,
     foyer: Uuid,
-) -> Result<Option<Uuid>, EntDbError> {
-    let r: Option<(Uuid,)> = sqlx::query_as(
-        "SELECT id FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'actif' ORDER BY signe_at DESC LIMIT 1",
+    credit: Uuid,
+    famille: Option<Uuid>,
+) -> Result<Result<Uuid, &'static str>, EntDbError> {
+    const AUCUN: &str = "aucun mandat actif dans ce foyer : l'IBAN n'est pas vérifié, choisir le chèque ou signer un mandat";
+    const INDETERMINE: &str = "plusieurs mandats actifs dans ce foyer et bénéficiaire non identifiable : désigner le mandat du compte ou rembourser par chèque";
+    const AUTRE_PAYEUR: &str = "aucun mandat actif au nom du payeur bénéficiaire : signer un mandat à son nom ou choisir le chèque";
+    let mandats: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT id, payeur_user_id FROM ent_fac_sepa_mandat
+          WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'actif' AND ent_fin_mandat_utilisable(etablissement_id, id)
+          ORDER BY signe_at DESC",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    if mandats.is_empty() {
+        return Ok(Err(AUCUN));
+    }
+    // Payeur identifié : le demandeur de la famille, ou celui dont le prélèvement a fait naître le crédit.
+    let payeur: Option<Uuid> = match famille {
+        Some(u) => Some(u),
+        None => {
+            let r: Option<(Option<Uuid>,)> = sqlx::query_as(
+                "SELECT m.payeur_user_id FROM ent_pay_credit c
+                   JOIN ent_fac_sepa_prelevement p ON p.etablissement_id = c.etablissement_id AND p.id = c.source_prelevement_id
+                   JOIN ent_fac_sepa_mandat m ON m.etablissement_id = p.etablissement_id AND m.id = p.mandat_id
+                  WHERE c.etablissement_id = $1 AND c.id = $2",
+            )
+            .bind(etab)
+            .bind(credit)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
+            r.and_then(|x| x.0)
+        }
+    };
+    if let Some(u) = payeur {
+        if let Some((m, _)) = mandats.iter().find(|m| m.1 == Some(u)) {
+            return Ok(Ok(*m));
+        }
+        // Le seul mandat du foyer, sans payeur enregistré (mandat historique), reste utilisable.
+        return Ok(match mandats.as_slice() {
+            [(m, None)] => Ok(*m),
+            _ => Err(AUTRE_PAYEUR),
+        });
+    }
+    if let [(m, _)] = mandats.as_slice() {
+        return Ok(Ok(*m));
+    }
+    let designe: Option<(Option<Uuid>,)> = sqlx::query_as(
+        "SELECT mandat_id FROM ent_fin_compte_payeur WHERE etablissement_id = $1 AND foyer_id = $2",
     )
     .bind(etab)
     .bind(foyer)
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(r.map(|x| x.0))
+    Ok(designe
+        .and_then(|x| x.0)
+        .filter(|d| mandats.iter().any(|m| m.0 == *d))
+        .ok_or(INDETERMINE))
+}
+
+/// Fige (première validation) ou revérifie (seconde validation, remise) la version et l'empreinte de l'IBAN du mandat d'un
+/// remboursement par virement : un IBAN changé depuis la validation bloque l'opération.
+pub(crate) async fn figer_ou_verifier_mandat(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+    figer: bool,
+) -> Result<(), EntDbError> {
+    let r: Option<(Option<Uuid>, Option<i32>, Option<String>)> = sqlx::query_as(
+        "SELECT mandat_id, mandat_version, mandat_empreinte FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let Some((Some(mandat), version, empreinte)) = r else { return Ok(()) };
+    let (v, e): (i32, Option<String>) = sqlx::query_as(
+        "SELECT version, iban_empreinte FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(mandat)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    match version {
+        None if figer => {
+            sqlx::query("UPDATE ent_pay_remboursement SET mandat_version = $3, mandat_empreinte = $4 WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(id)
+                .bind(v)
+                .bind(&e)
+                .execute(&mut *conn)
+                .await
+                .map_err(db)?;
+            Ok(())
+        }
+        None => Err(conflit("l'IBAN de ce remboursement n'a pas été figé à la validation : le valider de nouveau")),
+        Some(figee) if figee != v || empreinte != e => Err(conflit(
+            "l'IBAN du mandat a changé depuis la validation : refaire la demande avec un IBAN vérifié",
+        )),
+        Some(_) => Ok(()),
+    }
+}
+
+/// Règle R-P28 : IBAN enregistré depuis moins de 30 jours, délai de 48 h après la validation.
+pub const IBAN_RECENT_JOURS: i32 = 30;
+pub const DELAI_IBAN_RECENT_HEURES: i64 = 48;
+/// Remboursements additionnés pour comparer au seuil : une grosse somme découpée en petites demandes reste une grosse somme.
+const FENETRE_CUMUL_JOURS: i32 = 30;
+
+/// Pourquoi une seconde personne doit valider : `montant` (au-delà du seuil), `cumul` (avec les autres remboursements des
+/// 30 derniers jours du même foyer ou vers le même IBAN) ou `iban_recent` (R-P28). `iban_recent` l'emporte : il ajoute un délai.
+async fn raison_seconde_validation(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<Option<&'static str>, EntDbError> {
+    let (montant, seuil, foyer, mandat): (i64, i64, Uuid, Option<Uuid>) = sqlx::query_as(
+        "SELECT montant_centimes, seuil_seconde_validation_centimes, foyer_id, mandat_id
+           FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut empreinte: Option<String> = None;
+    if let Some(m) = mandat {
+        // Date du premier enregistrement de cet IBAN pour ce foyer : renouveler un mandat sans changer de compte ne le rajeunit pas.
+        let (e, recent): (Option<String>, bool) = sqlx::query_as(
+            "SELECT m.iban_empreinte,
+                    COALESCE((SELECT min(v.cree_le) FROM ent_fin_mandat_version v
+                                JOIN ent_fac_sepa_mandat a ON a.etablissement_id = v.etablissement_id AND a.id = v.mandat_id
+                               WHERE v.etablissement_id = m.etablissement_id AND a.foyer_id = m.foyer_id
+                                 AND v.etat = 'signee' AND v.iban_empreinte = m.iban_empreinte), m.created_at)
+                      > now() - make_interval(days => $3)
+               FROM ent_fac_sepa_mandat m WHERE m.etablissement_id = $1 AND m.id = $2",
+        )
+        .bind(etab)
+        .bind(m)
+        .bind(IBAN_RECENT_JOURS)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+        if recent {
+            return Ok(Some("iban_recent"));
+        }
+        empreinte = e;
+    }
+    if seconde_validation_requise(montant, seuil) {
+        return Ok(Some("montant"));
+    }
+    let (autres,): (i64,) = sqlx::query_as(
+        "SELECT COALESCE(sum(montant_centimes), 0)::BIGINT FROM ent_pay_remboursement
+          WHERE etablissement_id = $1 AND id <> $2 AND statut NOT IN ('a_valider', 'annule')
+            AND valide_1_le > now() - make_interval(days => $3)
+            AND (foyer_id = $4 OR ($5::TEXT IS NOT NULL AND mandat_empreinte = $5))",
+    )
+    .bind(etab)
+    .bind(id)
+    .bind(FENETRE_CUMUL_JOURS)
+    .bind(foyer)
+    .bind(empreinte)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(seconde_validation_requise(montant.saturating_add(autres), seuil).then_some("cumul"))
+}
+
+/// Titulaire du compte du mandat, montré à celui qui valide le virement.
+async fn titulaire_mandat(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    mandat: Uuid,
+) -> Result<Option<String>, EntDbError> {
+    let r: Option<(Option<String>,)> = sqlx::query_as(
+        "SELECT titulaire FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(mandat)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let Some((Some(stocke),)) = r else { return Ok(None) };
+    let champs = crate::champs_chiffres::ChampsSensibles::depuis_env();
+    Ok(Some(champs.ouvrir("ent_fac_sepa_mandat", "titulaire", mandat, &stocke)?))
 }
 
 async fn dto_remb(
@@ -261,9 +465,31 @@ async fn dto_remb(
     etab: Uuid,
     l: LigneRemb,
 ) -> Result<RemboursementDto, EntDbError> {
-    let iban = match l.mandat_id {
-        Some(m) => iban_masque(conn, etab, m).await?,
-        None => None,
+    let (iban, titulaire) = match (l.mandat_id, l.iban_saisi_id) {
+        (Some(m), _) => (iban_masque(conn, etab, m).await?, titulaire_mandat(conn, etab, m).await?),
+        (None, Some(i)) => {
+            let r: Option<(String, String)> = sqlx::query_as("SELECT iban_masque, titulaire FROM ent_pay_iban_saisi WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(i)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(db)?;
+            match r {
+                Some((m, t)) => {
+                    let champs = crate::champs_chiffres::ChampsSensibles::depuis_env();
+                    let t = champs.ouvrir(crate::paiements_virements::T_IBAN, "titulaire", i, &t)?;
+                    (Some(m), Some(t))
+                }
+                None => (None, None),
+            }
+        }
+        (None, None) => (None, None),
+    };
+    // Avant la première validation, la raison se calcule ; ensuite elle est celle retenue ce jour-là.
+    let regard = if l.statut == "a_valider" {
+        raison_seconde_validation(conn, etab, l.id).await?.map(str::to_string)
+    } else {
+        l.second_regard_motif
     };
     Ok(RemboursementDto {
         id: l.id,
@@ -274,10 +500,12 @@ async fn dto_remb(
         mode: l.mode,
         statut: l.statut,
         iban_masque: iban,
-        seconde_validation_requise: seconde_validation_requise(
-            l.montant_centimes,
-            l.seuil_seconde_validation_centimes,
-        ),
+        en_lot: l.lot_id.is_some(),
+        titulaire_mandat: titulaire,
+        seconde_validation_requise: regard.is_some()
+            || seconde_validation_requise(l.montant_centimes, l.seuil_seconde_validation_centimes),
+        second_regard_motif: regard,
+        remise_possible_le: l.remise_possible_le,
         demande_le: l.demande_le,
         valide_1_le: l.valide_1_le,
         valide_2_le: l.valide_2_le,
@@ -359,7 +587,7 @@ async fn foyer_existe(conn: &mut PgConnection, etab: Uuid, foyer: Uuid) -> Resul
     r.map(|_| ()).ok_or_else(introuvable)
 }
 
-fn est_famille(role: &str) -> bool {
+pub(crate) fn est_famille(role: &str) -> bool {
     matches!(
         ent_auth::Role::parse(role),
         Some(ent_auth::Role::Parent | ent_auth::Role::Eleve)
@@ -603,6 +831,23 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::FacturationGerer)
             .await?;
         let mut tx = self.fin_tx(etab).await?;
+        // Comptes verrouillés avant de lire les montants libres : une déduction en cours (finances) ne se croise pas avec la
+        // reprise au registre, qui sinon ouvrirait un crédit pour une somme déjà déduite.
+        let foyers: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT r.foyer_id FROM ent_fin_reglement r WHERE r.etablissement_id = $1 AND r.non_impute_centimes > 0
+                AND NOT EXISTS (SELECT 1 FROM ent_pay_credit c WHERE c.etablissement_id = r.etablissement_id AND c.source_reglement_id = r.id)
+             UNION
+             SELECT f.foyer_id FROM ent_fac_facture f WHERE f.etablissement_id = $1 AND f.type_piece = 'avoir' AND f.statut = 'emise'
+                AND NOT EXISTS (SELECT 1 FROM ent_pay_credit c WHERE c.etablissement_id = f.etablissement_id AND c.source_avoir_id = f.id)
+             ORDER BY 1",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for foyer in foyers {
+            verrou_foyer(&mut tx, etab, foyer).await?;
+        }
         let mut ids = Vec::new();
         let regs: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
             "SELECT r.id, r.foyer_id, r.non_impute_centimes FROM ent_fin_reglement r
@@ -727,7 +972,8 @@ impl PgEnt {
                 "credit",
             )
             .objet(id)
-            .foyer(b.foyer_id),
+            .foyer(b.foyer_id)
+            .montant(b.montant_centimes),
         )
         .await?;
         let d = charger_credit(&mut tx, etab, id).await?;
@@ -836,9 +1082,9 @@ impl PgEnt {
         .map_err(db)?;
         let mut out = Vec::new();
         for l in ls {
-            let iban = match mandat_actif(&mut tx, etab, l.foyer_id).await? {
-                Some(m) => iban_masque(&mut tx, etab, m).await?,
-                None => None,
+            let iban = match mandat_du_beneficiaire(&mut tx, etab, l.foyer_id, l.id, Some(actor)).await? {
+                Ok(m) => iban_masque(&mut tx, etab, m).await?,
+                Err(_) => None,
             };
             let rs: Vec<LigneRemb> = sqlx::query_as(&format!(
                 "{SELECT_REMB} WHERE etablissement_id = $1 AND credit_id = $2 ORDER BY numero"
@@ -1014,7 +1260,7 @@ impl PgEnt {
         if !foyers.contains(&foyer) {
             return Err(introuvable());
         }
-        let id = demander_tx(&mut tx, etab, actor, role, credit, foyer, b).await?;
+        let id = demander_tx(&mut tx, etab, actor, role, credit, foyer, true, b, None).await?;
         let r: LigneRemb = sqlx::query_as(&format!(
             "{SELECT_REMB} WHERE etablissement_id = $1 AND id = $2"
         ))
@@ -1054,7 +1300,7 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        let id = demander_tx(&mut tx, etab, actor, role, credit, foyer, b).await?;
+        let id = demander_tx(&mut tx, etab, actor, role, credit, foyer, false, b, None).await?;
         let d = charger_remb(&mut tx, etab, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
@@ -1096,8 +1342,14 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::FacturationExporter)
             .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let (statut, montant, seuil, demande_par, v1, foyer): (String, i64, i64, Uuid, Option<Uuid>, Uuid) = sqlx::query_as(
-            "SELECT statut, montant_centimes, seuil_seconde_validation_centimes, demande_par, valide_1_par, foyer_id
+        // Une seule validation à la fois par établissement : le cumul lu ci-dessous ne se contourne pas par deux gestes simultanés.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('ent_pay_remboursement:' || $1::TEXT, 0))")
+            .bind(etab)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        let (statut, montant, demande_par, v1, foyer): (String, i64, Uuid, Option<Uuid>, Uuid) = sqlx::query_as(
+            "SELECT statut, montant_centimes, demande_par, valide_1_par, foyer_id
                FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
         )
         .bind(etab)
@@ -1107,12 +1359,33 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         exiger_mandat_utilisable(&mut tx, etab, id).await?;
-        let Some(suite) = statut_apres_validation(montant, seuil, &statut) else {
+        crate::paiements_virements::exiger_payeur_iban_actuel(&mut tx, etab, id).await?;
+        let regard = raison_seconde_validation(&mut tx, etab, id).await?;
+        let Some(suite) = statut_apres_validation(regard.is_some(), &statut) else {
             return Err(conflit("ce remboursement n'attend plus de validation"));
         };
         if demande_par == actor {
             return Err(conflit("le demandeur ne valide pas sa propre demande"));
         }
+        // Séparation des rôles : un crédit saisi à la main (excédent, caution, départ) ne se valide pas par celui qui l'a créé,
+        // même quand c'est la famille qui demande le remboursement.
+        let (origine, cree_par): (String, Option<Uuid>) = sqlx::query_as(
+            "SELECT c.origine, c.cree_par FROM ent_pay_credit c JOIN ent_pay_remboursement r
+                ON r.etablissement_id = c.etablissement_id AND r.credit_id = c.id
+              WHERE r.etablissement_id = $1 AND r.id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if cree_par == Some(actor) && ORIGINES_MANUELLES.contains(&origine.as_str()) {
+            return Err(conflit(
+                "le créateur du crédit ne valide pas son remboursement : une autre personne le valide",
+            ));
+        }
+        // L'IBAN validé est celui du mandat à cet instant : il est figé, et revérifié à la seconde validation et à la remise.
+        figer_ou_verifier_mandat(&mut tx, etab, id, true).await?;
         if statut == "attente_seconde_validation" {
             if v1 == Some(actor) {
                 return Err(conflit(
@@ -1128,14 +1401,29 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         } else {
-            sqlx::query("UPDATE ent_pay_remboursement SET valide_1_par = $3, valide_1_le = now(), statut = $4 WHERE etablissement_id = $1 AND id = $2")
+            let delai = (regard == Some("iban_recent")).then(|| Utc::now() + chrono::Duration::hours(DELAI_IBAN_RECENT_HEURES));
+            sqlx::query("UPDATE ent_pay_remboursement SET valide_1_par = $3, valide_1_le = now(), statut = $4, second_regard_motif = $5, remise_possible_le = $6 WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
                 .bind(id)
                 .bind(actor)
                 .bind(suite)
+                .bind(regard)
+                .bind(delai)
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
+            if delai.is_some() {
+                crate::finances::notifier_payeurs(
+                    &mut tx,
+                    etab,
+                    foyer,
+                    id,
+                    "paiements.remboursement_iban_recent",
+                    "Remboursement vers un nouveau compte bancaire",
+                    "Un remboursement est prévu dans 48 heures au plus tôt vers un compte bancaire enregistré récemment. Si vous n'avez pas enregistré ce compte, prévenez tout de suite la comptabilité.",
+                )
+                .await?;
+            }
         }
         evt(
             &mut tx,
@@ -1157,7 +1445,8 @@ impl PgEnt {
                 "remboursement",
             )
             .objet(id)
-            .foyer(foyer),
+            .foyer(foyer)
+            .montant(montant),
         )
         .await?;
         let d = charger_remb(&mut tx, etab, id).await?;
@@ -1181,7 +1470,7 @@ impl PgEnt {
             return Err(invalide("référence trop longue"));
         }
         let mut tx = self.fin_tx(etab).await?;
-        let (statut, foyer): (String, Uuid) = sqlx::query_as("SELECT statut, foyer_id FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+        let (statut, foyer, montant, trop_tot): (String, Uuid, i64, bool) = sqlx::query_as("SELECT statut, foyer_id, montant_centimes, COALESCE(remise_possible_le > now(), false) FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab)
             .bind(id)
             .fetch_optional(&mut *tx)
@@ -1191,7 +1480,13 @@ impl PgEnt {
         if statut != "valide" {
             return Err(conflit("seul un remboursement validé se remet"));
         }
+        if trop_tot {
+            return Err(conflit("IBAN enregistré depuis moins de 30 jours : la remise attend 48 heures après la première validation, le temps que le payeur puisse réagir"));
+        }
+        exiger_hors_lot(&mut tx, etab, id).await?;
         exiger_mandat_utilisable(&mut tx, etab, id).await?;
+        crate::paiements_virements::exiger_payeur_iban_actuel(&mut tx, etab, id).await?;
+        figer_ou_verifier_mandat(&mut tx, etab, id, false).await?;
         sqlx::query("UPDATE ent_pay_remboursement SET statut = 'remis', remis_par = $3, remis_le = now(), reference_remise = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
@@ -1220,7 +1515,8 @@ impl PgEnt {
                 "remboursement",
             )
             .objet(id)
-            .foyer(foyer),
+            .foyer(foyer)
+            .montant(montant),
         )
         .await?;
         let d = charger_remb(&mut tx, etab, id).await?;
@@ -1252,7 +1548,7 @@ impl PgEnt {
             return Err(invalide("mention trop longue"));
         }
         let mut tx = self.fin_tx(etab).await?;
-        let (statut, foyer): (String, Uuid) = sqlx::query_as("SELECT statut, foyer_id FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+        let (statut, foyer, montant): (String, Uuid, i64) = sqlx::query_as("SELECT statut, foyer_id, montant_centimes FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab)
             .bind(id)
             .fetch_optional(&mut *tx)
@@ -1291,6 +1587,7 @@ impl PgEnt {
             )
             .objet(id)
             .foyer(foyer)
+            .montant(montant)
             .detail(&mention),
         )
         .await?;
@@ -1345,6 +1642,7 @@ async fn annuler_remboursement_tx(
             "un remboursement remis ou exécuté ne s'annule plus : c'est un retour bancaire",
         ));
     }
+    exiger_hors_lot(conn, etab, id).await?;
     sqlx::query("UPDATE ent_pay_remboursement SET statut = 'annule', annule_par = $3, annule_le = now(), motif_annulation = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
@@ -1386,7 +1684,8 @@ async fn annuler_remboursement_tx(
             "remboursement",
         )
         .objet(id)
-        .foyer(foyer),
+        .foyer(foyer)
+        .montant(montant),
     )
     .await?;
     Ok(())
@@ -1413,15 +1712,82 @@ pub(crate) async fn reprendre_credits_tx(
     factures: &mut BTreeSet<Uuid>,
     impaye: bool,
 ) -> Result<i64, EntDbError> {
-    let mut total = 0_i64;
-    // D'abord le trop-perçu du règlement (`None`), puis chaque pièce qu'il payait.
-    let groupes: Vec<Option<Uuid>> = std::iter::once(None)
-        .chain(factures.iter().copied().map(Some))
+    // D'abord le trop-perçu du règlement, puis chaque pièce qu'il payait.
+    let groupes: Vec<Defaut> = std::iter::once(Defaut::Reglement(reglement))
+        .chain(factures.iter().copied().map(Defaut::PiecePayee))
         .collect();
-    // Les pièces que payait le règlement, avant d'y ajouter celles que la reprise touche.
+    reprendre_groupes_tx(
+        conn,
+        etab,
+        actor,
+        role,
+        groupes,
+        foyer,
+        factures,
+        impaye,
+        "chèque impayé : le crédit n'existe plus",
+    )
+    .await
+}
+
+/// Prélèvement rejeté, retourné ou remboursé après son exécution (R-transaction) : la banque a tranché, ce qui est déjà sorti de son
+/// « trop-perçu » (et des autres crédits de la pièce qui ne sont plus couverts) redevient dû. À appeler **après** le passage du
+/// prélèvement à `rejete` et la contre-passation ; `factures` contient la pièce du prélèvement et reçoit les pièces touchées.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn reprendre_credits_prelevement_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    role: &str,
+    prelevement: Uuid,
+    foyer: Uuid,
+    factures: &mut BTreeSet<Uuid>,
+) -> Result<i64, EntDbError> {
+    let groupes: Vec<Defaut> = std::iter::once(Defaut::Prelevement(prelevement))
+        .chain(factures.iter().copied().map(Defaut::PiecePayee))
+        .collect();
+    reprendre_groupes_tx(
+        conn,
+        etab,
+        actor,
+        role,
+        groupes,
+        foyer,
+        factures,
+        true,
+        "prélèvement rejeté : le crédit n'existe plus",
+    )
+    .await
+}
+
+/// Origine d'un défaut de couverture des crédits.
+#[derive(Clone, Copy)]
+enum Defaut {
+    /// Le trop-perçu d'un règlement annulé : plus rien ne le couvre.
+    Reglement(Uuid),
+    /// Les « prélèvement en trop » d'une pièce, couverts tant qu'elle reste encaissée en trop.
+    PiecePayee(Uuid),
+    /// Le « prélèvement en trop » d'un prélèvement rejeté : plus rien ne le couvre.
+    Prelevement(Uuid),
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn reprendre_groupes_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    role: &str,
+    groupes: Vec<Defaut>,
+    foyer: Uuid,
+    factures: &mut BTreeSet<Uuid>,
+    impaye: bool,
+    motif: &str,
+) -> Result<i64, EntDbError> {
+    let mut total = 0_i64;
+    // Les pièces que payait l'argent disparu, avant d'y ajouter celles que la reprise touche.
     let origine = factures.clone();
     for groupe in groupes {
-        let mut sorties = sorties_en_defaut(conn, etab, reglement, groupe).await?;
+        let mut sorties = sorties_en_defaut(conn, etab, groupe).await?;
         if sorties.is_empty() {
             continue;
         }
@@ -1444,16 +1810,8 @@ pub(crate) async fn reprendre_credits_tx(
             if sorties.is_empty() {
                 break;
             }
-            annuler_remboursement_tx(
-                conn,
-                etab,
-                actor,
-                role,
-                r,
-                "chèque impayé : le crédit n'existe plus",
-            )
-            .await?;
-            sorties = sorties_en_defaut(conn, etab, reglement, groupe).await?;
+            annuler_remboursement_tx(conn, etab, actor, role, r, motif).await?;
+            sorties = sorties_en_defaut(conn, etab, groupe).await?;
         }
         if sorties.is_empty() {
             continue;
@@ -1475,7 +1833,11 @@ pub(crate) async fn reprendre_credits_tx(
             }
         }
         for (credit, numero, cible, montant) in parts {
-            let piece = match cible.or(groupe).or_else(|| origine.iter().next().copied()) {
+            let payee = match groupe {
+                Defaut::PiecePayee(f) => Some(f),
+                _ => None,
+            };
+            let piece = match cible.or(payee).or_else(|| origine.iter().next().copied()) {
                 Some(f) => f,
                 None => sqlx::query_as::<_, (Uuid,)>(
                     "SELECT id FROM ent_fac_facture WHERE etablissement_id = $1 AND foyer_id = $2 AND type_piece = 'facture'
@@ -1560,19 +1922,22 @@ async fn imputations_nettes(
     .map_err(db)
 }
 
-/// `(crédit, numéro, sorti)` des crédits du groupe dont les sorties ne sont plus couvertes. `None` : le trop-perçu du règlement (plus
-/// rien ne le couvre) ; `Some(pièce)` : ses crédits « prélèvement en trop », couverts tant que la pièce reste encaissée en trop.
+/// `(crédit, numéro, sorti)` des crédits du groupe dont les sorties ne sont plus couvertes (voir [`Defaut`]).
 async fn sorties_en_defaut(
     conn: &mut PgConnection,
     etab: Uuid,
-    reglement: Uuid,
-    piece: Option<Uuid>,
+    groupe: Defaut,
 ) -> Result<Vec<(Uuid, i64, i64)>, EntDbError> {
+    let (reglement, piece, prelevement) = match groupe {
+        Defaut::Reglement(r) => (Some(r), None, None),
+        Defaut::PiecePayee(f) => (None, Some(f), None),
+        Defaut::Prelevement(p) => (None, None, Some(p)),
+    };
     sqlx::query_as(
         "WITH s AS (SELECT c.id, c.numero, ent_pay_credit_sorties(c.etablissement_id, c.id) AS sorti FROM ent_pay_credit c
                       LEFT JOIN ent_fac_sepa_prelevement p ON p.etablissement_id = c.etablissement_id AND p.id = c.source_prelevement_id
                      WHERE c.etablissement_id = $1
-                       AND (($3::uuid IS NULL AND c.source_reglement_id = $2) OR (p.facture_id = $3 AND p.statut <> 'rejete')))
+                       AND (c.source_reglement_id = $2 OR c.source_prelevement_id = $4 OR (p.facture_id = $3 AND p.statut <> 'rejete')))
          SELECT id, numero, sorti FROM s
           WHERE sorti > 0 AND ($3::uuid IS NULL OR (SELECT sum(sorti) FROM s) > GREATEST(0, ent_fac_facture_surplus($1, $3)))
           ORDER BY numero",
@@ -1580,12 +1945,13 @@ async fn sorties_en_defaut(
     .bind(etab)
     .bind(reglement)
     .bind(piece)
+    .bind(prelevement)
     .fetch_all(conn)
     .await
     .map_err(db)
 }
 
-async fn charger_remb(
+pub(crate) async fn charger_remb(
     conn: &mut PgConnection,
     etab: Uuid,
     id: Uuid,
@@ -1683,14 +2049,16 @@ pub(crate) async fn credit_prelevement_en_trop(
 }
 
 /// Création d'une demande (payeur ou comptabilité) : le montant est **réservé** tout de suite par un mouvement.
-async fn demander_tx(
+pub(crate) async fn demander_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     actor: Uuid,
     role: &str,
     credit: Uuid,
     foyer: Uuid,
+    famille: bool,
     b: &DemanderRemboursementBody,
+    iban_saisi: Option<Uuid>,
 ) -> Result<Uuid, EntDbError> {
     if !matches!(b.mode.as_str(), "virement" | "cheque") {
         return Err(invalide("mode inconnu : virement ou chèque"));
@@ -1706,8 +2074,31 @@ async fn demander_tx(
     if montant <= 0 || montant > reste {
         return Err(invalide("montant invalide : au plus le reste du crédit"));
     }
-    let mandat = if b.mode == "virement" {
-        Some(mandat_actif(conn, etab, foyer).await?.ok_or_else(|| conflit("aucun mandat actif dans ce foyer : l'IBAN n'est pas vérifié, choisir le chèque ou signer un mandat"))?)
+    if iban_saisi.is_some() && b.mode != "virement" {
+        return Err(invalide("un IBAN ne sert qu'à un virement"));
+    }
+    if let Some(i) = iban_saisi {
+        let (ok,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_pay_iban_saisi WHERE etablissement_id = $1 AND id = $2 AND foyer_id = $3 AND preuve_id IS NOT NULL AND payeur_user_id = $4)",
+        )
+        .bind(etab)
+        .bind(i)
+        .bind(foyer)
+        .bind(actor)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+        if !ok {
+            return Err(conflit("cet IBAN n'est pas un compte signé par vous pour ce foyer"));
+        }
+    }
+    let mandat = if b.mode == "virement" && iban_saisi.is_none() {
+        let famille = famille.then_some(actor);
+        Some(
+            mandat_du_beneficiaire(conn, etab, foyer, credit, famille)
+                .await?
+                .map_err(conflit)?,
+        )
     } else {
         None
     };
@@ -1716,8 +2107,8 @@ async fn demander_tx(
     let numero = prochain_numero(conn, etab, "pay_remboursement").await?;
     sqlx::query(
         "INSERT INTO ent_pay_remboursement (id, etablissement_id, numero, credit_id, foyer_id, montant_centimes, mode, mandat_id,
-                seuil_seconde_validation_centimes, demande_par)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                seuil_seconde_validation_centimes, demande_par, iban_saisi_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(id)
     .bind(etab)
@@ -1729,6 +2120,7 @@ async fn demander_tx(
     .bind(mandat)
     .bind(seuil)
     .bind(actor)
+    .bind(iban_saisi)
     .execute(&mut *conn)
     .await
     .map_err(db)?;
@@ -1765,7 +2157,8 @@ async fn demander_tx(
             "remboursement",
         )
         .objet(id)
-        .foyer(foyer),
+        .foyer(foyer)
+        .montant(montant),
     )
     .await?;
     Ok(id)
@@ -1820,18 +2213,18 @@ mod tests {
         assert!(!seconde_validation_requise(5_000_000, 5_000_000));
         assert!(seconde_validation_requise(5_000_001, 5_000_000));
         assert_eq!(
-            statut_apres_validation(100, 5_000_000, "a_valider"),
+            statut_apres_validation(false, "a_valider"),
             Some("valide")
         );
         assert_eq!(
-            statut_apres_validation(6_000_000, 5_000_000, "a_valider"),
+            statut_apres_validation(true, "a_valider"),
             Some("attente_seconde_validation")
         );
         assert_eq!(
-            statut_apres_validation(6_000_000, 5_000_000, "attente_seconde_validation"),
+            statut_apres_validation(true, "attente_seconde_validation"),
             Some("valide")
         );
-        assert_eq!(statut_apres_validation(100, 5_000_000, "remis"), None);
+        assert_eq!(statut_apres_validation(false, "remis"), None);
     }
 
     #[test]

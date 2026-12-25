@@ -20,8 +20,8 @@
 use crate::afaire::{
     ajouter_destinataire, fermer_tache, fin_de_journee, heure_locale, journaliser, nature,
     priorite_effective, version_de, Destinataire, FermetureTache, MotifClotureAfaire, FILE_ADMIN,
-    FILE_CDI, FILE_COMPTA_BAP, FILE_COMPTA_BAP_DIRECTION, FILE_CPGE, FILE_DECISIONS,
-    FILE_FACTURATION, FILE_JUSTIFICATIFS, FILE_PROTECTIONS, FILE_VOYAGES_DIRECTION, NATURES,
+    FILE_ABSENCES_PERSONNEL, FILE_CDI, FILE_COMPTA_BAP, FILE_COMPTA_BAP_DIRECTION, FILE_CPGE, FILE_DECISIONS, FILE_ECHEANCES_RH,
+    FILE_FACTURATION, FILE_JUSTIFICATIFS, FILE_PROTECTIONS, FILE_REMPLACEMENTS, FILE_VOYAGES_DIRECTION, NATURES,
 };
 use crate::afaire_service::DEJA_TRAITEE;
 use crate::service::{EntDbError, PgEnt};
@@ -104,6 +104,30 @@ pub const FILES: &[FileDeclaree] = &[
         preparer: Some(DroitFile::Action(Action::ResponsablesProtegeGerer)),
     },
     FileDeclaree {
+        code: FILE_ABSENCES_PERSONNEL,
+        libelle: "Direction : absences des personnels à traiter",
+        lien: Some("/web/personnel/instruction-absences"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::PersonnelsAbsencesValider),
+        preparer: None,
+    },
+    FileDeclaree {
+        code: FILE_REMPLACEMENTS,
+        libelle: "Remplacements : cours sans professeur",
+        lien: Some("/web/edt/remplacements"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::EdtGerer),
+        preparer: None,
+    },
+    FileDeclaree {
+        code: FILE_ECHEANCES_RH,
+        libelle: "Personnel : échéances proches",
+        lien: Some("/web/rh/echeances"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::RhDossierGerer),
+        preparer: None,
+    },
+    FileDeclaree {
         code: FILE_DECISIONS,
         libelle: "Direction : décisions en attente",
         lien: Some("/web/a-faire"),
@@ -137,8 +161,8 @@ pub const FILES: &[FileDeclaree] = &[
     },
     FileDeclaree {
         code: FILE_FACTURATION,
-        libelle: "Facturation : paiements à régulariser",
-        lien: Some("/web/comptabilite"),
+        libelle: "Facturation",
+        lien: Some("/web/comptabilite/suivi"),
         service: "secretariat",
         decider: DroitFile::Action(Action::FacturationGerer),
         preparer: None,

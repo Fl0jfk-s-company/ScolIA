@@ -28,11 +28,15 @@ interface Cache {
     fun toutEffacer()
 }
 
-/** `expireMs` : instant après lequel l'entrée ne doit plus être servie ni gardée. */
-data class EntreeCache(val json: String, val horodatageMs: Long, val expireMs: Long) {
-    /** Échue aussi si l'horloge a reculé avant l'écriture ou dépasse 24 h après (plafond revérifié à la lecture). */
+/**
+ * `expireMs` : instant après lequel l'entrée ne doit plus être servie ni gardée. `plafondMs` : durée de vie maximale depuis
+ * l'écriture (24 h par défaut). Seules les données d'un séjour sans réseau (fiche d'appel, appels non envoyés, CV-41 : trois
+ * jours sans réseau) demandent davantage ; `DureeCache.PLAFOND_VOYAGE_MS` les borne à 14 jours.
+ */
+data class EntreeCache(val json: String, val horodatageMs: Long, val expireMs: Long, val plafondMs: Long = DureeCache.MAX_MS) {
+    /** Échue aussi si l'horloge a reculé avant l'écriture ou dépasse le plafond après (revérifié à la lecture). */
     fun echue(maintenantMs: Long) =
-        maintenantMs >= expireMs || maintenantMs < horodatageMs || maintenantMs - horodatageMs >= DureeCache.MAX_MS
+        maintenantMs >= expireMs || maintenantMs < horodatageMs || maintenantMs - horodatageMs >= minOf(plafondMs, DureeCache.PLAFOND_VOYAGE_MS)
 }
 
 class CacheMemoire : Cache {
@@ -61,6 +65,9 @@ class CacheMemoire : Cache {
  */
 object DureeCache {
     const val MAX_MS: Long = 24L * 60 * 60 * 1000
+
+    /** Plafond absolu, même demandé : 14 jours (séjour long sans réseau). Au-delà, la donnée est effacée. */
+    const val PLAFOND_VOYAGE_MS: Long = 14L * 24 * 60 * 60 * 1000
 
     /** Lectures « du jour » : expirent à minuit (EDT, créneaux, appel). */
     fun duJour(chemin: String): Boolean {

@@ -26,7 +26,7 @@ fn montant_unique() -> i64 {
 }
 
 fn jour(offset: i64) -> NaiveDate {
-    NaiveDate::from_ymd_opt(2031, 3, 10).unwrap() + chrono::Duration::days(offset)
+    NaiveDate::from_ymd_opt(2026, 3, 10).unwrap() + chrono::Duration::days(offset)
 }
 
 pub(crate) fn camt(numero: &str, e2e: &str, prelev: i64, virement: i64, facture: &str, frais: i64) -> String {
@@ -37,16 +37,16 @@ pub(crate) fn camt(numero: &str, e2e: &str, prelev: i64, virement: i64, facture:
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt><Stmt>
  <Id>S{numero}</Id><ElctrncSeqNb>{numero}</ElctrncSeqNb>
- <FrToDt><FrDtTm>2031-03-01T00:00:00</FrDtTm><ToDtTm>2031-03-31T23:59:59</ToDtTm></FrToDt>
+ <FrToDt><FrDtTm>2026-03-01T00:00:00</FrDtTm><ToDtTm>2026-03-31T23:59:59</ToDtTm></FrToDt>
  <Acct><Id><IBAN>{IBAN}</IBAN></Id></Acct>
  <Bal><Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">{}</Amt><CdtDbtInd>CRDT</CdtDbtInd></Bal>
  <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">{}</Amt><CdtDbtInd>CRDT</CdtDbtInd></Bal>
- <Ntry><Amt Ccy="EUR">{}</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>2031-03-10</Dt></BookgDt><ValDt><Dt>2031-03-10</Dt></ValDt>
+ <Ntry><Amt Ccy="EUR">{}</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>2026-03-10</Dt></BookgDt><ValDt><Dt>2026-03-10</Dt></ValDt>
   <NtryDtls><TxDtls><Refs><EndToEndId>{e2e}</EndToEndId></Refs><RmtInf><Ustrd>PRLV {numero}</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>
- <Ntry><Amt Ccy="EUR">{}</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>2031-03-12</Dt></BookgDt><ValDt><Dt>2031-03-12</Dt></ValDt>
+ <Ntry><Amt Ccy="EUR">{}</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>2026-03-12</Dt></BookgDt><ValDt><Dt>2026-03-12</Dt></ValDt>
   <NtryDtls><TxDtls><Refs><EndToEndId>NOTPROVIDED</EndToEndId></Refs><RltdPties><Dbtr><Nm>Famille Rapprochement</Nm></Dbtr></RltdPties>
   <RmtInf><Ustrd>VIREMENT FACTURE {facture}</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>
- <Ntry><Amt Ccy="EUR">{}</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>2031-03-31</Dt></BookgDt>
+ <Ntry><Amt Ccy="EUR">{}</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>2026-03-31</Dt></BookgDt>
   <BkTxCd><Domn><Cd>ACMT</Cd><Fmly><Cd>MDOP</Cd><SubFmlyCd>CHRG</SubFmlyCd></Fmly></Domn></BkTxCd><AddtlNtryInf>FRAIS DE TENUE DE COMPTE</AddtlNtryInf></Ntry>
 </Stmt></BkToCstmrStmt></Document>"#,
         eur(ouvert),
@@ -89,7 +89,7 @@ async fn facture_emise(ent: &PgEnt, etab: Uuid, foyer: Uuid, total: i64) -> (Uui
         }
     };
     let id = Uuid::new_v4();
-    let numero = format!("F2031-{:06}", Uuid::new_v4().as_u128() % 900_000 + 100_000);
+    let numero = format!("F2026-{:06}", Uuid::new_v4().as_u128() % 900_000 + 100_000);
     sqlx::query(
         "INSERT INTO ent_fac_facture (id, etablissement_id, foyer_id, numero, libelle, statut, total_centimes, type_piece, emise_at, compte_id)
          VALUES ($1, $2, $3, $4, 'Scolarité test P5', 'emise', $5, 'facture', now(), $6)",
@@ -112,8 +112,8 @@ async fn camt_idempotent_tronque_refuse_iban_jamais_stocke_et_ajout_seul() {
     let etab = c.etablissement_id;
     let (u, r) = compta(&c);
     let numero = format!("{}", Uuid::new_v4().as_u128() % 90_000_000 + 1000);
-    let doc = camt(&numero, &format!("E2E-{numero}"), 8000, 12_000, "F2031-000001", 1750);
-    let b = ImporterReleveBody { format: "camt".into(), contenu: doc.clone(), profil_id: None };
+    let doc = camt(&numero, &format!("E2E-{numero}"), 8000, 12_000, "F2026-000001", 1750);
+    let b = ImporterReleveBody { format: "camt".into(), contenu: doc.clone(), profil_id: None, compte_confirme: false };
     // Droits : un parent, un professeur sont refusés ; la comptabilité importe.
     assert!(matches!(ent.importer_releve_for_actor(etab, c.parent_lea.user_id, "parent", &b).await, Err(EntDbError::Forbidden)));
     assert!(matches!(ent.importer_releve_for_actor(etab, c.prof.user_id, Role::Prof.as_str(), &b).await, Err(EntDbError::Forbidden)));
@@ -129,20 +129,20 @@ async fn camt_idempotent_tronque_refuse_iban_jamais_stocke_et_ajout_seul() {
     assert_eq!(r2.lignes_nouvelles, 0);
     assert!(r2.releves[0].deja_importe && r2.releves[0].id == r1.releves[0].id);
     let autre_forme = doc.replace("><", ">\n  <");
-    let r3 = ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: autre_forme, profil_id: None }).await.unwrap();
+    let r3 = ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: autre_forme, profil_id: None, compte_confirme: false }).await.unwrap();
     assert_eq!(r3.lignes_nouvelles, 0);
     assert_eq!(compter(&ent, "SELECT count(*) FROM ent_fin_releve_ligne WHERE etablissement_id = $1", etab).await, avant + 3);
     // Même numéro et même compte, contenu différent : conflit à arbitrer, rien n'est écrit.
-    let autre = camt(&numero, &format!("E2E-X{numero}"), 9000, 12_000, "F2031-000001", 1750);
+    let autre = camt(&numero, &format!("E2E-X{numero}"), 9000, 12_000, "F2026-000001", 1750);
     assert!(matches!(
-        ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: autre, profil_id: None }).await,
+        ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: autre, profil_id: None, compte_confirme: false }).await,
         Err(EntDbError::ConflitDossier(_)) | Err(EntDbError::ConflitDossierDetail(_)) | Err(EntDbError::Refus(..))
     ));
     // Tronqué ou incohérent : refusé en entier.
     let tronque = &doc[..doc.len() * 2 / 3];
-    assert!(ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: tronque.into(), profil_id: None }).await.is_err());
-    let incoherent = camt(&format!("{numero}9"), "E2E-Z", 8000, 12_000, "F2031-000001", 1750).replace("<Amt Ccy=\"EUR\">120.00", "<Amt Ccy=\"EUR\">121.00");
-    assert!(ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: incoherent, profil_id: None }).await.is_err());
+    assert!(ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: tronque.into(), profil_id: None, compte_confirme: false }).await.is_err());
+    let incoherent = camt(&format!("{numero}9"), "E2E-Z", 8000, 12_000, "F2026-000001", 1750).replace("<Amt Ccy=\"EUR\">120.00", "<Amt Ccy=\"EUR\">121.00");
+    assert!(ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: incoherent, profil_id: None, compte_confirme: false }).await.is_err());
     assert_eq!(compter(&ent, "SELECT count(*) FROM ent_fin_releve_ligne WHERE etablissement_id = $1", etab).await, avant + 3);
     // Ajout seul : ni modification ni suppression d'un relevé ou d'une ligne.
     assert!(sqlx::query("UPDATE ent_fin_releve SET numero = 'x' WHERE id = $1").bind(r1.releves[0].id).execute(ent.pool_verif()).await.is_err());
@@ -206,8 +206,8 @@ async fn csv_avec_profil_montants_a_virgule_et_fichier_coupe_refuse() {
     let m = montant_unique();
     let eur = format!("{},{:02}", m / 100, m % 100);
     let tag = Uuid::new_v4().simple().to_string();
-    let csv = format!("Date;Valeur;Libelle;Montant;E2E\n05/03/2031;05/03/2031;VIREMENT {tag};{eur};\n06/03/2031;06/03/2031;FRAIS {tag};-17,50;\n");
-    let b = ImporterReleveBody { format: "csv".into(), contenu: csv.clone(), profil_id: Some(p.id) };
+    let csv = format!("Date;Valeur;Libelle;Montant;E2E\n05/03/2026;05/03/2026;VIREMENT {tag};{eur};\n06/03/2026;06/03/2026;FRAIS {tag};-17,50;\n");
+    let b = ImporterReleveBody { format: "csv".into(), contenu: csv.clone(), profil_id: Some(p.id), compte_confirme: false };
     let avant = compter(&ent, "SELECT count(*) FROM ent_fin_releve_ligne WHERE etablissement_id = $1", etab).await;
     let r1 = ent.importer_releve_for_actor(etab, u, r, &b).await.expect("csv");
     assert_eq!(r1.lignes_nouvelles, 2);
@@ -216,9 +216,9 @@ async fn csv_avec_profil_montants_a_virgule_et_fichier_coupe_refuse() {
     assert_eq!(lignes[1].montant_centimes, -1750);
     assert_eq!(ent.importer_releve_for_actor(etab, u, r, &b).await.unwrap().lignes_nouvelles, 0, "rejeu : rien");
     // Sans profil, ou coupé en pleine ligne : refusé en entier.
-    assert!(ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "csv".into(), contenu: csv.clone(), profil_id: None }).await.is_err());
-    let coupe = format!("{csv}07/03/2031;07/03/2031;AUTRE {tag}");
-    assert!(ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "csv".into(), contenu: coupe, profil_id: Some(p.id) }).await.is_err());
+    assert!(ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "csv".into(), contenu: csv.clone(), profil_id: None, compte_confirme: false }).await.is_err());
+    let coupe = format!("{csv}07/03/2026;07/03/2026;AUTRE {tag}");
+    assert!(ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "csv".into(), contenu: coupe, profil_id: Some(p.id), compte_confirme: false }).await.is_err());
     assert_eq!(compter(&ent, "SELECT count(*) FROM ent_fin_releve_ligne WHERE etablissement_id = $1", etab).await, avant + 2);
 }
 
@@ -235,7 +235,7 @@ async fn rapprochement_certain_seulement_exceptions_suggestions_et_rejeu_sans_ef
     let seq = format!("{}", Uuid::new_v4().as_u128() % 90_000_000 + 1000);
     let inconnu = montant_unique();
     let doc = camt(&seq, "NOTPROVIDED", inconnu, virement, &numero, 1750);
-    let imp = ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: doc, profil_id: None }).await.expect("import");
+    let imp = ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: doc, profil_id: None, compte_confirme: false }).await.expect("import");
     let releve = imp.releves[0].id;
     // Avant tout rapprochement : trois exceptions « à rapprocher ou à traiter ».
     let exc = ent.exceptions_for_actor(etab, u, r, Some(releve)).await.unwrap();
@@ -288,7 +288,7 @@ async fn rapprochement_certain_seulement_exceptions_suggestions_et_rejeu_sans_ef
     assert!(ent.annuler_rapprochement_for_actor(etab, u, r, lien.id, "encore").await.is_err());
     assert_eq!(ent.exceptions_for_actor(etab, u, r, Some(releve)).await.unwrap().len(), 1, "la ligne est revenue dans la file");
     // État du mois.
-    let etat = ent.etat_rapprochement_for_actor(etab, u, r, Some("2031-03")).await.unwrap();
+    let etat = ent.etat_rapprochement_for_actor(etab, u, r, Some("2026-03")).await.unwrap();
     assert!(etat.lignes >= 3 && etat.rapprochees_auto >= 2);
 }
 
@@ -316,7 +316,7 @@ async fn deux_reglements_de_meme_montant_le_meme_jour_ne_se_rapprochent_pas_seul
     }
     let tag = Uuid::new_v4().simple().to_string();
     let eur = format!("{},{:02}", m / 100, m % 100);
-    let csv = format!("Date;Valeur;Libelle;Montant;E2E\n12/03/2031;12/03/2031;REMISE CHEQUE {tag};{eur};\n");
+    let csv = format!("Date;Valeur;Libelle;Montant;E2E\n12/03/2026;12/03/2026;REMISE CHEQUE {tag};{eur};\n");
     let p = ent
         .creer_profil_import_for_actor(
             etab,
@@ -326,7 +326,7 @@ async fn deux_reglements_de_meme_montant_le_meme_jour_ne_se_rapprochent_pas_seul
         )
         .await
         .unwrap();
-    let imp = ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "csv".into(), contenu: csv, profil_id: Some(p.id) }).await.unwrap();
+    let imp = ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "csv".into(), contenu: csv, profil_id: Some(p.id), compte_confirme: false }).await.unwrap();
     let res = ent.rapprocher_for_actor(etab, u, r, &RapprocherBody { releve_id: Some(imp.releves[0].id) }).await.unwrap();
     assert_eq!((res.reglements_lies, res.exceptions), (0, 1), "ambigu : aucun rapprochement automatique");
     let exc = ent.exceptions_for_actor(etab, u, r, Some(imp.releves[0].id)).await.unwrap();
@@ -381,7 +381,7 @@ async fn prelevement_execute_par_son_identifiant_de_bout_en_bout() {
     let prev = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_fac_sepa_prelevement (id, etablissement_id, mandat_id, facture_id, foyer_id, montant_centimes, date_execution, end_to_end_id, statut)
-         VALUES ($1, $2, $3, $4, $5, $6, '2031-03-10', $7, 'exporte')",
+         VALUES ($1, $2, $3, $4, $5, $6, '2026-03-10', $7, 'exporte')",
     )
     .bind(prev)
     .bind(etab)
@@ -396,7 +396,7 @@ async fn prelevement_execute_par_son_identifiant_de_bout_en_bout() {
     // Un relevé : prélèvement crédité (bon montant) ; un second relevé : même e2e mais montant différent → exception.
     let seq = format!("{}", Uuid::new_v4().as_u128() % 90_000_000 + 1000);
     let doc = camt(&seq, &e2e, m, 5000, "F9999-000000", 1750);
-    let imp = ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: doc, profil_id: None }).await.unwrap();
+    let imp = ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: doc, profil_id: None, compte_confirme: false }).await.unwrap();
     let res = ent.rapprocher_for_actor(etab, u, r, &RapprocherBody { releve_id: Some(imp.releves[0].id) }).await.unwrap();
     assert_eq!(res.prelevements_executes, 1);
     let (statut,): (String,) = sqlx::query_as("SELECT statut FROM ent_fac_sepa_prelevement WHERE id = $1").bind(prev).fetch_one(ent.pool_verif()).await.unwrap();
@@ -422,7 +422,7 @@ async fn frais_bancaires_vont_au_48_une_seule_ecriture_equilibree() {
     let (u, r) = compta(&c);
     let seq = format!("{}", Uuid::new_v4().as_u128() % 90_000_000 + 1000);
     let doc = camt(&seq, "NOTPROVIDED", 8000, 12_000, "F9999-000001", 1750);
-    let imp = ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: doc, profil_id: None }).await.unwrap();
+    let imp = ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: doc, profil_id: None, compte_confirme: false }).await.unwrap();
     let releve = imp.releves[0].id;
     // 1. Comptabilité pas encore prête : les frais sont rapprochés, sans écriture.
     let res = ent.rapprocher_for_actor(etab, u, r, &RapprocherBody { releve_id: Some(releve) }).await.unwrap();
@@ -445,7 +445,7 @@ async fn frais_bancaires_vont_au_48_une_seule_ecriture_equilibree() {
         ent.cg_creer_entite_a(etab, sec, SEC, &CreerEntiteBody { raison_sociale: "OGEC de test P5".into(), siren: Some("123456789".into()), regime: None, seuil_double_validation_centimes: Some(5_000_000) }, t(9, 9))
             .await
             .unwrap();
-        ent.cg_ouvrir_exercice_a(etab, sec, SEC, &OuvrirExerciceBody { du: NaiveDate::from_ymd_opt(2030, 9, 1).unwrap(), au: NaiveDate::from_ymd_opt(2031, 8, 31).unwrap() }, t(9, 9))
+        ent.cg_ouvrir_exercice_a(etab, sec, SEC, &OuvrirExerciceBody { du: NaiveDate::from_ymd_opt(2025, 9, 1).unwrap(), au: NaiveDate::from_ymd_opt(2026, 8, 31).unwrap() }, t(9, 9))
             .await
             .unwrap();
     }
@@ -453,7 +453,7 @@ async fn frais_bancaires_vont_au_48_une_seule_ecriture_equilibree() {
     let seq2 = format!("{}", Uuid::new_v4().as_u128() % 90_000_000 + 1000);
     // Frais d'un autre montant : un relevé qui recouvre le premier avec la même ligne de frais est un rejeu (dédoublonné à l'import).
     let doc2 = camt(&seq2, "NOTPROVIDED", 8000, 12_000, "F9999-000001", 1760);
-    let imp2 = ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: doc2, profil_id: None }).await.unwrap();
+    let imp2 = ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: doc2, profil_id: None, compte_confirme: false }).await.unwrap();
     ent.rapprocher_for_actor(etab, u, r, &RapprocherBody { releve_id: Some(imp2.releves[0].id) }).await.unwrap();
     let (ecr, deb, cre): (Option<Uuid>, i64, i64) = sqlx::query_as(
         "SELECT r.ecriture_id,
@@ -512,7 +512,7 @@ async fn une_ligne_en_trop_n_arrete_pas_la_passe_et_un_reglement_annule_n_est_pa
     let e2e = format!("SDD-{}", &Uuid::new_v4().simple().to_string()[..20]);
     sqlx::query(
         "INSERT INTO ent_fac_sepa_prelevement (id, etablissement_id, mandat_id, facture_id, foyer_id, montant_centimes, date_execution, end_to_end_id, statut)
-         VALUES ($1, $2, $3, $4, $5, $6, '2031-03-10', $7, 'exporte')",
+         VALUES ($1, $2, $3, $4, $5, $6, '2026-03-10', $7, 'exporte')",
     )
     .bind(Uuid::new_v4())
     .bind(etab)
@@ -540,10 +540,10 @@ async fn une_ligne_en_trop_n_arrete_pas_la_passe_et_un_reglement_annule_n_est_pa
     let saisi = ent.encaisser_for_actor(etab, u, r, &regler(suivante, 7_700, "virement")).await.unwrap();
     let annuler = ent_types::paiements_reglement::AnnulerReglementBody { nature: "erreur_saisie".into(), motif: "saisi par erreur".into() };
     ent.annuler_reglement_for_actor(etab, u, r, saisi.reglement_id, &annuler).await.unwrap();
-    sqlx::query("UPDATE ent_fin_reglement SET recu_le = '2031-03-11' WHERE id = $1").bind(saisi.reglement_id).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("UPDATE ent_fin_reglement SET recu_le = '2026-03-11' WHERE id = $1").bind(saisi.reglement_id).execute(ent.pool_verif()).await.unwrap();
 
     let seq = format!("{}", Uuid::new_v4().as_u128() % 90_000_000 + 1000);
-    let imp = ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: camt(&seq, &e2e, m, 7_700, &numero, 1_750), profil_id: None }).await.unwrap();
+    let imp = ent.importer_releve_for_actor(etab, u, r, &ImporterReleveBody { format: "camt".into(), contenu: camt(&seq, &e2e, m, 7_700, &numero, 1_750), profil_id: None, compte_confirme: false }).await.unwrap();
     let releve = imp.releves[0].id;
     let res = ent.rapprocher_for_actor(etab, u, r, &RapprocherBody { releve_id: Some(releve) }).await.expect("la passe va au bout");
     assert_eq!((res.prelevements_executes, res.exceptions, res.virements_imputes, res.reglements_lies), (0, 1, 1, 0), "{res:?}");

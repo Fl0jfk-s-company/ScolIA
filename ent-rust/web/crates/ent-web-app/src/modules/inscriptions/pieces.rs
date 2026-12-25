@@ -14,9 +14,10 @@ use leptos::prelude::*;
 use uuid::Uuid;
 
 use super::modele_pieces::{
-    controlable, corps_controle, corps_desaccord, corps_dispense, corps_levee, corps_papier,
-    dispensable, libelle_moyen, libelle_piece, libelle_reponse_accord, phrase_accords,
-    phrase_pieces, relancable, ton_accord, ton_piece, MOTIFS_REFUS,
+    a_confirmer, controlable, corps_controle, corps_desaccord, corps_dispense, corps_levee,
+    corps_papier, dispensable, libelle_moyen, libelle_piece, libelle_reponse_accord,
+    phrase_accords, phrase_pieces, pieces_justificatives, relancable, ton_accord, ton_piece,
+    MOTIFS_REFUS,
 };
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -148,8 +149,18 @@ pub fn PanneauAccords(dossier_id: Uuid, recharger: Callback<()>) -> impl IntoVie
     let accords = LocalResource::new(move || async move {
         session::client().inscription_accords(dossier_id).await
     });
+    // Une pièce déjà acceptée au dossier (acte de naissance, livret de famille) peut appuyer une dispense.
+    let pieces = LocalResource::new(move || async move {
+        session::client()
+            .inscription_pieces_attendues(dossier_id)
+            .await
+    });
+    let justificatifs = Signal::derive(move || {
+        pieces_justificatives(&pieces.get().and_then(Result::ok).unwrap_or_default())
+    });
     let apres = Callback::new(move |_| {
         accords.refetch();
+        pieces.refetch();
         recharger.run(());
     });
     view! {
@@ -160,14 +171,19 @@ pub fn PanneauAccords(dossier_id: Uuid, recharger: Callback<()>) -> impl IntoVie
                 Some(Err(e)) => view! {
                     <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| accords.refetch())/>
                 }.into_any(),
-                Some(Ok(a)) => view! { <ContenuAccords a=a dossier_id=dossier_id apres=apres/> }.into_any(),
+                Some(Ok(a)) => view! { <ContenuAccords a=a dossier_id=dossier_id justificatifs=justificatifs apres=apres/> }.into_any(),
             }}
         </section>
     }
 }
 
 #[component]
-fn ContenuAccords(a: AccordsDossierDto, dossier_id: Uuid, apres: Callback<()>) -> impl IntoView {
+fn ContenuAccords(
+    a: AccordsDossierDto,
+    dossier_id: Uuid,
+    justificatifs: Signal<Vec<(String, String)>>,
+    apres: Callback<()>,
+) -> impl IntoView {
     let niveau = if a.bloque_desaccord {
         Niveau::Erreur
     } else if a.complet {
@@ -189,7 +205,7 @@ fn ContenuAccords(a: AccordsDossierDto, dossier_id: Uuid, apres: Callback<()>) -
         <Alerte niveau=niveau titre=phrase_accords(&a)/>
         <RetourEcriture ecriture=ecriture/>
         <ul class="pile" aria-label="Accord de chaque responsable">
-            {a.accords.into_iter().map(|x| view! { <LigneAccord x=x dossier_id=dossier_id apres=apres/> }).collect_view()}
+            {a.accords.into_iter().map(|x| view! { <LigneAccord x=x dossier_id=dossier_id justificatifs=justificatifs apres=apres/> }).collect_view()}
         </ul>
         <Bouton variante=Variante::Secondaire en_cours=Signal::derive(move || ecriture.en_cours.get())
             on_click=Callback::new(relancer)>"Relancer les responsables sans réponse"</Bouton>
@@ -197,7 +213,14 @@ fn ContenuAccords(a: AccordsDossierDto, dossier_id: Uuid, apres: Callback<()>) -
 }
 
 #[component]
-fn LigneAccord(x: AccordDto, dossier_id: Uuid, apres: Callback<()>) -> impl IntoView {
+fn LigneAccord(
+    x: AccordDto,
+    dossier_id: Uuid,
+    justificatifs: Signal<Vec<(String, String)>>,
+    apres: Callback<()>,
+) -> impl IntoView {
+    let confirmation = a_confirmer(&x);
+    let titulaire = !x.sans_autorite;
     let rang = x.rang;
     let motif = RwSignal::new(String::new());
     let piece = RwSignal::new(String::new());
@@ -264,15 +287,14 @@ fn LigneAccord(x: AccordDto, dossier_id: Uuid, apres: Callback<()>) -> impl Into
                 {x.repondu_le.map(|d| format!(" · {}", date_heure_paris(d)))}
                 {(!libelle_moyen(x.moyen.as_deref()).is_empty()).then(|| format!(" · {}", libelle_moyen(x.moyen.as_deref())))}
                 {x.demande_en_cours.then_some(" · demande envoyée, réponse attendue")}
+                {confirmation.then_some(" · déclaré sans autorité parentale, à confirmer avec une pièce")}
             </p>
             <RetourEcriture ecriture=ecriture/>
             <ChampTexte id=format!("ins-acc-motif-{rang}") libelle="Motif (désaccord, dispense ou levée)".to_string() valeur=motif/>
-            <Selection id=format!("ins-acc-piece-{rang}") libelle="Pièce justificative".to_string() valeur=piece
-                options=vec![
-                    (String::new(), "Aucune".to_string()),
-                    ("accord_responsable".to_string(), "Accord d'un responsable (scanné)".to_string()),
-                    ("decision_justice".to_string(), "Décision de justice".to_string()),
-                ]/>
+            {move || view! {
+                <Selection id=format!("ins-acc-piece-{rang}") libelle="Pièce justificative".to_string() valeur=piece
+                    options=justificatifs.get()/>
+            }}
             {refuse.then(|| view! {
                 <Selection id=format!("ins-acc-issue-{rang}") libelle="Issue du désaccord".to_string() valeur=issue
                     options=vec![
@@ -286,8 +308,10 @@ fn LigneAccord(x: AccordDto, dossier_id: Uuid, apres: Callback<()>) -> impl Into
                 <div class="barre-actions">
                     <Bouton taille=Taille::Compacte variante=Variante::Secondaire
                         en_cours=Signal::derive(move || ecriture.en_cours.get()) on_click=papier("donne")>"Accord reçu sur papier"</Bouton>
-                    <Bouton taille=Taille::Compacte variante=Variante::Discret
-                        en_cours=Signal::derive(move || ecriture.en_cours.get()) on_click=desaccord>"Consigner un désaccord"</Bouton>
+                    {titulaire.then(|| view! {
+                        <Bouton taille=Taille::Compacte variante=Variante::Discret
+                            en_cours=Signal::derive(move || ecriture.en_cours.get()) on_click=desaccord>"Consigner un désaccord"</Bouton>
+                    })}
                     <Bouton taille=Taille::Compacte variante=Variante::Discret
                         en_cours=Signal::derive(move || ecriture.en_cours.get()) on_click=dispenser>"Dispenser (direction)"</Bouton>
                 </div>

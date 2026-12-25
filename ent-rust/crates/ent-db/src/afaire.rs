@@ -209,6 +209,11 @@ pub const FILE_CPGE: &str = "postbac.cpge";
 /// Sorties et voyages (socle 42) : désaccords entre responsables à trancher par la direction.
 pub const FILE_VOYAGES_DIRECTION: &str = "voyages.direction";
 
+/// Absences des personnels (socle 15) : à trancher par les valideurs, cours à couvrir par l'organisation.
+pub const FILE_ABSENCES_PERSONNEL: &str = "dir.absences";
+pub const FILE_REMPLACEMENTS: &str = "edt.remplacements";
+pub const FILE_ECHEANCES_RH: &str = "rh.echeances";
+
 /// Registre statique des natures (aucune table de définition, §22).
 pub const NATURES: &[NatureDeclaree] = &[
     NatureDeclaree {
@@ -411,6 +416,22 @@ pub const NATURES: &[NatureDeclaree] = &[
         ..BASE
     },
     NatureDeclaree {
+        code: "evaluations.bulletins_a_refaire",
+        socle: 22,
+        objet_type: "classe",
+        gabarit: "Bulletins à générer de nouveau : {libelle}",
+        variables: &[Var::Libelle],
+        destinataires: "direction (file de décision)",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::Due,
+        action: Some(ActionDeclaree::Lien { libelle: "Générer les bulletins", lien: "/web/evaluations/bulletins" }),
+        file_repli: FILE_DECISIONS,
+        // Ouverte par la publication qui change la moyenne, close par la génération : pas de source à rapprocher.
+        derivee: false,
+        ..BASE
+    },
+    NatureDeclaree {
         code: "regles.tache",
         socle: 31,
         objet_type: "regle",
@@ -479,6 +500,51 @@ pub const NATURES: &[NatureDeclaree] = &[
         ..BASE
     },
     NatureDeclaree {
+        code: "fin.tache_facturation",
+        socle: 25,
+        objet_type: "tache_facturation",
+        gabarit: "Facturation : un dossier à compléter",
+        variables: &[],
+        destinataires: "les personnes qui gèrent la facturation (file de la facturation)",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: None,
+        action: Some(ActionDeclaree::Lien { libelle: "Traiter", lien: "/web/comptabilite/suivi" }),
+        file_repli: FILE_FACTURATION,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "fin.relances_a_valider",
+        socle: 25,
+        objet_type: "facturation",
+        gabarit: "Relances de paiement à valider",
+        variables: &[],
+        destinataires: "les personnes qui gèrent la facturation (file de la facturation)",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: None,
+        action: Some(ActionDeclaree::Lien { libelle: "Relire les relances", lien: "/web/comptabilite/suivi" }),
+        file_repli: FILE_FACTURATION,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "fin.brouillons_a_emettre",
+        socle: 25,
+        objet_type: "facturation",
+        gabarit: "Factures en brouillon à émettre",
+        variables: &[],
+        destinataires: "les personnes qui gèrent la facturation (file de la facturation)",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: None,
+        action: Some(ActionDeclaree::Lien { libelle: "Relire les brouillons", lien: "/web/comptabilite/suivi" }),
+        file_repli: FILE_FACTURATION,
+        ..BASE
+    },
+    NatureDeclaree {
         code: "cdi.rendre_pret",
         socle: 45,
         objet_type: "pret",
@@ -492,6 +558,60 @@ pub const NATURES: &[NatureDeclaree] = &[
         action: Some(ActionDeclaree::Lien { libelle: "Voir mes rappels", lien: "/web/a-faire" }),
         file_repli: FILE_CDI,
         public_famille: true,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "rh.absence_a_valider",
+        socle: 15,
+        objet_type: "absence_personnel",
+        // Ni nom ni motif dans l'index (R-AP2) : l'écran du propriétaire les montre selon les droits.
+        gabarit: "Absence d'un personnel à traiter — {date}",
+        variables: &[Var::Date],
+        destinataires: "porteurs du droit de valider les absences des personnels",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: Some(1),
+        priorite: PrioriteAfaire::Due,
+        action: Some(ActionDeclaree::Lien {
+            libelle: "Traiter",
+            lien: "/web/personnel/instruction-absences",
+        }),
+        file_repli: FILE_ABSENCES_PERSONNEL,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "rh.cours_a_couvrir",
+        socle: 15,
+        objet_type: "absence_personnel",
+        gabarit: "Cours sans professeur à couvrir — {date}",
+        variables: &[Var::Date],
+        destinataires: "personnes chargées de l'emploi du temps et des remplacements",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::Due,
+        action: Some(ActionDeclaree::Lien {
+            libelle: "Organiser",
+            lien: "/web/edt/remplacements",
+        }),
+        file_repli: FILE_REMPLACEMENTS,
+        urgente: true,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "rh.echeance_proche",
+        socle: 24,
+        objet_type: "echeance_rh",
+        gabarit: "Échéance du personnel à traiter — {date}",
+        variables: &[Var::Date],
+        destinataires: "porteurs du droit de gérer les dossiers du personnel",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(48),
+        action: Some(ActionDeclaree::Lien {
+            libelle: "Voir les échéances",
+            lien: "/web/rh/echeances",
+        }),
+        file_repli: FILE_ECHEANCES_RH,
         ..BASE
     },
     NatureDeclaree {

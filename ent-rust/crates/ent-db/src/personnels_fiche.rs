@@ -1219,6 +1219,7 @@ impl PgEnt {
             ("ent_edt_seance", "agent_id"),
             ("ent_edt_seance", "remplacant_agent_id"),
             ("ent_absence_rh", "agent_id"),
+            ("ent_annuaire_tel", "agent_id"),
         ] {
             sqlx::query(&format!(
                 "UPDATE {table} SET {colonne} = $3 WHERE etablissement_id = $1 AND {colonne} = $2"
@@ -1230,6 +1231,16 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
+        // Liste d'arrivée : ce qui était coché sur l'une ou l'autre fiche le reste.
+        sqlx::query(
+            "INSERT INTO ent_arrivee_fait (etablissement_id, agent_id, point_id, fait_le, fait_par)
+             SELECT etablissement_id, $3, point_id, fait_le, fait_par FROM ent_arrivee_fait
+              WHERE etablissement_id = $1 AND agent_id = $2
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(etab).bind(source.id).bind(cible.id).execute(&mut *tx).await.map_err(db)?;
+        sqlx::query("DELETE FROM ent_arrivee_fait WHERE etablissement_id = $1 AND agent_id = $2")
+            .bind(etab).bind(source.id).execute(&mut *tx).await.map_err(db)?;
         // Les références (référent, « remplace ») pointent désormais l'agent conservé.
         sqlx::query("UPDATE ent_agent_engagement SET referent_agent_id = $3 WHERE etablissement_id = $1 AND referent_agent_id = $2")
             .bind(etab).bind(source.id).bind(cible.id).execute(&mut *tx).await.map_err(ecriture)?;

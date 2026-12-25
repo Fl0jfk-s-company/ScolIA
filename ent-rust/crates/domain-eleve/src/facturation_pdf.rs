@@ -1,7 +1,8 @@
 //! Rendu PDF (A4) — facture & quittance, via la brique `ent-pdf` (D-062).
 
-use crate::facturation::{reste_a_payer, Facture, FactureLigne, Quittance};
-use ent_pdf::{Align, Colonne, Document, Ligne, Tableau};
+use crate::facturation::{reste_a_payer, Facture, FactureLigne, FactureStatut, Quittance};
+use chrono::NaiveDate;
+use ent_pdf::{Align, Colonne, Document, Habillage, Ligne, Tableau};
 
 /// Formate des centimes en « 70,00 EUR ».
 pub fn euros_centimes(centimes: i64) -> String {
@@ -17,26 +18,57 @@ pub fn euros_centimes(centimes: i64) -> String {
     }
 }
 
-/// PDF facture (émise ou soldée) avec lignes + soldes, à l'en-tête de l'établissement.
+/// Ce qu'une famille doit lire sur la pièce et que l'entité facture ne porte pas.
+#[derive(Debug, Clone, Default)]
+pub struct MentionsFacture {
+    /// La pièce est un avoir.
+    pub avoir: bool,
+    /// Personnes qui paient, sinon le libellé du compte.
+    pub destinataire: String,
+    pub adresse: Option<String>,
+    pub echeances: Vec<(NaiveDate, i64)>,
+    /// Avoirs déjà déduits de cette facture.
+    pub avoirs_imputes_centimes: i64,
+}
+
+/// PDF facture ou avoir avec lignes et soldes, à l'allure de l'établissement (logo, style, couleur).
 pub fn render_facture_pdf(
-    etablissement: &str,
+    habillage: &Habillage,
     facture: &Facture,
     lignes: &[FactureLigne],
     encaisse_centimes: i64,
+    mentions: &MentionsFacture,
 ) -> Vec<u8> {
-    let mut d = Document::new(crate::pdf_commun::meta(
-        &format!("Facture {}", facture.numero),
-        None,
-    ))
-    .avec_en_tete(&format!("{etablissement} — Facture"))
-    .avec_pied(crate::pdf_commun::pied());
-    d.titre("Facture");
+    // Un avoir est une pièce aux montants négatifs : il ne doit pas s'intituler « Facture ».
+    let piece = if mentions.avoir || facture.total_centimes < 0 { "Avoir" } else { "Facture" };
+    let jour = |d: NaiveDate| d.format("%d/%m/%Y").to_string();
+    let mut d = Document::habille(
+        crate::pdf_commun::meta(&format!("{piece} {}", facture.numero), None),
+        habillage,
+    );
+    d.titre(piece);
     d.paragraphe(&format!("Numéro : {}", facture.numero));
-    d.paragraphe(&format!("Libellé : {}", facture.libelle));
-    d.paragraphe(&format!("Statut : {}", facture.statut.as_str()));
-    if let Some(n) = &facture.nature {
-        d.paragraphe(&format!("Nature : {n}"));
+    if let Some(e) = facture.emise_at {
+        d.paragraphe(&format!(
+            "Date d'émission : {}",
+            jour(crate::repas_r0::heure_paris(e).date())
+        ));
     }
+    if !mentions.destinataire.is_empty() {
+        d.paragraphe(&format!("Destinataire : {}", mentions.destinataire));
+    }
+    if let Some(a) = &mentions.adresse {
+        d.paragraphe(&format!("Adresse : {a}"));
+    }
+    d.paragraphe(&format!("Libellé : {}", facture.libelle));
+    let etat = match facture.statut {
+        FactureStatut::Brouillon => "Brouillon, sans valeur de facture",
+        FactureStatut::Emise if mentions.avoir => "Émis",
+        FactureStatut::Emise => "À régler",
+        FactureStatut::Soldee if mentions.avoir => "Déduit",
+        FactureStatut::Soldee => "Réglée",
+    };
+    d.paragraphe(&format!("État : {etat}"));
     if let Some(a) = &facture.annee_scolaire {
         d.paragraphe(&format!("Année : {a}"));
     }
@@ -58,42 +90,66 @@ pub fn render_facture_pdf(
     d.tableau(&t);
     d.espace(6.0);
     d.ligne_droite("Total", &euros_centimes(facture.total_centimes), true);
-    d.ligne_droite("Encaissé", &euros_centimes(encaisse_centimes), false);
-    d.ligne_droite(
-        "Reste à payer",
-        &euros_centimes(reste_a_payer(facture.total_centimes, encaisse_centimes)),
-        true,
-    );
+    if !mentions.avoir {
+        d.ligne_droite("Encaissé", &euros_centimes(encaisse_centimes), false);
+        if mentions.avoirs_imputes_centimes != 0 {
+            d.ligne_droite(
+                "Avoirs déduits",
+                &euros_centimes(mentions.avoirs_imputes_centimes),
+                false,
+            );
+        }
+        let regle = encaisse_centimes.saturating_add(mentions.avoirs_imputes_centimes);
+        d.ligne_droite(
+            "Reste à payer",
+            &euros_centimes(reste_a_payer(facture.total_centimes, regle)),
+            true,
+        );
+        if !mentions.echeances.is_empty() {
+            d.sous_titre("Échéances");
+            for (date, montant) in &mentions.echeances {
+                d.paragraphe(&format!("{} : {}", jour(*date), euros_centimes(*montant)));
+            }
+        }
+    }
     d.octets()
 }
 
 /// PDF quittance (reçu de paiement).
 pub fn render_quittance_pdf(
-    etablissement: &str,
+    habillage: &Habillage,
     quittance: &Quittance,
     facture_numero: &str,
 ) -> Vec<u8> {
-    let lines = vec![
-        format!("{etablissement} — Quittance"),
-        String::new(),
-        format!("Numéro quittance : {}", quittance.numero),
+    let mut d = Document::habille(
+        crate::pdf_commun::meta(&format!("Quittance {}", quittance.numero), None),
+        habillage,
+    );
+    d.titre("Reçu de paiement");
+    for ligne in [
+        format!("Numéro de quittance : {}", quittance.numero),
         format!("Facture : {facture_numero}"),
-        format!("Montant : {}", euros_centimes(quittance.montant_centimes)),
         format!("Moyen : {}", quittance.moyen.as_str()),
         format!(
             "Émise le : {}",
             crate::repas_r0::heure_paris(quittance.emise_at).format("%d/%m/%Y à %H:%M")
         ),
-        String::new(),
-        "Reçu de paiement.".into(),
-    ];
-    crate::pdf_commun::rendre_lignes(&format!("Quittance {}", quittance.numero), None, &lines)
+    ] {
+        d.paragraphe(&ligne);
+    }
+    d.espace(8.0);
+    d.ligne_droite(
+        "Montant reçu",
+        &euros_centimes(quittance.montant_centimes),
+        true,
+    );
+    d.octets()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::facturation::{FactureStatut, MoyenPaiement};
+    use crate::facturation::MoyenPaiement;
     use chrono::Utc;
     use uuid::Uuid;
 
@@ -123,7 +179,7 @@ mod tests {
             quantite: 20,
             montant_unitaire_centimes: 450,
         }];
-        let pdf = render_facture_pdf("Collège Test", &f, &lignes, 0);
+        let pdf = render_facture_pdf(&Habillage::simple("Collège Test"), &f, &lignes, 0, &MentionsFacture::default());
         assert!(pdf.starts_with(b"%PDF-1.4"));
         let s = String::from_utf8_lossy(&pdf);
         assert!(s.contains("F-PDF-1"));
@@ -144,7 +200,7 @@ mod tests {
             emise_at: Utc::now(),
             created_by_user_id: None,
         };
-        let pdf = render_quittance_pdf("Collège Test", &q, "F-1");
+        let pdf = render_quittance_pdf(&Habillage::simple("Collège Test"), &q, "F-1");
         assert!(pdf.starts_with(b"%PDF-1.4"));
         assert!(String::from_utf8_lossy(&pdf).contains("Q-F-1-01"));
     }
@@ -176,12 +232,26 @@ mod tests {
             quantite: 20,
             montant_unitaire_centimes: 450,
         }];
-        let pdf = render_facture_pdf("Collège Test", &f, &lignes, 3000);
+        let pdf = render_facture_pdf(
+            &Habillage::simple("Collège Test"),
+            &f,
+            &lignes,
+            3000,
+            &MentionsFacture {
+                destinataire: "Hélène Martin".into(),
+                avoirs_imputes_centimes: 6000,
+                ..Default::default()
+            },
+        );
         verifier_structure(&pdf);
         let t = texte(&pdf);
         assert!(t.contains("Numéro : F-É-1"), "{t}");
         assert!(t.contains("Déjeuner « élève » — Hélène"));
-        assert!(t.contains("Reste à payer") && t.contains("60,00 EUR"));
+        assert!(
+            t.contains("Reste à payer") && t.contains("0,00 EUR") && t.contains("Avoirs déduits"),
+            "{t}"
+        );
+        assert!(t.contains("Destinataire : Hélène Martin"), "{t}");
         assert!(t.contains("Année : 2026-2027"));
         let q = Quittance {
             id: Uuid::new_v4(),
@@ -195,7 +265,7 @@ mod tests {
             emise_at: Utc::now(),
             created_by_user_id: None,
         };
-        let tq = texte(&render_quittance_pdf("Collège Test", &q, "F-É-1"));
+        let tq = texte(&render_quittance_pdf(&Habillage::simple("Collège Test"), &q, "F-É-1"));
         assert!(
             tq.contains("Reçu de paiement") && tq.contains("Émise le"),
             "{tq}"

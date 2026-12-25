@@ -1146,3 +1146,70 @@ async fn f2_l_auteur_ne_relit_plus_l_historique_d_un_eleve_devenu_protege() {
         .unwrap();
     assert_eq!(h.iter().map(|x| x.version).collect::<Vec<_>>(), [1]);
 }
+
+#[tokio::test]
+async fn appreciation_refusee_quand_la_fenetre_de_la_classe_est_fermee() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let w = monde_v1(&ent, &cast).await;
+    let np = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_note_periode (id, etablissement_id, code, libelle, date_debut, date_fin, statut, periode_id)
+         VALUES ($1, $2, $3, 'Trimestre 1', '2031-09-01', '2031-12-20', 'ouverte', $4)",
+    )
+    .bind(np)
+    .bind(w.etab)
+    .bind(format!("T1-{}", &np.simple().to_string()[..6]))
+    .bind(w.t1)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    // La classe A avance seule ; la classe D reste ouverte, donc la période de notes aussi.
+    arreter(&ent, &w, w.t1, w.classe_a).await;
+    let poser = |cible: &'static str| {
+        let (ent, w) = (&ent, &w);
+        async move {
+            sqlx::query(
+                "UPDATE eva_periode_etat SET etat = $4, origine = 'geste', modifie_par = $5
+                  WHERE etablissement_id = $1 AND periode_id = $2 AND classe_id = $3",
+            )
+            .bind(w.etab)
+            .bind(w.t1)
+            .bind(w.classe_a)
+            .bind(cible)
+            .bind(w.direction)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        }
+    };
+    let ecrire = |eleve: Uuid| {
+        let (ent, w) = (&ent, &w);
+        async move {
+            ent.saisir_appreciation_eva_for_actor(w.etab, w.direction, DIR, &ent_types::evaluations::AppreciationBody {
+                eleve_id: eleve,
+                periode_id: np,
+                matiere_id: None,
+                texte: "Bon trimestre.".into(),
+            })
+            .await
+        }
+    };
+    let fermee = |eleve: Uuid, par_matiere: bool| {
+        let (ent, w) = (&ent, &w);
+        async move {
+            let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), w.etab).await.unwrap();
+            crate::note_repo::fenetre_appreciation_fermee_tx(&mut tx, w.etab, np, eleve, par_matiere).await.unwrap()
+        }
+    };
+    let (a, d_) = (w.eleves_a[1], w.eleves_d[0]);
+    poser("appreciations_closes").await;
+    assert!(fermee(a, true).await, "matière : fermée pour la classe A");
+    assert!(!fermee(a, false).await, "générale : encore ouverte");
+    assert!(!fermee(d_, true).await, "classe D sans état : inchangé");
+    ecrire(a).await.expect("générale avant le conseil");
+    poser("conseil_tenu").await;
+    est_conflit(ecrire(a).await);
+    ecrire(d_).await.expect("la classe D reste ouverte");
+}

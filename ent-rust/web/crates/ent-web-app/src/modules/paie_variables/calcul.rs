@@ -16,7 +16,10 @@ pub const TRAITEMENTS: [(&str, &str); 3] = [
         "arret",
         "Arrêt (retenue, maintien légal si la règle le prévoit)",
     ),
-    ("conge", "Congé"),
+    (
+        "sans_retenue",
+        "Congé payé ou absence sans incidence (salaire maintenu)",
+    ),
 ];
 
 /// Méthodes de retenue : (code, libellé). Choix de l'employeur sur avis de l'expert paie (À CONFIRMER).
@@ -52,11 +55,18 @@ pub fn libelle_methode(code: &str) -> &'static str {
 }
 
 pub fn libelle_traitement(code: &str) -> &'static str {
+    // Ancienne valeur encore présente dans les liaisons : le calcul la refuse.
+    if code == "conge" {
+        return "Congé (ancien réglage, à relier : le calcul le refuse)";
+    }
     TRAITEMENTS
         .iter()
         .find(|t| t.0 == code)
         .map_or("Traitement inconnu", |t| t.1)
 }
+
+const NATURE_REFUSEE: &str =
+    "Code de nature invalide : 2 à 60 minuscules, chiffres ou _, en commençant par une lettre.";
 
 /// Nature saisie : minuscules, chiffres et `_`, 2 à 60 caractères, commençant par une lettre.
 pub fn nature_valide(n: &str) -> bool {
@@ -91,6 +101,7 @@ pub fn CalculDuMois(periode: Uuid, ecriture: Ecriture) -> impl IntoView {
     let lier = Callback::new(move |_| {
         let (n, t) = (nature.get_untracked(), traitement.get_untracked());
         if !nature_valide(&n) {
+            ecriture.erreur.set(Some(NATURE_REFUSEE.into()));
             return;
         }
         nature.set(String::new());
@@ -116,6 +127,7 @@ pub fn CalculDuMois(periode: Uuid, ecriture: Ecriture) -> impl IntoView {
             maintien.get_untracked(),
         );
         if !nature_valide(&n) {
+            ecriture.erreur.set(Some(NATURE_REFUSEE.into()));
             return;
         }
         nature_regle.set(String::new());
@@ -220,7 +232,9 @@ mod tests {
         assert!(!nature_valide("Maladie"));
         assert!(!nature_valide("a"));
         assert!(!nature_valide("1abc"));
-        assert_eq!(libelle_traitement("conge"), "Congé");
+        assert!(libelle_traitement("conge").contains("à relier"));
+        assert!(libelle_traitement("sans_retenue").contains("salaire maintenu"));
+        assert!(TRAITEMENTS.iter().all(|t| t.0 != "conge"));
         assert_eq!(libelle_methode("jours_ouvres"), "Jours ouvrés");
         assert_eq!(libelle_methode("x"), "Méthode inconnue");
         assert_eq!(libelle_maintien("conventionnel"), "maintien conventionnel");

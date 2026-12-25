@@ -21,8 +21,8 @@ use super::calcul::CalculDuMois;
 use super::modele::{
     bloquantes_a_motiver, euros, libelle_anomalie, libelle_etat_periode, libelle_etat_variable,
     libelle_mois_annee, libelle_rubrique, libelle_salarie, libelle_source, montant_en_centimes,
-    motif_valide, peut_annuler, peut_proposer_arret, phrase_collecte, phrase_quantite,
-    ton_anomalie, ton_periode, ton_variable,
+    motif_valide, peut_annuler, peut_decider_prime, peut_proposer_arret, phrase_collecte,
+    phrase_quantite, ton_anomalie, ton_periode, ton_variable,
 };
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -124,6 +124,7 @@ fn Gestion() -> impl IntoView {
         {move || moteur.get().peut_gerer_variables_paie().then(|| view! {
             <section class="rh-section" aria-label="Ouvrir une période">
                 {move || match employeurs.get() {
+                    Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| employeurs.refetch())/> }.into_any(),
                     Some(Ok(l)) if !l.is_empty() => {
                         let options: Vec<(String, String)> = l.iter().map(|e: &EmployeurDto| (e.id.to_string(), e.raison_sociale.clone())).collect();
                         if employeur.get_untracked().is_empty() {
@@ -137,11 +138,15 @@ fn Gestion() -> impl IntoView {
                             </div>
                         }.into_any()
                     }
-                    Some(_) => view! { <p class="texte-attenue">"Aucun employeur n'est déclaré : la période ne peut pas être ouverte."</p> }.into_any(),
+                    Some(Ok(_)) => view! { <p class="texte-attenue">"Aucun employeur n'est déclaré : la période ne peut pas être ouverte."</p> }.into_any(),
                     None => view! { <Squelette lignes=1 libelle="Chargement des employeurs…"/> }.into_any(),
                 }}
             </section>
         })}
+        {move || match salaries.get() {
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| salaries.refetch())/> }.into_any(),
+            _ => ().into_any(),
+        }}
         <section class="rh-section" aria-labelledby="pv-periodes">
             <h2 id="pv-periodes" class="vs-section-titre">"Périodes"</h2>
             {move || match periodes.get() {
@@ -208,6 +213,9 @@ fn Detail(periode: PeriodeDto, noms: HashMap<Uuid, String>, ecriture: Ecriture) 
         };
         let t = texte.get_untracked();
         if g.demande_texte() && !motif_valide(&t) {
+            ecriture
+                .erreur
+                .set(Some("Indiquez un texte de 3 à 300 caractères.".into()));
             return;
         }
         geste.set(None);
@@ -298,7 +306,7 @@ fn Detail(periode: PeriodeDto, noms: HashMap<Uuid, String>, ecriture: Ecriture) 
             }}
         </section>
         {move || (ouverte && moteur.get().peut_gerer_variables_paie()).then(|| view! { <PoserVariable periode=id noms=noms.get_value() ecriture=ecriture version=version/> })}
-        {move || (ouverte && moteur.get().peut_decider_variables_paie()).then(|| view! { <Decision periode=id noms=noms.get_value() ecriture=ecriture version=version/> })}
+        {move || (ouverte && peut_decider_prime(moteur.get().peut_gerer_variables_paie(), moteur.get().peut_decider_variables_paie())).then(|| view! { <Decision periode=id noms=noms.get_value() ecriture=ecriture version=version/> })}
         <section class="rh-section" aria-labelledby="pv-contestations">
             <h3 id="pv-contestations" class="vs-section-titre">"Contestations"</h3>
             {move || match contestations.get() {
@@ -442,6 +450,7 @@ fn options_salaries(noms: &HashMap<Uuid, String>) -> Vec<(String, String)> {
         .map(|(k, n)| (k.to_string(), n.clone()))
         .collect();
     v.sort_by(|a, b| a.1.cmp(&b.1));
+    v.insert(0, (String::new(), "Choisir…".to_string()));
     v
 }
 

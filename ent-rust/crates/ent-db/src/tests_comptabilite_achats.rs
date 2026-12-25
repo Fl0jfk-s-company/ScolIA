@@ -88,6 +88,7 @@ pub(crate) async fn vider_achats(ent: &PgEnt) {
         "ent_cg_catalogue_article",
         "ent_cg_budget_ligne",
         "ent_cg_budget",
+        "ent_cg_fournisseur_fusion",
         "ent_cg_fournisseur_vigilance",
         "ent_cg_fournisseur_banque",
         "ent_cg_fournisseur_contact",
@@ -212,7 +213,7 @@ async fn cg5_droits_et_reglages() {
     interdit(ent.cg_valider_iban_a(c.etab, c.sec, SEC, Uuid::new_v4(), t(10, 9)).await);
     // Réglages par défaut puis modification bornée (comptabilite.parametrer).
     let p = ent.cg_achat_parametre_a(c.etab, c.sec, SEC).await.unwrap();
-    assert_eq!((p.carence_iban_jours, p.seuil_devis_centimes, p.horizon_lot_jours), (5, 150_000, 15));
+    assert_eq!((p.carence_iban_jours, p.seuil_devis_centimes, p.horizon_lot_jours, p.fusion_deux_personnes), (5, 150_000, 15, true));
     invalide(
         ent.cg_achat_parametre_modifier_a(
             c.etab,
@@ -1437,15 +1438,70 @@ async fn cg6_iban_litige_avoir_et_fusion() {
     // Fusion : l'historique de la fiche absorbée rejoint la fiche qui l'absorbe ; plus aucune facture sur la fiche fusionnée.
     let g = fournisseur(&ent, &c, "Papeterie Nord SARL", None).await;
     let cmd = commande_recue(&ent, &c, prof, g.id, "Classeurs", vec![ligne("Classeurs", 1, 5_000, "616000")]).await;
+    // Une demande récurrente suit la fusion, sinon elle serait refusée à sa prochaine échéance.
+    sqlx::query(
+        "INSERT INTO ent_cg_demande_recurrente (id, etablissement_id, entite_id, objet, demandeur_user_id, fournisseur_id, periodicite, \
+            jour_du_mois, date_debut, prochaine_echeance) \
+         SELECT gen_random_uuid(), etablissement_id, entite_id, 'Cahiers', $2, id, 'mensuelle', 5, '2027-01-05', '2027-01-05' \
+           FROM ent_cg_fournisseur WHERE id = $1",
+    )
+    .bind(g.id)
+    .bind(prof)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
     interdit(ent.cg_fusionner_fournisseurs_a(c.etab, c.compta, COMPTA, g.id, &FusionnerFournisseursBody { cible_id: f.id, motif: "Même société".into() }, t(12, 22)).await);
     invalide(ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, g.id, &FusionnerFournisseursBody { cible_id: g.id, motif: "x".into() }, t(12, 22)).await);
     // La fiche dont une facture est approuvée ne change pas de bénéficiaire (audit du 2026-12-22).
     en_conflit(ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, f.id, &FusionnerFournisseursBody { cible_id: g.id, motif: "Même société".into() }, t(12, 22)).await);
-    let fu = ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, g.id, &FusionnerFournisseursBody { cible_id: f.id, motif: "Même société, deux fiches".into() }, t(12, 22)).await.unwrap();
-    assert_eq!((fu.commandes, fu.demandes), (1, 1));
+    let corps = || FusionnerFournisseursBody { cible_id: f.id, motif: "Même société, deux fiches".into() };
+    // Proposée : rien ne bouge avant la confirmation d'une autre personne (R-CG23).
+    let p = ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, g.id, &corps(), t(12, 22)).await.unwrap();
+    assert_eq!((p.etat.as_str(), p.proposee_par_moi, p.bilan.is_none()), ("proposee", true, true));
+    assert!(p.source_iban_masque.is_none() && p.cible_iban_masque.as_deref().is_some_and(|m| m.contains('•') || m.contains('*')), "{p:?}");
+    assert_eq!(ent.cg_commande_a(c.etab, c.sec, SEC, cmd.commande.id).await.unwrap().commande.fournisseur_id, g.id);
+    en_conflit(ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, g.id, &corps(), t(12, 22)).await);
+    let file = ent.cg_fusions_a_decider_a(c.etab, c.dir, DIR).await.unwrap();
+    assert_eq!((file.len(), file[0].id, file[0].proposee_par_moi), (1, p.id, false));
+    // Ni sans le droit de valider un IBAN, ni par la personne qui a proposé, même si elle l'a.
+    interdit(ent.cg_confirmer_fusion_a(c.etab, c.sec, SEC, p.id, t(12, 23)).await);
+    donner(&ent, c.etab, c.sec, &["fournisseurs.iban.valider"]).await;
+    en_conflit(ent.cg_confirmer_fusion_a(c.etab, c.sec, SEC, p.id, t(12, 23)).await);
+    let brut = sqlx::query("UPDATE ent_cg_fournisseur_fusion SET etat = 'confirmee', decide_par_user_id = propose_par_user_id, decide_le = now() WHERE id = $1")
+        .bind(p.id)
+        .execute(ent.pool_verif())
+        .await;
+    assert!(brut.is_err(), "la base refuse aussi qu'une personne confirme sa proposition");
+    // Refus motivé ; une proposition décidée ne se rejoue pas.
+    invalide(ent.cg_refuser_fusion_a(c.etab, c.dir, DIR, p.id, &MotifBody { motif: "  ".into() }, t(12, 23)).await);
+    let r = ent.cg_refuser_fusion_a(c.etab, c.dir, DIR, p.id, &MotifBody { motif: "À vérifier avec le fournisseur".into() }, t(12, 23)).await.unwrap();
+    assert_eq!((r.etat.as_str(), r.motif_decision.as_deref()), ("refusee", Some("À vérifier avec le fournisseur")));
+    en_conflit(ent.cg_confirmer_fusion_a(c.etab, c.dir, DIR, p.id, t(12, 23)).await);
+    // L'IBAN de la fiche qui absorbe change entre la proposition et la confirmation : à proposer de nouveau.
+    let p = ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, g.id, &corps(), t(13, 9)).await.unwrap();
+    let nouveau = ent
+        .cg_proposer_iban_a(c.etab, c.sec, SEC, f.id, &ProposerIbanBody { iban: IBAN_B.into(), bic: None, titulaire: "Papeterie".into(), rib_reference: None }, t(13, 10))
+        .await
+        .unwrap();
+    ent.cg_contre_appel_iban_a(c.etab, c.sec, SEC, nouveau.banque.id, &ContreAppelBody { numero: "0235000000".into(), note: "Confirmé".into() }, t(13, 11)).await.unwrap();
+    ent.cg_valider_iban_a(c.etab, c.dir, DIR, nouveau.banque.id, t(13, 12)).await.unwrap();
+    en_conflit(ent.cg_confirmer_fusion_a(c.etab, c.dir, DIR, p.id, t(13, 13)).await);
+    assert_eq!(ent.cg_annuler_fusion_a(c.etab, c.sec, SEC, p.id, t(13, 14)).await.unwrap().etat, "annulee");
+    // Confirmée par une autre personne : l'historique rejoint la fiche qui absorbe.
+    let p = ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, g.id, &corps(), t(13, 15)).await.unwrap();
+    let fu = ent.cg_confirmer_fusion_a(c.etab, c.dir, DIR, p.id, t(13, 16)).await.unwrap();
+    let bilan = fu.bilan.expect("bilan");
+    assert_eq!((fu.etat.as_str(), bilan.commandes, bilan.demandes), ("confirmee", 1, 2));
+    assert!(ent.cg_fusions_a_decider_a(c.etab, c.dir, DIR).await.unwrap().is_empty());
     assert_eq!(ent.cg_commande_a(c.etab, c.sec, SEC, cmd.commande.id).await.unwrap().commande.fournisseur_id, f.id);
-    en_conflit(ent.cg_deposer_facture_a(c.etab, c.sec, SEC, &corps_facture(g.id, "FA-9", vec![lf("x", 1, 100, Some("606400"), None)]), t(12, 23)).await);
-    en_conflit(ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, g.id, &FusionnerFournisseursBody { cible_id: f.id, motif: "encore".into() }, t(12, 23)).await);
+    en_conflit(ent.cg_deposer_facture_a(c.etab, c.sec, SEC, &corps_facture(g.id, "FA-9", vec![lf("x", 1, 100, Some("606400"), None)]), t(13, 17)).await);
+    en_conflit(ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, g.id, &corps(), t(13, 17)).await);
+    // Établissement dont une seule personne tient la comptabilité : réglage décoché, la fusion se fait en une fois, et la trace le dit.
+    let reglage = ModifierAchatParametreBody { fusion_deux_personnes: Some(false), ..Default::default() };
+    assert!(!ent.cg_achat_parametre_modifier_a(c.etab, c.sec, SEC, &reglage, t(13, 18)).await.unwrap().fusion_deux_personnes);
+    let h = fournisseur(&ent, &c, "Papeterie du Nord et Cie", None).await;
+    let seule = ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, h.id, &corps(), t(13, 19)).await.unwrap();
+    assert_eq!((seule.etat.as_str(), seule.decide_par_user_id, seule.bilan.is_some()), ("confirmee", Some(c.sec), true));
 }
 
 // ───────────────────────── CG7a : lots de paiement ─────────────────────────
@@ -1523,7 +1579,9 @@ async fn cg7a_lot_validation_fichier_et_remise() {
     let encore = ent.cg_fichier_lot_a(c.etab, c.compta, COMPTA, lot.lot.id, t(18, 9)).await.unwrap();
     assert_eq!((encore.contenu.as_str(), encore.sha256.as_str()), (fi.contenu.as_str(), fi.sha256.as_str()));
     let brut: String = sqlx::query_scalar("SELECT fichier_chiffre FROM ent_cg_lot_paiement WHERE id = $1").bind(lot.lot.id).fetch_one(ent.pool_verif()).await.unwrap();
-    assert!(!brut.contains("pain.001") && !brut.contains("FR76"), "fichier scellé en base");
+    // Le chiffré est du base64 tiré au hasard : « FR76 » seul y apparaît parfois par coïncidence. On cherche ce que seul
+    // un fichier en clair porte (l'IBAN entier, le balisage, le type de message).
+    assert!(!brut.contains("pain.001") && !brut.contains("FR7630006000011234567890189") && !brut.contains('<'), "fichier scellé en base");
     // Remise à la banque : paiements, écritures de règlement validées, factures payées ; irréversible.
     let re = ent.cg_remettre_lot_a(c.etab, c.compta, COMPTA, lot.lot.id, &RemettreLotBody { reference: Some("Remise 17/12".into()) }, t(17, 9)).await.unwrap();
     assert_eq!((re.lot.etat.as_str(), re.nb_paiements_comptabilises), ("remis", 2));

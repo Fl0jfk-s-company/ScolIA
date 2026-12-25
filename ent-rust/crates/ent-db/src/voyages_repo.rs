@@ -402,6 +402,9 @@ pub struct ParamsCommande {
     pub empreinte: Option<String>,
     #[serde(default)]
     pub confirme: Option<bool>,
+    /// `signer-devis` : accord exprès pour signer un devis dont la date de validité est passée.
+    #[serde(default)]
+    pub accepte_perime: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -646,6 +649,8 @@ fn commandes_disponibles(s: &SortieLigne, acces: &Acces) -> Vec<CommandeDispo> {
         ajoute("passer-finances", "Passer à l'étape suivante", false, false);
     }
     if etat == "a_signer" && acces.a(Action::VoyagesAutoriser) {
+        // Le devis, sa version et l'empreinte lue accompagnent la commande (écran des achats).
+        ajoute("signer-devis", "Signer le devis", false, false);
         ajoute(
             "passer-finances",
             "Passer aux finances sans devis signé",
@@ -1832,6 +1837,7 @@ impl PgEnt {
         .await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
+        self.absences_mission_actualiser(a.etablissement_id, a.user_id, a.role, id).await;
         Ok(maj)
     }
 }
@@ -2189,6 +2195,9 @@ impl PgEnt {
         self.diffuser_apres_commit(&extra);
         if signature_faite {
             self.voyages_envois_apres_signature(a.etablissement_id).await;
+        }
+        if evenement == "voyages.annulee" {
+            self.absences_mission_retirer(a.etablissement_id, a.user_id, a.role, id).await;
         }
         Ok(maj)
     }
@@ -3167,6 +3176,7 @@ impl PgEnt {
         .map_err(db)?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
+        self.absences_mission_actualiser(a.etablissement_id, a.user_id, a.role, id).await;
         Ok(v)
     }
 
@@ -3213,6 +3223,7 @@ impl PgEnt {
         let ev = publier(&mut t, a, "voyages.encadrant_retire", id, json!({})).await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
+        self.absences_mission_actualiser(a.etablissement_id, a.user_id, a.role, id).await;
         Ok(())
     }
 }

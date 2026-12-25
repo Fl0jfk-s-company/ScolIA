@@ -460,6 +460,11 @@ impl PgEnt {
             if !crate::paiements_caisse::especes_dans_le_plafond(deja, b.montant_centimes) {
                 return Err(invalide(crate::paiements_caisse::HORS_PLAFOND_ESPECES));
             }
+            // Et le total saisi aujourd'hui, quelle que soit la date de réception déclarée (date passée libre).
+            let saisi = crate::paiements_caisse::especes_saisies_aujourd_hui(&mut tx, etab, b.foyer_id).await?;
+            if !crate::paiements_caisse::especes_dans_le_plafond(saisi, b.montant_centimes) {
+                return Err(invalide(crate::paiements_caisse::HORS_PLAFOND_ESPECES));
+            }
         }
         let factures: Vec<FactureRow> = sqlx::query_as(&format!(
             "{SELECT_FACTURE} WHERE f.etablissement_id = $1 AND f.foyer_id = $2 AND f.statut = 'emise'
@@ -743,8 +748,9 @@ impl PgEnt {
             return Err(invalide("motif de 5 à 500 caractères requis"));
         }
         let mut tx = self.fin_tx(etab).await?;
-        let r: Option<(Uuid, String, i64, NaiveDate, Option<String>)> = sqlx::query_as(
-            "SELECT foyer_id, moyen, montant_centimes, recu_le, reference FROM ent_fin_reglement
+        let r: Option<(Uuid, String, i64, NaiveDate, Option<String>, Option<Uuid>, bool)> = sqlx::query_as(
+            "SELECT foyer_id, moyen, montant_centimes, recu_le, reference, created_by,
+                    (created_at AT TIME ZONE 'Europe/Paris')::DATE < (now() AT TIME ZONE 'Europe/Paris')::DATE FROM ent_fin_reglement
               WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
         )
         .bind(etab)
@@ -752,7 +758,7 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (foyer, moyen, montant, recu_le, reference) = r.ok_or_else(introuvable)?;
+        let (foyer, moyen, montant, recu_le, reference, encaisse_par, jour_passe) = r.ok_or_else(introuvable)?;
         verrou_foyer(&mut tx, etab, foyer).await?;
         let (annule,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_fin_reglement_annulation WHERE etablissement_id = $1 AND reglement_id = $2)",
@@ -785,6 +791,12 @@ impl PgEnt {
             ("cheque_impaye", false) => return Err(conflit("ce chèque n'a pas été remis en banque : annuler pour erreur de saisie")),
             ("cheque_impaye", true) if moyen != "cheque" => return Err(invalide("seul un chèque peut être impayé")),
             _ => {}
+        }
+        // Espèces : celui qui a encaissé corrige sa faute de frappe le jour même ; ensuite, une autre personne annule.
+        if moyen == "especes" && jour_passe && encaisse_par == Some(actor) {
+            return Err(conflit(
+                "des espèces encaissées un autre jour ne s'annulent pas par la personne qui les a reçues : une autre personne habilitée le fait",
+            ));
         }
         // Le reçu à annuler : celui du règlement (reconstitué si le règlement date d'avant P1d).
         let existant: Option<(Uuid,)> = sqlx::query_as(
@@ -990,7 +1002,7 @@ impl PgEnt {
             )
             .await?;
         }
-        publier_finance(
+        let evenement = publier_finance(
             &mut tx,
             etab,
             types::PAIEMENTS_REGLEMENT_ANNULE,
@@ -1000,6 +1012,17 @@ impl PgEnt {
             json!({ "reglement_id": reglement, "foyer_id": foyer, "nature": b.nature }),
             Some(actor),
             Causalite::default(),
+        )
+        .await?;
+        // Le payeur est toujours prévenu : c'est lui qui sait s'il a payé.
+        notifier_payeurs(
+            &mut tx,
+            etab,
+            foyer,
+            evenement.id,
+            "fin.recu",
+            "Paiement annulé",
+            "Un paiement enregistré à votre nom a été annulé et son reçu n'est plus valable. Le détail figure dans vos factures. Si vous ne comprenez pas cette annulation, contactez la comptabilité.",
         )
         .await?;
         journaliser_tx(

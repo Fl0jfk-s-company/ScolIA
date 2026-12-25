@@ -1,0 +1,308 @@
+//! Socle 30 (assistant IA) : routes `/ia/*` d'`ent-api` ; types d'`ent-types::ia`.
+
+use ent_types::ia::*;
+
+use crate::{ApiClient, ApiError, Methode};
+
+fn corps<T: serde::Serialize>(valeur: &T) -> Result<Option<serde_json::Value>, ApiError> {
+    serde_json::to_value(valeur)
+        .map(Some)
+        .map_err(|e| ApiError::Decodage(e.to_string()))
+}
+
+impl ApiClient {
+    /// `GET /ia/etat` : l'assistant est-il actif, quelles tâches sont ouvertes (tout le personnel).
+    pub async fn ia_etat(&self) -> Result<EtatIaDto, ApiError> {
+        self.appel(Methode::Get, "/ia/etat", None).await
+    }
+
+    /// `POST /copilote/ask` : question chiffrée sur l'établissement. Un refus de droit revient en 403 avec la même forme :
+    /// il est rendu comme une réponse, pour que la phrase du serveur s'affiche.
+    pub async fn copilote_demander(&self, question: &str) -> Result<ReponseCopiloteDto, ApiError> {
+        let b = corps(&serde_json::json!({ "question": question }))?;
+        match self.appel(Methode::Post, "/copilote/ask", b).await {
+            Err(ApiError::Interdit(c)) => {
+                serde_json::from_str(&c).map_err(|_| ApiError::Interdit(c))
+            }
+            r => r,
+        }
+    }
+
+    /// `GET /ia/journal` : journal de l'IA de l'établissement (`ia.journal.lire`), jamais de contenu.
+    pub async fn ia_journal(
+        &self,
+        limite: i64,
+        avant: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Result<Vec<LigneJournalIaDto>, ApiError> {
+        let mut chemin = format!("/ia/journal?limite={limite}");
+        if let Some(a) = avant {
+            // Horodatage RFC 3339 : le « + » du fuseau serait lu comme une espace, on le code.
+            let t = a.to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
+            chemin.push_str(&format!("&avant={}", t.replace('+', "%2B")));
+        }
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `GET /ia/retours/synthese` : retours « utile / pas utile » par tâche, sans identité ni contenu.
+    pub async fn ia_retours_synthese(&self) -> Result<Vec<SyntheseRetoursIaDto>, ApiError> {
+        self.appel(Methode::Get, "/ia/retours/synthese", None).await
+    }
+
+    /// `GET /ia/exclusions` : élèves marqués « hors IA » (`ia.parametrer`).
+    pub async fn ia_exclusions(&self) -> Result<ExclusionsIaDto, ApiError> {
+        self.appel(Methode::Get, "/ia/exclusions", None).await
+    }
+
+    /// `POST /ia/exclusions/{eleve}` : pose la marque.
+    pub async fn ia_exclusion_poser(
+        &self,
+        eleve: uuid::Uuid,
+        b: &ExclusionIaBody,
+    ) -> Result<(), ApiError> {
+        self.appel(Methode::Post, &format!("/ia/exclusions/{eleve}"), corps(b)?)
+            .await
+    }
+
+    /// `DELETE /ia/exclusions/{eleve}` : lève la marque, l'historique reste.
+    pub async fn ia_exclusion_lever(&self, eleve: uuid::Uuid) -> Result<(), ApiError> {
+        self.appel(Methode::Delete, &format!("/ia/exclusions/{eleve}"), None)
+            .await
+    }
+
+    /// `GET /ia/reglages`.
+    pub async fn ia_reglages(&self) -> Result<ReglagesIaDto, ApiError> {
+        self.appel(Methode::Get, "/ia/reglages", None).await
+    }
+
+    /// `PUT /ia/reglages` (`ia.parametrer`).
+    pub async fn ia_modifier_reglages(
+        &self,
+        b: &ModifReglagesIaBody,
+    ) -> Result<ReglagesIaDto, ApiError> {
+        self.appel(Methode::Put, "/ia/reglages", corps(b)?).await
+    }
+
+    /// `POST /ia/coupe-circuit` : coupe l'assistant tout de suite, sans rien effacer.
+    pub async fn ia_coupe_circuit(&self) -> Result<ReglagesIaDto, ApiError> {
+        self.appel(Methode::Post, "/ia/coupe-circuit", None).await
+    }
+
+    /// `PUT /ia/taches-ouvertes` : ouvre ou ferme une tâche pour un profil.
+    pub async fn ia_ouvrir_tache(&self, b: &OuvrirTacheIaBody) -> Result<(), ApiError> {
+        self.appel(Methode::Put, "/ia/taches-ouvertes", corps(b)?)
+            .await
+    }
+
+    /// `GET /ia/fournisseur`.
+    pub async fn ia_fournisseur(&self) -> Result<FournisseurIaDto, ApiError> {
+        self.appel(Methode::Get, "/ia/fournisseur", None).await
+    }
+
+    /// `PUT /ia/fournisseur` : branche ou coupe le fournisseur de l'établissement.
+    pub async fn ia_regler_fournisseur(
+        &self,
+        b: &ReglerFournisseurIaBody,
+    ) -> Result<FournisseurIaDto, ApiError> {
+        self.appel(Methode::Put, "/ia/fournisseur", corps(b)?).await
+    }
+
+    /// `POST /ia/taches/{tache}` : lance une tâche ; la réponse n'est conservée nulle part.
+    pub async fn ia_lancer_tache(
+        &self,
+        tache: &str,
+        b: &DemandeTacheIaBody,
+    ) -> Result<ReponseTacheIaDto, ApiError> {
+        self.appel(Methode::Post, &format!("/ia/taches/{tache}"), corps(b)?)
+            .await
+    }
+
+    /// `POST /ia/messages/preparer` : l'assistant rédige un message ; rend la carte à confirmer (rien n'est envoyé).
+    pub async fn ia_preparer_message(
+        &self,
+        b: &PreparerMessageIaBody,
+    ) -> Result<MessagePrepareIaDto, ApiError> {
+        self.appel(Methode::Post, "/ia/messages/preparer", corps(b)?)
+            .await
+    }
+
+    /// `POST /ia/documents/rechercher` : recherche seule (sans modèle) dans les documents publiés pour moi.
+    pub async fn ia_documents_rechercher(
+        &self,
+        b: &QuestionDocumentIaBody,
+    ) -> Result<ReponseDocumentIaDto, ApiError> {
+        self.appel(Methode::Post, "/ia/documents/rechercher", corps(b)?)
+            .await
+    }
+
+    /// `POST /ia/documents/question` : l'assistant répond à partir des seuls documents publiés (sources toujours rendues).
+    pub async fn ia_documents_question(
+        &self,
+        b: &QuestionDocumentIaBody,
+    ) -> Result<ReponseDocumentIaDto, ApiError> {
+        self.appel(Methode::Post, "/ia/documents/question", corps(b)?)
+            .await
+    }
+
+    /// `GET /ia/documents` : les entrées de l'établissement (gestion, `ia.parametrer`).
+    pub async fn ia_documents(&self) -> Result<Vec<DocumentGereIaDto>, ApiError> {
+        self.appel(Methode::Get, "/ia/documents", None).await
+    }
+
+    /// `POST /ia/documents` : crée une entrée (à valider par une autre personne).
+    pub async fn ia_creer_document(&self, b: &CreerDocumentIaBody) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/ia/documents", corps(b)?)
+            .await
+            .map(|_| ())
+    }
+
+    /// `POST /ia/documents/{id}/valider` ou `/retirer`.
+    pub async fn ia_decider_document(&self, id: uuid::Uuid, action: &str) -> Result<(), ApiError> {
+        self.appel(Methode::Post, &format!("/ia/documents/{id}/{action}"), None)
+            .await
+    }
+
+    /// `POST /ia/incidents` : ouvre un incident d'accès à une conversation (la validation revient à une autre personne).
+    pub async fn ia_ouvrir_incident(&self, b: &OuvrirIncidentIaBody) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(Methode::Post, "/ia/incidents", corps(b)?)
+            .await
+            .map(|_| ())
+    }
+
+    /// `GET /ia/incidents` : les incidents de l'établissement (sans contenu).
+    pub async fn ia_incidents(&self) -> Result<Vec<IncidentIaDto>, ApiError> {
+        self.appel(Methode::Get, "/ia/incidents", None).await
+    }
+
+    /// `GET /ia/incidents/me-concernant` : les incidents qui touchent mes conversations.
+    pub async fn ia_incidents_me_concernant(&self) -> Result<Vec<IncidentAuteurIaDto>, ApiError> {
+        self.appel(Methode::Get, "/ia/incidents/me-concernant", None)
+            .await
+    }
+
+    /// `POST /ia/incidents/{id}/valider` ou `/refuser` ou `/clore`.
+    pub async fn ia_decider_incident(&self, id: uuid::Uuid, action: &str) -> Result<(), ApiError> {
+        self.appel(Methode::Post, &format!("/ia/incidents/{id}/{action}"), None)
+            .await
+    }
+
+    /// `GET /ia/incidents/{id}/conversation` : lecture exceptionnelle (7 jours, journalisée).
+    pub async fn ia_incident_conversation(
+        &self,
+        id: uuid::Uuid,
+    ) -> Result<ConversationCompleteIaDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/ia/incidents/{id}/conversation"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /ia/conversations` : mes conversations.
+    pub async fn ia_conversations(&self) -> Result<Vec<ConversationIaDto>, ApiError> {
+        self.appel(Methode::Get, "/ia/conversations", None).await
+    }
+
+    /// `POST /ia/conversations` : ouvre une conversation ; renvoie son identifiant.
+    pub async fn ia_creer_conversation(
+        &self,
+        b: &NouvelleConversationIaDto,
+    ) -> Result<serde_json::Value, ApiError> {
+        self.appel(Methode::Post, "/ia/conversations", corps(b)?)
+            .await
+    }
+
+    /// `GET /ia/conversations/{id}` : relue en base.
+    pub async fn ia_conversation(
+        &self,
+        id: uuid::Uuid,
+    ) -> Result<ConversationCompleteIaDto, ApiError> {
+        self.appel(Methode::Get, &format!("/ia/conversations/{id}"), None)
+            .await
+    }
+
+    /// `POST /ia/conversations/{id}/messages`.
+    pub async fn ia_ajouter_message(
+        &self,
+        id: uuid::Uuid,
+        b: &NouveauMessageIaDto,
+    ) -> Result<serde_json::Value, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/ia/conversations/{id}/messages"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `DELETE /ia/conversations/{id}`.
+    pub async fn ia_effacer_conversation(&self, id: uuid::Uuid) -> Result<(), ApiError> {
+        self.appel(Methode::Delete, &format!("/ia/conversations/{id}"), None)
+            .await
+    }
+
+    /// `GET /ia/preferences`.
+    pub async fn ia_preferences(&self) -> Result<PreferenceIaDto, ApiError> {
+        self.appel(Methode::Get, "/ia/preferences", None).await
+    }
+
+    /// `PUT /ia/preferences`.
+    pub async fn ia_poser_preferences(&self, b: &PreferenceIaDto) -> Result<(), ApiError> {
+        self.appel(Methode::Put, "/ia/preferences", corps(b)?).await
+    }
+
+    /// `POST /ia/formation/suivie`.
+    pub async fn ia_formation_suivie(&self) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/ia/formation/suivie", None)
+            .await
+    }
+
+    /// `GET /ia/consommation` : mon quota du jour et le plafond du mois.
+    pub async fn ia_consommation(&self) -> Result<ConsommationIaDto, ApiError> {
+        self.appel(Methode::Get, "/ia/consommation", None).await
+    }
+
+    /// `GET /ia/brouillons/{id}` : l'aperçu d'un brouillon, rédigé par le serveur.
+    pub async fn ia_brouillon(&self, id: uuid::Uuid) -> Result<BrouillonIaDto, ApiError> {
+        self.appel(Methode::Get, &format!("/ia/brouillons/{id}"), None)
+            .await
+    }
+
+    /// `POST /ia/brouillons/{id}/confirmer` : sans aucun paramètre.
+    pub async fn ia_confirmer_brouillon(
+        &self,
+        id: uuid::Uuid,
+    ) -> Result<IssueConfirmationIaDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/ia/brouillons/{id}/confirmer"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /ia/brouillons/{id}/abandonner`.
+    pub async fn ia_abandonner_brouillon(&self, id: uuid::Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/ia/brouillons/{id}/abandonner"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /ia/brouillons/{id}/elements/{rang}/retenir`.
+    pub async fn ia_retenir_element(
+        &self,
+        id: uuid::Uuid,
+        rang: i16,
+        retenu: bool,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/ia/brouillons/{id}/elements/{rang}/retenir"),
+            corps(&RetenirElementIaBody { retenu })?,
+        )
+        .await
+    }
+}

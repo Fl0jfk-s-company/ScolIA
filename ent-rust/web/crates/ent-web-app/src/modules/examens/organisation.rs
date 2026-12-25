@@ -7,8 +7,8 @@ use ent_types::examens::{ControleDto, PlaceExamenDto, PlanDto, PropositionDto, S
 use ent_types::personnels::AgentResumeDto;
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, Case, ChampTexte, EtatVide, Niveau, OptionSegment, Segmente, Selection,
-    Squelette, TonEtat, Variante,
+    Alerte, Badge, Bouton, Case, ChampTexte, Confirmation, EtatVide, Niveau, OptionSegment,
+    Segmente, Selection, Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -18,8 +18,8 @@ use uuid::Uuid;
 use super::commun::GardeExamens;
 use super::organisation_modele::{
     est_pret, libelle_role, options_role, phrase_place, places_de_salle, remplissage,
-    resume_controle, valider_deplacement, valider_modif_salle, valider_proposition, valider_salle,
-    valider_surveillance,
+    resume_controle, suivi_lecture, valider_deplacement, valider_erratum, valider_modif_salle,
+    valider_proposition, valider_salle, valider_surveillance,
 };
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -61,11 +61,13 @@ fn Contenu() -> impl IntoView {
                         OptionSegment::new("placement", "Placement"),
                         OptionSegment::new("surveillances", "Surveillances"),
                         OptionSegment::new("controle", "Contrôle"),
+                        OptionSegment::new("errata", "Errata"),
                     ]/>
                 {move || match section.get().as_str() {
                     "placement" => view! { <Placement epreuve=id/> }.into_any(),
                     "surveillances" => view! { <Surveillances epreuve=id/> }.into_any(),
                     "controle" => view! { <Controle epreuve=id/> }.into_any(),
+                    "errata" => view! { <Errata epreuve=id/> }.into_any(),
                     _ => view! { <Salles epreuve=id/> }.into_any(),
                 }}
             }.into_any(),
@@ -294,15 +296,26 @@ fn Placement(epreuve: Uuid) -> impl IntoView {
             ))
         });
     });
+    let envoyer = Callback::new(move |_| {
+        ecriture.lancer(async move {
+            let n = session_web::client()
+                .examens_convocations_envoyer(epreuve)
+                .await?;
+            Ok(format!(
+                "Convocations envoyées pour {n} candidat(s) placé(s)."
+            ))
+        });
+    });
     view! {
         <section aria-labelledby="exa-placement">
             <h2 id="exa-placement" class="vs-section-titre">"Placement des candidats"</h2>
-            <p class="texte-attenue">"La proposition ne change rien. L'application remplace les places non verrouillées ; une place déplacée à la main reste verrouillée."</p>
+            <p class="texte-attenue">"La proposition ne change rien. L'application remplace les places non verrouillées ; une place déplacée à la main reste verrouillée. Personne n'est prévenu avant l'envoi des convocations."</p>
             <RetourEcriture ecriture=ecriture/>
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             {move || moteur.get().a("examens.session_gerer").then(|| view! {
                 <div class="exa-actions">
                     <Bouton variante=Variante::Secondaire en_cours=en_cours on_click=proposer>"Voir une proposition"</Bouton>
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=envoyer>"Envoyer les convocations"</Bouton>
                 </div>
             })}
             {move || proposition.get().map(|p| view! {
@@ -592,7 +605,8 @@ fn Proposition(
     };
     view! {
         <h3 class="vs-section-titre">"Répartition équitable"</h3>
-        <p class="texte-attenue">"Parmi les personnes cochées, les moins chargées dans la session passent d'abord ; les indisponibles et les déjà affectées sont écartées."</p>
+        <p class="texte-attenue">"Parmi les personnes cochées, les moins chargées dans la session passent d'abord ; les indisponibles, les absentes, les personnes en cours et les déjà affectées sont écartées."</p>
+        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| coches.with_untracked(|l| l.iter().for_each(|(_, _, c)| c.set(true))))>"Tout cocher (absents et personnes en cours seront écartés)"</Bouton>
         <fieldset class="ui-champ">
             <legend class="ui-champ__libelle">"Personnes disponibles pour surveiller"</legend>
             {move || match agents.get() {
@@ -609,6 +623,18 @@ fn Proposition(
         {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
         {move || resultat.get().map(|p| view! {
             <Alerte niveau=Niveau::Info titre=format!("Proposition : {} affectation(s), {} salle(s) sous-dotée(s).", p.affectations.len(), p.manques.len())/>
+            {(!p.ecartes.is_empty()).then(|| {
+                let noms = coches.get_untracked();
+                view! {
+                    <ul class="exa-public">
+                        {p.ecartes.iter().map(|e| {
+                            let nom = noms.iter().find(|(u, _, _)| *u == e.user_id).map(|(_, n, _)| n.clone()).unwrap_or_default();
+                            let raison = if e.motif == "absent" { "absent(e)" } else { "en cours" };
+                            view! { <li>{format!("{nom} : {raison}")}</li> }
+                        }).collect_view()}
+                    </ul>
+                }
+            })}
         })}
         <div class="exa-actions">
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| voir(()))>"Voir une proposition"</Bouton>
@@ -618,6 +644,79 @@ fn Proposition(
 }
 
 // ── Contrôle ───────────────────────────────────────────────────────────────────────────────────
+
+// ── Errata (EXA-422) ───────────────────────────────────────────────────────────────────────────
+
+/// Corrections du sujet communiquées en cours d'épreuve : la gestion publie, les surveillants les reçoivent en salle sur
+/// l'application et accusent réception. Un erratum ne se modifie pas : une erreur se corrige par un nouvel erratum.
+#[component]
+fn Errata(epreuve: Uuid) -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session_web::client().examens_errata(epreuve).await }
+    });
+    let texte = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let confirmer = RwSignal::new(false);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        match valider_erratum(&texte.get_untracked()) {
+            Err(m) => erreur.set(Some(m)),
+            Ok(_) => {
+                erreur.set(None);
+                confirmer.set(true);
+            }
+        }
+    };
+    let publier = move |()| {
+        let Ok(n) = valider_erratum(&texte.get_untracked()) else {
+            return;
+        };
+        ecriture.lancer(async move {
+            session_web::client()
+                .examens_erratum_publier(epreuve, &n)
+                .await?;
+            texte.set(String::new());
+            Ok("Erratum publié.".to_string())
+        });
+    };
+    view! {
+        <section aria-labelledby="exa-errata">
+            <h2 id="exa-errata" class="vs-section-titre">"Errata du sujet"</h2>
+            <p class="texte-attenue">"Les personnes affectées aux salles voient l'erratum dans l'application et accusent réception ; aucune notification n'est envoyée, prévenez-les. Aucun nom de candidat ne figure dans un erratum."</p>
+            <RetourEcriture ecriture=ecriture/>
+            <form class="exa-formulaire" on:submit=soumettre novalidate=true>
+                <ZoneTexte id="exa-errata-texte" libelle="Nouvel erratum" valeur=texte requis=true
+                    aide="600 caractères au plus. Exemple : « Question 3 : lire 12 et non 21. »"/>
+                {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Publier l'erratum"</Bouton>
+            </form>
+            <Confirmation ouvert=confirmer id="exa-errata-confirmation" titre="Publier l'erratum ?"
+                message="Un erratum publié ne se modifie ni ne se supprime : relisez-le avant de confirmer."
+                libelle_confirmer="Publier" on_confirmer=Callback::new(publier)/>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des errata…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! {
+                    <EtatVide titre="Aucun erratum" message="Aucun erratum n'a été publié pour cette épreuve."/>
+                }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="jvs-liste">
+                        {l.into_iter().map(|e| view! {
+                            <li class="jvs-ligne exa-ligne">
+                                <h3 class="exa-ligne__titre">{format!("Erratum n° {}", e.numero)}</h3>
+                                <p>{e.texte.clone()}</p>
+                                <p class="texte-attenue">{suivi_lecture(e.nb_lus, e.nb_attendus)}</p>
+                            </li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
+    }
+}
 
 #[component]
 fn Controle(epreuve: Uuid) -> impl IntoView {

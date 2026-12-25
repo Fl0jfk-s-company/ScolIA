@@ -7,7 +7,7 @@ use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::sante_s7::{DecisionPai, DecisionPaiVue, FichesHorsLigne, RecapSortie, RendreTrousse, SaisirSecours, SecoursDeSortie,
+use ent_db::sante_s7::{DecisionPai, DecisionPaiVue, ContactsSortie, FichesHorsLigne, RecapSortie, RendreTrousse, SaisirSecours, SecoursDeSortie,
                        TrousseAEmporter, TrousseSortieVue};
 use ent_db::EntDbError;
 use serde::Serialize;
@@ -25,6 +25,7 @@ pub fn routes() -> Router<AppState> {
         .route("/sante/sorties/{id}/trousses/{trousse}/emportee", post(emporter))
         .route("/sante/sorties/{id}/trousses/{trousse}/retour", post(rendre))
         .route("/sante/sorties/{id}/fiches-hors-ligne", post(fiches))
+        .route("/sante/sorties/{id}/contacts-urgence", post(contacts))
         .route("/sante/sorties/{id}/cloture", post(cloturer))
         // Lot V4b : décision de participation quand un PAI conditionne la sortie, premiers secours, trousses à emporter.
         .route("/sante/sorties/{id}/pai-decisions", post(decider))
@@ -59,6 +60,10 @@ async fn rendre(State(st): State<AppState>, s: EntSession, Path((id, trousse)): 
 
 async fn fiches(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<FichesHorsLigne>> {
     json(st.ent.sante_sortie_fiches_hors_ligne_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn contacts(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ContactsSortie>> {
+    json(st.ent.sante_sortie_contacts_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
 async fn cloturer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<RecapSortie>> {

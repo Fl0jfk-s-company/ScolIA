@@ -13,6 +13,13 @@ pub struct CreeSuiviDto {
     pub id: Uuid,
 }
 
+/// Accusé d'un signalement : à faux, personne n'a pu être prévenu.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AccuseSignalementDto {
+    pub id: Uuid,
+    pub personne_prevenue: bool,
+}
+
 /// Un niveau d'activation (`n0` toujours actif, `n1`, `n2`).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct NiveauSuiviDto {
@@ -309,21 +316,19 @@ impl ApiClient {
         destinataire_cercle: &str,
         danger_immediat: bool,
         texte: &str,
-    ) -> Result<Uuid, ApiError> {
-        let r: CreeSuiviDto = self
-            .appel(
-                Methode::Post,
-                "/suivi/preoccupations",
-                Some(serde_json::json!({
-                    "eleve_id": eleve_id,
-                    "origine": origine,
-                    "destinataire_cercle": destinataire_cercle,
-                    "danger_immediat": danger_immediat,
-                    "texte": texte,
-                })),
-            )
-            .await?;
-        Ok(r.id)
+    ) -> Result<AccuseSignalementDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/suivi/preoccupations",
+            Some(serde_json::json!({
+                "eleve_id": eleve_id,
+                "origine": origine,
+                "destinataire_cercle": destinataire_cercle,
+                "danger_immediat": danger_immediat,
+                "texte": texte,
+            })),
+        )
+        .await
     }
 
     /// `GET /suivi/preoccupations/mes-statuts`.

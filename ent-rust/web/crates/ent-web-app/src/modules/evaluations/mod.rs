@@ -7,6 +7,7 @@
 //! (`use_droits_moteur`), le serveur revérifie chaque action.
 
 mod bulletins;
+mod bulletins_reglages;
 mod classe;
 mod conseil;
 mod demandes;
@@ -16,6 +17,7 @@ pub mod grille_v3;
 pub mod modele;
 
 pub use bulletins::PageBulletins;
+pub use bulletins_reglages::PageReglagesBulletin;
 pub use classe::PageVueClasse;
 pub use conseil::PageConseil;
 pub use demandes::PageDemandesBulletins;

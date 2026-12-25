@@ -102,8 +102,10 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let ids: Vec<Uuid> = v.iter().map(|c| c.id).collect();
+        let caches = self.eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids).await?;
         tx.commit().await.map_err(db)?;
-        Ok(v)
+        Ok(v.into_iter().filter(|c| !caches.contains(&c.id)).collect())
     }
 }
 

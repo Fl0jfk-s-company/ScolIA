@@ -59,6 +59,18 @@ impl PgEnt {
     ) -> Result<Vec<SignalementAssiduite>, EntDbError> {
         self.exiger_action_etab(etablissement_id, acteur, role, Action::AssiduiteSignaler)
             .await?;
+        self.preparer_signalements(etablissement_id, Some(acteur), mois)
+            .await
+    }
+
+    /// Préparation commune au clic du CPE et à la tâche de nuit (`acteur` vide) : la proposition attend
+    /// toujours une décision humaine, rien n'est transmis.
+    pub(crate) async fn preparer_signalements(
+        &self,
+        etablissement_id: Uuid,
+        acteur: Option<Uuid>,
+        mois: NaiveDate,
+    ) -> Result<Vec<SignalementAssiduite>, EntDbError> {
         let decompte = self.decompte_mensuel(etablissement_id, mois).await?;
         let (debut, suivant) = crate::assiduite::bornes_mois(mois);
         let dernier = suivant - chrono::Duration::days(1);
@@ -77,7 +89,8 @@ impl PgEnt {
                     (id, etablissement_id, eleve_id, mois, demi_journees, seuil, propose_par_user_id)
                  VALUES ($1,$2,$3,$4,$5,$6,$7)
                  ON CONFLICT (etablissement_id, eleve_id, mois) DO UPDATE
-                    SET demi_journees = EXCLUDED.demi_journees, seuil = EXCLUDED.seuil
+                    SET demi_journees = EXCLUDED.demi_journees, seuil = EXCLUDED.seuil,
+                        propose_par_user_id = COALESCE(ent_signalement_assiduite.propose_par_user_id, EXCLUDED.propose_par_user_id)
                   WHERE ent_signalement_assiduite.statut = 'propose'
                  RETURNING id",
             )
@@ -119,7 +132,50 @@ impl PgEnt {
             }
             tx.commit().await.map_err(db)?;
         }
+        // Absences justifiées ou corrigées depuis : une proposition non décidée qui n'atteint plus le seuil disparaît,
+        // sinon la direction validerait un signalement qui n'a plus lieu d'être.
+        let atteints: Vec<Uuid> = decompte.eleves.iter().filter(|e| e.seuil_atteint).map(|e| e.eleve_id).collect();
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        sqlx::query(
+            "DELETE FROM ent_signalement_assiduite
+              WHERE etablissement_id = $1 AND mois = $2 AND statut = 'propose' AND NOT (eleve_id = ANY($3))",
+        )
+        .bind(etablissement_id)
+        .bind(debut)
+        .bind(&atteints)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
         self.signalements_du_mois(etablissement_id, debut).await
+    }
+
+    /// Tâche de fond : pour chaque établissement qui a des absences récentes, prépare les propositions de
+    /// signalement du mois en cours et du mois précédent (saisies tardives). Idempotent.
+    pub async fn assiduite_signalements_tache(&self) -> Result<usize, EntDbError> {
+        let etabs: Vec<(Uuid,)> = crate::tenant_tx::lire_par_etablissement(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("assiduite_signalements"),
+            "SELECT DISTINCT etablissement_id FROM ent_asd_absence
+              WHERE jour_fin >= (now() - interval '62 days')::date",
+        )
+        .await?;
+        let mut total = 0;
+        for (etab,) in etabs {
+            let jour = self.aujourdhui_etablissement(etab).await?;
+            let (debut, _) = crate::assiduite::bornes_mois(jour);
+            let precedent = debut - chrono::Duration::days(1);
+            for mois in [precedent, jour] {
+                // Un établissement en erreur ne bloque pas les suivants.
+                match self.preparer_signalements(etab, None, mois).await {
+                    Ok(l) => total += l.iter().filter(|x| x.statut == "propose").count(),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "signalements d'assiduité non préparés pour un établissement")
+                    }
+                }
+            }
+        }
+        Ok(total)
     }
 
     pub(crate) async fn signalements_du_mois(

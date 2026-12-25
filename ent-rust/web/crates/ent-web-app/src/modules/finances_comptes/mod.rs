@@ -22,8 +22,9 @@ mod guichet;
 mod journal;
 pub mod modele;
 mod payeurs;
+mod qui_paie;
 
-pub use comptes_payeurs::{ComptesPayeurs, FoyersPayeurs};
+pub use comptes_payeurs::{ComptesPayeurs, FoyersPayeurs, SelectionFoyer};
 pub use debiteurs::{PageComptesDebiteurs, ADRESSE_DEBITEURS};
 pub use famille::{PageRepartitionFamille, ADRESSE_REPARTITION};
 pub use guichet::{PageGuichet, ADRESSE_GUICHET};

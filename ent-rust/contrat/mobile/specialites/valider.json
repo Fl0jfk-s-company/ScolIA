@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "POST /specialites/campagnes/{id}/validation",
+  "statut": 204
+}

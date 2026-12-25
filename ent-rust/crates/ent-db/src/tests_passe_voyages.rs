@@ -12,8 +12,10 @@ async fn signer_ne_revele_pas_le_refus_de_l_autre_titulaire() {
     c.ent.voyage_engagement_envoyer(&c.prof_a(), s.id, true).await.unwrap();
     let p0 = c.participant(s.id, c.eleves[0]).await;
     let pere = c.a(pere_user, Role::Parent);
-    assert_eq!(c.ent.voyage_engagement_signer(&pere, s.id, p0, "refuse").await.unwrap(), "refusee");
-    assert_eq!(c.ent.voyage_engagement_signer(&c.a(c.parent, Role::Parent), s.id, p0, "accepte").await.unwrap(), "attendue");
+    assert_eq!(c.ent.voyage_engagement_signer(&pere, s.id, p0, "refuse", None).await.unwrap(), "refusee");
+    let mere = c.a(c.parent, Role::Parent);
+    let prix = c.ent.voyage_engagement_lire(&mere, s.id, p0).await.unwrap().prix_centimes;
+    assert_eq!(c.ent.voyage_engagement_signer(&mere, s.id, p0, "accepte", prix).await.unwrap(), "attendue");
 }
 
 #[tokio::test]
@@ -24,7 +26,7 @@ async fn accord_papier_apres_refus_en_ligne_exige_le_scan_et_previent_le_parent(
     c.ent.voyage_engagement_envoyer(&c.prof_a(), s.id, true).await.unwrap();
     let p0 = c.participant(s.id, c.eleves[0]).await;
     let mere = c.personne(c.parent).await;
-    c.ent.voyage_engagement_signer(&c.a(c.parent, Role::Parent), s.id, p0, "refuse").await.unwrap();
+    c.ent.voyage_engagement_signer(&c.a(c.parent, Role::Parent), s.id, p0, "refuse", None).await.unwrap();
     let mut g = c.guichet(p0, "autorisation_participation", "accepte", mere);
     g.signee_le = c.jour - Duration::days(3);
     assert!(est_refus(&c.ent.voyage_autorisation_guichet(&c.prof_a(), s.id, g.clone()).await.unwrap_err()));

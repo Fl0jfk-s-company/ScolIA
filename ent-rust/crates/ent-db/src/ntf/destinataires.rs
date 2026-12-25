@@ -32,6 +32,8 @@ pub mod exclusion {
     pub const COMPTE_NON_RESPONSABLE: &str = "compte_non_responsable";
     pub const AUCUNE_COORDONNEE: &str = "aucune_coordonnee";
     pub const GEL: &str = "gel";
+    /// Élève sorti : les avis de la vie quotidienne sont arrêtés (`ent_diffusion_coupee`).
+    pub const ELEVE_SORTI: &str = "eleve_sorti";
     /// Exclusions qui relèvent d'une **mesure de protection** : jamais détaillées à qui n'est pas habilité (R-N51).
     pub const SENSIBLES: &[&str] = &[INTERDICTION, NE_PAS_SOLLICITER, GEL];
 }
@@ -220,6 +222,21 @@ pub async fn reclasser(
         .find(|r| r.ligne.personne_id == personne_id)
         .map(|r| r.exclusion)
         .unwrap_or(Some(exclusion::LIEN_SUSPENDU)))
+}
+
+/// [`reclasser`] au moment d'une remise, avec l'arrêt des avis d'un élève sorti entre-temps.
+pub async fn reclasser_remise(
+    conn: &mut PgConnection,
+    etablissement_id: Uuid,
+    eleve_id: Uuid,
+    personne_id: Uuid,
+    nature: &NatureAvisDecl,
+    maintenant: DateTime<Utc>,
+) -> Result<Option<&'static str>, sqlx::Error> {
+    if crate::conservation_ports_ent::diffusion_coupee(conn, etablissement_id, eleve_id, nature.code, None).await? {
+        return Ok(Some(exclusion::ELEVE_SORTI));
+    }
+    reclasser(conn, etablissement_id, eleve_id, personne_id, nature.droit_requis, maintenant).await
 }
 
 /// Canaux externes à planifier pour une personne (§9.2) et besoin éventuel d'une tâche manuelle.

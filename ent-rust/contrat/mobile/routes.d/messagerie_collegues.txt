@@ -1,0 +1,15 @@
+# Messagerie entre collègues (personnel seulement).
+GET /messagerie/collegues/annuaire
+GET /messagerie/collegues/conversations
+GET /messagerie/collegues/conversations/{id}
+GET /messagerie/collegues/conversations/{id}/messages
+GET /messagerie/collegues/pieces/{id}
+POST /messagerie/collegues/directes
+POST /messagerie/collegues/salons
+POST /messagerie/collegues/conversations/{id}/messages
+POST /messagerie/collegues/conversations/{id}/lu
+POST /messagerie/collegues/messages/{id}/pieces
+PUT /messagerie/collegues/conversations/{id}/avis
+PUT /messagerie/collegues/messages/{id}
+DELETE /messagerie/collegues/messages/{id}
+DELETE /messagerie/collegues/conversations/{id}/membres/{user_id}

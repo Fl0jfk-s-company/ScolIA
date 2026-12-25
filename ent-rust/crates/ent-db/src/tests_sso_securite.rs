@@ -37,8 +37,14 @@ async fn ctx() -> Option<Ctx> {
     let transport = Arc::new(FakeOidcTransport::new(idp.clone()));
     ent.set_oidc_transport(transport.clone());
     let slug = "idp-secu".to_string();
+    let direction = ent
+        .register_user(&format!("dir-{}@ent.local", Uuid::new_v4()), "SsoSecu1!SsoSecu", Some("Direction"), etab, Role::Direction.as_str())
+        .await
+        .expect("direction")
+        .id;
     ent.upsert_oidc_provider_for_actor(
         etab,
+        direction,
         Role::Direction.as_str(),
         OidcProviderParams {
             slug: slug.clone(),
@@ -179,6 +185,57 @@ async fn sso_secret_herite_en_clair_lu_puis_rechiffre() {
     assert!(c.ent.rechiffrer_secrets_oidc().await.unwrap() >= 1);
     assert!(c.secret_en_base().await.starts_with("enc:v1:"));
     assert_eq!(c.ent.rechiffrer_secrets_oidc().await.unwrap(), 0);
+}
+
+// ---- Changement de fournisseur : rattachements et parcours purgés --------------
+
+#[tokio::test]
+async fn sso_changement_de_client_purge_identites_et_parcours() {
+    let Some(c) = ctx().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    c.compte_local(&c.idp.email).await;
+    let (state, lien) = c.demarrer().await;
+    c.ent.oidc_complete("code", &state, &lien).await.expect("connexion");
+    c.demarrer().await; // parcours laissé en attente
+    let direction = c
+        .ent
+        .register_user(&format!("dir2-{}@ent.local", Uuid::new_v4()), "SsoSecu1!SsoSecu", Some("Direction"), c.etab, Role::Direction.as_str())
+        .await
+        .expect("direction")
+        .id;
+    let compter = || async {
+        sqlx::query_as::<_, (i64, i64)>(
+            "SELECT (SELECT count(*) FROM ent_oidc_identity i WHERE i.provider_id = p.id),
+                    (SELECT count(*) FROM ent_oidc_state s WHERE s.provider_id = p.id)
+               FROM ent_oidc_provider p WHERE p.etablissement_id = $1 AND p.slug = $2",
+        )
+        .bind(c.etab)
+        .bind(&c.slug)
+        .fetch_one(c.ent.pool())
+        .await
+        .unwrap()
+    };
+    let params = |client_id: String| OidcProviderParams {
+        slug: c.slug.clone(),
+        libelle: "IdP sécurité".into(),
+        issuer: c.idp.issuer.clone(),
+        client_id,
+        client_secret: c.idp.client_secret.clone(),
+        scopes: None,
+        redirect_uri: None,
+    };
+    // Permis : même émetteur et même client, rien n'est perdu.
+    c.ent
+        .upsert_oidc_provider_for_actor(c.etab, direction, Role::Direction.as_str(), params(c.idp.client_id.clone()))
+        .await
+        .expect("mise à jour");
+    assert_eq!(compter().await, (1, 1));
+    c.ent
+        .upsert_oidc_provider_for_actor(c.etab, direction, Role::Direction.as_str(), params("autre-client".into()))
+        .await
+        .expect("changement de client");
+    assert_eq!(compter().await, (0, 0));
 }
 
 // ---- A7 : email_verified -----------------------------------------------------

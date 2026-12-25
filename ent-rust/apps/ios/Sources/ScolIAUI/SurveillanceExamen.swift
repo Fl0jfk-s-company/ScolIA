@@ -22,12 +22,18 @@ struct EcranSurveillanceExamen: View {
                 List {
                     Section("Mes surveillances") {
                         Chargeur(modele: modele, cle: "mes-surveillances-examen", charger: {
-                            direct(SurveillanceExamens.ordonner(try await modele.client!.mesSurveillancesExamen()))
-                        }) { liste, _ in
+                            // Les errata sont lus avec la liste : un erratum non lu se voit avant d'ouvrir la salle.
+                            // Leur échec ne bloque pas la liste.
+                            let errata = (try? await modele.client!.erratasExamen()) ?? []
+                            return direct((SurveillanceExamens.ordonner(try await modele.client!.mesSurveillancesExamen()), errata))
+                        }) { donnees, _ in
+                            let (liste, errata) = donnees
                             if liste.isEmpty { Text("Aucune surveillance d'examen ne t'est confiée.") }
                             ForEach(liste) { s in
                                 Button { choisie = s } label: {
-                                    Ligne(titre: SurveillanceExamens.titre(s), detail: SurveillanceExamens.detail(s))
+                                    let nonLus = SurveillanceExamens.nbNonLus(errata, epreuveId: s.epreuveId)
+                                    Ligne(titre: SurveillanceExamens.titre(s),
+                                          detail: SurveillanceExamens.detail(s) + (nonLus > 0 ? " · " + SurveillanceExamens.libelleNonLus(nonLus) : ""))
                                 }
                             }
                         }
@@ -79,6 +85,28 @@ private struct SalleSurveillance: View {
                 Text(SurveillanceExamens.detail(surveillance)).font(.subheadline)
             }
             if let e = erreur { Section { MessageErreur(texte: e) } }
+            Chargeur(modele: modele, cle: "errata-examen-\(surveillance.epreuveId)#\(rechargement)", charger: {
+                direct(SurveillanceExamens.erratasEpreuve(try await modele.client!.erratasExamen(), epreuveId: surveillance.epreuveId))
+            }) { errata, _ in
+                if !errata.isEmpty {
+                    Section("Errata du sujet") {
+                        ForEach(errata) { e in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Ligne(titre: SurveillanceExamens.titreErratum(e), detail: e.texte)
+                                if e.lu {
+                                    Text("Lu").font(.footnote).foregroundStyle(.secondary)
+                                } else {
+                                    Button("J'ai lu, à annoncer en salle") {
+                                        agir { try await modele.cles.executer(SurveillanceExamens.intentionErratumLu(e.id)) { k in try await modele.client!.accuserErratum(e.id, cle: k) } }
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .disabled(enCours)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             Section("Candidats") {
                 Chargeur(modele: modele, cle: "appel-examen-\(surveillance.salleEpreuveId)#\(rechargement)", charger: {
                     direct(SurveillanceExamens.ordonnerAppel(try await modele.client!.appelSalleExamen(surveillance.salleEpreuveId)))

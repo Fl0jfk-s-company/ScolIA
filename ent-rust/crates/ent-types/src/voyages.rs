@@ -288,6 +288,17 @@ pub struct ParamsCommandeDto {
     pub budget_numero: Option<i32>,
     #[serde(default)]
     pub budget_rev: Option<i32>,
+    /// `signer-devis` (V0c) : le devis retenu, sa version lue, l'empreinte lue et la confirmation.
+    #[serde(default)]
+    pub devis_id: Option<Uuid>,
+    #[serde(default)]
+    pub devis_rev: Option<i32>,
+    #[serde(default)]
+    pub empreinte: Option<String>,
+    #[serde(default)]
+    pub confirme: Option<bool>,
+    #[serde(default)]
+    pub accepte_perime: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -547,6 +558,13 @@ pub struct EngagementFamilleDto {
     /// `accepte`, `refuse` ou absent tant que rien n'est signé.
     pub decision: Option<String>,
     pub signable: bool,
+    #[serde(default)]
+    pub destination_libelle: Option<String>,
+    #[serde(default)]
+    pub paiement_modalites: Option<String>,
+    /// Dernier prix annoncé aux familles.
+    #[serde(default)]
+    pub prix_centimes: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

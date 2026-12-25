@@ -338,6 +338,10 @@ async fn copilote_agrege_l_effectif_par_niveau_cycle_et_etablissement() {
     let cycle4 = demander(&l, &m, adm, Role::Administratif, "Combien d'élèves en cycle 4 ?").await;
     assert!(cycle4.donnees["effectif"].as_i64().unwrap() < somme);
     assert!(cycle4.donnees["effectif"].as_i64().unwrap() >= 4 + q4b);
+    // Les élèves sans classe sont annoncés : la somme par niveau n'est pas l'effectif.
+    let total_reel = demander(&l, &m, adm, Role::Administratif, "Combien d'élèves au total ?").await.donnees["effectif"].as_i64().unwrap();
+    assert_eq!(rep.donnees["sans_classe"].as_i64(), Some(total_reel - somme), "{}", rep.reponse);
+    assert_eq!(rep.reponse.contains("sans classe"), total_reel > somme, "{}", rep.reponse);
     // Total établissement : jamais moins que les classes.
     let total = demander(&l, &m, adm, Role::Administratif, "Combien d'élèves au total ?").await;
     assert!(total.donnees["effectif"].as_i64().unwrap() >= somme);
@@ -347,6 +351,53 @@ async fn copilote_agrege_l_effectif_par_niveau_cycle_et_etablissement() {
 }
 
 /// Portée : un personnel qui ne lit que la classe 3A voit les chiffres de la 3A, pas ceux de la 3B ni des autres niveaux.
+/// La vie scolaire voit l'annuaire de tous les élèves : elle obtient un effectif, qui n'est qu'un nombre.
+#[tokio::test]
+async fn copilote_donne_l_effectif_a_la_vie_scolaire() {
+    let Some((l, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&l, &cast).await;
+    let cpe = nouvel_utilisateur(&l, m.etab, Role::Cpe.as_str(), "CpeEffectif").await;
+    let rep = demander(&l, &m, cpe, Role::Cpe, "Combien d'élèves en 3e ?").await;
+    assert!(!rep.refusee, "{}", rep.reponse);
+    assert_eq!(rep.donnees["effectif"], 4, "{}", rep.reponse);
+}
+
+/// Les appels manquants suivent le droit de l'écran de vie scolaire (`appel.verifier`), et ne nomment aucun élève.
+#[tokio::test]
+async fn copilote_dit_les_appels_manquants_au_seul_droit_qui_les_voit() {
+    let Some((l, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&l, &cast).await;
+    let cpe = nouvel_utilisateur(&l, m.etab, Role::Cpe.as_str(), "CpeAppels").await;
+    let rep = demander(&l, &m, cpe, Role::Cpe, "Quels appels manquent aujourd'hui ?").await;
+    assert!(!rep.refusee, "{}", rep.reponse);
+    assert_eq!(rep.intention, "appels_manquants");
+    assert!(rep.donnees["total"].is_u64(), "{}", rep.donnees);
+    let refus = demander(&l, &m, cast.compta.user_id, Role::Compta, "Quels appels manquent aujourd'hui ?").await;
+    assert!(refus.refusee, "{}", refus.reponse);
+}
+
+#[tokio::test]
+async fn copilote_repond_aux_questions_du_quotidien_avec_les_droits_des_ecrans() {
+    let Some((l, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&l, &cast).await;
+    let cpe = nouvel_utilisateur(&l, m.etab, Role::Cpe.as_str(), "CpeQuotidien").await;
+    for (question, intention) in [
+        ("Emploi du temps de la 3A demain ?", "emploi_du_temps"),
+        ("Mes cours aujourd'hui ?", "emploi_du_temps"),
+        ("Quelles salles sont libres à 14h ?", "salles_libres"),
+        ("Qu'est-ce qu'on mange à la cantine demain ?", "menu_cantine"),
+        ("Quel est le programme de la semaine ?", "programme_semaine"),
+    ] {
+        let rep = demander(&l, &m, cpe, Role::Cpe, question).await;
+        assert_eq!(rep.intention, intention, "{question}");
+        assert!(!rep.refusee, "{question} : {}", rep.reponse);
+        // Un compte de famille n'obtient rien par le copilote.
+        let parent = nouvel_utilisateur(&l, m.etab, Role::Parent.as_str(), "ParentQuotidien").await;
+        let refus = demander(&l, &m, parent, Role::Parent, question).await;
+        assert!(refus.refusee, "{question} : {}", refus.reponse);
+    }
+}
+
 #[tokio::test]
 async fn copilote_agrege_dans_la_portee_de_la_personne() {
     let Some((l, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
@@ -573,6 +624,23 @@ async fn copilote_agrege_les_moyennes_et_les_eleves_en_difficulte() {
     // Un professeur non plus, même pour sa classe : la moyenne générale contient les notes non publiées de ses collègues.
     assert!(demander(&l, &m, prof, Role::Prof, "Quelle est la moyenne des 3e ?").await.refusee);
     assert!(demander(&l, &m, prof, Role::Prof, "Quels élèves de 3e sont en difficulté ?").await.refusee);
+    // Sauf le professeur principal, pour sa classe seulement (comme à la préparation du conseil) : ni une autre classe,
+    // ni le niveau, et une classe inconnue se répond comme celle d'autrui.
+    exec(
+        &l,
+        "UPDATE ent_service_enseignement SET professeur_principal = true
+          WHERE etablissement_id = $1 AND prof_user_id = $2 AND classe_id = $3",
+        vec![u(m.etab), u(prof), u(m.classe_3a)],
+    )
+    .await;
+    let rep = demander(&l, &m, prof, Role::Prof, "Quelle est la moyenne de la 3A ?").await;
+    assert!(!rep.refusee, "{}", rep.reponse);
+    assert_eq!(rep.donnees["moyenne"].as_f64(), Some(10.0), "{}", rep.reponse);
+    let rep = demander(&l, &m, prof, Role::Prof, "Quels élèves de la 3A sont en difficulté ?").await;
+    assert_eq!(noms(&rep), ["Tom Garnier"], "{}", rep.reponse);
+    for q in ["Quelle est la moyenne de la 3B ?", "Quelle est la moyenne de la 3Z ?", "Quelle est la moyenne des 3e ?"] {
+        assert!(demander(&l, &m, prof, Role::Prof, q).await.refusee, "{q}");
+    }
     // Une demande nominative n'est pas un agrégat déguisé.
     let rep = demander(&l, &m, dir, Role::Direction, "Donne-moi les notes de Maxime Roussel.").await;
     assert_eq!(rep.intention, "inconnu");

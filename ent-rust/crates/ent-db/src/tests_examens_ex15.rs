@@ -52,11 +52,20 @@ async fn ex15_ceremonie_accord_opposition_liste() {
     assert!(l.lignes.iter().all(|x| x.eleve_id != lea) && l.lignes.iter().any(|x| x.eleve_id == tom));
     assert_eq!(l.non_listes, 1);
 
+    // Tableau des réponses (EXA-448) : des nombres, pour la gestion seule ; Léa est mineure sans accord.
+    assert!(interdit(ent.examens_ceremonie_reponses_for_actor(etab, par, "parent", c).await));
+    assert!(interdit(ent.examens_ceremonie_reponses_for_actor(etab, prof, "prof", c).await));
+    let r = ent.examens_ceremonie_reponses_for_actor(etab, adm, "administratif", c).await.unwrap();
+    assert_eq!((r.invites, r.attendues, r.confirmees, r.declinees, r.accords_manquants, r.oppositions), (2, 2, 0, 0, 1, 0));
+    assert_eq!(r.etat, "preparee");
+    assert!(ent.examens_ceremonie_reponses_for_actor(etab, adm, "administratif", Uuid::new_v4()).await.is_err(), "cérémonie inconnue");
+
     // Accord : titulaire de Léa seulement ; ni l'élève, ni le parent de Tom, ni pour un majeur.
     assert!(conflit(ent.examens_ceremonie_accord_for_actor(etab, u_lea, "eleve", c, lea, true).await));
     assert!(ent.examens_ceremonie_accord_for_actor(etab, par_tom, "parent", c, lea, true).await.is_err());
     assert!(conflit(ent.examens_ceremonie_accord_for_actor(etab, u_tom, "eleve", c, tom, true).await));
     ent.examens_ceremonie_accord_for_actor(etab, par, "parent", c, lea, true).await.unwrap();
+    assert_eq!(ent.examens_ceremonie_reponses_for_actor(etab, adm, "administratif", c).await.unwrap().accords_manquants, 0);
     let l = ent.examens_ceremonie_liste_imprimable_for_actor(etab, adm, "administratif", c).await.unwrap();
     assert!(l.lignes.iter().any(|x| x.eleve_id == lea));
 
@@ -75,6 +84,14 @@ async fn ex15_ceremonie_accord_opposition_liste() {
     ent.examens_ceremonie_opposition_for_actor(etab, u_tom, "eleve", c, tom, true).await.unwrap();
     assert!(ent.examens_ceremonie_liste_imprimable_for_actor(etab, adm, "administratif", c).await.unwrap().lignes.iter().all(|x| x.eleve_id != tom));
 
+    // Un élève protégé ne figure pas sur une liste qui s'imprime et circule ; il reste compté.
+    let avant = ent.examens_ceremonie_liste_imprimable_for_actor(etab, adm, "administratif", c).await.unwrap();
+    crate::tests_eleve_revue_securite::proteger(&ent, &cast, lea, &[]).await;
+    let l = ent.examens_ceremonie_liste_imprimable_for_actor(etab, cast.direction.user_id, "direction", c).await.unwrap();
+    assert!(l.lignes.iter().all(|x| x.eleve_id != lea));
+    assert_eq!(l.non_listes, avant.non_listes + 1);
+    ent.lever_confidentialite("direction", etab, cast.direction.user_id, lea, "fin_de_mesure").await.unwrap();
+
     // États : préparée -> convoquée (les familles voient) -> tenue ; pas de retour ; annulée est définitive.
     assert!(ent.examens_mes_invitations_for_actor(etab, par, "parent", lea).await.unwrap().is_empty());
     assert!(conflit(ent.examens_ceremonie_etat_for_actor(etab, adm, "administratif", c, "tenue".into()).await));
@@ -83,6 +100,8 @@ async fn ex15_ceremonie_accord_opposition_liste() {
     assert_eq!(inv.len(), 1);
     assert!(inv[0].accord_responsable && !inv[0].opposition && !inv[0].majeur);
     ent.examens_ceremonie_presence_for_actor(etab, par, "parent", c, lea, "confirmee".into()).await.unwrap();
+    let r = ent.examens_ceremonie_reponses_for_actor(etab, adm, "administratif", c).await.unwrap();
+    assert_eq!((r.invites, r.confirmees, r.attendues, r.oppositions, r.etat.as_str()), (2, 1, 1, 1, "convoquee"), "Tom s'est opposé, Léa vient");
     assert!(refus(ent.examens_ceremonie_presence_for_actor(etab, par, "parent", c, lea, "peut-etre".into()).await));
     assert!(conflit(ent.examens_ceremonie_presence_for_actor(etab, par_tom, "parent", c, tom, "declinee".into()).await));
     ent.examens_ceremonie_etat_for_actor(etab, adm, "administratif", c, "tenue".into()).await.unwrap();

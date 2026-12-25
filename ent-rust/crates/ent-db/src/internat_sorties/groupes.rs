@@ -713,17 +713,6 @@ impl PgEnt {
         }
     }
 
-    /// Droit d'organiser : `internat.gerer` d'établissement (INT-170, INT-173, INT-177).
-    async fn groupe_organiser(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-    ) -> Result<(), EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::InternatGerer)
-            .await
-    }
-
     /// Droit de faire l'appel d'UNE sortie : un de ses accompagnateurs, ou `internat.appel` / `internat.gerer` d'établissement.
     pub(crate) async fn groupe_appel_exiger(
         &self,
@@ -883,7 +872,7 @@ impl PgEnt {
         b: &SortieGroupeSaisieDto,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser(etab, actor, role).await?;
+        self.groupe_organiser_sortie(etab, actor, role, None).await?;
         if b.eleves.len() > GROUPE_MAX_ELEVES || b.encadrants.len() > GROUPE_MAX_ENCADRANTS {
             return Err(refus("trop d'élèves ou d'accompagnateurs pour une sortie"));
         }
@@ -951,7 +940,7 @@ impl PgEnt {
         b: &SortieGroupeSaisieDto,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser(etab, actor, role).await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let g = groupe_tx(&mut tx, etab, id, true).await?;
         if g.statut != "brouillon" {
@@ -1003,7 +992,7 @@ impl PgEnt {
         user: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser(etab, actor, role).await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let g = groupe_tx(&mut tx, etab, id, true).await?;
         if !matches!(g.statut.as_str(), "brouillon" | "soumise" | "acceptee")
@@ -1035,7 +1024,7 @@ impl PgEnt {
         user: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser(etab, actor, role).await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let g = groupe_tx(&mut tx, etab, id, true).await?;
         if !matches!(g.statut.as_str(), "brouillon" | "soumise" | "acceptee")
@@ -1102,7 +1091,7 @@ impl PgEnt {
         b: &ElevesAjoutDto,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser(etab, actor, role).await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         if b.eleves.len() > GROUPE_MAX_ELEVES {
             return Err(refus("trop d'élèves en une fois"));
         }
@@ -1222,7 +1211,7 @@ impl PgEnt {
         eleve: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser(etab, actor, role).await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let g = groupe_tx(&mut tx, etab, id, true).await?;
         if !matches!(g.statut.as_str(), "brouillon" | "soumise" | "acceptee") {
@@ -1287,7 +1276,7 @@ impl PgEnt {
         id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser(etab, actor, role).await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let g = groupe_tx(&mut tx, etab, id, true).await?;
         if g.statut != "brouillon" {
@@ -1462,7 +1451,7 @@ impl PgEnt {
         b: &AnnulationGroupeDto,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser(etab, actor, role).await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         if !MOTIFS_ANNULATION.contains(&b.motif_code.as_str()) {
             return Err(refus("motif d'annulation inconnu"));
         }
@@ -1549,7 +1538,7 @@ impl PgEnt {
         b: &DuplicationGroupeDto,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser(etab, actor, role).await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let src = groupe_tx(&mut tx, etab, id, false).await?;
         let (titre, lieu) = valider_horaires(&src.titre, &src.lieu, b.debut, b.fin, maintenant)?;
@@ -2511,7 +2500,7 @@ impl PgEnt {
         b: &RemplacementEncadrantDto,
         maintenant: DateTime<Utc>,
     ) -> Result<SortieGroupeDto, EntDbError> {
-        self.groupe_organiser(etab, actor, role).await?;
+        self.groupe_organiser_sortie(etab, actor, role, Some(id)).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let g = groupe_tx(&mut tx, etab, id, true).await?;
         if !matches!(g.statut.as_str(), "brouillon" | "soumise" | "acceptee")
@@ -2708,6 +2697,12 @@ impl PgEnt {
         if est_encadrant_tx(conn, etab, id, actor, maintenant).await? {
             return Ok(None);
         }
+        // Le professeur qui a préparé la sortie (réglage d'établissement) la lit en entier.
+        if super::avis::professeur_autorise_tx(conn, etab, role).await?
+            && groupe_tx(conn, etab, id, false).await.is_ok_and(|g| g.cree_par == actor)
+        {
+            return Ok(None);
+        }
         self.nuit_portee(
             etab,
             actor,
@@ -2750,12 +2745,13 @@ impl PgEnt {
             .is_ok();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = jour_local_tx(&mut tx, etab, maintenant).await?;
+        let prof = super::avis::professeur_autorise_tx(&mut tx, etab, role).await?;
         let rows: Vec<(Uuid, String, String, DateTime<Utc>, DateTime<Utc>, String, i64, i64, i64, bool)> = sqlx::query_as(
             "SELECT g.id, g.titre, g.lieu, g.debut, g.fin, g.statut, \
                     count(p.*) FILTER (WHERE p.etat <> 'retire'), \
                     count(p.*) FILTER (WHERE p.etat IN ('autorise', 'parti', 'rentre')), \
                     count(p.*) FILTER (WHERE p.etat = 'en_attente'), \
-                    EXISTS (SELECT 1 FROM ent_internat_sortie_groupe_encadrant e \
+                    ($8 AND g.cree_par_user_id = $4) OR EXISTS (SELECT 1 FROM ent_internat_sortie_groupe_encadrant e \
                              WHERE e.etablissement_id = g.etablissement_id AND e.sortie_groupe_id = g.id AND e.user_id = $4 \
                                AND g.fin + make_interval(days => $6::int) > $5 \
                                AND EXISTS (SELECT 1 FROM ent_membership m WHERE m.etablissement_id = e.etablissement_id \
@@ -2775,6 +2771,7 @@ impl PgEnt {
         .bind(maintenant)
         .bind(ENCADRANT_LECTURE_JOURS as i32)
         .bind(jour)
+        .bind(prof)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;

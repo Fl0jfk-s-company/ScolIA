@@ -1,0 +1,4 @@
+# Offres partenaires sur mobile : la famille suit ses inscriptions et les annule. L'inscription, le choix d'un créneau
+# et la gestion par l'équipe restent sur le web.
+GET /famille/partenariats
+POST /famille/partenariats/inscriptions/{id}/annuler

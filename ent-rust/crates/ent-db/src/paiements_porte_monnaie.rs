@@ -371,6 +371,10 @@ impl PgEnt {
             if !crate::paiements_caisse::especes_dans_le_plafond(deja, b.montant_centimes) {
                 return Err(invalide(crate::paiements_caisse::HORS_PLAFOND_ESPECES));
             }
+            let saisi = crate::paiements_caisse::especes_saisies_aujourd_hui(&mut tx, etab, foyer).await?;
+            if !crate::paiements_caisse::especes_dans_le_plafond(saisi, b.montant_centimes) {
+                return Err(invalide(crate::paiements_caisse::HORS_PLAFOND_ESPECES));
+            }
         }
         let (id, numero) = mouvement_insere_cle(&mut tx, etab, pm, "recharge", b.montant_centimes, jour, Some(&b.moyen), reference, None, None, None, Some(actor), cle.as_deref()).await?;
         let apres = solde(&mut tx, etab, pm).await?;

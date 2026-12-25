@@ -265,6 +265,12 @@ impl PgEnt {
         .map_err(db)?;
         match f.unite.as_str() {
             "eleve_un_titulaire" => {
+                // Deux titulaires différents se sérialisent sur l'élève, toujours après le verrou du répondant.
+                sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 19))")
+                    .bind(format!("eleve:{etab}:{formulaire_id}:{}", r.eleve_id))
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
                 let autre: Option<(i32,)> = sqlx::query_as(
                     "SELECT 1 FROM ent_frm_soumission
                       WHERE etablissement_id = $1 AND formulaire_id = $2 AND eleve_id = $3 AND statut = 'envoyee' AND repondant_user_id <> $4",

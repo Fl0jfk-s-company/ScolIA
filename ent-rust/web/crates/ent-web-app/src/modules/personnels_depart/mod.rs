@@ -20,6 +20,7 @@ use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::aujourdhui;
 use modele::{
     bloque_execution, est_planifie, libelle_acces, libelle_motif, libelle_statut, lignes_recap,
     options_motifs, phrase_blocage, phrase_execution, ton_statut,
@@ -129,6 +130,11 @@ fn Depart(depart: DepartDto, ecriture: Ecriture) -> impl IntoView {
                 }).collect_view()}
             </ul>
             {blocage.map(|b| view! { <Alerte niveau=Niveau::Avertissement titre=b/> })}
+            {depart.recap.compte_user_id
+                .filter(|_| depart.recap.conversations > 0 && !depart.recap.reengage && depart.statut != "annule" && depart.date_depart <= aujourdhui())
+                .map(|partant| view! {
+                    <ReprendreConversations partant=partant familles=depart.recap.conversations_familles ecriture=ecriture/>
+                })}
             {planifie.then(|| view! {
                 <div class="dpa-actions">
                     <Bouton
@@ -153,6 +159,60 @@ fn Depart(depart: DepartDto, ecriture: Ecriture) -> impl IntoView {
                 on_confirmer=executer
             />
         </li>
+    }
+}
+
+/// Confier les conversations de la personne qui part à un collègue (réservé à la direction : le serveur décide).
+/// Les fils famille et élève changent de main avec un message neutre ; les fils internes sont clos.
+#[component]
+fn ReprendreConversations(partant: Uuid, familles: i64, ecriture: Ecriture) -> impl IntoView {
+    let demander = RwSignal::new(false);
+    let annuaire =
+        LocalResource::new(|| async { session::client().annuaire_personnel("", "actif").await });
+    let successeur = RwSignal::new(String::new());
+    let confier = Callback::new(move |_| {
+        let Ok(vers) = Uuid::parse_str(&successeur.get_untracked()) else {
+            return;
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .msg_confier_conversations(partant, vers)
+                .await?;
+            Ok("Conversations confiées.".to_string())
+        });
+    });
+    view! {
+        {move || match annuaire.get() {
+            None => view! { <Squelette lignes=1 libelle="Chargement des collègues…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| annuaire.refetch())/> }.into_any(),
+            Some(Ok(a)) => {
+                let mut options = vec![(String::new(), "Choisir un collègue".to_string())];
+                options.extend(a.into_iter().filter_map(|p| {
+                    p.user_id.filter(|u| *u != partant).map(|u| (u.to_string(), p.nom_affiche))
+                }));
+                view! {
+                    <div class="dpa-actions">
+                        <Selection id=format!("dpa-succ-{partant}") libelle="Confier ses conversations à" valeur=successeur options=options/>
+                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                            if !successeur.get_untracked().is_empty() {
+                                demander.set(true);
+                            }
+                        })>"Confier les conversations"</Bouton>
+                    </div>
+                    <ConfirmationDetaillee
+                        ouvert=demander
+                        id=format!("dpa-conv-{partant}")
+                        titre="Confier les conversations"
+                        message=Signal::derive(move || format!(
+                            "{familles} conversation(s) avec des familles ou des élèves recevront un message disant que la personne a quitté l'établissement. Les conversations internes seront closes. Ce n'est pas réversible."
+                        ))
+                        libelle_confirmer="Confier"
+                        danger=true
+                        on_confirmer=confier
+                    />
+                }.into_any()
+            }
+        }}
     }
 }
 

@@ -162,9 +162,39 @@ pub fn phrase_accords(a: &AccordsDossierDto) -> String {
             .to_string()
     } else if a.complet {
         "Tous les accords requis sont réunis.".to_string()
+    } else if a.accords.iter().any(a_confirmer) {
+        "Des accords manquent encore. Un parent est déclaré sans autorité parentale par la personne qui a déposé le dossier : \
+         confirmez-le avec une pièce, ou recueillez son accord écrit."
+            .to_string()
     } else {
         "Des accords manquent encore.".to_string()
     }
+}
+
+/// Parent déclaré sans autorité parentale dont la situation n'est pas encore confirmée.
+pub fn a_confirmer(a: &AccordDto) -> bool {
+    a.sans_autorite && !matches!(a.reponse.as_str(), "donne" | "dispense")
+}
+
+/// Pièces qui peuvent appuyer un geste : les deux habituelles, puis celles du dossier déjà acceptées.
+pub fn pieces_justificatives(pieces: &[PieceAttendueDto]) -> Vec<(String, String)> {
+    let mut l = vec![
+        (String::new(), "Aucune".to_string()),
+        (
+            "accord_responsable".to_string(),
+            "Accord d'un responsable (scanné)".to_string(),
+        ),
+        (
+            "decision_justice".to_string(),
+            "Décision de justice".to_string(),
+        ),
+    ];
+    for p in pieces.iter().filter(|p| p.statut == "acceptee") {
+        if !l.iter().any(|(c, _)| *c == p.code) {
+            l.push((p.code.clone(), p.libelle.clone()));
+        }
+    }
+    l
 }
 
 /// Le responsable peut être relancé tant qu'il n'a pas répondu et qu'aucune demande n'est déjà en cours.
@@ -313,6 +343,33 @@ mod tests {
         assert!(!controlable(&piece("attendue", true)));
         assert!(dispensable(&piece("attendue", true)));
         assert!(!dispensable(&piece("acceptee", true)));
+    }
+
+    #[test]
+    fn un_parent_declare_sans_autorite_est_signale_jusqu_a_confirmation() {
+        let mut x = AccordDto {
+            id: uuid::Uuid::nil(),
+            declaration_id: uuid::Uuid::nil(),
+            rang: 2,
+            nom: "Paul".into(),
+            objet: "admission".into(),
+            reponse: "attendu".into(),
+            moyen: None,
+            repondu_le: None,
+            demande_en_cours: false,
+            a_piece: false,
+            sans_autorite: true,
+        };
+        assert!(a_confirmer(&x));
+        x.reponse = "dispense".into();
+        assert!(!a_confirmer(&x));
+    }
+
+    #[test]
+    fn les_pieces_acceptees_du_dossier_peuvent_appuyer_un_geste() {
+        let l = pieces_justificatives(&[piece("acceptee", true), piece("attendue", true)]);
+        assert_eq!(l.len(), 4);
+        assert_eq!(l[3].0, piece("acceptee", true).code);
     }
 
     #[test]

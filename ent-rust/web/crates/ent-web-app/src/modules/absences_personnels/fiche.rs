@@ -8,8 +8,9 @@
 
 use chrono::{NaiveDate, NaiveTime};
 use ent_types::absences_personnels::{
-    AbsenceDto, ChangerFinBody, DecisionBody, DecisionExterneBody, ImpactDto, JournalAbsenceDto,
-    NatureDto, RequalifierBody,
+    AbsenceDto, AvisFamillesApercu, ChangerFinBody, DecisionBody, DecisionExterneBody,
+    EngagementTouche, EnvoyerAvisFamillesBody, ImpactDto, JournalAbsenceDto,
+    MaintenirEngagementBody, NatureDto, RequalifierBody,
 };
 use ent_web_api::{ActionDecision, ApiError};
 use ent_web_ui::{
@@ -638,6 +639,7 @@ fn OngletImpact(id: Uuid, mienne: bool, a: AbsenceDto) -> impl IntoView {
                 Some(Ok(v)) => liste_impacts(&v, "Aucune séance n'est touchée par cette absence."),
             }}
         </section>
+        <OngletEngagements id=id organisation=!mienne/>
         {(mienne && finie).then(|| view! {
             <section class="absp-section" aria-labelledby="absp-retour">
                 <h2 id="absp-retour" class="vs-section-titre">"Au retour : ce qui a été fait"</h2>
@@ -674,6 +676,124 @@ fn liste_impacts(v: &[ImpactDto], vide: &'static str) -> AnyView {
         </ul>
     }
     .into_any()
+}
+
+// ───────────────────────────── Hors cours ─────────────────────────────
+
+/// Rencontres, rendez-vous et surveillances de la période. Rien n'est annulé d'office : on agit dans
+/// l'écran du propriétaire, ou on marque « maintenu ». L'agent voit la liste sans les boutons.
+#[component]
+fn OngletEngagements(id: Uuid, organisation: bool) -> impl IntoView {
+    let engagements =
+        LocalResource::new(move || async move { session::client().absp_engagements(id).await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| engagements.refetch()));
+    let ligne = move |e: EngagementTouche| {
+        let lien = match e.genre.as_str() {
+            "surveillance" => "/web/examens",
+            "rendez_vous" => "/web/agenda",
+            _ => "/web/rencontres",
+        };
+        let corps = MaintenirEngagementBody {
+            genre: e.genre.clone(),
+            reference_id: e.reference_id,
+            maintenu: !e.maintenu,
+        };
+        let libelle_bouton = if e.maintenu {
+            "Ne plus maintenir"
+        } else {
+            "Maintenu : il vient"
+        };
+        let marquer = Callback::new(move |_| {
+            let corps = corps.clone();
+            ecriture.lancer(async move {
+                session::client()
+                    .absp_maintenir_engagement(id, &corps)
+                    .await?;
+                Ok("Enregistré.".to_string())
+            });
+        });
+        view! {
+            <li class="absp-ligne">
+                <span>{format!("{} · {}", date_heure_paris(e.debut), e.libelle)}</span>
+                {if e.maintenu {
+                    view! { <span class="texte-attenue">"Maintenu"</span> }.into_any()
+                } else {
+                    view! { <a href=lien>{e.proposition.clone()}</a> }.into_any()
+                }}
+                {organisation.then(|| view! {
+                    <Bouton variante=Variante::Secondaire on_click=marquer>{libelle_bouton}</Bouton>
+                })}
+            </li>
+        }
+    };
+    view! {
+        <section class="absp-section" aria-labelledby="absp-engagements">
+            <h2 id="absp-engagements" class="vs-section-titre">"Rencontres, rendez-vous et surveillances"</h2>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match engagements.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des engagements…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| engagements.refetch())/> }.into_any(),
+                Some(Ok(v)) if v.is_empty() => view! { <p class="texte-attenue">"Aucun autre engagement sur la période."</p> }.into_any(),
+                Some(Ok(v)) => view! {
+                    <ul class="absp-liste absp-liste--serree">{v.into_iter().map(ligne).collect_view()}</ul>
+                    {organisation.then(|| view! { <AvisFamilles id=id/> })}
+                }.into_any(),
+            }}
+        </section>
+    }
+}
+
+/// Message aux familles qui avaient rendez-vous : proposé, relu, puis envoyé par une personne.
+#[component]
+fn AvisFamilles(id: Uuid) -> impl IntoView {
+    let apercu =
+        LocalResource::new(move || async move { session::client().absp_avis_familles(id).await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| apercu.refetch()));
+    let titre = RwSignal::new(String::new());
+    let texte = RwSignal::new(String::new());
+    let formulaire = move |a: AvisFamillesApercu| {
+        if titre.get_untracked().is_empty() {
+            titre.set(a.titre.clone());
+            texte.set(a.corps.clone());
+        }
+        let envoyer = Callback::new(move |_| {
+            let corps = EnvoyerAvisFamillesBody {
+                titre: titre.get_untracked(),
+                corps: texte.get_untracked(),
+            };
+            ecriture.lancer(async move {
+                session::client()
+                    .absp_envoyer_avis_familles(id, &corps)
+                    .await?;
+                Ok("Message envoyé.".to_string())
+            });
+        });
+        let confidentiels = (a.rendez_vous_confidentiels > 0).then(|| view! {
+            <p class="texte-attenue">
+                {format!("{} rendez-vous confidentiel(s) : la personne qui les reçoit prévient elle-même.", a.rendez_vous_confidentiels)}
+            </p>
+        });
+        let deja = (a.deja_prevenues > 0).then(|| view! {
+            <p class="texte-attenue">{format!("Déjà prévenu(s) : {} compte(s).", a.deja_prevenues)}</p>
+        });
+        view! {
+            {deja}
+            {confidentiels}
+            {(a.a_prevenir > 0).then(|| view! {
+                <ChampTexte id="absp-avis-titre" libelle="Titre" valeur=titre/>
+                <ZoneTexte id="absp-avis-texte" libelle="Message aux familles" valeur=texte aide="{jour} est remplacé, pour chaque famille, par la date de son rendez-vous. Ne donnez pas le motif de l'absence."/>
+                <Bouton on_click=envoyer>{format!("Envoyer à {} compte(s)", a.a_prevenir)}</Bouton>
+            })}
+        }
+    };
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match apercu.get() {
+            Some(Ok(a)) => formulaire(a).into_any(),
+            Some(Err(ApiError::Interdit(_))) | None => ().into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| apercu.refetch())/> }.into_any(),
+        }}
+    }
 }
 
 // ───────────────────────────── Historique ─────────────────────────────

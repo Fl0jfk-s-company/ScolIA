@@ -6,11 +6,17 @@
 //! ce qu'il reçoit et laisse le serveur répondre 403 : un rôle refusé voit « accès refusé », jamais un écran vide trompeur.
 //! Charte : fond `#F5F5F7`, un seul accent bleu, tableaux denses pour la saisie, tuiles pour les tableaux de bord.
 
+pub mod dossier;
 pub mod modele;
+pub mod reglages;
+
+pub use dossier::{PageDossier, PageRegistreSst};
+pub use reglages::PageReglagesDemandes;
 
 use ent_types::demandes::{
-    DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto, EtatDemandeDto, Guichet,
-    LigneCopiesDto, LigneHseDto, MaDemande, NatureGuichet, SeanceDto, ValidationCopiesDto,
+    ChampDepot, ChampGuichet, DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto,
+    EtatDemandeDto, Guichet, LigneCopiesDto, LigneHseDto, MaDemande, NatureGuichet, SeanceDto,
+    ValidationCopiesDto,
 };
 use ent_types::vie_scolaire::EnfantFamilleDto;
 use ent_web_ui::{
@@ -25,9 +31,9 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
-    controler_hse, filtrer_natures, heures_vers_quarts, libelle_decision, libelle_etat_copies,
-    libelle_motif_hse, libelle_statut, peut_annuler, quarts_vers_texte, MOTIFS_DECISION,
-    MOTIFS_HSE,
+    controler_hse, filtrer_natures, heures_vers_quarts, libelle_champ, libelle_decision,
+    libelle_etat_copies, libelle_motif_hse, libelle_option, libelle_statut, lire_champ,
+    peut_annuler, quarts_vers_texte, MOTIFS_DECISION, MOTIFS_HSE,
 };
 
 // ───────────────────────── Faire une demande (porte unique) ─────────────────────────
@@ -51,6 +57,23 @@ pub fn PageDemandes() -> impl IntoView {
     }
 }
 
+/// Page web d'une démarche « qui se fait ailleurs ». Le serveur donne un identifiant de destination
+/// (commun au web et aux applications) ; une destination sans page web n'est pas proposée.
+fn page_web(lien: &str) -> Option<&'static str> {
+    Some(match lien {
+        "/absences-personnels/declarer" => "/web/personnel/absences/declarer",
+        "/agenda/reserver-salle" => "/web/salles",
+        "/ressources/emprunter" => "/web/materiel",
+        "/sorties/proposer" => "/web/voyages/nouveau",
+        "/documents/certificat-scolarite" => "/web/mes-documents",
+        "/assiduite/justifier" => "/web/absences",
+        "/administratif/coordonnees" => "/web/mes-coordonnees",
+        "/inscriptions/depart" => "/web/reinscription",
+        "/agenda/rendez-vous" => "/web/rendez-vous",
+        _ => return None,
+    })
+}
+
 #[component]
 fn PorteUnique(guichet: Guichet) -> impl IntoView {
     let Guichet {
@@ -59,6 +82,11 @@ fn PorteUnique(guichet: Guichet) -> impl IntoView {
         signalement_grave,
         numeros_urgence,
     } = guichet;
+    let aucune_nature = natures.is_empty();
+    let raccourcis: Vec<_> = raccourcis
+        .into_iter()
+        .filter_map(|r| page_web(&r.lien).map(|page| (r.libelle, page)))
+        .collect();
     let natures = StoredValue::new(natures);
     let requete = RwSignal::new(String::new());
     let choisie = RwSignal::new(None::<NatureGuichet>);
@@ -76,7 +104,9 @@ fn PorteUnique(guichet: Guichet) -> impl IntoView {
             {move || {
                 let trouvees: Vec<NatureGuichet> =
                     natures.with_value(|n| filtrer_natures(n, &requete.get()).into_iter().cloned().collect());
-                if trouvees.is_empty() {
+                if aucune_nature {
+                    view! { <EtatVide titre="Aucune démarche en ligne pour l'instant" message="L'établissement n'a pas encore ouvert de demande à écrire ici."/> }.into_any()
+                } else if trouvees.is_empty() {
                     view! { <EtatVide titre="Aucune démarche ne correspond" message="Essayez un autre mot, ou videz la recherche."/> }.into_any()
                 } else {
                     view! {
@@ -91,9 +121,9 @@ fn PorteUnique(guichet: Guichet) -> impl IntoView {
             <section aria-labelledby="raccourcis-titre">
                 <h2 id="raccourcis-titre">"Ces démarches se font ailleurs"</h2>
                 <ul class="ui-liste">
-                    {raccourcis.into_iter().map(|r| view! {
+                    {raccourcis.into_iter().map(|(libelle, page)| view! {
                         <li class="ui-liste__element">
-                            <a class="ui-btn ui-btn--secondaire" href=r.lien>{r.libelle}</a>
+                            <a class="ui-btn ui-btn--secondaire" href=page>{libelle}</a>
                         </li>
                     }).collect_view()}
                 </ul>
@@ -156,6 +186,14 @@ fn FormulaireDepot(
             Ok(Vec::new())
         }
     });
+    // Une valeur saisie par information demandée par la démarche.
+    let saisies: Vec<(ChampGuichet, RwSignal<String>)> = nature
+        .champs
+        .iter()
+        .map(|c| (c.clone(), RwSignal::new(String::new())))
+        .collect();
+    let champs_vue = saisies.clone();
+    let saisies = StoredValue::new(saisies);
     let code = nature.code.clone();
     let titre = nature.libelle.clone();
     let accueil = nature.message_accueil.clone();
@@ -179,6 +217,7 @@ fn FormulaireDepot(
                 }}
             })}
             <ChampTexte id="depot-objet" libelle="Objet (en une phrase)" valeur=objet requis=true/>
+            {champs_vue.into_iter().map(|(c, v)| view! { <ChampDemande champ=c valeur=v/> }).collect_view()}
             <ZoneTexte id="depot-texte" libelle="Précisions" valeur=texte/>
             <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                 if objet.get_untracked().trim().is_empty() {
@@ -189,12 +228,23 @@ fn FormulaireDepot(
                     erreur.set(Some("Choisissez l'enfant concerné.".into()));
                     return;
                 }
+                let mut valeurs = Vec::new();
+                for (c, v) in saisies.get_value() {
+                    match lire_champ(&c, &v.get_untracked()) {
+                        Ok(Some(valeur)) => valeurs.push(ChampDepot { champ: c.code.clone(), rang: 0, valeur }),
+                        Ok(None) => {}
+                        Err(m) => {
+                            erreur.set(Some(m));
+                            return;
+                        }
+                    }
+                }
                 erreur.set(None);
                 let depot = DepotDemandeDto {
                     nature_code: code.clone(),
                     objet: objet.get_untracked(),
                     texte: Some(texte.get_untracked()).filter(|t| !t.trim().is_empty()),
-                    valeurs: vec![],
+                    valeurs,
                     eleve_id: eleve.get_untracked().parse::<Uuid>().ok(),
                 };
                 ecriture.lancer(async move {
@@ -205,6 +255,32 @@ fn FormulaireDepot(
             })>"Envoyer la demande"</Bouton>
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| choisie.set(None))>"Fermer"</Bouton>
         </section>
+    }
+}
+
+#[component]
+fn ChampDemande(champ: ChampGuichet, valeur: RwSignal<String>) -> impl IntoView {
+    let id = format!("depot-champ-{}", champ.code);
+    let libelle = libelle_champ(&champ.code);
+    let requis = champ.obligatoire;
+    match champ.genre.as_str() {
+        "liste" => {
+            let mut options = vec![(String::new(), "Choisissez".to_string())];
+            options.extend(champ.options.iter().map(|o| (o.clone(), libelle_option(o))));
+            view! { <Selection id=id libelle=libelle valeur=valeur options=options requis=requis/> }.into_any()
+        }
+        "oui_non" => view! {
+            <label class="ui-case">
+                <input type="checkbox" id=id prop:checked=move || valeur.get() == "oui"
+                    on:change=move |ev| valeur.set(if event_target_checked(&ev) { "oui".into() } else { String::new() })/>
+                <span>{libelle}</span>
+            </label>
+        }
+        .into_any(),
+        "date" => view! { <ChampTexte id=id libelle=libelle valeur=valeur genre="date" requis=requis/> }.into_any(),
+        "heure" => view! { <ChampTexte id=id libelle=libelle valeur=valeur genre="time" requis=requis/> }.into_any(),
+        "entier" => view! { <ChampTexte id=id libelle=libelle valeur=valeur genre="number" inputmode="numeric" requis=requis/> }.into_any(),
+        _ => view! { <ChampTexte id=id libelle=libelle valeur=valeur requis=requis/> }.into_any(),
     }
 }
 
@@ -256,7 +332,7 @@ fn LigneMaDemande(d: MaDemande, ecriture: Ecriture) -> impl IntoView {
     view! {
         <li class="ui-liste__element">
             <div class="ui-liste__principal">
-                <span class="ui-liste__titre">{objet.unwrap_or_else(|| "Demande".to_string())}</span>
+                <a class="ui-liste__titre" href=format!("/web/demandes/{id}")>{objet.unwrap_or_else(|| "Demande".to_string())}</a>
                 <span class="ui-liste__detail">{format!("{numero} · {etat}")}</span>
             </div>
             {annulable.then(|| view! {
@@ -337,7 +413,7 @@ fn LigneFile(d: DemandeFile, ecriture: Ecriture) -> impl IntoView {
     view! {
         <tr>
             <th scope="row">{numero}</th>
-            <td>{objet.unwrap_or_default()}</td>
+            <td><a href=format!("/web/demandes/{id}")>{objet.unwrap_or_else(|| "Ouvrir".to_string())}</a></td>
             <td>{libelle_statut(&statut)}</td>
             <td>{urgence}</td>
             <td>
@@ -448,6 +524,13 @@ fn FormulaireHse(ecriture: Ecriture) -> impl IntoView {
     let au = RwSignal::new(String::new());
     let fait = RwSignal::new(false);
     let erreur = RwSignal::new(None::<String>);
+    // Classes concernées (facultatif) : celles du professeur, toutes pour le personnel.
+    let classes = LocalResource::new(|| async {
+        session::client()
+            .mes_classes(crate::noyau::temps::aujourdhui())
+            .await
+    });
+    let cochees = RwSignal::new(Vec::<Uuid>::new());
     let options: Vec<(String, String)> = MOTIFS_HSE
         .iter()
         .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
@@ -467,6 +550,24 @@ fn FormulaireHse(ecriture: Ecriture) -> impl IntoView {
             <Selection id="hse-minutes" libelle="Minutes" valeur=minutes options=min_options/>
             <ChampTexte id="hse-du" libelle="Du" valeur=du genre="date" requis=true/>
             <ChampTexte id="hse-au" libelle="Au" valeur=au genre="date" requis=true/>
+            {move || classes.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+                <fieldset class="ui-champ">
+                    <legend class="ui-champ__libelle">"Classes concernées (facultatif)"</legend>
+                    {l.into_iter().map(|c| {
+                        let id = c.id;
+                        view! {
+                            <label class="ui-case">
+                                <input type="checkbox" prop:checked=move || cochees.with(|v| v.contains(&id))
+                                    on:change=move |ev| {
+                                        let oui = event_target_checked(&ev);
+                                        cochees.update(|v| if oui { v.push(id) } else { v.retain(|x| *x != id) });
+                                    }/>
+                                <span>{c.libelle}</span>
+                            </label>
+                        }
+                    }).collect_view()}
+                </fieldset>
+            })}
             <label class="ui-case">
                 <input type="checkbox" prop:checked=move || fait.get() on:change=move |ev| fait.set(event_target_checked(&ev))/>
                 <span>"Ces heures sont déjà faites"</span>
@@ -503,6 +604,7 @@ fn FormulaireHse(ecriture: Ecriture) -> impl IntoView {
                     periode_du: d1,
                     periode_au: d2,
                     lieu: None,
+                    classes: cochees.get_untracked(),
                     seances: if q <= 48 { seances } else { vec![] },
                     pour_le_compte_de: None,
                 };
@@ -584,7 +686,7 @@ pub fn PageCopies() -> impl IntoView {
         <Title text="Copies"/>
         <EnTetePage titre="Copies (reprographie)".to_string() sous_titre="Vos demandes de copies et la file d'impression de votre site.".to_string()/>
         <RetourEcriture ecriture=ecriture/>
-        <Alerte niveau=Niveau::Info titre="Le dépôt de fichiers à imprimer arrive avec le coffre de documents : en attendant, déposez votre demande au secrétariat."/>
+        <Alerte niveau=Niveau::Info titre="Le fichier à imprimer ne se joint pas encore ici : remettez vos originaux au secrétariat."/>
         <section aria-labelledby="copies-mes-titre" class="classe-section">
             <h2 id="copies-mes-titre">"Mes copies"</h2>
             {move || match mes.get() {
@@ -673,5 +775,45 @@ fn ListeCopies(lignes: Vec<LigneCopiesDto>, ecriture: Ecriture, mode: ModeCopies
                 }
             }).collect_view()}
         </ul>
+    }
+}
+
+#[cfg(test)]
+mod tests_page_web {
+    use super::page_web;
+
+    #[test]
+    fn une_destination_sans_page_web_n_est_pas_proposee() {
+        assert_eq!(
+            page_web("/documents/certificat-scolarite"),
+            Some("/web/mes-documents")
+        );
+        assert_eq!(page_web("/restauration/regime"), None);
+    }
+
+    /// Chaque raccourci du catalogue mène à une page qui existe, ou n'est pas proposé (liste fermée ci-dessous).
+    #[test]
+    fn chaque_raccourci_du_catalogue_mene_a_une_route_declaree() {
+        const SANS_PAGE: [&str; 2] = ["/restauration/regime", "/examens/amenagement"];
+        let catalogue = include_str!("../../../../../../crates/ent-db/src/demandes_catalogue.rs");
+        let routes = include_str!("../../lib.rs");
+        let liens: Vec<&str> = catalogue
+            .split("lien: \"")
+            .skip(1)
+            .filter_map(|reste| reste.split('"').next())
+            .collect();
+        assert!(liens.len() >= 11);
+        for lien in liens {
+            let Some(page) = page_web(lien) else {
+                assert!(SANS_PAGE.contains(&lien), "raccourci sans page : {lien}");
+                continue;
+            };
+            let chemin = page.trim_start_matches("/web/");
+            assert!(
+                routes.contains(&format!("path!(\"{chemin}\")"))
+                    || routes.contains(&format!("path!(\"{page}\")")),
+                "{lien} mène à une page absente : {page}"
+            );
+        }
     }
 }

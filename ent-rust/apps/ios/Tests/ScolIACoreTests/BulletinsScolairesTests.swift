@@ -64,6 +64,26 @@ final class BulletinsScolairesTests: XCTestCase {
         XCTAssertEqual(BulletinsScolaires.note(nil), "—")
     }
 
+    func testPresentationChoisieParLEtablissement() async throws {
+        let json = """
+        {"bulletin":{"id":"b3","periode_id":"p2","version":1,"statut":"publie"},
+         "contenu":{"lignes":[{"matiere":"Français","coef":4.0,"moyenne":12.5,"professeur":"M. Roux","evolution":-0.5}],
+           "retards":2,"presentation":{"coefficients":false,"moyenne_generale":false,"absences":false,"retards":true,"rang":3,"effectif_classe":24}}}
+        """
+        let s = FauxServeur(["GET /evaluations/bulletins/b3": (200, json)])
+        let c = try await client(s).detailBulletin("b3").contenu
+        let l = try XCTUnwrap(c.lignes?.first)
+        XCTAssertEqual(BulletinsScolaires.matiere(l), "Français (M. Roux)")
+        XCTAssertEqual(BulletinsScolaires.ligne(l, c.presentation), "12,5 (−0,5)")
+        XCTAssertEqual(BulletinsScolaires.synthese(c), ["Rang : 3 sur 24", "Retards : 2"])
+    }
+
+    func testRubriquesVidesAbsentesEtRempliesLisibles() {
+        XCTAssertEqual(BulletinsScolaires.rubriques(RubriquesBulletin()), [])
+        let r = RubriquesBulletin(stages: [StageBulletin(du: "2026-11-09", au: "2026-11-13", lieu: "Atelier")], attestations: ["ASSR 2"])
+        XCTAssertEqual(BulletinsScolaires.rubriques(r), ["Stage du 09/11/2026 au 13/11/2026 : Atelier", "Attestation : ASSR 2"])
+    }
+
     func testDemandeDExplication() async throws {
         XCTAssertNil(BulletinsScolaires.composer(cible: "mention", matiere: "", message: "   "))
         XCTAssertNil(BulletinsScolaires.composer(cible: "mention", matiere: "", message: String(repeating: "x", count: 1001)))
