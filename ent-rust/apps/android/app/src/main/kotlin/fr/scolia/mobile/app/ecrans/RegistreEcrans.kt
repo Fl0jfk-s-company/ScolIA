@@ -99,6 +99,7 @@ object RegistreEcrans {
         ecranMesCoordonnees,
         ecranPlansPaiement,
         ecranRepartitionsPaiement,
+        ecranFicheRentree,
     )
 
     fun pour(module: Module): EcranDeclare? = declares.firstOrNull { it.module == module }

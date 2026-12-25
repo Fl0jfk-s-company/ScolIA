@@ -95,6 +95,7 @@ enum RegistreEcrans {
             ecranMesCoordonnees,
             ecranPlansPaiement,
             ecranRepartitionsPaiement,
+            ecranFicheRentree,
         ]
 
     static func pour(_ module: Module) -> EcranDeclare? {
