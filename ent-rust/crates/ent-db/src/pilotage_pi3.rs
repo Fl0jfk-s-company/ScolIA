@@ -94,6 +94,73 @@ fn masquer_par_soustraction(cellules: &[CelluleCalculee], d: &mut [Diffusion], k
     }
 }
 
+/// Masquage secondaire d'un jeu de cellules dont le primaire est déjà posé dans `d` : grille à deux axes, puis soustraction du total.
+/// Sert à l'écriture **et à la lecture** : un seuil relevé depuis le calcul masque de nouvelles cellules, qui doivent être protégées aussi.
+fn masquer_secondairement(cellules: &[CelluleCalculee], d: &mut [Diffusion], k: i64) {
+    if cellules.iter().any(|c| c.modalite_2.is_some()) {
+        let lignes: Vec<Option<Uuid>> = cellules.iter().map(|c| c.modalite_1).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+        let colonnes: Vec<Option<Uuid>> = cellules.iter().map(|c| c.modalite_2).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+        let mut grille = vec![vec![Diffusion::SansObjet; colonnes.len()]; lignes.len()];
+        let mut eff = vec![vec![0i64; colonnes.len()]; lignes.len()];
+        let place = |c: &CelluleCalculee| {
+            (
+                lignes.iter().position(|x| *x == c.modalite_1).expect("ligne"),
+                colonnes.iter().position(|x| *x == c.modalite_2).expect("colonne"),
+            )
+        };
+        for (c, di) in cellules.iter().zip(d.iter()) {
+            let (i, j) = place(c);
+            grille[i][j] = *di;
+            eff[i][j] = c.effectif_base;
+        }
+        let protegee = masquer(&mut grille, &eff);
+        for (c, di) in cellules.iter().zip(d.iter_mut()) {
+            let (i, j) = place(c);
+            *di = grille[i][j];
+        }
+        if !protegee {
+            // Une ligne ou colonne ne peut pas être protégée : toutes ses cases publiables sont masquées.
+            for di in d.iter_mut().filter(|x| **x == Diffusion::Publiable) {
+                *di = Diffusion::MasqueSecondaire;
+            }
+        }
+    }
+    // Le total d'établissement n'est jamais la différence d'une cellule masquée : si un niveau est masqué, assez d'autres cellules le sont
+    // pour que les cellules cachées pèsent au moins k personnes, sinon le total l'est aussi (règle 4 du §8.1, par soustraction).
+    masquer_par_soustraction(cellules, d, k);
+}
+
+/// Revérifie un jeu **complet** de cellules stockées (un indicateur, une période) avec le seuil actuel : primaire puis secondaire sur tout le
+/// jeu. Un masque stocké ne se lève jamais.
+fn diffuser_tout(lignes: Vec<LigneValeur>, regles: Regles, unite: &str) -> Vec<ValeurDiffusee> {
+    let cellules: Vec<CelluleCalculee> = lignes
+        .iter()
+        .map(|l| CelluleCalculee {
+            modalite_1: l.modalite_1_id,
+            modalite_2: l.modalite_2_id,
+            numerateur: l.numerateur,
+            denominateur: l.denominateur,
+            effectif_base: i64::from(l.effectif_base),
+            effectif_complement: l.effectif_complement.map(i64::from),
+            incomplet: diffusion_depuis(&l.diffusion) == Diffusion::Incomplet,
+            fiabilite_pct: l.fiabilite_pct,
+        })
+        .collect();
+    let mut d: Vec<Diffusion> = lignes
+        .iter()
+        .zip(&cellules)
+        .map(|(l, c)| match diffusion_depuis(&l.diffusion) {
+            Diffusion::Publiable => pilotage::diffusion_primaire(
+                Cellule { effectif_base: c.effectif_base, effectif_complement: c.effectif_complement, incomplet: c.incomplet },
+                regles,
+            ),
+            stockee => stockee,
+        })
+        .collect();
+    masquer_secondairement(&cellules, &mut d, regles.k);
+    lignes.into_iter().zip(d).map(|(l, di)| diffuser(l, di, unite)).collect()
+}
+
 fn texte_diffusion(d: Diffusion) -> &'static str {
     match d {
         Diffusion::Publiable => "publiable",
@@ -194,43 +261,12 @@ impl PgEnt {
         let minimale = Finesse::depuis(&ctx.periode_min).ok_or_else(introuvable)?;
         pilotage::periode_permise(Finesse::depuis(&nature).ok_or_else(introuvable)?, minimale, entier).map_err(erreur)?;
 
-        // Seuil primaire et complément ; secondaire si deux axes (tableau à totaux).
+        // Seuil primaire et complément, puis masquage secondaire (le même qu'à la lecture).
         let mut d: Vec<Diffusion> = cellules
             .iter()
             .map(|c| pilotage::diffusion_primaire(Cellule { effectif_base: c.effectif_base, effectif_complement: c.effectif_complement, incomplet: c.incomplet }, regles))
             .collect();
-        if cellules.iter().any(|c| c.modalite_2.is_some()) {
-            let lignes: Vec<Option<Uuid>> = cellules.iter().map(|c| c.modalite_1).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
-            let colonnes: Vec<Option<Uuid>> = cellules.iter().map(|c| c.modalite_2).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
-            let mut grille = vec![vec![Diffusion::SansObjet; colonnes.len()]; lignes.len()];
-            let mut eff = vec![vec![0i64; colonnes.len()]; lignes.len()];
-            let place = |c: &CelluleCalculee| {
-                (
-                    lignes.iter().position(|x| *x == c.modalite_1).expect("ligne"),
-                    colonnes.iter().position(|x| *x == c.modalite_2).expect("colonne"),
-                )
-            };
-            for (c, di) in cellules.iter().zip(&d) {
-                let (i, j) = place(c);
-                grille[i][j] = *di;
-                eff[i][j] = c.effectif_base;
-            }
-            let protegee = masquer(&mut grille, &eff);
-            for (c, di) in cellules.iter().zip(d.iter_mut()) {
-                let (i, j) = place(c);
-                *di = grille[i][j];
-            }
-            if !protegee {
-                // Une ligne ou colonne ne peut pas être protégée : toutes ses cases publiables sont masquées.
-                for di in d.iter_mut().filter(|x| **x == Diffusion::Publiable) {
-                    *di = Diffusion::MasqueSecondaire;
-                }
-            }
-        }
-
-        // Le total d'établissement n'est jamais la différence d'une cellule masquée : si un niveau est masqué, assez d'autres cellules le sont
-        // pour que les cellules cachées pèsent au moins k personnes, sinon le total l'est aussi (règle 4 du §8.1, par soustraction).
-        masquer_par_soustraction(cellules, &mut d, regles.k);
+        masquer_secondairement(cellules, &mut d, regles.k);
 
         // Un seul calcul à la fois par (indicateur, période) : pas d'écritures croisées ni d'interblocage.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2 || ':' || $3, 0))")
@@ -361,7 +397,7 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        Ok(lignes.into_iter().map(|l| diffuser(l, regles, &ctx.unite)).collect())
+        Ok(diffuser_tout(lignes, regles, &ctx.unite))
     }
 
     /// Fige les valeurs d'une période en un instantané (mois arrêté, période close, constat…). Les cellules masquées n'y gardent aucune
@@ -441,8 +477,7 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-            for l in lignes {
-                let v = diffuser(l, regles, "effectif");
+            for v in diffuser_tout(lignes, regles, "effectif") {
                 let pub_ = v.diffusion == Diffusion::Publiable;
                 sqlx::query(
                     "INSERT INTO pil_instantane_valeur (id, etablissement_id, instantane_id, indicateur_version_id, modalite_1_id, modalite_2_id, \
@@ -481,15 +516,8 @@ struct LigneValeur {
     calcule_le: Option<DateTime<Utc>>,
 }
 
-/// Revérifie une cellule stockée avec le seuil actuel et ne laisse sortir que ce qui est publiable.
-fn diffuser(l: LigneValeur, regles: Regles, unite: &str) -> ValeurDiffusee {
-    let stocke = diffusion_depuis(&l.diffusion);
-    let actuel = pilotage::diffusion_primaire(
-        Cellule { effectif_base: i64::from(l.effectif_base), effectif_complement: l.effectif_complement.map(i64::from), incomplet: stocke == Diffusion::Incomplet },
-        regles,
-    );
-    // Le plus prudent des deux : un masque stocké (dont le secondaire) ne se lève jamais à la lecture.
-    let diffusion = if stocke != Diffusion::Publiable { stocke } else { actuel };
+/// Ne laisse sortir que ce qui est publiable, selon l'état de diffusion déjà décidé par `diffuser_tout`.
+fn diffuser(l: LigneValeur, diffusion: Diffusion, unite: &str) -> ValeurDiffusee {
     let publiable = diffusion == Diffusion::Publiable;
     let taux = if publiable && unite == "taux" {
         l.denominateur.filter(|d| *d > 0.0).and_then(|d| pilotage::arrondir_taux(l.numerateur.round() as i64, d.round() as i64, i64::from(l.effectif_base)))

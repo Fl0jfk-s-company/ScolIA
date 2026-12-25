@@ -21,8 +21,7 @@ const ADF: &str = "administratif";
 
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
-        e.install_brain_p0();
+    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {
     })
     .await;
     Some((ent, cast))
@@ -1432,16 +1431,17 @@ async fn g3a_alerte_avant_echeance_idempotente() {
     let etab = cast.etablissement_id;
     let dir = cast.direction.user_id;
     let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
-    // Une demande dont l'échéance tombe dans exactement 10 jours : la date de réception est choisie pour
-    // cela (le test ne dépend pas du jour où il tourne, règle 33).
-    let mut recue = jour - Duration::days(20);
-    while (echeance_legale(recue) - jour).num_days() != 10 {
-        recue -= Duration::days(1);
-        assert!(
-            (jour - recue).num_days() < 70,
-            "date de réception introuvable pour J-10"
-        );
-    }
+    // Une demande dont l'échéance effective tombe dans exactement 10 jours : la date de réception est
+    // choisie pour cela (le test ne dépend pas du jour où il tourne, règle 33). L'échéance légale
+    // « un mois plus tard » sature en fin de mois : certains jours (ex. le 21 décembre : il faudrait un
+    // 31 novembre) aucune réception ne donne exactement J+10. On prend alors l'échéance légale la plus
+    // proche en deçà, puis on la prolonge (art. 12.3) jusqu'à J+10.
+    let cible = jour + Duration::days(10);
+    let recue = (1..=62)
+        .map(|k| jour - Duration::days(k))
+        .filter(|r| echeance_legale(*r) <= cible && echeance_legale(*r) > jour)
+        .max_by_key(|r| echeance_legale(*r))
+        .expect("une date de réception proche de J-10");
     let v = ent
         .droits_saisir_au_guichet(
             etab,
@@ -1466,6 +1466,13 @@ async fn g3a_alerte_avant_echeance_idempotente() {
         )
         .await
         .expect("saisie");
+    let v = if v.echeance_effective < cible {
+        ent.droits_prolonger(etab, dir, DIR, v.id, cible, "prolongation pour caler l'échéance à J+10")
+            .await
+            .expect("prolongation jusqu'à J+10")
+    } else {
+        v
+    };
     assert_eq!((v.echeance_effective - jour).num_days(), 10);
     let n1 = ent.droits_alerter_echeances(etab).await.expect("alertes");
     assert!(n1 >= 1, "au moins une personne habilitée est alertée");

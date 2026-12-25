@@ -1676,7 +1676,7 @@ impl PgEnt {
     ) -> Result<(String, Vec<ScolarisationEleve>, Vec<InscriptionEleve>, Vec<(Uuid, String)>), EntDbError> {
         let mut conn = TenantTx::begin(self.pool(), etab).await?;
         let lien: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT personne_id FROM ent_eleve_lien_actif
+            "SELECT personne_id FROM ent_eleve_lien_famille
               WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3",
         )
         .bind(etab)

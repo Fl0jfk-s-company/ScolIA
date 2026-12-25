@@ -1,0 +1,5 @@
+# « Mes congés et mon contrat » (socle 49, RH2a/RH3a, fiche RH-M1) : mes soldes de congés et mes contrats, en lecture seule.
+# Fixtures dans `contrat/mobile/paie_compteurs/`, décodées par `PaieCompteursTest` (Kotlin) et `PaieCompteursTests` (Swift).
+# Le serveur ne rend que les soldes et contrats du salarié connecté ; aucune rémunération n'est lue.
+GET /rh/compteurs/moi
+GET /rh/mes-contrats

@@ -1,7 +1,9 @@
 use domain_eleve::{assert_parts_paiement, DomainError, LienDossier};
 use sqlx::PgPool;
 use uuid::Uuid;
+use crate::payeurs_tx::{apres_payeurs_tx, avant_payeurs_tx};
 use crate::tenant_tx::TenantTx;
+use crate::EntDbError;
 
 /// Droit du lien famille relu avant un envoi de l'ancien chemin (socle 8 N0b, E2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,12 +24,13 @@ impl DroitLien {
         }
     }
 
-    /// Fragment SQL (constant, jamais construit depuis une entrée) : exclut le responsable
-    /// dont le compte a un lien sur l'élève avec ce droit retiré.
-    pub fn filtre_sql(self) -> &'static str {
-        match self {
-            Self::Notes => "AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien dl WHERE dl.etablissement_id = l.etablissement_id AND dl.eleve_id = l.eleve_id AND dl.user_id = p.user_id AND NOT dl.peut_voir_notes)",
-            Self::VieScolaire => "AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien dl WHERE dl.etablissement_id = l.etablissement_id AND dl.eleve_id = l.eleve_id AND dl.user_id = p.user_id AND NOT dl.peut_voir_vs)",
+    /// Liens à qui l'on écrit au sujet de l'enfant : la rubrique ouverte à ce responsable, ou à défaut de rubrique, aucune
+    /// interdiction en cours (D-342). Fragment SQL constant, jamais construit depuis une entrée.
+    fn vue_sql(droit: Option<Self>) -> &'static str {
+        match droit {
+            Some(Self::Notes) => "(SELECT * FROM ent_eleve_lien_rubrique WHERE rubrique = 'notes')",
+            Some(Self::VieScolaire) => "(SELECT * FROM ent_eleve_lien_rubrique WHERE rubrique = 'vie_scolaire')",
+            None => "ent_eleve_lien_famille",
         }
     }
 }
@@ -162,7 +165,10 @@ impl PgFoyerRepo {
             FROM ent_eleve_lien l
             JOIN ent_eleve e ON e.id = l.eleve_id AND e.etablissement_id = l.etablissement_id
             LEFT JOIN ent_user u ON u.id = l.user_id
-            WHERE l.etablissement_id = $1 AND l.foyer_id = $2 AND l.user_id IS NOT NULL
+            WHERE l.etablissement_id = $1 AND l.user_id IS NOT NULL
+              AND (ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = $2
+                   OR EXISTS (SELECT 1 FROM ent_fin_payeur_compte pc
+                               WHERE pc.etablissement_id = l.etablissement_id AND pc.lien_id = l.id AND pc.foyer_id = $2))
             ORDER BY e.nom, e.prenom, l.created_at
             "#,
         )
@@ -257,7 +263,7 @@ impl PgFoyerRepo {
         etablissement_id: Uuid,
         lien_id: Uuid,
         cmd: UpdateLien,
-    ) -> Result<EleveLien, DomainError> {
+    ) -> Result<EleveLien, EntDbError> {
         let current = self
             .get_lien(etablissement_id, lien_id)
             .await?
@@ -280,6 +286,7 @@ impl PgFoyerRepo {
             lien
         };
         let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let avant = avant_payeurs_tx(&mut tx, etablissement_id, current.eleve_id).await?;
 
         sqlx::query(
             r#"
@@ -306,11 +313,12 @@ impl PgFoyerRepo {
         .execute(&mut *tx)
         .await
         .map_err(map_sqlx)?;
+        apres_payeurs_tx(&mut tx, etablissement_id, current.eleve_id, &avant, false, false).await?;
         tx.commit().await.map_err(map_sqlx)?;
 
         self.get_lien(etablissement_id, lien_id)
             .await?
-            .ok_or(DomainError::NotFound)
+            .ok_or(DomainError::NotFound.into())
     }
 
     /// Mise à jour atomique de plusieurs liens d'un même élève (parts 100 % en une fois).
@@ -319,19 +327,19 @@ impl PgFoyerRepo {
         etablissement_id: Uuid,
         eleve_id: Uuid,
         cmds: Vec<(Uuid, UpdateLien)>,
-    ) -> Result<Vec<EleveLien>, DomainError> {
+    ) -> Result<Vec<EleveLien>, EntDbError> {
         if cmds.is_empty() {
-            return self.list_liens_eleve(etablissement_id, eleve_id).await;
+            return Ok(self.list_liens_eleve(etablissement_id, eleve_id).await?);
         }
         let existing = self.list_liens_eleve(etablissement_id, eleve_id).await?;
         let by_id: std::collections::HashMap<Uuid, &EleveLien> =
             existing.iter().map(|l| (l.id, l)).collect();
         for (lien_id, _) in &cmds {
             let Some(l) = by_id.get(lien_id) else {
-                return Err(DomainError::NotFound);
+                return Err(DomainError::NotFound.into());
             };
             if l.eleve_id != eleve_id {
-                return Err(DomainError::NotFound);
+                return Err(DomainError::NotFound.into());
             }
         }
         let cmd_map: std::collections::HashMap<Uuid, &UpdateLien> =
@@ -351,6 +359,7 @@ impl PgFoyerRepo {
         assert_parts_paiement(&parts)?;
 
         let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let avant = avant_payeurs_tx(&mut tx, etablissement_id, eleve_id).await?;
         for (lien_id, cmd) in &cmds {
             let current = by_id.get(lien_id).ok_or(DomainError::NotFound)?;
             let lien = cmd.lien.trim();
@@ -386,8 +395,9 @@ impl PgFoyerRepo {
             .await
             .map_err(map_sqlx)?;
         }
+        apres_payeurs_tx(&mut tx, etablissement_id, eleve_id, &avant, false, false).await?;
         tx.commit().await.map_err(map_sqlx)?;
-        self.list_liens_eleve(etablissement_id, eleve_id).await
+        Ok(self.list_liens_eleve(etablissement_id, eleve_id).await?)
     }
 
     pub async fn delete_lien(
@@ -411,7 +421,7 @@ impl PgFoyerRepo {
         let res = sqlx::query(
             r#"
             DELETE FROM ent_eleve_lien
-            WHERE etablissement_id = $1 AND id = $2
+            WHERE etablissement_id = $1 AND id = $2 AND suspendu_le IS NULL
             "#,
         )
         .bind(etablissement_id)
@@ -448,7 +458,7 @@ impl PgFoyerRepo {
         Ok(row.map(LienRow::into_lien))
     }
 
-    pub async fn link_parent(&self, cmd: CreateLien) -> Result<EleveLien, DomainError> {
+    pub async fn link_parent(&self, cmd: CreateLien) -> Result<EleveLien, EntDbError> {
         let id = Uuid::new_v4();
         let lien = cmd.lien.trim();
         let lien = if lien.is_empty() { "autre" } else { lien };
@@ -465,6 +475,7 @@ impl PgFoyerRepo {
         assert_parts_paiement(&parts)?;
 
         let mut tx = TenantTx::begin(&self.pool, cmd.etablissement_id).await.map_err(map_sqlx)?;
+        let avant = avant_payeurs_tx(&mut tx, cmd.etablissement_id, cmd.eleve_id).await?;
         sqlx::query(
             r#"
             INSERT INTO ent_eleve_lien (
@@ -498,12 +509,13 @@ impl PgFoyerRepo {
         .execute(&mut *tx)
         .await
         .map_err(map_sqlx)?;
+        apres_payeurs_tx(&mut tx, cmd.etablissement_id, cmd.eleve_id, &avant, false, false).await?;
         tx.commit().await.map_err(map_sqlx)?;
 
         // Lecture brute (le lien peut être suspendu : la mise à jour reste visible).
         self.lien_compte_brut(cmd.etablissement_id, cmd.user_id, cmd.eleve_id)
             .await?
-            .ok_or(DomainError::NotFound)
+            .ok_or(DomainError::NotFound.into())
     }
 
     /// Parts de paiement de tous les liens de l'élève : (lien, compte, payeur, part).
@@ -550,7 +562,29 @@ impl PgFoyerRepo {
         Ok(row.map(LienRow::into_lien))
     }
 
-    /// Liens ACTIFS d'un élève portant un compte (envois aux familles).
+    /// Comptes à qui l'établissement écrit au sujet de l'élève (hors messagerie) : aucune interdiction en cours, jamais
+    /// une personne « ne pas solliciter », avec le droit du lien demandé.
+    pub async fn comptes_famille_a_prevenir(
+        &self,
+        etablissement_id: Uuid,
+        eleve_id: Uuid,
+        droit: Option<DroitLien>,
+    ) -> Result<Vec<Uuid>, DomainError> {
+        let vue = DroitLien::vue_sql(droit);
+        sqlx::query_scalar(&format!(
+            "SELECT DISTINCT l.user_id FROM {vue} l
+              WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
+                                 WHERE nps.etablissement_id = l.etablissement_id AND nps.personne_id = l.personne_id
+                                   AND nps.ne_pas_solliciter)"
+        ))
+        .bind(etablissement_id)
+        .bind(eleve_id)
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .await
+        .map_err(map_sqlx)
+    }
+
     /// Liens à qui une communication à propos de l'élève peut être adressée (M0a, D1 et D6) :
     /// jamais une personne visée par une interdiction de communication ; avec
     /// `sollicitables_seulement`, jamais non plus une personne « ne pas solliciter »
@@ -562,9 +596,9 @@ impl PgFoyerRepo {
         sollicitables_seulement: bool,
     ) -> Result<Vec<EleveLien>, DomainError> {
         let vue = if sollicitables_seulement {
-            "ent_eleve_lien_sollicitable"
+            "ent_eleve_lien_messagerie_sollicitable"
         } else {
-            "ent_eleve_lien_communicant"
+            "ent_eleve_lien_messagerie"
         };
         let rows = sqlx::query_as::<_, LienRow>(&format!(
             r#"
@@ -617,9 +651,9 @@ impl PgFoyerRepo {
         Ok(row.map(|r| (LienRow::into_lien(r.lien), r.autorite_parentale)))
     }
 
-    /// **Point unique des contrôles famille** (S2-1, B7) : lien ACTIF du compte
-    /// sur l'élève (vue `ent_eleve_lien_actif` : non suspendu, dans ses dates,
-    /// personne non fusionnée). `None` = aucun accès famille.
+    /// **Point unique des contrôles famille** (S2-1, B7) : lien ACTIF du compte sur l'élève, dont la personne
+    /// n'est visée par aucune interdiction en cours (vue `ent_eleve_lien_famille`, audit du 2026-12-22 : « parent
+    /// interdit = ni acteur, ni lecteur »). `None` = aucun accès famille.
     pub async fn lien_parent_eleve(
         &self,
         etablissement_id: Uuid,
@@ -631,7 +665,7 @@ impl PgFoyerRepo {
             SELECT id, etablissement_id, eleve_id, user_id, foyer_id, lien,
                    peut_voir_notes, peut_voir_vs, peut_justifier_absence,
                    peut_autoriser_sorties, est_payeur, part_paiement
-            FROM ent_eleve_lien_actif
+            FROM ent_eleve_lien_famille
             WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3
             "#,
         )
@@ -642,6 +676,76 @@ impl PgFoyerRepo {
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(LienRow::into_lien))
+    }
+
+    /// Le compte est-il titulaire de l'**autorité parentale** sur l'élève, sans interdiction en cours ? Exigé pour tout
+    /// acte (réinscription, départ, option, examen, avis d'orientation) et pour savoir où se trouve l'enfant.
+    pub async fn est_titulaire_autorise(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        eleve_id: Uuid,
+    ) -> Result<bool, DomainError> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille
+                             WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3 AND autorite_parentale)",
+        )
+        .bind(etablissement_id)
+        .bind(user_id)
+        .bind(eleve_id)
+        .fetch_one(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .await
+        .map_err(map_sqlx)
+    }
+
+    /// La rubrique de l'espace famille est-elle ouverte au compte pour cet élève (`ent_eleve_lien_rubrique`) ? `code` : une
+    /// rubrique de `dossier_personnes::RUBRIQUES_PARENT`.
+    pub async fn rubrique_ouverte(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        eleve_id: Uuid,
+        code: &'static str,
+    ) -> Result<bool, DomainError> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique
+                             WHERE rubrique = $4 AND etablissement_id = $1 AND user_id = $2 AND eleve_id = $3)",
+        )
+        .bind(etablissement_id)
+        .bind(user_id)
+        .bind(eleve_id)
+        .bind(code)
+        .fetch_one(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .await
+        .map_err(map_sqlx)
+    }
+
+    /// Rubriques ouvertes au compte, enfant par enfant (`ent_eleve_lien_rubrique`).
+    pub async fn rubriques_ouvertes(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<std::collections::HashMap<Uuid, Vec<String>>, DomainError> {
+        let lignes: Vec<(Uuid, Vec<String>)> = sqlx::query_as(
+            "SELECT eleve_id, array_agg(DISTINCT rubrique ORDER BY rubrique) FROM ent_eleve_lien_rubrique
+              WHERE etablissement_id = $1 AND user_id = $2 GROUP BY eleve_id",
+        )
+        .bind(etablissement_id)
+        .bind(user_id)
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(lignes.into_iter().collect())
+    }
+
+    /// Le compte peut-il lire les **notes** de l'élève ? Rubrique « notes », interdictions comprises.
+    pub async fn parent_lit_notes(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        eleve_id: Uuid,
+    ) -> Result<bool, DomainError> {
+        self.rubrique_ouverte(etablissement_id, user_id, eleve_id, "notes").await
     }
 
     /// Un document déposé par `createur` est-il lisible du responsable `lecteur` ? (D-014,
@@ -682,6 +786,38 @@ impl PgFoyerRepo {
         Ok(ok)
     }
 
+    /// Foyer débiteur d'un lien : le compte propre de la personne qui paie seule, sinon son foyer.
+    pub async fn foyer_debiteur(&self, etablissement_id: Uuid, lien_id: Uuid, foyer_id: Uuid) -> Result<Uuid, DomainError> {
+        sqlx::query_scalar("SELECT ent_lien_debiteur($1, $2, $3)")
+            .bind(etablissement_id)
+            .bind(lien_id)
+            .bind(foyer_id)
+            .fetch_one(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+            .await
+            .map_err(map_sqlx)
+    }
+
+    /// Comptes de facturation (foyers débiteurs) du compte connecté : ceux qu'il règle (`ent_fin_payeur_compte`), et avec `avec_partage` celui du payeur de
+    /// son foyer qui lui est ouvert en lecture (`ent_eleve_lien_finances`).
+    pub async fn foyers_finances(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        avec_partage: bool,
+    ) -> Result<Vec<Uuid>, DomainError> {
+        sqlx::query_scalar(
+            "SELECT foyer_id FROM ent_fin_payeur_compte WHERE etablissement_id = $1 AND user_id = $2
+             UNION
+             SELECT foyer_id FROM ent_eleve_lien_finances WHERE etablissement_id = $1 AND user_id = $2 AND $3",
+        )
+        .bind(etablissement_id)
+        .bind(user_id)
+        .bind(avec_partage)
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .await
+        .map_err(map_sqlx)
+    }
+
     /// E-mails des **payeurs actifs** d'un foyer (facture, quittance : D-014).
     pub async fn emails_payeurs_foyer(
         &self,
@@ -693,7 +829,8 @@ impl PgFoyerRepo {
             SELECT DISTINCT u.email
             FROM ent_eleve_lien_communicant l
             JOIN ent_user u ON u.id = l.user_id
-            WHERE l.etablissement_id = $1 AND l.foyer_id = $2 AND l.est_payeur
+            JOIN ent_fin_payeur_compte pc ON pc.etablissement_id = l.etablissement_id AND pc.lien_id = l.id AND pc.foyer_id = $2
+            WHERE l.etablissement_id = $1
               AND u.email IS NOT NULL AND trim(u.email) <> ''
             ORDER BY u.email
             "#,
@@ -731,11 +868,11 @@ impl PgFoyerRepo {
         eleve_id: Uuid,
         droit: Option<DroitLien>,
     ) -> Result<Vec<String>, DomainError> {
-        let filtre = droit.map_or("", DroitLien::filtre_sql);
+        let vue = DroitLien::vue_sql(droit);
         let sql = format!(
             r#"
             SELECT DISTINCT lower(btrim(COALESCE(NULLIF(btrim(p.email), ''), NULLIF(btrim(u.email), '')))) AS adresse
-            FROM ent_eleve_lien_communicant l
+            FROM {vue} l
             JOIN ent_personne p ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id
             LEFT JOIN ent_user u ON u.id = p.user_id
             LEFT JOIN ent_personne_preference pr ON pr.personne_id = p.id
@@ -745,7 +882,6 @@ impl PgFoyerRepo {
                                WHERE nps.etablissement_id = p.etablissement_id
                                  AND nps.personne_id = p.id AND nps.ne_pas_solliciter)
               AND COALESCE(NULLIF(btrim(p.email), ''), NULLIF(btrim(u.email), '')) IS NOT NULL
-              {filtre}
             ORDER BY adresse
             "#
         );
@@ -778,11 +914,11 @@ impl PgFoyerRepo {
         eleve_id: Uuid,
         droit: Option<DroitLien>,
     ) -> Result<Vec<String>, DomainError> {
-        let filtre = droit.map_or("", DroitLien::filtre_sql);
+        let vue = DroitLien::vue_sql(droit);
         let sql = format!(
             r#"
             SELECT DISTINCT COALESCE(NULLIF(btrim(p.telephone), ''), NULLIF(btrim(u.telephone), '')) AS numero
-            FROM ent_eleve_lien_communicant l
+            FROM {vue} l
             JOIN ent_personne p ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id
             LEFT JOIN ent_user u ON u.id = p.user_id
             LEFT JOIN ent_personne_preference pr ON pr.personne_id = p.id
@@ -792,7 +928,6 @@ impl PgFoyerRepo {
                                WHERE nps.etablissement_id = p.etablissement_id
                                  AND nps.personne_id = p.id AND nps.ne_pas_solliciter)
               AND COALESCE(NULLIF(btrim(p.telephone), ''), NULLIF(btrim(u.telephone), '')) IS NOT NULL
-              {filtre}
             ORDER BY numero
             "#
         );
@@ -877,24 +1012,49 @@ impl PgFoyerRepo {
         etablissement_id: Uuid,
         user_id: Uuid,
     ) -> Result<Vec<Uuid>, DomainError> {
-        let liens = self.liens_for_parent(etablissement_id, user_id).await?;
-        Ok(liens.into_iter().map(|l| l.eleve_id).collect())
+        self.eleves_de("ent_eleve_lien_famille", etablissement_id, user_id).await
     }
 
-    /// Liens ACTIFS d'un responsable (parent) dans l'établissement (point unique).
-    pub async fn liens_for_parent(
+    /// `eleves_lies` selon une autre règle de lien. `vue` : nom constant, jamais construit depuis une entrée.
+    pub async fn eleves_de(
+        &self,
+        vue: &'static str,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Vec<Uuid>, DomainError> {
+        sqlx::query_scalar(&format!(
+            "SELECT DISTINCT eleve_id FROM {vue} WHERE etablissement_id = $1 AND user_id = $2 ORDER BY eleve_id"
+        ))
+        .bind(etablissement_id)
+        .bind(user_id)
+        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .await
+        .map_err(map_sqlx)
+    }
+
+    /// Enfants proposés à un responsable dans son espace. Un titulaire visé par une interdiction n'y trouve son enfant que
+    /// si la direction lui a rouvert au moins une rubrique ; il lit alors, sans pouvoir justifier ni autoriser.
+    pub async fn liens_espace_famille(
         &self,
         etablissement_id: Uuid,
         user_id: Uuid,
     ) -> Result<Vec<EleveLien>, DomainError> {
         let rows = sqlx::query_as::<_, LienRow>(
             r#"
-            SELECT id, etablissement_id, eleve_id, user_id, foyer_id, lien,
-                   peut_voir_notes, peut_voir_vs, peut_justifier_absence,
-                   peut_autoriser_sorties, est_payeur, part_paiement
-            FROM ent_eleve_lien_actif
-            WHERE etablissement_id = $1 AND user_id = $2
-            ORDER BY eleve_id
+            WITH ouvertes AS (
+                SELECT id, bool_or(rubrique = 'notes') AS notes,
+                       bool_or(rubrique = 'vie_scolaire') AS vs
+                  FROM ent_eleve_lien_rubrique WHERE etablissement_id = $1 AND user_id = $2 GROUP BY id)
+            SELECT l.id, l.etablissement_id, l.eleve_id, l.user_id, l.foyer_id, l.lien,
+                   COALESCE(o.notes, false) AS peut_voir_notes, COALESCE(o.vs, false) AS peut_voir_vs,
+                   l.peut_justifier_absence AND f.id IS NOT NULL AS peut_justifier_absence,
+                   l.peut_autoriser_sorties AND f.id IS NOT NULL AS peut_autoriser_sorties,
+                   l.est_payeur, l.part_paiement
+              FROM ent_eleve_lien l
+              LEFT JOIN ouvertes o ON o.id = l.id
+              LEFT JOIN ent_eleve_lien_famille f ON f.etablissement_id = l.etablissement_id AND f.id = l.id
+             WHERE l.etablissement_id = $1 AND l.user_id = $2 AND (o.id IS NOT NULL OR f.id IS NOT NULL)
+             ORDER BY l.eleve_id
             "#,
         )
         .bind(etablissement_id)

@@ -172,12 +172,15 @@ async fn statut_derive_base_et_logique_pure_concordent() {
 /// scolarisations (statut dérivé = statut attendu).
 #[tokio::test]
 async fn statut_de_tous_les_eleves_du_labo_est_celui_attendu() {
-    let Some((ent, _cast)) = labo().await else { return };
+    // Borné à l'établissement de ce test : la base est commune, et un test voisin fausse exprès un
+    // statut en cache pour vérifier son recalcul.
+    let Some((ent, cast)) = labo().await else { return };
     let (nb, ecarts): (i64, i64) = sqlx::query_as(
         "SELECT count(*), count(*) FILTER (WHERE statut IS DISTINCT FROM
             ent_eleve_statut_a(etablissement_id, id, ent_jour_etablissement(etablissement_id)))
-         FROM ent_eleve",
+         FROM ent_eleve WHERE etablissement_id = $1",
     )
+    .bind(cast.etablissement_id)
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
@@ -185,9 +188,10 @@ async fn statut_de_tous_les_eleves_du_labo_est_celui_attendu() {
     assert_eq!(ecarts, 0, "statut en cache ≠ statut dérivé pour {ecarts} élève(s) sur {nb}");
     // Et le statut texte hérité reste cohérent avec le statut dérivé (hors « à venir »).
     let (incoherents,): (i64,) = sqlx::query_as(
-        "SELECT count(*) FROM ent_eleve WHERE (statut = 'scolarise' AND status <> 'actif')
-                                            OR (statut = 'sorti' AND status <> 'sorti')",
+        "SELECT count(*) FROM ent_eleve WHERE etablissement_id = $1
+            AND ((statut = 'scolarise' AND status <> 'actif') OR (statut = 'sorti' AND status <> 'sorti'))",
     )
+    .bind(cast.etablissement_id)
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();

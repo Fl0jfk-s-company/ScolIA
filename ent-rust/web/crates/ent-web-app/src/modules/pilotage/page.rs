@@ -237,7 +237,7 @@ fn Valeurs(
                                     let masque = l.actuelle == "—";
                                     view! { <tr>
                                         <th scope="row">{l.libelle}</th>
-                                        <td class={if masque { "pil-nombre pil-masque" } else { "pil-nombre" }}>{l.actuelle}{masque.then(|| view! { <span class="ui-sr">"Valeur masquée (secret statistique)"</span> })}</td>
+                                        <td class={if masque { "pil-nombre pil-masque" } else { "pil-nombre" }}>{l.actuelle}{l.raison.map(|r| view! { <span class="ui-sr">{r}</span> })}</td>
                                         <td class="pil-nombre">{l.precedente}</td>
                                         <td class="pil-nombre">{l.variation.unwrap_or_else(|| "—".into())}</td>
                                     </tr> }

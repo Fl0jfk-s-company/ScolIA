@@ -30,6 +30,8 @@ pub struct Notification {
 pub struct Notifications {
     liste: RwSignal<Vec<Notification>>,
     prochain: RwSignal<u64>,
+    /// Vrai pendant le survol ou le focus clavier : la disparition automatique est suspendue (RGAA 13.1).
+    pause: RwSignal<bool>,
     // Utilisée seulement dans le navigateur (minuterie de disparition).
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     duree_ms: u64,
@@ -44,6 +46,7 @@ impl Notifications {
         Self {
             liste: RwSignal::new(Vec::new()),
             prochain: RwSignal::new(1),
+            pause: RwSignal::new(false),
             duree_ms,
         }
     }
@@ -64,6 +67,26 @@ impl Notifications {
         self.liste.get()
     }
 
+    /// Programme la fermeture ; tant que la zone est survolée ou a le focus, on repousse.
+    #[cfg(target_arch = "wasm32")]
+    fn armer(self, id: u64) {
+        set_timeout(
+            move || {
+                if self.pause.get_untracked() {
+                    self.armer(id);
+                } else {
+                    self.fermer(id);
+                }
+            },
+            std::time::Duration::from_millis(self.duree_ms),
+        );
+    }
+
+    /// Suspend ou reprend la disparition automatique.
+    pub fn suspendre(&self, en_pause: bool) {
+        self.pause.set(en_pause);
+    }
+
     fn ajouter(&self, ton: Ton, texte: String) -> u64 {
         let id = self.prochain.get_untracked();
         self.prochain.set(id + 1);
@@ -71,11 +94,7 @@ impl Notifications {
             .update(|l| l.push(Notification { id, ton, texte }));
         #[cfg(target_arch = "wasm32")]
         if self.duree_ms > 0 {
-            let moi = *self;
-            set_timeout(
-                move || moi.fermer(id),
-                std::time::Duration::from_millis(self.duree_ms),
-            );
+            (*self).armer(id);
         }
         id
     }
@@ -101,7 +120,16 @@ pub fn ZoneNotifications() -> impl IntoView {
     view! {
         // `role="status"` n'est pas permis sur une liste (axe : aria-allowed-role, et ses éléments ne sont plus
         // des `listitem`) : la zone annoncée est un `div`, la liste est à l'intérieur.
-        <div class="ui-notifications" role="status" aria-live="polite" aria-label="Notifications">
+        <div
+            class="ui-notifications"
+            role="status"
+            aria-live="polite"
+            aria-label="Notifications"
+            on:mouseenter=move |_| n.suspendre(true)
+            on:mouseleave=move |_| n.suspendre(false)
+            on:focusin=move |_| n.suspendre(true)
+            on:focusout=move |_| n.suspendre(false)
+        >
             <ol class="ui-notifications__liste">
             <For
                 each=move || n.liste()

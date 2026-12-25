@@ -44,6 +44,44 @@ pub struct MonBulletinDto {
     pub lignes: Vec<MaLigneBulletinDto>,
 }
 
+/// Un bulletin d'un salarié vu par la direction, **sans aucun montant** : de quoi choisir le mois, rien de plus (RHP-193).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BulletinReferenceDto {
+    pub id: Uuid,
+    /// `AAAAMM-matricule`.
+    pub numero: String,
+    pub annee: i32,
+    pub mois: i32,
+}
+
+/// Corps de `POST /paie/bulletins/{id}/consultation` : le motif est obligatoire (10 à 500 caractères).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ConsulterBulletinBody {
+    pub motif: String,
+}
+
+/// Le bulletin tel que la **direction** le consulte (R-RH58) : ni taux ni montant du prélèvement à la source, ni ligne d'impôt, ni
+/// net avant impôt ni net à payer (leur différence redonnerait l'impôt). Seuls le salarié et la gestionnaire de paie les voient.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BulletinConsulteDto {
+    pub resume: BulletinReferenceDto,
+    pub brut_centimes: i64,
+    pub total_cotisations_sal_centimes: i64,
+    pub net_social_centimes: i64,
+    pub lignes: Vec<MaLigneBulletinDto>,
+}
+
+/// Une consultation de **mon** bulletin par la direction, vue par le salarié (transparence, R-RH35).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ConsultationDirectionDto {
+    pub bulletin_id: Uuid,
+    pub numero: String,
+    pub consulte_le: chrono::DateTime<chrono::Utc>,
+    /// Prénom et nom du compte qui a consulté (ou « Compte de direction » sans fiche).
+    pub consulte_par: String,
+    pub motif: String,
+}
+
 /// Résultat du dépôt des bulletins d'un calcul validé dans le coffre « Mes documents » des salariés (RH16b).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DepotBulletinsDto {

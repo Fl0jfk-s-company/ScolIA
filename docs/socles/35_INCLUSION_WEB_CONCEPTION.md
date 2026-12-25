@@ -88,6 +88,12 @@ Conception : proposé. W0 à W2 : à implémenter et tester (natif + CI), non va
 - Contrôles purs alignés sur le serveur (`modeles_modele.rs`) : langue 2 à 3 lettres ASCII minuscules sans trim, texte trimmé de 1 à 8000 points de code ; parité de la liste des documents et de la borne vérifiée par `in8d_parite_documents_et_borne_avec_ent_types` (ent-db).
 - Non vérifié ici : rendu navigateur, clavier, lecteur d'écran, 375 px ; test contre le vrai backend (`ent-web-server/tests/`) non écrit dans cette PR.
 
+## Livraison W1b-1 (2026-12-05) : réglages de l'inclusion
+- Écran `/web/inclusion/parametres` (lien depuis l'accueil pour la gestion) : mode du document (direction seule ; le référent le voit, le serveur refuse son changement), rappel (1 à 365 jours), délai de convocation (0 à 90), organisation des AESH (type + nom facultatif d'une ligne de 120 caractères au plus). Lecture chargée une fois (tracée) ; bouton « Relire les réglages » après un conflit (409 : réglages modifiés ailleurs) ; confirmation avant de changer le mode ; `version` 0 = défauts, dit à l'écran.
+- Contrôles purs alignés sur le serveur (`parametres_modele.rs`, 6 tests natifs).
+- Reste de W1b : **référents** (désignation et retrait : direction seule via `in1_direction`, sélecteur d'agent à brancher sur l'annuaire du personnel, un référent ne se désigne pas lui-même).
+- Non vérifié ici : rendu navigateur, clavier, lecteur d'écran ; pas de test contre le vrai backend.
+
 ## Livraison W2a (2026-12-10) : mes élèves à aménagement et mes accompagnés
 - Écrans web, sans route serveur ajoutée : `/web/inclusion/mes-eleves` (`GET /inclusion/mes-eleves-amenages`, non lus d'abord, filtre local par nom ou classe et « non lus seulement », « Prendre connaissance » / « Relire » avec confirmation avant `POST /inclusion/mesures/lecture`, liste relue une fois après l'accusé) et `/web/inclusion/mes-accompagnes` (`GET /inclusion/mes-accompagnes` : type, plages de la semaine, mesures du catalogue ; notes chargées **à la demande** puis ajout d'une note de 600 caractères au plus, rechargement après une erreur réseau avant tout nouvel essai).
 - Accueil `/web/inclusion` : les deux liens apparaissent selon `lecture_mesures` et `accompagnant` (la sonde reste l'unique source). Aucun rafraîchissement automatique : chaque lecture est tracée par le serveur.

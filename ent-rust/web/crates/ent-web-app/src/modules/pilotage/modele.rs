@@ -93,6 +93,8 @@ pub struct LigneComparaison {
     pub precedente: String,
     /// Écart chiffré, seulement quand les deux côtés sont publiés et sont des nombres.
     pub variation: Option<String>,
+    /// Pourquoi la valeur actuelle n'est pas affichée (lecteur d'écran), `None` si elle l'est.
+    pub raison: Option<&'static str>,
 }
 
 /// Une ligne par cellule de la période actuelle, rapprochée de l'équivalente de l'an dernier par modalité.
@@ -127,6 +129,7 @@ pub fn lignes_comparaison(c: &ComparaisonDto, unite: &str) -> Vec<LigneComparais
                     (Some(_), Some(p)) => phrase_valeur(p, unite),
                 },
                 variation,
+                raison: (a.diffusion != "publiable").then(|| libelle_diffusion(&a.diffusion)),
             }
         })
         .collect()
@@ -271,6 +274,11 @@ mod tests {
         assert_eq!(l[0].variation.as_deref(), Some("+10"));
         assert_eq!(l[1].variation.as_deref(), Some("stable"));
         assert_eq!(l[2].actuelle, "—");
+        assert_eq!(
+            l[2].raison,
+            Some("Masqué : effectif trop faible pour être diffusé")
+        );
+        assert_eq!(l[0].raison, None);
         assert_eq!(
             l[2].variation, None,
             "aucun écart pour une cellule masquée : il révélerait le chiffre"

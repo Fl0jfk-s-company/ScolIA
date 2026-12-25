@@ -119,3 +119,14 @@ liens `NOT autorite_parentale AND peut_voir_notes` change le DTO du rapport : à
 
 Voir la PR brouillon vers `ENT` (contre-revue à faire avant versement, migration 701 à inscrire dans
 `migrations_versees.txt` au versement).
+
+## 7. Écrans web (fil 40, 2026-12-06)
+
+Écran Leptos `/web/evaluations/bulletins-tiers` sur les routes `/eva/v14/*` existantes (aucune route ni migration),
+module `ent-web-app/src/modules/evaluations_cohabitation/` : dépôt des bulletins PDF (plusieurs fichiers, arrêt sur
+session perdue, droit refusé ou limite de débit, bilan des refus), liste du dépôt avec aperçu PDF, rapprochement à la
+main par recherche d'élève, écart, retrait d'un bulletin distribué (motif), contrôle avant distribution (rien n'est
+écrit) puis distribution aux familles (activée seulement après un contrôle non vide), bandeau « où consulter les notes »
+(lecture pour tous, réglage pour la direction). Modèle d'écran testé en natif (13 tests).
+**Niveau : implémenté ; non parcouru dans un navigateur ni testé contre le backend en local : CI de la PR.**
+Reste : export de l'assiduité pour le logiciel tiers (route prête, pas d'écran), écran famille (bandeau et bulletins).

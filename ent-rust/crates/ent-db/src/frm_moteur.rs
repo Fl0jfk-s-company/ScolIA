@@ -17,7 +17,7 @@ pub const UNITES: [&str; 5] = [
     "personne",
     "eleve_lui_meme",
 ];
-pub const CONFIDENTIALITES: [&str; 2] = ["nominatif", "confidentiel"];
+pub const CONFIDENTIALITES: [&str; 3] = ["nominatif", "confidentiel", "anonyme"];
 pub const RELANCES: [&str; 3] = ["j7_j3_j1", "j3_j1", "aucune"];
 pub const OPERATEURS: [&str; 2] = ["egal", "different"];
 pub const MODES_CRITERE: [&str; 2] = ["inclure", "exclure"];

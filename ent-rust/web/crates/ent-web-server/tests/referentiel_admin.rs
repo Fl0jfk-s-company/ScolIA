@@ -436,17 +436,22 @@ async fn droits_du_moteur_navigation_et_refus() {
             navigation::ABSENCES,
             navigation::PROCEDURE_FAMILLE,
             navigation::MES_DOCUMENTS,
+            navigation::EXAMENS_MES_CONVOCATIONS,
             navigation::RENDEZ_VOUS,
             navigation::FORMULAIRES,
             navigation::FORMULAIRES_A_REPONDRE,
             navigation::INFORMATIONS,
             navigation::SANTE_ENFANT,
+            navigation::ACTIVITES_ENFANT,
             navigation::VOYAGES,
             navigation::INTERNAT_FAMILLE,
+            navigation::CDI_FAMILLE,
             navigation::MESSAGES,
             navigation::REINSCRIPTION,
             navigation::MES_FACTURES,
-            navigation::REPARTITION_PAYEURS
+            navigation::REPARTITION_PAYEURS,
+            navigation::MES_INFORMATIONS,
+            navigation::MES_COORDONNEES
         ]
     );
 

@@ -748,6 +748,10 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(|| refus("la rémunération se fixe sur un contrat signé"))?;
+        // R-RH41 : jamais par l'intéressé.
+        if crate::paie_rh3b::est_soi_meme(&mut tx, etab, salarie, actor).await? {
+            return Err(EntDbError::Forbidden);
+        }
         if fin.is_some_and(|f| s.du > f) {
             return Err(refus(
                 "la rémunération ne peut pas commencer après la fin du contrat",

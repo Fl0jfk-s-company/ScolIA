@@ -1298,8 +1298,8 @@ impl PgEnt {
     ) -> Result<Option<&'static str>, EntDbError> {
         match Role::parse(role) {
             Some(Role::Parent) => {
-                let Some(lien) = self.lien_parent_eleve(etab, acteur, eleve_id).await? else { return Ok(None) };
-                let ok = if pour_lire { lien.peut_voir_vs || lien.peut_justifier_absence } else { lien.peut_justifier_absence };
+                let justifie = self.lien_parent_eleve(etab, acteur, eleve_id).await?.is_some_and(|l| l.peut_justifier_absence);
+                let ok = justifie || (pour_lire && self.foyers.rubrique_ouverte(etab, acteur, eleve_id, "vie_scolaire").await?);
                 Ok(ok.then_some("famille"))
             }
             Some(Role::Eleve) => {
@@ -1329,8 +1329,8 @@ impl PgEnt {
             return Err(introuvable());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let rows: Vec<(Uuid, NaiveDate, NaiveDate, bool, String, Option<String>)> = sqlx::query_as(
-            "SELECT id, jour_debut, jour_fin, prevenue, etat, libelle_famille_code FROM ent_asd_absence
+        let rows: Vec<(Uuid, NaiveDate, NaiveDate, bool, String, String, Option<String>)> = sqlx::query_as(
+            "SELECT id, jour_debut, jour_fin, prevenue, etat, qualification, libelle_famille_code FROM ent_asd_absence
               WHERE etablissement_id = $1 AND eleve_id = $2 AND etat <> 'retire'
               ORDER BY jour_debut DESC, id LIMIT 200",
         )
@@ -1341,14 +1341,19 @@ impl PgEnt {
         .map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(|(id, jour_debut, jour_fin, prevenue, etat, code)| EpisodeVueFamille {
-                id,
-                jour_debut,
-                jour_fin,
-                prevenue,
-                a_justifier: matches!(etat.as_str(), "ouvert" | "a_qualifier"),
-                libelle: libelle_famille_texte(code.as_deref().unwrap_or("")).to_string(),
-                libelle_code: code,
+            .map(|(id, jour_debut, jour_fin, prevenue, etat, qualification, code)| {
+                // Un épisode qualifié sans libellé enregistré (données reprises) prend celui de sa décision : dire à la famille
+                // « à régulariser » alors que rien n'est attendu d'elle serait faux.
+                let code = code.or_else(|| (etat == "qualifie").then(|| libelle_defaut(&qualification).to_string()));
+                EpisodeVueFamille {
+                    id,
+                    jour_debut,
+                    jour_fin,
+                    prevenue,
+                    a_justifier: matches!(etat.as_str(), "ouvert" | "a_qualifier"),
+                    libelle: libelle_famille_texte(code.as_deref().unwrap_or("")).to_string(),
+                    libelle_code: code,
+                }
             })
             .collect())
     }

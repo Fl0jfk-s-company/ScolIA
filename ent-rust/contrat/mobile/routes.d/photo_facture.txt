@@ -1,0 +1,2 @@
+# Photo de facture (socle 48, CG20 ; fiche CG-M1, tranche « dépôt ») : déposer la photo d'une pièce. Lecture et validation restent sur le web.
+POST /comptabilite/pieces

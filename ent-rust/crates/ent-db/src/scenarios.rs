@@ -34,9 +34,8 @@ async fn labo() -> Option<(PgEnt, LaboCast)> {
     if assert_local_postgres_url(&url).is_err() {
         panic!("ENT_DATABASE_URL must be local");
     }
-    let mut ent = PgEnt::connect(&url).await.expect("connect");
+    let ent = PgEnt::connect(&url).await.expect("connect");
     ent.migrate().await.expect("migrate");
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.expect("seed cast");
     Some((ent, cast))
 }
@@ -691,8 +690,9 @@ async fn appel_cloture_remonte_dans_ent_absence() {
         .await
         .expect("tom présent"));
 
-    let brain = ent.brain().expect("brain");
-    assert!(brain.journal.types().contains(&"appel.closed".to_string()));
+    let clos: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_metier_event WHERE etablissement_id = $1 AND type = 'appel.closed'")
+        .bind(cast.etablissement_id).fetch_one(ent.pool_verif()).await.expect("outbox");
+    assert!(clos >= 1);
 }
 
 /// Continuité N-1/N/N+1 + montée rapide sans passage juridique.
@@ -2801,11 +2801,13 @@ async fn facture_et_bourse_notifient_les_responsables() {
             .any(|m| m.kind == "quittance" && m.source_id == Some(quittance.id)),
         "l'encaissement doit notifier la quittance à la famille"
     );
+    // Socle 26, BA0 (BD-03) : plus aucun courriel ni push aux responsables sur une décision de bourse (fuite à l'autre
+    // parent, au tiers lié, sur un écran verrouillé) ; l'information passera par `aide.decision` (lot BA2).
     assert!(
-        mails
+        !mails
             .iter()
-            .any(|m| m.kind == "bourse_acceptee" && m.source_id == Some(bourse.id)),
-        "la décision de bourse doit être notifiée aux responsables"
+            .any(|m| m.kind.starts_with("bourse_") && m.source_id == Some(bourse.id)),
+        "la décision de bourse ne doit plus être notifiée aux responsables (BD-03)"
     );
 }
 

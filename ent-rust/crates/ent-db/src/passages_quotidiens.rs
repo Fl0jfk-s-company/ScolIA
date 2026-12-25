@@ -88,6 +88,8 @@ pub struct BilanPassagesQuotidiens {
     pub acomptes_alertes: usize,
     /// Fichiers d'export de l'argent des voyages détruits (30 jours).
     pub exports_purges: usize,
+    /// Publications du journal de voyage détruites à la fin du séjour + 15 jours (VOY-179 ; audit 2026-12-19, G1).
+    pub journaux_voyage_purges: usize,
     /// Objets de photo orphelins balayés.
     pub photos_orphelines: usize,
     /// Objets d'export orphelins balayés.
@@ -107,6 +109,10 @@ pub struct BilanPassagesQuotidiens {
     pub pai_a_renouveler: usize,
     /// Calculs d'indicateurs de pilotage écrits (socle 47, lot PI4 : calcul de nuit et file « à recalculer »).
     pub pilotage_calculs: usize,
+    /// Envois (e-mail, push) de relance de prêts du CDI en retard (socle 45, R-CDI4 : à l'emprunteur lui-même).
+    pub cdi_relances: usize,
+    /// Relances de justificatifs de régie d'avances en retard (socle 48, CG4b ; CGA-187).
+    pub regie_relances: usize,
     /// Étapes en échec (journalisées ; l'étape suivante et l'établissement suivant sont traités).
     pub erreurs: usize,
 }
@@ -115,6 +121,7 @@ impl BilanPassagesQuotidiens {
     fn ajouter(&mut self, autre: &Self) {
         self.acomptes_alertes += autre.acomptes_alertes;
         self.exports_purges += autre.exports_purges;
+        self.journaux_voyage_purges += autre.journaux_voyage_purges;
         self.photos_orphelines += autre.photos_orphelines;
         self.exports_orphelins += autre.exports_orphelins;
         self.periodes_arretees += autre.periodes_arretees;
@@ -124,6 +131,8 @@ impl BilanPassagesQuotidiens {
         self.pai_soins_suspendus += autre.pai_soins_suspendus;
         self.pai_a_renouveler += autre.pai_a_renouveler;
         self.pilotage_calculs += autre.pilotage_calculs;
+        self.cdi_relances += autre.cdi_relances;
+        self.regie_relances += autre.regie_relances;
         self.erreurs += autre.erreurs;
     }
 }
@@ -236,6 +245,14 @@ impl PgEnt {
                 tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : purge des exports en échec");
             }
         }
+        // Audit 2026-12-19 (G1) : photos d'enfants du journal de voyage, détruites à la fin du séjour + 15 jours (§21.3).
+        match self.voyages_journal_purger(etab).await {
+            Ok(n) => b.journaux_voyage_purges += n,
+            Err(e) => {
+                b.erreurs += 1;
+                tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : purge du journal de voyage en échec");
+            }
+        }
         // Arrêt automatique des notes à la date d'arrêt (réglage `arret_auto`), au jour de l'établissement.
         match self.eva_v1_arret_auto_au(etab, jour).await {
             Ok(n) => b.periodes_arretees += n,
@@ -334,10 +351,26 @@ impl PgEnt {
                         tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : file de recalcul de pilotage en échec");
                     }
                 }
+                // Socle 45 (CDI) : relance des prêts en retard, à l'emprunteur lui-même (ENT, e-mail, push).
+                match self.cdi_relances_retard_au(etab, j).await {
+                    Ok(n) => b.cdi_relances += n,
+                    Err(e) => {
+                        b.erreurs += 1;
+                        tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : relances de prêts du CDI en échec");
+                    }
+                }
             }
             Err(e) => {
                 b.erreurs += 1;
                 tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : jour de l'établissement illisible");
+            }
+        }
+        // Socle 48, CG4b (CGA-187) : relance des régisseurs dont un justificatif manque après le délai (24 h entre deux relances).
+        match self.cg_relancer_retards_regie_systeme(etab, Utc::now()).await {
+            Ok(r) => b.regie_relances += r.nb_relancees as usize,
+            Err(e) => {
+                b.erreurs += 1;
+                tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : relances de la régie d'avances en échec");
             }
         }
         for (famille, compteur) in [(&PHOTOS, &mut b.photos_orphelines), (&EXPORTS_ARGENT, &mut b.exports_orphelins)] {
