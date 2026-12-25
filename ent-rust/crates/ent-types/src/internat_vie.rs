@@ -604,3 +604,36 @@ mod tests_libelles_famille {
         assert_eq!(libelle_fait_groupe_famille(""), None);
     }
 }
+
+/// Ce que l'écran de préparation d'une sortie de groupe peut proposer au compte.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PreparationSortieDto {
+    pub peut_preparer: bool,
+    pub peut_regler: bool,
+    pub professeurs_peuvent_creer: bool,
+    pub internes: Vec<InterneInvitableDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InterneInvitableDto {
+    pub eleve_id: Uuid,
+    pub nom_affiche: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReglageSortiesProfesseursDto {
+    pub professeurs_peuvent_creer: bool,
+}
+
+/// `cible` : `familles` (sans réponse) ou `direction` (décision attendue).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RelanceSortieDto {
+    pub cible: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ResultatRelanceDto {
+    pub destinataires: u32,
+    pub deja_relances: u32,
+    pub eleves_sans_destinataire: u32,
+}

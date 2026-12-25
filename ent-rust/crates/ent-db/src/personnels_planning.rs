@@ -398,6 +398,11 @@ impl LigneEchange {
             poste_rendu_id: self.poste_rendu_id,
             jour_rendu: self.jour_rendu,
             etat: self.etat.clone(),
+            demandeur_nom: String::new(),
+            receveur_nom: String::new(),
+            poste_cede: String::new(),
+            poste_rendu: None,
+            ma_place: None,
         }
     }
 }
@@ -579,12 +584,36 @@ impl PgEnt {
         Ok(RegleDto { id, agent_id: b.agent_id, poste_id: b.poste_id, jours, du: b.du, au: b.au })
     }
 
+    /// Les affectations en cours ou à venir, pour pouvoir y mettre fin.
+    pub async fn regles_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<RegleSuivieDto>, EntDbError> {
+        self.exiger_personnels(etab, actor, role, Action::PlanningGerer).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        type L = (Uuid, Uuid, Uuid, String, NaiveDate, Option<NaiveDate>);
+        let l: Vec<L> = sqlx::query_as(
+            "SELECT r.id, r.agent_id, r.poste_id, p.libelle, r.du, r.au
+               FROM ent_planning_regle r
+               JOIN ent_poste_service p ON p.etablissement_id = r.etablissement_id AND p.id = r.poste_id
+              WHERE r.etablissement_id = $1 AND r.annule_le IS NULL
+                AND (r.au IS NULL OR r.au >= ent_jour_etablissement($1))
+                AND (p.ferme_le IS NULL OR p.ferme_le > ent_jour_etablissement($1))
+              ORDER BY lower(p.libelle), r.du, r.id LIMIT 2000",
+        )
+        .bind(etab).fetch_all(&mut *tx).await.map_err(db)?;
+        let agents: Vec<Uuid> = l.iter().map(|r| r.1).collect();
+        let noms = noms_tx(&mut tx, etab, &agents).await?;
+        Ok(l.into_iter()
+            .map(|(id, agent_id, poste_id, poste_libelle, du, au)| RegleSuivieDto {
+                id, agent_id, agent_nom: noms.get(&agent_id).cloned().unwrap_or_default(), poste_id, poste_libelle, du, au,
+            })
+            .collect())
+    }
+
     /// Met fin à un cycle : `au` (dernier jour tenu) ; sans date, la règle est annulée en entier.
     pub async fn annuler_regle_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, au: Option<NaiveDate>) -> Result<(), EntDbError> {
         self.exiger_personnels(etab, actor, role, Action::PlanningGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r: Option<(Uuid,)> = sqlx::query_as(
-            "UPDATE ent_planning_regle SET au = CASE WHEN $3::date IS NULL THEN au ELSE greatest($3, du) END,
+            "UPDATE ent_planning_regle SET au = CASE WHEN $3::date IS NULL THEN au ELSE least(au, greatest($3, du)) END,
                     annule_le = CASE WHEN $3::date IS NULL OR $3 < du THEN now() END
               WHERE etablissement_id = $1 AND id = $2 AND annule_le IS NULL RETURNING agent_id",
         )
@@ -866,7 +895,33 @@ impl PgEnt {
               ORDER BY demande_le DESC, id LIMIT 200"
         ))
         .bind(etab).bind(etat).bind(gere).bind(propre).fetch_all(&mut *tx).await.map_err(db)?;
-        Ok(l.iter().map(LigneEchange::dto).collect())
+        let agents: Vec<Uuid> = l.iter().flat_map(|e| [e.demandeur_agent_id, e.receveur_agent_id]).collect();
+        let noms = noms_tx(&mut tx, etab, &agents).await?;
+        let postes: HashMap<Uuid, String> = sqlx::query_as("SELECT id, libelle FROM ent_poste_service WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?
+            .into_iter()
+            .collect();
+        let nom = |id: &Uuid| noms.get(id).cloned().unwrap_or_default();
+        let poste = |id: &Uuid| postes.get(id).cloned().unwrap_or_default();
+        Ok(l.iter()
+            .map(|e| EchangeDto {
+                demandeur_nom: nom(&e.demandeur_agent_id),
+                receveur_nom: nom(&e.receveur_agent_id),
+                poste_cede: poste(&e.poste_cede_id),
+                poste_rendu: e.poste_rendu_id.map(|p| poste(&p)),
+                ma_place: if propre == Some(e.receveur_agent_id) {
+                    Some("receveur".to_string())
+                } else if propre == Some(e.demandeur_agent_id) {
+                    Some("demandeur".to_string())
+                } else {
+                    None
+                },
+                ..e.dto()
+            })
+            .collect())
     }
 
     /// Le receveur accepte ou refuse (`accepter` = false : refus).
@@ -926,6 +981,10 @@ impl PgEnt {
         let e = echange_tx(&mut tx, etab, id).await?;
         if e.etat != "accepte" {
             return Err(conflit("Seul un échange accepté par le receveur se décide."));
+        }
+        let propre = agent_du_compte_tx(&mut tx, etab, actor, auj).await?.map(|a| a.agent_id);
+        if valider && (propre == Some(e.demandeur_agent_id) || propre == Some(e.receveur_agent_id)) {
+            return Err(conflit("Vous participez à cet échange : une autre personne doit le valider."));
         }
         if valider {
             let ctx = verifier_echange_tx(&mut tx, etab, &e, auj).await?;

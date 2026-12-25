@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::mes_bulletins::TableLignes;
 use super::modele::{euros, motif_valide, phrase_mois};
+use crate::modules::paie_variables::modele::libelle_salarie;
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -90,7 +91,7 @@ fn Contenu() -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| salaries.refetch())/> }.into_any(),
                 Some(Ok(l)) => {
                     let mut options = vec![(String::new(), "Choisir un salarié…".to_string())];
-                    options.extend(l.iter().map(|s| (s.id.to_string(), format!("Matricule {}", s.matricule))));
+                    options.extend(l.iter().map(|s| (s.id.to_string(), libelle_salarie(s))));
                     view! { <Selection id="bd-s" libelle="Salarié concerné" valeur=salarie options=options requis=true/> }.into_any()
                 }
             }}

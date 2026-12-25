@@ -248,6 +248,29 @@ async fn lire_ecarts(
         .collect())
 }
 
+/// R-RH58 : un écart qui peut dire l'impôt. Ne restent lisibles que le brut, le net social et les lignes d'une rubrique connue de
+/// ScolIA autre que le prélèvement à la source (un code inconnu d'un autre éditeur peut désigner l'impôt).
+fn ecart_dit_l_impot(champ: &str) -> bool {
+    if champ.is_empty() || champ == "brut" || champ == "net_social" {
+        return false;
+    }
+    let rubrique = champ.split('.').next().unwrap_or(champ);
+    let connue = ent_paie::catalogue::libelle(rubrique).is_some()
+        || rubrique.starts_with(ent_paie::catalogue::PRIME_PREFIXE);
+    !connue || rubrique == ent_paie::catalogue::PAS
+}
+
+/// L'écart reste dans la liste (il s'explique et conditionne la clôture), sans ses montants ni son explication.
+fn masquer_impot(mut e: EcartDto) -> EcartDto {
+    if ecart_dit_l_impot(&e.champ) {
+        e.valeur_scolia = None;
+        e.valeur_officielle = None;
+        e.ecart_centimes = None;
+        e.explication = None;
+    }
+    e
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn poser_ecart(
     conn: &mut PgConnection,
@@ -557,10 +580,14 @@ impl PgEnt {
         comparaison: Uuid,
     ) -> Result<ComparaisonDetailDto, EntDbError> {
         self.paie_exiger_montants(etab, actor, role).await?;
+        let voit_impot = self.paie_voit_impot(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let c = lire_comparaison(&mut tx, etab, comparaison).await?;
-        let ecarts = lire_ecarts(&mut tx, etab, comparaison).await?;
+        let mut ecarts = lire_ecarts(&mut tx, etab, comparaison).await?;
         tx.commit().await.map_err(db)?;
+        if !voit_impot {
+            ecarts = ecarts.into_iter().map(masquer_impot).collect();
+        }
         Ok(ComparaisonDetailDto {
             comparaison: c,
             ecarts,
@@ -582,6 +609,7 @@ impl PgEnt {
         if !texte_ok(&s.explication, 10, 500) {
             return Err(refus("explication de 10 à 500 caractères"));
         }
+        let voit_impot = self.paie_voit_impot(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Option<(Uuid, String)> = sqlx::query_as(
             "SELECT e.comparaison_id, c.etat FROM ent_paie_ecart e JOIN ent_paie_comparaison c \
@@ -630,7 +658,7 @@ impl PgEnt {
             .find(|e| e.id == ecart)
             .ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
-        Ok(e)
+        Ok(if voit_impot { e } else { masquer_impot(e) })
     }
 
     /// Clôt une comparaison (`paie.valider`) : refusée tant qu'un écart est ouvert (R-RH65) ; rejouée, elle rend la même.
@@ -745,6 +773,10 @@ impl PgEnt {
                     .map_err(db)?;
                     let id =
                         id.ok_or_else(|| refus("matricule inconnu dans la reprise des cumuls"))?;
+                    // Personne ne reprend ses propres cumuls : tout l'envoi est refusé, rien n'est écrit.
+                    if crate::paie_rh3b::est_soi_meme(&mut tx, etab, id, actor).await? {
+                        return Err(EntDbError::Forbidden);
+                    }
                     let valide: i64 = sqlx::query_scalar(
                         "SELECT count(*) FROM ent_paie_bulletin b JOIN ent_paie_calcul k ON k.etablissement_id = b.etablissement_id \
                           AND k.id = b.calcul_id WHERE b.etablissement_id = $1 AND b.salarie_id = $2 AND k.annee = $3 AND k.etat = 'valide'",
@@ -796,5 +828,28 @@ impl PgEnt {
             annee: s.annee,
             reprises,
         })
+    }
+}
+
+#[cfg(test)]
+mod confidentialite {
+    use super::ecart_dit_l_impot;
+
+    /// R-RH58 : seuls le brut, le net social et les lignes connues hors prélèvement à la source gardent leurs montants.
+    #[test]
+    fn les_ecarts_qui_disent_l_impot() {
+        for champ in [
+            "pas",
+            "net_a_payer",
+            "net_imposable",
+            "prelevement_source",
+            "prelevement_source.base",
+            "code_inconnu_editeur.sal",
+        ] {
+            assert!(ecart_dit_l_impot(champ), "{champ}");
+        }
+        for champ in ["", "brut", "net_social", "vieillesse_plafonnee.sal"] {
+            assert!(!ecart_dit_l_impot(champ), "{champ}");
+        }
     }
 }

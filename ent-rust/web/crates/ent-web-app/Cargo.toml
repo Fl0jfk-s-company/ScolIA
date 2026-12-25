@@ -37,7 +37,7 @@ base64 = "0.22"
 sha2 = "0.10"
 wasm-bindgen = { workspace = true, optional = true }
 console_error_panic_hook = { workspace = true, optional = true }
-web-sys = { workspace = true, features = ["Window", "Storage", "BroadcastChannel", "MessageEvent", "HtmlDialogElement", "KeyboardEvent", "Event", "EventTarget", "HtmlElement", "HtmlInputElement", "Navigator", "CredentialsContainer", "CredentialRequestOptions", "CredentialCreationOptions", "File", "FileList", "Blob", "BlobPropertyBag", "Url", "HtmlAnchorElement", "Document", "Element", "Node", "History", "ClipboardEvent", "DataTransfer", "HtmlTextAreaElement", "Crypto"] }
+web-sys = { workspace = true, features = ["Window", "Storage", "BroadcastChannel", "MessageEvent", "HtmlDialogElement", "KeyboardEvent", "Event", "EventTarget", "HtmlElement", "HtmlInputElement", "Navigator", "CredentialsContainer", "CredentialRequestOptions", "CredentialCreationOptions", "File", "FileList", "Blob", "BlobPropertyBag", "Url", "HtmlAnchorElement", "Document", "Element", "Node", "History", "ClipboardEvent", "Clipboard", "DataTransfer", "HtmlTextAreaElement", "Crypto"] }
 
 # Navigateur uniquement : passkey (WebAuthn) via les API du navigateur.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

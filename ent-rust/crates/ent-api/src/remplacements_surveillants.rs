@@ -16,6 +16,7 @@ type Res = Result<Json<Vec<DemandeRemplacementDto>>, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/personnels/remplacements-surveillants", get(lister).post(creer))
+        .route("/personnels/remplacements-surveillants/reglage", get(conservation).put(regler_conservation))
         .route("/personnels/remplacements-surveillants/{id}/reponses", post(repondre))
         .route("/personnels/remplacements-surveillants/{id}/choix", post(choisir))
         .route("/personnels/remplacements-surveillants/{id}/annulation", post(annuler))
@@ -69,4 +70,16 @@ async fn annuler(State(s): State<AppState>, session: EntSession, Path(id): Path<
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+async fn conservation(State(s): State<AppState>, se: EntSession) -> Result<Json<ConservationRsvDto>, (StatusCode, String)> {
+    s.ent.conservation_remplacements_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn regler_conservation(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<ConservationRsvDto>,
+) -> Result<Json<ConservationRsvDto>, (StatusCode, String)> {
+    s.ent.regler_conservation_remplacements_for_actor(se.etablissement_id, se.user_id, &se.role, b).await.map(Json).map_err(map_db)
 }

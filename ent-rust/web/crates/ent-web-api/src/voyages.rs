@@ -312,6 +312,22 @@ impl ApiClient {
         .await
     }
 
+    /// `POST …/lignes-devis` : inscrit au brouillon le montant d'un devis du dossier (poste déduit du prestataire).
+    pub async fn voyage_budget_ligne_depuis_devis(
+        &self,
+        id: Uuid,
+        numero: i32,
+        rev: i32,
+        devis_id: Uuid,
+    ) -> Result<BudgetDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/budget/versions/{numero}/lignes-devis"),
+            Some(serde_json::json!({ "rev": rev, "devis_id": devis_id })),
+        )
+        .await
+    }
+
     /// `PUT …/lignes/{lid}` : modifie une ligne du brouillon.
     pub async fn voyage_budget_ligne_modifier(
         &self,

@@ -135,6 +135,9 @@ pub struct MonCompteDto {
 pub struct ComptesFiltre {
     pub a_verifier: Option<bool>,
     pub type_debiteur: Option<String>,
+    /// Liste « Choisir le foyer » d'un formulaire : tous les comptes, sans la coupe de la liste à lire.
+    #[serde(default)]
+    pub pour_choix: bool,
 }
 
 /// Création d'un compte d'organisme payeur (FAC-256) : employeur, comité d'entreprise, aide sociale à

@@ -267,6 +267,24 @@ async fn d2_professeur_hors_perimetre_refuse_sur_les_routes_edt_eleve() {
         .edt_changements(&dir, cast.eleve_tom_id, du, au)
         .await
         .is_ok());
+
+    // Un élève sans classe (étudiant de prépa) a un emploi du temps vide, pas « introuvable ».
+    sqlx::query("UPDATE ent_eleve SET classe = NULL WHERE id = $1")
+        .bind(cast.eleve_tom_id)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    let vide = ent
+        .list_edt_eleve_jour_for_actor(
+            e,
+            "direction",
+            cast.direction.user_id,
+            cast.eleve_tom_id,
+            jour,
+        )
+        .await
+        .unwrap();
+    assert!(vide.is_empty(), "{vide:?}");
 }
 
 // ───────────────────────── D3 : aucun motif interne pour un professeur ─────────────────────────
@@ -336,7 +354,10 @@ async fn d3_motifs_internes_reserves_a_la_direction() {
         .await
         .unwrap();
     assert!(l.iter().all(|a| a.id != absence), "{l:?}");
-    assert!(l.iter().all(|a| a.motif.is_empty() || a.motif == "Absence"), "{l:?}");
+    assert!(
+        l.iter().all(|a| a.motif.is_empty() || a.motif == "Absence"),
+        "{l:?}"
+    );
     let l = ent
         .list_absences_rh_for_actor(e, cast.direction.user_id, "direction", jour, jour)
         .await

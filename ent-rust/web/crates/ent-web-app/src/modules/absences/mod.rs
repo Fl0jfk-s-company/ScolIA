@@ -256,9 +256,37 @@ fn VueEleve(moi: Moi) -> impl IntoView {
     };
     let retards: LocalResource<Result<Vec<Retard>, ApiError>> =
         LocalResource::new(move || async move { session::client().retards_eleve(eleve_id).await });
+    // Élève majeur : il donne lui-même le motif et peut prévenir (le serveur revérifie).
+    let majeur = moi.eleve_majeur;
+    let notifications = use_notifications();
+    let annonce = RwSignal::new(String::new());
+    let decl_ouvert = RwSignal::new(false);
+    let declaree = Callback::new(move |_| {
+        let t = "Absence déclarée : la vie scolaire est prévenue.";
+        notifications.succes(t);
+        annonce.set(t.to_string());
+    });
     view! {
-        <SectionEpisodes eleve_id=eleve_id peut_agir=false/>
-        <p class="vs-note">"Vos responsables légaux donnent le motif des absences ; vous les consultez ici."</p>
+        <Annonce message=Signal::derive(move || annonce.get())/>
+        {majeur
+            .then(|| view! {
+                <div class="abs-declarer">
+                    <Bouton on_click=Callback::new(move |_| decl_ouvert.set(true))>
+                        "Déclarer une absence"
+                    </Bouton>
+                </div>
+                <DialogueDeclaration
+                    ouvert=decl_ouvert
+                    origine=Origine::Famille
+                    eleve=Signal::derive(move || Some((eleve_id, "vous-même".to_string())))
+                    on_fait=declaree
+                />
+            })}
+        <SectionEpisodes eleve_id=eleve_id peut_agir=majeur/>
+        {(!majeur)
+            .then(|| view! {
+                <p class="vs-note">"Vos responsables légaux donnent le motif des absences ; vous les consultez ici."</p>
+            })}
         <section class="abs-section" aria-labelledby="ret-titre">
             <h2 id="ret-titre" class="vs-section-titre">"Mes retards"</h2>
             <SectionRetards retards=retards/>

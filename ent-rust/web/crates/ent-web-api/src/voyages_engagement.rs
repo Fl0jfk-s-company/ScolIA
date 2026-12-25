@@ -31,17 +31,19 @@ impl ApiClient {
         .await
     }
 
-    /// `POST /voyages/{id}/engagement/{participant}/signer` : `accepte` ou `refuse`.
+    /// `POST /voyages/{id}/engagement/{participant}/signer` : `accepte` ou `refuse`, avec le prix affiché
+    /// (le serveur refuse un accord donné sur un prix qui a changé).
     pub async fn voyage_engagement_signer(
         &self,
         id: Uuid,
         participant: Uuid,
         decision: &str,
+        prix_centimes: Option<i64>,
     ) -> Result<EtatEngagementDto, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/voyages/{id}/engagement/{participant}/signer"),
-            Some(json!({ "decision": decision })),
+            Some(json!({ "decision": decision, "prix_centimes": prix_centimes })),
         )
         .await
     }

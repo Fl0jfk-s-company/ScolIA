@@ -122,7 +122,7 @@ async fn regle_et_acquisition_idempotente() {
         .is_empty());
     // Deux salariés : un contrat depuis le 1er septembre, un depuis le 16 octobre (prorata 16/31).
     let (s1, _) = sous_contrat_cast(&ent, &cast, &c, cast.prof.user_id, jour(9, 1)).await;
-    let (s2, _) = sous_contrat_cast(&ent, &cast, &c, cast.compta.user_id, jour(10, 16)).await;
+    let (s2, _) = sous_contrat_cast(&ent, &cast, &c, cast.cpe.user_id, jour(10, 16)).await;
     interdit(
         ent.rh_acquerir_mois_a(c.etab, c.valid, COMPTA, jour(9, 1), t(7, 11))
             .await,
@@ -264,8 +264,8 @@ async fn conges_decomptes_une_fois() {
         &c,
         cast.prof.user_id,
         "validee",
-        "2026-12-14T00:00:00Z",
-        "2026-12-17T00:00:00Z",
+        "2026-12-14T00:00:00+01:00",
+        "2026-12-17T00:00:00+01:00",
     )
     .await;
     interdit(
@@ -281,14 +281,29 @@ async fn conges_decomptes_une_fois() {
         ent.rh_decompter_conge_a(c.etab, c.gest, SEC, s.id, "cp", a, t(7, 12))
             .await,
     );
+    // Vendredi 18 à Paris (soit du 17 à 23 h au 18 à 23 h UTC) : un seul jour, pas le jeudi.
+    let nuit = absence(
+        &ent,
+        &c,
+        cast.prof.user_id,
+        "validee",
+        "2026-12-17T23:00:00Z",
+        "2026-12-18T23:00:00Z",
+    )
+    .await;
+    let r = ent
+        .rh_decompter_conge_a(c.etab, c.gest, SEC, s.id, "cp", nuit, t(7, 12))
+        .await
+        .unwrap();
+    assert_eq!(r.solde_milli, 1_000);
     // Absence non validée : refusée ; absence d'un autre : introuvable.
     let b = absence(
         &ent,
         &c,
         cast.prof.user_id,
         "declaree",
-        "2026-12-21T00:00:00Z",
-        "2026-12-22T00:00:00Z",
+        "2026-12-21T00:00:00+01:00",
+        "2026-12-22T00:00:00+01:00",
     )
     .await;
     en_conflit(
@@ -316,7 +331,7 @@ async fn conges_decomptes_une_fois() {
         .rh_recrediter_conge_a(c.etab, c.gest, SEC, s.id, "cp", a, t(7, 13))
         .await
         .unwrap();
-    assert_eq!(r.solde_milli, 5_000);
+    assert_eq!(r.solde_milli, 4_000);
     en_conflit(
         ent.rh_recrediter_conge_a(c.etab, c.gest, SEC, s.id, "cp", a, t(7, 14))
             .await,
@@ -524,7 +539,7 @@ async fn regularisation_fin_de_periode() {
         &MouvementCompteurBody {
             origine: "acquisition".into(),
             date: jour(9, 15),
-            quantite_milli: 1_600_000,
+            quantite_milli: 130_000,
             motif: None,
         },
         t(7, 10),
@@ -554,8 +569,10 @@ async fn regularisation_fin_de_periode() {
         .rh_proposer_regularisation_a(c.etab, c.gest, SEC, regime.id, t(7, 12))
         .await
         .unwrap();
-    assert_eq!(p.heures_faites_milli, 1_600_000);
-    assert_eq!(p.ecart_milli, 7_000);
+    assert_eq!(p.heures_faites_milli, 130_000);
+    // 1 607 h × 30 / 365.
+    assert_eq!(p.heures_annuelles_milli, 132_082);
+    assert_eq!(p.ecart_milli, 2_082);
     assert_eq!(p.etat, "proposee");
     en_conflit(
         ent.rh_proposer_regularisation_a(c.etab, c.gest, SEC, regime.id, t(7, 13))

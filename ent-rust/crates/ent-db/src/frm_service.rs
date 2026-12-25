@@ -45,13 +45,15 @@ pub(crate) fn forcer_seuil_test(seuil: Option<usize>) {
     SEUIL_TEST.with(|c| c.set(seuil));
 }
 
-/// Seuil d'audience au-delà duquel la publication attend la validation d'un autre responsable.
-pub(crate) fn seuil_validation() -> usize {
+/// Seuil d'audience au-delà duquel la publication attend la validation d'un autre responsable
+/// (paramètre `formulaires.seuil_validation`).
+pub(crate) async fn seuil_validation(conn: &mut PgConnection, etab: Uuid) -> Result<usize, EntDbError> {
     #[cfg(test)]
     if let Some(s) = SEUIL_TEST.with(|c| c.get()) {
-        return s;
+        return Ok(s);
     }
-    SEUIL_VALIDATION
+    let n = crate::structure_etab::structure::entier(conn, etab, "formulaires.seuil_validation").await?;
+    Ok(usize::try_from(n).unwrap_or(SEUIL_VALIDATION))
 }
 
 pub(crate) fn introuvable() -> EntDbError {
@@ -1360,11 +1362,12 @@ impl PgEnt {
             Some("audience"),
         )
         .await?;
+        let seuil = seuil_validation(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
         Ok(ApercuAudience {
             total: restants.len(),
             exclus,
-            validation_requise: restants.len() > seuil_validation(),
+            validation_requise: restants.len() > seuil,
         })
     }
 
@@ -1385,7 +1388,7 @@ impl PgEnt {
         Ok(ApercuAudience {
             total: restants.len(),
             exclus,
-            validation_requise: restants.len() > seuil_validation(),
+            validation_requise: restants.len() > seuil_validation(&mut tx, etab).await?,
         })
     }
 
@@ -1700,7 +1703,7 @@ impl PgEnt {
         } else {
             (None, f.audience_nb.unwrap_or(0).max(0) as usize)
         };
-        if nb > seuil_validation() && valideur.is_none() {
+        if nb > seuil_validation(tx, etab).await? && valideur.is_none() {
             if premiere {
                 sqlx::query(
                     "UPDATE ent_frm_formulaire SET statut = 'soumis', soumis_le = now(), audience_nb = $3 WHERE etablissement_id = $1 AND id = $2",

@@ -82,6 +82,7 @@ fn individu(corps: &str, nom: &str, num: &str) -> Individu {
             date: d(2026, 11, 30),
             net_fiscal_centimes: 160_000,
             net_verse_centimes: 155_000,
+            pas: None,
             remunerations: vec![Remuneration {
                 debut: d(2026, 11, 1),
                 fin: d(2026, 11, 30),
@@ -120,6 +121,7 @@ fn declaration() -> Declaration {
             nic: nic.clone(),
             raison_sociale: "OGEC ECOLE D'EXEMPLE".into(),
             adresse: adresse(),
+            contact_civilite: "01".into(),
             contact_nom: "GESTIONNAIRE DE PAIE".into(),
             contact_courriel: "paie@exemple.invalid".into(),
         },
@@ -127,6 +129,8 @@ fn declaration() -> Declaration {
         ordre: 0,
         annee: 2026,
         mois: 11,
+        date_constitution: d(2026, 12, 3),
+        champ_declaration: "01".into(),
         etablissement: Etablissement {
             siren,
             nic_siege: nic.clone(),
@@ -136,16 +140,17 @@ fn declaration() -> Declaration {
         },
         organismes: vec![Organisme {
             identifiant: "URSSAF".into(),
+            entite_affectation: None,
             bic: None,
             iban: None,
             versement_centimes: 28_000,
             bordereaux: vec![Bordereau {
-                identifiant: "URSSAF-2026-11".into(),
                 debut: d(2026, 11, 1),
                 fin: d(2026, 11, 30),
                 montant_centimes: 28_000,
                 cotisations: vec![CotisationAgregee {
                     code: "100".into(),
+                    qualifiant_assiette: "920".into(),
                     assiette_centimes: 400_000,
                     montant_centimes: 28_000,
                     taux_centiemes: Some(700),
@@ -171,7 +176,7 @@ fn declaration_saine_sans_anomalie() {
     assert!(f.texte.starts_with("S10.G00.00.001,'SCOLIA'\n"));
     assert!(f.texte.contains("S10.G00.00.006,'P26V01'\n"));
     assert!(f.texte.contains("S20.G00.05.005,'01112026'\n"));
-    assert!(f.texte.contains("S20.G00.05.008,'30112026'\n"));
+    assert!(f.texte.contains("S20.G00.05.008,'01'\n"));
     assert_eq!(f.texte.lines().count(), f.nombre_rubriques);
     assert_eq!(f.empreinte.len(), 64);
 }
@@ -488,9 +493,9 @@ fn arret() -> Evenement {
 fn signalement_arret_sain() {
     let f = generer_signalement(&signalement(arret()), d(2026, 11, 14));
     assert!(f.anomalies.is_empty(), "{:?}", f.anomalies);
-    assert!(f.texte.contains("S20.G00.05.001,'02'"));
+    assert!(f.texte.contains("S20.G00.05.001,'04'"));
     assert!(f.texte.contains("S21.G00.60.001,'01'"));
-    assert!(f.texte.contains("S21.G00.60.011,'10112026'"));
+    assert!(f.texte.contains("S21.G00.60.004,'02'"));
     assert!(!f.texte.contains("S21.G00.50"));
     assert!(f.deposable(&[]));
 }
@@ -498,8 +503,8 @@ fn signalement_arret_sain() {
 #[test]
 fn signalement_en_retard_non_bloquant() {
     let s = signalement(arret());
-    assert_eq!(delai_signalement(s.connaissance), d(2026, 11, 15));
-    let f = generer_signalement(&s, d(2026, 11, 16));
+    assert_eq!(delai_signalement(s.connaissance), d(2026, 11, 18));
+    let f = generer_signalement(&s, d(2026, 11, 19));
     assert_eq!(f.bloquantes(), 0);
     assert!(f
         .anomalies
@@ -518,13 +523,17 @@ fn signalement_en_retard_non_bloquant() {
 fn signalement_reprise_et_fin() {
     let r = Evenement::Reprise {
         motif: "01".into(),
+        motif_reprise: "01".into(),
         dernier_jour_travaille: d(2026, 11, 9),
         date_reprise: d(2026, 11, 17),
         subrogation: true,
     };
     let f = generer_signalement(&signalement(r), d(2026, 11, 12));
     assert!(f.anomalies.is_empty(), "{:?}", f.anomalies);
-    assert!(f.texte.contains("S20.G00.05.001,'04'") && f.texte.contains("S21.G00.60.010,'01'"));
+    assert!(f.texte.contains("S20.G00.05.001,'05'"));
+    assert!(f
+        .texte
+        .contains("S21.G00.60.004,'01'\nS21.G00.60.010,'17112026'\nS21.G00.60.011,'01'\n"));
     let fin = Evenement::FinContrat {
         date_fin: d(2026, 11, 30),
         motif_rupture: "059".into(),
@@ -532,7 +541,8 @@ fn signalement_reprise_et_fin() {
     };
     let f = generer_signalement(&signalement(fin), d(2026, 11, 12));
     assert!(f.anomalies.is_empty(), "{:?}", f.anomalies);
-    assert!(f.texte.contains("S20.G00.05.001,'05'") && f.texte.contains("S21.G00.62.002,'059'"));
+    assert!(f.texte.contains("S20.G00.05.001,'07'") && f.texte.contains("S21.G00.62.002,'059'"));
+    assert!(f.texte.contains("S21.G00.62.006,'30112026'"));
 }
 
 #[test]
@@ -549,6 +559,7 @@ fn signalement_dates_incoherentes() {
         .any(|a| a.code == "ARRET_DATES"));
     let r = Evenement::Reprise {
         motif: "01".into(),
+        motif_reprise: "01".into(),
         dernier_jour_travaille: d(2026, 11, 9),
         date_reprise: d(2026, 11, 8),
         subrogation: false,
@@ -755,12 +766,12 @@ fn signalement_contrat_inconnu_et_rubrique_obligatoire() {
     let t: String = f
         .texte
         .lines()
-        .filter(|l| !l.starts_with("S21.G00.60.010"))
+        .filter(|l| !l.starts_with("S21.G00.60.004"))
         .map(|l| format!("{l}\n"))
         .collect();
     assert!(controler_texte(&t, Norme::P26V01)
         .iter()
-        .any(|a| a.code == "RUBRIQUE_OBLIGATOIRE_ABSENTE" && a.rubrique == "S21.G00.60.010"));
+        .any(|a| a.code == "RUBRIQUE_OBLIGATOIRE_ABSENTE" && a.rubrique == "S21.G00.60.004"));
 }
 
 #[test]
@@ -778,4 +789,66 @@ fn motif_avec_saut_de_ligne_neutralise() {
 #[test]
 fn nir_avec_signe_refuse() {
     assert!(!nir_valide("2900476001001+5"));
+}
+
+#[test]
+fn nir_declare_sans_la_cle() {
+    let f = generer(&declaration());
+    assert!(f.texte.contains("S21.G00.30.001,'2900476001001'\n"));
+    let mut x = declaration();
+    x.individus[0].nir = nir("185072A001001");
+    let f = generer(&x);
+    assert!(f.texte.contains("S21.G00.30.001,'185072A001001'\n"));
+    assert!(f.anomalies.is_empty(), "{:?}", f.anomalies);
+}
+
+#[test]
+fn ordre_des_rubriques_organisme() {
+    let mut x = declaration();
+    x.organismes[0].bic = Some("BICFICTIF".into());
+    x.organismes[0].iban = Some("IBANFICTIF".into());
+    let f = generer(&x);
+    assert!(f.anomalies.is_empty(), "{:?}", f.anomalies);
+    assert!(f.texte.contains(
+        "S21.G00.20.001,'URSSAF'\nS21.G00.20.003,'BICFICTIF'\nS21.G00.20.004,'IBANFICTIF'\n\
+         S21.G00.20.005,'280.00'\nS21.G00.22.001,'URSSAF'\nS21.G00.22.003,'01112026'\n\
+         S21.G00.22.004,'30112026'\nS21.G00.22.005,'280.00'\nS21.G00.23.001,'100'\n\
+         S21.G00.23.002,'920'\nS21.G00.23.003,'7.00'\nS21.G00.23.004,'4000.00'\n\
+         S21.G00.23.005,'280.00'\n"
+    ));
+}
+
+#[test]
+fn iso_8859_1() {
+    let mut x = declaration();
+    x.individus[0].nom = "LESŒUR D’ÉTÉ".into();
+    let f = generer(&x);
+    assert!(f.anomalies.is_empty(), "{:?}", f.anomalies);
+    assert!(f.texte.contains("S21.G00.30.002,'LESOEUR D''ÉTÉ'"));
+    assert_eq!(f.octets().len(), f.texte.chars().count());
+    assert!(f.octets().contains(&0xC9));
+    x.individus[0].nom = "NOWAK Ł".into();
+    let f = generer(&x);
+    assert!(codes(&f).contains(&"CARACTERE_NON_ISO_8859_1"));
+    assert!(!f.deposable(&[]));
+}
+
+#[test]
+fn prelevement_a_la_source() {
+    let mut x = declaration();
+    x.individus[0].versements[0].pas = Some(Pas {
+        taux_centiemes: 500,
+        type_taux: "01".into(),
+        montant_centimes: 8_000,
+    });
+    let f = generer(&x);
+    assert!(f.anomalies.is_empty(), "{:?}", f.anomalies);
+    assert!(f
+        .texte
+        .contains("S21.G00.50.006,'5.00'\nS21.G00.50.007,'01'\nS21.G00.50.009,'80.00'\n"));
+    let pas = x.individus[0].versements[0].pas.as_mut().unwrap();
+    pas.montant_centimes = 8_101;
+    assert!(codes(&generer(&x)).contains(&"PAS_MONTANT_INCOHERENT"));
+    x.individus[0].versements[0].pas.as_mut().unwrap().type_taux = "99".into();
+    assert!(codes(&generer(&x)).contains(&"PAS_INDU_NON_NUL"));
 }

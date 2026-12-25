@@ -875,6 +875,8 @@ pub fn router() -> Router<AppState> {
 
     // Socle 42, lot V0d : restauration, journal de voyage des familles, reprise de Next.js (`voyages_v0d.rs`).
     let r = r.merge(crate::voyages_v0d::routes());
+    // Sorties : espace famille (information, pièces, panier, téléphone ; `voyages_familles.rs`).
+    let r = r.merge(crate::voyages_familles::routes());
 
     // Socle 42, lot V1 : exigences, autorisations, relances, ordres de mission, liste nominative (`voyages_v1.rs`).
     let r = r.merge(crate::voyages_v1::routes());
@@ -1120,6 +1122,8 @@ pub fn router() -> Router<AppState> {
     // Départ guidé d'un agent (socle 6, lot P7 : `personnels_depart.rs`).
     let r = r.merge(crate::personnels_depart::routes());
     let r = r.merge(crate::remplacements_surveillants::routes());
+    let r = r.merge(crate::annuaire_telephones::routes());
+    let r = r.merge(crate::personnels_suivi::routes());
     // Automatismes (socle 31, lot AU2 : `automatismes.rs`).
     let r = r.merge(crate::automatismes::routes());
     let r = r.merge(crate::transversaux::routes()).merge(crate::specialites::routes()).merge(crate::repartition::routes());
@@ -1158,6 +1162,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paiements_recouvrement::routes());
     // Plans d'apurement, dossiers de recouvrement, tableau des impayés (socle 25, lots P6b et P6c : `paiements_plans.rs`).
     let r = r.merge(crate::paiements_plans::routes());
+    // IBAN de remboursement saisi et lots de virements sortants (socle 25, lot P7b : `paiements_virements.rs`).
+    let r = r.merge(crate::paiements_virements::routes());
     // Stages (socle 39, lot ST1 (a) : `stages.rs`).
     let r = r.merge(crate::stages::routes());
     // Stages, lot ST1 (c) : convention et signatures (dont les routes publiques du lien personnel).
@@ -1840,6 +1846,7 @@ async fn list_invitations_compte(
         .list_invitations_compte_for_actor(session.etablissement_id, &session.role)
         .await
         .map_err(map_db)?;
+    let list = sans_proteges_caches(&state, &session, list, |x| x.eleve_id).await?;
     Ok(Json(
         enrich_invitations(
             &state,
@@ -2332,6 +2339,7 @@ fn appel_dto(appel: &Appel, lignes: &[AppelLigne]) -> AppelDto {
                 eleve_id: l.eleve_id,
                 eleve_label: None,
                 etat: l.etat.as_str().to_string(),
+                libelle_court: None,
             })
             .collect(),
     }
@@ -2348,8 +2356,14 @@ async fn enrich_appel(
         .eleve_labels(etablissement_id, &ids)
         .await
         .map_err(map_db)?;
+    let situes = state
+        .ent
+        .libelles_courts_appel(etablissement_id, dto.id)
+        .await
+        .map_err(map_db)?;
     for l in &mut dto.lignes {
         l.eleve_label = labels.get(&l.eleve_id).cloned();
+        l.libelle_court = situes.get(&l.eleve_id).cloned();
     }
     if !dto.est_clos() {
         dto.cours_a_venir =
@@ -2502,6 +2516,8 @@ pub struct MeDto {
     /// Présent si le compte est une face élève liée.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub eleve_id: Option<Uuid>,
+    /// L'élève lié est majeur (le serveur revérifie à chaque action).
+    pub eleve_majeur: bool,
     /// Nombre de passkeys enrôlées : > 0 ⇒ le 2ᵉ facteur est actif.
     pub passkey_count: i64,
     /// `complete` ou `enrolement` (passkey obligatoire à enrôler avant tout).
@@ -3396,6 +3412,14 @@ async fn me(
     } else {
         None
     };
+    let eleve_majeur = match eleve_id {
+        Some(id) => state
+            .ent
+            .actor_can_justifier_absence(session.etablissement_id, session.user_id, &session.role, id)
+            .await
+            .map_err(map_db)?,
+        None => false,
+    };
     let passkey_count = state
         .ent
         .count_passkeys_for_user(session.user_id)
@@ -3412,6 +3436,7 @@ async fn me(
         etablissement_id: session.etablissement_id,
         role: session.role,
         eleve_id,
+        eleve_majeur,
         passkey_count,
         portee: session.portee.as_str(),
         casquette: session.casquette.clone(),
@@ -5495,6 +5520,7 @@ async fn list_docs_a_signer_etab(
         .list_docs_a_signer_etab_for_actor(session.etablissement_id, &session.role)
         .await
         .map_err(map_db)?;
+    let list = sans_proteges_caches(&state, &session, list, |x| x.eleve_id).await?;
     Ok(Json(
         enrich_docs_a_signer(
             &state,
@@ -7277,6 +7303,7 @@ async fn list_inscriptions_par_etape(
         )
         .await
         .map_err(map_db)?;
+    let list = sans_proteges_caches(&state, &session, list, |x| x.eleve_id).await?;
     Ok(Json(
         enrich_inscriptions_suivi(
             &state,
@@ -11533,6 +11560,7 @@ pub(crate) fn attachment_response_dyn(
         HeaderValue::from_static("application/octet-stream")
     });
     headers.insert(header::CONTENT_TYPE, ct);
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     headers.insert(
         header::CONTENT_DISPOSITION,
         HeaderValue::from_str(&disp).map_err(|_| {
@@ -12805,6 +12833,23 @@ async fn enrich_voeux(
     for v in &mut list {
         v.filiere_label = by_id.get(&v.filiere_id).cloned();
     }
+    Ok(list)
+}
+
+/// Retire d'une liste d'établissement les élèves protégés que ce personnel n'a pas à voir.
+async fn sans_proteges_caches<T>(
+    state: &AppState,
+    session: &EntSession,
+    mut list: Vec<T>,
+    eleve: impl Fn(&T) -> Uuid,
+) -> Result<Vec<T>, (StatusCode, String)> {
+    let ids: Vec<Uuid> = list.iter().map(&eleve).collect();
+    let caches = state
+        .ent
+        .eleves_caches_au_tiers(session.etablissement_id, session.user_id, &session.role, &ids)
+        .await
+        .map_err(map_db)?;
+    list.retain(|x| !caches.contains(&eleve(x)));
     Ok(list)
 }
 

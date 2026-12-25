@@ -323,9 +323,11 @@ pub fn Immobilisations(
     ecriture: Ecriture,
 ) -> impl IntoView {
     let moteur = use_droits_moteur();
+    // Suivi (et non lu une fois) : les droits peuvent arriver après le premier affichage.
+    let lisible = Memo::new(move |_| moteur.get().a("immobilisations.lire"));
     // Sans le droit de lecture, on n'appelle pas le serveur (trois refus 403 inutiles à chaque affichage).
     let biens = LocalResource::new(move || {
-        let (_, lire) = (rev.get(), moteur.get_untracked().a("immobilisations.lire"));
+        let (_, lire) = (rev.get(), lisible.get());
         async move {
             if lire {
                 session::client().cg_immobilisations().await
@@ -335,7 +337,7 @@ pub fn Immobilisations(
         }
     });
     let subventions = LocalResource::new(move || {
-        let (_, lire) = (rev.get(), moteur.get_untracked().a("immobilisations.lire"));
+        let (_, lire) = (rev.get(), lisible.get());
         async move {
             if lire {
                 session::client().cg_subventions().await
@@ -345,11 +347,7 @@ pub fn Immobilisations(
         }
     });
     let fonds = LocalResource::new(move || {
-        let (ex, _, lire) = (
-            exercice.get(),
-            rev.get(),
-            moteur.get_untracked().a("immobilisations.lire"),
-        );
+        let (ex, _, lire) = (exercice.get(), rev.get(), lisible.get());
         async move {
             match Uuid::parse_str(&ex) {
                 Ok(id) if lire => session::client().cg_fonds_dedies(id).await,

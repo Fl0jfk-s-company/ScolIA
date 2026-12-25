@@ -421,6 +421,10 @@ class ApiClient(
         cle: String? = null,
     ): T = decoder(envoyer("PUT", chemin, corps, authentifie, cle), ser)
 
+    /** `POST` **sans corps** dont la réponse est décodée (routes qui refusent tout paramètre, ex. confirmation d'un brouillon de l'assistant). */
+    internal suspend fun <T> postSansCorps(chemin: String, ser: KSerializer<T>, cle: String? = null): T =
+        decoder(envoyer("POST", chemin, null, true, cle), ser)
+
     /** Écriture dont la réponse est vide (204) : rien à décoder. Mêmes règles de clé d'idempotence que `post`. */
     internal suspend fun envoyerSansReponse(methode: String, chemin: String, corps: String?, cle: String? = null) {
         envoyer(methode, chemin, corps, true, cle)

@@ -34,8 +34,8 @@ use modele::{
     a_valider, composer_compte, composer_entite, composer_exercice, composer_motif, composer_od,
     composer_periode_faits, composer_section, contrepassable, libelle_anomalie,
     libelle_etat_periode, libelle_type_fait, ligne_ecriture, ligne_realise, phrase_fec,
-    phrase_integrite, phrase_non_reparti, phrase_rapport_faits, phrase_totaux, totaux_balance,
-    LigneSaisie,
+    phrase_integrite, phrase_liste_ecritures, phrase_non_reparti, phrase_rapport_faits,
+    phrase_totaux, totaux_balance, LigneSaisie,
 };
 use reglementation::Reglementation;
 
@@ -255,11 +255,12 @@ fn Ecritures(
                     let liste = l.clone();
                     let total = l.len();
                     view! {
-                        <p class="texte-attenue" role="status">{move || format!("{} écriture(s) affichée(s) sur {total}.", affichees.get().min(total))}</p>
+                        <p class="texte-attenue" role="status">{move || phrase_liste_ecritures(affichees.get(), total)}</p>
                         <ul class="voy-liste voy-liste--simple">
-                            {l.into_iter().rev().take(affichees.get()).map(|e| {
+                            {l.into_iter().take(affichees.get()).map(|e| {
                                 let (id, texte, brouillard, contre) = (e.id, ligne_ecriture(&e), e.etat == "brouillard", contrepassable(&e));
-                                let coche = RwSignal::new(false);
+                                // La liste est redessinée par « Afficher la suite » : les cases déjà cochées le restent.
+                                let coche = RwSignal::new(cochees.with_untracked(|v| v.contains(&id)));
                                 Effect::new(move |_| {
                                     let c = coche.get();
                                     cochees.update(|v| {

@@ -17,6 +17,10 @@ pub const NATIONAUX: &[(&str, &str, &str)] = &[
     ("rgdu_tdelta_50_et_plus", "millioniemes", ""),
     ("rgdu_puissance", "millioniemes", ""),
     ("rgdu_seuil_smic", "millioniemes", ""),
+    // SMIC retenu par la réduction générale (celui du 1er janvier, toute l'année), distinct du SMIC en vigueur.
+    ("rgdu_smic_horaire", "centimes", ""),
+    // Part maximale de la cotisation AT/MP sur laquelle la réduction s'impute (CSS, art. D241-2-4).
+    ("rgdu_at_mp_max", "millioniemes", ""),
     ("taux_csg_deductible", "millioniemes", ""),
     ("taux_csg_non_deductible", "millioniemes", ""),
     ("taux_crds", "millioniemes", ""),

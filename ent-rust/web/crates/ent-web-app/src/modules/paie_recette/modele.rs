@@ -10,7 +10,8 @@ pub const LIGNES_MAX: usize = 20_000;
 
 /// Montant en euros « 1234,56 » (espaces, virgule ou point, signe `-` admis) vers des centimes.
 pub fn centimes(texte: &str) -> Option<i64> {
-    let t = texte.trim().replace(',', ".").replace([' ', '\u{a0}'], "");
+    // Espaces insécables comprises (U+00A0, U+202F), fréquentes dans un export collé.
+    let t = texte.replace(char::is_whitespace, "").replace(',', ".");
     let (neg, t) = match t.strip_prefix('-') {
         Some(r) => (true, r.to_string()),
         None => (false, t),
@@ -179,6 +180,11 @@ pub fn ton_comparaison(c: &ComparaisonDto) -> TonEtat {
     }
 }
 
+/// Explication d'un écart : 10 à 500 caractères (le serveur revérifie).
+pub fn explication_valide(t: &str) -> bool {
+    (10..=500).contains(&t.trim().chars().count())
+}
+
 /// « 12 sur 14 » : conformes sur total.
 pub fn ratio(conformes: u32, total: u32) -> String {
     format!("{conformes} sur {total}")
@@ -213,6 +219,15 @@ mod tests {
         assert_eq!(centimes("1,234"), None);
         assert_eq!(centimes(""), None);
         assert_eq!(centimes("abc"), None);
+        assert_eq!(centimes("1\u{202f}234,56"), Some(123_456));
+        assert_eq!(centimes("-1\u{a0}000"), Some(-100_000));
+    }
+
+    #[test]
+    fn explication() {
+        assert!(!explication_valide("trop peu"));
+        assert!(explication_valide("arrondi du logiciel"));
+        assert!(!explication_valide(&"x".repeat(501)));
     }
 
     #[test]

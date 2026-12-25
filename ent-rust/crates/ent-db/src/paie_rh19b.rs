@@ -57,6 +57,34 @@ fn taxe_dto(l: LigneTaxe) -> TaxeSalairesDto {
     }
 }
 
+/// Écarts entre les lignes (rubrique, nature, salarié, employeur) et les totaux des bulletins. Les totaux de cotisations des
+/// bulletins comprennent les réductions, des deux côtés.
+pub(crate) fn controles_concordance(
+    lignes: &[(String, String, i64, i64)],
+    total_sal: i64,
+    total_pat: i64,
+) -> Vec<String> {
+    let cotisations = || {
+        lignes
+            .iter()
+            .filter(|l| l.1 == "cotisation" || l.1 == "reduction")
+    };
+    let sal: i64 = cotisations().map(|l| l.2).sum();
+    let pat: i64 = cotisations().map(|l| l.3).sum();
+    let mut controles = Vec::new();
+    if sal != total_sal {
+        controles.push(format!(
+            "cotisations salariales (réductions comprises) : lignes {sal} centimes, bulletins {total_sal} centimes"
+        ));
+    }
+    if pat != total_pat {
+        controles.push(format!(
+            "cotisations patronales (réductions comprises) : lignes {pat} centimes, bulletins {total_pat} centimes"
+        ));
+    }
+    controles
+}
+
 impl PgEnt {
     /// Le journal de paie d'un calcul validé (`paie.calculer` ou `paie.valider` : il rend l'impôt et le net).
     pub async fn paie_journal_a(
@@ -67,6 +95,24 @@ impl PgEnt {
         calcul: Uuid,
     ) -> Result<JournalPaieDto, EntDbError> {
         self.paie_exiger_montants(etab, actor, role).await?;
+        // R-RH58 : sans `paie.calculer`, ni prélèvement à la source ni net à payer (individuels avec un seul salarié).
+        let voit_impot = self.paie_voit_impot(etab, actor, role).await?;
+        let mut j = self.paie_journal_complet(etab, calcul).await?;
+        if !voit_impot {
+            j.pas_centimes = 0;
+            j.net_a_payer_centimes = 0;
+            j.lignes.retain(|l| l.rubrique != "prelevement_source");
+        }
+        Ok(j)
+    }
+
+    /// Le journal entier, sans contrôle de droit ni masque : réservé aux traitements du serveur (écriture comptable), dont
+    /// l'appelant a vérifié le droit et masque sa réponse.
+    pub(crate) async fn paie_journal_complet(
+        &self,
+        etab: Uuid,
+        calcul: Uuid,
+    ) -> Result<JournalPaieDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let k: Option<(i32, i32, String)> = sqlx::query_as(
             "SELECT annee, mois, etat FROM ent_paie_calcul WHERE etablissement_id = $1 AND id = $2",
@@ -106,28 +152,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let somme = |nature: &[&str], sal: bool| -> i64 {
-            lignes
-                .iter()
-                .filter(|l| nature.contains(&l.1.as_str()))
-                .map(|l| if sal { l.2 } else { l.3 })
-                .sum()
-        };
-        let mut controles = Vec::new();
-        if somme(&["cotisation"], true) != t.2 {
-            controles.push(format!(
-                "cotisations salariales : lignes {} centimes, bulletins {} centimes",
-                somme(&["cotisation"], true),
-                t.2
-            ));
-        }
-        if somme(&["cotisation", "reduction"], false) != t.3 {
-            controles.push(format!(
-                "cotisations patronales (réductions comprises) : lignes {} centimes, bulletins {} centimes",
-                somme(&["cotisation", "reduction"], false),
-                t.3
-            ));
-        }
+        let controles = controles_concordance(&lignes, t.2, t.3);
         Ok(JournalPaieDto {
             calcul_id: calcul,
             annee,

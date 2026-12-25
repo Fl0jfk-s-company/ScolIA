@@ -133,10 +133,19 @@ pub struct RemboursementDto {
     pub statut: String,
     /// IBAN du mandat, **masqué**.
     pub iban_masque: Option<String>,
+    /// Placé dans un lot de virements (P7b) : il se remet et s'annule par le lot.
+    #[serde(default)]
+    pub en_lot: bool,
     /// Titulaire du compte du mandat : celui qui valide voit à qui part le virement.
     #[serde(default)]
     pub titulaire_mandat: Option<String>,
     pub seconde_validation_requise: bool,
+    /// Pourquoi une seconde personne valide : `montant`, `cumul` (30 derniers jours) ou `iban_recent` (moins de 30 jours).
+    #[serde(default)]
+    pub second_regard_motif: Option<String>,
+    /// IBAN récent : la remise n'est pas possible avant cet instant.
+    #[serde(default)]
+    pub remise_possible_le: Option<DateTime<Utc>>,
     pub demande_le: DateTime<Utc>,
     pub valide_1_le: Option<DateTime<Utc>>,
     pub valide_2_le: Option<DateTime<Utc>>,
