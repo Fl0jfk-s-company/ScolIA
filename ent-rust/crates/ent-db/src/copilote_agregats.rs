@@ -760,6 +760,10 @@ impl PgEnt {
                 "Retards comptés ({contexte}{jours} derniers jours, depuis le {depuis_lisible}{seuil}{portee_txt}) : {total} au total chez {nb_eleves} élève(s)."
             ),
         };
+        // Sans le registre, un « 0 » ne veut pas dire « aucun retard » : la réponse le dit.
+        if mesure == Mesure::Retards && !registre {
+            msg.push_str(" Seuls les retards notés à l'appel sont comptés : les arrivées enregistrées par la vie scolaire n'y figurent pas.");
+        }
         if !detail.is_empty() {
             msg.push_str(&format!(" Détail : {detail}."));
         }

@@ -327,11 +327,11 @@ pub const TACHES: &[Tache] = &[
     },
 ];
 
-/// Tâches déclarées dont l'exécution n'existe pas encore (lots suivants) : ni montrées, ni ouvrables. Une ligne s'enlève au branchement.
 /// Tâches dont la lecture est **filtrée ligne par ligne** au périmètre de la personne : un droit limité à ses classes suffit à la
 /// lancer, elle n'en voit que ce périmètre. Toute autre tâche exige le droit sur tout l'établissement.
 pub const TACHES_PORTEE_FILTREE: &[&str] = &["classes.lister"];
 
+/// Tâches déclarées dont l'exécution n'existe pas encore (lots suivants) : ni montrées, ni ouvrables. Une ligne s'enlève au branchement.
 pub const TACHES_A_VENIR: &[&str] = &[
     "liste.filtrer",
     "eleve.resumer",

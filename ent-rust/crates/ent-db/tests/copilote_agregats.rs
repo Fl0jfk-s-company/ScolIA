@@ -477,6 +477,7 @@ async fn copilote_agrege_les_retards() {
     assert_eq!(rep.donnees["total"], 1, "{}", rep.reponse);
     let rep = demander(&l, &m, cast.prof.user_id, Role::Prof, "retards de la 4B").await;
     assert_eq!(rep.donnees["total"], 0, "{}", rep.reponse);
+    assert!(rep.reponse.contains("notés à l'appel"), "{}", rep.reponse);
 }
 
 /// §2 : situation financière, avec le périmètre « familles de 3e » : un compteur et un montant, aucun nom.
