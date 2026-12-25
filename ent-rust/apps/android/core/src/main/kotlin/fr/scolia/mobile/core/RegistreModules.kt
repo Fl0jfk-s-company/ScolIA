@@ -100,6 +100,7 @@ object RegistreModules {
         RepartitionsPaiement.DECLARATION,
         FicheRentreeMobile.DECLARATION,
         EngagementVoyageEcran.DECLARATION,
+        EcrireEtablissement.DECLARATION,
     )
 
     fun priorite(m: Module): Int? = declarations.firstOrNull { it.module == m }?.priorite
