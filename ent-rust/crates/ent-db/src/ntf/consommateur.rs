@@ -59,7 +59,7 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
             continue;
         }
         if a.evenement == ent_events::types::RETARD_DECLARE
-            && crate::reactions::retard_sous_seuil(tx, etab, &evt.event().payload).await?
+            && crate::reactions::retard_sous_seuil(tx, etab, evt.event()).await?
         {
             continue;
         }

@@ -264,7 +264,6 @@ pub fn niveaux_depuis_texte(t: &str) -> Result<Vec<NiveauCampagneDto>, String> {
     Ok(v)
 }
 
-/// Pièces saisies une par ligne : « code ; libellé ; facultative » (obligatoire par défaut).
 /// Règles saisies à la création d'une campagne. `None` quand tout est laissé tel quel : le serveur pose alors les
 /// valeurs de départ de la nature.
 pub fn regles_saisies(
@@ -315,6 +314,7 @@ pub fn regles_saisies(
     }))
 }
 
+/// Pièces saisies une par ligne : « code ; libellé ; facultative » (obligatoire par défaut).
 pub fn pieces_depuis_texte(t: &str) -> Result<Vec<PieceCampagneDto>, String> {
     let mut v = Vec::new();
     for ligne in t.lines().map(str::trim).filter(|l| !l.is_empty()) {

@@ -1126,7 +1126,26 @@ async fn retard_court_sous_le_seuil_regle_sans_avis_a_la_famille() {
     .execute(ent.pool())
     .await
     .unwrap();
-    for (minutes, attendu) in [(5, 0_i64), (10, 1)] {
+    // Dernier cas : la famille a déjà reçu un avis d'absence ce jour-là, elle apprend donc l'arrivée de l'élève.
+    for (jour, minutes, absence_annoncee, attendu) in
+        [("2026-11-05", 5, false, 0_i64), ("2026-11-05", 10, false, 1), ("2026-11-06", 5, true, 1)]
+    {
+        if absence_annoncee {
+            let mut tx = ent.pool().begin().await.unwrap();
+            tx.publier(MetierEventDraft {
+                etablissement_id: etab,
+                type_name: types::ELEVE_ABSENCE_DECLARED.to_string(),
+                aggregate: AggregateKind::Absence,
+                aggregate_id: Uuid::new_v4(),
+                eleve_id: Some(eleve),
+                payload: json!({ "debut": jour, "fin": jour, "source": "appel" }),
+                actor_user_id: None,
+            })
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            ent.distributeur(config_distribution(etab)).distribuer_tout().await.unwrap();
+        }
         let mut tx = ent.pool().begin().await.unwrap();
         let e = tx
             .publier(MetierEventDraft {
@@ -1135,7 +1154,7 @@ async fn retard_court_sous_le_seuil_regle_sans_avis_a_la_famille() {
                 aggregate: AggregateKind::Eleve,
                 aggregate_id: eleve,
                 eleve_id: Some(eleve),
-                payload: json!({ "jour": "2026-11-06", "minutes": minutes }),
+                payload: json!({ "jour": jour, "minutes": minutes }),
                 actor_user_id: None,
             })
             .await
@@ -1151,6 +1170,6 @@ async fn retard_court_sous_le_seuil_regle_sans_avis_a_la_famille() {
         .fetch_one(ent.pool())
         .await
         .unwrap();
-        assert_eq!(n, attendu, "retard de {minutes} min, seuil 10");
+        assert_eq!(n, attendu, "retard de {minutes} min le {jour}, seuil 10");
     }
 }
