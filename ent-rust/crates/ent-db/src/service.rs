@@ -4981,12 +4981,9 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .map(|e| (e.prenom.as_str(), e.nom.as_str()))
             .unwrap_or(("Élève", ""));
         let sujet = format!("Justificatif d'absence — {prenom} {nom}");
+        // Texte neutre : le motif écrit par la famille ne s'affiche pas sur un écran verrouillé.
         let corps = format!(
-            "{prenom} {nom} : un justificatif d'absence a été déposé ({motif}). À traiter dans la file VS.",
-            motif = absence
-                .motif_justif
-                .as_deref()
-                .unwrap_or("motif")
+            "{prenom} {nom} : un justificatif d'absence a été déposé. À traiter dans la file VS."
         );
         let _ = self
             .notify_staff_push(

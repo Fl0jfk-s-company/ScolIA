@@ -26,6 +26,7 @@ pub fn routes() -> Router<AppState> {
             post(demarrer),
         )
         .route("/paiements/mes-ibans/{id}/signature", post(signer))
+        .route("/paiements/mes-ibans/{id}/retrait", post(retirer))
         .route(
             "/paiements/mes-credits/{id}/remboursement-iban",
             post(demander),
@@ -97,6 +98,18 @@ async fn signer(
         .signer_iban_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b, &cred)
         .await
         .map(Json)
+        .map_err(map_db)
+}
+
+async fn retirer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .retirer_iban_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 

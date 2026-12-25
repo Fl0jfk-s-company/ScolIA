@@ -4606,7 +4606,40 @@ async fn list_absences(
         .list_absences_eleve(session.etablissement_id, id)
         .await
         .map_err(map_db)?;
-    Ok(Json(list.iter().map(AbsenceDto::from).collect()))
+    let personnel = session.role_parsed().is_some_and(ent_auth::Role::is_staff);
+    Ok(Json(
+        list.iter()
+            .map(|a| {
+                let mut d = AbsenceDto::from(a);
+                if !personnel {
+                    d.motif_justif =
+                        motif_pour_famille(d.motif_justif, a.justifie_par_user_id, session.user_id);
+                }
+                d
+            })
+            .collect(),
+    ))
+}
+
+/// R-AS22 : le texte libre d'une justification n'est relu que par son auteur ; l'autre responsable sait
+/// seulement qu'un motif a été transmis.
+fn motif_pour_famille(motif: Option<String>, auteur: Option<Uuid>, lecteur: Uuid) -> Option<String> {
+    motif.map(|m| {
+        if auteur == Some(lecteur) {
+            m
+        } else {
+            "Motif transmis".to_string()
+        }
+    })
+}
+
+#[test]
+fn le_motif_d_une_famille_n_est_relu_que_par_son_auteur() {
+    let (moi, autre) = (Uuid::new_v4(), Uuid::new_v4());
+    let texte = || Some("secret".to_string());
+    assert_eq!(motif_pour_famille(texte(), Some(moi), moi).as_deref(), Some("secret"));
+    assert_eq!(motif_pour_famille(texte(), Some(autre), moi).as_deref(), Some("Motif transmis"));
+    assert_eq!(motif_pour_famille(None, None, moi), None);
 }
 
 async fn declare_absence(

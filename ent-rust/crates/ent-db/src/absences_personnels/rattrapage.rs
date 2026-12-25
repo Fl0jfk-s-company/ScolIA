@@ -730,7 +730,7 @@ impl PgEnt {
         self.exiger_valideur_rattrapage(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = ligne_tx(&mut tx, etab, id, true).await?;
-        if agent_du_user_tx(&mut tx, etab, actor).await? == Some(r.agent_id) {
+        if crate::individu::compte_est_agent(&mut tx, etab, actor, r.agent_id).await? {
             return Err(EntDbError::Refus(
                 crate::service::RefusMetier::Interdit,
                 "Personne ne confirme son propre rattrapage.",
@@ -864,7 +864,7 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rat = ligne_tx(&mut tx, etab, id, true).await?;
-        if agent_du_user_tx(&mut tx, etab, actor).await? == Some(rat.agent_id) {
+        if crate::individu::compte_est_agent(&mut tx, etab, actor, rat.agent_id).await? {
             return Err(EntDbError::Refus(
                 crate::service::RefusMetier::Interdit,
                 "Personne n'atteste son propre rattrapage.",
@@ -1014,7 +1014,7 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = ligne_tx(&mut tx, etab, id, true).await?;
-        if agent_du_user_tx(&mut tx, etab, actor).await? == Some(r.agent_id) {
+        if crate::individu::compte_est_agent(&mut tx, etab, actor, r.agent_id).await? {
             return Err(EntDbError::Refus(
                 crate::service::RefusMetier::Interdit,
                 "Personne ne requalifie son propre rattrapage.",
@@ -1104,7 +1104,7 @@ impl PgEnt {
         };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rat = ligne_tx(&mut tx, etab, id, true).await?;
-        if agent_du_user_tx(&mut tx, etab, actor).await? == Some(rat.agent_id) {
+        if crate::individu::compte_est_agent(&mut tx, etab, actor, rat.agent_id).await? {
             return Err(EntDbError::Refus(
                 crate::service::RefusMetier::Interdit,
                 "Personne n'abandonne son propre rattrapage.",

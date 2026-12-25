@@ -630,13 +630,16 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await?;
-        rows.iter()
+        let mut liste = rows
+            .iter()
             .filter_map(|r| match r.try_get::<Option<String>, _>("nom_eleve") {
                 Ok(Some(eleve)) => Some(vue(r).map(|sortie| SortieAcces { eleve, sortie })),
                 Ok(None) => None,
                 Err(e) => Some(Err(db(e))),
             })
-            .collect()
+            .collect::<Result<Vec<_>, EntDbError>>()?;
+        self.retirer_eleves_caches(etab, acteur, role, &mut liste, |x| x.sortie.eleve_id).await?;
+        Ok(liste)
     }
 
     /// Choisit à la main les dates de fermeture d'un élève sorti (droit `eleves.sortie`, motif exigé) : fermer maintenant,
@@ -651,6 +654,8 @@ impl PgEnt {
         motif: &str,
     ) -> Result<SortieVue, EntDbError> {
         self.exiger_action_etab(etab, acteur, role, Action::ElevesSortie).await?;
+        self.exiger_eleve_visible(etab, acteur, role, eleve).await?;
+        self.exiger_pas_de_conflit(etab, acteur, role, eleve).await?;
         let motif = motif_valide(motif)?;
         let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;

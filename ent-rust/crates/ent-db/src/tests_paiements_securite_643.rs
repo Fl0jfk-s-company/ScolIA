@@ -21,7 +21,7 @@ fn cheque_ou_virement(mode: &str) -> DemanderRemboursementBody {
 }
 
 /// Qui peut créer un crédit à la main **et** valider un remboursement (`facturation.gerer` et `facturation.exporter`).
-async fn gerants_valideurs(ent: &PgEnt, c: &LaboCast) -> Vec<(Uuid, &'static str)> {
+pub(crate) async fn gerants_valideurs(ent: &PgEnt, c: &LaboCast) -> Vec<(Uuid, &'static str)> {
     let mut v = Vec::new();
     for p in [compta(c), direction(c)] {
         let gerer = ent.a_action_etablissement(c.etablissement_id, p.0, p.1, Action::FacturationGerer).await.unwrap();
@@ -218,7 +218,7 @@ async fn le_plafond_d_especes_compte_le_total_saisi_dans_la_journee() {
     );
 }
 
-async fn avis(ent: &PgEnt, etab: Uuid, user: Uuid, titre: &str) -> i64 {
+pub(crate) async fn avis(ent: &PgEnt, etab: Uuid, user: Uuid, titre: &str) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND titre = $3")
         .bind(etab)
         .bind(user)

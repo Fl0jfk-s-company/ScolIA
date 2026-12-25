@@ -482,3 +482,25 @@ async fn purge_des_demandes_de_remplacement_selon_le_reglage() {
     c.ent.regler_conservation_remplacements_for_actor(c.etab, c.direction, "direction", ConservationRsvDto { annees_apres: 0 }).await.unwrap();
     assert_eq!(c.ent.purger_remplacements_echus_etab(c.etab).await.unwrap(), 1, "seule l'année finie part");
 }
+
+/// Une ligne annulée (saisie erronée) ne compte ni comme présence ni comme départ.
+#[tokio::test]
+async fn ligne_annulee_ni_depart_ni_presence() {
+    use ent_types::annuaire_tel::EnregistrerNumeroBody;
+    let Some(c) = Cadre::nouveau().await else { return };
+    let jour = c.ent.aujourdhui_etablissement(c.etab).await.unwrap();
+    let j = |n: i64| jour - Duration::days(n);
+    sqlx::query("DELETE FROM ent_agent_engagement WHERE agent_id = $1").bind(c.a2).execute(c.ent.pool()).await.unwrap();
+    // Parti hier ; une ligne sans fin, saisie par erreur puis annulée, ne le rend pas présent.
+    contrat(&c, c.a2, j(300), None).await;
+    sqlx::query("UPDATE ent_agent_engagement SET annule_le = now() WHERE agent_id = $1").bind(c.a2).execute(c.ent.pool()).await.unwrap();
+    contrat(&c, c.a2, j(200), Some(j(1))).await;
+    let corps = EnregistrerNumeroBody {
+        libelle: "Vie scolaire".into(), categorie: "urgence".into(), poste: Some("221".into()), ligne_directe: None,
+        portable: None, synonymes: None, agent_id: Some(c.a2),
+    };
+    c.ent.enregistrer_numero_for_actor(c.etab, c.direction, "direction", None, &corps).await.unwrap();
+    assert!(c.ent.numeros_for_actor(c.etab, c.u1, "prof").await.unwrap().is_empty());
+    let r = c.ent.arrivees_for_actor(c.etab, c.direction, "direction").await.unwrap();
+    assert!(r.arrivants.iter().all(|x| x.agent_id != c.a2), "la ligne annulée ne fait pas une présence");
+}

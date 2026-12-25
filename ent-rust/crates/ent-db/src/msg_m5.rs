@@ -851,8 +851,8 @@ impl PgEnt {
             return Ok(Some(ligne.titre));
         }
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
-        let doc: Option<(String, Option<Uuid>, String, String, String)> = sqlx::query_as(
-            "SELECT domaine, eleve_id, sensibilite, etat, titre FROM ent_doc_document
+        let doc: Option<(String, Option<Uuid>, String, String, String, String)> = sqlx::query_as(
+            "SELECT domaine, eleve_id, sensibilite, etat, titre, nature_code FROM ent_doc_document
               WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(a.etablissement_id)
@@ -861,10 +861,14 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let Some((domaine, eleve, sensibilite, etat, titre)) = doc else {
+        let Some((domaine, eleve, sensibilite, etat, titre, nature)) = doc else {
             return Ok(None);
         };
-        if sensibilite == "C4" || matches!(etat.as_str(), "brouillon" | "annule" | "elimine") {
+        // Un bulletin de paie ne se lit que dans le coffre de son salarié (même règle que la lecture du socle 7).
+        if sensibilite == "C4"
+            || nature == crate::documents::PAIE_BULLETIN.code
+            || matches!(etat.as_str(), "brouillon" | "annule" | "elimine")
+        {
             return Ok(None);
         }
         let Some(domaine) = Domaine::parse(&domaine) else {

@@ -1534,6 +1534,20 @@ mod tests_assiduite_tableau;
 #[cfg(all(test, feature = "labo"))]
 mod tests_famille_restreinte;
 #[cfg(all(test, feature = "labo"))]
+mod tests_passe_argent;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_courriers;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_ia;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_inscriptions;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_paie;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_rgpd;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_stages;
+#[cfg(all(test, feature = "labo"))]
 mod tests_securite_attributions;
 #[cfg(all(test, feature = "labo"))]
 mod tests_securite_lectures;

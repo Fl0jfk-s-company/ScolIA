@@ -310,10 +310,15 @@ async fn lire_cible(
 
 fn apercu_message(b: &BrouillonVu, c: &Cible) -> String {
     let debut: String = b.corps.chars().take(APERCU_CORPS_MAX).collect();
-    let suite = if b.corps.chars().count() > APERCU_CORPS_MAX {
-        "…"
+    // Une coupe se dit : la personne ne doit pas confirmer un texte qu'elle croit avoir lu en entier.
+    let total = b.corps.chars().count();
+    let suite = if total > APERCU_CORPS_MAX {
+        format!(
+            "…\n\n[Aperçu coupé : seuls les {APERCU_CORPS_MAX} premiers caractères sur {total} sont affichés. Relisez le \
+             message entier dans les brouillons de la messagerie avant de confirmer.]"
+        )
     } else {
-        ""
+        String::new()
     };
     let nature = if b.fil_id.is_some() {
         "Réponse dans un fil existant"
@@ -950,4 +955,25 @@ async fn transition(
     .await
     .map_err(db)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests_apercu {
+    use super::*;
+
+    #[test]
+    fn un_apercu_coupe_le_dit() {
+        let mut b = BrouillonVu {
+            id: Uuid::nil(),
+            fil_id: None,
+            eleve_id: None,
+            sujet: "Sortie".into(),
+            corps: "a".repeat(APERCU_CORPS_MAX + 1),
+            maj_le: chrono::Utc::now(),
+        };
+        let c = Cible { eleve: "Lou".into(), sujet: "Sortie".into(), destinataires: vec![] };
+        assert!(apercu_message(&b, &c).contains("Aperçu coupé"));
+        b.corps.pop();
+        assert!(!apercu_message(&b, &c).contains("Aperçu coupé"));
+    }
 }
