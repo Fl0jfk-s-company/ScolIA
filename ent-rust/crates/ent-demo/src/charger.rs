@@ -1300,6 +1300,49 @@ pub async fn charger_roles_paie(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid)
         let _ = ent.attribuer_role_for_actor(etab, admin, "admin", role, u, None).await;
     }
     let _ = ent.attribuer_role_for_actor(etab, admin, "admin", role, admin, None).await;
+
+    // Le président de l'OGEC, non salarié, valide la paie à l'écran (la cheffe figure dans le calcul). Il ne fait que valider :
+    // sans `paie.calculer`, il ne voit ni net ni impôt. Jeu sans ce compte : rien à faire.
+    const VALIDATION: &str = "Validation de la paie (démo)";
+    let Some(j) = pfon
+        .iter()
+        .position(|f| *f == "Président de l'OGEC (bénévole)")
+        .and_then(|i| cs.iter().position(|s| *s == pid[i]))
+    else {
+        return Ok(n);
+    };
+    let role = match roles.iter().find(|r| r.nom == VALIDATION) {
+        Some(r) => r.id,
+        None => {
+            n += 1;
+            ent.creer_role_for_actor(
+                etab,
+                admin,
+                "admin",
+                RoleSaisie {
+                    nom: VALIDATION.into(),
+                    description: Some("Rôle de démonstration".into()),
+                    modele: None,
+                    droits: vec![Droit {
+                        action: Action::PaieValider,
+                        portee: Portee::Etablissement,
+                        cibles: vec![],
+                    }],
+                },
+            )
+            .await
+            .map_err(etape("rôle de validation de la paie"))?
+            .id
+        }
+    };
+    let u = ent
+        .login(cm[j], cw[j], etab)
+        .await
+        .map_err(etape("connexion du président"))?
+        .user_id;
+    let _ = ent
+        .attribuer_role_for_actor(etab, admin, "admin", role, u, None)
+        .await;
     Ok(n)
 }
 
