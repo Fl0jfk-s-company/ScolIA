@@ -23,6 +23,52 @@ public struct LigneBulletin: Decodable, Equatable, Sendable {
     public let moyenne: Double?
     public let moyenneClasse: Double?
     public let appreciation: String?
+    public var professeur: String? = nil
+    public var evolution: Double? = nil
+    public var elements: [String]? = nil
+}
+
+public struct ProjetBulletin: Decodable, Equatable, Sendable {
+    public let genre: String
+    public let intitule: String
+}
+
+public struct StageBulletin: Decodable, Equatable, Sendable {
+    public let du: String
+    public let au: String
+    public let lieu: String
+    public init(du: String, au: String, lieu: String) { self.du = du; self.au = au; self.lieu = lieu }
+}
+
+public struct BilanCycleBulletin: Decodable, Equatable, Sendable {
+    public let cycle: String
+    public let domaines: [[String]]
+}
+
+/// Rubriques hors notes, figées avec le bulletin ; une liste vide ou absente ne s'affiche pas.
+public struct RubriquesBulletin: Decodable, Equatable, Sendable {
+    public var projets: [ProjetBulletin]? = nil
+    public var stages: [StageBulletin]? = nil
+    public var attestations: [String]? = nil
+    public var accompagnements: [String]? = nil
+    public var bilanCycle: BilanCycleBulletin? = nil
+    public init(projets: [ProjetBulletin]? = nil, stages: [StageBulletin]? = nil, attestations: [String]? = nil, accompagnements: [String]? = nil, bilanCycle: BilanCycleBulletin? = nil) {
+        self.projets = projets; self.stages = stages; self.attestations = attestations
+        self.accompagnements = accompagnements; self.bilanCycle = bilanCycle
+    }
+}
+
+/// Ce que l'établissement a choisi d'afficher, figé avec le bulletin ; absent des bulletins antérieurs.
+public struct PresentationBulletin: Decodable, Equatable, Sendable {
+    public var sansNote: Bool? = nil
+    public var coefficients: Bool? = nil
+    public var moyenneGenerale: Bool? = nil
+    public var absences: Bool? = nil
+    public var retards: Bool? = nil
+    public var rang: Int? = nil
+    public var effectifClasse: Int? = nil
+    public var evolutionGenerale: Double? = nil
+    public var professeurPrincipal: String? = nil
 }
 
 public struct ConseilBulletin: Decodable, Equatable, Sendable {
@@ -44,6 +90,8 @@ public struct ContenuBulletin: Decodable, Equatable, Sendable {
     public let absences: Int?
     public let absencesNonJustifiees: Int?
     public let retards: Int?
+    public var presentation: PresentationBulletin? = nil
+    public var rubriques: RubriquesBulletin? = nil
 }
 
 public struct DetailBulletin: Decodable, Equatable, Sendable {
@@ -138,27 +186,72 @@ public enum BulletinsScolaires {
         return d.count == 3 ? "Publié le \(d[2])/\(d[1])/\(d[0])" : "Publié"
     }
 
-    public static func ligne(_ l: LigneBulletin) -> String {
-        var r = note(l.moyenne)
-        if let c = l.moyenneClasse { r += " · classe \(note(c))" }
-        r += " · coef. \(note(l.coef ?? 1))"
-        return r
+    /// `+0,5`, `−1,2`, `=` : écart avec la période précédente.
+    public static func ecart(_ x: Double) -> String { x > 0 ? "+\(note(x))" : x < 0 ? "−\(note(-x))" : "=" }
+
+    public static func matiere(_ l: LigneBulletin) -> String { l.matiere + (l.professeur.map { " (\($0))" } ?? "") }
+
+    public static func ligne(_ l: LigneBulletin, _ p: PresentationBulletin? = nil) -> String {
+        let sansNote = p?.sansNote == true
+        var r: [String] = []
+        if !sansNote { r.append(note(l.moyenne) + (l.evolution.map { " (\(ecart($0)))" } ?? "")) }
+        if let c = l.moyenneClasse { r.append("classe \(note(c))") }
+        if p?.coefficients != false && !sansNote { r.append("coef. \(note(l.coef ?? 1))") }
+        return r.joined(separator: " · ")
     }
 
-    /// Lignes de synthèse : moyenne générale, assiduité, avis du conseil. Les parties absentes sont omises.
+    /// `2026-11-09` en `09/11/2026`.
+    public static func jour(_ d: String) -> String {
+        let p = d.split(separator: "-")
+        return p.count == 3 ? "\(p[2])/\(p[1])/\(p[0])" : d
+    }
+
+    public static func travaille(_ l: LigneBulletin) -> String? {
+        guard let e = l.elements, !e.isEmpty else { return nil }
+        return "Travaillé : \(e.joined(separator: " ; "))"
+    }
+
+    public static func rubriques(_ r: RubriquesBulletin?) -> [String] {
+        guard let r else { return [] }
+        var l: [String] = []
+        for p in r.projets ?? [] { l.append("\(p.genre) : \(p.intitule)") }
+        for s in r.stages ?? [] { l.append("Stage du \(jour(s.du)) au \(jour(s.au)) : \(s.lieu)") }
+        if let b = r.bilanCycle {
+            l.append("Bilan de fin de \(b.cycle)")
+            for d in b.domaines where d.count == 2 { l.append("\(d[0]) : \(d[1])") }
+        }
+        for a in r.attestations ?? [] { l.append("Attestation : \(a)") }
+        if let a = r.accompagnements, !a.isEmpty { l.append("Accompagnements : \(a.joined(separator: " · "))") }
+        return l
+    }
+
+    /// Lignes de synthèse : moyenne générale, assiduité, avis du conseil. Ce qui n'est pas affiché n'apparaît pas.
     public static func synthese(_ c: ContenuBulletin) -> [String] {
         func net(_ s: String?) -> String? {
             guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
             return t
         }
-        var r = ["Moyenne générale : \(note(c.moyenneGenerale))" + (c.moyenneGeneraleClasse.map { " (classe \(note($0)))" } ?? "")]
-        r.append("Absences : \(c.absences ?? 0) dont \(c.absencesNonJustifiees ?? 0) non justifiées · retards : \(c.retards ?? 0)")
+        let p = c.presentation
+        var r: [String] = []
+        if p?.moyenneGenerale != false {
+            r.append("Moyenne générale : \(note(c.moyenneGenerale))" + (p?.evolutionGenerale.map { " (\(ecart($0)))" } ?? "")
+                + (c.moyenneGeneraleClasse.map { " (classe \(note($0)))" } ?? ""))
+        }
+        if let rang = p?.rang, let n = p?.effectifClasse { r.append("Rang : \(rang) sur \(n)") }
+        var vie: [String] = []
+        if p?.absences != false {
+            vie.append("\(p != nil ? "Demi-journées d'absence" : "Absences") : \(c.absences ?? 0) dont \(c.absencesNonJustifiees ?? 0) non justifiées")
+        }
+        if p?.retards != false { vie.append("\(vie.isEmpty ? "Retards" : "retards") : \(c.retards ?? 0)") }
+        if !vie.isEmpty { r.append(vie.joined(separator: " · ")) }
+        if let pp = net(p?.professeurPrincipal) { r.append("Professeur principal : \(pp)") }
         if let a = net(c.appreciationGenerale) { r.append("Appréciation générale : \(a)") }
         if let k = c.conseil {
             if let m = net(k.mention) { r.append("Mention : \(m)") }
             if let a = net(k.appreciation) { r.append("Conseil de classe : \(a)") }
             if let o = net(k.avisOrientation) { r.append("Avis d'orientation : \(o)") }
         }
+        r += rubriques(c.rubriques)
         return r
     }
 }

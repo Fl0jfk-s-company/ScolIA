@@ -9,6 +9,7 @@
 //! qui serait refusé. Une qualification n'est jamais posée d'office : elle est confirmée par une
 //! personne, avec la version lue (conflit si l'épisode a changé).
 
+pub mod accords_sortie;
 pub mod accueil;
 pub mod alertes;
 pub mod boursiers;
@@ -18,7 +19,11 @@ pub mod dossier;
 pub mod dossier_annuel;
 pub mod dossier_modele;
 pub mod modele;
+pub mod motifs;
+pub mod pauses;
+pub mod permanence;
 pub mod registre;
+pub mod reglage_activites;
 pub mod retards;
 pub mod signalements;
 pub mod statistiques;
@@ -46,9 +51,9 @@ use crate::noyau::navigation;
 use crate::noyau::session;
 use crate::noyau::temps::date_heure_paris;
 use modele::{
-    corps_masse, corps_qualification, etat_avis, libelle_cause, libelle_depose_par, libelle_ecart,
-    libelle_etape, libelle_etat_episode, libelle_famille, libelle_periode_avis,
-    libelle_presentation_justificatif, libelle_qualification, libelle_source,
+    annoncees_admises, corps_masse, corps_qualification, etat_avis, libelle_cause,
+    libelle_depose_par, libelle_ecart, libelle_etape, libelle_etat_episode, libelle_famille,
+    libelle_periode_avis, libelle_presentation_justificatif, libelle_qualification, libelle_source,
     libelles_famille_pour, natures_legitimes, nb_seances_actives, nom_eleve, trier_episodes,
     trier_sans_reponse, EtatAvis, SaisieQualification, MAX_MASSE, QUALIFICATIONS,
 };
@@ -81,6 +86,9 @@ pub fn PageAssiduite() -> impl IntoView {
             " · " <a href="/web/assiduite/registre">"Registre d'appel"</a>
             " · " <a href="/web/assiduite/statistiques">"Statistiques"</a>
             " · " <a href="/web/assiduite/dispenses">"Dispenses de présence"</a>
+            " · " <a href="/web/assiduite/permanence">"Permanence"</a>
+            " · " <a href="/web/assiduite/sorties">"Autorisations de sortie"</a>
+            " · " <a href="/web/assiduite/motifs">"Motifs d'absence"</a>
             " · " <a href="/web/assiduite/boursiers">"Absences des boursiers"</a>
             " · " <a href="/web/assiduite/retards">"Retards et billets d'entrée"</a>
             " · " <a href="/web/signalements">"Signalements"</a>
@@ -90,7 +98,7 @@ pub fn PageAssiduite() -> impl IntoView {
         </div>
         {move || match vue.get().as_str() {
             "justificatifs" => view! { <FileEpisodes avec_justificatif=true natures=natures_liste/> }.into_any(),
-            "sans_reponse" => view! { <SansReponse/> }.into_any(),
+            "sans_reponse" => view! { <SansReponse/> <pauses::PausesRelance/> }.into_any(),
             "avis" => view! { <AvisFamilles/> }.into_any(),
             "dossier" => view! { <dossier::ChoixDossier/> }.into_any(),
             _ => view! { <FileEpisodes avec_justificatif=false natures=natures_liste/> }.into_any(),
@@ -151,6 +159,9 @@ fn TableEpisodes(
     recharger: Callback<()>,
 ) -> impl IntoView {
     let total = episodes.len();
+    let annoncees = StoredValue::new(episodes.clone());
+    let qualification = RwSignal::new("sans_motif".to_string());
+    let admises = move || annoncees_admises(&annoncees.get_value(), &natures.get());
     let ids: Vec<Uuid> = episodes.iter().map(|e| e.id).collect();
     let tous = StoredValue::new(ids);
     let noms = StoredValue::new(
@@ -163,7 +174,28 @@ fn TableEpisodes(
         <p class="asd-compte" role="status">
             {format!("{total} absence{} à qualifier", if total > 1 { "s" } else { "" })}
         </p>
-        <BarreMasse selection=selection recharger=recharger/>
+        {move || {
+            let ids = admises();
+            (!ids.is_empty()).then(|| {
+                let n = ids.len();
+                view! {
+                    <p class="asd-annoncees">
+                        {format!("{n} absence(s) annoncée(s) par la famille avec un motif admis par la loi. ")}
+                        <Bouton
+                            variante=Variante::Secondaire
+                            taille=Taille::Compacte
+                            on_click=Callback::new(move |_| {
+                                qualification.set("reputee_legitime".into());
+                                selection.set(ids.clone());
+                            })
+                        >
+                            "Les préparer comme justifiées"
+                        </Bouton>
+                    </p>
+                }
+            })
+        }}
+        <BarreMasse selection=selection qualification=qualification recharger=recharger/>
         <div class="ui-tableau-defile">
             <table class="ui-tableau asd-tableau">
                 <caption class="ui-sr">"Absences à qualifier"</caption>
@@ -188,8 +220,8 @@ fn TableEpisodes(
                         </th>
                         <th scope="col">"Élève"</th>
                         <th scope="col">"Période"</th>
-                        <th scope="col">"Séances"</th>
-                        <th scope="col">"État"</th>
+                        <th scope="col">"Séances et origine"</th>
+                        <th scope="col">"Signaux"</th>
                         <th scope="col"><span class="ui-sr">"Action"</span></th>
                     </tr>
                 </thead>
@@ -223,11 +255,13 @@ fn TableEpisodes(
                                     </td>
                                     <th scope="row">{nom}</th>
                                     <td>{periode}</td>
-                                    <td>{format!("{nb} · {}", libelle_source(&e.source))}</td>
+                                    <td>{format!("{nb} séance{} · {}", if nb > 1 { "s" } else { "" }, libelle_source(&e.source))}</td>
                                     <td>
                                         {e.prevenue.then(|| view! { <Badge libelle="Prévenue" ton=TonEtat::Info/> })}
                                         {(e.justificatifs > 0).then(|| view! { <Badge libelle=format!("{} justificatif(s)", e.justificatifs) ton=TonEtat::Avertissement/> })}
                                         {(e.propositions_en_attente > 0).then(|| view! { <Badge libelle="Proposition d'un AED"/> })}
+                                        {(!e.prevenue && e.justificatifs == 0 && e.propositions_en_attente == 0)
+                                            .then(|| view! { <span class="texte-attenue">"Aucun"</span> })}
                                     </td>
                                     <td>
                                         <Bouton
@@ -272,9 +306,12 @@ fn TableEpisodes(
 
 /// Qualification en masse : aperçu (rien n'est écrit), puis confirmation avec l'empreinte.
 #[component]
-fn BarreMasse(selection: RwSignal<Vec<Uuid>>, recharger: Callback<()>) -> impl IntoView {
+fn BarreMasse(
+    selection: RwSignal<Vec<Uuid>>,
+    qualification: RwSignal<String>,
+    recharger: Callback<()>,
+) -> impl IntoView {
     let notifications = use_notifications();
-    let qualification = RwSignal::new("sans_motif".to_string());
     let apercu = RwSignal::new(None::<ApercuMasseDto>);
     let erreur = RwSignal::new(None::<String>);
     let en_cours = RwSignal::new(false);

@@ -70,6 +70,10 @@ pub fn routes() -> Router<AppState> {
         .route("/comptabilite/achats/factures/{id}/litige/echanges", post(echange_litige))
         .route("/comptabilite/achats/factures/{id}/litige/clore", post(clore_litige))
         .route("/comptabilite/fournisseurs/{id}/fusionner", post(fusionner_fournisseur))
+        .route("/comptabilite/fournisseurs/fusions", get(fusions))
+        .route("/comptabilite/fournisseurs/fusions/{fusion}/confirmer", post(confirmer_fusion))
+        .route("/comptabilite/fournisseurs/fusions/{fusion}/refuser", post(refuser_fusion))
+        .route("/comptabilite/fournisseurs/fusions/{fusion}/annuler", post(annuler_fusion))
         .route("/comptabilite/achats/emetteur", get(emetteur).post(definir_emetteur))
         .route("/comptabilite/achats/paiements/a-payer", get(a_payer))
         .route("/comptabilite/achats/lots", get(lots).post(preparer_lot))
@@ -555,8 +559,29 @@ async fn fusionner_fournisseur(
     s: EntSession,
     Path(id): Path<Uuid>,
     Json(b): Json<FusionnerFournisseursBody>,
-) -> Res<Json<FusionFournisseursDto>> {
+) -> Res<Json<PropositionFusionDto>> {
     Ok(Json(st.ent.cg_fusionner_fournisseurs_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn fusions(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<PropositionFusionDto>>> {
+    Ok(Json(st.ent.cg_fusions_a_decider_a(s.etablissement_id, s.user_id, &s.role).await.map_err(map_db)?))
+}
+
+async fn confirmer_fusion(State(st): State<AppState>, s: EntSession, Path(fusion): Path<Uuid>) -> Res<Json<PropositionFusionDto>> {
+    Ok(Json(st.ent.cg_confirmer_fusion_a(s.etablissement_id, s.user_id, &s.role, fusion, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn refuser_fusion(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(fusion): Path<Uuid>,
+    Json(b): Json<MotifBody>,
+) -> Res<Json<PropositionFusionDto>> {
+    Ok(Json(st.ent.cg_refuser_fusion_a(s.etablissement_id, s.user_id, &s.role, fusion, &b, Utc::now()).await.map_err(map_db)?))
+}
+
+async fn annuler_fusion(State(st): State<AppState>, s: EntSession, Path(fusion): Path<Uuid>) -> Res<Json<PropositionFusionDto>> {
+    Ok(Json(st.ent.cg_annuler_fusion_a(s.etablissement_id, s.user_id, &s.role, fusion, Utc::now()).await.map_err(map_db)?))
 }
 
 // ── CG7a : lots de paiement ─────────────────────────────────────────────────────────────────────────────────────

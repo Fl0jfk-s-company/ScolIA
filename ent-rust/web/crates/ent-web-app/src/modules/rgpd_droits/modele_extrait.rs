@@ -56,7 +56,11 @@ pub fn phrase_etat(e: &ExtraitDto) -> String {
         return "Incomplet : la direction doit décider, section par section, de remettre malgré tout.".into();
     }
     if e.remissible_en_l_etat {
-        return "Prêt à être remis.".into();
+        return if e.complet {
+            "Prêt à être remis.".into()
+        } else {
+            "Prêt à être remis. Il n'est pas complet : ce qu'il ne contient pas est nommé, section par section.".into()
+        };
     }
     "À relire.".into()
 }

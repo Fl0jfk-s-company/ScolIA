@@ -2,6 +2,7 @@
 //! Tranche P1 : encaissements émis → lignes importables en compta établissement.
 //! Pas un connecteur Sage : fichier plat traçable, UTF-8 BOM pour Excel FR.
 
+use crate::csv_travail::cellule_csv;
 use crate::facturation::MoyenPaiement;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -46,14 +47,6 @@ pub fn plan_exporter_ogec(cmd: &ExporterOgec) -> Result<(), crate::DomainError> 
     Ok(())
 }
 
-fn csv_escape(s: &str) -> String {
-    if s.contains(';') || s.contains('"') || s.contains('\n') || s.contains('\r') {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s.to_string()
-    }
-}
-
 fn euros_fr(centimes: i64) -> String {
     let neg = centimes < 0;
     let abs = centimes.unsigned_abs();
@@ -75,23 +68,23 @@ pub fn render_ogec_csv(lignes: &[OgecLigneExport]) -> Vec<u8> {
     );
     for l in lignes {
         let date = l.encaisse_at.format("%Y-%m-%d").to_string();
-        let piece = csv_escape(&l.facture_numero);
-        let lib = csv_escape(&l.facture_libelle);
+        let piece = cellule_csv(&l.facture_numero);
+        let lib = cellule_csv(&l.facture_libelle);
         let quit = l
             .quittance_numero
             .as_deref()
-            .map(csv_escape)
+            .map(cellule_csv)
             .unwrap_or_default();
         let moyen = l.moyen.as_str();
         let reference = l
             .reference
             .as_deref()
-            .map(csv_escape)
+            .map(cellule_csv)
             .unwrap_or_default();
         let nature = l
             .nature_facture
             .as_deref()
-            .map(csv_escape)
+            .map(cellule_csv)
             .unwrap_or_default();
         out.push_str(&format!(
             "{date};{piece};{lib};{};{quit};{moyen};{reference};{};{nature}\n",
@@ -126,6 +119,25 @@ mod tests {
         assert!(csv.contains("\"Cantine; octobre\""));
         assert!(csv.contains("35,00"));
         assert!(csv.contains("cheque"));
+    }
+
+    /// Un libellé ou une référence saisis ne deviennent jamais une formule de tableur.
+    #[test]
+    fn csv_ogec_neutralise_les_formules() {
+        let l = OgecLigneExport {
+            encaisse_at: Utc.with_ymd_and_hms(2026, 10, 12, 10, 0, 0).unwrap(),
+            facture_numero: "F-002".into(),
+            facture_libelle: "=1+1".into(),
+            foyer_id: Uuid::nil(),
+            quittance_numero: None,
+            moyen: MoyenPaiement::Cheque,
+            reference: Some("@SUM(A1)".into()),
+            montant_centimes: -500,
+            nature_facture: None,
+        };
+        let csv = String::from_utf8(render_ogec_csv(&[l])).unwrap();
+        assert!(csv.contains(";'=1+1;") && csv.contains(";'@SUM(A1);"), "{csv}");
+        assert!(csv.contains(";F-002;") && csv.contains(";-5,00;"), "valeurs ordinaires inchangées");
     }
 
     #[test]

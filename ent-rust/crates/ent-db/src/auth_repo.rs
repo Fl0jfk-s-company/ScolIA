@@ -3,6 +3,7 @@ use ent_auth::{
     assert_password_max_len, assert_password_policy, generate_session_token, hash_password, hash_token, normalize_email,
     verify_password, AuthError, Role,
 };
+use crate::tenant_tx::TenantTx;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -544,6 +545,10 @@ impl PgAuthRepo {
             return Err(AuthError::InvalidCredentials);
         }
 
+        // La suspension se lit dans des tables sous RLS : sans établissement posé, elle serait ignorée.
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(|_| AuthError::InvalidCredentials)?;
         let membership: Option<(String,)> = sqlx::query_as(
             r#"
             SELECT role FROM ent_membership
@@ -555,9 +560,10 @@ impl PgAuthRepo {
         )
         .bind(user_id)
         .bind(etablissement_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(|_| AuthError::InvalidCredentials)?;
+        tx.commit().await.map_err(|_| AuthError::InvalidCredentials)?;
 
         let Some((role,)) = membership else {
             // Mot de passe correct mais hors établissement : réponse identique à
@@ -878,12 +884,16 @@ impl PgAuthRepo {
         etablissement_id: Uuid,
         user_id: Uuid,
     ) -> Result<bool, AuthError> {
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(|_| AuthError::InvalidCredentials)?;
         let (ok,): (bool,) = sqlx::query_as("SELECT ent_acces_ouvert($1, $2)")
             .bind(user_id)
             .bind(etablissement_id)
-            .fetch_one(&self.pool)
+            .fetch_one(&mut *tx)
             .await
             .map_err(|_| AuthError::InvalidCredentials)?;
+        tx.commit().await.map_err(|_| AuthError::InvalidCredentials)?;
         Ok(ok)
     }
 
@@ -991,6 +1001,20 @@ impl PgAuthRepo {
             Option<Uuid>,
             Option<chrono::DateTime<Utc>>,
         );
+        // Établissement du jeton d'abord (`ent_session` est sans RLS) : la requête suivante appelle des fonctions qui
+        // lisent des tables sous RLS et ignoreraient une suspension sans établissement posé.
+        let etab: Option<(Uuid,)> =
+            sqlx::query_as("SELECT etablissement_id FROM ent_session WHERE token_hash = $1")
+                .bind(&token_hash)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|_| AuthError::InvalidSession)?;
+        let Some((etab,)) = etab else {
+            return Err(AuthError::InvalidSession);
+        };
+        let mut tx = TenantTx::begin(&self.pool, etab)
+            .await
+            .map_err(|_| AuthError::InvalidSession)?;
         // Inactivité (web) contrôlée en base : un jeton inutilisé depuis plus
         // longtemps que `inactivite_max_secs` est refusé, quel que soit le porteur.
         let row: Option<Ligne> = sqlx::query_as(
@@ -1020,9 +1044,10 @@ impl PgAuthRepo {
         )
         .bind(&token_hash)
         .bind(now)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(|_| AuthError::InvalidSession)?;
+        tx.commit().await.map_err(|_| AuthError::InvalidSession)?;
 
         let Some((
             session_id,
@@ -1145,6 +1170,9 @@ impl PgAuthRepo {
         etablissement_id: Uuid,
         user_id: Uuid,
     ) -> Result<bool, AuthError> {
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(|_| AuthError::InvalidCredentials)?;
         let row: Option<(i32,)> = sqlx::query_as(
             r#"
             SELECT 1
@@ -1158,9 +1186,10 @@ impl PgAuthRepo {
         )
         .bind(etablissement_id)
         .bind(user_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(|_| AuthError::InvalidCredentials)?;
+        tx.commit().await.map_err(|_| AuthError::InvalidCredentials)?;
         Ok(row.is_some())
     }
 
@@ -1613,6 +1642,9 @@ impl PgAuthRepo {
             format!("%{}%", needle)
         };
         let limit = limit.clamp(1, 100);
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id)
+            .await
+            .map_err(|_| AuthError::InvalidCredentials)?;
         let rows: Vec<(Uuid, String, Option<String>, String)> = sqlx::query_as(
             r#"
             SELECT u.id, u.email, u.display_name, m.role
@@ -1635,9 +1667,10 @@ impl PgAuthRepo {
         .bind(etablissement_id)
         .bind(&pattern)
         .bind(limit)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *tx)
         .await
         .map_err(|_| AuthError::InvalidCredentials)?;
+        tx.commit().await.map_err(|_| AuthError::InvalidCredentials)?;
         Ok(rows
             .into_iter()
             .map(|(user_id, email, display_name, role)| StaffMember {

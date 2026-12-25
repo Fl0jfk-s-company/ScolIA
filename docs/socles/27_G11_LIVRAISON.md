@@ -9,3 +9,5 @@
 
 ## Correctifs de revue
 * La réintégration rétablit aussi les diffusions coupées quand le compte n'était pas encore désactivé.
+
+> **G12 (2026-12-24)** : `prevenir_famille` envoie réellement l'avis et la coupure des diffusions s'applique à tous les émetteurs (`27_G12_LIVRAISON.md`).

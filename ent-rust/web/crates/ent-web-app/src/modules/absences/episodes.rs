@@ -74,6 +74,19 @@ pub fn options_motifs(motifs: &[MotifAsdDto]) -> Vec<(String, String)> {
     v
 }
 
+/// Le motif choisi demande-t-il une pièce pour une absence de cette durée ?
+pub fn piece_attendue(
+    motifs: &[MotifAsdDto],
+    code: &str,
+    debut: chrono::NaiveDate,
+    fin: chrono::NaiveDate,
+) -> bool {
+    let jours = (fin - debut).num_days() + 1;
+    motifs
+        .iter()
+        .any(|m| m.code == code && m.piece_demandee && jours > i64::from(m.sans_piece_jours))
+}
+
 /// Texte déposé : « Motif — précision ». Un motif est obligatoire ; « Autre » exige une précision.
 pub fn composer_motif(
     options: &[(String, String)],
@@ -191,9 +204,9 @@ pub fn SectionEpisodes(
                     annonce.set(t.to_string());
                     liste.refetch();
                 }
-                Err(ApiError::Interdit(_)) => erreur.set(Some(
-                    "Votre lien avec cet enfant ne vous permet pas de donner le motif.".into(),
-                )),
+                Err(ApiError::Interdit(_)) => {
+                    erreur.set(Some("Vous n'avez pas le droit de donner ce motif.".into()))
+                }
                 Err(e) => erreur.set(Some(message_echec(e))),
             }
         });
@@ -270,6 +283,13 @@ pub fn SectionEpisodes(
                 }
                     .into_any(),
             }}
+            {move || {
+                let attendue = cible.get().is_some_and(|e| {
+                    let liste = motifs.get().and_then(Result::ok).unwrap_or_default();
+                    piece_attendue(&liste, &motif.get(), e.jour_debut, e.jour_fin)
+                });
+                attendue.then(|| view! { <p role="status">"Une pièce justificative est demandée pour ce motif. Gardez-la, la vie scolaire vous l'attend."</p> })
+            }}
             <ZoneTexte
                 id="abs-precision"
                 libelle="Précision"
@@ -341,7 +361,21 @@ mod tests {
             libelle_famille: Some(format!("Famille {code}")),
             visible_famille: famille,
             actif,
+            piece_demandee: false,
+            sans_piece_jours: 0,
         }
+    }
+
+    #[test]
+    fn la_piece_est_annoncee_au_dela_de_la_duree_admise() {
+        let mut m = motif("maladie", true, true);
+        let j = |n| chrono::NaiveDate::from_ymd_opt(2026, 9, n).unwrap();
+        assert!(!piece_attendue(&[m.clone()], "maladie", j(1), j(5)));
+        m.piece_demandee = true;
+        m.sans_piece_jours = 2;
+        assert!(!piece_attendue(&[m.clone()], "maladie", j(1), j(2)));
+        assert!(piece_attendue(&[m.clone()], "maladie", j(1), j(3)));
+        assert!(!piece_attendue(&[m], "autre", j(1), j(3)));
     }
 
     #[test]

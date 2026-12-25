@@ -23,6 +23,8 @@ pub struct AchatParametreDto {
     pub delai_reglement_defaut_jours: i32,
     pub horizon_lot_jours: i32,
     pub seuil_lot_double_centimes: i64,
+    /// La fusion de deux fiches fournisseur se propose, puis se confirme par une autre personne.
+    pub fusion_deux_personnes: bool,
 }
 
 /// Corps de `PUT /comptabilite/achats/parametres` (`comptabilite.parametrer`) : seuls les champs présents changent.
@@ -45,6 +47,8 @@ pub struct ModifierAchatParametreBody {
     pub horizon_lot_jours: Option<i32>,
     #[serde(default)]
     pub seuil_lot_double_centimes: Option<i64>,
+    #[serde(default)]
+    pub fusion_deux_personnes: Option<bool>,
 }
 
 /// Catégorie d'achat : un compte de charge (classe 6) ou d'immobilisation (classe 2) par défaut.
@@ -975,10 +979,40 @@ pub struct FusionnerFournisseursBody {
     pub motif: String,
 }
 
+/// Proposition de fusion de deux fiches fournisseur : une autre personne la confirme ou la refuse en voyant les deux IBAN.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropositionFusionDto {
+    pub id: Uuid,
+    /// Fiche qui disparaît.
+    pub source_id: Uuid,
+    pub source_numero: String,
+    pub source_raison_sociale: String,
+    /// IBAN validé (masque) vu à la proposition ; `None` : aucun.
+    pub source_iban_masque: Option<String>,
+    /// Fiche qui absorbe l'autre.
+    pub cible_id: Uuid,
+    pub cible_numero: String,
+    pub cible_raison_sociale: String,
+    pub cible_iban_masque: Option<String>,
+    /// Factures non réglées qui seraient payées sur l'IBAN de la fiche qui absorbe.
+    pub factures_a_regler: i64,
+    pub motif: String,
+    /// `proposee`, `confirmee`, `refusee` ou `annulee`.
+    pub etat: String,
+    pub propose_par_user_id: Uuid,
+    pub propose_le: DateTime<Utc>,
+    /// Proposée par la personne qui lit : elle ne peut pas la confirmer.
+    pub proposee_par_moi: bool,
+    pub decide_par_user_id: Option<Uuid>,
+    pub decide_le: Option<DateTime<Utc>>,
+    pub motif_decision: Option<String>,
+    /// Ce que la fusion a rattaché ; présent quand elle vient d'être faite.
+    pub bilan: Option<FusionFournisseursDto>,
+}
+
+/// Lignes rattachées à la fiche qui absorbe l'autre.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FusionFournisseursDto {
-    pub source_numero: String,
-    pub cible_numero: String,
     pub demandes: i64,
     pub commandes: i64,
     pub contrats: i64,

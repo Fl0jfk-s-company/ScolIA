@@ -18,6 +18,9 @@ pub mod client_ip;
 pub mod flux_limite;
 mod dossier;
 mod automatismes;
+mod transversaux;
+mod specialites;
+mod repartition;
 mod periscolaire;
 mod personnels;
 mod paiements_banque;
@@ -30,6 +33,9 @@ mod paiements_attestation;
 mod paiements_porte_monnaie;
 mod paiements_reglement;
 mod personnels_depart;
+mod annuaire_telephones;
+mod personnels_suivi;
+mod remplacements_surveillants;
 mod personnels_planning;
 mod personnels_renouvellement;
 mod personnels_export;
@@ -37,6 +43,7 @@ mod paiements_mandats;
 mod paiements_prelevements;
 mod paiements_plans;
 mod paiements_recouvrement;
+mod paiements_virements;
 mod paiements_rtransactions;
 mod personnels_repartition;
 mod personnels_revue;
@@ -52,6 +59,7 @@ mod absences_personnels_heures;
 mod absences_personnels_rattrapages;
 mod absences_personnels_greves;
 mod stages;
+mod stages_convention;
 mod personnels_services;
 mod dto;
 pub mod http_garde;
@@ -75,15 +83,24 @@ mod paie_rh22;
 mod paie_rh_temps;
 mod ical;
 mod finances;
+mod finances_auto;
 mod finances_comptes;
 mod finances_grilles;
 mod imports_siecle;
 mod imports_sts;
 mod imports_sts_agents;
+mod accueil_public;
+mod invitations;
+mod partenariats;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
 mod documents_coffre;
+mod documents_identite;
+mod courriers;
+mod courriers_imprimes;
+mod courriers_serie;
+mod parcours;
 mod documents_courrier;
 mod documents_verif;
 mod internat;
@@ -125,13 +142,16 @@ mod comptabilite_recurrences;
 mod paie_rh;
 mod comptabilite_pieces;
 mod materiel;
+mod messagerie_collegues;
 mod messagerie_m2_m4;
 mod messagerie_m3;
 mod voyages;
 mod voyages_achats;
 mod voyages_v0d;
 mod voyages_engagement;
+mod voyages_equipe;
 mod voyages_v1;
+mod voyages_familles;
 mod voyages_appels;
 mod voyages_argent;
 mod edt_s2;
@@ -147,6 +167,7 @@ mod demandes;
 mod portail;
 mod assiduite;
 mod assiduite_familles;
+mod sortie_autorisations;
 mod discipline;
 mod discipline_d2;
 mod discipline_d3;
@@ -217,9 +238,12 @@ mod publications_an1a;
 mod publications_an2a;
 mod publications_an3;
 mod accords_s18;
+mod ia;
+mod ia_envoi;
 mod formulaires_s18;
 // Socle 27, lot G3a : guichet des demandes de droits (`/rgpd/demandes`).
 mod rgpd_droits;
+mod rgpd_effacement;
 mod acces_traces;
 mod rgpd_extrait;
 // Socle 27, palier G5 : registre des violations de données (`/rgpd/violations`).
@@ -383,7 +407,7 @@ fn max_body_bytes() -> usize {
     std::env::var("ENT_MAX_BODY_BYTES")
         .ok()
         .and_then(|v| v.trim().parse().ok())
-        .unwrap_or(25 * 1024 * 1024)
+        .unwrap_or(30 * 1024 * 1024)
 }
 
 /// Délai maximal de traitement d'une requête (secondes). `0` = désactivé.
@@ -528,12 +552,81 @@ pub fn app(state: AppState) -> Router {
     }
 }
 
+/// L'appel à l'antivirus est un échange réseau synchrone : sur le moteur multifil, le fil est déclaré bloquant pour
+/// que les autres requêtes continuent d'être servies.
+struct AnalyseBloquante(std::sync::Arc<dyn ent_db::upload::AnalyseurAntivirus>);
+
+impl ent_db::upload::AnalyseurAntivirus for AnalyseBloquante {
+    fn nom(&self) -> &'static str {
+        self.0.nom()
+    }
+
+    fn analyser(&self, ctx: &ent_db::upload::ContexteAnalyse<'_>) -> ent_db::upload::VerdictAnalyse {
+        use tokio::runtime::{Handle, RuntimeFlavor};
+        // `block_in_place` panique hors du moteur multifil.
+        if Handle::try_current().is_ok_and(|h| h.runtime_flavor() == RuntimeFlavor::MultiThread) {
+            tokio::task::block_in_place(|| self.0.analyser(ctx))
+        } else {
+            self.0.analyser(ctx)
+        }
+    }
+}
+
+fn politique_avec_antivirus(
+    politique: ent_db::upload::PolitiqueFichiers,
+    av: std::sync::Arc<dyn ent_db::upload::AnalyseurAntivirus>,
+) -> ent_db::upload::PolitiqueFichiers {
+    politique.avec_analyseur(std::sync::Arc::new(AnalyseBloquante(av)))
+}
+
+#[cfg(test)]
+mod tests_antivirus_au_depot {
+    use super::politique_avec_antivirus;
+    use ent_db::upload::{
+        AnalyseurAntivirus, ContexteAnalyse, ErreurFichier, PolitiqueFichiers, UsageFichier, VerdictAnalyse,
+    };
+    use std::sync::Arc;
+
+    struct Verdict(VerdictAnalyse);
+
+    impl AnalyseurAntivirus for Verdict {
+        fn nom(&self) -> &'static str {
+            "test"
+        }
+        fn analyser(&self, _ctx: &ContexteAnalyse<'_>) -> VerdictAnalyse {
+            self.0.clone()
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn depot_refuse_si_analyse_indisponible_admis_si_sain() {
+        let deposer = |v| {
+            politique_avec_antivirus(PolitiqueFichiers::default(), Arc::new(Verdict(v))).valider(
+                UsageFichier::Document,
+                "a.pdf",
+                None,
+                b"%PDF-1.4 document",
+            )
+        };
+        assert_eq!(
+            deposer(VerdictAnalyse::Indisponible).unwrap_err(),
+            ErreurFichier::AnalyseIndisponible
+        );
+        assert!(deposer(VerdictAnalyse::Sain).is_ok());
+    }
+}
+
 pub async fn boot_from_env() -> Result<(AppState, String), String> {
     let url = std::env::var("ENT_DATABASE_URL")
         .map_err(|_| "ENT_DATABASE_URL requis (postgres://…@127.0.0.1/…)".to_string())?;
-    let ent = PgEnt::connect(&url)
+    let mut ent = PgEnt::connect(&url)
         .await
         .map_err(|e| format!("connect: {e}"))?;
+    // `CLAMAV_ADDR` configurée : tout dépôt passe par l'antivirus, et il est refusé si l'analyse est indisponible.
+    if let Some(av) = ent_db::documents_pieces_taches::antivirus_depuis_env() {
+        let politique = ent.politique_fichiers().clone();
+        ent.installer_politique_fichiers(politique_avec_antivirus(politique, av));
+    }
     ent.migrate().await.map_err(|e| format!("migrate: {e}"))?;
     // E1 (contre-revue, Moyen A) : alerte si le rôle applicatif n'a pas le droit d'exécuter le jeton d'annulation.
     let _ = ent.controler_droit_annulation_messagerie().await;
@@ -590,6 +683,8 @@ mod tests_messagerie_m3_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m2_m4_http;
 #[cfg(all(test, feature = "labo"))]
+mod tests_certificat;
+#[cfg(all(test, feature = "labo"))]
 mod tests_internat;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p0;
@@ -601,6 +696,8 @@ mod tests_personnels_p2;
 mod tests_personnels_p3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_absences_personnels;
+#[cfg(all(test, feature = "labo"))]
+mod tests_absences_suites_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p4;
 #[cfg(all(test, feature = "labo"))]
@@ -693,6 +790,8 @@ mod tests_rgpd_g3b_http;
 mod tests_acces_g4_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g5_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g12_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure_s5;
 #[cfg(all(test, feature = "labo"))]
@@ -1707,6 +1806,22 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(avant.status(), StatusCode::OK);
+
+        // L'accès après la sortie est réglable (socle 27 G12, 3 mois par défaut) : ici, fermeture le jour même.
+        let reglage = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/conservation/sorties/reglage")
+                    .header("authorization", format!("Bearer {}", cast.direction.token))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"compte_eleve_mois":0,"acces_famille_mois":3,"prevenir_famille":true}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(reglage.status(), StatusCode::OK);
 
         // L'admini sort l'élève.
         let sortie = app

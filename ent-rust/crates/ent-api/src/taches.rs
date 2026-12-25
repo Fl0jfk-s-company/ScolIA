@@ -43,6 +43,9 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                         Err(e) => tracing::warn!("publication des décisions d'inscription : {e}"),
                     }
                 }
+                if let Err(e) = ent.expedier_envois_accueil_public(50).await {
+                    tracing::warn!("expédition des envois d'accueil : {e}");
+                }
                 if let Some(Err(e)) = ent
                     .tache_de_fond_valeur("inscriptions.envois", &instance_id(), || {
                         ent.expedier_envois_inscriptions(50)
@@ -75,6 +78,56 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                 }
                 if let Err(e) = ent.purger_passages_taches().await {
                     tracing::warn!("purge du journal des passages : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+            }
+        });
+    }
+    // Rendez-vous d'inscription et portes ouvertes : reconfirmation avant le jour (une fois par rendez-vous) et purge.
+    if distributeur_actif() {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                match ent.demander_reconfirmations_rdv_insc().await {
+                    Ok(n) if n > 0 => tracing::info!(n, "reconfirmations de rendez-vous demandées"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("reconfirmation des rendez-vous : {e}"),
+                }
+                if let Err(e) = ent.purger_accueil_public().await {
+                    tracing::warn!("purge des rendez-vous et visiteurs : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+    // Demandes (N1) : un établissement neuf reçoit les services et les démarches par défaut, sans geste de sa part.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                let r = ent
+                    .tache_de_fond("demandes.ouverture", &instance_id(), || async {
+                        let n = ent.ouvrir_demandes_partout().await?;
+                        if n > 0 {
+                            tracing::info!(demarches = n, "démarches ouvertes par défaut");
+                        }
+                        Ok(n as i64)
+                    })
+                    .await;
+                if let Err(e) = r {
+                    tracing::warn!("ouverture des démarches : {e}");
+                }
+                let r = ent
+                    .tache_de_fond("demandes.purge", &instance_id(), || async {
+                        let n = ent.purger_demandes_partout().await?;
+                        if n > 0 {
+                            tracing::info!(demandes = n, "demandes échues purgées");
+                        }
+                        Ok(i64::from(n))
+                    })
+                    .await;
+                if let Err(e) = r {
+                    tracing::warn!("purge des demandes : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(600)).await;
             }
@@ -339,17 +392,31 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                 .ent
                 .expediteur(ent_db::notifications::ConfigExpedition::default()),
         );
+        // Socle 16 : e-mail de secours des messages avec les familles restés non lus (délai réglé par établissement).
+        let _courriels = {
+            let ent = state.ent.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    if let Some(Err(e)) = ent
+                        .tache_de_fond_valeur("messagerie.courriels_secours", &instance_id(), || {
+                            ent.msg_courriels_secours_tache()
+                        })
+                        .await
+                        .transpose()
+                    {
+                        tracing::warn!("e-mails de secours de la messagerie : {e}");
+                    }
+                }
+            })
+        };
         let rappels = {
             let ent = state.ent.clone();
             tokio::spawn(async move {
                 loop {
                     if let Some(Err(e)) = ent
                         .tache_de_fond_valeur("rdv.rappels", &instance_id(), || {
-                            ent.emettre_rappels_rdv(
-                                chrono::Utc::now(),
-                                chrono::Duration::hours(24),
-                                None,
-                            )
+                            ent.emettre_rappels_rdv_regles(chrono::Utc::now())
                         })
                         .await
                         .transpose()
@@ -463,6 +530,7 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                                 + b.fin_de_periode
                                 + b.regie_relances
                                 + b.pilotage_calculs
+                                + b.voyages_rappels_relances
                                 + b.erreurs
                                 > 0 =>
                         {
@@ -590,6 +658,15 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                             Ok(_) => {}
                             Err(e) => tracing::warn!("recalcul des impacts d'absences : {e}"),
                         }
+                    }
+                    if let Some(Err(e)) = ent
+                        .tache_de_fond_valeur("remplacements.purge", &instance_id(), || {
+                            ent.purger_remplacements_echus()
+                        })
+                        .await
+                        .transpose()
+                    {
+                        tracing::warn!("purge des demandes de remplacement : {e}");
                     }
                     if let Some(r) = ent
                         .tache_de_fond_valeur("absences.purge_pieces", &instance_id(), || {
@@ -723,6 +800,137 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
             })
         });
 
+    // Facturation : une passe par établissement et par jour (brouillons à jour, aides et gestes, relances proposées ;
+    // jamais d'envoi ni d'émission). Désactivable (`ENT_TACHES_FACTURATION=0`).
+    if std::env::var("ENT_TACHES_FACTURATION").as_deref() != Ok("0") {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+            loop {
+                if let Err(e) = ent.finances_passe_tous().await {
+                    tracing::warn!("passe de facturation : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+
+    // Socle 36 (SO3, R-SOC35) : une préoccupation non prise en charge dans le délai de l'établissement devient
+    // visible de la cellule de protection. Idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(r) = ent.tache_de_fond_valeur("suivi.escalade_preoccupations", &instance_id(), || ent.preoccupations_escalader_tache()).await.transpose() {
+                    match r {
+                        Ok(n) if n > 0 => tracing::info!(paliers = n, "préoccupations escaladées"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("escalade des préoccupations : {e}"),
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+            }
+        });
+    }
+    // Socle 17 : une publication programmée part à son heure ; une publication arrivée à sa date de fin s'éteint.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("publications.echeances", &instance_id(), || ent.pub_echeances_tache()).await.transpose() {
+                    tracing::warn!("échéances des publications : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            }
+        });
+    }
+    // Socle 27 : alertes à 10 puis 3 jours de l'échéance d'une demande de droits. Idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("droits.echeances", &instance_id(), || ent.droits_echeances_tache()).await.transpose() {
+                    tracing::warn!("alertes d'échéance des demandes de droits : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+
+    // Audit EQ081 : propositions de signalement d'absentéisme préparées sans attendre qu'on les demande.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("assiduite.signalements", &instance_id(), || ent.assiduite_signalements_tache()).await.transpose() {
+                    tracing::warn!("préparation des signalements d'assiduité : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(6 * 3600)).await;
+            }
+        });
+    }
+
+    // EQ100 : campagnes d'inscription programmées, ouvertes et fermées à leurs dates. Toutes les heures ; idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(r) = ent.tache_de_fond_valeur("inscriptions.campagnes_programmees", &instance_id(), || ent.campagnes_programmees_tache(domain_eleve::horloge::jour_paris())).await.transpose() {
+                    match r {
+                        Ok(n) if n > 0 => tracing::info!(campagnes = n, "campagnes programmées"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("campagnes programmées : {e}"),
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+    // Socle 27 (G12) : gels des demandes de droit, retours et sorties d'élèves, reprise des effacements validés. Toutes
+    // les heures, idempotent. Désactivable (`ENT_TACHE_CONFORMITE=0`).
+    let _conformite = (!valeur_desactivante(&std::env::var("ENT_TACHE_CONFORMITE").unwrap_or_default())).then(|| {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(180)).await;
+            loop {
+                if let Some(r) = ent
+                    .tache_de_fond_valeur("rgpd.conformite", &instance_id(), || ent.tache_conformite())
+                    .await
+                    .transpose()
+                {
+                    match r {
+                        Ok(b) if b != Default::default() => tracing::info!(?b, "tâche de conformité"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("tâche de conformité : {e}"),
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        })
+    });
+
+    // Personnel : échéances (fins d'essai, de CDD, visites) recalculées et avenants échus appliqués, toutes les
+    // six heures car « le jour » dépend du fuseau. Idempotent. Désactivable (`ENT_TACHES_RH=0`).
+    let _echeances_rh = (std::env::var("ENT_TACHES_RH").unwrap_or_default() != "0").then(|| {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(180)).await;
+            loop {
+                if let Some(r) = ent
+                    .tache_de_fond_valeur("personnel.echeances", &instance_id(), || ent.rh_passage_nocturne(chrono::Utc::now()))
+                    .await
+                    .transpose()
+                {
+                    match r {
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("échéances du personnel : {e}"),
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(21600)).await;
+            }
+        })
+    });
+
     // MSE-D01 : purge périodique des sessions et jetons expirés (désactivable : `ENT_PURGE_PERIODE_SECONDES`
     // bornée entre 60 s et 24 h ; une heure par défaut).
     let purge_periodique =
@@ -792,6 +1000,9 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                     Ok(_) => {}
                     Err(e) => tracing::warn!("analyse des pièces de messagerie : {e}"),
                 }
+                if let Err(e) = ent.col_analyser_pieces_tache(av.clone(), 20).await {
+                    tracing::warn!("analyse des pièces entre collègues : {e}");
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
             }
         }))
@@ -816,11 +1027,21 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                     Ok(_) => {}
                     Err(e) => tracing::warn!("destruction des pièces d'identité (droits) : {e}"),
                 }
+                // Conservation de la messagerie entre collègues (durée réglée par établissement).
+                if let Err(e) = ent.col_purger_tache().await {
+                    tracing::warn!("purge de la messagerie entre collègues : {e}");
+                }
                 // Socle 27 (G3b) : objets des extraits remis, supprimés à la fin de la mise à disposition (7 jours).
                 match ent.droits_extraits_purger_tache().await {
                     Ok(n) if n > 0 => tracing::info!(n, "fichiers d'extraits RGPD purgés"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("purge des extraits RGPD : {e}"),
+                }
+                // Socle 30 (assistant IA) : conversations échues effacées (démarrage puis toutes les heures).
+                match ent.ia_conversations_purger_tous().await {
+                    Ok(n) if n > 0 => tracing::info!(n, "conversations de l'assistant effacées"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("effacement des conversations de l'assistant : {e}"),
                 }
                 // Socle 27 (G4) : partitions mensuelles des traces d'accès créées à l'avance (mois courant et deux suivants).
                 if let Err(e) = ent.acces_partitions_assurer().await {

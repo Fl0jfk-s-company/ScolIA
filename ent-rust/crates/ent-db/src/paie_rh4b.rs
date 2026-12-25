@@ -187,6 +187,10 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(|| refus("ce salarié n'est pas à cet employeur"))?;
+        // R-RH41 : jamais ses propres variables.
+        if est_soi_meme(&mut tx, etab, s.salarie_id, actor).await? {
+            return Err(EntDbError::Forbidden);
+        }
         let (montant, source_type) = if let Some(d) = s.decision_id {
             let (nature, montant, salarie): (String, i64, Uuid) = sqlx::query_as(
                 "SELECT nature, montant_centimes, salarie_id FROM ent_rh_decision WHERE etablissement_id = $1 AND id = $2",
@@ -609,7 +613,9 @@ impl PgEnt {
         .map_err(db)?;
         for s in concernes {
             if est_soi_meme(&mut tx, etab, s, actor).await? {
-                return Err(EntDbError::Forbidden);
+                return Err(refus(
+                    "cette période comporte une variable vous concernant : un autre compte doit l'arrêter",
+                ));
             }
         }
         let ouvertes: i64 = sqlx::query_scalar(

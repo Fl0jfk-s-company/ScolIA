@@ -40,7 +40,7 @@ pub struct BilanRedistribution {
     pub clos: usize,
 }
 
-const SQL_FILS: &str = "SELECT f.id AS fil_id, f.nature,
+pub(crate) const SQL_FILS: &str = "SELECT f.id AS fil_id, f.nature,
         CASE WHEN f.nature = 'interne' THEN 'clore' ELSE 'redistribuer' END AS action
    FROM ent_msg_fil f
   WHERE f.etablissement_id = $1 AND f.etat = 'ouvert' AND f.sensibilite <> 'C3'
@@ -98,7 +98,7 @@ impl PgEnt {
         // Le successeur est un personnel de l'établissement, jamais une famille ni un élève.
         let (ok,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2
-                              AND role NOT IN ('parent', 'eleve'))
+                              AND role NOT IN ('parent', 'eleve') AND etat = 'ouvert')
                 AND ent_msg_personne_du_compte($1, $2) IS NOT NULL",
         )
         .bind(etab)
@@ -108,6 +108,29 @@ impl PgEnt {
         .map_err(db)?;
         if !ok {
             return Err(EntDbError::Forbidden);
+        }
+        // Le message dit aux familles que la personne a quitté l'établissement : il faut que ce soit vrai.
+        let parti: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_agent_depart d
+                              JOIN ent_agent a ON a.etablissement_id = d.etablissement_id AND a.id = d.agent_id
+                              JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+                             WHERE d.etablissement_id = $1 AND p.user_id = $2 AND d.statut <> 'annule'
+                               AND d.date_depart <= ent_jour_etablissement($1)
+                               -- Réembauchée depuis : elle n'a pas quitté l'établissement.
+                               AND NOT EXISTS (SELECT 1 FROM ent_agent_engagement e
+                                                WHERE e.etablissement_id = d.etablissement_id AND e.agent_id = d.agent_id
+                                                  AND e.id <> d.engagement_id AND e.du <= ent_jour_etablissement($1)
+                                                  AND (e.au IS NULL OR e.au >= ent_jour_etablissement($1))))",
+        )
+        .bind(etab)
+        .bind(partant)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !parti {
+            return Err(EntDbError::ConflitDossier(
+                "les conversations se confient à partir du jour du départ enregistré",
+            ));
         }
         let fils: Vec<FilARedistribuer> = sqlx::query_as(SQL_FILS)
             .bind(etab)

@@ -780,3 +780,37 @@ async fn retirer_en_base(ent: &PgEnt, etab: Uuid, role_id: Uuid, user_id: Uuid) 
         .await
         .unwrap();
 }
+
+/// Un droit reçu pour quelques jours ne se transmet ni au-delà de sa fin, ni dans un rôle sans date.
+#[tokio::test]
+async fn droit_temporaire_non_transmis_au_dela_de_sa_duree() {
+    let Some((ent, cast)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let dir = (cast.direction.user_id, cast.direction.role.as_str());
+    let cpe = (cast.cpe.user_id, cast.cpe.role.as_str());
+    let prof = cast.profs[0].user_id;
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let fin = jour + chrono::Duration::days(5);
+
+    // Le CPE gère les rôles sans limite, mais n'a la gestion des repas que cinq jours.
+    let gestion = ent.creer_role_for_actor(etab, dir.0, dir.1, saisie("Gestion", vec![droit(Action::RolesGerer, Portee::Etablissement)])).await.unwrap();
+    ent.attribuer_role_for_actor(etab, dir.0, dir.1, gestion.id, cpe.0, None).await.unwrap();
+    let repas = ent.creer_role_for_actor(etab, dir.0, dir.1, saisie("Repas", vec![droit(Action::RepasGerer, Portee::Etablissement)])).await.unwrap();
+    ent.attribuer_role_for_actor(etab, dir.0, dir.1, repas.id, cpe.0, Some(fin)).await.unwrap();
+
+    let donner = |jusqu_au: Option<chrono::NaiveDate>| ent.attribuer_role_for_actor(etab, cpe.0, cpe.1, repas.id, prof, jusqu_au);
+    for trop in [None, Some(fin + chrono::Duration::days(1))] {
+        assert!(matches!(donner(trop).await, Err(EntDbError::Refus(crate::service::RefusMetier::Interdit, _))), "{trop:?}");
+    }
+    donner(Some(fin)).await.expect("dans sa propre durée");
+
+    // Ajouter ce droit à un rôle le donnerait sans date à tous ses porteurs.
+    let mut avec_repas = saisie("Vie scolaire", vec![droit(Action::AppelFaire, Portee::Etablissement)]);
+    let role = ent.creer_role_for_actor(etab, cpe.0, cpe.1, avec_repas.clone()).await.unwrap();
+    avec_repas.droits.push(droit(Action::RepasGerer, Portee::Etablissement));
+    assert!(ent.modifier_role_for_actor(etab, cpe.0, cpe.1, role.id, avec_repas.clone()).await.is_err());
+    ent.modifier_role_for_actor(etab, dir.0, dir.1, role.id, avec_repas).await.expect("la direction détient ce droit sans limite");
+}

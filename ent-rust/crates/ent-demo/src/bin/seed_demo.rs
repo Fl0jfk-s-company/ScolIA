@@ -262,7 +262,9 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             }
                         }
                         match ent_demo::charger_vie::charger_absences_retards(&mut vie).await {
-                            Ok((a, r)) => println!("vie scolaire : {a} absence(s), {r} retard(s) créés"),
+                            Ok((a, r, n)) => println!(
+                                "vie scolaire : {a} absence(s), {r} retard(s) créés ; {n} appel(s) fait(s)"
+                            ),
                             Err(e) => {
                                 eprintln!("{e}");
                                 return ExitCode::from(1);
@@ -327,8 +329,23 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger_vie::Vie::ouvrir(&ent, &jeu, etab, admin).await {
+                        Ok(mut vie) => match ent_demo::charger_vie::charger_demandes(&mut vie).await {
+                            Ok(n) => println!("demandes : démarches ouvertes, {n} demande(s) déposée(s)"),
+                            Err(e) => eprintln!("  demandes de démonstration non chargées : {e}"),
+                        },
+                        Err(e) => eprintln!("  demandes de démonstration non chargées : {e}"),
+                    }
                     match ent_demo::charger_modules::charger_cpge(&ent, &jeu, etab, admin).await {
                         Ok((e, t, c, n)) => println!("CPGE : {e} étudiant(s), {t} trinôme(s), {c} colle(s), {n} note(s)"),
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match ent_demo::charger_modules::charger_bts(&ent, &jeu, etab, admin).await {
+                        Ok((e, c, n)) => println!("BTS : {e} étudiant(s), {c} candidat(s), {n} épreuve(s)"),
                         Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
                         Err(e) => {
                             eprintln!("{e}");

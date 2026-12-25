@@ -1,5 +1,8 @@
 //! Logique pure de l'écran des relevés et du rapprochement (aucune dépendance au navigateur).
 
+use ent_types::paiements_banque::COMPTE_RELEVE_INCONNU;
+use ent_web_api::ApiError;
+
 /// `123456` → `1 234,56 €` ; le signe est conservé (débit).
 pub fn euros(centimes: i64) -> String {
     let signe = if centimes < 0 { "-" } else { "" };
@@ -67,6 +70,27 @@ pub fn format_depuis_nom(nom: &str) -> &'static str {
     }
 }
 
+/// Le serveur refuse le relevé parce que son compte n'est pas connu : la phrase à afficher avant de confirmer.
+pub fn compte_a_confirmer(e: &ApiError) -> Option<String> {
+    match e {
+        ApiError::Conflit(m) => {
+            // Le serveur fait précéder ses refus de « opération en conflit : ».
+            let (_, suite) = m.split_once(COMPTE_RELEVE_INCONNU)?;
+            // Entre parenthèses : le ou les comptes, masqués.
+            let comptes = suite
+                .split_once('(')
+                .and_then(|(_, r)| r.split_once(')'))
+                .map(|(c, _)| c.trim())
+                .filter(|c| !c.is_empty());
+            Some(match comptes {
+                Some(c) => format!("Ce relevé vient d'un compte que l'établissement n'a pas encore enregistré : {c}."),
+                None => "Ce relevé vient d'un compte que l'établissement n'a pas encore enregistré.".to_string(),
+            })
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,6 +124,25 @@ mod tests {
         assert_eq!(format_depuis_nom("RELEVE_2026-09.XML"), "camt");
         assert_eq!(format_depuis_nom("releve.csv"), "csv");
         assert_eq!(format_depuis_nom("releve"), "csv");
+    }
+
+    #[test]
+    fn seul_le_compte_inconnu_se_confirme() {
+        let refus = ApiError::Conflit(format!(
+            "opération en conflit : {COMPTE_RELEVE_INCONNU} (DE•• •••• 3000) : vérifier le fichier, puis confirmer le compte"
+        ));
+        assert!(compte_a_confirmer(&refus)
+            .unwrap()
+            .ends_with("DE•• •••• 3000."));
+        let nu = ApiError::Conflit(COMPTE_RELEVE_INCONNU.to_string());
+        assert!(compte_a_confirmer(&nu).is_some());
+        for autre in [
+            ApiError::Conflit("un relevé de même numéro existe déjà".into()),
+            ApiError::Invalide(COMPTE_RELEVE_INCONNU.to_string()),
+            ApiError::NonConnecte,
+        ] {
+            assert_eq!(compte_a_confirmer(&autre), None);
+        }
     }
 
     #[test]

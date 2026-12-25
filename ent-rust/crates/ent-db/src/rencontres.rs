@@ -41,8 +41,6 @@ fn introuvable() -> EntDbError {
     EntDbError::Domain(domain_eleve::DomainError::NotFound)
 }
 
-/// RD-02 : on ne réserve pas un créneau qui commence dans moins de 12 h (ni un créneau passé).
-pub const DELAI_RESERVATION_MIN_HEURES: i64 = 12;
 /// RD-02 : une famille n'annule plus à moins de 2 h du rendez-vous (l'organisateur garde la main).
 pub const DELAI_ANNULATION_FAMILLE_HEURES: i64 = 2;
 /// RD-09 : longueur maximale du motif public d'une annulation.
@@ -185,6 +183,14 @@ pub struct NouveauxCreneaux {
     pub debut: DateTime<Utc>,
     pub duree_minutes: i32,
     pub nombre: i32,
+}
+
+/// Soirée entière : des créneaux pour **tous** les enseignants de la classe entre deux heures.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PlageRencontre {
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+    pub duree_minutes: i32,
 }
 
 /// Créneau tel que vu par une famille : ni le nom ni l'enfant d'une autre famille.
@@ -393,6 +399,75 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         Ok(crees)
+    }
+
+    /// Propose les créneaux de tous les enseignants de la classe sur la plage, en évitant leurs créneaux
+    /// déjà posés, leurs cours et leurs absences confirmées. N'efface ni ne déplace jamais rien ;
+    /// l'organisateur relit puis ouvre lui-même les réservations.
+    pub async fn generer_creneaux_classe(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        rencontre_id: Uuid,
+        p: PlageRencontre,
+    ) -> Result<usize, EntDbError> {
+        self.exiger_rencontres(etab, acteur, role).await?;
+        if !(5..=120).contains(&p.duree_minutes) || p.fin <= p.debut || p.fin - p.debut > Duration::hours(12) {
+            return Err(EntDbError::SaisieInvalide("plage ou durée de créneau invalide"));
+        }
+        let r = self.rencontre(etab, rencontre_id).await?;
+        if r.statut == "close" {
+            return Err(EntDbError::ConflitDossier("la rencontre est close"));
+        }
+        let profs: Vec<Uuid> = enseignants_de(self.pool(), etab, r.classe_id).await?.into_iter().map(|p| p.0).collect();
+        if profs.is_empty() {
+            return Err(EntDbError::SaisieInvalide("aucun enseignant n'a la classe en service"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        for prof in &profs {
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 9))")
+                .bind(prof)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+        }
+        let crees = sqlx::query(
+            "WITH f AS (SELECT COALESCE((SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1), 'Europe/Paris') AS z),
+             c AS (SELECT p.prof, d AS debut, d + make_interval(mins => $5) AS fin
+                     FROM unnest($3::uuid[]) AS p(prof),
+                          generate_series($4::timestamptz, $6::timestamptz - make_interval(mins => $5), make_interval(mins => $5)) AS d)
+             INSERT INTO ent_creneau_rdv (id, etablissement_id, rencontre_id, enseignant_user_id, debut, fin)
+             SELECT gen_random_uuid(), $1, $2, c.prof, c.debut, c.fin FROM c, f
+              WHERE NOT EXISTS (SELECT 1 FROM ent_creneau_rdv k
+                                 WHERE k.etablissement_id = $1 AND k.enseignant_user_id = c.prof
+                                   AND k.debut < c.fin AND k.fin > c.debut)
+                AND NOT EXISTS (SELECT 1 FROM ent_edt_seance s
+                                 WHERE s.etablissement_id = $1 AND s.etat = 'prevue' AND s.statut <> 'annulee'
+                                   AND COALESCE(s.remplacant_user_id, s.prof_user_id) = c.prof
+                                   AND s.jour = (c.debut AT TIME ZONE f.z)::date
+                                   AND COALESCE(s.debut_utc, (s.jour + s.heure_debut) AT TIME ZONE f.z) < c.fin
+                                   AND COALESCE(s.fin_utc, (s.jour + s.heure_fin) AT TIME ZONE f.z) > c.debut)
+                AND NOT EXISTS (SELECT 1 FROM ent_absp_absence a
+                                  JOIN ent_absp_plage pl ON pl.etablissement_id = a.etablissement_id AND pl.absence_id = a.id AND pl.retiree_le IS NULL
+                                  JOIN ent_agent ag ON ag.etablissement_id = a.etablissement_id AND ag.id = a.agent_id
+                                  JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id
+                                 WHERE a.etablissement_id = $1 AND a.cause = 'rh' AND a.etat NOT IN ('annulee', 'refusee', 'signalee')
+                                   AND pe.user_id = c.prof AND pl.debut < c.fin AND pl.fin > c.debut)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(etab)
+        .bind(rencontre_id)
+        .bind(&profs)
+        .bind(p.debut)
+        .bind(p.duree_minutes)
+        .bind(p.fin)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        tx.commit().await.map_err(db)?;
+        Ok(crees as usize)
     }
 
     /// Ouvre la prise de rendez-vous et prévient les familles de la classe.
@@ -710,7 +785,11 @@ impl PgEnt {
             return Err(EntDbError::ConflitDossier("la prise de rendez-vous n'est pas ouverte"));
         }
         // RD-02 : un créneau passé ou trop proche ne se réserve plus.
-        if debut <= Utc::now() + Duration::hours(DELAI_RESERVATION_MIN_HEURES) {
+        let delai = {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            crate::structure_etab::structure::entier(&mut tx, etab, "rencontres.reservation_heures").await?
+        };
+        if debut <= Utc::now() + Duration::hours(delai) {
             return Err(EntDbError::ConflitDossier(
                 "ce créneau est trop proche ou déjà passé : la réservation n'est plus possible",
             ));
@@ -870,7 +949,9 @@ impl PgEnt {
             if statut_rencontre == "close" {
                 return Err(EntDbError::ConflitDossier("la rencontre est close : annulation impossible"));
             }
-            if debut - Duration::hours(DELAI_ANNULATION_FAMILLE_HEURES) <= Utc::now() {
+            let heures = crate::structure_etab::structure::entier(
+                &mut tx, etab, "rendezvous.annulation_famille_heures").await?;
+            if debut - Duration::hours(heures) <= Utc::now() {
                 return Err(EntDbError::ConflitDossier(
                     "le rendez-vous est trop proche pour être annulé en ligne : contactez l'établissement",
                 ));
@@ -1181,6 +1262,30 @@ impl PgEnt {
         let mut total = 0;
         for etab in etabs {
             total += self.emettre_rappels_rdv_etab(maintenant, horizon, etab).await?;
+        }
+        Ok(total)
+    }
+
+    /// Rappels planifiés : chaque établissement avec son délai (`rendezvous.rappel_heures`, 0 : aucun rappel).
+    pub async fn emettre_rappels_rdv_regles(
+        &self,
+        maintenant: DateTime<Utc>,
+    ) -> Result<usize, EntDbError> {
+        let etabs = crate::tenant_tx::etablissements_systeme(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("rappels_rdv"),
+        )
+        .await
+        .map_err(db)?;
+        let mut total = 0;
+        for etab in etabs {
+            let heures = {
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                crate::structure_etab::structure::entier(&mut tx, etab, "rendezvous.rappel_heures").await?
+            };
+            if heures > 0 {
+                total += self.emettre_rappels_rdv(maintenant, Duration::hours(heures), Some(etab)).await?;
+            }
         }
         Ok(total)
     }

@@ -26,6 +26,14 @@ pub const EDT_ABONNEMENTS: &str = "/web/edt/abonnements";
 pub const DELEGATIONS: &str = "/web/delegations";
 /// Annuaire du personnel (socle 6, P11a) : ouvert à tout le personnel.
 pub const ANNUAIRE_PERSONNEL: &str = "/web/personnels/annuaire";
+/// « Qui appeler ? » : numéros de l'établissement, ouverts à tout le personnel.
+pub const QUI_APPELER: &str = "/web/personnels/telephones";
+/// Planning de service des personnels et échanges.
+pub const PLANNING_SERVICE: &str = "/web/personnels/planning";
+/// Habilitations et arrivées, pour qui gère les personnels.
+pub const SUIVI_AGENTS: &str = "/web/personnels/suivi";
+/// Organigramme calculé à partir de l'annuaire.
+pub const ORGANIGRAMME: &str = "/web/personnels/organigramme";
 /// Mon espace du personnel (socle 6, P11f) : notifications, photo, contacts d'urgence.
 pub const MON_ESPACE_PERSONNEL: &str = "/web/personnels/mon-espace";
 /// Mon espace salarié (socle 49, RH-W1) : dossier, contrats et compteurs de l'agent ; lecture seule.
@@ -58,6 +66,7 @@ pub const MES_VARIABLES_PAIE: &str = "/web/rh/mes-variables";
 /// Temps de travail du personnel (socle 49, RH3b) : heures complémentaires et supplémentaires.
 pub const TEMPS_RH: &str = "/web/rh/temps";
 pub const ECHEANCES_RH: &str = "/web/rh/echeances";
+pub const SALARIES_RH: &str = "/web/rh/salaries";
 /// Recrutement, DPAE et registre unique du personnel (socle 49, RH2c) : `rh.recruter`.
 pub const RECRUTEMENT_RH: &str = "/web/rh/recrutement";
 /// Entretiens professionnels (socle 49, RH8) : `rh.entretiens.gerer`.
@@ -80,13 +89,24 @@ pub const MES_SERVICES: &str = "/web/mes-services";
 pub const REVUE_ACCES_PERSONNEL: &str = "/web/personnels/revue-acces";
 /// Registre du courrier (socle 7, D12) : « Mon courrier » pour tout le personnel, registre selon `documents.courrier.gerer`.
 pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
+/// Courriers, convocations et listes à produire.
+pub const COURRIERS: &str = "/web/documents/courriers";
+/// Trombinoscope, cartes d'élève et fiches d'urgence à imprimer.
+pub const IMPRIMES: &str = "/web/documents/imprimes";
+/// Certificats de parcours.
+pub const PARCOURS: &str = "/web/documents/parcours";
 /// Coffre de documents (socle 7, D12c) : famille, élève et agent ; chemin disjoint du registre du courrier.
 /// Mouvements de l'infirmerie (socle 34, SW1) : envois, file, présents ; selon `sante.envoyer`, `sante.registre.saisir`, `sante.mouvements.lire`.
 pub const MOUVEMENTS_SANTE: &str = "/web/sante/mouvements";
 /// Registre des mouvements et fermetures de l'infirmerie (socle 34, SW2) : cercle de soins et direction.
 pub const REGISTRE_SANTE: &str = "/web/sante/registre";
 pub const MES_DOCUMENTS: &str = "/web/mes-documents";
+/// Style, couleur et logo des documents (socle 7) : `documents.modeles.parametrer`.
+pub const IDENTITE_DOCUMENTS: &str = "/web/documents/identite";
 pub const AUTOMATISMES: &str = "/web/automatismes";
+pub const TRANSVERSAUX: &str = "/web/transversaux";
+pub const SPECIALITES: &str = "/web/specialites";
+pub const REPARTITION: &str = "/web/repartition";
 /// Activités périscolaires et transports (socle 43, lots P0 et T0).
 pub const PERISCOLAIRE: &str = "/web/periscolaire";
 pub const ACTIVITES_ENFANT: &str = "/web/activites-enfant";
@@ -126,6 +146,12 @@ pub const ACCUEIL_ELEVE: &str = "/web/assiduite/accueil";
 pub const REFERENTIEL: &str = "/web/referentiel";
 /// Sites, bâtiments et salles (socle 5, S2) : proposés à qui gère le référentiel.
 pub const SITES_SALLES: &str = "/web/structure/salles";
+/// Réservation de salles (socle 19, lot AG3).
+pub const SALLES: &str = "/web/salles";
+/// Page centrale des réglages de l'établissement (`referentiel.gerer`).
+pub const REGLAGES_ETABLISSEMENT: &str = "/web/parametres/etablissement";
+/// Règles de calcul et coefficients (`periodes.verrouiller`, `matieres.gerer`).
+pub const REGLAGES_NOTES: &str = "/web/parametres/notes";
 pub const SIGNALEMENTS: &str = "/web/signalements";
 /// Discipline (socle 13, D1) : file de traitement (`discipline.incidents.traiter`) et déclaration (`incidents.declarer`).
 pub const DISCIPLINE: &str = "/web/discipline";
@@ -136,6 +162,13 @@ pub const MES_PUNITIONS: &str = "/web/discipline/punitions";
 pub const PUNITIONS_A_SUIVRE: &str = "/web/discipline/punitions/a-suivre";
 pub const PLANNING_RETENUES: &str = "/web/discipline/retenues";
 /// Discipline (D3) : procédures.
+/// Discipline (D10) : vigilance (tableau de bord, alertes, élèves suivis, règles).
+pub const VIGILANCE_DISCIPLINE: &str = "/web/discipline/vigilance";
+/// Discipline (D10) : pilotage sans nom (`discipline.pilotage.lire`).
+/// Stages (socle 39, ST1a) : périodes, carnet d'organismes, réglages.
+pub const STAGES: &str = "/web/stages";
+pub const MES_CONVENTIONS_STAGE: &str = "/web/stages/mes-conventions";
+pub const PILOTAGE_DISCIPLINE: &str = "/web/discipline/pilotage";
 pub const PROCEDURES_DISCIPLINE: &str = "/web/discipline/procedures";
 pub const REMISES_DISCIPLINE: &str = "/web/discipline/remises";
 pub const EXECUTION_DISCIPLINE: &str = "/web/discipline/execution";
@@ -229,6 +262,8 @@ pub const CORRECTIONS_NOTES: &str = "/web/evaluations/corrections";
 pub const COMPETENCES: &str = "/web/competences/referentiels";
 pub const COMPETENCES_ELEVES: &str = "/web/competences/eleves";
 pub const MESSAGES: &str = "/web/messages";
+/// Messagerie entre collègues : tout le personnel.
+pub const MESSAGES_COLLEGUES: &str = "/web/collegues";
 pub const SECURITE: &str = "/web/securite";
 pub const POLITIQUE_SECURITE: &str = "/web/direction/securite";
 /// Confirmation des liens de responsabilité déclarés par l'établissement (tous les profils connectés).
@@ -250,6 +285,10 @@ pub const MES_DEMANDES: &str = "/web/demandes/mes";
 pub const MA_FILE: &str = "/web/demandes/file";
 pub const DEMANDES_HSE: &str = "/web/demandes/hse";
 pub const DEMANDES_COPIES: &str = "/web/demandes/copies";
+pub const REMPLACEMENTS_SURVEILLANTS: &str = "/web/personnels/remplacements-surveillants";
+/// Registre de santé et de sécurité au travail (personnel) et réglage des demandes (`demandes.parametrer`).
+pub const REGISTRE_SST: &str = "/web/demandes/registre-sst";
+pub const REGLAGES_DEMANDES: &str = "/web/demandes/reglages";
 /// Protections (adresses à protéger, « ne pas solliciter ») : direction, le serveur reste juge.
 pub const PROTECTIONS: &str = "/web/direction/protections";
 /// Fiches reliées (transverse « individu ») : `personnes.individu.relier` ; « Mes autres comptes » sous le compte.
@@ -262,6 +301,12 @@ pub const ROLES_GROUPES: &str = "/web/direction/roles/groupes";
 pub const INSCRIPTIONS: &str = "/web/inscriptions";
 pub const REINSCRIPTION: &str = "/web/reinscription";
 pub const PREINSCRIPTION: &str = "/web/preinscription";
+/// Rendez-vous d'inscription et portes ouvertes, côté équipe.
+pub const RENDEZ_VOUS_INSCRIPTION: &str = "/web/inscriptions/rendez-vous";
+pub const PORTES_OUVERTES: &str = "/web/portes-ouvertes-equipe";
+pub const INVITATIONS_EVENEMENTS: &str = "/web/invitations-evenements";
+pub const PARTENARIATS: &str = "/web/partenariats";
+pub const MES_PARTENARIATS: &str = "/web/mes-partenariats";
 pub const NOTIFICATIONS: &str = "/web/notifications";
 pub const CAMPAGNES: &str = "/web/campagnes";
 /// Publications de l'établissement (socle 17, AN1b) : l'auteur compose, le destinataire lit le fil.
@@ -269,6 +314,13 @@ pub const PUBLICATIONS: &str = "/web/publications";
 pub const INFORMATIONS: &str = "/web/informations";
 pub const RENCONTRES: &str = "/web/rencontres";
 pub const RENDEZ_VOUS: &str = "/web/rendez-vous";
+/// Socle 30 : assistant IA (personnel) et ses réglages (`ia.parametrer`).
+pub const ASSISTANT: &str = "/web/assistant";
+pub const ASSISTANT_REGLAGES: &str = "/web/assistant/reglages";
+pub const ASSISTANT_CONVERSATIONS: &str = "/web/assistant/conversations";
+pub const ASSISTANT_DOCUMENTS: &str = "/web/assistant/documents";
+pub const ASSISTANT_INCIDENTS: &str = "/web/assistant/incidents";
+pub const ASSISTANT_JOURNAL: &str = "/web/assistant/journal";
 pub const FORMULAIRES: &str = "/web/formulaires";
 /// Socle 18 : moteur de formulaires (création par les personnels, réponse des familles et des élèves).
 pub const FORMULAIRES_FRM: &str = "/web/frm";
@@ -341,6 +393,15 @@ fn entree(libelle: &str, href: &str, icone: NomIcone) -> EntreeNav {
         icone,
         badge: None,
     }
+}
+
+/// « Mon BTS » : proposé à l'étudiant (et aux titulaires d'un étudiant mineur) qui a un dossier de BTS. Le serveur dit s'il
+/// y en a un ; la page reste contrôlée par lui.
+pub fn avec_mon_bts(mut entrees: Vec<EntreeNav>, a_un_dossier: bool) -> Vec<EntreeNav> {
+    if a_un_dossier {
+        entrees.push(entree("Mon BTS", MON_BTS, NomIcone::Ecole));
+    }
+    entrees
 }
 
 /// Entrées visibles pour le profil de base seul (avant la réponse du moteur de droits).
@@ -417,6 +478,23 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Agenda,
         ));
         v.push(entree("Copies", DEMANDES_COPIES, NomIcone::Ecole));
+        v.push(entree(
+            "Remplacements de surveillants",
+            REMPLACEMENTS_SURVEILLANTS,
+            NomIcone::Personne,
+        ));
+        v.push(entree(
+            "Santé et sécurité au travail",
+            REGISTRE_SST,
+            NomIcone::Personne,
+        ));
+    }
+    if moteur.a("demandes.parametrer") {
+        v.push(entree(
+            "Réglage des demandes",
+            REGLAGES_DEMANDES,
+            NomIcone::Messages,
+        ));
     }
     if droits.personnel || droits.portail_famille || droits.mes_absences {
         v.push(entree("Mon agenda", MON_AGENDA, NomIcone::Agenda));
@@ -504,6 +582,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // reste accessible à tout le personnel par « Classes » ; l'adresse directe consulte sans écrire.
     if moteur.peut_gerer_referentiel() {
         v.push(entree("Référentiel", REFERENTIEL, NomIcone::Salle));
+        v.push(entree("Réglages", REGLAGES_ETABLISSEMENT, NomIcone::Ecole));
         v.push(entree("Écoles", ECOLES, NomIcone::Ecole));
         if !droits.mes_classes {
             v.push(entree("Équipe de classe", EQUIPE_ECOLE, NomIcone::Ecole));
@@ -556,6 +635,29 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             "Punitions à suivre",
             PUNITIONS_A_SUIVRE,
             NomIcone::Personne,
+        ));
+    }
+    if droits.personnel
+        && (moteur.a("discipline.alertes.lire")
+            || moteur.a("discipline.incidents.traiter")
+            || moteur.a("discipline.observer")
+            || moteur.a("discipline.parametrer"))
+    {
+        v.push(entree("Vigilance", VIGILANCE_DISCIPLINE, NomIcone::Annonce));
+    }
+    if droits.personnel
+        && (moteur.a_etablissement("stages.lire")
+            || moteur.a_etablissement("stages.periodes.gerer")
+            || moteur.a_etablissement("stages.organismes.gerer")
+            || moteur.a_etablissement("stages.parametrer"))
+    {
+        v.push(entree("Stages", STAGES, NomIcone::Ecole));
+    }
+    if droits.personnel && moteur.a("discipline.pilotage.lire") {
+        v.push(entree(
+            "Pilotage discipline",
+            PILOTAGE_DISCIPLINE,
+            NomIcone::Ecole,
         ));
     }
     if droits.personnel
@@ -756,6 +858,16 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             ANNUAIRE_PERSONNEL,
             NomIcone::Personne,
         ));
+        v.push(entree("Qui appeler ?", QUI_APPELER, NomIcone::Personne));
+        v.push(entree("Organigramme", ORGANIGRAMME, NomIcone::Personne));
+        v.push(entree(
+            "Planning de service",
+            PLANNING_SERVICE,
+            NomIcone::Agenda,
+        ));
+        if moteur.peut_gerer_personnels() {
+            v.push(entree("Suivi des agents", SUIVI_AGENTS, NomIcone::Personne));
+        }
         v.push(entree("Missions", MISSIONS_PERSONNEL, NomIcone::Personne));
         v.push(entree(
             "Mon espace",
@@ -813,6 +925,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel && (moteur.peut_gerer_temps_rh() || moteur.peut_valider_temps_rh()) {
         v.push(entree("Temps de travail RH", TEMPS_RH, NomIcone::Agenda));
+    }
+    if droits.personnel && moteur.peut_lire_salaries_rh() {
+        v.push(entree(
+            "Salariés et contrats",
+            SALARIES_RH,
+            NomIcone::Agenda,
+        ));
     }
     if droits.personnel && moteur.peut_lire_echeances_rh() {
         v.push(entree("Échéances RH", ECHEANCES_RH, NomIcone::Agenda));
@@ -876,6 +995,52 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // Registre du courrier (socle 7, D12) : visible de qui tient le registre ; « Mon courrier » s'ouvre par le lien.
     if droits.personnel && moteur.peut_gerer_courrier() {
         v.push(entree("Courrier", REGISTRE_COURRIER, NomIcone::Messages));
+    }
+    if droits.personnel && moteur.peut_parametrer_documents() {
+        v.push(entree(
+            "Style des documents",
+            IDENTITE_DOCUMENTS,
+            NomIcone::Messages,
+        ));
+    }
+    // Courriers et listes : le serveur ne propose à chacun que ce qu'il peut produire.
+    if droits.personnel && moteur.peut_produire_courriers() {
+        v.push(entree("Courriers et listes", COURRIERS, NomIcone::Messages));
+    }
+    if droits.personnel && moteur.peut_tenir_parcours() {
+        v.push(entree(
+            "Certificats de parcours",
+            PARCOURS,
+            NomIcone::Messages,
+        ));
+    }
+    if droits.personnel && moteur.peut_imprimer_trombinoscope() {
+        v.push(entree(
+            "Trombinoscope, cartes et fiches",
+            IMPRIMES,
+            NomIcone::Messages,
+        ));
+    }
+    if droits.personnel || droits.portail_famille || droits.mes_absences {
+        v.push(entree(
+            "Découverte des spécialités",
+            SPECIALITES,
+            NomIcone::Agenda,
+        ));
+    }
+    if droits.personnel || droits.portail_famille {
+        v.push(entree(
+            "Répartition des classes",
+            REPARTITION,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel {
+        v.push(entree(
+            "Enseignements transversaux",
+            TRANSVERSAUX,
+            NomIcone::Agenda,
+        ));
     }
     if droits.personnel && moteur.a("automatismes.lire") {
         v.push(entree("Automatismes", AUTOMATISMES, NomIcone::Agenda));
@@ -1021,7 +1186,40 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     // Socle 44 : tout le personnel signale un problème ; le gestionnaire voit l'inventaire (le serveur reste juge).
     if moteur.a("agenda.lieux.lire") {
+        v.push(entree("Salles", SALLES, NomIcone::Salle));
         v.push(entree("Matériel", MATERIEL, NomIcone::Ecole));
+    }
+    if moteur.a("ia.utiliser") {
+        v.push(entree("Assistant", ASSISTANT, NomIcone::Messages));
+        v.push(entree(
+            "Mes conversations (assistant)",
+            ASSISTANT_CONVERSATIONS,
+            NomIcone::Messages,
+        ));
+        v.push(entree(
+            "Documents de l'établissement (assistant)",
+            ASSISTANT_DOCUMENTS,
+            NomIcone::Messages,
+        ));
+    }
+    if moteur.a("ia.parametrer") {
+        v.push(entree(
+            "Réglages de l'assistant",
+            ASSISTANT_REGLAGES,
+            NomIcone::Passkey,
+        ));
+    }
+    if moteur.a("ia.journal.lire") {
+        v.push(entree(
+            "Journal de l'assistant",
+            ASSISTANT_JOURNAL,
+            NomIcone::Passkey,
+        ));
+        v.push(entree(
+            "Incidents de l'assistant",
+            ASSISTANT_INCIDENTS,
+            NomIcone::Passkey,
+        ));
     }
     // Socle 45 : le CDI (catalogue, prêts) pour le personnel qui le lit ; l'élève voit ses prêts, la famille ceux de
     // son enfant en nombres (le serveur reste juge).
@@ -1034,6 +1232,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.portail_famille {
         v.push(entree("CDI de mon enfant", CDI_FAMILLE, NomIcone::Ecole));
     }
+    if droits.personnel {
+        v.push(entree("Collègues", MESSAGES_COLLEGUES, NomIcone::Messages));
+    }
     if droits.messagerie {
         v.push(entree("Messages", MESSAGES, NomIcone::Messages));
     }
@@ -1041,8 +1242,44 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // d'`inscriptions.gerer`), ou rôle paramétré qui l'accorde ; le serveur reste juge.
     if droits.gerer_classes || moteur.a_etablissement("inscriptions.gerer") {
         v.push(entree("Inscriptions", INSCRIPTIONS, NomIcone::Ecole));
+        v.push(entree(
+            "Rendez-vous d'inscription",
+            RENDEZ_VOUS_INSCRIPTION,
+            NomIcone::Ecole,
+        ));
+    }
+    if droits.gerer_classes
+        || moteur.a_etablissement("inscriptions.gerer")
+        || moteur.a_etablissement("accueil.visiteurs")
+    {
+        v.push(entree("Portes ouvertes", PORTES_OUVERTES, NomIcone::Ecole));
+    }
+    if moteur.a_etablissement("agenda.evenements.publier")
+        || moteur.a_etablissement("inscriptions.gerer")
+    {
+        v.push(entree(
+            "Invitations",
+            INVITATIONS_EVENEMENTS,
+            NomIcone::Annonce,
+        ));
+    }
+    if moteur.a_etablissement("periscolaire.gerer") {
+        v.push(entree("Partenariats", PARTENARIATS, NomIcone::Annonce));
+    }
+    // Élève et responsables : leurs conventions de stage.
+    if droits.portail_famille || droits.mes_absences {
+        v.push(entree(
+            "Conventions de stage",
+            MES_CONVENTIONS_STAGE,
+            NomIcone::Ecole,
+        ));
     }
     if droits.portail_famille {
+        v.push(entree(
+            "Offres partenaires",
+            MES_PARTENARIATS,
+            NomIcone::Annonce,
+        ));
         v.push(entree("Réinscription", REINSCRIPTION, NomIcone::Ecole));
         v.push(entree("Factures", MES_FACTURES, NomIcone::Annonce));
         v.push(entree(
@@ -1246,6 +1483,30 @@ pub fn liens_compte() -> Vec<EntreeNav> {
     ]
 }
 
+/// Niveau du premier degré (maternelle, élémentaire) ; un niveau absent reste admis (classe multiniveaux).
+pub fn niveau_premier_degre(niveau: Option<&str>) -> bool {
+    niveau.is_none_or(|n| {
+        let c: String = n
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+            .to_uppercase();
+        matches!(
+            c.as_str(),
+            "" | "TPS" | "PS" | "MS" | "GS" | "CP" | "CE1" | "CE2" | "CM1" | "CM2"
+        )
+    })
+}
+
+/// Retire les écrans de l'école à l'enseignant dont aucune classe n'est du premier degré : le serveur les
+/// refuserait (site sans profil d'école).
+pub fn sans_premier_degre(mut entrees: Vec<EntreeNav>) -> Vec<EntreeNav> {
+    entrees.retain(|e| {
+        ![APPEL_ECOLE, CAHIER_JOURNAL, LIVRET_ECOLE, EQUIPE_ECOLE].contains(&e.href.as_str())
+    });
+    entrees
+}
+
 /// Texte du compteur de messages non lus (rien à zéro, « 99+ » au-delà de 99).
 pub fn libelle_compteur(n: i64) -> Option<String> {
     match n {
@@ -1274,6 +1535,13 @@ mod tests {
     use crate::noyau::droits::droits_du_role;
 
     #[test]
+    fn mon_bts_seulement_avec_un_dossier() {
+        let a_la_page = |v: Vec<EntreeNav>| v.iter().any(|e| e.href == MON_BTS);
+        assert!(a_la_page(avec_mon_bts(Vec::new(), true)));
+        assert!(!a_la_page(avec_mon_bts(Vec::new(), false)));
+    }
+
+    #[test]
     fn entrees_selon_le_profil() {
         let prof: Vec<String> = entrees(droits_du_role("prof"))
             .into_iter()
@@ -1288,6 +1556,8 @@ mod tests {
                 MA_FILE,
                 DEMANDES_HSE,
                 DEMANDES_COPIES,
+                REMPLACEMENTS_SURVEILLANTS,
+                REGISTRE_SST,
                 MON_AGENDA,
                 EMPLOI_DU_TEMPS,
                 EDT_SEMAINE,
@@ -1303,6 +1573,9 @@ mod tests {
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
+                QUI_APPELER,
+                ORGANIGRAMME,
+                PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
@@ -1311,10 +1584,14 @@ mod tests {
                 MES_SERVICES,
                 SERVICES_PERSONNEL,
                 MES_DOCUMENTS,
+                SPECIALITES,
+                REPARTITION,
+                TRANSVERSAUX,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
                 RENDEZ_VOUS,
+                MESSAGES_COLLEGUES,
                 MESSAGES
             ]
         );
@@ -1331,6 +1608,8 @@ mod tests {
                 MA_FILE,
                 DEMANDES_HSE,
                 DEMANDES_COPIES,
+                REMPLACEMENTS_SURVEILLANTS,
+                REGISTRE_SST,
                 MON_AGENDA,
                 EMPLOI_DU_TEMPS,
                 EDT_SEMAINE,
@@ -1341,6 +1620,9 @@ mod tests {
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
+                QUI_APPELER,
+                ORGANIGRAMME,
+                PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
@@ -1349,11 +1631,17 @@ mod tests {
                 MES_SERVICES,
                 SERVICES_PERSONNEL,
                 MES_DOCUMENTS,
+                SPECIALITES,
+                REPARTITION,
+                TRANSVERSAUX,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
+                MESSAGES_COLLEGUES,
                 MESSAGES,
-                INSCRIPTIONS
+                INSCRIPTIONS,
+                RENDEZ_VOUS_INSCRIPTION,
+                PORTES_OUVERTES
             ]
         );
         let compta: Vec<String> = entrees(droits_du_role("compta"))
@@ -1369,12 +1657,17 @@ mod tests {
                 MA_FILE,
                 DEMANDES_HSE,
                 DEMANDES_COPIES,
+                REMPLACEMENTS_SURVEILLANTS,
+                REGISTRE_SST,
                 MON_AGENDA,
                 EDT_SEMAINE,
                 CLASSES,
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
+                QUI_APPELER,
+                ORGANIGRAMME,
+                PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
@@ -1383,9 +1676,13 @@ mod tests {
                 MES_SERVICES,
                 SERVICES_PERSONNEL,
                 MES_DOCUMENTS,
+                SPECIALITES,
+                REPARTITION,
+                TRANSVERSAUX,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
-                EXAMENS_MES_SURVEILLANCES
+                EXAMENS_MES_SURVEILLANCES,
+                MESSAGES_COLLEGUES
             ],
             "ni vie scolaire, ni absences, pas de messagerie"
         );
@@ -1408,6 +1705,8 @@ mod tests {
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,
+                SPECIALITES,
+                REPARTITION,
                 EXAMENS_MES_CONVOCATIONS,
                 RENDEZ_VOUS,
                 FORMULAIRES,
@@ -1419,6 +1718,8 @@ mod tests {
                 INTERNAT_FAMILLE,
                 CDI_FAMILLE,
                 MESSAGES,
+                MES_CONVENTIONS_STAGE,
+                MES_PARTENARIATS,
                 REINSCRIPTION,
                 MES_FACTURES,
                 REPARTITION_PAYEURS,
@@ -1440,6 +1741,8 @@ mod tests {
                 MA_FILE,
                 DEMANDES_HSE,
                 DEMANDES_COPIES,
+                REMPLACEMENTS_SURVEILLANTS,
+                REGISTRE_SST,
                 MON_AGENDA,
                 EMPLOI_DU_TEMPS,
                 EDT_SEMAINE,
@@ -1450,6 +1753,9 @@ mod tests {
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
+                QUI_APPELER,
+                ORGANIGRAMME,
+                PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
@@ -1458,9 +1764,13 @@ mod tests {
                 MES_SERVICES,
                 SERVICES_PERSONNEL,
                 MES_DOCUMENTS,
+                SPECIALITES,
+                REPARTITION,
+                TRANSVERSAUX,
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
+                MESSAGES_COLLEGUES,
                 MESSAGES
             ]
         );
@@ -1486,13 +1796,15 @@ mod tests {
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,
+                SPECIALITES,
                 EXAMENS_MES_CONVOCATIONS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,
                 VOYAGES,
                 CDI_MES_PRETS,
-                MESSAGES
+                MESSAGES,
+                MES_CONVENTIONS_STAGE
             ]
         );
     }
@@ -1913,6 +2225,8 @@ mod tests {
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,
+                SPECIALITES,
+                REPARTITION,
                 EXAMENS_MES_CONVOCATIONS,
                 RENDEZ_VOUS,
                 FORMULAIRES,
@@ -1924,6 +2238,8 @@ mod tests {
                 INTERNAT_FAMILLE,
                 CDI_FAMILLE,
                 MESSAGES,
+                MES_CONVENTIONS_STAGE,
+                MES_PARTENARIATS,
                 REINSCRIPTION,
                 MES_FACTURES,
                 REPARTITION_PAYEURS,

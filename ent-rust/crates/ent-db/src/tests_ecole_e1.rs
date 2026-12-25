@@ -151,3 +151,19 @@ async fn compteur_d_absences_non_justifiees_et_seuil() {
     assert_eq!(ent.ecole_absences_compter(etab, "direction", tom, lundi).await.unwrap().non_justifiees, 0);
     assert!(matches!(ent.ecole_absences_compter(etab, "parent", lea, lundi).await, Err(EntDbError::Forbidden)));
 }
+
+#[tokio::test]
+async fn un_eleve_sorti_dont_l_affectation_reste_ouverte_n_est_pas_attendu() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, lea, tom) = (cast.etablissement_id, cast.eleve_lea_id, cast.eleve_tom_id);
+    let c = ecole_avec_deux_eleves(&ent, etab, lea, tom).await;
+    let (user, lundi) = (Uuid::new_v4(), lundi_passe());
+    sqlx::query("UPDATE ent_eleve SET date_sortie = $2 WHERE id = $1").bind(tom).bind(lundi).execute(ent.pool_verif()).await.unwrap();
+
+    let a = ent.ecole_appel_ouvrir_for_actor(etab, "direction", user, c, lundi, "matin").await.unwrap();
+    assert!(a.attendus.contains(&lea) && !a.attendus.contains(&tom));
+    ent.ecole_appel_saisir_for_actor(etab, "direction", user, a.id, &[ligne(lea, "present", None, None)]).await.unwrap();
+    assert!(ent.ecole_appel_cloturer_for_actor(etab, "direction", user, a.id).await.unwrap().cloture);
+}

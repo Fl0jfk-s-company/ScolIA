@@ -66,6 +66,9 @@ mod tests {
 
     fn eng(decision: Option<&str>, signable: bool) -> EngagementFamilleDto {
         EngagementFamilleDto {
+            destination_libelle: None,
+            paiement_modalites: None,
+            prix_centimes: None,
             sortie_id: Uuid::nil(),
             participant_id: Uuid::nil(),
             titre: "Musée".into(),

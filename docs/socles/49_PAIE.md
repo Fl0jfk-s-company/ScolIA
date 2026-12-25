@@ -1286,7 +1286,7 @@ Toutes les colonnes sensibles chiffrées (E11) ; **aucune colonne JSON ni tablea
 | R-RH59 | L'indemnité de congés payés retient le plus favorable du maintien et du dixième. |
 | R-RH60 | Un bulletin émis n'est jamais modifié ni régénéré. |
 | R-RH61 | Après l'échéance, une DSN se corrige le mois suivant, jamais en silence. |
-| R-RH62 | Personne ne calcule, ne valide ni ne paie sa propre paie ou celle d'un proche déclaré. |
+| R-RH62 | Personne ne fixe ni ne modifie ce qui détermine sa propre paie (contrat, décision, variable, profil de cotisation, arrêté du mois), ne la valide ni ne la paie, ni celle d'un proche déclaré. Le calcul mensuel porte sur tout l'employeur et ne prend aucune saisie : la gestionnaire qui en fait partie peut le lancer, une autre personne le valide. |
 | R-RH63 | L'IA n'est jamais source d'un montant officiel. |
 | R-RH64 | La bascule de la paie se fait au 1er janvier, sauf reprise certifiée des cumuls. |
 | R-RH65 | Un critère K-RH manqué reporte la bascule à l'année civile suivante, sauf décision écrite de Florian et de l'établissement. |

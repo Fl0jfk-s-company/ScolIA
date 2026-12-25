@@ -1,0 +1,5 @@
+# Invitations à un événement sur mobile : l'équipe suit les réponses et publie ou clôt la page. Création, liste
+# d'invités, saisie d'une réponse et export restent sur le web ; les familles répondent par la page publique.
+GET /invitations-evenements
+GET /invitations-evenements/{id}
+POST /invitations-evenements/{id}/statut

@@ -440,7 +440,7 @@ async fn bascule_d_annee_complete() {
         .bind(e).bind(annee.id).fetch_one(ent.pool()).await.unwrap();
     if ouvertes_avant > 0 {
         let err = ent.ref_ouvrir_annee(&direction, suivante.id).await.unwrap_err();
-        assert!(est(&err, DomainError::Conflit), "ouverture refusée sans forcer : {err:?}");
+        assert!(matches!(err, EntDbError::ConflitDossier(m) if m.contains("périodes de notes")), "ouverture refusée sans forcer : {err:?}");
     }
     let ouv = ent.ref_ouvrir_annee_forcee(&direction, suivante.id, true).await.unwrap();
     assert_eq!(ouv.annee_cloturee_id, Some(annee.id));

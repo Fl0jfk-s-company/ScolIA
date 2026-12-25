@@ -32,7 +32,7 @@ use chrono::Utc;
 use ent_auth::Role;
 use uuid::Uuid;
 
-async fn cadre() -> Option<Cadre> {
+pub(crate) async fn cadre() -> Option<Cadre> {
     let mut c = Cadre::nouveau().await?;
     c.ent.install_mail_dry_run();
     Some(c)
@@ -71,13 +71,13 @@ impl Cadre {
         self.a(self.sec, Role::Administratif)
     }
 
-    async fn presta(&self, nom: &str) -> PrestataireVue {
+    pub(crate) async fn presta(&self, nom: &str) -> PrestataireVue {
         let email = format!("contact-{}@cars-{}.fr", Uuid::new_v4().simple(), nom.to_lowercase());
         self.ent.prestataire_creer(&self.sec_a(), saisie_presta(nom, &email)).await.expect("prestataire")
     }
 
     /// Voyage avec car, au stade « préparation » (pédagogie validée).
-    async fn voyage_car(&self, titre: &str) -> SortieLigne {
+    pub(crate) async fn voyage_car(&self, titre: &str) -> SortieLigne {
         let mut sa = self.saisie(titre, "voyage");
         sa.besoin_car = true;
         let s = self.ent.voyage_creer(&self.a(self.prof, Role::Prof), sa).await.expect("création");
@@ -93,7 +93,7 @@ impl Cadre {
             .unwrap()
     }
 
-    async fn demander(&self, id: Uuid, presta: &[Uuid]) -> Result<Vec<crate::voyages_prestataires_repo::EnvoiVue>, EntDbError> {
+    pub(crate) async fn demander(&self, id: Uuid, presta: &[Uuid]) -> Result<Vec<crate::voyages_prestataires_repo::EnvoiVue>, EntDbError> {
         self.ent
             .voyage_devis_demander(
                 &self.a(self.prof, Role::Prof),
@@ -449,9 +449,9 @@ async fn nj_12_copie_a_la_boite_comptabilite_de_l_etablissement() {
     let (Some(a), Some(b)) = (cadre().await, cadre().await) else { return };
     // Établissement A règle sa boîte ; B n'en a pas : aucune copie, aucune adresse « par défaut ».
     let boite = format!("compta-{}@lycee-a.fr", Uuid::new_v4().simple());
-    a.ent.sorties_reglage_ecrire(&a.a(a.dir, Role::Direction), Some(&boite), Some("Lycée A — 1 rue de l'Ecole")).await.unwrap();
-    assert!(a.ent.sorties_reglage_ecrire(&a.a(a.prof, Role::Prof), Some("x@y.fr"), None).await.is_err());
-    assert!(a.ent.sorties_reglage_ecrire(&a.a(a.dir, Role::Direction), Some("a@b.fr, c@d.fr"), None).await.is_err());
+    a.ent.sorties_reglage_ecrire(&a.a(a.dir, Role::Direction), Some(&boite), Some("Lycée A — 1 rue de l'Ecole"), None).await.unwrap();
+    assert!(a.ent.sorties_reglage_ecrire(&a.a(a.prof, Role::Prof), Some("x@y.fr"), None, None).await.is_err());
+    assert!(a.ent.sorties_reglage_ecrire(&a.a(a.dir, Role::Direction), Some("a@b.fr, c@d.fr"), None, None).await.is_err());
     let (sa, _, da) = a.voyage_a_signer("Voyage A").await;
     let (sb, _, db_) = b.voyage_a_signer("Voyage B").await;
     a.signer(sa.id, &da).await.unwrap();
@@ -787,6 +787,261 @@ async fn rls_des_onze_tables_du_lot_v0c() {
         "ent_sortie_commande",
         "ent_sortie_envoi",
         "ent_sortie_avenant",
+        "ent_sortie_image_signature",
     ])
     .await;
+}
+
+// ─────────────────────────── Écran des achats ───────────────────────────
+
+/// « Signer le devis » est proposé à la seule direction, à l'étape « devis à signer » ; les vues se
+/// relisent telles quelles avec les types partagés de l'écran web.
+#[tokio::test]
+async fn signer_est_propose_a_la_direction_et_les_vues_suivent_les_types_partages() {
+    let Some(c) = cadre().await else { return };
+    let (s, p, _) = c.voyage_a_signer("Signature proposée").await;
+    for (u, r, attendu) in [(c.dir, Role::Direction, true), (c.prof, Role::Prof, false), (c.compta, Role::Compta, false)] {
+        let d = c.ent.voyage_detail(&c.a(u, r), s.id).await;
+        let propose = d.is_ok_and(|d| d.commandes.iter().any(|x| x.code == "signer-devis"));
+        assert_eq!(propose, attendu, "{r:?}");
+    }
+    let dir = c.a(c.dir, Role::Direction);
+    let achats = c.ent.voyage_achats(&dir, s.id).await.unwrap();
+    let relu: ent_types::voyages_achats::AchatsDto =
+        serde_json::from_value(serde_json::to_value(&achats).unwrap()).unwrap();
+    assert_eq!(serde_json::to_value(&relu).unwrap(), serde_json::to_value(&achats).unwrap());
+    let annuaire = c.ent.prestataires_liste(&c.sec_a()).await.unwrap();
+    let relu: Vec<ent_types::voyages_achats::PrestataireDto> =
+        serde_json::from_value(serde_json::to_value(&annuaire).unwrap()).unwrap();
+    assert!(relu.iter().any(|x| x.id == p.id));
+}
+
+// ─────────────────────── Devis périmé, adresse de réponse, réglages ───────────────────────
+
+#[tokio::test]
+async fn devis_perime_signe_seulement_avec_un_accord_expres() {
+    let Some(c) = cadre().await else { return };
+    let prof = c.a(c.prof, Role::Prof);
+    let s = c.voyage_car("Devis périmé").await;
+    let p = c.presta("Perime").await;
+    let mut saisie = devis_manuel(p.id, Some("900"));
+    saisie.valide_jusqu_au = Some(domain_eleve::horloge::jour_paris() - chrono::Days::new(3));
+    let d = c.ent.voyage_devis_ajouter(&prof, s.id, saisie).await.unwrap();
+    assert!(d.perime);
+    c.ent.voyage_devis_choisir(&prof, s.id, d.id, d.rev).await.unwrap();
+    c.cmd(c.prof, Role::Prof, s.id, Commande::DemanderSignature).await.unwrap();
+    let d = c.ent.voyage_achats(&prof, s.id).await.unwrap().devis.into_iter().find(|x| x.id == d.id).unwrap();
+    let e = c.signer(s.id, &d).await.unwrap_err();
+    assert!(est_refus(&e), "{e:?}");
+    let params = ParamsCommande {
+        version: Some(c.version(s.id).await),
+        devis_id: Some(d.id),
+        devis_rev: Some(d.rev),
+        empreinte: d.empreinte.clone(),
+        confirme: Some(true),
+        accepte_perime: Some(true),
+        ..Default::default()
+    };
+    c.ent.voyage_commande(&c.a(c.dir, Role::Direction), s.id, Commande::SignerDevis, params).await.unwrap();
+    let intention: String = sqlx::query_scalar("SELECT intention FROM ent_sortie_signature WHERE etablissement_id = $1 AND sortie_id = $2")
+        .bind(c.etab)
+        .bind(s.id)
+        .fetch_one(c.ent.pool())
+        .await
+        .unwrap();
+    assert!(intention.contains("après sa date de validité"), "{intention}");
+}
+
+#[tokio::test]
+async fn adresse_de_reponse_defaut_puis_reglage_de_l_etablissement() {
+    let Some(c) = cadre().await else { return };
+    let dir = c.a(c.dir, Role::Direction);
+    let s = c.voyage_car("Réponses").await;
+    let p = c.presta("Reponse").await;
+    let adresse = p.adresses[0].email.clone();
+    let reponse_recue = |c: &Cadre| {
+        c.ent.mailer().receipts().into_iter().rfind(|r| r.to == adresse).expect("message parti").reply_to
+    };
+    // Rien de réglé, pas de courriel d'établissement : l'adresse de la personne qui envoie.
+    let auteur: String = sqlx::query_scalar("SELECT email FROM ent_user WHERE id = $1").bind(c.prof).fetch_one(c.ent.pool()).await.unwrap();
+    c.demander(s.id, &[p.id]).await.unwrap();
+    assert_eq!(reponse_recue(&c), Some(auteur));
+    // Une adresse réglée l'emporte.
+    c.ent.sorties_reglage_ecrire(&dir, None, None, Some("Sorties@Lycee.FR")).await.unwrap();
+    c.ent.voyage_devis_relancer(&c.a(c.prof, Role::Prof), s.id, true).await.unwrap();
+    assert_eq!(reponse_recue(&c), Some("sorties@lycee.fr".to_string()));
+    let r = c.ent.sorties_reglage_lire(&dir).await.unwrap();
+    assert_eq!(r.reponse_email.as_deref(), Some("sorties@lycee.fr"));
+    assert!(r.peut_modifier_restauration);
+    assert!(est_forbidden(&c.ent.sorties_reglage_lire(&c.a(c.prof, Role::Prof)).await.unwrap_err()));
+    assert!(!c.ent.sorties_reglage_lire(&c.a(c.compta, Role::Compta)).await.unwrap().peut_modifier_restauration);
+    assert!(est_refus(&c.ent.sorties_reglage_ecrire(&dir, None, None, Some("a@b.fr, c@d.fr")).await.unwrap_err()));
+}
+
+// ─────────────────────── Bon pour accord, signature et cachet ───────────────────────
+
+/// PNG RVBA 2 × 2 valide (blocs avec somme de contrôle, données en `zlib` « stocké »).
+pub(crate) fn png_2x2() -> Vec<u8> {
+    fn crc(d: &[u8]) -> u32 {
+        !d.iter().fold(u32::MAX, |mut c, &o| {
+            c ^= u32::from(o);
+            for _ in 0..8 {
+                c = if c & 1 == 1 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 };
+            }
+            c
+        })
+    }
+    fn bloc(t: &[u8], d: &[u8]) -> Vec<u8> {
+        let mut x = t.to_vec();
+        x.extend_from_slice(d);
+        let mut o = (d.len() as u32).to_be_bytes().to_vec();
+        o.extend_from_slice(&x);
+        o.extend_from_slice(&crc(&x).to_be_bytes());
+        o
+    }
+    let lignes: Vec<u8> = [0u8, 0, 0, 0, 255, 0, 0, 0, 0].repeat(2);
+    let (mut a, mut b) = (1u32, 0u32);
+    for &o in &lignes {
+        a = (a + u32::from(o)) % 65521;
+        b = (b + a) % 65521;
+    }
+    let mut z = vec![0x78, 0x01, 1];
+    z.extend_from_slice(&(lignes.len() as u16).to_le_bytes());
+    z.extend_from_slice(&(!(lignes.len() as u16)).to_le_bytes());
+    z.extend_from_slice(&lignes);
+    z.extend_from_slice(&((b << 16) | a).to_be_bytes());
+    let mut o = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    o.extend(bloc(b"IHDR", &[0, 0, 0, 2, 0, 0, 0, 2, 8, 6, 0, 0, 0]));
+    o.extend(bloc(b"IDAT", &z));
+    o.extend(bloc(b"IEND", &[]));
+    o
+}
+
+async fn accord_de(c: &Cadre, sortie: Uuid) -> Vec<u8> {
+    let dir = c.a(c.dir, Role::Direction);
+    let id = c.ent.voyage_achats(&dir, sortie).await.unwrap().commandes[0].bon_pour_accord_id.expect("bon pour accord");
+    let (nom, octets) = c.ent.voyage_document_lire(&dir, sortie, id).await.unwrap();
+    assert!(nom.starts_with("bon-pour-accord-"), "{nom}");
+    octets
+}
+
+#[tokio::test]
+async fn bon_pour_accord_sans_image_porte_la_mention_et_part_avec_la_commande() {
+    let Some(c) = cadre().await else { return };
+    let (s, p, d) = c.voyage_a_signer("Accord sans image").await;
+    c.signer(s.id, &d).await.unwrap();
+    let pdf = accord_de(&c, s.id).await;
+    ent_pdf::releve::verifier_structure(&pdf);
+    let t = ent_pdf::releve::texte(&pdf);
+    for attendu in ["Bon pour accord", "1500,00 € TTC", "aucune image de signature", "aucune image de cachet"] {
+        assert!(t.contains(attendu), "{attendu} : {t}");
+    }
+    assert!(t.contains(&d.empreinte.as_ref().unwrap()[..32]), "empreinte du devis : {t}");
+    let (joint, statut): (Option<Uuid>, String) = sqlx::query_as(
+        "SELECT document_joint_id, statut FROM ent_sortie_envoi WHERE sortie_id = $1 AND type = 'bon_commande'",
+    )
+    .bind(s.id)
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
+    assert!(joint.is_some());
+    assert_eq!(statut, "envoye");
+    assert_eq!(recus_vers(&c, &p.adresses[0].email), 1);
+    // Le professeur porteur gère la commande ; l'élève ou un autre professeur ne lisent rien.
+    let autre = c.a(Uuid::new_v4(), Role::Prof);
+    assert!(c.ent.voyage_document_lire(&autre, s.id, joint.unwrap()).await.is_err());
+}
+
+#[tokio::test]
+async fn signature_et_cachet_deposes_par_qui_a_le_droit_de_signer_et_apposes() {
+    use crate::voyages_bon_pour_accord::NatureImage;
+    let Some(c) = cadre().await else { return };
+    let dir = c.a(c.dir, Role::Direction);
+    let png = png_2x2();
+    // Droits : seul qui peut signer dépose, et la signature reste à son titulaire.
+    for (u, r) in [(c.prof, Role::Prof), (c.compta, Role::Compta), (c.sec, Role::Administratif)] {
+        let e = c.ent.sorties_image_signature_deposer(&c.a(u, r), NatureImage::Signature, "s.png", &png).await.unwrap_err();
+        assert!(est_forbidden(&e) || est_refus(&e), "{r:?} {e:?}");
+    }
+    // Types et taille contrôlés sur les octets.
+    for (nom, octets) in [("s.png", pdf("x")), ("s.png", vec![0u8; 1_000_001]), ("s.png", png[..20].to_vec())] {
+        assert!(c.ent.sorties_image_signature_deposer(&dir, NatureImage::Signature, nom, &octets).await.is_err());
+    }
+    c.ent.sorties_image_signature_deposer(&dir, NatureImage::Signature, "s.png", &png).await.unwrap();
+    // Remplacement : une seule image en cours.
+    c.ent.sorties_image_signature_deposer(&dir, NatureImage::Signature, "s2.png", &png).await.unwrap();
+    let v = c.ent.sorties_image_signature_deposer(&dir, NatureImage::Cachet, "c.png", &png).await.unwrap();
+    assert!(v.signature.is_some() && v.cachet.is_some());
+    assert!(c.ent.sorties_image_signature_lire(&dir, NatureImage::Signature).await.is_ok());
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_journal_modif WHERE domaine = 'voyages_annuaire' AND action = 'image_signature_deposee' AND actor_user_id = $1",
+    )
+    .bind(c.dir)
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(n, 3);
+    let (s, _, d) = c.voyage_a_signer("Accord avec images").await;
+    c.signer(s.id, &d).await.unwrap();
+    let octets = accord_de(&c, s.id).await;
+    ent_pdf::releve::verifier_structure(&octets);
+    let t = ent_pdf::releve::texte(&octets);
+    assert!(t.contains("Signature") && t.contains("Cachet de l'établissement") && !t.contains("aucune image"), "{t}");
+    assert_eq!(octets.windows(16).filter(|w| *w == b"/RunLengthDecode").count(), 2);
+    let v = c.ent.sorties_image_signature_retirer(&dir, NatureImage::Cachet).await.unwrap();
+    assert!(v.cachet.is_none() && v.signature.is_some());
+}
+
+// ─────────────────────── Message reçu déposé en `.eml` ───────────────────────
+
+fn eml(id: &str, de: &str, objet: &str) -> Vec<u8> {
+    use base64::Engine as _;
+    let b64 = |o: &[u8]| base64::engine::general_purpose::STANDARD.encode(o);
+    let piece = |nom: &str, mime: &str, o: &[u8]| {
+        format!(
+            "--b\r\nContent-Type: {mime}\r\nContent-Disposition: attachment; filename=\"{nom}\"\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n",
+            b64(o)
+        )
+    };
+    format!(
+        "From: Cars <{de}>\r\nSubject: {objet}\r\nMessage-ID: <{id}>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nTotal TTC : 1 480,00 EUR\r\n{}{}{}--b--\r\n",
+        piece("virus.exe", "application/octet-stream", b"MZ\x90\x00\x03\x00"),
+        piece("faux.pdf", "application/pdf", b"MZ\x90\x00\x03\x00"),
+        piece("devis.pdf", "application/pdf", &pdf("Devis 1 480 € TTC")),
+    )
+    .into_bytes()
+}
+
+#[tokio::test]
+async fn eml_depose_droits_pieces_dangereuses_rattachement_et_idempotence() {
+    let Some(c) = cadre().await else { return };
+    let s = c.voyage_car("Voyage par courrier déposé").await;
+    let p = c.presta("Dupont").await;
+    c.demander(s.id, &[p.id]).await.unwrap();
+    let reference = reference_courrier(&s.reference, c.etab, s.id);
+    let octets = eml(&format!("{}@cars.fr", Uuid::new_v4()), &p.adresses[0].email, &format!("Re: [{reference}] devis"));
+    for (u, r) in [(c.prof, Role::Prof), (c.compta, Role::Parent)] {
+        assert!(c.ent.courrier_eml_deposer(&c.a(u, r), &octets).await.is_err(), "{r:?}");
+    }
+    let r = c.ent.courrier_eml_deposer(&c.sec_a(), &octets).await.unwrap();
+    assert!(!r.doublon);
+    assert_eq!((r.statut.as_str(), r.sortie_id), ("rattache", Some(s.id)), "{r:?}");
+    let encore = c.ent.courrier_eml_deposer(&c.sec_a(), &octets).await.unwrap();
+    assert!(encore.doublon && encore.id == r.id);
+    let (refusees, noms): (i32, Vec<String>) = sqlx::query_as(
+        "SELECT c.pieces_refusees, ARRAY(SELECT nom FROM ent_courrier_piece p WHERE p.courrier_id = c.id)
+           FROM ent_courrier_entrant c WHERE c.id = $1",
+    )
+    .bind(r.id)
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!((refusees, noms), (2, vec!["devis.pdf".to_string()]));
+    let devis = c.ent.voyage_achats(&c.sec_a(), s.id).await.unwrap().devis;
+    assert_eq!(devis.len(), 1);
+    assert_eq!(devis[0].montant_propose_centimes, Some(148_000));
+    assert!(devis[0].montant_centimes.is_none() && devis[0].document_id.is_some());
+    // Fichier qui n'est pas un message : refus, rien n'entre dans la file.
+    let e = c.ent.courrier_eml_deposer(&c.sec_a(), b"%PDF-1.4").await.unwrap_err();
+    assert!(est_refus(&e), "{e:?}");
 }

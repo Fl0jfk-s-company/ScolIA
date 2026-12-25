@@ -37,13 +37,18 @@ use crate::service::EntDbError;
 pub const FICHIERS_DU_SERVICE: &[&str] = &[
     "fac_repo.rs",
     "facturation_comptes.rs",
+    // Facturation par payeur (6457 à 6459) : tranche imposée, mandat désigné, règle de fratrie ; chaque geste est journalisé.
+    "facturation_comptes_eleve.rs",
     "facturation_consequences.rs",
     "facturation_grilles.rs",
     "facturation_mandats.rs",
     "facturation_payeurs.rs",
     "facturation_service.rs",
     "finances.rs",
+    "finances_auto.rs",
+    "finances_ajustements.rs",
     "finances_reactions.rs",
+    "finances_repas.rs",
     "finances_sepa.rs",
     "iban_histo_repo.rs",
     "paiements_caisse.rs",

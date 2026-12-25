@@ -1880,7 +1880,8 @@ impl PgEnt {
         if s.etat != "planifiee" || s.debut <= Utc::now() {
             return Err(refus(Refus::SeanceIndisponible));
         }
-        if !regles_d2::preavis_suffisant(aujourdhui, s.jour, est_ouvre)
+        let preavis = crate::structure_etab::structure::entier(tx, etab, "discipline.preavis_retenue_jours").await? as u32;
+        if !regles_d2::preavis_suffisant_de(preavis, aujourdhui, s.jour, est_ouvre)
             && !(gestion && preavis_court)
         {
             return Err(refus(Refus::PreavisInsuffisant));
@@ -2204,7 +2205,7 @@ impl PgEnt {
     ) -> Result<Vec<PunitionASuivre>, EntDbError> {
         self.d2_exiger_retenues(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let v = sqlx::query_as(
+        let mut v: Vec<PunitionASuivre> = sqlx::query_as(
             "SELECT p.id AS punition_id, p.numero, p.eleve_id, (e.nom || ' ' || e.prenom) AS eleve_nom, p.nature,
                     p.etat, p.donnee_le,
                     (SELECT a.presence FROM ent_dis_retenue_affectation a
@@ -2221,6 +2222,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
+        self.retirer_eleves_caches(etab, acteur, role, &mut v, |x| x.eleve_id).await?;
         Ok(v)
     }
 

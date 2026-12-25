@@ -13,8 +13,9 @@
 //! * aucun destinataire actif : la file de repli de la nature (R-PO9).
 
 use crate::afaire::{
-    fin_de_journee, nature, ActionDeclaree, Destinataire, Var, FILE_COMPTA_BAP,
-    FILE_COMPTA_BAP_DIRECTION, FILE_JUSTIFICATIFS, FILE_PROTECTIONS,
+    fin_de_journee, nature, ActionDeclaree, Destinataire, Var, FILE_ABSENCES_PERSONNEL,
+    FILE_REMPLACEMENTS, FILE_ECHEANCES_RH, FILE_COMPTA_BAP,
+    FILE_COMPTA_BAP_DIRECTION, FILE_JUSTIFICATIFS, FILE_FACTURATION, FILE_PROTECTIONS,
 };
 use crate::service::EntDbError;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -630,6 +631,32 @@ pub async fn taches_ouvertes_sql(
             }
             Ok(out)
         }
+        "fin.tache_facturation" | "fin.relances_a_valider" | "fin.brouillons_a_emettre" => {
+            // Les tâches de facturation sortent de leur onglet : une par dossier à compléter (payeur manquant, prise en charge
+            // à renouveler…), et une seule pour les relances ou les brouillons qui attendent une validation. Aucun montant ni
+            // nom dans l'index.
+            let sql = match nature_code {
+                "fin.tache_facturation" => "SELECT id FROM ent_fin_tache WHERE etablissement_id = $1 AND statut = 'ouverte'
+                                              AND ($2::uuid[] IS NULL OR id = ANY($2)) ORDER BY depuis, id LIMIT 500",
+                "fin.relances_a_valider" => "SELECT $1::uuid WHERE EXISTS (SELECT 1 FROM ent_fin_relance
+                                              WHERE etablissement_id = $1 AND statut = 'proposee')
+                                              AND ($2::uuid[] IS NULL OR $1 = ANY($2))",
+                _ => "SELECT $1::uuid WHERE EXISTS (SELECT 1 FROM ent_fac_facture
+                        WHERE etablissement_id = $1 AND statut = 'brouillon' AND mise_de_cote_le IS NULL)
+                        AND ($2::uuid[] IS NULL OR $1 = ANY($2))",
+            };
+            let ids: Vec<Uuid> = sqlx::query_scalar(sql).bind(etab).bind(objets).fetch_all(&mut *conn).await.map_err(db)?;
+            Ok(ids
+                .into_iter()
+                .map(|id| TacheSource {
+                    objet_id: id,
+                    eleve_id: None,
+                    valeurs: vec![],
+                    destinataires: vec![Destinataire::File(FILE_FACTURATION.into())],
+                    echeance_le: None,
+                })
+                .collect())
+        }
         "fin.regler_rejet" => {
             // Socle 25 : rejet de prélèvement suivi d'un règlement manuel, facture encore due. Une tâche par payeur
             // (liens actifs) ; sans payeur joignable, la file de la facturation (repli).
@@ -735,8 +762,81 @@ pub async fn taches_ouvertes_sql(
                 })
                 .collect())
         }
+        "rh.absence_a_valider" => {
+            // Toute absence qui attend le valideur ; aucune identité ni motif ne sort (R-AP2).
+            let lignes: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+                "SELECT a.id, ent_aujourdhui_etab($1, a.debut) FROM ent_absp_absence a
+                  WHERE a.etablissement_id = $1 AND a.cause = 'rh'
+                    AND a.etat IN ('signalee', 'declaree', 'en_instruction')
+                    AND a.fin > now() - interval '30 days'
+                    AND ($2::uuid[] IS NULL OR a.id = ANY($2))
+                  ORDER BY a.debut, a.id LIMIT 500",
+            )
+            .bind(etab)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            taches_datees(conn, etab, lignes, FILE_ABSENCES_PERSONNEL).await
+        }
+        "rh.cours_a_couvrir" => {
+            // Absences (confirmées, non annulées) qui laissent un cours sans réponse aujourd'hui ou demain.
+            let lignes: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+                "SELECT i.absence_id, min(ent_aujourdhui_etab($1, i.debut))
+                   FROM ent_absp_impact i
+                   JOIN ent_absp_absence a ON a.etablissement_id = i.etablissement_id AND a.id = i.absence_id
+                  WHERE i.etablissement_id = $1 AND a.cause = 'rh'
+                    AND a.etat NOT IN ('annulee', 'signalee')
+                    AND i.type = 'seance' AND i.etat = 'a_traiter' AND i.fin > now()
+                    AND ent_aujourdhui_etab($1, i.debut) <= ent_aujourdhui_etab($1) + 1
+                    AND ($2::uuid[] IS NULL OR i.absence_id = ANY($2))
+                  GROUP BY i.absence_id ORDER BY 2, 1",
+            )
+            .bind(etab)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            taches_datees(conn, etab, lignes, FILE_REMPLACEMENTS).await
+        }
+        "rh.echeance_proche" => {
+            // Dépassée ou à moins de 30 jours. Ni nom ni nature dans l'index.
+            let lignes: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+                "SELECT e.id, e.date_echeance FROM ent_rh_echeance e
+                  WHERE e.etablissement_id = $1 AND e.etat = 'ouverte'
+                    AND e.date_echeance <= ent_aujourdhui_etab($1) + 30
+                    AND ($2::uuid[] IS NULL OR e.id = ANY($2))
+                  ORDER BY e.date_echeance, e.id LIMIT 500",
+            )
+            .bind(etab)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            taches_datees(conn, etab, lignes, FILE_ECHEANCES_RH).await
+        }
         _ => Err(EntDbError::SaisieInvalide("nature sans lecture SQL")),
     }
+}
+
+/// Tâches collectives datées : à traiter avant la fin du jour donné.
+async fn taches_datees(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    lignes: Vec<(Uuid, NaiveDate)>,
+    file: &str,
+) -> Result<Vec<TacheSource>, EntDbError> {
+    let mut out = Vec::new();
+    for (id, jour) in lignes {
+        out.push(TacheSource {
+            objet_id: id,
+            eleve_id: None,
+            valeurs: vec![(Var::Date, jour_fr(jour))],
+            destinataires: vec![Destinataire::File(file.into())],
+            echeance_le: Some(fin_de_journee(conn, etab, jour).await?),
+        });
+    }
+    Ok(out)
 }
 
 /// Texte d'aperçu et champs d'une carte d'action (§8.7), rendus **par le propriétaire** au moment

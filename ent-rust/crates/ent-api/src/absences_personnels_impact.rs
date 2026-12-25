@@ -37,6 +37,14 @@ pub fn routes() -> Router<AppState> {
             post(sans_objet),
         )
         .route("/personnels/absences/{id}/impact", get(impact))
+        .route(
+            "/personnels/absences/{id}/engagements",
+            get(engagements).post(maintenir_engagement),
+        )
+        .route(
+            "/personnels/absences/{id}/avis-familles",
+            get(apercu_avis_familles).post(envoyer_avis_familles),
+        )
         .route("/personnels/absences/{id}/prochaine-etape", get(prochaine_etape))
         .route("/personnels/absences/{id}/retour", get(retour))
 }
@@ -146,6 +154,56 @@ async fn impact(
 ) -> Res<Json<Vec<ImpactDto>>> {
     s.ent
         .impact_absence_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn engagements(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<EngagementTouche>>> {
+    s.ent
+        .engagements_absence_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn maintenir_engagement(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(corps): Json<MaintenirEngagementBody>,
+) -> Res<Json<Vec<EngagementTouche>>> {
+    s.ent
+        .maintenir_engagement_for_actor(session.etablissement_id, session.user_id, &session.role, id, &corps)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn apercu_avis_familles(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<AvisFamillesApercu>> {
+    s.ent
+        .avis_familles_absence_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn envoyer_avis_familles(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(corps): Json<EnvoyerAvisFamillesBody>,
+) -> Res<Json<AvisFamillesApercu>> {
+    s.ent
+        .avis_familles_absence_envoyer_for_actor(session.etablissement_id, session.user_id, &session.role, id, &corps)
         .await
         .map(Json)
         .map_err(map_db)

@@ -4,6 +4,7 @@
 //! |---|---|
 //! | liaison d'une nature d'absence à un traitement : droit, valeurs permises, remplacement, journal | `liaison_des_natures_d_absence` |
 //! | `POST /paie/calculs` exige le mois arrêté et reprend ses variables | `lancer_un_calcul_exige_le_mois_arrete_et_reprend_ses_variables` |
+//! | primes de même code additionnées, congé payé sans retenue, absence négative rendue en rappel | `primes_conge_et_rappel` |
 //! | le nom accompagne le matricule | `le_nom_du_salarie_accompagne_son_matricule` |
 //! | un mois non arrêté ne se calcule pas ; une absence non liée, en jours, ou une variable sans traitement de paie bloquent et se listent | `apercu_et_blocages_du_mois_arrete` |
 
@@ -92,11 +93,15 @@ async fn liaison_des_natures_d_absence() {
         c.gest,
         SEC,
         "conges_payes",
-        &corps("conge"),
+        &corps("sans_retenue"),
         t(7, 11),
     )
     .await
     .unwrap();
+    invalide(
+        ent.paie_definir_liaison_absence_a(c.etab, c.gest, SEC, "rtt", &corps("conge"), t(7, 11))
+            .await,
+    );
     let liste = ent
         .paie_liaisons_absence_a(c.etab, c.gest, SEC)
         .await
@@ -106,7 +111,10 @@ async fn liaison_des_natures_d_absence() {
             .iter()
             .map(|x| (x.nature_code.as_str(), x.traitement.as_str()))
             .collect::<Vec<_>>(),
-        vec![("conges_payes", "conge"), ("maladie", "non_remuneree")]
+        vec![
+            ("conges_payes", "sans_retenue"),
+            ("maladie", "non_remuneree")
+        ]
     );
     interdit(ent.paie_liaisons_absence_a(c.etab, c.valid, COMPTA).await);
 }
@@ -121,11 +129,37 @@ async fn variable(
     unite: &str,
     quantite: i64,
 ) {
-    let rubrique = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO ent_rh_rubrique (id, etablissement_id, code, libelle, origine, unite) VALUES ($1, $2, $3, $3, $4, $5)",
+    variable_du(
+        ent,
+        c,
+        periode,
+        salarie,
+        code,
+        origine,
+        unite,
+        quantite,
+        jour(12, 1),
     )
-    .bind(rubrique)
+    .await;
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn variable_du(
+    ent: &PgEnt,
+    c: &Cadre,
+    periode: Uuid,
+    salarie: Uuid,
+    code: &str,
+    origine: &str,
+    unite: &str,
+    quantite: i64,
+    mois_fait: NaiveDate,
+) {
+    sqlx::query(
+        "INSERT INTO ent_rh_rubrique (id, etablissement_id, code, libelle, origine, unite) VALUES ($1, $2, $3, $3, $4, $5) \
+         ON CONFLICT (etablissement_id, code) DO NOTHING",
+    )
+    .bind(Uuid::new_v4())
     .bind(c.etab)
     .bind(code)
     .bind(origine)
@@ -135,19 +169,245 @@ async fn variable(
     .unwrap();
     sqlx::query(
         "INSERT INTO ent_rh_variable (id, etablissement_id, periode_id, salarie_id, rubrique_id, quantite, mois_fait, source_type, \
-         etat, cree_par_user_id) VALUES ($1, $2, $3, $4, $5, $6, $7, 'manuelle', 'validee', $8)",
+         etat, cree_par_user_id) \
+         SELECT $1, $2, $3, $4, r.id, $6, $7, 'manuelle', 'validee', $8 FROM ent_rh_rubrique r \
+          WHERE r.etablissement_id = $2 AND r.code = $5",
     )
     .bind(Uuid::new_v4())
     .bind(c.etab)
     .bind(periode)
     .bind(salarie)
-    .bind(rubrique)
+    .bind(code)
     .bind(quantite)
-    .bind(jour(12, 1))
+    .bind(mois_fait)
     .bind(c.gest)
     .execute(ent.pool_verif())
     .await
     .unwrap();
+}
+
+async fn arreter_direct(ent: &PgEnt, c: &Cadre, periode: Uuid) {
+    sqlx::query(
+        "UPDATE ent_rh_periode SET etat = 'arretee', arretee_le = now(), arretee_par_user_id = $2 WHERE id = $1",
+    )
+    .bind(periode)
+    .bind(c.valid)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn primes_conge_et_rappel() {
+    use crate::tests_paie_rh12::*;
+    use crate::tests_paie_rh2::droits_contrat;
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    referentiel_national(&ent).await;
+    let c = cadre(&ent, &cast).await;
+    droits_contrat(&ent, &cast).await;
+    donner(&ent, c.etab, c.valid, &["rh.parametrer"]).await;
+    donner(
+        &ent,
+        c.etab,
+        c.gest,
+        &[
+            "paie.calculer",
+            "paie.bulletins.lire",
+            "paie.variables.gerer",
+        ],
+    )
+    .await;
+    let s = salarie(&ent, &c, agent_de(&ent, c.etab, cast.prof.user_id).await).await;
+    let k = contrat_signe(&ent, &c, s.id, jour(9, 1), 250_000).await;
+    ent.paie_profil_affecter_a(
+        c.etab,
+        c.gest,
+        SEC,
+        k,
+        &profil("non_cadre", Some("a1"), jour(9, 1)),
+        t(7, 12),
+    )
+    .await
+    .unwrap();
+    referentiel_employeur(&ent, &c, EMP).await;
+    for (nature, traitement) in [
+        ("sans_solde", "non_remuneree"),
+        ("conges_payes", "sans_retenue"),
+    ] {
+        ent.paie_definir_liaison_absence_a(
+            c.etab,
+            c.gest,
+            SEC,
+            nature,
+            &DefinirLiaisonBody {
+                traitement: traitement.into(),
+            },
+            t(7, 12),
+        )
+        .await
+        .unwrap();
+    }
+    let ouvrir = |m: u32| {
+        let (ent, c) = (&ent, &c);
+        async move {
+            ent.rh_ouvrir_periode_a(
+                c.etab,
+                c.gest,
+                SEC,
+                &OuvrirPeriodeBody {
+                    employeur_id: c.employeur,
+                    mois: jour(m, 1),
+                },
+                t(7, 13),
+            )
+            .await
+            .unwrap()
+        }
+    };
+    let simuler = |absences: Vec<AbsenceVariable>| {
+        let (ent, c) = (&ent, &c);
+        let salarie_id = s.id;
+        async move {
+            ent.paie_simuler_a(
+                c.etab,
+                c.gest,
+                SEC,
+                &SimulerBulletinBody {
+                    employeur_id: c.employeur,
+                    annee: 2026,
+                    mois: 10,
+                    variables: VariablesSalarie {
+                        salarie_id,
+                        absences,
+                        ..Default::default()
+                    },
+                },
+            )
+            .await
+            .unwrap()
+            .brut_centimes
+        }
+    };
+    let plein = simuler(vec![]).await;
+    let retenue = plein
+        - simuler(vec![AbsenceVariable {
+            nature: "non_remuneree".into(),
+            heures_centiemes: 700,
+        }])
+        .await;
+    assert!(retenue > 0);
+
+    // Septembre : 7 h retenues. Octobre : elles sont annulées, deux primes de la direction, un congé payé.
+    let sept = ouvrir(9).await;
+    variable_du(
+        &ent,
+        &c,
+        sept.id,
+        s.id,
+        "absp_sans_solde_h",
+        "absence",
+        "heure",
+        7_000,
+        jour(9, 1),
+    )
+    .await;
+    arreter_direct(&ent, &c, sept.id).await;
+    let oct = ouvrir(10).await;
+    variable_du(
+        &ent,
+        &c,
+        oct.id,
+        s.id,
+        "absp_sans_solde_h",
+        "absence",
+        "heure",
+        -7_000,
+        jour(9, 1),
+    )
+    .await;
+    variable_du(
+        &ent,
+        &c,
+        oct.id,
+        s.id,
+        "absp_conges_payes_h",
+        "absence",
+        "heure",
+        14_000,
+        jour(10, 1),
+    )
+    .await;
+    for montant in [10_000, 5_000] {
+        variable_du(
+            &ent,
+            &c,
+            oct.id,
+            s.id,
+            "prime",
+            "prime",
+            "centimes",
+            montant,
+            jour(10, 1),
+        )
+        .await;
+    }
+    arreter_direct(&ent, &c, oct.id).await;
+    let calcul = ent
+        .paie_calculer_periode_a(c.etab, c.gest, SEC, oct.id, t(10, 9))
+        .await
+        .unwrap();
+    assert_eq!(calcul.bulletins[0].brut_centimes, plein + 15_000 + retenue);
+
+    // Novembre : on ne rend pas ce qui n'a pas été retenu ; une ancienne liaison « congé » bloque.
+    sqlx::query(
+        "INSERT INTO ent_paie_absence_liaison (id, etablissement_id, nature_code, traitement, modifie_par, modifie_le) \
+         VALUES ($1, $2, 'rtt', 'conge', $3, now())",
+    )
+    .bind(Uuid::new_v4())
+    .bind(c.etab)
+    .bind(c.gest)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let nov = ouvrir(11).await;
+    variable_du(
+        &ent,
+        &c,
+        nov.id,
+        s.id,
+        "absp_sans_solde_h",
+        "absence",
+        "heure",
+        -1_000,
+        jour(8, 1),
+    )
+    .await;
+    variable_du(
+        &ent,
+        &c,
+        nov.id,
+        s.id,
+        "absp_rtt_h",
+        "absence",
+        "heure",
+        7_000,
+        jour(11, 1),
+    )
+    .await;
+    arreter_direct(&ent, &c, nov.id).await;
+    let texte = ent
+        .paie_apercu_periode_a(c.etab, c.gest, SEC, nov.id)
+        .await
+        .unwrap()
+        .blocages
+        .join(" | ");
+    assert!(
+        texte.contains("supérieure à ce qui a été retenu"),
+        "{texte}"
+    );
+    assert!(texte.contains("sans_retenue"), "{texte}");
 }
 
 /// Le bouton « Calculer la paie » (`POST /paie/calculs`) suit la même règle que le calcul d'une période : pas de paie sans variables
@@ -413,12 +673,30 @@ async fn apercu_et_blocages_du_mois_arrete() {
             .await,
     );
     // 08-02 : `POST /paie/calculs` ne contourne ni l'arrêté ni la décision de prime.
-    let mut corps = CalculerPaieBody { employeur_id: c.employeur, annee: 2026, mois: 11, variables: vec![] };
-    en_conflit(ent.paie_lancer_calcul_a(c.etab, c.gest, SEC, &corps, t(7, 10)).await);
+    let mut corps = CalculerPaieBody {
+        employeur_id: c.employeur,
+        annee: 2026,
+        mois: 11,
+        variables: vec![],
+    };
+    en_conflit(
+        ent.paie_lancer_calcul_a(c.etab, c.gest, SEC, &corps, t(7, 10))
+            .await,
+    );
     corps.mois = 12;
-    en_conflit(ent.paie_lancer_calcul_a(c.etab, c.gest, SEC, &corps, t(7, 10)).await);
-    corps.variables = vec![VariablesSalarie { salarie_id: s.id, saisies_centimes: 100, ..Default::default() }];
-    invalide(ent.paie_lancer_calcul_a(c.etab, c.gest, SEC, &corps, t(7, 10)).await);
+    en_conflit(
+        ent.paie_lancer_calcul_a(c.etab, c.gest, SEC, &corps, t(7, 10))
+            .await,
+    );
+    corps.variables = vec![VariablesSalarie {
+        salarie_id: s.id,
+        saisies_centimes: 100,
+        ..Default::default()
+    }];
+    invalide(
+        ent.paie_lancer_calcul_a(c.etab, c.gest, SEC, &corps, t(7, 10))
+            .await,
+    );
     interdit(
         ent.paie_apercu_periode_a(c.etab, c.valid, COMPTA, p.id)
             .await,

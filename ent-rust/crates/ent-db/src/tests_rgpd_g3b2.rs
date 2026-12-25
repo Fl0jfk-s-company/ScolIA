@@ -140,7 +140,7 @@ pub(super) async fn demande(
         )
         .await
         .expect("saisie");
-    ent.droits_verifier_identite(etab, dir, DIR, v.id, "code_courriel", true, None, None)
+    ent.droits_verifier_identite(etab, cast.administratif.user_id, "administratif", v.id, "code_courriel", true, None, None)
         .await
         .expect("identité")
 }

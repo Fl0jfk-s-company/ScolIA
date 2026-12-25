@@ -521,6 +521,16 @@ pub struct PropositionDto {
     pub affectations: Vec<AffectationDto>,
     /// Salles pour lesquelles le pool ne suffit pas.
     pub manques: Vec<Uuid>,
+    /// Personnes écartées (absentes ou en cours).
+    #[serde(default)]
+    pub ecartes: Vec<EcarteDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EcarteDto {
+    pub user_id: Uuid,
+    /// `absent` ou `en_cours`.
+    pub motif: String,
 }
 
 // ── EX6 (lecture) : mes convocations ───────────────────────────────────────────────────────────

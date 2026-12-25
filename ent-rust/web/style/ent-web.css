@@ -6,7 +6,9 @@
 
 @import "../crates/ent-web-ui/style/ui.css";
 @import "absences-personnels.css";
+@import "reglages.css";
 @import "achats.css";
+@import "salles.css";
 @import "pieces.css";
 @import "absences-rattrapages.css";
 @import "eleves-qualite.css";
@@ -36,6 +38,7 @@
 @import "grille-notes.css";
 @import "rgpd-droits.css";
 @import "discipline.css";
+@import "stages.css";
 @import "evaluations-pilotage.css";
 @import "evaluations-externes.css";
 @import "evaluations-bareme.css";
@@ -45,6 +48,7 @@
 @import "examens.css";
 @import "cahier-exercices.css";
 @import "rgpd-violations.css";
+@import "ia.css";
 @import "sante-consignes.css";
 @import "finances-comptes.css";
 @import "sante-inaptitudes.css";
@@ -74,7 +78,9 @@
 .page__entete { display: grid; gap: var(--esp-1); }
 .page__soustitre { color: var(--c-attenue); }
 .carte { background: var(--c-surface); border-radius: var(--rayon); box-shadow: var(--ombre); padding: var(--esp-5); }
-.pile { display: grid; gap: var(--esp-3); }
+.pile { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--esp-3); }
+/* Un bouton au texte long passe à la ligne au lieu d'élargir la page sur téléphone. */
+.pile > .ui-btn, .rangee > .ui-btn { white-space: normal; line-height: 1.25; padding-block: var(--esp-2); }
 .grille-demo { display: flex; flex-wrap: wrap; gap: var(--esp-3); align-items: center; }
 
 /* Fil d'Ariane (appel) */
@@ -429,6 +435,8 @@
 .msg__date { margin-left: auto; font-size: var(--taille-s); color: var(--c-attenue); }
 .msg__corps { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg__pieces { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+.msg__carte blockquote { margin: 0; padding-left: var(--esp-3); border-left: 3px solid var(--c-ligne); color: var(--c-attenue); overflow-wrap: anywhere; }
+.ui-champ[hidden] { display: none; }
 .msg__accuse { margin: 0; font-size: var(--taille-xs); color: var(--c-attenue); text-align: right; }
 
 .msg-reponse, .msg-nouveau { display: grid; gap: var(--esp-4); }
@@ -783,6 +791,9 @@
 .asd-onglets { margin-bottom: var(--esp-4); }
 .asd-compte { font-size: var(--taille-s); color: var(--c-attenue); }
 .asd-case { width: 2.5em; }
+/* Réglages de l'appel hors cours : une activité par ligne, ses deux cases côte à côte. */
+.perm-reglage { display: flex; flex-wrap: wrap; gap: 0 var(--esp-4); margin: 0; padding: 0; border: 0; border-bottom: 1px solid var(--c-ligne); }
+.perm-reglage legend { padding: 0; font-weight: 600; }
 .asd-tableau td, .asd-tableau th { vertical-align: middle; }
 .asd-ligne--ouverte { background: var(--c-acc-teinte); }
 .asd-masse { display: flex; flex-wrap: wrap; align-items: end; gap: var(--esp-3); padding: var(--esp-3) var(--esp-4); background: var(--c-acc-doux); border-radius: var(--rayon); margin-block: var(--esp-3); }
@@ -814,3 +825,9 @@
 .asd-signalements .asd-relecture { flex-basis: 100%; }
 .asd-relecture summary { cursor: pointer; font-weight: var(--graisse-forte); padding-block: var(--esp-1); }
 .asd-signalement { align-items: flex-start; }
+
+/* Sorties : textes saisis par l'organisateur, retours à la ligne conservés. */
+.voy-texte-libre {
+  white-space: pre-line;
+}
+.br-apercu { width: 100%; height: 70vh; border: 1px solid var(--c-ligne); }

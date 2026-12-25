@@ -161,6 +161,18 @@ impl PgEnt {
         }
     }
 
+    /// Un agent parent de l'élève (ou en conflit déclaré) ne décide pas de ce dossier. `sql` rend l'élève de `id` ($2) :
+    /// littéral des appelants. Un identifiant inconnu passe : le geste répond ensuite « introuvable ».
+    pub(crate) async fn b0_sans_conflit(&self, etab: Uuid, acteur: Uuid, role: &str, sql: &'static str, id: Uuid) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let eleve: Option<Uuid> = sqlx::query_scalar(sql).bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        if let Some(e) = eleve {
+            self.exiger_pas_de_conflit(etab, acteur, role, e).await?;
+        }
+        Ok(())
+    }
+
     pub async fn bourses_campagne_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: CreerCampagne) -> Result<CampagneVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let libelle = cmd.libelle.trim().to_string();
@@ -301,6 +313,7 @@ impl PgEnt {
         if !matches!(cmd.mode_versement.as_str(), "deduction" | "famille") {
             return Err(refus(RefusMetier::Invalide, "mode de versement : deduction ou famille"));
         }
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_dossier WHERE etablissement_id = $1 AND id = $2", id).await?;
         self.b0_geste(etab, acteur, id, cmd.version, "accord", None, None, Some((cmd.echelon, cmd.montant_annuel_centimes, cmd.mode_versement, None))).await
     }
 
@@ -313,6 +326,7 @@ impl PgEnt {
         self.b0_droit(etab, acteur, role).await?;
         let motif = motif_valide(&cmd.motif)?;
         let code = crate::bourses_b1::motif_code_valide(cmd.motif_code.as_deref())?;
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_dossier WHERE etablissement_id = $1 AND id = $2", id).await?;
         self.b0_geste(etab, acteur, id, cmd.version, "refus", Some(motif), code, None).await
     }
 
@@ -320,6 +334,7 @@ impl PgEnt {
         self.b0_droit(etab, acteur, role).await?;
         let motif = motif_valide(&cmd.motif)?;
         let code = crate::bourses_b1::motif_code_valide(cmd.motif_code.as_deref())?;
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_dossier WHERE etablissement_id = $1 AND id = $2", id).await?;
         self.b0_geste(etab, acteur, id, cmd.version, "annulation", Some(motif), code, None).await
     }
 

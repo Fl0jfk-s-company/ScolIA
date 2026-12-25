@@ -88,6 +88,12 @@ struct CompteRow {
     origine: String,
 }
 
+/// Comptes rendus par la liste à lire de la comptabilité.
+const LIMITE_COMPTES_LISTE: i64 = 500;
+/// Comptes rendus pour choisir un foyer dans un formulaire : au-delà de tout établissement réel, car un foyer
+/// absent de la liste ne pourrait plus être choisi du tout.
+const LIMITE_COMPTES_CHOIX: i64 = 20_000;
+
 const SELECT_COMPTE: &str = "SELECT id, foyer_id, type_debiteur, personne_id, libelle_facturation, siret,
         reference_client, organisme_public, chorus_pro, etat, a_verifier, a_verifier_motif,
         entite_facturation_id, origine FROM ent_fin_compte WHERE etablissement_id = $1";
@@ -109,6 +115,8 @@ impl From<CompteRow> for CompteDto {
             a_verifier_motif: r.a_verifier_motif,
             entite_facturation_id: r.entite_facturation_id,
             origine: r.origine,
+            eleves: Vec::new(),
+            reste_du_centimes: None,
         }
     }
 }
@@ -497,14 +505,38 @@ impl PgEnt {
         let rows: Vec<CompteRow> = sqlx::query_as(&format!(
             "{SELECT_COMPTE} AND ($2::boolean IS NULL OR a_verifier = $2)
                 AND ($3::text IS NULL OR type_debiteur = $3)
-              ORDER BY libelle_facturation, id LIMIT 500"
+              ORDER BY libelle_facturation, id LIMIT $4"
         ))
         .bind(etab)
         .bind(filtre.a_verifier)
         .bind(&filtre.type_debiteur)
+        .bind(if filtre.pour_choix { LIMITE_COMPTES_CHOIX } else { LIMITE_COMPTES_LISTE })
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Deux homonymes se distinguent par les enfants payés et le reste dû.
+        let foyers: Vec<Uuid> = rows.iter().map(|r| r.foyer_id).collect();
+        let reperes: Vec<(Uuid, Vec<String>, i64)> = sqlx::query_as(
+            "SELECT f.id,
+                    ARRAY(SELECT DISTINCT concat_ws(' ', e.nom, e.prenom) FROM ent_fin_payeur_compte p
+                            JOIN ent_eleve e ON e.etablissement_id = p.etablissement_id AND e.id = p.eleve_id
+                           WHERE p.etablissement_id = $1 AND p.foyer_id = f.id AND NOT p.ancien ORDER BY 1),
+                    COALESCE((SELECT sum(GREATEST(x.total_centimes
+                          - COALESCE((SELECT sum(c.montant_centimes) FROM ent_fac_encaissement c
+                                       WHERE c.etablissement_id = x.etablissement_id AND c.facture_id = x.id), 0)
+                          - COALESCE((SELECT sum(l.montant_centimes) FROM ent_fin_lettrage l
+                                       WHERE l.etablissement_id = x.etablissement_id AND l.facture_id = x.id AND l.piece = 'avoir'), 0), 0))
+                        FROM ent_fac_facture x
+                       WHERE x.etablissement_id = $1 AND x.foyer_id = f.id AND x.type_piece = 'facture' AND x.statut <> 'brouillon'), 0)::BIGINT
+               FROM ent_foyer f WHERE f.etablissement_id = $1 AND f.id = ANY($2)",
+        )
+        .bind(etab)
+        .bind(&foyers)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut reperes: std::collections::HashMap<Uuid, (Vec<String>, i64)> =
+            reperes.into_iter().map(|(f, e, r)| (f, (e, r))).collect();
         journaliser_tx(
             &mut tx,
             &Acte::new(etab, Some(actor), role, Chemin::Comptes, "comptes.lister", "compte")
@@ -512,7 +544,17 @@ impl PgEnt {
         )
         .await?;
         tx.commit().await.map_err(db)?;
-        Ok(rows.into_iter().map(CompteDto::from).collect())
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let mut c = CompteDto::from(r);
+                if let Some((eleves, reste)) = reperes.remove(&c.foyer_id) {
+                    c.eleves = eleves;
+                    c.reste_du_centimes = Some(reste);
+                }
+                c
+            })
+            .collect())
     }
 
     pub async fn compte_for_actor(

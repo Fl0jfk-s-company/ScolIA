@@ -78,6 +78,7 @@ fn Annuaire() -> impl IntoView {
         {move || moteur.get().peut_gerer_personnels().then(|| view! {
             <div class="anp-actions">
                 <LienBouton href="/web/personnels/arrivee".to_string() variante=Variante::Secondaire>"Accueillir un nouvel agent"</LienBouton>
+                <LienBouton href="/web/personnels/import".to_string() variante=Variante::Secondaire>"Importer une liste"</LienBouton>
             </div>
         })}
         {move || match liste.get() {

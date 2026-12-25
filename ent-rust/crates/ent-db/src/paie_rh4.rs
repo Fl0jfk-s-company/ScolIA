@@ -13,6 +13,7 @@
 
 use crate::internat_nuit::{conflit, db, refus};
 use crate::paie_rh1::journaliser_detail;
+use crate::paie_rh3b::{est_soi_meme, jour_etab};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
@@ -100,10 +101,10 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::PaieVariablesGerer)
             .await?;
         let mois = premier_du_mois(s.mois);
-        if mois > premier_du_mois(maintenant.date_naive()) {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if mois > premier_du_mois(jour_etab(&mut tx, etab, maintenant).await?) {
             return Err(refus("une période future ne s'ouvre pas"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let existe: Option<bool> = sqlx::query_scalar(
             "SELECT true FROM ent_rh_employeur WHERE etablissement_id = $1 AND id = $2",
         )
@@ -344,7 +345,8 @@ impl PgEnt {
         Ok(l)
     }
 
-    /// Valide les variables en brouillon d'une période ouverte (`paie.variables.gerer`) ; rend le nombre validé.
+    /// Valide les variables en brouillon d'une période ouverte (`paie.variables.gerer`) ; rend le nombre validé. Les variables
+    /// de l'acteur lui-même restent en brouillon (R-RH41) ; s'il n'y a qu'elles à valider, le geste est interdit.
     pub async fn rh_valider_variables_a(
         &self,
         etab: Uuid,
@@ -368,17 +370,35 @@ impl PgEnt {
         if etat != "ouverte" {
             return Err(conflit("la période est arrêtée"));
         }
+        let concernes: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT salarie_id FROM ent_rh_variable WHERE etablissement_id = $1 AND periode_id = $2 AND etat = 'brouillon'",
+        )
+        .bind(etab)
+        .bind(periode)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut les_miens: Vec<Uuid> = Vec::new();
+        for s in concernes {
+            if est_soi_meme(&mut tx, etab, s, actor).await? {
+                les_miens.push(s);
+            }
+        }
         let n = sqlx::query(
             "UPDATE ent_rh_variable SET etat = 'validee', modifie_le = $3 \
-              WHERE etablissement_id = $1 AND periode_id = $2 AND etat = 'brouillon'",
+              WHERE etablissement_id = $1 AND periode_id = $2 AND etat = 'brouillon' AND NOT (salarie_id = ANY($4))",
         )
         .bind(etab)
         .bind(periode)
         .bind(maintenant)
+        .bind(&les_miens)
         .execute(&mut *tx)
         .await
         .map_err(db)?
         .rows_affected() as u32;
+        if n == 0 && !les_miens.is_empty() {
+            return Err(EntDbError::Forbidden);
+        }
         if n > 0 {
             journaliser_detail(
                 &mut tx,
@@ -424,6 +444,9 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
+        if est_soi_meme(&mut tx, etab, salarie, actor).await? {
+            return Err(EntDbError::Forbidden);
+        }
         if per != "ouverte" {
             return Err(conflit("la période est arrêtée"));
         }

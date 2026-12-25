@@ -396,10 +396,12 @@ mod tests {
             statut: "ouvert".into(),
             creneau_id: Some(id(1000)),
             matiere_libelle: Some("Potions".into()),
+            cours_a_venir: None,
             lignes: lignes
                 .iter()
                 .enumerate()
                 .map(|(i, (nom, etat))| LigneAppelApi {
+                    libelle_court: None,
                     eleve_id: id(i as u128 + 1),
                     eleve_label: Some(nom.to_string()),
                     etat: etat.to_string(),

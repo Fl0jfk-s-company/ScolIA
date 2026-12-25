@@ -232,10 +232,10 @@ const VISIBLE_PAR_ACTEUR: &str = "(b.auteur_user_id = $2 OR b.destinataire_user_
                  AND m.type_id = b.destinataire_mission_type_id AND m.annule_le IS NULL
                  AND m.du <= ent_aujourdhui() AND (m.au IS NULL OR m.au >= ent_aujourdhui()))))";
 
-const COLONNES_ACTION: &str = "b.id, b.origine, b.commande_code, b.auteur_user_id, b.destinataire_user_id, b.destinataire_mission_type_id,
+pub(crate) const COLONNES_ACTION: &str = "b.id, b.origine, b.commande_code, b.auteur_user_id, b.destinataire_user_id, b.destinataire_mission_type_id,
         b.niveau, b.empreinte, b.apercu_texte_scelle, b.commentaire_ia_scelle, b.etat, b.expire_le, b.created_at";
 
-async fn charger(conn: &mut PgConnection, etab: Uuid, row: &sqlx::postgres::PgRow, champs: &ChampsSensibles) -> Result<BrouillonVue, EntDbError> {
+pub(crate) async fn charger(conn: &mut PgConnection, etab: Uuid, row: &sqlx::postgres::PgRow, champs: &ChampsSensibles) -> Result<BrouillonVue, EntDbError> {
     let id: Uuid = row.get("id");
     let origine: String = row.get("origine");
     let etat: String = row.get("etat");
@@ -302,7 +302,7 @@ async fn charger(conn: &mut PgConnection, etab: Uuid, row: &sqlx::postgres::PgRo
     })
 }
 
-async fn ecrire_evenement(
+pub(crate) async fn ecrire_evenement(
     conn: &mut PgConnection,
     etab: Uuid,
     brouillon_id: Uuid,

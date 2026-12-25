@@ -246,6 +246,17 @@ const GARDES_DE_REJEU: &[(&str, &str)] = &[
         END IF;
     END $$",
     ),
+    // 6937 remplace `ent_sortie_document_type_v1_chk` par `…_v2_chk` (ajout de `bon_pour_accord`) : au rejeu, 648 recréerait
+    // la v1 (9 types) et refuserait un bon pour accord existant. Une v1 factice fait sauter le bloc de 648 ; 6937 la retire.
+    (
+        "648_sortie_exigences",
+        "DO $$ BEGIN
+        IF to_regclass('ent_sortie_document') IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_document_type_v1_chk') THEN
+            ALTER TABLE ent_sortie_document ADD CONSTRAINT ent_sortie_document_type_v1_chk CHECK (true);
+        END IF;
+    END $$",
+    ),
     // 2824 recrée l'index unique d'appel sans complément que 2826 remplace (un second appel « soir » complémentaire,
     // M-1, est permis) : sur une base qui contient un tel appel, le rejeu de 2824 échouerait (doublon). Un index
     // provisoire de même nom, non unique, fait ignorer la création (`IF NOT EXISTS`) ; 2826 le supprime de nouveau.
@@ -399,6 +410,10 @@ pub async fn rejouer_liste(pool: &PgPool, liste: &[(&str, &str)]) -> Result<(), 
         // pendant la reprise (PostgreSQL refuse alors l'`ALTER TABLE` : « being used by active queries »). La reprise
         // est rejouée par le bloc final de 472, avec les fonctions de 472 (qui lisent les archives).
         "469_eva_v1_reprise_executee",
+        // 030 crée l'index « un mandat SEPA actif par foyer », remplacé par 5504 (« un par payeur »). Rejoué après un test qui a
+        // posé deux mandats actifs pour deux payeurs d'un même foyer (permis depuis 5504), l'index d'origine est refusé (23505).
+        // 030 reste couverte par `apply_all` sur base neuve.
+        "030_sepa",
         // 2965 pose la liste fermée du journal comptable (`ent_cg_geste_action_check`) SANS les gestes budgétaires que 2966 y
         // ajoute. Rejoué après un test du budget (CG2), son `ADD CONSTRAINT` est refusé (23514) par les lignes du journal
         // qui portent déjà une action budgétaire (le journal est en ajout seul). 2966, rejoué juste après, repose la liste
@@ -613,6 +628,12 @@ const REJEUX_GROUPES: &[&[&str]] = &[
     // déclencheurs : rejoués un à un, un test voisin décidait sans garde, ou avec celle d'avant l'individu
     // (`r_ap10_un_second_compte_de_l_absent_ne_decide_pas`).
     &["2300_absp_a0_correctifs", "2302_absp_absence", "2316_absp_individu"],
+    // 2546 repose la garde « ajout seul » stricte de `acc_trace` et sa purge ; 6871 et 6872 les remplacent.
+    &[
+        "2546_rgpd_g4_traces_acces",
+        "6871_acc_trace_duree_par_etablissement",
+        "6872_acc_trace_purge_horloge_base",
+    ],
 ];
 
 /// Rejeu d'un groupe de fichiers dans une seule transaction ; un échec toléré (liste fermée de [`rejeu_tolere`]) est

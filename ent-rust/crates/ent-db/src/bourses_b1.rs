@@ -156,7 +156,9 @@ impl PgEnt {
         let rows = sqlx::query(
             "SELECT d.id, d.eleve_id, e.nom, e.prenom, c.annee_scolaire, c.libelle, d.statut, CASE WHEN v.oui THEN d.echelon END AS echelon,
                     CASE WHEN v.oui THEN d.montant_annuel_centimes END AS montant_annuel_centimes,
-                    d.mode_versement, d.motif_code, d.decide_le
+                    -- Le motif dit les ressources du payeur : il suit les montants, comme le mode de versement.
+                    CASE WHEN v.oui THEN d.mode_versement END AS mode_versement,
+                    CASE WHEN v.oui THEN d.motif_code END AS motif_code, d.decide_le
                FROM brs_dossier d
                JOIN brs_campagne c ON c.etablissement_id = d.etablissement_id AND c.id = d.campagne_id
                JOIN ent_eleve e ON e.etablissement_id = d.etablissement_id AND e.id = d.eleve_id

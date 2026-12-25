@@ -1062,3 +1062,114 @@ async fn eleve_majeur_signe_lui_meme_et_sondage() {
     assert!(ent.creer_formulaire(etab, adm, role, mauvais).await.is_err());
     reset(&ent, etab).await;
 }
+
+/// EQ019 : on écrit aux demi-pensionnaires sans désigner de classe.
+#[tokio::test]
+async fn campagne_par_regime_sans_cible() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let (adm, role) = dir(&cast);
+    sqlx::query("UPDATE ent_eleve SET regime = 'DP' WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab).bind(cast.eleve_lea_id).execute(ent.pool_verif()).await.unwrap();
+    let mut n = nouvelle(Uuid::new_v4(), &["email"]);
+    n.audience = "demi_pensionnaires".into();
+    let avec_cible = ent.creer_campagne(etab, adm, role, n.clone()).await;
+    assert!(matches!(avec_cible, Err(EntDbError::SaisieInvalide(_))), "{avec_cible:?}");
+    n.cible_ids = Vec::new();
+    let camp = ent.creer_campagne(etab, adm, role, n).await.expect("brouillon");
+    let ap = ent.apercu_campagne(etab, adm, role, camp.id).await.expect("aperçu");
+    assert!(ap.nb_eleves >= 1);
+}
+
+/// EQ010 et EQ037 : un sujet se règle à part, et une alerte n'est jamais retenue.
+#[tokio::test]
+async fn reglages_par_sujet_et_alertes_jamais_retenues() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, parent) = (cast.etablissement_id, cast.parent_lea.user_id);
+    let mut r = ent.mes_reglages_fins_notification(etab, parent).await.expect("lire");
+    assert_eq!(r.lignes.len(), 4);
+    assert!(r.lignes.iter().all(|l| !l.personnalise));
+    let l = &mut r.lignes[0];
+    (l.personnalise, l.email, l.sms, l.push) = (true, false, false, false);
+    assert!(ent.definir_reglages_fins_notification(etab, parent, r.clone()).await.is_err(), "aucun canal refusé");
+    let l = &mut r.lignes[0];
+    l.push = true;
+    (r.calme_we_debut, r.calme_we_fin) = (Some(22 * 60), Some(10 * 60));
+    let lu = ent.definir_reglages_fins_notification(etab, parent, r.clone()).await.expect("écrire");
+    assert_eq!(lu, r);
+    let mut c = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let (absences, we) = crate::notification_reglages::pour_nature(&mut c, etab, parent, "absence_constatee").await.unwrap();
+    assert!(!absences.email && absences.push);
+    assert_eq!(we, Some((22 * 60, 10 * 60)));
+    let (alerte, we) = crate::notification_reglages::pour_nature(&mut c, etab, parent, "infirmerie_passage").await.unwrap();
+    assert!(alerte.calme_debut.is_none() && alerte.resume == "immediat" && we.is_none());
+    drop(c);
+    // La base est partagée entre les tests : la personne retrouve ses réglages de départ.
+    r.lignes[0].personnalise = false;
+    (r.calme_we_debut, r.calme_we_fin) = (None, None);
+    ent.definir_reglages_fins_notification(etab, parent, r).await.expect("rétablir");
+}
+
+// ─── Réglages de l'établissement : seuil d'avis de retard et notes ──────────
+
+#[tokio::test]
+async fn retard_court_sous_le_seuil_regle_sans_avis_a_la_famille() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let (lea, eleve) = (cast.parent_lea.user_id, cast.eleve_lea_id);
+    sqlx::query(
+        "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_entier, version, socle_proprietaire)
+         VALUES ($1, 'retards.avis_minutes_min', 'entier', 10, 1, 12)
+         ON CONFLICT (etablissement_id, cle) DO UPDATE SET valeur_entier = 10",
+    )
+    .bind(etab)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    // Dernier cas : la famille a déjà reçu un avis d'absence ce jour-là, elle apprend donc l'arrivée de l'élève.
+    for (jour, minutes, absence_annoncee, attendu) in
+        [("2026-11-05", 5, false, 0_i64), ("2026-11-05", 10, false, 1), ("2026-11-06", 5, true, 1)]
+    {
+        if absence_annoncee {
+            let mut tx = ent.pool().begin().await.unwrap();
+            tx.publier(MetierEventDraft {
+                etablissement_id: etab,
+                type_name: types::ELEVE_ABSENCE_DECLARED.to_string(),
+                aggregate: AggregateKind::Absence,
+                aggregate_id: Uuid::new_v4(),
+                eleve_id: Some(eleve),
+                payload: json!({ "debut": jour, "fin": jour, "source": "appel" }),
+                actor_user_id: None,
+            })
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            ent.distributeur(config_distribution(etab)).distribuer_tout().await.unwrap();
+        }
+        let mut tx = ent.pool().begin().await.unwrap();
+        let e = tx
+            .publier(MetierEventDraft {
+                etablissement_id: etab,
+                type_name: types::RETARD_DECLARE.to_string(),
+                aggregate: AggregateKind::Eleve,
+                aggregate_id: eleve,
+                eleve_id: Some(eleve),
+                payload: json!({ "jour": jour, "minutes": minutes }),
+                actor_user_id: None,
+            })
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        ent.distributeur(config_distribution(etab)).distribuer_tout().await.unwrap();
+        let (n,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND source_event_id = $3",
+        )
+        .bind(etab)
+        .bind(lea)
+        .bind(e.id)
+        .fetch_one(ent.pool())
+        .await
+        .unwrap();
+        assert_eq!(n, attendu, "retard de {minutes} min le {jour}, seuil 10");
+    }
+}
