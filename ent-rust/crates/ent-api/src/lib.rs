@@ -56,6 +56,7 @@ mod absences_personnels_heures;
 mod absences_personnels_rattrapages;
 mod absences_personnels_greves;
 mod stages;
+mod stages_convention;
 mod personnels_services;
 mod dto;
 pub mod http_garde;
@@ -548,12 +549,81 @@ pub fn app(state: AppState) -> Router {
     }
 }
 
+/// L'appel à l'antivirus est un échange réseau synchrone : sur le moteur multifil, le fil est déclaré bloquant pour
+/// que les autres requêtes continuent d'être servies.
+struct AnalyseBloquante(std::sync::Arc<dyn ent_db::upload::AnalyseurAntivirus>);
+
+impl ent_db::upload::AnalyseurAntivirus for AnalyseBloquante {
+    fn nom(&self) -> &'static str {
+        self.0.nom()
+    }
+
+    fn analyser(&self, ctx: &ent_db::upload::ContexteAnalyse<'_>) -> ent_db::upload::VerdictAnalyse {
+        use tokio::runtime::{Handle, RuntimeFlavor};
+        // `block_in_place` panique hors du moteur multifil.
+        if Handle::try_current().is_ok_and(|h| h.runtime_flavor() == RuntimeFlavor::MultiThread) {
+            tokio::task::block_in_place(|| self.0.analyser(ctx))
+        } else {
+            self.0.analyser(ctx)
+        }
+    }
+}
+
+fn politique_avec_antivirus(
+    politique: ent_db::upload::PolitiqueFichiers,
+    av: std::sync::Arc<dyn ent_db::upload::AnalyseurAntivirus>,
+) -> ent_db::upload::PolitiqueFichiers {
+    politique.avec_analyseur(std::sync::Arc::new(AnalyseBloquante(av)))
+}
+
+#[cfg(test)]
+mod tests_antivirus_au_depot {
+    use super::politique_avec_antivirus;
+    use ent_db::upload::{
+        AnalyseurAntivirus, ContexteAnalyse, ErreurFichier, PolitiqueFichiers, UsageFichier, VerdictAnalyse,
+    };
+    use std::sync::Arc;
+
+    struct Verdict(VerdictAnalyse);
+
+    impl AnalyseurAntivirus for Verdict {
+        fn nom(&self) -> &'static str {
+            "test"
+        }
+        fn analyser(&self, _ctx: &ContexteAnalyse<'_>) -> VerdictAnalyse {
+            self.0.clone()
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn depot_refuse_si_analyse_indisponible_admis_si_sain() {
+        let deposer = |v| {
+            politique_avec_antivirus(PolitiqueFichiers::default(), Arc::new(Verdict(v))).valider(
+                UsageFichier::Document,
+                "a.pdf",
+                None,
+                b"%PDF-1.4 document",
+            )
+        };
+        assert_eq!(
+            deposer(VerdictAnalyse::Indisponible).unwrap_err(),
+            ErreurFichier::AnalyseIndisponible
+        );
+        assert!(deposer(VerdictAnalyse::Sain).is_ok());
+    }
+}
+
 pub async fn boot_from_env() -> Result<(AppState, String), String> {
     let url = std::env::var("ENT_DATABASE_URL")
         .map_err(|_| "ENT_DATABASE_URL requis (postgres://…@127.0.0.1/…)".to_string())?;
-    let ent = PgEnt::connect(&url)
+    let mut ent = PgEnt::connect(&url)
         .await
         .map_err(|e| format!("connect: {e}"))?;
+    // `CLAMAV_ADDR` configurée : tout dépôt passe par l'antivirus, et il est refusé si l'analyse est indisponible.
+    if let Some(av) = ent_db::documents_pieces_taches::antivirus_depuis_env() {
+        let politique = ent.politique_fichiers().clone();
+        ent.installer_politique_fichiers(politique_avec_antivirus(politique, av));
+    }
     ent.migrate().await.map_err(|e| format!("migrate: {e}"))?;
     // E1 (contre-revue, Moyen A) : alerte si le rôle applicatif n'a pas le droit d'exécuter le jeton d'annulation.
     let _ = ent.controler_droit_annulation_messagerie().await;

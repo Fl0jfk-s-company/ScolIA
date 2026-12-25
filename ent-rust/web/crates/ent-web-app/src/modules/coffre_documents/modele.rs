@@ -13,12 +13,15 @@ pub const FAMILLES: [(&str, &str); 2] = [
 ];
 
 /// Natures connues, avec leurs accents ; les autres sont lues dans leur code.
-const NATURES: [(&str, &str); 2] = [
+const NATURES: [(&str, &str); 5] = [
     ("eleve.certificat_scolarite", "Certificat de scolarité"),
     (
         "inscriptions.notification_decision",
         "Notification de décision d'inscription",
     ),
+    ("courriers.scolarite", "Courrier de l'établissement"),
+    ("courriers.financier", "Courrier sur les frais"),
+    ("courriers.vie_scolaire", "Courrier de vie scolaire"),
 ];
 
 /// Libellé lisible d'un code de nature (`eleve.certificat_scolarite` → « Certificat de scolarité »).

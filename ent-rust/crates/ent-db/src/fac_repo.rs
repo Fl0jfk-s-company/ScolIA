@@ -683,6 +683,32 @@ impl PgFacRepo {
 
     pub async fn insert_sepa_prelevement(&self, p: &PrelevementSepa, acte: &Acte) -> Result<(), DomainError> {
         let mut tx = TenantTx::begin(&self.pool, p.etablissement_id).await.map_err(map_sqlx)?;
+        // Même verrou par foyer que les lots, puis recontrôle sous verrou : deux demandes simultanées
+        // ne prélèvent pas deux fois la même somme.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("fin:{}:{}", p.etablissement_id, p.foyer_id))
+            .execute(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+        let (reste,): (i64,) = sqlx::query_as(
+            "SELECT (f.total_centimes
+                    - COALESCE((SELECT SUM(montant_centimes) FROM ent_fac_encaissement e
+                                 WHERE e.etablissement_id = f.etablissement_id AND e.facture_id = f.id), 0)
+                    - COALESCE((SELECT SUM(montant_centimes) FROM ent_fin_lettrage l
+                                 WHERE l.etablissement_id = f.etablissement_id AND l.facture_id = f.id AND l.piece = 'avoir'), 0)
+                    - COALESCE((SELECT SUM(montant_centimes) FROM ent_fac_sepa_prelevement s
+                                 WHERE s.etablissement_id = f.etablissement_id AND s.facture_id = f.id
+                                   AND s.statut IN ('prevu', 'exporte')), 0))::bigint
+               FROM ent_fac_facture f WHERE f.etablissement_id = $1 AND f.id = $2",
+        )
+        .bind(p.etablissement_id)
+        .bind(p.facture_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        if p.montant_centimes > reste {
+            return Err(DomainError::EncaissementDepasse);
+        }
         sqlx::query(
             r#"
             INSERT INTO ent_fac_sepa_prelevement (

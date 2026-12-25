@@ -262,3 +262,112 @@ async fn signalements_externes(State(st): State<AppState>, s: EntSession, Query(
 async fn rappels(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<RappelFaitsEtablissement>>> {
     json(st.ent.discipline_rappels_faits_etablissement_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+    use ent_discipline::vigilance::bornes;
+
+    fn aligne(liste: &[(&str, &str)], serveur: Vec<(&str, &str)>) {
+        let a: Vec<_> = liste.to_vec();
+        assert_eq!(a, serveur);
+    }
+
+    /// Les listes fermées copiées dans `ent-types` (lues par l'écran) suivent exactement `ent-discipline`.
+    #[test]
+    fn listes_fermees_alignees_sur_le_serveur() {
+        use ent_types::discipline_d10 as t;
+        aligne(&t::INDICATEURS, IndicateurVigilance::TOUS.iter().map(|v| (v.code(), v.libelle())).collect());
+        aligne(&t::SENSIBILITES, SensibiliteVigilance::TOUS.iter().map(|v| (v.code(), v.libelle())).collect());
+        aligne(&t::CLOTURES, ClotureAlerte::TOUS.iter().map(|v| (v.code(), v.libelle())).collect());
+        aligne(&t::DESTINATAIRES, DestinataireExterne::TOUS.iter().map(|v| (v.code(), v.libelle())).collect());
+        aligne(&t::OBJETS_SIGNALEMENT, ObjetSignalementExterne::TOUS.iter().map(|v| (v.code(), v.libelle())).collect());
+        assert_eq!(
+            (t::SEUIL_MIN, t::SEUIL_MAX, t::FENETRE_MIN, t::FENETRE_MAX),
+            (bornes::SEUIL_MIN, bornes::SEUIL_MAX, bornes::FENETRE_MIN, bornes::FENETRE_MAX)
+        );
+        assert_eq!((t::SUIVI_MAX_JOURS, t::SUIVI_DEFAUT_JOURS), (bornes::SUIVI_MAX_JOURS, bornes::SUIVI_DEFAUT_JOURS));
+        assert_eq!((t::REFERENCE_MAX, t::SECRET), (bornes::REFERENCE, bornes::SECRET));
+    }
+
+    /// Le JSON du serveur se relit dans les types de l'écran (dérive des champs).
+    #[test]
+    fn json_du_serveur_relu_par_les_types_de_l_ecran() {
+        use ent_types::discipline_d10 as t;
+        let jour = NaiveDate::from_ymd_opt(2026, 11, 20).unwrap();
+        let id = Uuid::nil();
+        let regle = RegleVigilanceVue {
+            id, indicateur: "punitions".into(), seuil: 3, fenetre_jours: 15, actif: true,
+            sensibilite: Some("normale".into()), modifie_le: Utc::now(), libelle: "3 punitions en 15 jours".into(),
+        };
+        let r: t::RegleVigilanceDto = serde_json::from_value(serde_json::to_value(&regle).unwrap()).unwrap();
+        assert_eq!((r.seuil, r.libelle.as_str()), (3, "3 punitions en 15 jours"));
+
+        let alerte = AlerteVue {
+            id, eleve_id: id, indicateur: "punitions".into(), seuil: 3, fenetre_jours: 15, constatee_le: jour,
+            valeur: 3, etat: "ouverte".into(), pris_en_charge_par: None, pris_en_charge_le: None, cloture: None,
+            close_le: None, regle: "3 punitions en 15 jours".into(), raisons: "3 punitions : 3/11, 7/11, 12/11".into(),
+        };
+        let detail = AlerteDetail {
+            alerte,
+            faits: vec![ent_db::discipline_d10::FaitAlerteVue { objet_type: "punition".into(), objet_id: id, fait_le: jour }],
+        };
+        let d: t::AlerteDetailDto = serde_json::from_value(serde_json::to_value(&detail).unwrap()).unwrap();
+        assert_eq!((d.faits.len(), d.alerte.raisons.as_str()), (1, "3 punitions : 3/11, 7/11, 12/11"));
+
+        let suivi = EleveSuiviVue { id, eleve_id: id, debut: jour, fin: jour, punitions: 2, incidents: 1, dernier_fait_le: Some(jour) };
+        let s: t::EleveSuiviDto = serde_json::from_value(serde_json::to_value(&suivi).unwrap()).unwrap();
+        assert_eq!((s.punitions, s.incidents, s.dernier_fait_le), (2, 1, Some(jour)));
+
+        let tab = TableauDeBord {
+            jour, incidents_du_jour: 1, incidents_a_traiter: 2, incidents_graves_a_traiter: 0, exclusions_cours_du_jour: 0,
+            retenues_du_jour: 3, eleves_en_retenue_du_jour: 3, procedures_a_echeance: 0, suivis_a_bilan: 1,
+            mesures_a_bilan: 0, alertes_ouvertes: Some(4), rappels_faits_etablissement: None,
+        };
+        let t1: t::TableauDeBordDto = serde_json::from_value(serde_json::to_value(&tab).unwrap()).unwrap();
+        assert_eq!((t1.alertes_ouvertes, t1.rappels_faits_etablissement), (Some(4), None));
+
+        let bilan = BilanCa {
+            annee: 2026, du: jour, au: jour, sanctions: None,
+            sanctions_par_categorie: vec![ent_db::discipline_d10::Case { cle: "a".into(), libelle: "A".into(), n: None }],
+            conseils_tenus: Some(0), demandes_saisine: None, saisines_accordees: None, saisines_refusees: None,
+            saisines_en_attente: None, punitions: Some(12), exclusions_cours: None, mesures_conservatoires: None,
+        };
+        let b: t::BilanCaDto = serde_json::from_value(serde_json::to_value(&bilan).unwrap()).unwrap();
+        assert_eq!((b.sanctions, b.punitions, b.sanctions_par_categorie[0].n), (None, Some(12), None));
+
+        let ligne = LigneRegistre {
+            decision_le: jour, categorie: "exclusion_temporaire".into(), duree_jours: Some(3), sursis: None,
+            sursis_jours: None, instance: Some("chef".into()), faits: None, recours: false, annulee: false,
+            libelle: "Exclusion temporaire".into(),
+        };
+        let l: t::LigneRegistreDto = serde_json::from_value(serde_json::to_value(&ligne).unwrap()).unwrap();
+        assert_eq!(l.duree_jours, Some(3));
+
+        let sig = SignalementExterneVue {
+            id, destinataire: "procureur".into(), objet_type: "aucun".into(), objet_id: None, signale_le: jour,
+            reference: Some("PV 12".into()), par_user_id: id, cree_le: Utc::now(),
+        };
+        let g: t::SignalementExterneDto = serde_json::from_value(serde_json::to_value(&sig).unwrap()).unwrap();
+        assert_eq!(g.reference.as_deref(), Some("PV 12"));
+
+        let rappel = RappelFaitsEtablissement {
+            incident_id: id, numero: "INC-1".into(), survenu_le: Utc::now(), lieu_type: "cour".into(), categories: None,
+        };
+        let _: t::RappelFaitsEtablissementDto =
+            serde_json::from_value(serde_json::to_value(&rappel).unwrap()).unwrap();
+        let synth = SyntheseConseil {
+            eleve_id: id, du: jour, au: jour,
+            punitions: vec![ent_db::discipline_d10::CompteVue { code: "devoir".into(), libelle: "Devoir".into(), n: 2 }],
+            exclusions_cours: 0, retenues_faites: 1, retenues_manquees: 0, observations_positives: 3,
+            observations_negatives: 0,
+            sanctions: vec![ent_db::discipline_d10::SanctionSyntheseVue {
+                categorie: "avertissement".into(), decision_le: jour, sursis: None, libelle: "Avertissement".into(),
+            }],
+            mesures_en_cours: 0, suivi_educatif_en_cours: true,
+        };
+        let y: t::SyntheseConseilDto = serde_json::from_value(serde_json::to_value(&synth).unwrap()).unwrap();
+        assert_eq!((y.punitions[0].n, y.suivi_educatif_en_cours), (2, true));
+    }
+}

@@ -152,4 +152,32 @@ async fn fonds_social_anonyme_decision_urgence_credits_et_application() {
     let budget = ent.so6_budget(etab, direction, "direction").await.unwrap();
     assert_eq!(budget[0].engage_cantine_centimes, 25_000);
     assert_eq!(budget[0].applique_centimes, 25_000);
+    // Décision d'urgence : la ratification revient à une autre personne que celle qui a décidé, même membre de la commission.
+    let (seconde, _) = ent
+        .so6_demande_deposer(etab, parent, "parent", cast.eleve_lea_id, "cantine", 5_000)
+        .await
+        .unwrap();
+    ent.so6_instruire(etab, ass, "psy", seconde, "t2", "parent_seul", "favorable")
+        .await
+        .unwrap();
+    let urgente = ent
+        .so6_decision_urgence(etab, direction, "direction", seconde, 1_000, "cantine")
+        .await
+        .unwrap();
+    let agent_dir = agent(&ent, etab, direction).await;
+    sqlx::query("INSERT INTO ent_sui_cercle_membre (id, etablissement_id, cercle, agent_id, role_cercle, du, ajoute_par_user_id) VALUES (gen_random_uuid(),$1,'commission',$2,'membre',ent_aujourdhui_etab($1),$3)")
+        .bind(etab)
+        .bind(agent_dir)
+        .bind(direction)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let r = ent.so6_ratifier(etab, direction, "direction", urgente).await;
+    assert!(
+        matches!(r, Err(crate::service::EntDbError::Refus(crate::service::RefusMetier::Conflit, _))),
+        "{r:?}"
+    );
+    ent.so6_ratifier(etab, membre, "cpe", urgente)
+        .await
+        .expect("ratification par un autre");
 }

@@ -219,6 +219,16 @@ impl ApiClient {
         self.serie(code, "deposer", l).await
     }
 
+    /// `POST /documents/certificats-scolarite/{eleve_id}` : émet le certificat du jour et le rend en PDF.
+    pub async fn certificat_scolarite(&self, eleve_id: Uuid) -> Result<ApercuCourrier, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/documents/certificats-scolarite/{eleve_id}"),
+            None,
+        )
+        .await
+    }
+
     /// `GET /courriers/{code}/reglage`.
     pub async fn reglage_courrier(&self, code: &str) -> Result<ReglageCourrier, ApiError> {
         self.appel(Methode::Get, &format!("/courriers/{code}/reglage"), None)

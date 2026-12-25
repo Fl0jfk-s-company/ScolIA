@@ -13,6 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 
+mod stages;
 mod transport;
 
 // Services par domaine (méthodes de `ApiClient`).
@@ -62,6 +63,7 @@ mod comptes_invitations;
 mod courriers;
 mod demandes;
 mod discipline_d1;
+mod discipline_d10;
 mod discipline_d2;
 mod discipline_d3;
 mod discipline_d4;

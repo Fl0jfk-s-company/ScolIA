@@ -11,7 +11,7 @@ use ent_web_ui::{Alerte, Bouton, Case, ChampTexte, Niveau, Variante, ZoneTexte};
 use leptos::prelude::*;
 use uuid::Uuid;
 
-use super::modele::{corrections, est_long};
+use super::modele::{champs_communs, corrections, est_long};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::session;
 
@@ -70,6 +70,7 @@ pub fn Serie(
             .map(|c| (c.cle.clone(), RwSignal::new(String::new())))
             .collect()
     }));
+    let proposes = RwSignal::new(Vec::<String>::new());
     let sensible = RwSignal::new(false);
     let deposable = RwSignal::new(false);
     let produit = RwSignal::new(None::<(LotSerie, ProduitSerie)>);
@@ -121,6 +122,17 @@ pub fn Serie(
             let cles: Vec<String> =
                 m.with_value(|m| m.champs.iter().map(|c| c.cle.clone()).collect());
             let n = a.eleves.len();
+            let remplis: Vec<_> = a.eleves.iter().map(|e| &e.champs).collect();
+            let libres = champs_communs(&cles, &remplis);
+            // Une valeur tapée pour le lot précédent ne s'applique pas à un champ qui n'est plus affiché.
+            communs.with_value(|s| {
+                for (cle, signal) in s {
+                    if !libres.contains(cle) {
+                        signal.set(String::new());
+                    }
+                }
+            });
+            proposes.set(libres);
             rangs.set(
                 a.eleves
                     .into_iter()
@@ -261,7 +273,7 @@ pub fn Serie(
             {move || (!rangs.with(Vec::is_empty)).then(|| view! {
                 <h3>"Valeurs communes à tout le lot"</h3>
                 <p>"Laissez vide ce que l'ENT remplit élève par élève."</p>
-                {m.with_value(|m| m.champs.iter().map(|c| {
+                {m.with_value(|m| m.champs.iter().filter(|c| proposes.with(|p| p.contains(&c.cle))).map(|c| {
                     saisie(format!("co-s-{}", c.cle), c.libelle.clone(), &c.cle, communs.with_value(|s| s[&c.cle]))
                 }).collect_view())}
                 <h3>"Élèves"</h3>

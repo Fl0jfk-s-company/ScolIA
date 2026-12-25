@@ -4,10 +4,11 @@
 
 use chrono::NaiveDate;
 use ent_types::referentiel_admin::{
-    AmorcageNiveauxDto, AnneeStatutDto, CorrespondanceDto, CreneauGrilleDto,
-    CreneauGrilleSaisieDto, GroupeAdminDto, JourCalendrierDto, MefDto, MefImportDto, NiveauDto,
-    PeriodeDto, PeriodeSaisieDto, PersonnelDto, PreparationDto, RapportImportMefDto, RapportLotDto,
-    RapportOuvertureDto, RapportReconductionDto, RapportSeancesDto, SeanceDto, SiteDto,
+    AmorcageNiveauxDto, AnneeStatutDto, ChoixMonteeDto, ControleOuvertureDto, CorrespondanceDto,
+    CreneauGrilleDto, CreneauGrilleSaisieDto, GroupeAdminDto, JourCalendrierDto, LigneMonteeDto,
+    MefDto, MefImportDto, NiveauDto, PeriodeDto, PeriodeSaisieDto, PersonnelDto, PreparationDto,
+    RapportImportMefDto, RapportLotDto, RapportOuvertureDto, RapportReconductionDto,
+    RapportSeancesDto, SeanceDto, SiteDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -88,6 +89,61 @@ impl ApiClient {
             Methode::Post,
             &format!("/referentiel/annees/{cible}/monter"),
             vide(c),
+        )
+        .await
+    }
+
+    /// `POST /referentiel/annees/{cible}/montee/eleves` : aperçu élève par élève.
+    pub async fn apercu_montee(
+        &self,
+        cible: Uuid,
+        source: Uuid,
+        correspondances: &[CorrespondanceDto],
+    ) -> Result<Vec<LigneMonteeDto>, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/referentiel/annees/{cible}/montee/eleves"),
+            vide(json!({ "source_id": source, "correspondances": correspondances })),
+        )
+        .await
+    }
+
+    /// `POST /referentiel/annees/{cible}/monter` avec des choix faits à la main.
+    pub async fn monter_eleves_avec_choix(
+        &self,
+        cible: Uuid,
+        source: Uuid,
+        correspondances: &[CorrespondanceDto],
+        choix: &[ChoixMonteeDto],
+        apercu: bool,
+    ) -> Result<RapportLotDto, ApiError> {
+        let c = json!({
+            "source_id": source, "correspondances": correspondances, "choix": choix, "apercu": apercu
+        });
+        self.appel(
+            Methode::Post,
+            &format!("/referentiel/annees/{cible}/monter"),
+            vide(c),
+        )
+        .await
+    }
+
+    /// `POST /referentiel/annees/{cible}/montee/annuler`.
+    pub async fn annuler_montee(&self, cible: Uuid) -> Result<serde_json::Value, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/referentiel/annees/{cible}/montee/annuler"),
+            vide(json!({})),
+        )
+        .await
+    }
+
+    /// `GET /referentiel/annees/{id}/controle-ouverture`.
+    pub async fn controle_ouverture(&self, id: Uuid) -> Result<ControleOuvertureDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/referentiel/annees/{id}/controle-ouverture"),
+            None,
         )
         .await
     }

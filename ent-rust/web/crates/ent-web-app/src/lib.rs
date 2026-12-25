@@ -80,6 +80,8 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/confidentialite") view=modules::mentions::PageConfidentialite/>
                 <Route path=path!("/web/_composants") view=composants::PageComposants/>
                 // Parcours famille sans compte (S2-3) : publics, hors coquille.
+                // Stages, lot ST1 (c) : signature d'une convention par lien personnel, sans compte.
+                <Route path=path!("/web/signature-stage/:jeton") view=modules::stages::PageSignatureLien/>
                 <Route path=path!("/web/preinscription") view=modules::inscriptions::PagePreinscription/>
                 <Route path=path!("/web/invitation") view=modules::inscriptions::PageInvitation/>
                 <Route path=path!("/web/rendez-vous-inscription") view=modules::accueil_public::PageRendezVousInscription/>
@@ -543,6 +545,15 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("mes-notifications") view=modules::centre_notifications::PageCentreNotifications/>
                         <Route path=path!("mes-coordonnees") view=modules::mes_coordonnees::PageMesCoordonnees/>
                         <Route path=path!("mes-informations") view=modules::eleves_famille::PageInformationsEnfant/>
+                    </ParentRoute>
+                    <ParentRoute path=path!("") view=GroupeRoutes>
+                        <Route path=path!("stages") view=modules::stages::PageStages/>
+                        <Route path=path!("stages/mes-conventions") view=modules::stages::PageMesConventions/>
+                        <Route path=path!("stages/organismes/:id") view=modules::stages::PageOrganisme/>
+                        <Route path=path!("stages/dossiers/:id") view=modules::stages::PageDossier/>
+                        <Route path=path!("discipline/vigilance") view=modules::discipline::PageVigilance/>
+                        <Route path=path!("discipline/pilotage") view=modules::discipline::PagePilotage/>
+                        <Route path=path!("discipline/eleves/:id/synthese") view=modules::discipline::PageSyntheseConseil/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>

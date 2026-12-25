@@ -594,7 +594,7 @@ pub(crate) async fn personne_tx(
 
 /// Écrit une entrée de journal dans la transaction (domaine « dossier »).
 #[allow(clippy::too_many_arguments)]
-async fn journal_tx(
+pub(crate) async fn journal_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     eleve_id: Option<Uuid>,
@@ -795,6 +795,7 @@ pub(crate) use payeurs::separer_nouveaux_payeurs_tx;
 #[path = "dossier_droits_parents.rs"]
 mod droits_parents;
 pub use droits_parents::RUBRIQUES as RUBRIQUES_PARENT;
+pub(crate) use droits_parents::{fermer_rubriques_tx, MOTIF_DROITS_FERMES_IMPORT};
 pub use contact::*;
 
 // ---------------------------------------------------------------------------
@@ -816,7 +817,15 @@ impl PgEnt {
         }
     }
 
-    async fn dossier_exiger_eleve(&self, etab: Uuid, eleve_id: Uuid) -> Result<domain_eleve::Eleve, EntDbError> {
+    async fn dossier_exiger_eleve(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<domain_eleve::Eleve, EntDbError> {
+        // Élève protégé : absent pour un tiers (404), avant toute lecture.
+        self.exiger_eleve_visible(etab, actor, role, eleve_id).await?;
         self.get_eleve(etab, eleve_id)
             .await?
             .ok_or(EntDbError::Domain(DomainError::NotFound))
@@ -1457,7 +1466,7 @@ impl PgEnt {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
         self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
-        let eleve = self.dossier_exiger_eleve(etab, eleve_id).await?;
+        let eleve = self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
         if !self.eleve_est_majeur(etab, eleve_id, today_utc()).await? {
             return Err(invalide("l'élève n'est pas majeur (date de naissance)"));
         }
@@ -1807,7 +1816,7 @@ impl PgEnt {
             self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
             false
         };
-        self.dossier_exiger_eleve(etab, eleve_id).await?;
+        self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
         let relation = saisie.relation.trim();
         if relation.is_empty() || relation.chars().count() > 60 {
             return Err(invalide("relation avec l'élève obligatoire (60 caractères au plus)"));
@@ -2168,7 +2177,8 @@ impl PgEnt {
                               JOIN ent_eleve_lien_droit d ON d.etablissement_id = l.etablissement_id AND d.lien_id = l.id
                               JOIN ent_eleve_lien c ON c.etablissement_id = l.etablissement_id AND c.eleve_id = l.eleve_id
                                                    AND c.personne_id = $3
-                             WHERE l.etablissement_id = $1 AND l.personne_id = $2 AND NOT d.accorde)
+                             WHERE l.etablissement_id = $1 AND l.personne_id = $2 AND NOT d.accorde
+                               AND d.motif <> $4)
                  OR EXISTS (SELECT 1 FROM ent_eleve_lien l
                               JOIN ent_eleve_lien_finance fi ON fi.etablissement_id = l.etablissement_id AND fi.lien_id = l.id
                              WHERE l.etablissement_id = $1 AND l.personne_id = $2)",
@@ -2176,6 +2186,7 @@ impl PgEnt {
         .bind(etab)
         .bind(source.id)
         .bind(cible.id)
+        .bind(MOTIF_DROITS_FERMES_IMPORT)
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;

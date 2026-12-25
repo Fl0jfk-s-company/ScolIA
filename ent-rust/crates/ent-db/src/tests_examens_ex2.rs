@@ -58,6 +58,13 @@ async fn ex2_session_epreuve_public_candidats() {
     mauvaise.nature = "inconnue".into();
     assert!(refus(ent.examens_session_creer_for_actor(etab, adm, "administratif", mauvaise).await));
     assert!(refus(ent.examens_session_creer_for_actor(etab, adm, "administratif", session(&t, debut_an - Duration::days(400), au)).await), "hors année");
+    let resp = |u: Uuid, suffixe: &str| {
+        let mut s = session(&format!("{t}-{suffixe}"), du, au);
+        s.responsable_user_id = Some(u);
+        s
+    };
+    assert!(refus(ent.examens_session_creer_for_actor(etab, adm, "administratif", resp(par, "P")).await), "un parent n'est pas responsable");
+    ent.examens_session_creer_for_actor(etab, adm, "administratif", resp(prof, "R")).await.unwrap();
     let sid = ent.examens_session_creer_for_actor(etab, adm, "administratif", session(&t, du, au)).await.unwrap();
     assert!(conflit(ent.examens_session_creer_for_actor(etab, dir, "direction", session(&t.to_lowercase(), du, au)).await), "doublon de titre");
     let d0 = ent.examens_session_for_actor(etab, dir, "direction", sid).await.unwrap();

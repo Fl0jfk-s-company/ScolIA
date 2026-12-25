@@ -13,6 +13,9 @@ pub const ATTRIBUTS_MAX: usize = 64;
 /// de noms hérités à chaque élément qui en déclare : sans borne, un petit fichier l'occupe des
 /// minutes.
 pub const ESPACES_DE_NOMS_MAX: usize = 16;
+/// Nombre maximal de sections `CDATA` dans une même valeur. L'analyseur recopie le texte déjà lu
+/// à chaque section accolée : sans borne, le coût croît comme le carré de la taille du fichier.
+pub const CDATA_ACCOLES_MAX: usize = 16;
 
 /// `Err` : motif de refus, sans rien citer du contenu. Les commentaires, sections `CDATA`,
 /// instructions de traitement et valeurs entre guillemets ne comptent pas.
@@ -21,15 +24,24 @@ pub fn verifier_forme(xml: &str) -> Result<(), &'static str> {
     let mut i = 0;
     let mut profondeur = 0usize;
     let mut espaces_de_noms = 0usize;
+    let mut cdata_accoles = 0usize;
     while i < o.len() {
         if o[i] != b'<' {
             i += 1;
             continue;
         }
         let reste = &o[i..];
+        // Seul du texte simple laisse deux sections accolées dans la même valeur.
+        if !reste.starts_with(b"<![CDATA[") {
+            cdata_accoles = 0;
+        }
         if reste.starts_with(b"<!--") {
             i = apres(o, i + 4, b"-->");
         } else if reste.starts_with(b"<![CDATA[") {
+            cdata_accoles += 1;
+            if cdata_accoles > CDATA_ACCOLES_MAX {
+                return Err("trop de sections CDATA accolées");
+            }
             i = apres(o, i + 9, b"]]>");
         } else if reste.starts_with(b"<?") {
             i = apres(o, i + 2, b"?>");
@@ -154,6 +166,21 @@ mod tests {
         }
         assert_eq!(
             verifier_forme(&"<b axmlns='u' xmlnsa='u'/>".repeat(100)),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn sections_cdata_accolees_bornees() {
+        let n = |k: usize| "x<![CDATA[a]]>".repeat(k);
+        assert_eq!(
+            verifier_forme(&format!("<r>{}</r>", n(CDATA_ACCOLES_MAX))),
+            Ok(())
+        );
+        assert!(verifier_forme(&format!("<r>{}</r>", n(CDATA_ACCOLES_MAX + 1))).is_err());
+        // Une section par valeur : aucun plafond sur le document.
+        assert_eq!(
+            verifier_forme(&format!("<r>{}</r>", "<v><![CDATA[a]]></v>".repeat(1_000))),
             Ok(())
         );
     }

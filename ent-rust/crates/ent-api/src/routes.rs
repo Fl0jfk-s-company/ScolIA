@@ -1158,6 +1158,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paiements_plans::routes());
     // Stages (socle 39, lot ST1 (a) : `stages.rs`).
     let r = r.merge(crate::stages::routes());
+    // Stages, lot ST1 (c) : convention et signatures (dont les routes publiques du lien personnel).
+    let r = r.merge(crate::stages_convention::routes());
     // Socle 7, lot D3 : vérification publique des documents (routes SANS session, liste fermée de la matrice).
     let r = r.merge(crate::documents_verif::routes());
     // Socle 7, lot D12 (courrier) : registre du courrier.
@@ -6607,6 +6609,12 @@ async fn update_lien_eleve(
     Path((eleve_id, lien_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateLienBody>,
 ) -> Result<Json<EleveLienDto>, (StatusCode, String)> {
+    // Vérifié avant toute écriture : un lien d'un autre élève répond 404, sans événement.
+    state
+        .ent
+        .exiger_lien_de_eleve(&session.role, session.etablissement_id, eleve_id, lien_id)
+        .await
+        .map_err(map_db)?;
     let updated = state
         .ent
         .update_lien_for_actor(
@@ -6626,9 +6634,6 @@ async fn update_lien_eleve(
         )
         .await
         .map_err(map_db)?;
-    if updated.eleve_id != eleve_id {
-        return Err((StatusCode::BAD_REQUEST, "lien hors élève".into()));
-    }
     Ok(Json(EleveLienDto {
         id: updated.id,
         eleve_id: updated.eleve_id,

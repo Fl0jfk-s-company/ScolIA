@@ -106,6 +106,16 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             Some(Quota::new(10, 900)),
             Some("token"),
         ),
+        // Lien personnel de signature d'une convention de stage : jeton de 256 bits, seau par IP ; le code est en
+        // plus plafonné en base (envois par heure, essais par code).
+        "/signature-stage/{jeton}" | "/signature-stage/{jeton}/pdf" => {
+            r("STAGE_LIEN_LIRE", Some(Quota::new(60, 300)), None, None)
+        }
+        "/signature-stage/{jeton}/code" => r("STAGE_LIEN_CODE", Some(Quota::new(10, 900)), None, None),
+        "/signature-stage/{jeton}/signature" => {
+            r("STAGE_LIEN_SIGNER", Some(Quota::new(30, 900)), None, None)
+        }
+        "/signature-stage/{jeton}/papier" => r("STAGE_LIEN_PAPIER", Some(Quota::new(10, 900)), None, None),
         "/auth/passkey/login/start" => {
             r("PASSKEY_LOGIN_START", Some(Quota::new(30, 300)), None, None)
         }
@@ -231,6 +241,25 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         "/accords/{id}/code" => r("ACCORD_CODE", Some(Quota::new(10, 900)), Some(Quota::new(5, 900)), Some("jeton")),
         "/accords/{id}/repondre" => r("ACCORD_REPONDRE", Some(Quota::new(20, 900)), Some(Quota::new(10, 900)), Some("jeton")),
         "/auth/oidc/{slug}/start" => r("OIDC_START", Some(Quota::new(30, 300)), None, None),
+        // Page de connexion et retour SSO : tout un établissement sort par une même IP (plafonds comme la connexion).
+        "/auth/oidc/public" => r("OIDC_PUBLIC", Some(Quota::new(300, 60)), None, None),
+        "/auth/oidc/complete" => r("OIDC_COMPLETE", Some(Quota::new(120, 60)), None, None),
+        // Flux d'agenda à jeton : relus périodiquement, souvent par les mêmes serveurs de calendrier.
+        "/cahier/c3/calendrier/{jeton}" => r("CDT_CALENDRIER", Some(Quota::new(600, 60)), None, None),
+        "/edt/abonnements/flux/{jeton}" => r("EDT_FLUX", Some(Quota::new(600, 60)), None, None),
+        // Invitations du personnel : à la rentrée, toute une équipe accepte depuis la même IP.
+        "/invitations/personnel/consulter" => r(
+            "PERSONNEL_INVITATION_CONSULTER",
+            Some(Quota::new(100, 900)),
+            Some(Quota::new(20, 900)),
+            Some("token"),
+        ),
+        "/invitations/personnel/accepter" => r(
+            "PERSONNEL_INVITATION_ACCEPTER",
+            Some(Quota::new(100, 900)),
+            Some(Quota::new(10, 900)),
+            Some("token"),
+        ),
         // Vérification publique des documents (socle 7, D3) : un code de 60 bits ne se devine pas, mais la page est
         // publique ; seau par IP (le dépôt de fichier, plus lourd, est plus strict).
         "/verifier/{code}" => r("VERIFIER_CODE", Some(Quota::new(30, 300)), None, None),
@@ -339,7 +368,23 @@ pub async fn limiter_debit(State(state): State<AppState>, req: Request, next: Ne
 
 #[cfg(test)]
 mod tests_pf2 {
-    use super::identifiant_limite;
+    use super::{identifiant_limite, regle};
+
+    /// Les routes publiques sans session ont un plafond par IP ; une route ordinaire n'en reçoit pas.
+    #[test]
+    fn routes_publiques_limitees() {
+        for g in [
+            "/cahier/c3/calendrier/{jeton}",
+            "/edt/abonnements/flux/{jeton}",
+            "/invitations/personnel/consulter",
+            "/invitations/personnel/accepter",
+            "/auth/oidc/complete",
+            "/auth/oidc/public",
+        ] {
+            assert!(regle(g).is_some_and(|r| r.ip.is_some()), "{g}");
+        }
+        assert!(regle("/auth/oidc/providers").is_none());
+    }
 
     /// Pf2 : changer la casse, les espaces, l'étiquette « +xxx » ou l'écriture d'un numéro ne change pas le seau.
     #[test]
