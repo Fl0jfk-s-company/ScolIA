@@ -274,6 +274,13 @@ pub const CERTIFICAT_SCOLARITE: NatureDecl = NatureDecl {
     langues: &["fr"],
 };
 
+/// Certificat de parcours : les activités suivies par l'élève, signées par les professeurs puis la direction.
+pub const CERTIFICAT_PARCOURS: NatureDecl = NatureDecl {
+    code: "eleve.certificat_parcours",
+    libelle: "Certificat de parcours",
+    ..CERTIFICAT_SCOLARITE
+};
+
 /// Attestation d'inscription (socle 3) : « l'élève X est inscrit pour l'année Y, en niveau Z ».
 pub const ATTESTATION_INSCRIPTION: NatureDecl = NatureDecl {
     code: "inscriptions.attestation_inscription",
@@ -291,6 +298,32 @@ pub const ATTESTATION_INSCRIPTION: NatureDecl = NatureDecl {
     conservation: "scolarite_attestation",
     actions_emission: &[],
     langues: &["fr"],
+};
+
+/// Courrier ou attestation produit depuis les modèles de courriers puis déposé à la famille : le PDF est celui que
+/// la personne a validé, le moteur ne le recompose pas. Pas de code de vérification.
+pub const COURRIER_SCOLARITE: NatureDecl = NatureDecl {
+    code: "courriers.scolarite",
+    libelle: "Courrier de l'établissement",
+    verification: Verification::Aucune,
+    ..ATTESTATION_INSCRIPTION
+};
+
+/// Courrier qui parle d'argent : il suit la personne qui paie (vue des payeurs), jamais l'autre parent.
+pub const COURRIER_FINANCIER: NatureDecl = NatureDecl {
+    code: "courriers.financier",
+    libelle: "Courrier financier",
+    domaine: Domaine::Financier,
+    ..COURRIER_SCOLARITE
+};
+
+/// Courrier de vie scolaire (absences, retards) : sensible, déposé seulement sur demande expresse.
+pub const COURRIER_VIE_SCOLAIRE: NatureDecl = NatureDecl {
+    code: "courriers.vie_scolaire",
+    libelle: "Courrier de vie scolaire",
+    sensibilite: Sensibilite::C2,
+    mentions_neutres: true,
+    ..COURRIER_SCOLARITE
 };
 
 /// Natures intégrées (livrées par le code). L'assemblage vérifie chacune ([`verifier_nature`]).
@@ -314,7 +347,15 @@ pub const PAIE_BULLETIN: NatureDecl = NatureDecl {
     langues: &["fr"],
 };
 
-pub const NATURES: &[NatureDecl] = &[CERTIFICAT_SCOLARITE, ATTESTATION_INSCRIPTION, PAIE_BULLETIN];
+pub const NATURES: &[NatureDecl] = &[
+    CERTIFICAT_SCOLARITE,
+    ATTESTATION_INSCRIPTION,
+    CERTIFICAT_PARCOURS,
+    COURRIER_SCOLARITE,
+    COURRIER_FINANCIER,
+    COURRIER_VIE_SCOLAIRE,
+    PAIE_BULLETIN,
+];
 
 pub fn nature(code: &str) -> Option<&'static NatureDecl> {
     NATURES.iter().find(|n| n.code == code)
@@ -480,6 +521,8 @@ pub struct DemandeRendu<'a> {
     pub destinataire_nom: Option<&'a str>,
     pub destinataire_adresse: Option<&'a str>,
     pub langue: &'a str,
+    /// Allure de l'établissement (logo, coordonnées) ; `None` : style et couleur ci-dessus, sans logo.
+    pub habillage: Option<&'a ent_pdf::Habillage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -712,6 +755,7 @@ mod tests {
             destinataire_nom: None,
             destinataire_adresse: None,
             langue: "fr",
+            habillage: None,
         }
     }
 }

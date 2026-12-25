@@ -28,7 +28,9 @@ Droits : `conservation.lots.proposer` et `conservation.visa.saisir` à la direct
 - **Non fait** : un gel posé sur un élève ne s'étend pas à ses autres objets (dossier, facture…) : `cons_echeance` ne porte aucun lien vers l'élève.
 - Un objet **rendu à l'utilité courante** pendant que son lot était validé sort du circuit (`exclu`) : il ne revient dans un lot qu'après un nouveau fait. Une demande de droit ouverte bloque aussi la **suppression de l'établissement** (G10).
 
-## Préalables au branchement d'un exécuteur ou d'une route (rien n'est branché aujourd'hui)
+## Préalables au branchement d'un exécuteur ou d'une route
+> **G12 (2026-12-24)** : les quatre points sont traités (`27_G12_LIVRAISON.md` §4). La destruction par lots reste débranchée.
+
 1. **Exécuteur** : il est appelé pendant qu'une transaction tient `cons_intermediaire` et `cons_lot_objet`. Il ne touche jamais aux tables `cons_*` et reçoit un délai maximal (à poser par l'appelant).
 2. **Retour d'un élève** : la réinscription ordinaire (socles 2 et 5) doit appeler `conservation_reintegrer` ; sans cela, un élève revenu reste destructible.
 3. **Retour après destruction** : `conservation_reintegrer` doit refuser, ou avertir que le dossier n'existe plus.

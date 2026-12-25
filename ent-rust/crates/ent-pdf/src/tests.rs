@@ -62,8 +62,8 @@ fn xref_exacte_et_metadonnees() {
     let n = verifier_structure(&pdf);
     assert_eq!(
         n,
-        3 + 3 + 2,
-        "catalogue, pages, info, 3 polices, page, contenu"
+        3 + 4 + 2,
+        "catalogue, pages, info, 4 polices, page, contenu"
     );
     // Police incorporée : Type0, CIDFont, descripteur, FontFile2, ToUnicode par face utilisée.
     let mut d = Document::new(meta());
@@ -369,4 +369,20 @@ fn sortie_locale() {
         let (noms, _) = crate::tests_police::document_noms().octets_avec_avertissements();
         std::fs::write(format!("{dir}/noms.pdf"), noms).unwrap();
     }
+}
+
+/// Le fichier groupé donne à chaque document son en-tête et sa propre pagination.
+#[test]
+fn documents_groupes_pagines_separement() {
+    let c = |t: &str| crate::Contenu {
+        titre: t.into(),
+        blocs: vec![crate::Bloc::Paragraphe("Texte.".into())],
+        ..crate::Contenu::default()
+    };
+    let pdf = crate::rendre_documents(
+        Meta::default(),
+        &crate::Habillage::simple("Collège"),
+        &[c("Un"), c("Deux")],
+    );
+    assert!(String::from_utf8_lossy(&pdf).contains("/Count 2 >>"));
 }

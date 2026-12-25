@@ -22,11 +22,13 @@ object RegistreModules {
         SuiviEvaluations.DECLARATION_ALERTES,
         SuiviEvaluations.DECLARATION_NON_PUBLIEES,
         MesMissions.DECLARATION,
+        RemplacementsSurveillants.DECLARATION,
         FacturesAViser.DECLARATION,
         PhotoFacture.DECLARATION,
         Annuaire.DECLARATION_SERVICE,
         CourrierPersonnel.DECLARATION,
         Cdi.DECLARATION,
+        Collegues.DECLARATION,
         ComptoirCdi.DECLARATION,
         ExamensCentre.DECLARATION,
         PaieCompteurs.DECLARATION,
@@ -61,6 +63,7 @@ object RegistreModules {
         DECLARATION_COLLES,
         MonColloscope.DECLARATION,
         MonBts.DECLARATION,
+        AccueilVisites.DECLARATION,
         DECLARATION_VERIFICATION_APPELS,
         DECLARATION_RELANCES_FAMILLES,
         Visiteurs.DECLARATION,
@@ -79,6 +82,7 @@ object RegistreModules {
         RetardsModule.declaration,
         Apprentissage.DECLARATION,
         Orientation.DECLARATION,
+        Specialites.DECLARATION,
         DECLARATION_REGIE_AVANCES,
         Reinscription.DECLARATION,
         RemiseCopie.DECLARATION,
@@ -87,6 +91,8 @@ object RegistreModules {
         DemandesAValider.DECLARATION,
         PeriodesStage.DECLARATION,
         Instances.DECLARATION,
+        Invitations.DECLARATION,
+        Partenariats.DECLARATION,
     )
 
     fun priorite(m: Module): Int? = declarations.firstOrNull { it.module == m }?.priorite

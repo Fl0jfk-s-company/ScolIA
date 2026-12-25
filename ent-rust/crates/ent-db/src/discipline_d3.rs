@@ -557,10 +557,13 @@ pub(crate) async fn profil(conn: &mut PgConnection, etab: Uuid) -> Result<(Strin
         "SELECT cadre, delai_defense_jours, jours_mode FROM ent_dis_profil WHERE etablissement_id = $1",
     )
     .bind(etab)
-    .fetch_optional(conn)
+    .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(p.unwrap_or_else(|| ("eple".into(), 2, "ouvrables".into())))
+    match p {
+        Some(p) => Ok(p),
+        None => Ok((crate::discipline_d1::cadre_de_la_fiche(conn, etab).await?, 2, "ouvrables".into())),
+    }
 }
 
 /// Catégories ScolIA des faits rattachés (pour les obligations de l'élève, R-DS36).

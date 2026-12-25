@@ -8,6 +8,8 @@ pub enum Police {
     Helvetica,
     HelveticaGras,
     Times,
+    /// Empattement gras (police incorporée DejaVu Serif Bold ; en repli, Times).
+    TimesGras,
 }
 
 impl Police {
@@ -16,6 +18,7 @@ impl Police {
             Police::Helvetica => "Helvetica",
             Police::HelveticaGras => "Helvetica-Bold",
             Police::Times => "Times-Roman",
+            Police::TimesGras => "Times-Bold",
         }
     }
     pub(crate) fn indice(self) -> usize {
@@ -23,6 +26,7 @@ impl Police {
             Police::Helvetica => 0,
             Police::HelveticaGras => 1,
             Police::Times => 2,
+            Police::TimesGras => 3,
         }
     }
 }
@@ -89,7 +93,9 @@ fn speciale(police: Police, code: u8) -> u16 {
     let t: [u16; 11] = match police {
         Police::Helvetica => [1000, 722, 584, 778, 667, 611, 889, 556, 584, 611, 556],
         Police::HelveticaGras => [1000, 722, 584, 778, 667, 611, 889, 611, 584, 611, 611],
-        Police::Times => [889, 722, 564, 722, 556, 500, 667, 500, 564, 500, 500],
+        Police::Times | Police::TimesGras => {
+            [889, 722, 564, 722, 556, 500, 667, 500, 564, 500, 500]
+        }
     };
     match code {
         0xc6 => t[0],
@@ -112,7 +118,7 @@ pub fn largeur_code(police: Police, code: u8) -> u16 {
     let (ascii, h80, ha0) = match police {
         Police::Helvetica => (&HELV, &HELV_80, &HELV_A0),
         Police::HelveticaGras => (&HELV_B, &HELV_B_80, &HELV_B_A0),
-        Police::Times => (&TIMES, &TIMES_80, &TIMES_A0),
+        Police::Times | Police::TimesGras => (&TIMES, &TIMES_80, &TIMES_A0),
     };
     match code {
         0x20..=0x7e => ascii[(code - 0x20) as usize],

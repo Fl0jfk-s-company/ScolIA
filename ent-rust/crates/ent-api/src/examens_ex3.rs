@@ -24,6 +24,7 @@ pub fn routes() -> Router<AppState> {
         .route("/examens/salles/{id}/retrait", post(salle_retirer))
         .route("/examens/epreuves/{id}/placement/proposition", get(proposer))
         .route("/examens/epreuves/{id}/placement/application", post(appliquer))
+        .route("/examens/epreuves/{id}/convocations/envoi", post(envoyer_convocations))
         .route("/examens/epreuves/{id}/places", get(places))
         .route("/examens/epreuves/{id}/controle", get(controle))
         .route("/examens/candidats/{id}/place", post(deplacer))
@@ -72,6 +73,10 @@ async fn proposer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid
 
 async fn appliquer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<PlanVue>> {
     json(st.ent.examens_placement_appliquer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn envoyer_convocations(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<usize>> {
+    json(st.ent.examens_convocations_envoyer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
 async fn places(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<PlaceVue>>> {

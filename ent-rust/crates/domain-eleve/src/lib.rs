@@ -324,7 +324,7 @@ pub use periode::{
     PeriodeRepository, PlannedCutover,
 };
 pub use repas::{
-    agreger_volumes_repas, bourse_deductible_facture, compter_jours_facturables, dispense_couvre,
+    agreger_volumes_repas, agreger_volumes_repas_hors, bourse_deductible_facture, compter_jours_facturables, dispense_couvre,
     grille_couvre_jour, inscrit_activite_kind_au_jour,
     inscrit_activite_kind_au_jour_avec_dispenses, plan_affecter_bourse,
     plan_annuler_dispense_repas, plan_creer_bourse_type, plan_creer_repas_activite,
@@ -375,7 +375,7 @@ pub use repas_droit::{
     FormuleCode, SourceNonRepas, StatutDroit,
 };
 pub use repas_r0::{
-    controle_jour_dispense, controle_jour_passage, empreinte_badge, heure_limite_defaut, heure_paris,
+    controle_jour_dispense, controle_jour_dispense_regle, controle_jour_passage, empreinte_badge, heure_limite_defaut, heure_paris,
     CauseDispense, CausePassage, NatureRefus, RefusRepas, SaisiePosteriori, DELAI_A_POSTERIORI_JOURS,
     HEURE_LIMITE_DEFAUT, HORIZON_DISPENSE_JOURS, PREFIXE_EMPREINTE_BADGE,
 };
@@ -407,7 +407,8 @@ pub use facturation::{
 pub use facturation_ogec::{
     plan_exporter_ogec, render_ogec_csv, ExporterOgec, OgecLigneExport,
 };
-pub use facturation_pdf::{euros_centimes, render_facture_pdf, render_quittance_pdf};
+pub use ent_pdf::Habillage;
+pub use facturation_pdf::{euros_centimes, render_facture_pdf, render_quittance_pdf, MentionsFacture};
 pub use facturation_rappel::{
     corps_rappel, plan_candidats_rappel, plan_creer_rappel, sujet_rappel, RappelCanal,
     RappelCandidat, RappelFacture, RappelKind, RAPPEL_J_MOINS,

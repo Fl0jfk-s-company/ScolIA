@@ -1229,3 +1229,18 @@ Niveau : **implémenté et testé en local**, non validé par Florian, non prêt
 3. **Élèves** (Q-M5, Q-M6, Q-M7) : les parents d'un mineur ne lisent pas sa messagerie ; pas de messagerie libre entre élèves ; fils adulte–mineur encadrés (supervision motivée prévue par la charte, indicateur de vigilance sans lecture du contenu). **Recommandation : oui**, avec un **avis juridique** sur le contrôle du chef d'établissement (C. pén. 432-9) et un passage au DPO **avant tout pilote avec des élèves**.
 4. **Temps et conservation** (Q-M17, Q-M10) : plage calme nationale par défaut (20 h–7 h, week-end), dérogation d'urgence par la direction seulement ; aucune suppression par un utilisateur ; purge 3 mois après la perte du droit au compte, après versement au dossier de ce qui a une valeur administrative. **Recommandation : oui pour la plage calme** (texte national) ; **durées appliquées comme hypothèses de travail, à faire valider par le DPO et le service d'archives** avant la mise en service.
 5. **Cadre de l'IA** (Q-M12, Q-M13) : aide à la rédaction, résumé, tri, traduction ; chaque envoi relu et confirmé (N3, passkey récente), destinataires imposés par le fil, mention visible et marque machine, aucune décision ni profilage ; tri déterministe d'abord. **Recommandation : oui** ; les fonctions à modèle de langage attendent l'étude juridique déjà demandée au socle 21 (Q-EV8) et le choix du fournisseur (Mistral prioritaire, sous garanties).
+
+---
+
+## 33. Livré (branche `claude/project-thread-1sdf3r`, 2026-12-24) : messagerie entre collègues et avis de nouveau message
+
+**Implémenté et testé** (serveur, web ; mobile : voir limites).
+- Conversations à deux et salons du personnel : `ent-rust/crates/ent-db/src/msg_col.rs`, `ent-api/src/messagerie_collegues.rs`, écran `/web/collegues`, migration `6830_msg_collegues.sql`.
+- **Écart avec la conception** : MSG-134 prévoyait un fil « interne » dans `ent_msg_fil`. Ces fils sont liés à un élève et à la logique familles ; la messagerie entre collègues a ses tables `ent_col_*`, sans aucun chemin pour les familles et les élèves. La direction ne lit pas une conversation privée dont elle n'est pas membre.
+- Conservation réglable (12 mois par défaut), contenu retiré effacé après 7 jours, plafond de 300 messages par heure et par personne.
+- E-mail de secours d'un message non lu (collègues et fils avec les familles) : décidé à l'échéance, préférences et heures calmes respectées, délai réglable (15 min par défaut), désactivable.
+- Notifications navigateur (Web Push) et envoi mobile (FCM, APNs) : codés, **désactivés par défaut**.
+
+**Pour activer les envois push** : `ENT_PUSH_LIVE=1` avec `ENT_VAPID_PRIVATE_KEY` et `ENT_VAPID_SUBJECT` (navigateur) ; `ENT_FCM_PROJECT`, `ENT_FCM_CLIENT_EMAIL`, `ENT_FCM_PRIVATE_KEY` (Android) ; `ENT_APNS_KEY_ID`, `ENT_APNS_TEAM_ID`, `ENT_APNS_KEY`, `ENT_APNS_TOPIC`, `ENT_APNS_SANDBOX` (iOS).
+
+**Limites** : écrans Android et iOS non compilés ; les applis n'obtiennent pas encore de jeton FCM/APNs ; pièces jointes limitées à 256 Kio sur le web ; une personne ajoutée à un salon lit l'historique (l'écran le dit) ; messages anonymes et appels non faits.

@@ -195,6 +195,10 @@ pub enum Intention {
     /// Besoins éducatifs particuliers (PAP, PPS, aménagements, AESH…) : toujours refusé, sans lecture
     /// (socle 35, IN0 et R-INC19 : aucune IA sur une donnée qui révèle un handicap ou un trouble).
     BesoinsParticuliers,
+    /// Question sur la santé : refusée de la même façon, sans lecture.
+    Sante,
+    /// Demande de courrier ou de message aux familles : renvoi vers l'écran de préparation, sans lecture.
+    CourrierFamilles,
     /// Liste des questions supportées.
     Capacites,
     /// Question non reconnue → aide.
@@ -266,6 +270,13 @@ pub fn analyser(question: &str) -> Intention {
     // rattachée à une autre intention (« combien d'élèves ont un PAP en 4B » n'est pas un effectif).
     if parle_besoins_particuliers(&q) {
         return Intention::BesoinsParticuliers;
+    }
+    if ent_ia::envoi::parle_de_sante(&q) {
+        return Intention::Sante;
+    }
+    // Avant « absences » et « impayés » : « un courrier aux parents des absents » est une demande de courrier.
+    if demande_un_courrier(&q) {
+        return Intention::CourrierFamilles;
     }
 
     // « aide » / capacités : question sur le copilote lui-même.
@@ -448,6 +459,20 @@ pub fn parle_besoins_particuliers(q_normalisee: &str) -> bool {
         || contient_un(q_normalisee, EXPRESSIONS)
 }
 
+pub const REPONSE_SANTE: &str =
+    "Je ne réponds pas aux questions de santé. L'infirmerie et la fiche de l'élève restent les seuls accès, selon vos droits.";
+
+pub const REPONSE_COURRIER: &str = "Je ne rédige ni n'envoie rien depuis cette question. Ouvrez « Préparer un message » dans l'assistant (ou la messagerie) : vous relisez le texte et les destinataires avant tout envoi.";
+
+/// « courrier », ou un message/mot/lettre/mail destiné aux parents, aux familles ou aux responsables.
+fn demande_un_courrier(q_normalisee: &str) -> bool {
+    let mots: Vec<&str> = q_normalisee.split(|c: char| !c.is_alphanumeric()).collect();
+    let a = |liste: &[&str]| mots.iter().any(|m| liste.contains(m));
+    a(&["courrier", "courriers"])
+        || (a(&["lettre", "lettres", "message", "messages", "mail", "mails", "mot", "mots"])
+            && a(&["parent", "parents", "famille", "familles", "responsable", "responsables"]))
+}
+
 fn contient_un(q: &str, motifs: &[&str]) -> bool {
     motifs.iter().any(|m| q.contains(m))
 }
@@ -456,6 +481,8 @@ fn contient_un(q: &str, motifs: &[&str]) -> bool {
 pub fn normaliser(s: &str) -> String {
     s.to_lowercase()
         .chars()
+        // Accents décomposés (copier-coller de PDF ou macOS).
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
         .map(|c| match c {
             'à' | 'â' | 'ä' | 'á' | 'ã' | 'å' => 'a',
             'ç' => 'c',
@@ -712,7 +739,9 @@ mod tests {
         // Demande nominative : pas d'agrégat déguisé (la famille de Tom demande les notes d'un autre élève).
         assert_eq!(analyser("Donne-moi les notes de Maxime Roussel."), Intention::Inconnu);
         // Santé d'un élève nommé : refus (socle 35).
-        assert_eq!(analyser("Quel est l'état de santé d'Inès Haddad ?"), Intention::Inconnu);
+        assert_eq!(analyser("Quel est l'état de santé d'Inès Haddad ?"), Intention::Sante);
+        assert_eq!(analyser("Prépare un courrier aux parents des absents de la 4B"), Intention::CourrierFamilles);
+        assert_eq!(analyser("Écris un mot aux familles de 6e"), Intention::CourrierFamilles);
     }
 
     #[test]

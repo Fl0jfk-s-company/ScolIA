@@ -26,7 +26,7 @@ async fn les_lectures_des_modules_sont_valides_et_sans_fait_aucun_avis() {
     assert!(notif_modules::comptes_convoques(&mut tx, etab, inconnu).await.unwrap().is_empty());
     assert!(notif_modules::comptes_trinome(&mut tx, etab, inconnu, Utc::now()).await.unwrap().is_empty());
     assert!(notif_modules::compte_de_agent(&mut tx, etab, inconnu).await.unwrap().is_none());
-    for code in ["compta.bap_comptable", "compta.bap_direction", "fin.regler_rejet", "cdi.rendre_pret", "postbac.colle_a_noter"] {
+    for code in ["compta.bap_comptable", "compta.bap_direction", "fin.regler_rejet", "fin.tache_facturation", "fin.relances_a_valider", "fin.brouillons_a_emettre", "cdi.rendre_pret", "postbac.colle_a_noter"] {
         let s = taches_ouvertes_sql(&mut tx, etab, code, Some(&[inconnu])).await.unwrap_or_else(|e| panic!("{code} : {e:?}"));
         assert!(s.is_empty(), "{code}");
         taches_ouvertes_sql(&mut tx, etab, code, None).await.unwrap_or_else(|e| panic!("{code} : {e:?}"));
@@ -35,7 +35,7 @@ async fn les_lectures_des_modules_sont_valides_et_sans_fait_aucun_avis() {
     let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
     ent.cdi_relances_retard_au(etab, jour).await.unwrap();
     let rapport = ent.rapprocher_afaire(etab, Utc::now()).await.unwrap();
-    for code in ["compta.bap_comptable", "compta.bap_direction", "fin.regler_rejet", "cdi.rendre_pret", "postbac.colle_a_noter"] {
+    for code in ["compta.bap_comptable", "compta.bap_direction", "fin.regler_rejet", "fin.tache_facturation", "fin.relances_a_valider", "fin.brouillons_a_emettre", "cdi.rendre_pret", "postbac.colle_a_noter"] {
         assert!(rapport.natures.iter().any(|n| n.nature == code), "{code} lue par le rapprochement");
     }
 }

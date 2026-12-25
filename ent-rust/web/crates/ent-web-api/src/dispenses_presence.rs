@@ -121,6 +121,12 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /assiduite/dispenses/habitude` : à partir de combien de jours proposer « dispensé de venir ».
+    pub async fn dispense_habitude(&self) -> Result<i64, ApiError> {
+        self.appel(Methode::Get, "/assiduite/dispenses/habitude", None)
+            .await
+    }
+
     /// `GET /assiduite/dispenses/cibles?eleve_id=` : matières et cours de la classe de l'élève.
     pub async fn dispenses_cibles(
         &self,

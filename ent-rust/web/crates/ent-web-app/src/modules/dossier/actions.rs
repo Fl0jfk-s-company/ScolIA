@@ -222,7 +222,7 @@ pub fn DialoguePayeurs(
                             <Case id=format!("seul-{id}") libelle=format!("{nom} paie seul, avec son propre compte") coche=s.seul/>
                         </Show>
                         <Show when=move || s.foyer_partage && !paie()>
-                            <Case id=format!("partage-{id}") libelle=format!("{nom_partage} voit toutes les factures du payeur de son foyer, y compris celles de ses autres enfants, sans payer") coche=s.partage/>
+                            <Case id=format!("partage-{id}") libelle=format!("{nom_partage} voit les factures de cet enfant payées par le payeur de son foyer, sans payer") coche=s.partage/>
                         </Show>
                     }
                 }).collect_view()}

@@ -2088,3 +2088,322 @@ async fn foyer_deja_mele_n_empeche_pas_de_retirer_un_droit() {
     let e = ent.definir_payeurs_for_actor(etab, u, r, petit, &[(l[&elle], 100)]).await.unwrap_err();
     assert!(matches!(e, EntDbError::ConflitDossier(_)), "le réglage des payeurs reste strict : {e:?}");
 }
+
+/// Le partage vaut enfant par enfant, même quand le payeur a les deux enfants sur un seul compte : les factures sont préparées à
+/// part, l'adulte en partage ne lit que celles de l'enfant partagé, et une facture mêlée lui reste fermée (6457).
+#[tokio::test]
+async fn partage_enfant_par_enfant() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = direction(&c);
+    grille(&ent, &c).await;
+    let f = foyer(&ent, etab, "Foyer recomposé à deux enfants").await;
+    let (elle, lui) = (c.parent_lea.user_id, c.parent_tom.user_id);
+    let commun = eleve(&ent, etab, "Commun", d(2018, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, commun, lui, f, 100).await;
+    let aine = eleve(&ent, etab, "Aine", d(2014, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, aine, lui, f, 100).await;
+    sqlx::query(
+        "INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, foyer_id, lien, est_payeur)
+         VALUES ($1, $2, $3, $4, $5, 'autre', false)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(commun)
+    .bind(elle)
+    .bind(f)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let (lc, la) = (liens_de(&ent, etab, commun).await, liens_de(&ent, etab, aine).await);
+    ent.regler_payeurs_for_actor(etab, u, r, aine, &[paie(la[&lui], 100, Some(true))], None).await.unwrap();
+    ent.regler_payeurs_for_actor(etab, u, r, commun, &[paie(lc[&lui], 100, Some(true))], Some(&[lc[&elle]])).await.unwrap();
+    let propre: Uuid = sqlx::query_scalar("SELECT foyer_payeur_id FROM ent_eleve_lien_finance WHERE etablissement_id = $1 AND lien_id = $2")
+        .bind(etab)
+        .bind(lc[&lui])
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    facturer(&ent, etab, commun).await.unwrap();
+    facturer(&ent, etab, aine).await.unwrap();
+    emettre(&ent, etab, propre).await;
+
+    let factures_de = |enfant: Uuid| {
+        let ent = &ent;
+        async move {
+            sqlx::query_scalar::<_, Uuid>(
+                "SELECT DISTINCT facture_id FROM ent_fac_ligne WHERE etablissement_id = $1 AND eleve_id = $2",
+            )
+            .bind(etab)
+            .bind(enfant)
+            .fetch_all(ent.pool_verif())
+            .await
+            .unwrap()
+        }
+    };
+    let (du_commun, de_l_aine) = (factures_de(commun).await, factures_de(aine).await);
+    assert!(du_commun.iter().all(|x| !de_l_aine.contains(x)), "jamais sur la même facture");
+
+    let vues = |qui: Uuid| {
+        let ent = &ent;
+        async move {
+            let l = ent.list_factures_for_actor(etab, qui, "parent").await.unwrap();
+            l.into_iter().filter(|x| x.foyer_id == propre).map(|x| x.id).collect::<Vec<_>>()
+        }
+    };
+    let (siennes, partagees) = (vues(lui).await, vues(elle).await);
+    assert!(du_commun.iter().chain(&de_l_aine).all(|x| siennes.contains(x)), "le payeur voit tout");
+    assert!(!partagees.is_empty() && partagees.iter().all(|x| du_commun.contains(x)), "{partagees:?}");
+    let refus = ent.get_facture_for_actor(etab, elle, "parent", de_l_aine[0]).await;
+    assert!(matches!(refus, Err(EntDbError::Forbidden)), "même en donnant son identifiant");
+    assert!(ent.get_facture_for_actor(etab, elle, "parent", du_commun[0]).await.is_ok());
+    let espace = ent.espace_finances_famille(etab, elle).await.unwrap();
+    let compte = espace.comptes.iter().find(|x| x.foyer_id == propre).unwrap();
+    assert!(compte.factures.iter().all(|x| du_commun.contains(&x.id)) && compte.mandats.is_empty());
+    assert_eq!(compte.credit_centimes, 0);
+    assert!(compte.echeances.iter().all(|x| du_commun.contains(&x.facture_id)));
+
+    // Une facture qui réunit les deux enfants (antérieure au découpage) n'est pas réécrite : elle reste fermée au partage.
+    let melee = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_fac_facture (id, etablissement_id, foyer_id, numero, libelle, annee_scolaire, statut, total_centimes)
+         VALUES ($1, $2, $3, $4, 'Facture mêlée', $5, 'brouillon', 200)",
+    )
+    .bind(melee)
+    .bind(etab)
+    .bind(propre)
+    .bind(format!("ESSAI-{}", melee.simple()))
+    .bind(ANNEE)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    for enfant in [commun, aine] {
+        sqlx::query(
+            "INSERT INTO ent_fac_ligne (id, etablissement_id, facture_id, eleve_id, libelle, quantite, montant_unitaire_centimes)
+             VALUES ($1, $2, $3, $4, 'Ligne', 1, 100)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(melee)
+        .bind(enfant)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
+    emettre(&ent, etab, propre).await;
+    assert!(!vues(elle).await.contains(&melee));
+    assert!(vues(lui).await.contains(&melee));
+}
+
+/// Facturation par payeur : comptes d'un enfant, manques avant émission, tranche imposée qui l'emporte sur le quotient.
+#[tokio::test(flavor = "multi_thread")]
+async fn comptes_payeurs_et_tranche_imposee() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    grille(&ent, &c).await;
+    let f = foyer(&ent, etab, "Foyer à tranches").await;
+    let enfant = eleve(&ent, etab, "Tranche", d(2015, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, enfant, c.parent_lea.user_id, f, 100).await;
+
+    let comptes = ent.comptes_de_l_eleve_for_actor(etab, u, r, enfant, ANNEE).await.unwrap();
+    assert_eq!(comptes.len(), 1, "{comptes:?}");
+    assert_eq!(comptes[0].foyer_id, f);
+    assert!(comptes[0].manques.iter().any(|m| m.contains("mandat")), "{comptes:?}");
+    let liste = ent.comptes_for_actor(etab, u, r, &Default::default()).await.unwrap();
+    if let Some(x) = liste.iter().find(|x| x.foyer_id == f) {
+        assert_eq!(x.eleves, vec!["Testf2 Tranche".to_string()]);
+        assert_eq!(x.reste_du_centimes, Some(0));
+    }
+    let incomplets = ent.comptes_incomplets_for_actor(etab, u, r, ANNEE).await.unwrap();
+    assert!(incomplets.iter().any(|x| x.eleve_id == enfant && x.foyer_id == f));
+    let corps = |q: i64, motif: &str| TrancheImposeeBody {
+        annee_scolaire: ANNEE.into(),
+        quotient_centimes: q,
+        motif: motif.into(),
+    };
+    assert!(ent.imposer_tranche_for_actor(etab, u, r, f, &corps(50_000, " ")).await.is_err(), "motif obligatoire");
+    ent.imposer_tranche_for_actor(etab, u, r, f, &corps(50_000, "Décision de la direction")).await.unwrap();
+    ent.imposer_tranche_for_actor(etab, u, r, f, &corps(60_000, "Révision après entretien")).await.unwrap();
+    let t = ent.comptes_de_l_eleve_for_actor(etab, u, r, enfant, ANNEE).await.unwrap().remove(0).tranche_imposee.unwrap();
+    assert_eq!((t.quotient_centimes, t.motif.as_deref()), (Some(60_000), Some("Révision après entretien")));
+
+    // Qui lit sans gérer sait qu'une tranche existe, sans son montant ni son motif.
+    let (su, sr) = secretariat(&c);
+    if let Ok(vus) = ent.comptes_de_l_eleve_for_actor(etab, su, sr, enfant, ANNEE).await {
+        if ent.imposer_tranche_for_actor(etab, su, sr, f, &corps(1, "Essai refusé")).await.is_err() {
+            let t = vus[0].tranche_imposee.as_ref().unwrap();
+            assert!(t.quotient_centimes.is_none() && t.motif.is_none());
+        }
+    }
+    let ailleurs = ent.imposer_tranche_for_actor(etab, u, r, Uuid::new_v4(), &corps(1, "Compte inconnu")).await;
+    assert!(ailleurs.is_err(), "compte absent ou d'un autre établissement");
+    let parent = ent.comptes_de_l_eleve_for_actor(etab, c.parent_lea.user_id, "parent", enfant, ANNEE).await;
+    assert!(parent.is_err(), "jamais ouvert aux familles");
+
+    ent.retirer_tranche_for_actor(etab, u, r, f, ANNEE).await.unwrap();
+    assert!(ent.retirer_tranche_for_actor(etab, u, r, f, ANNEE).await.is_err());
+    let apres = ent.comptes_de_l_eleve_for_actor(etab, u, r, enfant, ANNEE).await.unwrap().remove(0);
+    assert!(apres.tranche_imposee.is_none());
+    let traces: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_fin_tranche_imposee WHERE etablissement_id = $1 AND foyer_id = $2",
+    )
+    .bind(etab)
+    .bind(f)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(traces, 2, "rien n'est supprimé");
+
+    // Un quotient saisi l'an dernier et pas cette année se distingue : le foyer est à relancer avant la facture.
+    let (an, _) = ANNEE.split_once('-').unwrap();
+    let dernier = format!("{}-{an}", an.parse::<u16>().unwrap() - 1);
+    sqlx::query(
+        "INSERT INTO ent_foyer_quotient (id, etablissement_id, foyer_id, annee_scolaire, quotient_centimes, parts_x100, updated_by_user_id)
+         VALUES ($1, $2, $3, $4, 50000, 200, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(f)
+    .bind(&dernier)
+    .bind(u)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    // Il faut une grille à tranches pour que le quotient compte.
+    sqlx::query(
+        "INSERT INTO ent_fin_tarif (id, etablissement_id, annee_scolaire, article_id, qf_max_centimes, montant_annuel_centimes)
+         SELECT gen_random_uuid(), $1, $2, id, 100000, 1000 FROM ent_fin_article WHERE etablissement_id = $1 LIMIT 1",
+    )
+    .bind(etab)
+    .bind(ANNEE)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let apres = ent.comptes_de_l_eleve_for_actor(etab, u, r, enfant, ANNEE).await.unwrap().remove(0);
+    assert!(apres.manques.iter().any(|m| m.contains("à renouveler")), "{apres:?}");
+}
+
+/// La tranche imposée s'applique au calcul à la place du quotient saisi.
+#[tokio::test(flavor = "multi_thread")]
+async fn tranche_imposee_appliquee_au_calcul() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    crate::tests_finances_f3::etablissement_anterieur(&ent, etab).await;
+    let art = ent
+        .enregistrer_article_for_actor(etab, u, r, None, &ArticleBody {
+            code: "TRQF".into(),
+            libelle: "Contribution".into(),
+            categorie: "scolarite".into(),
+            compte_produit: Some("706100".into()),
+            actif: None,
+        })
+        .await
+        .unwrap();
+    for (min, max, montant) in [(None, Some(100_000_i64), 100_000_i64), (Some(100_000_i64), None, 200_000)] {
+        ent.creer_tarif_for_actor(etab, u, r, &TarifBody {
+            annee_scolaire: ANNEE.into(),
+            article_id: art.id,
+            niveau: None,
+            regime: None,
+            qf_min_centimes: min,
+            qf_max_centimes: max,
+            montant_annuel_centimes: montant,
+        })
+        .await
+        .unwrap();
+    }
+    let f = foyer(&ent, etab, "Foyer au quotient élevé").await;
+    let enfant = eleve(&ent, etab, "Quotient", d(2015, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, enfant, c.parent_lea.user_id, f, 100).await;
+    sqlx::query(
+        "INSERT INTO ent_foyer_quotient (id, etablissement_id, foyer_id, annee_scolaire, quotient_centimes, parts_x100, updated_by_user_id)
+         VALUES ($1, $2, $3, $4, 500000, 200, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(f)
+    .bind(ANNEE)
+    .bind(u)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let exceptionnelle = TrancheImposeeBody {
+        annee_scolaire: ANNEE.into(),
+        quotient_centimes: 0,
+        motif: "Situation exceptionnelle".into(),
+    };
+    // La baisse dépasse le seuil : la comptabilité seule ne peut pas l'imposer, la direction si.
+    assert!(ent.imposer_tranche_for_actor(etab, u, r, f, &exceptionnelle).await.is_err(), "seuil contourné");
+    ent.imposer_tranche_for_actor(etab, c.direction.user_id, "direction", f, &exceptionnelle).await.unwrap();
+    facturer(&ent, etab, enfant).await.unwrap();
+    let total: i64 = lignes(&ent, etab, f).await.iter().map(|l| l.1).sum();
+    assert_eq!(total, 100_000);
+}
+
+/// Rang de fratrie : par compte payeur par défaut, par foyer de vie quand la case est cochée.
+#[tokio::test(flavor = "multi_thread")]
+async fn rang_de_fratrie_par_compte_ou_par_foyer_de_vie() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = direction(&c);
+    let f = foyer(&ent, etab, "Foyer recomposé").await;
+    let (elle, lui) = (c.parent_lea.user_id, c.parent_tom.user_id);
+    let aine = eleve(&ent, etab, "Grand", d(2012, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, aine, elle, f, 100).await;
+    let cadet = eleve(&ent, etab, "Petit", d(2016, 3, 1), "externe").await;
+    payeur_compte(&ent, etab, cadet, lui, f, 100).await;
+    let la = liens_de(&ent, etab, aine).await;
+    let lc = liens_de(&ent, etab, cadet).await;
+    ent.regler_payeurs_for_actor(etab, u, r, aine, &[paie(la[&elle], 100, Some(true))], None).await.unwrap();
+    ent.regler_payeurs_for_actor(etab, u, r, cadet, &[paie(lc[&lui], 100, Some(true))], None).await.unwrap();
+    let compte: Uuid = sqlx::query_scalar(
+        "SELECT foyer_payeur_id FROM ent_eleve_lien_finance WHERE etablissement_id = $1 AND lien_id = $2",
+    )
+    .bind(etab)
+    .bind(lc[&lui])
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let rang = || async {
+        let mut conn = ent.pool_verif().acquire().await.unwrap();
+        crate::finances::rang_fratrie(&mut conn, etab, compte, cadet).await.unwrap()
+    };
+    assert!(!ent.regle_fratrie_for_actor(etab, u, r).await.unwrap(), "décochée par défaut");
+    assert_eq!(rang().await, 1);
+    ent.regler_fratrie_for_actor(etab, u, r, true).await.unwrap();
+    assert_eq!(rang().await, 2);
+    let parent = ent.regler_fratrie_for_actor(etab, elle, "parent", false).await;
+    assert!(parent.is_err());
+}
+
+/// Deux mandats actifs sur un compte : rien n'est prélevé tant que la comptabilité n'a pas désigné le bon.
+#[tokio::test(flavor = "multi_thread")]
+async fn deux_mandats_actifs_exigent_une_designation() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let f = foyer(&ent, etab, "Compte à deux mandats").await;
+    let enfant = eleve(&ent, etab, "Mandats", d(2015, 3, 1), "externe").await;
+    // Tous deux payeurs du compte : un mandat dont le titulaire n'y paie plus ne compte pas.
+    payeur_compte(&ent, etab, enfant, c.parent_lea.user_id, f, 50).await;
+    payeur_compte(&ent, etab, enfant, c.parent_tom.user_id, f, 50).await;
+    let choix = || async {
+        let mut conn = ent.pool_verif().acquire().await.unwrap();
+        crate::facturation_comptes_eleve::mandat_a_prelever(&mut conn, etab, f).await.unwrap()
+    };
+    assert!(choix().await.is_err(), "aucun mandat");
+    let premier = mandat_actif(&ent, etab, f, c.parent_lea.user_id).await;
+    assert_eq!(choix().await.unwrap().0, premier);
+    let second = mandat_actif(&ent, etab, f, c.parent_tom.user_id).await;
+    assert!(choix().await.unwrap_err().contains("plusieurs"));
+    let vu = ent.comptes_de_l_eleve_for_actor(etab, u, r, enfant, ANNEE).await.unwrap().remove(0);
+    assert_eq!(vu.mandats.len(), 2);
+    assert!(vu.manques.iter().any(|m| m.contains("plusieurs")), "{:?}", vu.manques);
+    ent.designer_mandat_for_actor(etab, u, r, f, second).await.unwrap();
+    assert_eq!(choix().await.unwrap().0, second);
+    let autre = foyer(&ent, etab, "Autre compte").await;
+    let ailleurs = mandat_actif(&ent, etab, autre, c.parent_tom.user_id).await;
+    assert!(ent.designer_mandat_for_actor(etab, u, r, f, ailleurs).await.is_err(), "mandat d'un autre compte");
+}

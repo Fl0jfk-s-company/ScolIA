@@ -10,6 +10,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
+use ent_db::conservation_regles::Gouvernance;
 use ent_db::structure_etab::{
     ApercuPrereglage, JournalLigne, ParametreVue, Prereglage, Profil, ProfilSaisie,
 };
@@ -45,6 +46,7 @@ pub fn routes() -> Router<AppState> {
         .route("/structure/parametres", get(parametres))
         .route("/structure/parametres/{cle}", put(parametre_definir))
         .route("/structure/journal", get(journal))
+        .route("/rgpd/dpo", get(dpo).put(dpo_designer).delete(dpo_retirer))
         .route("/structure/sites", get(sites))
         .route("/structure/sites/{id}", put(site_modifier))
         .route("/structure/sites/{id}/fermer", post(site_fermer))
@@ -84,6 +86,50 @@ pub fn routes() -> Router<AppState> {
             "/structure/indisponibilites/{id}/annuler",
             post(indispo_annuler),
         )
+}
+
+// ───── Délégué à la protection des données (RGP-100) ─────
+
+/// Droit `conformite.lire` (lecture) et `conformite.gerer` (écriture), jugés par `ent-db`.
+async fn dpo(State(s): State<AppState>, session: EntSession) -> Res<Json<Gouvernance>> {
+    let a = acteur(&session);
+    Ok(Json(
+        s.ent
+            .gouvernance(a.etablissement_id, a.user_id, a.role)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct DpoBody {
+    nom: String,
+    contact: String,
+    externe: bool,
+}
+
+async fn dpo_designer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<DpoBody>,
+) -> Res<Json<Gouvernance>> {
+    let a = acteur(&session);
+    Ok(Json(
+        s.ent
+            .designer_dpo(a.etablissement_id, a.user_id, a.role, &b.nom, &b.contact, b.externe)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn dpo_retirer(State(s): State<AppState>, session: EntSession) -> Res<Json<Gouvernance>> {
+    let a = acteur(&session);
+    Ok(Json(
+        s.ent
+            .retirer_dpo(a.etablissement_id, a.user_id, a.role)
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 // ───── Profil, fuseau, préréglages, paramètres, journal ─────

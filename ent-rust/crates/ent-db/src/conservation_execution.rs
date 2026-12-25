@@ -55,7 +55,8 @@ impl Resultat {
 /// (`[a-z_]{2,40}`), jamais un texte libre ni une donnée de l'objet.
 ///
 /// Il est appelé pendant qu'une transaction tient les lignes de l'objet dans `cons_intermediaire` et `cons_lot_objet` : il ne
-/// touche **jamais** aux tables `cons_*` (attente sans fin, invisible pour Postgres) et se borne lui-même dans le temps.
+/// touche **jamais** aux tables `cons_*` (attente sans fin, invisible pour Postgres). Au-delà de [`DELAI_EXECUTEUR`], l'appel est
+/// abandonné et l'objet refusé.
 pub trait ExecuteurSortFinal: Sync {
     fn executer(
         &self,
@@ -97,6 +98,9 @@ pub struct CertificatDonnees {
     pub visa_reference: Option<String>,
     pub visa_date: Option<NaiveDate>,
 }
+
+/// Temps laissé à un exécuteur pour un objet.
+pub const DELAI_EXECUTEUR: std::time::Duration = std::time::Duration::from_secs(120);
 
 fn raison_valide(r: &str) -> bool {
     (2..=40).contains(&r.len()) && r.chars().all(|c| c.is_ascii_lowercase() || c == '_')
@@ -169,7 +173,9 @@ impl PgEnt {
             let oi: Uuid = o.try_get("objet_id").map_err(db)?;
             // Tout se relit et s'écrit dans la MÊME transaction que l'élimination. Verrous : la conservation
             // intermédiaire puis la ligne du lot (même ordre qu'un retour à l'utilité courante).
+            // Le verrou de destruction d'abord : un gel posé pendant l'élimination attend sa fin, ou elle attend le gel.
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
+            crate::conservation_effacement::verrouiller_destruction(&mut tx, etab).await?;
             let ouverte = sqlx::query(
                 "SELECT id FROM cons_intermediaire
                   WHERE etablissement_id = $1 AND categorie_code = $2 AND objet_type = $3 AND objet_id = $4
@@ -205,10 +211,11 @@ impl PgEnt {
             let rendu = !ouverte;
             let (resultat, raison): (Option<Resultat>, Option<String>) = match blocage {
                 Some(r) => (None, Some(r.into())),
-                None => match executeur.executer(etab, &cat, &sort, &ot, oi).await {
-                    Ok(r) => (Some(r), None),
-                    Err(r) if raison_valide(&r) => (None, Some(r)),
-                    Err(_) => (None, Some("executeur".into())),
+                None => match tokio::time::timeout(DELAI_EXECUTEUR, executeur.executer(etab, &cat, &sort, &ot, oi)).await {
+                    Ok(Ok(r)) => (Some(r), None),
+                    Ok(Err(r)) if raison_valide(&r) => (None, Some(r)),
+                    Ok(Err(_)) => (None, Some("executeur".into())),
+                    Err(_) => (None, Some("delai_depasse".into())),
                 },
             };
             let n = sqlx::query(

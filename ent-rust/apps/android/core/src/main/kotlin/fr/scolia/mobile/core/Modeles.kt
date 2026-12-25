@@ -234,6 +234,8 @@ data class Appel(
     @SerialName("creneau_id") val creneauId: String? = null,
     @SerialName("matiere_libelle") val matiereLibelle: String? = null,
     val lignes: List<AppelLigne> = emptyList(),
+    /** « à 15 h 35 » : cours pas commencé, confirmation à demander avant de valider. */
+    @SerialName("cours_a_venir") val coursAVenir: String? = null,
 ) {
     val estClos: Boolean get() = statut == "clos"
 }

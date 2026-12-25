@@ -135,6 +135,7 @@ pub enum RefusRepas {
     DispenseJourPasse,
     DispenseHeureLimite,
     DispenseHorizon,
+    AnnulationNonPermise,
     PassageJourFutur,
     PassageJourPasseSansCause,
     PassageDelaiDepasse,
@@ -159,6 +160,9 @@ impl RefusRepas {
             Self::DispenseJourPasse => "Un repas d'un jour passé ne peut plus être modifié.",
             Self::DispenseHeureLimite => "L'heure limite pour ce repas est dépassée.",
             Self::DispenseHorizon => "Ce jour est trop éloigné pour une dispense de repas.",
+            Self::AnnulationNonPermise => {
+                "Ce repas ne peut pas être annulé en ligne : adressez-vous à l'établissement."
+            }
             Self::PassageJourFutur => {
                 "Un passage ne peut pas être enregistré pour un jour à venir."
             }
@@ -179,6 +183,7 @@ impl RefusRepas {
             Self::PassageDejaAnnule => NatureRefus::Conflit,
             Self::DispenseJourPasse
             | Self::DispenseHeureLimite
+            | Self::AnnulationNonPermise
             | Self::PassageDelaiDepasse
             | Self::EleveNonScolarise
             | Self::BadgeConteste => NatureRefus::Interdit,
@@ -198,6 +203,17 @@ pub fn controle_jour_dispense(
     maintenant: DateTime<Utc>,
     limite: NaiveTime,
 ) -> Result<(), RefusRepas> {
+    controle_jour_dispense_regle(source, jour, maintenant, limite, false)
+}
+
+/// Même contrôle avec la règle « la veille » de la formule du service.
+pub fn controle_jour_dispense_regle(
+    source: DispenseSource,
+    jour: NaiveDate,
+    maintenant: DateTime<Utc>,
+    limite: NaiveTime,
+    veille: bool,
+) -> Result<(), RefusRepas> {
     let aujourdhui = date_paris(maintenant);
     if jour > aujourdhui + Duration::days(HORIZON_DISPENSE_JOURS) {
         return Err(RefusRepas::DispenseHorizon);
@@ -207,7 +223,11 @@ pub fn controle_jour_dispense(
             if jour < aujourdhui {
                 return Err(RefusRepas::DispenseJourPasse);
             }
-            if jour == aujourdhui && heure_paris(maintenant).time() >= limite {
+            // « La veille » : la limite tombe le jour précédant le repas.
+            let dernier_jour = if veille { jour - Duration::days(1) } else { jour };
+            if aujourdhui > dernier_jour
+                || (aujourdhui == dernier_jour && heure_paris(maintenant).time() >= limite)
+            {
                 return Err(RefusRepas::DispenseHeureLimite);
             }
         }
@@ -446,5 +466,19 @@ mod tests {
         );
         assert_eq!(RefusRepas::CauseInvalide.nature(), NatureRefus::Invalide);
         assert!(!RefusRepas::BadgeConteste.message().is_empty());
+    }
+
+    #[test]
+    fn annulation_la_veille() {
+        let l = heure_limite_defaut();
+        let j = |d| NaiveDate::from_ymd_opt(2026, 12, d).expect("date");
+        let t = |s: &str| DateTime::parse_from_rfc3339(s).expect("instant").with_timezone(&Utc);
+        let regle = |jour, instant: &str| {
+            controle_jour_dispense_regle(DispenseSource::Parent, jour, t(instant), l, true)
+        };
+        // Le 2 à 8 h (Paris) : le repas du 3 s'annule encore, celui du 2 non.
+        assert_eq!(regle(j(3), "2026-12-02T07:00:00Z"), Ok(()));
+        assert_eq!(regle(j(2), "2026-12-02T07:00:00Z"), Err(RefusRepas::DispenseHeureLimite));
+        assert_eq!(regle(j(3), "2026-12-02T09:00:00Z"), Err(RefusRepas::DispenseHeureLimite));
     }
 }
