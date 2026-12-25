@@ -1213,7 +1213,7 @@ impl PgEnt {
     ) -> Result<ResidenceDto, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
-        let _ = self.dossier_exiger_eleve(etab, eleve).await?;
+        let _ = self.dossier_exiger_eleve(etab, actor, role, eleve).await?;
         self.exiger_pas_de_conflit(etab, actor, role, eleve).await?;
         self.exiger_pas_de_conflit_foyer(etab, actor, role, b.foyer_id)
             .await?;
@@ -1373,7 +1373,7 @@ impl PgEnt {
     ) -> Result<ResidenceDto, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
-        let _ = self.dossier_exiger_eleve(etab, eleve).await?;
+        let _ = self.dossier_exiger_eleve(etab, actor, role, eleve).await?;
         self.exiger_pas_de_conflit(etab, actor, role, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
@@ -1438,7 +1438,7 @@ impl PgEnt {
     ) -> Result<ExceptionResidenceDto, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
-        let _ = self.dossier_exiger_eleve(etab, eleve).await?;
+        let _ = self.dossier_exiger_eleve(etab, actor, role, eleve).await?;
         self.exiger_pas_de_conflit(etab, actor, role, eleve).await?;
         if b.au < b.du {
             return Err(invalide("la fin précède le début"));
@@ -1520,7 +1520,7 @@ impl PgEnt {
     ) -> Result<ExceptionResidenceDto, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
-        let _ = self.dossier_exiger_eleve(etab, eleve).await?;
+        let _ = self.dossier_exiger_eleve(etab, actor, role, eleve).await?;
         self.exiger_pas_de_conflit(etab, actor, role, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Option<LigneException> = sqlx::query_as(
@@ -1586,7 +1586,7 @@ impl PgEnt {
     ) -> Result<ResidenceEleveDto, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::ResponsablesLire)
             .await?;
-        let _ = self.dossier_exiger_eleve(etab, eleve).await?;
+        let _ = self.dossier_exiger_eleve(etab, actor, role, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lignes = residences_tx(&mut tx, etab, eleve).await?;
         let exc = exceptions_tx(&mut tx, etab, eleve).await?;

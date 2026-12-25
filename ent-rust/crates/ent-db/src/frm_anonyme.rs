@@ -101,23 +101,33 @@ pub fn controler_sondage_anonyme(
     Ok(())
 }
 
-/// Masque les cellules de comptage sous le seuil, puis applique la **suppression complémentaire** : si exactement une cellule
-/// est masquée, la plus petite autre cellule non nulle l'est aussi (sinon le total la ferait retrouver). Rend `None` pour une
-/// cellule masquée. Une cellule à zéro n'est jamais masquée.
+/// Masque les cellules de comptage sous le seuil, puis applique la **suppression complémentaire** : tant que la somme des
+/// cellules cachées est non nulle et inférieure au seuil, la plus petite autre cellule non nulle est masquée aussi (sinon
+/// le total les ferait retrouver). Rend `None` pour une cellule masquée. Une cellule à zéro n'est jamais masquée.
 pub fn masquer_cellules(comptes: &[i64], seuil: i64) -> Vec<Option<i64>> {
     let mut sortie: Vec<Option<i64>> = comptes
         .iter()
         .map(|&c| if c > 0 && c < seuil { None } else { Some(c) })
         .collect();
-    if sortie.iter().filter(|c| c.is_none()).count() == 1 {
+    loop {
+        let cachee: i64 = comptes
+            .iter()
+            .zip(&sortie)
+            .filter(|(_, s)| s.is_none())
+            .map(|(c, _)| *c)
+            .sum();
+        if cachee == 0 || cachee >= seuil {
+            break;
+        }
         let autre = comptes
             .iter()
             .enumerate()
             .filter(|(i, &c)| sortie[*i].is_some() && c > 0)
             .min_by_key(|(_, &c)| c)
             .map(|(i, _)| i);
-        if let Some(i) = autre {
-            sortie[i] = None;
+        match autre {
+            Some(i) => sortie[i] = None,
+            None => break,
         }
     }
     sortie
@@ -606,6 +616,18 @@ mod tests {
         assert_eq!(masquer_cellules(&[10, 2, 3], 5), vec![Some(10), None, None]);
         // Un zéro n'est jamais masqué et ne sert pas de cellule complémentaire.
         assert_eq!(masquer_cellules(&[0, 2, 9], 5), vec![Some(0), None, None]);
+    }
+
+    #[test]
+    fn suppression_jusqu_a_une_somme_cachee_indeductible() {
+        // Deux cellules cachées de somme 2 : le total 12 les donnerait ; une troisième est masquée.
+        assert_eq!(masquer_cellules(&[10, 1, 1], 5), vec![None, None, None]);
+        assert_eq!(
+            masquer_cellules(&[10, 1, 1, 7], 5),
+            vec![Some(10), None, None, None]
+        );
+        // Somme cachée au moins égale au seuil : rien de plus.
+        assert_eq!(masquer_cellules(&[10, 3, 3], 5), vec![Some(10), None, None]);
     }
 
     #[test]

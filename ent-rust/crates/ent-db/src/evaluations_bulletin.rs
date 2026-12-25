@@ -1156,6 +1156,9 @@ impl PgEnt {
             .into_iter()
             .map(|e| e.0)
             .collect();
+        // Élèves protégés : leurs bulletins sont retirés de la liste d'un tiers.
+        let caches = self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?;
+        let ids: Vec<Uuid> = ids.into_iter().filter(|id| !caches.contains(id)).collect();
         let rows: Vec<BulletinTuple> = sqlx::query_as(&format!(
             "{SELECT_BULLETIN} AND b.periode_id = $2 AND b.eleve_id = ANY($3)
               ORDER BY e.nom, e.prenom, b.version DESC"
@@ -1180,6 +1183,8 @@ impl PgEnt {
         if !self.actor_can_read_notes(etab, acteur, role, eleve_id).await? {
             return Err(EntDbError::Forbidden);
         }
+        // Élève protégé : « introuvable » pour un tiers du personnel (sans effet sur la famille).
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
         // V15 : un responsable sous restriction (interdiction de communication, ordonnance de protection, gel) ne lit
         // plus aucun bulletin, même si son lien ouvre encore les notes ; un ancien élève lit les siens un an (Q-EV22).
         if let Some(r @ (Role::Parent | Role::Eleve)) = Role::parse(role) {

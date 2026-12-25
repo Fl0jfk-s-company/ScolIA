@@ -3623,6 +3623,30 @@ pub(crate) async fn comptes_payeurs(
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
 
+/// Mandats du foyer dont le compte est payeur ou signataire (le plus récent d'abord, avec « actif »). Un mandat sans
+/// payeur désigné (ancien) ne se montre que s'il n'y a aucun autre compte payeur.
+pub(crate) async fn mandats_de_l_acteur(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+    user: Uuid,
+) -> Result<Vec<(Uuid, bool)>, EntDbError> {
+    let seul = comptes_payeurs(conn, etab, foyer).await?.iter().all(|p| *p == user);
+    sqlx::query_as(
+        "SELECT id, statut = 'actif' FROM ent_fac_sepa_mandat
+          WHERE etablissement_id = $1 AND foyer_id = $2
+            AND (payeur_user_id = $3 OR signataire_user_id = $3 OR ($4 AND payeur_user_id IS NULL))
+          ORDER BY signe_at DESC",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .bind(user)
+    .bind(seul)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)
+}
+
 /// Notification aux payeurs d'un foyer, idempotente par événement : message dans l'ENT **puis e-mail et push mobile**
 /// selon leurs préférences (service de notifications, `notif_modules`). Les envois externes sont **neutres** (aucun montant
 /// ni motif : `canal_externe_neutre`, kinds `fin.*`) ; le détail se lit dans l'ENT, derrière l'authentification.
@@ -5218,7 +5242,6 @@ impl PgEnt {
         .map_err(db)?;
         // F2 (FD-15) : un élève majeur payeur voit le compte de sa fiche « personne ».
         let partages: Vec<Uuid> = visibles.iter().filter(|v| !v.1).map(|v| v.0).collect();
-        let anciens: Vec<Uuid> = visibles.iter().filter(|v| v.2).map(|v| v.0).collect();
         let mut foyers: Vec<Uuid> = visibles.into_iter().map(|v| v.0).collect();
         foyers.extend(
             crate::facturation_comptes::foyers_eleve_majeur_payeur(&mut tx, etab, user).await?,
@@ -5229,18 +5252,10 @@ impl PgEnt {
         for f in foyers {
             let lecteur = partages.contains(&f).then_some(user);
             let mut compte = compte_filtre_tx(&mut tx, etab, f, false, lecteur).await?;
-            if lecteur.is_none() && anciens.contains(&f) {
-                // Compte commun resté sans payeur : chacun règle les factures, et ne voit que son propre mandat.
-                let miens: Vec<Uuid> = sqlx::query_scalar(
-                    "SELECT id FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id = $2 AND payeur_user_id = $3",
-                )
-                .bind(etab)
-                .bind(f)
-                .bind(user)
-                .fetch_all(&mut *tx)
-                .await
-                .map_err(db)?;
-                compte.mandats.retain(|m| miens.contains(&m.id));
+            if lecteur.is_none() {
+                // Compte à plusieurs payeurs ou resté sans payeur : chacun ne voit que son propre mandat (IBAN, titulaire).
+                let miens = mandats_de_l_acteur(&mut tx, etab, f, user).await?;
+                compte.mandats.retain(|m| miens.iter().any(|(id, _)| *id == m.id));
             }
             comptes.push(compte);
         }

@@ -4,6 +4,7 @@
 //! G6 ni lien direct : toute route par identifiant d'élève répond `404` (jamais `403`), même si
 //! le service appelé oubliait son propre contrôle. Défense en profondeur : les services gardent
 //! leurs filtres. Sans session valide, la requête continue (le handler répond 401).
+//! Couvre aussi `/dossier/eleves/{uuid}` et `/assiduite/eleves/{uuid}`.
 
 use axum::extract::{FromRequestParts, Request, State};
 use axum::http::StatusCode;
@@ -14,11 +15,33 @@ use uuid::Uuid;
 use crate::auth::EntSession;
 use crate::AppState;
 
-/// Identifiant d'élève d'un chemin `/eleves/<uuid>` ou `/eleves/<uuid>/…`.
+const PREFIXES: [&str; 3] = ["/eleves/", "/dossier/eleves/", "/assiduite/eleves/"];
+
+/// Décode les `%XX` d'un segment : axum décode les paramètres, la garde doit voir la même valeur.
+fn decoder_segment(segment: &str) -> String {
+    let o = segment.as_bytes();
+    let hexa = |b: u8| (b as char).to_digit(16);
+    let mut sortie = Vec::with_capacity(o.len());
+    let mut i = 0;
+    while i < o.len() {
+        if o[i] == b'%' && i + 2 < o.len() {
+            if let (Some(h), Some(l)) = (hexa(o[i + 1]), hexa(o[i + 2])) {
+                sortie.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        sortie.push(o[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&sortie).into_owned()
+}
+
+/// Identifiant d'élève d'un chemin `<préfixe><uuid>` ou `<préfixe><uuid>/…`.
 pub fn eleve_du_chemin(chemin: &str) -> Option<Uuid> {
-    let reste = chemin.strip_prefix("/eleves/")?;
+    let reste = PREFIXES.iter().find_map(|p| chemin.strip_prefix(p))?;
     let segment = reste.split('/').next()?;
-    Uuid::parse_str(segment).ok()
+    Uuid::parse_str(&decoder_segment(segment)).ok()
 }
 
 /// Couche d'`app()`.
@@ -55,6 +78,20 @@ mod tests {
         assert_eq!(eleve_du_chemin("/eleves/pastilles"), None);
         assert_eq!(eleve_du_chemin("/eleves"), None);
         assert_eq!(eleve_du_chemin("/sante/eleves/x"), None);
+    }
+
+    /// Un UUID encodé en `%XX` ne contourne pas la garde.
+    #[test]
+    fn chemin_eleve_encode_et_autres_prefixes() {
+        let id = Uuid::from_u128(7);
+        let encode: String = id.to_string().bytes().map(|b| format!("%{b:02X}")).collect();
+        assert_eq!(eleve_du_chemin(&format!("/eleves/{encode}/absences")), Some(id));
+        assert_eq!(eleve_du_chemin(&format!("/eleves/%30{}", &id.to_string()[1..])), Some(id));
+        assert_eq!(eleve_du_chemin(&format!("/dossier/eleves/{id}/responsables")), Some(id));
+        assert_eq!(eleve_du_chemin(&format!("/assiduite/eleves/{encode}")), Some(id));
+        assert_eq!(eleve_du_chemin("/eleves/%zz"), None);
+        assert_eq!(eleve_du_chemin("/eleves/%3"), None);
+        assert_eq!(eleve_du_chemin(&format!("/sante/eleves/{id}")), None);
     }
 
     /// F1 : le type servi pour une photo est celui de la signature binaire, jamais un type

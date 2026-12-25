@@ -374,10 +374,16 @@ fn agreger(
                         .iter()
                         .filter(|v| v.nombre.is_some_and(|x| x > 0.0))
                         .count() as i64;
+                    // Même seuil que les autres types ; la vue nominative (sans seuil) reste complète.
+                    let nombre = if masquer_petites {
+                        masquer_cellules(&[n], SEUIL_ANONYMAT)[0]
+                    } else {
+                        Some(n)
+                    };
                     rq.options = vec![ResultatOption {
                         option_id: Uuid::nil(),
                         libelle: "J'ai pris connaissance".into(),
-                        nombre: Some(n),
+                        nombre,
                     }];
                 }
                 "texte_court" | "texte_long" if avec_textes => {
@@ -1098,5 +1104,32 @@ mod tests {
         let (rep, res) = agreger(&s, &soums, &vals, Some(5), true);
         assert_eq!(rep, None);
         assert!(res[0].masque && res[0].options.is_empty() && res[0].nb_reponses.is_none());
+    }
+
+    #[test]
+    fn prise_de_connaissance_masquee_sous_le_seuil() {
+        let (mut s, _, q) = q_choix(&[]);
+        s.sections[0].questions[0].type_question = "prise_connaissance".into();
+        // Six répondants, deux seulement ont coché.
+        let mut soums = HashSet::new();
+        let mut vals = Vec::new();
+        for i in 0..6 {
+            let sid = Uuid::new_v4();
+            soums.insert(sid);
+            vals.push(Val {
+                soumission: sid,
+                question: q,
+                option: None,
+                ligne: None,
+                rang: None,
+                texte: None,
+                nombre: Some(if i < 2 { 1.0 } else { 0.0 }),
+                date: None,
+            });
+        }
+        let (_, res) = agreger(&s, &soums, &vals, Some(SEUIL_ANONYMAT), false);
+        assert_eq!(res[0].options[0].nombre, None);
+        let (_, res) = agreger(&s, &soums, &vals, None, false);
+        assert_eq!(res[0].options[0].nombre, Some(2), "nominatif : compte montré");
     }
 }

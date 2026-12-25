@@ -397,7 +397,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
         tx.commit().await?;
-        Ok(rows.iter().map(vue).collect())
+        let mut retards: Vec<RetardVue> = rows.iter().map(vue).collect();
+        self.retirer_eleves_caches(etab, acteur, role, &mut retards, |x| x.eleve_id).await?;
+        Ok(retards)
     }
 
     /// Retards d'un élève (60 derniers, plus récents d'abord), pour qui suit la vie scolaire.
@@ -440,7 +442,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await?;
-        Ok(rows.iter().map(|r| EleveRetardsRepetes { eleve_id: r.get("eleve_id"), eleve_nom: r.get::<Option<String>, _>("eleve_nom").unwrap_or_default(), retards: r.get("n"), minutes: r.get("minutes") }).collect())
+        let mut repetes: Vec<EleveRetardsRepetes> = rows.iter().map(|r| EleveRetardsRepetes { eleve_id: r.get("eleve_id"), eleve_nom: r.get::<Option<String>, _>("eleve_nom").unwrap_or_default(), retards: r.get("n"), minutes: r.get("minutes") }).collect();
+        self.retirer_eleves_caches(etab, acteur, role, &mut repetes, |x| x.eleve_id).await?;
+        Ok(repetes)
     }
 }
 

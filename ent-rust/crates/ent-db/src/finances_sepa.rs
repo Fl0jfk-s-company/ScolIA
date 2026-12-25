@@ -1079,6 +1079,20 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Échéance ou facture réglée autrement depuis la planification (guichet) : la ligne ne part pas.
+        let mut dues = Vec::with_capacity(rows.len());
+        for r in rows {
+            let f = facture_row(&mut tx, etab, r.facture_id).await?;
+            let reste_echeance = echeances_couvertes(&mut tx, etab, &f)
+                .await?
+                .into_iter()
+                .find(|(e, _)| Some(e.id) == r.echeance_id)
+                .map_or(0, |(e, couvert)| e.montant_centimes - couvert);
+            if f.reste() >= r.montant_centimes && reste_echeance >= r.montant_centimes {
+                dues.push(r);
+            }
+        }
+        let rows = dues;
         if rows.is_empty() {
             // Les retraits restent acquis même quand il ne reste rien à envoyer.
             tx.commit().await.map_err(db)?;

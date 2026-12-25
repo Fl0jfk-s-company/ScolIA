@@ -1064,6 +1064,10 @@ impl PgEnt {
         let sante = self
             .est_personnel_sante(etab, acteur, role, Action::SanteLire, eleve_id)
             .await?;
+        // Élève protégé : absent pour un tiers hors personnel de santé (la santé garde l'accès, sécurité).
+        if !sante {
+            self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
+        }
         let filtre: Option<Audience> = if sante {
             audience
         } else {
@@ -1168,6 +1172,7 @@ impl PgEnt {
                 .vue(false),
             );
         }
+        // Liste de sécurité (allergies, dispenses) : un élève protégé y reste, l'écarter en silence le mettrait en danger.
         Ok(par_eleve.into_values().collect())
     }
 

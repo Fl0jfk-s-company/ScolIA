@@ -62,6 +62,16 @@ async fn ex14_passages_et_attestations() {
     ent.examens_certification_passage_enregistrer_for_actor(etab, adm, "administratif", passage(pix, lea, "reussi")).await.unwrap();
     assert!(ent.examens_mes_certifications_for_actor(etab, par, "parent", lea).await.unwrap().iter().all(|m| m.passage_id != ok));
 
+    // Élève majeur : le titulaire ne lit plus les résultats.
+    let pool_maj = ent.pool_verif();
+    let aujourdhui: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(pool_maj).await.unwrap();
+    let mut tx = pool_maj.begin().await.unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE ent_eleve SET date_naissance = $3, date_naissance_precision = 'jour' WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab).bind(lea).bind(aujourdhui - chrono::Duration::days(19 * 366)).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(ent.examens_mes_certifications_for_actor(etab, par, "parent", lea).await.is_err(), "parent d'un majeur");
+
     // Les gardes SQL tiennent même hors service : suppression et réécriture refusées.
     let pool = ent.pool_verif();
     assert!(sqlx::query("DELETE FROM ent_exa_certification_passage WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(ok).execute(pool).await.is_err());

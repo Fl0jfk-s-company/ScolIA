@@ -734,3 +734,70 @@ async fn interne_visible_de_la_vie_scolaire_et_de_l_accueil_sans_rien_ouvrir_d_a
         codes(&s)
     );
 }
+
+// ───────────────────────────── Corrections : dossier, lien, vigilances ──────────
+
+/// Dossier administratif : un protégé répond 404 au secrétariat même sans la garde du routeur.
+#[tokio::test]
+async fn le_dossier_d_un_protege_est_ferme_au_tiers() {
+    let Some((ent, cast)) = labo().await else { return };
+    let etab = cast.etablissement_id;
+    let (adm, radm) = user(&cast, Role::Administratif);
+    let (dir, rdir) = user(&cast, Role::Direction);
+    let cache = eleve(&ent, etab, "Cachee").await;
+    let ouvert = eleve(&ent, etab, "Ouvert").await;
+    proteger(&ent, &cast, cache.id, &[]).await;
+
+    assert!(absent(&ent.responsables_eleve_for_actor(etab, adm, radm, cache.id).await));
+    assert!(absent(&ent.contacts_eleve_for_actor(etab, adm, radm, cache.id).await));
+    assert!(absent(&ent.interdictions_eleve_for_actor(etab, adm, radm, cache.id).await));
+    assert!(absent(&ent.residence_eleve_for_actor(etab, adm, radm, cache.id).await));
+    assert!(absent(&ent.liens_en_attente_eleve_for_actor(etab, adm, radm, cache.id).await));
+
+    assert!(ent.responsables_eleve_for_actor(etab, dir, rdir, cache.id).await.is_ok());
+    assert!(ent.residence_eleve_for_actor(etab, dir, rdir, cache.id).await.is_ok());
+
+    assert!(ent.responsables_eleve_for_actor(etab, adm, radm, ouvert.id).await.is_ok());
+    assert!(ent.residence_eleve_for_actor(etab, adm, radm, ouvert.id).await.is_ok());
+    assert!(ent.liens_en_attente_eleve_for_actor(etab, adm, radm, ouvert.id).await.is_ok());
+}
+
+/// Un lien désigné sous le chemin d'un autre élève est refusé avant toute écriture.
+#[tokio::test]
+async fn le_lien_doit_etre_celui_de_l_eleve_du_chemin() {
+    let Some((ent, cast)) = labo().await else { return };
+    let etab = cast.etablissement_id;
+    let (_, rdir) = user(&cast, Role::Direction);
+    let lea = cast.eleve_lea_id;
+    let (lien,): (Uuid,) = sqlx::query_as(
+        "SELECT id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id IS NOT NULL LIMIT 1",
+    )
+    .bind(etab)
+    .bind(lea)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(absent(&ent.exiger_lien_de_eleve(rdir, etab, cast.eleve_tom_id, lien).await));
+    assert!(ent.exiger_lien_de_eleve(rdir, etab, lea, lien).await.is_ok());
+    assert!(forbidden(&ent.exiger_lien_de_eleve("parent", etab, lea, lien).await));
+}
+
+/// Listes à l'échelle de l'établissement : la vigilance d'un protégé disparaît pour un tiers.
+#[tokio::test]
+async fn la_liste_des_vigilances_ecarte_les_proteges_caches() {
+    let Some((ent, cast)) = labo().await else { return };
+    let etab = cast.etablissement_id;
+    let (cpe, rcpe) = user(&cast, Role::Cpe);
+    let (dir, rdir) = user(&cast, Role::Direction);
+    let cache = eleve(&ent, etab, "Cachee").await;
+    let ouvert = eleve(&ent, etab, "Ouvert").await;
+    for e in [cache.id, ouvert.id] {
+        ent.vigilance_poser_for_actor(etab, cpe, rcpe, e).await.unwrap();
+    }
+    proteger(&ent, &cast, cache.id, &[]).await;
+    let l = ent.vigilances_for_actor(etab, cpe, rcpe).await.unwrap();
+    assert!(l.iter().all(|v| v.eleve_id != cache.id));
+    assert!(l.iter().any(|v| v.eleve_id == ouvert.id));
+    let l = ent.vigilances_for_actor(etab, dir, rdir).await.unwrap();
+    assert!(l.iter().any(|v| v.eleve_id == cache.id));
+}
