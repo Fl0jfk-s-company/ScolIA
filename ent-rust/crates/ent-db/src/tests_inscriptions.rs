@@ -609,8 +609,8 @@ async fn parcours_famille_de_bout_en_bout() {
     // Lien suspendu sur cet élève : le parent n'est plus proposé.
     let suspendu = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, personne_id, lien, suspendu_le)
-         SELECT $1, $2, d.eleve_id, i.personne_id, 'autre', now()
+        "INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, personne_id, lien, suspendu_le, suspension_motif)
+         SELECT $1, $2, d.eleve_id, i.personne_id, 'autre', now(), 'Décision du juge'
            FROM ent_inscription_invitation i JOIN ent_inscription_dossier d ON d.id = i.dossier_id
           WHERE i.dossier_id = $3 AND i.email = $4",
     )
