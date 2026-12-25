@@ -45,6 +45,7 @@ enum RegistreEcrans {
             ecranInternatFamille,
             ecranInternatNuit,
             ecranInternatInstallation,
+            ecranPilotage,
             ecranParler,
             ecranMiseEnSurete,
             ecranRemiseEleve,

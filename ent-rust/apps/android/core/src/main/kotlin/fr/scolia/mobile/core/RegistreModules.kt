@@ -86,6 +86,7 @@ object RegistreModules {
         Demandes.DECLARATION,
         DemandesAValider.DECLARATION,
         PeriodesStage.DECLARATION,
+        Pilotage.DECLARATION,
         Instances.DECLARATION,
     )
 
