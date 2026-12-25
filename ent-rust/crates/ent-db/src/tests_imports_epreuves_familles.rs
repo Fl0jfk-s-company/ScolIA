@@ -267,6 +267,31 @@ async fn defaut_contact_non_legal_aucun_droit() {
     .await
     .unwrap();
     assert!(ouvertes.is_empty(), "rubriques ouvertes au contact non légal : {ouvertes:?}");
+    // Saisi par erreur, il se retire : ces fermetures ne sont pas une décision de l'établissement.
+    // Le retrait d'un lien passe par un compte rattaché : on en rattache un.
+    // La colonne `user_id` du lien suit la fiche personne (déclencheur).
+    let compte = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_user (id, email, password_hash, display_name) VALUES ($1, $2, '!', 'Contact fictif')")
+        .bind(compte)
+        .bind(format!("contact-{s}@exemple.test"))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_personne SET user_id = $2 WHERE id = $1")
+        .bind(grand_mere.personne_id)
+        .bind(compte)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_eleve_lien SET personne_id = personne_id WHERE id = $1")
+        .bind(grand_mere.lien_id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let (d, dr) = dir(&c);
+    ent.delete_lien_eleve_for_actor(dr, etab, None, grand_mere.lien_id, d)
+        .await
+        .expect("retrait du contact non légal");
 }
 
 #[tokio::test]
@@ -336,6 +361,11 @@ async fn defaut_famille_recomposee_nouveau_conjoint_dans_le_foyer_de_l_ex() {
     // Jamais de droit croisé entre les demi-fratries.
     assert_eq!((lea.len(), tom.len()), (2, 2));
     assert_ne!(de(&tom, "Marc").foyer_id, de(&lea, "Paul").foyer_id);
+    // Troisième enfant : le nouveau couple reste dans son foyer, sans en créer un autre.
+    importer(&ent, &c, &format!("Lang{s};Zoé;01/04/2020;{anne};Lang;Marc;m-{s}@exemple.test;pere;oui\n")).await;
+    let zoe = liens(&ent, etab, &format!("Lang{s}"), "Zoé").await;
+    assert_eq!(de(&zoe, "Anne").foyer_id, de(&tom, "Anne").foyer_id);
+    assert_eq!(de(&zoe, "Marc").foyer_id, de(&tom, "Marc").foyer_id);
 }
 
 /// CHOIX : pour un enfant majeur, les parents reçoivent les mêmes cases que pour un mineur ;

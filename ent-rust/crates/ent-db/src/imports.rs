@@ -124,6 +124,7 @@ fn enregistrements(s: &str) -> Result<Vec<(i32, Vec<String>)>, EntDbError> {
     let mut champs: Vec<String> = Vec::new();
     let mut cur = String::new();
     let (mut cite, mut ligne, mut debut) = (false, 1_i32, 1_i32);
+    let mut cite_multiligne = false;
     let mut it = s.chars().peekable();
     while let Some(c) = it.next() {
         match c {
@@ -131,7 +132,16 @@ fn enregistrements(s: &str) -> Result<Vec<(i32, Vec<String>)>, EntDbError> {
                 cur.push('"');
                 it.next();
             }
-            '"' if cite => cite = false,
+            '"' if cite => {
+                // Deux guillemets parasites absorberaient des lignes entières, sans rejet.
+                if cite_multiligne && cur.contains(';') {
+                    return Err(invalide(
+                        "guillemet ouvert sur une ligne et refermé sur une autre : à corriger dans le fichier",
+                    ));
+                }
+                cite = false;
+                cite_multiligne = false;
+            }
             '"' if cur.trim().is_empty() => {
                 cur.clear();
                 cite = true;
@@ -143,6 +153,7 @@ fn enregistrements(s: &str) -> Result<Vec<(i32, Vec<String>)>, EntDbError> {
                 }
                 ligne = ligne.saturating_add(1);
                 if cite {
+                    cite_multiligne = true;
                     cur.push(' ');
                     continue;
                 }
@@ -242,13 +253,7 @@ pub fn lire_csv(contenu: &str) -> Result<Vec<(i32, BTreeMap<String, String>)>, E
 
 /// Clé de comparaison d'un nom : sans accents, casse ni ponctuation (comme la recherche élève).
 fn cle_nom(s: &str) -> String {
-    let plie: String = s
-        .nfd()
-        .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
-        .flat_map(char::to_lowercase)
-        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
-        .collect();
-    plie.split_whitespace().collect::<Vec<_>>().join(" ")
+    domain_eleve::cle_nom_doublon(&s.nfc().collect::<String>())
 }
 
 /// Date `JJ/MM/AAAA` ou `AAAA-MM-JJ`.
@@ -841,25 +846,24 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 if de_import {
-                    let foyer = match c.foyers.as_slice() {
-                        [f] => Some(f.foyer_id),
-                        _ => None,
-                    };
-                    // Famille recomposée : si le foyer repris compte un autre responsable que
-                    // ceux de cette ligne, on ne l'y mélange pas avec eux.
-                    let foyer = match foyer {
-                        Some(f) if l.responsables.iter().filter(|x| x.legal).count() > 1 => {
-                            let autres: Vec<(String, Option<String>)> = sqlx::query_as(
+                    // Famille recomposée : on ne mêle pas les responsables de cette ligne à un
+                    // foyer qui en compte un autre. Sans deux responsables légaux, seul un foyer
+                    // unique est repris.
+                    let mut foyer = None;
+                    if l.responsables.iter().filter(|x| x.legal).count() > 1 {
+                        let mut meilleur = 0;
+                        for candidat in &c.foyers {
+                            let membres: Vec<(String, Option<String>)> = sqlx::query_as(
                                 "SELECT DISTINCT p.nom, p.prenom FROM ent_eleve_lien l
                                    JOIN ent_personne p ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id
                                   WHERE l.etablissement_id = $1 AND l.foyer_id = $2 AND l.autorite_parentale",
                             )
                             .bind(etab)
-                            .bind(f)
+                            .bind(candidat.foyer_id)
                             .fetch_all(&mut *conn)
                             .await
                             .map_err(db)?;
-                            let tous_sur_la_ligne = autres.iter().all(|(n, p)| {
+                            let tous_sur_la_ligne = membres.iter().all(|(n, p)| {
                                 l.responsables.iter().any(|x| {
                                     x.legal
                                         && cle_nom(&x.nom) == cle_nom(n)
@@ -867,10 +871,14 @@ impl PgEnt {
                                             == p.as_deref().map(cle_nom)
                                 })
                             });
-                            tous_sur_la_ligne.then_some(f)
+                            if tous_sur_la_ligne && membres.len() > meilleur {
+                                meilleur = membres.len();
+                                foyer = Some(candidat.foyer_id);
+                            }
                         }
-                        autre => autre,
-                    };
+                    } else if let [f] = c.foyers.as_slice() {
+                        foyer = Some(f.foyer_id);
+                    }
                     reprise = Some((c.personne_id, foyer));
                     break;
                 }
@@ -917,7 +925,7 @@ impl PgEnt {
                         conn,
                         etab,
                         lien,
-                        "contact non légal repris par import",
+                        dossier_personnes::MOTIF_DROITS_FERMES_IMPORT,
                         actor,
                     )
                     .await?;

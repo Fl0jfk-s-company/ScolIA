@@ -5889,9 +5889,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // Même garde pour les droits de parent et le payeur : le lien recréé les rouvrirait tous, sans trace.
         let (regle,): (bool,) = sqlx::query_as(
             "SELECT (NOT l.peut_voir_notes OR NOT l.peut_voir_vs)
-                    AND EXISTS (SELECT 1 FROM ent_eleve_lien_droit d WHERE d.etablissement_id = l.etablissement_id AND d.lien_id = l.id)
+                    AND EXISTS (SELECT 1 FROM ent_eleve_lien_droit d WHERE d.etablissement_id = l.etablissement_id AND d.lien_id = l.id
+                                  AND d.motif <> $3)
                  OR EXISTS (SELECT 1 FROM ent_eleve_lien_droit d
-                             WHERE d.etablissement_id = l.etablissement_id AND d.lien_id = l.id AND NOT d.accorde)
+                             WHERE d.etablissement_id = l.etablissement_id AND d.lien_id = l.id AND NOT d.accorde
+                               AND d.motif <> $3)
                  OR EXISTS (SELECT 1 FROM ent_eleve_lien_finance f WHERE f.etablissement_id = l.etablissement_id AND f.lien_id = l.id)
                  OR EXISTS (SELECT 1 FROM ent_fin_payeur_compte pc
                              WHERE pc.etablissement_id = l.etablissement_id AND pc.lien_id = l.id AND pc.ancien)
@@ -5899,6 +5901,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         )
         .bind(etablissement_id)
         .bind(lien_id)
+        .bind(crate::dossier_personnes::MOTIF_DROITS_FERMES_IMPORT)
         .fetch_one(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
         .await?;
         if regle {

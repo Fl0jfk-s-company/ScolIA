@@ -204,6 +204,10 @@ impl PgEnt {
     }
 }
 
+/// Motif des fermetures posées par l'import : elles ne sont pas une décision de l'établissement et
+/// n'empêchent ni de retirer le lien ni de fusionner la fiche. Un réglage humain le remplace.
+pub const MOTIF_DROITS_FERMES_IMPORT: &str = "contact non légal repris par import";
+
 /// Ferme à un lien les rubriques ouvertes par défaut (les notes et la vie scolaire sont portées
 /// par les colonnes du lien). Sans effet sur un réglage déjà posé.
 pub(crate) async fn fermer_rubriques_tx(

@@ -34,6 +34,12 @@ fn bom_crlf_accents_et_colonnes_dans_le_desordre() {
 }
 
 #[test]
+fn guillemets_parasites_sur_deux_lignes_refuses() {
+    let csv = format!("{E};resp1_nom\nA;B;01/02/2014;\"Dupont\nC;D;01/02/2014;Martin\"\n");
+    assert!(lire_csv(&csv).is_err(), "une ligne serait absorbée sans rejet");
+}
+
+#[test]
 fn guillemets_et_point_virgule_dans_un_champ() {
     let m = une_ligne(&format!("{E}\n\"Du;pont\";\"Jean \"\"JJ\"\"\";01/02/2014\n"));
     assert_eq!(val(&m, "nom"), Some("Du;pont"));
