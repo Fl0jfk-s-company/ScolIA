@@ -27,50 +27,48 @@ struct EcranFicheRentree: View {
             Chargeur(modele: modele, cle: "fiche-rentree", charger: {
                 Lecture(valeur: FicheRentreeMobile.trier(try await modele.client!.mesFichesRentree()), horsLigne: false, horodatage: Date())
             }) { fiches, recharger in
-                Group {
-                    Section {
-                        if let e = erreur { MessageErreur(texte: e) }
-                        if let m = message { Text(m) }
-                        if fiches.isEmpty { Text(FicheRentreeMobile.aucune) }
+                Section {
+                    if let e = erreur { MessageErreur(texte: e) }
+                    if let m = message { Text(m) }
+                    if fiches.isEmpty { Text(FicheRentreeMobile.aucune) }
+                }
+            .sheet(item: $correction) { c in
+                NavigationStack {
+                    Form {
+                        Section(FicheRentreeMobile.libelleSection(c.section)) {
+                            TextField("Qu'est-ce qui a changé ?", text: $texte, axis: .vertical).lineLimit(3...8)
+                            Text(FicheRentreeMobile.aideChange).font(.footnote)
+                        }
                     }
-                    ForEach(fiches) { f in
-                        let editable = FicheRentreeMobile.modifiable(f)
-                        Section("Rentrée \(f.anneeScolaire)") {
-                            Text("Pour : \(FicheRentreeMobile.libelleEnfants(f.enfants)). État : \(FicheRentreeMobile.libelleEtat(f.etat)).")
-                            if let m = f.message, !m.isEmpty { Text(m).font(.callout) }
-                            ForEach(f.sections, id: \.section) { s in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(FicheRentreeMobile.libelleSection(s.section)).font(.headline)
-                                    Text(FicheRentreeMobile.resumeSection(s)).font(.callout)
-                                    if editable {
-                                        Button("Rien n'a changé") { Task { await inchange(f, s, recharger) } }.disabled(envoi)
-                                        Button("Ça a changé") { texte = s.remarque ?? ""; correction = Correction(ficheId: f.id, section: s.section) }.disabled(envoi)
-                                    }
-                                }
-                            }
-                            if editable {
-                                Text(FicheRentreeMobile.resumeRestant(f)).font(.callout)
-                                Button("Envoyer la fiche") { Task { await envoyer(f, recharger) } }
-                                    .disabled(envoi || !FicheRentreeMobile.peutEnvoyer(f))
-                            }
+                    .navigationTitle("Ça a changé")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Retour") { correction = nil } }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Enregistrer") { Task { await modifie(c, recharger) } }
+                                .disabled(envoi || FicheRentreeMobile.modifie(texte) == nil)
                         }
                     }
                 }
-                .sheet(item: $correction) { c in
-                    NavigationStack {
-                        Form {
-                            Section(FicheRentreeMobile.libelleSection(c.section)) {
-                                TextField("Qu'est-ce qui a changé ?", text: $texte, axis: .vertical).lineLimit(3...8)
-                                Text(FicheRentreeMobile.aideChange).font(.footnote)
+            }
+                ForEach(fiches) { f in
+                    let editable = FicheRentreeMobile.modifiable(f)
+                    Section("Rentrée \(f.anneeScolaire)") {
+                        Text("Pour : \(FicheRentreeMobile.libelleEnfants(f.enfants)). État : \(FicheRentreeMobile.libelleEtat(f.etat)).")
+                        if let m = f.message, !m.isEmpty { Text(m).font(.callout) }
+                        ForEach(f.sections, id: \.section) { s in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(FicheRentreeMobile.libelleSection(s.section)).font(.headline)
+                                Text(FicheRentreeMobile.resumeSection(s)).font(.callout)
+                                if editable {
+                                    Button("Rien n'a changé") { Task { await inchange(f, s, recharger) } }.disabled(envoi)
+                                    Button("Ça a changé") { texte = s.remarque ?? ""; correction = Correction(ficheId: f.id, section: s.section) }.disabled(envoi)
+                                }
                             }
                         }
-                        .navigationTitle("Ça a changé")
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) { Button("Retour") { correction = nil } }
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Enregistrer") { Task { await modifie(c, recharger) } }
-                                    .disabled(envoi || FicheRentreeMobile.modifie(texte) == nil)
-                            }
+                        if editable {
+                            Text(FicheRentreeMobile.resumeRestant(f)).font(.callout)
+                            Button("Envoyer la fiche") { Task { await envoyer(f, recharger) } }
+                                .disabled(envoi || !FicheRentreeMobile.peutEnvoyer(f))
                         }
                     }
                 }

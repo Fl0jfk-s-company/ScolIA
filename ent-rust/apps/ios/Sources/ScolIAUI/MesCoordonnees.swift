@@ -35,27 +35,26 @@ struct EcranMesCoordonnees: View {
             Chargeur(modele: modele, cle: "mes-coordonnees", charger: {
                 Lecture(valeur: try await modele.client!.mesCoordonnees(), horsLigne: false, horodatage: Date())
             }) { lues, recharger in
-                Group {
-                    Section {
-                        if let e = erreur { MessageErreur(texte: e) }
-                        if let m = message { Text(m) }
-                        if lues.adressesMasquees { Text("Les adresses postales ne sont pas affichées pour ce compte.").font(.footnote) }
-                        let v = MesCoordonnees.enVigueur(lues.coordonnees)
-                        if v.isEmpty { Text(MesCoordonnees.aucune) }
-                        ForEach(v) { c in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Ligne(titre: MesCoordonnees.libelleType(c.type_) + (c.libelle.flatMap { $0.isEmpty ? nil : " · \($0)" } ?? ""),
-                                      detail: MesCoordonnees.libelleVerification(c), droite: c.valeur)
-                                if !c.usages.isEmpty { Text(c.usages.map(MesCoordonnees.libelleUsage).joined(separator: " · ")).font(.caption) }
-                                Button("Modifier la valeur") { geste = .valeur(c) }.disabled(envoi)
-                                Button("Choisir les usages") { geste = .usages(c) }.disabled(envoi)
-                                Button("Retirer", role: .destructive) { retrait = c }.disabled(envoi)
-                            }
+                Section {
+                    if let e = erreur { MessageErreur(texte: e) }
+                    if let m = message { Text(m) }
+                    if lues.adressesMasquees { Text("Les adresses postales ne sont pas affichées pour ce compte.").font(.footnote) }
+                    let v = MesCoordonnees.enVigueur(lues.coordonnees)
+                    if v.isEmpty { Text(MesCoordonnees.aucune) }
+                    ForEach(v) { c in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Ligne(titre: MesCoordonnees.libelleType(c.type_) + (c.libelle.flatMap { $0.isEmpty ? nil : " · \($0)" } ?? ""),
+                                  detail: MesCoordonnees.libelleVerification(c), droite: c.valeur)
+                            if !c.usages.isEmpty { Text(c.usages.map(MesCoordonnees.libelleUsage).joined(separator: " · ")).font(.caption) }
+                            Button("Modifier la valeur") { geste = .valeur(c) }.disabled(envoi)
+                            Button("Choisir les usages") { geste = .usages(c) }.disabled(envoi)
+                            Button("Retirer", role: .destructive) { retrait = c }.disabled(envoi)
                         }
-                        Button("Ajouter une coordonnée") { geste = .ajout }.disabled(envoi)
                     }
-                    Section { Text(MesCoordonnees.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
+                    Button("Ajouter une coordonnée") { geste = .ajout }.disabled(envoi)
                 }
+
+                Section { Text(MesCoordonnees.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
                 .sheet(item: $geste) { g in
                     FeuilleCoordonnee(modele: modele, geste: g, envoi: envoi) { ok, action in Task { await agir(ok, recharger, action) } }
                 }

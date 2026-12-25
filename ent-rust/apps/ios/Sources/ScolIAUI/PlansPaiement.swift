@@ -42,78 +42,76 @@ struct EcranPlansPaiement: View {
                 do { foyers = try await client.mesAccordsCredit() } catch ErreurApi.interdit { foyers = [] }
                 return Lecture(valeur: PlansLus(plans: PlansPaiement.visibles(try await client.mesPlansApurement()), foyers: foyers), horsLigne: false, horodatage: Date())
             }) { lus, recharger in
-                Group {
-                    Section {
-                        if let e = erreur { MessageErreur(texte: e) }
-                        if let m = message { Text(m) }
-                        if lus.plans.isEmpty { Text(PlansPaiement.aucun) }
-                    }
-                    ForEach(lus.plans) { p in
-                        Section("\(FacturesFamille.euros(p.totalCentimes)) en \(p.nbEcheances) mensualités — \(p.foyer)") {
-                            Text(PlansPaiement.libelleStatut(p.statut))
-                            ForEach(p.echeances, id: \.rang) { e in Text("\(e.dateEcheance) : \(FacturesFamille.euros(e.montantCentimes))").font(.callout) }
-                            if PlansPaiement.aSigner(p) {
-                                Text(p.texte).font(.callout)
-                                Text(PlansPaiement.mentionSignature).font(.footnote)
-                                Button("Je signe ce plan") { geste = .signer(p) }.disabled(envoi)
-                                Button("Je refuse", role: .destructive) { geste = .refuser(p) }.disabled(envoi)
-                            }
-                        }
-                    }
-                    if !lus.foyers.isEmpty {
-                        Section("Demander un plan") {
-                            Text(PlansPaiement.mentionDemande).font(.footnote)
-                            if lus.foyers.count > 1 {
-                                Picker("Foyer", selection: Binding(get: { foyer ?? lus.foyers[0].foyerId }, set: { foyer = $0 })) {
-                                    ForEach(lus.foyers) { Text($0.foyer).tag($0.foyerId) }
-                                }
-                            }
-                            TextField("Nombre de mensualités (\(PlansPaiement.mensualitesMin) à \(PlansPaiement.mensualitesMax))", text: $nb).keyboardType(.numberPad)
-                            TextField("Première mensualité (AAAA-MM-JJ)", text: $premiere).textInputAutocapitalization(.never).autocorrectionDisabled()
-                            let saisie = PlansPaiement.saisie(foyerId: foyer ?? lus.foyers.first?.foyerId, nb: nb, premiere: premiere)
-                            Button("Demander un plan") {
-                                if let s = saisie {
-                                    Task {
-                                        await agir(PlansPaiement.demandee, recharger) {
-                                            _ = try await modele.cles.executer(PlansPaiement.intention("demander", "\(s.foyerId):\(s.nbEcheances):\(s.premiereEcheance)")) { (k: String) async throws -> PlanApurement in
-                                                try await modele.client!.demanderPlan(s, cle: k)
-                                            }
-                                            nb = ""
-                                            premiere = ""
-                                        }
+                Section {
+                    if let e = erreur { MessageErreur(texte: e) }
+                    if let m = message { Text(m) }
+                    if lus.plans.isEmpty { Text(PlansPaiement.aucun) }
+                }
+            .confirmationDialog(titreGeste, isPresented: Binding(get: { geste != nil }, set: { if !$0 { geste = nil } }), titleVisibility: .visible) {
+                if let g = geste {
+                    switch g {
+                    case .signer(let p):
+                        Button("Signer") {
+                            Task {
+                                await agir(PlansPaiement.signe, recharger) {
+                                    _ = try await modele.cles.executer(PlansPaiement.intention("signer", p.id)) { (k: String) async throws -> PlanApurement in
+                                        try await modele.client!.signerPlan(p, cle: k)
                                     }
                                 }
-                            }.disabled(envoi || saisie == nil)
+                            }
+                        }
+                    case .refuser(let p):
+                        Button("Refuser", role: .destructive) {
+                            Task {
+                                await agir(PlansPaiement.refuse, recharger) {
+                                    _ = try await modele.cles.executer(PlansPaiement.intention("refuser", p.id)) { (k: String) async throws -> PlanApurement in
+                                        try await modele.client!.refuserPlan(p.id, cle: k)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-                .confirmationDialog(titreGeste, isPresented: Binding(get: { geste != nil }, set: { if !$0 { geste = nil } }), titleVisibility: .visible) {
-                    if let g = geste {
-                        switch g {
-                        case .signer(let p):
-                            Button("Signer") {
-                                Task {
-                                    await agir(PlansPaiement.signe, recharger) {
-                                        _ = try await modele.cles.executer(PlansPaiement.intention("signer", p.id)) { (k: String) async throws -> PlanApurement in
-                                            try await modele.client!.signerPlan(p, cle: k)
-                                        }
-                                    }
-                                }
-                            }
-                        case .refuser(let p):
-                            Button("Refuser", role: .destructive) {
-                                Task {
-                                    await agir(PlansPaiement.refuse, recharger) {
-                                        _ = try await modele.cles.executer(PlansPaiement.intention("refuser", p.id)) { (k: String) async throws -> PlanApurement in
-                                            try await modele.client!.refuserPlan(p.id, cle: k)
-                                        }
-                                    }
-                                }
-                            }
+            } message: {
+                if case .signer = geste { Text(PlansPaiement.mentionSignature) } else { Text("Le plan sera refusé ; vous pourrez en demander un autre.") }
+            }
+                ForEach(lus.plans) { p in
+                    Section("\(FacturesFamille.euros(p.totalCentimes)) en \(p.nbEcheances) mensualités — \(p.foyer)") {
+                        Text(PlansPaiement.libelleStatut(p.statut))
+                        ForEach(p.echeances, id: \.rang) { e in Text("\(e.dateEcheance) : \(FacturesFamille.euros(e.montantCentimes))").font(.callout) }
+                        if PlansPaiement.aSigner(p) {
+                            Text(p.texte).font(.callout)
+                            Text(PlansPaiement.mentionSignature).font(.footnote)
+                            Button("Je signe ce plan") { geste = .signer(p) }.disabled(envoi)
+                            Button("Je refuse", role: .destructive) { geste = .refuser(p) }.disabled(envoi)
                         }
                     }
-                } message: {
-                    if case .signer = geste { Text(PlansPaiement.mentionSignature) } else { Text("Le plan sera refusé ; vous pourrez en demander un autre.") }
+                }
+                if !lus.foyers.isEmpty {
+                    Section("Demander un plan") {
+                        Text(PlansPaiement.mentionDemande).font(.footnote)
+                        if lus.foyers.count > 1 {
+                            Picker("Foyer", selection: Binding(get: { foyer ?? lus.foyers[0].foyerId }, set: { foyer = $0 })) {
+                                ForEach(lus.foyers) { Text($0.foyer).tag($0.foyerId) }
+                            }
+                        }
+                        TextField("Nombre de mensualités (\(PlansPaiement.mensualitesMin) à \(PlansPaiement.mensualitesMax))", text: $nb).keyboardType(.numberPad)
+                        TextField("Première mensualité (AAAA-MM-JJ)", text: $premiere).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        let saisie = PlansPaiement.saisie(foyerId: foyer ?? lus.foyers.first?.foyerId, nb: nb, premiere: premiere)
+                        Button("Demander un plan") {
+                            if let s = saisie {
+                                Task {
+                                    await agir(PlansPaiement.demandee, recharger) {
+                                        _ = try await modele.cles.executer(PlansPaiement.intention("demander", "\(s.foyerId):\(s.nbEcheances):\(s.premiereEcheance)")) { (k: String) async throws -> PlanApurement in
+                                            try await modele.client!.demanderPlan(s, cle: k)
+                                        }
+                                        nb = ""
+                                        premiere = ""
+                                    }
+                                }
+                            }
+                        }.disabled(envoi || saisie == nil)
+                    }
                 }
             }
         }

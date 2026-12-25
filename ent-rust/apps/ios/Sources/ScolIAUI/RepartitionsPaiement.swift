@@ -27,32 +27,30 @@ struct EcranRepartitionsPaiement: View {
                 do { l = RepartitionsPaiement.trier(try await modele.client!.designationsAAccepter()) } catch ErreurApi.interdit { l = [] }
                 return Lecture(valeur: l, horsLigne: false, horodatage: Date())
             }) { liste, recharger in
-                Group {
-                    Section {
-                        if let e = erreur { MessageErreur(texte: e) }
-                        if let m = message { Text(m) }
-                        if liste.isEmpty { Text(RepartitionsPaiement.aucune) }
-                    }
-                    ForEach(liste) { d in
-                        Section(RepartitionsPaiement.titre(d)) {
-                            ForEach(Array(d.mesParts.enumerated()), id: \.offset) { _, p in
-                                Text("Votre part : \(RepartitionsPaiement.pourcentage(p.partBps)) (\(p.libelle))")
-                            }
-                            Text(RepartitionsPaiement.phraseAutresPayeurs(d.autresPayeurs)).font(.footnote)
-                            Button("Accepter") { reponse = Reponse(d: d, accepte: true) }.disabled(envoi)
-                            Button("Refuser", role: .destructive) { reponse = Reponse(d: d, accepte: false) }.disabled(envoi)
+                Section {
+                    if let e = erreur { MessageErreur(texte: e) }
+                    if let m = message { Text(m) }
+                    if liste.isEmpty { Text(RepartitionsPaiement.aucune) }
+                }
+            .confirmationDialog(reponse?.accepte == false ? "Refuser la répartition ?" : "Accepter la répartition ?",
+                                isPresented: Binding(get: { reponse != nil }, set: { if !$0 { reponse = nil } }), titleVisibility: .visible) {
+                if let r = reponse {
+                    Button(r.accepte ? "Accepter" : "Refuser", role: r.accepte ? nil : .destructive) { Task { await repondre(r, recharger) } }
+                }
+            } message: {
+                Text(reponse?.accepte == false ? RepartitionsPaiement.confirmerRefuser : RepartitionsPaiement.confirmerAccepter)
+            }
+                ForEach(liste) { d in
+                    Section(RepartitionsPaiement.titre(d)) {
+                        ForEach(Array(d.mesParts.enumerated()), id: \.offset) { _, p in
+                            Text("Votre part : \(RepartitionsPaiement.pourcentage(p.partBps)) (\(p.libelle))")
                         }
+                        Text(RepartitionsPaiement.phraseAutresPayeurs(d.autresPayeurs)).font(.footnote)
+                        Button("Accepter") { reponse = Reponse(d: d, accepte: true) }.disabled(envoi)
+                        Button("Refuser", role: .destructive) { reponse = Reponse(d: d, accepte: false) }.disabled(envoi)
                     }
-                    Section { Text(RepartitionsPaiement.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
                 }
-                .confirmationDialog(reponse?.accepte == false ? "Refuser la répartition ?" : "Accepter la répartition ?",
-                                    isPresented: Binding(get: { reponse != nil }, set: { if !$0 { reponse = nil } }), titleVisibility: .visible) {
-                    if let r = reponse {
-                        Button(r.accepte ? "Accepter" : "Refuser", role: r.accepte ? nil : .destructive) { Task { await repondre(r, recharger) } }
-                    }
-                } message: {
-                    Text(reponse?.accepte == false ? RepartitionsPaiement.confirmerRefuser : RepartitionsPaiement.confirmerAccepter)
-                }
+                Section { Text(RepartitionsPaiement.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
             }
         }
         .navigationTitle("Répartition de paiement")
