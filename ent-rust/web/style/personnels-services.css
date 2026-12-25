@@ -1,0 +1,18 @@
+/* Services d'enseignement et « Mes services » (socle 6, P3). Classes préfixées `srv-`. */
+.srv-section { margin-block: 1.5rem; }
+.srv-filtres { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; align-items: end; max-width: 52rem; }
+.srv-formulaire { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; max-width: 52rem; }
+.srv-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-block: 0.75rem; }
+.srv-tuiles, .srv-liste, .srv-lignes, .srv-alertes, .srv-intervenants { list-style: none; padding: 0; margin: 0; }
+.srv-tuiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.srv-tuile { border: 1px solid var(--ui-bordure, #d0d5dd); border-radius: 0.5rem; padding: 0.75rem 1rem; }
+.srv-liste { display: grid; gap: 0.75rem; }
+.srv-carte { border: 1px solid var(--ui-bordure, #d0d5dd); border-radius: 0.5rem; padding: 0.75rem 1rem; }
+.srv-carte__tete { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.srv-alertes { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-block: 0.5rem; }
+.srv-intervenants { display: grid; gap: 0.25rem; margin-block: 0.5rem; }
+.srv-intervention { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
+.srv-intervention--annulee { text-decoration: line-through; opacity: 0.7; }
+.srv-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.5rem 0; border-bottom: 1px solid var(--ui-bordure, #d0d5dd); }
+.srv-sous-titre { margin-block: 1rem 0.5rem; font-size: 1rem; }
+@media (max-width: 640px) { .srv-tuiles { grid-template-columns: 1fr; } }

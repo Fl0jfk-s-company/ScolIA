@@ -1,0 +1,11 @@
+{
+  "corps": {
+    "cree_le": "2026-12-21T16:00:00Z",
+    "etat": "ouverte",
+    "id": "00000000-0000-0000-0000-000000000037",
+    "message": "Panne de connexion",
+    "reponse": null
+  },
+  "route": "POST /cahier/c5/travaux/{id}/delai",
+  "statut": 200
+}

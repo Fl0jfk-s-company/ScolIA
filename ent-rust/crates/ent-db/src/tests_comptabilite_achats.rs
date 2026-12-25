@@ -41,6 +41,27 @@ pub(crate) async fn vider_achats(ent: &PgEnt) {
     let mut c = ent.pool_verif().acquire().await.unwrap();
     sqlx::query("SET session_replication_role = replica").execute(&mut *c).await.unwrap();
     for t in [
+        "ent_cg_lecture_validee",
+        "ent_cg_lecture_controle",
+        "ent_cg_lecture_champ",
+        "ent_cg_piece_texte",
+        "ent_cg_piece_entrante",
+        "ent_cg_ancre_fournisseur",
+        "ent_cg_regie_depense",
+        "ent_cg_regie_mouvement",
+        "ent_cg_regie",
+        "ent_cg_demande_relance",
+        "ent_cg_demande_occurrence",
+        "ent_cg_demande_recurrente_ligne",
+        "ent_cg_demande_recurrente",
+        "ent_cg_achat_relance_parametre",
+        "ent_cg_note_frais_reglement",
+        "ent_cg_note_frais_decision",
+        "ent_cg_note_frais_ligne",
+        "ent_cg_note_frais",
+        "ent_cg_note_frais_bareme",
+        "ent_cg_note_frais_parametre",
+        "ent_cg_agent_tiers",
         "ent_cg_paiement",
         "ent_cg_lot_paiement_ligne",
         "ent_cg_lot_paiement",
@@ -925,7 +946,7 @@ async fn cg3_devis_et_disponible_sous_concurrence() {
 
 // ───────────────────────── CG4 : commandes, engagements, contrats, réceptions ─────────────────────────
 
-fn d_(a: i32, m: u32, j: u32) -> NaiveDate {
+pub(crate) fn d_(a: i32, m: u32, j: u32) -> NaiveDate {
     d(a, m, j)
 }
 
@@ -1200,7 +1221,7 @@ pub(crate) async fn cadre_factures(ent: &PgEnt, cast: &crate::seed::LaboCast) ->
     (c, prof)
 }
 
-fn corps_facture(fournisseur: Uuid, reference: &str, lignes: Vec<LigneFactureBody>) -> DeposerFactureBody {
+pub(crate) fn corps_facture(fournisseur: Uuid, reference: &str, lignes: Vec<LigneFactureBody>) -> DeposerFactureBody {
     DeposerFactureBody {
         fournisseur_id: fournisseur,
         nature: None,
@@ -1216,7 +1237,7 @@ fn corps_facture(fournisseur: Uuid, reference: &str, lignes: Vec<LigneFactureBod
     }
 }
 
-fn lf(designation: &str, quantite: i32, pu: i64, compte: Option<&str>, commande_ligne: Option<Uuid>) -> LigneFactureBody {
+pub(crate) fn lf(designation: &str, quantite: i32, pu: i64, compte: Option<&str>, commande_ligne: Option<Uuid>) -> LigneFactureBody {
     LigneFactureBody { designation: designation.into(), quantite, prix_unitaire_ht_centimes: pu, tva_bp: None, compte_numero: compte.map(Into::into), commande_ligne_id: commande_ligne }
 }
 
@@ -1418,6 +1439,8 @@ async fn cg6_iban_litige_avoir_et_fusion() {
     let cmd = commande_recue(&ent, &c, prof, g.id, "Classeurs", vec![ligne("Classeurs", 1, 5_000, "616000")]).await;
     interdit(ent.cg_fusionner_fournisseurs_a(c.etab, c.compta, COMPTA, g.id, &FusionnerFournisseursBody { cible_id: f.id, motif: "Même société".into() }, t(12, 22)).await);
     invalide(ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, g.id, &FusionnerFournisseursBody { cible_id: g.id, motif: "x".into() }, t(12, 22)).await);
+    // La fiche dont une facture est approuvée ne change pas de bénéficiaire (audit du 2026-12-22).
+    en_conflit(ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, f.id, &FusionnerFournisseursBody { cible_id: g.id, motif: "Même société".into() }, t(12, 22)).await);
     let fu = ent.cg_fusionner_fournisseurs_a(c.etab, c.sec, SEC, g.id, &FusionnerFournisseursBody { cible_id: f.id, motif: "Même société, deux fiches".into() }, t(12, 22)).await.unwrap();
     assert_eq!((fu.commandes, fu.demandes), (1, 1));
     assert_eq!(ent.cg_commande_a(c.etab, c.sec, SEC, cmd.commande.id).await.unwrap().commande.fournisseur_id, f.id);

@@ -69,3 +69,10 @@ qu'elles ne sont pas classées (c'est voulu, E12). Une ligne par table à ajoute
 - **Nouveau domaine `conformite`** : `cons_regle`, `cons_regle_journal`, `rgp_gouvernance` (migration 2541).
 - **RG-D03** : le test sur base échoue si `CI` **ou** `ENT_EXIGER_BASE` est posé et que `ENT_DATABASE_URL` manque (`url_guard::url_labo_ou_echec`). En local sans variable, le test est ignoré avec un message sur stderr.
 - **G2 (migrations 2542–2543)** : 8 tables d'établissement (domaine `conformite`) et 3 tables de **plateforme** (`rgp_soustraitant`, `rgp_soustraitant_annonce`, `rgp_soustraitant_donnee`, portée `Technique`, sans `etablissement_id`) ; fournisseur d'extrait « conformite ».
+
+## Socle 27 (RGPD, conservation) — palier G6a (2026-12-05)
+- **Nouvelles tables (domaine `conformite`, migration 2548)** : `cons_gel`, `cons_gel_journal` (ajout seul), `cons_echeance`, `cons_intermediaire`, `cons_execution`. Elles ne portent que des types et identifiants d'objets racines, jamais de contenu (E14). Catégorie de conservation : `rgpd.gouvernance` (repli du domaine).
+- **G6b (migration 2549)** : `cons_sortie` (identifiant de l'élève et dates des étapes de sortie ; aucune donnée d'identité).
+- **G6c (migration 2555)** : `cons_effacement` (registre des effacements accordés : identifiants et états, jamais le contenu effacé ; preuve immuable).
+- **G7 (migration 2550)** : `cons_lot`, `cons_lot_objet`, `cons_lot_validation`, `cons_visa`, `cons_lot_journal` (ajout seul) : lots d'élimination ; identifiants d'objets seulement.
+- **G10 (migration 2553)** : `cons_requisition`, `cons_requisition_remise` (ajout seul), `cons_fin_contrat`, `cons_fin_contrat_approbation` ; identifiants, références et dates ; pièces par identifiant de document.

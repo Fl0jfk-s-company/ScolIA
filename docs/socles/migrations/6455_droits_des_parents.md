@@ -1,0 +1,1 @@
+**6455** `droits_des_parents` (socle 4, D-342) : table `ent_eleve_lien_droit` (écarts par lien et par rubrique, RLS), fonction `ent_lien_rubrique_ouverte`, vue `ent_eleve_lien_rubrique`. Additive et rejouable après 6437. Aucun écart à la création : rien ne change tant que la direction n'a rien réglé et qu'aucune lecture n'est branchée sur la vue.

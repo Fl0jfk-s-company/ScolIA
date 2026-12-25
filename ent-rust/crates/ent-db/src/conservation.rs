@@ -348,7 +348,7 @@ pub fn categorie_de_table(t: &ClasseTable) -> &'static str {
         "sorties_voyages" if n == "ent_sortie_argent_export" => "sor.export_argent",
         "sorties_voyages" => "sor.sortie",
         "stages" => "sta.stage",
-        "vie_pratique" => "vie.pratique",
+        "vie_pratique" | "periscolaire" | "transports" => "vie.pratique",
         "emploi_du_temps_structure" => "edt.planning",
         "personnels" | "paie_rh" => "rh.dossier",
         "personnels_absences" => "rh.absence",

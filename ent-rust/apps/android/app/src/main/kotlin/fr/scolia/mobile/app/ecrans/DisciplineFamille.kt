@@ -48,6 +48,8 @@ fun EcranDisciplineFamille(modele: AppModele) {
                 }
             }
 
+            SectionFaitsFamille(modele, enfant)
+
             Titre("Procédures disciplinaires")
             Chargeur("procedures-${enfant.id}", modele::sessionPerdue, {
                 Lecture(client.proceduresFamille(enfant.id), false, System.currentTimeMillis())

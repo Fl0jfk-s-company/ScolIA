@@ -17,9 +17,9 @@ class ExamensTest {
       {"candidat_id":"k3","eleve_id":"e2","epreuve_id":"p3","libelle":"Histoire","debut":"2026-06-18T12:00:00Z","duree_minutes":45,"salle":"A1","numero_table":1,"modifiee":false,"mesures":[]}]"""
 
     @Test
-    fun module_pour_la_famille_seulement() {
+    fun module_pour_la_famille_et_l_eleve() {
         assertTrue(Capacites.espacePour(me("parent"), emptyList()).contient(MODULE_EXAMENS))
-        assertFalse(Capacites.espacePour(me("eleve", "el1"), emptyList()).contient(MODULE_EXAMENS))
+        assertTrue(Capacites.espacePour(me("eleve", "el1"), emptyList()).contient(MODULE_EXAMENS))
         assertFalse(Capacites.espacePour(me("prof"), listOf(Droit("cahier.ecrire", "mes_classes"))).contient(MODULE_EXAMENS))
         assertEquals(Module.PROFIL, Capacites.espacePour(me("parent"), emptyList()).modules.last())
     }
@@ -89,6 +89,39 @@ class ExamensTest {
             listOf("Aucune opposition déposée"),
             Examens.decisionsInvitation(i[1].copy(majeur = true, presence = "attendue")).drop(1),
         )
+    }
+
+    @Test
+    fun passages_oraux_tries_et_libelles() = runTest {
+        val s = FauxServeur(mapOf("GET /examens/oral/mes-passages" to ReponseHttp(200, """[
+          {"epreuve_id":"p1","candidat_id":"k1","jury":"Jury 2","debut":"2026-06-22T08:30:00Z","fin":"2026-06-22T08:50:00Z","salle_epreuve_id":null,"etat":"planifie"},
+          {"epreuve_id":"p1","candidat_id":"k1","jury":"Jury 1","debut":"2026-06-21T08:00:00Z","fin":"2026-06-21T08:20:00Z","salle_epreuve_id":"s1","etat":"passe"}]""")))
+        val l = Examens.ordonnerPassagesOraux(client(s).mesPassagesOraux())
+        assertEquals(listOf("Jury 1", "Jury 2"), l.map { it.jury })
+        assertEquals("21/06/2026 à 10:00 – 10:20 · Jury 1", Examens.detailPassageOral(l[0]))
+        assertEquals("Passé", Examens.libelleEtatPassageOral("passe"))
+        assertEquals("Planifié", Examens.libelleEtatPassageOral("planifie"))
+        assertEquals("Absent", Examens.libelleEtatPassageOral("absent"))
+    }
+
+    @Test
+    fun resultats_publies_filtres_par_enfant() = runTest {
+        val s = FauxServeur(mapOf("GET /examens/mes-resultats" to ReponseHttp(200, """[
+          {"eleve_id":"e1","examen_code":"DNB","session_libelle":"2025","decision":"ajourne","mention":null,"moyenne":null,"date_resultat":"2025-07-05"},
+          {"eleve_id":"e1","examen_code":"BAC","session_libelle":"2026","decision":"admis","mention":"tres_bien","moyenne":15.5,"date_resultat":"2026-07-04"},
+          {"eleve_id":"e2","examen_code":"DNB","session_libelle":"2026","decision":"second_groupe","date_resultat":"2026-07-04"}]""")))
+        val l = client(s).mesResultatsExamens()
+        val e1 = Examens.resultatsDe("e1", l)
+        assertEquals(listOf("BAC", "DNB"), e1.map { it.examenCode }, "le plus récent d'abord")
+        assertEquals("BAC · 2026", Examens.titreResultat(e1[0]))
+        assertEquals("Résultat du 04/07/2026 · Mention très bien · moyenne 15,50", Examens.detailResultat(e1[0]))
+        assertEquals("Résultat du 05/07/2025", Examens.detailResultat(e1[1]), "ni mention ni moyenne : rien d'inventé")
+        assertEquals("Admis", Examens.libelleDecision("admis"))
+        assertEquals("Ajourné", Examens.libelleDecision("ajourne"))
+        assertEquals("Second groupe", Examens.libelleDecision("second_groupe"))
+        assertEquals("Admis après le second groupe", Examens.libelleDecision("admis_apres_second_groupe"))
+        assertEquals(listOf("DNB"), Examens.resultatsDe("e2", l).map { it.examenCode })
+        assertTrue(Examens.resultatsDe("e3", l).isEmpty())
     }
 
     @Test

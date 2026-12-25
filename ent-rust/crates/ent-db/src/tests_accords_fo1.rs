@@ -20,7 +20,7 @@ use uuid::Uuid;
 const DIR: &str = "direction";
 
 /// Repart d'un état propre : les accords sont en ajout seul, la purge volontaire est le seul moyen de les vider.
-async fn vider_accords(ent: &PgEnt, etab: Uuid) {
+pub(crate) async fn vider_accords(ent: &PgEnt, etab: Uuid) {
     // Les formulaires, réponses, désaccords et preuves des lots FO2 et FO3 référencent les objets : ils partent d'abord.
     crate::tests_formulaires_fo2::vider_fo23(ent, etab).await;
     let mut tx = ent.pool_verif().begin().await.unwrap();
@@ -32,6 +32,7 @@ async fn vider_accords(ent: &PgEnt, etab: Uuid) {
         "ent_acc_version",
         "ent_acc_usage",
         "ent_acc_journal",
+        "ent_acc_campagne",
         "ent_acc_objet",
     ] {
         sqlx::query(&format!("DELETE FROM {t} WHERE etablissement_id = $1")).bind(etab).execute(&mut *tx).await.unwrap();
@@ -43,7 +44,7 @@ fn usage(code: &str) -> NouvelUsage {
     NouvelUsage { code: code.into(), libelle: format!("Usage {code}"), mission: false }
 }
 
-fn objet_propre(code: &str, nature: &str, regle: &str, droit: Option<&str>, usages: &[&str]) -> NouvelObjet {
+pub(crate) fn objet_propre(code: &str, nature: &str, regle: &str, droit: Option<&str>, usages: &[&str]) -> NouvelObjet {
     NouvelObjet {
         code: code.into(),
         libelle: format!("Objet {code}"),
@@ -63,22 +64,22 @@ fn objet_propre(code: &str, nature: &str, regle: &str, droit: Option<&str>, usag
 }
 
 /// Crée un objet propre et publie sa version 1.
-async fn objet_publie(ent: &PgEnt, etab: Uuid, dir: Uuid, n: NouvelObjet) -> ObjetAccord {
+pub(crate) async fn objet_publie(ent: &PgEnt, etab: Uuid, dir: Uuid, n: NouvelObjet) -> ObjetAccord {
     let code = n.code.clone();
     ent.accords_creer_objet(etab, dir, DIR, n).await.unwrap();
     ent.accords_publier_version(etab, dir, DIR, &code, None).await.unwrap();
     ent.accords_objets(etab, dir, DIR).await.unwrap().into_iter().find(|o| o.code == code).unwrap()
 }
 
-fn choix(codes: &[&str], accorde: bool) -> Vec<ChoixUsage> {
+pub(crate) fn choix(codes: &[&str], accorde: bool) -> Vec<ChoixUsage> {
     codes.iter().map(|c| ChoixUsage { code: (*c).into(), accorde }).collect()
 }
 
-fn saisie(objet: &str, eleve: Uuid, codes: &[&str], accorde: bool) -> DecisionSaisie {
+pub(crate) fn saisie(objet: &str, eleve: Uuid, codes: &[&str], accorde: bool) -> DecisionSaisie {
     DecisionSaisie { objet_code: objet.into(), eleve_id: Some(eleve), usages: choix(codes, accorde) }
 }
 
-async fn verdict(ent: &PgEnt, etab: Uuid, objet: &str, usage: &str, eleve: Uuid) -> Verdict {
+pub(crate) async fn verdict(ent: &PgEnt, etab: Uuid, objet: &str, usage: &str, eleve: Uuid) -> Verdict {
     let v = ent
         .accords_verifier(
             etab,
@@ -522,7 +523,7 @@ async fn ck36_expiration_protege_et_verifier_sans_defaut() {
     let jour = domain_eleve::horloge::jour_paris();
     let fin_annee = {
         use chrono::Datelike;
-        let y = if jour.month() >= 9 { jour.year() + 1 } else { jour.year() };
+        let y = if jour.month() >= 8 { jour.year() + 1 } else { jour.year() };
         (chrono::NaiveDate::from_ymd_opt(y, 8, 31).unwrap(), chrono::NaiveDate::from_ymd_opt(y, 9, 1).unwrap())
     };
     assert_eq!(ent.accords_verifier(etab, &req(Some(fin_annee.0))).await[0].verdict, Verdict::Autorise);

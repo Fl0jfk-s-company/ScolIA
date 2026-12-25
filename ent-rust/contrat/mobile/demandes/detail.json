@@ -1,0 +1,15 @@
+{
+  "corps": {
+    "clos_le": null,
+    "depose_le": "2027-03-08T09:30:00Z",
+    "id": "00000000-0000-0000-0000-000000000001",
+    "issue": null,
+    "nature_code": "secretariat.attestation",
+    "numero": "DEM-2027-0042",
+    "objet": "Attestation de scolarité",
+    "statut": "prise",
+    "version": 2
+  },
+  "route": "GET /demandes/{id}",
+  "statut": 200
+}

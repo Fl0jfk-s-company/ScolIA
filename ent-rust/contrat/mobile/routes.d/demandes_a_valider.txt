@@ -1,0 +1,7 @@
+# Demandes à valider (socle N1) sur mobile : la direction décide des HSE (accorder, accorder en partie, refuser) et valide ou refuse
+# les tirages de copies. Dépôt HSE, séances, attestation, impression et remise des copies restent sur le web.
+GET /demandes/hse/a-decider
+GET /demandes/hse/enveloppe
+POST /demandes/hse/{id}/decider
+GET /demandes/copies/a-valider
+POST /demandes/copies/{id}/valider

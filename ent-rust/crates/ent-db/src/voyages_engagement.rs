@@ -11,6 +11,8 @@
 //!   jamais de texte libre, jamais un autre élève ; l'ouverture est tracée ;
 //! * **instantané** de ce qui a été montré (empreinte) conservé avec la décision ; **calendrier ICS** de la sortie ;
 //! * un titulaire ne voit que ses propres invitations : « introuvable » pour tout le reste.
+//! * un parent visé par une interdiction en cours, quel qu'en soit l'objet (D-342), n'est pas invité et ne lit plus rien,
+//!   même invité avant : la sortie dit où sera l'enfant et à quelle heure.
 
 use chrono::{DateTime, NaiveDate, Utc};
 use ent_auth::Action;
@@ -129,15 +131,20 @@ fn vue_famille(r: LigneFamille) -> EngagementFamille {
     }
 }
 
-/// Invitations actives d'une personne (titulaire) pour des participants qui partent encore.
+/// Invitations actives d'une personne (titulaire) pour des participants qui partent encore, si la rubrique « activités » lui est
+/// ouverte (6455). Rouverte sous interdiction, elle se lit sans se signer : l'état de la campagne n'est pas rendu.
 fn requete_famille(filtre: &str) -> String {
     format!(
         "SELECT s.id, sp.id, s.titre, s.debut, s.fin, s.point_rendez_vous, e.prenom, i.decision,
-                (SELECT c.statut FROM ent_sortie_campagne c WHERE c.etablissement_id = s.etablissement_id AND c.sortie_id = s.id)
+                CASE WHEN l.agit OR COALESCE(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)
+                     THEN (SELECT c.statut FROM ent_sortie_campagne c WHERE c.etablissement_id = s.etablissement_id AND c.sortie_id = s.id) END
            FROM ent_sortie_invitation i
            JOIN ent_sortie s ON s.etablissement_id = i.etablissement_id AND s.id = i.sortie_id
            JOIN ent_sortie_participant sp ON sp.etablissement_id = i.etablissement_id AND sp.id = i.participant_id
            JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
+          CROSS JOIN LATERAL (SELECT bool_or(NOT k.restreint) AS agit FROM ent_eleve_lien_activites k
+                               WHERE k.etablissement_id = i.etablissement_id AND k.eleve_id = sp.eleve_id
+                                 AND k.personne_id = i.personne_id AND k.autorite_parentale) l
           WHERE i.etablissement_id = $1 AND i.personne_id = $2 AND i.revoque_le IS NULL
             AND sp.etat NOT IN {ETATS_ABSENTS}
             AND s.etat IN ('ouverte', 'prete') AND s.debut > now()
@@ -146,9 +153,7 @@ fn requete_famille(filtre: &str) -> String {
                      THEN EXISTS (SELECT 1 FROM ent_personne pe
                                    WHERE pe.etablissement_id = i.etablissement_id AND pe.id = i.personne_id
                                      AND pe.eleve_id = sp.eleve_id AND pe.fusionnee_dans IS NULL)
-                     ELSE EXISTS (SELECT 1 FROM ent_eleve_lien_sollicitable k
-                                   WHERE k.etablissement_id = i.etablissement_id AND k.eleve_id = sp.eleve_id
-                                     AND k.personne_id = i.personne_id AND k.autorite_parentale)
+                     ELSE l.agit IS NOT NULL
                 END
             {filtre}
           ORDER BY s.debut, e.prenom"
@@ -435,10 +440,10 @@ async fn cibles_a_inviter(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> 
         "SELECT DISTINCT sp.id, k.personne_id, k.user_id, sp.eleve_id
            FROM ent_sortie_participant sp
            JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
-           JOIN ent_eleve_lien_sollicitable k ON k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id
+           JOIN ent_eleve_lien_activites_sollicitable k ON k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id
           WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.etat NOT IN {ETATS_ABSENTS}
             AND NOT COALESCE(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)
-            AND k.autorite_parentale AND k.user_id IS NOT NULL
+            AND k.autorite_parentale AND NOT k.restreint AND k.user_id IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM ent_sortie_invitation x
                              WHERE x.etablissement_id = sp.etablissement_id AND x.participant_id = sp.id
                                AND x.personne_id = k.personne_id AND x.revoque_le IS NULL)
@@ -518,10 +523,10 @@ async fn apercu_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<
         "SELECT (SELECT COUNT(DISTINCT (sp.id, k.personne_id))
                    FROM ent_sortie_participant sp
                    JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
-                   JOIN ent_eleve_lien_sollicitable k ON k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id
+                   JOIN ent_eleve_lien_activites_sollicitable k ON k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id
                   WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.etat NOT IN {ETATS_ABSENTS}
                     AND NOT COALESCE(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)
-                    AND k.autorite_parentale AND k.user_id IS NULL)
+                    AND k.autorite_parentale AND NOT k.restreint AND k.user_id IS NULL)
               + (SELECT COUNT(*)
                    FROM ent_sortie_participant sp
                    JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
@@ -540,8 +545,9 @@ async fn apercu_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<
            JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
           WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.etat NOT IN {ETATS_ABSENTS}
             AND NOT COALESCE(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)
-            AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_sollicitable k
-                             WHERE k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id AND k.autorite_parentale)"
+            AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_activites_sollicitable k
+                             WHERE k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id
+                               AND k.autorite_parentale AND NOT k.restreint)"
     ))
     .bind(etab)
     .bind(sortie)

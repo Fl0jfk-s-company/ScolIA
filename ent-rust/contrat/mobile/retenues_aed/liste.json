@@ -1,0 +1,45 @@
+{
+  "corps": {
+    "lignes": [
+      {
+        "affectation_id": "00000000-0000-0000-0000-00000000000a",
+        "classe": "4A",
+        "duree_minutes": 60,
+        "eleve_id": "00000000-0000-0000-0000-00000000000c",
+        "eleve_nom": "Martin Léa",
+        "presence": null,
+        "punition_id": "00000000-0000-0000-0000-00000000000b",
+        "travail": "Recopier la leçon 3",
+        "travail_rendu": null
+      },
+      {
+        "affectation_id": "00000000-0000-0000-0000-000000000014",
+        "classe": null,
+        "duree_minutes": null,
+        "eleve_id": "00000000-0000-0000-0000-000000000016",
+        "eleve_nom": "Durand Tom",
+        "presence": "present",
+        "punition_id": "00000000-0000-0000-0000-000000000015",
+        "travail": null,
+        "travail_rendu": true
+      }
+    ],
+    "seance": {
+      "affectes": 2,
+      "capacite": 12,
+      "debut": "2027-03-08T16:30:00Z",
+      "etat": "planifiee",
+      "fin": "2027-03-08T17:30:00Z",
+      "gabarit_id": "00000000-0000-0000-0000-000000000002",
+      "heure_debut": "17:30:00",
+      "heure_fin": "18:30:00",
+      "id": "00000000-0000-0000-0000-000000000001",
+      "jour": "2027-03-08",
+      "lieu": "Salle 12",
+      "salle_id": null,
+      "surveillant_user_id": "00000000-0000-0000-0000-000000000003"
+    }
+  },
+  "route": "GET /discipline/retenues/seances/{id}",
+  "statut": 200
+}

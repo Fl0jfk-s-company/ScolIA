@@ -58,7 +58,7 @@ pub fn PageReleveExplique() -> impl IntoView {
 
 #[component]
 fn Contenu(eleve: Uuid) -> impl IntoView {
-    let periodes = LocalResource::new(|| async { session::client().periodes_notes().await });
+    let periodes = LocalResource::new(|| async { session::client().periodes_notes_annee().await });
     let choix = RwSignal::new(String::new());
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));

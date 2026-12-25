@@ -9,6 +9,9 @@
 
 mod actions;
 pub mod modele;
+mod responsables_interdits;
+
+pub use responsables_interdits::PageResponsablesInterdits;
 
 use ent_web_api::{ApiError, EntreeChronologieDto, FicheEleveDto, ResponsableDto};
 use ent_web_ui::{
@@ -20,13 +23,14 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
-use crate::noyau::coquille::use_droits;
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 use actions::{
-    DialogueContact, DialoguePayeurs, DialogueResponsable, DialogueRetablir, DialogueSuspension,
+    DialogueContact, DialoguePayeurs, DialogueResponsable, DialogueRetablir, DialogueRubriques,
+    DialogueSuspension,
 };
 use modele::{
     coordonnees, droits_du_lien, etat_lien, filtrer_chronologie, libelle_annee, libelle_domaine,
@@ -126,10 +130,12 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
     let ouvrir_contact = RwSignal::new(false);
     let a_suspendre = RwSignal::new(None::<(Uuid, String)>);
     let a_retablir = RwSignal::new(None::<(Uuid, String)>);
+    let a_regler = RwSignal::new(None::<(Uuid, String)>);
     let responsables = StoredValue::new(fiche.responsables.clone());
     let sections = sections_accessibles(&fiche, famille);
     let alertes = fiche.alertes.clone();
     let interdictions = fiche.interdictions.clone();
+    let moteur = use_droits_moteur();
     let protections = fiche.protections.clone();
     let contacts = fiche.contacts.clone();
     let liste_responsables = fiche.responsables.clone();
@@ -192,6 +198,10 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
                         </li>
                     }
                 }).collect_view()}</ul>
+                <p>"Un responsable visé par une interdiction ne lit rien dans son espace, sauf ce que la direction lui rouvre dans le tableau des responsables."</p>
+                <Show when=move || moteur.with(|d| d.a("remise.interdire"))>
+                    <a href=navigation::RESPONSABLES_INTERDITS>"Règle générale pour tous les parents visés"</a>
+                </Show>
             </Alerte>
         })}
 
@@ -219,6 +229,8 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
                 suspendre=suspendre
                 a_suspendre=a_suspendre
                 a_retablir=a_retablir
+                a_regler=a_regler
+                regler=Signal::derive(move || moteur.with(|d| d.a("liens.juridique.gerer")))
             />
             {gerer.then(|| view! { <actions::LiensEnAttente eleve_id=eleve_id recharger=recharger/> })}
         </section>
@@ -283,6 +295,7 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
         <DialogueContact ouvert=ouvrir_contact eleve_id=eleve_id proposition=!gerer recharger=recharger/>
         <DialogueSuspension lien=a_suspendre recharger=recharger/>
         <DialogueRetablir lien=a_retablir recharger=recharger/>
+        <DialogueRubriques lien=a_regler recharger=recharger/>
     }
 }
 
@@ -352,6 +365,8 @@ fn TableResponsables(
     suspendre: bool,
     a_suspendre: RwSignal<Option<(Uuid, String)>>,
     a_retablir: RwSignal<Option<(Uuid, String)>>,
+    a_regler: RwSignal<Option<(Uuid, String)>>,
+    regler: Signal<bool>,
 ) -> impl IntoView {
     if responsables.is_empty() {
         return view! { <p class="texte-attenue">"Aucun responsable enregistré."</p> }.into_any();
@@ -396,7 +411,7 @@ fn TableResponsables(
                                 droits.join(", ")
                             };
                             let foyer = r.foyer_id.and_then(|id| foyers.get(&id).cloned()).or_else(|| r.foyer_libelle.clone()).map(|f| format!("Foyer : {f}"));
-                            let payeur = r.est_payeur.then(|| format!("payeur {} %", r.part_paiement.unwrap_or(0)));
+                            let payeur = modele::mention_payeur(&r);
                             let coords = coordonnees(&r.personne);
                             let mut coords = if let Some(m) = message_masque(&r.masque, "F1") {
                                 m
@@ -411,6 +426,7 @@ fn TableResponsables(
                             let compte = if r.personne.a_compte { "avec compte" } else { "sans compte" };
                             let (lien_id, pour) = (r.lien_id, nom.clone());
                             let suspendu = r.suspendu_le.is_some();
+                            let reglable = nom.clone();
                             view! {
                                 <tr>
                                     <th scope="row">
@@ -419,7 +435,19 @@ fn TableResponsables(
                                     </th>
                                     <td data-label="Lien">{lien}<br/><span class="texte-attenue">{garde}</span>{foyer.map(|f| view! { <br/><span class="texte-attenue">{f}</span> })}</td>
                                     <td data-label="État"><Badge libelle=etat.libelle() ton=ton/></td>
-                                    <td data-label="Droits">{droits}{payeur.map(|p| view! { <br/><span class="texte-attenue">{p}</span> })}</td>
+                                    <td data-label="Droits">{droits}{payeur.map(|p| view! { <br/><span class="texte-attenue">{p}</span> })}
+                                        <Show when=move || regler.get()>
+                                            <br/>
+                                            <Bouton variante=Variante::Secondaire taille=Taille::Compacte
+                                                libelle_accessible=format!("Choisir ce que {reglable} voit")
+                                                on_click={
+                                                    let qui = reglable.clone();
+                                                    Callback::new(move |_| a_regler.set(Some((lien_id, qui.clone()))))
+                                                }>
+                                                "Choisir ses accès"
+                                            </Bouton>
+                                        </Show>
+                                    </td>
                                     <td data-label="Coordonnées">{coords}</td>
                                     {suspendre.then(|| view! {
                                         <td>

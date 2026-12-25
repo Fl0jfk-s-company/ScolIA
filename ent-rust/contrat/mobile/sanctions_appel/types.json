@@ -1,0 +1,14 @@
+{
+  "corps": [
+    {
+      "actif": true,
+      "duree_defaut_minutes": 60,
+      "id": "00000000-0000-0000-0000-000000000001",
+      "libelle": "Retenue",
+      "nature": "retenue",
+      "ordre": 1
+    }
+  ],
+  "route": "GET /discipline/punitions/types",
+  "statut": 200
+}
