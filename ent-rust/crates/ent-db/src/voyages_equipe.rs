@@ -24,6 +24,12 @@ pub const CATEGORIES_PIECE: [&str; 4] = ["programme", "liste", "document", "chau
 /// Fichiers actifs au plus par dossier.
 pub const PIECES_JOINTES_MAX: i64 = 30;
 
+#[derive(Debug, Serialize)]
+pub struct CarteAssistance {
+    pub nom: Option<String>,
+    pub peut_deposer: bool,
+}
+
 #[derive(Debug, Clone, FromRow, Serialize)]
 pub struct PieceJointeVue {
     pub id: Uuid,
@@ -49,6 +55,32 @@ async fn pieces_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<
     .fetch_all(conn)
     .await
     .map_err(db)
+}
+
+const TAILLE_DOSSIER_MAX: usize = 200 * 1024 * 1024;
+
+fn trop_gros() -> EntDbError {
+    refus(RefusMetier::Conflit, "Le dossier dépasse 200 Mo : téléchargez les fichiers un par un.")
+}
+
+/// Range un fichier dans l'archive sous un nom sûr et unique.
+fn ajouter_entree(
+    entrees: &mut Vec<(String, Vec<u8>)>,
+    dossier: &str,
+    nom: &str,
+    octets: Vec<u8>,
+    total: usize,
+) -> Result<(), EntDbError> {
+    if total > TAILLE_DOSSIER_MAX {
+        return Err(trop_gros());
+    }
+    let propre: String = nom.chars().map(|c| if c.is_control() || "/\\:".contains(c) { '_' } else { c }).collect();
+    let mut chemin = format!("{dossier}/{propre}");
+    if entrees.iter().any(|(n, _)| *n == chemin) {
+        chemin = format!("{dossier}/{}-{propre}", entrees.len() + 1);
+    }
+    entrees.push((chemin, octets));
+    Ok(())
 }
 
 fn garde_lecture(acces: &Acces) -> Result<(), EntDbError> {
@@ -187,6 +219,110 @@ impl PgEnt {
         t.commit().await.map_err(db)?;
         let (cle, nom, sha) = r.ok_or_else(introuvable)?;
         Ok((nom, self.lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha)).await?))
+    }
+
+    /// Dossier complet en une archive : documents émis que la personne a le droit de voir et fichiers joints.
+    /// Aucun droit nouveau (chaque fichier se télécharge déjà seul) ; l'export est **journalisé**.
+    pub async fn voyage_dossier_zip(&self, a: &Acteur<'_>, id: Uuid) -> Result<(String, Vec<u8>), EntDbError> {
+        let documents = self.voyage_documents(a, id).await?;
+        let jointes = self.voyage_pieces_jointes(a, id).await?.pieces;
+        if documents.is_empty() && jointes.is_empty() {
+            return Err(refus(RefusMetier::Conflit, "Ce dossier ne contient encore aucun fichier."));
+        }
+        let mut entrees: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut total = 0usize;
+        for d in documents {
+            let (nom, octets) = self.voyage_document_lire(a, id, d.id).await?;
+            total += octets.len();
+            ajouter_entree(&mut entrees, "documents", &nom, octets, total)?;
+        }
+        for f in jointes {
+            let (nom, octets) = self.voyage_piece_jointe_lire(a, id, f.id).await?;
+            total += octets.len();
+            ajouter_entree(&mut entrees, &format!("fichiers-{}", f.categorie), &nom, octets, total)?;
+        }
+        let nombre = entrees.len();
+        let archive = ent_object::zip::ecrire(&entrees).ok_or_else(trop_gros)?;
+        let mut t = tx(self, a).await?;
+        journaliser(&mut t, a, id, Fait { apres: Some(format!("{nombre} fichier(s)")), ..Fait::simple("dossier_exporte") })
+            .await?;
+        t.commit().await.map_err(db)?;
+        Ok((format!("dossier-sortie-{}.zip", &id.to_string()[..8]), archive))
+    }
+
+    /// Carte d'assistance de l'établissement, si elle a été déposée (`None` sinon).
+    pub async fn voyage_carte_assistance(&self, a: &Acteur<'_>, id: Uuid) -> Result<CarteAssistance, EntDbError> {
+        let mut t = tx(self, a).await?;
+        let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
+        garde_lecture(&acces)?;
+        let nom: Option<String> =
+            sqlx::query_scalar("SELECT nom FROM ent_sortie_carte_assistance WHERE etablissement_id = $1")
+                .bind(a.etablissement_id)
+                .fetch_optional(&mut *t)
+                .await
+                .map_err(db)?;
+        t.commit().await.map_err(db)?;
+        Ok(CarteAssistance { nom, peut_deposer: acces.gere(Action::VoyagesValider) })
+    }
+
+    pub async fn voyage_carte_assistance_lire(&self, a: &Acteur<'_>, id: Uuid) -> Result<(String, Vec<u8>), EntDbError> {
+        let mut t = tx(self, a).await?;
+        let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
+        garde_lecture(&acces)?;
+        let r: Option<(String, String, String)> = sqlx::query_as(
+            "SELECT cle_objet, nom, sha256 FROM ent_sortie_carte_assistance WHERE etablissement_id = $1",
+        )
+        .bind(a.etablissement_id)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?;
+        t.commit().await.map_err(db)?;
+        let (cle, nom, sha) = r.ok_or_else(introuvable)?;
+        Ok((nom, self.lire_objet_empreinte(a.etablissement_id, &cle, Some(&sha)).await?))
+    }
+
+    /// Dépose ou remplace la carte (direction). Une seule par établissement.
+    pub async fn voyage_carte_assistance_deposer(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        nom: &str,
+        mime: Option<&str>,
+        contenu: &[u8],
+    ) -> Result<CarteAssistance, EntDbError> {
+        let mut t = tx(self, a).await?;
+        let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
+        if !acces.gere(Action::VoyagesValider) {
+            return Err(refus(RefusMetier::Interdit, "Seule la direction dépose la carte d'assistance."));
+        }
+        let v = self
+            .politique_fichiers()
+            .valider(UsageFichier::Document, nom, mime, contenu)
+            .map_err(|_| refus(RefusMetier::Invalide, "Fichier refusé : type non autorisé, contenu illisible ou taille dépassée."))?;
+        let cle = ObjectStore::key_for(a.etablissement_id, "voyages_pieces", Uuid::new_v4(), v.extension);
+        let info = self.objet_put(&cle, contenu).await?;
+        crate::objets::enregistrer_objet(&mut *t, a.etablissement_id, &info, Some(v.mime)).await?;
+        let nom_retenu = ligne_propre(&v.nom, 200);
+        sqlx::query(
+            "INSERT INTO ent_sortie_carte_assistance
+                 (etablissement_id, cle_objet, nom, mime, sha256, depose_par_user_id)
+             VALUES ($1,$2,$3,$4,$5,$6)
+             ON CONFLICT (etablissement_id) DO UPDATE SET cle_objet = $2, nom = $3, mime = $4, sha256 = $5,
+                 depose_par_user_id = $6, depose_le = now()",
+        )
+        .bind(a.etablissement_id)
+        .bind(&cle)
+        .bind(&nom_retenu)
+        .bind(v.mime)
+        .bind(&info.sha256)
+        .bind(a.user_id)
+        .execute(&mut *t)
+        .await
+        .map_err(db)?;
+        journaliser(&mut t, a, id, Fait { apres: Some(nom_retenu.clone()), ..Fait::simple("carte_assistance_deposee") })
+            .await?;
+        t.commit().await.map_err(db)?;
+        Ok(CarteAssistance { nom: Some(nom_retenu), peut_deposer: true })
     }
 
     /// Export CSV du suivi des signatures (« qui manque quoi ») : mêmes droits et mêmes colonnes que la

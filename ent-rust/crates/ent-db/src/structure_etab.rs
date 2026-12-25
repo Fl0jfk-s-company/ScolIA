@@ -846,6 +846,15 @@ pub fn registre() -> Vec<DefinitionParam> {
             socle_proprietaire: 19,
         },
         DefinitionParam {
+            cle: "salles.horizon_jours",
+            libelle: "Jusqu'à combien de jours à l'avance on réserve une salle sans réglage propre (gestionnaires exemptés)",
+            type_param: TypeParam::Entier,
+            min: Some(1),
+            max: Some(400),
+            defaut: json!(56),
+            socle_proprietaire: 19,
+        },
+        DefinitionParam {
             cle: "salles.heure_debut_journee",
             libelle: "Début de la première ligne du planning des salles quand aucune grille horaire n'est saisie",
             type_param: TypeParam::Heure,

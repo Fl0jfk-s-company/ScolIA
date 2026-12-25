@@ -397,18 +397,20 @@ impl PgEnt {
         .fetch_optional(&mut *conn)
         .await
         .map_err(db)?;
-        Ok(r.map(
-            |(mode, valideur_user_id, delai_min_heures, duree_max_minutes, horizon_jours)| {
-                RegleLieu {
-                    mode,
-                    valideur_user_id,
-                    delai_min_heures,
-                    duree_max_minutes,
-                    horizon_jours,
-                }
-            },
-        )
-        .unwrap_or_default())
+        if let Some((mode, valideur_user_id, delai_min_heures, duree_max_minutes, horizon_jours)) = r {
+            return Ok(RegleLieu {
+                mode,
+                valideur_user_id,
+                delai_min_heures,
+                duree_max_minutes,
+                horizon_jours,
+            });
+        }
+        // Salle sans réglage propre : l'horizon est celui de l'établissement.
+        Ok(RegleLieu {
+            horizon_jours: structure::entier(conn, etab, "salles.horizon_jours").await? as i32,
+            ..RegleLieu::default()
+        })
     }
 
     // ───── Règles d'une salle (AGD-242) ───────────────────────────────────────────────────────
@@ -666,7 +668,18 @@ impl PgEnt {
         .fetch_all(&mut *c)
         .await
         .map_err(db)?;
+        let reference_ab: Option<NaiveDate> = sqlx::query_scalar(
+            "SELECT reference_lundi FROM ent_edt_calendrier_ab WHERE etablissement_id = $1",
+        )
+        .bind(e)
+        .fetch_optional(&mut *c)
+        .await
+        .map_err(db)?;
         drop(c);
+        let semaine_ab = reference_ab.map(|r| match domain_eleve::semaine_ab_au_jour(r, du) {
+            domain_eleve::EdtSemaineAb::B => "B".to_string(),
+            _ => "A".to_string(),
+        });
         let cours = occupation
             .into_iter()
             .map(|o| {
@@ -703,6 +716,7 @@ impl PgEnt {
             liberees,
             indisponibles: decouper_par_jour(&indispos, du, au),
             creneaux,
+            semaine_ab,
         })
     }
 

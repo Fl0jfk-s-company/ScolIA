@@ -473,6 +473,9 @@ pub struct PlanningSalle {
     /// du réglage `salles.heure_debut_journee` (8 h 30 par défaut).
     #[serde(default)]
     pub creneaux: Vec<CreneauGrilleSalle>,
+    /// `A` ou `B` pour la semaine affichée ; absent sans calendrier d'alternance.
+    #[serde(default)]
+    pub semaine_ab: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

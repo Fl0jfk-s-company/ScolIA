@@ -66,6 +66,12 @@ pub struct MessageTransporteurDto {
     pub statut: Option<String>,
 }
 
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct CarteAssistanceDto {
+    pub nom: Option<String>,
+    pub peut_deposer: bool,
+}
+
 impl ApiClient {
     async fn octets_de(&self, chemin: &str) -> Result<Vec<u8>, ApiError> {
         let (statut, octets) =
@@ -147,6 +153,38 @@ impl ApiClient {
             Methode::Post,
             &format!("/voyages/{id}/exigences/{participant}/{code}/derogation"),
             Some(json!({ "motif": motif })),
+        )
+        .await
+    }
+
+    /// Archive ZIP des documents émis et des fichiers joints.
+    pub async fn voyage_dossier_zip(&self, id: Uuid) -> Result<Vec<u8>, ApiError> {
+        self.octets_de(&format!("/voyages/{id}/dossier.zip")).await
+    }
+
+    pub async fn voyage_carte_assistance(&self, id: Uuid) -> Result<CarteAssistanceDto, ApiError> {
+        self.appel(Methode::Get, &format!("/voyages/{id}/carte-assistance"), None)
+            .await
+    }
+
+    pub async fn voyage_carte_assistance_contenu(&self, id: Uuid) -> Result<Vec<u8>, ApiError> {
+        self.octets_de(&format!("/voyages/{id}/carte-assistance/fichier"))
+            .await
+    }
+
+    pub async fn voyage_carte_assistance_deposer(
+        &self,
+        id: Uuid,
+        depot: &FichierDepotBody,
+    ) -> Result<CarteAssistanceDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/voyages/{id}/carte-assistance"),
+            Some(json!({
+                "nom": depot.nom,
+                "mime_type": depot.mime_type,
+                "contenu_base64": depot.contenu_base64,
+            })),
         )
         .await
     }

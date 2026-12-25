@@ -246,6 +246,7 @@ pub use voyages_cuisine::{
     PanierDto, RepasDto, SansPanierDto,
 };
 pub use voyages_equipe::{
+    CarteAssistanceDto,
     CelluleSuiviDto, LigneSuiviSignaturesDto, MessageTransporteurDto, PieceJointeDto,
     PiecesJointesDto, SuiviRelanceDto, SuiviSignaturesDto,
 };
