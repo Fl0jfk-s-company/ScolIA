@@ -25,6 +25,8 @@ pub enum RefusAvis {
     SujetManquant,
     #[error("sujet gelé (décès de l'élève) : aucun avis automatique")]
     SujetGele,
+    #[error("élève sorti de l'établissement : les avis de la vie quotidienne sont arrêtés")]
+    DiffusionCoupee,
     #[error("une brique n'émet que ses natures")]
     BriqueEtrangere,
     #[error("paramètre « {0} » refusé (valeur trop longue)")]
@@ -149,6 +151,9 @@ pub async fn aviser(conn: &mut PgConnection, d: DemandeAvis) -> Result<AvisCree,
     if let (TypeSujet::Eleve, Some(eleve)) = (n.sujet, d.eleve_id) {
         if sujet_gele(conn, d.etablissement_id, "eleve", eleve).await? {
             return Err(RefusAvis::SujetGele);
+        }
+        if crate::conservation_ports_ent::diffusion_coupee(conn, d.etablissement_id, eleve, n.code, None).await? {
+            return Err(RefusAvis::DiffusionCoupee);
         }
     }
     let urgence = match d.urgence_plus {

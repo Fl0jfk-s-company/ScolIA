@@ -1,0 +1,4 @@
+# Réponses canoniques du fournisseur simulé (socle 30, CH4a). Format : tâche<TAB>clé<TAB>texte. clé = empreinte de la demande ou « * »
+# (réponse par défaut de la tâche). Le simulé n'invente jamais : sans ligne correspondante il est indisponible.
+# Aucune tâche du registre actuel n'appelle de modèle ; ces lignes servent aux évaluations et à la démonstration du mode simulé.
+assistant.demo	*	Réponse simulée : aucun modèle réel n'est branché. Voici les éléments déterministes ci-dessus.

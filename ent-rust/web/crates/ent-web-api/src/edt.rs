@@ -15,4 +15,14 @@ impl ApiClient {
         )
         .await
     }
+
+    /// `GET /edt/mes-creneaux/appels-faits` : mes séances dont l'appel est fait.
+    pub async fn mes_appels_faits(&self, jour: NaiveDate) -> Result<Vec<uuid::Uuid>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/edt/mes-creneaux/appels-faits?jour={jour}"),
+            None,
+        )
+        .await
+    }
 }

@@ -308,6 +308,8 @@ impl PgEnt {
         role: &str,
         eleve_id: Uuid,
     ) -> Result<LectureDossierAdmin, EntDbError> {
+        // Élève protégé : absent pour un tiers, même si le routeur est contourné.
+        self.exiger_eleve_visible(etab, actor, role, eleve_id).await?;
         let (vue, mon_lien) = self.vue_groupes_eleve(etab, actor, role, eleve_id).await?;
         // Les codes de droits à demander n'ont de sens que pour le personnel et pour un titulaire :
         // un élève (ou un compte sans lien) ne reçoit aucune explication de masquage.
@@ -655,7 +657,7 @@ impl PgEnt {
         role: &str,
         eleve_id: Uuid,
     ) -> Result<Vec<InterdictionVue>, EntDbError> {
-        let _ = self.dossier_exiger_eleve(etab, eleve_id).await?;
+        let _ = self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
         let lecture = self.lecture_dossier_admin(etab, actor, role, eleve_id).await?;
         if !lecture.vue.r || Role::parse(role) == Some(Role::Parent) {
             return Err(EntDbError::Forbidden);
@@ -687,7 +689,7 @@ impl PgEnt {
         saisie: &InterdictionSaisie,
     ) -> Result<Uuid, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::RemiseInterdire).await?;
-        let _ = self.dossier_exiger_eleve(etab, eleve_id).await?;
+        let _ = self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
         self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
         let mut objet: Vec<String> = Vec::new();
         for o in &saisie.objet {
@@ -902,7 +904,7 @@ impl PgEnt {
         if !NATURES_CONFLIT.contains(&nature) {
             return Err(invalide("nature de conflit d'intérêts inconnue"));
         }
-        let _ = self.dossier_exiger_eleve(etab, eleve_id).await?;
+        let _ = self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = Uuid::new_v4();
         let inseree: Option<(Uuid,)> = sqlx::query_as(

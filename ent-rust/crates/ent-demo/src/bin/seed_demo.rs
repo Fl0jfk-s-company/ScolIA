@@ -329,6 +329,13 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger_vie::Vie::ouvrir(&ent, &jeu, etab, admin).await {
+                        Ok(mut vie) => match ent_demo::charger_vie::charger_demandes(&mut vie).await {
+                            Ok(n) => println!("demandes : démarches ouvertes, {n} demande(s) déposée(s)"),
+                            Err(e) => eprintln!("  demandes de démonstration non chargées : {e}"),
+                        },
+                        Err(e) => eprintln!("  demandes de démonstration non chargées : {e}"),
+                    }
                     match ent_demo::charger_modules::charger_cpge(&ent, &jeu, etab, admin).await {
                         Ok((e, t, c, n)) => println!("CPGE : {e} étudiant(s), {t} trinôme(s), {c} colle(s), {n} note(s)"),
                         Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),

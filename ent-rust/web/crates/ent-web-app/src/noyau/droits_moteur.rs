@@ -221,9 +221,48 @@ impl DroitsMoteur {
         self.a("equipes.gerer")
     }
 
+    /// Certificats de parcours : tout membre du personnel qui trouve un élève (`eleves.annuaire`).
+    pub fn peut_tenir_parcours(&self) -> bool {
+        self.a("eleves.annuaire") || self.a("documents.emettre")
+    }
+
+    /// Trombinoscope et fiches d'urgence imprimés (le serveur revérifie élève par élève).
+    pub fn peut_imprimer_trombinoscope(&self) -> bool {
+        ["eleves.annuaire", "sante.urgence_lire"]
+            .iter()
+            .any(|a| self.a(a))
+    }
+
+    /// Cartes d'élève : réservées à qui gère la scolarité.
+    pub fn peut_imprimer_cartes(&self) -> bool {
+        self.a("eleves.scolarite.gerer")
+    }
+
+    /// Au moins un des courriers ou listes à produire (le serveur décide document par document).
+    pub fn peut_produire_courriers(&self) -> bool {
+        [
+            "absences.justifier",
+            "discipline.incidents.traiter",
+            "conseils.planifier",
+            "eleves.scolarite.gerer",
+            "sorties.gerer",
+            "documents.personnels.lire",
+            "documents.emettre",
+            "facturation.lire",
+            "inscriptions.gerer",
+        ]
+        .iter()
+        .any(|a| self.a(a))
+    }
+
     /// Tenir le registre du courrier : enregistrer, affecter, classer, rechercher (`documents.courrier.gerer`).
     pub fn peut_gerer_courrier(&self) -> bool {
         self.a("documents.courrier.gerer")
+    }
+
+    /// Régler l'allure des documents : style, couleur, logo (`documents.modeles.parametrer`).
+    pub fn peut_parametrer_documents(&self) -> bool {
+        self.a("documents.modeles.parametrer")
     }
 
     /// Mettre un document émis à disposition d'une famille ou d'un élève (`documents.emettre`).
@@ -380,6 +419,11 @@ impl DroitsMoteur {
     /// Socle 27, lot G4 : traces d'accès d'un sujet ou d'un agent (demande ou contrôle ouverts), alertes d'accès.
     pub fn peut_consulter_traces_acces(&self) -> bool {
         self.a_etablissement("acces.consulter_traces")
+    }
+
+    /// Socle 27, palier G12 : suivre la fermeture des accès après la sortie d'un élève.
+    pub fn peut_voir_sorties_acces(&self) -> bool {
+        self.a_etablissement("eleves.sortie") || self.a_etablissement("conformite.lire")
     }
 
     /// Socle 27, lot G4 : ouvrir un contrôle interne sur un agent (passkey récente).

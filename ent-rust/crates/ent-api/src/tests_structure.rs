@@ -214,3 +214,35 @@ async fn routes_structure_droits_cloisonnement_et_apercu_par_defaut() {
     assert_eq!(st, StatusCode::OK);
     assert!(!j.as_array().unwrap().is_empty());
 }
+
+/// Délégué à la protection des données : la direction le désigne et le retire, la famille n'y accède pas.
+#[tokio::test]
+async fn route_dpo_designation_retrait_et_refus() {
+    let Some(url) = std::env::var("ENT_DATABASE_URL")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+    else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let ent = PgEnt::connect(&url).await.unwrap();
+    ent.migrate().await.unwrap();
+    let state = AppState::nouveau(ent);
+    let cast = state.ent.seed_labo_cast().await.expect("cast");
+    let app = app(state.clone());
+    let (dir, parent) = (
+        cast.direction.token.as_str(),
+        cast.parent_lea.token.as_str(),
+    );
+    let corps = json!({"nom": "Cabinet Exemple", "contact": "dpo@exemple.test", "externe": true});
+    let (st, _) = appel(&app, "PUT", "/rgpd/dpo", Some(parent), Some(corps.clone())).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, g) = appel(&app, "PUT", "/rgpd/dpo", Some(dir), Some(corps)).await;
+    assert_eq!(st, StatusCode::OK, "{g}");
+    let (_, g) = appel(&app, "GET", "/rgpd/dpo", Some(dir), None).await;
+    assert_eq!(g["dpo_nom"], "Cabinet Exemple");
+    assert_eq!(g["dpo_externe"], true);
+    let (st, g) = appel(&app, "DELETE", "/rgpd/dpo", Some(dir), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(g["dpo_nomme"], false);
+}

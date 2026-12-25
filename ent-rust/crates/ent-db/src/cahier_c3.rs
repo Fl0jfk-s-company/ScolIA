@@ -796,6 +796,8 @@ impl PgEnt {
         .ok_or_else(introuvable)?;
         let (role,): (String,) = sqlx::query_as(
             "SELECT role FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2
+                AND etat = 'ouvert' AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1))
+                AND NOT ent_agent_acces_suspendu(user_id, etablissement_id)
               ORDER BY (role = 'parent') DESC, role LIMIT 1",
         )
         .bind(etab)

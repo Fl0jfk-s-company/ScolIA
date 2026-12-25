@@ -45,6 +45,27 @@ impl ApiClient {
     }
 
     /// `POST /cahier/c6/continuites/{id}/cloture` : clore une continuité.
+    /// `GET /cahier/c6/continuites/propositions` : absences longues sans suivi.
+    pub async fn cdt_continuite_propositions(
+        &self,
+    ) -> Result<Vec<ent_types::cahier_c6::PropositionContinuiteDto>, ApiError> {
+        self.appel(Methode::Get, "/cahier/c6/continuites/propositions", None)
+            .await
+    }
+
+    /// `POST /cahier/c6/continuites/propositions` : ouvrir ou écarter.
+    pub async fn cdt_continuite_decider(
+        &self,
+        demande: &ent_types::cahier_c6::DeciderContinuiteBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            "/cahier/c6/continuites/propositions",
+            corps(demande)?,
+        )
+        .await
+    }
+
     pub async fn cdt_continuite_clore(&self, id: Uuid, au: NaiveDate) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,

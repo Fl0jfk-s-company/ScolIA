@@ -1036,6 +1036,29 @@ async fn absence_remplacement_delegation_et_notifications() {
     );
     assert_eq!(ids[0], libre, "les compétents d'abord");
 
+    // Sans cours de maths cette année, mais avec les maths sur sa fiche : compétent aussi.
+    let maths = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_matiere (id, etablissement_id, code, libelle) VALUES ($1,$2,'MATHS-FICHE','Mathématiques')")
+        .bind(maths).bind(x.e()).execute(x.ent.pool()).await.unwrap();
+    let existante: Option<Uuid> = sqlx::query_scalar("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2 AND fusionnee_dans IS NULL LIMIT 1")
+        .bind(x.e()).bind(autre_mat).fetch_optional(x.ent.pool()).await.unwrap();
+    let personne = match existante {
+        Some(id) => id,
+        None => sqlx::query_scalar("INSERT INTO ent_personne (id, etablissement_id, nom, source, user_id) VALUES ($1,$2,'Latiniste','saisie',$3) RETURNING id")
+            .bind(Uuid::new_v4()).bind(x.e()).bind(autre_mat).fetch_one(x.ent.pool()).await.unwrap(),
+    };
+    let deja: Option<Uuid> = sqlx::query_scalar("SELECT id FROM ent_agent WHERE etablissement_id = $1 AND personne_id = $2")
+        .bind(x.e()).bind(personne).fetch_optional(x.ent.pool()).await.unwrap();
+    let agent = match deja {
+        Some(id) => id,
+        None => sqlx::query_scalar("INSERT INTO ent_agent (id, etablissement_id, personne_id, source) VALUES ($1,$2,$3,'saisie') RETURNING id")
+            .bind(Uuid::new_v4()).bind(x.e()).bind(personne).fetch_one(x.ent.pool()).await.unwrap(),
+    };
+    sqlx::query("INSERT INTO ent_agent_discipline (id, etablissement_id, agent_id, matiere_id, principale, du) VALUES ($1,$2,$3,$4,true,$5)")
+        .bind(Uuid::new_v4()).bind(x.e()).bind(agent).bind(maths).bind(x.lundi).execute(x.ent.pool()).await.unwrap();
+    let fiche = x.ent.edt_candidats_remplacants(&d, lundi_cr, x.jour(1), false).await.unwrap();
+    assert!(fiche.iter().any(|c| c.user_id == autre_mat && c.competent), "{fiche:?}");
+
     // Remplacement refusé pour un conflit, un non-personnel, un autre établissement.
     let cmd = |rempl: Uuid, creneau: Uuid, jour: NaiveDate| CmdRemplacement {
         creneau_id: creneau,

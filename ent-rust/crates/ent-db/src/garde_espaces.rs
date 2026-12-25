@@ -6,7 +6,7 @@
 //! 2. toute commande publique `espaces_*` du service passe par `espaces_debut` (droit D-017 vérifié avant la transaction + personne du compte) ; les tâches de
 //!    fond sont déclarées et motivées ; une exception inutilisée fait échouer le test (la liste ne ment pas) ;
 //! 3. **aucun octet de fichier ne transite par l'API** : l'écriture dans le magasin (`objet_put`, `.put(`) n'existe que dans la
-//!    copie d'une version (retour arrière) — l'envoi est direct, à taille signée (ND32-14, R-ET21) ;
+//!    copie d'une version (retour arrière) et la recopie d'un dépôt validé sous sa clé définitive — l'envoi est direct, à taille signée (ND32-14, R-ET21) ;
 //! 4. un lien (`presigner()`) n'est émis qu'après `acces_element` (contrôle des droits, R-ET9) ou, pour un envoi, après la
 //!    réservation de quota ;
 //! 5. la logique n'appelle jamais l'horloge (`Utc::now`, `now()` SQL) : l'instant est un paramètre (règle 33) ;
@@ -45,8 +45,12 @@ const SANS_ESPACES_MOI: &[(&str, &str)] = &[
     ("espaces_quota", "délègue à `espaces_lister` (qui appelle `espaces_debut`) avant de lire quoi que ce soit"),
 ];
 
-/// Écritures dans le magasin d'objets autorisées dans le domaine : la copie d'une version (retour arrière).
+/// Écritures dans le magasin d'objets autorisées dans le domaine : des recopies côté serveur, jamais un envoi du navigateur.
 const ECRITURES_MAGASIN: &[(&str, &str)] = &[
+    (
+        "espaces_finaliser_depot",
+        "recopie des octets contrôlés sous une clé neuve : l'URL d'envoi, encore valable, ne peut plus remplacer le fichier validé",
+    ),
     ("espaces_version_restaurer", "copie d'un objet déjà analysé sous une clé neuve : le retour arrière crée une version"),
     (
         "espaces_recevoir_envoi_local",

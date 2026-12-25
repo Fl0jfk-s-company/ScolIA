@@ -93,6 +93,7 @@ private fun FileDuMatinVue(modele: AppModele, monId: String) {
     val client = modele.client!!
     var version by remember { mutableIntStateOf(0) }
     var categorie by rememberSaveable { mutableStateOf<String?>(null) }
+    var toutEtablissement by rememberSaveable { mutableStateOf(false) }
     var geste by remember { mutableStateOf<Geste?>(null) }
     var enCours by remember { mutableStateOf(false) }
     var erreur by remember { mutableStateOf<String?>(null) }
@@ -124,7 +125,11 @@ private fun FileDuMatinVue(modele: AppModele, monId: String) {
         }
     }
 
-    Chargeur(version, modele::sessionPerdue, { direct(client.fileDuMatin()) }) { f, recharger ->
+    Chargeur(version, modele::sessionPerdue, { direct(client.fileDuMatin()) }) { complete, recharger ->
+        val f = VieScolaireJour.perimetre(complete, toutEtablissement)
+        if (complete.mesClasses.isNotEmpty()) {
+            FilterChip(selected = toutEtablissement, onClick = { toutEtablissement = !toutEtablissement }, label = { Text("Tout l'établissement") }, modifier = Modifier.heightIn(min = 48.dp))
+        }
         val compteurs = VieScolaireJour.compteurs(f)
         Text("Au ${dateFr(f.jour)} à ${fr.scolia.mobile.core.Inclusion.heure(f.heureLocale)}.", style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {

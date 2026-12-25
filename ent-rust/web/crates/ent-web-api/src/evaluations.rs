@@ -3,6 +3,9 @@
 //! `conseils.gerer`, `bulletins.publier`, `livrets.exporter`…) et **tous les calculs de
 //! moyennes** sont faits par le serveur : le client n'affiche que ce qu'il reçoit.
 
+use ent_types::bulletin_reglages::{
+    EcranReglagesBulletinDto, EnregistrerReglagesBulletinBody, TypeClasseBulletinBody,
+};
 use ent_types::evaluations::{
     AppreciationBody, AppreciationDto, AvisVoeuBody, BulletinDetailDto, BulletinDto, ConseilDto,
     CreerConseilBody, CreerDevoirGrilleBody, DecisionConseilBody, DecisionConseilDto,
@@ -268,6 +271,66 @@ impl ApiClient {
             Some(corps(body)?),
         )
         .await
+    }
+
+    /// `GET /evaluations/bulletins/reglages?type_classe=`.
+    pub async fn reglages_bulletin(
+        &self,
+        type_classe: &str,
+    ) -> Result<EcranReglagesBulletinDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/evaluations/bulletins/reglages?type_classe={type_classe}"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /evaluations/bulletins/reglages`.
+    pub async fn enregistrer_reglages_bulletin(
+        &self,
+        body: &EnregistrerReglagesBulletinBody,
+    ) -> Result<EcranReglagesBulletinDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            "/evaluations/bulletins/reglages",
+            Some(corps(body)?),
+        )
+        .await
+    }
+
+    /// `PUT /evaluations/bulletins/reglages/classe`.
+    pub async fn type_classe_bulletin(
+        &self,
+        body: &TypeClasseBulletinBody,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Put,
+            "/evaluations/bulletins/reglages/classe",
+            Some(corps(body)?),
+        )
+        .await
+    }
+
+    /// `POST /evaluations/bulletins/reglages/apercu` : PDF d'un élève fictif.
+    pub async fn apercu_bulletin(
+        &self,
+        body: &EnregistrerReglagesBulletinBody,
+    ) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) = crate::transport::envoyer_octets_post(
+            &self.url("/evaluations/bulletins/reglages/apercu"),
+            self.auth(),
+            Some(corps(body)?),
+        )
+        .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
     }
 
     /// `GET /evaluations/eleves/{id}/bulletins` (familles : version publiée seulement).

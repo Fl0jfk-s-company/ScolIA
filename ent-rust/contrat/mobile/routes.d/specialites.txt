@@ -1,0 +1,5 @@
+# Découverte des spécialités : l'élève ou son responsable choisit ses créneaux puis valide. La préparation reste sur le web (D-003).
+GET /specialites
+POST /specialites/choix
+POST /specialites/choix/retrait
+POST /specialites/campagnes/{id}/validation

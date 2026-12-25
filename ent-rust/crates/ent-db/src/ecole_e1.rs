@@ -82,7 +82,8 @@ impl PgEnt {
         }
     }
 
-    /// Élèves attendus à l'appel d'une classe un jour donné (affectations en cours).
+    /// Élèves attendus à l'appel d'une classe un jour donné : affectations en cours, hors élèves sortis (la sortie ne
+    /// ferme pas l'affectation ; même règle que la liste de la classe, pour que chaque attendu soit visible).
     async fn eleves_attendus(
         tx: &mut TenantTx<'_>,
         etab: Uuid,
@@ -92,7 +93,11 @@ impl PgEnt {
         sqlx::query_scalar(
             "SELECT DISTINCT a.eleve_id FROM public.ent_affectation a
               WHERE a.etablissement_id = $1 AND a.classe_id = $2 AND a.date_debut <= $3
-                AND (a.date_fin IS NULL OR a.date_fin >= $3) ORDER BY a.eleve_id",
+                AND (a.date_fin IS NULL OR a.date_fin >= $3)
+                AND NOT EXISTS (SELECT 1 FROM public.ent_eleve e
+                                 WHERE e.id = a.eleve_id AND e.etablissement_id = a.etablissement_id
+                                   AND e.date_sortie IS NOT NULL AND e.date_sortie <= $3)
+              ORDER BY a.eleve_id",
         )
         .bind(etab)
         .bind(classe)

@@ -397,3 +397,49 @@ async fn recherche_d_emprunteurs() {
         .unwrap()
         .is_empty());
 }
+
+/// Un protégé caché au secrétariat n'est ni proposé comme emprunteur ni prêtable par identifiant.
+#[tokio::test]
+async fn emprunteur_protege_cache_au_secretariat() {
+    let Some(c) = cadre().await else { return };
+    let dir = c.a(c.dir, Role::Direction);
+    let sec = c.a(c.sec, Role::Administratif);
+    let b = c.ent.materiel_bien_creer(&dir, bien("PROT-1")).await.unwrap();
+    let nom = |id: uuid::Uuid| {
+        sqlx::query_scalar::<_, String>("SELECT nom FROM ent_eleve WHERE id = $1")
+            .bind(id)
+            .fetch_one(c.ent.pool_verif())
+    };
+    let (cache, ouvert) = (c.eleves[0], c.eleves[1]);
+    let (nom_cache, nom_ouvert) = (nom(cache).await.unwrap(), nom(ouvert).await.unwrap());
+    sqlx::query(
+        "INSERT INTO ent_eleve_confidentialite (id, etablissement_id, eleve_id, motif_scelle, du)
+         VALUES ($1, $2, $3, 'enc:v1:x', '2026-01-01')",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(c.etab)
+    .bind(cache)
+    .execute(c.ent.pool_verif())
+    .await
+    .unwrap();
+
+    let r = c.ent.materiel_emprunteurs(&sec, &nom_cache).await.unwrap();
+    assert!(r.iter().all(|e| e.id != cache));
+    let r = c.ent.materiel_emprunteurs(&dir, &nom_cache).await.unwrap();
+    assert!(r.iter().any(|e| e.id == cache));
+    let r = c.ent.materiel_emprunteurs(&sec, &nom_ouvert).await.unwrap();
+    assert!(r.iter().any(|e| e.id == ouvert));
+
+    let jour = c.ent.jour_etablissement(c.etab).await.unwrap();
+    let pret = |eleve| PretSaisie {
+        bien_id: b.id,
+        eleve_id: Some(eleve),
+        user_id: None,
+        classe_id: None,
+        responsable_user_id: None,
+        retour_prevu: jour + Duration::days(7),
+        etat_depart: None,
+    };
+    assert!(c.ent.materiel_preter(&sec, pret(cache)).await.is_err());
+    assert!(c.ent.materiel_preter(&sec, pret(ouvert)).await.is_ok());
+}

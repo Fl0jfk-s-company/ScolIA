@@ -94,6 +94,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "assiduite.signalements",
+        12,
+        "Propositions de signalement d'absentéisme",
+        21600,
+        false,
+    ),
+    t(
         "assiduite.verification",
         12,
         "Vérification de l'assiduité",
@@ -104,6 +111,21 @@ pub const TACHES: &[TacheDeclaree] = &[
         "delegation.balayage",
         1,
         "Expiration des délégations échues",
+        600,
+        false,
+    ),
+    // Le socle N1 (demandes) n'a pas de numéro : rattaché au 29 (à-faire), comme dans SOCLES.md.
+    t(
+        "demandes.ouverture",
+        29,
+        "Ouverture des démarches par défaut",
+        600,
+        false,
+    ),
+    t(
+        "demandes.purge",
+        29,
+        "Effacement des demandes en fin de conservation",
         600,
         false,
     ),
@@ -125,6 +147,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         "discipline.vigilance",
         13,
         "Vigilance disciplinaire",
+        3600,
+        false,
+    ),
+    t(
+        "droits.echeances",
+        27,
+        "Alertes avant l'échéance des demandes de droits",
         3600,
         false,
     ),
@@ -157,6 +186,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "inscriptions.campagnes_programmees",
+        3,
+        "Ouverture et fermeture programmées des campagnes",
+        3600,
+        true,
+    ),
+    t(
         "inscriptions.decisions_echues",
         3,
         "Publication des décisions d'inscription programmées",
@@ -185,6 +221,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "messagerie.courriels_secours",
+        16,
+        "E-mail de secours des messages restés non lus",
+        60,
+        true,
+    ),
+    t(
         "notifications.expedition",
         8,
         "Expédition des notifications",
@@ -192,11 +235,25 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "personnel.echeances",
+        14,
+        "Échéances du personnel et avenants échus",
+        21600,
+        false,
+    ),
+    t(
         "planning.remplacements",
         15,
         "Avancement des remplacements",
         60,
         false,
+    ),
+    t(
+        "publications.echeances",
+        17,
+        "Envoi des publications programmées et fin d'affichage",
+        60,
+        true,
     ),
     t(
         "rcd.remontees",
@@ -214,10 +271,24 @@ pub const TACHES: &[TacheDeclaree] = &[
     ),
     t("rdv.rappels", 19, "Rappels de rendez-vous", 300, true),
     t(
+        "rgpd.conformite",
+        27,
+        "Gels, sorties d'élèves et effacements validés",
+        3600,
+        true,
+    ),
+    t(
         "structure.fermetures_levees",
         5,
         "Levée des fermetures programmées",
         60,
+        false,
+    ),
+    t(
+        "suivi.escalade_preoccupations",
+        36,
+        "Escalade des préoccupations non prises en charge",
+        600,
         false,
     ),
     t(

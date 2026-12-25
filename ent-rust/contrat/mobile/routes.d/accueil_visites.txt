@@ -1,0 +1,8 @@
+# Portes ouvertes et rendez-vous d'inscription, le quotidien de l'équipe : planning du jour, pointage, visiteur sans
+# rendez-vous ; rendez-vous à venir, venu ou non venu. Réglages, créneaux et archives restent sur le web.
+GET /portes-ouvertes/gestion/editions
+GET /portes-ouvertes/gestion/editions/{id}/planning
+POST /portes-ouvertes/gestion/visites
+POST /portes-ouvertes/gestion/visites/{id}/{action}
+GET /rdv-inscription/gestion/rendez-vous
+POST /rdv-inscription/gestion/rendez-vous/{id}

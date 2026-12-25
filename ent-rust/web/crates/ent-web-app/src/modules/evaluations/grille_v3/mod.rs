@@ -1406,6 +1406,7 @@ fn DialogueEvaluation(
     let annoncee = RwSignal::new(false);
     let motif = RwSignal::new(String::new());
     let motif_retrait = RwSignal::new(String::new());
+    let motif_publication = RwSignal::new(String::new());
     let motif_annul = RwSignal::new(String::new());
     let programme_le = RwSignal::new(String::new());
     let en_cours = RwSignal::new(false);
@@ -1424,6 +1425,7 @@ fn DialogueEvaluation(
                 en_cours.set(e.en_cours_de_correction);
                 motif.set(String::new());
                 motif_retrait.set(String::new());
+                motif_publication.set(String::new());
                 motif_annul.set(String::new());
                 programme_le.set(String::new());
                 erreurs.set(Vec::new());
@@ -1482,6 +1484,10 @@ fn DialogueEvaluation(
             };
             match action {
                 "retirer" => corps.motif = Some(motif_retrait.get_untracked()),
+                "maintenant" => {
+                    corps.motif =
+                        Some(motif_publication.get_untracked()).filter(|m| !m.trim().is_empty())
+                }
                 "programmer" => {
                     let t = programme_le.get_untracked();
                     match NaiveDateTime::parse_from_str(t.trim(), "%Y-%m-%dT%H:%M") {
@@ -1590,6 +1596,7 @@ fn DialogueEvaluation(
                                                 <Bouton variante=Variante::Secondaire on_click=publier("a_l_arret")>"Publier à l'arrêt des notes"</Bouton>
                                                 <Bouton variante=Variante::Discret on_click=publier("annuler_programmation")>"Annuler la programmation"</Bouton>
                                             </div>
+                                            <ChampTexte id="eva3-e-motif-pub" libelle="Motif (après l'arrêt des notes)" valeur=motif_publication aide="Après l'arrêt, seule la direction publie : le motif est journalisé et les moyennes arrêtées sont reprises."/>
                                             <ChampTexte id="eva3-e-prog" libelle="Programmer la publication (heure de l'établissement)" valeur=programme_le genre="datetime-local" erreur=err("programme")/>
                                             <Bouton variante=Variante::Secondaire on_click=publier("programmer")>"Programmer"</Bouton>
                                             <Case id="eva3-e-encours" libelle="En cours de correction (suspend la publication automatique au délai maximal)" coche=en_cours/>

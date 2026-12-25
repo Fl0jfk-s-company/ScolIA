@@ -17,6 +17,22 @@ pub const QUALIFICATIONS: [(&str, &str); 4] = [
     ("sans_motif", "Sans motif"),
 ];
 
+/// Absences annoncées par la famille avec un motif que la loi admet (L131-8) et pas encore classées :
+/// elles sont préparées pour être confirmées d'un seul geste.
+pub fn annoncees_admises(episodes: &[EpisodeDto], natures: &[NatureMotifDto]) -> Vec<Uuid> {
+    episodes
+        .iter()
+        .filter(|e| e.prevenue && matches!(e.etat.as_str(), "ouvert" | "a_qualifier"))
+        .filter(|e| {
+            e.nature_code
+                .as_deref()
+                .is_some_and(|code| natures.iter().any(|n| n.code == code && n.legitime_l131_8))
+        })
+        .map(|e| e.id)
+        .take(MAX_MASSE)
+        .collect()
+}
+
 /// Plafond de qualification en masse (le serveur refuse au-delà).
 pub const MAX_MASSE: usize = 200;
 /// Longueur maximale de la note interne.
@@ -502,5 +518,52 @@ mod tests {
         };
         let t = trier_sans_reponse(vec![r(1, 9), r(2, 2)]);
         assert_eq!(t[0].absence_id, id(2));
+    }
+}
+
+#[cfg(test)]
+mod tests_annoncees {
+    use super::*;
+
+    #[test]
+    fn seules_les_annonces_avec_motif_admis_sont_preparees() {
+        let nature = |code: &str, legitime| NatureMotifDto {
+            code: code.into(),
+            libelle: code.into(),
+            legitime_l131_8: legitime,
+            medical: false,
+            ordre: 1,
+        };
+        let natures = [nature("maladie_enfant", true), nature("autre", false)];
+        let ep = |n: u128, prevenue, code: &str, etat: &str| EpisodeDto {
+            id: Uuid::from_u128(n),
+            eleve_id: Uuid::nil(),
+            eleve_label: None,
+            jour_debut: Default::default(),
+            jour_fin: Default::default(),
+            etat: etat.into(),
+            qualification: "en_attente".into(),
+            nature_code: Some(code.into()),
+            motif_id: None,
+            prevenue,
+            source: "appel".into(),
+            libelle_famille_code: None,
+            version: 1,
+            seances: vec![],
+            justificatifs: 0,
+            propositions_en_attente: 0,
+            textes: vec![],
+            note_interne: None,
+        };
+        let liste = [
+            ep(1, true, "maladie_enfant", "a_qualifier"),
+            ep(2, false, "maladie_enfant", "a_qualifier"),
+            ep(3, true, "autre", "ouvert"),
+            ep(4, true, "maladie_enfant", "qualifie"),
+        ];
+        assert_eq!(
+            annoncees_admises(&liste, &natures),
+            vec![Uuid::from_u128(1)]
+        );
     }
 }

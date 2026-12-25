@@ -5,13 +5,15 @@
 //! de lecture sont décidés par le serveur, l'interface ne fait que s'y adapter.
 
 mod boite;
-mod fichiers;
+pub(crate) mod fichiers;
 mod fil;
 pub mod modele;
+mod mot_classe;
 mod nouveau;
 
 pub use boite::PageMessages;
 pub use fil::PageConversation;
+pub use mot_classe::PageMotDeClasse;
 pub use nouveau::PageNouveauMessage;
 
 use ent_web_api::ApiError;

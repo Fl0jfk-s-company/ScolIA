@@ -186,6 +186,9 @@ pub struct TarifCandidat {
     pub article_id: Uuid,
     pub niveau: Option<String>,
     pub regime: Option<String>,
+    /// Poids des critères facultatifs (classe 8, formation 4, statut 2, site 1) ; les tarifs qui ne conviennent pas à
+    /// l'élève sont écartés avant.
+    pub precision: u8,
     pub qf_min: Option<i64>,
     pub qf_max: Option<i64>,
     pub montant_annuel: i64,
@@ -228,6 +231,7 @@ pub fn choisir_tarif<'a>(
         })
         .max_by_key(|t| {
             (
+                t.precision,
                 t.niveau.is_some() as u8,
                 t.regime.is_some() as u8,
                 (t.qf_min.is_some() || t.qf_max.is_some()) as u8,
@@ -543,7 +547,8 @@ mod tests {
             article_id: a,
             niveau: niveau.map(Into::into),
             regime: regime.map(Into::into),
-            qf_min: min,
+            precision: 0,
+                     qf_min: min,
             qf_max: max,
             montant_annuel: m,
         };

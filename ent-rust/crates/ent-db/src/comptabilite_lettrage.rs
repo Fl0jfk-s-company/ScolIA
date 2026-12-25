@@ -183,6 +183,17 @@ pub fn statut_ecart(cabinet: Option<i64>, scolia: Option<i64>) -> (&'static str,
 
 // ───────────────────────── Accès base ─────────────────────────
 
+/// Verrou partagé des exercices jusqu'à la fin de la transaction : la clôture (`FOR UPDATE`) attend le lettrage en cours, et
+/// réciproquement ; l'état « clos » se teste ensuite sans course. À prendre **avant** tout verrou de ligne ou de lot.
+async fn verrouiller_exercices(conn: &mut PgConnection, etab: Uuid) -> Result<(), EntDbError> {
+    sqlx::query("SELECT id FROM ent_cg_exercice WHERE etablissement_id = $1 ORDER BY id FOR SHARE")
+        .bind(etab)
+        .fetch_all(conn)
+        .await
+        .map_err(db)?;
+    Ok(())
+}
+
 #[derive(sqlx::FromRow)]
 struct LigneBrute {
     ligne_id: Uuid,
@@ -446,6 +457,7 @@ impl PgEnt {
             return Err(refus("un lettrage réunit de 2 à 500 lignes"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        verrouiller_exercices(&mut tx, etab).await?;
         let rows: Vec<LigneBrute> = sqlx::query_as(&sql_lignes(
             false,
             "WHERE l.etablissement_id = $1 AND l.id = ANY($2) ORDER BY l.id FOR UPDATE OF l",
@@ -531,6 +543,7 @@ impl PgEnt {
             ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        verrouiller_exercices(&mut tx, etab).await?;
         let r: Option<(String, Option<DateTime<Utc>>)> =
             sqlx::query_as("SELECT code, delettre_le FROM ent_cg_lettrage WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
                 .bind(etab)
@@ -605,6 +618,7 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::ComptabiliteSaisir)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        verrouiller_exercices(&mut tx, etab).await?;
         let rows: Vec<LigneBrute> = sqlx::query_as(&sql_lignes(
             false,
             "WHERE l.etablissement_id = $1 AND e.etat = 'validee' AND l.lettrage_code IS NULL \

@@ -69,6 +69,10 @@ const FICHIERS_SQL_MESSAGERIE: &[(&str, &str)] = &[
         "msg_m10c.rs",
         "signalements M10c : le signalement passe par `actor_can_access_fil` ; la liste et le traitement sont réservés à la direction et ne portent aucun contenu",
     ),
+    (
+        "ia_commandes.rs",
+        "assistant CH3b : brouillon de l'auteur seul, sujet et destinataires du fil lus après `peut_lire_fil` (`ia_cible_message_relue`), jamais de message",
+    ),
     ("registre_donnees.rs", "catalogue statique des tables"),
     ("migrate.rs", "migrations (rôle propriétaire)"),
     ("pra.rs", "sauvegarde / restauration (rôle propriétaire)"),
@@ -112,6 +116,10 @@ const PAR_IDENTIFIANT: &[&str] = &[
     "peut_ecrire_fil",
     "compter_participants",
     "personnels_a_prevenir",
+    // E-mail de secours : identifiants et dates seulement, aucun contenu ; la tâche n'écrit qu'aux destinataires des
+    // avis push du fil, avec un texte neutre.
+    "candidats_courriel_secours",
+    "courriel_secours_utile",
 ];
 /// C : pont des rôles réservés (D26), borné par `lit_fils_reserves` dans le service.
 const PONT_ROLES_RESERVES: &[&str] = &["fils_non_traites"];
@@ -119,6 +127,10 @@ const PONT_ROLES_RESERVES: &[&str] = &["fils_non_traites"];
 /// Fonctions du service qui appellent une lecture par identifiant **sans** appeler le contrôle de
 /// lecture, avec la raison.
 const EXCEPTIONS_SERVICE: &[(&str, &str)] = &[
+    (
+        "msg_courriels_secours",
+        "tâche planifiée sans acteur : identifiants seulement, destinataires des avis du fil, texte neutre",
+    ),
     (
         "ecrire_mot_famille_for_actor",
         "relit le fil qu'elle vient d'écrire pour l'avis ; lien communicant, autorité et droit « vie scolaire » relus avant l'écriture",
