@@ -210,8 +210,9 @@ impl PgEnt {
 
     /// Signe (`accepte` ou `refuse`) pour mon enfant. La décision est écrite par le moteur d'exigences, qui
     /// revérifie la sortie, la campagne et mon autorité parentale ; la preuve est posée sur l'invitation.
+    /// `prix_vu` : le prix affiché à la famille ; s'il a changé depuis, l'accord est refusé et la carte se relit.
     /// Retourne l'état de l'exigence.
-    pub async fn voyage_engagement_signer(&self, a: &Acteur<'_>, sortie: Uuid, participant: Uuid, decision: &str) -> Result<String, EntDbError> {
+    pub async fn voyage_engagement_signer(&self, a: &Acteur<'_>, sortie: Uuid, participant: Uuid, decision: &str, prix_vu: Option<i64>) -> Result<String, EntDbError> {
         if !matches!(decision, "accepte" | "refuse") {
             return Err(invalide());
         }
@@ -224,6 +225,9 @@ impl PgEnt {
             }
             if !v.signable {
                 return Err(refus(RefusMetier::Conflit, "Les signatures ne sont pas ouvertes pour cette sortie."));
+            }
+            if decision == "accepte" && prix_vu != v.prix_centimes {
+                return Err(refus(RefusMetier::Conflit, "Le prix de la sortie a changé : relisez-le avant de donner votre accord."));
             }
             let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(a.etablissement_id).fetch_one(&mut *t).await.map_err(db)?;
             let sha = empreinte_vue(&v.titre, v.debut, v.fin, v.point_rendez_vous.as_deref(), &v.enfant_prenom, v.prix_centimes);

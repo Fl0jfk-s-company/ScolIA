@@ -125,7 +125,10 @@ fn Courrier(
     let sortie = RwSignal::new(
         sorties
             .iter()
-            .find(|s| !matches!(s.etat.as_str(), "close" | "refusee" | "annulee") && objet.contains(&s.reference.to_uppercase()))
+            .find(|s| {
+                !matches!(s.etat.as_str(), "close" | "refusee" | "annulee")
+                    && objet.contains(&s.reference.to_uppercase())
+            })
             .map(|s| s.id.to_string())
             .unwrap_or_default(),
     );

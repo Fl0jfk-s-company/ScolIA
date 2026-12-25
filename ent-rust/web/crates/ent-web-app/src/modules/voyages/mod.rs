@@ -83,10 +83,10 @@ use crate::noyau::navigation;
 use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_heure_paris};
 use modele::{
-    composer, grouper_par_mois, libelle_destination, libelle_etat, libelle_etat_participant,
-    grouper_consultations, libelle_gravite, libelle_journal, libelle_qui, libelle_role_encadrant, periode, ton_etat,
-    ton_gravite, SaisieVoyage, DESTINATIONS, ETATS_FILTRE, FORMES, MOTIFS_SORTIE, NATURES,
-    ROLES_ENCADRANT,
+    composer, grouper_consultations, grouper_par_mois, libelle_destination, libelle_etat,
+    libelle_etat_participant, libelle_gravite, libelle_journal, libelle_qui,
+    libelle_role_encadrant, periode, ton_etat, ton_gravite, SaisieVoyage, DESTINATIONS,
+    ETATS_FILTRE, FORMES, MOTIFS_SORTIE, NATURES, ROLES_ENCADRANT,
 };
 
 fn adresse(id: Uuid) -> String {

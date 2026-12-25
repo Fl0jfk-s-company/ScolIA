@@ -273,7 +273,8 @@ fn Version(id: Uuid, v: BudgetVersionDto, b: BudgetDto, ecriture: Ecriture) -> i
 /// Les devis du dossier à montant confirmé : un bouton inscrit la somme au budget, sans la ressaisir.
 #[component]
 fn DevisAInscrire(id: Uuid, numero: i32, rev: i32, ecriture: Ecriture) -> impl IntoView {
-    let achats = LocalResource::new(move || async move { session::client().voyage_achats(id).await });
+    let achats =
+        LocalResource::new(move || async move { session::client().voyage_achats(id).await });
     view! {
         {move || achats.get().and_then(Result::ok).map(|a| {
             let devis: Vec<_> = a
