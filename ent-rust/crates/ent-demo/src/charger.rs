@@ -1650,15 +1650,15 @@ pub async fn charger_paie_contrats(
         .await
         .map_err(etape("connexion de la direction"))?
         .user_id;
-    // R-RH41 : la cheffe est salariée de l'OGEC et ne signe pas son propre contrat, un adjoint le fait.
-    let adjoint = (0..mail.len())
-        .find(|&k| mail[k].starts_with("bertrand.lacombe@"))
-        .ok_or(ErreurDemo::Lecture("compte du directeur adjoint".into()))?;
-    let adjoint_id = ent
-        .login(mail[adjoint], mdp[adjoint], etab)
+    // R-RH41 : la cheffe est salariée de l'OGEC et ne signe pas son propre contrat. Son contrat est préparé par la
+    // gestionnaire et signé par le compte administrateur (qui porte le rôle paie du jeu) : jamais le même compte.
+    let gestionnaire = (0..mail.len())
+        .find(|&k| mail[k].starts_with("olivier.bremond@"))
+        .ok_or(ErreurDemo::Lecture("compte de la gestionnaire".into()))?;
+    let gestionnaire = ent
+        .login(mail[gestionnaire], mdp[gestionnaire], etab)
         .await
-        .map_err(etape("connexion du directeur adjoint"))?
-        .user_id;
+        .map_err(etape("connexion de la gestionnaire"))?;
     let salaries = ent
         .rh_salaries_a(etab, admin, "admin", None)
         .await
@@ -1746,8 +1746,13 @@ pub async fn charger_paie_contrats(
             document_id: None,
         };
         let maintenant = chrono::Utc::now();
+        let (preparateur, role_preparateur) = if c == cheffe {
+            (gestionnaire.user_id, gestionnaire.role.as_str())
+        } else {
+            (admin, "admin")
+        };
         match ent
-            .rh_preparer_contrat_a(etab, admin, "admin", user, &body, maintenant)
+            .rh_preparer_contrat_a(etab, preparateur, role_preparateur, user, &body, maintenant)
             .await
         {
             Ok(ct) => {
@@ -1755,9 +1760,21 @@ pub async fn charger_paie_contrats(
                     signe_salarie_le: debut,
                     signe_employeur_le: debut,
                 };
-                let signataire = if c == cheffe { adjoint_id } else { cheffe_id };
+                let (signataire, role_signataire) = if c == cheffe {
+                    (admin, "admin")
+                } else {
+                    (cheffe_id, "direction")
+                };
                 match ent
-                    .rh_signer_contrat_a(etab, signataire, "direction", ct.id, &sg, maintenant, jour)
+                    .rh_signer_contrat_a(
+                        etab,
+                        signataire,
+                        role_signataire,
+                        ct.id,
+                        &sg,
+                        maintenant,
+                        jour,
+                    )
                     .await
                 {
                     Ok(_) => n += 1,
@@ -1813,13 +1830,6 @@ pub async fn charger_paie_bulletins(
         .await
         .map_err(etape("connexion direction"))?;
     let (rg, rd) = (gest.role.as_str(), dir.role.as_str());
-    // R-RH41 : le gestionnaire est salarié et n'affecte pas son propre profil, la comptable le fait.
-    let autre = compte("florence.daubigny@")
-        .ok_or(ErreurDemo::Lecture("compte de la comptable".into()))?;
-    let comptable = ent
-        .login(mail[autre], mdp[autre], etab)
-        .await
-        .map_err(etape("connexion comptable"))?;
     let now = chrono::Utc::now();
     let d1 = NaiveDate::from_ymd_opt(2026, 1, 1).ok_or(ErreurDemo::Manifeste)?;
 
@@ -2028,8 +2038,9 @@ pub async fn charger_paie_bulletins(
             "Apprenti" => ("apprenti", None),
             _ => ("non_cadre", Some("a1")),
         };
+        // R-RH41 : la gestionnaire est salariée et n'affecte pas son propre profil.
         let (affecte_par, role_affecte) = if user == gest.user_id {
-            (comptable.user_id, comptable.role.as_str())
+            (admin, "admin")
         } else {
             (gest.user_id, rg)
         };
@@ -2335,11 +2346,13 @@ async fn charger_paie_mois(
                 .await;
             match decision {
                 Ok(d) => {
+                    // R-RH41 : la gestionnaire ne pose pas sa propre prime.
+                    let (pu, pr) = if *perso == gestionnaire { (vu, vr) } else { (gu, gr) };
                     if let Err(e) = ent
                         .rh_poser_variable_a(
                             etab,
-                            gu,
-                            gr,
+                            pu,
+                            pr,
                             periode.id,
                             &PoserVariableBody {
                                 salarie_id: salarie,
