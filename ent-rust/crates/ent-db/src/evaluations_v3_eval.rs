@@ -18,7 +18,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::evaluations_v8::{classes_arretees_tx, exiger_publication_apres_arret, reprendre_instantanes_tx};
+use crate::evaluations_v8::{classes_arretees_tx, exiger_publication_apres_arret, reprendre_instantanes_tx, verrouiller_etats_public_tx};
 use crate::evaluations::{conflit, db, introuvable, refus};
 use crate::evaluations_v3::types_v3;
 use crate::outbox::Publier;
@@ -644,6 +644,7 @@ impl PgEnt {
             .eva_v3_acces(etab, acteur, role, cours_id, jour)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        verrouiller_etats_public_tx(&mut tx, etab, evaluation_id).await?;
         let arretees = classes_arretees_tx(&mut tx, etab, evaluation_id).await?;
         let motif_saisi = body.motif.as_deref().map(str::trim).unwrap_or("");
         let mut a_refaire = false;

@@ -479,6 +479,44 @@ async fn reversionner_tx(
     Ok(Some(v))
 }
 
+/// Verrou partagé sur l'état de chaque classe du public : un arrêt concurrent attend la fin de la transaction, ou la
+/// transaction attend l'arrêt puis en voit l'effet. À prendre avant de décider d'après [`classes_arretees_tx`].
+pub(crate) async fn verrouiller_etats_public_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    evaluation: Uuid,
+) -> Result<(), EntDbError> {
+    let classes: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT g.classe_id, g.periode_id FROM eva_grille_eleves($1, $2) g
+          WHERE g.classe_id IS NOT NULL AND g.periode_id IS NOT NULL
+          ORDER BY g.classe_id, g.periode_id",
+    )
+    .bind(etab)
+    .bind(evaluation)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)?;
+    for (classe, periode) in classes {
+        sqlx::query("SELECT eva_etat_assurer($1, $2, $3)")
+            .bind(etab)
+            .bind(periode)
+            .bind(classe)
+            .execute(&mut **tx)
+            .await
+            .map_err(db)?;
+        sqlx::query(
+            "SELECT 1 FROM eva_periode_etat WHERE etablissement_id = $1 AND periode_id = $2 AND classe_id = $3 FOR SHARE",
+        )
+        .bind(etab)
+        .bind(periode)
+        .bind(classe)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(db)?;
+    }
+    Ok(())
+}
+
 /// Classes du public d'une évaluation dont les notes sont arrêtées (ou plus) : `(classe, période, état)`.
 pub(crate) async fn classes_arretees_tx(
     tx: &mut TenantTx<'_>,
