@@ -160,7 +160,8 @@ final class EcoleTests: XCTestCase {
             "GET /referentiel/classes/c1?jour=2026-12-19": (200, #"{"classe":{"id":"c1","annee_id":"a1","code":"CE1-A","libelle":"CE1 A","niveau":"CE1","effectif":2},"jour":"2026-12-19","eleves":[{"id":"e1","nom":"Durand","prenom":"Léo","ine":null,"date_naissance":"2019-05-04","status":"actif"}],"services":[],"groupes":[]}"#),
         ])
         let c = client(s)
-        XCTAssertEqual(Ecole.titreClasse(try await c.mesClassesEcole("2026-12-19")[0]), "CE1 A")
+        let classes = try await c.mesClassesEcole("2026-12-19")
+        XCTAssertEqual(Ecole.titreClasse(classes[0]), "CE1 A")
         let d = try await c.classeEcole("c1", jour: "2026-12-19")
         XCTAssertEqual(d.classe.anneeId, "a1")
         XCTAssertEqual(Ecole.nomEleve(d.eleves ?? [], "e1"), "Léo Durand")
