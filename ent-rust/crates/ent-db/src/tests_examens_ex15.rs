@@ -75,6 +75,14 @@ async fn ex15_ceremonie_accord_opposition_liste() {
     ent.examens_ceremonie_opposition_for_actor(etab, u_tom, "eleve", c, tom, true).await.unwrap();
     assert!(ent.examens_ceremonie_liste_imprimable_for_actor(etab, adm, "administratif", c).await.unwrap().lignes.iter().all(|x| x.eleve_id != tom));
 
+    // Un élève protégé ne figure pas sur une liste qui s'imprime et circule ; il reste compté.
+    let avant = ent.examens_ceremonie_liste_imprimable_for_actor(etab, adm, "administratif", c).await.unwrap();
+    crate::tests_eleve_revue_securite::proteger(&ent, &cast, lea, &[]).await;
+    let l = ent.examens_ceremonie_liste_imprimable_for_actor(etab, cast.direction.user_id, "direction", c).await.unwrap();
+    assert!(l.lignes.iter().all(|x| x.eleve_id != lea));
+    assert_eq!(l.non_listes, avant.non_listes + 1);
+    ent.lever_confidentialite("direction", etab, cast.direction.user_id, lea, "fin_de_mesure").await.unwrap();
+
     // États : préparée -> convoquée (les familles voient) -> tenue ; pas de retour ; annulée est définitive.
     assert!(ent.examens_mes_invitations_for_actor(etab, par, "parent", lea).await.unwrap().is_empty());
     assert!(conflit(ent.examens_ceremonie_etat_for_actor(etab, adm, "administratif", c, "tenue".into()).await));

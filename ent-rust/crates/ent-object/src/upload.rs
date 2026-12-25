@@ -1047,6 +1047,27 @@ fn partie_zip(b: &[u8], e: &EntreeZip, plafond: usize) -> Option<Vec<u8>> {
     }
 }
 
+/// Le XML est-il dans un encodage que la recherche de contenu actif lit octet par octet ? En UTF-16, « activeX » s'écrit
+/// avec des octets nuls intercalés et passerait inaperçu. Word, Excel et LibreOffice écrivent tous en UTF-8.
+fn xml_lisible(octets: &[u8]) -> bool {
+    if octets.contains(&0) || octets.starts_with(&[0xFF, 0xFE]) || octets.starts_with(&[0xFE, 0xFF]) {
+        return false;
+    }
+    let tete = String::from_utf8_lossy(&octets[..octets.len().min(200)]).to_ascii_lowercase();
+    let Some(prologue) = tete.split_once("?>").map(|(p, _)| p).filter(|p| p.contains("<?xml")) else {
+        return true;
+    };
+    let Some((_, suite)) = prologue.split_once("encoding") else {
+        return true;
+    };
+    let nom: String = suite
+        .chars()
+        .skip_while(|c| !c.is_ascii_alphanumeric())
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    matches!(nom.as_str(), "utf-8" | "utf8" | "us-ascii" | "ascii" | "iso-8859-1" | "windows-1252")
+}
+
 const ACTIF: fn(&'static str) -> ErreurFichier = ErreurFichier::FichierActif;
 
 /// Refuse un document OOXML qui porte du contenu actif ou distant, **sous quelque nom que ce soit** : types
@@ -1087,6 +1108,9 @@ fn inspecter_ooxml(b: &[u8], entrees: &[EntreeZip]) -> Result<(), ErreurFichier>
         };
         total += octets.len();
         if total > OOXML_PLAFOND_TOTAL {
+            return Err(non_inspectable);
+        }
+        if !xml_lisible(&octets) {
             return Err(non_inspectable);
         }
         let texte = String::from_utf8_lossy(&octets).to_ascii_lowercase();
@@ -1685,6 +1709,25 @@ pub(crate) mod tests {
             let types = format!("<Types><Override PartName=\"/word/x\" ContentType=\"{t}\"/></Types>");
             assert!(refuse(&docx_avec(types.as_bytes(), RELS_PROPRES, DOC_PROPRE, &[])), "{t}");
         }
+    }
+
+    #[test]
+    fn ooxml_en_utf16_ou_encodage_inconnu_refuse() {
+        let utf16 = |t: &str, bom: bool| {
+            let mut v = if bom { vec![0xFF, 0xFE] } else { Vec::new() };
+            v.extend(t.encode_utf16().flat_map(u16::to_le_bytes));
+            v
+        };
+        let rels = "<Relationships><Relationship Id=\"r9\" Type=\"x/vbaProject\" Target=\"d.bin\"/></Relationships>";
+        for bom in [true, false] {
+            assert!(refuse(&docx_avec(TYPES_PROPRES, &utf16(rels, bom), DOC_PROPRE, &[])), "bom {bom}");
+        }
+        let types = b"<?xml version=\"1.0\" encoding=\"UTF-7\"?><Types/>";
+        assert!(refuse(&docx_avec(types, RELS_PROPRES, DOC_PROPRE, &[])));
+        // L'en-tête habituel de Word reste admis.
+        let mut types = b"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n".to_vec();
+        types.extend_from_slice(TYPES_PROPRES);
+        assert_eq!(detecter(&docx_avec(&types, RELS_PROPRES, DOC_PROPRE, &[])), Ok(TypeFichier::Docx));
     }
 
     #[test]

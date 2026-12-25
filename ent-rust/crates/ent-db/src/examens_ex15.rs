@@ -254,9 +254,11 @@ impl PgEnt {
         if etat == "annulee" {
             return Err(refus(RefusMetier::Conflit, "Cette cérémonie est annulée."));
         }
+        // Une liste imprimée circule : un élève protégé n'y figure jamais, il est compté avec les non listés.
         let inv: Vec<(Uuid, String, String, bool, bool)> = sqlx::query_as(
             "SELECT i.eleve_id, e.nom, e.prenom, i.accord_responsable,
-                    EXISTS (SELECT 1 FROM ent_exa_ceremonie_opposition o WHERE o.etablissement_id = i.etablissement_id AND o.ceremonie_id = i.ceremonie_id
+                    ent_eleve_confidentiel(i.etablissement_id, i.eleve_id)
+                    OR EXISTS (SELECT 1 FROM ent_exa_ceremonie_opposition o WHERE o.etablissement_id = i.etablissement_id AND o.ceremonie_id = i.ceremonie_id
                                AND o.eleve_id = i.eleve_id AND o.levee_le IS NULL)
                FROM ent_exa_ceremonie_invite i JOIN ent_eleve e ON e.etablissement_id = i.etablissement_id AND e.id = i.eleve_id
               WHERE i.etablissement_id = $1 AND i.ceremonie_id = $2 AND i.presence <> 'declinee'

@@ -467,6 +467,33 @@ impl PgEnt {
         Ok(self.frm_pour_lecture(conn, etab, user, role, id).await?.0)
     }
 
+    /// Élèves dont ce lecteur ne lit pas la ligne nominative : les protégés qu'il n'a pas à voir et, pour un co-auteur, les
+    /// élèves hors de sa portée. L'auteur a ciblé dans sa portée ; le destinataire d'un formulaire confidentiel a été désigné.
+    async fn frm_eleves_hors_lecture(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        f: &FormRow,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, EntDbError> {
+        if f.confidentialite == "confidentiel" {
+            return Ok(HashSet::new());
+        }
+        let mut hors = self.eleves_caches_au_tiers_conn(&mut *conn, etab, user, role, ids).await?;
+        if f.auteur_user_id != user
+            && !self.a_action_etablissement_conn(&mut *conn, etab, user, role, Action::FormulairesGerer).await?
+        {
+            if let Some(portee) =
+                self.eleves_autorises_conn(&mut *conn, etab, user, role, Action::FormulairesCreer).await?
+            {
+                hors.extend(ids.iter().filter(|e| !portee.contains(e)));
+            }
+        }
+        Ok(hors)
+    }
+
     /// Résultats agrégés (FRM-195) : par question, au-dessus du seuil pour un sondage anonyme. Auteur, co-auteur ou
     /// `formulaires.gerer` ; confidentiel : le destinataire seul. Questions C2 : `formulaires.valider`.
     pub async fn frm_resultats(
@@ -631,8 +658,13 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Les totaux portent sur toute la cible ; seules les lignes nominatives sont restreintes.
+        let (cibles, repondus) = (rows.len() as i64, rows.iter().filter(|r| r.4.is_some()).count() as i64);
+        let ids: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
+        let hors = self.frm_eleves_hors_lecture(&mut tx, etab, user, role, &f, &ids).await?;
         let lignes: Vec<LigneSuivi> = rows
             .into_iter()
+            .filter(|r| !hors.contains(&r.0))
             .map(|(eleve_id, nom, prenom, classe, le, canal)| LigneSuivi {
                 eleve_id,
                 nom,
@@ -643,10 +675,9 @@ impl PgEnt {
                 canal,
             })
             .collect();
-        let repondus = lignes.iter().filter(|l| l.a_repondu).count() as i64;
         Ok(SuiviVue {
             formulaire_id: id,
-            cibles: lignes.len() as i64,
+            cibles,
             repondus,
             lignes,
         })
@@ -731,12 +762,12 @@ impl PgEnt {
             sortie.push_str(&ligne_csv(&entete));
             sortie.push_str("\r\n");
             let jour = self.aujourdhui_etablissement(etab).await?;
-            let rows: Vec<(Uuid, String, String, Option<String>, NaiveDate, String)> = sqlx::query_as(
+            let mut rows: Vec<(Uuid, String, String, Option<String>, NaiveDate, String, Uuid)> = sqlx::query_as(
                 "SELECT s.id, e.nom, e.prenom,
                         (SELECT cl.libelle FROM ent_affectation a JOIN ent_classe cl ON cl.etablissement_id = a.etablissement_id AND cl.id = a.classe_id
                           WHERE a.etablissement_id = s.etablissement_id AND a.eleve_id = s.eleve_id AND a.classe_id IS NOT NULL
                             AND a.date_debut <= $4 AND (a.date_fin IS NULL OR a.date_fin >= $4) LIMIT 1),
-                        s.envoyee_le::date, s.canal
+                        s.envoyee_le::date, s.canal, s.eleve_id
                    FROM ent_frm_soumission s
                    JOIN ent_eleve e ON e.etablissement_id = s.etablissement_id AND e.id = s.eleve_id
                   WHERE s.etablissement_id = $1 AND s.formulaire_id = $2 AND s.version_id = $3 AND s.statut = 'envoyee'
@@ -749,6 +780,9 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
+            let ids: Vec<Uuid> = rows.iter().map(|r| r.6).collect();
+            let hors = self.frm_eleves_hors_lecture(&mut tx, etab, user, role, &f, &ids).await?;
+            rows.retain(|r| !hors.contains(&r.6));
             let libelles_option: HashMap<Uuid, &str> = questions
                 .iter()
                 .flat_map(|q| q.options.iter().chain(q.lignes.iter()))
@@ -777,7 +811,7 @@ impl PgEnt {
                     .or_default()
                     .push(t);
             }
-            for (sid, nom, prenom, classe, date, canal) in &rows {
+            for (sid, nom, prenom, classe, date, canal, _) in &rows {
                 let mut c = vec![
                     nom.clone(),
                     prenom.clone(),

@@ -1619,6 +1619,48 @@ async fn g3c_remise_et_telechargement_refuses_si_la_qualite_est_perdue() {
     assert!(est_introuvable(&r), "{r:?}");
 }
 
+/// Fratrie : si le lien se restreint après l'ajout, rien ne s'assemble tant que la direction n'a pas arbitré de nouveau.
+#[tokio::test]
+async fn g3c_fratrie_qualite_perdue_puis_arbitree_de_nouveau() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir, parent) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
+    let frere = cast.eleve_tom_id;
+    let suspendre = |v: &'static str, qui: Uuid| {
+        let sql = format!("UPDATE ent_eleve_lien SET suspendu_le = {v} WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3");
+        let pool = ent.pool_verif().clone();
+        async move {
+            let n = sqlx::query(&sql).bind(etab).bind(frere).bind(qui).execute(&pool).await.unwrap().rows_affected();
+            assert_eq!(n, 1);
+        }
+    };
+    // Le parent de Léa est aussi titulaire pour le frère.
+    sqlx::query("DELETE FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+        .bind(etab).bind(frere).bind(parent).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("UPDATE ent_eleve_lien SET user_id = $3, personne_id = (SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $3)
+                  WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $4")
+        .bind(etab).bind(frere).bind(parent).bind(cast.parent_tom.user_id).execute(ent.pool_verif()).await.unwrap();
+    let d = demande(&ent, &cast, "titulaire_autorite", Some(parent)).await;
+    ent.droits_sujet_ajouter(etab, dir, DIR, d.id, "eleve", frere).await.expect("frère ajouté");
+    let sujet = Some(("eleve", frere));
+    ent.droits_extrait_assembler(etab, dir, DIR, d.id, sujet).await.expect("qualité confirmée");
+    // Rien n'a changé : on ne l'ajoute pas deux fois.
+    assert!(est_conflit(&ent.droits_sujet_ajouter(etab, dir, DIR, d.id, "eleve", frere).await.unwrap_err()));
+
+    suspendre("now()", parent).await;
+    let r = ent.droits_extrait_assembler(etab, dir, DIR, d.id, sujet).await.unwrap_err();
+    assert!(est_conflit(&r), "{r:?}");
+    ent.droits_sujet_ajouter(etab, dir, DIR, d.id, "eleve", frere).await.expect("la direction arbitre de nouveau");
+    ent.droits_extrait_assembler(etab, dir, DIR, d.id, sujet).await.expect("arbitré : l'extrait s'assemble");
+
+    // Plus aucun lien : la direction elle-même ne rouvre pas.
+    sqlx::query("UPDATE ent_eleve_lien SET date_fin = ent_aujourdhui() - 2 WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+        .bind(etab).bind(frere).bind(parent).execute(ent.pool_verif()).await.unwrap();
+    assert!(est_conflit(&ent.droits_sujet_ajouter(etab, dir, DIR, d.id, "eleve", frere).await.unwrap_err()));
+    assert!(ent.droits_extrait_assembler(etab, dir, DIR, d.id, sujet).await.is_err());
+}
+
 /// Une qualité restreinte déjà arbitrée en faveur du demandeur reste valable à la remise.
 #[tokio::test]
 async fn g3c_qualite_restreinte_arbitree_reste_remissible() {

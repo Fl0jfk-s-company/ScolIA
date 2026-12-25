@@ -1776,6 +1776,7 @@ async fn list_invitations_compte(
         .list_invitations_compte_for_actor(session.etablissement_id, &session.role)
         .await
         .map_err(map_db)?;
+    let list = sans_proteges_caches(&state, &session, list, |x| x.eleve_id).await?;
     Ok(Json(
         enrich_invitations(
             &state,
@@ -5392,6 +5393,7 @@ async fn list_docs_a_signer_etab(
         .list_docs_a_signer_etab_for_actor(session.etablissement_id, &session.role)
         .await
         .map_err(map_db)?;
+    let list = sans_proteges_caches(&state, &session, list, |x| x.eleve_id).await?;
     Ok(Json(
         enrich_docs_a_signer(
             &state,
@@ -7174,6 +7176,7 @@ async fn list_inscriptions_par_etape(
         )
         .await
         .map_err(map_db)?;
+    let list = sans_proteges_caches(&state, &session, list, |x| x.eleve_id).await?;
     Ok(Json(
         enrich_inscriptions_suivi(
             &state,
@@ -12568,6 +12571,23 @@ async fn enrich_voeux(
     for v in &mut list {
         v.filiere_label = by_id.get(&v.filiere_id).cloned();
     }
+    Ok(list)
+}
+
+/// Retire d'une liste d'établissement les élèves protégés que ce personnel n'a pas à voir.
+async fn sans_proteges_caches<T>(
+    state: &AppState,
+    session: &EntSession,
+    mut list: Vec<T>,
+    eleve: impl Fn(&T) -> Uuid,
+) -> Result<Vec<T>, (StatusCode, String)> {
+    let ids: Vec<Uuid> = list.iter().map(&eleve).collect();
+    let caches = state
+        .ent
+        .eleves_caches_au_tiers(session.etablissement_id, session.user_id, &session.role, &ids)
+        .await
+        .map_err(map_db)?;
+    list.retain(|x| !caches.contains(&eleve(x)));
     Ok(list)
 }
 

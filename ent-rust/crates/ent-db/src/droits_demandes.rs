@@ -3343,12 +3343,8 @@ pub(crate) async fn qualite_toujours_valable(
     extrait: Uuid,
     jour: NaiveDate,
 ) -> Result<bool, EntDbError> {
-    let r = sqlx::query(
-        "SELECT r.qualite, r.demandeur_compte_id, r.demandeur_personne_id, e.sujet_type, e.sujet_id,
-                (r.sujet_type = e.sujet_type AND r.sujet_id = e.sujet_id) AS principal
-           FROM rgp_demande r
-           JOIN rgp_extrait e ON e.etablissement_id = r.etablissement_id AND e.demande_id = r.id
-          WHERE r.etablissement_id = $1 AND r.id = $2 AND e.id = $3",
+    let sujet: Option<(String, Uuid)> = sqlx::query_as(
+        "SELECT sujet_type, sujet_id FROM rgp_extrait WHERE etablissement_id = $1 AND demande_id = $2 AND id = $3",
     )
     .bind(etab)
     .bind(demande)
@@ -3356,20 +3352,47 @@ pub(crate) async fn qualite_toujours_valable(
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    // Extrait inconnu : la suite du geste répond « introuvable ».
+    match sujet {
+        Some((sujet_type, sujet_id)) => {
+            qualite_du_sujet_toujours_valable(conn, etab, demande, &sujet_type, sujet_id, jour).await
+        }
+        // Extrait inconnu : la suite du geste répond « introuvable ».
+        None => Ok(true),
+    }
+}
+
+/// Même question avant qu'un extrait existe : pour une personne concernée de la demande.
+pub(crate) async fn qualite_du_sujet_toujours_valable(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    demande: Uuid,
+    sujet_type: &str,
+    sujet_id: Uuid,
+    jour: NaiveDate,
+) -> Result<bool, EntDbError> {
+    let r = sqlx::query(
+        "SELECT qualite, demandeur_compte_id, demandeur_personne_id,
+                (sujet_type = $3 AND sujet_id = $4) AS principal
+           FROM rgp_demande WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(demande)
+    .bind(sujet_type)
+    .bind(sujet_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
     let Some(r) = r else {
         return Ok(true);
     };
     let qualite: String = r.get("qualite");
-    let sujet_type: String = r.get("sujet_type");
-    let sujet_id: Uuid = r.get("sujet_id");
     let actuelle = qualite_a_la_date(
         conn,
         etab,
         r.get("demandeur_compte_id"),
         r.get("demandeur_personne_id"),
         &qualite,
-        &sujet_type,
+        sujet_type,
         Some(sujet_id),
         jour,
     )
@@ -3396,7 +3419,7 @@ pub(crate) async fn qualite_toujours_valable(
         )
         .bind(etab)
         .bind(demande)
-        .bind(&sujet_type)
+        .bind(sujet_type)
         .bind(sujet_id)
         .fetch_optional(&mut *conn)
         .await

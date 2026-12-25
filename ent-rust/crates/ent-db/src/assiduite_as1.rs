@@ -177,6 +177,8 @@ impl SaisieRegle {
 pub struct ActiviteAppelee {
     pub type_activite: String,
     pub active: bool,
+    /// Un professeur n'y ouvre un appel qu'avec ses propres élèves (sans effet sur l'accompagnement).
+    pub reserve_vie_scolaire: bool,
 }
 
 pub const TYPES_ACTIVITE_APPELEE: [&str; 5] =
@@ -745,7 +747,7 @@ impl PgEnt {
         let mut v = self.activites_appelees(etablissement_id).await?;
         for t in TYPES_ACTIVITE_APPELEE {
             if !v.iter().any(|a| a.type_activite == t) {
-                v.push(ActiviteAppelee { type_activite: t.to_string(), active: false });
+                v.push(ActiviteAppelee { type_activite: t.to_string(), active: false, reserve_vie_scolaire: true });
             }
         }
         v.sort_by(|a, b| a.type_activite.cmp(&b.type_activite));
@@ -757,7 +759,7 @@ impl PgEnt {
         etablissement_id: Uuid,
     ) -> Result<Vec<ActiviteAppelee>, EntDbError> {
         sqlx::query_as::<_, ActiviteAppelee>(
-            "SELECT type_activite, active FROM ent_asd_activite_appelee WHERE etablissement_id = $1",
+            "SELECT type_activite, active, reserve_vie_scolaire FROM ent_asd_activite_appelee WHERE etablissement_id = $1",
         )
         .bind(etablissement_id)
         .fetch_all(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
@@ -774,6 +776,20 @@ impl PgEnt {
         type_activite: &str,
         active: bool,
     ) -> Result<(), EntDbError> {
+        self.regler_activite_appelee_for_actor(etablissement_id, acteur, role, type_activite, active, None)
+            .await
+    }
+
+    /// Même réglage, avec la case « réservé à la vie scolaire » (inchangée si absente).
+    pub async fn regler_activite_appelee_for_actor(
+        &self,
+        etablissement_id: Uuid,
+        acteur: Uuid,
+        role: &str,
+        type_activite: &str,
+        active: bool,
+        reserve_vie_scolaire: Option<bool>,
+    ) -> Result<(), EntDbError> {
         self.exiger_action_etab(etablissement_id, acteur, role, Action::AssiduiteRegleGerer)
             .await?;
         if !TYPES_ACTIVITE_APPELEE.contains(&type_activite) {
@@ -781,13 +797,16 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         sqlx::query(
-            "INSERT INTO ent_asd_activite_appelee (etablissement_id, type_activite, active)
-             VALUES ($1,$2,$3)
-             ON CONFLICT (etablissement_id, type_activite) DO UPDATE SET active = EXCLUDED.active, modifie_le = now()",
+            "INSERT INTO ent_asd_activite_appelee (etablissement_id, type_activite, active, reserve_vie_scolaire)
+             VALUES ($1,$2,$3,COALESCE($4, true))
+             ON CONFLICT (etablissement_id, type_activite) DO UPDATE
+                SET active = EXCLUDED.active, modifie_le = now(),
+                    reserve_vie_scolaire = COALESCE($4, ent_asd_activite_appelee.reserve_vie_scolaire)",
         )
         .bind(etablissement_id)
         .bind(type_activite)
         .bind(active)
+        .bind(reserve_vie_scolaire)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -798,7 +817,7 @@ impl PgEnt {
                 aggregate: AggregateKind::ParamEtab,
                 aggregate_id: Uuid::new_v4(),
                 eleve_id: None,
-                payload: json!({ "type": type_activite, "active": active }),
+                payload: json!({ "type": type_activite, "active": active, "reserve_vie_scolaire": reserve_vie_scolaire }),
                 actor_user_id: Some(acteur.to_string()),
             })
             .await?;

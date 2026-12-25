@@ -892,6 +892,8 @@ impl PgEnt {
         .await?
         .into_iter()
         .collect();
+        let caches = self.eleves_caches_au_tiers_conn(&mut conn, etab, acteur, role, &eleves).await?;
+        let eleves: Vec<Uuid> = eleves.into_iter().filter(|e| !caches.contains(e)).collect();
         let etats = etats_effectifs(&mut conn, etab, &eleves, Some(objet), None).await?;
         let noms: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT id, nom, prenom FROM ent_eleve
