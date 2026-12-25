@@ -390,6 +390,7 @@ mod tests {
             signe_le: Utc::now(),
             niveau_signature: "S1".into(),
             nb_avenants: 0,
+            bon_pour_accord_id: None,
         });
         let c = a.commandes[0].clone();
         assert!(peut_confirmer("ouverte", &a, &c) && peut_amender("ouverte", &a, &c));

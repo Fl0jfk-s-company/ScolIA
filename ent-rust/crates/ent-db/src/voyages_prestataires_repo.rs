@@ -31,6 +31,7 @@ use crate::ref_commun::{conflit, db, introuvable, invalide, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 use crate::voyages::est_terminal;
+use crate::voyages_bon_pour_accord::{emettre_bon_pour_accord, FaitsAccord};
 use crate::voyages_budget::montant_en_centimes;
 use crate::voyages_budget_repo::{emettre_document, DocumentVue};
 use crate::voyages_pdf::rendre;
@@ -155,6 +156,8 @@ pub struct CommandeVue {
     pub signe_le: DateTime<Utc>,
     pub niveau_signature: String,
     pub nb_avenants: i64,
+    /// « Bon pour accord » produit à la signature (absent des signatures antérieures).
+    pub bon_pour_accord_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -803,6 +806,8 @@ pub(crate) struct NouvelEnvoi<'a> {
     pub(crate) objet: String,
     pub(crate) corps: String,
     pub(crate) document: Option<Uuid>,
+    /// Seconde pièce jointe (le « Bon pour accord » avec le bon de commande).
+    pub(crate) document_joint: Option<Uuid>,
     pub(crate) commande: Option<Uuid>,
     pub(crate) copie: Option<&'a str>,
 }
@@ -812,8 +817,8 @@ pub(crate) async fn mettre_en_file(conn: &mut PgConnection, a: &Acteur<'_>, sort
     sqlx::query(
         "INSERT INTO ent_sortie_envoi
              (id, etablissement_id, sortie_id, prestataire_id, adresse_id, type, reference_courrier, objet, corps,
-              document_id, commande_id, copie_comptabilite_email, cree_par_user_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+              document_id, commande_id, copie_comptabilite_email, cree_par_user_id, document_joint_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
     )
     .bind(id)
     .bind(a.etablissement_id)
@@ -828,6 +833,7 @@ pub(crate) async fn mettre_en_file(conn: &mut PgConnection, a: &Acteur<'_>, sort
     .bind(e.commande)
     .bind(e.copie)
     .bind(a.user_id)
+    .bind(e.document_joint)
     .execute(conn)
     .await
     .map_err(db)?;
@@ -843,11 +849,34 @@ struct EnvoiAPartir {
     type_: String,
     copie: Option<String>,
     document: Option<(String, Vec<u8>)>,
+    /// `Some(None)` : une seconde pièce est prévue mais illisible, rien ne part sans elle.
+    document_joint: Option<Option<(String, Vec<u8>)>>,
     tentatives: i32,
     reponse: Option<String>,
 }
 
 impl PgEnt {
+    /// Pièce jointe d'un envoi (nom, octets vérifiés) ; `None` si le magasin ne la rend pas.
+    async fn piece_envoi(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        document: Uuid,
+    ) -> Result<Option<(String, Vec<u8>)>, EntDbError> {
+        let r: Option<(String, String, String)> = sqlx::query_as(
+            "SELECT cle_objet, nom, sha256 FROM ent_sortie_document WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(document)
+        .fetch_optional(conn)
+        .await
+        .map_err(db)?;
+        Ok(match r {
+            Some((cle, nom, sha)) => self.lire_objet_empreinte(etab, &cle, Some(&sha)).await.ok().map(|b| (nom, b)),
+            None => None,
+        })
+    }
+
     /// Envoie les messages en file de l'établissement (demandes, relances, bons de commande,
     /// avenants). Verrou de ligne (`SKIP LOCKED`) : deux traitements simultanés ne partent jamais deux
     /// fois. Un échec n'est jamais fatal pour le geste métier : le message reste en file jusqu'à
@@ -879,23 +908,19 @@ impl PgEnt {
             .map_err(db)?;
             let document = match document_id {
                 None => None,
-                Some(d) => {
-                    let r: Option<(String, String, String)> = sqlx::query_as(
-                        "SELECT cle_objet, nom, sha256 FROM ent_sortie_document WHERE etablissement_id = $1 AND id = $2",
-                    )
-                    .bind(etab)
-                    .bind(d)
-                    .fetch_optional(&mut *t)
-                    .await
-                    .map_err(db)?;
-                    match r {
-                        Some((cle, nom, sha)) => {
-                            let o = self.lire_objet_empreinte(etab, &cle, Some(&sha)).await.ok();
-                            o.map(|b| (nom, b))
-                        }
-                        None => None,
-                    }
-                }
+                Some(d) => self.piece_envoi(&mut t, etab, d).await?,
+            };
+            let joint: Option<Uuid> = sqlx::query_scalar(
+                "SELECT document_joint_id FROM ent_sortie_envoi WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *t)
+            .await
+            .map_err(db)?;
+            let document_joint = match joint {
+                None => None,
+                Some(d) => Some(self.piece_envoi(&mut t, etab, d).await?),
             };
             let auteur: Option<Option<Uuid>> =
                 sqlx::query_scalar("SELECT cree_par_user_id FROM ent_sortie_envoi WHERE etablissement_id = $1 AND id = $2")
@@ -905,7 +930,7 @@ impl PgEnt {
                     .await
                     .map_err(db)?;
             let reponse = adresse_reponse(&mut t, etab, auteur.flatten()).await?;
-            a_partir.push(EnvoiAPartir { id, adresse, objet, corps, commande_id, type_, copie, document, tentatives, reponse });
+            a_partir.push(EnvoiAPartir { id, adresse, objet, corps, commande_id, type_, copie, document, document_joint, tentatives, reponse });
         }
         let mut partis = 0;
         for e in a_partir {
@@ -913,11 +938,13 @@ impl PgEnt {
                 (None, _) => ("echec", Some("adresse_desactivee")),
                 // Seul l'avis d'annulation part sans pièce jointe.
                 (Some(_), None) if e.type_ != "annulation" => ("echec", Some("piece_illisible")),
+                (Some(_), _) if matches!(e.document_joint, Some(None)) => ("echec", Some("piece_illisible")),
                 (Some(adr), piece_jointe) => {
                     let mut ok = false;
                     if self.mailer().is_ready() {
                         let pieces: Vec<MailAttachment> = piece_jointe
                             .iter()
+                            .chain(e.document_joint.iter().flatten())
                             .map(|(nom, octets)| MailAttachment {
                                 filename: nom.clone(),
                                 mime: "application/pdf".into(),
@@ -1108,6 +1135,7 @@ impl PgEnt {
                         objet: objet.clone(),
                         corps: corps.clone(),
                         document: Some(doc.id),
+                        document_joint: None,
                         commande: None,
                         copie: None,
                     },
@@ -1184,6 +1212,7 @@ impl PgEnt {
                         objet: objet.clone(),
                         corps: corps.clone(),
                         document: *doc,
+                        document_joint: None,
                         commande: None,
                         copie: None,
                     },
@@ -1764,6 +1793,38 @@ pub(crate) async fn signer_devis(
         &pdf,
     )
     .await?;
+    let titulaire: Option<String> = sqlx::query_scalar(
+        "SELECT trim(coalesce(prenom || ' ', '') || nom) FROM ent_personne WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(a.etablissement_id)
+    .bind(signataire)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let (debut_accord, fin_accord) = (dates_paris(conn, so.debut).await?, dates_paris(conn, so.fin).await?);
+    let signe_accord = dates_paris(conn, Utc::now()).await?;
+    let destination = so.destination_libelle.clone().unwrap_or_else(|| so.destination.clone());
+    let (accord, ev_accord) = emettre_bon_pour_accord(
+        e,
+        conn,
+        a,
+        so,
+        &FaitsAccord {
+            etablissement: etab_nom.clone(),
+            reference_courrier: reference.clone(),
+            prestataire: ligne_propre(&courant.raison_sociale, 120),
+            sortie_titre: ligne_propre(&so.titre, 200),
+            destination: ligne_propre(&destination, 300),
+            debut: debut_accord,
+            fin: fin_accord,
+            montant_centimes: montant,
+            empreinte_devis: reelle.clone(),
+            intention: intention.clone(),
+            signataire: ligne_propre(titulaire.as_deref().unwrap_or("la direction"), 120),
+            signe_le: signe_accord,
+        },
+    )
+    .await?;
     let (objet, corps) = message_envoi("bon_commande", &etab_nom, &reference, Some(numero));
     mettre_en_file(
         conn,
@@ -1777,6 +1838,7 @@ pub(crate) async fn signer_devis(
             objet,
             corps,
             document: Some(doc.id),
+            document_joint: Some(accord.id),
             commande: Some(commande),
             copie: copie.as_deref(),
         },
@@ -1795,7 +1857,7 @@ pub(crate) async fn signer_devis(
     .await?;
     let ev = publier(conn, a, "voyages.devis_signe", so.id, json!({ "niveau": "S1" })).await?;
     let ev2 = publier(conn, a, "voyages.commande_creee", so.id, json!({ "numero": numero })).await?;
-    Ok(vec![ev_doc, ev, ev2])
+    Ok(vec![ev_doc, ev_accord, ev, ev2])
 }
 
 impl PgEnt {
@@ -2024,6 +2086,7 @@ impl PgEnt {
                 objet,
                 corps,
                 document: Some(doc.id),
+                document_joint: None,
                 commande: Some(commande),
                 copie: copie.as_deref(),
             },
@@ -2094,7 +2157,10 @@ async fn commandes_de(
                 c.effectif_eleves_commande, c.effectif_adultes_commande, c.debut_commande, c.fin_commande,
                 c.confirmee_le, s.signe_le, s.niveau AS niveau_signature,
                 (SELECT count(*) FROM ent_sortie_avenant av WHERE av.etablissement_id = c.etablissement_id
-                  AND av.commande_id = c.id) AS nb_avenants
+                  AND av.commande_id = c.id) AS nb_avenants,
+                (SELECT en.document_joint_id FROM ent_sortie_envoi en WHERE en.etablissement_id = c.etablissement_id
+                  AND en.commande_id = c.id AND en.document_joint_id IS NOT NULL
+                  ORDER BY en.cree_le, en.id LIMIT 1) AS bon_pour_accord_id
            FROM ent_sortie_commande c
            JOIN ent_prestataire p ON p.etablissement_id = c.etablissement_id AND p.id = c.prestataire_id
            JOIN ent_sortie_signature s ON s.etablissement_id = c.etablissement_id AND s.id = c.signature_id

@@ -768,3 +768,33 @@ async fn routes_prestataires_devis_et_courrier_du_lot_v0c() {
         assert!(matches!(st, StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED), "{m} {u} {st}");
     }
 }
+
+/// Signature et cachet des bons pour accord (HTTP) : session obligatoire, seul qui peut signer.
+#[tokio::test]
+async fn routes_images_de_signature_et_de_cachet() {
+    let Some(url) = std::env::var("ENT_DATABASE_URL").ok().filter(|u| !u.trim().is_empty()) else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let ent = PgEnt::connect(&url).await.unwrap();
+    ent.migrate().await.unwrap();
+    let state = AppState::nouveau(ent);
+    let cast = state.ent.seed_labo_cast().await.expect("cast");
+    let app = app(state.clone());
+    let corps = json!({"nom": "s.png", "contenu_base64": "bm9uIHVuZSBpbWFnZQ=="});
+    let (st, _) = appel(&app, "GET", "/voyages/images-signature", None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    for t in [cast.prof.token.as_str(), cast.parent_lea.token.as_str(), cast.administratif.token.as_str()] {
+        let (st, _) = appel(&app, "GET", "/voyages/images-signature", Some(t), None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        let (st, _) = appel(&app, "PUT", "/voyages/images-signature/cachet", Some(t), Some(corps.clone())).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
+    let dir = cast.direction.token.as_str();
+    let (st, v) = appel(&app, "GET", "/voyages/images-signature", Some(dir), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let (st, _) = appel(&app, "PUT", "/voyages/images-signature/autre", Some(dir), Some(corps.clone())).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, v) = appel(&app, "PUT", "/voyages/images-signature/signature", Some(dir), Some(corps)).await;
+    assert!(st.is_client_error(), "{st} {v}");
+}

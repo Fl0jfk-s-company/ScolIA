@@ -54,7 +54,7 @@ pub(super) fn telecharger<F>(
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn lire_fichier(
+pub(super) async fn lire_fichier(
     champ: NodeRef<leptos::html::Input>,
 ) -> Result<Option<(String, Vec<u8>)>, String> {
     let Some(f) = champ
@@ -72,7 +72,7 @@ async fn lire_fichier(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn lire_fichier(
+pub(super) async fn lire_fichier(
     _champ: NodeRef<leptos::html::Input>,
 ) -> Result<Option<(String, Vec<u8>)>, String> {
     Ok(None)
@@ -138,7 +138,10 @@ fn Signature(id: Uuid, version: i32, devis: DevisDto, ecriture: Ecriture) -> imp
     let lu = RwSignal::new(false);
     let perime_accepte = RwSignal::new(false);
     let perime = devis.perime;
-    let echeance = devis.valide_jusqu_au.map(|j| j.format("%d/%m/%Y").to_string()).unwrap_or_default();
+    let echeance = devis
+        .valide_jusqu_au
+        .map(|j| j.format("%d/%m/%Y").to_string())
+        .unwrap_or_default();
     let montant = devis.montant_centimes.map(euros).unwrap_or_default();
     let phrase = format!(
         "Devis retenu : {}, {montant} TTC{}.",
@@ -469,6 +472,20 @@ fn Commandes(id: Uuid, etat: String, achats: AchatsDto, ecriture: Ecriture) -> i
 }
 
 #[component]
+fn BoutonAccord(id: Uuid, doc: Uuid, numero: i32) -> impl IntoView {
+    let erreur = RwSignal::new(None::<String>);
+    view! {
+        <Bouton variante=Variante::Discret
+            libelle_accessible=format!("Télécharger le bon pour accord de la commande n° {numero}")
+            on_click=Callback::new(move |_| telecharger(
+                format!("bon-pour-accord-{numero}.pdf"), "application/pdf", erreur,
+                async move { session::client().voyage_document(id, doc).await },
+            ))>"Bon pour accord"</Bouton>
+        {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+    }
+}
+
+#[component]
 fn CarteCommande(
     id: Uuid,
     c: CommandeAchatDto,
@@ -536,6 +553,7 @@ fn CarteCommande(
             <p class="voy-carte__detail">{format!("{} TTC, {} élève(s) et {} adulte(s)", euros(c.montant_centimes), c.effectif_eleves_commande, c.effectif_adultes_commande)}</p>
             <p class="voy-carte__detail">{periode(c.debut_commande, c.fin_commande)}</p>
             <p class="voy-carte__detail">{format!("Devis signé le {} ; {} avenant(s)", date_heure_paris(c.signe_le), c.nb_avenants)}</p>
+            {c.bon_pour_accord_id.map(|doc| view! { <BoutonAccord id=id doc=doc numero=c.numero/> })}
             {confirmer.then(|| view! {
                 <form class="voy-motif" on:submit=noter>
                     <ChampTexte id=format!("voy-chauffeur-{cid}") libelle="Conducteur (facultatif)" valeur=chauffeur/>

@@ -16,6 +16,8 @@ mod compositions;
 mod doc;
 mod ecrit;
 mod fonte;
+mod image;
+pub use image::{Image, PIXELS_IMAGE_MAX};
 pub mod inflate;
 mod jpeg;
 mod normalise;
@@ -43,6 +45,7 @@ pub use winansi::{depuis_octet, encoder as encoder_winansi, octet as octet_winan
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PdfErreur {
     Jpeg(&'static str),
+    Image(&'static str),
     Qr(QrErreur),
 }
 
@@ -56,6 +59,7 @@ impl std::fmt::Display for PdfErreur {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             PdfErreur::Jpeg(m) => write!(f, "image JPEG refusée : {m}"),
+            PdfErreur::Image(m) => write!(f, "image refusée : {m}"),
             PdfErreur::Qr(e) => write!(f, "{e}"),
         }
     }

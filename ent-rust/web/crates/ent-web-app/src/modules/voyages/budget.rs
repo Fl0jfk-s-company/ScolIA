@@ -421,6 +421,22 @@ fn NouvelleVersion(id: Uuid, b: BudgetDto, ecriture: Ecriture) -> impl IntoView 
     .into_any()
 }
 
+fn libelle_document(type_: &str) -> &'static str {
+    match type_ {
+        "budget" => "Fiche budget",
+        "circulaire" => "Circulaire",
+        "demande_devis" => "Demande de devis",
+        "devis" => "Devis",
+        "bon_commande" => "Bon de commande",
+        "bon_pour_accord" => "Bon pour accord",
+        "avenant" => "Avenant",
+        "ordre_mission" => "Ordre de mission",
+        "autorisation_adulte" => "Autorisation d'un adulte",
+        "liste_nominative" => "Liste des participants",
+        _ => "Document",
+    }
+}
+
 /// PDF rendus par le serveur (fiche budget pour la comptabilité et la direction, circulaire pour le
 /// porteur) et téléchargement : le serveur contrôle le droit et l'empreinte à chaque lecture.
 #[component]
@@ -478,7 +494,7 @@ fn Documents(
                         view! {
                             <li class="voy-ligne">
                                 <span>
-                                    {format!("{} — {}", if d.type_ == "budget" { "Fiche budget" } else { "Circulaire" }, date_heure_paris(d.emis_le))}
+                                    {format!("{} — {}", libelle_document(&d.type_), date_heure_paris(d.emis_le))}
                                     {d.actuel.then_some(" (actuelle)")}
                                 </span>
                                 <Bouton variante=Variante::Discret libelle_accessible=format!("Télécharger {nom}")

@@ -12,6 +12,7 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use base64::Engine;
 use ent_db::upload::{PolitiqueFichiers, UsageFichier};
+use ent_db::voyages_bon_pour_accord::{ImagesSignature, NatureImage, IMAGE_OCTETS_MAX};
 use ent_db::voyages_budget_repo::BudgetVue;
 use ent_db::voyages_courrier_repo::{CourrierVue, PieceCourrierVue};
 use ent_db::voyages_prestataires_repo::{
@@ -37,6 +38,14 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/prestataires/{pid}/adresses/{aid}", delete(adresse_desactiver))
         .route("/voyages/reglage/relances", put(reglage_relances))
         .route("/voyages/reglage", get(reglage_lire).put(reglage))
+        .route("/voyages/images-signature", get(images_signature))
+        .route(
+            "/voyages/images-signature/{nature}",
+            get(image_signature_lire)
+                .put(image_signature_deposer)
+                .delete(image_signature_retirer)
+                .layer(DefaultBodyLimit::max(IMAGE_OCTETS_MAX * 2)),
+        )
         .route("/voyages/envois/traiter", post(envois_traiter))
         .route("/voyages/courrier/tri", get(tri))
         .route("/voyages/courrier/tri/compte", get(tri_compte))
@@ -143,6 +152,55 @@ async fn reglage(State(s): State<AppState>, session: EntSession, Json(b): Json<R
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn images_signature(State(s): State<AppState>, session: EntSession) -> Res<Json<ImagesSignature>> {
+    Ok(Json(s.ent.sorties_images_signature(&acteur(&session)).await.map_err(map_db)?))
+}
+
+fn nature_image(code: &str) -> Res<NatureImage> {
+    NatureImage::depuis_code(code).ok_or((StatusCode::NOT_FOUND, "Image inconnue.".to_string()))
+}
+
+#[derive(Deserialize)]
+struct ImageBody {
+    nom: String,
+    contenu_base64: String,
+}
+
+async fn image_signature_deposer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(nature): Path<String>,
+    Json(b): Json<ImageBody>,
+) -> Res<Json<ImagesSignature>> {
+    let nature = nature_image(&nature)?;
+    let octets = base64::engine::general_purpose::STANDARD
+        .decode(b.contenu_base64.trim())
+        .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))?;
+    Ok(Json(
+        s.ent.sorties_image_signature_deposer(&acteur(&session), nature, &b.nom, &octets).await.map_err(map_db)?,
+    ))
+}
+
+async fn image_signature_retirer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(nature): Path<String>,
+) -> Res<Json<ImagesSignature>> {
+    let nature = nature_image(&nature)?;
+    Ok(Json(s.ent.sorties_image_signature_retirer(&acteur(&session), nature).await.map_err(map_db)?))
+}
+
+async fn image_signature_lire(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(nature): Path<String>,
+) -> Res<axum::response::Response> {
+    let nature = nature_image(&nature)?;
+    let (mime, octets) = s.ent.sorties_image_signature_lire(&acteur(&session), nature).await.map_err(map_db)?;
+    let (nom, type_) = if mime == "image/png" { ("image.png", "image/png") } else { ("image.jpg", "image/jpeg") };
+    crate::routes::attachment_response(octets, nom, type_)
 }
 
 #[derive(serde::Serialize)]

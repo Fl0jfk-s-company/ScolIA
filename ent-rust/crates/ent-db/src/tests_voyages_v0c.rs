@@ -787,6 +787,7 @@ async fn rls_des_onze_tables_du_lot_v0c() {
         "ent_sortie_commande",
         "ent_sortie_envoi",
         "ent_sortie_avenant",
+        "ent_sortie_image_signature",
     ])
     .await;
 }
@@ -875,4 +876,118 @@ async fn adresse_de_reponse_defaut_puis_reglage_de_l_etablissement() {
     assert!(est_forbidden(&c.ent.sorties_reglage_lire(&c.a(c.prof, Role::Prof)).await.unwrap_err()));
     assert!(!c.ent.sorties_reglage_lire(&c.a(c.compta, Role::Compta)).await.unwrap().peut_modifier_restauration);
     assert!(est_refus(&c.ent.sorties_reglage_ecrire(&dir, None, None, Some("a@b.fr, c@d.fr")).await.unwrap_err()));
+}
+
+// ─────────────────────── Bon pour accord, signature et cachet ───────────────────────
+
+/// PNG RVBA 2 × 2 valide (blocs avec somme de contrôle, données en `zlib` « stocké »).
+pub(crate) fn png_2x2() -> Vec<u8> {
+    fn crc(d: &[u8]) -> u32 {
+        !d.iter().fold(u32::MAX, |mut c, &o| {
+            c ^= u32::from(o);
+            for _ in 0..8 {
+                c = if c & 1 == 1 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 };
+            }
+            c
+        })
+    }
+    fn bloc(t: &[u8], d: &[u8]) -> Vec<u8> {
+        let mut x = t.to_vec();
+        x.extend_from_slice(d);
+        let mut o = (d.len() as u32).to_be_bytes().to_vec();
+        o.extend_from_slice(&x);
+        o.extend_from_slice(&crc(&x).to_be_bytes());
+        o
+    }
+    let lignes: Vec<u8> = [0u8, 0, 0, 0, 255, 0, 0, 0, 0].repeat(2);
+    let (mut a, mut b) = (1u32, 0u32);
+    for &o in &lignes {
+        a = (a + u32::from(o)) % 65521;
+        b = (b + a) % 65521;
+    }
+    let mut z = vec![0x78, 0x01, 1];
+    z.extend_from_slice(&(lignes.len() as u16).to_le_bytes());
+    z.extend_from_slice(&(!(lignes.len() as u16)).to_le_bytes());
+    z.extend_from_slice(&lignes);
+    z.extend_from_slice(&((b << 16) | a).to_be_bytes());
+    let mut o = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    o.extend(bloc(b"IHDR", &[0, 0, 0, 2, 0, 0, 0, 2, 8, 6, 0, 0, 0]));
+    o.extend(bloc(b"IDAT", &z));
+    o.extend(bloc(b"IEND", &[]));
+    o
+}
+
+async fn accord_de(c: &Cadre, sortie: Uuid) -> Vec<u8> {
+    let dir = c.a(c.dir, Role::Direction);
+    let id = c.ent.voyage_achats(&dir, sortie).await.unwrap().commandes[0].bon_pour_accord_id.expect("bon pour accord");
+    let (nom, octets) = c.ent.voyage_document_lire(&dir, sortie, id).await.unwrap();
+    assert!(nom.starts_with("bon-pour-accord-"), "{nom}");
+    octets
+}
+
+#[tokio::test]
+async fn bon_pour_accord_sans_image_porte_la_mention_et_part_avec_la_commande() {
+    let Some(c) = cadre().await else { return };
+    let (s, p, d) = c.voyage_a_signer("Accord sans image").await;
+    c.signer(s.id, &d).await.unwrap();
+    let pdf = accord_de(&c, s.id).await;
+    ent_pdf::releve::verifier_structure(&pdf);
+    let t = ent_pdf::releve::texte(&pdf);
+    for attendu in ["Bon pour accord", "1500,00 € TTC", "aucune image de signature", "aucune image de cachet"] {
+        assert!(t.contains(attendu), "{attendu} : {t}");
+    }
+    assert!(t.contains(&d.empreinte.as_ref().unwrap()[..32]), "empreinte du devis : {t}");
+    let (joint, statut): (Option<Uuid>, String) = sqlx::query_as(
+        "SELECT document_joint_id, statut FROM ent_sortie_envoi WHERE sortie_id = $1 AND type = 'bon_commande'",
+    )
+    .bind(s.id)
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
+    assert!(joint.is_some());
+    assert_eq!(statut, "envoye");
+    assert_eq!(recus_vers(&c, &p.adresses[0].email), 1);
+    // Le professeur porteur gère la commande ; l'élève ou un autre professeur ne lisent rien.
+    let autre = c.a(Uuid::new_v4(), Role::Prof);
+    assert!(c.ent.voyage_document_lire(&autre, s.id, joint.unwrap()).await.is_err());
+}
+
+#[tokio::test]
+async fn signature_et_cachet_deposes_par_qui_a_le_droit_de_signer_et_apposes() {
+    use crate::voyages_bon_pour_accord::NatureImage;
+    let Some(c) = cadre().await else { return };
+    let dir = c.a(c.dir, Role::Direction);
+    let png = png_2x2();
+    // Droits : seul qui peut signer dépose, et la signature reste à son titulaire.
+    for (u, r) in [(c.prof, Role::Prof), (c.compta, Role::Compta), (c.sec, Role::Administratif)] {
+        let e = c.ent.sorties_image_signature_deposer(&c.a(u, r), NatureImage::Signature, "s.png", &png).await.unwrap_err();
+        assert!(est_forbidden(&e) || est_refus(&e), "{r:?} {e:?}");
+    }
+    // Types et taille contrôlés sur les octets.
+    for (nom, octets) in [("s.png", pdf("x")), ("s.png", vec![0u8; 1_000_001]), ("s.png", png[..20].to_vec())] {
+        assert!(c.ent.sorties_image_signature_deposer(&dir, NatureImage::Signature, nom, &octets).await.is_err());
+    }
+    c.ent.sorties_image_signature_deposer(&dir, NatureImage::Signature, "s.png", &png).await.unwrap();
+    // Remplacement : une seule image en cours.
+    c.ent.sorties_image_signature_deposer(&dir, NatureImage::Signature, "s2.png", &png).await.unwrap();
+    let v = c.ent.sorties_image_signature_deposer(&dir, NatureImage::Cachet, "c.png", &png).await.unwrap();
+    assert!(v.signature.is_some() && v.cachet.is_some());
+    assert!(c.ent.sorties_image_signature_lire(&dir, NatureImage::Signature).await.is_ok());
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_journal_modif WHERE domaine = 'voyages_annuaire' AND action = 'image_signature_deposee' AND actor_user_id = $1",
+    )
+    .bind(c.dir)
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(n, 3);
+    let (s, _, d) = c.voyage_a_signer("Accord avec images").await;
+    c.signer(s.id, &d).await.unwrap();
+    let octets = accord_de(&c, s.id).await;
+    ent_pdf::releve::verifier_structure(&octets);
+    let t = ent_pdf::releve::texte(&octets);
+    assert!(t.contains("Signature") && t.contains("Cachet de l'établissement") && !t.contains("aucune image"), "{t}");
+    assert_eq!(octets.windows(16).filter(|w| *w == b"/RunLengthDecode").count(), 2);
+    let v = c.ent.sorties_image_signature_retirer(&dir, NatureImage::Cachet).await.unwrap();
+    assert!(v.cachet.is_none() && v.signature.is_some());
 }

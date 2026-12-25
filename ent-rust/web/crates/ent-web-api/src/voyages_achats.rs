@@ -25,6 +25,21 @@ pub struct ReglageSortiesDto {
     pub relances_familles_auto: bool,
 }
 
+/// Une image déposée pour les bons pour accord.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct ImageSignatureDto {
+    pub taille: i32,
+    pub mime: String,
+    pub depose_le: chrono::DateTime<chrono::Utc>,
+}
+
+/// Ma signature et le cachet de l'établissement.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct ImagesSignatureDto {
+    pub signature: Option<ImageSignatureDto>,
+    pub cachet: Option<ImageSignatureDto>,
+}
+
 fn corps<T: serde::Serialize>(valeur: &T) -> Result<Value, ApiError> {
     serde_json::to_value(valeur).map_err(|e| ApiError::Decodage(e.to_string()))
 }
@@ -48,9 +63,53 @@ impl ApiClient {
         self.appel(Methode::Get, "/voyages/reglage", None).await
     }
 
+    /// `GET /voyages/images-signature` (qui peut signer les devis).
+    pub async fn voyages_images_signature(&self) -> Result<ImagesSignatureDto, ApiError> {
+        self.appel(Methode::Get, "/voyages/images-signature", None)
+            .await
+    }
+
+    /// `PUT /voyages/images-signature/{signature|cachet}`.
+    pub async fn voyages_image_signature_deposer(
+        &self,
+        nature: &str,
+        nom: &str,
+        contenu_base64: &str,
+    ) -> Result<ImagesSignatureDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/voyages/images-signature/{nature}"),
+            Some(json!({ "nom": nom, "contenu_base64": contenu_base64 })),
+        )
+        .await
+    }
+
+    pub async fn voyages_image_signature_retirer(
+        &self,
+        nature: &str,
+    ) -> Result<ImagesSignatureDto, ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/voyages/images-signature/{nature}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /voyages/images-signature/{nature}` : octets de l'image en cours.
+    pub async fn voyages_image_signature(&self, nature: &str) -> Result<Vec<u8>, ApiError> {
+        self.octets_achats(&format!("/voyages/images-signature/{nature}"))
+            .await
+    }
+
     /// `PUT /voyages/reglage/relances` : relances automatiques aux familles.
     pub async fn voyages_relances_familles(&self, actives: bool) -> Result<(), ApiError> {
-        self.appel::<()>(Methode::Put, "/voyages/reglage/relances", Some(json!({ "actives": actives }))).await
+        self.appel::<()>(
+            Methode::Put,
+            "/voyages/reglage/relances",
+            Some(json!({ "actives": actives })),
+        )
+        .await
     }
 
     /// `PUT /voyages/reglage` : un champ vide efface le réglage.

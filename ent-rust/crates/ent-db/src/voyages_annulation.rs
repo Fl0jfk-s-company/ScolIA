@@ -261,6 +261,7 @@ impl PgEnt {
                         s.reference
                     ),
                     document: None,
+                    document_joint: None,
                     commande: None,
                     copie: None,
                 },

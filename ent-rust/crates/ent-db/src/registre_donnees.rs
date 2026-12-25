@@ -2053,6 +2053,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_sortie_devis", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_document", "sorties_voyages", Portee::Etablissement).fichiers(Fichiers::Objet),
     t("ent_sortie_encadrant", "sorties_voyages", Portee::Etablissement).perso().export(),
+    t("ent_sortie_image_signature", "sorties_voyages", Portee::Etablissement).perso().fichiers(Fichiers::Objet),
     t("ent_sortie_envoi", "sorties_voyages", Portee::Etablissement).perso().neutralise(N_ENVOI_PRESTATAIRE),
     t("ent_sortie_etape", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_exigence", "sorties_voyages", Portee::Etablissement).perso(),

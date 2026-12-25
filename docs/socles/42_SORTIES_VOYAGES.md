@@ -2386,3 +2386,11 @@ Implémenté et testé (serveur), non validé à l'écran.
 - **Annulation** : rien ne part à l'annulation ; le porteur est prévenu dans l'ENT. Depuis la fiche, aperçu puis envoi confirmé, une seule fois : familles (ou élève majeur), encadrants, cuisine (si une commande est passée), transporteurs sollicités. Les responsables sans compte sont seulement comptés.
 - **Passage planifié** : rappels à l'organisateur et relances J-21, J-10, J-5 sont lancés par les passages quotidiens. Une échéance dépassée de plus de 2 jours est enregistrée sans envoi (premier démarrage, longue panne).
 - **Contacts d'urgence** : écran pour les encadrants (sortie prête ou en cours), à la demande ; accès journalisé par le serveur avant réponse.
+
+## Bon pour accord : signature et cachet (2026-12-25)
+
+Implémenté et testé (serveur et écrans compilés), non validé à l'écran.
+
+- **Images** : qui peut signer (`voyages.autoriser`) dépose **sa** signature, et le cachet de l'établissement (réglages des sorties). PNG ou JPEG, 1 Mo et 2 millions de points au plus, métadonnées retirées, magasin privé, journal. Personne ne dépose ni ne voit la signature d'un autre. Une image remplacée ou retirée reste au magasin.
+- **Document** : à la signature du devis, un PDF « Bon pour accord » (moteur `ent-pdf`, D-062) est conservé avec la sortie et joint à l'envoi du bon de commande ; le PDF du transporteur n'est pas modifié. Sans image, la mention est écrite en toutes lettres. Il n'est pas refait pour un avenant.
+- **Limite** : niveau S1 inchangé ; l'image n'a aucune valeur de preuve, la preuve reste la signature enregistrée sur l'empreinte du devis.

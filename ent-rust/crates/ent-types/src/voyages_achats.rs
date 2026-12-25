@@ -128,6 +128,9 @@ pub struct CommandeAchatDto {
     pub signe_le: DateTime<Utc>,
     pub niveau_signature: String,
     pub nb_avenants: i64,
+    /// « Bon pour accord » produit à la signature.
+    #[serde(default)]
+    pub bon_pour_accord_id: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
