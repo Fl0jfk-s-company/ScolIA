@@ -124,6 +124,14 @@ impl EntreeJournal {
             alertes: Vec::new(),
         }
     }
+
+    /// Reporte la mesure annoncée par le fournisseur (jetons, durée).
+    pub fn appliquer_mesure(&mut self, m: &crate::ia_repo::MesureIa) {
+        let n = |v: Option<i32>| v.and_then(|v| u32::try_from(v).ok()).unwrap_or(0);
+        self.jetons_entree = n(m.jetons_entree);
+        self.jetons_sortie = n(m.jetons_sortie);
+        self.duree_ms = n(m.duree_ms);
+    }
 }
 
 fn borne(n: u32) -> i32 {

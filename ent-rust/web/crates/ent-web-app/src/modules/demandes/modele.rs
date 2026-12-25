@@ -2,7 +2,7 @@
 //! décisions et effets restent dans `ent-api` / `ent-db` ; ici, des libellés en mots simples, des filtres et des
 //! conversions de saisie (heures → quarts d'heure).
 
-use ent_types::demandes::NatureGuichet;
+use ent_types::demandes::{ChampGuichet, NatureGuichet, ValeurDepot};
 
 /// Motifs de HSE proposés (liste fermée du serveur, Q-DM5).
 pub const MOTIFS_HSE: &[(&str, &str)] = &[
@@ -167,6 +167,121 @@ pub fn controler_hse(
     Ok(q)
 }
 
+/// Libellé d'une information demandée par une démarche.
+pub fn libelle_champ(code: &str) -> String {
+    match code {
+        "gravite" => "Gravité",
+        "nb_personnes" => "Nombre de personnes gênées",
+        "constate_le" | "date_constat" => "Constaté le",
+        "heure_constat" => "Heure du constat",
+        "appareil_arrete" => "L'appareil est à l'arrêt",
+        "precision_lieu" => "Précision sur le lieu",
+        "lieu" => "Lieu",
+        "suggestions" => "Suggestions",
+        "signe" => "Je signe cette fiche (nom et date enregistrés)",
+        "type_demande" => "Type de demande",
+        "date_effet" => "À partir du",
+        "type_attestation" => "Type d'attestation",
+        "periode_du" => "Du",
+        "periode_au" => "Au",
+        "zone" => "Zone concernée",
+        "probleme" => "Problème rencontré",
+        "type_entretien" => "Type d'intervention",
+        "document" => "Document voulu",
+        "objet_perdu" => "Ce qui est perdu ou demandé",
+        "annee_scolaire" => "Année scolaire",
+        "motif" => "Motif",
+        autre => return en_mots(autre),
+    }
+    .to_string()
+}
+
+/// « scolarite_periode » → « Scolarite periode » (repli lisible pour une valeur de liste).
+pub fn en_mots(code: &str) -> String {
+    let t = code.replace('_', " ");
+    let mut c = t.chars();
+    match c.next() {
+        Some(p) => p.to_uppercase().chain(c).collect(),
+        None => t,
+    }
+}
+
+/// Libellé d'une valeur de liste.
+pub fn libelle_option(code: &str) -> String {
+    match code {
+        "mineure" => "Mineure",
+        "gene" => "Gênante",
+        "bloquante" => "Bloquante",
+        "attestation_employeur" => "Attestation employeur",
+        "temps_partiel" => "Temps partiel",
+        "formation" => "Formation",
+        "scolarite_periode" => "Scolarité sur une période",
+        "assiduite" => "Assiduité",
+        "inscription_examen" => "Inscription à un examen",
+        "autre" => "Autre",
+        autre => return en_mots(autre),
+    }
+    .to_string()
+}
+
+/// La saisie d'une information, transformée en valeur typée. `Ok(None)` : laissée vide et facultative.
+pub fn lire_champ(c: &ChampGuichet, saisie: &str) -> Result<Option<ValeurDepot>, String> {
+    let t = saisie.trim();
+    if t.is_empty() {
+        return if c.obligatoire {
+            Err(format!("« {} » est obligatoire.", libelle_champ(&c.code)))
+        } else {
+            Ok(None)
+        };
+    }
+    let mal = || format!("« {} » n'est pas valide.", libelle_champ(&c.code));
+    Ok(Some(match c.genre.as_str() {
+        "entier" => ValeurDepot::Entier(t.parse().map_err(|_| mal())?),
+        "date" => ValeurDepot::Date(t.parse().map_err(|_| mal())?),
+        "heure" => {
+            ValeurDepot::Heure(chrono::NaiveTime::parse_from_str(t, "%H:%M").map_err(|_| mal())?)
+        }
+        "oui_non" => ValeurDepot::Bool(t == "oui"),
+        "liste" => ValeurDepot::Code(t.to_string()),
+        _ => ValeurDepot::Texte(t.to_string()),
+    }))
+}
+
+/// Libellé d'une étape du suivi.
+pub fn libelle_etape(etape: &str) -> &'static str {
+    match etape {
+        "depose" => "Envoyée",
+        "vue_par_service" => "Vue par le service",
+        "prise" => "Prise en charge",
+        "close" => "Terminée",
+        "annulee" => "Annulée",
+        "rouverte" => "Rouverte",
+        "complement_demande" => "Complément demandé",
+        "complement_recu" => "Complément reçu",
+        _ => "Mise à jour",
+    }
+}
+
+/// Issues qu'un service peut choisir en clôturant.
+pub const ISSUES: &[(&str, &str)] = &[
+    ("traitee", "Traitée"),
+    ("accordee", "Accordée"),
+    ("refusee", "Refusée"),
+    ("sans_objet", "Sans objet"),
+    ("doublon", "Déjà demandée"),
+];
+
+/// Nom lisible d'un public.
+pub fn libelle_public(code: &str) -> &'static str {
+    match code {
+        "personnel" => "Personnel",
+        "responsable" => "Parents",
+        "eleve_majeur" => "Élèves majeurs",
+        "eleve_mineur" => "Élèves mineurs",
+        _ => "Autre",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,6 +296,8 @@ mod tests {
             message_accueil: None,
             delai_traitement_jours: 5,
             formulaire: None,
+            champs_obligatoires: false,
+            champs: vec![],
         }
     }
 
@@ -257,5 +374,26 @@ mod tests {
         );
         assert_eq!(libelle_etat_copies("prete"), "Prête");
         assert_eq!(libelle_motif_hse("tutorat"), "Tutorat");
+    }
+
+    #[test]
+    fn informations_typees() {
+        let c = |genre: &str, obligatoire| ChampGuichet {
+            code: "lieu".into(),
+            genre: genre.into(),
+            obligatoire,
+            options: vec![],
+        };
+        assert!(lire_champ(&c("texte", true), "  ").is_err());
+        assert_eq!(lire_champ(&c("texte", false), ""), Ok(None));
+        assert_eq!(
+            lire_champ(&c("entier", true), "4"),
+            Ok(Some(ValeurDepot::Entier(4)))
+        );
+        assert!(lire_champ(&c("date", true), "hier").is_err());
+        assert_eq!(
+            lire_champ(&c("oui_non", true), "oui"),
+            Ok(Some(ValeurDepot::Bool(true)))
+        );
     }
 }

@@ -2421,8 +2421,14 @@ async fn a1_reprise_de_l_existant_sans_motif_en_clair() {
     );
 }
 
+// 2316 suit dans le même envoi (une seule transaction) : 2302 seule reposait les gardes R-AP10 d'avant l'individu dans
+// la base commune, et `r_ap10_un_second_compte_de_l_absent_ne_decide_pas` échouait selon l'ordre des tests.
 async fn rejouer_2302(x: &Cadre) {
-    sqlx::raw_sql(include_str!("../../../migrations/2302_absp_absence.sql"))
+    sqlx::raw_sql(concat!(
+        include_str!("../../../migrations/2302_absp_absence.sql"),
+        "\n",
+        include_str!("../../../migrations/2316_absp_individu.sql")
+    ))
         .execute(x.ent.pool())
         .await
         .expect("rejeu de la migration 2302");
@@ -5787,4 +5793,83 @@ async fn a4bis_repond_rarement_visible_du_seul_organisateur() {
     }
     let impacts = serde_json::to_string(&x.ent.impact_absence_for_actor(x.etab, x.prof, "prof", _a).await.unwrap()).unwrap();
     assert!(!impacts.contains("rarement") && !impacts.contains("sans_suite"), "{impacts}");
+}
+
+async fn taches_de(x: &Cadre, code: &str, abs: Uuid) -> Vec<crate::afaire_sources::TacheSource> {
+    x.ent.taches_source(x.etab, code, Some(&[abs]), chrono::Utc::now()).await.unwrap()
+}
+
+/// EQ005 et EQ022 : la direction a une tâche sans nom ni motif, les cours d'aujourd'hui et de demain
+/// ouvrent une tâche de remplacement, et les rencontres de la période ressortent sans rien annuler.
+#[tokio::test]
+async fn eq005_eq022_avis_et_engagements_touches() {
+    let x = cadre!();
+    let c = x.creneau(&x.classe, x.prof, 1, (9, 0), (10, 0)).await;
+    x.seance(c, x.prof, 1, (9, 0), (10, 0), "prevue").await;
+    let d = x.declarer(x.prof, "prof", Some("maladie"), 1, 1).await;
+    let abs = d.absences[0].id;
+    let t1 = taches_de(&x, "rh.absence_a_valider", abs).await;
+    assert_eq!(t1.len(), 1);
+    assert!(!format!("{t1:?}").contains("maladie"));
+    // Cours dans une semaine au moins : pas encore d'alerte de remplacement ; la veille, si.
+    assert!(taches_de(&x, "rh.cours_a_couvrir", abs).await.is_empty());
+    sqlx::query("UPDATE ent_absp_impact SET debut = now() + interval '1 hour', fin = now() + interval '2 hours' WHERE etablissement_id = $1 AND absence_id = $2")
+        .bind(x.etab).bind(abs).execute(x.ent.pool()).await.unwrap();
+    assert_eq!(taches_de(&x, "rh.cours_a_couvrir", abs).await.len(), 1);
+
+    // Rencontre avec les familles pendant l'absence.
+    let renc = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_rencontre (id, etablissement_id, titre, classe_id, statut, cree_par) VALUES ($1,$2,'Parents 4e',$3,'ouverte',$4)")
+        .bind(renc).bind(x.etab).bind(x.classe_id).bind(x.dir).execute(x.ent.pool()).await.unwrap();
+    sqlx::query("INSERT INTO ent_creneau_rdv (id, etablissement_id, rencontre_id, enseignant_user_id, debut, fin)
+                 VALUES ($1,$2,$3,$4, ($5::date + time '10:00') AT TIME ZONE 'Europe/Paris', ($5::date + time '10:10') AT TIME ZONE 'Europe/Paris')")
+        .bind(Uuid::new_v4()).bind(x.etab).bind(renc).bind(x.prof).bind(x.jour(1)).execute(x.ent.pool()).await.unwrap();
+    let e = x.ent.engagements_absence_for_actor(x.etab, x.dir, "direction", abs).await.unwrap();
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert_eq!(e[0].genre, "rencontre");
+    assert!(!e[0].maintenu);
+    let corps = MaintenirEngagementBody { genre: e[0].genre.clone(), reference_id: e[0].reference_id, maintenu: true };
+    let e = x.ent.maintenir_engagement_for_actor(x.etab, x.dir, "direction", abs, &corps).await.unwrap();
+    assert!(e[0].maintenu);
+    assert!(x.ent.maintenir_engagement_for_actor(x.etab, x.prof, "prof", abs, &corps).await.is_err());
+    assert!(x.ent.engagements_absence_for_actor(x.etab, x.prof2, "prof", abs).await.is_err());
+    // Message aux familles : préparé sans motif, envoyé une seule fois par compte, après réservation.
+    let corps = MaintenirEngagementBody { maintenu: false, ..corps };
+    x.ent.maintenir_engagement_for_actor(x.etab, x.dir, "direction", abs, &corps).await.unwrap();
+    let (eleve, parent, foyer) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    sqlx::query("INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, created_at, updated_at) VALUES ($1,$2,'Avis','Lea','actif',now(),now())")
+        .bind(eleve).bind(x.etab).execute(x.ent.pool()).await.unwrap();
+    sqlx::query("INSERT INTO ent_user (id, email, password_hash, display_name, created_at, updated_at) VALUES ($1,$2,'x','Parent',now(),now())")
+        .bind(parent).bind(format!("avis-{}@ent.lab", parent.simple())).execute(x.ent.pool()).await.unwrap();
+    sqlx::query("INSERT INTO ent_membership (user_id, etablissement_id, role, created_at) VALUES ($1,$2,'parent',now())")
+        .bind(parent).bind(x.etab).execute(x.ent.pool()).await.unwrap();
+    sqlx::query("INSERT INTO ent_foyer (id, etablissement_id, libelle) VALUES ($1,$2,'Foyer')")
+        .bind(foyer).bind(x.etab).execute(x.ent.pool()).await.unwrap();
+    sqlx::query("INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, foyer_id, lien, autorite_parentale) VALUES ($1,$2,$3,$4,$5,'pere',true)")
+        .bind(Uuid::new_v4()).bind(x.etab).bind(eleve).bind(parent).bind(foyer).execute(x.ent.pool()).await.unwrap();
+    sqlx::query("UPDATE ent_creneau_rdv SET statut = 'reserve', reserve_par_user_id = $3, eleve_id = $4 WHERE etablissement_id = $1 AND rencontre_id = $2")
+        .bind(x.etab).bind(renc).bind(parent).bind(eleve).execute(x.ent.pool()).await.unwrap();
+    let a = x.ent.avis_familles_absence_for_actor(x.etab, x.dir, "direction", abs).await.unwrap();
+    assert_eq!((a.a_prevenir, a.deja_prevenues), (1, 0), "{a:?}");
+    assert!(!a.corps.contains("maladie") && a.corps.contains("{jour}"), "{}", a.corps);
+    assert!(x.ent.avis_familles_absence_for_actor(x.etab, x.prof, "prof", abs).await.is_err());
+    let envoi = EnvoyerAvisFamillesBody { titre: a.titre.clone(), corps: a.corps.clone() };
+    let a = x.ent.avis_familles_absence_envoyer_for_actor(x.etab, x.dir, "direction", abs, &envoi).await.unwrap();
+    assert_eq!((a.a_prevenir, a.deja_prevenues), (0, 1));
+    assert!(x.ent.avis_familles_absence_envoyer_for_actor(x.etab, x.dir, "direction", abs, &envoi).await.is_err());
+    let recus: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'absence_rendez_vous'")
+        .bind(x.etab).bind(parent).fetch_one(x.ent.pool()).await.unwrap();
+    assert_eq!(recus, 1);
+    let texte: String = sqlx::query_scalar("SELECT corps FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND kind = 'absence_rendez_vous'")
+        .bind(x.etab).bind(parent).fetch_one(x.ent.pool()).await.unwrap();
+    assert!(!texte.contains("{jour}") && texte.contains(&x.jour(1).format("%d/%m").to_string()), "{texte}");
+    // Un rendez-vous passé ne prévient plus personne.
+    sqlx::query("DELETE FROM ent_absp_avis_famille WHERE etablissement_id = $1").bind(x.etab).execute(x.ent.pool()).await.unwrap();
+    sqlx::query("UPDATE ent_creneau_rdv SET debut = now() - interval '2 days', fin = now() - interval '2 days' + interval '10 minutes' WHERE etablissement_id = $1 AND rencontre_id = $2")
+        .bind(x.etab).bind(renc).execute(x.ent.pool()).await.unwrap();
+    let passe = x.ent.avis_familles_absence_for_actor(x.etab, x.dir, "direction", abs).await.unwrap();
+    assert_eq!(passe.a_prevenir, 0, "{passe:?}");
+    // Une fois validée, il n'y a plus rien à trancher.
+    x.valider(abs).await;
+    assert!(taches_de(&x, "rh.absence_a_valider", abs).await.is_empty());
 }

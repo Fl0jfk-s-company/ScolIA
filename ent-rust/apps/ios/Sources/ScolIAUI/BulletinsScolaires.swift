@@ -24,7 +24,7 @@ struct EcranBulletins: View {
             if let eleveId {
                 liste(eleveId: eleveId, prenom: nil)
             } else {
-                AvecEnfants(modele: modele) { enfant in liste(eleveId: enfant.id, prenom: enfant.prenom) }
+                AvecEnfants(modele: modele, rubrique: "notes") { enfant in liste(eleveId: enfant.id, prenom: enfant.prenom) }
             }
         }
         .navigationTitle("Bulletins")
@@ -66,7 +66,10 @@ private struct DetailBulletinEcran: View {
                 Section {
                     ForEach(Array((d.contenu.lignes ?? []).enumerated()), id: \.offset) { _, l in
                         VStack(alignment: .leading) {
-                            Ligne(titre: l.matiere, detail: BulletinsScolaires.ligne(l))
+                            Ligne(titre: BulletinsScolaires.matiere(l), detail: BulletinsScolaires.ligne(l, d.contenu.presentation))
+                            if let t = BulletinsScolaires.travaille(l) {
+                                Text(t).font(.footnote).foregroundStyle(.secondary)
+                            }
                             if let a = l.appreciation?.trimmingCharacters(in: .whitespacesAndNewlines), !a.isEmpty {
                                 Text(a).font(.footnote).foregroundStyle(.secondary)
                             }

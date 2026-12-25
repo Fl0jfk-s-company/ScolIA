@@ -22,19 +22,19 @@ use ent_auth::Role;
 use uuid::Uuid;
 
 /// Un lundi à venir (dans l'année courante), `n` semaines après le prochain.
-fn lundi_futur(d: &Decor, n: i64) -> NaiveDate {
+pub(crate) fn lundi_futur(d: &Decor, n: i64) -> NaiveDate {
     let base = jour_paris().clamp(d.annee_debut, d.annee_fin);
     base + Duration::days((8 - base.weekday().number_from_monday() as i64) % 7 + 7 * n + 14)
 }
 
-struct Cadre {
-    d: Decor,
-    cr: Uuid,
-    lundi: NaiveDate,
+pub(crate) struct Cadre {
+    pub(crate) d: Decor,
+    pub(crate) cr: Uuid,
+    pub(crate) lundi: NaiveDate,
 }
 
 /// Un créneau du lundi 8 h–9 h (cours « Maths », classe 4B, salle B12) et ses séances sur quatre semaines.
-async fn cadre(ent: &PgEnt, cast: &LaboCast) -> Cadre {
+pub(crate) async fn cadre(ent: &PgEnt, cast: &LaboCast) -> Cadre {
     let d = decor(ent, cast).await;
     let lundi = lundi_futur(&d, 0);
     let cr = creneau(ent, cast, Some(d.cours), 1, h(8, 0), h(9, 0), Some("B12")).await;
@@ -49,7 +49,7 @@ async fn cadre(ent: &PgEnt, cast: &LaboCast) -> Cadre {
     Cadre { d, cr, lundi }
 }
 
-async fn seance_du(ent: &PgEnt, cr: Uuid, jour: NaiveDate) -> Uuid {
+pub(crate) async fn seance_du(ent: &PgEnt, cr: Uuid, jour: NaiveDate) -> Uuid {
     sqlx::query_scalar("SELECT id FROM ent_edt_seance WHERE creneau_id = $1 AND jour = $2")
         .bind(cr)
         .bind(jour)
@@ -96,7 +96,7 @@ fn codes(c: &[ConflitModif]) -> Vec<String> {
     c.iter().map(|x| x.code.clone()).collect()
 }
 
-async fn salle_cap(ent: &PgEnt, cast: &LaboCast, code: &str, capacite: Option<i32>) -> Uuid {
+pub(crate) async fn salle_cap(ent: &PgEnt, cast: &LaboCast, code: &str, capacite: Option<i32>) -> Uuid {
     let id = creer_salle(ent, cast.etablissement_id, cast.administratif.user_id, code).await;
     sqlx::query("UPDATE ent_salle SET capacite = $2 WHERE id = $1")
         .bind(id)
@@ -108,7 +108,7 @@ async fn salle_cap(ent: &PgEnt, cast: &LaboCast, code: &str, capacite: Option<i3
 }
 
 /// Créneau d'une autre classe et d'un autre professeur (le lundi, même heure), sans cours.
-async fn creneau_autre(
+pub(crate) async fn creneau_autre(
     ent: &PgEnt,
     cast: &LaboCast,
     classe: &str,
@@ -1662,18 +1662,30 @@ async fn t3_reprise_des_exceptions_deplacements_et_lots_existants() {
         )
     );
     // L'état des séances reprises est dérivé du journal : séance annulée par l'ancien chemin = `annulee`.
-    // Rejouer la reprise ne duplique rien.
+    // Rejouer la reprise ne duplique rien. La fonction balaie toute la base, commune aux tests
+    // lancés en parallèle : dans une transaction à instantané figé, un premier passage rattrape ce
+    // que les voisins ont écrit depuis, et le suivant ne doit alors plus rien trouver.
+    let mut t = ent.pool().begin().await.unwrap();
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        .execute(&mut *t)
+        .await
+        .unwrap();
+    sqlx::query("SELECT * FROM ent_edt_modification_reprise()")
+        .execute(&mut *t)
+        .await
+        .unwrap();
     let (l2, e2, d2, a2): (i64, i64, i64, i64) =
         sqlx::query_as("SELECT * FROM ent_edt_modification_reprise()")
-            .fetch_one(ent.pool())
+            .fetch_one(&mut *t)
             .await
             .unwrap();
     let apres: i64 =
         sqlx::query_scalar("SELECT count(*) FROM ent_edt_modification WHERE etablissement_id = $1")
             .bind(e)
-            .fetch_one(ent.pool())
+            .fetch_one(&mut *t)
             .await
             .unwrap();
+    t.rollback().await.unwrap();
     assert_eq!((l2, e2, d2, a2), (0, 0, 0, 0));
     assert_eq!(apres, 5);
 }

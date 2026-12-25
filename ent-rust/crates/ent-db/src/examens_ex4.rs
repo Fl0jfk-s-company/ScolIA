@@ -22,7 +22,7 @@ pub mod types {
     pub const SURVEILLANCE_MAJ: &str = "examens.surveillance_maj";
 }
 
-const ROLES: [&str; 4] = ["surveillant", "secretaire", "lecteur", "appariteur"];
+pub(crate) const ROLES: [&str; 4] = ["surveillant", "secretaire", "lecteur", "appariteur"];
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct NouvelleSurveillance {
@@ -79,6 +79,15 @@ pub struct Proposition {
     pub affectations: Vec<Affectation>,
     /// Salles pour lesquelles le pool ne suffit pas (code `salle_sous_dotee`).
     pub manques: Vec<Uuid>,
+    /// Personnes écartées d'au moins une salle, avec la raison en un mot (jamais le motif d'une absence).
+    pub ecartes: Vec<Ecarte>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Ecarte {
+    pub user_id: Uuid,
+    /// `absent` ou `en_cours`.
+    pub motif: &'static str,
 }
 
 fn erreur_garde(e: sqlx::Error) -> EntDbError {
@@ -219,6 +228,40 @@ impl PgEnt {
               UNION ALL SELECT i.user_id, i.du, i.au FROM ent_exa_indisponibilite i WHERE i.etablissement_id = $1 AND i.user_id = ANY($2)")
             .bind(etab).bind(&personnes).fetch_all(&mut *tx).await.map_err(db)?;
         let mut occupes: Vec<Creneau> = occupes;
+        // Absents (absence confirmée) et personnes qui ont cours : écartés. Une séance que l'emploi du temps a
+        // neutralisée parce que la classe passe l'épreuve n'est plus « prévue » : son professeur reste libre.
+        let debut_min = salles.iter().map(|s| s.1).min();
+        let fin_max = salles.iter().map(|s| s.2).max();
+        let mut empechements: Vec<(Uuid, DateTime<Utc>, DateTime<Utc>, &'static str)> = Vec::new();
+        if let (Some(du), Some(au)) = (debut_min, fin_max) {
+            let absences: Vec<(Uuid, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
+                "SELECT p.user_id, pl.debut, pl.fin FROM ent_absp_absence a
+                   JOIN ent_absp_plage pl ON pl.etablissement_id = a.etablissement_id AND pl.absence_id = a.id AND pl.retiree_le IS NULL
+                   JOIN ent_agent ag ON ag.etablissement_id = a.etablissement_id AND ag.id = a.agent_id
+                   JOIN ent_personne p ON p.etablissement_id = ag.etablissement_id AND p.id = ag.personne_id
+                  WHERE a.etablissement_id = $1 AND a.cause = 'rh' AND a.etat NOT IN ('annulee', 'refusee', 'signalee')
+                    AND p.user_id = ANY($2) AND pl.debut < $4 AND pl.fin > $3")
+                .bind(etab).bind(&personnes).bind(du).bind(au).fetch_all(&mut *tx).await.map_err(db)?;
+            let cours: Vec<(Uuid, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
+                "WITH f AS (SELECT COALESCE((SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1), 'Europe/Paris') AS z),
+                 s AS (SELECT COALESCE(remplacant_user_id, prof_user_id) AS user_id,
+                              COALESCE(debut_utc, (jour + heure_debut) AT TIME ZONE f.z) AS debut,
+                              COALESCE(fin_utc, (jour + heure_fin) AT TIME ZONE f.z) AS fin
+                         FROM ent_edt_seance, f
+                        WHERE etablissement_id = $1 AND etat = 'prevue' AND statut <> 'annulee'
+                          AND jour BETWEEN ($3 AT TIME ZONE f.z)::date AND ($4 AT TIME ZONE f.z)::date)
+                 SELECT user_id, debut, fin FROM s WHERE user_id = ANY($2) AND debut < $4 AND fin > $3")
+                .bind(etab).bind(&personnes).bind(du).bind(au).fetch_all(&mut *tx).await.map_err(db)?;
+            empechements.extend(absences.into_iter().map(|(u, a, b)| (u, a, b, "absent")));
+            empechements.extend(cours.into_iter().map(|(u, a, b)| (u, a, b, "en_cours")));
+        }
+        let mut ecartes: Vec<Ecarte> = Vec::new();
+        for (u, a, b, motif) in &empechements {
+            occupes.push((*u, *a, *b));
+            if salles.iter().any(|s| *a < s.2 && *b > s.1) && !ecartes.iter().any(|e| e.user_id == *u) {
+                ecartes.push(Ecarte { user_id: *u, motif });
+            }
+        }
         let mut aff: Vec<Affectation> = Vec::new();
         let mut manques: Vec<Uuid> = Vec::new();
         for (salle, debut, fin, deja) in salles {
@@ -249,6 +292,6 @@ impl PgEnt {
             }
         }
         tx.commit().await.map_err(db)?;
-        Ok(Proposition { affectations: aff, manques })
+        Ok(Proposition { affectations: aff, manques, ecartes })
     }
 }

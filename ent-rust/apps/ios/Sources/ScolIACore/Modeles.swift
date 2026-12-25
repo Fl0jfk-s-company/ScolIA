@@ -304,6 +304,8 @@ public struct Appel: Codable, Identifiable, Equatable, Sendable {
     public let creneauId: String?
     public let matiereLibelle: String?
     public var lignes: [AppelLigne]
+    /// « à 15 h 35 » : cours pas commencé, confirmation à demander avant de valider.
+    public var coursAVenir: String? = nil
     public var estClos: Bool { statut == "clos" }
 }
 
@@ -317,6 +319,10 @@ public struct EnfantFamille: Codable, Identifiable, Hashable, Sendable {
     public let peutVoirNotes: Bool
     public let peutVoirVs: Bool
     public let peutJustifierAbsence: Bool
+    /// Rubriques ouvertes à ce responsable. Absent (cache ou serveur plus ancien) : tout s'affiche, le serveur juge.
+    public var rubriques: [String]? = nil
+
+    public func ouvre(_ rubrique: String) -> Bool { rubriques?.contains(rubrique) ?? true }
 }
 
 public struct Absence: Codable, Identifiable, Sendable {

@@ -149,6 +149,7 @@ fn bulletin_dto(
     BulletinPaieDto {
         id,
         salarie_id: salarie,
+        salarie_nom: None,
         numero: numero.to_string(),
         brut_centimes: b.brut_centimes,
         total_cotisations_sal_centimes: b.total_cotisations_sal_centimes,
@@ -466,18 +467,21 @@ impl PgEnt {
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let etat: Option<String> = sqlx::query_scalar(
-            "SELECT etat FROM ent_rh_contrat WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        let (etat, salarie): (String, Uuid) = sqlx::query_as(
+            "SELECT etat, salarie_id FROM ent_rh_contrat WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
         )
         .bind(etab)
         .bind(contrat_id)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(db)?;
-        match etat.as_deref() {
-            None => return Err(introuvable()),
-            Some("signe" | "en_cours") => {}
-            Some(_) => return Err(refus("le profil se fixe sur un contrat signé et en cours")),
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        // Personne ne fixe la population ni la classification qui servent à calculer sa propre paie (R-RH62).
+        if crate::paie_rh3b::est_soi_meme(&mut tx, etab, salarie, actor).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        if !matches!(etat.as_str(), "signe" | "en_cours") {
+            return Err(refus("le profil se fixe sur un contrat signé et en cours"));
         }
         let posterieur: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_paie_profil WHERE etablissement_id = $1 AND contrat_id = $2 AND du >= $3",
@@ -862,6 +866,25 @@ impl PgEnt {
                 "la paie est validée par une autre personne que celle qui a lancé le calcul",
             ));
         }
+        // R-RH62 : personne ne valide un calcul qui contient sa propre paie.
+        let la_sienne: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_paie_bulletin b \
+               JOIN ent_rh_salarie s ON s.etablissement_id = b.etablissement_id AND s.id = b.salarie_id \
+               JOIN ent_agent a ON a.etablissement_id = s.etablissement_id AND a.id = s.agent_id \
+               JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
+              WHERE b.etablissement_id = $1 AND b.calcul_id = $2 AND p.user_id = $3)",
+        )
+        .bind(etab)
+        .bind(calcul_id)
+        .bind(actor)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if la_sienne {
+            return Err(refus(
+                "ce calcul contient votre propre paie : une autre personne habilitée, par exemple le président, la valide",
+            ));
+        }
         let anterieur: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_paie_calcul WHERE etablissement_id = $1 AND employeur_id = $2 AND annee = $3 AND mois < $4 \
              AND etat = 'calcule'",
@@ -984,7 +1007,16 @@ impl PgEnt {
         Ok(())
     }
 
-    /// Lit un calcul et ses bulletins (`paie.bulletins.lire`).
+    /// Les lectures qui rendent le net ou l'impôt de tous les salariés sont réservées à qui établit la paie (`paie.calculer` ou
+    /// `paie.valider`) : `paie.bulletins.lire` seul (direction) passe par la consultation motivée, sans rien sur l'impôt (R-RH58).
+    pub(crate) async fn paie_exiger_montants(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
+        if self.fin_exiger(etab, actor, role, Action::PaieCalculer).await.is_ok() {
+            return Ok(());
+        }
+        self.fin_exiger(etab, actor, role, Action::PaieValider).await
+    }
+
+    /// Lit un calcul et ses bulletins (`paie.calculer` ou `paie.valider`).
     pub async fn paie_calcul_a(
         &self,
         etab: Uuid,
@@ -992,8 +1024,7 @@ impl PgEnt {
         role: &str,
         calcul_id: Uuid,
     ) -> Result<CalculPaieDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::PaieBulletinsLire)
-            .await?;
+        self.paie_exiger_montants(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = lire_calcul(&mut tx, etab, calcul_id).await?;
         tx.commit().await.map_err(db)?;
@@ -1327,26 +1358,33 @@ async fn lire_calcul(
     .await
     .map_err(db)?;
     let (employeur_id, annee, mois, etat) = k.ok_or_else(introuvable)?;
-    let ids: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT id, numero FROM ent_paie_bulletin WHERE etablissement_id = $1 AND calcul_id = $2 ORDER BY numero",
-    )
+    let ids: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(concat!(
+        "SELECT b.id, b.numero, ",
+        crate::paie_rh1::sql_nom_salarie!(),
+        " FROM ent_paie_bulletin b \
+          JOIN ent_rh_salarie s ON s.etablissement_id = b.etablissement_id AND s.id = b.salarie_id \
+         WHERE b.etablissement_id = $1 AND b.calcul_id = $2 ORDER BY b.numero"
+    ))
     .bind(etab)
     .bind(id)
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
     let mut bulletins = Vec::new();
-    for (bid, num) in ids {
+    for (bid, num, nom) in ids {
         let rb = relire(conn, etab, bid).await?;
-        let (r, ctx) = (&rb.referentiel, paie::ContexteControle::default());
+        let (r, ctx) = (
+            &rb.referentiel,
+            paie::ContexteControle {
+                rejeu: true,
+                ..Default::default()
+            },
+        );
         let anomalies = paie::controler(&rb.entrees, &rb.bulletin, r, &ctx);
-        bulletins.push(bulletin_dto(
-            Some(bid),
-            rb.salarie,
-            &num,
-            &rb.bulletin,
-            &anomalies,
-        ));
+        bulletins.push(BulletinPaieDto {
+            salarie_nom: nom,
+            ..bulletin_dto(Some(bid), rb.salarie, &num, &rb.bulletin, &anomalies)
+        });
     }
     Ok(CalculPaieDto {
         id,

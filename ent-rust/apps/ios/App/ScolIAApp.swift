@@ -11,6 +11,10 @@ struct ScolIAApp: App {
     @State private var modele = AppModele(modeLabo: false)
     #endif
 
+    init() {
+        SalleVisioConfig.fournisseur = SalleVisioLiveKit()
+    }
+
     var body: some Scene {
         WindowGroup {
             RacineScolIA(modele: modele)

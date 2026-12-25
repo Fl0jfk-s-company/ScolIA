@@ -16,6 +16,8 @@ use std::collections::{HashMap, HashSet};
 
 static REGULIER: &[u8] = include_bytes!("../polices/DejaVuSans.ttf");
 static GRAS: &[u8] = include_bytes!("../polices/DejaVuSans-Bold.ttf");
+static SERIF: &[u8] = include_bytes!("../polices/DejaVuSerif.ttf");
+static SERIF_GRAS: &[u8] = include_bytes!("../polices/DejaVuSerif-Bold.ttf");
 
 /// Mode de rendu du texte.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,7 +161,7 @@ fn etiquette(gids: &[u16]) -> String {
 
 pub(crate) struct Moteur {
     pub mode: Mode,
-    fontes: [Option<Fonte>; 2],
+    fontes: [Option<Fonte>; 4],
     avertissements: Vec<String>,
     deja_signales: HashSet<char>,
 }
@@ -175,14 +177,15 @@ impl Moteur {
             }
         };
         let (r, g) = (f(REGULIER, false), f(GRAS, true));
-        let mode = if r.is_none() || g.is_none() {
+        let (s, sg) = (f(SERIF, false), f(SERIF_GRAS, true));
+        let mode = if r.is_none() || g.is_none() || s.is_none() || sg.is_none() {
             Mode::Standard
         } else {
             mode
         };
         Moteur {
             mode,
-            fontes: [r, g],
+            fontes: [r, g, s, sg],
             avertissements,
             deja_signales: HashSet::new(),
         }
@@ -200,7 +203,7 @@ impl Moteur {
     }
 
     fn face(police: Police) -> usize {
-        usize::from(police == Police::HelveticaGras)
+        police.indice()
     }
 
     fn fonte(&self, police: Police) -> &Fonte {
@@ -323,7 +326,7 @@ impl Moteur {
     /// Nombre d'objets que `ecrire_polices` va écrire.
     pub fn nb_objets_polices(&self) -> usize {
         match self.mode {
-            Mode::Standard => 3,
+            Mode::Standard => 4,
             Mode::Incorpore => {
                 5 * self
                     .fontes
@@ -338,7 +341,12 @@ impl Moteur {
     /// Écrit les polices ; retourne (nom de ressource, numéro d'objet).
     pub fn ecrire_polices(&self, e: &mut Ecrivain) -> Vec<(String, usize)> {
         match self.mode {
-            Mode::Standard => [Police::Helvetica, Police::HelveticaGras, Police::Times]
+            Mode::Standard => [
+                Police::Helvetica,
+                Police::HelveticaGras,
+                Police::Times,
+                Police::TimesGras,
+            ]
                 .iter()
                 .map(|p| {
                     let n = e.objet(

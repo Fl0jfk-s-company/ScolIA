@@ -1,0 +1,6 @@
+# Factures fournisseurs à viser (socle 48, CG6 ; fiche CG-M1, tranche « visa ») : voir une facture rapprochée, donner le bon à payer, ouvrir un litige.
+# Le dépôt, le rapprochement, l'acceptation d'écart, les paiements et les écritures restent sur le web.
+GET /comptabilite/achats/factures
+GET /comptabilite/achats/factures/{id}
+POST /comptabilite/achats/factures/{id}/bon-a-payer
+POST /comptabilite/achats/factures/{id}/litige

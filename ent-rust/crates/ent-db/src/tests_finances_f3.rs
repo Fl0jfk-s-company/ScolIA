@@ -187,6 +187,10 @@ async fn article_modele(ent: &PgEnt, c: &LaboCast, modele: &str, code: &str) -> 
 
 fn tarif_body(article: Uuid, montant: i64, defaut: bool) -> TarifGrilleBody {
     TarifGrilleBody {
+        classe_id: None,
+        mef_id: None,
+        site_id: None,
+        statut_apprenant: None,
         article_id: article,
         niveau: None,
         regime: None,
@@ -649,6 +653,9 @@ async fn f3_cycle_de_vie_gel_correction_et_publication() {
                 valeur: 100,
                 arrondi: Arrondi::Aucun,
                 article_id: None,
+                niveaux: Vec::new(),
+                regimes: Vec::new(),
+                exclus: Vec::new(),
                 apercu: false
             }
         )
@@ -1146,6 +1153,10 @@ async fn f3_hausse_tranches_controles_et_reprise_historique() {
         r,
         v.id,
         &TarifGrilleBody {
+            classe_id: None,
+            mef_id: None,
+            site_id: None,
+            statut_apprenant: None,
             article_id: contrib.id,
             niveau: None,
             regime: None,
@@ -1251,6 +1262,9 @@ async fn f3_hausse_tranches_controles_et_reprise_historique() {
                 valeur: 300,
                 arrondi: Arrondi::Euro,
                 article_id: None,
+                niveaux: Vec::new(),
+                regimes: Vec::new(),
+                exclus: Vec::new(),
                 apercu: true,
             },
         )
@@ -1278,6 +1292,9 @@ async fn f3_hausse_tranches_controles_et_reprise_historique() {
                 valeur: 300,
                 arrondi: Arrondi::Euro,
                 article_id: None,
+                niveaux: Vec::new(),
+                regimes: Vec::new(),
+                exclus: Vec::new(),
                 apercu: false,
             },
         )
@@ -1296,6 +1313,25 @@ async fn f3_hausse_tranches_controles_et_reprise_historique() {
             .sum::<i64>(),
         127_200 + 82_400
     );
+    // Par niveau, régime et à la main : seules les lignes retenues sont proposées.
+    let regle = |niveaux: Vec<String>, regimes: Vec<String>, exclus: Vec<Uuid>| HausseBody {
+        mode: ModeHausse::Pourcentage,
+        valeur: 100,
+        arrondi: Arrondi::Aucun,
+        article_id: None,
+        niveaux,
+        regimes,
+        exclus,
+        apercu: true,
+    };
+    let tous = ent.appliquer_hausse_for_actor(etab, u, r, v.id, &regle(vec![], vec![], vec![])).await.unwrap();
+    let premier = det.tarifs[0].id;
+    let sans = ent.appliquer_hausse_for_actor(etab, u, r, v.id, &regle(vec![], vec![], vec![premier])).await.unwrap();
+    assert_eq!(sans.lignes.len() + 1, tous.lignes.len());
+    assert!(sans.lignes.iter().all(|l| l.tarif_id != premier));
+    for filtre in [regle(vec!["inconnu".into()], vec![], vec![]), regle(vec![], vec!["inconnu".into()], vec![])] {
+        assert!(ent.appliquer_hausse_for_actor(etab, u, r, v.id, &filtre).await.unwrap().lignes.is_empty());
+    }
     // Hausse sur un article absent de la grille : introuvable ; hors bornes : invalide.
     assert!(introuvable(
         ent.appliquer_hausse_for_actor(
@@ -1308,6 +1344,9 @@ async fn f3_hausse_tranches_controles_et_reprise_historique() {
                 valeur: 1,
                 arrondi: Arrondi::Aucun,
                 article_id: Some(Uuid::new_v4()),
+                niveaux: Vec::new(),
+                regimes: Vec::new(),
+                exclus: Vec::new(),
                 apercu: true
             }
         )
@@ -1324,6 +1363,9 @@ async fn f3_hausse_tranches_controles_et_reprise_historique() {
                 valeur: 99_000_000,
                 arrondi: Arrondi::Aucun,
                 article_id: None,
+                niveaux: Vec::new(),
+                regimes: Vec::new(),
+                exclus: Vec::new(),
                 apercu: true
             }
         )
@@ -1430,6 +1472,10 @@ async fn f3_simulation_effectifs_familles_types_comparaison_et_export() {
                  max: Option<i64>,
                  m: i64,
                  defaut: bool| TarifGrilleBody {
+        classe_id: None,
+        mef_id: None,
+        site_id: None,
+        statut_apprenant: None,
         article_id: article,
         niveau: niveau.map(Into::into),
         regime: regime.map(Into::into),
@@ -1991,8 +2037,11 @@ async fn f3_acces_inter_etablissements_refuse_sans_effet() {
         .unwrap();
     let compte = |ent: &PgEnt| {
         let p = ent.pool_verif().clone();
+        // Les deux établissements de CE test : la base est commune, les voisins écrivent en parallèle.
+        let etabs = vec![etab, etab2];
         async move {
-            sqlx::query_as::<_, (i64, i64, i64, i64)>("SELECT (SELECT count(*) FROM ent_fin_grille_version), (SELECT count(*) FROM ent_fin_tarif), (SELECT count(*) FROM ent_fin_simulation), (SELECT count(*) FROM ent_fin_famille_type)")
+            sqlx::query_as::<_, (i64, i64, i64, i64)>("SELECT (SELECT count(*) FROM ent_fin_grille_version WHERE etablissement_id = ANY($1)), (SELECT count(*) FROM ent_fin_tarif WHERE etablissement_id = ANY($1)), (SELECT count(*) FROM ent_fin_simulation WHERE etablissement_id = ANY($1)), (SELECT count(*) FROM ent_fin_famille_type WHERE etablissement_id = ANY($1))")
+                .bind(&etabs)
                 .fetch_one(&p).await.unwrap()
         }
     };
@@ -2208,6 +2257,9 @@ async fn f3r_m1_grille_tarifie_a_partir_de_sa_date_de_vigueur() {
             valeur: 20_000,
             arrondi: Arrondi::Aucun,
             article_id: None,
+            niveaux: Vec::new(),
+            regimes: Vec::new(),
+            exclus: Vec::new(),
             apercu: false,
         },
     )
@@ -2289,6 +2341,9 @@ async fn f3r_m1_grille_tarifie_a_partir_de_sa_date_de_vigueur() {
             valeur: 10_000,
             arrondi: Arrondi::Aucun,
             article_id: None,
+            niveaux: Vec::new(),
+            regimes: Vec::new(),
+            exclus: Vec::new(),
             apercu: false,
         },
     )
@@ -8210,4 +8265,39 @@ async fn faibles_fac_c3_hausse_sur_plafond_epuise_facturee_au_payeur_suivant_dej
         f2::taches_ouvertes(&ent, etab, "part_non_couverte", el).await,
         0
     );
+}
+
+/// Une maladie saisie jour par jour (l'appel) ouvre droit à la même remise qu'une période déclarée d'un bloc : les jours
+/// qui se suivent sans retour, week-end compris, comptent ensemble, et la proposition n'est pas doublée.
+#[tokio::test]
+async fn absences_qui_se_suivent_comptent_comme_une_seule_periode() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (_, _, dp) = grille_en_vigueur(&ent, &c).await;
+    let el = aller_retour(&ent, &c, "Suite").await;
+    let avant = net_art(&ent, dp, el).await;
+    let justifiee = |debut: NaiveDate, fin: NaiveDate| {
+        let ent = &ent;
+        async move {
+            absence_de(ent, etab, el, debut, fin).await;
+            sqlx::query("UPDATE ent_absence SET statut = 'justifiee' WHERE etablissement_id = $1 AND eleve_id = $2")
+                .bind(etab)
+                .bind(el)
+                .execute(ent.pool_verif())
+                .await
+                .unwrap();
+        }
+    };
+    // Septembre 2030 : deux semaines et demie, en trois saisies séparées par des week-ends.
+    justifiee(d(2030, 9, 2), d(2030, 9, 6)).await;
+    justifiee(d(2030, 9, 9), d(2030, 9, 13)).await;
+    assert_eq!(net_art(&ent, dp, el).await, avant, "douze jours : sous le seuil de quinze");
+    justifiee(d(2030, 9, 16), d(2030, 9, 18)).await;
+    let apres = net_art(&ent, dp, el).await;
+    assert!(apres < avant, "dix-sept jours : remise proposée");
+    let lignes = lignes_de(&ent, el).await;
+    // La saisie suivante allonge la même proposition, sans en ajouter une seconde.
+    justifiee(d(2030, 9, 19), d(2030, 9, 20)).await;
+    assert!(net_art(&ent, dp, el).await < apres);
+    assert_eq!(lignes_de(&ent, el).await.len(), lignes.len());
 }

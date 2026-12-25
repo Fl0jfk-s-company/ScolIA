@@ -8,7 +8,7 @@
 
 use super::catalogue::{nature, nature_de_kind_ancien};
 use super::contrat::*;
-use super::destinataires::reclasser;
+use super::destinataires::reclasser_remise;
 use super::gabarits::{rendre, Choix, Valeurs};
 use crate::notifications::{db, notifier_personne_cibles, EnvoiAPlanifier};
 use crate::service::EntDbError;
@@ -116,7 +116,7 @@ fn motif_remise(code: &str) -> &str {
 
 fn droit_ancien(d: DroitRequis) -> &'static str {
     match d {
-        DroitRequis::Lien | DroitRequis::Sante => "lien",
+        DroitRequis::Lien | DroitRequis::Messagerie | DroitRequis::Sante => "lien",
         DroitRequis::VieScolaire => "peut_voir_vs",
         DroitRequis::Notes => "peut_voir_notes",
     }
@@ -194,7 +194,7 @@ pub async fn expedier_avis_dus(
                 continue;
             };
             // Relecture à chaque remise (R-N1) : lien, droit, interdiction, « ne pas solliciter », gel.
-            if let Some(code) = reclasser(&mut tx, etablissement_id, eleve, personne, n.droit_requis, maintenant)
+            if let Some(code) = reclasser_remise(&mut tx, etablissement_id, eleve, personne, n, maintenant)
                 .await
                 .map_err(db)?
             {
@@ -373,7 +373,7 @@ pub async fn reserver_remises_sans_compte(
     for (remise_id, dest_id, avis_id, code, eleve_id, personne_id) in lignes {
         let Some(n) = nature(&code) else { continue };
         let motif_ecart: Option<String> = match eleve_id {
-            Some(eleve) => reclasser(&mut tx, etablissement_id, eleve, personne_id, n.droit_requis, maintenant)
+            Some(eleve) => reclasser_remise(&mut tx, etablissement_id, eleve, personne_id, n, maintenant)
                 .await
                 .map_err(db)?
                 .map(|c| motif_remise(c).to_string()),

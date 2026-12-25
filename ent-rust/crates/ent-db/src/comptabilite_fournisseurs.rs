@@ -145,9 +145,9 @@ pub(crate) async fn parametres(conn: &mut PgConnection, etab: Uuid, entite: Uuid
         .execute(&mut *conn)
         .await
         .map_err(db)?;
-    let r: (i64, i64, i64, i32, i32, i32, i32, i64) = sqlx::query_as(
+    let r: (i64, i64, i64, i32, i32, i32, i32, i64, bool) = sqlx::query_as(
         "SELECT seuil_devis_centimes, seuil_direction_centimes, tolerance_ecart_centimes, tolerance_ecart_pct_bp, carence_iban_jours, \
-                delai_reglement_defaut_jours, horizon_lot_jours, seuil_lot_double_centimes \
+                delai_reglement_defaut_jours, horizon_lot_jours, seuil_lot_double_centimes, fusion_deux_personnes \
            FROM ent_cg_achat_parametre WHERE etablissement_id = $1 AND entite_id = $2",
     )
     .bind(etab)
@@ -164,6 +164,7 @@ pub(crate) async fn parametres(conn: &mut PgConnection, etab: Uuid, entite: Uuid
         delai_reglement_defaut_jours: r.5,
         horizon_lot_jours: r.6,
         seuil_lot_double_centimes: r.7,
+        fusion_deux_personnes: r.8,
     })
 }
 
@@ -409,7 +410,7 @@ impl PgEnt {
         Err(EntDbError::Forbidden)
     }
 
-    async fn lire_fournisseurs(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(crate) async fn lire_fournisseurs(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
         self.cg_exiger_un(
             etab,
             actor,
@@ -431,7 +432,7 @@ impl PgEnt {
         Ok(p)
     }
 
-    /// Modifie les réglages (`comptabilite.parametrer`) : seuils, tolérances, carence d'un IBAN, horizon des lots.
+    /// Modifie les réglages (`comptabilite.parametrer`) : seuils, tolérances, carence d'un IBAN, horizon des lots, fusion à deux personnes.
     pub async fn cg_achat_parametre_modifier_a(
         &self,
         etab: Uuid,
@@ -462,7 +463,7 @@ impl PgEnt {
                 tolerance_ecart_centimes = COALESCE($5, tolerance_ecart_centimes), tolerance_ecart_pct_bp = COALESCE($6, tolerance_ecart_pct_bp), \
                 carence_iban_jours = COALESCE($7, carence_iban_jours), delai_reglement_defaut_jours = COALESCE($8, delai_reglement_defaut_jours), \
                 horizon_lot_jours = COALESCE($9, horizon_lot_jours), seuil_lot_double_centimes = COALESCE($10, seuil_lot_double_centimes), \
-                maj_par_user_id = $11, maj_le = $12 \
+                fusion_deux_personnes = COALESCE($13, fusion_deux_personnes), maj_par_user_id = $11, maj_le = $12 \
               WHERE etablissement_id = $1 AND entite_id = $2",
         )
         .bind(etab)
@@ -477,6 +478,7 @@ impl PgEnt {
         .bind(b.seuil_lot_double_centimes)
         .bind(actor)
         .bind(maintenant)
+        .bind(b.fusion_deux_personnes)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -487,8 +489,23 @@ impl PgEnt {
     }
 
     /// Catégories d'achat de l'entité.
+    /// Lecture : fournisseurs ou comptabilité, et aussi qui demande, valide ou commande (une demande d'achat se range dans une catégorie).
     pub async fn cg_categories_achat_a(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<CategorieAchatDto>, EntDbError> {
-        self.lire_fournisseurs(etab, actor, role).await?;
+        self.cg_exiger_un(
+            etab,
+            actor,
+            role,
+            &[
+                Action::FournisseursGerer,
+                Action::FournisseursIbanValider,
+                Action::ComptabiliteLire,
+                Action::ComptabiliteParametrer,
+                Action::AchatsDemander,
+                Action::AchatsValider,
+                Action::AchatsCommander,
+            ],
+        )
+        .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let entite = entite_id(&mut tx, etab).await?;
         let l = categories(&mut tx, etab, entite).await?;

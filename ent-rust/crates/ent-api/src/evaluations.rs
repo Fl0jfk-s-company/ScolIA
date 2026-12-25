@@ -13,11 +13,14 @@ use axum::{Json, Router};
 use ent_types::evaluations::{
     DemandeATraiterDto, DemandeExplicationDto, DemandeExplicationSaisieDto, ReponseDemandeDto,
     AppreciationBody, AppreciationDto, AvisVoeuBody, BilanCycleBody, BilanCycleDto,
-    BulletinDetailDto, BulletinDto, CoefMatiereBody, ConseilDto, CreerConseilBody,
+    BulletinDetailDto, BulletinDto, CoefMatiereBody, CoefficientsDto, ConseilDto, CreerConseilBody,
     DecisionConseilBody, DecisionConseilDto, ExportLivretDto, GenererBulletinsBody,
     PeriodeNotesDto, PreparationConseilDto, PublierBulletinsBody, RapportBulletinsDto,
     ReglesCalculDto, ReleveEleveDto, ReponseFamilleBody, ServiceEvaluationDto,
-    StatutPeriodeBody, VoeuAvisDto, VueClasseDto,
+    StatutPeriodeBody, TenirConseilBody, VoeuAvisDto, VueClasseDto,
+};
+use ent_types::bulletin_reglages::{
+    EcranReglagesBulletinDto, EnregistrerReglagesBulletinBody, TypeClasseBulletinBody,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -39,7 +42,7 @@ pub fn routes() -> Router<AppState> {
         .route("/evaluations/periodes/{id}/statut", put(statut_periode))
         .route("/evaluations/periodes/{id}/journal", get(journal_periode))
         .route("/evaluations/regles", get(regles).put(definir_regles))
-        .route("/evaluations/coefficients", put(coefficient))
+        .route("/evaluations/coefficients", get(coefficients).put(coefficient))
         // Grille
         .route("/evaluations/grille", get(grille))
         .route("/evaluations/devoirs", post(creer_devoir))
@@ -54,6 +57,7 @@ pub fn routes() -> Router<AppState> {
         .route("/evaluations/conseils", get(conseils).post(creer_conseil))
         .route("/evaluations/conseils/{id}/preparation", get(preparation))
         .route("/evaluations/conseils/{id}/decisions", put(decider))
+        .route("/evaluations/conseils/{id}/tenir", post(tenir))
         .route("/evaluations/conseils/{id}/avis-voeux", put(avis_voeu))
         // Orientation et socle
         .route("/evaluations/eleves/{id}/orientation", get(orientation))
@@ -65,6 +69,12 @@ pub fn routes() -> Router<AppState> {
         .route("/evaluations/bulletins", get(bulletins_classe))
         .route("/evaluations/bulletins/generer", post(generer_bulletins))
         .route("/evaluations/bulletins/publier", post(publier_bulletins))
+        .route(
+            "/evaluations/bulletins/reglages",
+            get(reglages_bulletin).put(enregistrer_reglages_bulletin),
+        )
+        .route("/evaluations/bulletins/reglages/classe", put(type_classe_bulletin))
+        .route("/evaluations/bulletins/reglages/apercu", post(apercu_bulletin))
         .route("/evaluations/bulletins/{id}", get(bulletin))
         .route("/evaluations/bulletins/{id}/pdf", get(bulletin_pdf))
         .route(
@@ -160,6 +170,17 @@ async fn definir_regles(
 ) -> Res<Json<ReglesCalculDto>> {
     s.ent
         .definir_regles_calcul_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn coefficients(
+    State(s): State<AppState>,
+    session: EntSession,
+) -> Res<Json<CoefficientsDto>> {
+    s.ent
+        .coefficients_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
         .map(Json)
         .map_err(map_db)
@@ -279,6 +300,19 @@ async fn decider(
 ) -> Res<Json<DecisionConseilDto>> {
     s.ent
         .decider_conseil_eva_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn tenir(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<TenirConseilBody>,
+) -> Res<Json<ConseilDto>> {
+    s.ent
+        .tenir_conseil_eva_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
         .await
         .map(Json)
         .map_err(map_db)
@@ -438,6 +472,60 @@ async fn publier_bulletins(
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct TypeClasseQuery {
+    type_classe: String,
+}
+
+async fn reglages_bulletin(
+    State(s): State<AppState>,
+    session: EntSession,
+    Query(q): Query<TypeClasseQuery>,
+) -> Res<Json<EcranReglagesBulletinDto>> {
+    s.ent
+        .ecran_reglages_bulletin_for_actor(session.etablissement_id, session.user_id, &session.role, &q.type_classe)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn enregistrer_reglages_bulletin(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<EnregistrerReglagesBulletinBody>,
+) -> Res<Json<EcranReglagesBulletinDto>> {
+    s.ent
+        .enregistrer_reglages_bulletin_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn type_classe_bulletin(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<TypeClasseBulletinBody>,
+) -> Res<StatusCode> {
+    s.ent
+        .choisir_type_classe_bulletin_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn apercu_bulletin(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<EnregistrerReglagesBulletinBody>,
+) -> Res<Response> {
+    let octets = s
+        .ent
+        .apercu_bulletin_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .await
+        .map_err(map_db)?;
+    attachment_response(octets, "apercu-bulletin.pdf", "application/pdf")
 }
 
 async fn bulletin(

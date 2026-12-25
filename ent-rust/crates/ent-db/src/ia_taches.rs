@@ -8,9 +8,13 @@ use crate::ia_journal::{
 use crate::internat_nuit::db;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
+use ent_ia::capacite::Capacite;
 use ent_ia::fournisseur::FournisseurNul;
-use ent_ia::orchestrateur::{executer_tache, AlerteOrchestrateur, Entree, Origine, VueLue};
-use ent_ia::{Profil, Refus, Sensibilite};
+use ent_ia::orchestrateur::{
+    executer_tache, ErreurCapacite, Executeur, Garde, Limites, Motif, Origine, VueCapacite,
+    VueFuture,
+};
+use ent_ia::{Profil, Pseudonymiseur, Refus, Sensibilite};
 use uuid::Uuid;
 
 /// Réponse d'une tâche, sans aucun identifiant interne.
@@ -21,12 +25,61 @@ pub struct ReponseTache {
     pub partielle: bool,
 }
 
+/// Lectures des tâches de l'assistant, pour la personne qui demande (la porte de décision a déjà été passée).
+struct ExecTache<'a> {
+    ent: &'a PgEnt,
+    etab: Uuid,
+    profil: Profil,
+    acteur: Uuid,
+    role: &'a str,
+}
+
+impl ExecTache<'_> {
+    async fn lire_vue(&self, id: &'static str) -> Result<(String, u32), EntDbError> {
+        let mut tx = TenantTx::begin(self.ent.pool(), self.etab)
+            .await
+            .map_err(db)?;
+        let vue = match id {
+            "assistant.etat.lire" => lire_etat(&mut tx, self.etab, self.profil).await?,
+            "assistant.journal.resumer" => resumer_journal(&mut tx, self.etab).await?,
+            // CH6a : même périmètre que les écrans (`classes_dans_perimetre`), jamais celui du modèle.
+            "structure.classe.lire" => {
+                let perimetre = self
+                    .ent
+                    .classes_dans_perimetre(self.etab, self.acteur, self.role)
+                    .await?;
+                lire_classes(&mut tx, self.etab, perimetre).await?
+            }
+            _ => return Err(EntDbError::Forbidden),
+        };
+        tx.commit().await.map_err(db)?;
+        Ok(vue)
+    }
+}
+
+impl Executeur for ExecTache<'_> {
+    fn lire<'a>(&'a self, capacite: &'static Capacite) -> VueFuture<'a> {
+        Box::pin(async move {
+            match self.lire_vue(capacite.id).await {
+                Ok((texte, lignes)) => Ok(VueCapacite {
+                    capacite: capacite.id,
+                    texte,
+                    lignes,
+                    tronquee: false,
+                }),
+                Err(_) => Err(ErreurCapacite::Indisponible),
+            }
+        })
+    }
+}
+
 fn refus_journal(r: Refus) -> DecisionJournal {
     match r {
         Refus::IaDesactivee => DecisionJournal::Coupe,
-        Refus::DroitAbsent(_) | Refus::ProfilNonPrevu | Refus::TacheFermee => {
-            DecisionJournal::RefuseDroit
-        }
+        Refus::DroitAbsent(_)
+        | Refus::ProfilNonPrevu
+        | Refus::TacheFermee
+        | Refus::FormationRequise => DecisionJournal::RefuseDroit,
         Refus::ModeleIndisponible => DecisionJournal::Indisponible,
     }
 }
@@ -65,43 +118,33 @@ impl PgEnt {
             }
         };
         let debut = std::time::Instant::now();
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let mut lectures = Vec::new();
-        let mut capacites = Vec::new();
-        for id in tache.capacites {
-            let (texte, nb) = match *id {
-                "assistant.etat.lire" => lire_etat(&mut tx, etab, profil).await?,
-                "assistant.journal.resumer" => resumer_journal(&mut tx, etab).await?,
-                // CH6a : même périmètre que les écrans (`classes_dans_perimetre`), jamais celui du modèle.
-                "structure.classe.lire" => {
-                    let perimetre = self.classes_dans_perimetre(etab, acteur, role).await?;
-                    lire_classes(&mut tx, etab, perimetre).await?
-                }
-                _ => return Err(EntDbError::Forbidden),
-            };
-            capacites.push(CapaciteJournal {
-                capacite_id: id,
-                decision: DecisionJournal::Autorise,
-                nb_resultats: nb,
-                cible: None,
-            });
-            lectures.push(VueLue {
-                capacite_id: id,
-                texte,
-                non_fiable: false,
-            });
-        }
+        let exec = ExecTache {
+            ent: self,
+            etab,
+            profil,
+            acteur,
+            role,
+        };
+        let pseudo = Pseudonymiseur::new();
         let nonce = Uuid::new_v4().simple().to_string();
         let sortie = executer_tache(
-            &Entree {
-                tache,
-                mode: decision.mode,
-                lectures: &lectures,
-                jetons_connus: &[],
+            &Limites::default(),
+            tache,
+            &decision,
+            "",
+            &Garde {
+                pseudo: &pseudo,
                 nonce: &nonce,
             },
+            &exec,
             &FournisseurNul,
-        );
+        )
+        .await;
+        let Some(texte) = sortie.reponse.clone() else {
+            return Err(EntDbError::Domain(
+                domain_eleve::DomainError::Infrastructure,
+            ));
+        };
         let mut e = EntreeJournal::simple(
             acteur,
             profil,
@@ -116,22 +159,33 @@ impl PgEnt {
         e.jetons_entree = sortie.jetons_entree;
         e.jetons_sortie = sortie.jetons_sortie;
         e.duree_ms = u32::try_from(debut.elapsed().as_millis()).unwrap_or(u32::MAX);
-        e.capacites = capacites;
-        e.donnees = vec![(Sensibilite::C0, lectures.len() as u32)];
-        e.alertes = sortie
-            .alertes
+        e.capacites = sortie
+            .capacites_appelees
             .iter()
-            .map(|a| match a {
-                AlerteOrchestrateur::InjectionSuspectee => AlerteIa::InjectionSuspectee,
-                AlerteOrchestrateur::SortieRejetee => AlerteIa::SortieRejetee,
-                AlerteOrchestrateur::BudgetDepasse => AlerteIa::BudgetDepasse,
-                AlerteOrchestrateur::FournisseurIndisponible => AlerteIa::FournisseurIndisponible,
+            .map(|id| CapaciteJournal {
+                capacite_id: id,
+                decision: DecisionJournal::Autorise,
+                nb_resultats: 1,
+                cible: None,
             })
             .collect();
+        e.donnees = vec![(Sensibilite::C0, sortie.capacites_appelees.len() as u32)];
+        e.alertes = sortie
+            .motifs
+            .iter()
+            .filter_map(|m| match m {
+                Motif::InstructionDetectee => Some(AlerteIa::InjectionSuspectee),
+                Motif::SortieRejetee => Some(AlerteIa::SortieRejetee),
+                Motif::BudgetCapacites | Motif::Duree => Some(AlerteIa::BudgetDepasse),
+                Motif::ModeleIndisponible => Some(AlerteIa::FournisseurIndisponible),
+                _ => None,
+            })
+            .collect();
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         ia_journal_ecrire(&mut tx, etab, &e).await?;
         tx.commit().await.map_err(db)?;
         Ok(ReponseTache {
-            texte: sortie.texte,
+            texte,
             avec_modele: e.avec_modele,
             partielle: sortie.partielle,
         })

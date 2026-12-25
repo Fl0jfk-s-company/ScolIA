@@ -37,9 +37,9 @@ use crate::noyau::session;
 use crate::noyau::temps::lire_heure;
 use modele::{
     appliquer, depuis, disposition, est_epinglee, est_prise, heure_courte, libelle_categorie,
-    libelle_compteur, libelle_detail, lignes_visibles, moment, nom_complet, regrouper, titre_ligne,
-    vers_preference, Modif, Moment, Panneau, PanneauAffiche, Regroupement, ISSUES_ALERTE,
-    ISSUES_CONTACT, RAISONS_A_LA_PLACE, RAISONS_PREVENIR,
+    libelle_compteur, libelle_detail, lignes_visibles, limiter_aux_classes, moment, nom_complet,
+    regrouper, titre_ligne, vers_preference, Modif, Moment, Panneau, PanneauAffiche, Regroupement,
+    ISSUES_ALERTE, ISSUES_CONTACT, RAISONS_A_LA_PLACE, RAISONS_PREVENIR,
 };
 
 /// Période du rafraîchissement automatique.
@@ -172,6 +172,8 @@ pub fn TableauVieScolaire() -> impl IntoView {
     // Repli sans épingler : valable le temps de la page, en mode automatique seulement.
     let replis_auto = RwSignal::new(Vec::<Panneau>::new());
     let tout_voir = RwSignal::new(Vec::<Panneau>::new());
+    // EQ021 : la file s'ouvre sur les classes du CPE référent ; le bouton élargit à tout l'établissement.
+    let tout_etablissement = RwSignal::new(false);
     let dispo_ouverte = RwSignal::new(false);
 
     let heure = Memo::new(move |_| {
@@ -198,7 +200,13 @@ pub fn TableauVieScolaire() -> impl IntoView {
     let regroupement = Memo::new(move |_| {
         donnees.with(|d| {
             d.as_ref()
-                .map(|d| regrouper(&d.file, d.exclus.as_ref()))
+                .map(|d| {
+                    if tout_etablissement.get() {
+                        regrouper(&d.file, d.exclus.as_ref())
+                    } else {
+                        regrouper(&limiter_aux_classes(&d.file), d.exclus.as_ref())
+                    }
+                })
                 .unwrap_or_default()
         })
     });
@@ -275,6 +283,15 @@ pub fn TableauVieScolaire() -> impl IntoView {
                     }}
                 </p>
                 <div class="tdb-entete__actions">
+                    {move || donnees.with(|d| d.as_ref().is_some_and(|d| !d.file.mes_classes.is_empty())).then(|| view! {
+                        <button type="button" class="ui-btn ui-btn--secondaire ui-btn--compact"
+                            aria-pressed=move || tout_etablissement.get().to_string()
+                            on:click=move |_| {
+                                tout_etablissement.update(|t| *t = !*t);
+                            }>
+                            {move || if tout_etablissement.get() { "Voir mes classes" } else { "Voir tout l'établissement" }}
+                        </button>
+                    })}
                     <Bouton variante=Variante::Secondaire taille=Taille::Compacte
                         on_click=Callback::new(move |_| recharger.run(()))>
                         "Actualiser"

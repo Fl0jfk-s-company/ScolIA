@@ -20,6 +20,7 @@ use uuid::Uuid;
 pub(crate) async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_base_de_test()?;
     let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| { e.install_mail_dry_run(); }).await;
+    crate::service::borner_au_test(cast.etablissement_id);
     Some((ent, cast))
 }
 
@@ -731,6 +732,32 @@ async fn iban_masque_et_nouveau_mandat() {
         .unwrap();
     assert_eq!(cb.propositions.len(), 1);
     assert_eq!(cb.propositions[0].iban_masque, "FR76 •••• 0189");
+    // 07-02 : ni l'IBAN d'un autre payeur du foyer, ni le sien par un lien suspendu.
+    let mut proposes = Vec::new();
+    for (payeur, suspendu) in [(a.parent_tom.user_id, false), (a.parent_lea.user_id, true)] {
+        sqlx::query("UPDATE ent_fac_sepa_mandat SET payeur_user_id = $2 WHERE etablissement_id = $1 AND statut = 'actif'")
+            .bind(a.etablissement_id)
+            .bind(payeur)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = CASE WHEN $3 THEN now() END, suspendu_par = CASE WHEN $3 THEN $4::uuid END, suspension_motif = CASE WHEN $3 THEN 'test' END WHERE etablissement_id = $1 AND user_id = $2")
+            .bind(a.etablissement_id)
+            .bind(a.parent_lea.user_id)
+            .bind(suspendu)
+            .bind(a.direction.user_id)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        proposes.push(ent.coordonnees_bancaires_famille(b.etablissement_id, &jeton, dossier.id).await.unwrap().propositions.len());
+    }
+    assert_eq!(proposes, [0, 0], "(mandat de l'autre payeur, lien suspendu)");
+    sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = NULL, suspendu_par = NULL, suspension_motif = NULL WHERE etablissement_id = $1 AND user_id = $2")
+        .bind(a.etablissement_id)
+        .bind(a.parent_lea.user_id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
     // Non-régression B-03 : avec le seul code reçu par e-mail, aucune proposition d'IBAN
     // d'un autre établissement, et la reprise d'une proposition connue est refusée.
     let cb_code = ent
@@ -755,6 +782,56 @@ async fn iban_masque_et_nouveau_mandat() {
         !format!("{cb:?}").contains("30006000011234567890"),
         "IBAN jamais en clair"
     );
+    // Un payeur est désigné pour l'enfant et ce n'est pas le déposant : il ne signe pas de mandat.
+    let demande = || MandatBody {
+        proposition_id: Some(cb.propositions[0].proposition_id),
+        ..Default::default()
+    };
+    let remis: Vec<(Uuid, bool)> = sqlx::query_as(
+        "SELECT l.id, l.est_payeur FROM ent_eleve_lien l
+           JOIN ent_inscription_responsable r ON r.etablissement_id = l.etablissement_id AND r.personne_id = l.personne_id
+          WHERE r.etablissement_id = $1 AND r.dossier_id = $2",
+    )
+    .bind(b.etablissement_id)
+    .bind(dossier.id)
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    let autre = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, foyer_id, lien, est_payeur, part_paiement)
+         SELECT $1, l.etablissement_id, l.eleve_id, $3, l.foyer_id, 'autre', true, 100 FROM ent_eleve_lien l WHERE l.id = $2",
+    )
+    .bind(autre)
+    .bind(remis[0].0)
+    .bind(b.direction.user_id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    for (lien, _) in &remis {
+        sqlx::query("UPDATE ent_eleve_lien SET est_payeur = false, part_paiement = NULL WHERE id = $1")
+            .bind(lien)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+    }
+    assert!(ent
+        .demander_mandat_famille(b.etablissement_id, &jeton, dossier.id, &demande())
+        .await
+        .is_err());
+    sqlx::query("DELETE FROM ent_eleve_lien WHERE id = $1")
+        .bind(autre)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    for (lien, payeur) in &remis {
+        sqlx::query("UPDATE ent_eleve_lien SET est_payeur = $2 WHERE id = $1")
+            .bind(lien)
+            .bind(payeur)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+    }
     let m = ent
         .demander_mandat_famille(
             b.etablissement_id,
@@ -1309,6 +1386,7 @@ async fn ms0_annulation_reelle_du_lot_previsualise() {
     classe_courante(&ent, etab, "6D").await;
     let s = Uuid::new_v4().simple().to_string()[..6].to_string();
     let body = ImportBody {
+        tous_responsables_legaux: false,
         nom_fichier: "annule.csv".into(),
         contenu: format!(
             "nom;prenom;date_naissance;sexe;classe\nAnnule{s};Luna;01/04/2014;F;6D\n"
@@ -1383,6 +1461,7 @@ Weasley{s};Fred;01/04/2014;M;6D;;\n\
 Weasley{s};Bill;01/04/2010;M;ZZ;;\n"
     );
     let body = ImportBody {
+        tous_responsables_legaux: false,
         nom_fichier: "eleves.csv".into(),
         contenu: csv.clone(),
     };
@@ -1663,6 +1742,7 @@ async fn isolation_etablissements() {
             aa,
             aar,
             &ImportBody {
+                tous_responsables_legaux: false,
                 nom_fichier: "a.csv".into(),
                 contenu: "nom;prenom;date_naissance\nX;Y;01/01/2014\n".into(),
             },
@@ -2378,7 +2458,7 @@ async fn ne_pas_solliciter_pose_avant_l_envoi_bloque_l_invitation() {
     assert_eq!(
         compter(
             &ent,
-            "SELECT count(*) FROM ent_inscription_envoi WHERE dossier_id = $1 AND destinataire LIKE 'pere2-%'",
+            "SELECT count(*) FROM ent_inscription_envoi WHERE dossier_id = $1 AND destinataire LIKE 'pere2-%' AND (kind = 'invitation' OR statut = 'a_envoyer')",
             dossier
         )
         .await,
@@ -2896,7 +2976,11 @@ Intrus{s};Zed;01/04/2014;M;6H;Intrus;{email_parent_connu};pere\n"
             etab,
             a,
             ar,
-            &ImportBody { nom_fichier: "i1.csv".into(), contenu: csv },
+            &ImportBody {
+                nom_fichier: "i1.csv".into(),
+                contenu: csv,
+                tous_responsables_legaux: true,
+            },
         )
         .await
         .unwrap();

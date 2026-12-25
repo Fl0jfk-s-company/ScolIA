@@ -313,6 +313,90 @@ async fn desaccord_connu_tx(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) ->
     .map_err(db)
 }
 
+/// Une opposition, le refus d'un titulaire ou un refus maintenu par la direction porte-t-elle déjà sur ces jours pour l'élève, absence ou
+/// sortie, sans que la direction l'ait levée depuis ? Annuler puis annoncer de nouveau ne la contourne pas. Celui qui
+/// s'était opposé n'est pas bloqué par sa propre opposition.
+async fn opposition_anterieure_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    actor: Uuid,
+    du: NaiveDate,
+    au: NaiveDate,
+) -> Result<bool, EntDbError> {
+    sqlx::query_scalar(
+        "WITH f AS ( \
+           SELECT i.acte, i.par_user_id, i.cree_le FROM ent_internat_i3_fait i \
+             LEFT JOIN ent_internat_absence a ON a.etablissement_id = i.etablissement_id AND a.id = i.absence_id \
+             LEFT JOIN ent_internat_sortie s ON s.etablissement_id = i.etablissement_id AND s.id = i.sortie_id \
+            WHERE i.etablissement_id = $1 AND (i.acte IN ('opposition', 'tranchee_maintenue', 'tranchee_levee') OR (i.acte = 'refus' AND i.qualite = 'titulaire')) \
+              AND ((a.eleve_id = $2 AND a.du_nuit <= $5 AND a.au_nuit >= $4) \
+                OR (s.eleve_id = $2 AND ent_aujourdhui_etab($1, s.debut) <= $5 AND ent_aujourdhui_etab($1, s.fin_prevue) >= $4))) \
+         SELECT EXISTS (SELECT 1 FROM f WHERE f.acte <> 'tranchee_levee' AND f.par_user_id IS DISTINCT FROM $3 \
+           AND NOT EXISTS (SELECT 1 FROM f l WHERE l.acte = 'tranchee_levee' AND l.cree_le > f.cree_le))",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(actor)
+    .bind(du)
+    .bind(au)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)
+}
+
+/// Le CPE a-t-il déjà refusé l'élève pour cette période (absence ou sortie), sans y avoir consenti depuis ? Annoncer de nouveau ne contourne
+/// pas son refus : la nouvelle demande lui revient, il la décide. Son refus ne tombe que par un accord du personnel qui couvre **toute** la
+/// période demandée (accepter une nuit sur trois ne libère pas les deux autres). Une sortie de journée et une absence de nuit ne se
+/// confondent pas : elles ne se comparent que si la sortie passe la nuit.
+async fn refus_cpe_anterieur_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    periode: PeriodeDemandee,
+) -> Result<bool, EntDbError> {
+    // `jours` : du premier au dernier jour touché ; `nuits` : de la première à la dernière nuit hors de l'internat.
+    let (jours, nuits) = match periode {
+        PeriodeDemandee::Absence { du, au } => (None, Some((du, au))),
+        PeriodeDemandee::Sortie { du, au } => (Some((du, au)), (au > du).then(|| (du, au - Duration::days(1)))),
+    };
+    sqlx::query_scalar(
+        "WITH f AS ( \
+           SELECT i.acte, i.cree_le, \
+                  COALESCE(a.du_nuit, ent_aujourdhui_etab($1, s.debut)) AS du, \
+                  COALESCE(a.au_nuit, ent_aujourdhui_etab($1, s.fin_ajustee)) AS au, a.id IS NOT NULL AS absence \
+             FROM ent_internat_i3_fait i \
+             LEFT JOIN ent_internat_absence a ON a.etablissement_id = i.etablissement_id AND a.id = i.absence_id \
+             LEFT JOIN ent_internat_sortie s ON s.etablissement_id = i.etablissement_id AND s.id = i.sortie_id \
+            WHERE i.etablissement_id = $1 AND COALESCE(a.eleve_id, s.eleve_id) = $2 AND i.qualite IN ('cpe', 'direction') \
+              AND i.acte IN ('refus', 'acceptation', 'annonce', 'regularisation')), \
+         refus AS (SELECT * FROM f WHERE acte = 'refus' AND CASE WHEN absence THEN du <= $6::date AND au >= $5::date \
+                     WHEN $3::date IS NOT NULL THEN du <= $4::date AND au >= $3::date \
+                     ELSE au > du AND du <= $6::date AND au > $5::date END) \
+         SELECT EXISTS (SELECT 1 FROM refus r WHERE NOT EXISTS ( \
+           SELECT 1 FROM f l WHERE l.acte <> 'refus' AND l.cree_le > r.cree_le AND CASE \
+             WHEN l.absence THEN l.du <= $5::date AND l.au >= $6::date \
+             WHEN $3::date IS NOT NULL THEN l.du <= $3::date AND l.au >= $4::date \
+             ELSE l.du <= $5::date AND l.au > $6::date END))",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(jours.map(|j| j.0))
+    .bind(jours.map(|j| j.1))
+    .bind(nuits.map(|n| n.0))
+    .bind(nuits.map(|n| n.1))
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)
+}
+
+/// Période d'une demande neuve : nuits d'une absence, ou jours d'une sortie.
+#[derive(Clone, Copy)]
+enum PeriodeDemandee {
+    Absence { du: NaiveDate, au: NaiveDate },
+    Sortie { du: NaiveDate, au: NaiveDate },
+}
+
 /// Un fait d'opposition existe-t-il sur l'absence ou la sortie (sans dire de qui) ?
 async fn opposition_tx(conn: &mut PgConnection, etab: Uuid, cible: Cible) -> Result<bool, EntDbError> {
     let (colonne, id) = match cible {
@@ -553,6 +637,21 @@ async fn remise_possible_tx(
     jour: NaiveDate,
 ) -> Result<Remise, EntDbError> {
     remise_pour_tx(conn, etab, None, eleve, personne, jour).await
+}
+
+/// Pont du socle 43 (remise en fin de garderie) : `Some(relation)` si la personne peut reprendre l'élève ce jour,
+/// `None` sinon (non autorisée, interdite, ou interdiction sans personne identifiée : on ne devine rien).
+pub(crate) async fn remise_autorisee_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    personne: Uuid,
+    jour: NaiveDate,
+) -> Result<Option<String>, EntDbError> {
+    Ok(match remise_possible_tx(conn, etab, eleve, personne, jour).await? {
+        Remise::Autorisee(relation) => Some(relation),
+        _ => None,
+    })
 }
 
 /// Comme [`remise_possible_tx`], pour une absence ou une sortie précise : une interdiction **sans personne identifiée**
@@ -1286,19 +1385,26 @@ impl PgEnt {
         let limite = parametres_tx(&mut tx, etab).await?.heure_limite_annonce;
         let instant_limite = instant_mural_tx(&mut tx, etab, b.du_nuit, limite).await?;
         let tardive = !b.regularisation && maintenant > instant_limite;
+        // Un refus du CPE sur ces nuits, non levé : la nouvelle annonce est une demande, sans effet avant sa décision (titulaire ou majeur).
+        let deja_refusee = !par_cpe
+            && !b.regularisation
+            && refus_cpe_anterieur_tx(&mut tx, etab, b.eleve_id, PeriodeDemandee::Absence { du: b.du_nuit, au: b.au_nuit }).await?;
         let initial = if b.regularisation {
             if par_cpe {
                 "regularisee"
             } else {
                 "demandee"
             }
-        } else if tardive {
+        } else if tardive || deja_refusee {
             "demandee"
         } else {
             "annoncee"
         };
         // R-IT20 : un désaccord connu des titulaires bloque l'annonce et la renvoie au CPE.
-        let bloquee = !par_cpe && desaccord_connu_tx(&mut tx, etab, b.eleve_id).await?;
+        let bloquee = !par_cpe
+            && (desaccord_connu_tx(&mut tx, etab, b.eleve_id).await?
+                || (qualite == Qualite::Titulaire
+                    && opposition_anterieure_tx(&mut tx, etab, b.eleve_id, actor, b.du_nuit, b.au_nuit).await?));
         let statut = if bloquee { "bloquee" } else { initial };
         let id = Uuid::new_v4();
         sqlx::query(
@@ -1336,7 +1442,7 @@ impl PgEnt {
         let acte = match (b.regularisation, par_cpe) {
             (true, true) => "regularisation",
             (true, false) => "regularisation_demandee",
-            (false, _) if tardive => "demande",
+            (false, _) if tardive || deja_refusee => "demande",
             _ => "annonce",
         };
         let qualite_fait = if par_cpe { "cpe" } else { qualite.code() };
@@ -1960,6 +2066,16 @@ async fn promouvoir_tx(
     if s.statut != "demandee" || !sortie_prete(s, t, eleve_majeur) {
         return Ok(s.statut.clone());
     }
+    // Un type de sortie qui se passe du CPE ne s'en passe plus quand il a refusé cette période : la demande l'attend.
+    if s.decision_cpe_le.is_none() {
+        let periode = PeriodeDemandee::Sortie {
+            du: jour_local_tx(conn, etab, s.debut).await?,
+            au: jour_local_tx(conn, etab, s.fin_ajustee).await?,
+        };
+        if refus_cpe_anterieur_tx(conn, etab, s.eleve_id, periode).await? {
+            return Ok(s.statut.clone());
+        }
+    }
     sqlx::query("UPDATE ent_internat_sortie SET statut = 'autorisee', modifie_le = $3 WHERE etablissement_id = $1 AND id = $2")
         .bind(etab)
         .bind(s.id)
@@ -2289,11 +2405,16 @@ impl PgEnt {
             }
         }
         // Un désaccord connu entre titulaires bloque la demande et la renvoie au CPE (R-IT20).
-        let bloquee = qualite != Qualite::Personnel && desaccord_connu_tx(&mut tx, etab, b.eleve_id).await?;
+        let jour_fin = jour_local_tx(&mut tx, etab, b.fin_prevue).await?;
+        let bloquee = qualite != Qualite::Personnel
+            && (desaccord_connu_tx(&mut tx, etab, b.eleve_id).await?
+                || (!majeur && opposition_anterieure_tx(&mut tx, etab, b.eleve_id, actor, jour_debut, jour_fin).await?));
         let accord_propre = matches!(qualite, Qualite::Titulaire | Qualite::EleveMajeur);
         let accord_le = (accord_propre || accord_annuel).then_some(maintenant);
         let accord_user = accord_propre.then_some(actor);
         let (_, cpe_requis) = exigences(&t, majeur, b.seul);
+        let cpe_requis = cpe_requis
+            || refus_cpe_anterieur_tx(&mut tx, etab, b.eleve_id, PeriodeDemandee::Sortie { du: jour_debut, au: jour_fin }).await?;
         let decision_cpe_le = (qualite == Qualite::Personnel && cpe_requis).then_some(maintenant);
         let id = Uuid::new_v4();
         sqlx::query(

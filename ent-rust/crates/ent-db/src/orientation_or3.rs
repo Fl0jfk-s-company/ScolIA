@@ -179,7 +179,7 @@ impl PgEnt {
     /// Droit d'agir sur un élève : gestionnaire, professeur principal de l'élève, ou responsable légal ; sinon refus.
     pub(crate) async fn ori_acces_eleve(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Acces, EntDbError> {
         if Role::parse(role) == Some(Role::Parent) {
-            let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3 AND autorite_parentale)")
+            let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3 AND autorite_parentale)")
                 .bind(etab).bind(acteur).bind(eleve).fetch_one(&mut *conn).await.map_err(db)?;
             return if ok { Ok(Acces::Famille) } else { Err(introuvable()) };
         }

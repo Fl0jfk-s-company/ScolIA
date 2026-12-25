@@ -69,7 +69,7 @@ purge des sessions expirées, puis `install_brain_p0`. Arrêt : `SIGTERM` / `SIG
 | `ENT_RATE_<ROUTE>_IP` / `ENT_RATE_<ROUTE>_ID` | voir tableau ci-dessous | Quota `max/secondes` (`off` = pas de seau). `<ROUTE>` ∈ `LOGIN`, `FORGOT_PASSWORD`, `RESET_PASSWORD`, `PASSKEY_LOGIN_START`, `PASSKEY_LOGIN_FINISH`, `OIDC_START`, `PASSKEY_RECUP`, `PASSKEY_RECUP_CONFIRMER`, `PASSKEY_RECUP_ANNULER`, `PASSKEY_RECUP_FINALISER`. |
 | `ENT_RECUPERATION_PASSKEY_DELAI_HEURES` | `24` | Délai de sécurité (heures, borné 1–168, valeur invalide → 24) entre la confirmation d'une récupération de passkey en libre-service et sa finalisation (D-018). Nécessite `ENT_PUBLIC_BASE_URL` et la messagerie. |
 | `ENT_TRUST_PROXY` | *(vide)* | `1` → lit l'IP cliente dans `x-forwarded-for` / `x-real-ip` (garde par IP) **et** l'hôte dans `x-forwarded-host` (établissement de l'adresse, C2). À activer **uniquement** derrière un proxy de confiance qui réécrit ces en-têtes. |
-| `ENT_TENANT_PAR_HOTE` | `souple` | Établissement déduit de l'adresse (D-012). `strict` : hôte inconnu → 404 (sauf `/health`, `/ready`, `/metrics`), `etablissement_id` du client ignoré, session d'un autre établissement → 401. `souple` : hôte connu → comme `strict`, sinon comportement antérieur (`etablissement_id` fourni par le client). **Production : `strict`** une fois les domaines déclarés. |
+| `ENT_TENANT_PAR_HOTE` | `souple` | Établissement déduit de l'adresse (D-012). `strict` : hôte inconnu → 404 (sauf `/health`, `/ready`, `/metrics`), `etablissement_id` du client ignoré, session d'un autre établissement → 401. `souple` : hôte connu → comme `strict`, sinon comportement antérieur (`etablissement_id` fourni par le client). **Production : `strict` obligatoire** : depuis l'audit 2026-12-19 (S2), `ent-api` refuse de démarrer en production (`ENT_ENV` absent ou `prod`) hors `strict` ; labo, démo et dev (`ENT_ENV=lab|labo|dev|local|test`) restent souples. |
 | `ENT_MAX_BODY_BYTES` | `26214400` (25 Mio) | Taille max du corps de requête. |
 | `ENT_REQUEST_TIMEOUT_SECS` | `120` | Délai max d'une requête (`0` = désactivé) → HTTP 408. |
 | `ENT_CORS_ORIGINS` | *(vide)* | Liste d'origines (virgules) ou `*`. Vide → same-origin uniquement. |
@@ -388,3 +388,18 @@ Les comptes **élève** ont leur propre flux (`POST /eleves/{id}/compte/inviter`
 - **Rattrapage manuel** : redémarrer l'API (il n'y a pas de CLI séparée) ; la fonction `PgEnt::rechiffrer_champs_sensibles()` renvoie le détail par colonne.
 - **Contrôle** (lecture seule, base de **test/préproduction** uniquement) : `SELECT count(*) FROM ent_fiche_sante WHERE note_confidentielle <> '' AND note_confidentielle NOT LIKE 'enc:v1:%'` doit renvoyer 0 (idem pour les autres colonnes de `CHAMPS_CHIFFRES`).
 - **Avant la première mise en production** : générer `ENT_SECRETS_KEY` (`openssl rand -hex 32`), la stocker dans le coffre de secrets et planifier la rotation (non implémentée : voir `docs/SOCLE1_SECURITE.md`, limites D3).
+
+
+## Réglages de sécurité par défaut (audit 2026-12-19)
+
+Tous sont actifs en production (`ENT_ENV` absent ou non listé) et désactivés en labo / démo / dev / test (`ENT_ENV=lab|labo|dev|local|test`).
+
+| Constat | Réglage | Désactivation explicite |
+|---|---|---|
+| S2 | Démarrage refusé si `ENT_TENANT_PAR_HOTE` n'est pas `strict` | `ENT_ENV` non productif |
+| S3 | Passkey obligatoire pour `admin` et `direction` tant que l'établissement n'a jamais enregistré sa politique **et** que le moteur WebAuthn est configuré ; une politique enregistrée (même vide) prime | `ENT_ENV` non productif, ou politique enregistrée par la direction |
+| S4 | `Strict-Transport-Security: max-age=31536000; includeSubDomains` (sans `preload`) sur `ent-api` et `ent-web-server` | `ENT_ENV` non productif (démo en `http`) |
+| M1 | Geste ★ (virements, validations comptables, mandats SEPA, IBAN fournisseur, arrêtés, paie) depuis une session mobile : signature d'appareil `X-ScolIA-Signature` avec présence (`p=1`), non rejouable (mémoire du processus) | `ENT_ENV` non productif ; `ENT_MOBILE_SIGNATURE=exiger` la force hors production |
+| RG1 | Registre des données : durée minimale légale **déclarée** (`Retention::DureeMois`) : comptabilité et finances 120 mois, paie/RH 60 mois. Aucune purge programmée sur ces durées | — |
+
+Limites connues : l'anti-rejeu M1 est local au processus (l'`Idempotency-Key` reste la défense de fond) ; les clients Android/iOS signent les gestes ★ (lot MB4c, `SignatureAppareil`, clé Keystore / Secure Enclave liée à la présence) ; la liste des gestes ★ est dupliquée serveur (`mobile_gestes.rs`) et clients : la tenir à jour des deux côtés ; les durées des autres domaines restent à décider avec la direction / le DPO (D-037).

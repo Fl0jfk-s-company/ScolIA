@@ -56,6 +56,8 @@ pub struct ARepondre {
     pub eleve_id: Uuid,
     pub echeance: Option<DateTime<Utc>>,
     pub deja_repondu: bool,
+    /// Sondage anonyme : se répond par `POST /frm/{id}/repondre-anonyme` (sans élève), une seule participation par personne.
+    pub anonyme: bool,
 }
 
 fn conflit(m: &'static str) -> EntDbError {
@@ -101,7 +103,7 @@ async fn qualite_repondant(
         return Ok(None);
     }
     let tit: Option<(i32,)> = sqlx::query_as(
-        "SELECT 1 FROM ent_eleve_lien_communicant
+        "SELECT 1 FROM ent_eleve_lien_famille
           WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3 AND autorite_parentale LIMIT 1",
     )
     .bind(etab)
@@ -122,18 +124,22 @@ impl PgEnt {
         user: Uuid,
     ) -> Result<Vec<ARepondre>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l: Vec<(Uuid, String, Uuid, Option<DateTime<Utc>>, bool)> = sqlx::query_as(
+        let l: Vec<(Uuid, String, Uuid, Option<DateTime<Utc>>, bool, bool)> = sqlx::query_as(
             "SELECT f.id, f.titre, c.eleve_id, f.echeance,
-                    EXISTS (SELECT 1 FROM ent_frm_soumission s
+                    CASE WHEN f.confidentialite = 'anonyme' THEN
+                        EXISTS (SELECT 1 FROM ent_frm_participation p
+                                 WHERE p.etablissement_id = f.etablissement_id AND p.formulaire_id = f.id AND p.user_id = $2)
+                    ELSE EXISTS (SELECT 1 FROM ent_frm_soumission s
                              WHERE s.etablissement_id = f.etablissement_id AND s.formulaire_id = f.id AND s.eleve_id = c.eleve_id
-                               AND s.repondant_user_id = $2 AND s.statut = 'envoyee')
+                               AND s.repondant_user_id = $2 AND s.statut = 'envoyee') END,
+                    f.confidentialite = 'anonyme'
                FROM ent_frm_formulaire f
                JOIN ent_frm_cible c ON c.etablissement_id = f.etablissement_id AND c.formulaire_id = f.id AND c.retire_le IS NULL
               WHERE f.etablissement_id = $1 AND f.statut = 'publie' AND (f.ouverture IS NULL OR f.ouverture <= now())
                 AND (f.echeance IS NULL OR f.echeance > now())
                 AND (
                     (f.unite <> 'eleve_lui_meme' AND NOT ent_eleve_decide_seul(f.etablissement_id, c.eleve_id)
-                     AND EXISTS (SELECT 1 FROM ent_eleve_lien_communicant l
+                     AND EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
                                   WHERE l.etablissement_id = f.etablissement_id AND l.eleve_id = c.eleve_id
                                     AND l.user_id = $2 AND l.autorite_parentale))
                     OR (EXISTS (SELECT 1 FROM ent_eleve_compte k
@@ -146,14 +152,18 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Un sondage anonyme n'apparaît qu'une fois (la personne y participe, quel que soit l'élève).
+        let mut vus: HashSet<Uuid> = HashSet::new();
         Ok(l.into_iter()
+            .filter(|(id, _, _, _, _, anonyme)| !*anonyme || vus.insert(*id))
             .map(
-                |(formulaire_id, titre, eleve_id, echeance, deja_repondu)| ARepondre {
+                |(formulaire_id, titre, eleve_id, echeance, deja_repondu, anonyme)| ARepondre {
                     formulaire_id,
                     titre,
                     eleve_id,
                     echeance,
                     deja_repondu,
+                    anonyme,
                 },
             )
             .collect())
@@ -213,6 +223,11 @@ impl PgEnt {
         .map_err(db)?;
         if cible.is_none() || !matches!(f.statut.as_str(), "publie" | "clos") {
             return Err(introuvable());
+        }
+        if f.confidentialite == "anonyme" {
+            return Err(conflit(
+                "ce sondage est anonyme : répondez par la route des sondages anonymes",
+            ));
         }
         let qualite = qualite_repondant(&mut tx, etab, user, r.eleve_id, &f.unite)
             .await?

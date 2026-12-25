@@ -16,9 +16,10 @@ ent-db-noyau = { path = "../ent-db-noyau" }
 chrono = { workspace = true }
 domain-eleve = { path = "../domain-eleve" }
 ent-auth = { path = "../ent-auth" }
-ent-brain = { path = "../ent-brain" }
+ent-echanges = { path = "../ent-echanges" }
 ent-events = { path = "../ent-events" }
 # Brique discipline (socle 13, D-026) : vocabulaire, règles et projections pures.
+ent-courriers = { path = "../ent-courriers" }
 ent-discipline = { path = "../ent-discipline" }
 ent-visio = { path = "../ent-visio" }
 ent-ia = { path = "../ent-ia" }
@@ -31,6 +32,7 @@ ent-oidc = { path = "../ent-oidc" }
 # Reprise Next.js → ScolIA (socle 28, R2) : décodeur et simulation purs (aucune dépendance base ni réseau).
 ent-reprise = { path = "../ent-reprise" }
 ent-pdf = { path = "../ent-pdf" }
+base64 = "0.22"
 # Moteur de calcul de la paie (socle 49, RH12) : fonction pure, aucune dépendance.
 ent-paie = { path = "../ent-paie" }
 # Échéances légales du personnel (socle 49, RH6a/RH6b) : calculs purs, et dates civiles de la DSN.
@@ -59,3 +61,4 @@ uuid = { workspace = true }
 ent-db-noyau = { path = "../ent-db-noyau", features = ["test-support"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 webauthn-authenticator-rs = { version = "0.5.5", features = ["softpasskey"] }
+ent-verif = { path = "../ent-verif" }

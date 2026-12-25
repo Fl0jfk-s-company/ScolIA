@@ -6,8 +6,8 @@
 //! motif, ou ouvre un litige (la facture sort alors des échéances). Le **bon à payer** (`factures_fournisseurs.valider`) est donné par
 //! une autre personne que le déposant (R-CG23), puis par la direction (`budget.voter`, une troisième personne) au-delà du seuil. Au
 //! bon à payer final naît **une et une seule** écriture d'achat validée, l'engagement de la commande se consomme (ajusté et alerté en
-//! cas d'écart de prix) et la commande se solde quand elle est facturée en totalité. La fusion de fournisseurs rattache l'historique
-//! à la fiche qui absorbe l'autre.
+//! cas d'écart de prix) et la commande se solde quand elle est facturée en totalité. La fusion de fournisseurs est dans
+//! `comptabilite_fusions.rs`.
 
 use crate::comptabilite::{entite_id, geste, valider_une};
 use crate::comptabilite_commandes::{engagement_ajuster, engagement_consommer, solder};
@@ -577,6 +577,22 @@ impl PgEnt {
     /// Dépose une facture ou un avoir fournisseur (`factures_fournisseurs.deposer`).
     pub async fn cg_deposer_facture_a(&self, etab: Uuid, actor: Uuid, role: &str, b: &DeposerFactureBody, maintenant: DateTime<Utc>) -> Result<FactureDetailDto, EntDbError> {
         self.cg_exiger_un(etab, actor, role, &[Action::FacturesFournisseursDeposer]).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let d = self.deposer_facture_conn(&mut tx, etab, actor, b, maintenant).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(d)
+    }
+
+    /// Dépôt d'une facture dans la transaction de l'appelant (validation d'une pièce : tout ou rien). L'appelant a déjà exigé
+    /// `factures_fournisseurs.deposer` et pose l'établissement sur la connexion.
+    pub(crate) async fn deposer_facture_conn(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        actor: Uuid,
+        b: &DeposerFactureBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<FactureDetailDto, EntDbError> {
         let nature = b.nature.as_deref().unwrap_or("facture");
         if nature != "facture" && nature != "avoir" {
             return Err(refus("nature : facture ou avoir"));
@@ -603,18 +619,17 @@ impl PgEnt {
             None => None,
             Some(s) => Some(iban_valide(s).map_err(refus)?),
         };
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let entite = entite_id(&mut tx, etab).await?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('cg_facture:' || $1::TEXT, 0))").bind(b.fournisseur_id).execute(&mut *tx).await.map_err(db)?;
-        fournisseur_actif(&mut tx, etab, b.fournisseur_id).await?;
-        let jour = jour_paris_db(&mut tx, maintenant).await?;
+        let entite = entite_id(conn, etab).await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('cg_facture:' || $1::TEXT, 0))").bind(b.fournisseur_id).execute(&mut *conn).await.map_err(db)?;
+        fournisseur_actif(conn, etab, b.fournisseur_id).await?;
+        let jour = jour_paris_db(conn, maintenant).await?;
         if b.date_facture > jour {
             return Err(refus("la date de la facture n'est pas dans le futur"));
         }
         let (delai, fin_de_mois): (i32, bool) = sqlx::query_as("SELECT delai_reglement_jours, fin_de_mois FROM ent_cg_fournisseur WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(b.fournisseur_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut *conn)
             .await
             .map_err(db)?;
         let echeance = match b.date_echeance {
@@ -638,7 +653,7 @@ impl PgEnt {
                 .bind(etab)
                 .bind(c)
                 .bind(entite)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(&mut *conn)
                 .await
                 .map_err(db)?;
             let (f, etat) = l.ok_or_else(introuvable)?;
@@ -654,7 +669,7 @@ impl PgEnt {
                 .bind(etab)
                 .bind(ct)
                 .bind(entite)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(&mut *conn)
                 .await
                 .map_err(db)?
                 .ok_or_else(introuvable)?;
@@ -683,7 +698,7 @@ impl PgEnt {
                         .bind(etab)
                         .bind(cl)
                         .bind(c)
-                        .fetch_optional(&mut *tx)
+                        .fetch_optional(&mut *conn)
                         .await
                         .map_err(db)?
                         .ok_or_else(|| refus("ligne étrangère à la commande"))?;
@@ -695,7 +710,7 @@ impl PgEnt {
                         .bind(etab)
                         .bind(entite)
                         .bind(n)
-                        .fetch_optional(&mut *tx)
+                        .fetch_optional(&mut *conn)
                         .await
                         .map_err(db)?
                         .ok_or_else(|| refus("compte d'imputation inconnu, inactif ou ni charge (6) ni immobilisation (2)"))?;
@@ -727,7 +742,7 @@ impl PgEnt {
             .bind(etab)
             .bind(o)
             .bind(entite)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut *conn)
             .await
             .map_err(db)?
             .ok_or_else(introuvable)?;
@@ -739,7 +754,7 @@ impl PgEnt {
             )
             .bind(etab)
             .bind(o)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut *conn)
             .await
             .map_err(db)?;
             if ttc > total - deja {
@@ -757,7 +772,7 @@ impl PgEnt {
         .bind(&ref_norm)
         .bind(b.date_facture)
         .bind(ttc)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(db)?;
         let (iban_masque_v, iban_empreinte) = match &iban {
@@ -773,7 +788,7 @@ impl PgEnt {
                 .bind(etab)
                 .bind(b.fournisseur_id)
                 .bind(emp)
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut *conn)
                 .await
                 .map_err(db)?;
                 if !connu {
@@ -782,10 +797,10 @@ impl PgEnt {
             }
         }
         let annee = jour.year();
-        let n = compteur(&mut tx, etab, entite, &format!("{}:{annee}", if nature == "avoir" { "avoir_fournisseur" } else { "facture_fournisseur" })).await?;
+        let n = compteur(conn, etab, entite, &format!("{}:{annee}", if nature == "avoir" { "avoir_fournisseur" } else { "facture_fournisseur" })).await?;
         let numero = format!("{}-{annee}-{n:05}", if nature == "avoir" { "AVF" } else { "FF" });
         let id = Uuid::new_v4();
-        let seuil = parametres(&mut tx, etab, entite).await?.seuil_direction_centimes;
+        let seuil = parametres(conn, etab, entite).await?.seuil_direction_centimes;
         sqlx::query(
             "INSERT INTO ent_cg_facture_fournisseur (id, etablissement_id, entite_id, numero, nature, facture_origine_id, fournisseur_id, commande_id, contrat_id, \
                 reference_fournisseur, reference_normalisee, date_facture, date_echeance, total_ht_centimes, total_tva_centimes, total_ttc_centimes, iban_imprime_masque, \
@@ -817,7 +832,7 @@ impl PgEnt {
         .bind(if ttc > seuil { "direction" } else { "comptable" })
         .bind(actor)
         .bind(maintenant)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await
         .map_err(db)?;
         for (i, l) in lignes.iter().enumerate() {
@@ -837,26 +852,25 @@ impl PgEnt {
             .bind(l.tva)
             .bind(l.compte)
             .bind(l.commande_ligne)
-            .execute(&mut *tx)
+            .execute(&mut *conn)
             .await
             .map_err(db)?;
         }
-        decision(&mut tx, etab, id, "depot", actor, maintenant, blocage.as_ref().map(|b| b.1.as_str())).await?;
-        geste(&mut tx, etab, actor, "facture_fournisseur_deposee", Some(id), None, maintenant).await?;
-        let calcul = calculer_rapprochement(&mut tx, etab, entite, id, maintenant).await?;
+        decision(conn, etab, id, "depot", actor, maintenant, blocage.as_ref().map(|b| b.1.as_str())).await?;
+        geste(conn, etab, actor, "facture_fournisseur_deposee", Some(id), None, maintenant).await?;
+        let calcul = calculer_rapprochement(conn, etab, entite, id, maintenant).await?;
         if blocage.is_none() && calcul.rapprochable {
             sqlx::query("UPDATE ent_cg_facture_fournisseur SET etat = 'rapprochee', maj_le = $3 WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
                 .bind(id)
                 .bind(maintenant)
-                .execute(&mut *tx)
+                .execute(&mut *conn)
                 .await
                 .map_err(db)?;
-            decision(&mut tx, etab, id, "rapprochement", actor, maintenant, Some(calcul.resultat)).await?;
+            decision(conn, etab, id, "rapprochement", actor, maintenant, Some(calcul.resultat)).await?;
+            self.cg_apres_decision(conn, etab, id, "rapprochement", actor, maintenant).await?;
         }
-        let d = detail(&mut tx, etab, entite, id).await?;
-        tx.commit().await.map_err(db)?;
-        Ok(d)
+        detail(conn, etab, entite, id).await
     }
 
     async fn peut_lire_factures(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<bool, EntDbError> {
@@ -932,6 +946,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             decision(&mut tx, etab, id, "rapprochement", actor, maintenant, Some(calcul.resultat)).await?;
+            self.cg_apres_decision(&mut tx, etab, id, "rapprochement", actor, maintenant).await?;
             geste(&mut tx, etab, actor, "facture_fournisseur_rapprochee", Some(id), None, maintenant).await?;
         }
         let d = detail(&mut tx, etab, entite, id).await?;
@@ -966,6 +981,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         decision(&mut tx, etab, id, "acceptation_ecart", actor, maintenant, Some(&motif)).await?;
+        self.cg_apres_decision(&mut tx, etab, id, "acceptation_ecart", actor, maintenant).await?;
         geste(&mut tx, etab, actor, "facture_fournisseur_rapprochee", Some(id), None, maintenant).await?;
         let d = detail(&mut tx, etab, entite, id).await?;
         tx.commit().await.map_err(db)?;
@@ -998,6 +1014,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         decision(&mut tx, etab, id, "deblocage", actor, maintenant, Some(&motif)).await?;
+        self.cg_apres_decision(&mut tx, etab, id, "deblocage", actor, maintenant).await?;
         geste(&mut tx, etab, actor, "facture_fournisseur_debloquee", Some(id), None, maintenant).await?;
         let d = detail(&mut tx, etab, entite, id).await?;
         tx.commit().await.map_err(db)?;
@@ -1161,6 +1178,87 @@ impl PgEnt {
         Ok(d)
     }
 
+    /// Après une décision qui change l'état d'une facture fournisseur : remet à jour l'à-faire (comptable, direction) et prévient
+    /// par le service de notifications (ENT, e-mail, push) ceux qui doivent agir ou être informés. Texte neutre : ni fournisseur ni
+    /// montant. Dans la transaction de la décision ; idempotent (clé métier par facture, étape et instant).
+    async fn cg_apres_decision(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        facture: Uuid,
+        etape: &str,
+        par: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        use crate::afaire::MotifClotureAfaire;
+        use crate::notif_modules::{notifier_comptes, Avis};
+        for code in ["compta.bap_comptable", "compta.bap_direction"] {
+            crate::afaire_service::resynchroniser_objet(conn, etab, code, facture, MotifClotureAfaire::SansObjet, Some(par), maintenant).await?;
+        }
+        let r: Option<(String, Uuid, Option<Uuid>)> = sqlx::query_as(
+            "SELECT etat, depose_par_user_id, bap_1_par_user_id FROM ent_cg_facture_fournisseur WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(facture)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+        let Some((etat, depose, bap_1)) = r else { return Ok(()) };
+        let cle = format!("compta:{facture}:{etape}:{}", maintenant.timestamp_micros());
+        match (etape, etat.as_str()) {
+            ("rapprochement" | "acceptation_ecart" | "deblocage", "rapprochee") => {
+                let comptes: Vec<Uuid> = self
+                    .porteurs_du_droit_conn(conn, etab, Action::FacturesFournisseursValider)
+                    .await?
+                    .into_iter()
+                    .filter(|u| *u != depose)
+                    .collect();
+                let avis = Avis {
+                    etablissement_id: etab,
+                    kind: "compta.bap_a_donner",
+                    titre: "Facture fournisseur à valider",
+                    corps: "Une facture fournisseur attend votre bon à payer. Elle figure dans « À faire ».",
+                    eleve_id: None,
+                    objet_id: facture,
+                    cle,
+                };
+                notifier_comptes(conn, &avis, &comptes).await?;
+            }
+            ("bon_a_payer_1", "bon_a_payer_1") => {
+                let comptes: Vec<Uuid> = self
+                    .porteurs_du_droit_conn(conn, etab, Action::BudgetVoter)
+                    .await?
+                    .into_iter()
+                    .filter(|u| Some(*u) != bap_1 && *u != depose)
+                    .collect();
+                let avis = Avis {
+                    etablissement_id: etab,
+                    kind: "compta.bap_direction",
+                    titre: "Bon à payer de la direction",
+                    corps: "Une facture fournisseur au-delà du seuil attend le bon à payer de la direction. Elle figure dans « À faire ».",
+                    eleve_id: None,
+                    objet_id: facture,
+                    cle,
+                };
+                notifier_comptes(conn, &avis, &comptes).await?;
+            }
+            ("bon_a_payer_1" | "bon_a_payer_2", "bon_a_payer") => {
+                let avis = Avis {
+                    etablissement_id: etab,
+                    kind: "compta.bap_donne",
+                    titre: "Bon à payer donné",
+                    corps: "Une facture fournisseur que vous avez déposée a reçu le bon à payer : elle peut être payée.",
+                    eleve_id: None,
+                    objet_id: facture,
+                    cle,
+                };
+                notifier_comptes(conn, &avis, &[depose]).await?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     /// Bon à payer : par le comptable (`factures_fournisseurs.valider`), puis par la direction (`budget.voter`) au-delà du seuil. Jamais
     /// par le déposant, jamais deux fois par la même personne (R-CG23). Le bon à payer final crée l'écriture d'achat validée.
     pub async fn cg_bon_a_payer_a(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid, maintenant: DateTime<Utc>) -> Result<FactureDetailDto, EntDbError> {
@@ -1198,6 +1296,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             decision(&mut tx, etab, id, "bon_a_payer_1", actor, maintenant, None).await?;
+            self.cg_apres_decision(&mut tx, etab, id, "bon_a_payer_1", actor, maintenant).await?;
             geste(&mut tx, etab, actor, "facture_fournisseur_bon_a_payer", Some(id), None, maintenant).await?;
             let d = detail(&mut tx, etab, entite, id).await?;
             tx.commit().await.map_err(db)?;
@@ -1218,6 +1317,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             decision(&mut tx, etab, id, "bon_a_payer_2", actor, maintenant, None).await?;
+            self.cg_apres_decision(&mut tx, etab, id, "bon_a_payer_2", actor, maintenant).await?;
         } else {
             sqlx::query("UPDATE ent_cg_facture_fournisseur SET etat = 'bon_a_payer', bap_1_par_user_id = $3, bap_1_le = $4, ecriture_id = $5, ecriture_immo_id = $6, maj_le = $4 WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
@@ -1230,94 +1330,11 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
             decision(&mut tx, etab, id, "bon_a_payer_1", actor, maintenant, None).await?;
+            self.cg_apres_decision(&mut tx, etab, id, "bon_a_payer_1", actor, maintenant).await?;
         }
         geste(&mut tx, etab, actor, "facture_fournisseur_bon_a_payer", Some(id), None, maintenant).await?;
         let d = detail(&mut tx, etab, entite, id).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
-
-    /// Fusionne deux fiches fournisseur (`fournisseurs.gerer`, motif obligatoire) : l'historique (demandes, commandes, contrats, factures,
-    /// catalogue) est rattaché à la fiche qui absorbe l'autre ; les écritures déjà passées restent sur le tiers d'origine.
-    pub async fn cg_fusionner_fournisseurs_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        source: Uuid,
-        b: &FusionnerFournisseursBody,
-        maintenant: DateTime<Utc>,
-    ) -> Result<FusionFournisseursDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursGerer).await?;
-        let _motif = motif_obligatoire(&Some(b.motif.clone()))?;
-        if source == b.cible_id {
-            return Err(refus("un fournisseur ne fusionne pas avec lui-même"));
-        }
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let entite = entite_id(&mut tx, etab).await?;
-        let mut ids = [source, b.cible_id];
-        ids.sort();
-        for i in ids {
-            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('cg_facture:' || $1::TEXT, 0))").bind(i).execute(&mut *tx).await.map_err(db)?;
-        }
-        let (num_s, etat_s) = fiche(&mut tx, etab, entite, source).await?;
-        let (num_c, etat_c) = fiche(&mut tx, etab, entite, b.cible_id).await?;
-        if etat_s == "fusionne" {
-            return Err(conflit("fiche déjà fusionnée"));
-        }
-        if etat_c != "actif" {
-            return Err(conflit("la fiche qui absorbe doit être active"));
-        }
-        let en_attente: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_cg_fournisseur_banque WHERE etablissement_id = $1 AND fournisseur_id = $2 AND etat = 'en_attente')")
-            .bind(etab)
-            .bind(source)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-        if en_attente {
-            return Err(conflit("un IBAN est en attente de validation sur la fiche : le refuser ou le valider d'abord"));
-        }
-        sqlx::query("UPDATE ent_cg_fournisseur SET etat = 'fusionne', fusionne_dans_id = $3, fusionne_le = $4, maj_le = $4 WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(source)
-            .bind(b.cible_id)
-            .bind(maintenant)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        let demandes = rattacher(&mut tx, "ent_cg_demande", etab, source, b.cible_id).await?;
-        let commandes = rattacher(&mut tx, "ent_cg_commande", etab, source, b.cible_id).await?;
-        let contrats = rattacher(&mut tx, "ent_cg_contrat", etab, source, b.cible_id).await?;
-        let factures = rattacher(&mut tx, "ent_cg_facture_fournisseur", etab, source, b.cible_id).await?;
-        let articles = rattacher(&mut tx, "ent_cg_catalogue_article", etab, source, b.cible_id).await?;
-        geste(&mut tx, etab, actor, "fournisseur_fusionne", Some(source), None, maintenant).await?;
-        tx.commit().await.map_err(db)?;
-        Ok(FusionFournisseursDto { source_numero: num_s, cible_numero: num_c, demandes, commandes, contrats, factures, articles })
-    }
-}
-
-async fn fiche(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id: Uuid) -> Result<(String, String), EntDbError> {
-    sqlx::query_as("SELECT numero, etat FROM ent_cg_fournisseur WHERE etablissement_id = $1 AND id = $2 AND entite_id = $3 FOR UPDATE")
-        .bind(etab)
-        .bind(id)
-        .bind(entite)
-        .fetch_optional(conn)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)
-}
-
-/// Rattache à la fiche qui absorbe les lignes d'une table portant `fournisseur_id` ; rend leur nombre. Requêtes écrites en dur
-/// (aucun nom de table dynamique).
-async fn rattacher(conn: &mut PgConnection, table: &str, etab: Uuid, source: Uuid, cible: Uuid) -> Result<i64, EntDbError> {
-    let sql = match table {
-        "ent_cg_demande" => "UPDATE ent_cg_demande SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
-        "ent_cg_commande" => "UPDATE ent_cg_commande SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
-        "ent_cg_contrat" => "UPDATE ent_cg_contrat SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
-        "ent_cg_facture_fournisseur" => "UPDATE ent_cg_facture_fournisseur SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
-        "ent_cg_catalogue_article" => "UPDATE ent_cg_catalogue_article SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
-        _ => return Err(refus("table de rattachement inconnue")),
-    };
-    let n = sqlx::query(sql).bind(etab).bind(source).bind(cible).execute(conn).await.map_err(db)?.rows_affected();
-    Ok(i64::try_from(n).unwrap_or(i64::MAX))
 }

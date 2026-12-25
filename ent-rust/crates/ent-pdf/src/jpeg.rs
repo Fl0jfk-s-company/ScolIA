@@ -9,6 +9,8 @@ pub struct Jpeg {
     pub hauteur: u32,
     /// 1 = niveaux de gris, 3 = couleur.
     pub composantes: u8,
+    /// Pixels bruts (PNG décodé) au lieu d'un flux JPEG.
+    pub brut: bool,
 }
 
 impl Jpeg {
@@ -61,6 +63,7 @@ impl Jpeg {
                     largeur,
                     hauteur,
                     composantes,
+                    brut: false,
                 });
             }
             if matches!(m, 0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf) {

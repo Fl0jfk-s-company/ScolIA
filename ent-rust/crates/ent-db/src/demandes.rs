@@ -906,7 +906,7 @@ pub(crate) async fn publier_enveloppe(
     }
     publier(conn, etab, type_name, AggregateKind::Demande, env.demande_id, None, charge, acteur, Causalite::default())
         .await?;
-    Ok(())
+    crate::demandes_service::avis_demande(conn, etab, env.demande_id, &env.numero, env.evenement, acteur).await
 }
 
 /// La personne (non fusionnée) du compte dans l'établissement. Sans fiche de personne : aucun accès.
@@ -997,6 +997,11 @@ impl PgEnt {
             (Some(t), Some(_)) => Some(t.trim().to_string()),
         };
         valider_valeurs(decl, &depot.valeurs)?;
+        if decl.code == crate::demandes_service::NATURE_RSST
+            && !depot.valeurs.iter().any(|v| v.champ == "signe" && v.valeur == Valeur::Bool(true))
+        {
+            return Err(RefusDemande::Invalide("Cochez la case de signature pour déposer la fiche."));
+        }
         // Une nature qui porte un volet ne se dépose que par son point d'entrée dédié, et le volet doit être le sien.
         match (&depot.volet, decl.code) {
             (Some(Volet::Hse(_)), "rh.hse") | (Some(Volet::Repro(_)), "reprographie.tirage") => {}
@@ -1210,7 +1215,11 @@ impl PgEnt {
         user_id: Uuid,
     ) -> Result<Vec<DemandeDemandeur>, RefusDemande> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let moi = personne_du_user(&mut tx, etab, user_id).await?;
+        // Un compte sans fiche de personne (cas d'un compte élève rattaché à sa fiche d'élève seulement) n'a
+        // simplement aucune demande : « Mes demandes » s'affiche vide au lieu de répondre « Accès refusé ».
+        let Ok(moi) = personne_du_user(&mut tx, etab, user_id).await else {
+            return Ok(Vec::new());
+        };
         let lignes: Vec<LigneVueDemandeur> = sqlx::query_as(
             "SELECT id, numero, nature_code, statut, issue, decision, urgence, objet, texte, texte_scelle,
                     depose_le, clos_le, version
@@ -1512,7 +1521,11 @@ impl PgEnt {
 
         let final_ = apres.est_final();
         // Conservation : calculée à la clôture depuis la catégorie de la nature (§15.3), jour métier de l'établissement.
-        let conservation_mois = if final_ { nature(&ligne.nature_code).and_then(|n| n.conservation.duree_mois()) } else { None };
+        let mut conservation_mois = if final_ { nature(&ligne.nature_code).and_then(|n| n.conservation.duree_mois()) } else { None };
+        // Le registre santé et sécurité a sa propre durée, réglée par l'établissement.
+        if final_ && ligne.nature_code == crate::demandes_service::NATURE_RSST {
+            conservation_mois = Some(crate::demandes_service::reglage_registre(&mut tx, etab).await?.1);
+        }
         let (jour,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1, now())").bind(etab).fetch_one(&mut *tx).await?;
         let conservation = conservation_mois.and_then(|m| jour.checked_add_months(Months::new(m)));
         let (issue_code, decision) = match geste {
@@ -1619,6 +1632,47 @@ impl PgEnt {
         .await?;
         let mut rapport = RapportPurge { gelees_ignorees: gelees as u32, ..Default::default() };
         for (id, nature_code, version) in echues {
+            // Fichiers joints : l'objet d'abord (suppression idempotente), puis la ligne. Échec : on recommencera.
+            let cles: Vec<(String,)> = sqlx::query_as("SELECT cle_objet FROM ent_dem_fichier WHERE etablissement_id = $1 AND demande_id = $2")
+                .bind(etab)
+                .bind(id)
+                .fetch_all(&mut *tx)
+                .await?;
+            for (cle,) in cles {
+                self.objet_supprimer(&cle).await?;
+                crate::objets::marquer_objet_supprime(&mut *tx, etab, &cle).await?;
+            }
+            sqlx::query("DELETE FROM ent_dem_fichier WHERE etablissement_id = $1 AND demande_id = $2")
+                .bind(etab)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM ent_dem_sst_fiche WHERE etablissement_id = $1 AND demande_id = $2")
+                .bind(etab)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "UPDATE ent_dem_message SET texte = 'Message effacé.', texte_scelle = false
+                  WHERE etablissement_id = $1 AND demande_id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "UPDATE ent_dem_consultation SET question = 'Question effacée.', question_scellee = false
+                  WHERE etablissement_id = $1 AND demande_id = $2",
+            )
+            .bind(etab)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("DELETE FROM ent_dem_personne_visee WHERE etablissement_id = $1 AND demande_id = $2")
+                .bind(etab)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
             sqlx::query("DELETE FROM ent_dem_valeur WHERE etablissement_id = $1 AND demande_id = $2")
                 .bind(etab)
                 .bind(id)

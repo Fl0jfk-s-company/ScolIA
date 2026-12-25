@@ -708,3 +708,30 @@ async fn taches_sans_modele_decision_journal_et_refus_neutre() {
         Err(EntDbError::Forbidden)
     ));
 }
+
+/// CH6a : « classes.lister » répond sans modèle, avec des effectifs et aucun nom d'élève.
+#[tokio::test]
+async fn la_liste_des_classes_ne_montre_aucun_nom() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, admin) = (cast.etablissement_id, cast.admin.user_id);
+    donner(&ent, etab, admin, &["ia.parametrer", "ia.utiliser"]).await;
+    ouvrir_ia(&ent, etab, admin).await;
+    let noms: Vec<(String,)> =
+        sqlx::query_as("SELECT nom FROM ent_eleve WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_all(ent.pool_verif())
+            .await
+            .unwrap();
+    let r = ent
+        .ia_tache_executer(etab, admin, "admin", "classes.lister")
+        .await
+        .unwrap();
+    assert!(!r.avec_modele);
+    assert!(r.texte.starts_with("Classes de votre périmètre"), "{r:?}");
+    assert!(
+        noms.iter().all(|(n,)| !r.texte.contains(n.as_str())),
+        "{r:?}"
+    );
+}

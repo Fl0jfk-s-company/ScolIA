@@ -1,38 +1,95 @@
-//! Fournisseurs de modèle (lot CH4a) : le trait, le fournisseur **nul** et le fournisseur **simulé**. Aucun réseau ici : les adaptateurs réels
-//! (Mistral, lot CH8) vivent dans un crate séparé et ne sont jamais appelés par un test. Le trait est synchrone : l'adaptateur réseau l'exécute
-//! sur un fil dédié, hors du contexte de droits de la requête.
+//! Contrat d'un fournisseur de modèle côté cœur IA (socle 30, lot CH4a), **sans réseau** : le cœur ne connaît qu'un trait et deux
+//! implémentations pures, le fournisseur **nul** (toujours indisponible) et le fournisseur **simulé** (réponses canoniques déterministes
+//! pour les tests, les évaluations et la démonstration sans modèle réel). L'adaptateur réel (Mistral, lot CH8) vit dans
+//! `ent-ia-fournisseurs` et implémente ce même contrat ; il est branché par l'appelant, jamais ici (aucun réseau dans ce crate).
+//!
+//! Règles : l'erreur d'un fournisseur ne remonte jamais à l'utilisateur (code neutre, R-CH13) ; aucun repli vers un autre fournisseur
+//! (R-CH21) ; la clé de réponse du simulé est l'empreinte de la fiche de contexte, de sorte que mêmes entrées ⇒ mêmes sorties.
 
-use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
 
-/// Ce qu'on envoie au modèle : la tâche, la version des consignes et la fiche de contexte (déjà pseudonymisée et encadrée).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RequeteModele {
-    pub tache: &'static str,
-    pub version_consignes: u16,
-    pub fiche: String,
-    pub jetons_max: u32,
+/// Rôle d'un message envoyé au modèle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoleModele {
+    Systeme,
+    Utilisateur,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
+pub struct MessageModele {
+    pub role: RoleModele,
+    pub contenu: String,
+}
+
+// Le contenu peut porter des données d'élèves : jamais dans `Debug`.
+impl std::fmt::Debug for MessageModele {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MessageModele")
+            .field("role", &self.role)
+            .field(
+                "contenu",
+                &format_args!("[{} car.]", self.contenu.chars().count()),
+            )
+            .finish()
+    }
+}
+
+/// Demande déjà autorisée et minimisée par le cœur.
+#[derive(Debug, Clone)]
+pub struct RequeteModele {
+    pub tache_code: &'static str,
+    pub messages: Vec<MessageModele>,
+    pub max_jetons_sortie: u32,
+}
+
+impl RequeteModele {
+    /// Empreinte stable de la fiche de contexte (tâche + messages) : clé du fournisseur simulé et du journal.
+    pub fn empreinte(&self) -> String {
+        empreinte_texte(
+            self.tache_code,
+            self.messages.iter().map(|m| m.contenu.as_str()),
+        )
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub struct ReponseModele {
     pub texte: String,
     pub jetons_entree: u32,
     pub jetons_sortie: u32,
 }
 
-/// Erreur d'un fournisseur : **jamais montrée** à l'utilisateur (code d'incident neutre, R-CH13).
+impl std::fmt::Debug for ReponseModele {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReponseModele")
+            .field(
+                "texte",
+                &format_args!("[{} car.]", self.texte.chars().count()),
+            )
+            .field("jetons_entree", &self.jetons_entree)
+            .field("jetons_sortie", &self.jetons_sortie)
+            .finish()
+    }
+}
+
+/// Le cœur ne distingue qu'une chose : le modèle a répondu ou non. Le détail (panne, quota, clé) reste dans les journaux techniques.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ErreurFournisseur {
+pub enum ErreurModele {
     Indisponible,
-    Expire,
 }
 
-pub trait Fournisseur {
+pub type ReponseFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<ReponseModele, ErreurModele>> + Send + 'a>>;
+
+/// Un fournisseur de modèle.
+pub trait Fournisseur: Send + Sync {
+    /// Code stable (liste blanche du code, journal).
     fn code(&self) -> &'static str;
-    fn completer(&self, requete: &RequeteModele) -> Result<ReponseModele, ErreurFournisseur>;
+    fn completer<'a>(&'a self, requete: &'a RequeteModele) -> ReponseFuture<'a>;
 }
 
-/// Fournisseur absent : renvoie toujours « indisponible » (le déterministe répond seul).
+/// Aucun modèle : toujours indisponible. C'est le comportement par défaut tant qu'aucun fournisseur n'est branché.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct FournisseurNul;
 
@@ -40,68 +97,102 @@ impl Fournisseur for FournisseurNul {
     fn code(&self) -> &'static str {
         "nul"
     }
-    fn completer(&self, _: &RequeteModele) -> Result<ReponseModele, ErreurFournisseur> {
-        Err(ErreurFournisseur::Indisponible)
+    fn completer<'a>(&'a self, _requete: &'a RequeteModele) -> ReponseFuture<'a> {
+        Box::pin(async { Err(ErreurModele::Indisponible) })
     }
 }
 
-/// Empreinte d'une requête : clé des réponses canoniques du fournisseur simulé (FNV-1a 64 bits, stable, sans dépendance).
-pub fn cle_requete(r: &RequeteModele) -> String {
-    let mut h: u64 = 0xcbf29ce484222325;
-    for b in r
-        .tache
-        .bytes()
-        .chain([0])
-        .chain(r.version_consignes.to_be_bytes())
-        .chain([0])
-        .chain(r.fiche.bytes())
-    {
-        h ^= u64::from(b);
-        h = h.wrapping_mul(0x100000001b3);
-    }
-    format!("{h:016x}")
-}
-
-/// Fournisseur simulé : réponses canoniques par clé de requête, reproductibles (mêmes entrées, mêmes sorties). Sans clé connue : réponse par défaut
-/// s'il y en a une, sinon « indisponible ».
+/// Fournisseur simulé : rend une réponse canonique **déterministe**. Cherche d'abord l'empreinte exacte de la demande, puis la réponse
+/// par défaut de la tâche (`*`) ; sans réponse prévue, il est indisponible (comme un vrai fournisseur en panne), jamais d'invention.
 #[derive(Debug, Default, Clone)]
 pub struct FournisseurSimule {
-    reponses: HashMap<String, String>,
-    par_defaut: Option<String>,
+    /// `(tache_code, cle, texte)` ; `cle` = empreinte hexadécimale ou `*`.
+    reponses: Vec<(String, String, String)>,
 }
+
+/// Réponses canoniques embarquées (évaluations, démonstration). Format : une ligne `tache<TAB>cle<TAB>texte`, `#` = commentaire,
+/// `\n` dans le texte = saut de ligne.
+const CANONIQUES: &str = include_str!("../evals/simule/canoniques.txt");
 
 impl FournisseurSimule {
-    pub fn new() -> Self {
+    pub fn vide() -> Self {
         Self::default()
     }
-    pub fn avec_reponse(mut self, cle: String, texte: &str) -> Self {
-        self.reponses.insert(cle, texte.to_owned());
-        self
-    }
-    pub fn avec_defaut(mut self, texte: &str) -> Self {
-        self.par_defaut = Some(texte.to_owned());
-        self
-    }
-}
 
-fn estimer(s: &str) -> u32 {
-    (s.chars().count() as u32).div_ceil(4)
+    /// Les réponses canoniques du dépôt.
+    pub fn canonique() -> Self {
+        Self::depuis_texte(CANONIQUES)
+    }
+
+    pub fn depuis_texte(texte: &str) -> Self {
+        let mut reponses = Vec::new();
+        for ligne in texte.lines() {
+            let ligne = ligne.trim_end();
+            if ligne.is_empty() || ligne.starts_with('#') {
+                continue;
+            }
+            let mut champs = ligne.splitn(3, '\t');
+            if let (Some(t), Some(c), Some(r)) = (champs.next(), champs.next(), champs.next()) {
+                reponses.push((t.to_string(), c.to_string(), r.replace("\\n", "\n")));
+            }
+        }
+        Self { reponses }
+    }
+
+    pub fn avec(mut self, tache: &str, cle: &str, texte: &str) -> Self {
+        self.reponses
+            .push((tache.to_string(), cle.to_string(), texte.to_string()));
+        self
+    }
+
+    fn chercher(&self, requete: &RequeteModele) -> Option<&str> {
+        let empreinte = requete.empreinte();
+        let de_la_tache = || {
+            self.reponses
+                .iter()
+                .filter(|(t, _, _)| t == requete.tache_code)
+        };
+        de_la_tache()
+            .find(|(_, c, _)| *c == empreinte)
+            .or_else(|| de_la_tache().find(|(_, c, _)| c == "*"))
+            .map(|(_, _, r)| r.as_str())
+    }
 }
 
 impl Fournisseur for FournisseurSimule {
     fn code(&self) -> &'static str {
         "simule"
     }
-    fn completer(&self, r: &RequeteModele) -> Result<ReponseModele, ErreurFournisseur> {
-        let texte = self
-            .reponses
-            .get(&cle_requete(r))
-            .or(self.par_defaut.as_ref())
-            .ok_or(ErreurFournisseur::Indisponible)?;
-        Ok(ReponseModele {
-            texte: texte.clone(),
-            jetons_entree: estimer(&r.fiche),
-            jetons_sortie: estimer(texte),
-        })
+    fn completer<'a>(&'a self, requete: &'a RequeteModele) -> ReponseFuture<'a> {
+        let resultat = self.chercher(requete).map(|texte| ReponseModele {
+            texte: texte.to_string(),
+            jetons_entree: estimer_jetons(requete.messages.iter().map(|m| m.contenu.as_str())),
+            jetons_sortie: estimer_jetons(std::iter::once(texte)),
+        });
+        Box::pin(async move { resultat.ok_or(ErreurModele::Indisponible) })
     }
+}
+
+/// Estimation grossière (4 caractères par jeton) : sert au budget et au journal du simulé, jamais à la facturation.
+pub fn estimer_jetons<'a>(textes: impl Iterator<Item = &'a str>) -> u32 {
+    let car: usize = textes.map(|t| t.chars().count()).sum();
+    car.div_ceil(4).min(u32::MAX as usize) as u32
+}
+
+/// FNV-1a 64 bits en hexadécimal : empreinte de reproductibilité (clé de test), **pas** une fonction de sécurité.
+fn empreinte_texte<'a>(tache: &str, textes: impl Iterator<Item = &'a str>) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut octets = |b: &[u8]| {
+        for x in b {
+            h ^= u64::from(*x);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h ^= 0xff; // séparateur
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    };
+    octets(tache.as_bytes());
+    for t in textes {
+        octets(t.as_bytes());
+    }
+    format!("{h:016x}")
 }

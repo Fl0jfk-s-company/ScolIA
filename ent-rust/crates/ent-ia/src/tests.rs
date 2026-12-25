@@ -518,9 +518,12 @@ fn aucun_reseau_dans_le_crate() {
         include_str!("registre.rs"),
         include_str!("tache.rs"),
         include_str!("politique.rs"),
-        include_str!("encadrement.rs"),
         include_str!("fournisseur.rs"),
         include_str!("orchestrateur.rs"),
+        include_str!("comprehension.rs"),
+        include_str!("contexte.rs"),
+        include_str!("encadrement.rs"),
+        include_str!("identifiants.rs"),
         include_str!("pseudonymisation.rs"),
         include_str!("validation_sortie.rs"),
     ];
@@ -612,9 +615,7 @@ fn p12_les_taches_paiements_sont_a_modele_avec_repli_ou_brouillon() {
 
 #[test]
 fn les_taches_de_comprehension_sans_modele_sont_locales() {
-    for code in ["liste.filtrer"] {
-        let t = tache(code).unwrap();
-        assert!(!t.avec_modele);
-        assert_eq!(t.classe, ClasseTraitement::Local);
-    }
+    let t = tache("liste.filtrer").unwrap();
+    assert!(!t.avec_modele);
+    assert_eq!(t.classe, ClasseTraitement::Local);
 }

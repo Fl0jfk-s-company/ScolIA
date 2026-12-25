@@ -13,7 +13,9 @@
 //! * aucun destinataire actif : la file de repli de la nature (R-PO9).
 
 use crate::afaire::{
-    fin_de_journee, nature, ActionDeclaree, Destinataire, Var, FILE_JUSTIFICATIFS, FILE_PROTECTIONS,
+    fin_de_journee, nature, ActionDeclaree, Destinataire, Var, FILE_ABSENCES_PERSONNEL,
+    FILE_REMPLACEMENTS, FILE_ECHEANCES_RH, FILE_COMPTA_BAP,
+    FILE_COMPTA_BAP_DIRECTION, FILE_JUSTIFICATIFS, FILE_FACTURATION, FILE_PROTECTIONS,
 };
 use crate::service::EntDbError;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -217,8 +219,8 @@ pub(crate) async fn destinataires_decision(
         ExigenceLien::Autorite | ExigenceLien::Sollicitable => "AND l.autorite_parentale",
     };
     let vue = match exigence {
-        ExigenceLien::Sollicitable => "ent_eleve_lien_sollicitable",
-        _ => "ent_eleve_lien_communicant",
+        ExigenceLien::Sollicitable => "ent_eleve_lien_famille_sollicitable",
+        _ => "ent_eleve_lien_famille",
     };
     // Élèves majeurs : la décision bascule vers l'élève (§8.8).
     let majeurs = sqlx::query(
@@ -279,10 +281,14 @@ async fn absences(
     soumis: bool,
     objets: Option<&[Uuid]>,
 ) -> Result<Vec<(Uuid, Uuid, String, NaiveDate, NaiveDate)>, EntDbError> {
+    // Un motif arrive par l'ancienne voie (`motif_justif`) ou comme justificatif d'un épisode.
+    const JUSTIFICATIF: &str = "EXISTS (SELECT 1 FROM ent_asd_absence x
+            JOIN ent_asd_justificatif j ON j.etablissement_id = x.etablissement_id AND j.absence_id = x.id
+           WHERE x.etablissement_id = a.etablissement_id AND x.absence_legacy_id = a.id AND j.presente <> 'retire')";
     let motif = if soumis {
-        "a.motif_justif IS NOT NULL"
+        format!("(a.motif_justif IS NOT NULL OR {JUSTIFICATIF})")
     } else {
-        "a.motif_justif IS NULL"
+        format!("a.motif_justif IS NULL AND NOT {JUSTIFICATIF}")
     };
     let sql = format!(
         "SELECT a.id, a.eleve_id, e.prenom, a.debut, a.fin
@@ -520,6 +526,40 @@ pub async fn taches_ouvertes_sql(
                 })
                 .collect())
         }
+        "dos.fiche_rentree" => {
+            // Une tâche par fiche à remplir d'une campagne ouverte, pour son seul titulaire ; aucun nom, aucun enfant.
+            // Titulaire actuel : une personne fusionnée depuis passe la main à celle qui porte désormais le compte.
+            // Lien relu (D-342) : une personne interdite depuis l'ouverture n'est plus relancée pour une fiche qu'elle ne voit plus.
+            let rows = sqlx::query(&format!(
+                "SELECT f.id, p.id
+                   FROM ent_fiche_rentree f
+                   {}
+                   JOIN ent_fiche_rentree_campagne c
+                     ON c.etablissement_id = f.etablissement_id AND c.id = f.campagne_id
+                  WHERE f.etablissement_id = $1 AND c.statut = 'ouverte' AND f.etat IN ('a_faire', 'en_cours')
+                    AND ($2::uuid[] IS NULL OR f.id = ANY($2))
+                    AND EXISTS (SELECT 1 FROM ent_fiche_rentree_enfant x
+                                 WHERE x.etablissement_id = f.etablissement_id AND x.fiche_id = f.id AND {})
+                  ORDER BY c.ouverte_le, f.id",
+                crate::fiche_rentree::TITULAIRE_ACTUEL,
+                crate::fiche_rentree::lien_ouvert_sql("p.id")
+            ))
+            .bind(etab)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            Ok(rows
+                .into_iter()
+                .map(|r| TacheSource {
+                    objet_id: r.get(0),
+                    eleve_id: None,
+                    valeurs: vec![],
+                    destinataires: vec![Destinataire::Personne(r.get(1))],
+                    echeance_le: None,
+                })
+                .collect())
+        }
         "dos.protection_a_confirmer" => {
             // Aucune identité dans l'index : seul l'identifiant de l'objet suit (R-PO5).
             let mut out = Vec::new();
@@ -557,8 +597,246 @@ pub async fn taches_ouvertes_sql(
             }
             Ok(out)
         }
+        "compta.bap_comptable" | "compta.bap_direction" => {
+            // Socle 48 : facture rapprochée (bon à payer du comptable) ou au premier bon à payer (direction). L'index ne
+            // porte ni fournisseur ni montant (R-PO5) ; les membres de la file sont calculés depuis les droits.
+            let (etat, file) = if nature_code == "compta.bap_comptable" {
+                ("rapprochee", FILE_COMPTA_BAP)
+            } else {
+                ("bon_a_payer_1", FILE_COMPTA_BAP_DIRECTION)
+            };
+            let rows = sqlx::query(
+                "SELECT f.id, f.date_echeance FROM ent_cg_facture_fournisseur f
+                  WHERE f.etablissement_id = $1 AND f.etat = $2
+                    AND ($3::uuid[] IS NULL OR f.id = ANY($3))
+                  ORDER BY f.date_echeance, f.id",
+            )
+            .bind(etab)
+            .bind(etat)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            let lignes: Vec<(Uuid, NaiveDate)> =
+                rows.into_iter().map(|r| (r.get(0), r.get(1))).collect();
+            let mut out = Vec::new();
+            for (id, echeance) in lignes {
+                out.push(TacheSource {
+                    objet_id: id,
+                    eleve_id: None,
+                    valeurs: vec![],
+                    destinataires: vec![Destinataire::File(file.into())],
+                    echeance_le: Some(fin_de_journee(conn, etab, echeance).await?),
+                });
+            }
+            Ok(out)
+        }
+        "fin.tache_facturation" | "fin.relances_a_valider" | "fin.brouillons_a_emettre" => {
+            // Les tâches de facturation sortent de leur onglet : une par dossier à compléter (payeur manquant, prise en charge
+            // à renouveler…), et une seule pour les relances ou les brouillons qui attendent une validation. Aucun montant ni
+            // nom dans l'index.
+            let sql = match nature_code {
+                "fin.tache_facturation" => "SELECT id FROM ent_fin_tache WHERE etablissement_id = $1 AND statut = 'ouverte'
+                                              AND ($2::uuid[] IS NULL OR id = ANY($2)) ORDER BY depuis, id LIMIT 500",
+                "fin.relances_a_valider" => "SELECT $1::uuid WHERE EXISTS (SELECT 1 FROM ent_fin_relance
+                                              WHERE etablissement_id = $1 AND statut = 'proposee')
+                                              AND ($2::uuid[] IS NULL OR $1 = ANY($2))",
+                _ => "SELECT $1::uuid WHERE EXISTS (SELECT 1 FROM ent_fac_facture
+                        WHERE etablissement_id = $1 AND statut = 'brouillon' AND mise_de_cote_le IS NULL)
+                        AND ($2::uuid[] IS NULL OR $1 = ANY($2))",
+            };
+            let ids: Vec<Uuid> = sqlx::query_scalar(sql).bind(etab).bind(objets).fetch_all(&mut *conn).await.map_err(db)?;
+            Ok(ids
+                .into_iter()
+                .map(|id| TacheSource {
+                    objet_id: id,
+                    eleve_id: None,
+                    valeurs: vec![],
+                    destinataires: vec![Destinataire::File(FILE_FACTURATION.into())],
+                    echeance_le: None,
+                })
+                .collect())
+        }
+        "fin.regler_rejet" => {
+            // Socle 25 : rejet de prélèvement suivi d'un règlement manuel, facture encore due. Une tâche par payeur
+            // (liens actifs) ; sans payeur joignable, la file de la facturation (repli).
+            let rows = sqlx::query(
+                "SELECT DISTINCT f.id, f.foyer_id
+                   FROM ent_fin_rejet r
+                   JOIN ent_fac_facture f ON f.etablissement_id = r.etablissement_id AND f.id = r.facture_id
+                  WHERE r.etablissement_id = $1 AND r.suite = 'manuel'
+                    AND f.statut = 'emise' AND f.type_piece = 'facture'
+                    AND f.total_centimes >
+                        coalesce((SELECT sum(e.montant_centimes) FROM ent_fac_encaissement e
+                                   WHERE e.etablissement_id = f.etablissement_id AND e.facture_id = f.id), 0)
+                      + coalesce((SELECT sum(x.montant_centimes) FROM ent_fin_lettrage x
+                                   WHERE x.etablissement_id = f.etablissement_id AND x.facture_id = f.id
+                                     AND x.piece = 'avoir'), 0)
+                    AND ($2::uuid[] IS NULL OR f.id = ANY($2))
+                  ORDER BY f.id",
+            )
+            .bind(etab)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            let lignes: Vec<(Uuid, Uuid)> =
+                rows.into_iter().map(|r| (r.get(0), r.get(1))).collect();
+            let mut out = Vec::new();
+            for (facture, foyer) in lignes {
+                let comptes = crate::finances::comptes_payeurs(conn, etab, foyer).await?;
+                out.push(TacheSource {
+                    objet_id: facture,
+                    eleve_id: None,
+                    valeurs: vec![],
+                    destinataires: comptes.into_iter().map(Destinataire::Compte).collect(),
+                    echeance_le: None,
+                });
+            }
+            Ok(out)
+        }
+        "cdi.rendre_pret" => {
+            // Socle 45 : un prêt ouvert dont l'échéance est dépassée, pour l'emprunteur **qui a un compte**. Jamais de
+            // file ni de liste nominative pour le personnel (R-CDI4) : sans compte, aucune tâche.
+            let rows = sqlx::query(
+                "SELECT p.id, p.echeance, coalesce(pe.user_id, ec.user_id)
+                   FROM ent_pret p
+                   JOIN ent_personne pe
+                     ON pe.etablissement_id = p.etablissement_id AND pe.id = p.emprunteur_personne_id
+                   LEFT JOIN ent_eleve_compte ec
+                     ON ec.etablissement_id = pe.etablissement_id AND ec.eleve_id = pe.eleve_id
+                  WHERE p.etablissement_id = $1 AND p.etat = 'ouvert'
+                    AND p.echeance < ent_aujourdhui_etab($1)
+                    AND coalesce(pe.user_id, ec.user_id) IS NOT NULL
+                    AND ($2::uuid[] IS NULL OR p.id = ANY($2))
+                  ORDER BY p.echeance, p.id",
+            )
+            .bind(etab)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            let lignes: Vec<(Uuid, NaiveDate, Uuid)> =
+                rows.into_iter().map(|r| (r.get(0), r.get(1), r.get(2))).collect();
+            let mut out = Vec::new();
+            for (pret, echeance, user) in lignes {
+                out.push(TacheSource {
+                    objet_id: pret,
+                    eleve_id: None,
+                    valeurs: vec![],
+                    destinataires: vec![Destinataire::Compte(user)],
+                    echeance_le: Some(fin_de_journee(conn, etab, echeance).await?),
+                });
+            }
+            Ok(out)
+        }
+        "postbac.colle_a_noter" => {
+            // Socle 51 : colle prévue dont le créneau est passé, sans note (la première note la passe à « faite »).
+            let rows = sqlx::query(
+                "SELECT c.id, (c.creneau_debut AT TIME ZONE 'Europe/Paris')::date, p.user_id
+                   FROM ent_cpge_colle c
+                   JOIN ent_agent a ON a.etablissement_id = c.etablissement_id AND a.id = c.colleur_agent_id
+                   LEFT JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+                  WHERE c.etablissement_id = $1 AND c.etat = 'prevue' AND c.creneau_fin < now()
+                    AND ($2::uuid[] IS NULL OR c.id = ANY($2))
+                  ORDER BY c.creneau_debut, c.id",
+            )
+            .bind(etab)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            Ok(rows
+                .into_iter()
+                .map(|r| {
+                    let (id, jour, user): (Uuid, NaiveDate, Option<Uuid>) =
+                        (r.get(0), r.get(1), r.get(2));
+                    TacheSource {
+                        objet_id: id,
+                        eleve_id: None,
+                        valeurs: vec![(Var::Date, jour_fr(jour))],
+                        // Colleur sans compte : la coordination CPGE (repli).
+                        destinataires: user.map(Destinataire::Compte).into_iter().collect(),
+                        echeance_le: None,
+                    }
+                })
+                .collect())
+        }
+        "rh.absence_a_valider" => {
+            // Toute absence qui attend le valideur ; aucune identité ni motif ne sort (R-AP2).
+            let lignes: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+                "SELECT a.id, ent_aujourdhui_etab($1, a.debut) FROM ent_absp_absence a
+                  WHERE a.etablissement_id = $1 AND a.cause = 'rh'
+                    AND a.etat IN ('signalee', 'declaree', 'en_instruction')
+                    AND a.fin > now() - interval '30 days'
+                    AND ($2::uuid[] IS NULL OR a.id = ANY($2))
+                  ORDER BY a.debut, a.id LIMIT 500",
+            )
+            .bind(etab)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            taches_datees(conn, etab, lignes, FILE_ABSENCES_PERSONNEL).await
+        }
+        "rh.cours_a_couvrir" => {
+            // Absences (confirmées, non annulées) qui laissent un cours sans réponse aujourd'hui ou demain.
+            let lignes: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+                "SELECT i.absence_id, min(ent_aujourdhui_etab($1, i.debut))
+                   FROM ent_absp_impact i
+                   JOIN ent_absp_absence a ON a.etablissement_id = i.etablissement_id AND a.id = i.absence_id
+                  WHERE i.etablissement_id = $1 AND a.cause = 'rh'
+                    AND a.etat NOT IN ('annulee', 'signalee')
+                    AND i.type = 'seance' AND i.etat = 'a_traiter' AND i.fin > now()
+                    AND ent_aujourdhui_etab($1, i.debut) <= ent_aujourdhui_etab($1) + 1
+                    AND ($2::uuid[] IS NULL OR i.absence_id = ANY($2))
+                  GROUP BY i.absence_id ORDER BY 2, 1",
+            )
+            .bind(etab)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            taches_datees(conn, etab, lignes, FILE_REMPLACEMENTS).await
+        }
+        "rh.echeance_proche" => {
+            // Dépassée ou à moins de 30 jours. Ni nom ni nature dans l'index.
+            let lignes: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+                "SELECT e.id, e.date_echeance FROM ent_rh_echeance e
+                  WHERE e.etablissement_id = $1 AND e.etat = 'ouverte'
+                    AND e.date_echeance <= ent_aujourdhui_etab($1) + 30
+                    AND ($2::uuid[] IS NULL OR e.id = ANY($2))
+                  ORDER BY e.date_echeance, e.id LIMIT 500",
+            )
+            .bind(etab)
+            .bind(objets)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            taches_datees(conn, etab, lignes, FILE_ECHEANCES_RH).await
+        }
         _ => Err(EntDbError::SaisieInvalide("nature sans lecture SQL")),
     }
+}
+
+/// Tâches collectives datées : à traiter avant la fin du jour donné.
+async fn taches_datees(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    lignes: Vec<(Uuid, NaiveDate)>,
+    file: &str,
+) -> Result<Vec<TacheSource>, EntDbError> {
+    let mut out = Vec::new();
+    for (id, jour) in lignes {
+        out.push(TacheSource {
+            objet_id: id,
+            eleve_id: None,
+            valeurs: vec![(Var::Date, jour_fr(jour))],
+            destinataires: vec![Destinataire::File(file.into())],
+            echeance_le: Some(fin_de_journee(conn, etab, jour).await?),
+        });
+    }
+    Ok(out)
 }
 
 /// Texte d'aperçu et champs d'une carte d'action (§8.7), rendus **par le propriétaire** au moment

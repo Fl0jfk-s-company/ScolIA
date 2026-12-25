@@ -20,6 +20,24 @@ pub struct NatureGuichet {
     pub delai_traitement_jours: u16,
     /// Démarche à formulaire dédié (HSE, copies) : le guichet y renvoie au lieu du formulaire générique.
     pub formulaire: Option<String>,
+    /// La nature exige des informations typées (zone, urgence…) : un dépôt sans elles est refusé ; le mobile la renvoie au web.
+    #[serde(default)]
+    pub champs_obligatoires: bool,
+    /// Informations à saisir avec la demande (formulaire construit par l'écran).
+    #[serde(default)]
+    pub champs: Vec<ChampGuichet>,
+}
+
+/// Une information demandée par une démarche.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChampGuichet {
+    pub code: String,
+    /// `texte`, `entier`, `date`, `heure`, `oui_non` ou `liste`.
+    pub genre: String,
+    pub obligatoire: bool,
+    /// Valeurs d'une liste fermée.
+    #[serde(default)]
+    pub options: Vec<String>,
 }
 
 /// Une démarche qui se fait chez une autre brique (lien profond interne, jamais une demande).
@@ -140,6 +158,9 @@ pub struct DepotHseDto {
     pub periode_au: NaiveDate,
     #[serde(default)]
     pub lieu: Option<String>,
+    /// Classes concernées (facultatif, 20 au plus).
+    #[serde(default)]
+    pub classes: Vec<Uuid>,
     #[serde(default)]
     pub seances: Vec<SeanceDto>,
     /// Déposer pour le compte d'un collègue (accueil, secrétariat, comptabilité, direction) : il confirmera.
@@ -228,3 +249,431 @@ pub struct PreteDto {
 
 /// Erreur d'API des demandes : une phrase fixe, sans identifiant ni donnée (NJ-93).
 pub const MESSAGE_INTROUVABLE: &str = "Demande introuvable.";
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use super::*;
+    use chrono::TimeZone;
+    use std::path::PathBuf;
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ces types sérialisent.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(module: &str, nom: &str, route: &str, statut: u16, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/{module}/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {module}/{nom}");
+    }
+
+    fn ma_demande(statut: &str) -> MaDemande {
+        MaDemande {
+            id: Uuid::from_u128(1),
+            numero: "DEM-2027-0042".into(),
+            nature_code: "secretariat.attestation".into(),
+            statut: statut.into(),
+            issue: None,
+            objet: Some("Attestation de scolarité".into()),
+            depose_le: Some(Utc.with_ymd_and_hms(2027, 3, 8, 9, 30, 0).unwrap()),
+            clos_le: None,
+            version: 2,
+        }
+    }
+
+    fn hse() -> LigneHseDto {
+        LigneHseDto {
+            demande_id: Uuid::from_u128(5),
+            numero: "DEM-2027-0050".into(),
+            statut: "en_validation".into(),
+            motif: "Remplacement de collègue".into(),
+            volume_demande_quarts: 8,
+            volume_accorde_quarts: None,
+            fait_quarts: 0,
+            transmis_quarts: 0,
+            decision: None,
+            periode_au: NaiveDate::from_ymd_opt(2027, 3, 31).unwrap(),
+        }
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        let g = Guichet {
+            natures: vec![
+                NatureGuichet {
+                    code: "secretariat.attestation".into(),
+                    libelle: "Attestation de scolarité".into(),
+                    mots_cles: vec!["certificat".into()],
+                    eleve_requis: false,
+                    role_traitant: Some("secretariat".into()),
+                    message_accueil: Some("Délivrée sous deux jours.".into()),
+                    delai_traitement_jours: 2,
+                    formulaire: None,
+                    champs_obligatoires: false,
+                    champs: vec![],
+                },
+                NatureGuichet {
+                    code: "rh.hse".into(),
+                    libelle: "Heures supplémentaires".into(),
+                    mots_cles: vec![],
+                    eleve_requis: false,
+                    role_traitant: None,
+                    message_accueil: None,
+                    delai_traitement_jours: 5,
+                    formulaire: Some("/web/demandes/hse".into()),
+                    champs_obligatoires: true,
+                    champs: vec![],
+                },
+            ],
+            raccourcis: vec![RaccourciGuichet {
+                code: "absence".into(),
+                libelle: "Signaler une absence".into(),
+                lien: "/web/absences".into(),
+            }],
+            signalement_grave: "Pour un danger immédiat, appelez les secours.".into(),
+            numeros_urgence: vec!["15".into(), "17".into(), "18".into()],
+        };
+        verifier(
+            "demandes",
+            "guichet",
+            "GET /demandes/guichet",
+            200,
+            serde_json::to_value(g).unwrap(),
+        );
+        verifier(
+            "demandes",
+            "mes_demandes",
+            "GET /demandes/mes",
+            200,
+            serde_json::to_value(vec![ma_demande("deposee"), ma_demande("close")]).unwrap(),
+        );
+        verifier(
+            "demandes",
+            "detail",
+            "GET /demandes/{id}",
+            200,
+            serde_json::to_value(ma_demande("prise")).unwrap(),
+        );
+        verifier(
+            "demandes",
+            "file",
+            "GET /demandes/file",
+            200,
+            serde_json::to_value(vec![DemandeFile {
+                id: Uuid::from_u128(1),
+                numero: "DEM-2027-0042".into(),
+                nature_code: "secretariat.attestation".into(),
+                statut: "deposee".into(),
+                confidentialite: "C0".into(),
+                urgence: "normale".into(),
+                objet: Some("Attestation de scolarité".into()),
+                depose_le: Some(Utc.with_ymd_and_hms(2027, 3, 8, 9, 30, 0).unwrap()),
+                prise: false,
+                version: 1,
+            }])
+            .unwrap(),
+        );
+        let etat = EtatDemandeDto {
+            id: Uuid::from_u128(1),
+            numero: "DEM-2027-0042".into(),
+            statut: "deposee".into(),
+            version: 1,
+        };
+        verifier(
+            "demandes",
+            "deposer",
+            "POST /demandes",
+            201,
+            serde_json::to_value(&etat).unwrap(),
+        );
+        verifier(
+            "demandes",
+            "annuler",
+            "POST /demandes/{id}/annuler",
+            200,
+            serde_json::to_value(EtatDemandeDto {
+                statut: "annulee".into(),
+                version: 2,
+                ..etat.clone()
+            })
+            .unwrap(),
+        );
+
+        verifier(
+            "demandes_a_valider",
+            "hse",
+            "GET /demandes/hse/a-decider",
+            200,
+            serde_json::to_value(vec![hse()]).unwrap(),
+        );
+        verifier(
+            "demandes_a_valider",
+            "enveloppe",
+            "GET /demandes/hse/enveloppe",
+            200,
+            serde_json::to_value(EnveloppeHseDto {
+                saisie: true,
+                total_quarts: 400,
+                engage_quarts: 120,
+                fait_quarts: 60,
+                restant_quarts: 280,
+            })
+            .unwrap(),
+        );
+        verifier(
+            "demandes_a_valider",
+            "decider_hse",
+            "POST /demandes/hse/{id}/decider",
+            200,
+            serde_json::to_value(ResultatDecisionHseDto {
+                decision: "accordee".into(),
+                volume_accorde_quarts: 8,
+                seances_transmises: 2,
+                depassement_enveloppe: false,
+            })
+            .unwrap(),
+        );
+        let copies = LigneCopiesDto {
+            demande_id: Uuid::from_u128(7),
+            numero: "DEM-2027-0060".into(),
+            site_id: Uuid::from_u128(8),
+            etat: "a_valider".into(),
+            format: "A4".into(),
+            couleur: true,
+            recto_verso: true,
+            agrafage: false,
+            copies_total: 120,
+            exemplaires_total: 30,
+            pour_le: NaiveDate::from_ymd_opt(2027, 3, 12).unwrap(),
+            avertissement_delai: true,
+            demandeur_nom: Some("Martin Claire".into()),
+            retrait_lieu: None,
+        };
+        verifier(
+            "demandes_a_valider",
+            "copies",
+            "GET /demandes/copies/a-valider",
+            200,
+            serde_json::to_value(vec![copies]).unwrap(),
+        );
+        verifier(
+            "demandes_a_valider",
+            "valider_copies",
+            "POST /demandes/copies/{id}/valider",
+            200,
+            serde_json::to_value(EtatDemandeDto {
+                id: Uuid::from_u128(7),
+                numero: "DEM-2027-0060".into(),
+                statut: "prise".into(),
+                version: 3,
+            })
+            .unwrap(),
+        );
+    }
+}
+
+// ───────────────────────── Détail, réponses, réglages, registre ─────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FichierDto {
+    pub id: Uuid,
+    pub mime: String,
+    pub taille: i64,
+    pub le: DateTime<Utc>,
+    pub interne: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MessageDto {
+    pub id: Uuid,
+    pub le: DateTime<Utc>,
+    pub auteur: String,
+    pub du_service: bool,
+    /// Note réservée au service.
+    pub interne: bool,
+    pub texte: Option<String>,
+    #[serde(default)]
+    pub fichiers: Vec<FichierDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EtapeDto {
+    pub etape: String,
+    pub le: DateTime<Utc>,
+}
+
+/// Une information saisie, déjà lisible.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoDto {
+    pub champ: String,
+    pub valeur: String,
+}
+
+/// La page d'une demande, selon ce que la personne a le droit d'y voir et d'y faire.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DossierDto {
+    pub id: Uuid,
+    pub numero: String,
+    pub nature_code: String,
+    pub nature: String,
+    pub statut: String,
+    pub issue: Option<String>,
+    pub version: i32,
+    pub objet: Option<String>,
+    pub texte: Option<String>,
+    pub depose_le: Option<DateTime<Utc>>,
+    pub clos_le: Option<DateTime<Utc>>,
+    /// Nom du demandeur (service seulement).
+    pub demandeur: Option<String>,
+    pub infos: Vec<InfoDto>,
+    pub messages: Vec<MessageDto>,
+    /// Fichiers joints sans message.
+    pub fichiers: Vec<FichierDto>,
+    pub etapes: Vec<EtapeDto>,
+    /// La personne traite cette demande (membre du service).
+    pub cote_service: bool,
+    pub peut_prendre: bool,
+    pub peut_relacher: bool,
+    pub peut_cloturer: bool,
+    pub peut_annuler: bool,
+    pub peut_repondre: bool,
+    /// Fiche santé et sécurité : mesures portées au registre.
+    #[serde(default)]
+    pub mesures_registre: Option<String>,
+    #[serde(default)]
+    pub peut_noter_mesures: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MesuresDto {
+    pub texte: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglageRegistreDto {
+    pub nom_visible: bool,
+    pub conservation_mois: u32,
+    /// À l'écriture : la personne a confirmé l'effacement des fiches devenues trop anciennes.
+    #[serde(default)]
+    pub effacement_confirme: bool,
+}
+
+/// Effet d'une durée de conservation envisagée.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EffetConservationDto {
+    pub fiches: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FichierEnvoiDto {
+    pub nom: String,
+    pub mime: String,
+    pub contenu_base64: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NouveauMessageDto {
+    #[serde(default)]
+    pub texte: String,
+    #[serde(default)]
+    pub interne: bool,
+    #[serde(default)]
+    pub fichiers: Vec<FichierEnvoiDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClotureDto {
+    pub version: i32,
+    /// `traitee`, `accordee`, `refusee`, `sans_objet`, `doublon`.
+    pub issue: String,
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub fichiers: Vec<FichierEnvoiDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LienDto {
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneRegistreDto {
+    pub id: Uuid,
+    pub numero: String,
+    pub statut: String,
+    pub agent: String,
+    pub depose_le: Option<DateTime<Utc>>,
+    pub date_constat: Option<NaiveDate>,
+    pub lieu: Option<String>,
+    pub observations: Option<String>,
+    pub suggestions: Option<String>,
+    pub mesures: Option<String>,
+    pub clos_le: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NatureReglageDto {
+    pub code: String,
+    pub libelle: String,
+    pub publics_possibles: Vec<String>,
+    pub actif: bool,
+    pub publics: Vec<String>,
+    pub file_code: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegleDto {
+    pub id: Uuid,
+    /// Qui cette règle fait membre, en clair.
+    pub libelle: String,
+    pub responsable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceDto {
+    pub id: Uuid,
+    pub code: String,
+    pub libelle: String,
+    pub membres: Vec<String>,
+    pub regles: Vec<RegleDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentChoixDto {
+    pub id: Uuid,
+    pub nom: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglagesDemandesDto {
+    pub natures: Vec<NatureReglageDto>,
+    pub services: Vec<ServiceDto>,
+    pub agents: Vec<AgentChoixDto>,
+    pub registre: ReglageRegistreDto,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglageNatureDto {
+    pub actif: bool,
+    pub publics: Vec<String>,
+    pub file_code: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AjoutMembreDto {
+    pub agent_id: Uuid,
+    #[serde(default)]
+    pub responsable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreationServiceDto {
+    pub libelle: String,
+}

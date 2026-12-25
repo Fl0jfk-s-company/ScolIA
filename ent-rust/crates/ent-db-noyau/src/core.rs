@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use ent_auth::{PasskeyEngine, SecretBox};
 use ent_bank::BankConnector;
-use ent_brain::BrainP0;
 use ent_mail::MailService;
 use ent_object::presign::Presigner;
 use ent_object::upload::PolitiqueFichiers;
@@ -153,7 +152,6 @@ pub struct PgEntCore {
     pub oidc: PgOidcRepo,
     pub oidc_transport: RwLock<Arc<dyn OidcTransport>>,
     pub events: PgEventStore,
-    pub brain: Option<BrainP0>,
     /// Un envoi `DryRun` compte comme réussi (labo / tests uniquement).
     pub mail_dry_run_accepte: bool,
 }
@@ -341,7 +339,6 @@ impl PgEntCore {
             events: PgEventStore::new(pool.clone()),
             pool,
             pool_verif: None,
-            brain: None,
             mail_dry_run_accepte: cfg!(feature = "labo"),
         }
     }

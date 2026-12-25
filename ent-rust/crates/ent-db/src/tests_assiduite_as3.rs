@@ -19,7 +19,6 @@ const PDF: &[u8] = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
     let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
-        e.install_brain_p0();
         e.installer_presigner(Presigner::local(b"cle-de-test-assiduite-as3-0123456789", 60).unwrap());
     })
     .await;
@@ -610,6 +609,25 @@ async fn as3_nj35_note_interne_et_texte_jamais_vus_de_la_famille() {
     assert_eq!(fam[0].libelle_code.as_deref(), Some("motif_non_retenu_piece"));
     assert_eq!(fam[0].libelle, "Motif non retenu : pièce justificative manquante");
     assert!(!fam[0].a_justifier);
+    // Épisode qualifié sans libellé enregistré (reprise de données) : le libellé par défaut de la décision, jamais « à régulariser ».
+    for (qualification, code, libelle) in [
+        ("reputee_legitime", "absence_justifiee", "Absence justifiée"),
+        ("excuse_valable", "absence_excusee", "Absence excusée"),
+        ("non_valable", "motif_non_retenu", "Motif non retenu"),
+        ("sans_motif", "motif_non_communique", "Aucun motif communiqué"),
+    ] {
+        sqlx::query(
+            "UPDATE ent_asd_absence SET libelle_famille_code = NULL, qualification = $2 WHERE id = $1",
+        )
+        .bind(ep.id)
+        .bind(qualification)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+        let sans = ent.episodes_famille_for_actor(etab, parent, "parent", lea).await.unwrap();
+        assert_eq!((sans[0].libelle_code.as_deref(), sans[0].libelle.as_str()), (Some(code), libelle), "{qualification}");
+        assert!(!sans[0].a_justifier);
+    }
     let json = serde_json::to_string(&fam).unwrap();
     for interdit in ["suspicion", "signature", "Gastro", "note", "nature", "qualification", "non_valable"] {
         assert!(!json.contains(interdit), "la famille ne doit pas voir « {interdit} » : {json}");
@@ -713,6 +731,9 @@ async fn as3_justificatif_texte_vu_non_conserve_et_retrait() {
     let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
     let (etab, parent, cpe) = (cast.etablissement_id, cast.parent_lea.user_id, cast.cpe.user_id);
     let ep = episode_ouvert_de_lea(&ent, &cast).await;
+    // Le jeu de labo a déjà justifié cette absence par l'ancienne voie : on part d'une absence sans motif.
+    sqlx::query("UPDATE ent_absence SET motif_justif = NULL WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(etab).bind(cast.eleve_lea_id).execute(ent.pool_verif()).await.unwrap();
     // Rien déposé : refusé. Texte seul : accepté, texte lu du personnel habilité seulement.
     assert!(invalide(ent.deposer_justificatif_for_actor(etab, parent, "parent", ep.id, DepotJustificatif::default(), None).await));
     let dep = DepotJustificatif { texte: Some("Rendez-vous chez l'orthodontiste".into()), medical: Some(false), vu_non_conserve: false };
@@ -723,6 +744,9 @@ async fn as3_justificatif_texte_vu_non_conserve_et_retrait() {
     let vu_parent = ent.justificatifs_for_actor(etab, parent, "parent", ep.id).await.unwrap();
     assert_eq!(vu_parent.len(), 1);
     assert!(vu_parent[0].texte.is_none());
+    // La famille voit que son motif est arrivé : il n'est pas redemandé tant qu'il n'est pas examiné.
+    let fam = ent.episodes_famille_for_actor(etab, parent, "parent", cast.eleve_lea_id).await.unwrap();
+    assert_eq!((fam[0].libelle_code.as_deref(), fam[0].a_justifier), (Some("motif_transmis"), false));
     // « Vu, non conservé » : le personnel seulement, aucune pièce, aucune clé.
     let dep = DepotJustificatif { vu_non_conserve: true, ..Default::default() };
     assert!(interdit(ent.deposer_justificatif_for_actor(etab, parent, "parent", ep.id, dep.clone(), None).await));
@@ -736,7 +760,16 @@ async fn as3_justificatif_texte_vu_non_conserve_et_retrait() {
     assert!(introuvable(ent.retirer_justificatif_for_actor(etab, cast.parent_tom.user_id, "parent", ep.id, j.id).await));
     let r = ent.retirer_justificatif_for_actor(etab, parent, "parent", ep.id, j.id).await.unwrap();
     assert_eq!(r.presente, "retire");
-    assert_eq!(n(&ent, "SELECT count(*) FROM ent_asd_justificatif WHERE etablissement_id = $1 AND presente = 'retire'", etab, Uuid::nil()).await, 1);
+    // « À faire » : rien à redemander tant qu'un motif reste ; le dernier retiré, la famille est de nouveau invitée à justifier.
+    let absence: Uuid = sqlx::query_scalar("SELECT absence_legacy_id FROM ent_asd_absence WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab).bind(ep.id).fetch_one(ent.pool_verif()).await.unwrap();
+    const A_JUSTIFIER: &str = "SELECT count(*) FROM ent_afaire WHERE etablissement_id = $1 AND objet_id = $2
+        AND nature_code = 'vs.justifier_absence' AND close_le IS NULL";
+    assert_eq!(n(&ent, A_JUSTIFIER, etab, absence).await, 0);
+    let r2 = ent.retirer_justificatif_for_actor(etab, cpe, "cpe", ep.id, j2.id).await.unwrap();
+    assert_eq!(r2.presente, "retire");
+    assert!(n(&ent, A_JUSTIFIER, etab, absence).await > 0, "la famille est de nouveau invitée à justifier");
+    assert_eq!(n(&ent, "SELECT count(*) FROM ent_asd_justificatif WHERE etablissement_id = $1 AND presente = 'retire'", etab, Uuid::nil()).await, 2);
     // L'autre famille ne dépose pas non plus (introuvable, comme pour un épisode inexistant).
     let dep = DepotJustificatif { texte: Some("x".into()), ..Default::default() };
     assert!(introuvable(ent.deposer_justificatif_for_actor(etab, cast.parent_tom.user_id, "parent", ep.id, dep.clone(), None).await));
@@ -882,8 +915,16 @@ async fn as3_reprise_des_absences_anciennes_est_fidele_et_idempotente() {
     let script = include_str!("../../../migrations/2244_assiduite_as3_episodes.sql");
     let debut = script.find("-- ── Reprise des absences anciennes").expect("section de reprise");
     let fin = script.find("-- ── Projection de l'ancien circuit").expect("section de projection");
+    // Reprise limitée à l'établissement du test : sinon elle donnait des épisodes aux absences du jeu de labo d'un test qui
+    // tourne en même temps sur la même base.
+    let mut reprise = script[debut..fin].to_string();
+    for (table, alias) in [("ent_absence", "a"), ("ent_absence_seance", "s"), ("ent_asd_absence", "ea")] {
+        let source = format!("\n  FROM {table} {alias}\n");
+        assert_eq!(reprise.matches(&source).count(), 1, "une lecture de {table} dans la reprise");
+        reprise = reprise.replace(&source, &format!("\n  FROM (SELECT * FROM {table} WHERE etablissement_id = '{etab}') {alias}\n"));
+    }
     for _ in 0..2 {
-        sqlx::raw_sql(&script[debut..fin]).execute(pool).await.expect("reprise rejouable (E8)");
+        sqlx::raw_sql(&reprise).execute(pool).await.expect("reprise rejouable (E8)");
     }
     // Mêmes séances et mêmes demi-journées avant et après.
     let avant: Vec<(Uuid, NaiveDate, String, Option<String>, Option<NaiveTime>, Option<NaiveTime>)> = sqlx::query_as(

@@ -20,7 +20,8 @@
 use crate::afaire::{
     ajouter_destinataire, fermer_tache, fin_de_journee, heure_locale, journaliser, nature,
     priorite_effective, version_de, Destinataire, FermetureTache, MotifClotureAfaire, FILE_ADMIN,
-    FILE_DECISIONS, FILE_JUSTIFICATIFS, FILE_PROTECTIONS, NATURES,
+    FILE_ABSENCES_PERSONNEL, FILE_CDI, FILE_COMPTA_BAP, FILE_COMPTA_BAP_DIRECTION, FILE_CPGE, FILE_DECISIONS, FILE_ECHEANCES_RH,
+    FILE_FACTURATION, FILE_JUSTIFICATIFS, FILE_PROTECTIONS, FILE_REMPLACEMENTS, NATURES,
 };
 use crate::afaire_service::DEJA_TRAITEE;
 use crate::service::{EntDbError, PgEnt};
@@ -103,6 +104,30 @@ pub const FILES: &[FileDeclaree] = &[
         preparer: Some(DroitFile::Action(Action::ResponsablesProtegeGerer)),
     },
     FileDeclaree {
+        code: FILE_ABSENCES_PERSONNEL,
+        libelle: "Direction : absences des personnels à traiter",
+        lien: Some("/web/personnel/instruction-absences"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::PersonnelsAbsencesValider),
+        preparer: None,
+    },
+    FileDeclaree {
+        code: FILE_REMPLACEMENTS,
+        libelle: "Remplacements : cours sans professeur",
+        lien: Some("/web/edt/remplacements"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::EdtGerer),
+        preparer: None,
+    },
+    FileDeclaree {
+        code: FILE_ECHEANCES_RH,
+        libelle: "Personnel : échéances proches",
+        lien: Some("/web/rh/echeances"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::RhDossierGerer),
+        preparer: None,
+    },
+    FileDeclaree {
         code: FILE_DECISIONS,
         libelle: "Direction : décisions en attente",
         lien: Some("/web/a-faire"),
@@ -116,6 +141,46 @@ pub const FILES: &[FileDeclaree] = &[
         lien: Some("/web/a-faire"),
         service: "secretariat",
         decider: DroitFile::Action(Action::AfaireRapprocher),
+        preparer: None,
+    },
+    FileDeclaree {
+        code: FILE_COMPTA_BAP,
+        libelle: "Comptabilité : factures fournisseurs à valider",
+        lien: Some("/web/comptabilite/factures"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::FacturesFournisseursValider),
+        preparer: None,
+    },
+    FileDeclaree {
+        code: FILE_COMPTA_BAP_DIRECTION,
+        libelle: "Direction : bons à payer au-delà du seuil",
+        lien: Some("/web/comptabilite/factures"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::BudgetVoter),
+        preparer: None,
+    },
+    FileDeclaree {
+        code: FILE_FACTURATION,
+        libelle: "Facturation",
+        lien: Some("/web/comptabilite/suivi"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::FacturationGerer),
+        preparer: None,
+    },
+    FileDeclaree {
+        code: FILE_CDI,
+        libelle: "CDI : prêts à rendre",
+        lien: None,
+        service: "secretariat",
+        decider: DroitFile::Action(Action::CdiPreter),
+        preparer: None,
+    },
+    FileDeclaree {
+        code: FILE_CPGE,
+        libelle: "CPGE : colles à noter",
+        lien: Some("/web/postbac/colles"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::PostbacCpge),
         preparer: None,
     },
 ];

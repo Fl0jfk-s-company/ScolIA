@@ -79,9 +79,8 @@ async fn rf05_changement_de_mot_de_passe_limite() {
 async fn labo() -> Option<(PgEnt, LaboCast, sqlx::PgPool)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
     assert_local_postgres_url(&url).expect("ENT_DATABASE_URL doit être locale");
-    let mut ent = PgEnt::connect(&url).await.expect("connect");
+    let ent = PgEnt::connect(&url).await.expect("connect");
     ent.migrate().await.expect("migrate");
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.expect("seed cast");
     let pool = sqlx::PgPool::connect(&url).await.expect("pool");
     Some((ent, cast, pool))
@@ -755,4 +754,205 @@ async fn rf01_chaine_de_changements_retablie_et_plafonnee() {
         .set_user_email_for_actor("direction", etab, dir.id, cible.id, &mk("a4"), None, BASE)
         .await;
     assert!(r.is_err(), "plafond de demandes : {r:?}");
+}
+
+/// Accords de sortie (EQ046/EQ056) : ce que lisent la famille et la vie scolaire suit le portail.
+#[tokio::test]
+async fn accord_perime_le_recap_dit_comme_le_portail() {
+    let Some((ent, cast, pool)) = labo().await else {
+        return;
+    };
+    let (etab, lea, cpe) = (cast.etablissement_id, cast.eleve_lea_id, cast.cpe.user_id);
+    let corps = ent_types::sorties::EnregistrerAutorisationBody {
+        matin: false,
+        midi: false,
+        soir: true,
+        interdit: false,
+        jours: 127,
+        ecart_motif: None,
+        ecart_jusqu_au: None,
+    };
+    ent.enregistrer_autorisation_for_actor(etab, cpe, "cpe", lea, corps).await.unwrap();
+    let recap = ent.get_recap_sortie_for_actor(etab, cpe, "cpe", lea).await.unwrap();
+    assert!(recap.autorisation.unwrap().soir);
+    assert_eq!(ent.precisions_accord(etab, lea).await.unwrap(), (false, 127));
+    // Saisi il y a deux ans : à reconfirmer, plus rien d'ouvert.
+    sqlx::query("UPDATE ent_sortie_autorisation SET updated_at = now() - interval '800 days' WHERE etablissement_id = $1 AND eleve_id = $2")
+        .bind(etab).bind(lea).execute(&pool).await.unwrap();
+    let recap = ent.get_recap_sortie_for_actor(etab, cpe, "cpe", lea).await.unwrap();
+    assert!(!recap.autorisation.unwrap().soir);
+    assert!(ent.precisions_accord(etab, lea).await.unwrap().0);
+    let revue = ent.autorisations_a_revoir_for_actor(etab, cpe, "cpe").await.unwrap();
+    assert!(revue.iter().any(|a| a.eleve_id == lea && a.raison == "annee"), "{revue:?}");
+}
+
+/// Permanence (EQ084) : un élève sans cours est attendu, un absent connu est retiré, un élève protégé est
+/// compté sans son nom pour qui n'a pas à le connaître.
+#[tokio::test]
+async fn permanence_se_calcule() {
+    let Some((ent, cast, _)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let (lea, tom) = (cast.eleve_lea_id, cast.eleve_tom_id);
+    let h = |h| chrono::NaiveTime::from_hms_opt(h, 0, 0).unwrap();
+    // Un créneau avant et un après l'heure choisie, pour les classes des deux élèves.
+    let mut classes: Vec<String> = sqlx::query_scalar(
+        "SELECT classe FROM ent_eleve WHERE etablissement_id = $1 AND id = ANY($2)",
+    )
+    .bind(etab)
+    .bind(vec![lea, tom])
+    .fetch_all(ent.pool())
+    .await
+    .unwrap();
+    classes.sort();
+    classes.dedup();
+    let aujourd_hui = domain_eleve::horloge::jour_paris();
+    for classe in &classes {
+        for jour in 1..=5i16 {
+            for (d, f) in [(8, 9), (14, 15)] {
+                crate::tests_edt_t3::creneau_autre(&ent, &cast, classe, cast.prof.user_id, jour, h(d), h(f), None).await;
+            }
+        }
+    }
+    let mut trouve = None;
+    for ecart in -31..=31i64 {
+        let jour = aujourd_hui + chrono::Duration::days(ecart);
+        let l = ent
+            .permanence_attendus_for_actor(etab, cast.direction.user_id, "direction", jour, h(10), h(11))
+            .await
+            .unwrap();
+        if l.eleves.iter().any(|e| e.eleve_id == lea) && l.eleves.iter().any(|e| e.eleve_id == tom) {
+            trouve = Some(jour);
+            break;
+        }
+    }
+    let jour = trouve.expect("aucun jour avec les deux élèves attendus");
+    sqlx::query(
+        "INSERT INTO ent_asd_situation (id, etablissement_id, eleve_id, nature, debut_jour, fin_jour, source, etat)
+         VALUES ($1,$2,$3,'sortie',$4,$4,'vie_scolaire','active')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(tom)
+    .bind(jour)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let l = ent
+        .permanence_attendus_for_actor(etab, cast.direction.user_id, "direction", jour, h(10), h(11))
+        .await
+        .unwrap();
+    assert!(l.eleves.iter().any(|e| e.eleve_id == lea));
+    assert!(!l.eleves.iter().any(|e| e.eleve_id == tom), "absent connu retiré");
+    ent.poser_confidentialite_a(
+        "direction",
+        crate::eleve_confidentialite::PoserConfidentialite {
+            etablissement_id: etab,
+            eleve_id: lea,
+            motif: "Mesure de protection".into(),
+            mesures: Vec::new(),
+            du: Some(chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap()),
+            au: None,
+            acteur: cast.direction.user_id,
+        },
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
+    for (user, role) in [(cast.direction.user_id, "direction"), (cast.cpe.user_id, "cpe"), (cast.administratif.user_id, "administratif")] {
+        match ent.permanence_attendus_for_actor(etab, user, role, jour, h(10), h(11)).await {
+            Ok(l) => {
+                let nomme = l.eleves.iter().any(|e| e.eleve_id == lea);
+                assert_eq!(nomme, l.non_affiches == 0, "{role} : nommé ou compté, jamais ni l'un ni l'autre");
+            }
+            Err(e) => panic!("{role} : {e}"),
+        }
+    }
+    let prof = ent
+        .permanence_attendus_for_actor(etab, cast.prof.user_id, "prof", jour, h(10), h(11))
+        .await;
+    assert!(prof.is_err());
+    assert!(ent
+        .permanence_attendus_for_actor(etab, cast.cpe.user_id, "cpe", jour - chrono::Duration::days(90), h(10), h(11))
+        .await
+        .is_err());
+}
+
+/// Dispense (EQ089) : la réponse habituelle se lit par la vie scolaire, jamais par un professeur.
+#[tokio::test]
+async fn dispense_habitude_par_defaut() {
+    let Some((ent, cast, _)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    assert_eq!(ent.dispense_habitude_for_actor(etab, cast.cpe.user_id, "cpe").await.unwrap(), 0);
+    assert!(ent.dispense_habitude_for_actor(etab, cast.prof.user_id, "prof").await.is_err());
+}
+
+/// Mot de classe (EQ097) : un mot par élève, un refus n'arrête pas les autres, une famille n'en écrit pas.
+#[tokio::test]
+async fn mot_de_classe_un_par_eleve() {
+    let Some((ent, cast, _)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let modele = crate::EcrireMot {
+        etablissement_id: etab,
+        eleve_id: Uuid::nil(),
+        actor_user_id: cast.cpe.user_id,
+        type_mot: "information".into(),
+        categorie: None,
+        corps: "Sortie vendredi.".into(),
+        signature_requise: true,
+        signature_des_deux: false,
+        responsables_seulement: false,
+    };
+    let inconnu = Uuid::new_v4();
+    let bilan = ent
+        .ecrire_mot_classe_for_actor("cpe", modele.clone(), &[cast.eleve_lea_id, cast.eleve_lea_id, inconnu])
+        .await
+        .unwrap();
+    assert_eq!(bilan.ecrits, vec![cast.eleve_lea_id]);
+    assert_eq!(bilan.non_ecrits, vec![inconnu]);
+    assert!(ent
+        .ecrire_mot_classe_for_actor("parent", modele.clone(), &[cast.eleve_lea_id])
+        .await
+        .is_err());
+    assert!(ent
+        .ecrire_mot_classe_for_actor("cpe", modele, &[])
+        .await
+        .is_err());
+}
+
+/// Longue absence (EQ104) : proposée à la vie scolaire, écartée une fois elle ne revient pas.
+#[tokio::test]
+async fn longue_absence_propose_un_suivi() {
+    let Some((ent, cast, _)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let lea = cast.eleve_lea_id;
+    let du = domain_eleve::horloge::jour_paris();
+    let au = du + chrono::Duration::days(20);
+    sqlx::query(
+        "INSERT INTO ent_asd_situation (id, etablissement_id, eleve_id, nature, debut_jour, fin_jour, source, etat)
+         VALUES ($1,$2,$3,'declaration',$4,$5,'vie_scolaire','active')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(lea)
+    .bind(du)
+    .bind(au)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let cpe = crate::ref_commun::Acteur { etablissement_id: etab, user_id: cast.cpe.user_id, role: "cpe" };
+    let l = ent.cdt_continuite_propositions(&cpe).await.unwrap();
+    assert!(l.iter().any(|p| p.eleve_id == lea && p.du == du));
+    let famille = crate::ref_commun::Acteur { etablissement_id: etab, user_id: cast.parent_lea.user_id, role: "parent" };
+    assert!(ent.cdt_continuite_propositions(&famille).await.is_err());
+    ent.cdt_continuite_proposition_decider(&cpe, lea, du, false).await.unwrap();
+    let l = ent.cdt_continuite_propositions(&cpe).await.unwrap();
+    assert!(!l.iter().any(|p| p.eleve_id == lea));
 }

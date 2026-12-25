@@ -67,7 +67,7 @@ fun EcranBulletins(modele: AppModele, eleveId: String? = null) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Bulletins")
         // Un compte élève lit ses propres bulletins ; une famille choisit l'enfant. Le serveur juge dans les deux cas.
-        if (eleveId != null) ListeBulletins(modele, eleveId, null) { ouvert = it } else AvecEnfants(modele) { enfant -> ListeBulletins(modele, enfant.id, enfant.prenom) { ouvert = it } }
+        if (eleveId != null) ListeBulletins(modele, eleveId, null) { ouvert = it } else AvecEnfants(modele, "notes") { enfant -> ListeBulletins(modele, enfant.id, enfant.prenom) { ouvert = it } }
     }
 }
 
@@ -100,7 +100,10 @@ private fun DetailBulletinEcran(modele: AppModele, id: String, retour: () -> Uni
             Text(d.contenu.classe, color = MaterialTheme.colorScheme.onSurfaceVariant)
             BulletinsScolaires.synthese(d.contenu).forEach { Text(it, Modifier.testTag("bulletin-synthese")) }
             d.contenu.lignes.forEach { l ->
-                Ligne(l.matiere, BulletinsScolaires.ligne(l), modifier = Modifier.testTag("bulletin-ligne"))
+                Ligne(BulletinsScolaires.matiere(l), BulletinsScolaires.ligne(l, d.contenu.presentation), modifier = Modifier.testTag("bulletin-ligne"))
+                BulletinsScolaires.travaille(l)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 l.appreciation?.trim()?.takeIf { it.isNotEmpty() }?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

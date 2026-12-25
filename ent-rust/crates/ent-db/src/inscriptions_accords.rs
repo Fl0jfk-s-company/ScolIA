@@ -417,6 +417,8 @@ async fn creer_demande_tx(
     .execute(&mut *conn)
     .await
     .map_err(db)?;
+    let jours =
+        crate::structure_etab::structure::entier(&mut *conn, etab, "inscriptions.accord_jours").await? as i32;
     let demande = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_inscription_accord_demande (id, etablissement_id, accord_id, expire_le, cree_par)
@@ -425,7 +427,7 @@ async fn creer_demande_tx(
     .bind(demande)
     .bind(etab)
     .bind(accord_id)
-    .bind(ACCORD_VALIDITE_JOURS)
+    .bind(jours)
     .bind(actor)
     .execute(&mut *conn)
     .await
@@ -433,7 +435,7 @@ async fn creer_demande_tx(
     let nom_etab = nom_etablissement_tx(&mut *conn, etab).await?;
     let corps = format!(
         "Bonjour,\n\n{nom_etab} a reçu une demande d'inscription pour {}. Votre accord est nécessaire.\n\n\
-         Ouvrez ce lien (il ne sert qu'une fois, pendant {ACCORD_VALIDITE_JOURS} jours) : {{LIEN}}\n\n\
+         Ouvrez ce lien (il ne sert qu'une fois, pendant {jours} jours) : {{LIEN}}\n\n\
          Aucun compte n'est nécessaire. Si vous n'êtes pas concerné(e), ignorez ce message.",
         d.eleve_prenom
     );
@@ -1233,7 +1235,7 @@ impl PgEnt {
         if let (Some(eleve), Some(user)) = (d.eleve_id, v.user_id) {
             // Élève connu (réinscription) : le lien d'autorité du socle 4 fait foi.
             let (ok,): (bool,) = sqlx::query_as(
-                "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_actif l
+                "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille l
                                  JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
                                 WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND p.user_id = $3 AND l.autorite_parentale)",
             )

@@ -234,6 +234,8 @@ data class Appel(
     @SerialName("creneau_id") val creneauId: String? = null,
     @SerialName("matiere_libelle") val matiereLibelle: String? = null,
     val lignes: List<AppelLigne> = emptyList(),
+    /** « à 15 h 35 » : cours pas commencé, confirmation à demander avant de valider. */
+    @SerialName("cours_a_venir") val coursAVenir: String? = null,
 ) {
     val estClos: Boolean get() = statut == "clos"
 }
@@ -263,8 +265,12 @@ data class EnfantFamille(
     @SerialName("peut_voir_vs") val peutVoirVs: Boolean = false,
     @SerialName("peut_justifier_absence") val peutJustifierAbsence: Boolean = false,
     @SerialName("peut_autoriser_sorties") val peutAutoriserSorties: Boolean = false,
+    /** Rubriques ouvertes à ce responsable. Absent (cache ou serveur plus ancien) : tout s'affiche, le serveur juge. */
+    val rubriques: List<String>? = null,
 ) {
     val nomComplet: String get() = "$prenom $nom"
+
+    fun ouvre(rubrique: String): Boolean = rubriques?.contains(rubrique) ?: true
 }
 
 @Serializable

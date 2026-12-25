@@ -12,14 +12,23 @@
 //!
 //! Ce lot fournit le mécanisme et une première commande réelle de niveau N1 (`annonce.marquer_lue`) ; chaque socle ajoute les siennes
 //! (lot CH6a) en ajoutant une variante à [`CommandeIa`].
+//!
+//! **`message.envoyer_brouillon`** (socle 16, N3, irréversible) : le texte est enregistré comme **brouillon de messagerie** (strictement
+//! personnel), la carte montre l'aperçu écrit par le serveur (élève, destinataires, objet, texte). À la confirmation, l'envoi passe par
+//! **le service de l'écran** (`envoyer_brouillon_for_actor` : plages calmes, matrice de messagerie, droits de lecture du fil). La carte ne
+//! porte que l'identifiant du brouillon ; l'empreinte contient sa date de modification et ses destinataires. L'envoi ouvre ses propres
+//! transactions : s'il réussit puis que la validation finale échoue, le brouillon de messagerie est déjà supprimé, un rejeu échoue en
+//! « introuvable » et ne renvoie jamais le message.
 
 use crate::brouillons::{NouveauBrouillon, NouvelElement, OrigineBrouillon};
 use crate::ia_journal::{ia_journal_ecrire, DecisionJournal, EntreeJournal};
 use crate::ia_repo::DOMAINE_JOURNAL_IA;
 use crate::internat_nuit::{conflit, db, refus};
+use crate::msg_m4::{BrouillonSaisie, BrouillonVu};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use domain_eleve::brouillon::{self, Etat, Evenement, Parametre, Valeur};
+use domain_eleve::DomainError;
 use ent_auth::Action;
 use ent_ia::{NiveauConfirmation, Profil};
 use sqlx::PgConnection;
@@ -55,14 +64,17 @@ pub struct Simulation {
 pub enum CommandeIa {
     /// Marque une annonce adressée à la personne comme lue (écriture interne réversible : N1).
     AnnonceMarquerLue,
+    /// Envoie le message préparé (irréversible : N3).
+    MessageEnvoyerBrouillon,
 }
 
 impl CommandeIa {
-    pub const TOUTES: [CommandeIa; 1] = [Self::AnnonceMarquerLue];
+    pub const TOUTES: [CommandeIa; 2] = [Self::AnnonceMarquerLue, Self::MessageEnvoyerBrouillon];
 
     pub const fn code(self) -> &'static str {
         match self {
             Self::AnnonceMarquerLue => "annonce.marquer_lue",
+            Self::MessageEnvoyerBrouillon => COMMANDE_MESSAGE_ENVOYER,
         }
     }
 
@@ -74,13 +86,14 @@ impl CommandeIa {
     pub const fn niveau(self) -> NiveauConfirmation {
         match self {
             Self::AnnonceMarquerLue => NiveauConfirmation::N1,
+            Self::MessageEnvoyerBrouillon => NiveauConfirmation::N3,
         }
     }
 
     /// Droit nécessaire en plus de `ia.utiliser`, s'il y en a un (la commande vérifie en plus la portée sur l'objet).
     pub const fn droit(self) -> Option<Action> {
         match self {
-            Self::AnnonceMarquerLue => None,
+            Self::AnnonceMarquerLue | Self::MessageEnvoyerBrouillon => None,
         }
     }
 
@@ -92,11 +105,13 @@ impl CommandeIa {
     ) -> Result<Simulation, EntDbError> {
         match self {
             Self::AnnonceMarquerLue => annonce_marquer_lue_simuler(conn, ctx, params).await,
+            Self::MessageEnvoyerBrouillon => message_simuler(conn, ctx, params).await,
         }
     }
 
     async fn executer(
         self,
+        ent: &PgEnt,
         conn: &mut PgConnection,
         ctx: &ContexteCommande<'_>,
         params: &[Parametre],
@@ -105,6 +120,12 @@ impl CommandeIa {
         match self {
             Self::AnnonceMarquerLue => {
                 annonce_marquer_lue_executer(conn, ctx, params, retenus).await
+            }
+            Self::MessageEnvoyerBrouillon => {
+                let id = param_uuid(params, PARAM_BROUILLON)?;
+                ent.envoyer_brouillon_for_actor(ctx.etab, ctx.acteur, ctx.role, id)
+                    .await?;
+                Ok("Message envoyé.".to_owned())
             }
         }
     }
@@ -200,6 +221,246 @@ async fn annonce_marquer_lue_executer(
     Ok("Annonce marquée comme lue.".to_owned())
 }
 
+// ───────────────────────────── message.envoyer_brouillon ─────────────────────────────
+
+pub const COMMANDE_MESSAGE_ENVOYER: &str = "message.envoyer_brouillon";
+const PARAM_BROUILLON: &str = "brouillon_id";
+/// Longueur du début du message montré dans l'aperçu (le texte entier reste lisible dans les brouillons de la messagerie).
+const APERCU_CORPS_MAX: usize = 1500;
+
+/// Cible d'un message préparé : une réponse dans un fil, ou un premier message à propos d'un élève.
+#[derive(Debug, Clone, Copy)]
+pub enum CibleMessage {
+    Fil(Uuid),
+    Eleve(Uuid),
+}
+
+/// À qui le message partira : élève concerné, objet et destinataires, tels que lus maintenant.
+struct Cible {
+    eleve: String,
+    sujet: String,
+    destinataires: Vec<String>,
+}
+
+async fn lire_cible(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    acteur: Uuid,
+    b: &BrouillonVu,
+) -> Result<Cible, EntDbError> {
+    let (eleve_id, sujet, destinataires): (Option<Uuid>, String, Vec<(String,)>) = match b.fil_id {
+        Some(fil) => {
+            let (eleve, sujet): (Option<Uuid>, String) = sqlx::query_as(
+                "SELECT eleve_id, sujet FROM ent_msg_fil WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(fil)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?
+            .ok_or(EntDbError::Domain(DomainError::NotFound))?;
+            let d: Vec<(String,)> = sqlx::query_as(
+                "SELECT btrim(COALESCE(x.prenom, '') || ' ' || COALESCE(x.nom, '')) FROM ent_msg_participant p
+                   LEFT JOIN LATERAL (
+                        SELECT prenom, nom FROM ent_personne WHERE etablissement_id = p.etablissement_id AND id = p.personne_id
+                           AND user_id IS DISTINCT FROM $3
+                        UNION ALL
+                        SELECT prenom, nom FROM ent_eleve WHERE etablissement_id = p.etablissement_id AND id = p.eleve_id
+                   ) x ON true
+                  WHERE p.etablissement_id = $1 AND p.fil_id = $2 AND p.au IS NULL AND p.suspendu_le IS NULL AND x.nom IS NOT NULL
+                  ORDER BY 1",
+            )
+            .bind(etab)
+            .bind(fil)
+            .bind(acteur)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            (eleve, sujet, d)
+        }
+        None => {
+            let d: Vec<(String,)> = sqlx::query_as(
+                "SELECT DISTINCT COALESCE(u.display_name, 'responsable sans nom') FROM ent_eleve_lien_communicant c
+                   JOIN ent_user u ON u.id = c.user_id
+                  WHERE c.etablissement_id = $1 AND c.eleve_id = $2 AND c.user_id <> $3 ORDER BY 1",
+            )
+            .bind(etab)
+            .bind(b.eleve_id)
+            .bind(acteur)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            (b.eleve_id, b.sujet.clone(), d)
+        }
+    };
+    let eleve: Option<(String,)> = sqlx::query_as(
+        "SELECT btrim(prenom || ' ' || nom) FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(eleve_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(Cible {
+        eleve: eleve.map(|e| e.0).unwrap_or_default(),
+        sujet,
+        destinataires: destinataires.into_iter().map(|d| d.0).collect(),
+    })
+}
+
+fn apercu_message(b: &BrouillonVu, c: &Cible) -> String {
+    let debut: String = b.corps.chars().take(APERCU_CORPS_MAX).collect();
+    let suite = if b.corps.chars().count() > APERCU_CORPS_MAX {
+        "…"
+    } else {
+        ""
+    };
+    let nature = if b.fil_id.is_some() {
+        "Réponse dans un fil existant"
+    } else {
+        "Nouveau message"
+    };
+    let destinataires = if c.destinataires.is_empty() {
+        "responsables de l'élève (liste établie à l'envoi)".to_owned()
+    } else {
+        c.destinataires.join(", ")
+    };
+    format!(
+        "{nature}\nÉlève : {}\nDestinataires : {destinataires}\nObjet : {}\nRemise : à la confirmation, sous réserve des plages calmes de l'établissement.\n\n{debut}{suite}\n\nUn message envoyé ne se reprend pas.",
+        c.eleve, c.sujet
+    )
+}
+
+fn etat_message(b: &BrouillonVu, c: &Cible) -> String {
+    format!(
+        "brouillon:{}:{}:{};a:{};objet:{}",
+        b.id,
+        b.maj_le.timestamp_micros(),
+        b.corps.chars().count(),
+        c.destinataires.join("|"),
+        c.sujet
+    )
+}
+
+async fn lire_brouillon_message(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    acteur: Uuid,
+    id: Uuid,
+) -> Result<BrouillonVu, EntDbError> {
+    sqlx::query_as::<_, BrouillonVu>(
+        "SELECT id, fil_id, eleve_id, sujet, corps, maj_le FROM ent_msg_brouillon
+          WHERE etablissement_id = $1 AND id = $2 AND auteur_user_id = $3 AND expire_le > now()",
+    )
+    .bind(etab)
+    .bind(id)
+    .bind(acteur)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?
+    .ok_or(EntDbError::Domain(DomainError::NotFound))
+}
+
+async fn message_simuler(
+    conn: &mut PgConnection,
+    ctx: &ContexteCommande<'_>,
+    params: &[Parametre],
+) -> Result<Simulation, EntDbError> {
+    let id = param_uuid(params, PARAM_BROUILLON)?;
+    let b = lire_brouillon_message(&mut *conn, ctx.etab, ctx.acteur, id).await?;
+    let c = lire_cible(conn, ctx.etab, ctx.acteur, &b).await?;
+    Ok(Simulation {
+        apercu_texte: apercu_message(&b, &c),
+        elements: Vec::new(),
+        etat_simule: etat_message(&b, &c),
+        echecs_previsibles: Vec::new(),
+    })
+}
+
+impl PgEnt {
+    /// À appeler **avant** tout envoi au modèle pour un message : droit sur la cible (mêmes contrôles que l'écran), puis marque « hors IA »
+    /// (R-CH31). Rend `false` si l'élève visé, ou un élève du fil, porte la marque.
+    pub async fn ia_cible_message_ouverte(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        fil_id: Option<Uuid>,
+        eleve_id: Option<Uuid>,
+    ) -> Result<bool, EntDbError> {
+        let eleves = self
+            .verifier_cible_message_for_actor(etab, acteur, role, fil_id, eleve_id)
+            .await?;
+        Ok(self.ia_exclus_parmi(etab, &eleves).await?.is_empty())
+    }
+
+    /// Enregistre le texte rédigé comme brouillon de messagerie de la personne (mêmes contrôles d'accès que l'écran), puis crée la carte
+    /// de confirmation `message.envoyer_brouillon` (N3). Rend l'identifiant de la **carte**.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn ia_message_preparer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        cible: CibleMessage,
+        sujet: &str,
+        corps: &str,
+        conversation_id: Option<Uuid>,
+    ) -> Result<Uuid, EntDbError> {
+        let (fil_id, eleve_id) = match cible {
+            CibleMessage::Fil(f) => (Some(f), None),
+            CibleMessage::Eleve(e) => (None, Some(e)),
+        };
+        let brouillon = self
+            .enregistrer_brouillon_for_actor(
+                etab,
+                acteur,
+                role,
+                BrouillonSaisie {
+                    id: None,
+                    fil_id,
+                    eleve_id,
+                    sujet: sujet.to_string(),
+                    corps: corps.to_string(),
+                },
+            )
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ctx = ContexteCommande {
+            etab,
+            acteur,
+            role,
+            brouillon_id: None,
+        };
+        let parametres = vec![Parametre {
+            nom: PARAM_BROUILLON.to_string(),
+            valeur: Valeur::Uuid(brouillon),
+        }];
+        let sim = message_simuler(&mut tx, &ctx, &parametres).await?;
+        tx.rollback().await.map_err(db)?;
+        self.brouillon_creer(
+            etab,
+            NouveauBrouillon {
+                origine: OrigineBrouillon::Assistant,
+                commande_code: COMMANDE_MESSAGE_ENVOYER.to_string(),
+                auteur_user_id: Some(acteur),
+                destinataire: None,
+                regle_execution_id: None,
+                conversation_id,
+                niveau: NiveauConfirmation::N3.code().to_string(),
+                apercu_texte: sim.apercu_texte,
+                commentaire_ia: None,
+                parametres,
+                elements: vec![],
+                etat_simule: sim.etat_simule,
+                validite_minutes: Some(60),
+                session_creation_id: None,
+            },
+        )
+        .await
+    }
+}
+
 // ───────────────────────────── préparation et confirmation ─────────────────────────────
 
 /// Ce que rend la confirmation.
@@ -212,7 +473,7 @@ pub enum IssueConfirmation {
 }
 
 fn introuvable() -> EntDbError {
-    EntDbError::Domain(domain_eleve::DomainError::NotFound)
+    EntDbError::Domain(DomainError::NotFound)
 }
 
 /// Seules les valeurs d'identifiant, de date, d'entier, de code et de booléen décrivent une commande ; jamais de jeton.
@@ -267,6 +528,33 @@ impl PgEnt {
             .avec_plancher(plancher.as_deref().and_then(NiveauConfirmation::depuis)))
     }
 
+    /// La simulation d'un message montre le sujet et les destinataires du fil : la personne doit pouvoir le lire **maintenant**
+    /// (`peut_lire_fil`), pas seulement au jour où elle a écrit son brouillon. Un brouillon déjà parti n'a plus rien à montrer.
+    async fn ia_cible_message_relue(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        commande: CommandeIa,
+        parametres: &[Parametre],
+    ) -> Result<(), EntDbError> {
+        if commande != CommandeIa::MessageEnvoyerBrouillon {
+            return Ok(());
+        }
+        let id = param_uuid(parametres, PARAM_BROUILLON)?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let b = lire_brouillon_message(&mut tx, etab, acteur, id).await;
+        tx.commit().await.map_err(db)?;
+        match b {
+            Ok(b) => self
+                .verifier_cible_message_for_actor(etab, acteur, role, b.fil_id, b.eleve_id)
+                .await
+                .map(|_| ()),
+            Err(EntDbError::Domain(DomainError::NotFound)) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Prépare un brouillon pour une commande connue. **Rien n'est exécuté** : la simulation s'exécute dans une transaction annulée.
     /// Rend l'identifiant du brouillon, ou un refus si la simulation prévoit un échec.
     pub async fn ia_brouillon_preparer(
@@ -285,6 +573,8 @@ impl PgEnt {
         let commande = CommandeIa::depuis_code(commande_code)
             .ok_or_else(|| refus("commande inconnue de l'assistant"))?;
         controler_parametres(&parametres)?;
+        self.ia_cible_message_relue(etab, acteur, role, commande, &parametres)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.ia_ouverte_pour(&mut tx, etab, acteur, role).await?;
         if let Some(d) = commande.droit() {
@@ -372,6 +662,8 @@ impl PgEnt {
             .ok_or(EntDbError::SaisieInvalide("niveau de brouillon inconnu"))?;
         let commande = CommandeIa::depuis_code(&vue.commande_code)
             .ok_or_else(|| conflit("commande retirée : brouillon non exécutable"))?;
+        self.ia_cible_message_relue(etab, acteur, role, commande, &vue.parametres)
+            .await?;
 
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Verrou du brouillon : deux confirmations simultanées se suivent, la seconde voit `execute` et rejoue.
@@ -456,6 +748,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let resultat = executer_en_transaction(
+            self,
             &mut tx,
             commande,
             &ctx,
@@ -559,7 +852,9 @@ impl PgEnt {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn executer_en_transaction(
+    ent: &PgEnt,
     conn: &mut PgConnection,
     commande: CommandeIa,
     ctx: &ContexteCommande<'_>,
@@ -578,7 +873,7 @@ async fn executer_en_transaction(
         Etat::Confirme,
     )
     .await?;
-    let resume = commande.executer(conn, ctx, params, retenus).await?;
+    let resume = commande.executer(ent, conn, ctx, params, retenus).await?;
     // Journal métier : l'acteur est la personne réelle ; l'origine dit que l'assistant a préparé. Aucun contenu.
     sqlx::query(
         "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle, payload, visible_famille, actor_user_id, created_at, origine)

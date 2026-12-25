@@ -152,6 +152,9 @@ impl PgEnt {
 
     async fn seed_labo_cast_sous_garde(&self, jour: NaiveDate) -> Result<LaboCast, EntDbError> {
         let etab = Uuid::new_v4();
+        // Les tâches transverses lancées par ce test se limitent à ses propres établissements.
+        #[cfg(test)]
+        crate::tenant_tx::inscrire_etablissement_du_test(etab);
         // Le semis joue des gestes de santé / psychologie : le verrou « module santé » (D-02,
         // audit n° 1) est levé le temps du semis, puis l'établissement revient à l'état par
         // défaut (désactivé) — ce que les tests de refus par défaut supposent.
@@ -947,8 +950,12 @@ impl PgEnt {
             .await?;
 
         let debut_as = debut_annee_scolaire(jour);
+        // T1 doit toujours contenir `jour` : les notes de démo sont datées d'aujourd'hui.
+        // Sans cela (fin fixe au 20 décembre), les moyennes de période deviennent vides
+        // dès le 21 décembre (bombe à retardement du contrat mobile).
         let fin_t1 = NaiveDate::from_ymd_opt(debut_as.year(), 12, 20)
-            .unwrap_or_else(|| debut_as + Duration::days(110));
+            .unwrap_or_else(|| debut_as + Duration::days(110))
+            .max(jour + Duration::days(14));
         let periode = self
             .ensure_note_periode_t1(etab, debut_as, fin_t1, &actor_admin)
             .await?;

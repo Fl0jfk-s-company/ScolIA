@@ -600,6 +600,10 @@ impl PgEnt {
         let mut tx = self.ouvrir_tx_eleve(cmd.etablissement_id, cmd.eleve_id).await?;
         let r = Self::ecrire_ouverture(&mut tx, &cmd, reintegration).await?;
         tx.commit().await?;
+        // Élève de retour : ses accès fermés par la sortie se rouvrent (repris par la tâche horaire en cas d'échec).
+        if let Err(e) = self.sortie_constater_retours(cmd.etablissement_id, Some(cmd.eleve_id)).await {
+            tracing::warn!(error = %e, "retour d'un élève : réouverture des accès à reprendre");
+        }
         Ok(r)
     }
 
@@ -759,6 +763,11 @@ impl PgEnt {
                 cmd.acteur.map(|a| a.to_string()),
             )
             .await?;
+        } else if let Some(sortie) = r.scolarisation.date_sortie {
+            // Départ annoncé : la famille connaît dès maintenant la date de fermeture de son accès.
+            if let Err(e) = self.sortie_declarer_acces(cmd.etablissement_id, cmd.eleve_id, sortie).await {
+                tracing::warn!(error = %e, "départ annoncé : accès à traiter le jour de la sortie");
+            }
         }
         Ok(r)
     }
@@ -1676,7 +1685,7 @@ impl PgEnt {
     ) -> Result<(String, Vec<ScolarisationEleve>, Vec<InscriptionEleve>, Vec<(Uuid, String)>), EntDbError> {
         let mut conn = TenantTx::begin(self.pool(), etab).await?;
         let lien: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT personne_id FROM ent_eleve_lien_actif
+            "SELECT personne_id FROM ent_eleve_lien_famille
               WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3",
         )
         .bind(etab)

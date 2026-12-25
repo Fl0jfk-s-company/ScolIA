@@ -12,7 +12,8 @@ import java.time.format.DateTimeFormatter
 // `GET /examens/eleves/{id}/certifications`), `examens_ex15.rs` (`MonInvitation`, `GET /examens/eleves/{id}/invitations`).
 // **Lecture seule** : l'accord de publication, l'opposition au droit à l'image et la réponse de présence engagent la
 // famille et se font sur le web (D-003). Le serveur juge qui peut lire (un tiers reçoit « introuvable »). Aucune lecture ne
-// passe par le cache hors ligne (résultats d'un élève, aménagements prévus).
+// passe par le cache hors ligne (résultats d'un élève, aménagements prévus). Résultats (EX13) : seuls les résultats **publiés** à la date nationale
+// (R-EX25) arrivent ici, le serveur filtre ; rien n'est calculé ni déduit côté appli..
 
 /** Une convocation (`GET /examens/mes-convocations`) : jour, heure, salle, table, matériel, aménagements prévus. */
 @Serializable
@@ -57,12 +58,39 @@ data class InvitationCeremonie(
     val majeur: Boolean = false,
 )
 
+/** Un passage d'oral à venir ou de la veille (`GET /examens/oral/mes-passages`, EX10) ; ne porte pas l'élève : le serveur ne renvoie que ceux de la famille. */
+@Serializable
+data class PassageOral(
+    @SerialName("epreuve_id") val epreuveId: String,
+    @SerialName("candidat_id") val candidatId: String,
+    val jury: String,
+    val debut: String,
+    val fin: String,
+    @SerialName("salle_epreuve_id") val salleEpreuveId: String? = null,
+    val etat: String = "planifie",
+)
+
+/** Un résultat officiel **publié** (`GET /examens/mes-resultats`, EX13) : décision, mention et moyenne si communiquée. */
+@Serializable
+data class ResultatExamen(
+    @SerialName("eleve_id") val eleveId: String,
+    @SerialName("examen_code") val examenCode: String,
+    @SerialName("session_libelle") val sessionLibelle: String,
+    val decision: String,
+    val mention: String? = null,
+    val moyenne: Double? = null,
+    /** Date nationale de résultat (AAAA-MM-JJ). */
+    @SerialName("date_resultat") val dateResultat: String,
+)
+
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide. */
 object Examens {
     /** Aucune lecture ne doit passer par le cache hors ligne. */
     const val PREFIXE_CHEMINS = "/examens/"
 
     const val MENTION_WEB = "L'accord de publication, l'opposition au droit à l'image et la réponse à l'invitation se font sur le web."
+
+    const val MENTION_ORAUX = "Les passages d'oral concernent tous vos enfants ; le serveur n'indique pas lequel. Aucune note n'est affichée ici."
 
     private val PARIS: ZoneId = ZoneId.of("Europe/Paris")
     private val FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy 'à' HH:mm").withZone(PARIS)
@@ -93,6 +121,22 @@ object Examens {
         if (c.mesures.isNotEmpty()) add("Aménagements prévus : ${c.mesures.joinToString(", ")}")
     }
 
+    /** Passages d'oral dans l'ordre chronologique (ordre stable à égalité). */
+    fun ordonnerPassagesOraux(l: List<PassageOral>): List<PassageOral> =
+        l.sortedBy { runCatching { Instant.parse(it.debut) }.getOrDefault(Instant.EPOCH) }
+
+    fun detailPassageOral(p: PassageOral): String {
+        val fin = runCatching { dateHeure(p.fin).substringAfter(" à ") }.getOrDefault("")
+        val creneau = if (fin.isBlank()) dateHeure(p.debut) else "${dateHeure(p.debut)} – $fin"
+        return "$creneau · ${p.jury}"
+    }
+
+    fun libelleEtatPassageOral(e: String) = when (e) {
+        "passe" -> "Passé"
+        "absent" -> "Absent"
+        else -> "Planifié"
+    }
+
     fun libelleResultat(r: String) = when (r) {
         "reussi" -> "Réussi"
         "echoue" -> "Non réussi"
@@ -106,6 +150,40 @@ object Examens {
     fun detailPassage(p: PassageCertification): String {
         val date = "Passé le ${p.passeLe.take(10).split('-').reversed().joinToString("/")}"
         val parts = listOfNotNull(date, p.niveau?.takeIf { it.isNotBlank() }?.let { "niveau $it" }, if (p.attestationLe != null) "attestation disponible" else null)
+        return parts.joinToString(" · ")
+    }
+
+    fun libelleDecision(d: String) = when (d) {
+        "admis" -> "Admis"
+        "ajourne" -> "Ajourné"
+        "second_groupe" -> "Second groupe"
+        "admis_apres_second_groupe" -> "Admis après le second groupe"
+        "absent" -> "Absent"
+        else -> d
+    }
+
+    fun libelleMention(m: String) = when (m) {
+        "assez_bien" -> "Mention assez bien"
+        "bien" -> "Mention bien"
+        "tres_bien" -> "Mention très bien"
+        "felicitations" -> "Mention très bien avec les félicitations du jury"
+        else -> m
+    }
+
+    /** Résultats de l'enfant, du plus récent au plus ancien (ordre stable à égalité). */
+    fun resultatsDe(eleveId: String, l: List<ResultatExamen>): List<ResultatExamen> =
+        l.filter { it.eleveId == eleveId }.sortedByDescending { it.dateResultat }
+
+    fun titreResultat(r: ResultatExamen) = "${r.examenCode} · ${r.sessionLibelle}"
+
+    /** « Résultat du 05/07/2026 · Mention bien · moyenne 14,25 » ; la moyenne n'est montrée que si elle est communiquée. */
+    fun detailResultat(r: ResultatExamen): String {
+        val date = "Résultat du ${r.dateResultat.take(10).split('-').reversed().joinToString("/")}"
+        val parts = listOfNotNull(
+            date,
+            r.mention?.takeIf { it.isNotBlank() }?.let { libelleMention(it) },
+            r.moyenne?.let { "moyenne " + "%.2f".format(java.util.Locale.FRANCE, it) },
+        )
         return parts.joinToString(" · ")
     }
 
@@ -145,6 +223,14 @@ object Examens {
 suspend fun ApiClient.mesConvocationsExamens(): List<ConvocationExamen> =
     get("/examens/mes-convocations", ListSerializer(ConvocationExamen.serializer()))
 
+/** `GET /examens/oral/mes-passages` : les passages d'oral de l'élève ou de tous ses enfants (aucune note, aucune question tirée). */
+suspend fun ApiClient.mesPassagesOraux(): List<PassageOral> =
+    get("/examens/oral/mes-passages", ListSerializer(PassageOral.serializer()))
+
+/** `GET /examens/mes-resultats` : les résultats publiés de l'élève ou de tous les enfants du responsable (le serveur filtre). */
+suspend fun ApiClient.mesResultatsExamens(): List<ResultatExamen> =
+    get("/examens/mes-resultats", ListSerializer(ResultatExamen.serializer()))
+
 suspend fun ApiClient.certificationsEleve(eleveId: String): List<PassageCertification> =
     get("/examens/eleves/${ApiClient.seg(eleveId)}/certifications", ListSerializer(PassageCertification.serializer()))
 
@@ -153,7 +239,7 @@ suspend fun ApiClient.invitationsEleve(eleveId: String): List<InvitationCeremoni
 
 // ---------- Module (registre) ----------
 
-/** Examens de l'enfant (socle 38) : convocations, certifications, cérémonie de remise ; lecture, pour la famille. */
+/** Examens (socle 38) : convocations, résultats publiés, certifications, cérémonie de remise ; lecture, pour la famille et l'élève. */
 val MODULE_EXAMENS = Module("EXAMENS", "Examens", 207, "examens")
 
-val DECLARATION_EXAMENS = declarer(MODULE_EXAMENS) { it.profil == Profil.FAMILLE }
+val DECLARATION_EXAMENS = declarer(MODULE_EXAMENS) { it.profil == Profil.FAMILLE || it.profil == Profil.ELEVE }

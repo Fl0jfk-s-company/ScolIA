@@ -6,8 +6,9 @@
 
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use ent_types::publications::{
-    ApercuPublicationDto, ConfirmationPublicationBody, CorrectionBody, CritereAudienceDto,
-    NouvellePublicationBody, ProgrammationBody, PublicationDto,
+    ApercuPublicationDto, ApercuRelanceDto, ConfirmationPublicationBody, CorrectionBody,
+    CritereAudienceDto, NouvellePublicationBody, ProgrammationBody, PublicationDto,
+    PublicationFilDto, ReglagesSuiviBody, SuiviPublicationDto,
 };
 use ent_web_ui::TonEtat;
 use uuid::Uuid;
@@ -113,6 +114,11 @@ pub fn composer(s: &SaisiePublication) -> Result<NouvellePublicationBody, String
                 Uuid::parse_str(s.classe_id.trim())
                     .map_err(|_| "Choisissez une classe.".to_string())?,
             ),
+        },
+        regime @ ("demi_pensionnaires" | "internes" | "externes") => CritereAudienceDto {
+            sens: "inclure".into(),
+            type_: regime.into(),
+            cible_id: None,
         },
         _ => return Err("Destinataires inconnus.".into()),
     };
@@ -530,6 +536,126 @@ pub fn etiquettes_fil(
     v
 }
 
+// ───────────── Suivi de lecture, prise de connaissance, relances (AN3) ─────────────
+
+pub const ECHEANCE_PRISE_JOURS_MAX: i64 = 366;
+/// Seuil miroir du serveur : au moins trois informations dues non lues sur trente jours.
+pub const SEUIL_FAMILLE_NON_TOUCHEE: i64 = 3;
+
+/// Saisie du suivi demandé par l'auteur.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SaisieSuivi {
+    pub prise_connaissance: bool,
+    pub echeance: String,
+    pub information_due: bool,
+}
+
+/// Réglage du suivi : l'échéance n'a de sens que si la prise de connaissance est demandée ; entre aujourd'hui et un
+/// an (le serveur revérifie).
+pub fn reglages_suivi(s: &SaisieSuivi, aujourdhui: NaiveDate) -> Result<ReglagesSuiviBody, String> {
+    if !s.prise_connaissance && !s.echeance.trim().is_empty() {
+        return Err(
+            "Une échéance n'a de sens que si la prise de connaissance est demandée.".into(),
+        );
+    }
+    let echeance = jour_borne(
+        &s.echeance,
+        aujourdhui,
+        ECHEANCE_PRISE_JOURS_MAX,
+        "L'échéance ne dépasse pas un an.",
+    )?;
+    Ok(ReglagesSuiviBody {
+        prise_connaissance_requise: s.prise_connaissance,
+        prise_connaissance_echeance: echeance,
+        information_due: s.information_due,
+    })
+}
+
+/// Le suivi se lit sur ce qui est parti : publiée, expirée ou retirée (le suivi d'un retrait reste consultable).
+pub fn peut_suivre(statut: &str) -> bool {
+    matches!(statut, "publiee" | "expiree" | "retiree")
+}
+
+/// Résumé du suivi en phrases courtes. Aucun nom de parent : seuls les élèves sont comptés (R-PB61).
+pub fn lignes_suivi(s: &SuiviPublicationDto) -> Vec<String> {
+    let mut v = Vec::new();
+    if s.mode == "personnels" {
+        v.push(format!(
+            "{} personne(s) destinataire(s), {} ont lu.",
+            s.nb_comptes, s.nb_comptes_lus
+        ));
+    } else {
+        v.push(format!(
+            "{} élève(s) : {} touché(s) dont {} pleinement, {} non touché(s).",
+            s.nb_eleves, s.touches, s.pleinement, s.non_touches
+        ));
+    }
+    if s.prise_requise {
+        let echeance = s
+            .prise_echeance
+            .map(|j| format!(" avant le {}", date_longue(j)))
+            .unwrap_or_default();
+        v.push(format!(
+            "Prise de connaissance demandée{echeance} : {} sur {}.",
+            s.nb_comptes_prise, s.nb_comptes
+        ));
+    }
+    v.push(format!(
+        "Relances : {} sur {}.",
+        s.nb_relances, s.relances_max
+    ));
+    v
+}
+
+/// Que dit l'écran de la relance : proposée, ou la raison pour laquelle elle ne l'est pas.
+pub fn texte_relance(s: &SuiviPublicationDto) -> Option<String> {
+    if s.relance_possible {
+        None
+    } else {
+        s.relance_refus.clone()
+    }
+}
+
+/// Texte de l'aperçu de relance, pour la confirmation humaine.
+pub fn message_relance(a: &ApercuRelanceDto) -> String {
+    format!(
+        "Relance {} sur {} : un avis neutre ira à {} personne(s) qui n'ont pas lu (pour {} élève(s)). Les autres ne reçoivent rien.",
+        a.numero, a.relances_max, a.nb_destinataires, a.nb_eleves
+    )
+}
+
+/// Ce que la confirmation renvoie au serveur (l'empreinte est recalculée côté serveur).
+pub fn corps_relance(a: &ApercuRelanceDto) -> ConfirmationPublicationBody {
+    ConfirmationPublicationBody {
+        empreinte: a.empreinte.clone(),
+        nb_destinataires: a.nb_destinataires,
+    }
+}
+
+/// Ce qu'une ligne du fil dit de la prise de connaissance : à faire (avec échéance), faite, ou rien.
+pub fn etat_prise_fil(p: &PublicationFilDto) -> Option<(String, TonEtat)> {
+    if !p.prise_requise {
+        return None;
+    }
+    if p.prise_faite {
+        return Some(("Prise de connaissance faite".to_string(), TonEtat::Ok));
+    }
+    let libelle = match p.prise_echeance {
+        Some(j) => format!("Prise de connaissance à faire avant le {}", date_longue(j)),
+        None => "Prise de connaissance à faire".to_string(),
+    };
+    Some((libelle, TonEtat::Avertissement))
+}
+
+/// Une famille signalée : « 4 informations non lues » (jamais le détail de ce qui a été lu).
+pub fn libelle_famille_non_touchee(nb: i64) -> String {
+    if nb >= SEUIL_FAMILLE_NON_TOUCHEE {
+        format!("{nb} informations dues non lues en trente jours")
+    } else {
+        format!("{nb} information(s) due(s) non lue(s)")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -632,6 +758,10 @@ mod tests {
             epinglee_jusqu_au: None,
             affichage_jusqu_au: None,
             validee: false,
+            prise_connaissance_requise: false,
+            prise_connaissance_echeance: None,
+            information_due: false,
+            nb_relances: 0,
         }
     }
 
@@ -845,5 +975,129 @@ mod tests {
         ] {
             assert_ne!(libelle_acte(a), "Acte", "{a}");
         }
+    }
+
+    fn suivi() -> SuiviPublicationDto {
+        SuiviPublicationDto {
+            publication_id: Uuid::nil(),
+            titre: "Photos".into(),
+            statut: "publiee".into(),
+            version: 1,
+            public_vise: "responsables".into(),
+            mode: "familles".into(),
+            prise_requise: false,
+            prise_echeance: None,
+            nb_comptes: 6,
+            nb_comptes_lus: 3,
+            nb_comptes_prise: 0,
+            nb_eleves: 4,
+            touches: 3,
+            pleinement: 2,
+            non_touches: 1,
+            nb_relances: 1,
+            relances_max: 2,
+            relance_possible: true,
+            relance_refus: None,
+            canal_alternatif_propose: false,
+            classes: vec![],
+            non_touches_liste: vec![],
+            sans_prise: vec![],
+        }
+    }
+
+    #[test]
+    fn le_suivi_se_regle_avec_une_echeance_bornee() {
+        let jour = NaiveDate::from_ymd_opt(2026, 12, 18).unwrap();
+        let ok = |p: bool, e: &str, d: bool| SaisieSuivi {
+            prise_connaissance: p,
+            echeance: e.into(),
+            information_due: d,
+        };
+        let r = reglages_suivi(&ok(true, "2027-01-10", true), jour).unwrap();
+        assert!(r.prise_connaissance_requise && r.information_due);
+        assert_eq!(
+            r.prise_connaissance_echeance,
+            NaiveDate::from_ymd_opt(2027, 1, 10)
+        );
+        // Sans échéance : permis ; échéance sans prise : refusée ; passée ou trop lointaine : refusée.
+        assert!(reglages_suivi(&ok(true, "", false), jour)
+            .unwrap()
+            .prise_connaissance_echeance
+            .is_none());
+        assert!(reglages_suivi(&ok(false, "2027-01-10", false), jour).is_err());
+        assert!(reglages_suivi(&ok(true, "2026-12-01", false), jour).is_err());
+        assert!(reglages_suivi(&ok(true, "2028-12-18", false), jour).is_err());
+        assert!(reglages_suivi(&ok(false, "", false), jour)
+            .unwrap()
+            .prise_connaissance_echeance
+            .is_none());
+    }
+
+    #[test]
+    fn le_suivi_se_dit_sans_nommer_un_parent() {
+        let mut s = suivi();
+        let l = lignes_suivi(&s);
+        assert!(l[0].contains("4 élève(s)") && l[0].contains("3 touché(s) dont 2 pleinement"));
+        assert!(l.last().unwrap().contains("1 sur 2"));
+        s.prise_requise = true;
+        s.nb_comptes_prise = 2;
+        assert!(lignes_suivi(&s).iter().any(|x| x.contains("2 sur 6")));
+        s.mode = "personnels".into();
+        assert!(lignes_suivi(&s)[0].contains("6 personne(s)"));
+    }
+
+    #[test]
+    fn la_relance_dit_pourquoi_elle_n_est_pas_possible() {
+        let mut s = suivi();
+        assert!(texte_relance(&s).is_none());
+        s.relance_possible = false;
+        s.relance_refus = Some("deux relances déjà faites".into());
+        assert_eq!(
+            texte_relance(&s).as_deref(),
+            Some("deux relances déjà faites")
+        );
+        assert!(peut_suivre("publiee") && peut_suivre("retiree") && !peut_suivre("brouillon"));
+        let a = ApercuRelanceDto {
+            publication_id: Uuid::nil(),
+            numero: 2,
+            relances_max: 2,
+            nb_destinataires: 5,
+            nb_eleves: 4,
+            empreinte: "ab".repeat(32),
+        };
+        assert!(
+            message_relance(&a).contains("Relance 2 sur 2")
+                && message_relance(&a).contains("5 personne(s)")
+        );
+        assert_eq!(corps_relance(&a).nb_destinataires, 5);
+    }
+
+    #[test]
+    fn la_prise_de_connaissance_se_lit_dans_le_fil() {
+        let mut p = PublicationFilDto {
+            id: Uuid::nil(),
+            nature: "annonce".into(),
+            importance: "normale".into(),
+            version: 1,
+            epinglee: false,
+            titre: "Règlement".into(),
+            chapeau: None,
+            corps: "Texte".into(),
+            publiee_le: None,
+            eleve_id: None,
+            lue: false,
+            prise_requise: false,
+            prise_faite: false,
+            prise_echeance: None,
+        };
+        assert!(etat_prise_fil(&p).is_none());
+        p.prise_requise = true;
+        let (l, t) = etat_prise_fil(&p).unwrap();
+        assert!(l.contains("à faire") && t == TonEtat::Avertissement);
+        p.prise_echeance = NaiveDate::from_ymd_opt(2027, 1, 10);
+        assert!(etat_prise_fil(&p).unwrap().0.contains("avant le"));
+        p.prise_faite = true;
+        assert_eq!(etat_prise_fil(&p).unwrap().1, TonEtat::Ok);
+        assert!(libelle_famille_non_touchee(4).contains("4 informations"));
     }
 }

@@ -1006,6 +1006,9 @@ async fn rappels_une_fois_par_niveau_calendrier_reel_et_nuit_a_cheval_sur_minuit
     let avant = utc(2026, 3, 28, 20, 29);
     assert!(b.ent.emettre_rappels_appels_a(b.etab, avant).await.unwrap().surveillant.is_empty(), "avant l'heure limite : rien");
     let limite = utc(2026, 3, 28, 20, 30);
+    b.ent.regler_automatisme_for_actor(b.etab, b.dir, "direction", "internat.rappel_appel", &ent_types::automatismes::ReglerAutomatismeBody { actif: Some(false), params: vec![] }).await.unwrap();
+    assert!(b.ent.emettre_rappels_appels_a(b.etab, limite).await.unwrap().surveillant.is_empty(), "automatisme coupé : aucun rappel");
+    b.ent.regler_automatisme_for_actor(b.etab, b.dir, "direction", "internat.rappel_appel", &ent_types::automatismes::ReglerAutomatismeBody { actif: Some(true), params: vec![] }).await.unwrap();
     let r = b.ent.emettre_rappels_appels_a(b.etab, limite).await.unwrap();
     assert_eq!((r.surveillant.len(), r.cpe.len()), (1, 0), "avis au surveillant d'abord");
     assert!(b.ent.emettre_rappels_appels_a(b.etab, limite + chrono::Duration::minutes(5)).await.unwrap().surveillant.is_empty(), "une seule fois par niveau");
@@ -2704,4 +2707,23 @@ async fn une_liste_ne_se_confie_qu_a_un_agent_de_l_etablissement() {
     assert_eq!(ok.confie_a_user_id, Some(b.cpe));
     assert!(refus_de(&b.ent.modifier_liste_a(b.etab, b.cpe, CPE, ok.id, &saisie("Mon aile", Some(etranger)), true).await, "n'appartient pas à l'établissement"));
     b.ent.modifier_liste_a(b.etab, b.cpe, CPE, ok.id, &saisie("Mon aile", None), true).await.expect("sans surveillant : permis");
+}
+
+#[tokio::test]
+async fn le_rappel_d_appel_non_termine_devient_un_avis() {
+    let Some(b) = banc().await else { return };
+    let limite = utc(2026, 3, 28, 20, 30);
+    b.ent.emettre_rappels_appels_a(b.etab, limite).await.unwrap();
+    // Les avis de plus de 24 h sont abandonnés : l'événement doit dater de maintenant.
+    super::tests_internat_i4_passe2::distribuer(&b).await;
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'internat_appel_en_retard' \
+         AND destinataire_user_id = $2",
+    )
+    .bind(b.etab)
+    .bind(b.cpe)
+    .fetch_one(b.ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(n, 1, "le CPE, qui pointe et valide, est prévenu une fois");
 }

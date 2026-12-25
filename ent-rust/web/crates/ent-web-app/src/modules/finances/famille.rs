@@ -4,14 +4,16 @@
 //! la décision Q5 n'est pas prise : l'écran affiche le message du serveur.
 
 use ent_web_api::types_finances::CompteFoyerDto;
+use ent_web_api::types_finances_auto::AccordCreditBody;
 use ent_web_api::ApiError;
-use ent_web_ui::{AccesRefuse, Alerte, Badge, EnTetePage, EtatVide, Niveau, Squelette};
+use ent_web_ui::{
+    AccesRefuse, Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Squelette, Taille, Variante,
+};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
-use super::modele::{
-    euros, libelle_echeance, libelle_mode, libelle_statut, ton_echeance, ton_statut,
-};
+use super::modele::{euros, libelle_mode, libelle_statut, pastille_echeance, ton_statut};
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
@@ -24,6 +26,11 @@ pub fn PageFinancesFamille() -> impl IntoView {
         <EnTetePage titre="Factures et paiements" sous_titre="Les comptes dont vous êtes payeur dans l'établissement".to_string()/>
         <p><a href="/web/mes-bourses">"Voir les bourses de mes enfants"</a></p>
         <p><a href="/web/mes-mandats">"Gérer mes mandats de prélèvement"</a></p>
+        <AccordCredit/>
+        <p><a href="/web/mes-recus">"Mes reçus et quittances"</a></p>
+        <p><a href="/web/mes-attestations">"Mes attestations de paiement"</a></p>
+        <p><a href="/web/mon-porte-monnaie">"Porte-monnaie de cantine"</a></p>
+        <p><a href="/web/mes-prelevements">"Voir mes prélèvements annoncés"</a></p>
         {move || match espace.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement de vos factures…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet espace est réservé aux responsables payeurs."/> }.into_any(),
@@ -35,6 +42,38 @@ pub fn PageFinancesFamille() -> impl IntoView {
                 {e.paiement_en_ligne.map(|p| view! { <Alerte niveau=Niveau::Info titre=p.message/> })}
                 {e.comptes.into_iter().map(|c| view! { <Compte compte=c/> }).collect_view()}
             }.into_any(),
+        }}
+    }
+}
+
+/// Quand l'établissement le demande, le foyer dit s'il accepte que son avance soit déduite de ses factures.
+#[component]
+fn AccordCredit() -> impl IntoView {
+    let accords = LocalResource::new(|| async { session::client().mes_accords_credit().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| accords.refetch()));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match accords.get() {
+            Some(Ok(l)) if l.iter().any(|a| a.demande) => view! {
+                <section class="pile carte" aria-labelledby="fam-accord">
+                    <h2 id="fam-accord">"Mes avances"</h2>
+                    <p>"Avec votre accord, une somme payée d'avance est déduite de vos prochaines factures."</p>
+                    {l.into_iter().filter(|a| a.demande).map(|a| {
+                        let (foyer_id, donne) = (a.foyer_id, a.donne);
+                        view! {
+                            <p>{a.foyer.clone()}" : "{if donne { "accord donné" } else { "pas d'accord" }}" "
+                                <Bouton taille=Taille::Compacte variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                                    ecriture.lancer(async move {
+                                        session::client().donner_mon_accord_credit(&AccordCreditBody { foyer_id, donne: !donne }).await?;
+                                        Ok(if donne { "Accord retiré." } else { "Accord enregistré." }.to_string())
+                                    });
+                                })>{if donne { "Retirer mon accord" } else { "Donner mon accord" }}</Bouton>
+                            </p>
+                        }
+                    }).collect_view()}
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
         }}
     }
 }
@@ -66,13 +105,16 @@ fn Compte(compte: CompteFoyerDto) -> impl IntoView {
                         <caption>"Échéancier"</caption>
                         <thead><tr><th scope="col">"Date"</th><th scope="col">"Facture"</th><th scope="col">"Montant"</th><th scope="col">"État"</th></tr></thead>
                         <tbody>
-                            {compte.echeances.iter().map(|e| view! {
+                            {compte.echeances.iter().map(|e| {
+                                let (libelle, ton) = pastille_echeance(&e.echeance);
+                                view! {
                                 <tr>
                                     <th scope="row">{e.echeance.date_echeance.format("%d/%m/%Y").to_string()}</th>
                                     <td>{e.facture_numero.clone()}</td>
                                     <td class="fin-nombre">{euros(e.echeance.montant_centimes)}</td>
-                                    <td><Badge libelle=libelle_echeance(&e.echeance.etat) ton=ton_echeance(&e.echeance.etat)/></td>
+                                    <td><Badge libelle=libelle ton=ton/></td>
                                 </tr>
+                            }
                             }).collect_view()}
                         </tbody>
                     </table></div>
@@ -80,7 +122,7 @@ fn Compte(compte: CompteFoyerDto) -> impl IntoView {
             }}
             <div class="fin-defilement"><table class="fin-tableau">
                 <caption>"Factures et avoirs"</caption>
-                <thead><tr><th scope="col">"Pièce"</th><th scope="col">"Libellé"</th><th scope="col">"Montant"</th><th scope="col">"Reste"</th><th scope="col">"État"</th></tr></thead>
+                <thead><tr><th scope="col">"Pièce"</th><th scope="col">"Libellé"</th><th scope="col">"Montant"</th><th scope="col">"Reste"</th><th scope="col">"État"</th><th scope="col">"Document"</th></tr></thead>
                 <tbody>
                     {compte.factures.iter().map(|f| view! {
                         <tr>
@@ -89,6 +131,10 @@ fn Compte(compte: CompteFoyerDto) -> impl IntoView {
                             <td class="fin-nombre">{euros(f.total_centimes)}</td>
                             <td class="fin-nombre">{euros(f.reste_centimes)}</td>
                             <td><Badge libelle=libelle_statut(&f.statut, &f.type_piece) ton=ton_statut(&f.statut)/></td>
+                            <td>{(f.statut != "brouillon").then(|| view! {
+                                <a href=format!("/web/api/facturation/factures/{}/pdf", f.id) download=format!("facture-{}.pdf", f.numero)
+                                    aria-label=format!("Télécharger {} en PDF", f.numero)>"Télécharger (PDF)"</a>
+                            })}</td>
                         </tr>
                     }).collect_view()}
                 </tbody>

@@ -557,10 +557,13 @@ pub(crate) async fn profil(conn: &mut PgConnection, etab: Uuid) -> Result<(Strin
         "SELECT cadre, delai_defense_jours, jours_mode FROM ent_dis_profil WHERE etablissement_id = $1",
     )
     .bind(etab)
-    .fetch_optional(conn)
+    .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(p.unwrap_or_else(|| ("eple".into(), 2, "ouvrables".into())))
+    match p {
+        Some(p) => Ok(p),
+        None => Ok((crate::discipline_d1::cadre_de_la_fiche(conn, etab).await?, 2, "ouvrables".into())),
+    }
 }
 
 /// Catégories ScolIA des faits rattachés (pour les obligations de l'élève, R-DS36).
@@ -631,13 +634,15 @@ pub(crate) async fn destinataires_dus(
     .map_err(db)?;
     v.push((QualiteDestinataire::Eleve, compte, "eleve_partie"));
     let majeur = crate::eleve_photo::majeur_ou_emancipe_tx(conn, etab, eleve, jour).await?;
-    // Contre-revue D3 (E1) : jamais une personne sous interdiction de communication (R-DS12, socle 4) ; la vue
-    // `ent_eleve_lien_communicant` est `ent_eleve_lien_actif` moins les interdictions actives.
-    let titulaires: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT DISTINCT user_id FROM ent_eleve_lien_communicant
+    // Contre-revue D3 (E1) : jamais une personne sous interdiction de communication (R-DS12, socle 4). Le représentant
+    // légal d'un mineur est partie à la procédure : il est convoqué même sous une autre interdiction, sauf ordonnance de
+    // protection (`ent_eleve_lien_defense`). Le parent d'un majeur n'est qu'informé : règle famille.
+    let vue = if majeur { "ent_eleve_lien_famille" } else { "ent_eleve_lien_defense" };
+    let titulaires: Vec<Uuid> = sqlx::query_scalar(&format!(
+        "SELECT DISTINCT user_id FROM {vue}
           WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale AND user_id IS NOT NULL
           ORDER BY user_id",
-    )
+    ))
     .bind(etab)
     .bind(eleve)
     .fetch_all(&mut *conn)
@@ -1096,11 +1101,14 @@ async fn acces_famille(
         return Err(interdit());
     }
     if r == Some(Role::Parent) {
-        let lien: bool = sqlx::query_scalar(
-            // Contre-revue D3 (E1) : une interdiction de communication posée après l'engagement ferme aussi l'accès.
-            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_communicant
+        // Contre-revue D3 (E1) : une interdiction posée après l'engagement ferme aussi l'accès. Le représentant légal,
+        // partie à la procédure, garde les droits de la défense (`ent_eleve_lien_defense`) ; un parent seulement informé, non.
+        let partie = QualiteDestinataire::RepresentantLegal.code();
+        let vue = if lignes.iter().any(|(_, q)| q == partie) { "ent_eleve_lien_defense" } else { "ent_eleve_lien_famille" };
+        let lien: bool = sqlx::query_scalar(&format!(
+            "SELECT EXISTS (SELECT 1 FROM {vue}
                              WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3)",
-        )
+        ))
         .bind(etab)
         .bind(p.eleve_id)
         .bind(acteur)
@@ -1665,7 +1673,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = lire_procedure(&mut tx, etab, procedure_id, true).await?;
         let lien: Option<bool> = sqlx::query_scalar(
-            "SELECT bool_or(autorite_parentale) FROM ent_eleve_lien_communicant
+            "SELECT bool_or(autorite_parentale) FROM ent_eleve_lien_famille
               WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3",
         )
         .bind(etab)
@@ -2892,6 +2900,26 @@ impl PgEnt {
     }
 
     // ── Famille et élève (DIS-174, DIS-277) ─────────────────────────────────────────────────────────────────
+
+    /// Élèves dont une procédure m'est adressée comme représentant légal (non retiré) : mêmes filtres que la liste des
+    /// procédures ci-dessous (une pièce émise, sanction non effacée).
+    pub(crate) async fn eleves_en_procedure(&self, etab: Uuid, user: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query_scalar(
+            "SELECT DISTINCT p.eleve_id FROM ent_dis_procedure p
+               JOIN ent_dis_procedure_destinataire d ON d.etablissement_id = p.etablissement_id AND d.procedure_id = p.id
+               JOIN ent_dis_piece_emise x ON x.etablissement_id = d.etablissement_id AND x.destinataire_id = d.id
+              WHERE p.etablissement_id = $1 AND d.user_id = $2 AND d.qualite = $3 AND d.retire_le IS NULL
+                AND NOT EXISTS (SELECT 1 FROM ent_dis_sanction s WHERE s.etablissement_id = p.etablissement_id
+                                 AND s.procedure_id = p.id AND s.etat = 'effacee')",
+        )
+        .bind(etab)
+        .bind(user)
+        .bind(QualiteDestinataire::RepresentantLegal.code())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)
+    }
 
     /// Procédures de l'élève vues par sa famille ou par lui-même : seulement celles dont il est destinataire et qui
     /// lui ont adressé une pièce ; une procédure dont la sanction est effacée disparaît (R-DS25).

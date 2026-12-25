@@ -41,6 +41,10 @@ import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MODULE_NOTIFICATIONS
 import fr.scolia.mobile.core.Notifications
 import fr.scolia.mobile.core.PreferencesNotif
+import fr.scolia.mobile.core.LigneNotif
+import fr.scolia.mobile.core.ReglagesFinsNotif
+import fr.scolia.mobile.core.definirReglagesFinsNotif
+import fr.scolia.mobile.core.mesReglagesFinsNotif
 import fr.scolia.mobile.core.definirPreferencesNotif
 import fr.scolia.mobile.core.mesEnvoisNotif
 import fr.scolia.mobile.core.mesPreferencesNotif
@@ -60,9 +64,10 @@ fun EcranNotifications(modele: AppModele) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Mes notifications")
         Chargeur(version, modele::sessionPerdue, {
-            Lecture(client.mesPreferencesNotif() to client.mesEnvoisNotif(), false, System.currentTimeMillis())
-        }) { (prefs, envois), _ ->
+            Lecture(Triple(client.mesPreferencesNotif(), client.mesReglagesFinsNotif(), client.mesEnvoisNotif()), false, System.currentTimeMillis())
+        }) { (prefs, fins, envois), _ ->
             Reglages(modele, prefs)
+            Sujets(modele, fins)
             Text("Mes derniers envois", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
             if (envois.isEmpty()) Text("Aucun envoi récent.", Modifier.testTag("envois-vide"))
             envois.take(30).forEach { e ->
@@ -168,4 +173,87 @@ private fun Reglages(modele: AppModele, p: PreferencesNotif) {
         enabled = !envoi && nouveau != base,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("notif-enregistrer"),
     ) { Text("Enregistrer") }
+}
+
+/** Réglages par sujet et heures calmes de fin de semaine. Les alertes de santé et de sécurité partent toujours. */
+@Composable
+private fun Sujets(modele: AppModele, depart: ReglagesFinsNotif) {
+    val client = modele.client!!
+    var lignes by remember(depart) { mutableStateOf(depart.lignes) }
+    var debut by remember(depart) { mutableStateOf(depart.calmeWeDebut?.let(Notifications::heure).orEmpty()) }
+    var fin by remember(depart) { mutableStateOf(depart.calmeWeFin?.let(Notifications::heure).orEmpty()) }
+    var base by remember(depart) { mutableStateOf(depart) }
+    var envoi by remember { mutableStateOf(false) }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    val portee = rememberCoroutineScope()
+    val erreurCalme = Notifications.erreurCalme(debut, fin)
+    val nouveau = ReglagesFinsNotif(
+        calmeWeDebut = if (erreurCalme == null && debut.isNotBlank()) Notifications.minutes(debut) else null,
+        calmeWeFin = if (erreurCalme == null && fin.isNotBlank()) Notifications.minutes(fin) else null,
+        lignes = lignes,
+    )
+
+    fun changer(code: String, f: (LigneNotif) -> LigneNotif) {
+        lignes = lignes.map { if (it.ligne == code) f(it) else it }
+    }
+
+    @Composable
+    fun Choix(titre: String, valeur: Boolean, tag: String, change: (Boolean) -> Unit) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = valeur, role = Role.Switch, enabled = !envoi, onValueChange = change).testTag(tag),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(titre, Modifier.weight(1f))
+            Switch(checked = valeur, onCheckedChange = null)
+        }
+    }
+
+    Text("Selon le sujet", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+    Text("Les alertes de santé et de sécurité partent toujours tout de suite.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    lignes.forEach { l ->
+        Choix(Notifications.libelleSujet(l.ligne) + " : réglage particulier", l.personnalise, "sujet-${l.ligne}") { v -> changer(l.ligne) { it.copy(personnalise = v) } }
+        if (l.personnalise) {
+            Column(Modifier.padding(start = 16.dp)) {
+                Choix("E-mail", l.email, "sujet-${l.ligne}-email") { v -> changer(l.ligne) { it.copy(email = v) } }
+                Choix("Téléphone", l.push, "sujet-${l.ligne}-push") { v -> changer(l.ligne) { it.copy(push = v) } }
+                Choix("SMS", l.sms, "sujet-${l.ligne}-sms") { v -> changer(l.ligne) { it.copy(sms = v) } }
+                Choix("Résumé chaque matin", l.quotidien, "sujet-${l.ligne}-resume") { v -> changer(l.ligne) { it.copy(quotidien = v) } }
+            }
+        }
+    }
+    Text("Heures calmes le samedi et le dimanche (vide : comme en semaine)", style = MaterialTheme.typography.bodyLarge)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(debut, { debut = it }, label = { Text("De") }, singleLine = true, enabled = !envoi, modifier = Modifier.weight(1f).testTag("calme-we-debut"))
+        OutlinedTextField(fin, { fin = it }, label = { Text("À") }, singleLine = true, enabled = !envoi, modifier = Modifier.weight(1f).testTag("calme-we-fin"))
+    }
+    if (erreurCalme != null) Text(erreurCalme, color = MaterialTheme.colorScheme.error)
+    if (Notifications.sujetSansCanal(nouveau)) Text("Gardez au moins un canal sur chaque sujet.", color = MaterialTheme.colorScheme.error)
+    MessageErreur(erreur)
+    Button(
+        onClick = {
+            envoi = true
+            portee.launch {
+                erreur = null
+                try {
+                    base = modele.cles.executer("notif-sujets:$nouveau") { k -> client.definirReglagesFinsNotif(nouveau, k) }
+                    lignes = base.lignes
+                } catch (e: ErreurApi.NonAuthentifie) {
+                    modele.sessionPerdue()
+                } catch (e: ErreurApi.AppliTropAncienne) {
+                    MiseAJour.exiger(e.message)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: ErreurApi.HorsLigne) {
+                    erreur = Notifications.MESSAGE_COUPURE
+                } catch (e: Exception) {
+                    erreur = e.message
+                } finally {
+                    envoi = false
+                }
+            }
+        },
+        enabled = !envoi && erreurCalme == null && !Notifications.sujetSansCanal(nouveau) && nouveau != base,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("sujets-enregistrer"),
+    ) { Text("Enregistrer les sujets") }
 }

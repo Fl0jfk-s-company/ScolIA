@@ -40,6 +40,7 @@ pub fn routes() -> Router<AppState> {
         .route("/postbac/cpge/colloscopes", get(colloscopes).post(colloscope_proposer))
         .route("/postbac/cpge/colloscopes/rotation", post(colloscope_rotation))
         .route("/postbac/cpge/colloscopes/{id}/publier", post(colloscope_publier))
+        .route("/postbac/cpge/mon-colloscope", get(mon_colloscope))
         .route("/postbac/cpge/colles", get(colles_du_jour))
         .route("/postbac/cpge/colles/{id}/notes", get(colle_notes).post(colle_noter))
         .route("/postbac/cpge/colles/{id}/membres", get(colle_membres))
@@ -550,11 +551,70 @@ async fn colloscopes(State(st): State<AppState>, s: EntSession, Query(q): Query<
     Ok(Json(v.into_iter().map(|c| ColloscopeDto { id: c.id, unite_id: c.unite_id, annee_id: c.annee_id, version: c.version, etat: c.etat, origine: c.origine }).collect()))
 }
 
+#[derive(Deserialize)]
+struct MonColloscopeQuery {
+    depuis: Option<NaiveDate>,
+}
+
+#[derive(Serialize)]
+struct MaColleDto {
+    id: Uuid,
+    trinome_numero: i16,
+    matiere_libelle: Option<String>,
+    colleur_libelle: Option<String>,
+    creneau_debut: DateTime<Utc>,
+    duree_minutes: i32,
+    salle_libelle: Option<String>,
+    etat: String,
+    motif_report: Option<String>,
+    absent: Option<bool>,
+    note: Option<f64>,
+    appreciation: Option<String>,
+}
+
+#[derive(Serialize)]
+struct MonColloscopeDto {
+    colles: Vec<MaColleDto>,
+    camarades: Vec<String>,
+    credits: Option<i16>,
+}
+
+/// Le colloscope publié de l'étudiant connecté (son compte est rattaché à l'élève) : ses colles à partir de `depuis` (14 jours
+/// avant aujourd'hui par défaut), sa propre note, ses camarades de trinôme et ses crédits. Jamais les notes des autres.
+async fn mon_colloscope(State(st): State<AppState>, s: EntSession, Query(q): Query<MonColloscopeQuery>) -> Res<Json<MonColloscopeDto>> {
+    let aujourdhui = domain_eleve::horloge::jour_paris();
+    let depuis = q.depuis.unwrap_or(aujourdhui - chrono::Duration::days(14));
+    let m = st.ent.cpge_mon_colloscope(s.etablissement_id, s.user_id, depuis, aujourdhui).await.map_err(map_db)?;
+    Ok(Json(MonColloscopeDto {
+        colles: m
+            .colles
+            .into_iter()
+            .map(|c| MaColleDto {
+                id: c.id,
+                trinome_numero: c.trinome_numero,
+                matiere_libelle: c.matiere_libelle,
+                colleur_libelle: c.colleur_libelle,
+                creneau_debut: c.creneau_debut,
+                duree_minutes: c.duree_minutes,
+                salle_libelle: c.salle_libelle,
+                etat: c.etat,
+                motif_report: c.motif_report,
+                absent: c.absent,
+                note: c.note,
+                appreciation: c.appreciation,
+            })
+            .collect(),
+        camarades: m.camarades,
+        credits: m.credits,
+    }))
+}
+
 #[derive(Serialize)]
 struct ColleDto {
     id: Uuid,
     trinome_id: Uuid,
     matiere_id: Uuid,
+    matiere_libelle: Option<String>,
     colleur_agent_id: Uuid,
     creneau_debut: DateTime<Utc>,
     duree_minutes: i32,
@@ -566,7 +626,7 @@ async fn colles_du_jour(State(st): State<AppState>, s: EntSession, Query(q): Que
     let v = st.ent.cpge_colles_du_jour(s.etablissement_id, s.user_id, &s.role, jour_defaut(q.jour)).await.map_err(map_db)?;
     Ok(Json(
         v.into_iter()
-            .map(|c| ColleDto { id: c.id, trinome_id: c.trinome_id, matiere_id: c.matiere_id, colleur_agent_id: c.colleur_agent_id, creneau_debut: c.creneau_debut, duree_minutes: c.duree_minutes, salle_id: c.salle_id, etat: c.etat })
+            .map(|c| ColleDto { id: c.id, trinome_id: c.trinome_id, matiere_id: c.matiere_id, matiere_libelle: c.matiere_libelle, colleur_agent_id: c.colleur_agent_id, creneau_debut: c.creneau_debut, duree_minutes: c.duree_minutes, salle_id: c.salle_id, etat: c.etat })
             .collect(),
     ))
 }

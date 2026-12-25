@@ -7,6 +7,7 @@
 //! (`use_droits_moteur`), le serveur revérifie chaque action.
 
 mod bulletins;
+mod bulletins_reglages;
 mod classe;
 mod conseil;
 mod demandes;
@@ -16,6 +17,7 @@ pub mod grille_v3;
 pub mod modele;
 
 pub use bulletins::PageBulletins;
+pub use bulletins_reglages::PageReglagesBulletin;
 pub use classe::PageVueClasse;
 pub use conseil::PageConseil;
 pub use demandes::PageDemandesBulletins;
@@ -29,7 +31,8 @@ use chrono::NaiveTime;
 use ent_types::evaluations::{CreerConseilBody, PeriodeNotesDto, ServiceEvaluationDto};
 use ent_types::referentiel::EnseignementDto;
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, TonEtat, Variante,
+    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Selection, Squelette, TonEtat,
+    Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -188,6 +191,13 @@ fn AccueilPersonnel() -> impl IntoView {
     });
     let choix = RwSignal::new(String::new());
     view! {
+        <p class="dis-actions">
+            <LienBouton href="/web/evaluations/dispenses" variante=Variante::Secondaire>"Dispenses et absences aux évaluations"</LienBouton>
+            " "
+            <LienBouton href="/web/evaluations/alertes" variante=Variante::Secondaire>"Alertes précoces"</LienBouton>
+            " "
+            <LienBouton href="/web/evaluations/seances" variante=Variante::Secondaire>"Séances de rattrapage"</LienBouton>
+        </p>
         {move || match periodes.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement des périodes…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| periodes.refetch())/> }.into_any(),

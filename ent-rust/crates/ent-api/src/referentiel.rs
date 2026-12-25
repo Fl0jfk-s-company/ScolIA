@@ -282,12 +282,22 @@ async fn get_classe(
         .eleves_de_la_classe(session.etablissement_id, id, jour)
         .await
         .map_err(map_db)?;
-    // RP1-03 : un professeur de groupe ne voit que ses élèves, pas toute la classe.
-    let suivis = state
+    // RP1-03 : un professeur de groupe ne voit que ses élèves, pas toute la classe. Premier degré : qui tient la
+    // classe voit le nom de tous ses élèves (les champs sensibles restent masqués par le profil).
+    let tient = state
         .ent
-        .eleves_suivis_restreints(session.etablissement_id, session.user_id, &session.role)
+        .ecole_prof_tient_la_classe(session.etablissement_id, &session.role, session.user_id, id, jour)
         .await
         .map_err(map_db)?;
+    let suivis = if tient {
+        None
+    } else {
+        state
+            .ent
+            .eleves_suivis_restreints(session.etablissement_id, session.user_id, &session.role)
+            .await
+            .map_err(map_db)?
+    };
     let eleves: Vec<_> = eleves
         .into_iter()
         .filter(|e| suivis.as_ref().is_none_or(|s| s.contains(&e.id)))
@@ -310,7 +320,7 @@ async fn get_classe(
         jour,
         eleves: eleves
             .into_iter()
-            .filter(|e| profil.voit_designation(e.id))
+            .filter(|e| tient || profil.voit_designation(e.id))
             .map(|mut e| {
                 e.minimise_groupes(&profil.pour(e.id));
                 EleveClasseDto {
