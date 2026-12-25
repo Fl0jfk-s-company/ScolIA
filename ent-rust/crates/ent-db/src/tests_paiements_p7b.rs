@@ -1,4 +1,4 @@
-//! Socle 25, lot P7b : IBAN de remboursement saisi et signé par passkey, lot de virements sortants (migration 5517).
+//! Socle 25, lot P7b : IBAN de remboursement saisi et signé par passkey, lot de virements sortants (migration 5518).
 //! Sans `ENT_DATABASE_URL` : ignorés en local et **en échec en CI**.
 
 use super::*;
@@ -227,6 +227,23 @@ async fn iban_saisi_declare_et_signe_par_le_payeur_seul_jamais_celui_d_un_autre_
     assert_eq!(v.statut, "valide");
     assert!(!v.en_lot);
     let _ = aujourd_hui();
+
+    // Tant que la signataire est payeuse du foyer, le virement part ; si elle ne l'est plus, l'IBAN qu'elle a signé est refusé
+    // (demander un nouvel IBAN ou mandat au payeur actuel).
+    ent.exiger_payeur_iban_actuel(etab, r.id)
+        .await
+        .expect("payeuse actuelle");
+    sqlx::query("DELETE FROM ent_fin_payeur_compte WHERE etablissement_id = $1 AND user_id = $2 AND foyer_id = $3")
+        .bind(etab)
+        .bind(lea)
+        .bind(f.foyer)
+        .execute(ent.pool_verif())
+        .await
+        .expect("retrait du lien payeur");
+    assert!(matches!(
+        ent.exiger_payeur_iban_actuel(etab, r.id).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
 }
 
 #[tokio::test]

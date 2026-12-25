@@ -996,6 +996,29 @@ async fn as5_relance_graduee_etape_par_etape() {
         .await
         .unwrap();
     assert_eq!(b, BilanRelance::default());
+    // Famille mise en pause : rien ne part ; la pause levée, la relance reprend.
+    let cpe = cast.cpe.user_id;
+    let aujourdhui = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let pause = ent
+        .poser_pause_relance_for_actor(etab, cpe, "cpe", lea, aujourdhui + Duration::days(30), "Deuil")
+        .await
+        .unwrap();
+    let liste = ent.pauses_relance_for_actor(etab, cpe, "cpe", Some(lea)).await.unwrap();
+    assert_eq!((liste.len(), liste[0].terminee), (1, false));
+    sqlx::query("UPDATE ent_asd_relance_pause SET du = $2, jusqu_au = $3 WHERE id = $1")
+        .bind(pause)
+        .bind(j[0] - Duration::days(1))
+        .bind(j[0] + Duration::days(1))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(
+        ent.relancer_jour(etab, j[0], Utc::now()).await.unwrap(),
+        BilanRelance::default(),
+        "élève en pause"
+    );
+    ent.lever_pause_relance_for_actor(etab, cpe, "cpe", pause).await.unwrap();
+    assert!(ent.lever_pause_relance_for_actor(etab, cpe, "cpe", pause).await.is_err());
     // J+1 : rappel (ENT, push).
     let b = ent.relancer_jour(etab, j[0], Utc::now()).await.unwrap();
     assert_eq!((b.rappels, b.sautees), (1, 0));

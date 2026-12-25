@@ -136,6 +136,9 @@ pub struct RemboursementDto {
     /// Placé dans un lot de virements (P7b) : il se remet et s'annule par le lot.
     #[serde(default)]
     pub en_lot: bool,
+    /// Titulaire du compte du mandat : celui qui valide voit à qui part le virement.
+    #[serde(default)]
+    pub titulaire_mandat: Option<String>,
     pub seconde_validation_requise: bool,
     pub demande_le: DateTime<Utc>,
     pub valide_1_le: Option<DateTime<Utc>>,

@@ -147,12 +147,14 @@ pub(crate) async fn convocations_epreuve(
     epreuve: Uuid,
     candidat: Option<Uuid>,
 ) -> Result<usize, EntDbError> {
+    // Rien ne part tant que l'organisateur n'a pas envoyé les convocations de l'épreuve.
     let lignes: Vec<(Uuid, Uuid, Uuid, i16, chrono::DateTime<Utc>, i32)> = sqlx::query_as(
         "SELECT c.id, c.eleve_id, p.salle_epreuve_id, p.numero_table, ep.debut, ep.version
            FROM ent_exa_candidat c
            JOIN ent_exa_epreuve ep ON ep.etablissement_id = c.etablissement_id AND ep.id = c.epreuve_id AND ep.etat = 'prevue'
            JOIN ent_exa_place p ON p.etablissement_id = c.etablissement_id AND p.candidat_id = c.id
           WHERE c.etablissement_id = $1 AND c.epreuve_id = $2 AND c.retire_le IS NULL AND c.statut = 'inscrit'
+            AND ep.convocations_envoyees_le IS NOT NULL
             AND ($3::uuid IS NULL OR c.id = $3)
           ORDER BY c.id",
     )

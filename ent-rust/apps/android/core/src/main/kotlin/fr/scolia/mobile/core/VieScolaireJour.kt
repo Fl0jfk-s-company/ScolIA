@@ -52,6 +52,8 @@ data class FileDuMatin(
     val jour: String,
     @SerialName("heure_locale") val heureLocale: String,
     val entrees: List<EntreeFile> = emptyList(),
+    /** Classes dont la personne est CPE référent ce jour-là ; vide : elle voit tout. */
+    @SerialName("mes_classes") val mesClasses: List<String> = emptyList(),
 )
 
 /** `GET /assiduite/exclus-du-jour` : un élève exclu de cours dont l'arrivée à la vie scolaire n'est pas confirmée. */
@@ -132,6 +134,15 @@ object VieScolaireJour {
     const val MESSAGE_COUPURE = "La connexion a échoué : le geste n'est peut-être pas passé. Actualisez la liste pour le vérifier, puis recommencez si besoin (il ne sera pas fait deux fois)."
 
     /** La file dans l'ordre du serveur (rang, puis niveau) ; une catégorie `null` ou vide garde tout. */
+    private val URGENTES = setOf("urgence", "non_arrivee", "apres_presence")
+
+    /** File bornée aux classes du CPE référent : l'urgent et les lignes sans classe restent toujours visibles. */
+    fun perimetre(f: FileDuMatin, toutEtablissement: Boolean): FileDuMatin =
+        if (toutEtablissement || f.mesClasses.isEmpty()) f
+        else f.copy(entrees = f.entrees.filter {
+            it.categorie in URGENTES || (it.classe ?: it.classeSeance).let { c -> c == null || c in f.mesClasses }
+        })
+
     fun file(f: FileDuMatin, categorie: String? = null): List<EntreeFile> =
         f.entrees.filter { categorie == null || it.categorie == categorie }.sortedWith(compareBy({ it.rang }, { it.niveau }, { it.cle }))
 

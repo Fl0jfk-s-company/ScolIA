@@ -589,6 +589,7 @@ pub fn router() -> Router<AppState> {
         .route("/eleves/{id}/edt", get(list_edt_eleve))
         .route("/eleves/{id}/edt.ics", get(export_edt_eleve_ics))
         .route("/edt/mes-creneaux", get(list_mes_creneaux))
+        .route("/edt/mes-creneaux/appels-faits", get(list_mes_appels_faits))
         .route("/edt/mes-creneaux.ics", get(export_mes_creneaux_ics))
         .route(
             "/edt/calendrier-ab",
@@ -688,6 +689,7 @@ pub fn router() -> Router<AppState> {
         .route("/messages/fils/{id}/lu", post(marquer_fil_lu))
         // M7a : mots du carnet et prise de connaissance signée (§18).
         .route("/messages/mots", post(ecrire_mot))
+        .route("/messages/mots/classe", post(ecrire_mot_classe))
         // M9a : départ d'un personnel, redistribution de ses fils (MSG-182, direction).
         .route("/messagerie/departs/{user_id}/fils", get(proposer_redistribution_depart))
         .route("/messagerie/departs/{user_id}/redistribuer", post(redistribuer_fils_depart))
@@ -803,6 +805,8 @@ pub fn router() -> Router<AppState> {
         .route("/repas/formules", get(list_formules_repas).post(poser_formule_repas))
         .route("/repas/non-repas", post(poser_non_repas))
         .route("/repas/non-repas/{id}/annuler", post(annuler_non_repas))
+        .route("/repas/retablir", post(retablir_repas))
+        .route("/repas/regime", get(ecarts_regime_repas).post(appliquer_regime_repas))
         .route(
             "/facturation/cantine/badge",
             get(apercu_cantine_badge).post(creer_facture_cantine_badge),
@@ -857,6 +861,9 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::materiel::routes());
     let r = r.merge(crate::messagerie_m3::routes());
     let r = r.merge(crate::messagerie_m2_m4::routes());
+    let r = r.merge(crate::messagerie_collegues::routes(
+        up.limite_corps_base64(ent_db::upload::UsageFichier::PieceMessage),
+    ));
     let r = r.merge(crate::internat::routes());
     let r = r.merge(crate::accueil::routes());
     // Socle 4, lot A8 : fiche de rentrée des familles (`fiche_rentree.rs`).
@@ -893,6 +900,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::vie_scolaire::routes());
     let r = r.merge(crate::assiduite::routes());
     let r = r.merge(crate::assiduite_familles::routes());
+    let r = r.merge(crate::sortie_autorisations::routes());
     // Socle 13, lot D1 : brique discipline (incidents à plusieurs personnes, file, retour au déclarant).
     let r = r.merge(crate::discipline::routes());
     // Socle 13, lot D2 : punitions, retenues, exclusions ponctuelles de cours, confiscations, contestations.
@@ -919,6 +927,9 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::demandes::routes());
     // Admissions, préinscriptions, inscriptions, imports (socle 2, S2-3 : `inscriptions.rs`).
     let r = r.merge(crate::inscriptions::routes());
+    let r = r.merge(crate::accueil_public::routes());
+    let r = r.merge(crate::invitations::routes());
+    let r = r.merge(crate::partenariats::routes());
     let r = r.merge(crate::inscriptions_pieces::routes());
     let r = r.merge(crate::inscriptions_decisions::routes());
     // EDT, remplacements, délégations (S2-5, module séparé : `edt_s2.rs`).
@@ -1000,10 +1011,14 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::publications_an3::routes());
     // Socle 18, lots FO0–FO1 : accords, autorisations et consentements (`accords_s18.rs`).
     let r = r.merge(crate::accords_s18::routes());
+    // Socle 30 (assistant IA) : état, réglages, coupe-circuit, fournisseur, lancement d'une tâche (`ia.rs`).
+    let r = r.merge(crate::ia::routes());
     // Socle 18, lots FO2–FO3 : nouveau moteur de formulaires (`/frm`), désaccords, dossier de preuve (`formulaires_s18.rs`).
     let r = r.merge(crate::formulaires_s18::routes());
     // Socle 27, lot G3a : guichet des demandes de droits (`rgpd_droits.rs`).
     let r = r.merge(crate::rgpd_droits::routes());
+    // Socle 27, G12 : effacements accordés et accès après la sortie (`rgpd_effacement.rs`).
+    let r = r.merge(crate::rgpd_effacement::routes());
     // Socle 27, lot G3b : extrait d'accès (`rgpd_extrait.rs`).
     let r = r.merge(crate::rgpd_extrait::routes());
     // Socle 27, lot G4-1 : traces d'accès, page « Consultations du dossier » (`acces_traces.rs`).
@@ -1027,6 +1042,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paie_rh::routes());
     let r = r.merge(crate::comptabilite_pieces::routes());
     let r = r.merge(crate::finances_grilles::routes());
+    let r = r.merge(crate::finances_auto::routes());
     // Santé et accompagnement (S2-11, module séparé : `sante.rs`).
     let r = r.merge(crate::sante::routes());
     let r = r.merge(crate::sante_s1::routes());
@@ -1103,8 +1119,10 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::personnels_revue::routes());
     // Départ guidé d'un agent (socle 6, lot P7 : `personnels_depart.rs`).
     let r = r.merge(crate::personnels_depart::routes());
+    let r = r.merge(crate::remplacements_surveillants::routes());
     // Automatismes (socle 31, lot AU2 : `automatismes.rs`).
     let r = r.merge(crate::automatismes::routes());
+    let r = r.merge(crate::transversaux::routes()).merge(crate::specialites::routes()).merge(crate::repartition::routes());
     // Périscolaire et transports (socle 43, lots P0 et T0 : `periscolaire.rs`).
     let r = r.merge(crate::periscolaire::routes());
     // Planning de service des personnels non enseignants (socle 6, lot P15a : `personnels_planning.rs`).
@@ -1148,7 +1166,12 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::documents_verif::routes());
     // Socle 7, lot D12 (courrier) : registre du courrier.
     let r = r.merge(crate::documents_courrier::routes());
+    // Courriers, convocations et listes (`courriers.rs`).
+    let r = r.merge(crate::courriers::routes());
+    let r = r.merge(crate::courriers_imprimes::routes());
+    let r = r.merge(crate::parcours::routes());
     let r = r.merge(crate::documents_coffre::routes());
+    let r = r.merge(crate::documents_identite::routes());
     // Socle 51, lots PBA9 et PBA10 : suivi de l'apprenti, livret, dérogations de travaux réglementés (routes avec session).
     let r = r.merge(crate::apprentissage_suivi::routes());
     // Socle 51, lot PBA12-M1 : taxe d'apprentissage et conseil de perfectionnement du CFA partenaire (routes avec session).
@@ -2302,6 +2325,7 @@ fn appel_dto(appel: &Appel, lignes: &[AppelLigne]) -> AppelDto {
         statut: appel.statut.as_str().to_string(),
         creneau_id: appel.creneau_id,
         matiere_libelle: appel.matiere_libelle.clone(),
+        cours_a_venir: None,
         lignes: lignes
             .iter()
             .map(|l| AppelLigneDto {
@@ -2326,6 +2350,10 @@ async fn enrich_appel(
         .map_err(map_db)?;
     for l in &mut dto.lignes {
         l.eleve_label = labels.get(&l.eleve_id).cloned();
+    }
+    if !dto.est_clos() {
+        dto.cours_a_venir =
+            state.ent.cours_a_venir_appel(etablissement_id, dto.id).await.map_err(map_db)?;
     }
     Ok(dto)
 }
@@ -2944,6 +2972,7 @@ async fn upsert_oidc_provider(
         .ent
         .upsert_oidc_provider_for_actor(
             session.etablissement_id,
+            session.user_id,
             &session.role,
             ent_db::OidcProviderParams {
                 slug: body.slug,
@@ -3268,6 +3297,11 @@ struct RegisterPushDeviceBody {
     platform: String,
     token: String,
     app_id: Option<String>,
+    /// Notifications navigateur : clés de chiffrement de l'abonnement (`token` porte alors son adresse).
+    #[serde(default)]
+    web_p256dh: Option<String>,
+    #[serde(default)]
+    web_auth: Option<String>,
 }
 
 async fn register_push_device(
@@ -3275,6 +3309,22 @@ async fn register_push_device(
     session: EntSession,
     Json(body): Json<RegisterPushDeviceBody>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), (StatusCode, String)> {
+    // Abonnement navigateur : adresse d'un service connu et clés valides, sinon rien n'est inscrit.
+    let cles_web = if body.platform.eq_ignore_ascii_case("web") && body.web_p256dh.is_some() {
+        let (p256dh, auth) = (
+            body.web_p256dh.clone().unwrap_or_default(),
+            body.web_auth.clone().unwrap_or_default(),
+        );
+        if !ent_db::abonnement_web_admis(&body.token, &p256dh, &auth) {
+            return Err((
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "abonnement navigateur refusé".into(),
+            ));
+        }
+        Some((p256dh, auth))
+    } else {
+        None
+    };
     let device = state
         .ent
         .register_push_device_for_actor(
@@ -3293,6 +3343,19 @@ async fn register_push_device(
             }
             e => map_db(e),
         })?;
+    if let Some((p256dh, auth)) = cles_web {
+        state
+            .ent
+            .enregistrer_cles_web(
+                session.etablissement_id,
+                session.user_id,
+                device.id,
+                &p256dh,
+                &auth,
+            )
+            .await
+            .map_err(map_db)?;
+    }
     Ok((
         StatusCode::CREATED,
         Json(serde_json::json!({
@@ -7562,9 +7625,14 @@ async fn get_recap_sortie(
         )
         .await
         .map_err(map_db)?;
+    let mut dto = RecapSortieDto::from(&recap);
+    (dto.a_reconfirmer, dto.jours) = state
+        .ent
+        .precisions_accord(session.etablissement_id, id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(
-        enrich_recap_sortie(&state, session.etablissement_id, RecapSortieDto::from(&recap))
-            .await?,
+        enrich_recap_sortie(&state, session.etablissement_id, dto).await?,
     ))
 }
 
@@ -8595,6 +8663,24 @@ async fn list_mes_creneaux(
     Ok(Json(
         enrich_edt_creneaux(&state, session.etablissement_id, list.iter().map(VersDto::vers_dto).collect()).await?,
     ))
+}
+
+async fn list_mes_appels_faits(
+    State(state): State<AppState>,
+    session: EntSession,
+    Query(q): Query<VsAbsencesQuery>,
+) -> Result<Json<Vec<Uuid>>, (StatusCode, String)> {
+    session.require_faire_appel()?;
+    let jour = match q.jour {
+        Some(j) => j,
+        None => state.ent.aujourdhui_etablissement(session.etablissement_id).await.map_err(map_db)?,
+    };
+    state
+        .ent
+        .mes_appels_faits(session.etablissement_id, session.user_id, &session.role, jour)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn list_edt_exceptions(
@@ -10433,6 +10519,49 @@ struct EcrireMotBody {
     responsables_seulement: bool,
 }
 
+#[derive(Deserialize)]
+struct EcrireMotClasseBody {
+    eleve_ids: Vec<Uuid>,
+    #[serde(rename = "type")]
+    type_mot: String,
+    categorie: Option<String>,
+    corps: String,
+    #[serde(default)]
+    signature_requise: bool,
+    #[serde(default)]
+    signature_des_deux: bool,
+    #[serde(default)]
+    responsables_seulement: bool,
+}
+
+/// EQ097 : le même mot pour une classe ou un groupe, un mot par élève.
+async fn ecrire_mot_classe(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<EcrireMotClasseBody>,
+) -> Result<(StatusCode, Json<ent_db::MotDeClasse>), (StatusCode, String)> {
+    let bilan = state
+        .ent
+        .ecrire_mot_classe_for_actor(
+            &session.role,
+            ent_db::EcrireMot {
+                etablissement_id: session.etablissement_id,
+                eleve_id: Uuid::nil(),
+                actor_user_id: session.user_id,
+                type_mot: b.type_mot,
+                categorie: b.categorie,
+                corps: b.corps,
+                signature_requise: b.signature_requise,
+                signature_des_deux: b.signature_des_deux,
+                responsables_seulement: b.responsables_seulement,
+            },
+            &b.eleve_ids,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(bilan)))
+}
+
 /// MSG-241 : écrire un mot au carnet (un par foyer de l'élève). Droit « suivi.eleve » sur l'élève relu côté service.
 async fn ecrire_mot(
     State(state): State<AppState>,
@@ -11378,7 +11507,7 @@ pub(crate) fn attachment_response(
     attachment_response_dyn(bytes, filename, content_type)
 }
 
-fn attachment_response_dyn(
+pub(crate) fn attachment_response_dyn(
     bytes: Vec<u8>,
     filename: &str,
     content_type: &str,
@@ -11831,6 +11960,68 @@ async fn poser_non_repas(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Debug, serde::Deserialize)]
+struct RetablirRepasBody {
+    eleve_id: Uuid,
+    activite_id: Uuid,
+    jour: chrono::NaiveDate,
+}
+
+/// EQ035 : le secrétariat rétablit un repas retiré ; ce jour n'est plus jamais retiré tout seul.
+async fn retablir_repas(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<RetablirRepasBody>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .repas_retablir_for_actor(
+            session.etablissement_id, &session.role, session.user_id, b.eleve_id, b.activite_id, b.jour, Utc::now(),
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct DateRegimeQuery {
+    date: Option<chrono::NaiveDate>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct AppliquerRegimeBody {
+    eleve_ids: Vec<Uuid>,
+    date: chrono::NaiveDate,
+}
+
+/// EQ007 : élèves dont les jours de repas ne vont pas avec leur régime.
+async fn ecarts_regime_repas(
+    State(state): State<AppState>,
+    session: EntSession,
+    Query(q): Query<DateRegimeQuery>,
+) -> Result<Json<Vec<ent_db::EcartRegimeRepas>>, (StatusCode, String)> {
+    let date = q.date.unwrap_or_else(|| Utc::now().date_naive());
+    let v = state
+        .ent
+        .repas_ecarts_regime_for_actor(session.etablissement_id, &session.role, date)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+async fn appliquer_regime_repas(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<AppliquerRegimeBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let n = state
+        .ent
+        .repas_appliquer_regime_for_actor(session.etablissement_id, &session.role, session.user_id, b.eleve_ids, b.date)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "eleves": n })))
+}
+
 async fn annuler_non_repas(
     State(state): State<AppState>,
     session: EntSession,
@@ -12169,12 +12360,18 @@ async fn pdf_facture(
         )
         .await
         .map_err(map_db)?;
-    let etab = state
+    let habillage = state
         .ent
-        .nom_etablissement_document(session.etablissement_id)
+        .habillage_finances(session.etablissement_id)
         .await
         .map_err(map_db)?;
-    let bytes = render_facture_pdf(&etab, &facture, &lignes, encaisse);
+    // La pièce vient d'être autorisée ci-dessus : les mentions ne sont lues qu'ensuite.
+    let mentions = state
+        .ent
+        .mentions_facture(session.etablissement_id, facture.id)
+        .await
+        .map_err(map_db)?;
+    let bytes = render_facture_pdf(&habillage, &facture, &lignes, encaisse, &mentions);
     pdf_response(bytes, &format!("facture-{}.pdf", facture.numero))
 }
 
@@ -12306,12 +12503,12 @@ async fn pdf_quittance(
         )
         .await
         .map_err(map_db)?;
-    let etab = state
+    let habillage = state
         .ent
-        .nom_etablissement_document(session.etablissement_id)
+        .habillage_finances(session.etablissement_id)
         .await
         .map_err(map_db)?;
-    let bytes = render_quittance_pdf(&etab, &q, &facture.numero);
+    let bytes = render_quittance_pdf(&habillage, &q, &facture.numero);
     pdf_response(bytes, &format!("quittance-{}.pdf", q.numero))
 }
 

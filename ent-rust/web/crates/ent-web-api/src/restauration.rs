@@ -171,6 +171,20 @@ struct ScanBody<'a> {
     cause_a_posteriori: Option<&'a str>,
 }
 
+/// Un élève dont les jours de repas ne vont pas avec son régime.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct EcartRegimeDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    #[serde(default)]
+    pub classe: Option<String>,
+    pub regime: String,
+    pub situation: String,
+    #[serde(default)]
+    pub services: Vec<String>,
+}
+
 impl ApiClient {
     /// `GET /repas/activites`.
     pub async fn activites_repas(&self) -> Result<Vec<ActiviteRepasDto>, ApiError> {
@@ -316,6 +330,40 @@ impl ApiClient {
             Some(serde_json::json!({
                 "eleve_id": eleve, "activite_id": activite, "jour": jour, "cause": cause
             })),
+        )
+        .await
+    }
+
+    /// `POST /repas/retablir` : un repas retiré est rendu et ne sera plus retiré tout seul (EQ035).
+    pub async fn retablir_repas(
+        &self,
+        eleve: Uuid,
+        activite: Uuid,
+        jour: NaiveDate,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            "/repas/retablir",
+            Some(serde_json::json!({ "eleve_id": eleve, "activite_id": activite, "jour": jour })),
+        )
+        .await
+    }
+
+    /// `GET /repas/regime` : élèves dont les jours de repas ne vont pas avec le régime (EQ007).
+    pub async fn ecarts_regime_repas(&self) -> Result<Vec<EcartRegimeDto>, ApiError> {
+        self.appel(Methode::Get, "/repas/regime", None).await
+    }
+
+    /// `POST /repas/regime` : applique le régime aux élèves confirmés, à la date donnée.
+    pub async fn appliquer_regime_repas(
+        &self,
+        eleves: &[Uuid],
+        date: NaiveDate,
+    ) -> Result<serde_json::Value, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/repas/regime",
+            Some(serde_json::json!({ "eleve_ids": eleves, "date": date })),
         )
         .await
     }

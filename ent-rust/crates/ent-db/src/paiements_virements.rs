@@ -1,5 +1,5 @@
 //! Paiements, lot P7b : **IBAN de remboursement saisi** par le payeur (signé par passkey) et **lot de virements sortants**
-//! pain.001 à double validation (`25_PAIEMENTS.md` §11 ; CF-69 ; migration 5517). Complète P7 (`paiements_recouvrement.rs`).
+//! pain.001 à double validation (`25_PAIEMENTS.md` §11 ; CF-69 ; migration 5518). Complète P7 (`paiements_recouvrement.rs`).
 //!
 //! Garanties : seul **le payeur du foyer** déclare et signe un IBAN ; l'IBAN est contrôlé (modulo 97), **chiffré**, rendu
 //! **masqué** ; l'IBAN d'un **autre foyer** est refusé (empreinte HMAC comparée aux mandats et aux IBAN déjà déclarés) ; un
@@ -375,6 +375,7 @@ impl PgEnt {
             role,
             credit,
             foyer,
+            true,
             &corps,
             Some(b.iban_saisi_id),
         )
@@ -493,6 +494,33 @@ async fn evt_lot(
 }
 
 /// Destination d'un virement : (iban, bic, titulaire) en clair, pour le seul fichier.
+impl PgEnt {
+    /// Un IBAN saisi ne part que s'il a été signé par un payeur **actuel** du foyer : l'IBAN d'une personne qui n'est plus payeuse
+    /// est refusé (demander un nouvel IBAN ou mandat au payeur actuel). Sans effet pour un chèque ou un mandat.
+    pub(crate) async fn exiger_payeur_iban_actuel(&self, etab: Uuid, remboursement: Uuid) -> Result<(), EntDbError> {
+        let mut tx = self.fin_tx(etab).await?;
+        let r: Option<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT s.payeur_user_id, s.foyer_id FROM ent_pay_remboursement r
+               JOIN ent_pay_iban_saisi s ON s.etablissement_id = r.etablissement_id AND s.id = r.iban_saisi_id
+              WHERE r.etablissement_id = $1 AND r.id = $2",
+        )
+        .bind(etab)
+        .bind(remboursement)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        drop(tx);
+        if let Some((payeur, foyer)) = r {
+            if !self.foyer_ids_payeur(etab, payeur).await?.contains(&foyer) {
+                return Err(conflit(
+                    "l'IBAN a été signé par une personne qui n'est plus payeuse de ce foyer : demander un nouvel IBAN ou mandat au payeur actuel",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Empreinte HMAC du compte de destination actuel (mandat ou IBAN saisi) : figée au lot, recomparée avant validation et fichier.
 async fn empreinte_destination(
     conn: &mut PgConnection,
@@ -673,6 +701,7 @@ impl PgEnt {
                 ));
             }
             exiger_mandat_utilisable(&mut tx, etab, *id).await?;
+            self.exiger_payeur_iban_actuel(etab, *id).await?;
             total += montant;
         }
         let annee = aujourdhui.year();
@@ -829,6 +858,7 @@ impl PgEnt {
         let champs = ChampsSensibles::depuis_env();
         for (rid, _) in &ids {
             exiger_mandat_utilisable(&mut tx, etab, *rid).await?;
+            self.exiger_payeur_iban_actuel(etab, *rid).await?;
             exiger_destination_figee(&mut tx, etab, *rid, &champs).await?;
         }
         if !seconde {
@@ -951,6 +981,7 @@ impl PgEnt {
         let mut virements = Vec::with_capacity(rows.len());
         for (rid, montant, e2e, _) in rows {
             exiger_mandat_utilisable(&mut tx, etab, rid).await?;
+            self.exiger_payeur_iban_actuel(etab, rid).await?;
             exiger_destination_figee(&mut tx, etab, rid, &champs).await?;
             let (iban, bic, nom_benef) = destination(&mut tx, etab, rid, &champs).await?;
             virements.push(LigneVirement {

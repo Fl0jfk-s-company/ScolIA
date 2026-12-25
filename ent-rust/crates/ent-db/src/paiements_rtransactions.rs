@@ -23,6 +23,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
+use crate::facturation_comptes_eleve::mandat_a_prelever;
 use crate::finances::{
     aujourd_hui, conflit, db, echeances_couvertes, euros, facture_row, introuvable, invalide, notifier_payeurs, params_tx,
     poser_mode, prochain_numero, publier_finance, verrou_foyer, SELECT_FACTURE, FactureRow,
@@ -561,6 +562,38 @@ impl PgEnt {
                     .execute(&mut *tx)
                     .await
                     .map_err(db)?;
+            }
+        }
+        // Le trop-perçu né de ce prélèvement a pu servir sur une autre pièce (ou être remboursé) : il redevient dû, comme pour un
+        // chèque impayé. Une révocation n'a rien encaissé, donc rien à reprendre.
+        if type_rtr != "revocation" {
+            let mut pieces = std::collections::BTreeSet::from([p.facture_id]);
+            crate::paiements_recouvrement::reprendre_credits_prelevement_tx(
+                &mut *tx,
+                etab,
+                actor,
+                role,
+                b.prelevement_id,
+                p.foyer_id,
+                &mut pieces,
+            )
+            .await?;
+            for piece in pieces {
+                let f = facture_row(&mut *tx, etab, piece).await?;
+                if f.statut == "soldee" && f.reste() > 0 {
+                    sqlx::query("UPDATE ent_fac_facture SET statut = 'emise', soldee_at = NULL WHERE etablissement_id = $1 AND id = $2")
+                        .bind(etab)
+                        .bind(piece)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(db)?;
+                    sqlx::query("UPDATE ent_fin_lettrage SET code = NULL WHERE etablissement_id = $1 AND facture_id = $2 AND code IS NOT NULL")
+                        .bind(etab)
+                        .bind(piece)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(db)?;
+                }
             }
         }
         // Mandat suspendu pendant l'enquête d'un remboursement.
@@ -1103,17 +1136,12 @@ impl PgEnt {
         if crate::finances::mode_paiement(&mut tx, etab, r.foyer_id).await? == "manuel" {
             return Err(conflit("la famille est repassée au paiement manuel"));
         }
-        let mandat: Option<(Uuid, String)> = sqlx::query_as(
-            "SELECT id, rum FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id = $2 AND ent_fin_mandat_utilisable(etablissement_id, id)
-              ORDER BY created_at DESC LIMIT 1",
-        )
-        .bind(etab)
-        .bind(r.foyer_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
-        let Some((mandat_id, rum)) = mandat else {
-            return Err(conflit("aucun mandat utilisable : le mandat est suspendu, révoqué ou le payeur a changé"));
+        let (mandat_id, rum) = match mandat_a_prelever(&mut tx, etab, r.foyer_id).await? {
+            Ok(m) => m,
+            Err(m) if m.starts_with("plusieurs") => return Err(conflit(m)),
+            Err(_) => {
+                return Err(conflit("aucun mandat utilisable : le mandat est suspendu, révoqué ou le payeur a changé"))
+            }
         };
         let prm = params_tx(&mut tx, etab).await?;
         let delai = prm.jours_prenotification.max(DELAI_MIN_JOURS);

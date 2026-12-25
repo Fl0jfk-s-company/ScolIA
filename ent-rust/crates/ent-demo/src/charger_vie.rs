@@ -953,6 +953,108 @@ pub async fn charger_cloture_t1(v: &mut Vie<'_>) -> Result<(usize, usize), Erreu
     Ok((tenus, publies))
 }
 
+impl Vie<'_> {
+    /// Comptes connectés d'un profil du jeu (`prof`, `famille`…), `n` au plus.
+    pub async fn comptes_du_profil(&mut self, profil: &str, n: usize) -> Result<Vec<Compte>, ErreurDemo> {
+        let t = self.jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+        let (pro, mel, mdp) = (t.colonne("profil"), t.colonne("courriel"), t.colonne("mot_de_passe_demo"));
+        let choisis: Vec<(String, String)> =
+            (0..pro.len()).filter(|i| pro[*i] == profil).take(n).map(|i| (mel[i].to_string(), mdp[i].to_string())).collect();
+        let mut v = Vec::new();
+        for (m, p) in choisis {
+            let s = self.ent.login(&m, &p, self.etab).await.map_err(etape("connexion"))?;
+            v.push(Compte { user: s.user_id, role: s.role });
+        }
+        Ok(v)
+    }
+}
+
+/// Demandes de démonstration : ouvre les démarches par défaut, puis dépose des demandes du personnel et des
+/// familles, une fiche santé et sécurité, et une réponse. Rejouable : un demandeur déjà servi n'est pas resservi.
+pub async fn charger_demandes(v: &mut Vie<'_>) -> Result<usize, ErreurDemo> {
+    use ent_db::demandes::{DepotDemande, Geste, Valeur, ValeurSaisie};
+    v.ent.ouvrir_demandes_defaut(v.etab).await.map_err(etape("ouverture des démarches"))?;
+    let profs = v.comptes_du_profil("prof", 3).await?;
+    let familles = v.comptes_du_profil("famille", 2).await?;
+    let secretariat = v.comptes_du_profil("administratif", 5).await?;
+    let champ = |code: &str, valeur: Valeur| ValeurSaisie { champ: code.into(), rang: 0, valeur };
+    let depot = |nature: &str, objet: &str, texte: &str, valeurs: Vec<ValeurSaisie>| DepotDemande {
+        nature_code: nature.into(),
+        objet: objet.into(),
+        texte: Some(texte.into()),
+        valeurs,
+        urgence: None,
+        eleve_id: None,
+        pour_le_compte_de: None,
+        canal: None,
+        volet: None,
+    };
+    let mut a_deposer = Vec::new();
+    if let Some(p) = profs.first() {
+        a_deposer.push((p.clone(), depot(
+            "maintenance.intervention",
+            "Vidéoprojecteur de la salle 12 en panne",
+            "L'image s'éteint après quelques minutes.",
+            vec![champ("gravite", Valeur::Code("gene".into()))],
+        )));
+    }
+    if let Some(p) = profs.get(1) {
+        a_deposer.push((p.clone(), depot(
+            "securite.signalement_rsst",
+            "Sol glissant devant le gymnase",
+            "Une dalle reste mouillée après la pluie ; un élève a failli tomber.",
+            vec![
+                champ("date_constat", Valeur::Date(v.jour)),
+                champ("lieu", Valeur::Texte("Entrée du gymnase".into())),
+                champ("suggestions", Valeur::Texte("Poser un revêtement antidérapant.".into())),
+                champ("signe", Valeur::Bool(true)),
+            ],
+        )));
+    }
+    if let Some(f) = familles.first() {
+        a_deposer.push((f.clone(), depot(
+            "secretariat.demande_famille",
+            "Changement d'adresse à prendre en compte",
+            "Nous déménageons à la fin du mois.",
+            vec![],
+        )));
+    }
+    let mut n = 0;
+    let mut premiere = None;
+    for (compte, d) in a_deposer {
+        if !v.ent.mes_demandes_for_actor(v.etab, compte.user).await.map_err(etape("mes demandes"))?.is_empty() {
+            continue;
+        }
+        let src = v
+            .ent
+            .sources_demandes_for_actor(v.etab, compte.user, &compte.role, Some(&d))
+            .await
+            .map_err(etape("routage"))?;
+        match v.ent.deposer_demande_for_actor(v.etab, compte.user, &compte.role, &src, d).await {
+            Ok(e) => {
+                n += 1;
+                premiere.get_or_insert(e);
+            }
+            // Un compte sans fiche de personne ou sans droit ne doit pas arrêter le chargement de la démo.
+            Err(e) => eprintln!("  demande de démonstration non déposée : {e}"),
+        }
+    }
+    // Le secrétariat ou la maintenance répond à la première : la démo montre un échange.
+    if let Some(d) = premiere {
+        for s in secretariat {
+            let src = v.ent.sources_demandes_for_actor(v.etab, s.user, &s.role, None).await.map_err(etape("files"))?;
+            if v.ent.agir_sur_demande_for_actor(v.etab, s.user, &s.role, &src, d.id, d.version, Geste::Prendre).await.is_ok() {
+                v.ent
+                    .repondre_demande_for_actor(v.etab, s.user, &s.role, &src, d.id, "Bien reçu, un technicien passe jeudi matin.", false, vec![])
+                    .await
+                    .map_err(etape("réponse"))?;
+                break;
+            }
+        }
+    }
+    Ok(n)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

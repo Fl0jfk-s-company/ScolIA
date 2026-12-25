@@ -78,6 +78,24 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/accords/{id}/consulter"),
     ("POST", "/accords/{id}/code"),
     ("POST", "/accords/{id}/repondre"),
+    // Rendez-vous d'inscription et portes ouvertes (socle 3) : pages publiques sans compte, établissement tiré de
+    // l'adresse ; le jeton du lien secret (empreinte seule en base, expirant) fait foi sur les routes `lien` ; débit limité.
+    ("GET", "/rdv-inscription/directions"),
+    ("GET", "/rdv-inscription/directions/{code}/creneaux"),
+    ("POST", "/rdv-inscription/lien/consulter"),
+    ("POST", "/rdv-inscription/lien/annuler"),
+    ("POST", "/rdv-inscription/lien/deplacer"),
+    ("POST", "/rdv-inscription/lien/reconfirmer"),
+    ("GET", "/portes-ouvertes"),
+    ("POST", "/portes-ouvertes/inscriptions"),
+    ("POST", "/portes-ouvertes/lien/consulter"),
+    ("POST", "/portes-ouvertes/lien/annuler"),
+    ("POST", "/portes-ouvertes/lien/changer"),
+    ("POST", "/portes-ouvertes/lien/avis"),
+    ("GET", "/offres-partenaires"),
+    ("GET", "/offres-partenaires/{slug}"),
+    ("GET", "/invitation-evenement/{slug}"),
+    ("POST", "/invitation-evenement/{slug}/reponses"),
 ];
 const HANDLERS_PUBLICS: &[&str] = &["ui_page"];
 

@@ -392,13 +392,16 @@ async fn absences_tx(
     Ok((absences, non_rendus))
 }
 
+/// Libellé de chaque ligne de moyenne : la matière, ou le cours quand il n'en a pas.
 async fn libelles_matieres_tx(
     tx: &mut TenantTx<'_>,
     etab: Uuid,
     ids: &[Uuid],
 ) -> Result<HashMap<Uuid, String>, EntDbError> {
     let v: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT id, libelle FROM ent_matiere WHERE etablissement_id = $1 AND id = ANY($2)",
+        "SELECT id, libelle FROM ent_matiere WHERE etablissement_id = $1 AND id = ANY($2)
+         UNION ALL
+         SELECT id, libelle FROM ent_cours WHERE etablissement_id = $1 AND id = ANY($2) AND matiere_id IS NULL",
     )
     .bind(etab)
     .bind(ids)
@@ -446,7 +449,7 @@ async fn moyennes_eleve_tx(
         .matieres
         .iter()
         .map(|x| MatiereAlerteDto {
-            matiere_id: (!x.matiere_id.is_nil()).then_some(x.matiere_id),
+            matiere_id: (!x.sans_matiere && !x.matiere_id.is_nil()).then_some(x.matiere_id),
             libelle: libelles
                 .get(&x.matiere_id)
                 .cloned()

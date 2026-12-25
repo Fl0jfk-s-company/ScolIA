@@ -29,7 +29,7 @@ async fn eleve(ent: &PgEnt, etab: Uuid) -> Uuid {
 }
 
 /// Un compte parent lié à l'élève avec autorité parentale.
-async fn parent_de(ent: &PgEnt, etab: Uuid, eleve: Uuid) -> Uuid {
+pub(crate) async fn parent_de(ent: &PgEnt, etab: Uuid, eleve: Uuid) -> Uuid {
     let user = compte(ent, etab, "parent").await;
     let personne = Uuid::new_v4();
     sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, user_id, source) VALUES ($1,$2,'Parent',$3,'saisie')")

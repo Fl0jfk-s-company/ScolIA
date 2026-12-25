@@ -8,6 +8,9 @@ description = "Notifications push — dry-run lab + live optionnel (FCM/APNs plu
 
 [dependencies]
 thiserror = { workspace = true }
+base64 = "0.22"
+openssl = { version = "0.10", features = ["vendored"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
 
 [dev-dependencies]

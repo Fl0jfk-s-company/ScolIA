@@ -18,6 +18,9 @@ pub mod client_ip;
 pub mod flux_limite;
 mod dossier;
 mod automatismes;
+mod transversaux;
+mod specialites;
+mod repartition;
 mod periscolaire;
 mod personnels;
 mod paiements_banque;
@@ -30,6 +33,7 @@ mod paiements_attestation;
 mod paiements_porte_monnaie;
 mod paiements_reglement;
 mod personnels_depart;
+mod remplacements_surveillants;
 mod personnels_planning;
 mod personnels_renouvellement;
 mod personnels_export;
@@ -76,15 +80,24 @@ mod paie_rh22;
 mod paie_rh_temps;
 mod ical;
 mod finances;
+mod finances_auto;
 mod finances_comptes;
 mod finances_grilles;
 mod imports_siecle;
 mod imports_sts;
 mod imports_sts_agents;
+mod accueil_public;
+mod invitations;
+mod partenariats;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
 mod documents_coffre;
+mod documents_identite;
+mod courriers;
+mod courriers_imprimes;
+mod courriers_serie;
+mod parcours;
 mod documents_courrier;
 mod documents_verif;
 mod internat;
@@ -126,6 +139,7 @@ mod comptabilite_recurrences;
 mod paie_rh;
 mod comptabilite_pieces;
 mod materiel;
+mod messagerie_collegues;
 mod messagerie_m2_m4;
 mod messagerie_m3;
 mod voyages;
@@ -148,6 +162,7 @@ mod demandes;
 mod portail;
 mod assiduite;
 mod assiduite_familles;
+mod sortie_autorisations;
 mod discipline;
 mod discipline_d2;
 mod discipline_d3;
@@ -218,9 +233,12 @@ mod publications_an1a;
 mod publications_an2a;
 mod publications_an3;
 mod accords_s18;
+mod ia;
+mod ia_envoi;
 mod formulaires_s18;
 // Socle 27, lot G3a : guichet des demandes de droits (`/rgpd/demandes`).
 mod rgpd_droits;
+mod rgpd_effacement;
 mod acces_traces;
 mod rgpd_extrait;
 // Socle 27, palier G5 : registre des violations de données (`/rgpd/violations`).
@@ -384,7 +402,7 @@ fn max_body_bytes() -> usize {
     std::env::var("ENT_MAX_BODY_BYTES")
         .ok()
         .and_then(|v| v.trim().parse().ok())
-        .unwrap_or(25 * 1024 * 1024)
+        .unwrap_or(30 * 1024 * 1024)
 }
 
 /// Délai maximal de traitement d'une requête (secondes). `0` = désactivé.
@@ -603,6 +621,8 @@ mod tests_personnels_p3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_absences_personnels;
 #[cfg(all(test, feature = "labo"))]
+mod tests_absences_suites_http;
+#[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p5;
@@ -694,6 +714,8 @@ mod tests_rgpd_g3b_http;
 mod tests_acces_g4_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g5_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g12_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure_s5;
 #[cfg(all(test, feature = "labo"))]
@@ -1708,6 +1730,22 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(avant.status(), StatusCode::OK);
+
+        // L'accès après la sortie est réglable (socle 27 G12, 3 mois par défaut) : ici, fermeture le jour même.
+        let reglage = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/conservation/sorties/reglage")
+                    .header("authorization", format!("Bearer {}", cast.direction.token))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"compte_eleve_mois":0,"acces_famille_mois":3,"prevenir_famille":true}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(reglage.status(), StatusCode::OK);
 
         // L'admini sort l'élève.
         let sortie = app
