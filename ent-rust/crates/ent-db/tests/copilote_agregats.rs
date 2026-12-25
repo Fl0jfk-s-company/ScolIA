@@ -521,6 +521,17 @@ async fn copilote_repond_aux_questions_nominatives_dans_les_droits() {
     let rep = demander(&l, &m, prof, Role::Prof, "Qui est absent aujourd'hui ?").await;
     assert!(!noms(&rep).contains(&"Tom Garnier".to_string()), "{}", rep.reponse);
     assert!(demander(&l, &m, cast.compta.user_id, Role::Compta, "Qui est absent aujourd'hui ?").await.refusee);
+    // Finalement présent : l'absence annulée ne le fait plus figurer parmi les absents.
+    sqlx::query("UPDATE ent_absence SET statut = 'annulee_present' WHERE etablissement_id = $1 AND eleve_id = $2 AND debut = $3")
+        .bind(m.etab)
+        .bind(m.tom)
+        .bind(m.jour)
+        .execute(l.pool_verif())
+        .await
+        .unwrap();
+    let rep = demander(&l, &m, cpe, Role::Cpe, "Qui est absent aujourd'hui ?").await;
+    assert_eq!(rep.intention, "absents_du_jour", "{}", rep.reponse);
+    assert!(!noms(&rep).contains(&"Tom Garnier".to_string()), "{}", rep.reponse);
 
     let rep = demander(&l, &m, cast.direction.user_id, Role::Direction, "Qui sont les professeurs de la 4B ?").await;
     assert_eq!(rep.intention, "equipe_classe", "{}", rep.reponse);

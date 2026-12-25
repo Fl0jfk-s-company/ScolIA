@@ -497,6 +497,7 @@ impl PgEnt {
     // ───────────────────────────── Questions nominatives du quotidien ─────────────────────────────
 
     /// Élèves avec une absence enregistrée le jour demandé, avec le droit et la portée de la lecture des absences.
+    /// Une absence annulée parce que l'élève était présent ne compte pas.
     /// La marque « hors IA » ne retire personne d'une lecture déterministe (aucun modèle n'est appelé).
     #[allow(clippy::too_many_arguments)]
     async fn copilote_absents(
@@ -530,7 +531,8 @@ impl PgEnt {
                 AND (e.date_sortie IS NULL OR e.date_sortie > $2)
                 AND ($3::uuid[] IS NULL OR e.id = ANY($3))
                 AND EXISTS (SELECT 1 FROM ent_absence a
-                             WHERE a.etablissement_id = e.etablissement_id AND a.eleve_id = e.id AND a.debut <= $2 AND a.fin >= $2)
+                             WHERE a.etablissement_id = e.etablissement_id AND a.eleve_id = e.id AND a.debut <= $2 AND a.fin >= $2
+                               AND a.statut <> 'annulee_present')
               ORDER BY e.nom, e.prenom, e.id
               LIMIT 5000",
         )
