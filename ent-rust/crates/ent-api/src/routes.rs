@@ -13368,6 +13368,10 @@ pub(crate) fn map_db(err: ent_db::EntDbError) -> (StatusCode, String) {
     if let Some(r) = erreur_infra(&err) {
         return r;
     }
+    // Mot de passe de re-vérification faux (validation d'un lot de paiement…) : refus 403 et non panne 500.
+    if matches!(err, ent_db::EntDbError::MotDePasseActuelInvalide) {
+        return (StatusCode::FORBIDDEN, err.to_string());
+    }
     // Classement par VARIANTE avant toute heuristique de texte : une erreur de
     // validation métier reste un 4xx, seules les vraies pannes sont des 500.
     match &err {
