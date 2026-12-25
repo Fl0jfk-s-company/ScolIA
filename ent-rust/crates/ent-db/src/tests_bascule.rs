@@ -658,7 +658,7 @@ async fn depart_et_relances_respectent_autorite_et_interdictions() {
         .execute(ent.pool_verif())
         .await
         .unwrap();
-    sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = now() WHERE eleve_id = $1 AND user_id = $2")
+    sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = now(), suspension_motif = 'essai' WHERE eleve_id = $1 AND user_id = $2")
         .bind(c.eleve_lea_id)
         .bind(lea.0)
         .execute(ent.pool_verif())
