@@ -94,6 +94,7 @@ object RegistreModules {
         Instances.DECLARATION,
         Invitations.DECLARATION,
         Partenariats.DECLARATION,
+        RevisionsNotes.DECLARATION,
     )
 
     fun priorite(m: Module): Int? = declarations.firstOrNull { it.module == m }?.priorite

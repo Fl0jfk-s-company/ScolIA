@@ -1,0 +1,6 @@
+# « Réviser une note » (socle 21, V7, élève et famille) : demandes de révision d'une note publiée (lire les siennes, demander, retirer).
+# Fixtures dans `contrat/mobile/revisions_notes/`, décodées par `RevisionsNotesTest` (Kotlin) et `RevisionsNotesTests` (Swift).
+# Le lien parent-enfant, le droit « voir les notes » et la note publiée sont jugés par le serveur.
+GET /eva/v7/eleves/{id}/revisions
+POST /eva/v7/revisions
+POST /eva/v7/revisions/{id}/retirer

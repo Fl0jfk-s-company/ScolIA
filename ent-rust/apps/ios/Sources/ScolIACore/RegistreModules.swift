@@ -92,6 +92,7 @@ public enum RegistreModules {
             Instances.declaration,
             Invitations.declaration,
             Partenariats.declaration,
+            RevisionsNotes.declaration,
         ]
 
     public static func priorite(_ m: Module) -> Int? {
