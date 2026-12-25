@@ -414,6 +414,22 @@ pub const NATURES: &[NatureDeclaree] = &[
         ..BASE
     },
     NatureDeclaree {
+        code: "evaluations.bulletins_a_refaire",
+        socle: 22,
+        objet_type: "classe",
+        gabarit: "Bulletins à générer de nouveau : {libelle}",
+        variables: &[Var::Libelle],
+        destinataires: "direction (file de décision)",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::Due,
+        action: Some(ActionDeclaree::Lien { libelle: "Générer les bulletins", lien: "/web/evaluations/bulletins" }),
+        file_repli: FILE_DECISIONS,
+        // Ouverte par la publication qui change la moyenne, close par la génération : pas de source à rapprocher.
+        derivee: false,
+        ..BASE
+    },
+    NatureDeclaree {
         code: "regles.tache",
         socle: 31,
         objet_type: "regle",

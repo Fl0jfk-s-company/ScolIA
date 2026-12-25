@@ -651,6 +651,28 @@ async fn passage_reverifie_sous_verrou() {
     assert!(!publiee && instantanes == 0, "classe rouverte : ni publication ni instantané pendant la réouverture");
 }
 
+/// Moyenne générale du dernier instantané d'une classe.
+async fn moyenne_arretee(ent: &PgEnt, w: &W, classe: Uuid, eleve: Uuid) -> Option<i64> {
+    sqlx::query_scalar(
+        "SELECT (l.valeur_affichee * 1000)::bigint FROM eva_instantane_ligne l
+           JOIN eva_instantane i ON i.id = l.instantane_id
+          WHERE l.etablissement_id = $1 AND i.classe_id = $2 AND l.eleve_id = $3 AND l.nature = 'moyenne_generale'
+          ORDER BY i.version DESC LIMIT 1",
+    )
+    .bind(w.etab)
+    .bind(classe)
+    .bind(eleve)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap()
+}
+
+/// Moyenne générale que voit la famille, et qu'imprime le bulletin : évaluations publiées seulement.
+async fn moyenne_publiee(ent: &PgEnt, w: &W, eleve: Uuid) -> Option<i64> {
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), w.etab).await.unwrap();
+    crate::evaluations_v1::moyennes_tx(&mut tx, w.etab, eleve, w.t1, true).await.unwrap().generale.affichee_m
+}
+
 fn relance_a_tous() -> RelancerBody {
     RelancerBody { professeurs: vec![], message: None }
 }
@@ -693,11 +715,14 @@ async fn e1_evaluation_partagee_publiee_a_l_arret_de_la_derniere_classe() {
 
     let g = arreter(&ent, &w, jour()).await;
     assert!(!publiee(&ent, partagee).await, "les familles de D ne voient pas la note avant l'arrêt de D : {g:?}");
+    assert_eq!(moyenne_arretee(&ent, &w, w.classe_a, w.eleves_a[0]).await, moyenne_publiee(&ent, &w, w.eleves_a[0]).await);
     let g = ent
         .eva_v8_arreter_for_actor(w.etab, w.direction, DIR, a_midi(jour()), w.t1, &ArreterBody { classes: vec![w.classe_d] })
         .await
         .unwrap();
     assert!(publiee(&ent, partagee).await, "dernière classe arrêtée : publication (R-V9) : {g:?}");
+    // La classe A, arrêtée la première, a son instantané repris : sa moyenne arrêtée est de nouveau celle des familles.
+    assert_eq!(moyenne_arretee(&ent, &w, w.classe_a, w.eleves_a[0]).await, moyenne_publiee(&ent, &w, w.eleves_a[0]).await);
     assert_eq!(g[0].publiees, 1, "{g:?}");
 }
 
@@ -795,20 +820,24 @@ async fn la_moyenne_arretee_est_celle_du_bulletin_sans_les_evaluations_cachees()
         .await
         .unwrap();
     assert_eq!(cachees, 2);
-    let arretee: i64 = sqlx::query_scalar(
-        "SELECT (l.valeur_affichee * 1000)::bigint FROM eva_instantane_ligne l
-           JOIN eva_instantane i ON i.id = l.instantane_id
-          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.nature = 'moyenne_generale'
-          ORDER BY i.version DESC LIMIT 1",
-    )
-    .bind(w.etab)
-    .bind(eleve)
-    .fetch_one(ent.pool_verif())
-    .await
-    .unwrap();
-    assert_eq!(arretee, 12_000);
+    assert_eq!(moyenne_arretee(&ent, &w, w.classe_a, eleve).await, Some(12_000));
     // Le calcul du bulletin : le même moteur, sur les seules évaluations publiées.
-    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), w.etab).await.unwrap();
-    let bulletin = crate::evaluations_v1::moyennes_tx(&mut tx, w.etab, eleve, w.t1, true).await.unwrap();
-    assert_eq!(bulletin.generale.affichee_m, Some(arretee));
+    assert_eq!(moyenne_publiee(&ent, &w, eleve).await, Some(12_000));
+
+    // Publier après l'arrêt est une correction : refusé au professeur, motif obligatoire pour la direction, puis
+    // l'instantané est repris.
+    let publier = |acteur: Uuid, role: &'static str, motif: Option<&'static str>| {
+        let ent = &ent;
+        let (etab, ev) = (w.etab, ids[2]);
+        async move {
+            let body = PublierV3Body { action: "maintenant".into(), prevue_le: None, prevue_locale: None, motif: motif.map(str::to_string) };
+            ent.eva_v3_publier_for_actor(etab, acteur, role, jour(), a_midi(jour()), ev, &body).await
+        }
+    };
+    assert!(publier(w.prof, PROF, Some("copies rendues")).await.is_err());
+    assert!(publier(w.direction, DIR, None).await.is_err());
+    assert_eq!(moyenne_publiee(&ent, &w, eleve).await, Some(12_000), "refusé : la famille voit la moyenne arrêtée");
+    publier(w.direction, DIR, Some("copies rendues")).await.unwrap();
+    assert_eq!(moyenne_publiee(&ent, &w, eleve).await, Some(8_000));
+    assert_eq!(moyenne_arretee(&ent, &w, w.classe_a, eleve).await, Some(8_000));
 }
