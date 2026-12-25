@@ -107,7 +107,7 @@ fn Formulaire() -> impl IntoView {
         <RetourEcriture ecriture=ecriture/>
         {move || lien.get().map(|r| view! {
             <p>
-                <a class="ui-bouton" href=format!("data:application/pdf;base64,{}", r.pdf_base64) download=r.nom.clone()>
+                <a class="ui-btn ui-btn--secondaire" href=format!("data:application/pdf;base64,{}", r.pdf_base64) download=r.nom.clone()>
                     "Enregistrer le PDF"
                 </a>
             </p>
