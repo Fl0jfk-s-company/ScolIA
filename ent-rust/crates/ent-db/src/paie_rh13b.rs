@@ -269,10 +269,10 @@ impl PgEnt {
         if !(0..=1_000_000).contains(&s.taux_charges_pm) {
             return Err(refus("taux de charges hors bornes"));
         }
-        if s.au > maintenant.date_naive() {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if s.au > crate::paie_rh3b::jour_etab(&mut tx, etab, maintenant).await? {
             return Err(refus("date de provision dans le futur"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let existe: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM ent_rh_employeur WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
         )

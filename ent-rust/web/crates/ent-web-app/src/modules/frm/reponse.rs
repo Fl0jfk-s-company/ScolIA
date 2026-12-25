@@ -37,14 +37,7 @@ pub fn PageFrmARepondre() -> impl IntoView {
         <EnTetePage
             surtitre="Communication".to_string()
             titre="Formulaires à traiter".to_string()
-            sous_titre=Signal::derive(move || {
-                let suite = "Vous pouvez modifier une réponse tant que le formulaire est ouvert.";
-                if droits.get().portail_famille {
-                    format!("Répondez pour chacun de vos enfants. {suite}")
-                } else {
-                    suite.to_string()
-                }
-            })
+            sous_titre="Vous pouvez modifier une réponse tant que le formulaire est ouvert.".to_string()
         />
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des formulaires…"/> }.into_any(),

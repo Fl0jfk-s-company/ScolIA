@@ -462,6 +462,62 @@ impl PgEnt {
         role: &str,
         o: OuvrirActivite,
     ) -> Result<AppelV2, EntDbError> {
+        self.exiger_activite_ouvrable(etablissement_id, acteur, role, &o).await?;
+        self.ouvrir_appel_activite_verifiee(etablissement_id, acteur, role, o).await
+    }
+
+    /// Permanence, étude, CDI, demi-pension : un professeur qui n'a que son droit d'appel de base n'y met que ses propres
+    /// élèves, sauf si l'établissement a décoché « réservé à la vie scolaire ».
+    async fn exiger_activite_ouvrable(
+        &self,
+        etablissement_id: Uuid,
+        acteur: Uuid,
+        role: &str,
+        o: &OuvrirActivite,
+    ) -> Result<(), EntDbError> {
+        if o.type_activite == "accompagnement" || ent_auth::Role::parse(role) != Some(ent_auth::Role::Prof) {
+            return Ok(());
+        }
+        // Le droit de base du professeur compte pour un ; un second vient d'un rôle ou d'une délégation.
+        let confie = self
+            .droits_effectifs(etablissement_id, acteur, role)
+            .await?
+            .iter()
+            .filter(|d| {
+                d.portee == ent_auth::Portee::Etablissement
+                    && matches!(d.action, ent_auth::Action::AppelFaire | ent_auth::Action::AppelFaireTout)
+            })
+            .count()
+            > 1;
+        let reserve = self
+            .activites_appelees(etablissement_id)
+            .await?
+            .iter()
+            .find(|a| a.type_activite == o.type_activite)
+            .is_none_or(|a| a.reserve_vie_scolaire);
+        if confie || !reserve {
+            return Ok(());
+        }
+        match self
+            .eleves_autorises(etablissement_id, acteur, role, ent_auth::Action::ElevesAnnuaire)
+            .await?
+        {
+            Some(miens) if !o.eleve_ids.iter().all(|e| miens.contains(e)) => Err(EntDbError::Refus(
+                crate::service::RefusMetier::Interdit,
+                "l'ouverture de cette activité est réservée à la vie scolaire",
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// L'appel d'une activité dont l'appelant a déjà vérifié qui la tient et qui y est inscrit.
+    pub(crate) async fn ouvrir_appel_activite_verifiee(
+        &self,
+        etablissement_id: Uuid,
+        acteur: Uuid,
+        role: &str,
+        o: OuvrirActivite,
+    ) -> Result<AppelV2, EntDbError> {
         let d = self.droits_appel(etablissement_id, acteur, role).await?;
         if !d.faire {
             return Err(EntDbError::Forbidden);
@@ -665,6 +721,22 @@ impl PgEnt {
             lignes,
             recapitulatif,
         })
+    }
+
+    /// Libellés courts (« en sortie », « en stage »…) des élèves d'un appel, jamais un motif : pour les
+    /// écrans qui n'affichent que l'état de la ligne (applis). L'appelant a déjà contrôlé l'accès à l'appel.
+    pub async fn libelles_courts_appel(
+        &self,
+        etablissement_id: Uuid,
+        appel_id: Uuid,
+    ) -> Result<HashMap<Uuid, String>, EntDbError> {
+        Ok(self
+            .assembler_appel(etablissement_id, appel_id)
+            .await?
+            .lignes
+            .into_iter()
+            .filter_map(|l| l.libelle_court.map(|c| (l.eleve_id, c)))
+            .collect())
     }
 
     /// Pour l'écran mobile : « à 15 h 35 » si l'appel ouvert porte sur un cours pas encore commencé.

@@ -140,6 +140,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("suivi/veille") view=modules::suivi_protection::PageVeille/>
                         <Route path=path!("suivi/psy") view=modules::suivi_protection::PagePsychologue/>
                         <Route path=path!("suivi/communications") view=modules::suivi_protection::PageCommunications/>
+                        <Route path=path!("rh/salaries") view=modules::paie_contrats::PageSalaries/>
                         <Route path=path!("rh/echeances") view=modules::paie_echeances::PageEcheances/>
                         <Route path=path!("rh/sante-securite") view=modules::paie_sante_securite::PageSanteSecurite/>
                         <Route path=path!("rh/mon-espace") view=modules::paie_mon_espace::PageMonEspaceSalarie/>
@@ -275,7 +276,11 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("voyages/serie") view=modules::voyages::PageNouvelleSerie/>
                     <Route path=path!("voyages/programmation") view=modules::voyages::PageProgrammation/>
                     <Route path=path!("voyages/conservation") view=modules::voyages::PageConservation/>
+                    <Route path=path!("voyages/prestataires") view=modules::voyages::PagePrestataires/>
+                    <Route path=path!("voyages/reglages") view=modules::voyages::PageReglagesSorties/>
+                    <Route path=path!("voyages/courrier") view=modules::voyages::PageTriCourrier/>
                     <Route path=path!("voyages/:id") view=modules::voyages::PageVoyage/>
+                    <Route path=path!("voyages/:id/famille") view=modules::voyages::PageSortieFamille/>
                     <Route path=path!("comptabilite") view=modules::finances::PageComptabilite/>
                     <Route path=path!("comptabilite/suivi") view=modules::finances_suivi::PageSuiviFacturation/>
                     <Route path=path!("comptabilite/grilles") view=modules::finances_grilles::PageGrilles/>
@@ -510,6 +515,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("prelevements") view=modules::prelevements::PagePrelevementsPersonnel/>
                         <Route path=path!("incidents-prelevement") view=modules::incidents_prelevement::PageIncidentsPrelevement/>
                         <Route path=path!("recouvrement") view=modules::recouvrement::PageRecouvrement/>
+                        <Route path=path!("mes-ibans") view=modules::virements::PageMesIbans/>
+                        <Route path=path!("lots-remboursement") view=modules::virements::PageLotsRemboursement/>
                         <Route path=path!("plans-apurement") view=modules::plans_apurement::PagePlansApurement/>
                         <Route path=path!("pilotage-paiements") view=modules::pilotage_paiements::PagePilotagePaiements/>
                         <Route path=path!("surendettement") view=modules::surendettement::PageSurendettement/>
@@ -541,6 +548,10 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("personnel/greves") view=modules::absences_personnels::PageGreves/>
                         <Route path=path!("personnels/arrivee") view=modules::personnels_arrivee::PageArriveeAgent/>
                         <Route path=path!("personnels/import") view=modules::personnels_import::PageImportPersonnel/>
+                        <Route path=path!("personnels/telephones") view=modules::qui_appeler::PageQuiAppeler/>
+                        <Route path=path!("personnels/planning") view=modules::planning_service::PagePlanningService/>
+                        <Route path=path!("personnels/suivi") view=modules::personnels_suivi::PageSuiviPersonnels/>
+                        <Route path=path!("personnels/organigramme") view=modules::organigramme::PageOrganigramme/>
                         <Route path=path!("personnels/remplacements-surveillants") view=modules::remplacements_surveillants::PageRemplacementsSurveillants/>
                         <Route path=path!("mes-notifications") view=modules::centre_notifications::PageCentreNotifications/>
                         <Route path=path!("mes-coordonnees") view=modules::mes_coordonnees::PageMesCoordonnees/>

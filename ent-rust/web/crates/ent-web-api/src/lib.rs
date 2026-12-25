@@ -141,6 +141,7 @@ mod paiements_recouvrement;
 mod paiements_reglement;
 mod paiements_rtransactions;
 mod paiements_surendettement;
+mod paiements_virements;
 mod parcours;
 mod partenariats;
 mod personnels_annuaire;
@@ -172,6 +173,7 @@ pub use orientation_suivi::{ActionSuiviOri, ReorientationOri, SuiviOri};
 pub use personnels_invitation::SaisieAcceptation;
 mod absences_boursiers;
 mod alertes_suivi;
+mod annuaire_tel;
 mod appel_hors_ligne;
 mod automatismes;
 mod dispenses_presence;
@@ -190,6 +192,7 @@ pub mod internat_temps;
 mod internat_vie;
 mod internat_vigilances;
 mod mot_classe;
+mod paie_contrats;
 mod paie_rh;
 mod paie_rh12;
 mod paie_rh12c;
@@ -207,8 +210,10 @@ mod personnels_moi;
 mod personnels_repartition;
 mod personnels_revue;
 mod personnels_services;
+mod personnels_suivi;
 mod personnels_types_mission;
 pub mod pilotage;
+mod planning_service;
 mod portail;
 mod publications;
 mod referentiel;
@@ -239,8 +244,23 @@ mod structure_periodes;
 mod transversaux;
 mod vie_scolaire;
 mod voyages;
+mod voyages_achats;
+mod voyages_cuisine;
 mod voyages_engagement;
+mod voyages_equipe;
+mod voyages_familles;
 mod voyages_series;
+mod voyages_urgence;
+pub use voyages_achats::{ImageSignatureDto, ImagesSignatureDto, ReglageSortiesDto};
+pub use voyages_cuisine::{
+    AnnulationDto, ApercuRepasDto, AvisRepasDto, CommandeRepasDto, ExterneRepasDto, LigneRepasDto,
+    PanierDto, RepasDto, SansPanierDto,
+};
+pub use voyages_equipe::{
+    CelluleSuiviDto, LigneSuiviSignaturesDto, MessageTransporteurDto, PieceJointeDto,
+    PiecesJointesDto, SuiviRelanceDto, SuiviSignaturesDto,
+};
+pub use voyages_urgence::{ContactsEleveDto, ContactsSortieDto, JoignableDto};
 
 pub use absences_boursiers::{JoursInjustifiesBourse, ADRESSE_EXPORT_BOURSES_CSV};
 pub use absences_personnels::ActionDecision;
@@ -261,9 +281,10 @@ pub use communication::{
 };
 pub use communication_suivi::{FilNonTraite, LienAVerifier, NotificationRecue, ReglagePlageCalme};
 pub use courriers::{
-    ApercuCourrier, ApercuSerie, CasSerie, ChampCourrier, CibleCourrier, CourrierPrepare,
-    DemandeCourrier, DepotSerie, DestinataireCourrier, EcarteSerie, FichierSerie, LigneSerie,
-    LotSerie, ModeleCourrier, ProduitSerie, ReglageCourrier, SelectionSerie, TableCourrier,
+    ApercuCourrier, ApercuSerie, CasSerie, CertificatEmis, ChampCourrier, CibleCourrier,
+    CourrierPrepare, DemandeCourrier, DepotSerie, DestinataireCourrier, EcarteSerie, FichierSerie,
+    LigneSerie, LotSerie, ModeleCourrier, ProduitSerie, ReglageCourrier, SelectionSerie,
+    TableCourrier,
 };
 pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
