@@ -347,7 +347,7 @@ impl PgEnt {
     }
 
     async fn nom_etablissement_stage(&self, etab: Uuid) -> R<String> {
-        Ok(self.nom_etablissement_document(etab).await?)
+        self.nom_etablissement_document(etab).await
     }
 
     // ─────────────── Validation et émission ───────────────
@@ -1153,7 +1153,7 @@ impl PgEnt {
         signataire_id: Uuid,
     ) -> R<Vec<u8>> {
         self.papier_a_controler(a, stage_id, signataire_id).await?;
-        Ok(self.lire_papier_for_actor(a, signataire_id).await?)
+        self.lire_papier_for_actor(a, signataire_id).await
     }
 
     /// STG-241 : accepte (`motif_refus` absent) ou refuse le scan déposé. Refusé, le signataire redevient attendu.
@@ -1381,7 +1381,7 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(ecriture)?;
-        if en_dernier.map_or(true, |x| x.0)
+        if en_dernier.is_none_or(|x| x.0)
             && tous.iter().any(|s| s.role != "etablissement" && attendu(s))
         {
             return Err(refus(
