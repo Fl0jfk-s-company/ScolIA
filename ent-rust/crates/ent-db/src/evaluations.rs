@@ -1036,7 +1036,10 @@ impl PgEnt {
         let autorises = self
             .eleves_autorises(etab, acteur, role, Action::NotesLire)
             .await?;
-        let lignes: Vec<LigneClasseDto> = calc
+        // Élèves protégés : retirés des lignes servies, mais toujours comptés dans les moyennes de la classe.
+        let ids: Vec<Uuid> = calc.eleves.iter().map(|e| e.0).collect();
+        let caches = self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?;
+        let mut lignes: Vec<LigneClasseDto> = calc
             .eleves
             .iter()
             .filter(|(id, _, _)| autorises.as_ref().is_none_or(|s| s.contains(id)))
@@ -1059,6 +1062,7 @@ impl PgEnt {
             // Classe vide : seul qui a la lecture sur l'établissement la consulte.
             return Err(EntDbError::Forbidden);
         }
+        lignes.retain(|l| !caches.contains(&l.eleve_id));
         Ok(VueClasseDto {
             classe_id,
             classe_code: calc.classe_code.clone(),

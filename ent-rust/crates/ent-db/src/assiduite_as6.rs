@@ -1102,7 +1102,7 @@ impl PgEnt {
     ) -> Result<Vec<VigilanceAsd>, EntDbError> {
         self.exiger_action_etab(etab, acteur, role, Action::AbsencesQualifier).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query_as::<_, VigilanceRow>(
+        let lignes = sqlx::query_as::<_, VigilanceRow>(
             "SELECT v.id, v.eleve_id, e.nom, e.prenom, v.pose_par, v.pose_le
                FROM ent_asd_vigilance v
                JOIN ent_eleve e ON e.etablissement_id = v.etablissement_id AND e.id = v.eleve_id
@@ -1112,19 +1112,21 @@ impl PgEnt {
         .bind(etab)
         .fetch_all(&mut *tx)
         .await
-        .map_err(db)
-        .map(|v| {
-            v.into_iter()
-                .map(|r| VigilanceAsd {
-                    id: r.id,
-                    eleve_id: r.eleve_id,
-                    nom: r.nom,
-                    prenom: r.prenom,
-                    pose_par: r.pose_par,
-                    pose_le: r.pose_le,
-                })
-                .collect()
-        })
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let mut vigilances: Vec<VigilanceAsd> = lignes
+            .into_iter()
+            .map(|r| VigilanceAsd {
+                id: r.id,
+                eleve_id: r.eleve_id,
+                nom: r.nom,
+                prenom: r.prenom,
+                pose_par: r.pose_par,
+                pose_le: r.pose_le,
+            })
+            .collect();
+        self.retirer_eleves_caches(etab, acteur, role, &mut vigilances, |x| x.eleve_id).await?;
+        Ok(vigilances)
     }
 
     // ───────────────────────── File du matin ─────────────────────────

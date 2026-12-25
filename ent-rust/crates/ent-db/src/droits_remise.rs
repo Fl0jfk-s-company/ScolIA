@@ -507,9 +507,10 @@ impl PgEnt {
     ) -> Result<DefiRemise, EntDbError> {
         self.exiger_action_etab(etab, acteur, role, Action::DroitsRemettre)
             .await?;
+        let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         // Contre-revue des lots 3 à 5, M1 : pas de remise d'une demande close ou refusée, ni sans identité établie.
-        exiger_remettable(&mut tx, etab, demande).await?;
+        exiger_remettable(&mut tx, etab, demande, extrait, jour).await?;
         let (vue, _contenu, _dem) = self
             .contenu_a_remettre(&mut tx, etab, demande, extrait)
             .await?;
@@ -588,6 +589,11 @@ impl PgEnt {
             }
             (ModeRemise::EnLigne, _) => None,
         };
+        // Refus métier avant de consommer le défi (revérifié sous verrou ensuite).
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        exiger_remettable(&mut tx, etab, demande, extrait, jour).await?;
+        tx.commit().await?;
         // Le défi est brûlé d'abord : sans passkey récente du gestionnaire, rien n'est remis.
         self.defi_consommer(
             etab, acteur, Some(extrait), "remettre", defi, credential, maintenant,
@@ -596,7 +602,7 @@ impl PgEnt {
         let jours = self.droits_reglage_extrait_jours(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         // Contre-revue des lots 3 à 5, M1 : pas de remise d'une demande close ou refusée, ni sans identité établie.
-        exiger_remettable(&mut tx, etab, demande).await?;
+        exiger_remettable(&mut tx, etab, demande, extrait, jour).await?;
         let (vue, contenu, demandeur) = self
             .contenu_a_remettre(&mut tx, etab, demande, extrait)
             .await?;
@@ -846,9 +852,10 @@ impl PgEnt {
         extrait: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<DefiRemise, EntDbError> {
+        let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let empreinte: String = sqlx::query_scalar(
-            "SELECT empreinte_extrait FROM rgp_remise
+        let (empreinte, demande): (String, Uuid) = sqlx::query_as(
+            "SELECT empreinte_extrait, demande_id FROM rgp_remise
               WHERE etablissement_id = $1 AND extrait_id = $2 AND destinataire_compte_id = $3",
         )
         .bind(etab)
@@ -858,6 +865,10 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(non_trouve)?;
+        // Qualité perdue depuis la remise : 404 neutre.
+        if !crate::droits_demandes::qualite_toujours_valable(&mut tx, etab, demande, extrait, jour).await? {
+            return Err(non_trouve());
+        }
         let intention = "Je télécharge l'extrait des données personnelles qui me concernent.";
         let defi = self
             .defi_creer(
@@ -886,6 +897,7 @@ impl PgEnt {
         credential: &PublicKeyCredential,
         maintenant: DateTime<Utc>,
     ) -> Result<FichierServi, EntDbError> {
+        let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let f = sqlx::query(
             "SELECT f.extrait_id, f.nom, f.type, f.cle_objet, f.empreinte, f.empreinte_scelle, f.purge_le,
@@ -902,6 +914,18 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(non_trouve)?;
+        // Avant de consommer le défi : qualité perdue depuis la remise, 404 neutre.
+        if !crate::droits_demandes::qualite_toujours_valable(
+            &mut tx,
+            etab,
+            f.get("demande_id"),
+            f.get("extrait_id"),
+            jour,
+        )
+        .await?
+        {
+            return Err(non_trouve());
+        }
         tx.commit().await?;
         let extrait: Uuid = f.get("extrait_id");
         let purge: Option<DateTime<Utc>> = f.get("purge_le");
@@ -1337,12 +1361,24 @@ impl PgEnt {
 
 /// Contre-revue des lots 3 à 5, M1 : la remise (défi et remise) exige une demande **ouverte** (ni close, ni refusée) et
 /// une identité **établie**, comme l'assemblage, l'arbitrage et la relecture. La demande est verrouillée.
-async fn exiger_remettable(conn: &mut PgConnection, etab: Uuid, demande: Uuid) -> Result<(), EntDbError> {
+async fn exiger_remettable(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    demande: Uuid,
+    extrait: Uuid,
+    jour: chrono::NaiveDate,
+) -> Result<(), EntDbError> {
     let etat = crate::droits_demandes::etat_courant(conn, etab, demande).await?;
     crate::droits_demandes::exiger_ouverte(&etat)?;
     if !crate::droits_demandes::identite_etablie(conn, etab, demande).await? {
         return Err(EntDbError::ConflitDossier(
             "identité et qualité du demandeur à établir avant de remettre l'extrait",
+        ));
+    }
+    // La qualité a pu se dégrader depuis la vérification (lien fermé, interdiction, protection).
+    if !crate::droits_demandes::qualite_toujours_valable(conn, etab, demande, extrait, jour).await? {
+        return Err(EntDbError::ConflitDossier(
+            "la qualité du demandeur doit être arbitrée de nouveau",
         ));
     }
     Ok(())

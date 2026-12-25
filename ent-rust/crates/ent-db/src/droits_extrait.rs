@@ -1785,6 +1785,7 @@ impl PgEnt {
             info.recue_le,
         )
         .await?;
+        crate::droits_demandes::exiger_majorite_au_guichet(&mut tx, etab, &info.qualite, sujet_type, Some(sujet_id), info.recue_le, q).await?;
         let n = sqlx::query(
             "INSERT INTO rgp_demande_sujet (id, etablissement_id, demande_id, sujet_type, sujet_id, principal,
                                             qualite_constatee, ajoute_par_compte_id)

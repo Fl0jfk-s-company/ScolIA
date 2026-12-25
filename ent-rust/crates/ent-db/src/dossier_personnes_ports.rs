@@ -1302,7 +1302,7 @@ impl PgEnt {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
         self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
-        self.dossier_exiger_eleve(etab, eleve_id).await?;
+        self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
         saisie.valider()?;
         let personne_id = saisie
             .personne_id
@@ -1327,7 +1327,7 @@ impl PgEnt {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
         self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
-        self.dossier_exiger_eleve(etab, eleve_id).await?;
+        self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
         ajout.lien.valider()?;
         let nouvelle = match (&ajout.nouvelle_personne, ajout.lien.personne_id) {
             (Some(_), Some(_)) | (None, None) => return Err(invalide(

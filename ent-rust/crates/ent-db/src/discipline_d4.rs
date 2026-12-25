@@ -1190,6 +1190,9 @@ impl PgEnt {
                 return Err(refus(Refus::StructureInconnue));
             }
         }
+        if let Some(u) = cmd.referent_user_id {
+            crate::examens_ex4::personnel(&mut tx, etab, u).await?;
+        }
         let id = Uuid::new_v4();
         let r = sqlx::query(
             "INSERT INTO ent_dis_responsabilisation (id, etablissement_id, sanction_id, eleve_id, origine, alternative_id,

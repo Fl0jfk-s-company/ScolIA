@@ -836,8 +836,13 @@ impl PgEnt {
         .map_err(db)?;
         let mut out = Vec::new();
         for l in ls {
-            let iban = match mandat_actif(&mut tx, etab, l.foyer_id).await? {
-                Some(m) => iban_masque(&mut tx, etab, m).await?,
+            // IBAN d'un mandat dont l'acteur est payeur ou signataire, jamais celui de l'autre payeur du foyer.
+            let mien = crate::finances::mandats_de_l_acteur(&mut tx, etab, l.foyer_id, actor)
+                .await?
+                .into_iter()
+                .find(|(_, actif)| *actif);
+            let iban = match mien {
+                Some((m, _)) => iban_masque(&mut tx, etab, m).await?,
                 None => None,
             };
             let rs: Vec<LigneRemb> = sqlx::query_as(&format!(

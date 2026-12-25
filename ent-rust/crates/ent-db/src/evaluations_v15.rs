@@ -1849,15 +1849,25 @@ impl PgEnt {
             "transfert" => "eva_v15_transfert",
             _ => return Err(introuvable()),
         };
-        let row: Option<(String,)> = sqlx::query_as(&format!(
-            "SELECT storage_key FROM {table} WHERE etablissement_id = $1 AND id = $2"
+        // Le fichier relu exige les mêmes droits que sa production : le lot porte les adresses des responsables.
+        if nature == "lot" {
+            self.v15_exiger_action(etab, acteur, role, Action::ResponsablesAdressesLire).await?;
+        }
+        let eleve = if nature == "transfert" { "eleve_id" } else { "NULL::uuid" };
+        let row: Option<(String, Option<Uuid>)> = sqlx::query_as(&format!(
+            "SELECT storage_key, {eleve} FROM {table} WHERE etablissement_id = $1 AND id = $2"
         ))
         .bind(etab)
         .bind(id)
         .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await
         .map_err(db)?;
-        let (key,) = row.ok_or_else(introuvable)?;
+        let (key, eleve_id) = row.ok_or_else(introuvable)?;
+        if let Some(e) = eleve_id {
+            if self.eleve_cache_au_tiers(etab, acteur, role, e).await? {
+                return Err(introuvable());
+            }
+        }
         let octets = self.lire_objet(etab, &key).await?;
         Ok((format!("{nature}-{}.pdf", id.simple()), octets))
     }

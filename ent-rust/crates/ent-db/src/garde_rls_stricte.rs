@@ -8,7 +8,7 @@
 /// tables sans RLS (identité, sessions, passkeys, OIDC, limitation de débit, racine des établissements,
 /// distributeur d'événements) ou la mécanique elle-même. Voir `docs/securite/RLS_STRICTE.md` §4.
 const FICHIERS_SANS_CONTEXTE: &[(&str, &str)] = &[
-    ("auth_repo", "identité, sessions, mots de passe : lus avant le choix d'établissement (ent_user, ent_session, ent_membership)"),
+    ("auth_repo", "identité, sessions, mots de passe (ent_user, ent_session, ent_membership, sans RLS) ; les lectures qui appellent des fonctions sur tables sous RLS (suspension, arrivée, casquette) ouvrent un TenantTx"),
     ("oidc_repo", "SSO : fournisseur et état OIDC résolus avant toute authentification"),
     ("passkey_repo", "passkeys et défis : par compte, avant le choix d'établissement"),
     ("recuperation_repo", "récupération de compte par passkey : par compte"),

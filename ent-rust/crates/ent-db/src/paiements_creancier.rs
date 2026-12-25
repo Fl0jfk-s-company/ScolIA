@@ -330,6 +330,36 @@ pub(crate) async fn creancier_actif(
         .transpose()
 }
 
+/// Ancien chemin d'export : quand un créancier a été validé (deux personnes), l'IBAN des paramètres (modifiable
+/// par une seule) doit être le sien. Sans créancier validé, rien ne change.
+pub(crate) async fn exiger_iban_du_creancier_valide(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    iban_parametres: &str,
+) -> Result<(), EntDbError> {
+    let actifs: Vec<LigneCreancier> = sqlx::query_as(&format!(
+        "SELECT {COLS_CREANCIER} FROM ent_pay_creancier WHERE etablissement_id = $1 AND etat = 'actif'"
+    ))
+    .bind(etab)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    if actifs.is_empty() {
+        return Ok(());
+    }
+    let champs = ChampsSensibles::depuis_env();
+    let attendu = domain_eleve::normalize_iban(iban_parametres).ok();
+    for l in &actifs {
+        let c = l.complet(&champs)?;
+        if l.utilisable_des.is_some_and(|d| d <= Utc::now()) && domain_eleve::normalize_iban(&c.iban).ok() == attendu {
+            return Ok(());
+        }
+    }
+    Err(conflit(
+        "l'IBAN des paramètres n'est pas celui du créancier validé : exportez avec le créancier validé (lots de paiement)",
+    ))
+}
+
 pub(crate) async fn creancier_par_id(
     conn: &mut PgConnection,
     etab: Uuid,

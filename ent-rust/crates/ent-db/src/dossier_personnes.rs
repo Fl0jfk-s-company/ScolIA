@@ -726,7 +726,15 @@ impl PgEnt {
         }
     }
 
-    async fn dossier_exiger_eleve(&self, etab: Uuid, eleve_id: Uuid) -> Result<domain_eleve::Eleve, EntDbError> {
+    async fn dossier_exiger_eleve(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<domain_eleve::Eleve, EntDbError> {
+        // Élève protégé : absent pour un tiers (404), avant toute lecture.
+        self.exiger_eleve_visible(etab, actor, role, eleve_id).await?;
         self.get_eleve(etab, eleve_id)
             .await?
             .ok_or(EntDbError::Domain(DomainError::NotFound))
@@ -1444,7 +1452,7 @@ impl PgEnt {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
         self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
-        let eleve = self.dossier_exiger_eleve(etab, eleve_id).await?;
+        let eleve = self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
         if !self.eleve_est_majeur(etab, eleve_id, today_utc()).await? {
             return Err(invalide("l'élève n'est pas majeur (date de naissance)"));
         }
@@ -1794,7 +1802,7 @@ impl PgEnt {
             self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
             false
         };
-        self.dossier_exiger_eleve(etab, eleve_id).await?;
+        self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
         let relation = saisie.relation.trim();
         if relation.is_empty() || relation.chars().count() > 60 {
             return Err(invalide("relation avec l'élève obligatoire (60 caractères au plus)"));

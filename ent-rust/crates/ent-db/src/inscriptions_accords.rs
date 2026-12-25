@@ -198,6 +198,45 @@ async fn protege_tx(
     Ok(p)
 }
 
+/// Élève connu : la personne derrière cette adresse a-t-elle un lien suspendu ou interdit, sans aucun lien ouvert ?
+/// Un nouvel élève, ou une adresse sans lien, n'est pas bloqué.
+pub(crate) async fn lien_ferme_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Option<Uuid>,
+    email: &str,
+) -> Result<bool, EntDbError> {
+    let Some(eleve) = eleve else {
+        return Ok(false);
+    };
+    sqlx::query_scalar(
+        "WITH comptes AS (
+             SELECT id FROM ent_user WHERE lower(email) = lower($3)
+             UNION SELECT user_id FROM ent_personne
+                    WHERE etablissement_id = $1 AND user_id IS NOT NULL AND lower(email) = lower($3)
+         ), qui AS (
+             SELECT id FROM ent_personne
+              WHERE etablissement_id = $1 AND (lower(email) = lower($3) OR user_id IN (SELECT id FROM comptes))
+         )
+         SELECT EXISTS (
+                    SELECT 1 FROM ent_eleve_lien l
+                     WHERE l.etablissement_id = $1 AND l.eleve_id = $2
+                       AND (l.personne_id IN (SELECT id FROM qui) OR l.user_id IN (SELECT id FROM comptes))
+                       AND (l.suspendu_le IS NOT NULL OR EXISTS (SELECT 1 FROM ent_lien_interdictions(
+                                l.etablissement_id, l.eleve_id, l.id, l.personne_id, l.created_at))))
+            AND NOT EXISTS (
+                    SELECT 1 FROM ent_eleve_lien_famille f
+                     WHERE f.etablissement_id = $1 AND f.eleve_id = $2
+                       AND (f.personne_id IN (SELECT id FROM qui) OR f.user_id IN (SELECT id FROM comptes)))",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(email.trim())
+    .fetch_one(conn)
+    .await
+    .map_err(db)
+}
+
 type LigneAccord = (Uuid, Uuid, String, String, Option<String>, Option<DateTime<Utc>>, Option<Uuid>);
 
 async fn accords_tx(
@@ -405,7 +444,7 @@ async fn creer_demande_tx(
     let Some(email) = t.email.as_deref().filter(|e| !e.trim().is_empty()) else {
         return Ok(None);
     };
-    if protege_tx(&mut *conn, etab, t).await? {
+    if protege_tx(&mut *conn, etab, t).await? || lien_ferme_tx(&mut *conn, etab, d.eleve_id, email).await? {
         return Ok(None);
     }
     sqlx::query(
@@ -479,7 +518,7 @@ async fn informer_desaccord_tx(
         let Some(email) = t.email.as_deref().filter(|e| !e.trim().is_empty()) else {
             continue;
         };
-        if protege_tx(&mut *conn, etab, t).await? {
+        if protege_tx(&mut *conn, etab, t).await? || lien_ferme_tx(&mut *conn, etab, d.eleve_id, email).await? {
             continue;
         }
         sqlx::query(
@@ -1064,6 +1103,18 @@ impl PgEnt {
         let Some(email) = email.filter(|e| !e.trim().is_empty()) else {
             return Err(lien_invalide());
         };
+        let eleve: Option<Uuid> = sqlx::query_scalar(
+            "SELECT eleve_id FROM ent_inscription_dossier WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(dossier_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        // Lien fermé depuis l'envoi : plus de courriel, réponse neutre.
+        if lien_ferme_tx(&mut tx, etab, eleve, &email).await? {
+            return Err(lien_invalide());
+        }
         let nouveau = compteur + 1;
         sqlx::query(
             "UPDATE ent_inscription_accord_demande
@@ -1178,14 +1229,18 @@ impl PgEnt {
             return Err(lien_invalide());
         }
         // L'autorité parentale est relue maintenant : un parent sans autorité ne décide pas.
-        let autorite: String = sqlx::query_scalar(
-            "SELECT autorite_parentale FROM ent_inscription_declaration_responsable WHERE id = $1 AND etablissement_id = $2",
+        let (autorite, email): (String, Option<String>) = sqlx::query_as(
+            "SELECT autorite_parentale, email FROM ent_inscription_declaration_responsable WHERE id = $1 AND etablissement_id = $2",
         )
         .bind(decl_id)
         .bind(etab)
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
+        // Élève connu : un lien suspendu ou interdit depuis l'envoi ferme la réponse.
+        if lien_ferme_tx(&mut tx, etab, d.eleve_id, email.as_deref().unwrap_or("")).await? {
+            return Err(lien_invalide());
+        }
         if autorite != "oui" {
             return Err(conflit(
                 "seul un titulaire de l'autorité parentale répond à cette demande : contactez l'établissement",

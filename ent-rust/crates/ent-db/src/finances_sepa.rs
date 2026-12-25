@@ -717,6 +717,9 @@ impl PgEnt {
         };
         let mut tx = self.fin_tx(etab).await?;
         let p = params_tx(&mut tx, etab).await?;
+        if pain {
+            crate::paiements_creancier::exiger_iban_du_creancier_valide(&mut tx, etab, p.crediteur_iban.as_deref().unwrap_or("")).await?;
+        }
         let crediteur = if pain {
             Some(
                 plan_sepa_crediteur(
@@ -746,6 +749,20 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Échéance ou facture réglée autrement depuis la planification (guichet) : la ligne ne part pas.
+        let mut dues = Vec::with_capacity(rows.len());
+        for r in rows {
+            let f = facture_row(&mut tx, etab, r.facture_id).await?;
+            let reste_echeance = echeances_couvertes(&mut tx, etab, &f)
+                .await?
+                .into_iter()
+                .find(|(e, _)| Some(e.id) == r.echeance_id)
+                .map_or(0, |(e, couvert)| e.montant_centimes - couvert);
+            if f.reste() >= r.montant_centimes && reste_echeance >= r.montant_centimes {
+                dues.push(r);
+            }
+        }
+        let rows = dues;
         if rows.is_empty() {
             return Err(conflit(
                 "aucun prélèvement pré-notifié à exporter pour cette date",

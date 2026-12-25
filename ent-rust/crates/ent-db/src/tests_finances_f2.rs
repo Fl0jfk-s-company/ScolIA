@@ -2088,3 +2088,27 @@ async fn foyer_deja_mele_n_empeche_pas_de_retirer_un_droit() {
     let e = ent.definir_payeurs_for_actor(etab, u, r, petit, &[(l[&elle], 100)]).await.unwrap_err();
     assert!(matches!(e, EntDbError::ConflitDossier(_)), "le réglage des payeurs reste strict : {e:?}");
 }
+
+/// Deux payeurs sur un même compte : chacun ne lit que le mandat dont il est payeur (ni IBAN ni titulaire de l'autre).
+#[tokio::test]
+async fn compte_commun_chacun_ne_lit_que_son_mandat() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    grille(&ent, &c).await;
+    let el = eleve(&ent, etab, "Commun", d(2018, 3, 1), "externe").await;
+    let f = foyer(&ent, etab, "Foyer commun").await;
+    let (mere, pere) = (c.parent_lea.user_id, c.parent_tom.user_id);
+    payeur_compte(&ent, etab, el, mere, f, 70).await;
+    payeur_compte(&ent, etab, el, pere, f, 30).await;
+    facturer(&ent, etab, el).await.unwrap();
+    emettre(&ent, etab, f).await;
+    let _ = mandat_actif(&ent, etab, f, mere).await;
+    let lire = |p: Uuid| {
+        let ent = &ent;
+        async move {
+            let e = ent.espace_finances_famille(etab, p).await.unwrap();
+            e.comptes.into_iter().find(|x| x.foyer_id == f).unwrap().mandats.len()
+        }
+    };
+    assert_eq!((lire(mere).await, lire(pere).await), (1, 0));
+}

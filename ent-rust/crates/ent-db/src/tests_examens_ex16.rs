@@ -148,6 +148,14 @@ async fn ex16_centre_chaine_purge_tableau_bord() {
         .unwrap(),
         0
     );
+    let parent = NouveauSurveillantCentre {
+        user_id: Some(cast.parent_lea.user_id),
+        nom: "Durand".into(),
+        prenom: "Eve".into(),
+    };
+    assert!(refus(
+        ent.examens_centre_surveillants_recevoir_for_actor(etab, adm, "administratif", centre, vec![parent]).await
+    ));
     let s = NouveauSurveillantCentre {
         user_id: Some(prof),
         nom: "Martin".into(),

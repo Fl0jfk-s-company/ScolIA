@@ -127,6 +127,14 @@ impl PgOidcRepo {
         &self,
         p: OidcProviderUpsert<'_>,
     ) -> Result<Uuid, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        let ancien: Option<(String, String)> = sqlx::query_as(
+            "SELECT issuer, client_id FROM ent_oidc_provider WHERE etablissement_id = $1 AND slug = $2 FOR UPDATE",
+        )
+        .bind(p.etablissement_id)
+        .bind(p.slug)
+        .fetch_optional(&mut *tx)
+        .await?;
         let id: (Uuid,) = sqlx::query_as(
             r#"
             INSERT INTO ent_oidc_provider (
@@ -160,8 +168,20 @@ impl PgOidcRepo {
         .bind(p.authorization_endpoint)
         .bind(p.token_endpoint)
         .bind(p.jwks_uri)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *tx)
         .await?;
+        // Autre émetteur ou autre client : les `sub` rattachés et les parcours en cours ne désignent plus les mêmes personnes.
+        if ancien.is_some_and(|(issuer, client)| issuer != p.issuer || client != p.client_id) {
+            sqlx::query("DELETE FROM ent_oidc_identity WHERE provider_id = $1")
+                .bind(id.0)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM ent_oidc_state WHERE provider_id = $1")
+                .bind(id.0)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
         Ok(id.0)
     }
 

@@ -5791,6 +5791,23 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(saved)
     }
 
+    /// À appeler avant d'écrire un lien désigné par le chemin d'un élève : `NotFound` s'il n'est pas le sien.
+    pub async fn exiger_lien_de_eleve(
+        &self,
+        role: &str,
+        etablissement_id: Uuid,
+        eleve_id: Uuid,
+        lien_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        if !Self::role_can_manage_eleves(role) {
+            return Err(EntDbError::Forbidden);
+        }
+        match self.foyers.get_lien(etablissement_id, lien_id).await? {
+            Some(l) if l.eleve_id == eleve_id => Ok(()),
+            _ => Err(domain_eleve::DomainError::NotFound.into()),
+        }
+    }
+
     pub async fn update_liens_eleve_for_actor(
         &self,
         role: &str,
@@ -19260,7 +19277,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let format = format.trim().to_ascii_lowercase();
         let is_pain = matches!(format.as_str(), "pain008" | "pain.008" | "xml");
         let crediteur = if is_pain {
-            Some(self.crediteur_sepa(etablissement_id).await?)
+            let c = self.crediteur_sepa(etablissement_id).await?;
+            let mut tx = self.fin_tx(etablissement_id).await?;
+            crate::paiements_creancier::exiger_iban_du_creancier_valide(&mut tx, etablissement_id, &c.iban).await?;
+            Some(c)
         } else {
             None
         };

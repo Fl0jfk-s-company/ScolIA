@@ -277,7 +277,12 @@ impl PgEnt {
     /// avec place. Les mesures sont celles du candidat lui-même (R-EX12) ; aucun motif, aucune autre personne.
     pub async fn examens_mes_convocations_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<Convocation>, EntDbError> {
         let eleves: Vec<Uuid> = match ent_auth::Role::parse(role) {
-            Some(ent_auth::Role::Parent) => self.eleves_lies(etab, acteur).await?,
+            Some(ent_auth::Role::Parent) => {
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                let v = eleves_convoques_du_titulaire(&mut tx, etab, acteur).await?;
+                tx.commit().await.map_err(db)?;
+                v
+            }
             Some(ent_auth::Role::Eleve) => {
                 let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
                 let v: Vec<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2").bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;
@@ -308,6 +313,19 @@ impl PgEnt {
             candidat_id, eleve_id, epreuve_id, libelle, debut, duree_minutes, salle, numero_table, materiel, modifiee: version > 1,
         }).collect())
     }
+}
+
+/// Enfants dont le titulaire lit convocations et passages : mêmes critères que l'envoi (`notif_modules::comptes_convoques`),
+/// sauf « sollicitable », car un parent « ne pas solliciter » garde le droit de lire.
+pub(crate) async fn eleves_convoques_du_titulaire(conn: &mut PgConnection, etab: Uuid, acteur: Uuid) -> Result<Vec<Uuid>, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT l.eleve_id FROM ent_eleve_lien_famille l
+           JOIN ent_eleve m ON m.etablissement_id = l.etablissement_id AND m.id = l.eleve_id
+          WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.autorite_parentale
+            AND (NOT coalesce(ent_eleve_est_majeur(m.date_naissance, m.date_naissance_precision, m.date_naissance_statut,
+                                                   ent_aujourdhui_etab($1)), false)
+                 OR coalesce((SELECT r.copie_convocation_majeur FROM ent_exa_regle r WHERE r.etablissement_id = $1), true))")
+        .bind(etab).bind(acteur).fetch_all(conn).await.map_err(db)
 }
 
 /// (épreuve, élève, salle d'épreuve) d'un candidat inscrit **placé** ; sinon introuvable ou refus.

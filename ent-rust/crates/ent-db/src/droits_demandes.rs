@@ -1571,6 +1571,16 @@ impl PgEnt {
                 ));
             }
         }
+        // Même « pour soi » avec compte : le compte doit être celui de la personne concernée, sinon son dossier sortirait chez un tiers.
+        if reussie && qualite_de_soi(&qualite) {
+            if let Some(c) = compte {
+                if !compte_du_sujet(&mut tx, etab, c, &sujet_type, sujet_id).await? {
+                    return Err(invalide(
+                        "demande « pour soi » : le compte du demandeur n'est pas celui de la personne concernée",
+                    ));
+                }
+            }
+        }
         // M-a : la pièce consultée est rattachée (donc détruite à la clôture, R-RG16) même si la
         // vérification échoue.
         if let Some(piece) = piece_document_id {
@@ -1587,6 +1597,9 @@ impl PgEnt {
             recue_le,
         )
         .await?;
+        if reussie {
+            exiger_majorite_au_guichet(&mut tx, etab, &qualite, &sujet_type, sujet_id, recue_le, constatee).await?;
+        }
         let compat = qualite_compatible(&qualite, constatee);
         let resultat = match (reussie, compat) {
             (false, _) => "echouee",
@@ -3274,6 +3287,129 @@ async fn resoudre_sujet_de_soi<'a>(
         Some(s) if Some(s) == ma_personne => Ok(("personne", Some(s))),
         Some(_) => Err(EntDbError::Forbidden),
     }
+}
+
+/// Le compte est-il celui de la personne concernée (dossier d'élève ou fiche personne) ?
+async fn compte_du_sujet(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    compte: Uuid,
+    sujet_type: &str,
+    sujet_id: Option<Uuid>,
+) -> Result<bool, EntDbError> {
+    let Some(sujet) = sujet_id else {
+        return Ok(false);
+    };
+    let sql = match sujet_type {
+        "eleve" => "SELECT EXISTS (SELECT 1 FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3)",
+        "personne" | "agent" => "SELECT EXISTS (SELECT 1 FROM ent_personne WHERE etablissement_id = $1 AND id = $2 AND user_id = $3)",
+        _ => return Ok(false),
+    };
+    sqlx::query_scalar(sql)
+        .bind(etab)
+        .bind(sujet)
+        .bind(compte)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)
+}
+
+/// Au guichet, la règle d'âge du dépôt en ligne vaut aussi (élève majeur : il exerce seul). Un lien absent reste
+/// à l'arbitrage de la direction, pas à ce refus.
+pub(crate) async fn exiger_majorite_au_guichet(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    qualite: &str,
+    sujet_type: &str,
+    sujet_id: Option<Uuid>,
+    jour: NaiveDate,
+    constatee: QualiteConstatee,
+) -> Result<(), EntDbError> {
+    if sujet_type == "eleve"
+        && matches!(qualite, "titulaire_autorite" | "eleve_mineur")
+        && constatee != QualiteConstatee::Absente
+    {
+        exiger_coherence_qualite(conn, etab, qualite, sujet_type, sujet_id, jour, constatee).await?;
+    }
+    Ok(())
+}
+
+/// La qualité du demandeur tient-elle encore à `jour` pour le sujet de cet extrait ? Vrai si elle est compatible,
+/// ou pas plus dégradée que celle enregistrée à la vérification (arbitrage favorable de la direction compris).
+pub(crate) async fn qualite_toujours_valable(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    demande: Uuid,
+    extrait: Uuid,
+    jour: NaiveDate,
+) -> Result<bool, EntDbError> {
+    let r = sqlx::query(
+        "SELECT r.qualite, r.demandeur_compte_id, r.demandeur_personne_id, e.sujet_type, e.sujet_id,
+                (r.sujet_type = e.sujet_type AND r.sujet_id = e.sujet_id) AS principal
+           FROM rgp_demande r
+           JOIN rgp_extrait e ON e.etablissement_id = r.etablissement_id AND e.demande_id = r.id
+          WHERE r.etablissement_id = $1 AND r.id = $2 AND e.id = $3",
+    )
+    .bind(etab)
+    .bind(demande)
+    .bind(extrait)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    // Extrait inconnu : la suite du geste répond « introuvable ».
+    let Some(r) = r else {
+        return Ok(true);
+    };
+    let qualite: String = r.get("qualite");
+    let sujet_type: String = r.get("sujet_type");
+    let sujet_id: Uuid = r.get("sujet_id");
+    let actuelle = qualite_a_la_date(
+        conn,
+        etab,
+        r.get("demandeur_compte_id"),
+        r.get("demandeur_personne_id"),
+        &qualite,
+        &sujet_type,
+        Some(sujet_id),
+        jour,
+    )
+    .await?;
+    if qualite_compatible(&qualite, actuelle).is_ok() {
+        return Ok(true);
+    }
+    let enregistree: Option<String> = if r.get::<Option<bool>, _>("principal") == Some(true) {
+        sqlx::query_scalar(
+            "SELECT qualite_constatee FROM rgp_demande_identite
+              WHERE etablissement_id = $1 AND demande_id = $2 AND resultat = 'verifiee'
+                AND qualite_constatee IS NOT NULL
+              ORDER BY verifie_le DESC, cree_le DESC LIMIT 1",
+        )
+        .bind(etab)
+        .bind(demande)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?
+    } else {
+        sqlx::query_scalar(
+            "SELECT qualite_constatee FROM rgp_demande_sujet
+              WHERE etablissement_id = $1 AND demande_id = $2 AND sujet_type = $3 AND sujet_id = $4",
+        )
+        .bind(etab)
+        .bind(demande)
+        .bind(&sujet_type)
+        .bind(sujet_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?
+    };
+    let rang = |code: &str| match code {
+        "confirmee_sans_autorite" => 1,
+        "non_verifiable" => 2,
+        "restreinte" => 3,
+        "absente" => 4,
+        _ => 0,
+    };
+    Ok(enregistree.is_some_and(|e| rang(actuelle.code()) <= rang(&e)))
 }
 
 /// Cohérence entre la qualité **invoquée** et ce que constate le socle 4 à la date (§9.3, CL27-03, CL27-04).

@@ -2462,6 +2462,63 @@ async fn relance_refusee_vers_une_personne_ne_pas_solliciter() {
     );
 }
 
+/// Élève connu : aucune relance vers un responsable au lien suspendu ; sans lien, rien n'est bloqué.
+#[tokio::test]
+async fn relance_refusee_vers_un_responsable_au_lien_suspendu() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (a, ar) = adm(&c);
+    let camp = campagne_ouverte(&ent, &c, "admission", None).await;
+    let u = Uuid::new_v4().simple().to_string();
+    let mail = format!("suspendu-{u}@exemple.test");
+    let jeton = verifier(&ent, etab, &mail).await;
+    let d = ent
+        .deposer_preinscription(etab, &jeton, &formulaire(camp, "Seamus", None))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_inscription_dossier SET eleve_id = $2 WHERE id = $1")
+        .bind(d.id)
+        .bind(c.eleve_lea_id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    // La personne de cette adresse : un parent de Léa dont le lien est suspendu.
+    let parent = c.parent_tom.user_id;
+    sqlx::query("UPDATE ent_personne SET email = $3 WHERE etablissement_id = $1 AND user_id = $2")
+        .bind(etab)
+        .bind(parent)
+        .bind(&mail)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, autorite_parentale, suspendu_le, suspendu_par, suspension_motif)
+         VALUES ($1, $2, $3, $4, true, now(), $5, 'test')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(c.eleve_lea_id)
+    .bind(parent)
+    .bind(a)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let r = ent.relancer_for_actor(etab, a, ar, d.id).await;
+    assert!(matches!(r, Err(EntDbError::ConflitDossier(_))), "{r:?}");
+    // Lien rétabli : la relance part.
+    sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = NULL, suspendu_par = NULL, suspension_motif = NULL WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+        .bind(etab)
+        .bind(c.eleve_lea_id)
+        .bind(parent)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(ent.relancer_for_actor(etab, a, ar, d.id).await.unwrap(), 1);
+}
+
 /// A0-d — le second parent qui a déjà un compte confirme « Vous êtes déclaré responsable de X »
 /// en un geste depuis son compte, sans cliquer le lien de l'e-mail d'invitation.
 #[tokio::test]

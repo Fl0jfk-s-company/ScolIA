@@ -96,7 +96,7 @@ fn erreur_garde(e: sqlx::Error) -> EntDbError {
     db(e)
 }
 
-async fn personnel(conn: &mut sqlx::PgConnection, etab: Uuid, user: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn personnel(conn: &mut sqlx::PgConnection, etab: Uuid, user: Uuid) -> Result<(), EntDbError> {
     let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND role NOT IN ('parent', 'eleve'))")
         .bind(etab).bind(user).fetch_one(conn).await.map_err(db)?;
     if ok { Ok(()) } else { Err(refus(RefusMetier::Invalide, "Cette personne n'est pas un membre du personnel de l'établissement.")) }

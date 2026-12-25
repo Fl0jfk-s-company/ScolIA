@@ -1998,6 +1998,12 @@ impl PgEnt {
                     "relance impossible : le destinataire est marqué « ne pas solliciter »",
                 ));
             }
+            // Élève connu : un responsable au lien suspendu ou interdit ne reçoit plus rien.
+            if crate::inscriptions_accords::lien_ferme_tx(&mut tx, etab, d.eleve_id, to).await? {
+                return Err(conflit(
+                    "relance impossible : le destinataire n'est plus habilité pour cet élève",
+                ));
+            }
         }
         sqlx::query(
             "UPDATE ent_inscription_dossier SET derniere_relance_le = now(), updated_at = now()

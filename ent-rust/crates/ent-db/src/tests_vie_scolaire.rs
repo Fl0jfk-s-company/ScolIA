@@ -738,3 +738,35 @@ async fn parcours_journee_type_famille_appel_vie_scolaire() {
     assert!(tb2.absents.iter().all(|a| a.eleve_id != lea));
     assert!(tb2.declarations.iter().all(|d| d.declaration.etablissement_id == autre.etablissement_id));
 }
+
+/// Tableau du jour : la déclaration d'un protégé caché n'y figure pas pour le CPE.
+#[tokio::test]
+async fn tableau_du_jour_sans_protege_cache() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (etab, lea, tom) = (cast.etablissement_id, cast.eleve_lea_id, cast.eleve_tom_id);
+    let lun = lundi();
+    couvrir_calendrier(&ent, &cast, lun).await;
+    for (parent, eleve) in [(cast.parent_lea.user_id, lea), (cast.parent_tom.user_id, tom)] {
+        permettre_justifier(&ent, &cast, eleve, parent, true).await;
+        ent.declarer_absence_famille(parent, "parent", decl(etab, eleve, lun, lun)).await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO ent_eleve_confidentialite (id, etablissement_id, eleve_id, motif_scelle, du)
+         VALUES ($1, $2, $3, 'enc:v1:x', '2026-01-01')",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(etab)
+    .bind(lea)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+
+    let tb = ent.tableau_du_jour_for_actor(etab, cast.cpe.user_id, "cpe", lun, at(lun, 8, 10)).await.unwrap();
+    assert!(tb.declarations.iter().all(|d| d.declaration.eleve_id != lea));
+    assert!(tb.declarations.iter().any(|d| d.declaration.eleve_id == tom));
+    let tb = ent
+        .tableau_du_jour_for_actor(etab, cast.direction.user_id, "direction", lun, at(lun, 8, 10))
+        .await
+        .unwrap();
+    assert!(tb.declarations.iter().any(|d| d.declaration.eleve_id == lea));
+}
