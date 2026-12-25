@@ -20,7 +20,6 @@ use super::modele::{
     date_affichee, libelle_type_question, questions_visibles, type_numerique, valeur_depuis_saisie,
     SaisieReponse,
 };
-use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
@@ -30,7 +29,6 @@ type Etat = RwSignal<HashMap<Uuid, SaisieReponse>>;
 
 #[component]
 pub fn PageFrmARepondre() -> impl IntoView {
-    let droits = use_droits();
     let liste = LocalResource::new(|| async { session::client().frm_a_repondre().await });
     view! {
         <Title text="Formulaires à traiter"/>
