@@ -118,6 +118,7 @@ pub mod paie_bulletins;
 pub mod paie_calculs;
 pub mod paie_campagne;
 pub mod paie_conges;
+pub mod paie_contrats;
 pub mod paie_dsn;
 pub mod paie_echeances;
 pub mod paie_mon_espace;

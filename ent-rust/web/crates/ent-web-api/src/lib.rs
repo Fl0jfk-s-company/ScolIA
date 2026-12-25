@@ -188,6 +188,7 @@ pub mod internat_temps;
 mod internat_vie;
 mod internat_vigilances;
 mod mot_classe;
+mod paie_contrats;
 mod paie_rh;
 mod paie_rh12;
 mod paie_rh12c;
