@@ -314,8 +314,9 @@ impl PgEnt {
 
     // ─────────────────────────── Cercles ───────────────────────────
 
-    /// Inscrit un agent à un cercle. La direction ne s'inscrit pas aux cercles psy et social ; la cellule protection
-    /// compte au plus quatre membres actifs.
+    /// Inscrit un agent à un cercle. La direction ne s'inscrit pas aux cercles psy et social. La cellule protection compte au plus quatre
+    /// membres actifs ; on ne s'y inscrit soi-même que pour la créer (le chef d'établissement la préside) : dès qu'elle a eu un membre,
+    /// c'est une autre personne habilitée qui inscrit, et qui en sort n'y revient pas seul.
     pub async fn suivi_cercle_ajouter(
         &self,
         etab: Uuid,
@@ -336,6 +337,18 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if (cercle == "psy" || cercle == "social") && Self::suivi_agent_de(&mut tx, etab, acteur).await? == Some(agent_id) {
             return Err(refus("la direction ne s'inscrit pas aux cercles psy et social"));
+        }
+        if cercle == "protection" && Self::suivi_agent_de(&mut tx, etab, acteur).await? == Some(agent_id) {
+            let deja_constituee: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_sui_cercle_membre WHERE etablissement_id = $1 AND cercle = 'protection')",
+            )
+            .bind(etab)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if deja_constituee {
+                return Err(refus("la cellule de protection existe déjà : une autre personne habilitée vous y inscrit"));
+            }
         }
         let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
         sqlx::query(
@@ -699,7 +712,8 @@ impl PgEnt {
             "SELECT id, acteur_user_id, casquette, cercle, categorie, objet_id, contexte, le FROM ent_sui_acces \
              WHERE etablissement_id = $1 AND cercle = $2 \
                AND (objet_id IS NULL OR (objet_id NOT IN (SELECT id FROM ent_ip_dossier WHERE etablissement_id = $1 AND eleve_id = ANY ($4)) \
-                    AND objet_id NOT IN (SELECT id FROM ent_sui_preoccupation WHERE etablissement_id = $1 AND eleve_id = ANY ($4)))) \
+                    AND objet_id NOT IN (SELECT id FROM ent_sui_preoccupation WHERE etablissement_id = $1 AND eleve_id = ANY ($4)) \
+                    AND objet_id NOT IN (SELECT preoccupation_id FROM ent_sui_preoccupation_ajout WHERE etablissement_id = $1 AND eleve_id = ANY ($4)))) \
              ORDER BY le DESC, id LIMIT $3",
         )
         .bind(etab)

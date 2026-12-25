@@ -917,6 +917,9 @@ impl PgEnt {
             Some(agent) => Some(nom_agent(tx, a.etablissement_id, agent).await?),
             None => None,
         };
+        // Le style propre à la nature, s'il y en a un, l'emporte sur celui de l'établissement.
+        let mut habillage = self.habillage_documents(a.etablissement_id).await?;
+        habillage.style = ent_pdf::Style::depuis_code(&style);
         let mut sorties = Vec::new();
         // rang 0 = version de base (sans destinataire) ; rangs 1.. = exemplaires nominatifs.
         let cibles: Vec<Option<&DestinataireDoc>> = std::iter::once(None)
@@ -943,6 +946,7 @@ impl PgEnt {
                 // D7 : SON adresse seulement ; la version de base n'en porte aucune.
                 destinataire_adresse: dest.and_then(|x| x.adresse.as_deref()),
                 langue,
+                habillage: Some(&habillage),
             };
             let rendu = moteur.rendu.rendre(&demande).map_err(|e| match e {
                 ErreurRendu::Indisponible => refus(
@@ -1613,10 +1617,10 @@ async fn lire_identite(
         ),
         None => (
             IdentiteDocuments {
-                style_code: "classique".into(),
+                style_code: "contemporaine".into(),
                 couleur_principale: None,
                 mentions_pied: None,
-                fenetre_enveloppe: "gauche".into(),
+                fenetre_enveloppe: "droite".into(),
             },
             1,
         ),

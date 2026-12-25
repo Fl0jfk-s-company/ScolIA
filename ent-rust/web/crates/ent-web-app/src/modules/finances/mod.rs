@@ -16,9 +16,9 @@ pub mod modele;
 pub use famille::PageFinancesFamille;
 
 use ent_web_api::types_finances::{
-    ArticleBody, AvoirBody, ExecutionBody, ExportComptableBody, ExportPrelevementsBody,
-    FactureDetailDto, FactureResumeDto, GenerationBody, ParametresFinancesBody, PreparationBody,
-    ReglementBody, TarifBody,
+    AjustementLotDto, ArticleBody, AvoirBody, ExecutionBody, ExportComptableBody,
+    ExportPrelevementsBody, FactureDetailDto, FactureResumeDto, FoyerEcarteDto, GenerationBody,
+    ModePaiementBody, ParametresFinancesBody, PreparationBody, ReglementBody, TarifBody,
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
@@ -51,6 +51,7 @@ pub fn PageComptabilite() -> impl IntoView {
     view! {
         <Title text="Comptabilité"/>
         <EnTetePage titre="Comptabilité" sous_titre="Facturation des familles, prélèvements, relances et export comptable".to_string()/>
+        <p><a href="/web/comptabilite/suivi">"Ce qui attend votre validation : brouillons, relances, contrôles"</a></p>
         <Show when=move || gestion.get()>
             <p>
                 <LienBouton href=crate::modules::rapprochement::ADRESSE_RAPPROCHEMENT variante=Variante::Secondaire>
@@ -63,6 +64,10 @@ pub fn PageComptabilite() -> impl IntoView {
                 " "
                 <LienBouton href=crate::modules::surendettement::ADRESSE_SURENDETTEMENT variante=Variante::Secondaire>
                     "Surendettement"
+                </LienBouton>
+                " "
+                <LienBouton href=crate::modules::regie_publique::ADRESSE_REGIE_PUBLIQUE variante=Variante::Secondaire>
+                    "Régie et agent comptable"
                 </LienBouton>
             </p>
         </Show>
@@ -468,6 +473,22 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
     let format = RwSignal::new("pain008".to_string());
     let fichier = RwSignal::new(None::<(String, String)>);
     let ecriture = Ecriture::nouveau(recharger);
+    // Retraits et réductions montrés avant le fichier : un second clic les confirme.
+    let ecarts = RwSignal::new(Vec::<AjustementLotDto>::new());
+    let ecartes = RwSignal::new(Vec::<FoyerEcarteDto>::new());
+    let reprendre = Callback::new(move |foyer: Uuid| {
+        ecriture.lancer(async move {
+            let corps = ModePaiementBody {
+                mode: "prelevement".into(),
+                motif: Some("nouveau mandat après rejet".into()),
+            };
+            session::client()
+                .modifier_mode_paiement(foyer, &corps)
+                .await?;
+            ecartes.update(|l| l.retain(|e| e.foyer_id != foyer));
+            Ok("Foyer remis au prélèvement : relancez la préparation.".into())
+        });
+    });
     let preparer = Callback::new(move |_| {
         let Some(d) = date(&date_exec.get_untracked()) else {
             return ecriture
@@ -476,6 +497,7 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
         };
         ecriture.lancer(async move {
             let r = session::client().preparer_prelevements(&PreparationBody { date_execution: d }).await?;
+            ecartes.set(r.ecartes.clone());
             Ok(format!(
                 "{} prélèvement(s) préparé(s) pour {}, {} pré-notification(s) envoyée(s) ; {} foyer(s) écarté(s).",
                 r.prelevements_crees, euros(r.montant_centimes), r.prenotifications, r.ecartes.len()
@@ -490,12 +512,21 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
         };
         let f = format.get_untracked();
         ecriture.lancer(async move {
-            let contenu = session::client()
-                .exporter_prelevements(&ExportPrelevementsBody {
-                    date_execution: d,
-                    format: Some(f.clone()),
-                })
-                .await?;
+            let demande = ExportPrelevementsBody {
+                date_execution: d,
+                format: Some(f.clone()),
+            };
+            let trouves = session::client().controler_lot(&demande).await?;
+            if trouves != ecarts.get_untracked() {
+                let n = trouves.len();
+                ecarts.set(trouves);
+                if n > 0 {
+                    return Ok(format!(
+                        "{n} ligne(s) à retirer ou réduire : vérifiez la liste, puis cliquez de nouveau sur « Exporter le fichier »."
+                    ));
+                }
+            }
+            let contenu = session::client().exporter_prelevements(&demande).await?;
             let (mime, ext) = if f == "csv" {
                 ("text/csv", "csv")
             } else {
@@ -544,6 +575,28 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
                     <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=executer>"Constater l'exécution"</Bouton>
                 </div>
                 <RetourEcriture ecriture=ecriture/>
+                {move || (!ecartes.get().is_empty()).then(|| view! {
+                    <ul aria-label="Foyers écartés du lot">
+                        {ecartes.get().into_iter().map(|e| {
+                            let foyer = e.foyer_id;
+                            view! {
+                                <li>{format!("{} : {}", e.foyer, e.motif)}{e.retour_propose.then(|| view! {
+                                    <Bouton taille=Taille::Compacte variante=Variante::Discret en_cours=ecriture.en_cours
+                                        on_click=Callback::new(move |_| reprendre.run(foyer))>"Remettre au prélèvement"</Bouton>
+                                })}</li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                })}
+                {move || (!ecarts.get().is_empty()).then(|| view! {
+                    <ul aria-label="Lignes retirées ou réduites">
+                        {ecarts.get().into_iter().map(|e| view! {
+                            <li>{format!("{}, facture {} : {} au lieu de {}", e.foyer, e.facture_numero,
+                                if e.nouveau_centimes == 0 { "retiré".to_string() } else { euros(e.nouveau_centimes) },
+                                euros(e.montant_centimes))}</li>
+                        }).collect_view()}
+                    </ul>
+                })}
                 {move || fichier.get().map(|(href, nom)| view! {
                     <p><a href=href download=nom.clone()>{format!("Enregistrer {nom}")}</a></p>
                 })}

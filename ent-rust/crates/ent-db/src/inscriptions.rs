@@ -2035,9 +2035,45 @@ impl PgEnt {
             Some(actor),
         )
         .await?;
+        // Les autres titulaires de l'autorité parentale, si l'établissement le veut ; jamais une personne
+        // « ne pas solliciter », ni un parent dont le lien est suspendu ou frappé d'une interdiction de communiquer.
+        let mut destinataires: Vec<String> = d.deposant_email.iter().map(|e| e.to_lowercase()).collect();
+        if crate::structure_etab::structure::booleen(&mut tx, etab, "inscriptions.messages_tous_responsables").await? {
+            let autres: Vec<String> = sqlx::query_scalar(
+                "SELECT DISTINCT lower(r.email) FROM ent_inscription_responsable r
+                   JOIN ent_inscription_dossier d ON d.etablissement_id = r.etablissement_id AND d.id = r.dossier_id
+                  WHERE r.etablissement_id = $1 AND r.dossier_id = $2 AND r.autorite_parentale
+                    AND r.email IS NOT NULL
+                    AND NOT EXISTS (
+                        SELECT 1 FROM ent_eleve_lien l
+                         WHERE l.etablissement_id = d.etablissement_id AND l.eleve_id = d.eleve_id AND l.personne_id = r.personne_id
+                           AND (l.suspendu_le IS NOT NULL OR EXISTS (
+                                 SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id, l.created_at) i
+                                  WHERE 'communication' = ANY (i.objet) OR i.fondement = 'ordonnance_protection')))
+                    AND NOT EXISTS (SELECT 1 FROM ent_inscription_responsable x
+                                     WHERE x.etablissement_id = $1 AND x.dossier_id = $2 AND x.ne_pas_solliciter
+                                       AND lower(x.email) = lower(r.email))
+                    AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
+                                      JOIN ent_personne p ON p.id = nps.personne_id
+                                       AND p.etablissement_id = nps.etablissement_id
+                                     WHERE nps.etablissement_id = $1 AND nps.ne_pas_solliciter
+                                       AND (p.id = r.personne_id OR lower(p.email) = lower(r.email)))
+                  ORDER BY 1",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            for e in autres {
+                if !destinataires.contains(&e) {
+                    destinataires.push(e);
+                }
+            }
+        }
         commit(tx).await?;
         // Envoi après validation : la relance reste tracée même si le mail échoue.
-        if let Some(to) = d.deposant_email.clone() {
+        for to in destinataires {
             let res = self
                 .mailer()
                 .send(OutgoingMail {
@@ -3491,7 +3527,11 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
             "SELECT ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) FROM ent_inscription_responsable r
                JOIN ent_eleve_lien l ON l.personne_id = r.personne_id AND l.etablissement_id = r.etablissement_id
               WHERE r.etablissement_id = $1 AND r.dossier_id = $2 AND r.rang = 1
-                AND l.eleve_id = $3 AND l.foyer_id IS NOT NULL",
+                AND l.eleve_id = $3 AND l.foyer_id IS NOT NULL
+                -- Le mandat engage un payeur : dès qu'un payeur est désigné pour l'enfant, seul l'un d'eux peut signer.
+                AND (l.est_payeur OR NOT EXISTS (SELECT 1 FROM ent_eleve_lien p
+                      WHERE p.etablissement_id = l.etablissement_id AND p.eleve_id = l.eleve_id AND p.est_payeur
+                        AND p.suspendu_le IS NULL))",
         )
         .bind(etab)
         .bind(id)
@@ -3500,7 +3540,7 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         .await
         .map_err(db)?;
         let foyer = foyer
-            .ok_or(conflit("aucun foyer payeur pour ce dossier"))?
+            .ok_or(conflit("aucun foyer payeur pour ce dossier : le mandat se signe par un payeur de l'enfant"))?
             .0;
         let demande_id = Uuid::new_v4();
         let champs = ChampsSensibles::depuis_env();

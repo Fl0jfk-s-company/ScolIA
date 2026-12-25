@@ -1469,3 +1469,59 @@ async fn t_parametrage_identite_et_natures() {
         .unwrap();
     assert_eq!(entite, org);
 }
+
+#[tokio::test]
+async fn t_habillage_logo_et_apercu() {
+    let Some(w) = W::nouveau().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    // Rien de réglé : style de départ, fenêtre à droite, aucun logo.
+    let h = w.ent.habillage_documents(w.m.etab).await.expect("habillage");
+    assert_eq!(h.style, ent_pdf::Style::Contemporain);
+    assert!(h.logo.is_none() && !h.fenetre_gauche);
+    // PNG 1 × 1 valide.
+    let png: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, b'I', b'H', b'D', b'R', 0, 0,
+        0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0, 0x90, 0x77, 0x53, 0xde, 0, 0, 0, 12, b'I', b'D', b'A',
+        b'T', 0x08, 0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xdd,
+        0x8d, 0xb0, 0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82,
+    ];
+    for qui in [w.adm(), w.cpe(), w.prof()] {
+        assert!(matches!(
+            w.ent
+                .logo_documents_deposer_for_actor(&qui, png)
+                .await
+                .unwrap_err(),
+            EntDbError::Forbidden
+        ));
+        assert!(w
+            .ent
+            .apercu_identite_for_actor(&qui, None, None)
+            .await
+            .is_err());
+    }
+    assert!(est_refus(
+        &w.ent
+            .logo_documents_deposer_for_actor(&w.dir(), b"GIF89a")
+            .await
+            .unwrap_err(),
+        RefusMetier::Invalide
+    ));
+    w.ent
+        .logo_documents_deposer_for_actor(&w.dir(), png)
+        .await
+        .expect("dépôt");
+    let h = w.ent.habillage_documents(w.m.etab).await.expect("habillage");
+    assert!(h.logo.is_some());
+    let pdf = w
+        .ent
+        .apercu_identite_for_actor(&w.dir(), Some("epuree"), None)
+        .await
+        .expect("aperçu");
+    assert!(ent_pdf::releve::texte(&pdf).contains("Certificat de scolarité"));
+    w.ent
+        .logo_documents_retirer_for_actor(&w.dir())
+        .await
+        .expect("retrait");
+    assert!(!w.ent.logo_documents_depose(w.m.etab).await.expect("lu"));
+}

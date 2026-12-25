@@ -31,8 +31,6 @@ pub const NATURES_FOYER: [&str; 6] = [
 pub const FONDEMENTS_RESIDENCE: [&str; 4] = ["declaration", "decision", "accord_parents", "import"];
 pub const MOTIFS_TEMPORAIRE: [&str; 3] =
     ["hospitalisation_parent", "hebergement_provisoire", "autre"];
-/// Durée maximale d'une exception de résidence (échange ponctuel de garde, ADM-78 ; paramétrable plus tard).
-pub const EXCEPTION_JOURS_MAX: i64 = 14;
 /// Membres d'un foyer au plus.
 pub const MEMBRES_MAX: usize = 12;
 
@@ -1315,12 +1313,13 @@ impl PgEnt {
         if b.au < b.du {
             return Err(invalide("la fin précède le début"));
         }
-        if (b.au - b.du).num_days() + 1 > EXCEPTION_JOURS_MAX {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let max = crate::structure_etab::structure::entier(&mut tx, etab, "dossier.echange_garde_jours_max").await?;
+        if (b.au - b.du).num_days() + 1 > max {
             return Err(invalide(
-                "un échange ponctuel dure 14 jours au plus : au-delà, définir une résidence",
+                "cet échange ponctuel est trop long : au-delà de la durée permise, définir une résidence",
             ));
         }
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "SELECT pg_advisory_xact_lock(hashtextextended('ent_eleve_residence:' || $1::TEXT, 0))",
         )

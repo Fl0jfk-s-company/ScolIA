@@ -288,7 +288,7 @@ fn Formules(activites: Vec<ActiviteRepasDto>) -> impl IntoView {
     let heure_reservation = RwSignal::new(String::new());
     let veille = RwSignal::new(false);
     let heure_annulation = RwSignal::new(String::new());
-    let annulation_forfait = RwSignal::new(false);
+    let annulation_forfait = RwSignal::new(true);
     let erreur = RwSignal::new(None::<String>);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
 

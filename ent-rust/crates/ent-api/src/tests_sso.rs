@@ -44,8 +44,14 @@ async fn banc() -> Option<Banc> {
     )
     .await
     .expect("compte");
+    let direction = ent
+        .register_user(&format!("dir-{}@ent.local", Uuid::new_v4()), "SsoHttp1!SsoHttp", Some("Direction"), etab, "direction")
+        .await
+        .expect("direction")
+        .id;
     ent.upsert_oidc_provider_for_actor(
         etab,
+        direction,
         "direction",
         ent_db::OidcProviderParams {
             slug: "idp-http".into(),

@@ -110,6 +110,18 @@ async fn d9_harcelement_de_bout_en_bout() {
         .expect("signalement");
     assert!(acc.numero.starts_with("SIG-") && acc.texte.contains("3018"));
     assert!(!acc.texte.contains("Tom"));
+    // DI24 : la direction (référents par défaut) est prévenue, sans nom ni récit ; personne d'autre.
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let avis: Vec<(uuid::Uuid, String)> = sqlx::query_as(
+        "SELECT destinataire_user_id, corps FROM ent_notification WHERE etablissement_id = $1 AND kind = 'discipline.signalement_recu'",
+    )
+    .bind(etab)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    drop(tx);
+    assert!(avis.iter().any(|(u, _)| *u == dir.0));
+    assert!(avis.iter().all(|(u, c)| *u != lea_u && *u != prof.0 && !c.contains("cantine")));
     let mes = ent.discipline_mes_signalements_for_actor(etab, lea_u, "eleve").await.unwrap();
     assert_eq!(mes.len(), 1);
     let autre = compte(&ent, etab, "parent", "Parent pressé").await;

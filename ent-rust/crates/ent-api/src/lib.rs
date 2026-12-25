@@ -6,20 +6,26 @@ mod masque;
 pub mod mobile_signature;
 pub mod anti_abus;
 pub mod purge;
+pub mod taches;
 mod apprentissage_contrats;
 mod postbac_crous;
 mod postbac_statut;
 mod apprentissage_maitre;
+mod apprentissage_qualite;
 mod apprentissage_suivi;
 mod auth;
 pub mod client_ip;
 pub mod flux_limite;
 mod dossier;
 mod automatismes;
+mod transversaux;
+mod specialites;
+mod repartition;
 mod periscolaire;
 mod personnels;
 mod paiements_banque;
 mod paiements_pilotage;
+mod paiements_public;
 mod paiements_surendettement;
 mod personnels_delegations;
 mod paiements_caisse;
@@ -27,6 +33,7 @@ mod paiements_attestation;
 mod paiements_porte_monnaie;
 mod paiements_reglement;
 mod personnels_depart;
+mod remplacements_surveillants;
 mod personnels_planning;
 mod personnels_renouvellement;
 mod personnels_export;
@@ -72,6 +79,7 @@ mod paie_rh22;
 mod paie_rh_temps;
 mod ical;
 mod finances;
+mod finances_auto;
 mod finances_comptes;
 mod finances_grilles;
 mod imports_siecle;
@@ -81,6 +89,10 @@ mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
 mod documents_coffre;
+mod documents_identite;
+mod courriers;
+mod courriers_imprimes;
+mod parcours;
 mod documents_courrier;
 mod documents_verif;
 mod internat;
@@ -122,6 +134,7 @@ mod comptabilite_recurrences;
 mod paie_rh;
 mod comptabilite_pieces;
 mod materiel;
+mod messagerie_collegues;
 mod messagerie_m2_m4;
 mod messagerie_m3;
 mod voyages;
@@ -129,6 +142,7 @@ mod voyages_achats;
 mod voyages_v0d;
 mod voyages_engagement;
 mod voyages_v1;
+mod voyages_appels;
 mod voyages_argent;
 mod edt_s2;
 mod edt_t5;
@@ -180,6 +194,7 @@ mod examens_ex7;
 mod examens_ex8;
 mod examens_ex11;
 mod examens_ex10;
+mod competences_c5;
 mod examens_ex9;
 mod examens_ex12;
 mod suivi_so1;
@@ -195,6 +210,7 @@ mod examens_ex14;
 mod examens_ex15;
 mod examens_ex16;
 mod examens_ex13;
+mod examens_errata;
 mod orientation_or1;
 mod orientation_or2;
 mod orientation_or3;
@@ -211,9 +227,12 @@ mod publications_an1a;
 mod publications_an2a;
 mod publications_an3;
 mod accords_s18;
+mod ia;
+mod ia_envoi;
 mod formulaires_s18;
 // Socle 27, lot G3a : guichet des demandes de droits (`/rgpd/demandes`).
 mod rgpd_droits;
+mod rgpd_effacement;
 mod acces_traces;
 mod rgpd_extrait;
 // Socle 27, palier G5 : registre des violations de données (`/rgpd/violations`).
@@ -232,6 +251,9 @@ mod sante_s2c;
 mod sante_s3;
 mod sante_s4;
 mod sante_s7;
+mod sante_s8;
+mod sante_s6;
+mod sante_s10;
 mod inclusion_in1;
 mod inclusion_in2;
 mod inclusion_in2b;
@@ -249,6 +271,8 @@ mod inclusion_in8d;
 mod inclusion_in9;
 mod cdi;
 mod competences_c1;
+mod instances_dem0;
+mod elections_dem1;
 mod competences_c2;
 mod competences_c7;
 mod competences_c3;
@@ -262,6 +286,14 @@ mod paie_rh6;
 mod paie_moi;
 mod paie_rh7;
 mod paie_rh21;
+mod paie_dsn;
+mod paie_rh2c;
+mod paie_rh23;
+mod paie_rh24;
+mod paie_rh25;
+mod paie_rh26;
+mod paie_rh8;
+mod paie_rh9;
 pub mod tenant;
 mod ui;
 
@@ -364,7 +396,7 @@ fn max_body_bytes() -> usize {
     std::env::var("ENT_MAX_BODY_BYTES")
         .ok()
         .and_then(|v| v.trim().parse().ok())
-        .unwrap_or(25 * 1024 * 1024)
+        .unwrap_or(30 * 1024 * 1024)
 }
 
 /// Délai maximal de traitement d'une requête (secondes). `0` = désactivé.
@@ -583,6 +615,8 @@ mod tests_personnels_p3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_absences_personnels;
 #[cfg(all(test, feature = "labo"))]
+mod tests_absences_suites_http;
+#[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p5;
@@ -674,6 +708,8 @@ mod tests_rgpd_g3b_http;
 mod tests_acces_g4_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g5_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g12_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure_s5;
 #[cfg(all(test, feature = "labo"))]

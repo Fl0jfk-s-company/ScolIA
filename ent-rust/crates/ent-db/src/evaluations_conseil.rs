@@ -450,6 +450,8 @@ impl PgEnt {
             .collect();
         let ids: Vec<Uuid> = calc_eleves.iter().map(|e| e.0).collect();
         let (debut, fin) = (calc.periode.date_debut, calc.periode.date_fin);
+        // Une seule règle de décompte partout : les mêmes demi-journées que le bulletin et la vie scolaire.
+        let compteurs = self.eva_compteurs_vs(etab, &ids, debut, fin).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let apprs: Vec<(Uuid, Option<Uuid>, String)> = sqlx::query_as(
             "SELECT eleve_id, matiere_id, texte FROM ent_note_appreciation
@@ -458,33 +460,6 @@ impl PgEnt {
         .bind(etab)
         .bind(periode_id)
         .bind(&ids)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
-        let absences: Vec<(Uuid, i64, i64)> = sqlx::query_as(
-            "SELECT eleve_id, count(*)::bigint,
-                    count(*) FILTER (WHERE statut NOT IN ('justifiee', 'annulee_present'))::bigint
-               FROM ent_absence
-              WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND debut <= $4 AND fin >= $3
-                AND statut <> 'annulee_present'
-              GROUP BY eleve_id",
-        )
-        .bind(etab)
-        .bind(&ids)
-        .bind(debut)
-        .bind(fin)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
-        let retards: Vec<(Uuid, i64)> = sqlx::query_as(
-            "SELECT eleve_id, count(*)::bigint FROM ent_retard
-              WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND jour BETWEEN $3 AND $4
-              GROUP BY eleve_id",
-        )
-        .bind(etab)
-        .bind(&ids)
-        .bind(debut)
-        .bind(fin)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -521,9 +496,6 @@ impl PgEnt {
         // professeur qui n'a qu'un groupe de la classe ne voit que les élèves de ce groupe.
         let voit_notes = self.eleves_autorises(etab, acteur, role, Action::NotesLire).await?;
         let dans = |s: &Option<std::collections::HashSet<Uuid>>, id: &Uuid| s.as_ref().is_none_or(|s| s.contains(id));
-        let absences: HashMap<Uuid, (i64, i64)> =
-            absences.into_iter().map(|(e, n, nj)| (e, (n, nj))).collect();
-        let retards: HashMap<Uuid, i64> = retards.into_iter().collect();
         let sanctions: HashMap<Uuid, i64> = sanctions.into_iter().collect();
         let decisions_le = dossiers.iter().filter_map(|d| d.5).max();
         let dossiers: HashMap<Uuid, DecisionConseilDto> = dossiers
@@ -564,7 +536,7 @@ impl PgEnt {
             if generale.is_none() {
                 generales_manquantes += 1;
             }
-            let (abs, abs_nj) = absences.get(id).copied().unwrap_or((0, 0));
+            let (abs, abs_nj, ret) = compteurs.get(id).copied().unwrap_or_default();
             eleves.push(PreparationEleveDto {
                 eleve_id: *id,
                 nom: nom.clone(),
@@ -574,7 +546,7 @@ impl PgEnt {
                 appreciation_generale: generale,
                 absences: dans(&voit_absences, id).then_some(abs),
                 absences_non_justifiees: dans(&voit_absences, id).then_some(abs_nj),
-                retards: dans(&voit_absences, id).then(|| retards.get(id).copied().unwrap_or(0)),
+                retards: dans(&voit_absences, id).then_some(ret),
                 sanctions: dans(&voit_suivi, id).then(|| sanctions.get(id).copied().unwrap_or(0)),
                 decision: dossiers.get(id).cloned(),
                 voeux: voeux.get(id).cloned().unwrap_or_default(),

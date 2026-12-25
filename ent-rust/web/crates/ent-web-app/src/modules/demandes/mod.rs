@@ -51,6 +51,23 @@ pub fn PageDemandes() -> impl IntoView {
     }
 }
 
+/// Page web d'une démarche « qui se fait ailleurs ». Le serveur donne un identifiant de destination
+/// (commun au web et aux applications) ; une destination sans page web n'est pas proposée.
+fn page_web(lien: &str) -> Option<&'static str> {
+    Some(match lien {
+        "/absences-personnels/declarer" => "/web/personnel/absences/declarer",
+        "/agenda/reserver-salle" => "/web/salles",
+        "/ressources/emprunter" => "/web/materiel",
+        "/sorties/proposer" => "/web/voyages/nouveau",
+        "/documents/certificat-scolarite" => "/web/mes-documents",
+        "/assiduite/justifier" => "/web/absences",
+        "/administratif/coordonnees" => "/web/mes-coordonnees",
+        "/inscriptions/depart" => "/web/reinscription",
+        "/agenda/rendez-vous" => "/web/rendez-vous",
+        _ => return None,
+    })
+}
+
 #[component]
 fn PorteUnique(guichet: Guichet) -> impl IntoView {
     let Guichet {
@@ -59,6 +76,11 @@ fn PorteUnique(guichet: Guichet) -> impl IntoView {
         signalement_grave,
         numeros_urgence,
     } = guichet;
+    let aucune_nature = natures.is_empty();
+    let raccourcis: Vec<_> = raccourcis
+        .into_iter()
+        .filter_map(|r| page_web(&r.lien).map(|page| (r.libelle, page)))
+        .collect();
     let natures = StoredValue::new(natures);
     let requete = RwSignal::new(String::new());
     let choisie = RwSignal::new(None::<NatureGuichet>);
@@ -76,7 +98,9 @@ fn PorteUnique(guichet: Guichet) -> impl IntoView {
             {move || {
                 let trouvees: Vec<NatureGuichet> =
                     natures.with_value(|n| filtrer_natures(n, &requete.get()).into_iter().cloned().collect());
-                if trouvees.is_empty() {
+                if aucune_nature {
+                    view! { <EtatVide titre="Aucune démarche en ligne pour l'instant" message="L'établissement n'a pas encore ouvert de demande à écrire ici."/> }.into_any()
+                } else if trouvees.is_empty() {
                     view! { <EtatVide titre="Aucune démarche ne correspond" message="Essayez un autre mot, ou videz la recherche."/> }.into_any()
                 } else {
                     view! {
@@ -91,9 +115,9 @@ fn PorteUnique(guichet: Guichet) -> impl IntoView {
             <section aria-labelledby="raccourcis-titre">
                 <h2 id="raccourcis-titre">"Ces démarches se font ailleurs"</h2>
                 <ul class="ui-liste">
-                    {raccourcis.into_iter().map(|r| view! {
+                    {raccourcis.into_iter().map(|(libelle, page)| view! {
                         <li class="ui-liste__element">
-                            <a class="ui-btn ui-btn--secondaire" href=r.lien>{r.libelle}</a>
+                            <a class="ui-btn ui-btn--secondaire" href=page>{libelle}</a>
                         </li>
                     }).collect_view()}
                 </ul>
@@ -448,6 +472,13 @@ fn FormulaireHse(ecriture: Ecriture) -> impl IntoView {
     let au = RwSignal::new(String::new());
     let fait = RwSignal::new(false);
     let erreur = RwSignal::new(None::<String>);
+    // Classes concernées (facultatif) : celles du professeur, toutes pour le personnel.
+    let classes = LocalResource::new(|| async {
+        session::client()
+            .mes_classes(crate::noyau::temps::aujourdhui())
+            .await
+    });
+    let cochees = RwSignal::new(Vec::<Uuid>::new());
     let options: Vec<(String, String)> = MOTIFS_HSE
         .iter()
         .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
@@ -467,6 +498,24 @@ fn FormulaireHse(ecriture: Ecriture) -> impl IntoView {
             <Selection id="hse-minutes" libelle="Minutes" valeur=minutes options=min_options/>
             <ChampTexte id="hse-du" libelle="Du" valeur=du genre="date" requis=true/>
             <ChampTexte id="hse-au" libelle="Au" valeur=au genre="date" requis=true/>
+            {move || classes.get().and_then(Result::ok).filter(|l| !l.is_empty()).map(|l| view! {
+                <fieldset class="ui-champ">
+                    <legend class="ui-champ__libelle">"Classes concernées (facultatif)"</legend>
+                    {l.into_iter().map(|c| {
+                        let id = c.id;
+                        view! {
+                            <label class="ui-case">
+                                <input type="checkbox" prop:checked=move || cochees.with(|v| v.contains(&id))
+                                    on:change=move |ev| {
+                                        let oui = event_target_checked(&ev);
+                                        cochees.update(|v| if oui { v.push(id) } else { v.retain(|x| *x != id) });
+                                    }/>
+                                <span>{c.libelle}</span>
+                            </label>
+                        }
+                    }).collect_view()}
+                </fieldset>
+            })}
             <label class="ui-case">
                 <input type="checkbox" prop:checked=move || fait.get() on:change=move |ev| fait.set(event_target_checked(&ev))/>
                 <span>"Ces heures sont déjà faites"</span>
@@ -503,6 +552,7 @@ fn FormulaireHse(ecriture: Ecriture) -> impl IntoView {
                     periode_du: d1,
                     periode_au: d2,
                     lieu: None,
+                    classes: cochees.get_untracked(),
                     seances: if q <= 48 { seances } else { vec![] },
                     pour_le_compte_de: None,
                 };
@@ -673,5 +723,19 @@ fn ListeCopies(lignes: Vec<LigneCopiesDto>, ecriture: Ecriture, mode: ModeCopies
                 }
             }).collect_view()}
         </ul>
+    }
+}
+
+#[cfg(test)]
+mod tests_page_web {
+    use super::page_web;
+
+    #[test]
+    fn une_destination_sans_page_web_n_est_pas_proposee() {
+        assert_eq!(
+            page_web("/documents/certificat-scolarite"),
+            Some("/web/mes-documents")
+        );
+        assert_eq!(page_web("/restauration/regime"), None);
     }
 }

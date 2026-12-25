@@ -32,6 +32,7 @@ use ent_events::{types, AggregateKind, MetierEventDraft};
 use ent_types::finances::*;
 use serde_json::{json, Value};
 use sqlx::PgConnection;
+use crate::facturation_partage::{groupe_partage_tx, ouvertes_en_partage_tx};
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
@@ -449,6 +450,7 @@ async fn piece_brouillon(
     origine: &str,
     annee: Option<&str>,
     facture_origine: Option<Uuid>,
+    groupe_partage: Option<&str>,
     libelle: &str,
     actor: Option<Uuid>,
     causalite: Causalite,
@@ -457,7 +459,7 @@ async fn piece_brouillon(
         "SELECT id FROM ent_fac_facture
           WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'brouillon' AND type_piece = $3
             AND origine = $4 AND annee_scolaire IS NOT DISTINCT FROM $5
-            AND facture_origine_id IS NOT DISTINCT FROM $6
+            AND facture_origine_id IS NOT DISTINCT FROM $6 AND groupe_partage IS NOT DISTINCT FROM $7
           ORDER BY created_at LIMIT 1 FOR UPDATE",
     )
     .bind(etab)
@@ -466,6 +468,7 @@ async fn piece_brouillon(
     .bind(origine)
     .bind(annee)
     .bind(facture_origine)
+    .bind(groupe_partage)
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
@@ -475,8 +478,8 @@ async fn piece_brouillon(
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_fac_facture (id, etablissement_id, foyer_id, numero, libelle, statut, total_centimes,
-                nature, annee_scolaire, type_piece, origine, facture_origine_id, created_by_user_id, created_at)
-         VALUES ($1, $2, $3, $4, $5, 'brouillon', 0, $6, $7, $8, $6, $9, $10, now())",
+                nature, annee_scolaire, type_piece, origine, facture_origine_id, created_by_user_id, created_at, groupe_partage)
+         VALUES ($1, $2, $3, $4, $5, 'brouillon', 0, $6, $7, $8, $6, $9, $10, now(), $11)",
     )
     .bind(id)
     .bind(etab)
@@ -488,6 +491,7 @@ async fn piece_brouillon(
     .bind(type_piece)
     .bind(facture_origine)
     .bind(actor)
+    .bind(groupe_partage)
     .execute(&mut *conn)
     .await
     .map_err(db)?;
@@ -519,11 +523,15 @@ pub(crate) async fn inserer_lignes(
     causalite: Causalite,
 ) -> Result<ResultatInsertion, EntDbError> {
     let mut res = ResultatInsertion::default();
-    let mut par_foyer: BTreeMap<Uuid, Vec<LigneAFacturer>> = BTreeMap::new();
+    // Une facture par compte et par groupe de lecteurs en partage : un adulte à qui un enfant est partagé lit ses factures
+    // sans y trouver les enfants d'une autre union (6457).
+    let mut groupes = HashMap::new();
+    let mut par_foyer: BTreeMap<(Uuid, Option<String>), Vec<LigneAFacturer>> = BTreeMap::new();
     for l in lignes {
-        par_foyer.entry(l.foyer_id).or_default().push(l);
+        let g = groupe_partage_tx(conn, etab, l.foyer_id, l.eleve_id, &mut groupes).await?;
+        par_foyer.entry((l.foyer_id, g)).or_default().push(l);
     }
-    for (foyer, lignes) in par_foyer {
+    for ((foyer, groupe), lignes) in par_foyer {
         verrou_foyer(conn, etab, foyer).await?;
         let cles: Vec<String> = lignes.iter().map(|l| l.source_cle.clone()).collect();
         let deja = sources_existantes(conn, etab, &cles).await?;
@@ -543,6 +551,7 @@ pub(crate) async fn inserer_lignes(
             origine,
             annee,
             None,
+            groupe.as_deref(),
             libelle_piece,
             actor,
             causalite,
@@ -825,6 +834,7 @@ pub(crate) async fn inserer_avoirs(
             "evenement",
             annee,
             Some(facture),
+            None,
             &format!("Avoir — {motif}"),
             actor,
             causalite,
@@ -972,16 +982,22 @@ pub(crate) async fn payeurs_liens(
 
 /// Rang de l'élève dans la fratrie payée par un foyer (aîné = 1), parmi les
 /// élèves actifs ou préinscrits dont ce foyer est payeur.
-async fn rang_fratrie(
+pub(crate) async fn rang_fratrie(
     conn: &mut PgConnection,
     etab: Uuid,
     foyer: Uuid,
     eleve: Uuid,
 ) -> Result<i64, EntDbError> {
+    // Réglage « foyer de vie » (6459) : les enfants de tous les comptes du même foyer comptent, pas seulement ceux du compte.
     let rows: Vec<(Uuid, Option<NaiveDate>)> = sqlx::query_as(
-        "SELECT DISTINCT e.id, e.date_naissance FROM ent_eleve e
+        "WITH r AS (SELECT COALESCE((SELECT fratrie_par_foyer_de_vie FROM ent_fin_parametres WHERE etablissement_id = $1), false) AS vie),
+              vie AS (SELECT DISTINCT x.foyer_id FROM ent_eleve_lien x, r
+                       WHERE r.vie AND x.etablissement_id = $1 AND x.est_payeur AND x.suspendu_le IS NULL AND x.foyer_id IS NOT NULL
+                         AND ent_lien_debiteur(x.etablissement_id, x.id, x.foyer_id) = $2)
+         SELECT DISTINCT e.id, e.date_naissance FROM ent_eleve e
            JOIN ent_eleve_lien l ON l.eleve_id = e.id AND l.etablissement_id = e.etablissement_id
-          WHERE e.etablissement_id = $1 AND ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = $2 AND l.est_payeur
+          WHERE e.etablissement_id = $1 AND l.est_payeur
+            AND (ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) = $2 OR l.foyer_id IN (SELECT foyer_id FROM vie))
             AND l.suspendu_le IS NULL
             AND (e.status IN ('actif', 'preinscrit') OR e.id = $3)
           ORDER BY e.date_naissance NULLS LAST, e.id",
@@ -1008,6 +1024,7 @@ struct TarifRow {
     qf_min_centimes: Option<i64>,
     qf_max_centimes: Option<i64>,
     montant_annuel_centimes: i64,
+    precision: i32,
 }
 
 /// Prise en charge active d'un organisme qui couvre une date et une catégorie (E2, CF-83).
@@ -1203,10 +1220,24 @@ pub(crate) async fn lignes_annuelles(
     let nom = format!("{} {}", eleve.prenom, eleve.nom);
     let sql_candidats = format!(
         "SELECT t.id, t.article_id, t.niveau, t.regime, t.qf_min_centimes, t.qf_max_centimes,
-                t.montant_annuel_centimes
+                t.montant_annuel_centimes,
+                (CASE WHEN t.classe_id IS NULL THEN 0 ELSE 8 END + CASE WHEN t.mef_id IS NULL THEN 0 ELSE 4 END
+                 + CASE WHEN t.statut_apprenant IS NULL THEN 0 ELSE 2 END + CASE WHEN t.site_id IS NULL THEN 0 ELSE 1 END
+                )::INT AS precision
            FROM ent_fin_tarif t
            JOIN ent_fin_article a ON a.id = t.article_id AND a.etablissement_id = t.etablissement_id
           WHERE t.etablissement_id = $1 AND t.annee_scolaire = $2 AND t.actif AND a.actif
+            AND ((t.classe_id IS NULL AND t.mef_id IS NULL AND t.site_id IS NULL AND t.statut_apprenant IS NULL) OR EXISTS (
+                  SELECT 1 FROM ent_eleve e
+                    LEFT JOIN ent_classe c ON c.id = e.classe_id AND c.etablissement_id = e.etablissement_id
+                   WHERE e.etablissement_id = t.etablissement_id AND e.id = $4
+                     AND (t.classe_id IS NULL OR t.classe_id = e.classe_id)
+                     AND (t.mef_id IS NULL OR t.mef_id = c.mef_id)
+                     AND (t.site_id IS NULL OR t.site_id = c.site_id)
+                     AND (t.statut_apprenant IS NULL OR t.statut_apprenant = CASE WHEN EXISTS (
+                            SELECT 1 FROM ent_apprentissage_contrat k
+                             WHERE k.etablissement_id = e.etablissement_id AND k.eleve_id = e.id AND k.fin >= $3
+                               AND k.etat IN ('signe', 'transmis_opco', 'depose', 'en_cours')) THEN 'apprenti' ELSE 'scolaire' END)))
             AND {}
           ORDER BY t.id",
         sql_tarif_applicable("$3")
@@ -1240,6 +1271,7 @@ pub(crate) async fn lignes_annuelles(
                 .bind(etab)
                 .bind(annee)
                 .bind(cle.unwrap_or(premier))
+                .bind(eleve_id)
                 .fetch_all(&mut *conn)
                 .await
                 .map_err(db)?;
@@ -1250,6 +1282,7 @@ pub(crate) async fn lignes_annuelles(
                         article_id: t.article_id,
                         niveau: t.niveau,
                         regime: t.regime,
+                        precision: t.precision as u8,
                         qf_min: t.qf_min_centimes,
                         qf_max: t.qf_max_centimes,
                         montant_annuel: t.montant_annuel_centimes,
@@ -1259,9 +1292,11 @@ pub(crate) async fn lignes_annuelles(
         }
         mois_tarifes.push((premier, calcul::fin_de_mois(an, mo), cle));
     }
+    crate::finances_ajustements::appliquer_forcages(conn, etab, annee, eleve_id, &mut cache).await?;
     let articles: Vec<(Uuid, String, String, Option<NaiveDate>)> = sqlx::query_as(
+        // un article vendu au repas est facturé sur les passages d'une période (`finances_repas`), jamais à l'année
         "SELECT id, libelle, categorie, retire_a_partir_du FROM ent_fin_article
-          WHERE etablissement_id = $1 AND actif ORDER BY code",
+          WHERE etablissement_id = $1 AND actif AND unite IS DISTINCT FROM 'repas' ORDER BY code",
     )
     .bind(etab)
     .fetch_all(&mut *conn)
@@ -1316,8 +1351,13 @@ pub(crate) async fn lignes_annuelles(
     tous_foyers.sort();
     tous_foyers.dedup();
     let qf: HashMap<Uuid, i64> = sqlx::query_as::<_, (Uuid, i64)>(
-        "SELECT foyer_id, quotient_centimes FROM ent_foyer_quotient
-          WHERE etablissement_id = $1 AND annee_scolaire = $2 AND foyer_id = ANY($3)",
+        "SELECT DISTINCT ON (foyer_id) foyer_id, quotient_centimes FROM (
+            SELECT foyer_id, quotient_centimes, 1 AS rang FROM ent_foyer_quotient
+             WHERE etablissement_id = $1 AND annee_scolaire = $2 AND foyer_id = ANY($3)
+            UNION ALL
+            SELECT foyer_id, quotient_centimes, 0 FROM ent_fin_tranche_imposee
+             WHERE etablissement_id = $1 AND annee_scolaire = $2 AND foyer_id = ANY($3) AND retire_le IS NULL) q
+          ORDER BY foyer_id, rang",
     )
     .bind(etab)
     .bind(annee)
@@ -2894,6 +2934,59 @@ pub(crate) async fn facturer_sortie(
     Ok(res)
 }
 
+/// La période continue d'absences justifiées autour de celle-ci : (début, fin, première absence de la suite). Deux
+/// absences se suivent si aucun jour de classe ne les sépare.
+async fn suite_d_absences(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    courante: (Uuid, NaiveDate, NaiveDate),
+) -> Result<(NaiveDate, NaiveDate, Uuid), EntDbError> {
+    let (id, debut, fin) = courante;
+    let autres: Vec<(Uuid, NaiveDate, NaiveDate)> = sqlx::query_as(
+        "SELECT id, debut, fin FROM ent_absence
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND (statut = 'justifiee' OR id = $3)
+            AND fin >= $4 AND debut <= $5
+          ORDER BY debut, fin",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(id)
+    .bind(debut - Duration::days(400))
+    .bind(fin + Duration::days(400))
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let cible = crate::structure_calendrier::Cible::default();
+    let mut suite: Option<(NaiveDate, NaiveDate, Uuid, bool)> = None;
+    for (a, du, au) in autres {
+        let colle = match suite {
+            None => false,
+            Some((_, z, _, _)) if du <= z + Duration::days(1) => true,
+            // Au-delà de trois semaines sans classe entre les deux, ce n'est plus la même absence.
+            Some((_, z, _, _)) if (du - z).num_days() > 21 => false,
+            Some((_, z, _, _)) => crate::structure_calendrier::calendrier::jours_ouvres(
+                conn,
+                etab,
+                z + Duration::days(1),
+                du - Duration::days(1),
+                &cible,
+            )
+            .await?
+            .is_empty(),
+        };
+        suite = match suite {
+            Some((d0, z, premiere, contient)) if colle => Some((d0, z.max(au), premiere, contient || a == id)),
+            Some(s) if s.3 => break,
+            _ => Some((du, au, a, a == id)),
+        };
+    }
+    Ok(match suite {
+        Some((d0, z, premiere, true)) => (d0, z, premiere),
+        _ => (debut, fin, id),
+    })
+}
+
 /// Absence prolongée justifiée (remise d'ordre) : avoir sur la restauration et
 /// l'internat au prorata des jours, si la durée atteint le seuil paramétré.
 pub(crate) async fn facturer_absence_prolongee(
@@ -2915,9 +3008,47 @@ pub(crate) async fn facturer_absence_prolongee(
         return Ok(ResultatInsertion::default());
     };
     let p = params_tx(conn, etab).await?;
+    // Des absences justifiées qui se suivent sans retour (week-ends et vacances compris) forment une seule période :
+    // l'appel en crée une par jour, et le seuil se mesure sur la maladie entière.
+    let (debut, fin, premiere) = suite_d_absences(conn, etab, eleve_id, (absence_id, debut, fin)).await?;
     if (fin - debut).num_days() + 1 < p.seuil_absence_jours as i64 {
         return Ok(ResultatInsertion::default());
     }
+    // Une proposition encore en brouillon pour cette période est refaite sur la période allongée.
+    let brouillons: Vec<String> = sqlx::query_scalar(
+        "SELECT l.source_cle FROM ent_fac_ligne l
+           JOIN ent_fac_facture f ON f.etablissement_id = l.etablissement_id AND f.id = l.facture_id
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND f.statut = 'brouillon' AND l.source_cle LIKE 'absence:%'
+            AND l.periode_debut <= $4 AND l.periode_fin >= $3",
+    )
+    .bind(etab)
+    .bind(eleve_id)
+    .bind(debut)
+    .bind(fin)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    for cle in brouillons {
+        crate::finances_auto::retirer_lignes_brouillon(conn, etab, &cle, Some(eleve_id), None).await?;
+    }
+    // Jours déjà rendus par un avoir émis sur cette période : seuls les suivants restent dus.
+    let rendus: HashMap<Uuid, NaiveDate> = sqlx::query_as::<_, (Uuid, NaiveDate)>(
+        "SELECT l.ligne_origine_id, max(l.periode_fin) FROM ent_fac_ligne l
+           JOIN ent_fac_facture f ON f.etablissement_id = l.etablissement_id AND f.id = l.facture_id
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND f.statut NOT IN ('brouillon', 'annulee')
+            AND l.source_cle LIKE 'absence:%' AND l.ligne_origine_id IS NOT NULL
+            AND l.periode_debut <= $4 AND l.periode_fin >= $3
+          GROUP BY l.ligne_origine_id",
+    )
+    .bind(etab)
+    .bind(eleve_id)
+    .bind(debut)
+    .bind(fin)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?
+    .into_iter()
+    .collect();
     let mut res = ResultatInsertion::default();
     for annee in annees_facturees(conn, etab, eleve_id).await? {
         let lignes = lignes_eleve_annee(conn, etab, eleve_id, &annee).await?;
@@ -2931,21 +3062,27 @@ pub(crate) async fn facturer_absence_prolongee(
                 };
                 matches!(c, Some("restauration") | Some("internat"))
             })
-            .map(|l| AvoirAFaire {
-                credit: credit_aux_jours(&l, debut, fin),
+            .map(|l| (rendus.get(&l.id).map_or(debut, |r| debut.max(*r + Duration::days(1))), l))
+            .filter(|(du, _)| *du <= fin)
+            .map(|(du, l)| AvoirAFaire {
+                credit: credit_aux_jours(&l, du, fin),
                 eleve_id: Some(eleve_id),
                 libelle: format!(
                     "Absence du {} au {} (remise d'ordre) — {}",
-                    debut.format("%d/%m/%Y"),
+                    du.format("%d/%m/%Y"),
                     fin.format("%d/%m/%Y"),
                     l.libelle
                 ),
-                source_cle: format!("absence:{absence_id}:{}", l.id),
+                source_cle: if du == debut {
+                    format!("absence:{premiere}:{}", l.id)
+                } else {
+                    format!("absence:{premiere}:{}:{du}", l.id)
+                },
                 // période propre : les jours de l'absence sur la ligne (M-5, imputation mois par mois)
                 periode: l
                     .periode_debut
                     .zip(l.periode_fin)
-                    .map(|(ld, lf)| (debut.max(ld), fin.min(lf)))
+                    .map(|(ld, lf)| (du.max(ld), fin.min(lf)))
                     .filter(|(a, b)| a <= b),
                 origine: l,
             })
@@ -2964,6 +3101,16 @@ pub(crate) async fn facturer_absence_prolongee(
         );
     }
     Ok(res)
+}
+
+/// Date d'entrée retenue pour facturer (même règle que la génération annuelle).
+pub(crate) async fn depuis_pour_facturer(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    annee: &str,
+    eleve: Uuid,
+) -> Result<Option<NaiveDate>, EntDbError> {
+    crate::finances_regime::depuis_facturation(conn, etab, annee, eleve).await
 }
 
 /// Année scolaire contenant `date` selon les paramètres de l'établissement.
@@ -4351,6 +4498,7 @@ impl PgEnt {
                 }),
             }
         }
+        crate::finances_auto::synchroniser_ajustements(&mut tx, etab, &annee, Some(actor)).await?;
         rapport.lignes_creees = total.creees;
         rapport.lignes_deja_presentes = total.deja;
         rapport.factures_touchees = total.factures.len() as i64;
@@ -4841,10 +4989,9 @@ impl PgEnt {
         foyers.dedup();
         let mut comptes = Vec::new();
         for f in foyers {
-            let mut compte = compte_tx(&mut tx, etab, f, false).await?;
-            if partages.contains(&f) {
-                compte.mandats.clear();
-            } else if anciens.contains(&f) {
+            let lecteur = partages.contains(&f).then_some(user);
+            let mut compte = compte_filtre_tx(&mut tx, etab, f, false, lecteur).await?;
+            if lecteur.is_none() && anciens.contains(&f) {
                 // Compte commun resté sans payeur : chacun règle les factures, et ne voit que son propre mandat.
                 let miens: Vec<Uuid> = sqlx::query_scalar(
                     "SELECT id FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id = $2 AND payeur_user_id = $3",
@@ -5429,6 +5576,18 @@ pub(crate) async fn compte_tx(
     foyer: Uuid,
     personnel: bool,
 ) -> Result<CompteFoyerDto, EntDbError> {
+    compte_filtre_tx(conn, etab, foyer, personnel, None).await
+}
+
+/// Comme [`compte_tx`] ; avec `partage`, la vue d'un adulte qui lit le compte en partage : les seules factures qui lui sont
+/// ouvertes, leurs échéances et leur solde, sans crédit ni mandat.
+async fn compte_filtre_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+    personnel: bool,
+    partage: Option<Uuid>,
+) -> Result<CompteFoyerDto, EntDbError> {
     let libelle: Option<(Option<String>,)> =
         sqlx::query_as("SELECT libelle FROM ent_foyer WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
@@ -5446,6 +5605,14 @@ pub(crate) async fn compte_tx(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
+    let factures = match partage {
+        Some(user) => {
+            let ids: Vec<Uuid> = factures.iter().map(|f| f.id).collect();
+            let ouvertes = ouvertes_en_partage_tx(conn, etab, user, &ids).await?;
+            factures.into_iter().filter(|f| ouvertes.contains(&f.id)).collect()
+        }
+        None => factures,
+    };
     let today = aujourd_hui();
     let mut echeances = Vec::new();
     for f in factures
@@ -5512,6 +5679,10 @@ pub(crate) async fn compte_tx(
             signe_at: m.5,
         });
     }
+    let (credit, mandats_vus) = match partage {
+        Some(_) => (0, Vec::new()),
+        None => (trop_percu + avoirs_libres.max(0), ms),
+    };
     Ok(CompteFoyerDto {
         foyer_id: foyer,
         foyer: libelle
@@ -5520,10 +5691,10 @@ pub(crate) async fn compte_tx(
             .unwrap_or_else(|| format!("Foyer {}", &foyer.simple().to_string()[..8])),
         mode_paiement: mode_paiement(conn, etab, foyer).await?,
         solde_centimes: solde,
-        credit_centimes: trop_percu + avoirs_libres.max(0),
+        credit_centimes: credit,
         factures: factures.iter().map(FactureRow::dto).collect(),
         echeances,
-        mandats: ms,
+        mandats: mandats_vus,
     })
 }
 

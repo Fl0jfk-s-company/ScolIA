@@ -1383,7 +1383,9 @@ impl PgEnt {
         }
         if !par_hote && l.statut == "confirme" {
             if let Some(d) = l.debut {
-                if d < Utc::now() + Duration::hours(DELAI_ANNULATION_FAMILLE_HEURES) {
+                let heures = crate::structure_etab::structure::entier(
+                    &mut tx, e, "rendezvous.annulation_famille_heures").await?;
+                if d < Utc::now() + Duration::hours(heures) {
                     return Err(EntDbError::ConflitDossier(
                         "trop tard pour annuler : prévenez d'un empêchement",
                     ));

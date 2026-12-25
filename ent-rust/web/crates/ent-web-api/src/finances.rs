@@ -115,6 +115,32 @@ impl ApiClient {
         .await
     }
 
+    pub async fn modifier_mode_paiement(
+        &self,
+        foyer: Uuid,
+        b: &ModePaiementBody,
+    ) -> Result<CompteFoyerDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/finances/foyers/{foyer}/mode-paiement"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// Lignes que la création du fichier retirera ou réduira.
+    pub async fn controler_lot(
+        &self,
+        b: &ExportPrelevementsBody,
+    ) -> Result<Vec<AjustementLotDto>, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/finances/prelevements/controle",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
     /// Fichier de prélèvements (pain.008 XML ou CSV) : contenu brut.
     pub async fn exporter_prelevements(
         &self,

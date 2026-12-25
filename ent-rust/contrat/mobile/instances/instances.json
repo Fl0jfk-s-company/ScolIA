@@ -1,0 +1,11 @@
+[
+  {
+    "annee_id": "00000000-0000-4000-8000-000000000001",
+    "au": null,
+    "du": "2026-09-01",
+    "etat": "ouverte",
+    "id": "00000000-0000-4000-8000-000000000002",
+    "libelle": "Conseil d'administration",
+    "type_code": "ca"
+  }
+]

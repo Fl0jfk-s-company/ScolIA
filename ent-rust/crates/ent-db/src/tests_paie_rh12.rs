@@ -263,6 +263,19 @@ async fn profil_regles() {
         )
         .await,
     );
+    // R-RH62 : le salarié du contrat, même habilité, ne fixe pas son propre profil de cotisation (audit du 2026-12-22, 08-01).
+    donner(&ent, c.etab, cast.prof.user_id, &["paie.calculer"]).await;
+    interdit(
+        ent.paie_profil_affecter_a(
+            c.etab,
+            cast.prof.user_id,
+            "prof",
+            k.id,
+            &profil("cadre", Some("a1"), jour(9, 1)),
+            t(7, 10),
+        )
+        .await,
+    );
     // Population inconnue ; classification interdite pour un apprenti.
     invalide(
         ent.paie_profil_affecter_a(

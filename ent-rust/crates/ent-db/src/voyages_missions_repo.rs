@@ -210,6 +210,7 @@ impl PgEnt {
         let docs = lister(&mut t, a, id, None).await?;
         t.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&[ev]);
+        self.absences_mission_preparer(a.etablissement_id, a.user_id, a.role, id).await;
         Ok(docs.into_iter().filter(|d| out.contains(&d.id)).collect())
     }
 
