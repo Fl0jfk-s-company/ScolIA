@@ -192,6 +192,22 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /voyages/courrier/eml` : dépose un message reçu. Rend vrai s'il a été rattaché d'office
+    /// (`Some(true)`), placé à trier (`Some(false)`) ou déjà connu (`None`).
+    pub async fn courrier_deposer_eml(
+        &self,
+        contenu_base64: &str,
+    ) -> Result<Option<bool>, ApiError> {
+        let v: Value = self
+            .appel(
+                Methode::Post,
+                "/voyages/courrier/eml",
+                Some(json!({ "contenu_base64": contenu_base64 })),
+            )
+            .await?;
+        Ok((!v["doublon"].as_bool().unwrap_or(false)).then(|| v["statut"] == "rattache"))
+    }
+
     pub async fn courrier_a_trier_compte(&self) -> Result<i64, ApiError> {
         let v: Value = self
             .appel(Methode::Get, "/voyages/courrier/tri/compte", None)

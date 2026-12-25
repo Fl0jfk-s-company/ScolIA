@@ -3,8 +3,8 @@
 //!
 //! Aucune règle ici : droits, états, cloisonnement, journal et événements sont dans `ent-db`
 //! (`voyages_prestataires_repo.rs`, `voyages_courrier_repo.rs`). **Aucune route n'accepte une adresse de
-//! destinataire** : les envois visent une adresse de l'annuaire (corrige NJ-11). Le dépôt de courrier
-//! entrant n'est **pas** exposé en HTTP (corrige NJ-28).
+//! destinataire** : les envois visent une adresse de l'annuaire (corrige NJ-11). Le courrier entrant ne se dépose que par une
+//! personne qui tient la file de tri, en fichier `.eml` (corrige NJ-28).
 
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::StatusCode;
@@ -14,7 +14,7 @@ use base64::Engine;
 use ent_db::upload::{PolitiqueFichiers, UsageFichier};
 use ent_db::voyages_bon_pour_accord::{ImagesSignature, NatureImage, IMAGE_OCTETS_MAX};
 use ent_db::voyages_budget_repo::BudgetVue;
-use ent_db::voyages_courrier_repo::{CourrierVue, PieceCourrierVue};
+use ent_db::voyages_courrier_repo::{CourrierRecu, CourrierVue, PieceCourrierVue, MESSAGE_OCTETS_MAX};
 use ent_db::voyages_prestataires_repo::{
     AchatsVue, AvenantSaisie, CommandeVue, ConfirmationCommande, ContactsTransport, DemandeSaisie, DevisSaisie,
     DevisVue, EnvoiVue, PieceSaisie, PrestataireChoix, PrestataireSaisie, PrestataireVue, ReglageSorties,
@@ -47,6 +47,10 @@ pub fn routes() -> Router<AppState> {
                 .layer(DefaultBodyLimit::max(IMAGE_OCTETS_MAX * 2)),
         )
         .route("/voyages/envois/traiter", post(envois_traiter))
+        .route(
+            "/voyages/courrier/eml",
+            post(courrier_eml).layer(DefaultBodyLimit::max(MESSAGE_OCTETS_MAX / 3 * 4 + 64 * 1024)),
+        )
         .route("/voyages/courrier/tri", get(tri))
         .route("/voyages/courrier/tri/compte", get(tri_compte))
         .route("/voyages/courrier/{cid}/rattacher", post(rattacher))
@@ -210,6 +214,23 @@ struct Traites {
 
 async fn envois_traiter(State(s): State<AppState>, session: EntSession) -> Res<Json<Traites>> {
     Ok(Json(Traites { partis: s.ent.voyage_envois_file(&acteur(&session)).await.map_err(map_db)? }))
+}
+
+#[derive(Deserialize)]
+struct EmlBody {
+    contenu_base64: String,
+}
+
+async fn courrier_eml(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<EmlBody>,
+) -> Res<(StatusCode, Json<CourrierRecu>)> {
+    let octets = base64::engine::general_purpose::STANDARD
+        .decode(b.contenu_base64.trim())
+        .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))?;
+    let v = s.ent.courrier_eml_deposer(&acteur(&session), &octets).await.map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(v)))
 }
 
 async fn tri(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<CourrierVue>>> {

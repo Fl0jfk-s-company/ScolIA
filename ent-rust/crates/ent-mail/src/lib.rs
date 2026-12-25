@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use thiserror::Error;
 
+pub mod entrant;
 mod config;
 mod smtp;
 

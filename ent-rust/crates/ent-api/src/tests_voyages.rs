@@ -3,6 +3,7 @@
 //! du module Next.js corrigés (circulaire et envoi aux prestataires sans contrôle de droits).
 //! Base locale de labo (cast Harry Potter).
 
+use base64::Engine as _;
 use super::*;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
@@ -695,7 +696,8 @@ async fn routes_budget_prix_pdf_rappels_et_apel_du_lot_v0b() {
 }
 
 /// Lot V0c (HTTP) : session obligatoire, droits de l'annuaire et du tri, cloisonnement, aucune route
-/// de dépôt de courrier entrant (corrige NJ-28) ni de destinataire libre (corrige NJ-11).
+/// ouverte de courrier entrant (corrige NJ-28 ; le dépôt d'un `.eml` demande la file de tri) ni de
+/// destinataire libre (corrige NJ-11).
 #[tokio::test]
 async fn routes_prestataires_devis_et_courrier_du_lot_v0c() {
     let Some(url) = std::env::var("ENT_DATABASE_URL").ok().filter(|u| !u.trim().is_empty()) else {
@@ -719,6 +721,7 @@ async fn routes_prestataires_devis_et_courrier_du_lot_v0c() {
         ("POST", "/voyages/envois/traiter".to_string()),
         ("GET", "/voyages/courrier/tri".to_string()),
         ("GET", "/voyages/courrier/tri/compte".to_string()),
+        ("POST", "/voyages/courrier/eml".to_string()),
         ("POST", format!("/voyages/courrier/{f}/rattacher")),
         ("GET", format!("/voyages/{f}/achats")),
         ("GET", format!("/voyages/{f}/prestataires")),
@@ -762,7 +765,20 @@ async fn routes_prestataires_devis_et_courrier_du_lot_v0c() {
     // Achats d'une sortie inconnue ou d'un autre établissement : introuvable.
     let (st, _) = appel(&app, "GET", &format!("/voyages/{f}/achats"), Some(adm), None).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
-    // Aucune route de dépôt de courrier entrant ni de destinataire libre.
+    // Dépôt d'un message reçu : droit de la file de tri, une seule fois.
+    let message = format!("From: Inconnu <x@exemple.fr>\r\nSubject: Devis\r\nMessage-ID: <{f}@exemple.fr>\r\n\r\nBonjour\r\n");
+    let eml = json!({"contenu_base64": base64::engine::general_purpose::STANDARD.encode(message)});
+    for t in [prof, parent] {
+        let (st, _) = appel(&app, "POST", "/voyages/courrier/eml", Some(t), Some(eml.clone())).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
+    for doublon in [false, true] {
+        let (st, v) = appel(&app, "POST", "/voyages/courrier/eml", Some(adm), Some(eml.clone())).await;
+        assert_eq!((st, v["doublon"].as_bool(), v["statut"].as_str()), (StatusCode::CREATED, Some(doublon), Some("a_trier")), "{v}");
+    }
+    let (st, _) = appel(&app, "POST", "/voyages/courrier/eml", Some(adm), Some(json!({"contenu_base64": "Ym9uam91cg=="}))).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    // Aucune route ouverte de courrier entrant ni de destinataire libre.
     for (m, u) in [("POST", "/voyages/courrier"), ("POST", "/voyages/courrier/entrant"), ("POST", "/voyages/envois")] {
         let (st, _) = appel(&app, m, u, Some(adm), Some(json!({"to": "x@y.fr"}))).await;
         assert!(matches!(st, StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED), "{m} {u} {st}");

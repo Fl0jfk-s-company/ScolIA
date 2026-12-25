@@ -2394,3 +2394,13 @@ Implémenté et testé (serveur et écrans compilés), non validé à l'écran.
 - **Images** : qui peut signer (`voyages.autoriser`) dépose **sa** signature, et le cachet de l'établissement (réglages des sorties). PNG ou JPEG, 1 Mo et 2 millions de points au plus, métadonnées retirées, magasin privé, journal. Personne ne dépose ni ne voit la signature d'un autre. Une image remplacée ou retirée reste au magasin.
 - **Document** : à la signature du devis, un PDF « Bon pour accord » (moteur `ent-pdf`, D-062) est conservé avec la sortie et joint à l'envoi du bon de commande ; le PDF du transporteur n'est pas modifié. Sans image, la mention est écrite en toutes lettres. Il n'est pas refait pour un avenant.
 - **Limite** : niveau S1 inchangé ; l'image n'a aucune valeur de preuve, la preuve reste la signature enregistrée sur l'empreinte du devis.
+
+## Devis reçus par e-mail : dépôt d'un fichier `.eml` (2026-12-25)
+
+Implémenté et testé (serveur et écran compilé), non validé à l'écran. **Le service d'e-mail entrant n'est pas choisi** : aucun relevé, aucun IMAP, aucun webhook, aucun identifiant.
+
+- Sur « Courriers à trier », qui tient la file (`voyages.prestataires`) dépose un message reçu (15 Mo au plus) : `POST /voyages/courrier/eml`, journalisé.
+- Lecture MIME dans `ent-mail::entrant` (caisse `mail-parser` 0.11, Apache-2.0 ou MIT) : expéditeur, objet, texte, pièces (20 au plus, PDF d'abord, un niveau de message transféré), `Message-ID` pour ne compter qu'une fois.
+- Le dépôt existant fait le reste : pièces jugées sur leurs octets (10 au plus, les refusées comptées), rattachement seulement si référence exacte et expéditeur sollicité, sinon file de tri ; montant proposé, jamais retenu.
+- Futur relevé automatique : appeler `PgEnt::courrier_eml_recevoir(établissement, octets)`.
+- **Limite** : un fichier déposé, comme un e-mail, ne prouve pas son expéditeur ; le devis reste à confirmer et la signature à la direction.

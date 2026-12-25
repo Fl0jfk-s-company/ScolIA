@@ -1,8 +1,10 @@
 //! File de tri des courriers des prestataires : rattacher à une sortie, créer le prestataire de
 //! l'expéditeur, ignorer avec motif. Rien n'est rattaché ni ajouté à l'annuaire sans un geste.
 
+use base64::Engine as _;
 use ent_types::voyages::SortieResumeDto;
 use ent_types::voyages_achats::{CourrierDto, PrestataireDto};
+use ent_web_api::ApiError;
 use ent_web_ui::{
     AccesRefuse, Alerte, Bouton, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau, Selection,
     Squelette, Variante,
@@ -11,7 +13,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
-use super::achats::telecharger;
+use super::achats::{lire_fichier, telecharger};
 use super::modele_achats::{SaisiePrestataire, CATEGORIES_PRESTATAIRE};
 use super::prestataires::chemin_annuaire;
 use crate::noyau::coquille::use_droits;
@@ -57,6 +59,7 @@ fn File() -> impl IntoView {
             <LienBouton href=chemin_annuaire() variante=Variante::Secondaire>"Transporteurs et prestataires"</LienBouton>
             <LienBouton href=navigation::VOYAGES.to_string() variante=Variante::Discret>"Retour aux sorties"</LienBouton>
         </div>
+        {move || matches!(courriers.get(), Some(Ok(_))).then(|| view! { <Depot ecriture=ecriture/> })}
         {move || match (courriers.get(), annuaire.get(), sorties.get()) {
             (Some(Err(e)), _, _) | (_, Some(Err(e)), _) | (_, _, Some(Err(e))) => view! {
                 <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| {
@@ -78,6 +81,34 @@ fn File() -> impl IntoView {
             }
             _ => view! { <Squelette lignes=4 libelle="Chargement des courriers…"/> }.into_any(),
         }}
+    }
+}
+
+/// Dépôt à la main d'un message reçu (fichier `.eml`) ; le serveur vérifie le droit et lit le message.
+#[component]
+fn Depot(ecriture: Ecriture) -> impl IntoView {
+    let champ = NodeRef::<leptos::html::Input>::new();
+    let deposer = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        ecriture.lancer(async move {
+            let Some((_, octets)) = lire_fichier(champ).await.map_err(ApiError::Decodage)? else {
+                return Ok("Choisissez d'abord un fichier .eml.".to_string());
+            };
+            let b64 = base64::engine::general_purpose::STANDARD.encode(octets);
+            Ok(match session::client().courrier_deposer_eml(&b64).await? {
+                Some(true) => "Message rattaché à sa sortie : le devis est à confirmer.",
+                Some(false) => "Message ajouté aux courriers à trier.",
+                None => "Ce message avait déjà été déposé.",
+            }
+            .to_string())
+        });
+    };
+    view! {
+        <form class="voy-motif" on:submit=deposer>
+            <label for="voy-eml">"Déposer un message reçu (fichier .eml, 15 Mo au plus)"</label>
+            <input id="voy-eml" node_ref=champ type="file" accept=".eml,message/rfc822"/>
+            <Bouton soumettre=true variante=Variante::Secondaire en_cours=ecriture.en_cours>"Déposer le message"</Bouton>
+        </form>
     }
 }
 

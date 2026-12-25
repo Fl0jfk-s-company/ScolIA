@@ -991,3 +991,57 @@ async fn signature_et_cachet_deposes_par_qui_a_le_droit_de_signer_et_apposes() {
     let v = c.ent.sorties_image_signature_retirer(&dir, NatureImage::Cachet).await.unwrap();
     assert!(v.cachet.is_none() && v.signature.is_some());
 }
+
+// ─────────────────────── Message reçu déposé en `.eml` ───────────────────────
+
+fn eml(id: &str, de: &str, objet: &str) -> Vec<u8> {
+    use base64::Engine as _;
+    let b64 = |o: &[u8]| base64::engine::general_purpose::STANDARD.encode(o);
+    let piece = |nom: &str, mime: &str, o: &[u8]| {
+        format!(
+            "--b\r\nContent-Type: {mime}\r\nContent-Disposition: attachment; filename=\"{nom}\"\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n",
+            b64(o)
+        )
+    };
+    format!(
+        "From: Cars <{de}>\r\nSubject: {objet}\r\nMessage-ID: <{id}>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nTotal TTC : 1 480,00 EUR\r\n{}{}{}--b--\r\n",
+        piece("virus.exe", "application/octet-stream", b"MZ\x90\x00\x03\x00"),
+        piece("faux.pdf", "application/pdf", b"MZ\x90\x00\x03\x00"),
+        piece("devis.pdf", "application/pdf", &pdf("Devis 1 480 € TTC")),
+    )
+    .into_bytes()
+}
+
+#[tokio::test]
+async fn eml_depose_droits_pieces_dangereuses_rattachement_et_idempotence() {
+    let Some(c) = cadre().await else { return };
+    let s = c.voyage_car("Voyage par courrier déposé").await;
+    let p = c.presta("Dupont").await;
+    c.demander(s.id, &[p.id]).await.unwrap();
+    let reference = reference_courrier(&s.reference, c.etab, s.id);
+    let octets = eml(&format!("{}@cars.fr", Uuid::new_v4()), &p.adresses[0].email, &format!("Re: [{reference}] devis"));
+    for (u, r) in [(c.prof, Role::Prof), (c.compta, Role::Parent)] {
+        assert!(c.ent.courrier_eml_deposer(&c.a(u, r), &octets).await.is_err(), "{r:?}");
+    }
+    let r = c.ent.courrier_eml_deposer(&c.sec_a(), &octets).await.unwrap();
+    assert!(!r.doublon);
+    assert_eq!((r.statut.as_str(), r.sortie_id), ("rattache", Some(s.id)), "{r:?}");
+    let encore = c.ent.courrier_eml_deposer(&c.sec_a(), &octets).await.unwrap();
+    assert!(encore.doublon && encore.id == r.id);
+    let (refusees, noms): (i32, Vec<String>) = sqlx::query_as(
+        "SELECT c.pieces_refusees, ARRAY(SELECT nom FROM ent_courrier_piece p WHERE p.courrier_id = c.id)
+           FROM ent_courrier_entrant c WHERE c.id = $1",
+    )
+    .bind(r.id)
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!((refusees, noms), (2, vec!["devis.pdf".to_string()]));
+    let devis = c.ent.voyage_achats(&c.sec_a(), s.id).await.unwrap().devis;
+    assert_eq!(devis.len(), 1);
+    assert_eq!(devis[0].montant_propose_centimes, Some(148_000));
+    assert!(devis[0].montant_centimes.is_none() && devis[0].document_id.is_some());
+    // Fichier qui n'est pas un message : refus, rien n'entre dans la file.
+    let e = c.ent.courrier_eml_deposer(&c.sec_a(), b"%PDF-1.4").await.unwrap_err();
+    assert!(est_refus(&e), "{e:?}");
+}
