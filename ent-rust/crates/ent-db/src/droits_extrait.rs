@@ -482,7 +482,7 @@ fn est_table_de_foyer_payeur(nom: &str) -> bool {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "labo"))]
 pub(crate) fn reservee_au_payeur(table: &str) -> bool {
     est_table_de_foyer_payeur(table) || condition_payeur(table).is_some()
 }
