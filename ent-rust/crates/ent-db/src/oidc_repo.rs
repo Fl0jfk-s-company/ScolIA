@@ -176,8 +176,9 @@ impl PgOidcRepo {
                 .bind(id.0)
                 .execute(&mut *tx)
                 .await?;
-            sqlx::query("DELETE FROM ent_oidc_state WHERE provider_id = $1")
+            sqlx::query("DELETE FROM ent_oidc_state WHERE provider_id = $1 AND etablissement_id = $2")
                 .bind(id.0)
+                .bind(p.etablissement_id)
                 .execute(&mut *tx)
                 .await?;
         }
