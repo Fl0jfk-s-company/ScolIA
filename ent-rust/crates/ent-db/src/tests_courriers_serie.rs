@@ -1,11 +1,11 @@
 use super::*;
-use crate::courriers_serie::{courrier_en_serie, courrier_sensible};
+use crate::courriers_serie::{courrier_deposable, courrier_en_serie, courrier_sensible};
 use crate::documents::{CachetEtablissement, ErreurCachet, Scelle};
 use crate::documents_coffre::FiltreCoffre;
 use crate::documents_pdf::RenduPdfDocuments;
 use crate::documents_repo::Moteur;
 use crate::ref_commun::Acteur;
-use ent_courriers::modele;
+use ent_courriers::{modele, MODELES};
 use uuid::Uuid;
 
 struct CachetTest;
@@ -238,4 +238,58 @@ async fn financier_au_payeur_majeur_a_lui_meme_et_droits_du_lot() {
         .courrier_destinataires_depot(&autre, finance, e)
         .await
         .is_err());
+}
+
+/// Un document adressé à une autorité ou à un tiers ne se dépose pas aux familles : il porte par exemple les adresses
+/// des deux parents. Tout nouveau modèle en série doit être classé ici.
+#[tokio::test]
+async fn un_document_adresse_a_un_tiers_ne_se_depose_pas() {
+    let tiers = [
+        "fiche_signalement_absenteisme",
+        "bordereau_dossier",
+        "recu_don",
+    ];
+    for m in MODELES
+        .iter()
+        .flat_map(|l| l.iter())
+        .filter(|m| courrier_en_serie(m))
+    {
+        assert_eq!(
+            courrier_deposable(m),
+            !tiers.contains(&m.code),
+            "{}",
+            m.code
+        );
+    }
+    let Some(ent) = connecter().await else { return };
+    let a = Uuid::new_v4();
+    let dir = compte(&ent, a, "direction").await;
+    let d = Acteur {
+        etablissement_id: a,
+        user_id: dir,
+        role: "direction",
+    };
+    let e = eleve(&ent, a, "Petit", "2013-05-02").await;
+    let (personne, mere) = parent(&ent, a, e, "Petit").await;
+    let moteur = Moteur {
+        rendu: &RenduPdfDocuments,
+        cachet: &CachetTest,
+        url_verification: "https://exemple.invalid/verifier",
+    };
+    for code in tiers {
+        let m = modele(code).unwrap();
+        assert!(ent.courrier_destinataires_depot(&d, m, e).await.is_err());
+        let dest = crate::documents_repo::DestinataireDoc {
+            personne_id: Some(personne),
+            agent_id: None,
+            nom: None,
+            adresse: None,
+            au_coffre: true,
+        };
+        assert!(ent
+            .courrier_deposer(&d, m, e, m.titre, dest, PDF.to_vec(), &moteur)
+            .await
+            .is_err());
+    }
+    assert_eq!(coffre(&ent, a, mere).await, 0);
 }

@@ -39,6 +39,55 @@ pub fn courrier_en_serie(m: &Modele) -> bool {
     )
 }
 
+/// Les seuls documents écrits pour la famille, donc déposables. La liste est fermée : un nouveau modèle ne se dépose
+/// pas tant qu'il n'y est pas inscrit. En sont exclus la fiche de signalement d'absentéisme (adressée au directeur
+/// académique, avec les adresses de tous les responsables), le bordereau adressé à un autre établissement et le reçu
+/// de don.
+const DEPOSABLES: &[&str] = &[
+    "certificat_radiation",
+    "contrat_scolarisation",
+    "lettre_libre",
+    "attestation_scolarite_passee",
+    "attestation_regime",
+    "attestation_ancien_eleve",
+    "echeancier_paiement",
+    "attestation_frais_payes",
+    "situation_compte",
+    "accord_etalement",
+    "mandat_prelevement",
+    "reponse_aide",
+    "accuse_reception_dossier",
+    "demande_pieces",
+    "convocation_entretien_admission",
+    "lettre_reinscription",
+    "confirmation_non_reinscription",
+    "reglement_financier",
+    "avis_absence",
+    "relance_absences",
+    "convocation_absenteisme",
+    "convocation_commission_absenteisme",
+    "releve_absences",
+    "courrier_retards",
+    "attestation_assiduite",
+    "engagement_assiduite",
+    "billet",
+];
+
+pub fn courrier_deposable(m: &Modele) -> bool {
+    DEPOSABLES.contains(&m.code)
+}
+
+fn exiger_deposable(m: &Modele) -> Result<(), EntDbError> {
+    if courrier_deposable(m) {
+        Ok(())
+    } else {
+        Err(EntDbError::Refus(
+            RefusMetier::Conflit,
+            "ce document n'est pas destiné à la famille : gardez le PDF",
+        ))
+    }
+}
+
 /// Ne se dépose pas sans que la personne le demande expressément.
 pub fn courrier_sensible(m: &Modele) -> bool {
     m.domaine == Domaine::Assiduite || matches!(m.code, "reponse_aide" | "accord_etalement")
@@ -131,6 +180,7 @@ impl PgEnt {
         m: &Modele,
         eleve: Uuid,
     ) -> Result<Vec<DestinataireDoc>, EntDbError> {
+        exiger_deposable(m)?;
         self.exiger_eleve_visible(a.etablissement_id, a.user_id, a.role, eleve)
             .await?;
         let jour = self.aujourdhui_etablissement(a.etablissement_id).await?;
@@ -195,6 +245,7 @@ impl PgEnt {
         octets: Vec<u8>,
         moteur: &Moteur<'_>,
     ) -> Result<bool, EntDbError> {
+        exiger_deposable(m)?;
         let Some(personne) = destinataire.personne_id.filter(|_| destinataire.au_coffre) else {
             return Err(EntDbError::Refus(
                 RefusMetier::Conflit,
