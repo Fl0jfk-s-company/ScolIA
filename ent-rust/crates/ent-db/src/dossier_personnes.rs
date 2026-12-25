@@ -594,7 +594,7 @@ pub(crate) async fn personne_tx(
 
 /// Écrit une entrée de journal dans la transaction (domaine « dossier »).
 #[allow(clippy::too_many_arguments)]
-async fn journal_tx(
+pub(crate) async fn journal_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     eleve_id: Option<Uuid>,
@@ -795,6 +795,7 @@ pub(crate) use payeurs::separer_nouveaux_payeurs_tx;
 #[path = "dossier_droits_parents.rs"]
 mod droits_parents;
 pub use droits_parents::RUBRIQUES as RUBRIQUES_PARENT;
+pub(crate) use droits_parents::{fermer_rubriques_tx, MOTIF_DROITS_FERMES_IMPORT};
 pub use contact::*;
 
 // ---------------------------------------------------------------------------
@@ -2168,7 +2169,8 @@ impl PgEnt {
                               JOIN ent_eleve_lien_droit d ON d.etablissement_id = l.etablissement_id AND d.lien_id = l.id
                               JOIN ent_eleve_lien c ON c.etablissement_id = l.etablissement_id AND c.eleve_id = l.eleve_id
                                                    AND c.personne_id = $3
-                             WHERE l.etablissement_id = $1 AND l.personne_id = $2 AND NOT d.accorde)
+                             WHERE l.etablissement_id = $1 AND l.personne_id = $2 AND NOT d.accorde
+                               AND d.motif <> $4)
                  OR EXISTS (SELECT 1 FROM ent_eleve_lien l
                               JOIN ent_eleve_lien_finance fi ON fi.etablissement_id = l.etablissement_id AND fi.lien_id = l.id
                              WHERE l.etablissement_id = $1 AND l.personne_id = $2)",
@@ -2176,6 +2178,7 @@ impl PgEnt {
         .bind(etab)
         .bind(source.id)
         .bind(cible.id)
+        .bind(MOTIF_DROITS_FERMES_IMPORT)
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;

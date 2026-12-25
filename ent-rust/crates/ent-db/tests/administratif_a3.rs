@@ -173,6 +173,7 @@ async fn foyer_adresse_demenagement_correction() {
             r,
             foyer.id,
             &AdresseFoyerBody {
+                personnes: None,
                 adresse: adresse("avenue du Port", "14000", "Caen", "14118"),
                 usage: None,
                 date_effet: Some(effet),
@@ -200,6 +201,7 @@ async fn foyer_adresse_demenagement_correction() {
             r,
             foyer.id,
             &AdresseFoyerBody {
+                personnes: None,
                 adresse: adresse("rue X", "75001", "Paris", "75056"),
                 usage: None,
                 date_effet: Some(effet)
@@ -215,6 +217,7 @@ async fn foyer_adresse_demenagement_correction() {
             r,
             foyer.id,
             &AdresseFoyerBody {
+                personnes: None,
                 adresse: adresse("avenue du Port-Neuf", "14000", "Caen", "14118"),
                 usage: None,
                 date_effet: None,
@@ -253,6 +256,7 @@ async fn foyer_adresse_demenagement_correction() {
             r,
             foyer.id,
             &AdresseFoyerBody {
+                personnes: None,
                 adresse: AdresseSaisie {
                     voie: Some("x".into()),
                     ..Default::default()
@@ -269,6 +273,7 @@ async fn foyer_adresse_demenagement_correction() {
         r,
         foyer.id,
         &AdresseFoyerBody {
+            personnes: None,
             adresse: AdresseSaisie {
                 pays_cog: Some("99131".into()),
                 lignes_libres: Some(vec!["Rue 1".into(), "Bruxelles".into()]),
@@ -433,6 +438,7 @@ async fn adresse_protegee_bloque_l_ecriture_d_une_adresse() {
             r,
             f.id,
             &AdresseFoyerBody {
+                personnes: None,
                 adresse: adresse("rue Secrète", "76000", "Rouen", "76540"),
                 usage: None,
                 date_effet: None,

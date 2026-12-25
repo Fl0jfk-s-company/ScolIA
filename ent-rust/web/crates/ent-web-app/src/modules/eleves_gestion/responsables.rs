@@ -196,6 +196,25 @@ fn Adresse(foyer: Uuid) -> impl IntoView {
     let (voie, complement, code, commune) = (champ(), champ(), champ(), champ());
     let demenagement = RwSignal::new(false);
     let erreur = RwSignal::new(None::<String>);
+    // Membres dont l'adresse de courrier suit un déménagement : cochés sauf adresse à eux.
+    let membres = RwSignal::new(Vec::<(Uuid, String, RwSignal<bool>)>::new());
+    Effect::new(move |_| {
+        if let Some(Ok(f)) = lu.get() {
+            membres.set(
+                f.membres
+                    .iter()
+                    .map(|m| {
+                        let nom = format!("{} {}", m.prenom.clone().unwrap_or_default(), m.nom);
+                        (
+                            m.personne_id,
+                            nom.trim().to_string(),
+                            RwSignal::new(!m.adresse_differente),
+                        )
+                    })
+                    .collect(),
+            );
+        }
+    });
     let enregistrer = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         erreur.set(None);
@@ -218,16 +237,31 @@ fn Adresse(foyer: Uuid) -> impl IntoView {
             },
             usage: None,
             date_effet: None,
+            personnes: demenagement.get_untracked().then(|| {
+                membres
+                    .get_untracked()
+                    .iter()
+                    .filter(|(_, _, coche)| coche.get_untracked())
+                    .map(|(id, _, _)| *id)
+                    .collect()
+            }),
         };
         let demenage = demenagement.get_untracked();
         ecriture.lancer(async move {
             let effet = session::client()
                 .changer_adresse_foyer(foyer, &body, demenage)
                 .await?;
-            Ok(format!(
-                "Adresse enregistrée ({} membre(s) du foyer).",
-                effet.membres
-            ))
+            Ok(if effet.fiches_mises_a_jour > 0 {
+                format!(
+                    "Adresse enregistrée et reportée sur {} fiche(s).",
+                    effet.fiches_mises_a_jour
+                )
+            } else {
+                format!(
+                    "Adresse enregistrée ({} membre(s) du foyer).",
+                    effet.membres
+                )
+            })
         });
     };
     view! {
@@ -247,6 +281,14 @@ fn Adresse(foyer: Uuid) -> impl IntoView {
             <ChampTexte id=format!("ad-code-{foyer}") libelle="Code postal" valeur=code inputmode="numeric" autocomplete="off"/>
             <ChampTexte id=format!("ad-commune-{foyer}") libelle="Commune" valeur=commune autocomplete="off"/>
             <Case id=format!("ad-demenage-{foyer}") libelle="Il s'agit d'un déménagement (et non d'une faute à corriger)" coche=demenagement/>
+            {move || demenagement.get().then(|| view! {
+                <fieldset class="pile">
+                    <legend>"Reporter la nouvelle adresse sur la fiche de"</legend>
+                    {membres.get().into_iter().map(|(id, nom, coche)| view! {
+                        <Case id=format!("ad-suit-{foyer}-{id}") libelle=nom coche=coche/>
+                    }).collect_view()}
+                </fieldset>
+            })}
             <Bouton soumettre=true en_cours=Signal::derive(move || ecriture.en_cours.get())>"Enregistrer l'adresse"</Bouton>
         </form>
     }

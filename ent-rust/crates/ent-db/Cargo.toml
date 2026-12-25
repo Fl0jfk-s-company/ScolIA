@@ -55,6 +55,7 @@ tracing = "0.1"
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 url = "2"
+unicode-normalization = "0.1"
 uuid = { workspace = true }
 
 [dev-dependencies]

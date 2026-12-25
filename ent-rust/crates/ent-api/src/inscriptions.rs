@@ -39,6 +39,9 @@ pub fn routes() -> Router<AppState> {
         .route("/inscriptions/campagnes/{id}", put(modifier_campagne))
         .route("/inscriptions/campagnes/{id}/ouvrir", post(ouvrir_campagne))
         .route("/inscriptions/campagnes/{id}/fermer", post(fermer_campagne))
+        .route("/inscriptions/campagnes/{id}/reprendre", post(reprendre_campagne))
+        .route("/inscriptions/invitations/a-renvoyer", get(invitations_a_renvoyer))
+        .route("/inscriptions/invitations/{id}/renvoyer", post(renvoyer_invitation))
         .route(
             "/inscriptions/campagnes/{id}/offres",
             get(offres).post(creer_offre),
@@ -90,6 +93,14 @@ pub fn routes() -> Router<AppState> {
             "/inscriptions/famille/reinscriptions/{id}/depart",
             post(annoncer_depart),
         )
+        .route("/inscriptions/famille/reinscriptions/{id}/depart/annuler", post(annuler_depart))
+        .route("/inscriptions/campagnes/{id}/prets", get(dossiers_prets))
+        .route("/inscriptions/campagnes/{id}/valider-lot", post(valider_lot))
+        .route("/inscriptions/relances-familles", get(relances_familles).post(relancer_familles))
+        .route("/departs", get(departs).post(saisir_depart))
+        .route("/departs/{id}/confirmer", post(confirmer_depart))
+        .route("/departs/{id}/ecarter", post(ecarter_depart))
+        .route("/departs/{id}/lignes/{code}", post(cocher_depart))
         // Public : invitation reçue par e-mail.
         .route(
             "/inscriptions/invitations/accepter",
@@ -228,6 +239,47 @@ async fn modifier_campagne(
         state
             .ent
             .modifier_campagne_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn invitations_a_renvoyer(
+    State(state): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<InvitationARenvoyerDto>>> {
+    Ok(Json(
+        state
+            .ent
+            .invitations_a_renvoyer_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn renvoyer_invitation(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RenvoiInvitationBody>,
+) -> Res<Json<()>> {
+    state
+        .ent
+        .renvoyer_invitation_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+        .await
+        .map_err(map)?;
+    Ok(Json(()))
+}
+
+async fn reprendre_campagne(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<CampagneDto>> {
+    Ok(Json(
+        state
+            .ent
+            .reprendre_campagne_for_actor(s.etablissement_id, s.user_id, &s.role, id)
             .await
             .map_err(map)?,
     ))
@@ -472,6 +524,144 @@ async fn annoncer_depart(
             .await
             .map_err(map)?,
     ))
+}
+
+async fn annuler_depart(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .annuler_depart_famille(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// -- Validation et relances groupées (EQ038, EQ040) ---------------------------
+
+async fn dossiers_prets(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<DossierPretDto>>> {
+    Ok(Json(
+        state
+            .ent
+            .dossiers_prets_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn valider_lot(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<LotValidationBody>,
+) -> Res<Json<LotValidationDto>> {
+    Ok(Json(
+        state
+            .ent
+            .valider_lot_dossiers_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn relances_familles(
+    State(state): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<RelanceFamilleDto>>> {
+    Ok(Json(
+        state
+            .ent
+            .relances_familles_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn relancer_familles(
+    State(state): State<AppState>,
+    s: EntSession,
+    Json(b): Json<RelanceFamillesBody>,
+) -> Res<Json<RelanceFamillesDto>> {
+    Ok(Json(
+        state
+            .ent
+            .relancer_familles_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+// -- Départs (EQ029, EQ034) ---------------------------------------------------
+
+async fn departs(State(state): State<AppState>, s: EntSession) -> Res<Json<Vec<DepartDto>>> {
+    Ok(Json(
+        state
+            .ent
+            .departs_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn saisir_depart(
+    State(state): State<AppState>,
+    s: EntSession,
+    Json(b): Json<DepartSaisieBody>,
+) -> Res<Json<serde_json::Value>> {
+    let id = state
+        .ent
+        .saisir_depart_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+        .await
+        .map_err(map)?;
+    Ok(Json(serde_json::json!({ "id": id })))
+}
+
+async fn confirmer_depart(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DepartConfirmationBody>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .confirmer_depart_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+        .await
+        .map_err(map)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn ecarter_depart(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DepartEcartBody>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .ecarter_depart_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+        .await
+        .map_err(map)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn cocher_depart(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path((id, code)): Path<(Uuid, String)>,
+    Json(b): Json<DepartLigneBody>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .cocher_depart_for_actor(s.etablissement_id, s.user_id, &s.role, id, &code, &b)
+        .await
+        .map_err(map)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // -- Public ------------------------------------------------------------------

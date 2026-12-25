@@ -4635,6 +4635,17 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .get(cmd.etablissement_id, cmd.eleve_id)
             .await?
             .ok_or(DomainError::NotFound)?;
+        if cmd.kind == AttributKind::Regime {
+            let mut tx = TenantTx::begin(&self.pool, cmd.etablissement_id).await?;
+            crate::bascule_regime::abandonner_apres_tx(
+                &mut tx,
+                cmd.etablissement_id,
+                cmd.eleve_id,
+                cmd.date_effet,
+            )
+            .await?;
+            tx.commit().await?;
+        }
         let open = self
             .periodes
             .open(cmd.etablissement_id, cmd.eleve_id, cmd.kind)
@@ -4727,12 +4738,22 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         let etab = planned.eleve.etablissement_id;
         let eleve_id = planned.eleve.id;
         let actor_user_id = cmd.actor_user_id.clone();
+        if let Some(date_sortie) = planned.eleve.date_sortie {
+            let mut tx = self.ouvrir_tx_eleve(etab, eleve_id).await?;
+            Self::refuser_sortie_avant_entree(&mut tx, etab, eleve_id, date_sortie).await?;
+        }
         if let Some(fin) = planned.close_periodes_au {
             self.periodes
                 .close_open_periodes(planned.eleve.etablissement_id, planned.eleve.id, fin)
                 .await?;
         }
         self.eleves.upsert(&planned.eleve).await?;
+        if let Some(date_sortie) = planned.eleve.date_sortie {
+            let par = actor_user_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
+            let mut tx = self.ouvrir_tx_eleve(etab, eleve_id).await?;
+            Self::fermer_scolarite_sortie(&mut tx, etab, eleve_id, date_sortie, par).await?;
+            tx.commit().await?;
+        }
         self.events.publish(planned.event).await?;
 
         // Sortie effective : répercussions transverses (cantine, internat, accès, docs).
@@ -5898,9 +5919,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // Même garde pour les droits de parent et le payeur : le lien recréé les rouvrirait tous, sans trace.
         let (regle,): (bool,) = sqlx::query_as(
             "SELECT (NOT l.peut_voir_notes OR NOT l.peut_voir_vs)
-                    AND EXISTS (SELECT 1 FROM ent_eleve_lien_droit d WHERE d.etablissement_id = l.etablissement_id AND d.lien_id = l.id)
+                    AND EXISTS (SELECT 1 FROM ent_eleve_lien_droit d WHERE d.etablissement_id = l.etablissement_id AND d.lien_id = l.id
+                                  AND d.motif <> $3)
                  OR EXISTS (SELECT 1 FROM ent_eleve_lien_droit d
-                             WHERE d.etablissement_id = l.etablissement_id AND d.lien_id = l.id AND NOT d.accorde)
+                             WHERE d.etablissement_id = l.etablissement_id AND d.lien_id = l.id AND NOT d.accorde
+                               AND d.motif <> $3)
                  OR EXISTS (SELECT 1 FROM ent_eleve_lien_finance f WHERE f.etablissement_id = l.etablissement_id AND f.lien_id = l.id)
                  OR EXISTS (SELECT 1 FROM ent_fin_payeur_compte pc
                              WHERE pc.etablissement_id = l.etablissement_id AND pc.lien_id = l.id AND pc.ancien)
@@ -5908,6 +5931,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         )
         .bind(etablissement_id)
         .bind(lien_id)
+        .bind(crate::dossier_personnes::MOTIF_DROITS_FERMES_IMPORT)
         .fetch_one(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
         .await?;
         if regle {
