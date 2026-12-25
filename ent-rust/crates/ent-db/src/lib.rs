@@ -138,6 +138,7 @@ pub mod documents_coffre;
 pub mod documents_habillage;
 pub mod courriers;
 pub mod courriers_imprimes;
+pub mod courriers_serie;
 pub mod parcours;
 pub mod documents_courrier;
 pub mod publications;
@@ -1374,6 +1375,8 @@ mod tests_personnels_p0;
 mod tests_courriers;
 #[cfg(all(test, feature = "labo"))]
 mod tests_courriers_imprimes;
+#[cfg(test)]
+mod tests_courriers_serie;
 #[cfg(all(test, feature = "labo"))]
 mod tests_parcours;
 #[cfg(all(test, feature = "labo"))]

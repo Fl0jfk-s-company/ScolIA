@@ -105,6 +105,26 @@ pub fn est_long(cle: &str) -> bool {
     )
 }
 
+/// Les courriers d'élève qui se font aussi pour une classe ou une liste (le serveur le revérifie).
+pub fn se_fait_en_serie(domaine: &str, code: &str) -> bool {
+    matches!(
+        domaine,
+        "scolarite" | "finances" | "inscription" | "assiduite"
+    ) && cible_de(domaine, code) == Cible::Eleve
+}
+
+/// Ce qui a été corrigé à la main sur un cas : seul cela part avec le lot.
+pub fn corrections(
+    rempli: &BTreeMap<String, String>,
+    saisie: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    saisie
+        .iter()
+        .filter(|(k, v)| v.as_str() != rempli.get(*k).map_or("", String::as_str))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
+}
+
 /// Libellés des champs obligatoires encore vides.
 pub fn manquants(champs: &[ChampCourrier], saisie: &BTreeMap<String, String>) -> Vec<String> {
     champs
@@ -161,6 +181,23 @@ mod tests {
         assert_eq!(g.len(), 2);
         assert_eq!(g[0].1.len(), 2);
         assert_eq!(grouper(&l, "CLASSE")[0].1[0].code, "b");
+    }
+
+    #[test]
+    fn serie_et_corrections() {
+        assert!(se_fait_en_serie("scolarite", "certificat_radiation"));
+        assert!(!se_fait_en_serie("personnel", "certificat_travail"));
+        assert!(!se_fait_en_serie("listes", "liste_classe"));
+        let rempli = BTreeMap::from([("a".to_string(), "1".to_string())]);
+        let saisie = BTreeMap::from([
+            ("a".to_string(), "1".to_string()),
+            ("b".to_string(), String::new()),
+            ("c".to_string(), "x".to_string()),
+        ]);
+        assert_eq!(
+            corrections(&rempli, &saisie),
+            BTreeMap::from([("c".to_string(), "x".to_string())])
+        );
     }
 
     #[test]

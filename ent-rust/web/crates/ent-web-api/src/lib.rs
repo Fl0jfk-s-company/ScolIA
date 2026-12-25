@@ -251,8 +251,9 @@ pub use communication::{
 };
 pub use communication_suivi::{FilNonTraite, LienAVerifier, NotificationRecue, ReglagePlageCalme};
 pub use courriers::{
-    ApercuCourrier, ChampCourrier, CibleCourrier, CourrierPrepare, DemandeCourrier,
-    DestinataireCourrier, ModeleCourrier, ReglageCourrier, TableCourrier,
+    ApercuCourrier, ApercuSerie, CasSerie, ChampCourrier, CibleCourrier, CourrierPrepare,
+    DemandeCourrier, DepotSerie, DestinataireCourrier, EcarteSerie, FichierSerie, LigneSerie,
+    LotSerie, ModeleCourrier, ProduitSerie, ReglageCourrier, SelectionSerie, TableCourrier,
 };
 pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,

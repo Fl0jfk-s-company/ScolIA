@@ -90,6 +90,18 @@ pub fn rendre_document(meta: Meta, habillage: &Habillage, c: &Contenu) -> Vec<u8
     d.octets()
 }
 
+/// Plusieurs documents dans un seul fichier à imprimer, chacun commençant sur sa page, avec son en-tête.
+pub fn rendre_documents(meta: Meta, habillage: &Habillage, contenus: &[Contenu]) -> Vec<u8> {
+    let mut d = Document::habille(meta, habillage);
+    for (i, c) in contenus.iter().enumerate() {
+        if i > 0 {
+            d.nouvelle_section();
+        }
+        composer(&mut d, habillage, c);
+    }
+    d.octets()
+}
+
 fn composer(d: &mut Document, h: &Habillage, c: &Contenu) {
     let courrier = matches!(c.gabarit, Gabarit::Lettre | Gabarit::Convocation);
     if courrier && !c.destinataire.is_empty() {
