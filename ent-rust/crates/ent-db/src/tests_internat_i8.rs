@@ -1264,7 +1264,7 @@ async fn annees_de_voeux_de_la_famille_par_enfant_interne() {
     // L'identifiant servi ouvre bien la vue des vœux.
     assert!(b
         .ent
-        .voeux_famille_a(b.etab, p1, PARENT, v.annee_id, v.eleve_id, juin)
+        .voeux_famille_a(b.etab, p1, PARENT, Some(v.annee_id), v.eleve_id, juin)
         .await
         .is_ok());
     // Le personnel n'a pas de vue famille.
