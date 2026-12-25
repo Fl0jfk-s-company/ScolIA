@@ -136,6 +136,9 @@ pub fn Achats(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
 #[component]
 fn Signature(id: Uuid, version: i32, devis: DevisDto, ecriture: Ecriture) -> impl IntoView {
     let lu = RwSignal::new(false);
+    let perime_accepte = RwSignal::new(false);
+    let perime = devis.perime;
+    let echeance = devis.valide_jusqu_au.map(|j| j.format("%d/%m/%Y").to_string()).unwrap_or_default();
     let montant = devis.montant_centimes.map(euros).unwrap_or_default();
     let phrase = format!(
         "Devis retenu : {}, {montant} TTC{}.",
@@ -155,6 +158,12 @@ fn Signature(id: Uuid, version: i32, devis: DevisDto, ecriture: Ecriture) -> imp
                 .set(Some("Confirmez que vous acceptez ce devis.".into()));
             return;
         }
+        if perime && !perime_accepte.get_untracked() {
+            ecriture
+                .erreur
+                .set(Some("Ce devis est périmé : confirmez que vous le signez tout de même, ou demandez un devis à jour.".into()));
+            return;
+        }
         let d = devis.get_value();
         ecriture.lancer(async move {
             let params = ParamsCommandeDto {
@@ -163,6 +172,7 @@ fn Signature(id: Uuid, version: i32, devis: DevisDto, ecriture: Ecriture) -> imp
                 devis_rev: Some(d.rev),
                 empreinte: d.empreinte.clone(),
                 confirme: Some(true),
+                accepte_perime: perime.then_some(true),
                 ..Default::default()
             };
             session::client()
@@ -178,6 +188,10 @@ fn Signature(id: Uuid, version: i32, devis: DevisDto, ecriture: Ecriture) -> imp
             {piece.then(|| view! { <BoutonPiece id=id devis=devis.get_value()/> })}
             <p class="texte-attenue">"La signature enregistre votre accord (signature électronique simple), crée la commande et envoie le bon de commande au prestataire. Elle ne se retire pas : ensuite, on corrige par avenant."</p>
             <Case id="voy-signer-lu" libelle="J'ai lu ce devis et je l'accepte au nom de l'établissement" coche=lu/>
+            {perime.then(|| view! {
+                <Alerte niveau=Niveau::Avertissement titre=format!("Ce devis n'était valable que jusqu'au {echeance}. Le prestataire n'est plus tenu par son prix.")/>
+                <Case id="voy-signer-perime" libelle="Je signe ce devis périmé en connaissance de cause" coche=perime_accepte/>
+            })}
             <Bouton en_cours=ecriture.en_cours on_click=signer>"Signer et commander"</Bouton>
         </div>
     }
@@ -228,7 +242,7 @@ fn CarteDevis(
             </div>
             <p class="voy-carte__detail">{montant}</p>
             {d.reference.clone().map(|r| view! { <p class="voy-carte__detail">{format!("Référence : {r}")}</p> })}
-            {d.valide_jusqu_au.map(|j| view! { <p class="voy-carte__detail">{format!("Valable jusqu'au {}", j.format("%d/%m/%Y"))}</p> })}
+            {d.valide_jusqu_au.map(|j| view! { <p class="voy-carte__detail">{format!("Valable jusqu'au {}{}", j.format("%d/%m/%Y"), if d.perime { " (périmé)" } else { "" })}</p> })}
             {d.inclus.clone().map(|t| view! { <p class="voy-carte__detail">{format!("Compris : {t}")}</p> })}
             {d.conditions_annulation.clone().map(|t| view! { <p class="voy-carte__detail">{format!("Annulation : {t}")}</p> })}
             <div class="voy-actions">

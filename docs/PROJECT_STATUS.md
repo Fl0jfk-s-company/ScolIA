@@ -3,6 +3,10 @@
 Date : 2026-11-05 (mise à jour du 2026-11-04). Branche : `ENT` (D-001).
 Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS_CALL_PROTOTYPE.md`).
 
+## Sorties : petits manques (2026-12-24, branche `wt/reste`)
+- **Implémenté et testé en local** : écran « Réglages des sorties » (`/web/voyages/reglages`, direction et comptabilité ; boîte de la cuisine : direction) ; `Reply-To` des e-mails aux transporteurs et à la cuisine (adresse réglée, à défaut courriel de contact de l'établissement, à défaut adresse de l'expéditeur) ; signature d'un devis périmé seulement avec un accord exprès, noté dans l'intention signée ; « pas de panier » mémorisé, distinct de « pas encore calculé » (migration 6936).
+- **Pas encore** : relève des e-mails entrants (choix technique non arrêté), CI, contre-revue, vérification du build WebAssembly et du parcours en navigateur.
+
 ## Correction de sécurité « famille restreinte » (2026-12-22, branche `claude/project-thread-ngsacv`)
 - **Implémenté et testé en local** : garde unique du responsable interdit ou sans autorité, réinscription sans les coordonnées de l'autre parent, santé des sorties ouverte par la direction, écran de réglage. Détail : `docs/audits/FAMILLE_RESTREINTE.md` ; choix par défaut D-342 à confirmer.
 - **Pas encore** : contre-revue, CI, versement sur `ENT`.

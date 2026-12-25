@@ -714,6 +714,7 @@ async fn routes_prestataires_devis_et_courrier_du_lot_v0c() {
     for (m, u) in [
         ("GET", "/voyages/prestataires".to_string()),
         ("POST", "/voyages/prestataires".to_string()),
+        ("GET", "/voyages/reglage".to_string()),
         ("PUT", "/voyages/reglage".to_string()),
         ("POST", "/voyages/envois/traiter".to_string()),
         ("GET", "/voyages/courrier/tri".to_string()),
@@ -748,6 +749,16 @@ async fn routes_prestataires_devis_et_courrier_du_lot_v0c() {
     let (st, v) = appel(&app, "GET", "/voyages/prestataires", Some(b_adm), None).await;
     assert_eq!(st, StatusCode::OK);
     assert!(v.as_array().unwrap().iter().all(|p| p["raison_sociale"] != "Cars HTTP"));
+    // Réglages : lecture réservée (direction, comptabilité) ; le professeur et la famille sont refusés.
+    for t in [prof, parent] {
+        let (st, _) = appel(&app, "GET", "/voyages/reglage", Some(t), None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
+    let dir = cast.direction.token.as_str();
+    let (st, _) = appel(&app, "PUT", "/voyages/reglage", Some(dir), Some(json!({"reponse_email": "sorties@lycee.fr"}))).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, v) = appel(&app, "GET", "/voyages/reglage", Some(dir), None).await;
+    assert_eq!((st, v["reponse_email"].as_str()), (StatusCode::OK, Some("sorties@lycee.fr")), "{v}");
     // Achats d'une sortie inconnue ou d'un autre établissement : introuvable.
     let (st, _) = appel(&app, "GET", &format!("/voyages/{f}/achats"), Some(adm), None).await;
     assert_eq!(st, StatusCode::NOT_FOUND);

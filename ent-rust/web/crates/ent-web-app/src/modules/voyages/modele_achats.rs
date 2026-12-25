@@ -289,6 +289,7 @@ mod tests {
             montant_centimes: montant,
             montant_propose_centimes: None,
             valide_jusqu_au: None,
+            perime: false,
             inclus: None,
             conditions_annulation: None,
             statut: statut.into(),

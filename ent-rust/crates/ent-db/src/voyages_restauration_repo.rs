@@ -26,7 +26,7 @@ use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 use crate::voyages::est_terminal;
 use crate::voyages_prestataires::adresse_valide;
-use crate::voyages_prestataires_repo::{journal_annuaire, nom_etablissement};
+use crate::voyages_prestataires_repo::{adresse_reponse, journal_annuaire, nom_etablissement};
 use crate::voyages_repo::{
     charger_avec_acces, journaliser, liste_participants, publier, refus, texte_opt, tx, Fait, SortieLigne,
 };
@@ -160,12 +160,20 @@ pub struct AvisVue {
     pub cree_le: DateTime<Utc>,
 }
 
+/// Personne explicitement sans panier (à distinguer de « pas encore calculé »).
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct SansPanierVue {
+    pub participant_id: Option<Uuid>,
+    pub encadrant_id: Option<Uuid>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct RepasVue {
     pub commande: Option<CommandeRepasVue>,
     pub lignes: Vec<LigneRepasVue>,
     pub externes: Vec<ExterneVue>,
     pub attributions: Vec<AttributionVue>,
+    pub sans_panier: Vec<SansPanierVue>,
     pub ecarts: Vec<EcartVue>,
     /// Des changements restent à transmettre à la cuisine (avenant à émettre).
     pub a_transmettre: bool,
@@ -199,8 +207,8 @@ pub struct PanierVoulu {
     pub etiquette_nominative: bool,
 }
 
-/// Calcul de la commande depuis les participants. Une personne non citée garde son panier actuel ; à défaut, un
-/// panier standard.
+/// Calcul de la commande depuis les participants. Une personne non citée garde son panier actuel (ou son refus) ;
+/// à défaut, un panier standard.
 #[derive(Debug, Clone, Deserialize)]
 pub struct CalculSaisie {
     #[serde(default)]
@@ -323,6 +331,64 @@ async fn ecarts_de(conn: &mut PgConnection, etab: Uuid, commande: Uuid) -> Resul
     Ok(ecarts_paniers(&totaux(&l), &comptes_attribues(&a, &e)))
 }
 
+async fn sans_panier_de(conn: &mut PgConnection, etab: Uuid, commande: Uuid) -> Result<Vec<SansPanierVue>, EntDbError> {
+    sqlx::query_as(
+        "SELECT participant_id, encadrant_id FROM ent_sortie_repas_sans_panier
+          WHERE etablissement_id = $1 AND commande_id = $2 ORDER BY cree_le, id",
+    )
+    .bind(etab)
+    .bind(commande)
+    .fetch_all(conn)
+    .await
+    .map_err(db)
+}
+
+async fn noter_sans_panier(
+    conn: &mut PgConnection,
+    a: &Acteur<'_>,
+    commande: Uuid,
+    participant: Option<Uuid>,
+    encadrant: Option<Uuid>,
+) -> Result<(), EntDbError> {
+    sqlx::query(
+        "INSERT INTO ent_sortie_repas_sans_panier
+             (id, etablissement_id, commande_id, participant_id, encadrant_id, cree_par_user_id)
+         VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING",
+    )
+    .bind(Uuid::new_v4())
+    .bind(a.etablissement_id)
+    .bind(commande)
+    .bind(participant)
+    .bind(encadrant)
+    .bind(a.user_id)
+    .execute(conn)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
+async fn oublier_sans_panier(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    commande: Uuid,
+    participant: Option<Uuid>,
+    encadrant: Option<Uuid>,
+) -> Result<(), EntDbError> {
+    sqlx::query(
+        "DELETE FROM ent_sortie_repas_sans_panier
+          WHERE etablissement_id = $1 AND commande_id = $2
+            AND participant_id IS NOT DISTINCT FROM $3 AND encadrant_id IS NOT DISTINCT FROM $4",
+    )
+    .bind(etab)
+    .bind(commande)
+    .bind(participant)
+    .bind(encadrant)
+    .execute(conn)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
 async fn boite_restauration(conn: &mut PgConnection, etab: Uuid) -> Result<Option<String>, EntDbError> {
     let r: Option<Option<String>> = sqlx::query_scalar(
         "SELECT boite_restauration_email FROM ent_sortie_reglage WHERE etablissement_id = $1",
@@ -357,6 +423,7 @@ async fn vue_de(
             lignes: vec![],
             externes: vec![],
             attributions: vec![],
+            sans_panier: vec![],
             ecarts: vec![],
             a_transmettre: false,
             propositions: vec![],
@@ -386,11 +453,13 @@ async fn vue_de(
     .await
     .map_err(db)?;
     let a_transmettre = cmd.statut == "passee" && (cmd.rev > cmd.rev_transmise || ignorees > 0);
+    let cmd_id = cmd.id;
     Ok(RepasVue {
         commande: Some(cmd),
         lignes,
         externes,
         attributions,
+        sans_panier: sans_panier_de(conn, a.etablissement_id, cmd_id).await?,
         ecarts,
         a_transmettre,
         propositions,
@@ -759,11 +828,25 @@ impl PgEnt {
             .execute(&mut *t)
             .await
             .map_err(db)?;
+        for (p, e) in &personnes {
+            match voulus.get(&(*p, *e)) {
+                Some((None, _)) => noter_sans_panier(&mut t, a, cmd_id, *p, *e).await?,
+                Some((Some(_), _)) => oublier_sans_panier(&mut t, a.etablissement_id, cmd_id, *p, *e).await?,
+                None => {}
+            }
+        }
+        let refusants: std::collections::HashSet<(Option<Uuid>, Option<Uuid>)> =
+            sans_panier_de(&mut t, a.etablissement_id, cmd_id)
+                .await?
+                .into_iter()
+                .map(|x| (x.participant_id, x.encadrant_id))
+                .collect();
         let mut jour = du;
         while jour <= au {
             for (p, e) in &personnes {
                 let choix = match voulus.get(&(*p, *e)) {
                     Some((v, etiquette)) => v.clone().map(|v| (v, *etiquette)),
+                    None if refusants.contains(&(*p, *e)) => None,
                     None => Some(avant.get(&(jour, *p, *e)).cloned().unwrap_or_else(|| ("standard".into(), false))),
                 };
                 let Some((variante, etiquette)) = choix else { continue };
@@ -916,6 +999,7 @@ impl PgEnt {
                 _ => db(e),
             });
         }
+        oublier_sans_panier(&mut t, a.etablissement_id, cmd.id, s.participant_id, s.encadrant_id).await?;
         sqlx::query("UPDATE ent_sortie_repas_commande SET rev = rev + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(a.etablissement_id)
             .bind(cmd.id)
@@ -949,16 +1033,24 @@ impl PgEnt {
         if cmd.rev != rev {
             return Err(conflit());
         }
-        let n = sqlx::query("DELETE FROM ent_sortie_repas_attribution WHERE etablissement_id = $1 AND commande_id = $2 AND id = $3")
-            .bind(a.etablissement_id)
-            .bind(cmd.id)
-            .bind(attribution_id)
-            .execute(&mut *t)
-            .await
-            .map_err(db)?
-            .rows_affected();
-        if n == 0 {
-            return Err(introuvable());
+        let retiree: Option<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+            "DELETE FROM ent_sortie_repas_attribution WHERE etablissement_id = $1 AND commande_id = $2 AND id = $3
+             RETURNING participant_id, encadrant_id",
+        )
+        .bind(a.etablissement_id)
+        .bind(cmd.id)
+        .bind(attribution_id)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?;
+        let (participant, encadrant) = retiree.ok_or_else(introuvable)?;
+        // Plus aucun panier pour cette personne : c'est un refus, pas un oubli du calcul.
+        let reste = attributions_de(&mut t, a.etablissement_id, cmd.id)
+            .await?
+            .iter()
+            .any(|x| x.participant_id == participant && x.encadrant_id == encadrant);
+        if !reste {
+            noter_sans_panier(&mut t, a, cmd.id, participant, encadrant).await?;
         }
         sqlx::query("UPDATE ent_sortie_repas_commande SET rev = rev + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
             .bind(a.etablissement_id)
@@ -1115,8 +1207,8 @@ impl PgEnt {
     pub async fn voyages_repas_avis_traiter(&self, etab: Uuid, limite: i64) -> Result<usize, EntDbError> {
         let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let boite = boite_restauration(&mut t, etab).await?;
-        let lignes: Vec<(Uuid, String, String, i32)> = sqlx::query_as(
-            "SELECT id, objet, corps, tentatives FROM ent_sortie_repas_avis
+        let lignes: Vec<(Uuid, String, String, i32, Option<Uuid>)> = sqlx::query_as(
+            "SELECT id, objet, corps, tentatives, cree_par_user_id FROM ent_sortie_repas_avis
               WHERE etablissement_id = $1 AND statut IN ('a_envoyer', 'sans_destinataire')
               ORDER BY cree_le, id LIMIT $2 FOR UPDATE SKIP LOCKED",
         )
@@ -1126,7 +1218,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let mut partis = 0;
-        for (avis_id, objet, corps, tentatives) in lignes {
+        for (avis_id, objet, corps, tentatives, auteur) in lignes {
+            let reponse = adresse_reponse(&mut t, etab, auteur).await?;
             let statut = match &boite {
                 None => "sans_destinataire",
                 Some(adr) => {
@@ -1134,7 +1227,10 @@ impl PgEnt {
                     if self.mailer().is_ready() {
                         let r = self
                             .mailer()
-                            .send(OutgoingMail { to: adr.clone(), subject: objet, body_text: corps, attachments: vec![] })
+                            .send_avec_reponse(
+                                OutgoingMail { to: adr.clone(), subject: objet, body_text: corps, attachments: vec![] },
+                                reponse.as_deref(),
+                            )
                             .await;
                         ok = matches!(&r, Ok(rc) if self.envoi_reussi(rc));
                     }

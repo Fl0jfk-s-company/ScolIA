@@ -16,7 +16,7 @@ use ent_db::voyages_budget_repo::BudgetVue;
 use ent_db::voyages_courrier_repo::{CourrierVue, PieceCourrierVue};
 use ent_db::voyages_prestataires_repo::{
     AchatsVue, AvenantSaisie, CommandeVue, ConfirmationCommande, ContactsTransport, DemandeSaisie, DevisSaisie,
-    DevisVue, EnvoiVue, PieceSaisie, PrestataireChoix, PrestataireSaisie, PrestataireVue,
+    DevisVue, EnvoiVue, PieceSaisie, PrestataireChoix, PrestataireSaisie, PrestataireVue, ReglageSorties,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -35,7 +35,7 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/prestataires/{pid}", put(prestataire_modifier))
         .route("/voyages/prestataires/{pid}/adresses", post(adresse_ajouter))
         .route("/voyages/prestataires/{pid}/adresses/{aid}", delete(adresse_desactiver))
-        .route("/voyages/reglage", put(reglage))
+        .route("/voyages/reglage", get(reglage_lire).put(reglage))
         .route("/voyages/envois/traiter", post(envois_traiter))
         .route("/voyages/courrier/tri", get(tri))
         .route("/voyages/courrier/tri/compte", get(tri_compte))
@@ -109,11 +109,22 @@ struct ReglageBody {
     boite_comptabilite: Option<String>,
     #[serde(default)]
     pied_de_page: Option<String>,
+    #[serde(default)]
+    reponse_email: Option<String>,
+}
+
+async fn reglage_lire(State(s): State<AppState>, session: EntSession) -> Res<Json<ReglageSorties>> {
+    Ok(Json(s.ent.sorties_reglage_lire(&acteur(&session)).await.map_err(map_db)?))
 }
 
 async fn reglage(State(s): State<AppState>, session: EntSession, Json(b): Json<ReglageBody>) -> Res<StatusCode> {
     s.ent
-        .sorties_reglage_ecrire(&acteur(&session), b.boite_comptabilite.as_deref(), b.pied_de_page.as_deref())
+        .sorties_reglage_ecrire(
+            &acteur(&session),
+            b.boite_comptabilite.as_deref(),
+            b.pied_de_page.as_deref(),
+            b.reponse_email.as_deref(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)

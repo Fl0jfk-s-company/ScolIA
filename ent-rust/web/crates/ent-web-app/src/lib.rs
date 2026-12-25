@@ -244,6 +244,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("voyages/programmation") view=modules::voyages::PageProgrammation/>
                     <Route path=path!("voyages/conservation") view=modules::voyages::PageConservation/>
                     <Route path=path!("voyages/prestataires") view=modules::voyages::PagePrestataires/>
+                    <Route path=path!("voyages/reglages") view=modules::voyages::PageReglagesSorties/>
                     <Route path=path!("voyages/courrier") view=modules::voyages::PageTriCourrier/>
                     <Route path=path!("voyages/:id") view=modules::voyages::PageVoyage/>
                     <Route path=path!("comptabilite") view=modules::finances::PageComptabilite/>

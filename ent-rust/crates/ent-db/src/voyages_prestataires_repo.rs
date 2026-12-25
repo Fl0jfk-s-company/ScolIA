@@ -125,6 +125,8 @@ pub struct DevisVue {
     /// Lecture automatique du texte : **proposée**, jamais retenue sans confirmation humaine.
     pub montant_propose_centimes: Option<i64>,
     pub valide_jusqu_au: Option<NaiveDate>,
+    /// La date de validité est passée (jour de Paris) : la signature demande un accord explicite.
+    pub perime: bool,
     pub inclus: Option<String>,
     pub conditions_annulation: Option<String>,
     pub statut: String,
@@ -289,6 +291,64 @@ async fn reglage(conn: &mut PgConnection, etab: Uuid) -> Result<(Option<String>,
     .await
     .map_err(db)?;
     Ok(r.unwrap_or((None, None)))
+}
+
+/// Réglages des sorties tels que les voit qui les tient.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ReglageSorties {
+    pub boite_comptabilite: Option<String>,
+    pub pied_de_page: Option<String>,
+    /// Adresse de réponse réglée pour les transporteurs et la cuisine.
+    pub reponse_email: Option<String>,
+    /// Ce qui sert quand rien n'est réglé : le courriel de contact de l'établissement. `None` : l'adresse de
+    /// la personne qui envoie.
+    pub reponse_defaut: Option<String>,
+    pub boite_restauration: Option<String>,
+    /// La boîte de la cuisine ne se change que par la direction.
+    pub peut_modifier_restauration: bool,
+}
+
+async fn courriel_etablissement(conn: &mut PgConnection, etab: Uuid) -> Result<Option<String>, EntDbError> {
+    let c: Option<Option<String>> =
+        sqlx::query_scalar("SELECT courriel_contact FROM ent_etablissement_profil WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_optional(conn)
+            .await
+            .map_err(db)?;
+    Ok(c.flatten().and_then(|c| adresse_valide(&c).map(|a| a.0)))
+}
+
+/// `Reply-To` d'un message aux transporteurs ou à la cuisine : l'adresse réglée ; à défaut le courriel de
+/// contact de l'établissement ; à défaut l'adresse de compte de la personne qui a envoyé (les réponses ne
+/// doivent pas se perdre sur l'adresse d'expédition de la plateforme).
+pub(crate) async fn adresse_reponse(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    auteur: Option<Uuid>,
+) -> Result<Option<String>, EntDbError> {
+    let reglee: Option<Option<String>> =
+        sqlx::query_scalar("SELECT reponse_email FROM ent_sortie_reglage WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
+    if let Some(r) = reglee.flatten() {
+        return Ok(Some(r));
+    }
+    if let Some(c) = courriel_etablissement(conn, etab).await? {
+        return Ok(Some(c));
+    }
+    let Some(u) = auteur else { return Ok(None) };
+    sqlx::query_scalar(
+        "SELECT u.email FROM ent_user u
+           JOIN ent_membership m ON m.user_id = u.id AND m.etablissement_id = $1
+          WHERE u.id = $2",
+    )
+    .bind(etab)
+    .bind(u)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)
 }
 
 async fn dates_paris(conn: &mut PgConnection, d: DateTime<Utc>) -> Result<String, EntDbError> {
@@ -601,33 +661,66 @@ impl PgEnt {
         Ok(vue)
     }
 
-    /// Réglage de l'établissement pour les sorties : boîte comptabilité (copie des commandes). Direction
-    /// et comptabilité ; l'adresse est saisie par la personne connectée, jamais fournie par une commande.
+    /// Droit sur les réglages des sorties : direction et comptabilité. Retourne « est la direction ».
+    async fn reglage_exiger(&self, a: &Acteur<'_>) -> Result<bool, EntDbError> {
+        let d = self.voyages_droits(a).await?;
+        if !(d.contains(&Action::VoyagesAutoriser) || d.contains(&Action::VoyagesBudgetValider)) {
+            return Err(interdit());
+        }
+        Ok(d.contains(&Action::VoyagesAutoriser))
+    }
+
+    pub async fn sorties_reglage_lire(&self, a: &Acteur<'_>) -> Result<ReglageSorties, EntDbError> {
+        let direction = self.reglage_exiger(a).await?;
+        let mut t = tx(self, a).await?;
+        type Ligne = (Option<String>, Option<String>, Option<String>, Option<String>);
+        let r: Option<Ligne> = sqlx::query_as(
+            "SELECT boite_comptabilite_email, pied_de_page, reponse_email, boite_restauration_email
+               FROM ent_sortie_reglage WHERE etablissement_id = $1",
+        )
+        .bind(a.etablissement_id)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?;
+        let (boite_comptabilite, pied_de_page, reponse_email, boite_restauration) = r.unwrap_or((None, None, None, None));
+        let reponse_defaut = courriel_etablissement(&mut t, a.etablissement_id).await?;
+        t.commit().await.map_err(db)?;
+        Ok(ReglageSorties {
+            boite_comptabilite,
+            pied_de_page,
+            reponse_email,
+            reponse_defaut,
+            boite_restauration,
+            peut_modifier_restauration: direction,
+        })
+    }
+
+    /// Réglage de l'établissement pour les sorties : boîte comptabilité (copie des commandes), pied de page,
+    /// adresse de réponse. Direction et comptabilité ; une adresse est saisie par la personne connectée,
+    /// jamais fournie par une commande.
     pub async fn sorties_reglage_ecrire(
         &self,
         a: &Acteur<'_>,
         boite_comptabilite: Option<&str>,
         pied_de_page: Option<&str>,
+        reponse_email: Option<&str>,
     ) -> Result<(), EntDbError> {
-        let d = self.voyages_droits(a).await?;
-        if !(d.contains(&Action::VoyagesAutoriser) || d.contains(&Action::VoyagesBudgetValider)) {
-            return Err(interdit());
-        }
-        let boite = match boite_comptabilite.map(str::trim).filter(|x| !x.is_empty()) {
-            None => None,
-            Some(b) => Some(
-                adresse_valide(b)
-                    .ok_or_else(|| refus(RefusMetier::Invalide, "Adresse de la boîte comptabilité invalide."))?
-                    .0,
-            ),
+        self.reglage_exiger(a).await?;
+        let lire = |brut: Option<&str>, message: &'static str| match brut.map(str::trim).filter(|x| !x.is_empty()) {
+            None => Ok(None),
+            Some(b) => adresse_valide(b).map(|x| Some(x.0)).ok_or_else(|| refus(RefusMetier::Invalide, message)),
         };
+        let boite = lire(boite_comptabilite, "Adresse de la boîte comptabilité invalide.")?;
+        let reponse = lire(reponse_email, "Adresse de réponse invalide.")?;
         let pied = texte_opt(pied_de_page, 500)?;
         let mut t = tx(self, a).await?;
         sqlx::query(
-            "INSERT INTO ent_sortie_reglage (id, etablissement_id, boite_comptabilite_email, pied_de_page, modifie_par_user_id)
-             VALUES ($1,$2,$3,$4,$5)
+            "INSERT INTO ent_sortie_reglage
+                 (id, etablissement_id, boite_comptabilite_email, pied_de_page, modifie_par_user_id, reponse_email)
+             VALUES ($1,$2,$3,$4,$5,$6)
              ON CONFLICT (etablissement_id) DO UPDATE
                 SET boite_comptabilite_email = EXCLUDED.boite_comptabilite_email,
+                    reponse_email = EXCLUDED.reponse_email,
                     pied_de_page = EXCLUDED.pied_de_page, modifie_le = now(),
                     modifie_par_user_id = EXCLUDED.modifie_par_user_id",
         )
@@ -636,10 +729,11 @@ impl PgEnt {
         .bind(&boite)
         .bind(&pied)
         .bind(a.user_id)
+        .bind(&reponse)
         .execute(&mut *t)
         .await
         .map_err(db)?;
-        journal_annuaire(&mut t, a, "reglage_sorties_modifie", "Réglage des sorties modifié (boîte comptabilité, pied de page)")
+        journal_annuaire(&mut t, a, "reglage_sorties_modifie", "Réglage des sorties modifié (boîte comptabilité, pied de page, adresse de réponse)")
             .await?;
         t.commit().await.map_err(db)?;
         Ok(())
@@ -746,6 +840,7 @@ struct EnvoiAPartir {
     copie: Option<String>,
     document: Option<(String, Vec<u8>)>,
     tentatives: i32,
+    reponse: Option<String>,
 }
 
 impl PgEnt {
@@ -798,7 +893,15 @@ impl PgEnt {
                     }
                 }
             };
-            a_partir.push(EnvoiAPartir { id, adresse, objet, corps, commande_id, type_, copie, document, tentatives });
+            let auteur: Option<Option<Uuid>> =
+                sqlx::query_scalar("SELECT cree_par_user_id FROM ent_sortie_envoi WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(id)
+                    .fetch_optional(&mut *t)
+                    .await
+                    .map_err(db)?;
+            let reponse = adresse_reponse(&mut t, etab, auteur.flatten()).await?;
+            a_partir.push(EnvoiAPartir { id, adresse, objet, corps, commande_id, type_, copie, document, tentatives, reponse });
         }
         let mut partis = 0;
         for e in a_partir {
@@ -819,12 +922,15 @@ impl PgEnt {
                             .collect();
                         let r = self
                             .mailer()
-                            .send(OutgoingMail {
-                                to: adr.clone(),
-                                subject: e.objet.clone(),
-                                body_text: e.corps.clone(),
-                                attachments: pieces.clone(),
-                            })
+                            .send_avec_reponse(
+                                OutgoingMail {
+                                    to: adr.clone(),
+                                    subject: e.objet.clone(),
+                                    body_text: e.corps.clone(),
+                                    attachments: pieces.clone(),
+                                },
+                                e.reponse.as_deref(),
+                            )
                             .await;
                         ok = matches!(&r, Ok(rc) if self.envoi_reussi(rc));
                         if ok {
@@ -832,12 +938,15 @@ impl PgEnt {
                                 // Copie à la boîte comptabilité de l'établissement : sans effet sur le statut.
                                 let _ = self
                                     .mailer()
-                                    .send(OutgoingMail {
-                                        to: copie.clone(),
-                                        subject: e.objet.clone(),
-                                        body_text: e.corps.clone(),
-                                        attachments: pieces,
-                                    })
+                                    .send_avec_reponse(
+                                        OutgoingMail {
+                                            to: copie.clone(),
+                                            subject: e.objet.clone(),
+                                            body_text: e.corps.clone(),
+                                            attachments: pieces,
+                                        },
+                                        e.reponse.as_deref(),
+                                    )
                                     .await;
                             }
                         }
@@ -1118,7 +1227,8 @@ async fn envois_de(
 // ───────────────────────── Devis (VOY-161, VOY-165) ─────────────────────────
 
 const COLS_DEVIS: &str = "d.id, d.prestataire_id, p.raison_sociale, d.origine, d.reference, d.montant_centimes,
-     d.montant_propose_centimes, d.valide_jusqu_au, d.inclus, d.conditions_annulation, d.statut, d.rev,
+     d.montant_propose_centimes, d.valide_jusqu_au,
+     COALESCE(d.valide_jusqu_au < (now() AT TIME ZONE 'Europe/Paris')::date, false) AS perime, d.inclus, d.conditions_annulation, d.statut, d.rev,
      d.document_id, d.cree_le";
 
 async fn devis_de(
@@ -1512,6 +1622,12 @@ pub(crate) async fn signer_devis(
     let montant = courant
         .montant_centimes
         .ok_or_else(|| refus(RefusMetier::Conflit, "Le montant du devis n'est pas confirmé."))?;
+    if courant.perime && p.accepte_perime != Some(true) {
+        return Err(refus(
+            RefusMetier::Conflit,
+            "La date de validité de ce devis est passée : demandez un devis à jour, ou confirmez expressément que vous signez un devis périmé.",
+        ));
+    }
     // La pièce signée est celle qui est au magasin à cet instant : l'empreinte lue doit être identique.
     let reelle = empreinte_devis(e, conn, a.etablissement_id, &courant).await?;
     if reelle != lue {
@@ -1532,6 +1648,10 @@ pub(crate) async fn signer_devis(
         montant % 100,
         so.reference
     );
+    let intention = match (courant.perime, courant.valide_jusqu_au) {
+        (true, Some(d)) => format!("{intention} Devis signé après sa date de validité ({}), en connaissance de cause.", d.format("%d/%m/%Y")),
+        _ => intention,
+    };
     let signature = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_sortie_signature

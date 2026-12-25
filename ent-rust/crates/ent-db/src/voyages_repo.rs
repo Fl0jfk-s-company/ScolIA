@@ -402,6 +402,9 @@ pub struct ParamsCommande {
     pub empreinte: Option<String>,
     #[serde(default)]
     pub confirme: Option<bool>,
+    /// `signer-devis` : accord exprès pour signer un devis dont la date de validité est passée.
+    #[serde(default)]
+    pub accepte_perime: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
