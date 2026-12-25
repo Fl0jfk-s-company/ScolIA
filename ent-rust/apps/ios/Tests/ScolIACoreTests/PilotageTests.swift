@@ -59,7 +59,8 @@ final class PilotageTests: XCTestCase {
             "GET /pilotage/comparaison?code=effectifs.au_jour&periode_id=p1": (200, #"{"code":"effectifs.au_jour","periode_id":"p1","actuelle":[{"diffusion":"publiable","numerateur":120.0,"calcule_le":"2026-12-18T22:30:00Z"}],"periode_precedente_id":null,"precedente":[]}"#),
         ])
         let c = client(s)
-        let p = try XCTUnwrap(Pilotage.periodeDuJour(try await c.periodesPilotage("mois"), "mois", "2026-12-19"))
+        let liste = try await c.periodesPilotage("mois")
+        let p = try XCTUnwrap(Pilotage.periodeDuJour(liste, "mois", "2026-12-19"))
         XCTAssertEqual(p.id, "p1")
         XCTAssertTrue(s.recues.allSatisfy { $0.methode == "GET" })
         let t = try await c.tableauPilotage("direction", p.id)
