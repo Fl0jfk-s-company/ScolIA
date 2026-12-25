@@ -239,6 +239,7 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
         OutlinedButton(onClick = { appel = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retour") }
         if (!a.estClos) Button(onClick = { confirmer = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Valider l'appel") }
+        if (a.estClos) BoutonIncoherencesAppel(modele, a.id, a.lignes.associate { it.eleveId to (it.eleveLabel ?: "Élève") })
     }
     LazyColumn(Modifier.fillMaxWidth()) {
         items(a.lignes, key = { it.eleveId }) { l ->
@@ -247,6 +248,7 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
                 BoutonAmenagements(modele, l.eleveId, l.eleveLabel ?: "l'élève")
                 if (observe) BoutonObservation(modele, l.eleveId, l.eleveLabel ?: "l'élève")
                 if (punit || incident) BoutonSanctions(modele, a.id, l.eleveId, l.eleveLabel ?: "l'élève", punit, incident)
+                if (a.estClos) BoutonHistoriqueAppel(modele, a.id, l.eleveId, l.eleveLabel ?: "l'élève")
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     EtatAppel.entries.forEachIndexed { i, e ->
                         SegmentedButton(
