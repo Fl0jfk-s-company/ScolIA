@@ -52,7 +52,7 @@ data class ChoixSpecialiteBody(@SerialName("eleve_id") val eleveId: String, @Ser
 data class ValidationSpecialitesBody(@SerialName("eleve_id") val eleveId: String, val valider: Boolean)
 
 object Specialites {
-    val MODULE = Module("SPECIALITES", "Spécialités", 168, "liste")
+    val MODULE = Module("SPECIALITES", "Spécialités", 171, "liste")
 
     /** Élève et famille seulement ; le serveur reste seul juge de chaque appel. */
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.ELEVE || c.profil == Profil.FAMILLE }

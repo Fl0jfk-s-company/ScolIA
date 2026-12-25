@@ -436,6 +436,8 @@ async fn droits_du_moteur_navigation_et_refus() {
             navigation::ABSENCES,
             navigation::PROCEDURE_FAMILLE,
             navigation::MES_DOCUMENTS,
+            navigation::SPECIALITES,
+            navigation::REPARTITION,
             navigation::EXAMENS_MES_CONVOCATIONS,
             navigation::RENDEZ_VOUS,
             navigation::FORMULAIRES,
