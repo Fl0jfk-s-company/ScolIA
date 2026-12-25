@@ -27,6 +27,11 @@ pub const CAP_IMPAYES: &str = "copilote.impayes.compter";
 pub const CAP_SANS_COMPTE: &str = "copilote.sans_compte.compter";
 pub const CAP_ALERTES_CPE: &str = "copilote.alertes_cpe.compter";
 pub const CAP_MOYENNES: &str = "copilote.moyennes.lire";
+pub const CAP_APPELS: &str = "copilote.appels.lire";
+pub const CAP_EDT: &str = "copilote.edt.lire";
+pub const CAP_SALLES: &str = "copilote.salles_libres.lire";
+pub const CAP_MENU: &str = "copilote.menu.lire";
+pub const CAP_PROGRAMME: &str = "copilote.programme_semaine.lire";
 /// Tâche sans modèle qui regroupe ces capacités (journal IA).
 pub const TACHE_QUESTION_FREQUENTE: &str = "question.frequente";
 
@@ -41,6 +46,11 @@ pub fn capacite_de(intention: &crate::copilote::Intention) -> Option<&'static st
         I::Impayes { .. } => Some(CAP_IMPAYES),
         I::SansCompte => Some(CAP_SANS_COMPTE),
         I::AlertesCpe => Some(CAP_ALERTES_CPE),
+        I::AppelsManquants => Some(CAP_APPELS),
+        I::EmploiDuTemps { .. } => Some(CAP_EDT),
+        I::SallesLibres { .. } => Some(CAP_SALLES),
+        I::MenuCantine { .. } => Some(CAP_MENU),
+        I::ProgrammeSemaine { .. } => Some(CAP_PROGRAMME),
         I::BesoinsParticuliers | I::Sante | I::CourrierFamilles | I::Capacites | I::Inconnu => None,
     }
 }

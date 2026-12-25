@@ -342,6 +342,24 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /assiduite/activites-appelees` : les activités hors cours, leur appel et qui peut l'ouvrir.
+    pub async fn activites_appelees(
+        &self,
+    ) -> Result<Vec<ent_types::assiduite::ActiviteAppeleeDto>, ApiError> {
+        self.appel(Methode::Get, "/assiduite/activites-appelees", None)
+            .await
+    }
+
+    /// `PUT /assiduite/activites-appelees` (`assiduite.regle_gerer`) : règle une activité.
+    pub async fn regler_activite_appelee(
+        &self,
+        activite: &ent_types::assiduite::ActiviteAppeleeDto,
+    ) -> Result<(), ApiError> {
+        let c = serde_json::to_value(activite).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Put, "/assiduite/activites-appelees", Some(c))
+            .await
+    }
+
     /// `GET /vs/permanence/attendus` : élèves sans cours à cette heure et attendus. `debut`, `fin` : `HH:MM`.
     pub async fn permanence_attendus(
         &self,

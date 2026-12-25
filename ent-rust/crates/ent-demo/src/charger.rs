@@ -152,6 +152,46 @@ pub async fn charger_socle(
     }
 
     // Une salle doit être liée à un site existant (garde SQL) : un site unique pour l'établissement fictif.
+    // Identité de l'établissement : documents et bulletins la lisent dans le profil. Jamais réécrite si elle existe.
+    let acteur_profil = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
+    if ent.structure_profil(&acteur_profil).await.map_err(etape("profil de l'établissement"))?.is_none() {
+        let val = |c: &str| {
+            etab_t
+                .colonnes
+                .iter()
+                .position(|x| x == c)
+                .map(|i| ligne[i].clone())
+                .filter(|v| !v.is_empty())
+        };
+        ent.structure_profil_definir(
+            &acteur_profil,
+            ent_db::structure_etab::ProfilSaisie {
+                nom_officiel: nom.to_string(),
+                nom_usage: None,
+                logo_document_id: None,
+                uai: val("uai_fictif"),
+                secteur: "prive_sous_contrat".into(),
+                contrat_type: Some("association".into()),
+                degres: vec!["second".into()],
+                types: vec!["college".into(), "lycee".into()],
+                academie_code: None,
+                departement_code: None,
+                zone_calendrier: None,
+                regime_local: None,
+                tutelle_libelle: val("organisme_gestion"),
+                adresse: val("adresse").map(|a| {
+                    format!("{a}, {} {}", val("code_postal").unwrap_or_default(), val("commune").unwrap_or_default())
+                }),
+                telephone: val("telephone"),
+                courriel_contact: val("courriel"),
+                jours_ouvres: None,
+                version_attendue: None,
+            },
+        )
+        .await
+        .map_err(etape("profil de l'établissement"))?;
+    }
+
     const SITE: &str = "principal";
     if !ent
         .ref_sites(&acteur)
@@ -727,13 +767,21 @@ pub async fn charger_compta(
 /// déléguée à la protection des données, qui atteste l'avis favorable N-1 ; un rôle « Santé (démo) » pour la cheffe
 /// d'établissement (demande, activation, cercle de soins) ; l'infirmière scolaire entre dans le cercle. Rejouable (déjà en N-1 : rien).
 /// Retourne le nombre d'éléments créés.
-pub async fn charger_sante(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<usize, ErreurDemo> {
+pub async fn charger_sante(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<usize, ErreurDemo> {
     use ent_auth::{Action, Portee};
     use ent_db::sante_s1::{AjoutMembre, Attester};
     use ent_db::{Droit, RoleSaisie};
     // Les droits de santé de la cheffe d'établissement viennent du rôle « Santé (démo) » : le créer d'abord si besoin.
     let mut n = 0;
-    let roles = ent.list_roles_for_actor(etab, admin, "admin").await.map_err(etape("rôles"))?;
+    let roles = ent
+        .list_roles_for_actor(etab, admin, "admin")
+        .await
+        .map_err(etape("rôles"))?;
     let creer = |nom: &'static str, actions: Vec<Action>| {
         let existant = roles.iter().find(|r| r.nom == nom).map(|r| r.id);
         (nom, actions, existant)
@@ -750,7 +798,11 @@ pub async fn charger_sante(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> R
         ),
         creer(
             "DPO (démo)",
-            vec![Action::SanteModuleLire, Action::SanteModuleAttester, Action::SanteJournalLire],
+            vec![
+                Action::SanteModuleLire,
+                Action::SanteModuleAttester,
+                Action::SanteJournalLire,
+            ],
         ),
     ];
     let mut ids = Vec::new();
@@ -760,14 +812,23 @@ pub async fn charger_sante(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> R
             None => {
                 let droits = actions
                     .into_iter()
-                    .map(|action| Droit { action, portee: Portee::Etablissement, cibles: vec![] })
+                    .map(|action| Droit {
+                        action,
+                        portee: Portee::Etablissement,
+                        cibles: vec![],
+                    })
                     .collect();
                 n += 1;
                 ent.creer_role_for_actor(
                     etab,
                     admin,
                     "admin",
-                    RoleSaisie { nom: nom.into(), description: Some("Rôle de démonstration".into()), modele: None, droits },
+                    RoleSaisie {
+                        nom: nom.into(),
+                        description: Some("Rôle de démonstration".into()),
+                        modele: None,
+                        droits,
+                    },
                 )
                 .await
                 .map_err(etape("rôle santé"))?
@@ -777,34 +838,64 @@ pub async fn charger_sante(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> R
         ids.push(id);
     }
     // Comptes : DPO (fonction du fichier 07) et infirmière, via le fichier des comptes.
-    let pers = jeu.tables.get("07_personnels").ok_or(ErreurDemo::Lecture("07_personnels".into()))?;
-    let comptes = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let pers = jeu
+        .tables
+        .get("07_personnels")
+        .ok_or(ErreurDemo::Lecture("07_personnels".into()))?;
+    let comptes = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
     let (pid, pfon) = (pers.colonne("id"), pers.colonne("fonction"));
-    let (cs, cm, cw) = (comptes.colonne("sujet_id"), comptes.colonne("courriel"), comptes.colonne("mot_de_passe_demo"));
+    let (cs, cm, cw) = (
+        comptes.colonne("sujet_id"),
+        comptes.colonne("courriel"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
     let trouver = |motif: &str| -> Option<(&str, &str)> {
         let i = pfon.iter().position(|f| f.contains(motif))?;
         let j = cs.iter().position(|s| *s == pid[i])?;
         Some((cm[j], cw[j]))
     };
-    let (Some(dpo), Some(inf), Some(chef)) =
-        (trouver("protection des données"), trouver("Infirmière"), trouver("Cheffe d'établissement"))
-    else {
+    let (Some(dpo), Some(inf), Some(chef)) = (
+        trouver("protection des données"),
+        trouver("Infirmière"),
+        trouver("Cheffe d'établissement"),
+    ) else {
         return Err(ErreurDemo::Manifeste);
     };
-    let dpo_s = ent.login(dpo.0, dpo.1, etab).await.map_err(etape("connexion du DPO"))?;
-    let inf_s = ent.login(inf.0, inf.1, etab).await.map_err(etape("connexion de l'infirmière"))?;
+    let dpo_s = ent
+        .login(dpo.0, dpo.1, etab)
+        .await
+        .map_err(etape("connexion du DPO"))?;
+    let inf_s = ent
+        .login(inf.0, inf.1, etab)
+        .await
+        .map_err(etape("connexion de l'infirmière"))?;
     // Personne ne s'accorde à soi-même un droit de santé : l'admin le donne à la cheffe d'établissement, qui agit.
-    let chef_s = ent.login(chef.0, chef.1, etab).await.map_err(etape("connexion de la cheffe d'établissement"))?;
+    let chef_s = ent
+        .login(chef.0, chef.1, etab)
+        .await
+        .map_err(etape("connexion de la cheffe d'établissement"))?;
     let (chef_id, chef_role) = (chef_s.user_id, chef_s.role.as_str());
-    let _ = ent.attribuer_role_for_actor(etab, admin, "admin", ids[0], chef_id, None).await;
-    let _ = ent.attribuer_role_for_actor(etab, admin, "admin", ids[1], dpo_s.user_id, None).await;
+    let _ = ent
+        .attribuer_role_for_actor(etab, admin, "admin", ids[0], chef_id, None)
+        .await;
+    let _ = ent
+        .attribuer_role_for_actor(etab, admin, "admin", ids[1], dpo_s.user_id, None)
+        .await;
 
-    let e = ent.sante_module_etat_for_actor(etab, chef_id, chef_role).await.map_err(etape("état du module santé"))?;
+    let e = ent
+        .sante_module_etat_for_actor(etab, chef_id, chef_role)
+        .await
+        .map_err(etape("état du module santé"))?;
     if e.niveau == "n1" {
         return Ok(n);
     }
     if e.demande.is_none() {
-        ent.sante_module_demander_for_actor(etab, chef_id, chef_role, "n1").await.map_err(etape("demande N-1"))?;
+        ent.sante_module_demander_for_actor(etab, chef_id, chef_role, "n1")
+            .await
+            .map_err(etape("demande N-1"))?;
         n += 1;
     }
     let jour = ent_demo_jour();
@@ -822,11 +913,20 @@ pub async fn charger_sante(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> R
         n += 1;
     }
     if !e.cercle.iter().any(|m| m.user_id == inf_s.user_id) {
-        let m = AjoutMembre { user_id: inf_s.user_id, fonction: "infirmier".into(), du: jour, au: None };
-        ent.sante_cercle_ajouter_for_actor(etab, chef_id, chef_role, m).await.map_err(etape("cercle de soins"))?;
+        let m = AjoutMembre {
+            user_id: inf_s.user_id,
+            fonction: "infirmier".into(),
+            du: jour,
+            au: None,
+        };
+        ent.sante_cercle_ajouter_for_actor(etab, chef_id, chef_role, m)
+            .await
+            .map_err(etape("cercle de soins"))?;
         n += 1;
     }
-    ent.sante_module_activer_for_actor(etab, chef_id, chef_role, "n1").await.map_err(etape("activation N-1"))?;
+    ent.sante_module_activer_for_actor(etab, chef_id, chef_role, "n1")
+        .await
+        .map_err(etape("activation N-1"))?;
     n += 1;
     Ok(n)
 }
@@ -840,16 +940,43 @@ fn ent_demo_jour() -> NaiveDate {
 /// Palier 9 : enseignements (fichier 08) : un cours par couple (classe, matière) et le professeur qui le tient, avec le
 /// professeur principal. Rejouable (un cours déjà ouvert pour la classe et la matière est conservé, son service aussi).
 /// Retourne `(cours créés, services posés)`.
-pub async fn charger_enseignements(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<(usize, usize), ErreurDemo> {
+pub async fn charger_enseignements(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<(usize, usize), ErreurDemo> {
     use ent_db::structure_cours::CoursSaisie;
-    let acteur = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
-    let t = jeu.tables.get("08_enseignements").ok_or(ErreurDemo::Lecture("08_enseignements".into()))?;
-    let comptes = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
-    let (cs, cm, cw) = (comptes.colonne("sujet_id"), comptes.colonne("courriel"), comptes.colonne("mot_de_passe_demo"));
+    let acteur = Acteur {
+        etablissement_id: etab,
+        user_id: admin,
+        role: "admin",
+    };
+    let t = jeu
+        .tables
+        .get("08_enseignements")
+        .ok_or(ErreurDemo::Lecture("08_enseignements".into()))?;
+    let comptes = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (cs, cm, cw) = (
+        comptes.colonne("sujet_id"),
+        comptes.colonne("courriel"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
 
     let annees = ent.ref_annees(&acteur).await.map_err(etape("années"))?;
-    let libelle = champ(jeu, "02_annees_periodes", "annee").first().copied().unwrap_or("2026-2027").to_string();
-    let annee = annees.into_iter().find(|a| a.libelle == libelle).ok_or(ErreurDemo::Manifeste)?.id;
+    let libelle = champ(jeu, "02_annees_periodes", "annee")
+        .first()
+        .copied()
+        .unwrap_or("2026-2027")
+        .to_string();
+    let annee = annees
+        .into_iter()
+        .find(|a| a.libelle == libelle)
+        .ok_or(ErreurDemo::Manifeste)?
+        .id;
     let classes = ent
         .referentiel_classes("admin", etab, Some(annee), chrono::Utc::now().date_naive())
         .await
@@ -870,18 +997,34 @@ pub async fn charger_enseignements(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uu
         t.colonne("professeur_principal"),
     );
     for i in 0..c_classe.len() {
-        let classe = classes.iter().find(|c| c.code == c_classe[i]).ok_or(ErreurDemo::Manifeste)?;
-        let matiere = matieres.iter().find(|m| m.code == c_mat[i]).ok_or(ErreurDemo::Manifeste)?;
+        let classe = classes
+            .iter()
+            .find(|c| c.code == c_classe[i])
+            .ok_or(ErreurDemo::Manifeste)?;
+        let matiere = matieres
+            .iter()
+            .find(|m| m.code == c_mat[i])
+            .ok_or(ErreurDemo::Manifeste)?;
         let prof = match profs.get(c_ens[i]) {
             Some(u) => *u,
             None => {
-                let j = cs.iter().position(|s| *s == c_ens[i]).ok_or(ErreurDemo::Manifeste)?;
-                let u = ent.login(cm[j], cw[j], etab).await.map_err(etape("connexion du professeur"))?.user_id;
+                let j = cs
+                    .iter()
+                    .position(|s| *s == c_ens[i])
+                    .ok_or(ErreurDemo::Manifeste)?;
+                let u = ent
+                    .login(cm[j], cw[j], etab)
+                    .await
+                    .map_err(etape("connexion du professeur"))?
+                    .user_id;
                 profs.insert(c_ens[i].to_string(), u);
                 u
             }
         };
-        let cours = match existants.iter().find(|c| c.classe_id == Some(classe.id) && c.matiere_id == Some(matiere.id)) {
+        let cours = match existants
+            .iter()
+            .find(|c| c.classe_id == Some(classe.id) && c.matiere_id == Some(matiere.id))
+        {
             Some(c) => c.clone(),
             None => {
                 let s = CoursSaisie {
@@ -895,7 +1038,9 @@ pub async fn charger_enseignements(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uu
                     ouvert_le: None,
                 };
                 cours_crees += 1;
-                ent.structure_cours_creer(&acteur, s).await.map_err(etape("cours"))?
+                ent.structure_cours_creer(&acteur, s)
+                    .await
+                    .map_err(etape("cours"))?
             }
         };
         if cours.nb_services == 0 {
@@ -912,17 +1057,39 @@ pub async fn charger_enseignements(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uu
 /// créneaux des classes sont posés ; ceux des groupes de spécialités attendent leurs groupes (palier suivant). La
 /// publication prend effet au début de l'année (forçage motivé, direction) pour que l'historique du jeu ait ses séances.
 /// Rejouable (une version de ce libellé existe : rien). Retourne `(placements posés, créneaux de groupe laissés)`.
-pub async fn charger_edt(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<(usize, usize), ErreurDemo> {
+pub async fn charger_edt(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<(usize, usize), ErreurDemo> {
     use ent_db::edt_versions::{NouveauPlacement, PositionPlacement};
     use ent_db::CreneauGrilleSaisie;
     const LIBELLE: &str = "EDT de démonstration 2026-2027";
-    let acteur = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
-    let t = jeu.tables.get("06_edt_creneaux").ok_or(ErreurDemo::Lecture("06_edt_creneaux".into()))?;
+    let acteur = Acteur {
+        etablissement_id: etab,
+        user_id: admin,
+        role: "admin",
+    };
+    let t = jeu
+        .tables
+        .get("06_edt_creneaux")
+        .ok_or(ErreurDemo::Lecture("06_edt_creneaux".into()))?;
     let annees = ent.ref_annees(&acteur).await.map_err(etape("années"))?;
-    let libelle = champ(jeu, "02_annees_periodes", "annee").first().copied().unwrap_or("2026-2027").to_string();
-    let annee = annees.into_iter().find(|a| a.libelle == libelle).ok_or(ErreurDemo::Manifeste)?;
+    let libelle = champ(jeu, "02_annees_periodes", "annee")
+        .first()
+        .copied()
+        .unwrap_or("2026-2027")
+        .to_string();
+    let annee = annees
+        .into_iter()
+        .find(|a| a.libelle == libelle)
+        .ok_or(ErreurDemo::Manifeste)?;
 
-    let versions = ent.edt_versions(&acteur, annee.id).await.map_err(etape("versions d'EDT"))?;
+    let versions = ent
+        .edt_versions(&acteur, annee.id)
+        .await
+        .map_err(etape("versions d'EDT"))?;
     let existante = versions.iter().find(|v| v.libelle == LIBELLE).cloned();
     if existante.as_ref().is_some_and(|v| v.publiee_le.is_some()) {
         return Ok((0, 0));
@@ -933,29 +1100,49 @@ pub async fn charger_edt(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Res
         use ent_auth::{Action, Portee};
         use ent_db::{Droit, RoleSaisie};
         const NOM: &str = "EDT (démo)";
-        let roles = ent.list_roles_for_actor(etab, admin, "admin").await.map_err(etape("rôles"))?;
+        let roles = ent
+            .list_roles_for_actor(etab, admin, "admin")
+            .await
+            .map_err(etape("rôles"))?;
         let role = match roles.iter().find(|r| r.nom == NOM) {
             Some(r) => r.id,
             None => {
-                let droits = [Action::EdtGerer, Action::EdtPublier, Action::EdtForcerConflit]
-                    .into_iter()
-                    .map(|action| Droit { action, portee: Portee::Etablissement, cibles: vec![] })
-                    .collect();
+                let droits = [
+                    Action::EdtGerer,
+                    Action::EdtPublier,
+                    Action::EdtForcerConflit,
+                ]
+                .into_iter()
+                .map(|action| Droit {
+                    action,
+                    portee: Portee::Etablissement,
+                    cibles: vec![],
+                })
+                .collect();
                 ent.creer_role_for_actor(
                     etab,
                     admin,
                     "admin",
-                    RoleSaisie { nom: NOM.into(), description: Some("Rôle de démonstration".into()), modele: None, droits },
+                    RoleSaisie {
+                        nom: NOM.into(),
+                        description: Some("Rôle de démonstration".into()),
+                        modele: None,
+                        droits,
+                    },
                 )
                 .await
                 .map_err(etape("rôle EDT"))?
                 .id
             }
         };
-        let _ = ent.attribuer_role_for_actor(etab, admin, "admin", role, admin, None).await;
+        let _ = ent
+            .attribuer_role_for_actor(etab, admin, "admin", role, admin, None)
+            .await;
     }
     if let Some(v) = existante {
-        return publier_edt(ent, &acteur, v.id, annee.date_debut).await.map(|_| (0, 0));
+        return publier_edt(ent, &acteur, v.id, annee.date_debut)
+            .await
+            .map(|_| (0, 0));
     }
 
     // Grille : les horaires du jeu (codes M1…S4 du fichier 06).
@@ -969,27 +1156,49 @@ pub async fn charger_edt(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Res
         grille.push(CreneauGrilleSaisie {
             code: cc[i].into(),
             libelle: format!("Créneau {}", cc[i]),
-            demi_journee: if cc[i].starts_with('M') { "matin" } else { "apres_midi" }.into(),
+            demi_journee: if cc[i].starts_with('M') {
+                "matin"
+            } else {
+                "apres_midi"
+            }
+            .into(),
             heure_debut: h(cd[i])?,
             heure_fin: h(cf[i])?,
         });
     }
     grille.sort_by_key(|g| g.heure_debut);
-    ent.ref_definir_grille(&acteur, None, &grille).await.map_err(etape("grille horaire"))?;
+    ent.ref_definir_grille(&acteur, None, &grille)
+        .await
+        .map_err(etape("grille horaire"))?;
 
     let classes = ent
-        .referentiel_classes("admin", etab, Some(annee.id), chrono::Utc::now().date_naive())
+        .referentiel_classes(
+            "admin",
+            etab,
+            Some(annee.id),
+            chrono::Utc::now().date_naive(),
+        )
         .await
         .map_err(refus)?;
     let matieres = ent.list_matieres(etab).await.map_err(refus)?;
-    let salles = ent.list_salles_for_actor(etab, "admin").await.map_err(refus)?;
+    let salles = ent
+        .list_salles_for_actor(etab, "admin")
+        .await
+        .map_err(refus)?;
     let cours = ent
         .structure_cours_liste(&acteur, Some(annee.id), None, None, false, false)
         .await
         .map_err(etape("cours"))?;
 
     let groupes_vues = ent
-        .structure_groupes_liste(&acteur, Some(annee.id), None, None, false, Some(annee.date_debut))
+        .structure_groupes_liste(
+            &acteur,
+            Some(annee.id),
+            None,
+            None,
+            false,
+            Some(annee.date_debut),
+        )
         .await
         .map_err(etape("groupes"))?;
     let version = ent
@@ -1017,8 +1226,14 @@ pub async fn charger_edt(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Res
             };
             c
         } else {
-            let classe = classes.iter().find(|c| c.code == cl[i]).ok_or(ErreurDemo::Manifeste)?;
-            let matiere = matieres.iter().find(|m| m.code == cm[i]).ok_or(ErreurDemo::Manifeste)?;
+            let classe = classes
+                .iter()
+                .find(|c| c.code == cl[i])
+                .ok_or(ErreurDemo::Manifeste)?;
+            let matiere = matieres
+                .iter()
+                .find(|m| m.code == cm[i])
+                .ok_or(ErreurDemo::Manifeste)?;
             cours
                 .iter()
                 .find(|c| c.classe_id == Some(classe.id) && c.matiere_id == Some(matiere.id))
@@ -1033,7 +1248,11 @@ pub async fn charger_edt(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Res
             "samedi" => 6,
             _ => return Err(ErreurDemo::Manifeste),
         };
-        let lieux = salles.iter().find(|s| s.code == cs[i]).map(|s| vec![s.id]).unwrap_or_default();
+        let lieux = salles
+            .iter()
+            .find(|s| s.code == cs[i])
+            .map(|s| vec![s.id])
+            .unwrap_or_default();
         let cmd = NouveauPlacement {
             version_id: version.id,
             cours_id: c.id,
@@ -1045,14 +1264,21 @@ pub async fn charger_edt(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Res
                 lieux,
             },
         };
-        ent.edt_placement_creer(&acteur, cmd).await.map_err(etape("placement d'EDT"))?;
+        ent.edt_placement_creer(&acteur, cmd)
+            .await
+            .map_err(etape("placement d'EDT"))?;
         poses += 1;
     }
     publier_edt(ent, &acteur, version.id, annee.date_debut).await?;
     Ok((poses, groupes))
 }
 
-async fn publier_edt(ent: &PgEnt, acteur: &Acteur<'_>, version: Uuid, debut: NaiveDate) -> Result<(), ErreurDemo> {
+async fn publier_edt(
+    ent: &PgEnt,
+    acteur: &Acteur<'_>,
+    version: Uuid,
+    debut: NaiveDate,
+) -> Result<(), ErreurDemo> {
     use ent_db::edt_publication::CmdPublier;
     let r = ent
         .edt_publier(
@@ -1077,26 +1303,66 @@ async fn publier_edt(ent: &PgEnt, acteur: &Acteur<'_>, version: Uuid, debut: Nai
 /// Palier 11 : groupes de spécialités (fichiers 08b et 13). Un groupe d'enseignement par (niveau, code), ses membres
 /// (dès le début de l'année), un cours par groupe et le professeur qui le tient. Les créneaux de ces cours sont posés par
 /// `charger_edt` (à lancer après). Rejouable. Retourne `(groupes, membres ajoutés, cours de groupe)`.
-pub async fn charger_groupes(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<(usize, usize, usize), ErreurDemo> {
-    use ent_db::structure_cours::CoursSaisie;
+pub async fn charger_groupes(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<(usize, usize, usize), ErreurDemo> {
     use ent_db::structure_composition::CompositionSaisie;
+    use ent_db::structure_cours::CoursSaisie;
     use ent_db::structure_groupes::GroupeSaisie;
-    let acteur = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
-    let g8 = jeu.tables.get("08b_groupes_specialites").ok_or(ErreurDemo::Lecture("08b".into()))?;
-    let g13 = jeu.tables.get("13_eleves_specialites").ok_or(ErreurDemo::Lecture("13".into()))?;
-    let eleves = jeu.tables.get("11_eleves").ok_or(ErreurDemo::Lecture("11_eleves".into()))?;
-    let comptes = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let acteur = Acteur {
+        etablissement_id: etab,
+        user_id: admin,
+        role: "admin",
+    };
+    let g8 = jeu
+        .tables
+        .get("08b_groupes_specialites")
+        .ok_or(ErreurDemo::Lecture("08b".into()))?;
+    let g13 = jeu
+        .tables
+        .get("13_eleves_specialites")
+        .ok_or(ErreurDemo::Lecture("13".into()))?;
+    let eleves = jeu
+        .tables
+        .get("11_eleves")
+        .ok_or(ErreurDemo::Lecture("11_eleves".into()))?;
+    let comptes = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
     let annees = ent.ref_annees(&acteur).await.map_err(etape("années"))?;
-    let libelle_annee = champ(jeu, "02_annees_periodes", "annee").first().copied().unwrap_or("2026-2027").to_string();
-    let annee = annees.into_iter().find(|a| a.libelle == libelle_annee).ok_or(ErreurDemo::Manifeste)?;
+    let libelle_annee = champ(jeu, "02_annees_periodes", "annee")
+        .first()
+        .copied()
+        .unwrap_or("2026-2027")
+        .to_string();
+    let annee = annees
+        .into_iter()
+        .find(|a| a.libelle == libelle_annee)
+        .ok_or(ErreurDemo::Manifeste)?;
 
     let matieres = ent.list_matieres(etab).await.map_err(refus)?;
     let classes_ref = ent
-        .referentiel_classes("admin", etab, Some(annee.id), chrono::Utc::now().date_naive())
+        .referentiel_classes(
+            "admin",
+            etab,
+            Some(annee.id),
+            chrono::Utc::now().date_naive(),
+        )
         .await
         .map_err(refus)?;
     let mut groupes = ent
-        .structure_groupes_liste(&acteur, Some(annee.id), None, None, false, Some(annee.date_debut))
+        .structure_groupes_liste(
+            &acteur,
+            Some(annee.id),
+            None,
+            None,
+            false,
+            Some(annee.date_debut),
+        )
         .await
         .map_err(etape("groupes"))?;
     let mut cours = ent
@@ -1105,7 +1371,11 @@ pub async fn charger_groupes(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) ->
         .map_err(etape("cours"))?;
     let (mut n_groupes, mut n_membres, mut n_cours) = (0, 0, 0);
     let mut profs: std::collections::HashMap<String, Uuid> = std::collections::HashMap::new();
-    let (cs, cm, cw) = (comptes.colonne("sujet_id"), comptes.colonne("courriel"), comptes.colonne("mot_de_passe_demo"));
+    let (cs, cm, cw) = (
+        comptes.colonne("sujet_id"),
+        comptes.colonne("courriel"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
     let (gn, gc, gl, gp, gh) = (
         g8.colonne("niveau"),
         g8.colonne("code"),
@@ -1186,8 +1456,15 @@ pub async fn charger_groupes(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) ->
             let prof = match profs.get(gp[i]) {
                 Some(u) => *u,
                 None => {
-                    let j = cs.iter().position(|s| *s == gp[i]).ok_or(ErreurDemo::Manifeste)?;
-                    let u = ent.login(cm[j], cw[j], etab).await.map_err(etape("connexion du professeur"))?.user_id;
+                    let j = cs
+                        .iter()
+                        .position(|s| *s == gp[i])
+                        .ok_or(ErreurDemo::Manifeste)?;
+                    let u = ent
+                        .login(cm[j], cw[j], etab)
+                        .await
+                        .map_err(etape("connexion du professeur"))?
+                        .user_id;
                     profs.insert(gp[i].to_string(), u);
                     u
                 }
@@ -1200,11 +1477,20 @@ pub async fn charger_groupes(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) ->
 
     // Membres : élève du jeu (fichier 13) -> numéro interne (fichier 11) -> élève créé.
     let (e_id, e_num) = (eleves.colonne("id"), eleves.colonne("numero_interne"));
-    let (m_el, m_ni, m_co) = (g13.colonne("eleve_id"), g13.colonne("niveau"), g13.colonne("groupe_code"));
-    let mut par_groupe: std::collections::BTreeMap<String, Vec<Uuid>> = std::collections::BTreeMap::new();
+    let (m_el, m_ni, m_co) = (
+        g13.colonne("eleve_id"),
+        g13.colonne("niveau"),
+        g13.colonne("groupe_code"),
+    );
+    let mut par_groupe: std::collections::BTreeMap<String, Vec<Uuid>> =
+        std::collections::BTreeMap::new();
     let mut crees: std::collections::HashMap<String, Uuid> = std::collections::HashMap::new();
     for i in 0..m_el.len() {
-        let badge = e_id.iter().position(|x| *x == m_el[i]).map(|k| e_num[k]).ok_or(ErreurDemo::Manifeste)?;
+        let badge = e_id
+            .iter()
+            .position(|x| *x == m_el[i])
+            .map(|k| e_num[k])
+            .ok_or(ErreurDemo::Manifeste)?;
         let eleve = match crees.get(badge) {
             Some(u) => *u,
             None => {
@@ -1220,7 +1506,10 @@ pub async fn charger_groupes(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) ->
                 e.id
             }
         };
-        par_groupe.entry(format!("{}|{}", m_ni[i], m_co[i])).or_default().push(eleve);
+        par_groupe
+            .entry(format!("{}|{}", m_ni[i], m_co[i]))
+            .or_default()
+            .push(eleve);
     }
     for (cle, entrants) in par_groupe {
         let gid = *ids.get(&cle).ok_or(ErreurDemo::Manifeste)?;
@@ -1246,12 +1535,20 @@ pub async fn charger_groupes(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) ->
 /// Palier 12 : rôle « Paie et RH (démo) » (aucun profil n'a ces droits par défaut, D-017), attribué à la gestionnaire RH
 /// et paie et à la direction (cheffe d'établissement). Les données de paie (fichiers 50 à 52) viennent au palier suivant.
 /// Rejouable. Retourne le nombre de rôles créés.
-pub async fn charger_roles_paie(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<usize, ErreurDemo> {
+pub async fn charger_roles_paie(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<usize, ErreurDemo> {
     use ent_auth::{Action, Portee};
     use ent_db::{Droit, RoleSaisie};
     const NOM: &str = "Paie et RH (démo)";
     let mut n = 0;
-    let roles = ent.list_roles_for_actor(etab, admin, "admin").await.map_err(etape("rôles"))?;
+    let roles = ent
+        .list_roles_for_actor(etab, admin, "admin")
+        .await
+        .map_err(etape("rôles"))?;
     let role = match roles.iter().find(|r| r.nom == NOM) {
         Some(r) => r.id,
         None => {
@@ -1275,31 +1572,105 @@ pub async fn charger_roles_paie(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid)
                 Action::PaieValider,
             ]
             .into_iter()
-            .map(|action| Droit { action, portee: Portee::Etablissement, cibles: vec![] })
+            .map(|action| Droit {
+                action,
+                portee: Portee::Etablissement,
+                cibles: vec![],
+            })
             .collect();
             n += 1;
             ent.creer_role_for_actor(
                 etab,
                 admin,
                 "admin",
-                RoleSaisie { nom: NOM.into(), description: Some("Rôle de démonstration".into()), modele: None, droits },
+                RoleSaisie {
+                    nom: NOM.into(),
+                    description: Some("Rôle de démonstration".into()),
+                    modele: None,
+                    droits,
+                },
             )
             .await
             .map_err(etape("rôle paie"))?
             .id
         }
     };
-    let pers = jeu.tables.get("07_personnels").ok_or(ErreurDemo::Lecture("07_personnels".into()))?;
-    let comptes = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let pers = jeu
+        .tables
+        .get("07_personnels")
+        .ok_or(ErreurDemo::Lecture("07_personnels".into()))?;
+    let comptes = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
     let (pid, pfon) = (pers.colonne("id"), pers.colonne("fonction"));
-    let (cs, cm, cw) = (comptes.colonne("sujet_id"), comptes.colonne("courriel"), comptes.colonne("mot_de_passe_demo"));
+    let (cs, cm, cw) = (
+        comptes.colonne("sujet_id"),
+        comptes.colonne("courriel"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
     for motif in ["Gestionnaire (RH et paie)", "Cheffe d'établissement"] {
-        let Some(i) = pfon.iter().position(|f| *f == motif) else { continue };
-        let Some(j) = cs.iter().position(|s| *s == pid[i]) else { continue };
-        let u = ent.login(cm[j], cw[j], etab).await.map_err(etape("connexion"))?.user_id;
-        let _ = ent.attribuer_role_for_actor(etab, admin, "admin", role, u, None).await;
+        let Some(i) = pfon.iter().position(|f| *f == motif) else {
+            continue;
+        };
+        let Some(j) = cs.iter().position(|s| *s == pid[i]) else {
+            continue;
+        };
+        let u = ent
+            .login(cm[j], cw[j], etab)
+            .await
+            .map_err(etape("connexion"))?
+            .user_id;
+        let _ = ent
+            .attribuer_role_for_actor(etab, admin, "admin", role, u, None)
+            .await;
     }
-    let _ = ent.attribuer_role_for_actor(etab, admin, "admin", role, admin, None).await;
+    let _ = ent
+        .attribuer_role_for_actor(etab, admin, "admin", role, admin, None)
+        .await;
+
+    // Le président de l'OGEC, non salarié, valide la paie à l'écran (la cheffe figure dans le calcul). Il ne fait que valider :
+    // sans `paie.calculer`, il ne voit ni net ni impôt. Jeu sans ce compte : rien à faire.
+    const VALIDATION: &str = "Validation de la paie (démo)";
+    let Some(j) = pfon
+        .iter()
+        .position(|f| *f == "Président de l'OGEC (bénévole)")
+        .and_then(|i| cs.iter().position(|s| *s == pid[i]))
+    else {
+        return Ok(n);
+    };
+    let role = match roles.iter().find(|r| r.nom == VALIDATION) {
+        Some(r) => r.id,
+        None => {
+            n += 1;
+            ent.creer_role_for_actor(
+                etab,
+                admin,
+                "admin",
+                RoleSaisie {
+                    nom: VALIDATION.into(),
+                    description: Some("Rôle de démonstration".into()),
+                    modele: None,
+                    droits: vec![Droit {
+                        action: Action::PaieValider,
+                        portee: Portee::Etablissement,
+                        cibles: vec![],
+                    }],
+                },
+            )
+            .await
+            .map_err(etape("rôle de validation de la paie"))?
+            .id
+        }
+    };
+    let u = ent
+        .login(cm[j], cw[j], etab)
+        .await
+        .map_err(etape("connexion du président"))?
+        .user_id;
+    let _ = ent
+        .attribuer_role_for_actor(etab, admin, "admin", role, u, None)
+        .await;
     Ok(n)
 }
 
@@ -1412,7 +1783,8 @@ pub async fn charger_compta_donnees(
             let aux = t.colonne("auxiliaire");
             // Un compte collectif (401, 411, 421) exige un tiers : le jeu ne détaille pas les familles, un tiers récapitulatif
             // par compte et par auxiliaire est créé à la demande.
-            let mut tiers: std::collections::HashMap<(String, String), Uuid> = std::collections::HashMap::new();
+            let mut tiers: std::collections::HashMap<(String, String), Uuid> =
+                std::collections::HashMap::new();
             let mut a_valider: Vec<Uuid> = Vec::new();
             for id in ordre {
                 let idx: Vec<usize> = (0..eid.len()).filter(|&i| eid[i] == id).collect();
@@ -1432,7 +1804,10 @@ pub async fn charger_compta_donnees(
                         Some("421") => "personnel",
                         _ => continue,
                     };
-                    let cle = (cp[i].to_string(), aux.get(i).map(|a| (*a).to_string()).unwrap_or_default());
+                    let cle = (
+                        cp[i].to_string(),
+                        aux.get(i).map(|a| (*a).to_string()).unwrap_or_default(),
+                    );
                     if tiers.contains_key(&cle) {
                         continue;
                     }
@@ -1441,7 +1816,10 @@ pub async fn charger_compta_donnees(
                         fin_compte_id: None,
                         compte_collectif_numero: Some(cle.0.clone()),
                     };
-                    match ent.cg_creer_tiers_a(etab, admin, "admin", &b, maintenant).await {
+                    match ent
+                        .cg_creer_tiers_a(etab, admin, "admin", &b, maintenant)
+                        .await
+                    {
                         Ok(x) => {
                             tiers.insert(cle, x.id);
                         }
@@ -1458,7 +1836,10 @@ pub async fn charger_compta_donnees(
                         compte_numero: cp[i].to_string(),
                         section_activite_id: None,
                         tiers_id: tiers
-                            .get(&(cp[i].to_string(), aux.get(i).map(|a| (*a).to_string()).unwrap_or_default()))
+                            .get(&(
+                                cp[i].to_string(),
+                                aux.get(i).map(|a| (*a).to_string()).unwrap_or_default(),
+                            ))
                             .copied(),
                         libelle: None,
                         debit_centimes: de[i].parse().unwrap_or(0),
@@ -1650,6 +2031,15 @@ pub async fn charger_paie_contrats(
         .await
         .map_err(etape("connexion de la direction"))?
         .user_id;
+    // R-RH41 : la cheffe est salariée de l'OGEC et ne signe pas son propre contrat. Son contrat est préparé par la
+    // gestionnaire et signé par le compte administrateur (qui porte le rôle paie du jeu) : jamais le même compte.
+    let gestionnaire = (0..mail.len())
+        .find(|&k| mail[k].starts_with("olivier.bremond@"))
+        .ok_or(ErreurDemo::Lecture("compte de la gestionnaire".into()))?;
+    let gestionnaire = ent
+        .login(mail[gestionnaire], mdp[gestionnaire], etab)
+        .await
+        .map_err(etape("connexion de la gestionnaire"))?;
     let salaries = ent
         .rh_salaries_a(etab, admin, "admin", None)
         .await
@@ -1737,8 +2127,13 @@ pub async fn charger_paie_contrats(
             document_id: None,
         };
         let maintenant = chrono::Utc::now();
+        let (preparateur, role_preparateur) = if c == cheffe {
+            (gestionnaire.user_id, gestionnaire.role.as_str())
+        } else {
+            (admin, "admin")
+        };
         match ent
-            .rh_preparer_contrat_a(etab, admin, "admin", user, &body, maintenant)
+            .rh_preparer_contrat_a(etab, preparateur, role_preparateur, user, &body, maintenant)
             .await
         {
             Ok(ct) => {
@@ -1746,8 +2141,21 @@ pub async fn charger_paie_contrats(
                     signe_salarie_le: debut,
                     signe_employeur_le: debut,
                 };
+                let (signataire, role_signataire) = if c == cheffe {
+                    (admin, "admin")
+                } else {
+                    (cheffe_id, "direction")
+                };
                 match ent
-                    .rh_signer_contrat_a(etab, cheffe_id, "direction", ct.id, &sg, maintenant, jour)
+                    .rh_signer_contrat_a(
+                        etab,
+                        signataire,
+                        role_signataire,
+                        ct.id,
+                        &sg,
+                        maintenant,
+                        jour,
+                    )
                     .await
                 {
                     Ok(_) => n += 1,
@@ -2011,11 +2419,17 @@ pub async fn charger_paie_bulletins(
             "Apprenti" => ("apprenti", None),
             _ => ("non_cadre", Some("a1")),
         };
+        // R-RH41 : la gestionnaire est salariée et n'affecte pas son propre profil.
+        let (affecte_par, role_affecte) = if user == gest.user_id {
+            (admin, "admin")
+        } else {
+            (gest.user_id, rg)
+        };
         if let Err(e) = ent
             .paie_profil_affecter_a(
                 etab,
-                gest.user_id,
-                rg,
+                affecte_par,
+                role_affecte,
                 contrat.id,
                 &AffecterProfilBody {
                     du: debut,
@@ -2313,11 +2727,17 @@ async fn charger_paie_mois(
                 .await;
             match decision {
                 Ok(d) => {
+                    // R-RH41 : la gestionnaire ne pose pas sa propre prime.
+                    let (pu, pr) = if *perso == gestionnaire {
+                        (vu, vr)
+                    } else {
+                        (gu, gr)
+                    };
                     if let Err(e) = ent
                         .rh_poser_variable_a(
                             etab,
-                            gu,
-                            gr,
+                            pu,
+                            pr,
                             periode.id,
                             &PoserVariableBody {
                                 salarie_id: salarie,
@@ -2351,7 +2771,7 @@ async fn charger_paie_mois(
 /// validation par la comptable (une autre personne), compte émetteur, factures déposées par l'administrateur,
 /// rapprochées, puis bon à payer par la comptable (et par la direction au-delà du seuil). Le fournisseur
 /// « iban_modifie_a_valider » garde sa proposition en attente (scénario du changement d'IBAN bloqué). Les factures
-/// « payées » du jeu restent à « bon à payer » : le paiement exige un lot, après la carence de l'IBAN (R-CG26).
+/// « payées » du jeu restent à « bon à payer » : le paiement exige un lot, après la carence de l'IBAN (R-CG26), déjà passée.
 /// Rejouable (des factures existent : rien). Retourne le nombre de factures déposées et les refus rencontrés.
 pub async fn charger_achats_fournisseurs(
     ent: &PgEnt,
@@ -2360,11 +2780,14 @@ pub async fn charger_achats_fournisseurs(
     admin: Uuid,
 ) -> Result<(usize, Vec<String>), ErreurDemo> {
     use ent_types::comptabilite_achats::{
-        ContreAppelBody, DefinirEmetteurBody, DeposerFactureBody, FiltreFactures, FiltreFournisseurs,
-        LigneFactureBody, ProposerIbanBody,
+        ContreAppelBody, DefinirEmetteurBody, DeposerFactureBody, FiltreFactures,
+        FiltreFournisseurs, LigneFactureBody, ProposerIbanBody,
     };
     let mut refus_vus: Vec<String> = Vec::new();
-    let (Some(four), Some(fact)) = (jeu.tables.get("41_fournisseurs"), jeu.tables.get("42_factures_fournisseurs")) else {
+    let (Some(four), Some(fact)) = (
+        jeu.tables.get("41_fournisseurs"),
+        jeu.tables.get("42_factures_fournisseurs"),
+    ) else {
         return Ok((0, refus_vus));
     };
     let deja = ent
@@ -2374,8 +2797,14 @@ pub async fn charger_achats_fournisseurs(
     if !deja.is_empty() {
         return Ok((0, refus_vus));
     }
-    let comptes = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
-    let (mail, mdp) = (comptes.colonne("courriel"), comptes.colonne("mot_de_passe_demo"));
+    let comptes = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (mail, mdp) = (
+        comptes.colonne("courriel"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
     let session = |debut: &str| {
         (0..mail.len())
             .find(|&k| mail[k].starts_with(debut))
@@ -2384,8 +2813,14 @@ pub async fn charger_achats_fournisseurs(
     let (Some(c), Some(d)) = (session("florence.daubigny@"), session("helene.vasseur@")) else {
         return Err(ErreurDemo::Lecture("comptes comptable ou direction".into()));
     };
-    let compta = ent.login(c.0, c.1, etab).await.map_err(etape("connexion comptable"))?;
-    let dir = ent.login(d.0, d.1, etab).await.map_err(etape("connexion direction"))?;
+    let compta = ent
+        .login(c.0, c.1, etab)
+        .await
+        .map_err(etape("connexion comptable"))?;
+    let dir = ent
+        .login(d.0, d.1, etab)
+        .await
+        .map_err(etape("connexion direction"))?;
     let now = chrono::Utc::now();
 
     // Compte émetteur des virements (IBAN fictif de forme valide).
@@ -2421,10 +2856,19 @@ pub async fn charger_achats_fournisseurs(
     );
     let id_de = |jeu_id: &str| -> Option<Uuid> {
         let i = fid_jeu.iter().position(|x| *x == jeu_id)?;
-        existants.iter().find(|f| f.raison_sociale == fnom[i]).map(|f| f.id)
+        existants
+            .iter()
+            .find(|f| f.raison_sociale == fnom[i])
+            .map(|f| f.id)
     };
+    // IBAN saisis et validés il y a un mois : le délai de carence est passé, la comptable peut préparer un lot.
+    let iban_le = now - chrono::Duration::days(30);
     for i in 0..fnom.len() {
-        let Some(id) = existants.iter().find(|f| f.raison_sociale == fnom[i]).map(|f| f.id) else {
+        let Some(id) = existants
+            .iter()
+            .find(|f| f.raison_sociale == fnom[i])
+            .map(|f| f.id)
+        else {
             continue;
         };
         // Le contre-appel se fait à un numéro enregistré **avant** la proposition d'IBAN.
@@ -2442,7 +2886,7 @@ pub async fn charger_achats_fournisseurs(
                     telephone: Some(tel.clone()),
                     principal: true,
                 },
-                now - chrono::Duration::days(2),
+                iban_le - chrono::Duration::days(2),
             )
             .await
         {
@@ -2461,7 +2905,7 @@ pub async fn charger_achats_fournisseurs(
                     titulaire: fnom[i].to_string(),
                     rib_reference: Some(format!("RIB-DEMO-{:02}", i + 1)),
                 },
-                now,
+                iban_le,
             )
             .await;
         let banque = match prop {
@@ -2485,14 +2929,14 @@ pub async fn charger_achats_fournisseurs(
                     numero: tel.clone(),
                     note: "Contre-appel au numéro connu du fournisseur (démo)".into(),
                 },
-                now,
+                iban_le,
             )
             .await;
         if let Err(e) = contre {
             refus_vus.push(format!("contre-appel {} : {e}", fnom[i]));
             continue;
         }
-        if let Err(e) = ent.cg_valider_iban_a(etab, compta.user_id, &compta.role, banque, now).await {
+        if let Err(e) = ent.cg_valider_iban_a(etab, compta.user_id, &compta.role, banque, iban_le).await {
             refus_vus.push(format!("validation de l'IBAN {} : {e}", fnom[i]));
         }
     }
@@ -2510,7 +2954,9 @@ pub async fn charger_achats_fournisseurs(
     );
     let mut n = 0;
     for i in 0..fref.len() {
-        let Some(fournisseur_id) = id_de(fid[i]) else { continue };
+        let Some(fournisseur_id) = id_de(fid[i]) else {
+            continue;
+        };
         let (Ok(date), Ok(ech)) = (
             NaiveDate::parse_from_str(fdate[i], "%Y-%m-%d"),
             NaiveDate::parse_from_str(fech[i], "%Y-%m-%d"),
@@ -2519,7 +2965,11 @@ pub async fn charger_achats_fournisseurs(
         };
         let ht: i64 = fht[i].parse().unwrap_or(0);
         let tva: i64 = ftva[i].parse().unwrap_or(0);
-        let tva_bp = if ht > 0 { Some((tva * 10_000 / ht) as i32) } else { Some(0) };
+        let tva_bp = if ht > 0 {
+            Some((tva * 10_000 / ht) as i32)
+        } else {
+            Some(0)
+        };
         let corps = DeposerFactureBody {
             fournisseur_id,
             nature: None,
@@ -2540,7 +2990,10 @@ pub async fn charger_achats_fournisseurs(
                 commande_ligne_id: None,
             }],
         };
-        let dep = match ent.cg_deposer_facture_a(etab, admin, "admin", &corps, now).await {
+        let dep = match ent
+            .cg_deposer_facture_a(etab, admin, "admin", &corps, now)
+            .await
+        {
             Ok(f) => f,
             Err(e) => {
                 if refus_vus.len() < 12 {
@@ -2551,7 +3004,8 @@ pub async fn charger_achats_fournisseurs(
         };
         n += 1;
         // Déjà rapprochée au dépôt, ou bloquée : l'état est celui du moteur ; on note le premier motif.
-        if let Err(e) = ent.cg_accepter_ecart_a(
+        if let Err(e) = ent
+            .cg_accepter_ecart_a(
                 etab,
                 admin,
                 "admin",
@@ -2560,17 +3014,24 @@ pub async fn charger_achats_fournisseurs(
                     motif: Some("Facture récurrente sans commande (jeu de démonstration)".into()),
                 },
                 now,
-            ).await {
+            )
+            .await
+        {
             if refus_vus.len() < 4 {
                 refus_vus.push(format!("rapprochement {} : {e}", fref[i]));
             }
         }
-        if let Err(e) = ent.cg_bon_a_payer_a(etab, compta.user_id, &compta.role, dep.facture.id, now).await {
+        if let Err(e) = ent
+            .cg_bon_a_payer_a(etab, compta.user_id, &compta.role, dep.facture.id, now)
+            .await
+        {
             if refus_vus.len() < 4 {
                 refus_vus.push(format!("bon à payer {} : {e}", fref[i]));
             }
         }
-        let _ = ent.cg_bon_a_payer_a(etab, dir.user_id, &dir.role, dep.facture.id, now).await;
+        let _ = ent
+            .cg_bon_a_payer_a(etab, dir.user_id, &dir.role, dep.facture.id, now)
+            .await;
     }
     Ok((n, refus_vus))
 }
@@ -2642,8 +3103,8 @@ pub async fn charger_facturation_familles(
     admin: Uuid,
 ) -> Result<RapportFacturation, ErreurDemo> {
     use ent_types::finances::{
-        AvoirBody, ConsommationBody, EmissionBody, ExportPrelevementsBody, ParametresFinancesBody, PreparationBody,
-        ReglementBody, RejetBody,
+        AvoirBody, ConsommationBody, EmissionBody, ExportPrelevementsBody, ParametresFinancesBody,
+        PreparationBody, ReglementBody, RejetBody,
     };
     use ent_types::finances_grilles::ArticleDepuisModeleBody;
     use std::collections::BTreeMap;
@@ -2660,12 +3121,22 @@ pub async fn charger_facturation_familles(
     let aujourd_hui = chrono::Utc::now().date_naive();
 
     // -- Articles (30) ------------------------------------------------------------------------------------------------
-    let existants = ent.articles_for_actor(etab, admin, role).await.map_err(etape("articles"))?;
-    let mut article_id: BTreeMap<String, Uuid> = existants.iter().map(|a| (a.code.clone(), a.id)).collect();
-    let (codes, libelles, comptes) = (t_art.colonne("code"), t_art.colonne("libelle"), t_art.colonne("compte_produit"));
+    let existants = ent
+        .articles_for_actor(etab, admin, role)
+        .await
+        .map_err(etape("articles"))?;
+    let mut article_id: BTreeMap<String, Uuid> =
+        existants.iter().map(|a| (a.code.clone(), a.id)).collect();
+    let (codes, libelles, comptes) = (
+        t_art.colonne("code"),
+        t_art.colonne("libelle"),
+        t_art.colonne("compte_produit"),
+    );
     for i in 0..codes.len() {
         // Les réductions (fratrie, bourse) passent par des avoirs : pas d'article de vente.
-        let Some(modele) = modele_article(codes[i]) else { continue };
+        let Some(modele) = modele_article(codes[i]) else {
+            continue;
+        };
         if article_id.contains_key(codes[i]) {
             continue;
         }
@@ -2688,21 +3159,38 @@ pub async fn charger_facturation_familles(
     }
 
     // -- Comptes famille : responsable du jeu -> compte utilisateur -> foyer réel ---------------------------------------
-    let comptes_jeu = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
-    let (c_mail, c_mdp, c_sujet) =
-        (comptes_jeu.colonne("courriel"), comptes_jeu.colonne("mot_de_passe_demo"), comptes_jeu.colonne("sujet_id"));
-    let resp = jeu.tables.get("10_responsables").ok_or(ErreurDemo::Lecture("10_responsables".into()))?;
-    let (r_id, r_prenom, r_nom, r_foyer) =
-        (resp.colonne("id"), resp.colonne("prenom"), resp.colonne("nom"), resp.colonne("foyer_id"));
+    let comptes_jeu = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (c_mail, c_mdp, c_sujet) = (
+        comptes_jeu.colonne("courriel"),
+        comptes_jeu.colonne("mot_de_passe_demo"),
+        comptes_jeu.colonne("sujet_id"),
+    );
+    let resp = jeu
+        .tables
+        .get("10_responsables")
+        .ok_or(ErreurDemo::Lecture("10_responsables".into()))?;
+    let (r_id, r_prenom, r_nom, r_foyer) = (
+        resp.colonne("id"),
+        resp.colonne("prenom"),
+        resp.colonne("nom"),
+        resp.colonne("foyer_id"),
+    );
     let mut foyer_reel: BTreeMap<String, Uuid> = BTreeMap::new(); // foyer du jeu -> foyer réel
     let resolu = |foyer_jeu: &str, resp_pref: Option<&str>| -> Option<(String, String)> {
         // Un responsable du foyer qui a un compte : le payeur de la facture en premier.
-        let mut candidats: Vec<usize> = (0..r_id.len()).filter(|&k| r_foyer[k] == foyer_jeu).collect();
+        let mut candidats: Vec<usize> = (0..r_id.len())
+            .filter(|&k| r_foyer[k] == foyer_jeu)
+            .collect();
         if let Some(p) = resp_pref {
             candidats.sort_by_key(|&k| r_id[k] != p);
         }
         candidats.into_iter().find_map(|k| {
-            (0..c_sujet.len()).find(|&c| c_sujet[c] == r_id[k]).map(|c| (c_mail[c].to_string(), c_mdp[c].to_string()))
+            (0..c_sujet.len())
+                .find(|&c| c_sujet[c] == r_id[k])
+                .map(|c| (c_mail[c].to_string(), c_mdp[c].to_string()))
         })
     };
     // Résout le foyer réel d'un foyer du jeu par le compte famille d'un de ses responsables.
@@ -2716,10 +3204,20 @@ pub async fn charger_facturation_familles(
         if let Some(f) = cache.get(foyer_jeu) {
             return Ok(Some(*f));
         }
-        let Some((mail, mdp)) = compte else { return Ok(None) };
-        let s = ent.login(&mail, &mdp, etab).await.map_err(etape("connexion d'un payeur"))?;
-        let esp = ent.espace_finances_famille(etab, s.user_id).await.map_err(etape("espace famille"))?;
-        let Some(c) = esp.comptes.first() else { return Ok(None) };
+        let Some((mail, mdp)) = compte else {
+            return Ok(None);
+        };
+        let s = ent
+            .login(&mail, &mdp, etab)
+            .await
+            .map_err(etape("connexion d'un payeur"))?;
+        let esp = ent
+            .espace_finances_famille(etab, s.user_id)
+            .await
+            .map_err(etape("espace famille"))?;
+        let Some(c) = esp.comptes.first() else {
+            return Ok(None);
+        };
         cache.insert(foyer_jeu.to_string(), c.foyer_id);
         Ok(Some(c.foyer_id))
     }
@@ -2749,14 +3247,24 @@ pub async fn charger_facturation_familles(
     let f_num = t_fac.colonne("numero");
     if !facturation_deja_chargee {
         // Élève du jeu -> élève réel (numéro interne).
-        let eleves = jeu.tables.get("11_eleves").ok_or(ErreurDemo::Lecture("11_eleves".into()))?;
+        let eleves = jeu
+            .tables
+            .get("11_eleves")
+            .ok_or(ErreurDemo::Lecture("11_eleves".into()))?;
         let mut eleve_reel: BTreeMap<&str, Uuid> = BTreeMap::new();
-        for (id, badge) in eleves.colonne("id").into_iter().zip(eleves.colonne("numero_interne")) {
+        for (id, badge) in eleves
+            .colonne("id")
+            .into_iter()
+            .zip(eleves.colonne("numero_interne"))
+        {
             let trouves = ent
                 .search_eleves(etab, badge, 5, domain_eleve::NiveauIdentite::Complet)
                 .await
                 .map_err(etape("recherche d'élève"))?;
-            if let Some(e) = trouves.into_iter().find(|e| e.numero_badge.as_deref() == Some(badge)) {
+            if let Some(e) = trouves
+                .into_iter()
+                .find(|e| e.numero_badge.as_deref() == Some(badge))
+            {
                 eleve_reel.insert(id, e.id);
             }
         }
@@ -2768,9 +3276,13 @@ pub async fn charger_facturation_familles(
             let fin = {
                 let (a, mo) = (debut.year(), debut.month());
                 let (a2, m2) = if mo == 12 { (a + 1, 1) } else { (a, mo + 1) };
-                NaiveDate::from_ymd_opt(a2, m2, 1).and_then(|d| d.pred_opt()).unwrap_or(debut)
+                NaiveDate::from_ymd_opt(a2, m2, 1)
+                    .and_then(|d| d.pred_opt())
+                    .unwrap_or(debut)
             };
-            let mut factures_du_mois: Vec<usize> = (0..f_id.len()).filter(|&i| f_emission[i].starts_with(m)).collect();
+            let mut factures_du_mois: Vec<usize> = (0..f_id.len())
+                .filter(|&i| f_emission[i].starts_with(m))
+                .collect();
             factures_du_mois.sort_by_key(|&i| f_num[i]);
             let mut moteur: BTreeMap<&str, Uuid> = BTreeMap::new(); // facture du jeu -> pièce du moteur
             let mut negatifs: BTreeMap<&str, (i64, Vec<String>)> = BTreeMap::new();
@@ -2784,9 +3296,12 @@ pub async fn charger_facturation_familles(
                         e.1.push(l_lib[k].split(" — ").next().unwrap_or(l_lib[k]).to_string());
                         continue;
                     }
-                    let (Some(&art), Some(&eleve)) = (article_id.get(l_art[k]), eleve_reel.get(l_el[k])) else {
+                    let (Some(&art), Some(&eleve)) =
+                        (article_id.get(l_art[k]), eleve_reel.get(l_el[k]))
+                    else {
                         if rap.refus.len() < 12 {
-                            rap.refus.push(format!("ligne {} : article ou élève introuvable", l_id[k]));
+                            rap.refus
+                                .push(format!("ligne {} : article ou élève introuvable", l_id[k]));
                         }
                         continue;
                     };
@@ -2816,7 +3331,8 @@ pub async fn charger_facturation_familles(
                         }
                         Err(e) => {
                             if rap.refus.len() < 12 {
-                                rap.refus.push(format!("ligne {} ({}) : {e}", l_id[k], l_art[k]));
+                                rap.refus
+                                    .push(format!("ligne {} ({}) : {e}", l_id[k], l_art[k]));
                             }
                         }
                     }
@@ -2827,10 +3343,21 @@ pub async fn charger_facturation_familles(
                 .factures_for_actor(etab, admin, role, Some("brouillon".into()), None, None)
                 .await
                 .map_err(etape("brouillons"))?;
-            let ids: Vec<Uuid> = brouillons.iter().filter(|f| f.type_piece == "facture").map(|f| f.id).collect();
+            let ids: Vec<Uuid> = brouillons
+                .iter()
+                .filter(|f| f.type_piece == "facture")
+                .map(|f| f.id)
+                .collect();
             for lot in ids.chunks(500) {
                 let r = ent
-                    .emettre_for_actor(etab, admin, role, &EmissionBody { factures: lot.to_vec() })
+                    .emettre_for_actor(
+                        etab,
+                        admin,
+                        role,
+                        &EmissionBody {
+                            factures: lot.to_vec(),
+                        },
+                    )
                     .await
                     .map_err(etape("émission"))?;
                 rap.factures_emises += r.emises.len();
@@ -2841,7 +3368,9 @@ pub async fn charger_facturation_familles(
             // Réductions (fratrie, bourse) : un avoir sur la facture du mois, émis aussitôt.
             let mut avoirs: Vec<Uuid> = Vec::new();
             for (jeu_fac, (montant, motifs)) in negatifs {
-                let Some(&piece) = moteur.get(jeu_fac) else { continue };
+                let Some(&piece) = moteur.get(jeu_fac) else {
+                    continue;
+                };
                 let mut motifs = motifs;
                 motifs.sort();
                 motifs.dedup();
@@ -2851,7 +3380,10 @@ pub async fn charger_facturation_familles(
                         admin,
                         role,
                         piece,
-                        &AvoirBody { motif: motifs.join(", "), montant_centimes: Some(montant) },
+                        &AvoirBody {
+                            motif: motifs.join(", "),
+                            montant_centimes: Some(montant),
+                        },
                     )
                     .await
                 {
@@ -2864,7 +3396,17 @@ pub async fn charger_facturation_familles(
                 }
             }
             for lot in avoirs.chunks(500) {
-                match ent.emettre_for_actor(etab, admin, role, &EmissionBody { factures: lot.to_vec() }).await {
+                match ent
+                    .emettre_for_actor(
+                        etab,
+                        admin,
+                        role,
+                        &EmissionBody {
+                            factures: lot.to_vec(),
+                        },
+                    )
+                    .await
+                {
                     Ok(r) => rap.avoirs += r.emises.len(),
                     Err(e) => rap.refus.push(format!("émission des avoirs : {e}")),
                 }
@@ -2892,8 +3434,11 @@ pub async fn charger_facturation_familles(
                 t_reg.colonne("moyen"),
                 t_reg.colonne("rapprochement"),
             );
-            let payeur_de: BTreeMap<&str, &str> =
-                f_id.iter().copied().zip(t_fac.colonne("responsable_payeur_id")).collect();
+            let payeur_de: BTreeMap<&str, &str> = f_id
+                .iter()
+                .copied()
+                .zip(t_fac.colonne("responsable_payeur_id"))
+                .collect();
             let (f_foyer, f_numero) = (t_fac.colonne("foyer_id"), t_fac.colonne("numero"));
             // Règlements du jeu par foyer (les deux prélèvements `rejete` n'ont rien encaissé).
             let mut par_foyer: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
@@ -2905,7 +3450,8 @@ pub async fn charger_facturation_familles(
             for (fj, mut regs) in par_foyer {
                 regs.sort_by_key(|&i| g_date[i]);
                 // Les factures du foyer dans l'ordre d'émission, et lesquelles le jeu a réglées.
-                let mut factures_jeu: Vec<usize> = (0..f_id.len()).filter(|&i| f_foyer[i] == fj).collect();
+                let mut factures_jeu: Vec<usize> =
+                    (0..f_id.len()).filter(|&i| f_foyer[i] == fj).collect();
                 factures_jeu.sort_by_key(|&i| (f_emission[i], f_numero[i]));
                 let payee = |i: usize| regs.iter().any(|&r| g_fac[r] == f_id[i]);
                 // Imputation du moteur : toujours la plus ancienne facture ouverte. Elle ne reproduit le jeu que si aucune
@@ -2918,10 +3464,14 @@ pub async fn charger_facturation_familles(
                         trou = true;
                     }
                 }
-                let compte = resolu(fj, regs.first().and_then(|&r| payeur_de.get(g_fac[r]).copied()));
+                let compte = resolu(
+                    fj,
+                    regs.first().and_then(|&r| payeur_de.get(g_fac[r]).copied()),
+                );
                 let Some(foyer) = foyer_de(ent, etab, &mut foyer_reel, fj, compte).await? else {
                     if rap.refus.len() < 12 {
-                        rap.refus.push(format!("règlements du foyer {fj} : aucun compte famille"));
+                        rap.refus
+                            .push(format!("règlements du foyer {fj} : aucun compte famille"));
                     }
                     continue;
                 };
@@ -2938,12 +3488,18 @@ pub async fn charger_facturation_familles(
                 };
                 if trou && pieces.len() != factures_jeu.len() {
                     if rap.refus.len() < 12 {
-                        rap.refus.push(format!("foyer {fj} : {} factures du jeu pour {} du moteur", factures_jeu.len(), pieces.len()));
+                        rap.refus.push(format!(
+                            "foyer {fj} : {} factures du jeu pour {} du moteur",
+                            factures_jeu.len(),
+                            pieces.len()
+                        ));
                     }
                     continue;
                 }
                 for i in regs {
-                    let Ok(date) = NaiveDate::parse_from_str(g_date[i], "%Y-%m-%d") else { continue };
+                    let Ok(date) = NaiveDate::parse_from_str(g_date[i], "%Y-%m-%d") else {
+                        continue;
+                    };
                     let montant: i64 = g_mt[i].parse().unwrap_or(0);
                     let resultat = if trou {
                         let rang = factures_jeu.iter().position(|&k| f_id[k] == g_fac[i]);
@@ -2979,7 +3535,12 @@ pub async fn charger_facturation_familles(
                                 foyer_id: foyer,
                                 montant_centimes: montant,
                                 moyen: moyen.to_string(),
-                                reference: Some(format!("{} {} {}", ref_pref.unwrap_or("Démo"), date.format("%m/%Y"), &g_id[i][..8])),
+                                reference: Some(format!(
+                                    "{} {} {}",
+                                    ref_pref.unwrap_or("Démo"),
+                                    date.format("%m/%Y"),
+                                    &g_id[i][..8]
+                                )),
                                 recu_le: Some(date.min(aujourd_hui)),
                             },
                         )
@@ -3001,18 +3562,28 @@ pub async fn charger_facturation_familles(
     }
 
     // -- Mandats (35) et rejets (34) ------------------------------------------------------------------------------------
-    let Some(t_man) = jeu.tables.get("35_mandats_sepa") else { return Ok(rap) };
-    let (m_foyer, m_resp, m_statut) = (t_man.colonne("foyer_id"), t_man.colonne("responsable_id"), t_man.colonne("statut"));
+    let Some(t_man) = jeu.tables.get("35_mandats_sepa") else {
+        return Ok(rap);
+    };
+    let (m_foyer, m_resp, m_statut) = (
+        t_man.colonne("foyer_id"),
+        t_man.colonne("responsable_id"),
+        t_man.colonne("statut"),
+    );
     let deja_mandats = ent
         .list_mandats_sepa_for_actor(etab, admin, role)
         .await
         .map_err(etape("mandats"))?;
-    let foyers_avec_mandat: std::collections::BTreeSet<Uuid> = deja_mandats.iter().map(|m| m.foyer_id).collect();
+    let foyers_avec_mandat: std::collections::BTreeSet<Uuid> =
+        deja_mandats.iter().map(|m| m.foyer_id).collect();
     let mut rang: u64 = 100;
 
     // Rejets : le foyer concerné reçoit d'abord son mandat, puis le moteur prépare, exporte et rejette.
     if let Some(t_rej) = jeu.tables.get("34_rejets_prelevement") {
-        let deja_rejets = ent.rejets_for_actor(etab, admin, role).await.map_err(etape("rejets"))?;
+        let deja_rejets = ent
+            .rejets_for_actor(etab, admin, role)
+            .await
+            .map_err(etape("rejets"))?;
         if deja_rejets.is_empty() && !t_rej.lignes.is_empty() {
             let (j_foyer, j_mt, j_motif) = (
                 t_rej.colonne("foyer_id"),
@@ -3037,9 +3608,13 @@ pub async fn charger_facturation_familles(
             let mut reels: Vec<(&str, Uuid)> = Vec::new();
             for fj in foyers_rejet {
                 let compte = resolu(fj, None);
-                let Some(foyer) = foyer_de(ent, etab, &mut foyer_reel, fj, compte).await? else { continue };
+                let Some(foyer) = foyer_de(ent, etab, &mut foyer_reel, fj, compte).await? else {
+                    continue;
+                };
                 if !foyers_avec_mandat.contains(&foyer) {
-                    let k = (0..m_foyer.len()).find(|&k| m_foyer[k] == fj && m_statut[k] != "actif").or_else(|| (0..m_foyer.len()).find(|&k| m_foyer[k] == fj));
+                    let k = (0..m_foyer.len())
+                        .find(|&k| m_foyer[k] == fj && m_statut[k] != "actif")
+                        .or_else(|| (0..m_foyer.len()).find(|&k| m_foyer[k] == fj));
                     if let Some(k) = k {
                         let (iban, titulaire) = (iban_fr_fictif(900 + reels.len() as u64), {
                             (0..r_id.len())
@@ -3070,17 +3645,28 @@ pub async fn charger_facturation_familles(
             }
             let execution = aujourd_hui + chrono::Duration::days(30);
             let prep = ent
-                .preparer_prelevements_for_actor(etab, admin, role, &PreparationBody { date_execution: execution })
+                .preparer_prelevements_for_actor(
+                    etab,
+                    admin,
+                    role,
+                    &PreparationBody {
+                        date_execution: execution,
+                    },
+                )
                 .await
                 .map_err(etape("préparation des prélèvements"))?;
             for e in prep.ecartes.iter().take(4) {
-                rap.refus.push(format!("prélèvement écarté ({}) : {}", e.foyer, e.motif));
+                rap.refus
+                    .push(format!("prélèvement écarté ({}) : {}", e.foyer, e.motif));
             }
             ent.exporter_prelevements_for_actor(
                 etab,
                 admin,
                 role,
-                &ExportPrelevementsBody { date_execution: execution, format: Some("csv".into()) },
+                &ExportPrelevementsBody {
+                    date_execution: execution,
+                    format: Some("csv".into()),
+                },
             )
             .await
             .map_err(etape("export des prélèvements"))?;
@@ -3089,15 +3675,31 @@ pub async fn charger_facturation_familles(
                 .await
                 .map_err(etape("prélèvements exportés"))?;
             for i in 0..j_foyer.len() {
-                let Some(&(_, foyer)) = reels.iter().find(|(fj, _)| *fj == j_foyer[i]) else { continue };
+                let Some(&(_, foyer)) = reels.iter().find(|(fj, _)| *fj == j_foyer[i]) else {
+                    continue;
+                };
                 let montant: i64 = j_mt[i].parse().unwrap_or(0);
                 let code = j_motif[i].split_whitespace().next().unwrap_or("AM04");
-                let Some(p) = exportes.iter().find(|p| p.foyer_id == foyer && p.montant_centimes == montant) else {
-                    rap.refus.push(format!("rejet {} : aucun prélèvement de {} centimes", j_foyer[i], montant));
+                let Some(p) = exportes
+                    .iter()
+                    .find(|p| p.foyer_id == foyer && p.montant_centimes == montant)
+                else {
+                    rap.refus.push(format!(
+                        "rejet {} : aucun prélèvement de {} centimes",
+                        j_foyer[i], montant
+                    ));
                     continue;
                 };
                 match ent
-                    .traiter_rejet_for_actor(etab, admin, role, p.id, &RejetBody { code: code.to_string() })
+                    .traiter_rejet_for_actor(
+                        etab,
+                        admin,
+                        role,
+                        p.id,
+                        &RejetBody {
+                            code: code.to_string(),
+                        },
+                    )
                     .await
                 {
                     Ok(_) => rap.rejets += 1,
@@ -3108,14 +3710,20 @@ pub async fn charger_facturation_familles(
     }
 
     // Les autres mandats actifs du jeu.
-    let deja_mandats = ent.list_mandats_sepa_for_actor(etab, admin, role).await.map_err(etape("mandats"))?;
-    let mut foyers_avec_mandat: std::collections::BTreeSet<Uuid> = deja_mandats.iter().map(|m| m.foyer_id).collect();
+    let deja_mandats = ent
+        .list_mandats_sepa_for_actor(etab, admin, role)
+        .await
+        .map_err(etape("mandats"))?;
+    let mut foyers_avec_mandat: std::collections::BTreeSet<Uuid> =
+        deja_mandats.iter().map(|m| m.foyer_id).collect();
     for k in 0..m_foyer.len() {
         if m_statut[k] != "actif" {
             continue;
         }
         let compte = resolu(m_foyer[k], Some(m_resp[k]));
-        let Some(foyer) = foyer_de(ent, etab, &mut foyer_reel, m_foyer[k], compte).await? else { continue };
+        let Some(foyer) = foyer_de(ent, etab, &mut foyer_reel, m_foyer[k], compte).await? else {
+            continue;
+        };
         if foyers_avec_mandat.contains(&foyer) {
             continue;
         }
@@ -3147,7 +3755,8 @@ pub async fn charger_facturation_familles(
             }
             Err(e) => {
                 if rap.refus.len() < 12 {
-                    rap.refus.push(format!("mandat du foyer {} : {e}", m_foyer[k]));
+                    rap.refus
+                        .push(format!("mandat du foyer {} : {e}", m_foyer[k]));
                 }
             }
         }
@@ -3157,7 +3766,9 @@ pub async fn charger_facturation_familles(
 
 /// Suites de jours fermés → périodes `(type, premier jour de semaine, dernier jour de semaine)` : trois jours de
 /// semaine ou plus = « vacances », moins = « ferie ». Une suite sans jour de semaine (week-end seul) est ignorée.
-pub fn periodes_de_fermeture(mut fermes: Vec<NaiveDate>) -> Vec<(&'static str, NaiveDate, NaiveDate)> {
+pub fn periodes_de_fermeture(
+    mut fermes: Vec<NaiveDate>,
+) -> Vec<(&'static str, NaiveDate, NaiveDate)> {
     use chrono::{Datelike, Weekday};
     fermes.sort();
     fermes.dedup();
@@ -3186,11 +3797,26 @@ pub fn periodes_de_fermeture(mut fermes: Vec<NaiveDate>) -> Vec<(&'static str, N
 /// semaine ou plus : « vacances » ; moins : « ferie ». Sans ce palier, le moteur génère des séances (donc des appels)
 /// pendant les vacances. Rejouable : si une période de ce palier existe, rien n'est recréé.
 /// Retourne le nombre de périodes créées.
-pub async fn charger_calendrier(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<usize, ErreurDemo> {
+pub async fn charger_calendrier(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<usize, ErreurDemo> {
     const PREFIXE: &str = "(démo) ";
-    let t = jeu.tables.get("02b_calendrier").ok_or(ErreurDemo::Lecture("02b_calendrier".into()))?;
-    let acteur = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
-    let deja = ent.list_periodes_vacances_for_actor(etab, "admin").await.map_err(etape("vacances"))?;
+    let t = jeu
+        .tables
+        .get("02b_calendrier")
+        .ok_or(ErreurDemo::Lecture("02b_calendrier".into()))?;
+    let acteur = Acteur {
+        etablissement_id: etab,
+        user_id: admin,
+        role: "admin",
+    };
+    let deja = ent
+        .list_periodes_vacances_for_actor(etab, "admin")
+        .await
+        .map_err(etape("vacances"))?;
     if deja.iter().any(|p| p.libelle.starts_with(PREFIXE)) {
         return Ok(0);
     }
@@ -3198,12 +3824,17 @@ pub async fn charger_calendrier(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid)
     let mut fermes: Vec<NaiveDate> = Vec::new();
     for (j, o) in jours.iter().zip(ouvres.iter()) {
         if *o == "0" {
-            fermes.push(NaiveDate::parse_from_str(j, "%Y-%m-%d").map_err(|_| ErreurDemo::Manifeste)?);
+            fermes
+                .push(NaiveDate::parse_from_str(j, "%Y-%m-%d").map_err(|_| ErreurDemo::Manifeste)?);
         }
     }
     let mut n = 0;
     for (kind, du, au) in periodes_de_fermeture(fermes) {
-        let nom = if kind == "vacances" { "Vacances" } else { "Jour férié ou pont" };
+        let nom = if kind == "vacances" {
+            "Vacances"
+        } else {
+            "Jour férié ou pont"
+        };
         ent.ref_creer_vacances(&acteur, &format!("{PREFIXE}{nom}"), kind, du, au)
             .await
             .map_err(etape("période de vacances"))?;
@@ -3229,13 +3860,28 @@ pub async fn charger_seances_passees(
     url_base: &str,
 ) -> Result<(i64, i64), ErreurDemo> {
     use sqlx::postgres::PgPoolOptions;
-    let acteur = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
-    let libelle = champ(jeu, "02_annees_periodes", "annee").first().copied().unwrap_or("2026-2027").to_string();
+    let acteur = Acteur {
+        etablissement_id: etab,
+        user_id: admin,
+        role: "admin",
+    };
+    let libelle = champ(jeu, "02_annees_periodes", "annee")
+        .first()
+        .copied()
+        .unwrap_or("2026-2027")
+        .to_string();
     let annees = ent.ref_annees(&acteur).await.map_err(etape("années"))?;
-    let annee = annees.into_iter().find(|a| a.libelle == libelle).ok_or(ErreurDemo::Manifeste)?;
+    let annee = annees
+        .into_iter()
+        .find(|a| a.libelle == libelle)
+        .ok_or(ErreurDemo::Manifeste)?;
 
     // La version publiée doit valoir dès la rentrée (le moteur la fait valoir dès le jour du chargement).
-    let pool = PgPoolOptions::new().max_connections(1).connect(url_base).await.map_err(etape("connexion"))?;
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(url_base)
+        .await
+        .map_err(etape("connexion"))?;
     let mut tx = pool.begin().await.map_err(etape("transaction"))?;
     sqlx::query("SELECT set_config('app.etablissement_id', $1, true)")
         .bind(etab.to_string())
@@ -3268,11 +3914,19 @@ pub async fn charger_seances_passees(
     tx.commit().await.map_err(etape("validation"))?;
     pool.close().await;
 
-    let aujourdhui = ent.aujourdhui_etablissement(etab).await.map_err(etape("jour de l'établissement"))?;
+    let aujourdhui = ent
+        .aujourdhui_etablissement(etab)
+        .await
+        .map_err(etape("jour de l'établissement"))?;
     let passees = match aujourdhui.pred_opt() {
         Some(veille) if veille >= annee.date_debut => {
             let r = ent
-                .ref_generer_seances(&acteur, annee.id, Some(annee.date_debut), Some(veille.min(annee.date_fin)))
+                .ref_generer_seances(
+                    &acteur,
+                    annee.id,
+                    Some(annee.date_debut),
+                    Some(veille.min(annee.date_fin)),
+                )
                 .await
                 .map_err(etape("séances passées"))?;
             r.creees
@@ -3282,7 +3936,12 @@ pub async fn charger_seances_passees(
     // La suite de l'année : les séances posées pendant les vacances (calendrier chargé après) sont retirées.
 
     let r = ent
-        .ref_generer_seances(&acteur, annee.id, Some(aujourdhui.max(annee.date_debut)), Some(annee.date_fin))
+        .ref_generer_seances(
+            &acteur,
+            annee.id,
+            Some(aujourdhui.max(annee.date_debut)),
+            Some(annee.date_fin),
+        )
         .await
         .map_err(etape("séances à venir"))?;
     Ok((passees, r.creees + r.supprimees + r.retirees))

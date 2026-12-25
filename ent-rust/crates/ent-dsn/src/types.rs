@@ -56,6 +56,8 @@ pub struct Emetteur {
     pub nic: String,
     pub raison_sociale: String,
     pub adresse: Adresse,
+    /// Code civilité du contact (`S10.G00.02.001`), fourni par l'appelant : la table des codes reste à vérifier.
+    pub contact_civilite: String,
     pub contact_nom: String,
     pub contact_courriel: String,
 }
@@ -72,6 +74,8 @@ pub struct Etablissement {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CotisationAgregee {
     pub code: String,
+    /// Qualifiant d'assiette (`S21.G00.23.002`), selon la table de la norme.
+    pub qualifiant_assiette: String,
     pub assiette_centimes: i64,
     pub montant_centimes: i64,
     pub taux_centiemes: Option<i64>,
@@ -79,7 +83,6 @@ pub struct CotisationAgregee {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bordereau {
-    pub identifiant: String,
     pub debut: Date,
     pub fin: Date,
     pub montant_centimes: i64,
@@ -90,6 +93,8 @@ pub struct Bordereau {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Organisme {
     pub identifiant: String,
+    /// Entité d'affectation des opérations (`S21.G00.20.002` et `S21.G00.22.002`).
+    pub entite_affectation: Option<String>,
     pub bic: Option<String>,
     pub iban: Option<String>,
     pub versement_centimes: i64,
@@ -160,10 +165,21 @@ pub struct Versement {
     pub net_fiscal_centimes: i64,
     pub net_verse_centimes: i64,
     pub remunerations: Vec<Remuneration>,
+    /// Prélèvement à la source (`S21.G00.50.006`, `.007`, `.009`).
+    pub pas: Option<Pas>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pas {
+    pub taux_centiemes: i64,
+    /// Type du taux, selon la table de la norme (`99` : indu d'un exercice antérieur, taux et montant nuls).
+    pub type_taux: String,
+    pub montant_centimes: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Individu {
+    /// NIR complet (13 caractères et clé) : la clé est contrôlée mais n'est pas écrite dans le fichier.
     pub nir: String,
     pub nom: String,
     pub prenoms: String,
@@ -189,6 +205,10 @@ pub struct Declaration {
     pub ordre: u8,
     pub annee: i32,
     pub mois: u8,
+    /// Date de constitution du fichier (`S20.G00.05.007`).
+    pub date_constitution: Date,
+    /// Champ de la déclaration (`S20.G00.05.008`), fourni par l'appelant : la table des codes reste à vérifier.
+    pub champ_declaration: String,
     pub etablissement: Etablissement,
     pub organismes: Vec<Organisme>,
     pub individus: Vec<Individu>,
@@ -211,7 +231,8 @@ pub struct Anomalie {
     pub message: String,
 }
 
-/// Fichier produit.
+/// Fichier produit. `texte` ne contient que des caractères ISO-8859-1 (sinon anomalie bloquante) : les octets à déposer et
+/// l'empreinte sont ceux de `octets`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fichier {
     pub texte: String,
@@ -220,7 +241,20 @@ pub struct Fichier {
     pub anomalies: Vec<Anomalie>,
 }
 
+/// Encodage ISO-8859-1 du fichier. Un caractère hors de cette table (signalé par le contrôle) devient `?`.
+pub(crate) fn latin1(texte: &str) -> Vec<u8> {
+    texte
+        .chars()
+        .map(|c| u8::try_from(c).unwrap_or(b'?'))
+        .collect()
+}
+
 impl Fichier {
+    /// Octets du fichier à déposer (ISO-8859-1).
+    pub fn octets(&self) -> Vec<u8> {
+        latin1(&self.texte)
+    }
+
     pub fn bloquantes(&self) -> usize {
         self.anomalies
             .iter()

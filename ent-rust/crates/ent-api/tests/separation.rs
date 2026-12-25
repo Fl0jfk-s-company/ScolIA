@@ -1515,6 +1515,13 @@ fn domaine_inscriptions_i5() {
 
 /// Routes publiques : la **seule** liste d'exceptions à « sans session ⇒ 401 ».
 const PUBLIQUES: &[(&str, &str)] = &[
+    // Socle 39, lot ST1 (c) : lien personnel de signature d'une convention de stage (le jeton tient lieu d'identité,
+    // l'établissement vient de l'adresse, débit limité par IP).
+    ("GET", "/signature-stage/{jeton}"),
+    ("GET", "/signature-stage/{jeton}/pdf"),
+    ("POST", "/signature-stage/{jeton}/code"),
+    ("POST", "/signature-stage/{jeton}/signature"),
+    ("POST", "/signature-stage/{jeton}/papier"),
     ("GET", "/health"),
     ("GET", "/health/detail"), // supervision : 404 si métriques fermées, 401 sans jeton ; jamais de session
     ("GET", "/ready"),

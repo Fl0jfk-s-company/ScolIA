@@ -347,6 +347,25 @@ pub const PAIE_BULLETIN: NatureDecl = NatureDecl {
     langues: &["fr"],
 };
 
+/// Convention de stage (socle 39, lot ST1 (c)) : un exemplaire de l'établissement, signé par lien personnel et code.
+pub const CONVENTION_STAGE: NatureDecl = NatureDecl {
+    code: "stages.convention_stage",
+    libelle: "Convention de stage",
+    titre_neutre: "Document de l'établissement",
+    famille: FamilleTrame::Contrat,
+    serie: Serie::Stg,
+    sensibilite: Sensibilite::C2,
+    domaine: Domaine::Scolarite,
+    destinataires: Destinataires::Etablissement,
+    signature: SignatureEtab::CachetSeul,
+    verification: Verification::Aucune,
+    correction: Correction::NouvelleVersion,
+    mentions_neutres: true,
+    conservation: "convention_stage",
+    actions_emission: &[Action::StagesPreparer],
+    langues: &["fr"],
+};
+
 pub const NATURES: &[NatureDecl] = &[
     CERTIFICAT_SCOLARITE,
     ATTESTATION_INSCRIPTION,
@@ -355,6 +374,7 @@ pub const NATURES: &[NatureDecl] = &[
     COURRIER_FINANCIER,
     COURRIER_VIE_SCOLAIRE,
     PAIE_BULLETIN,
+    CONVENTION_STAGE,
 ];
 
 pub fn nature(code: &str) -> Option<&'static NatureDecl> {

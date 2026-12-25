@@ -27,7 +27,7 @@ struct Saisie {
 }
 
 /// Découpe une ligne en cellules, guillemets doublés compris.
-fn cellules(ligne: &str, sep: char) -> Vec<String> {
+pub(crate) fn cellules(ligne: &str, sep: char) -> Vec<String> {
     let mut v = Vec::new();
     let mut courant = String::new();
     let mut entre = false;
@@ -47,7 +47,7 @@ fn cellules(ligne: &str, sep: char) -> Vec<String> {
     v
 }
 
-fn sans_accents(s: &str) -> String {
+pub(crate) fn sans_accents(s: &str) -> String {
     s.trim()
         .to_lowercase()
         .chars()

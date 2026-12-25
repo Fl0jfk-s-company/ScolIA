@@ -15,6 +15,7 @@ public enum Reinscription {
     public static let motifMax = 1000
     public static let actionConfirmer = "confirmer"
     public static let actionDepart = "annoncer_depart"
+    public static let actionAnnulerDepart = "annuler_depart"
 
     public static let messageCoupure = "Le geste n'est peut-être pas parti. Réessayez : il ne sera pas enregistré deux fois."
 
@@ -53,6 +54,8 @@ public enum Reinscription {
     public static func peutConfirmer(_ d: DossierReinscription) -> Bool { d.actions.contains(actionConfirmer) }
 
     public static func peutAnnoncerDepart(_ d: DossierReinscription) -> Bool { d.actions.contains(actionDepart) }
+
+    public static func peutAnnulerDepart(_ d: DossierReinscription) -> Bool { d.actions.contains(actionAnnulerDepart) }
 
     public static func titre(_ d: DossierReinscription) -> String {
         [d.eleve.prenom, d.eleve.nom].filter { !$0.isEmpty }.joined(separator: " ")
@@ -140,6 +143,10 @@ public enum Reinscription {
     public static func intentionDepart(_ c: CorpsDepart, id: String) -> String { "reinscription-depart:\(id):\(c.dateDepart ?? "-")|\(c.motif)" }
 
     public static func resultatConfirme(_ d: DossierReinscription) -> String { "Réinscription de \(titre(d)) confirmée." }
+
+    public static func confirmationRetour(_ d: DossierReinscription) -> String { "L'établissement sera prévenu que \(titre(d)) reste. La réinscription reste à confirmer." }
+
+    public static func resultatRetour(_ d: DossierReinscription) -> String { "Annonce de départ de \(titre(d)) annulée." }
 
     public static func resultatDepart(_ d: DossierReinscription) -> String { "Départ de \(titre(d)) annoncé à l'établissement." }
 }
@@ -255,5 +262,9 @@ public extension ApiClient {
     /// Annonce que l'enfant ne sera pas réinscrit (motif obligatoire, date facultative).
     func annoncerDepart(_ id: String, _ corps: CorpsDepart, cle: String? = nil) async throws -> DossierReinscription {
         try decoder(try await envoyer("POST", "/inscriptions/famille/reinscriptions/\(seg(id))/depart", corps: try Self.encodeur.encode(corps), cle: cle))
+    }
+
+    func annulerDepart(_ id: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/inscriptions/famille/reinscriptions/\(seg(id))/depart/annuler", corps: nil, cle: cle)
     }
 }

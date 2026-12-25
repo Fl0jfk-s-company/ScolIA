@@ -468,6 +468,7 @@ pub fn piece_a_decider(statut: &str) -> bool {
 pub fn libelle_statut_campagne(statut: &str) -> &'static str {
     match statut {
         "brouillon" => "Brouillon",
+        "planifiee" => "Programmée",
         autre => libelle_statut(autre),
     }
 }

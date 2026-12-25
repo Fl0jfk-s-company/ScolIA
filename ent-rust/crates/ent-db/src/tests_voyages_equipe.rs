@@ -60,7 +60,7 @@ async fn export_du_suivi_des_signatures_journalise_et_reserve() {
     c.ent.voyage_participants_ajouter(&prof, s.id, c.eleves.clone()).await.unwrap();
     let _ = c.ent.voyage_campagne_ouvrir(&prof, s.id, CampagneSaisie { avec_image: true, avec_soins: false }).await;
     let csv = c.ent.voyage_suivi_signatures_csv(&prof, s.id).await.unwrap();
-    assert!(csv.starts_with('\u{feff}') && csv.lines().count() >= 1 + c.eleves.len());
+    assert!(csv.starts_with('\u{feff}') && csv.lines().count() > c.eleves.len());
     assert!(actions_journal(&c, s.id).await.iter().any(|a| a == "liste_exportee"));
     assert!(c.ent.voyage_suivi_signatures_csv(&c.a(c.accueil, Role::Accueil), s.id).await.is_err());
 }

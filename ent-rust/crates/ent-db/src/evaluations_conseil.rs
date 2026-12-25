@@ -244,6 +244,13 @@ impl PgEnt {
         if !statut_periode_tx(&mut tx, etab, body.periode_id).await?.autorise_appreciations() {
             return Err(conflit("période fermée : appréciations verrouillées"));
         }
+        // La période ci-dessus est le minimum de toutes les classes : celle de l'élève peut être déjà fermée.
+        if crate::note_repo::fenetre_appreciation_fermee_tx(&mut tx, etab, body.periode_id, body.eleve_id, body.matiere_id.is_some())
+            .await
+            .map_err(db)?
+        {
+            return Err(conflit("fenêtre des appréciations fermée pour la classe de l'élève"));
+        }
         let (id,): (Uuid,) = if let Some(matiere) = body.matiere_id {
             sqlx::query_as(
                 "INSERT INTO ent_note_appreciation (id, etablissement_id, periode_id, eleve_id, matiere_id, texte, auteur_user_id)
@@ -448,6 +455,10 @@ impl PgEnt {
             .filter(|e| visibles.as_ref().is_none_or(|v| v.contains(&e.0)))
             .cloned()
             .collect();
+        // Élèves protégés : retirés de la préparation d'un tiers (la moyenne de classe les compte toujours).
+        let tous: Vec<Uuid> = calc_eleves.iter().map(|e| e.0).collect();
+        let caches = self.eleves_caches_au_tiers(etab, acteur, role, &tous).await?;
+        let calc_eleves: Vec<(Uuid, String, String)> = calc_eleves.into_iter().filter(|e| !caches.contains(&e.0)).collect();
         let ids: Vec<Uuid> = calc_eleves.iter().map(|e| e.0).collect();
         let (debut, fin) = (calc.periode.date_debut, calc.periode.date_fin);
         // Une seule règle de décompte partout : les mêmes demi-journées que le bulletin et la vie scolaire.
@@ -932,6 +943,7 @@ impl PgEnt {
         if !autorise {
             return Err(EntDbError::Forbidden);
         }
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
         let mut voeux = self
             .eva_voeux_avis(etab, &[eleve_id], None)
             .await?
@@ -1238,6 +1250,7 @@ impl PgEnt {
         if !self.actor_can_read_notes(etab, acteur, role, eleve_id).await? {
             return Err(EntDbError::Forbidden);
         }
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
         let staff = Role::parse(role).is_some_and(|r| r.is_staff());
         // Un bilan lu par la famille ou l'élève doit être validé ET suivre la publication du bulletin de la DERNIÈRE
         // période de son année (socle 22, lot C0, CD2 ; R-V7 : rien sans publication). La dernière période est celle

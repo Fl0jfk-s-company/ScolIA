@@ -410,6 +410,31 @@ async fn as2_role_libre_aed_fait_l_appel_d_une_permanence_critere_as1() {
     assert!(matches!(ent.ouvrir_appel_activite(etab, aed, base, OuvrirActivite { cle: Some("x".into()), ..perm() }).await, Err(EntDbError::Refus(..))));
 }
 
+/// Un professeur n'ouvre pas une permanence avec des élèves qui ne sont pas les siens, sauf si l'établissement décoche la case.
+#[tokio::test]
+async fn as2_permanence_reservee_a_la_vie_scolaire() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    proprete(&ent, &cast).await;
+    let (etab, jour, dir, prof) = (cast.etablissement_id, aujourdhui(&ent, &cast).await, cast.direction.user_id, cast.profs[0].user_id);
+    let siens = ent.eleves_autorises(etab, prof, "prof", Action::ElevesAnnuaire).await.unwrap().expect("ses classes");
+    let sien = cast.eleves.iter().map(|e| e.id).find(|e| siens.contains(e)).expect("un de ses élèves");
+    let autre = cast.eleves.iter().map(|e| e.id).find(|e| !siens.contains(e)).expect("un élève d'une autre classe");
+    let ouvrir = |cle: &str, ids: Vec<Uuid>| OuvrirActivite {
+        type_activite: "permanence".into(), jour, heure_debut: t(14, 0), heure_fin: t(15, 0),
+        libelle: "Permanence salle 12".into(), cle: Some(cle.into()), eleve_ids: ids, mode_pointage: None,
+    };
+    ent.definir_activite_appelee_for_actor(etab, dir, "direction", "permanence", true).await.unwrap();
+    let r = ent.ouvrir_appel_activite(etab, prof, "prof", ouvrir("reserve-1", vec![sien, autre])).await;
+    assert!(matches!(r, Err(EntDbError::Refus(crate::service::RefusMetier::Interdit, _))), "{r:?}");
+    ent.ouvrir_appel_activite(etab, prof, "prof", ouvrir("reserve-2", vec![sien])).await.expect("ses propres élèves");
+    ent.ouvrir_appel_activite(etab, cast.cpe.user_id, "cpe", ouvrir("reserve-3", vec![sien, autre])).await.expect("vie scolaire");
+    // Case décochée : tout professeur ouvre ; activer ou désactiver l'appel ne la recoche pas.
+    ent.regler_activite_appelee_for_actor(etab, dir, "direction", "permanence", true, Some(false)).await.unwrap();
+    ent.definir_activite_appelee_for_actor(etab, dir, "direction", "permanence", true).await.unwrap();
+    ent.ouvrir_appel_activite(etab, prof, "prof", ouvrir("reserve-4", vec![sien, autre])).await.expect("case décochée");
+    ent.regler_activite_appelee_for_actor(etab, dir, "direction", "permanence", true, Some(true)).await.unwrap();
+}
+
 // ─── Corrections (AS-131), démenti (AS-136) ─────────────────────────────────
 
 fn correction(etat: &str, motif: Option<&str>) -> CorrectionLigne {

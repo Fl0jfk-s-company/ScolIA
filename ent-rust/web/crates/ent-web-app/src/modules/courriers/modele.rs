@@ -125,6 +125,19 @@ pub fn corrections(
         .collect()
 }
 
+/// Les champs qu'on peut saisir une fois pour tout le lot : ceux que l'ENT n'a remplis pour aucun élève. Les autres
+/// (nom, classe…) diffèrent d'un élève à l'autre et ne se corrigent que cas par cas.
+pub fn champs_communs(cles: &[String], lignes: &[&BTreeMap<String, String>]) -> Vec<String> {
+    cles.iter()
+        .filter(|k| {
+            lignes
+                .iter()
+                .all(|l| l.get(*k).is_none_or(|v| v.trim().is_empty()))
+        })
+        .cloned()
+        .collect()
+}
+
 /// Libellés des champs obligatoires encore vides.
 pub fn manquants(champs: &[ChampCourrier], saisie: &BTreeMap<String, String>) -> Vec<String> {
     champs
@@ -198,6 +211,14 @@ mod tests {
             corrections(&rempli, &saisie),
             BTreeMap::from([("c".to_string(), "x".to_string())])
         );
+    }
+
+    #[test]
+    fn valeurs_communes_jamais_sur_ce_qui_differe() {
+        let cles = vec!["eleve".to_string(), "chef".to_string()];
+        let a = BTreeMap::from([("eleve".to_string(), "A".to_string())]);
+        let b = BTreeMap::new();
+        assert_eq!(champs_communs(&cles, &[&a, &b]), vec!["chef".to_string()]);
     }
 
     #[test]

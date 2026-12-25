@@ -172,6 +172,9 @@ pub struct BaremeBourseBody {
 pub struct EcheancierTypeDto {
     pub annee_scolaire: String,
     pub dates: Vec<NaiveDate>,
+    /// Dates reprises de l'année précédente, faute de saisie (EQ080) ; ignoré à l'écriture.
+    #[serde(default)]
+    pub repris: bool,
 }
 
 // ---------------------------------------------------------------------------

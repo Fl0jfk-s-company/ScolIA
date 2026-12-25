@@ -72,6 +72,7 @@ fn corr(r: &str, p: Part, code: &str, o: &str) -> Correspondance {
         part: p,
         code_cotisation: code.into(),
         organisme: o.into(),
+        qualifiant_assiette: "920".into(),
     }
 }
 
@@ -98,6 +99,7 @@ fn adaptation_nominale() {
         paiement(),
         &para(),
         &CodesBases::default(),
+        "01",
     )
     .unwrap();
     assert_eq!(e.bases.len(), 3);
@@ -110,8 +112,37 @@ fn adaptation_nominale() {
     assert_eq!((v.montant_centimes, v.taux_centiemes), (13_800, Some(730)));
     assert_eq!(e.versement.net_verse_centimes, 165_000);
     assert_eq!(e.versement.net_fiscal_centimes, 172_000);
+    assert_eq!(
+        e.versement.pas,
+        Some(Pas {
+            taux_centiemes: 0,
+            type_taux: "01".into(),
+            montant_centimes: 0,
+        })
+    );
     assert_eq!(e.versement.remunerations.len(), 2);
     assert_eq!(e.versement.remunerations[1].montant_centimes, 15_167);
+}
+
+#[test]
+fn le_prelevement_a_la_source_du_bulletin_est_declare() {
+    let mut b = bulletin();
+    b.pas_taux_pm = 75_000;
+    b.pas_centimes = 12_900;
+    b.net_a_payer_centimes = 152_100;
+    let e = adapter_bulletin(
+        &b,
+        "C1",
+        2026,
+        11,
+        paiement(),
+        &para(),
+        &CodesBases::default(),
+        "01",
+    )
+    .unwrap();
+    let pas = e.versement.pas.unwrap();
+    assert_eq!((pas.taux_centiemes, pas.montant_centimes), (750, 12_900));
 }
 
 #[test]
@@ -126,6 +157,7 @@ fn rubrique_non_parametree_echoue_en_les_listant_toutes() {
         paiement(),
         &p,
         &CodesBases::default(),
+        "01",
     );
     assert_eq!(
         r,
@@ -146,6 +178,7 @@ fn mois_incoherent() {
         paiement(),
         &para(),
         &CodesBases::default(),
+        "01",
     );
     assert_eq!(r, Err(ErreurAdaptation::MoisIncoherent));
 }
@@ -160,6 +193,7 @@ fn bout_en_bout_du_bulletin_au_fichier_sans_anomalie() {
         paiement(),
         &para(),
         &CodesBases::default(),
+        "01",
     )
     .unwrap();
     let nir = {
@@ -210,7 +244,7 @@ fn bout_en_bout_du_bulletin_au_fichier_sans_anomalie() {
         versements: vec![e.versement],
     };
     let individus = vec![individu];
-    let organismes = agreger_organismes(&individus, 2026, 11, &BTreeMap::new());
+    let organismes = agreger_organismes(&individus, 2026, 11, &BTreeMap::new(), &para());
     assert_eq!(organismes.len(), 1);
     assert_eq!(
         organismes[0].versement_centimes,
@@ -229,6 +263,7 @@ fn bout_en_bout_du_bulletin_au_fichier_sans_anomalie() {
             nic: nic.clone(),
             raison_sociale: "OGEC".into(),
             adresse: adresse.clone(),
+            contact_civilite: "01".into(),
             contact_nom: "PAIE".into(),
             contact_courriel: "paie@exemple.invalid".into(),
         },
@@ -236,6 +271,8 @@ fn bout_en_bout_du_bulletin_au_fichier_sans_anomalie() {
         ordre: 0,
         annee: 2026,
         mois: 11,
+        date_constitution: Date::new(2026, 12, 3).unwrap(),
+        champ_declaration: "01".into(),
         etablissement: Etablissement {
             siren,
             nic_siege: nic.clone(),

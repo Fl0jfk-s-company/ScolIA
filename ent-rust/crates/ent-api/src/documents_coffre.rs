@@ -13,6 +13,7 @@ use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use base64::Engine as _;
 use chrono::{DateTime, Utc};
 use ent_db::documents_coffre::{DestinataireMad, FiltreCoffre};
 use ent_db::documents_repo::FiltreRegistre;
@@ -38,6 +39,10 @@ pub fn routes() -> Router<AppState> {
         .route("/documents/coffre/{id}/fichier", get(ouvrir))
         .route("/documents/non-ouverts", get(non_ouverts))
         .route("/documents/registre", get(registre))
+        .route(
+            "/documents/certificats-scolarite/{eleve_id}",
+            post(certificat_scolarite),
+        )
         .route("/documents/{id}/accuses", get(accuses))
         .route("/documents/{id}/destinataires", get(destinataires))
         .route(
@@ -54,6 +59,38 @@ fn acteur(se: &EntSession) -> Acteur<'_> {
         user_id: se.user_id,
         role: &se.role,
     }
+}
+
+/// Le geste au comptoir : émettre le certificat de scolarité du jour (numéro, code de vérification, cachet, dépôt
+/// dans l'espace des titulaires) et le rendre pour impression. Les droits et la scolarisation sont vérifiés par
+/// `ent-db`.
+async fn certificat_scolarite(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(eleve_id): Path<Uuid>,
+) -> Res<Response> {
+    let a = acteur(&se);
+    let moteur = crate::moteur_documents::MoteurDocuments::depuis_env();
+    let emis = s
+        .ent
+        .emettre_certificat_scolarite_for_actor(&a, eleve_id, &moteur.moteur())
+        .await
+        .map_err(map_db)?;
+    let lu = s
+        .ent
+        .lire_document_for_actor(&a, emis.document_id, None)
+        .await
+        .map_err(map_db)?;
+    let depose = s
+        .ent
+        .document_dans_un_espace(se.etablissement_id, emis.document_id)
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(serde_json::json!({
+        "depose": depose,
+        "nom": format!("certificat-scolarite-{}.pdf", emis.numero_affiche.replace('/', "-")),
+        "pdf_base64": base64::engine::general_purpose::STANDARD.encode(&lu.octets),
+    })))
 }
 
 fn filtre(f: FiltreCoffreDto) -> FiltreCoffre {

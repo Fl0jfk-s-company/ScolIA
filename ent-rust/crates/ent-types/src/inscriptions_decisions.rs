@@ -285,7 +285,18 @@ pub struct PropositionDto {
     pub repondu_le: Option<DateTime<Utc>>,
     /// Délai dépassé sans réponse : l'expiration se constate (jamais automatique).
     pub expiree_a_constater: bool,
+    /// La date limite approche et aucun rappel n'a encore été envoyé.
+    #[serde(default)]
+    pub a_rappeler: bool,
+    #[serde(default)]
+    pub rappel_le: Option<DateTime<Utc>>,
     pub motif: Option<String>,
+}
+
+/// Corps de `POST /inscriptions/propositions/{id}/prolonger`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ProlongerPropositionBody {
+    pub jusquau: NaiveDate,
 }
 
 /// Corps de `POST /inscriptions/propositions/{id}/envoyer` : une personne confirme l'envoi.

@@ -167,6 +167,8 @@ pub mod documents_repo;
 pub mod documents_signature;
 pub mod documents_signature_repo;
 pub mod documents_signature_signer;
+pub mod stages_convention;
+mod stages_convention_pdf;
 #[cfg(all(test, feature = "labo"))]
 mod tests_mobile_mb0;
 mod evaluations_conseil;
@@ -384,6 +386,7 @@ pub fn question_besoins_particuliers(texte: &str) -> bool {
 }
 mod copilote_agregats;
 mod copilote_garde;
+mod copilote_quotidien;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::edt_repo;
 #[allow(unused_imports)]
@@ -650,6 +653,7 @@ mod conseils_b1;
 mod conseils_b2;
 mod paie_rh1;
 mod paie_rh1b;
+mod paie_rh1c;
 /// Socle 51, lot PBA5 : boursiers, dispenses, justificatifs et liste CROUS signée.
 pub mod postbac_pba5;
 /// Socle 51, lots PBA0 et PBA1 : statut d'apprenant daté (périodes, journal, projection, reprise).
@@ -795,6 +799,12 @@ pub mod structure_lieux;
 pub mod structure_offre;
 pub mod structure_periodes;
 mod referentiel_annee;
+mod bascule_regime;
+mod bascule_annee;
+mod classes_rentree;
+mod contacts_ouverts;
+pub use contacts_ouverts::ContactOuvert;
+mod departs;
 mod referentiel_seances;
 pub mod edt_admin;
 pub mod edt_remplacement;
@@ -840,6 +850,8 @@ pub mod paiements_lots;
 pub mod paiements_pain008;
 pub mod paiements_plans;
 pub mod paiements_recouvrement;
+pub mod paiements_virements;
+mod paiements_signature;
 pub mod paiements_rtransactions;
 pub mod personnels;
 pub mod personnels_acces;
@@ -848,6 +860,9 @@ mod personnels_fiche;
 pub mod personnels_import;
 // Remplacements de surveillants.
 pub mod remplacements_surveillants;
+/// Annuaire téléphonique « Qui appeler ? » (numéros professionnels).
+pub mod annuaire_telephones;
+pub mod personnels_suivi;
 pub mod personnels_delegations;
 pub mod paiements_caisse;
 pub mod paiements_enveloppe;
@@ -909,6 +924,9 @@ pub mod inscriptions_pieces;
 pub mod documents_pieces_dossier;
 pub mod inscriptions_accords;
 pub mod inscriptions_reactions;
+mod inscriptions_reprise;
+mod suivi_inscriptions;
+mod options_reconduites;
 pub mod imports;
 pub mod imports_sts;
 // Finances reliées (socle 2, lot S2-9).
@@ -989,6 +1007,7 @@ pub mod absences_rh;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::stage_repo;
 mod stages_st1;
+mod stages_st1b;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::edt_contrainte_repo;
 #[cfg(feature = "labo")]
@@ -1320,7 +1339,13 @@ mod tests_stages_st0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_imports_sts;
 #[cfg(all(test, feature = "labo"))]
+mod tests_imports_epreuves_csv;
+#[cfg(all(test, feature = "labo"))]
 mod tests_stages_st1a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_st1b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_convention;
 #[cfg(all(test, feature = "labo"))]
 mod tests_discipline_d1;
 #[cfg(all(test, feature = "labo"))]
@@ -1432,6 +1457,8 @@ mod tests_paiements_p4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p6a_p7;
 #[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p7b;
+#[cfg(all(test, feature = "labo"))]
 mod tests_controle_remboursements;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p6bc;
@@ -1518,6 +1545,12 @@ mod tests_partenariats;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions;
 #[cfg(all(test, feature = "labo"))]
+mod tests_imports_epreuves_familles;
+#[cfg(all(test, feature = "labo"))]
+mod tests_imports_epreuves_reprise;
+#[cfg(all(test, feature = "labo"))]
+mod tests_imports_rentree;
+#[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions_i2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions_i3_i4;
@@ -1537,6 +1570,8 @@ mod tests_inscriptions_i5_suites6;
 mod tests_inscriptions_i5_suites7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cahier;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bascule;
 #[cfg(all(test, feature = "labo"))]
 mod tests_finances;
 #[cfg(all(test, feature = "labo"))]
@@ -1756,6 +1791,8 @@ mod tests_paie_rh1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh1b;
 #[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh1c;
+#[cfg(all(test, feature = "labo"))]
 mod tests_pilotage_pi1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_pilotage_pi2;
@@ -1859,6 +1896,8 @@ mod tests_paie_dsn;
 mod tests_paie_rh11;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_confidentialite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh12c;
 #[cfg(all(test, feature = "labo"))]

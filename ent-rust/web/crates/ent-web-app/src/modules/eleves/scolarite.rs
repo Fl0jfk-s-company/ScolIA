@@ -19,7 +19,7 @@ use super::modele::{
     periode_scolarisation, preparer_changement_classe, ton_etat_inscription,
 };
 use crate::noyau::coquille::use_droits_moteur;
-use crate::noyau::ecriture::Ecriture;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
@@ -39,6 +39,7 @@ pub fn SectionScolarite(id: Uuid) -> impl IntoView {
     let ecriture = Ecriture::nouveau(recharger);
     view! {
         <Annonce message=Signal::derive(move || ecriture.annonce.get())/>
+        {move || droits.with(|d| d.a("documents.emettre")).then(|| view! { <Certificat id=id/> })}
         <Tuile id="fiche-scolarite" titre="Parcours de scolarité" largeur=Largeur::Douze>
             {move || match scolarite.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement de la scolarité…"/> }.into_any(),
@@ -70,6 +71,35 @@ pub fn SectionScolarite(id: Uuid) -> impl IntoView {
         <Dialogue ouvert=ouvert titre="Changer de classe" id="fiche-changer-classe">
             <FormulaireClasse eleve=id ouvert=ouvert ecriture=ecriture/>
         </Dialogue>
+    }
+}
+
+/// Le certificat de scolarité du jour, à imprimer ; la famille le retrouve dans « Mes documents ».
+#[component]
+fn Certificat(id: Uuid) -> impl IntoView {
+    let lien = RwSignal::new(None::<(String, String)>);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| ()));
+    let produire = Callback::new(move |_| {
+        lien.set(None);
+        ecriture.lancer(async move {
+            let a = session::client().certificat_scolarite(id).await?;
+            lien.set(Some((
+                format!("data:application/pdf;base64,{}", a.pdf_base64),
+                a.nom,
+            )));
+            Ok(if a.depose {
+                "Certificat émis et déposé dans l'espace de la famille.".to_string()
+            } else {
+                "Certificat émis. Aucun compte famille pour le recevoir : imprimez-le ou envoyez-le.".to_string()
+            })
+        });
+    });
+    view! {
+        <Tuile id="fiche-certificat" titre="Certificat de scolarité" largeur=Largeur::Douze>
+            <RetourEcriture ecriture=ecriture/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=produire>"Émettre le certificat de scolarité"</Bouton>
+            {move || lien.get().map(|(href, nom)| view! { <p><a href=href download=nom.clone()>{format!("Enregistrer {nom}")}</a></p> })}
+        </Tuile>
     }
 }
 

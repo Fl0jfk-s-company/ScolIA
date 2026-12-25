@@ -123,3 +123,23 @@ async fn annualisation_periodes() {
         1
     );
 }
+
+/// Douze mois pleins : le dû annuel ; sinon au prorata des jours de la période.
+#[test]
+fn heures_dues_au_prorata_de_la_periode() {
+    use crate::paie_rh13e::proratiser_periode;
+    assert_eq!(
+        proratiser_periode(160_700, jour(2026, 9, 1), jour(2027, 8, 31)),
+        160_700
+    );
+    // Année comprenant un 29 février : toujours le dû annuel.
+    assert_eq!(
+        proratiser_periode(160_700, jour(2027, 9, 1), jour(2028, 8, 31)),
+        160_700
+    );
+    // Du 1er janvier au 30 juin 2026 : 181 jours.
+    assert_eq!(
+        proratiser_periode(160_700, jour(2026, 1, 1), jour(2026, 6, 30)),
+        79_690
+    );
+}

@@ -449,7 +449,7 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(ent_ia::TACHES
             .iter()
-            .filter(|t| t.profils.contains(&profil))
+            .filter(|t| t.profils.contains(&profil) && !ent_ia::TACHES_A_VENIR.contains(&t.code))
             .map(|t| {
                 let ligne = ouvertures
                     .iter()
@@ -621,6 +621,9 @@ impl PgEnt {
         // L'ouverture aux familles et aux élèves dépend de `ent_ia_ouverture` (conditions §15.1) : lots CH12 et CH13.
         if !tache.profils.contains(&profil) || profil != Profil::Personnel {
             return Err(refus("cette tâche n'existe pas pour ce profil"));
+        }
+        if ent_ia::TACHES_A_VENIR.contains(&tache.code) {
+            return Err(refus("cette fonction n'est pas encore disponible"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(

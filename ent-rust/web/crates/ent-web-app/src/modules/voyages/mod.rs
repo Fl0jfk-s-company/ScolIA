@@ -107,7 +107,7 @@ pub fn PageVoyages() -> impl IntoView {
         <EnTetePage
             surtitre="Vie de l'établissement".to_string()
             titre="Sorties et voyages".to_string()
-            sous_titre="Projets, validations, élèves et encadrants d'un même endroit.".to_string()
+            sous_titre="Les sorties et voyages de l'établissement.".to_string()
         />
         {move || match ctx.moi.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des sorties…"/> }.into_any(),
@@ -255,6 +255,7 @@ fn CarteSortie(s: SortieResumeDto) -> impl IntoView {
 #[component]
 fn VueFamille() -> impl IntoView {
     let l = LocalResource::new(|| async { session::client().voyages_famille().await });
+    let droits = use_droits();
     view! {
         <engagement::SortiesASigner/>
         {move || match l.get() {
@@ -262,7 +263,10 @@ fn VueFamille() -> impl IntoView {
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet écran est réservé aux familles et au personnel."/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| l.refetch())/> }.into_any(),
             Some(Ok(v)) if v.is_empty() => view! {
-                <EtatVide titre="Aucune sortie" message="Aucune sortie ouverte n'est prévue pour votre enfant."/>
+                <EtatVide
+                    titre="Aucune sortie"
+                    message=if droits.get().portail_famille { "Aucune sortie ouverte n'est prévue pour votre enfant." } else { "Aucune sortie ouverte n'est prévue pour vous." }
+                />
             }
             .into_any(),
             Some(Ok(v)) => view! { <ul class="voy-liste">{v.into_iter().map(|f| view! { <CarteFamille f=f/> }).collect_view()}</ul> }.into_any(),

@@ -284,6 +284,8 @@ async fn scenario(m: &Monde) -> Value {
     note("mandat_creer", json!(rep.statut.as_u16()));
     let ent = ent_db::PgEnt::connect(&std::env::var("ENT_DATABASE_URL").expect("base de test")).await.expect("connexion");
     let acteur = m.a.user_ids[&Direction];
+    // Étape hors or : l'export n'est permis qu'avec un créancier validé.
+    ent.labo_creancier_valide(m.a.objets.etab, "FR7630006000011234567890189").await.expect("créancier de test");
     let mandat = ent
         .creer_mandat_sepa_for_actor(
             "direction",
