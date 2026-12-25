@@ -242,7 +242,8 @@ async fn traiter_evenement(conn: &mut PgConnection, evt: &EvenementDistribue) ->
     let jour = jour_local_tx(conn, etab, maintenant).await?;
     let nom = format!("« {} » ({})", s.titre, s.quand);
     if e.type_name == types::INTERNAT_SORTIE_GROUPE_CREEE {
-        if texte("cause") == "soumission" && s.statut == "soumise" {
+        // Des élèves ajoutés après l'acceptation remettent aussi la sortie à décider (« nouvelle_decision »).
+        if matches!(texte("cause"), "soumission" | "nouvelle_decision") && s.statut == "soumise" {
             let corps = format!("La sortie d'internat {nom} attend la décision de la direction.");
             prevenir_direction_tx(conn, etab, &s, "internat_sortie_a_decider", "Sortie d'internat à décider", &corps, e.id, maintenant).await?;
         }
@@ -263,6 +264,12 @@ async fn traiter_evenement(conn: &mut PgConnection, evt: &EvenementDistribue) ->
                 "internat_sortie_annulee",
                 "Sortie d'internat annulée",
                 format!("La sortie d'internat {nom} est annulée."),
+            ),
+            // Retiré par l'organisateur : la famille qui avait répondu ne doit pas l'attendre (jamais la cause).
+            ("retire", _) => (
+                "internat_sortie_retrait",
+                "Inscription retirée",
+                format!("L'inscription à la sortie d'internat {nom} est retirée : le départ n'est plus prévu."),
             ),
             ("refuse", _) => {
                 let a = Avis {
@@ -563,7 +570,7 @@ impl PgEnt {
             let Some(s) = sortie_tx(&mut tx, etab, id).await? else { continue };
             let nom = format!("« {} » ({})", s.titre, s.quand);
             if j2 {
-                let corps = format!("Rappel : votre réponse est attendue pour la sortie d'internat {nom}. Sans réponse, votre enfant ne partira pas.");
+                let corps = format!("Rappel : votre réponse est attendue pour la sortie d'internat {nom}. Sans réponse, le départ ne sera pas possible.");
                 let source = uuid_de_cle(&format!("j2:{id}"));
                 for eleve in eleves_en_etat_tx(&mut tx, etab, id, &["en_attente"]).await? {
                     for u in comptes_famille_tx(&mut tx, etab, eleve, jour).await? {

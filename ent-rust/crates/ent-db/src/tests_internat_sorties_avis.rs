@@ -69,6 +69,27 @@ async fn sorties_avis_familles_direction_refus_relance_et_veille() {
 }
 
 #[tokio::test]
+async fn sortie_remise_a_decider_et_eleve_retire_sont_signales() {
+    let Some(b) = banc().await else { return };
+    let (p0, _) = parent(&b, b.a[0], true).await;
+    let (p1, _) = parent(&b, b.a[1], true).await;
+    let d = brouillon(&b, vec![b.prof], vec![b.a[0]]).await;
+    soumettre(&b, d.id).await;
+    let oui = DecisionGroupeDto { accepte: true, motif_code: None };
+    b.ent.decider_sortie_groupe_a(b.etab, b.dir, DIR, d.id, &oui, h(2)).await.unwrap();
+    distribuer(&b).await;
+    let avant = avis(&b, "internat_sortie_a_decider", b.dir).await;
+    let ajout = ElevesAjoutDto { eleves: vec![b.a[1]] };
+    b.ent.inviter_eleves_groupe_a(b.etab, b.cpe, CPE, d.id, &ajout, h(3)).await.unwrap();
+    distribuer(&b).await;
+    assert_eq!(avis(&b, "internat_sortie_a_decider", b.dir).await, avant + 1, "la direction doit décider de nouveau");
+    b.ent.retirer_eleve_groupe_a(b.etab, b.cpe, CPE, d.id, b.a[1], h(4)).await.unwrap();
+    distribuer(&b).await;
+    assert_eq!(avis(&b, "internat_sortie_retrait", p1).await, 1);
+    assert_eq!(avis(&b, "internat_sortie_retrait", p0).await, 0, "les autres familles ne reçoivent rien");
+}
+
+#[tokio::test]
 async fn sorties_preparees_par_un_professeur_si_l_etablissement_l_autorise() {
     let Some(b) = banc().await else { return };
     let saisie = saisie_groupe(vec![b.prof], vec![b.a[0]]);
