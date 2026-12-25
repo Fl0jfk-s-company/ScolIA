@@ -12363,7 +12363,13 @@ async fn pdf_facture(
         .habillage_finances(session.etablissement_id)
         .await
         .map_err(map_db)?;
-    let bytes = render_facture_pdf(&habillage, &facture, &lignes, encaisse);
+    // La pièce vient d'être autorisée ci-dessus : les mentions ne sont lues qu'ensuite.
+    let mentions = state
+        .ent
+        .mentions_facture(session.etablissement_id, facture.id)
+        .await
+        .map_err(map_db)?;
+    let bytes = render_facture_pdf(&habillage, &facture, &lignes, encaisse, &mentions);
     pdf_response(bytes, &format!("facture-{}.pdf", facture.numero))
 }
 

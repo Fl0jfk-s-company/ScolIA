@@ -449,7 +449,7 @@ impl PgEnt {
         let creancier = creancier_actif(&mut tx, etab, &serie)
             .await?
             .ok_or(conflit(
-                "aucun créancier SEPA actif : proposez-le et faites-le valider (P3a)",
+                "aucun créancier SEPA actif : proposez-le et faites-le valider",
             ))?;
         if creancier.utilisable_des.is_none_or(|d| d > maintenant) {
             return Err(conflit(

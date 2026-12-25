@@ -298,6 +298,22 @@ fn Controles() -> impl IntoView {
     }
 }
 
+const POSTES: [(&str, &str); 6] = [
+    ("toutes", "Toute la facture"),
+    ("scolarite", "Scolarité"),
+    ("restauration", "Cantine"),
+    ("internat", "Internat"),
+    ("activite", "Activités"),
+    ("frais", "Frais"),
+];
+
+fn libelle_poste(code: &str) -> String {
+    POSTES
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map_or_else(|| code.to_string(), |(_, l)| l.to_string())
+}
+
 #[component]
 fn Gestes() -> impl IntoView {
     let liste = LocalResource::new(|| async { session::client().fauto_exceptions().await });
@@ -362,13 +378,21 @@ fn Gestes() -> impl IntoView {
             <h2 id="geste-nouveau">"Accorder un geste"</h2>
             {move || match comptes.get() {
                 Some(Ok(l)) => view! { <Selection id="geste-foyer" libelle="Foyer" valeur=foyer requis=true
-                    options=std::iter::once((String::new(), "Choisir…".to_string()))
-                        .chain(l.into_iter().map(|c| (c.foyer_id.to_string(), c.libelle_facturation))).collect()/> }.into_any(),
+                    options={std::iter::once((String::new(), "Choisir…".to_string()))
+                        .chain(l.into_iter().map(|c| {
+                            // Deux foyers peuvent porter le même nom : les enfants les distinguent.
+                            let libelle = if c.eleves.is_empty() {
+                                c.libelle_facturation
+                            } else {
+                                format!("{} (pour {})", c.libelle_facturation, c.eleves.join(", "))
+                            };
+                            (c.foyer_id.to_string(), libelle)
+                        })).collect::<Vec<_>>()}/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
                 None => view! { <Squelette lignes=1 libelle="Chargement des foyers…"/> }.into_any(),
             }}
             <ChampTexte id="geste-annee" libelle="Année (ex. 2026-2027)" valeur=annee requis=true/>
-            <Selection id="geste-poste" libelle="Poste" valeur=poste options=[("toutes", "Toute la facture"), ("scolarite", "Scolarité"), ("restauration", "Cantine"), ("internat", "Internat"), ("activite", "Activités"), ("frais", "Frais")]
+            <Selection id="geste-poste" libelle="Poste" valeur=poste options=POSTES.map(|(c, l)| (c.to_string(), l.to_string())).to_vec()
                 .iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()/>
             <Selection id="geste-genre" libelle="Forme" valeur=genre options=vec![("montant".to_string(), "Montant en euros".to_string()), ("taux".to_string(), "Pourcentage".to_string())]/>
             <ChampTexte id="geste-valeur" libelle="Valeur" valeur=valeur inputmode="decimal" requis=true/>
@@ -403,10 +427,11 @@ fn Gestes() -> impl IntoView {
                                 _ => ("Arrêté", TonEtat::Neutre),
                             };
                             view! {
-                                <tr><th scope="row">{x.cible.clone()}</th><td>{x.categorie.clone()}</td><td class="fin-nombre">{valeur}</td>
+                                <tr><th scope="row">{x.cible.clone()}</th><td>{libelle_poste(&x.categorie)}</td><td class="fin-nombre">{valeur}</td>
                                     <td>{x.motif.clone()}</td><td><Badge libelle=libelle.to_string() ton=ton/></td>
                                     <td>
-                                        {(statut == "a_valider").then(|| view! {
+                                        {(statut == "a_valider" && !x.decidable).then(|| view! { <span class="texte-attenue">"Décision de la direction"</span> })}
+                                        {x.decidable.then(|| view! {
                                             <Bouton taille=Taille::Compacte variante=Variante::Primaire on_click=decider("valider")>"Valider"</Bouton>
                                             <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=decider("refuser")>"Refuser"</Bouton>
                                         })}

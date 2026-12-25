@@ -743,6 +743,10 @@ async fn avoirs_regime_sortie_absence() {
         .await
         .unwrap();
     assert_eq!(fa_det.facture.regle_centimes, 108_000);
+    // La pièce imprimée dit à qui elle s'adresse et déduit l'avoir du reste à payer.
+    let m = ent.mentions_facture(etab, factures[0]).await.unwrap();
+    assert_eq!((m.avoir, m.avoirs_imputes_centimes), (false, 108_000));
+    assert!(!m.destinataire.is_empty(), "{m:?}");
     assert_eq!(
         fa_det.facture.reste_centimes,
         fa_det.facture.total_centimes - 108_000
@@ -2049,6 +2053,11 @@ async fn automatismes_gestes_brouillons_controles_credits() {
     assert_eq!(gros.statut, "a_valider");
     assert_eq!(total(f).await, plein - 10_000);
     let (du, dr) = direction(&c);
+    // Les boutons de décision ne sont proposés qu'à qui peut décider.
+    for (qui, role, attendu) in [(u, r, false), (du, dr, true)] {
+        let l = ent.exceptions_facturation_for_actor(etab, qui, role, None).await.unwrap();
+        assert_eq!(l.iter().find(|x| x.id == gros.id).unwrap().decidable, attendu, "{role}");
+    }
     ent.decider_exception_for_actor(etab, du, dr, gros.id, "refuser").await.unwrap();
     ent.decider_exception_for_actor(etab, u, r, x.id, "arreter").await.unwrap();
     assert_eq!(total(f).await, plein);
@@ -2541,4 +2550,21 @@ async fn retrait_refuse_une_fois_le_prelevement_cree() {
     assert!(matches!(ent.reporter_du_lot_for_actor(etab, u, r, &report).await, Err(EntDbError::ConflitDossier(_))));
     let inconnu = ReportLotBody { foyer_id: Uuid::new_v4(), ..report };
     assert!(ent.reporter_du_lot_for_actor(etab, u, r, &inconnu).await.is_err(), "foyer d'ailleurs");
+}
+
+/// Parents séparés sur un même compte : la facture ne donne pas à l'un l'adresse de l'autre.
+#[test]
+fn la_facture_ne_porte_qu_une_adresse_commune() {
+    use crate::finances::adresse_commune;
+    let a = Some("1 rue A\n14000 Caen");
+    assert_eq!(adresse_commune([a]).as_deref(), Some("1 rue A 14000 Caen"));
+    assert_eq!(
+        adresse_commune([a, Some("1 RUE A  14000 Caen")]).as_deref(),
+        Some("1 rue A 14000 Caen")
+    );
+    assert_eq!(adresse_commune([a, Some("2 rue B")]), None);
+    // Adresse absente ou protégée chez l'un : rien n'est imprimé.
+    assert_eq!(adresse_commune([a, None]), None);
+    assert_eq!(adresse_commune([None, a]), None);
+    assert_eq!(adresse_commune([]), None);
 }

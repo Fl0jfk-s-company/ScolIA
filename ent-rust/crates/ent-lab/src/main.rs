@@ -4147,7 +4147,7 @@ async fn explorer_facturation(
         )
         .await
         .map_err(|e| e.to_string())?;
-    let pdf_fac = domain_eleve::render_facture_pdf(&domain_eleve::Habillage::simple("Collège Test"), &fac_pdf, &lignes_pdf, enc_pdf);
+    let pdf_fac = domain_eleve::render_facture_pdf(&domain_eleve::Habillage::simple("Collège Test"), &fac_pdf, &lignes_pdf, enc_pdf, &Default::default());
     if !pdf_fac.starts_with(b"%PDF-1.4") || !pdf_fac.windows(5).any(|w| w == b"%%EOF") {
         return Err("PDF facture invalide".into());
     }

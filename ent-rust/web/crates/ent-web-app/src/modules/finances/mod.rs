@@ -169,11 +169,17 @@ fn Generation(recharger: Callback<()>) -> impl IntoView {
                 .map(|a| format!("{} : {}", a.eleve, a.motif))
                 .collect();
             rapport.set(Some(if detail.is_empty() {
-                texte.clone()
+                texte
             } else {
                 format!("{texte} {}", detail.join(" ; "))
             }));
-            Ok(texte)
+            // Le compte rendu s'affiche une seule fois, dans l'encadré.
+            Ok(if r.apercu {
+                "Aperçu terminé."
+            } else {
+                "Génération terminée."
+            }
+            .to_string())
         });
     };
     view! {
@@ -287,9 +293,16 @@ fn DetailFacture(id: Uuid, gestion: Signal<bool>, recharger: Callback<()>) -> im
         detail.refetch();
         recharger.run(());
     });
+    // Le détail s'ouvre sous la liste : y amener l'écran et le clavier.
+    let titre = NodeRef::<leptos::html::H2>::new();
+    Effect::new(move |_| {
+        if let Some(h) = titre.get() {
+            let _ = h.focus();
+        }
+    });
     view! {
         <section class="pile carte" aria-labelledby="fin-detail">
-            <h2 id="fin-detail">"Détail de la pièce"</h2>
+            <h2 id="fin-detail" tabindex="-1" node_ref=titre>"Détail de la pièce"</h2>
             {move || match detail.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement du détail…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger_detail/> }.into_any(),
