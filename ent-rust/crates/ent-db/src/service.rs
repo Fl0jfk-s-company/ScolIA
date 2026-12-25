@@ -19274,6 +19274,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         } else {
             None
         };
+        let mut tx = self.fin_tx(etablissement_id).await?;
+        crate::paiements_creancier::exiger_creancier_valide(&mut tx, etablissement_id, crediteur.as_ref().map(|c| c.iban.as_str())).await?;
+        drop(tx);
         let lignes = self
             .facturation
             .list_sepa_prelevements_a_exporter(etablissement_id, debut, fin)

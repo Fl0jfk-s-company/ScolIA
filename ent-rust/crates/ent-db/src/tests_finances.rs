@@ -999,6 +999,16 @@ async fn sepa_rejets_reglements_relances_export() {
         prevs[0].iban_masque.contains("••••") && !prevs[0].iban_masque.contains("300060000112345")
     );
 
+    // Rien ne part sans créancier validé à deux : ni fichier bancaire, ni CSV.
+    for format in [None, Some("csv".to_string())] {
+        let refus = ent
+            .exporter_prelevements_for_actor(etab, u, r, &ExportPrelevementsBody { date_execution: date, format })
+            .await
+            .unwrap_err();
+        assert!(format!("{refus:?}").contains("aucun créancier validé"), "{refus:?}");
+    }
+    ent.labo_creancier_valide(etab, "FR1420041010050500013M02606").await.unwrap();
+
     // Export pain.008 : IBAN complet seulement dans le fichier, BIC absent → NOTPROVIDED.
     let (xml, nature) = ent
         .exporter_prelevements_for_actor(
@@ -2451,6 +2461,7 @@ async fn prelevement_reduit_ou_retire_apres_un_reglement() {
     let ecarts = ent.controler_lot_for_actor(etab, u, r, date).await.unwrap();
     assert!(ecarts.iter().all(|x| x.nouveau_centimes == 0));
     let export = ExportPrelevementsBody { date_execution: date, format: Some("csv".into()) };
+    ent.labo_creancier_valide(etab, "FR7630006000011234567890189").await.unwrap();
     assert!(matches!(
         ent.exporter_prelevements_for_actor(etab, u, r, &export).await,
         Err(EntDbError::ConflitDossier(_))
