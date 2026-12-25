@@ -95,6 +95,8 @@ pub mod outbox;
 pub mod param_etab_repo;
 #[path = "../../ent-db/src/passkey_repo.rs"]
 pub mod passkey_repo;
+#[path = "../../ent-db/src/payeurs_tx.rs"]
+pub mod payeurs_tx;
 #[path = "../../ent-db/src/periode_repo.rs"]
 pub mod periode_repo;
 #[path = "../../ent-db/src/pg_err.rs"]

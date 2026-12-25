@@ -171,6 +171,8 @@ pub fn routeur_web(options: LeptosOptions) -> Router {
             header::X_FRAME_OPTIONS,
             HeaderValue::from_static("SAMEORIGIN"),
         ))
+        // Audit 2026-12-19, S4 : HSTS en production.
+        .layer(axum::middleware::from_fn(hsts_production))
         .layer(SetResponseHeaderLayer::overriding(
             header::REFERRER_POLICY,
             HeaderValue::from_static("same-origin"),
@@ -282,6 +284,21 @@ pub fn config_session(
             nombre("ENT_SESSION_WEB_INACTIVITE_MINUTES", 120) * 60,
         ),
     })
+}
+
+/// Audit 2026-12-19, S4 : `Strict-Transport-Security` en production (absent en labo / dev / test / démo en `http`).
+async fn hsts_production(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let mut res = next.run(req).await;
+    if let Some(v) = ent_auth::hsts() {
+        res.headers_mut().insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static(v),
+        );
+    }
+    res
 }
 
 #[cfg(test)]

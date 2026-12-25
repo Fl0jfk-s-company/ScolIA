@@ -25,12 +25,12 @@ fn session_web_max_heures() -> i64 {
 }
 
 /// Mobile (D-011) : durée glissante, en jours (défaut 90), prolongée à l'usage.
-fn session_mobile_jours() -> i64 {
+pub fn session_mobile_jours() -> i64 {
     env_i64("ENT_SESSION_MOBILE_JOURS", 90)
 }
 
 /// Mobile : plafond absolu depuis la connexion, en jours (défaut 365).
-fn session_mobile_max_jours() -> i64 {
+pub fn session_mobile_max_jours() -> i64 {
     env_i64("ENT_SESSION_MOBILE_MAX_JOURS", 365)
 }
 
@@ -276,6 +276,10 @@ pub struct SessionInfo {
     /// Casquette active (socle 6, P2) : `principale` (profil de l'accès) ou `parent`. Le champ
     /// `role` est celui de la casquette : jamais l'union des deux.
     pub casquette: String,
+    /// MB4 : appareil mobile qui lie la session (clé d'appareil). `None` = session web ou mobile pas encore liée.
+    pub appareil_id: Option<Uuid>,
+    /// MB4 : instant de la dernière requête signée par la clé d'appareil (fenêtre de lecture, R-MO5).
+    pub derniere_signature_le: Option<chrono::DateTime<Utc>>,
 }
 
 /// Identité vérifiée après contrôle du mot de passe et de l'appartenance à
@@ -291,11 +295,33 @@ pub struct LoginIdentity {
 
 pub struct PgAuthRepo {
     pool: PgPool,
+    /// MB4c : session mobile liée à l'appareil (voir [`session_liee_demandee`]).
+    session_liee: bool,
+}
+
+/// MB4c : `ENT_MOBILE_SESSION_LIEE=1` active la session liée à l'appareil (durée du web tant qu'aucun appareil n'est
+/// inscrit, puis signature de chaque écriture). **Désactivé par défaut** : les applis ne signent pas encore toutes leurs
+/// écritures ni les lectures, et n'envoient pas `verrou_configure` ; l'activer avant couperait leurs sessions.
+fn session_liee_demandee(valeur: Option<&str>) -> bool {
+    valeur.is_some_and(|v| v.trim() == "1")
 }
 
 impl PgAuthRepo {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        let session_liee = session_liee_demandee(
+            std::env::var("ENT_MOBILE_SESSION_LIEE").ok().as_deref(),
+        );
+        Self { pool, session_liee }
+    }
+
+    /// La session liée à l'appareil (MB4c) est-elle active ?
+    pub fn session_liee(&self) -> bool {
+        self.session_liee
+    }
+
+    /// Fixe le réglage sans passer par l'environnement (tests).
+    pub fn exiger_session_liee(&mut self, actif: bool) {
+        self.session_liee = actif;
     }
 
     pub async fn register(
@@ -306,14 +332,86 @@ impl PgAuthRepo {
         etablissement_id: Uuid,
         role: &str,
     ) -> Result<AuthUser, AuthError> {
+        let (email, role, password_hash) =
+            Self::preparer_inscription(email, password, etablissement_id, role).await?;
+        self.inserer_inscription(email, role, password_hash, display_name, etablissement_id)
+            .await
+    }
+
+    /// Contrôles et hachage d'une inscription. Le hachage Argon2id (CPU, ≈ 20 à 400 ms) part sur un fil dédié :
+    /// il ne bloque plus le fil du runtime asynchrone (les autres requêtes continuent d'avancer) et plusieurs
+    /// inscriptions peuvent se hacher en parallèle.
+    async fn preparer_inscription(
+        email: &str,
+        password: &str,
+        etablissement_id: Uuid,
+        role: &str,
+    ) -> Result<(String, &'static str, String), AuthError> {
         let email = normalize_email(email)?;
         assert_password_policy(password)?;
         if etablissement_id.is_nil() {
             return Err(AuthError::NotMember);
         }
         let role = Role::parse(role).ok_or(AuthError::NotMember)?.as_str();
+        let mdp = password.to_owned();
+        let password_hash = tokio::task::spawn_blocking(move || hash_password(&mdp))
+            .await
+            .map_err(|_| AuthError::InvalidCredentials)??;
+        Ok((email, role, password_hash))
+    }
 
-        let password_hash = hash_password(password)?;
+    /// Inscrit plusieurs comptes (import, chargement d'un établissement) : mêmes contrôles et même résultat que
+    /// [`Self::register`] pour chacun, dans l'ordre d'entrée, mais les hachages se font en parallèle (un compte
+    /// en échec n'empêche pas les autres).
+    pub async fn register_many(
+        &self,
+        items: &[(String, String, Option<String>, Uuid, String)],
+    ) -> Vec<Result<AuthUser, AuthError>> {
+        let largeur = std::thread::available_parallelism()
+            .map_or(2, |n| n.get())
+            .max(2);
+        let mut sortie = Vec::with_capacity(items.len());
+        for lot in items.chunks(largeur * 4) {
+            let mut taches = tokio::task::JoinSet::new();
+            for (i, (email, mdp, _, etab, role)) in lot.iter().enumerate() {
+                let (email, mdp, etab, role) = (email.clone(), mdp.clone(), *etab, role.clone());
+                taches.spawn(async move {
+                    (
+                        i,
+                        Self::preparer_inscription(&email, &mdp, etab, &role).await,
+                    )
+                });
+            }
+            let mut prets: Vec<Option<Result<(String, &'static str, String), AuthError>>> =
+                (0..lot.len()).map(|_| None).collect();
+            while let Some(r) = taches.join_next().await {
+                if let Ok((i, p)) = r {
+                    prets[i] = Some(p);
+                }
+            }
+            for (i, p) in prets.into_iter().enumerate() {
+                let (_, _, nom, etab, _) = &lot[i];
+                sortie.push(match p {
+                    Some(Ok((email, role, hash))) => {
+                        self.inserer_inscription(email, role, hash, nom.as_deref(), *etab)
+                            .await
+                    }
+                    Some(Err(e)) => Err(e),
+                    None => Err(AuthError::InvalidCredentials),
+                });
+            }
+        }
+        sortie
+    }
+
+    async fn inserer_inscription(
+        &self,
+        email: String,
+        role: &'static str,
+        password_hash: String,
+        display_name: Option<&str>,
+        etablissement_id: Uuid,
+    ) -> Result<AuthUser, AuthError> {
         let user_id = Uuid::new_v4();
 
         let mut tx = self
@@ -531,11 +629,15 @@ impl PgAuthRepo {
                     now + Duration::minutes(session_enrolement_minutes()),
                     None,
                 ),
-                (_, ClientSession::Web) => (
+                // MB4c (DS2, R-MO3), réglage actif : la durée mobile n'est accordée qu'**après** l'inscription de la clé
+                // d'appareil ; jusque-là une session mobile a la durée du web.
+                (_, ClientSession::Mobile) if !self.session_liee => {
+                    (now + Duration::days(session_mobile_jours()), None)
+                }
+                (_, ClientSession::Web | ClientSession::Mobile) => (
                     now + Duration::hours(session_web_max_heures()),
                     Some((session_web_inactivite_minutes() * 60).min(i32::MAX as i64) as i32),
                 ),
-                (_, ClientSession::Mobile) => (now + Duration::days(session_mobile_jours()), None),
             };
         let appareil = opts
             .appareil
@@ -578,6 +680,8 @@ impl PgAuthRepo {
             assurance: opts.assurance,
             portee: opts.portee,
             casquette: "principale".to_string(),
+            appareil_id: None,
+            derniere_signature_le: None,
         })
     }
 
@@ -592,10 +696,10 @@ impl PgAuthRepo {
             r#"
             UPDATE ent_session
                SET portee = 'complete',
-                   expires_at = CASE WHEN client = 'mobile' AND assurance = 'passkey'
+                   expires_at = CASE WHEN client = 'mobile' AND assurance = 'passkey' AND (appareil_id IS NOT NULL OR NOT $5)
                        THEN now() + make_interval(days => $2)
                        ELSE now() + make_interval(hours => $3) END,
-                   inactivite_max_secs = CASE WHEN client = 'mobile' AND assurance = 'passkey'
+                   inactivite_max_secs = CASE WHEN client = 'mobile' AND assurance = 'passkey' AND (appareil_id IS NOT NULL OR NOT $5)
                        THEN NULL ELSE $4 END,
                    last_seen_at = now()
              WHERE id = $1 AND portee = 'enrolement' AND revoked_at IS NULL
@@ -605,6 +709,7 @@ impl PgAuthRepo {
         .bind(session_mobile_jours() as i32)
         .bind(session_web_max_heures() as i32)
         .bind(inactivite)
+        .bind(self.session_liee)
         .execute(&self.pool)
         .await
         .map_err(|_| AuthError::InvalidSession)?;
@@ -883,6 +988,8 @@ impl PgAuthRepo {
             String,
             bool,
             bool,
+            Option<Uuid>,
+            Option<chrono::DateTime<Utc>>,
         );
         // Inactivité (web) contrôlée en base : un jeton inutilisé depuis plus
         // longtemps que `inactivite_max_secs` est refusé, quel que soit le porteur.
@@ -893,7 +1000,8 @@ impl PgAuthRepo {
                        s.casquette,
                        -- Socle 6 (P2) : casquette parent encore ouverte ; accès réduit avant l'arrivée.
                        ent_casquette_ouverte(s.user_id, s.etablissement_id, 'parent'),
-                       ent_agent_avant_arrivee(s.user_id, s.etablissement_id)
+                       ent_agent_avant_arrivee(s.user_id, s.etablissement_id),
+                       s.appareil_id, s.derniere_signature_le
                 FROM ent_session s
                 JOIN ent_user u ON u.id = s.user_id
                 JOIN ent_membership m
@@ -931,6 +1039,8 @@ impl PgAuthRepo {
             casquette,
             parent_ouverte,
             avant_arrivee,
+            appareil_id,
+            derniere_signature_le,
         )) = row
         else {
             return Err(AuthError::InvalidSession);
@@ -958,27 +1068,34 @@ impl PgAuthRepo {
             portee = PorteeSession::Arrivee;
         }
 
-        // Activité : écriture amortie (au plus une fois par minute). Mobile :
-        // prolongation glissante, plafonnée depuis la connexion.
+        // Activité : écriture amortie (au plus une fois par minute). Mobile : prolongation glissante, plafonnée depuis
+        // la connexion, **seulement** pour une session qui a reçu la durée longue (appareil lié, pas de délai
+        // d'inactivité : MB4, R-MO3, R-MO9). Une session liée à un appareil sans verrou, ou sans passkey, garde la
+        // durée du web : la condition est dans la requête, sur les colonnes que l'inscription a posées.
         if now - last_seen_at > Duration::seconds(60) {
-            if client == ClientSession::Mobile
-                && portee == PorteeSession::Complete
-            {
-                let plafond = created_at + Duration::days(session_mobile_max_jours());
-                let nouvelle = (now + Duration::days(session_mobile_jours())).min(plafond);
-                if nouvelle > expires_at {
-                    expires_at = nouvelle;
-                }
-            }
-            let _ = sqlx::query(
-                r#"UPDATE ent_session SET last_seen_at = $2, expires_at = $3
-                    WHERE id = $1 AND revoked_at IS NULL"#,
+            let plafond = created_at + Duration::days(session_mobile_max_jours());
+            let candidate = (now + Duration::days(session_mobile_jours())).min(plafond);
+            let prolongeable = client == ClientSession::Mobile && portee == PorteeSession::Complete;
+            let nouvelle: Option<(DateTime<Utc>,)> = sqlx::query_as(
+                r#"UPDATE ent_session
+                      SET last_seen_at = $2,
+                          expires_at = CASE WHEN $4 AND (NOT $5 OR (appareil_id IS NOT NULL AND inactivite_max_secs IS NULL))
+                                            THEN GREATEST(expires_at, $3) ELSE expires_at END
+                    WHERE id = $1 AND revoked_at IS NULL
+                RETURNING expires_at"#,
             )
             .bind(session_id)
             .bind(now)
-            .bind(expires_at)
-            .execute(&self.pool)
-            .await;
+            .bind(candidate)
+            .bind(prolongeable)
+            .bind(self.session_liee)
+            .fetch_optional(&self.pool)
+            .await
+            .ok()
+            .flatten();
+            if let Some((e,)) = nouvelle {
+                expires_at = e;
+            }
         }
 
         Ok(SessionInfo {
@@ -993,6 +1110,9 @@ impl PgAuthRepo {
             assurance: AssuranceSession::from_db(&assurance),
             portee,
             casquette,
+            // Réglage inactif : aucune session n'est traitée comme liée (ni signature exigée, ni présence).
+            appareil_id: appareil_id.filter(|_| self.session_liee),
+            derniere_signature_le,
         })
     }
 
@@ -1562,5 +1682,15 @@ mod tests_ralentissement {
         assert_eq!(slowdown_calcul(i32::MAX, 5, 200, 3000), 3000);
         // Désactivable.
         assert_eq!(slowdown_calcul(50, 5, 0, 3000), 0);
+    }
+}
+
+#[cfg(test)]
+mod tests_session_liee {
+    #[test]
+    fn inactive_par_defaut() {
+        assert!(!super::session_liee_demandee(None));
+        assert!(!super::session_liee_demandee(Some("0")));
+        assert!(super::session_liee_demandee(Some("1")));
     }
 }

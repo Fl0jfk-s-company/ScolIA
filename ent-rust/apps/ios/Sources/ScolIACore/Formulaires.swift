@@ -12,10 +12,13 @@ public struct ARepondre: Decodable, Equatable, Identifiable, Sendable {
     public let eleveId: String
     public let echeance: String?
     public let dejaRepondu: Bool
-    public init(formulaireId: String, titre: String, eleveId: String, echeance: String? = nil, dejaRepondu: Bool = false) {
+    /// Sondage anonyme (FO4) : une participation par personne, aucune correction, réponse non reliée au nom.
+    public let anonyme: Bool
+    public init(formulaireId: String, titre: String, eleveId: String, echeance: String? = nil, dejaRepondu: Bool = false, anonyme: Bool = false) {
         self.formulaireId = formulaireId; self.titre = titre; self.eleveId = eleveId; self.echeance = echeance; self.dejaRepondu = dejaRepondu
+        self.anonyme = anonyme
     }
-    enum CodingKeys: String, CodingKey { case formulaireId, titre, eleveId, echeance, dejaRepondu }
+    enum CodingKeys: String, CodingKey { case formulaireId, titre, eleveId, echeance, dejaRepondu, anonyme }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         formulaireId = try c.decode(String.self, forKey: .formulaireId)
@@ -23,6 +26,7 @@ public struct ARepondre: Decodable, Equatable, Identifiable, Sendable {
         eleveId = try c.decode(String.self, forKey: .eleveId)
         echeance = try c.decodeIfPresent(String.self, forKey: .echeance)
         dejaRepondu = try c.decodeIfPresent(Bool.self, forKey: .dejaRepondu) ?? false
+        anonyme = try c.decodeIfPresent(Bool.self, forKey: .anonyme) ?? false
     }
 }
 
@@ -142,16 +146,31 @@ public struct FrmReponseBody: Codable, Equatable, Sendable {
     public init(eleveId: String, valeurs: [FrmValeurBody]) { self.eleveId = eleveId; self.valeurs = valeurs }
 }
 
+/// Corps de `POST /frm/{id}/repondre-anonyme` : aucune référence à un élève.
+public struct FrmReponseAnonymeBody: Codable, Equatable, Sendable {
+    public let valeurs: [FrmValeurBody]
+    public init(valeurs: [FrmValeurBody]) { self.valeurs = valeurs }
+}
+
+public struct FrmRecuAnonyme: Decodable, Equatable, Sendable {
+    public let enregistre: Bool
+}
+
 public struct FrmRecu: Decodable, Equatable, Sendable {
     public let soumissionId: String
     public let remplaceUneReponse: Bool
+    /// Participation à un sondage anonyme : rien n'est renvoyé qui permette de retrouver la réponse.
+    public let anonyme: Bool
     enum CodingKeys: String, CodingKey { case soumissionId, remplaceUneReponse }
+    public init(soumissionId: String, remplaceUneReponse: Bool = false, anonyme: Bool = false) {
+        self.soumissionId = soumissionId; self.remplaceUneReponse = remplaceUneReponse; self.anonyme = anonyme
+    }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         soumissionId = try c.decode(String.self, forKey: .soumissionId)
         remplaceUneReponse = try c.decodeIfPresent(Bool.self, forKey: .remplaceUneReponse) ?? false
+        anonyme = false
     }
-    public init(soumissionId: String, remplaceUneReponse: Bool = false) { self.soumissionId = soumissionId; self.remplaceUneReponse = remplaceUneReponse }
 }
 
 /// Ce que la personne a saisi pour une question : tout en texte.
@@ -327,9 +346,20 @@ public enum Formulaires {
         return String(format: "À rendre avant le %02d/%02d/%d", j, m, a)
     }
 
-    public static func libelleEtat(_ a: ARepondre) -> String { a.dejaRepondu ? "Déjà répondu : vous pouvez corriger" : "À remplir" }
+    public static func libelleEtat(_ a: ARepondre) -> String {
+        if a.anonyme { return a.dejaRepondu ? "Vous avez participé" : "Sondage anonyme : à remplir" }
+        return a.dejaRepondu ? "Déjà répondu : vous pouvez corriger" : "À remplir"
+    }
 
-    public static func libelleRecu(_ r: FrmRecu) -> String { r.remplaceUneReponse ? "Votre réponse a été remplacée." : "Votre réponse est enregistrée. Merci." }
+    public static func libelleRecu(_ r: FrmRecu) -> String {
+        if r.anonyme { return "Merci, votre participation est enregistrée. Votre réponse n'est pas reliée à votre nom." }
+        return r.remplaceUneReponse ? "Votre réponse a été remplacée." : "Votre réponse est enregistrée. Merci."
+    }
+
+    public static let noticeAnonyme = "Sondage anonyme : l'établissement ne peut pas relier votre réponse à votre nom. Vous ne pouvez participer qu'une fois. Un texte libre peut vous identifier : ne signez pas."
+
+    /// Corps d'une participation anonyme : les mêmes valeurs, sans élève.
+    public static func corpsAnonyme(_ corps: FrmReponseBody) -> FrmReponseAnonymeBody { FrmReponseAnonymeBody(valeurs: corps.valeurs) }
 }
 
 public extension ApiClient {
@@ -342,5 +372,11 @@ public extension ApiClient {
     /// `cle` : même clé pour la même réponse tant que l'issue est incertaine (voir `ClesIntention`).
     func repondreFormulaire(_ formulaireId: String, _ corps: FrmReponseBody, cle: String? = nil) async throws -> FrmRecu {
         try decoder(try await envoyer("POST", "/frm/\(seg(formulaireId))/repondre", corps: try Self.encodeur.encode(corps), cle: cle))
+    }
+
+    /// Participation à un sondage anonyme : une seule fois, aucune clé d'intention (un second envoi est refusé par le serveur).
+    func repondreFormulaireAnonyme(_ formulaireId: String, _ corps: FrmReponseAnonymeBody) async throws -> FrmRecu {
+        let r: FrmRecuAnonyme = try decoder(try await envoyer("POST", "/frm/\(seg(formulaireId))/repondre-anonyme", corps: try Self.encodeur.encode(corps), cle: nil))
+        return FrmRecu(soumissionId: "", anonyme: r.enregistre)
     }
 }

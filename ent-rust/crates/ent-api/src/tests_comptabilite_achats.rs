@@ -135,6 +135,14 @@ async fn achats_http_sans_session_et_sans_droit() {
         ),
         ("POST", format!("/comptabilite/achats/contrats/{id}/resilier"), Some(json!({ "motif": "x" }))),
         ("POST", format!("/comptabilite/achats/contrats/{id}/echeances/{id}/commander"), None),
+        ("GET", "/comptabilite/pieces".into(), None),
+        ("POST", "/comptabilite/pieces".into(), Some(json!({ "nom": "f.pdf", "contenu_base64": "JVBERi0=" }))),
+        ("GET", "/comptabilite/pieces/exactitude".into(), None),
+        ("GET", format!("/comptabilite/pieces/{id}"), None),
+        ("GET", format!("/comptabilite/pieces/{id}/lien"), None),
+        ("POST", format!("/comptabilite/pieces/{id}/relire"), Some(json!({}))),
+        ("POST", format!("/comptabilite/pieces/{id}/classer"), Some(json!({ "type_piece": "autre" }))),
+        ("POST", format!("/comptabilite/pieces/{id}/rejeter"), Some(json!({ "motif": "doublon" }))),
     ];
     for (m, u, c) in &routes {
         assert_eq!(appel(&app, m, u, None, c.clone()).await, StatusCode::UNAUTHORIZED, "{m} {u} sans session");

@@ -81,6 +81,8 @@ pub struct GuichetDocumentDto {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GuichetCompteDto {
     pub compte_id: Uuid,
+    /// Foyer payeur du compte : le guichet y enregistre un règlement, une recharge ou une attestation.
+    pub foyer_id: Uuid,
     pub libelle: String,
     /// Total des pièces émises moins règlements et avoirs : positif = dû, négatif = crédit.
     pub solde_centimes: i64,

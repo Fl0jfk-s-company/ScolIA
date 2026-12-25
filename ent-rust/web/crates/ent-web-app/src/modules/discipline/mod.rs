@@ -12,18 +12,26 @@
 //! d'écriture suivent le moteur de droits. Le texte interne ne part jamais aux familles : le texte famille est un
 //! autre champ, rédigé et validé.
 
+pub mod accueil;
+pub mod commission;
+pub mod execution;
 pub mod famille;
 pub mod fiche;
+pub mod harcelement;
 pub mod modele;
 pub mod modele_d10;
 pub mod modele_d2;
 pub mod modele_d3;
+pub mod modele_d4;
+pub mod modele_d8;
+pub mod modele_d9;
 pub mod pilotage;
 pub mod procedure_actions;
 pub mod procedures;
 pub mod punitions;
 pub mod remises;
 pub mod retenues;
+pub mod suivis;
 pub mod vigilance;
 
 use ent_web_api::discipline_types::{
@@ -38,6 +46,7 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::composants_metier::recherche_eleve::RechercheEleve;
+use crate::noyau::droits::Role;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -50,13 +59,18 @@ use modele::{
     PRECISIONS, ROLES,
 };
 
+pub use accueil::PageAccueil;
+pub use commission::{PageCommission, PageSeanceCommission};
+pub use execution::{PageExecution, PageExecutionSanction};
 pub use famille::PageProcedureFamille;
 pub use fiche::PageIncident;
+pub use harcelement::{PageHarcelement, PageSignaler, PageSituation};
 pub use pilotage::{PagePilotage, PageSyntheseConseil};
 pub use procedures::{PageProcedure, PageProcedures};
 pub use punitions::{PageASuivre, PageDonnerPunition, PageMesPunitions};
 pub use remises::{PageRemises, PageSaisines};
 pub use retenues::{PagePlanningRetenues, PageSeanceRetenue};
+pub use suivis::{PageSuivi, PageSuivis};
 pub use vigilance::PageVigilance;
 
 fn ton(code: &str) -> TonEtat {
@@ -74,6 +88,28 @@ fn ton_etat(etat: &str) -> TonEtat {
         "clos" => TonEtat::Ok,
         _ => TonEtat::Neutre,
     }
+}
+
+/// La personne connectée a le profil direction (affichage seulement : le serveur revérifie).
+fn est_direction() -> Signal<bool> {
+    a_le_profil(Role::Direction)
+}
+
+/// La personne connectée a ce profil (affichage seulement).
+fn a_le_profil(role: Role) -> Signal<bool> {
+    let ctx = session::use_session();
+    Signal::derive(move || {
+        ctx.securite.with(|s| {
+            s.as_ref()
+                .is_some_and(|m| Role::depuis(&m.role) == Some(role))
+        })
+    })
+}
+
+/// Identifiant de la personne connectée (auteur, référent, responsable).
+fn moi_id() -> Signal<Option<Uuid>> {
+    let ctx = session::use_session();
+    Signal::derive(move || ctx.securite.with(|s| s.as_ref().map(|m| m.user_id)))
 }
 
 /// Plafond d'affichage de la file : au-delà, on le dit et on invite à filtrer.

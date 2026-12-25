@@ -180,7 +180,7 @@ async fn charger(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(Uuid,
     r.ok_or_else(introuvable)
 }
 
-/// L'acteur est l'élève lui-même ou un titulaire actif de l'élève ; rend `(est_eleve, majeur)`. Sinon `introuvable` (pas d'oracle).
+/// L'acteur est l'élève lui-même ou un titulaire de l'autorité parentale, sans interdiction en cours ; rend `(est_eleve, majeur)`. Sinon `introuvable` (pas d'oracle).
 pub(crate) async fn lien_avec_eleve(conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<(bool, bool), EntDbError> {
     let est_eleve = match ent_auth::Role::parse(role) {
         Some(ent_auth::Role::Eleve) => {
@@ -192,7 +192,7 @@ pub(crate) async fn lien_avec_eleve(conn: &mut PgConnection, etab: Uuid, acteur:
             true
         }
         Some(ent_auth::Role::Parent) => {
-            let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3)")
+            let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3 AND autorite_parentale)")
                 .bind(etab).bind(eleve).bind(acteur).fetch_one(&mut *conn).await.map_err(db)?;
             if !ok {
                 return Err(introuvable());
@@ -460,7 +460,7 @@ impl PgEnt {
     pub async fn examens_mes_inscriptions_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<MonInscription>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let eleves: Vec<Uuid> = match ent_auth::Role::parse(role) {
-            Some(ent_auth::Role::Parent) => sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_lien_actif WHERE etablissement_id = $1 AND user_id = $2").bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?,
+            Some(ent_auth::Role::Parent) => sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_lien_famille WHERE etablissement_id = $1 AND user_id = $2 AND autorite_parentale").bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?,
             Some(ent_auth::Role::Eleve) => sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2").bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?,
             _ => return Err(EntDbError::Forbidden),
         };

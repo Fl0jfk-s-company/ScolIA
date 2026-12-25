@@ -6,6 +6,9 @@
 
 @import "../crates/ent-web-ui/style/ui.css";
 @import "absences-personnels.css";
+@import "achats.css";
+@import "pieces.css";
+@import "absences-rattrapages.css";
 @import "eleves-qualite.css";
 @import "tableau-vs.css";
 @import "eleves.css";
@@ -13,18 +16,30 @@
 @import "paie-mon-espace.css";
 @import "personnels-moi.css";
 @import "personnels-missions.css";
+@import "personnels-types-mission.css";
+@import "personnels-equipes.css";
 @import "personnels-annuaire.css";
+@import "personnels-arrivee.css";
 @import "personnels-depart.css";
 @import "personnels-repartition.css";
+@import "personnels-services.css";
 @import "inclusion.css";
 @import "competences.css";
 @import "competences-suivi.css";
 @import "personnels-revue.css";
+@import "periscolaire.css";
+@import "edt-publication.css";
+@import "structure-lieux.css";
+@import "personnels-signature.css";
 @import "grille-notes.css";
 @import "rgpd-droits.css";
 @import "discipline.css";
 @import "stages.css";
 @import "evaluations-pilotage.css";
+@import "evaluations-externes.css";
+@import "evaluations-bareme.css";
+@import "evaluations-cohabitation.css";
+@import "evaluations-appreciations.css";
 @import "evaluations-secretariat.css";
 @import "examens.css";
 @import "cahier-exercices.css";
@@ -33,6 +48,8 @@
 @import "finances-comptes.css";
 @import "sante-inaptitudes.css";
 @import "matieres-offre.css";
+@import "pilotage.css";
+@import "cdi.css";
 
 /* --- Commun --------------------------------------------------------------- */
 .lien-evitement {
@@ -603,6 +620,17 @@
 .dlg-carte__droits { font-weight: var(--graisse-forte); }
 @media (max-width: 767px) {
   .rpl-carte__actions .ui-btn, .rpl-seance__actions .ui-btn, .dlg-carte__actions .ui-btn { flex: 1 1 100%; min-height: var(--cible); }
+}
+/* Demandes d'emploi du temps et abonnements (socle 10, T13 et T9). */
+.edtd-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--esp-3); }
+.edtd-carte { display: grid; gap: var(--esp-2); padding: var(--esp-4); min-width: 0; background: var(--c-surface); border-radius: var(--rayon); box-shadow: var(--ombre-1); overflow-wrap: anywhere; }
+.edtd-carte__titre { font-weight: var(--graisse-forte); }
+.edtd-carte__resume, .edtd-carte__motif { font-size: var(--taille-s); color: var(--c-attenue); }
+.edtd-actions { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+.edtd-lien { width: 100%; font-family: monospace; }
+.edtd-reglage { margin-top: var(--esp-5); display: grid; gap: var(--esp-2); }
+@media (max-width: 767px) {
+  .edtd-actions .ui-btn { flex: 1 1 100%; min-height: var(--cible); }
 }
 /* Évaluations (S2-7) : grille, vues de classe, conseil, bulletins. */
 .eva-periode { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); margin-bottom: var(--esp-3); }

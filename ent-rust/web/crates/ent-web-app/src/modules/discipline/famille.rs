@@ -12,16 +12,18 @@
 use ent_types::discipline_d3::{PieceFamilleDto, ProcedureFamilleDto};
 use ent_web_api::Enfant;
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, Dialogue, EnTetePage, EtatVide, Niveau, Selection,
-    Squelette, TonEtat, Variante, ZoneTexte,
+    AccesRefuse, Alerte, Badge, Bouton, Dialogue, EnTetePage, EtatVide, LienBouton, Niveau,
+    Selection, Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::harcelement::{SituationsFamille, SIGNALER_HARCELEMENT};
 use super::modele_d3::{
     corps_observations, libelle_etat_famille, libelle_etat_remise, options, DEPOTS_FAMILLE,
 };
+use super::suivis::SuivisFamille;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -38,6 +40,9 @@ pub fn PageProcedureFamille() -> impl IntoView {
             titre="Procédure disciplinaire".to_string()
             sous_titre="Où en est la procédure, ce qui vous est adressé et ce que vous pouvez faire.".to_string()
         />
+        <p>
+            <LienBouton href=SIGNALER_HARCELEMENT.to_string() variante=Variante::Secondaire>"Signaler une situation de harcèlement"</LienBouton>
+        </p>
         {move || match ctx.moi.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
@@ -62,7 +67,7 @@ pub fn PageProcedureFamille() -> impl IntoView {
 
 #[component]
 fn VueFamille() -> impl IntoView {
-    let enfants = LocalResource::new(|| async { session::client().enfants_famille().await });
+    let enfants = LocalResource::new(|| async { session::client().enfants_discipline().await });
     view! {
         {move || match enfants.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement de vos enfants…"/> }.into_any(),
@@ -78,6 +83,8 @@ fn VueFamille() -> impl IntoView {
                         <section class="dis-enfant" aria-label=etiquette>
                             <h2 class="dis-titre-section">{titre}</h2>
                             <ProceduresEleve eleve_id=e.id/>
+                            <SuivisFamille eleve_id=e.id/>
+                            <SituationsFamille eleve_id=e.id/>
                         </section>
                     }
                 }).collect_view()}

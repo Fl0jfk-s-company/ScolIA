@@ -1392,3 +1392,55 @@ async fn restauration_reelle_revoque_les_appareils_avec_le_motif_restauration() 
         "l'autre établissement est intact"
     );
 }
+
+/// MB4c, réglage actif (`ENT_MOBILE_SESSION_LIEE=1`) : durée du web tant qu'aucun appareil n'est inscrit ; la clé
+/// inscrite puis **rattachée** à une nouvelle session la lie et lui donne la durée longue.
+#[tokio::test]
+async fn session_liee_duree_longue_apres_enrolement_et_rattachement() {
+    let Some(ent) = ent().await else { return };
+    let ent = ent.mob_avec_session_liee(true);
+    let etab = Uuid::new_v4();
+    let (email, user) = compte(&ent, etab).await;
+    let mut auth = PgAuthRepo::new(ent.pool().clone());
+    auth.exiger_session_liee(true);
+    let options = OptionsSession {
+        client: ClientSession::Mobile,
+        assurance: AssuranceSession::Passkey,
+        portee: PorteeSession::Complete,
+        appareil: None,
+        ip: None,
+    };
+    // Clé P-256 bien formée pour la base (87 caractères base64url), propre à ce test.
+    let cle = format!("B{}{}", Uuid::new_v4().simple(), "A".repeat(54));
+    for tour in 0..2 {
+        let s = auth
+            .issue_session(user, etab, &email, Role::Prof.as_str(), &options)
+            .await
+            .expect("session passkey");
+        assert!(duree_accordee(&ent, s.session_id).await <= Duration::hours(13));
+        ent.mob_appareil_enroler(
+            etab,
+            user,
+            s.session_id,
+            "Téléphone",
+            "ios",
+            &cle,
+            true,
+            chrono::Utc::now(),
+            false,
+        )
+        .await
+        .expect("enrôlement");
+        assert!(
+            duree_accordee(&ent, s.session_id).await > Duration::days(80),
+            "tour {tour}"
+        );
+        let (liee,): (bool,) =
+            sqlx::query_as("SELECT appareil_id IS NOT NULL FROM ent_session WHERE id = $1")
+                .bind(s.session_id)
+                .fetch_one(ent.pool())
+                .await
+                .expect("lecture");
+        assert!(liee, "tour {tour}");
+    }
+}

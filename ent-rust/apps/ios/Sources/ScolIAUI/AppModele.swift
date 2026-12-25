@@ -58,6 +58,7 @@ public final class AppModele {
     @ObservationIgnored private let utilisateur = Boite()
     @ObservationIgnored private let cache = CacheFichiers()
     @ObservationIgnored private let passkey = PasskeyApple()
+    @ObservationIgnored private let signataire = SignataireSecureEnclave()
     @ObservationIgnored public let lecteurLiens: LecteurRattachement
     @ObservationIgnored private let defauts = UserDefaults.standard
 
@@ -78,7 +79,6 @@ public final class AppModele {
         lecteurLiens = LecteurRattachement(modeLabo: modeLabo)
         // DA1 : aucune lecture échue ne survit au démarrage.
         cache.purgerEchues(Date())
-        relireJournalAppel()
         // Le Keychain survit à la désinstallation : au premier lancement, on repart de zéro.
         if !UserDefaults.standard.bool(forKey: "deja_lance") {
             CoffreKeychain.toutEffacer()
@@ -87,15 +87,29 @@ public final class AppModele {
         let liste = (defauts.data(forKey: "rattachements")).flatMap { try? JSONDecoder().decode([Rattachement].self, from: $0) } ?? []
         rattachements = liste
         actif = liste.first { $0.id == defauts.string(forKey: "actif") } ?? liste.first
+        // Après l'initialisation de toutes les propriétés stockées (appel de méthode sur `self`).
+        relireJournalAppel()
         if let a = actif {
             configurer(a)
             reprendre()
         }
     }
 
+    /// Branchement sans réseau, sans Keychain ni session pour les captures d'écran de la CI (`ScolIAUITests`) :
+    /// équivalent de `brancherPourTest` côté Android. Jamais appelé par l'appli.
+    public func brancherPourCaptures(_ r: Rattachement, client c: ApiClient, lecteur l: LecteurHorsLigne, etat e: EtatConnexion, verrouille v: Bool = false) {
+        rattachements = [r]
+        actif = r
+        client = c
+        lecteur = l
+        etat = e
+        verrouille = v
+    }
+
     private func configurer(_ r: Rattachement) {
         let coffre = CoffreKeychain(etablissement: r.id)
-        let c = ApiClient(baseURL: r.baseURL, transport: TransportURLSession(autoriserHttp: modeLabo), jeton: { coffre.lire() }, etablissementIdLabo: r.etablissementIdLabo, appli: appli)
+        let c = ApiClient(baseURL: r.baseURL, transport: TransportURLSession(autoriserHttp: modeLabo), jeton: { coffre.lire() }, etablissementIdLabo: r.etablissementIdLabo, appli: appli,
+                       signataire: signataire)
         client = c
         service = ServiceConnexion(client: c, coffre: coffre, cache: cache, passkey: passkey,
                                    memoirePush: MemoirePushDefauts(etablissement: r.id))
@@ -223,6 +237,9 @@ public final class AppModele {
     }
 
     public func secondFacteur(_ defi: PasskeyChallenge) { action { self.etat = try await self.service!.terminerPasskey(defi); self.verrouille = false } }
+
+    /// Signature d'un défi passkey du serveur (mandat SEPA) avec la passkey de l'appareil.
+    public func signerDefi(_ options: JSONValue) async throws -> [String: Any] { try await service!.signerDefi(options) }
 
     public func enroler(_ mdp: String) {
         action {

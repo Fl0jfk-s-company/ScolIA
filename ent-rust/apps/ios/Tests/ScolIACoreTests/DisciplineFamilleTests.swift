@@ -23,6 +23,14 @@ final class DisciplineFamilleTests: XCTestCase {
         XCTAssertEqual(Array(Capacites.espace(me: me("parent"), droits: []).modules.suffix(2)), [.notifications, .profil])
     }
 
+    func testRubriqueOuverteFermeeOuInconnue() {
+        var e = EnfantFamille(id: "e1", nom: "N", prenom: "P", classe: nil, peutVoirNotes: true, peutVoirVs: false, peutJustifierAbsence: false)
+        XCTAssertTrue(e.ouvre("cahier"))
+        e.rubriques = ["notes"]
+        XCTAssertTrue(e.ouvre("notes"))
+        XCTAssertFalse(e.ouvre("cahier"))
+    }
+
     func testGardePeutVoirVs() {
         let sans = EnfantFamille(id: "e1", nom: "N", prenom: "P", classe: nil, peutVoirNotes: false, peutVoirVs: false, peutJustifierAbsence: false)
         let avec = EnfantFamille(id: "e1", nom: "N", prenom: "P", classe: nil, peutVoirNotes: false, peutVoirVs: true, peutJustifierAbsence: false)
