@@ -86,6 +86,8 @@ pub struct LigneSerie {
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct ApercuSerie {
     pub sensible: bool,
+    /// Faux : document destiné à une autorité ou à un tiers, à garder en PDF.
+    pub deposable: bool,
     pub eleves: Vec<LigneSerie>,
 }
 

@@ -71,6 +71,7 @@ pub fn Serie(
             .collect()
     }));
     let sensible = RwSignal::new(false);
+    let deposable = RwSignal::new(false);
     let produit = RwSignal::new(None::<(LotSerie, ProduitSerie)>);
     let depot = RwSignal::new(None::<DepotSerie>);
     let apercu = RwSignal::new(None::<(String, String)>);
@@ -116,6 +117,7 @@ pub fn Serie(
                 .preparer_serie(&m.with_value(|m| m.code.clone()), &s)
                 .await?;
             sensible.set(a.sensible);
+            deposable.set(a.deposable);
             let cles: Vec<String> =
                 m.with_value(|m| m.champs.iter().map(|c| c.cle.clone()).collect());
             let n = a.eleves.len();
@@ -299,7 +301,10 @@ pub fn Serie(
                     }).collect_view()}
                 </ul>
                 {liste_ecartes(p.ecartes.clone())}
-                {(!p.documents.is_empty()).then(|| view! {
+                {(!p.documents.is_empty() && !deposable.get()).then(|| view! {
+                    <p>"Ce document n'est pas destiné à la famille : gardez le PDF."</p>
+                })}
+                {(!p.documents.is_empty() && deposable.get()).then(|| view! {
                     <h3>"Déposer aux familles"</h3>
                     <Case id="co-s-confirme" libelle="J'ai relu les documents : les déposer dans l'espace des familles concernées." coche=confirme/>
                     {move || sensible.get().then(|| view! {

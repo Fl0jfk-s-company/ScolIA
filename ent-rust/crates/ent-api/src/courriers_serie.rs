@@ -12,7 +12,7 @@ use axum::{Json, Router};
 use base64::Engine as _;
 use ent_courriers::{Domaine, Modele};
 use ent_db::courriers::CibleCourrier;
-use ent_db::courriers_serie::{courrier_sensible, EleveSerie, SERIE_MAX};
+use ent_db::courriers_serie::{courrier_deposable, courrier_sensible, EleveSerie, SERIE_MAX};
 use ent_db::Acteur;
 use ent_pdf::{rendre_document, rendre_documents};
 use serde::{Deserialize, Serialize};
@@ -53,6 +53,8 @@ struct Selection {
 #[derive(Serialize)]
 struct Apercu {
     sensible: bool,
+    /// Faux : document destiné à une autorité ou à un tiers, à garder en PDF.
+    deposable: bool,
     eleves: Vec<LigneApercu>,
 }
 
@@ -104,6 +106,7 @@ async fn preparer(
     }
     Ok(sans_cache(Json(Apercu {
         sensible: courrier_sensible(m),
+        deposable: courrier_deposable(m),
         eleves,
     })))
 }
@@ -230,7 +233,8 @@ async fn pdf(
     for (e, cas) in eleves {
         // Un courrier d'argent cite les pièces d'un seul payeur : chaque payeur a son exemplaire, à relire avant le dépôt.
         // Les autres documents ne changent que d'adresse : un seul exemplaire à imprimer.
-        let mut exemplaires: Vec<(Option<Uuid>, String)> = if m.domaine == Domaine::Finances {
+        let mut exemplaires: Vec<(Option<Uuid>, String)> = if m.domaine == Domaine::Finances && courrier_deposable(m)
+        {
             s.ent
                 .courrier_destinataires_depot(&acteur(&se), m, e.eleve_id)
                 .await
