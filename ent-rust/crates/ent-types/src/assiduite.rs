@@ -341,6 +341,29 @@ pub struct NatureMotifDto {
     pub ordre: i16,
 }
 
+// ─── Règle d'assiduité datée (AS1) ───────────────────────────────────────────────────────────
+
+/// Version de la règle d'assiduité : lue (`GET /assiduite/regle-en-vigueur`) et renvoyée, datée, à
+/// `POST /assiduite/regles` (les champs en trop sont ignorés par le serveur).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegleAsdDto {
+    pub valide_du: NaiveDate,
+    /// `"une_seance"`, `"minutes"` ou `"entiere"`.
+    pub definition_demi_journee: String,
+    pub seuil_minutes: i32,
+    pub heure_coupure: NaiveTime,
+    pub type_mois: String,
+    #[serde(default)]
+    pub profil_id: Option<Uuid>,
+    pub seuil_signalement_demi_journees: i32,
+    pub delai_consolidation_min: i32,
+    pub delai_verification_min: i32,
+    pub rythme_relance: String,
+    pub seuil_retard_absence_pct: i32,
+    pub seuil_absences_repetees: i32,
+    pub seuil_retards: i32,
+}
+
 // ─── Information des familles (AS5) ──────────────────────────────────────────────────────────────
 
 /// Avis par demi-journée (registre `ent_asd_avis_demi_journee`) : prévu, parti, démenti.

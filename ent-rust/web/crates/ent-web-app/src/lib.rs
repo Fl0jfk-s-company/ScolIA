@@ -169,6 +169,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("assiduite/dispenses") view=modules::assiduite_vs::dispenses::PageDispensesPresence/>
                         <Route path=path!("assiduite/permanence") view=modules::assiduite_vs::permanence::PagePermanence/>
                         <Route path=path!("assiduite/motifs") view=modules::assiduite_vs::motifs::PageMotifsAbsence/>
+                        <Route path=path!("assiduite/regle") view=modules::assiduite_vs::regle::PageRegleAssiduite/>
                         <Route path=path!("assiduite/sorties") view=modules::assiduite_vs::accords_sortie::PageAccordsSortie/>
                         <Route path=path!("assiduite/boursiers") view=modules::assiduite_vs::boursiers::PageAbsencesBoursiers/>
                         <Route path=path!("assiduite/retards") view=modules::assiduite_vs::retards::PageRetards/>
