@@ -163,7 +163,7 @@ class CapacitesTest {
     @Test
     fun sans_droit_le_personnel_n_a_que_le_socle() {
         val e = Capacites.espacePour(me("direction"), emptyList())
-        assertEquals(listOf(Module.ACCUEIL, Module.MESSAGERIE, Module.EDT, AgendaMobile.MODULE, Module.AESH, Collegues.MODULE, AbsencesPersonnel.MODULE_MES_ABSENCES, RemplacementsSurveillants.MODULE, PaieCompteurs.MODULE, MODULE_A_FAIRE, MODULE_ANNONCES, MODULE_NOTIFICATIONS, Module.PROFIL), e.modules)
+        assertEquals(listOf(Module.ACCUEIL, Module.MESSAGERIE, Module.EDT, AgendaMobile.MODULE, Collegues.MODULE, Module.AESH, AbsencesPersonnel.MODULE_MES_ABSENCES, RemplacementsSurveillants.MODULE, PaieCompteurs.MODULE, MODULE_A_FAIRE, MODULE_ANNONCES, MODULE_NOTIFICATIONS, Module.PROFIL), e.modules)
     }
 
     @Test
