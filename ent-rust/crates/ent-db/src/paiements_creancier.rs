@@ -370,6 +370,7 @@ impl PgEnt {
     pub async fn labo_creancier_valide(&self, etab: Uuid, iban: &str) -> Result<(), EntDbError> {
         let id = Uuid::new_v4();
         let scelle = ChampsSensibles::depuis_env().sceller(T_CREANCIER, "iban", id, iban)?;
+        let mut tx = crate::TenantTx::begin(self.pool(), etab).await?;
         sqlx::query(
             "INSERT INTO ent_pay_creancier (id, etablissement_id, version, nom, ics, iban, iban_empreinte, adresse_rue,
                     adresse_code_postal, adresse_ville, etat, propose_par, valide_par, valide_le, actif_le, utilisable_des)
@@ -379,9 +380,10 @@ impl PgEnt {
         .bind(id)
         .bind(etab)
         .bind(scelle)
-        .execute(self.pool_verif())
+        .execute(&mut *tx)
         .await
         .map_err(db)?;
+        tx.commit().await.map_err(db)?;
         Ok(())
     }
 }
