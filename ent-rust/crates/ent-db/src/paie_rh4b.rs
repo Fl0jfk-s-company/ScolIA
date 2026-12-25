@@ -613,7 +613,9 @@ impl PgEnt {
         .map_err(db)?;
         for s in concernes {
             if est_soi_meme(&mut tx, etab, s, actor).await? {
-                return Err(EntDbError::Forbidden);
+                return Err(refus(
+                    "cette période comporte une variable vous concernant : un autre compte doit l'arrêter",
+                ));
             }
         }
         let ouvertes: i64 = sqlx::query_scalar(

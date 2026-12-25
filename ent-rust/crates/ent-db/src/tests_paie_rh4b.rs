@@ -632,7 +632,7 @@ async fn controles_arret_reouverture() {
         .all(|x| x.motivee));
     // Jamais pour sa propre paie : le salarié qui aurait le droit d'arrêter ne peut pas arrêter sa période.
     donner(&ent, c.etab, cast.prof.user_id, &["paie.arreter"]).await;
-    interdit(
+    invalide(
         ent.rh_arreter_periode_a(c.etab, cast.prof.user_id, "enseignant", p.id, t(7, 14))
             .await,
     );
