@@ -486,6 +486,64 @@ async fn relances_automatiques_j21_j10_j5_idempotentes_et_rattrapees_sans_rafale
     assert_eq!(n, 0);
 }
 
+#[tokio::test]
+async fn relances_du_passage_quotidien_seulement_si_l_etablissement_les_demande() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage").await;
+    let (u1, _) = c.titulaire_de(c.eleves[1]).await;
+    let (u2, t2) = c.titulaire_de(c.eleves[2]).await;
+    sqlx::query(
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+         VALUES ($1,$2,$3,$4,ARRAY['communication'],'decision_etablissement','Aucun contact', ent_aujourdhui_etab($2) - 1, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(c.etab)
+    .bind(c.eleves[2])
+    .bind(t2)
+    .bind(c.dir)
+    .execute(c.ent.pool())
+    .await
+    .unwrap();
+    c.campagne(s.id, false, false).await;
+    let destinataires = || async {
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT destinataire_user_id FROM ent_notification
+              WHERE kind = 'voyages_autorisation_relance' AND etablissement_id = $1",
+        )
+        .bind(c.etab)
+        .fetch_all(c.ent.pool())
+        .await
+        .unwrap()
+    };
+    // Réglage éteint (valeur de départ) : rien ne part, aucune échéance n'est consommée.
+    let b = c.ent.passages_quotidiens_etablissement(c.etab, None).await;
+    assert_eq!((b.relances_voyages, b.rappels_voyages), (0, 0));
+    assert!(destinataires().await.is_empty());
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_sortie_relance WHERE sortie_id = $1")
+        .bind(s.id)
+        .fetch_one(c.ent.pool())
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+    // Réglage allumé : un envoi par titulaire sollicitable, aucun à celui sous interdiction.
+    sqlx::query(
+        "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_booleen, version, socle_proprietaire)
+         VALUES ($1, 'voyages.relances_auto', 'booleen', true, 1, 42)",
+    )
+    .bind(c.etab)
+    .execute(c.ent.pool())
+    .await
+    .unwrap();
+    let b = c.ent.passages_quotidiens_etablissement(c.etab, None).await;
+    assert_eq!(b.relances_voyages, 2);
+    let recus = destinataires().await;
+    assert_eq!(recus.len(), 2, "{recus:?}");
+    assert!(recus.contains(&c.parent) && recus.contains(&u1) && !recus.contains(&u2));
+    // La même échéance ne repart pas.
+    assert_eq!(c.ent.passages_quotidiens_etablissement(c.etab, None).await.relances_voyages, 0);
+    assert_eq!(destinataires().await.len(), 2);
+}
+
 // ═════════════════════════════ Attestation de reprise ═════════════════════════════
 
 #[tokio::test]
