@@ -468,7 +468,7 @@ impl PgEnt {
             return Ok(Err(ReponseCopilote::new(
                 "precision",
                 question,
-                "Précisez la classe (ex. : « effectif de la 3B ») : vous avez accès à tout l'établissement.",
+                "Précisez la classe (ex. : « … de la 3B ») : vous avez accès à tout l'établissement.",
                 json!({ "classe": null }),
             )));
         }
@@ -592,7 +592,8 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         let (eleves, detail, total) = self.copilote_nommer(etablissement_id, acteur, role, jour, ids, "/web/eleves/").await?;
         let libelle = if ens.genre == Genre::Classe { ens.libelle.clone() } else { "vos classes".to_string() };
-        let texte = format!("Élèves de {} : {total} : {detail}.", if ens.genre == Genre::Classe { format!("la {libelle}") } else { libelle });
+        let de_qui = if ens.genre == Genre::Classe { format!("la {libelle}") } else { libelle };
+        let texte = format!("Élèves de {de_qui} ({total}) : {detail}.");
         Ok((
             ReponseCopilote::new(I, question, texte, json!({ "total": total, "eleves": eleves })),
             i64::try_from(total).unwrap_or(i64::MAX),
