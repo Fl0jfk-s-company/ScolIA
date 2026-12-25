@@ -572,8 +572,10 @@ pub(crate) fn canal_externe_neutre(kind: &str) -> bool {
     // élève ; l'avis externe reste neutre, le détail est dans l'ENT.
     // Finances des familles (`fin.facture`, `fin.rejet`, `fin.recu`, `fin.relance`…) : montants, dettes et rejets de
     // prélèvement ne s'affichent ni sur un écran verrouillé ni dans une boîte partagée ; le détail se lit dans l'ENT.
+    // `internat_sortie_…` : accords et rappels des sorties d'internat (titre saisi librement) : détail dans l'ENT.
     kind.starts_with("fin.")
         || kind.starts_with("paiements.")
+        || kind.starts_with("internat_sortie_")
         || matches!(
             kind,
             "campagne" | "annonce" | "messagerie_famille" | "formulaire" | "internat_retour_demande" | "inclusion_accueil" | "inclusion_accueil_fin"

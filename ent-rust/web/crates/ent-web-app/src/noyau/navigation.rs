@@ -126,6 +126,8 @@ pub const ACCUEIL_ELEVE: &str = "/web/assiduite/accueil";
 pub const REFERENTIEL: &str = "/web/referentiel";
 /// Sites, bâtiments et salles (socle 5, S2) : proposés à qui gère le référentiel.
 pub const SITES_SALLES: &str = "/web/structure/salles";
+/// Réservation de salles (socle 19, lot AG3).
+pub const SALLES: &str = "/web/salles";
 pub const SIGNALEMENTS: &str = "/web/signalements";
 /// Discipline (socle 13, D1) : file de traitement (`discipline.incidents.traiter`) et déclaration (`incidents.declarer`).
 pub const DISCIPLINE: &str = "/web/discipline";
@@ -1021,6 +1023,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     // Socle 44 : tout le personnel signale un problème ; le gestionnaire voit l'inventaire (le serveur reste juge).
     if moteur.a("agenda.lieux.lire") {
+        v.push(entree("Salles", SALLES, NomIcone::Salle));
         v.push(entree("Matériel", MATERIEL, NomIcone::Ecole));
     }
     // Socle 45 : le CDI (catalogue, prêts) pour le personnel qui le lit ; l'élève voit ses prêts, la famille ceux de

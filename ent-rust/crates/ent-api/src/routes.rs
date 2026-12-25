@@ -868,6 +868,8 @@ pub fn router() -> Router<AppState> {
 
     // Socle 42, lot V0d : restauration, journal de voyage des familles, reprise de Next.js (`voyages_v0d.rs`).
     let r = r.merge(crate::voyages_v0d::routes());
+    // Sorties : espace famille (information, pièces, panier, téléphone ; `voyages_familles.rs`).
+    let r = r.merge(crate::voyages_familles::routes());
 
     // Socle 42, lot V1 : exigences, autorisations, relances, ordres de mission, liste nominative (`voyages_v1.rs`).
     let r = r.merge(crate::voyages_v1::routes());

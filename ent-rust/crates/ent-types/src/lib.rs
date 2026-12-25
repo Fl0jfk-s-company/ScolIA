@@ -164,6 +164,7 @@ pub mod structure_offre;
 pub mod structure_periodes;
 pub mod vie_scolaire;
 pub mod voyages;
+pub mod voyages_familles;
 pub mod voyages_achats;
 
 #[cfg(test)]

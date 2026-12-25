@@ -10,6 +10,7 @@ use leptos::prelude::*;
 use uuid::Uuid;
 
 use super::modele::{SaisieVoyage, DESTINATIONS, FORMES, NATURES};
+use super::options_car::{appliquer, OptionsCar};
 use super::modele_edition::{composer_modification, est_conflit_de_version, saisie_depuis};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -49,6 +50,8 @@ pub fn Edition(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
     let limite = RwSignal::new(initial.limite.clone());
     let paiement = RwSignal::new(initial.paiement.clone());
     let car = RwSignal::new(initial.besoin_car);
+    let sur_place = RwSignal::new(d.sortie.car_sur_place);
+    let consignes = RwSignal::new(d.sortie.consignes_transport.clone().unwrap_or_default());
     let choisies = RwSignal::new(initial.classes.clone());
     let erreurs = RwSignal::new(Vec::<(String, String)>::new());
     let conflit = RwSignal::new(false);
@@ -86,7 +89,8 @@ pub fn Edition(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         };
         match composer_modification(&saisie, &d_envoi) {
             Err(e) => erreurs.set(e),
-            Ok(corps) => {
+            Ok(mut corps) => {
+                appliquer(&mut corps.saisie, sur_place.get_untracked(), &consignes.get_untracked());
                 erreurs.set(Vec::new());
                 conflit.set(false);
                 ecriture.lancer(async move {
@@ -130,6 +134,7 @@ pub fn Edition(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
                     <ChampTexte id="voy-mod-limite" libelle="Date limite d'inscription" genre="date" valeur=limite erreur=erreur_de("voy-limite")/>
                     <ChampTexte id="voy-mod-paiement" libelle="Modalités de paiement" valeur=paiement aide="Échéances, moyens acceptés, à qui remettre le règlement."/>
                     <Case id="voy-mod-car" libelle="Un car est nécessaire" coche=car/>
+                    <OptionsCar prefixe="voy-mod" car=car sur_place=sur_place consignes=consignes/>
                     <ZoneTexte id="voy-mod-objectifs" libelle="Objectifs pédagogiques" valeur=objectifs/>
                     <fieldset id="voy-mod-classes" class="voy-classes">
                         <legend>"Classes concernées"</legend>

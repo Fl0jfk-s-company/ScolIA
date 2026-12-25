@@ -936,8 +936,8 @@ impl PgEnt {
         for e in a_partir {
             let (statut, erreur): (&str, Option<&str>) = match (&e.adresse, &e.document) {
                 (None, _) => ("echec", Some("adresse_desactivee")),
-                // Seul l'avis d'annulation part sans pièce jointe.
-                (Some(_), None) if e.type_ != "annulation" => ("echec", Some("piece_illisible")),
+                // Seuls l'avis d'annulation et le message libre partent sans pièce jointe.
+                (Some(_), None) if !matches!(e.type_.as_str(), "annulation" | "message") => ("echec", Some("piece_illisible")),
                 (Some(_), _) if matches!(e.document_joint, Some(None)) => ("echec", Some("piece_illisible")),
                 (Some(adr), piece_jointe) => {
                     let mut ok = false;
@@ -2228,5 +2228,148 @@ impl PgEnt {
         let nom = nom_etablissement(&mut t, etab).await?;
         t.commit().await.map_err(db)?;
         Ok(nom)
+    }
+}
+
+// ───────────────────────── Message libre au transporteur ─────────────────────────
+
+const MESSAGE_MAX: usize = 4000;
+
+/// Message libre à un prestataire du dossier : l'organisateur le rédige, le relit (aperçu) puis confirme.
+/// L'adresse vient toujours de l'annuaire.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MessageTransporteurSaisie {
+    pub prestataire_id: Uuid,
+    pub objet: String,
+    pub message: String,
+    #[serde(default)]
+    pub confirme: bool,
+}
+
+/// Exactement ce qui partira.
+#[derive(Debug, Clone, Serialize)]
+pub struct MessageTransporteurApercu {
+    pub destinataire: String,
+    pub objet: String,
+    pub corps: String,
+    /// `None` à l'aperçu ; à l'envoi : `envoye`, `a_envoyer` ou `echec`.
+    pub statut: Option<String>,
+}
+
+/// Texte libre : sauts de ligne conservés, autres caractères de contrôle retirés.
+fn texte_message(s: &str) -> String {
+    s.replace("\r\n", "\n")
+        .chars()
+        .filter(|c| *c == '\n' || !c.is_control())
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+impl PgEnt {
+    async fn composer_message_transporteur(
+        &self,
+        conn: &mut PgConnection,
+        a: &Acteur<'_>,
+        id: Uuid,
+        s: &MessageTransporteurSaisie,
+    ) -> Result<(MessageTransporteurApercu, String, Uuid), EntDbError> {
+        let (so, acces) = charger_avec_acces(self, conn, a, id, true).await?;
+        garde_gerer(&acces)?;
+        if est_terminal(&so.etat) {
+            return Err(refus(RefusMetier::Conflit, "Ce dossier n'est plus modifiable."));
+        }
+        let sujet = ligne_propre(&s.objet, 150);
+        let message = texte_message(&s.message);
+        if sujet.is_empty() || message.is_empty() || message.chars().count() > MESSAGE_MAX {
+            return Err(refus(RefusMetier::Invalide, "Indiquez un objet et un message (4 000 caractères au plus)."));
+        }
+        let nom: Option<String> = sqlx::query_scalar(
+            "SELECT p.raison_sociale FROM ent_prestataire p
+              WHERE p.etablissement_id = $1 AND p.id = $3 AND p.actif
+                AND (EXISTS (SELECT 1 FROM ent_sortie_envoi e WHERE e.etablissement_id = $1
+                              AND e.sortie_id = $2 AND e.prestataire_id = p.id AND e.statut <> 'annule')
+                  OR EXISTS (SELECT 1 FROM ent_sortie_devis d WHERE d.etablissement_id = $1
+                              AND d.sortie_id = $2 AND d.prestataire_id = p.id))",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .bind(s.prestataire_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+        let nom = nom.ok_or_else(|| {
+            refus(RefusMetier::Invalide, "Ce prestataire n'est pas sollicité pour cette sortie, ou n'est plus actif.")
+        })?;
+        let adresse = adresse_active(conn, a.etablissement_id, s.prestataire_id).await?.ok_or_else(|| {
+            refus(RefusMetier::Invalide, "Ce prestataire n'a aucune adresse vérifiée dans l'annuaire.")
+        })?;
+        let etab_nom = nom_etablissement(conn, a.etablissement_id).await?;
+        let reference = reference_courrier(&so.reference, a.etablissement_id, so.id);
+        let apercu = MessageTransporteurApercu {
+            destinataire: nom,
+            objet: format!("[{reference}] {sujet}"),
+            corps: format!("{message}\n\n{etab_nom}\nRéférence à rappeler : {reference}"),
+            statut: None,
+        };
+        Ok((apercu, reference, adresse))
+    }
+
+    /// Aperçu du message libre : rien n'est mis en file.
+    pub async fn voyage_message_transporteur_apercu(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        s: MessageTransporteurSaisie,
+    ) -> Result<MessageTransporteurApercu, EntDbError> {
+        let mut t = tx(self, a).await?;
+        let (apercu, _, _) = self.composer_message_transporteur(&mut t, a, id, &s).await?;
+        t.commit().await.map_err(db)?;
+        Ok(apercu)
+    }
+
+    /// Envoi confirmé du message libre (N3), par la file d'envoi existante.
+    pub async fn voyage_message_transporteur_envoyer(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+        s: MessageTransporteurSaisie,
+    ) -> Result<MessageTransporteurApercu, EntDbError> {
+        exiger_confirme(s.confirme)?;
+        let mut t = tx(self, a).await?;
+        let (mut apercu, reference, adresse) = self.composer_message_transporteur(&mut t, a, id, &s).await?;
+        let envoi = mettre_en_file(
+            &mut t,
+            a,
+            id,
+            NouvelEnvoi {
+                prestataire: s.prestataire_id,
+                adresse,
+                type_: "message",
+                reference: &reference,
+                objet: apercu.objet.clone(),
+                corps: apercu.corps.clone(),
+                document: None,
+                document_joint: None,
+                commande: None,
+                copie: None,
+            },
+        )
+        .await?;
+        journaliser(&mut t, a, id, Fait { apres: Some(apercu.destinataire.clone()), ..Fait::simple("message_transporteur") })
+            .await?;
+        let ev = publier(&mut t, a, "voyages.message_transporteur", id, json!({})).await?;
+        t.commit().await.map_err(db)?;
+        self.diffuser_apres_commit(&[ev]);
+        self.envois_apres_commit(a.etablissement_id).await;
+        let mut t = tx(self, a).await?;
+        apercu.statut = sqlx::query_scalar("SELECT statut FROM ent_sortie_envoi WHERE etablissement_id = $1 AND id = $2")
+            .bind(a.etablissement_id)
+            .bind(envoi)
+            .fetch_optional(&mut *t)
+            .await
+            .map_err(db)?;
+        t.commit().await.map_err(db)?;
+        Ok(apercu)
     }
 }

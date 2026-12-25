@@ -21,6 +21,9 @@ public struct Collegue: Decodable, Equatable, Identifiable, Sendable {
 public struct ContexteSalles: Decodable, Equatable, Sendable {
     public let peutReserverPourCollegue: Bool
     public let collegues: [Collegue]
+    /// Propositions du référentiel ; la saisie reste libre.
+    public let matieres: [String]?
+    public let classes: [String]?
 }
 
 public struct ReservationSalle: Decodable, Equatable, Identifiable, Sendable {
@@ -37,6 +40,8 @@ public struct ReservationSalle: Decodable, Equatable, Identifiable, Sendable {
     public let classe: String?
     public let serieId: String?
     public let modifiable: Bool
+    /// Demandeur ou bénéficiaire ; sinon (gestionnaire), annuler exige un motif.
+    public let concerne: Bool?
 }
 
 public struct CoursSalle: Decodable, Equatable, Sendable {
@@ -71,6 +76,7 @@ public struct DemandeSalle: Encodable, Equatable, Sendable {
     public let heureDebut: String
     public let heureFin: String
     public let intitule: String
+    public var matiere: String?
     public var classe: String?
     public var pourUserId: String?
     public var serie: SerieSalle?
@@ -103,6 +109,7 @@ public struct SaisieSalle: Equatable, Sendable {
     public var debut: String
     public var fin: String
     public var intitule: String
+    public var matiere: String = ""
     public var classe: String
     public var pourUserId: String?
     /// 0 : une seule date ; 1 ou 2 : toutes les 1 ou 2 semaines jusqu'au `jusquau`.
@@ -136,9 +143,11 @@ public enum SallesMobile {
     /// À n'appeler qu'après `erreur(_:) == nil`.
     public static func demande(_ s: SaisieSalle) -> DemandeSalle {
         let classe = s.classe.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matiere = s.matiere.trimmingCharacters(in: .whitespacesAndNewlines)
         return DemandeSalle(
             salleId: s.salleId ?? "", jour: s.jour, heureDebut: s.debut + ":00", heureFin: s.fin + ":00",
-            intitule: s.intitule.trimmingCharacters(in: .whitespacesAndNewlines), classe: classe.isEmpty ? nil : classe,
+            intitule: s.intitule.trimmingCharacters(in: .whitespacesAndNewlines), matiere: matiere.isEmpty ? nil : matiere,
+            classe: classe.isEmpty ? nil : classe,
             pourUserId: s.pourUserId,
             serie: s.semaines > 0 ? SerieSalle(joursSemaine: [jourSemaine(s.jour)], intervalleSemaines: s.semaines, au: s.jusquau) : nil)
     }
@@ -163,6 +172,23 @@ public enum SallesMobile {
         return libres > 1 ? "\(libres) dates réservées." : "Salle réservée."
     }
 
+    /// Motif facultatif pour les siennes, obligatoire pour celle d'un autre (le serveur le revérifie).
+    public static func erreurAnnulation(concerne: Bool, motif: String) -> String? {
+        let m = motif.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !concerne && m.isEmpty { return "Indiquez le motif : il est communiqué à la personne concernée." }
+        return m.count > 300 ? "Le motif dépasse 300 caractères." : nil
+    }
+
+    /// Les collègues dont le nom contient chaque mot cherché.
+    public static func filtrerCollegues(_ collegues: [Collegue], _ recherche: String) -> [Collegue] {
+        func plat(_ t: String) -> String {
+            t.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR"))
+                .replacingOccurrences(of: "-", with: " ")
+        }
+        let mots = plat(recherche).split(separator: " ")
+        return collegues.filter { c in mots.allSatisfy { plat(c.nom).contains($0) } }
+    }
+
     public static func libelleStatut(_ s: String) -> String {
         switch s {
         case "demandee": return "En attente de validation"
@@ -177,18 +203,22 @@ public enum SallesMobile {
         "\(AgendaMobile.titreJour(r.jour)) · \(r.heureDebut.prefix(5))–\(r.heureFin.prefix(5))"
     }
 
-    /// Le planning d'un jour : heures et ce qui occupe la salle, dans l'ordre.
-    public static func lignes(_ p: PlanningSalle) -> [(heures: String, titre: String)] {
+    /// Le planning d'un jour : heures et ce qui occupe la salle, dans l'ordre ; `reservation` pour une réservation.
+    public static func lignes(_ p: PlanningSalle) -> [(heures: String, titre: String, reservation: ReservationSalle?)] {
         func h(_ a: String, _ b: String) -> String { "\(a.prefix(5))–\(b.prefix(5))" }
-        let cours = p.cours.map { c in
+        let cours: [(heures: String, titre: String, reservation: ReservationSalle?)] = p.cours.map { c in
             (heures: h(c.heureDebut, c.heureFin),
-             titre: ["Cours", c.matiere ?? "", c.classe, c.professeur ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+             titre: ["Cours", c.matiere ?? "", c.classe, c.professeur ?? ""].filter { !$0.isEmpty }.joined(separator: " · "),
+             reservation: nil)
         }
-        let reservations = p.reservations.map { r in
+        let reservations: [(heures: String, titre: String, reservation: ReservationSalle?)] = p.reservations.map { r in
             (heures: h(r.heureDebut, r.heureFin),
-             titre: [r.intitule, r.pourNom ?? r.demandeurNom ?? "", r.classe ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+             titre: [r.intitule, r.pourNom ?? r.demandeurNom ?? "", r.classe ?? ""].filter { !$0.isEmpty }.joined(separator: " · "),
+             reservation: r)
         }
-        let indisponibles = p.indisponibles.map { i in (heures: h(i.heureDebut, i.heureFin), titre: "Indisponible") }
+        let indisponibles: [(heures: String, titre: String, reservation: ReservationSalle?)] = p.indisponibles.map { i in
+            (heures: h(i.heureDebut, i.heureFin), titre: "Indisponible", reservation: nil)
+        }
         return (cours + reservations + indisponibles).sorted { $0.heures < $1.heures }
     }
 }
@@ -214,8 +244,10 @@ public extension ApiClient {
         try decoder(try await envoyer("POST", "/agenda/reservations/\(seg(id))/modifier", corps: try Self.encodeur.encode(d), cle: cle))
     }
 
-    func annulerReservation(_ id: String, serie: Bool = false, cle: String? = nil) async throws {
+    func annulerReservation(_ id: String, serie: Bool = false, motif: String? = nil, cle: String? = nil) async throws {
+        var corps = serie ? ["portee": "serie"] : [:]
+        if let m = motif?.trimmingCharacters(in: .whitespacesAndNewlines), !m.isEmpty { corps["motif"] = m }
         _ = try await envoyer("POST", "/agenda/reservations/\(seg(id))/annuler",
-                              corps: try Self.encodeur.encode(serie ? ["portee": "serie"] : [:]), cle: cle)
+                              corps: try Self.encodeur.encode(corps), cle: cle)
     }
 }

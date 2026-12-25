@@ -815,3 +815,8 @@
 .asd-signalements .asd-relecture { flex-basis: 100%; }
 .asd-relecture summary { cursor: pointer; font-weight: var(--graisse-forte); padding-block: var(--esp-1); }
 .asd-signalement { align-items: flex-start; }
+
+/* Sorties : textes saisis par l'organisateur, retours à la ligne conservés. */
+.voy-texte-libre {
+  white-space: pre-line;
+}

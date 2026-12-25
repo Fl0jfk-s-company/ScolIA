@@ -217,11 +217,18 @@ mod vie_scolaire;
 mod voyages;
 mod voyages_achats;
 mod voyages_cuisine;
+mod voyages_equipe;
 mod voyages_engagement;
+mod voyages_familles;
 mod voyages_series;
 mod voyages_urgence;
 pub use voyages_achats::{ImageSignatureDto, ImagesSignatureDto, ReglageSortiesDto};
+pub use voyages_equipe::{
+    CelluleSuiviDto, LigneSuiviSignaturesDto, MessageTransporteurDto, PieceJointeDto, PiecesJointesDto,
+    SuiviRelanceDto, SuiviSignaturesDto,
+};
 pub use voyages_cuisine::{
+    ExterneRepasDto, LigneRepasDto,
     AnnulationDto, ApercuRepasDto, AvisRepasDto, CommandeRepasDto, PanierDto, RepasDto,
     SansPanierDto,
 };

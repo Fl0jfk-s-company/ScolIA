@@ -33,6 +33,16 @@ class SallesTest {
     }
 
     @Test
+    fun annulation_et_recherche_de_collegue() {
+        assertTrue(Salles.erreurAnnulation(false, " ")!!.contains("motif"))
+        assertNull(Salles.erreurAnnulation(true, ""))
+        assertNull(Salles.erreurAnnulation(false, "Travaux"))
+        val l = listOf(Collegue("1", "Hélène Le-Goff"), Collegue("2", "Paul Martin"))
+        assertEquals(listOf("1"), Salles.filtrerCollegues(l, "goff hele").map { it.id })
+        assertEquals(2, Salles.filtrerCollegues(l, "").size)
+    }
+
+    @Test
     fun deplace_et_annule_sur_les_bonnes_routes() = runTest {
         val s = FauxServeur(
             mapOf(

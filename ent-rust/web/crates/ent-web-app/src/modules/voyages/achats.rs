@@ -124,6 +124,10 @@ pub fn Achats(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
                         {saisir.then(|| view! { <SaisieDevis id=id ecriture=ecriture/> })}
                         <Commandes id=id etat=etat.clone() achats=a.clone() ecriture=ecriture/>
                         <Envois achats=a.clone() ecriture=ecriture/>
+                        {a.peut_gerer.then(|| view! {
+                            <super::message_transporteur::MessageTransporteur id=id
+                                devis_de=a.devis.iter().map(|x| x.prestataire_id).collect() ecriture=ecriture/>
+                        })}
                     </section>
                 }.into_any()
             }

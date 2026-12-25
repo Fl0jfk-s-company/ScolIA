@@ -1014,7 +1014,9 @@ pub mod voyages_prestataires;
 pub mod voyages_prestataires_repo;
 pub mod voyages_courrier_ports;
 pub mod voyages_engagement;
+pub mod voyages_equipe;
 pub mod voyages_exigences;
+pub mod voyages_familles;
 pub mod voyages_exigences_repo;
 pub mod voyages_missions_repo;
 pub mod voyages_passage;
@@ -1784,6 +1786,8 @@ mod tests_internat_i4_suites2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i4_suites3;
 #[cfg(all(test, feature = "labo"))]
+mod tests_internat_sorties_avis;
+#[cfg(all(test, feature = "labo"))]
 mod tests_horloge_fuseau;
 #[cfg(all(test, feature = "labo"))]
 mod tests_semis_relatif;
@@ -1863,6 +1867,8 @@ mod tests_voyages_v15;
 mod tests_voyages_v12;
 #[cfg(test)]
 mod tests_voyages_v0c;
+#[cfg(test)]
+mod tests_voyages_equipe;
 #[cfg(all(test, feature = "labo"))]
 mod tests_perf_seances_comptes;
 

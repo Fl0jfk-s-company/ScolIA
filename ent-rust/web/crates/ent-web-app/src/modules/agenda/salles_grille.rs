@@ -1,20 +1,24 @@
 //! Grille de la semaine d'une salle : cours (matière, classe, professeur selon le réglage), réservations,
 //! indisponibilités et créneaux libérés. Une case libre préremplit le formulaire.
 
-use chrono::{Duration, NaiveDate};
+use chrono::{Datelike, Duration, NaiveDate};
 use ent_types::agenda::{LieuResume, PlanningSalle};
 use ent_web_api::ApiError;
 use ent_web_ui::{Bouton, Selection, Squelette, Taille, Variante};
 use leptos::prelude::*;
 
-use super::modele::{cellule, heures_grille, jours_grille};
+use super::modele::{
+    cellule, jours_grille, libelle_heure, lignes_grille, lundi_de, ANNEES_ACCEPTEES,
+};
+use super::salles_actions::Actions;
 use super::salles_formulaire::Formulaire;
 use crate::noyau::erreurs::ErreurChargement;
-use crate::noyau::temps::date_longue;
+use crate::noyau::temps::{aujourdhui, date_longue};
 
 #[component]
 pub fn GrilleSalle(
     formulaire: Formulaire,
+    actions: Actions,
     lieux: Vec<LieuResume>,
     salle: RwSignal<String>,
     lundi: RwSignal<Option<NaiveDate>>,
@@ -45,6 +49,26 @@ pub fn GrilleSalle(
                 <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| decaler(7))>
                     "Semaine suivante"
                 </Bouton>
+                <Bouton variante=Variante::Secondaire taille=Taille::Compacte
+                    on_click=Callback::new(move |_| lundi.set(Some(lundi_de(aujourdhui()))))>
+                    "Cette semaine"
+                </Bouton>
+                <div class="ui-champ">
+                    <label class="ui-champ__libelle" for="sal-aller">"Aller à la date"</label>
+                    <input
+                        id="sal-aller"
+                        class="ui-champ__controle"
+                        type="date"
+                        prop:value=move || lundi.get().map(|l| l.to_string()).unwrap_or_default()
+                        on:change=move |ev| {
+                            if let Ok(d) = event_target_value(&ev).parse::<NaiveDate>() {
+                                if ANNEES_ACCEPTEES.contains(&d.year()) {
+                                    lundi.set(Some(lundi_de(d)));
+                                }
+                            }
+                        }
+                    />
+                </div>
             </div>
             {move || match planning.get() {
                 None => view! { <Squelette lignes=6 libelle="Chargement du planning…"/> }.into_any(),
@@ -52,15 +76,15 @@ pub fn GrilleSalle(
                     <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| planning.refetch())/>
                 }.into_any(),
                 Some(Ok(None)) => view! { <p>"Aucune salle à afficher."</p> }.into_any(),
-                Some(Ok(Some(p))) => tableau(formulaire, p).into_any(),
+                Some(Ok(Some(p))) => tableau(formulaire, actions, p).into_any(),
             }}
         </section>
     }
 }
 
-fn tableau(f: Formulaire, p: PlanningSalle) -> impl IntoView {
+fn tableau(f: Formulaire, actions: Actions, p: PlanningSalle) -> impl IntoView {
     let jours = jours_grille(&p, p.du);
-    let heures = heures_grille(&p);
+    let lignes = lignes_grille(&p);
     let salle = p.salle_id.to_string();
     let legende = format!("{}, semaine du {}", p.salle_libelle, date_longue(p.du));
     view! {
@@ -74,16 +98,22 @@ fn tableau(f: Formulaire, p: PlanningSalle) -> impl IntoView {
                     </tr>
                 </thead>
                 <tbody>
-                    {heures.into_iter().map(|h| {
+                    {lignes.into_iter().map(|l| {
                         view! {
                             <tr>
-                                <th scope="row">{format!("{h} h")}</th>
+                                <th scope="row">{libelle_heure(l.debut)}</th>
                                 {jours.iter().map(|j| {
                                     let j = *j;
                                     let salle = salle.clone();
-                                    let occupations = cellule(&p, j, h);
-                                    let libre = occupations.iter().all(|o| o.genre == "libere");
-                                    let nom = format!("Réserver le {} à {h} h", date_longue(j));
+                                    let occupations = cellule(&p, j, l.debut, l.jusqua);
+                                    let libre = cellule(&p, j, l.debut, l.fin)
+                                        .iter()
+                                        .all(|o| o.genre == "libere");
+                                    let nom = format!(
+                                        "Réserver le {} à {}",
+                                        date_longue(j),
+                                        libelle_heure(l.debut)
+                                    );
                                     view! {
                                         <td>
                                             {occupations.into_iter().map(|o| {
@@ -91,11 +121,28 @@ fn tableau(f: Formulaire, p: PlanningSalle) -> impl IntoView {
                                                     Some(c) => format!("sal-bloc sal-bloc--{} sal-mat-{c}", o.genre),
                                                     None => format!("sal-bloc sal-bloc--{}", o.genre),
                                                 };
-                                                view! {
-                                                    <div class=classe>
-                                                        <strong>{o.titre}</strong>
-                                                        <span>{o.detail}</span>
-                                                    </div>
+                                                // La sienne, ou toutes pour le gestionnaire : le serveur le dit.
+                                                let modifiable = o.reservation.and_then(|id| {
+                                                    p.reservations.iter().find(|r| r.id == id && r.modifiable).cloned()
+                                                });
+                                                match modifiable {
+                                                    Some(r) => view! {
+                                                        <button
+                                                            type="button"
+                                                            class=format!("{classe} sal-bloc--cliquable")
+                                                            aria-haspopup="dialog"
+                                                            on:click=move |_| actions.ouvrir(r.clone())
+                                                        >
+                                                            <strong>{o.titre}</strong>
+                                                            <span>{o.detail}</span>
+                                                        </button>
+                                                    }.into_any(),
+                                                    None => view! {
+                                                        <div class=classe>
+                                                            <strong>{o.titre}</strong>
+                                                            <span>{o.detail}</span>
+                                                        </div>
+                                                    }.into_any(),
                                                 }
                                             }).collect_view()}
                                             {libre.then(|| view! {
@@ -107,8 +154,8 @@ fn tableau(f: Formulaire, p: PlanningSalle) -> impl IntoView {
                                                         f.edition.set(None);
                                                         f.salle.set(salle.clone());
                                                         f.jour.set(j.to_string());
-                                                        f.debut.set(format!("{h:02}:00"));
-                                                        f.fin.set(format!("{:02}:00", h + 1));
+                                                        f.debut.set(l.debut.format("%H:%M").to_string());
+                                                        f.fin.set(l.fin.format("%H:%M").to_string());
                                                         f.montrer();
                                                     }
                                                 >

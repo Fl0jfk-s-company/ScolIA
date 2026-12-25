@@ -40,9 +40,31 @@ pub struct SansPanierDto {
     pub encadrant_id: Option<Uuid>,
 }
 
+/// Ligne de commande : repas au self, boissons, goûters ou paniers (ceux-ci sont calculés).
+#[derive(Debug, Clone, PartialEq, Deserialize, serde::Serialize)]
+pub struct LigneRepasDto {
+    pub jour: String,
+    pub categorie: String,
+    pub variante: String,
+    pub quantite: i32,
+}
+
+/// Convives extérieurs : repris tels quels à l'écriture des lignes.
+#[derive(Debug, Clone, PartialEq, Deserialize, serde::Serialize)]
+pub struct ExterneRepasDto {
+    pub jour: String,
+    pub libelle: String,
+    pub nombre: i32,
+    pub variante: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct RepasDto {
     pub commande: Option<CommandeRepasDto>,
+    #[serde(default)]
+    pub lignes: Vec<LigneRepasDto>,
+    #[serde(default)]
+    pub externes: Vec<ExterneRepasDto>,
     pub attributions: Vec<PanierDto>,
     #[serde(default)]
     pub sans_panier: Vec<SansPanierDto>,

@@ -271,13 +271,17 @@ impl ApiClient {
         .await
     }
 
-    /// `PUT /structure/parametres/{cle}` : réglage d'établissement oui / non (`referentiel.gerer`).
-    pub async fn agenda_reglage_salles(&self, cle: &str, valeur: bool) -> Result<(), ApiError> {
+    /// `PUT /structure/parametres/{cle}` : réglage d'établissement (`referentiel.gerer`).
+    pub async fn agenda_reglage_salles(
+        &self,
+        cle: &str,
+        valeur: impl Into<serde_json::Value>,
+    ) -> Result<(), ApiError> {
         let _: serde_json::Value = self
             .appel(
                 Methode::Put,
                 &format!("/structure/parametres/{cle}"),
-                Some(corps(&serde_json::json!({ "valeur": valeur }))?),
+                Some(corps(&serde_json::json!({ "valeur": valeur.into() }))?),
             )
             .await?;
         Ok(())

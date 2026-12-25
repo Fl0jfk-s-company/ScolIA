@@ -80,6 +80,95 @@ pub fn intersection_plages(
     courant
 }
 
+/// Heures pleines à partir de `debut`, jusqu'à couvrir 18 h : lignes d'un établissement sans grille.
+pub fn creneaux_par_defaut(debut: NaiveTime) -> Vec<CreneauGrilleSalle> {
+    let limite = NaiveTime::from_hms_opt(18, 0, 0).unwrap_or(NaiveTime::MIN);
+    let mut out = Vec::new();
+    let mut d = debut;
+    while d < limite && out.len() < 24 {
+        let (f, debordement) = d.overflowing_add_signed(Duration::hours(1));
+        if debordement != 0 {
+            break;
+        }
+        out.push(CreneauGrilleSalle {
+            heure_debut: d,
+            heure_fin: f,
+        });
+        d = f;
+    }
+    out
+}
+
+/// Liste lisible des dates d'un e-mail : « le 07/12/2026 à 14:00 » ou « les … à 14:00 : … ».
+pub fn liste_dates(dates: &[(NaiveDate, NaiveTime)]) -> String {
+    let une = |(j, h): &(NaiveDate, NaiveTime)| {
+        format!("{} à {}", j.format("%d/%m/%Y"), h.format("%H:%M"))
+    };
+    match dates {
+        [] => String::new(),
+        [d] => format!("le {}", une(d)),
+        _ => format!(
+            "aux {} dates suivantes : {}",
+            dates.len(),
+            dates.iter().map(une).collect::<Vec<_>>().join(", ")
+        ),
+    }
+}
+
+/// « (objet ; matière : … ; classe : …) » : ce qui identifie la réservation dans un message.
+pub fn precisions(intitule: &str, matiere: Option<&str>, classe: Option<&str>) -> String {
+    let mut p = vec![intitule.to_string()];
+    p.extend(matiere.map(|m| format!("matière : {m}")));
+    p.extend(classe.map(|c| format!("classe : {c}")));
+    format!("({})", p.join(" ; "))
+}
+
+/// Grille horaire en vigueur pour tout l'établissement (versions, puis ancienne table) ; les
+/// récréations ne font pas de ligne. Sans grille : heures pleines depuis le réglage.
+async fn creneaux_salles(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    jour: NaiveDate,
+) -> Result<Vec<CreneauGrilleSalle>, EntDbError> {
+    let mut lignes: Vec<(NaiveTime, NaiveTime)> = sqlx::query_as(
+        "SELECT heure_debut, heure_fin FROM ent_grille_creneau
+          WHERE etablissement_id = $1 AND grille_id = ent_grille_pour($1, $2, NULL, NULL)
+            AND nature <> 'recreation'
+          ORDER BY heure_debut LIMIT 40",
+    )
+    .bind(etab)
+    .bind(jour)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    if lignes.is_empty() {
+        lignes = sqlx::query_as(
+            "SELECT heure_debut, heure_fin FROM ent_grille_horaire
+              WHERE etablissement_id = $1 AND site_id IS NULL ORDER BY heure_debut LIMIT 40",
+        )
+        .bind(etab)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+    }
+    if lignes.is_empty() {
+        let debut = structure::parametre(conn, etab, "salles.heure_debut_journee")
+            .await?
+            .as_str()
+            .and_then(|s| NaiveTime::parse_from_str(s, "%H:%M").ok())
+            .or_else(|| NaiveTime::from_hms_opt(8, 30, 0))
+            .unwrap_or(NaiveTime::MIN);
+        return Ok(creneaux_par_defaut(debut));
+    }
+    Ok(lignes
+        .into_iter()
+        .map(|(heure_debut, heure_fin)| CreneauGrilleSalle {
+            heure_debut,
+            heure_fin,
+        })
+        .collect())
+}
+
 /// Dates d'une série hebdomadaire (jours 1..7, intervalle en semaines, jusqu'à `au` inclus).
 pub fn dates_serie(
     premier: NaiveDate,
@@ -238,6 +327,7 @@ impl LigneReservation {
             classe: self.classe,
             pour_user_id: self.pour_user_id.filter(|_| partie || gestionnaire),
             modifiable,
+            concerne: partie,
         }
     }
 }
@@ -544,6 +634,7 @@ impl PgEnt {
             .await?
             .as_bool()
             .unwrap_or(true);
+        let creneaux = creneaux_salles(&mut c, e, du).await?;
         drop(c);
         let reservations = lignes
             .into_iter()
@@ -611,6 +702,7 @@ impl PgEnt {
             cours,
             liberees,
             indisponibles: decouper_par_jour(&indispos, du, au),
+            creneaux,
         })
     }
 
@@ -696,7 +788,34 @@ impl PgEnt {
         .fetch_all(&mut *c)
         .await
         .map_err(db)?;
+        // Référentiel proposé à la saisie : libellés seulement, aucune donnée d'élève.
+        let matieres: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT libelle FROM ent_matiere
+              WHERE etablissement_id = $1 AND archivee_le IS NULL ORDER BY libelle LIMIT 500",
+        )
+        .bind(e)
+        .fetch_all(&mut *c)
+        .await
+        .map_err(db)?;
+        let classes: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT cl.code FROM ent_classe cl
+               JOIN ent_annee_scolaire an ON an.id = cl.annee_id
+              WHERE cl.etablissement_id = $1 AND an.courante AND cl.archivee_le IS NULL
+              ORDER BY cl.code LIMIT 500",
+        )
+        .bind(e)
+        .fetch_all(&mut *c)
+        .await
+        .map_err(db)?;
+        let heure_debut_journee = structure::parametre(&mut c, e, "salles.heure_debut_journee")
+            .await?
+            .as_str()
+            .unwrap_or("08:30")
+            .to_string();
         Ok(ContexteLieux {
+            matieres,
+            classes,
+            heure_debut_journee,
             gestionnaire,
             peut_parametrer,
             peut_reserver_pour_collegue: pour_collegue,
@@ -1080,7 +1199,7 @@ impl PgEnt {
             premier.get_or_insert((id, *debut));
             let _ = jour;
         }
-        if let Some((id, debut)) = premier {
+        if let Some((id, _)) = premier {
             let evt = tx
                 .publier(MetierEventDraft {
                     etablissement_id: e,
@@ -1097,31 +1216,18 @@ impl PgEnt {
                     actor_user_id: Some(a.user_id.to_string()),
                 })
                 .await?;
-            let tz = tz_sql("$1");
-            let (quand,): (String,) = sqlx::query_as(&format!(
-                "SELECT to_char($2::timestamptz AT TIME ZONE {tz}, 'DD/MM/YYYY \"à\" HH24:MI')"
-            ))
-            .bind(e)
-            .bind(debut)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-            let nb = rapport
+            let dates: Vec<(NaiveDate, NaiveTime)> = rapport
                 .iter()
                 .filter(|o| o.reservation_id.is_some())
-                .count();
-            let suite = if nb > 1 {
-                format!(" (et {} autres dates)", nb - 1)
-            } else {
-                String::new()
-            };
+                .map(|o| (o.jour, n.heure_debut))
+                .collect();
+            let quand = liste_dates(&dates);
+            let detail = precisions(&intitule, matiere.as_deref(), classe.as_deref());
             let maintenant = Utc::now();
             if direct {
                 if let Some(pour) = n.pour_user_id.filter(|p| *p != a.user_id) {
-                    let corps = format!(
-                        "{} est réservée pour vous le {quand}{suite} : {intitule}.",
-                        info.libelle
-                    );
+                    let corps =
+                        format!("{} est réservée pour vous {quand} {detail}.", info.libelle);
                     notifier_personne(
                         &mut tx,
                         EnvoiAPlanifier {
@@ -1145,10 +1251,7 @@ impl PgEnt {
                     .await?;
                 }
             } else if let Some(valideur) = regle.valideur_user_id {
-                let corps = format!(
-                    "Demande pour {} le {quand}{suite} : {intitule}.",
-                    info.libelle
-                );
+                let corps = format!("Demande pour {} {quand} {detail}.", info.libelle);
                 notifier_personne(
                     &mut tx,
                     EnvoiAPlanifier {
@@ -1173,7 +1276,7 @@ impl PgEnt {
             }
             if reglage(&mut tx, e, "salles.confirmation_demandeur").await? {
                 let corps = format!(
-                    "{} : {} le {quand}{suite} ({intitule}).",
+                    "{} : {} {quand} {detail}.",
                     if direct {
                         "Votre réservation est enregistrée"
                     } else {
@@ -1243,8 +1346,11 @@ impl PgEnt {
             Uuid,
             DateTime<Utc>,
             String,
+            Option<String>,
+            Option<String>,
         )> = sqlx::query_as(
-            "SELECT demandeur_user_id, pour_user_id, statut, serie_id, salle_id, debut, intitule
+            "SELECT demandeur_user_id, pour_user_id, statut, serie_id, salle_id, debut, intitule,
+                    matiere, classe
                FROM ent_agenda_reservation WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
         )
         .bind(e)
@@ -1252,7 +1358,8 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (demandeur, pour, statut, serie, salle, debut, intitule) = r.ok_or_else(introuvable)?;
+        let (demandeur, pour, statut, serie, salle, debut, intitule, matiere, classe) =
+            r.ok_or_else(introuvable)?;
         let partie = demandeur == a.user_id || pour == Some(a.user_id);
         if !partie && !gestionnaire {
             return Err(introuvable());
@@ -1336,14 +1443,24 @@ impl PgEnt {
             .await?;
         // Le destinataire est résolu côté serveur (ND-06) : l'autre partie de la réservation.
         let tz = tz_sql("$1");
-        let (quand,): (String,) = sqlx::query_as(&format!(
-            "SELECT to_char($2::timestamptz AT TIME ZONE {tz}, 'DD/MM/YYYY \"à\" HH24:MI')"
+        let instants_cibles: Vec<DateTime<Utc>> = cibles.iter().map(|c| c.1).collect();
+        let dates: Vec<(NaiveDate, NaiveTime)> = sqlx::query_as(&format!(
+            "SELECT (d AT TIME ZONE {tz})::date, (d AT TIME ZONE {tz})::time
+               FROM unnest($2::timestamptz[]) AS d ORDER BY d"
         ))
         .bind(e)
-        .bind(debut)
-        .fetch_one(&mut *tx)
+        .bind(&instants_cibles)
+        .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let quand = liste_dates(&dates);
+        let detail = precisions(&intitule, matiere.as_deref(), classe.as_deref());
+        let (auteur,): (Option<String>,) =
+            sqlx::query_as("SELECT display_name FROM ent_user WHERE id = $1")
+                .bind(a.user_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
         let mut a_prevenir: BTreeSet<Uuid> = [Some(demandeur), pour]
             .into_iter()
             .flatten()
@@ -1352,16 +1469,14 @@ impl PgEnt {
         if partie && reglage(&mut tx, e, "salles.confirmation_demandeur").await? {
             a_prevenir.insert(a.user_id);
         }
-        let suite = if cibles.len() > 1 {
-            format!(" (et {} autres dates)", cibles.len() - 1)
-        } else {
-            String::new()
-        };
         for u in a_prevenir {
-            let corps =
-                format!(
-                "La réservation de {info_libelle} le {quand}{suite} ({intitule}) est annulée.{}",
-                motif.as_deref().map(|m| format!(" Motif : {m}.")).unwrap_or_default()
+            let corps = format!(
+                "La réservation de {info_libelle} {quand} {detail} est annulée par {}.{}",
+                auteur.as_deref().unwrap_or("un collègue"),
+                motif
+                    .as_deref()
+                    .map(|m| format!(" Motif : {m}."))
+                    .unwrap_or_default()
             );
             notifier_personne(
                 &mut tx,
@@ -1488,9 +1603,9 @@ impl PgEnt {
             );
             (v, v != (c.salle_id, c.jour, c.heure_debut, c.heure_fin))
         };
-        let (salle, hd, hf) = {
-            let ((s, _, d, f), _) = visee(ref_);
-            (s, d, f)
+        let (salle, hf) = {
+            let ((s, _, _, f), _) = visee(ref_);
+            (s, f)
         };
         let intitule = match m.intitule.as_deref() {
             Some(t) => Some(nettoyer(t, 200, "intitulé : 1 à 200 caractères")?)
@@ -1672,12 +1787,11 @@ impl PgEnt {
                 actor_user_id: Some(a.user_id.to_string()),
             })
             .await?;
-        let premiere = &plages[0];
-        let suite = if cibles.len() > 1 {
-            format!(" (et {} autres dates)", cibles.len() - 1)
-        } else {
-            String::new()
-        };
+        let dates: Vec<(NaiveDate, NaiveTime)> = cibles
+            .iter()
+            .zip(&plages)
+            .map(|(c, p)| (p.0, visee(c).0 .2))
+            .collect();
         let (libelle_salle,): (String,) =
             sqlx::query_as("SELECT libelle FROM ent_salle WHERE etablissement_id = $1 AND id = $2")
                 .bind(e)
@@ -1685,12 +1799,23 @@ impl PgEnt {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?;
-        let corps = format!(
-            "La réservation « {} » est désormais : {}, le {} de {} à {}{suite}.",
+        let matiere_finale = matiere.clone().unwrap_or_else(|| ref_.matiere.clone());
+        let classe_finale = classe.clone().unwrap_or_else(|| ref_.classe.clone());
+        let detail = precisions(
             intitule.as_deref().unwrap_or(&ref_.intitule),
-            libelle_salle,
-            premiere.0.format("%d/%m/%Y"),
-            hd.format("%H:%M"),
+            matiere_finale.as_deref(),
+            classe_finale.as_deref(),
+        );
+        let (auteur,): (Option<String>,) =
+            sqlx::query_as("SELECT display_name FROM ent_user WHERE id = $1")
+                .bind(a.user_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+        let corps = format!(
+            "Réservation modifiée par {} {detail} : {libelle_salle}, {} (jusqu'à {}).",
+            auteur.as_deref().unwrap_or("un collègue"),
+            liste_dates(&dates),
             hf.format("%H:%M"),
         );
         let mut a_prevenir: BTreeSet<Uuid> = [
@@ -2200,6 +2325,30 @@ mod tests {
         // Durée minimale : la plage de 14 h à 15 h tient 60 minutes, pas 90.
         assert_eq!(intersection_plages(&[a, b], Duration::minutes(90)), vec![]);
         assert_eq!(intersection_plages(&[], Duration::minutes(5)), vec![]);
+    }
+
+    #[test]
+    fn lignes_par_defaut_depuis_8_h_30() {
+        let l = creneaux_par_defaut(t(8, 30));
+        assert_eq!(l.first().map(|c| c.heure_fin), Some(t(9, 30)));
+        assert_eq!(l.last().map(|c| c.heure_debut), Some(t(17, 30)));
+        assert_eq!(l.len(), 10);
+        assert!(creneaux_par_defaut(t(23, 0)).is_empty());
+    }
+
+    #[test]
+    fn messages_avec_toutes_les_dates() {
+        let j = |d| NaiveDate::from_ymd_opt(2026, 12, d).unwrap();
+        assert_eq!(liste_dates(&[(j(7), t(14, 0))]), "le 07/12/2026 à 14:00");
+        assert_eq!(
+            liste_dates(&[(j(7), t(14, 0)), (j(14), t(14, 0))]),
+            "aux 2 dates suivantes : 07/12/2026 à 14:00, 14/12/2026 à 14:00"
+        );
+        assert_eq!(precisions("Atelier", None, None), "(Atelier)");
+        assert_eq!(
+            precisions("Atelier", Some("Maths"), Some("4B")),
+            "(Atelier ; matière : Maths ; classe : 4B)"
+        );
     }
 
     #[test]

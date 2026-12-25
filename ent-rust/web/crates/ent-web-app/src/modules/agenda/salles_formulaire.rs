@@ -7,8 +7,8 @@ use leptos::prelude::*;
 use uuid::Uuid;
 
 use super::modele::{
-    completer_reservation, composer_modification, composer_reservation, resume_rapport,
-    Complements, SaisieReservation,
+    completer_reservation, composer_modification, composer_reservation, nom_correspond,
+    resume_rapport, Complements, SaisieReservation,
 };
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::session;
@@ -66,12 +66,15 @@ impl Formulaire {
         #[cfg(target_arch = "wasm32")]
         {
             use leptos::wasm_bindgen::JsCast;
-            if let Some(c) = document()
-                .get_element_by_id("sal-objet")
-                .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
-            {
-                let _ = c.focus();
-            }
+            // Après la fermeture d'une éventuelle boîte de dialogue, qui rend le focus à sa source.
+            request_animation_frame(|| {
+                if let Some(c) = document()
+                    .get_element_by_id("sal-objet")
+                    .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+                {
+                    let _ = c.focus();
+                }
+            });
         }
     }
 
@@ -203,14 +206,13 @@ pub fn FormulaireReservation(
 ) -> impl IntoView {
     let f = formulaire;
     let peut_choisir = contexte.peut_reserver_pour_collegue;
-    let collegues: Vec<(String, String)> = std::iter::once((String::new(), "Moi".to_string()))
-        .chain(
-            contexte
-                .collegues
-                .iter()
-                .map(|p| (p.user_id.to_string(), p.nom.clone())),
-        )
-        .collect();
+    let collegues: StoredValue<Vec<(String, String)>> = StoredValue::new(
+        contexte
+            .collegues
+            .iter()
+            .map(|p| (p.user_id.to_string(), p.nom.clone()))
+            .collect(),
+    );
     let salles = options_salles(&lieux);
     view! {
         <form
@@ -234,11 +236,11 @@ pub fn FormulaireReservation(
                 <ChampTexte id="sal-debut" libelle="De" genre="time" valeur=f.debut requis=true/>
                 <ChampTexte id="sal-fin" libelle="À" genre="time" valeur=f.fin requis=true/>
                 <ChampTexte id="sal-objet" libelle="Objet de la réservation" valeur=f.intitule requis=true/>
-                <ChampTexte id="sal-matiere" libelle="Matière (facultatif)" valeur=f.matiere/>
-                <ChampTexte id="sal-classe" libelle="Classe (facultatif)" valeur=f.classe/>
+                <ChampPropose id="sal-matiere" libelle="Matière (facultatif)" valeur=f.matiere propositions=contexte.matieres/>
+                <ChampPropose id="sal-classe" libelle="Classe (facultatif)" valeur=f.classe propositions=contexte.classes/>
                 <ChampTexte id="sal-commentaire" libelle="Commentaire (visible de vous et du gestionnaire)" valeur=f.commentaire/>
                 {peut_choisir.then(|| view! {
-                    <Selection id="sal-pour" libelle="Pour" valeur=f.pour options=collegues/>
+                    <ChoixCollegue valeur=f.pour collegues=collegues/>
                 })}
                 {move || f.edition.get().is_none().then(|| view! {
                     <Selection
@@ -283,5 +285,87 @@ pub fn FormulaireReservation(
                 </p>
             })}
         </form>
+    }
+}
+
+/// Saisie libre avec les valeurs du référentiel proposées (liste native).
+#[component]
+fn ChampPropose(
+    id: &'static str,
+    libelle: &'static str,
+    valeur: RwSignal<String>,
+    propositions: Vec<String>,
+) -> impl IntoView {
+    let liste = format!("{id}-liste");
+    let avec_liste = (!propositions.is_empty()).then(|| liste.clone());
+    view! {
+        <div class="ui-champ">
+            <label class="ui-champ__libelle" for=id>{libelle}</label>
+            <input
+                id=id
+                class="ui-champ__controle"
+                type="text"
+                list=avec_liste
+                autocomplete="off"
+                prop:value=move || valeur.get()
+                on:input=move |ev| valeur.set(event_target_value(&ev))
+            />
+            <datalist id=liste>
+                {propositions.into_iter().map(|p| view! { <option value=p></option> }).collect_view()}
+            </datalist>
+        </div>
+    }
+}
+
+/// « Pour » : un champ de recherche resserre la liste des collègues (le choix en cours reste affiché).
+#[component]
+fn ChoixCollegue(
+    valeur: RwSignal<String>,
+    collegues: StoredValue<Vec<(String, String)>>,
+) -> impl IntoView {
+    let recherche = RwSignal::new(String::new());
+    let affiches = move || {
+        let q = recherche.get();
+        let choisi = valeur.get_untracked();
+        collegues.with_value(|l| {
+            l.iter()
+                .filter(|(id, nom)| *id == choisi || nom_correspond(nom, &q))
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+    };
+    view! {
+        <div class="ui-champ">
+            <label class="ui-champ__libelle" for="sal-pour-recherche">"Rechercher un collègue"</label>
+            <input
+                id="sal-pour-recherche"
+                class="ui-champ__controle"
+                type="search"
+                autocomplete="off"
+                prop:value=move || recherche.get()
+                on:input=move |ev| recherche.set(event_target_value(&ev))
+                // « Entrée » cherche, ne réserve pas.
+                on:keydown=move |ev| {
+                    if ev.key() == "Enter" {
+                        ev.prevent_default();
+                    }
+                }
+            />
+        </div>
+        <div class="ui-champ">
+            <label class="ui-champ__libelle" for="sal-pour">"Pour"</label>
+            <select
+                id="sal-pour"
+                class="ui-champ__controle"
+                prop:value=move || valeur.get()
+                on:change=move |ev| valeur.set(event_target_value(&ev))
+            >
+                <option value="">"Moi"</option>
+                {move || affiches().into_iter().map(|(id, nom)| {
+                    let choisi = id.clone();
+                    view! { <option value=id selected=move || valeur.get() == choisi>{nom}</option> }
+                }).collect_view()}
+            </select>
+        </div>
     }
 }

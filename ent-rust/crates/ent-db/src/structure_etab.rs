@@ -774,6 +774,15 @@ pub fn registre() -> Vec<DefinitionParam> {
             socle_proprietaire: 19,
         },
         DefinitionParam {
+            cle: "salles.heure_debut_journee",
+            libelle: "Début de la première ligne du planning des salles quand aucune grille horaire n'est saisie",
+            type_param: TypeParam::Heure,
+            min: None,
+            max: None,
+            defaut: json!("08:30"),
+            socle_proprietaire: 19,
+        },
+        DefinitionParam {
             cle: "salles.planning_montre_professeur",
             libelle: "Le planning des salles nomme le professeur du cours (sinon matière et classe seules)",
             type_param: TypeParam::Booleen,

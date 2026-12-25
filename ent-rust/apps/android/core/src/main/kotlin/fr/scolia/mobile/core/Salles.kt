@@ -4,6 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import java.time.LocalDate
+import java.text.Normalizer
 import java.time.LocalTime
 
 // ---------- Réservation de salles (socle 19, lot AG3) ----------
@@ -26,6 +27,9 @@ data class Collegue(@SerialName("user_id") val id: String, val nom: String)
 data class ContexteSalles(
     @SerialName("peut_reserver_pour_collegue") val peutReserverPourCollegue: Boolean = false,
     val collegues: List<Collegue> = emptyList(),
+    /** Propositions du référentiel ; la saisie reste libre. */
+    val matieres: List<String> = emptyList(),
+    val classes: List<String> = emptyList(),
 )
 
 @Serializable
@@ -46,6 +50,8 @@ data class ReservationSalle(
     val commentaire: String? = null,
     @SerialName("serie_id") val serieId: String? = null,
     val modifiable: Boolean = false,
+    /** Demandeur ou bénéficiaire ; sinon (gestionnaire), annuler exige un motif. */
+    val concerne: Boolean = false,
 )
 
 @Serializable
@@ -177,6 +183,22 @@ object Salles {
         return DeplacementSalle(d.salleId, if (serie) null else d.jour, d.heureDebut, d.heureFin, d.intitule, if (serie) "serie" else null)
     }
 
+    /** Motif facultatif pour les siennes, obligatoire pour celle d'un autre (le serveur le revérifie). */
+    fun erreurAnnulation(concerne: Boolean, motif: String): String? = when {
+        !concerne && motif.isBlank() -> "Indiquez le motif : il est communiqué à la personne concernée."
+        motif.trim().length > 300 -> "Le motif dépasse 300 caractères."
+        else -> null
+    }
+
+    private fun sansAccent(t: String) =
+        Normalizer.normalize(t.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace('-', ' ')
+
+    /** Les collègues dont le nom contient chaque mot cherché. */
+    fun filtrerCollegues(collegues: List<Collegue>, recherche: String): List<Collegue> {
+        val mots = sansAccent(recherche).split(' ').filter { it.isNotBlank() }
+        return collegues.filter { c -> sansAccent(c.nom).let { n -> mots.all { it in n } } }
+    }
+
     fun libelleStatut(s: String) = when (s) {
         "demandee" -> "En attente de validation"
         "confirmee" -> "Confirmée"
@@ -206,18 +228,26 @@ object Salles {
     /** Dates libres qu'on peut encore prendre quand une série en conflit n'a rien écrit. */
     fun datesLibres(r: RapportSalle): Int = if (r.ecrit) 0 else r.occurrences.count { it.conflit == null }
 
-    /** Le planning d'un jour, une ligne (heures, titre, détail) par occupation, dans l'ordre. */
-    fun lignes(p: PlanningSalle): List<Pair<String, String>> {
+    /** Une occupation du jour ; [reservation] est renseignée pour une réservation. */
+    data class LigneSalle(val heures: String, val titre: String, val reservation: ReservationSalle? = null)
+
+    /** Le planning d'un jour, une ligne par occupation, dans l'ordre. */
+    fun lignes(p: PlanningSalle): List<LigneSalle> {
         val cours = p.cours.map {
-            "${hhmm(it.heureDebut)}–${hhmm(it.heureFin)}" to
-                listOfNotNull("Cours", it.matiere?.ifBlank { null }, it.classe.ifBlank { null }, it.professeur).joinToString(" · ")
+            LigneSalle(
+                "${hhmm(it.heureDebut)}–${hhmm(it.heureFin)}",
+                listOfNotNull("Cours", it.matiere?.ifBlank { null }, it.classe.ifBlank { null }, it.professeur).joinToString(" · "),
+            )
         }
         val reservations = p.reservations.map {
-            "${hhmm(it.heureDebut)}–${hhmm(it.heureFin)}" to
-                listOfNotNull(it.intitule, it.pourNom ?: it.demandeurNom, it.classe).joinToString(" · ")
+            LigneSalle(
+                "${hhmm(it.heureDebut)}–${hhmm(it.heureFin)}",
+                listOfNotNull(it.intitule, it.pourNom ?: it.demandeurNom, it.classe).joinToString(" · "),
+                it,
+            )
         }
-        val indisponibles = p.indisponibles.map { "${hhmm(it.heureDebut)}–${hhmm(it.heureFin)}" to "Indisponible" }
-        return (cours + reservations + indisponibles).sortedBy { it.first }
+        val indisponibles = p.indisponibles.map { LigneSalle("${hhmm(it.heureDebut)}–${hhmm(it.heureFin)}", "Indisponible") }
+        return (cours + reservations + indisponibles).sortedBy { it.heures }
     }
 }
 
@@ -242,11 +272,11 @@ suspend fun ApiClient.deplacerReservation(id: String, d: DeplacementSalle, cle: 
         cle = cle,
     )
 
-suspend fun ApiClient.annulerReservation(id: String, serie: Boolean = false, cle: String? = null) {
+suspend fun ApiClient.annulerReservation(id: String, serie: Boolean = false, cle: String? = null, motif: String? = null) {
     envoyerSansReponse(
         "POST",
         "/agenda/reservations/${ApiClient.seg(id)}/annuler",
-        json.encodeToString(AnnulationSalleBody.serializer(), AnnulationSalleBody(portee = if (serie) "serie" else null)),
+        json.encodeToString(AnnulationSalleBody.serializer(), AnnulationSalleBody(motif = motif?.trim()?.ifEmpty { null }, portee = if (serie) "serie" else null)),
         cle,
     )
 }

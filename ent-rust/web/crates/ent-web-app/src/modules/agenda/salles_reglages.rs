@@ -82,6 +82,7 @@ pub fn ReglagesSalles(
             </label>
         }
     };
+    let heure_debut = RwSignal::new(contexte.heure_debut_journee.clone());
     view! {
         <details class="sal-reglages">
             <summary>"Réglages des salles"</summary>
@@ -136,6 +137,17 @@ pub fn ReglagesSalles(
                 {reglage("salles.reserver_pour_collegue_ouvert", "Tout le personnel peut réserver pour un collègue", contexte.reserver_pour_collegue_ouvert)}
                 {reglage("salles.confirmation_demandeur", "Envoyer une confirmation à la personne qui réserve", contexte.confirmation_demandeur)}
                 {reglage("salles.planning_montre_professeur", "Nommer le professeur des cours dans le planning", contexte.planning_montre_professeur)}
+                <ChampTexte id="sal-debut-journee" libelle="Début du planning (sans grille horaire)" genre="time" valeur=heure_debut/>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                    on_click=Callback::new(move |_| {
+                        let h = heure_debut.get_untracked();
+                        ecriture.lancer(async move {
+                            session::client().agenda_reglage_salles("salles.heure_debut_journee", h).await?;
+                            Ok("Réglage enregistré.".to_string())
+                        });
+                    })>
+                    "Enregistrer l'heure"
+                </Bouton>
             </fieldset>
         </details>
     }

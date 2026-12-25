@@ -14,6 +14,41 @@ private func formater(_ d: Date, _ format: String) -> String {
 
 private struct BaseSalles { let salles: [Salle]; let contexte: ContexteSalles }
 
+private struct AnnulationDemandee: Identifiable {
+    let reservation: ReservationSalle
+    let serie: Bool
+    var id: String { reservation.id + (serie ? "-serie" : "") }
+}
+
+/// Rien n'est envoyé avant la confirmation ; le motif est obligatoire pour la réservation d'un autre.
+private struct ConfirmationAnnulation: View {
+    let reservation: ReservationSalle
+    let serie: Bool
+    let confirmer: (String) -> Void
+    @Environment(\.dismiss) private var fermer
+    @State private var motif = ""
+    @State private var erreur: String?
+
+    var body: some View {
+        Form {
+            Section(serie ? "Annuler toute la série ?" : "Annuler la réservation ?") {
+                Text("\(reservation.salleLibelle) · \(reservation.intitule) · \(SallesMobile.quand(reservation))")
+                if serie { Text("Toutes les dates à venir à partir de celle-ci seront annulées.") }
+                TextField(reservation.concerne == true ? "Motif (facultatif)" : "Motif (obligatoire)", text: $motif)
+                if let e = erreur { MessageErreur(texte: e) }
+                Button("Confirmer l'annulation", role: .destructive) {
+                    erreur = SallesMobile.erreurAnnulation(concerne: reservation.concerne == true, motif: motif)
+                    if erreur == nil {
+                        confirmer(motif)
+                        fermer()
+                    }
+                }
+                Button("Garder") { fermer() }
+            }
+        }
+    }
+}
+
 /// Salles (personnel), miroir de `Salles.kt` : planning du jour, réservation (une date ou chaque semaine, pour soi ou un
 /// collègue), mes réservations à déplacer ou annuler. Grille de la semaine, règles et validation sur le web.
 struct EcranSalles: View {
@@ -30,6 +65,8 @@ struct EcranSalles: View {
     @State private var erreur: String?
     @State private var envoi = false
     @State private var version = 0
+    @State private var rechercheCollegue = ""
+    @State private var aAnnuler: AnnulationDemandee?
 
     var body: some View {
         List {
@@ -46,10 +83,18 @@ struct EcranSalles: View {
                         }
                     }
                     if deplacee == nil && base.contexte.peutReserverPourCollegue {
+                        TextField("Rechercher un collègue", text: $rechercheCollegue)
                         Picker("Pour", selection: $saisie.pourUserId) {
                             Text("Moi").tag(String?.none)
-                            ForEach(base.contexte.collegues) { c in Text(c.nom).tag(String?.some(c.userId)) }
+                            // Le collègue choisi reste dans la liste, quelle que soit la recherche.
+                            ForEach(base.contexte.collegues.filter { c in
+                                c.userId == saisie.pourUserId || !SallesMobile.filtrerCollegues([c], rechercheCollegue).isEmpty
+                            }) { c in Text(c.nom).tag(String?.some(c.userId)) }
                         }
+                    }
+                    if deplacee == nil {
+                        champPropose("Matière (facultatif)", $saisie.matiere, base.contexte.matieres ?? [])
+                        champPropose("Classe (facultatif)", $saisie.classe, base.contexte.classes ?? [])
                     }
                 }
                 DatePicker("Jour", selection: $jour, displayedComponents: .date)
@@ -57,7 +102,6 @@ struct EcranSalles: View {
                 DatePicker("À", selection: $fin, displayedComponents: .hourAndMinute)
                 TextField("Objet", text: $saisie.intitule)
                 if deplacee == nil {
-                    TextField("Classe (facultatif)", text: $saisie.classe)
                     Picker("Répéter", selection: $saisie.semaines) {
                         Text("Une seule fois").tag(0)
                         Text("Chaque semaine").tag(1)
@@ -80,7 +124,11 @@ struct EcranSalles: View {
                     }) { planning, _ in
                         let lignes = SallesMobile.lignes(planning)
                         if lignes.isEmpty { Text("Salle libre toute la journée.") }
-                        ForEach(Array(lignes.enumerated()), id: \.offset) { _, l in Ligne(titre: l.titre, detail: l.heures) }
+                        ForEach(Array(lignes.enumerated()), id: \.offset) { _, l in
+                            Ligne(titre: l.titre, detail: l.heures)
+                            // La sienne, ou toutes pour le gestionnaire : le serveur le dit.
+                            if let r = l.reservation, r.modifiable { actions(r) }
+                        }
                     }
                 }
             }
@@ -93,22 +141,40 @@ struct EcranSalles: View {
                     if miennes.isEmpty { Text("Aucune réservation à venir.") }
                     ForEach(miennes) { r in
                         Ligne(titre: "\(r.salleLibelle) · \(r.intitule)", detail: SallesMobile.quand(r), droite: SallesMobile.libelleStatut(r.statut))
-                        if r.modifiable {
-                            Menu("Actions") {
-                                Button("Déplacer") { reprendre(r, toute: false) }
-                                Button("Annuler", role: .destructive) { annuler(r, toute: false) }
-                                if r.serieId != nil {
-                                    Button("Déplacer toute la série") { reprendre(r, toute: true) }
-                                    Button("Annuler la série", role: .destructive) { annuler(r, toute: true) }
-                                }
-                            }
-                        }
+                        if r.modifiable { actions(r) }
                     }
                 }
             }
         }
         .navigationTitle("Salles")
         .masqueSiCapture()
+        .sheet(item: $aAnnuler) { demande in
+            ConfirmationAnnulation(reservation: demande.reservation, serie: demande.serie) { motif in
+                annuler(demande.reservation, toute: demande.serie, motif: motif)
+            }
+        }
+    }
+
+    private func actions(_ r: ReservationSalle) -> some View {
+        Menu("Actions") {
+            Button("Déplacer") { reprendre(r, toute: false) }
+            Button("Annuler", role: .destructive) { aAnnuler = AnnulationDemandee(reservation: r, serie: false) }
+            if r.serieId != nil {
+                Button("Déplacer toute la série") { reprendre(r, toute: true) }
+                Button("Annuler la série", role: .destructive) { aAnnuler = AnnulationDemandee(reservation: r, serie: true) }
+            }
+        }
+    }
+
+    /// Saisie libre, avec les valeurs du référentiel proposées quand il y en a.
+    @ViewBuilder
+    private func champPropose(_ libelle: String, _ texte: Binding<String>, _ propositions: [String]) -> some View {
+        TextField(libelle, text: texte)
+        if !propositions.isEmpty {
+            Menu("Choisir dans la liste") {
+                ForEach(propositions, id: \.self) { p in Button(p) { texte.wrappedValue = p } }
+            }
+        }
     }
 
     private func saisieComplete() -> SaisieSalle {
@@ -147,9 +213,9 @@ struct EcranSalles: View {
         }
     }
 
-    private func annuler(_ r: ReservationSalle, toute: Bool) {
-        lancer("salle-annuler:\(r.id):\(toute)", famille: "salle-annuler:\(r.id):") { k in
-            try await modele.client!.annulerReservation(r.id, serie: toute, cle: k)
+    private func annuler(_ r: ReservationSalle, toute: Bool, motif: String) {
+        lancer("salle-annuler:\(r.id):\(toute):\(motif)", famille: "salle-annuler:\(r.id):") { k in
+            try await modele.client!.annulerReservation(r.id, serie: toute, motif: motif, cle: k)
             return toute ? "Série annulée." : "Réservation annulée."
         }
     }

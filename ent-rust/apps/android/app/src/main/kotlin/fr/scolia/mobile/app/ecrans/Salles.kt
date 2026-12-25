@@ -8,15 +8,20 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,6 +42,7 @@ import fr.scolia.mobile.app.ui.Ligne
 import fr.scolia.mobile.app.ui.MessageErreur
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
+import fr.scolia.mobile.core.AgendaMobile
 import fr.scolia.mobile.core.ContexteSalles
 import fr.scolia.mobile.core.DemandeSalle
 import fr.scolia.mobile.core.ErreurApi
@@ -51,8 +57,10 @@ import fr.scolia.mobile.core.mesReservations
 import fr.scolia.mobile.core.planningSalle
 import fr.scolia.mobile.core.reserverSalle
 import fr.scolia.mobile.core.salles
-import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
+import kotlinx.coroutines.launch
 
 private fun <T> frais(v: T): Lecture<T> = Lecture(v, false, System.currentTimeMillis())
 
@@ -86,6 +94,9 @@ fun EcranSalles(modele: AppModele, retour: () -> Unit) {
     var fin by remember { mutableStateOf("15:00") }
     var intitule by remember { mutableStateOf("") }
     var classe by remember { mutableStateOf("") }
+    var matiere by remember { mutableStateOf("") }
+    // Annulation à confirmer : la réservation et « toute la série ».
+    var aAnnuler by remember { mutableStateOf<Pair<ReservationSalle, Boolean>?>(null) }
     var pour by remember { mutableStateOf<String?>(null) }
     var semaines by remember { mutableIntStateOf(0) }
     var jusquau by remember { mutableStateOf("") }
@@ -124,7 +135,7 @@ fun EcranSalles(modele: AppModele, retour: () -> Unit) {
     }
 
     fun valider() {
-        val s = Salles.Saisie(salle, jour, debut, fin, intitule, classe = classe, pourUserId = pour, semaines = semaines, jusquau = jusquau)
+        val s = Salles.Saisie(salle, jour, debut, fin, intitule, matiere = matiere, classe = classe, pourUserId = pour, semaines = semaines, jusquau = jusquau)
         val controle = Salles.erreur(if (deplacee != null) s.copy(semaines = 0) else s)
         if (controle != null) {
             erreur = controle
@@ -146,6 +157,27 @@ fun EcranSalles(modele: AppModele, retour: () -> Unit) {
         }
     }
 
+    fun reprendre(r: ReservationSalle, toute: Boolean) {
+        deplacee = r
+        serie = toute
+        salle = r.salleId
+        jour = r.jour
+        debut = r.heureDebut.take(5)
+        fin = r.heureFin.take(5)
+        intitule = r.intitule
+        message = if (toute) "Déplacement de toute la série à venir." else null
+    }
+
+    aAnnuler?.let { (r, toute) ->
+        ConfirmationAnnulation(r, toute, onGarder = { aAnnuler = null }) { motif ->
+            aAnnuler = null
+            lancer {
+                client.annulerReservation(r.id, serie = toute, motif = motif)
+                if (toute) "Série annulée." else "Réservation annulée."
+            }
+        }
+    }
+
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = retour, modifier = Modifier.heightIn(min = 48.dp)) { Text("‹ Agenda") }
         Titre("Salles")
@@ -155,17 +187,20 @@ fun EcranSalles(modele: AppModele, retour: () -> Unit) {
                 liste, contexte, salle, { salle = it }, pour, { pour = it }, semaines, { semaines = it },
                 deplacee != null,
             )
+            if (deplacee == null) {
+                ChampPropose("Matière (facultatif)", matiere, contexte.matieres, "salle-matiere") { matiere = it }
+                ChampPropose("Classe (facultatif)", classe, contexte.classes, "salle-classe") { classe = it }
+            }
         }
-        OutlinedTextField(jour, { jour = it }, label = { Text("Jour (AAAA-MM-JJ)") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("salle-jour"))
+        ChampDate("Jour", jour, "salle-jour") { jour = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(debut, { debut = it }, label = { Text("De") }, singleLine = true, modifier = Modifier.weight(1f).testTag("salle-debut"))
             OutlinedTextField(fin, { fin = it }, label = { Text("À") }, singleLine = true, modifier = Modifier.weight(1f).testTag("salle-fin"))
         }
         OutlinedTextField(intitule, { intitule = it }, label = { Text("Objet") }, modifier = Modifier.fillMaxWidth().testTag("salle-objet"))
         if (deplacee == null) {
-            OutlinedTextField(classe, { classe = it }, label = { Text("Classe (facultatif)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             if (semaines > 0) {
-                OutlinedTextField(jusquau, { jusquau = it }, label = { Text("Jusqu'au (AAAA-MM-JJ)") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("salle-jusquau"))
+                ChampDate("Jusqu'au", jusquau, "salle-jusquau") { jusquau = it }
             }
         }
         MessageErreur(erreur)
@@ -190,7 +225,13 @@ fun EcranSalles(modele: AppModele, retour: () -> Unit) {
             }) { p, _ ->
                 val lignes = Salles.lignes(p)
                 if (lignes.isEmpty()) Text("Salle libre toute la journée.")
-                lignes.forEach { (heures, titre) -> Ligne(titre, heures, null, Modifier) }
+                lignes.forEach { l ->
+                    Ligne(l.titre, l.heures, null, Modifier)
+                    // La sienne, ou toutes pour le gestionnaire : le serveur le dit.
+                    l.reservation?.takeIf { it.modifiable }?.let { r ->
+                        ActionsReservation(r, envoi, ::reprendre) { res, toute -> aAnnuler = res to toute }
+                    }
+                }
             }
         }
 
@@ -202,26 +243,100 @@ fun EcranSalles(modele: AppModele, retour: () -> Unit) {
             miennes.forEach { r ->
                 Ligne("${r.salleLibelle} · ${r.intitule}", Salles.quand(r), Salles.libelleStatut(r.statut), Modifier)
                 if (r.modifiable) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        fun reprendre(toute: Boolean) {
-                            deplacee = r
-                            serie = toute
-                            salle = r.salleId
-                            jour = r.jour
-                            debut = r.heureDebut.take(5)
-                            fin = r.heureFin.take(5)
-                            intitule = r.intitule
-                            message = if (toute) "Déplacement de toute la série à venir." else null
-                        }
-                        TextButton(onClick = { reprendre(false) }) { Text("Déplacer") }
-                        TextButton(onClick = { lancer { client.annulerReservation(r.id); "Réservation annulée." } }, enabled = !envoi) { Text("Annuler") }
-                        if (r.serieId != null) {
-                            TextButton(onClick = { reprendre(true) }) { Text("Série") }
-                            TextButton(onClick = { lancer { client.annulerReservation(r.id, serie = true); "Série annulée." } }, enabled = !envoi) { Text("Annuler la série") }
-                        }
-                    }
+                    ActionsReservation(r, envoi, ::reprendre) { res, toute -> aAnnuler = res to toute }
                 }
                 HorizontalDivider()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionsReservation(
+    r: ReservationSalle,
+    envoi: Boolean,
+    surDeplacer: (ReservationSalle, Boolean) -> Unit,
+    surAnnuler: (ReservationSalle, Boolean) -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { surDeplacer(r, false) }) { Text("Déplacer") }
+        TextButton(onClick = { surAnnuler(r, false) }, enabled = !envoi) { Text("Annuler") }
+        if (r.serieId != null) {
+            TextButton(onClick = { surDeplacer(r, true) }) { Text("Série") }
+            TextButton(onClick = { surAnnuler(r, true) }, enabled = !envoi) { Text("Annuler la série") }
+        }
+    }
+}
+
+/** Rien n'est envoyé avant la confirmation ; le motif est obligatoire pour la réservation d'un autre. */
+@Composable
+private fun ConfirmationAnnulation(r: ReservationSalle, serie: Boolean, onGarder: () -> Unit, onAnnuler: (String) -> Unit) {
+    var motif by remember(r.id, serie) { mutableStateOf("") }
+    var erreur by remember(r.id, serie) { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onGarder,
+        title = { Text(if (serie) "Annuler toute la série ?" else "Annuler la réservation ?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${r.salleLibelle} · ${r.intitule} · ${Salles.quand(r)}")
+                if (serie) Text("Toutes les dates à venir à partir de celle-ci seront annulées.")
+                OutlinedTextField(
+                    motif,
+                    { motif = it },
+                    label = { Text(if (r.concerne) "Motif (facultatif)" else "Motif (obligatoire)") },
+                    modifier = Modifier.fillMaxWidth().testTag("salle-motif"),
+                )
+                MessageErreur(erreur)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                erreur = Salles.erreurAnnulation(r.concerne, motif)
+                if (erreur == null) onAnnuler(motif)
+            }) { Text("Confirmer l'annulation") }
+        },
+        dismissButton = { TextButton(onClick = onGarder) { Text("Garder") } },
+    )
+}
+
+/** Date choisie au calendrier ; la valeur reste au format AAAA-MM-JJ. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChampDate(libelle: String, valeur: String, tag: String, surChoix: (String) -> Unit) {
+    var ouvert by remember { mutableStateOf(false) }
+    val date = runCatching { LocalDate.parse(valeur) }.getOrNull()
+    OutlinedButton(onClick = { ouvert = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag)) {
+        Text("$libelle : ${date?.let { AgendaMobile.titreJour(it.toString()) } ?: "à choisir"}")
+    }
+    if (ouvert) {
+        // Le sélecteur compte en millisecondes à minuit UTC.
+        val etat = rememberDatePickerState(initialSelectedDateMillis = date?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli())
+        DatePickerDialog(
+            onDismissRequest = { ouvert = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    etat.selectedDateMillis?.let { surChoix(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString()) }
+                    ouvert = false
+                }) { Text("Choisir") }
+            },
+            dismissButton = { TextButton(onClick = { ouvert = false }) { Text("Fermer") } },
+        ) {
+            DatePicker(state = etat)
+        }
+    }
+}
+
+/** Saisie libre, avec les valeurs du référentiel proposées quand il y en a. */
+@Composable
+private fun ChampPropose(libelle: String, valeur: String, propositions: List<String>, tag: String, surChoix: (String) -> Unit) {
+    var ouvert by remember { mutableStateOf(false) }
+    Column {
+        OutlinedTextField(valeur, surChoix, label = { Text(libelle) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag(tag))
+        val proches = propositions.filter { it.contains(valeur.trim(), ignoreCase = true) }.ifEmpty { propositions }
+        if (propositions.isNotEmpty()) {
+            TextButton(onClick = { ouvert = true }) { Text("Choisir dans la liste") }
+            DropdownMenu(expanded = ouvert, onDismissRequest = { ouvert = false }) {
+                proches.forEach { p -> DropdownMenuItem(text = { Text(p) }, onClick = { ouvert = false; surChoix(p) }) }
             }
         }
     }
@@ -250,10 +365,18 @@ private fun Formulaire(
         )
         if (!deplacement) {
             if (contexte.peutReserverPourCollegue) {
+                var recherche by remember { mutableStateOf("") }
+                OutlinedTextField(
+                    recherche,
+                    { recherche = it },
+                    label = { Text("Rechercher un collègue") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("salle-pour-recherche"),
+                )
                 Choix(
                     "Pour",
                     contexte.collegues.firstOrNull { it.id == pour }?.nom ?: "moi",
-                    listOf<Pair<String?, String>>(null to "Moi") + contexte.collegues.map { it.id to it.nom },
+                    listOf<Pair<String?, String>>(null to "Moi") + Salles.filtrerCollegues(contexte.collegues, recherche).map { it.id to it.nom },
                     "salle-pour",
                     surPour,
                 )

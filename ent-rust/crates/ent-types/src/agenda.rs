@@ -423,6 +423,9 @@ pub struct ReservationVue {
     /// Le lecteur peut déplacer, modifier ou annuler cette réservation.
     #[serde(default)]
     pub modifiable: bool,
+    /// Le lecteur est le demandeur ou le bénéficiaire ; sinon (gestionnaire), annuler exige un motif.
+    #[serde(default)]
+    pub concerne: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -466,6 +469,16 @@ pub struct PlanningSalle {
     pub liberees: Vec<LibereeVue>,
     #[serde(default)]
     pub indisponibles: Vec<IndisponibleVue>,
+    /// Lignes de la grille : la grille horaire de l'établissement, sinon des heures pleines à partir
+    /// du réglage `salles.heure_debut_journee` (8 h 30 par défaut).
+    #[serde(default)]
+    pub creneaux: Vec<CreneauGrilleSalle>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CreneauGrilleSalle {
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
 }
 
 /// `GET /agenda/lieux` : une salle du référentiel, avec sa règle de réservation.
@@ -500,6 +513,15 @@ pub struct ContexteLieux {
     pub reserver_pour_collegue_ouvert: bool,
     pub confirmation_demandeur: bool,
     pub planning_montre_professeur: bool,
+    /// Matières du référentiel, proposées à la saisie (le texte reste libre).
+    #[serde(default)]
+    pub matieres: Vec<String>,
+    /// Classes de l'année courante, proposées à la saisie.
+    #[serde(default)]
+    pub classes: Vec<String>,
+    /// Début de journée de la grille (« HH:MM ») quand aucune grille horaire n'est saisie.
+    #[serde(default)]
+    pub heure_debut_journee: String,
 }
 
 /// `POST /agenda/reservations/{id}/modifier` : déplacer (salle, jour, heures) ou corriger. Un champ

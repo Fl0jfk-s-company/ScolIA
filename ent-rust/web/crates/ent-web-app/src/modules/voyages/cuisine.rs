@@ -108,6 +108,7 @@ fn Contenu(
         .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
         .collect();
     let choix = StoredValue::new(lignes.clone());
+    let autres = modifiable.then(|| view! { <super::autres_repas::AutresRepas d=d.clone() r=r.clone() ecriture=ecriture/> });
     let calculer = Callback::new(move |_| {
         let choix: Vec<(Personne, String)> = choix.with_value(|l| {
             l.iter()
@@ -173,6 +174,7 @@ fn Contenu(
             <ChampTexte id="voy-repas-lieu" libelle="Lieu de livraison" valeur=lieu/>
             <Bouton en_cours=ecriture.en_cours on_click=calculer>"Calculer depuis les participants"</Bouton>
         })}
+        {autres}
         {a_envoyer.then(|| view! {
             <Bouton variante=Variante::Secondaire on_click=voir>"Voir le message à la cuisine"</Bouton>
         })}

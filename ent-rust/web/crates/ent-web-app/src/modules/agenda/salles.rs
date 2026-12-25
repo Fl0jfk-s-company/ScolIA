@@ -7,8 +7,8 @@
 
 use chrono::{Duration, NaiveDate};
 use ent_types::agenda::{
-    AnnulationReservation, ContexteLieux, DecisionReservation, LieuResume, PlanningSalle,
-    RechercheSalle, ReservationVue, SalleDispo,
+    ContexteLieux, DecisionReservation, LieuResume, PlanningSalle, RechercheSalle, ReservationVue,
+    SalleDispo,
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, Taille, Variante};
@@ -20,6 +20,7 @@ use super::modele::{
     composer_reservation, libelle_statut_reservation, lundi_de, ton_statut_reservation,
     SaisieReservation,
 };
+use super::salles_actions::{Actions, DialoguesReservation};
 use super::salles_formulaire::{Formulaire, FormulaireReservation};
 use super::salles_grille::GrilleSalle;
 use super::salles_reglages::ReglagesSalles;
@@ -45,6 +46,7 @@ pub fn PageSalles() -> impl IntoView {
     });
     let recharger = Callback::new(move |_| rechargement.update(|n| *n += 1));
     let ecriture = Ecriture::nouveau(recharger);
+    let actions = Actions::nouveau();
 
     let base: LocalResource<Result<(Vec<LieuResume>, ContexteLieux), ApiError>> =
         LocalResource::new(move || {
@@ -104,6 +106,7 @@ pub fn PageSalles() -> impl IntoView {
             sous_titre="Toutes les salles, classes comprises : un cours prime toujours ; une salle dont le cours est supprimé est proposée.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
+        <DialoguesReservation actions=actions formulaire=formulaire ecriture=ecriture/>
         {move || match base.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des salles…"/> }.into_any(),
             Some(Err(e)) => view! {
@@ -113,7 +116,7 @@ pub fn PageSalles() -> impl IntoView {
                 let (l1, l2, l3) = (lieux.clone(), lieux.clone(), lieux);
                 let (c1, c2) = (contexte.clone(), contexte);
                 view! {
-                    <GrilleSalle formulaire=formulaire lieux=l1 salle=planning_salle lundi=lundi planning=planning/>
+                    <GrilleSalle formulaire=formulaire actions=actions lieux=l1 salle=planning_salle lundi=lundi planning=planning/>
                     <FormulaireReservation formulaire=formulaire ecriture=ecriture lieux=l2 contexte=c1.clone()/>
                     <RechercheLibre formulaire=formulaire/>
                     <AValider demandes=c2.a_valider.clone() ecriture=ecriture/>
@@ -134,7 +137,7 @@ pub fn PageSalles() -> impl IntoView {
             }.into_any(),
             Some(Ok(l)) => view! {
                 <ul class="agd-reservations">
-                    {l.into_iter().map(|r| ligne_reservation(r, formulaire, ecriture)).collect_view()}
+                    {l.into_iter().map(|r| ligne_reservation(r, formulaire, ecriture, actions)).collect_view()}
                 </ul>
             }.into_any(),
         }}
@@ -151,23 +154,13 @@ fn resume(r: &ReservationVue) -> String {
     )
 }
 
-fn ligne_reservation(r: ReservationVue, f: Formulaire, ecriture: Ecriture) -> impl IntoView {
-    let id = r.id;
+fn ligne_reservation(
+    r: ReservationVue,
+    f: Formulaire,
+    ecriture: Ecriture,
+    actions: Actions,
+) -> impl IntoView {
     let en_serie = r.serie_id.is_some();
-    let annuler = move |portee: Option<&'static str>| {
-        ecriture.lancer(async move {
-            let a = AnnulationReservation {
-                motif: None,
-                portee: portee.map(str::to_string),
-            };
-            let n = session::client().agenda_annuler_reservation(id, &a).await?;
-            Ok(if n > 1 {
-                format!("{n} dates annulées.")
-            } else {
-                "Réservation annulée.".to_string()
-            })
-        });
-    };
     let bouton = |libelle: &'static str, variante: Variante, action: Callback<()>| {
         view! {
             <Bouton
@@ -181,6 +174,7 @@ fn ligne_reservation(r: ReservationVue, f: Formulaire, ecriture: Ecriture) -> im
         }
     };
     let (r1, r2, r3) = (r.clone(), r.clone(), r.clone());
+    let (r4, r5) = (r.clone(), r.clone());
     view! {
         <li>
             <strong>{r.salle_libelle.clone()}</strong>
@@ -191,8 +185,8 @@ fn ligne_reservation(r: ReservationVue, f: Formulaire, ecriture: Ecriture) -> im
             {r.modifiable.then(|| view! {
                 {bouton("Modifier", Variante::Secondaire, Callback::new(move |_| f.reprendre(&r1, true, false)))}
                 {en_serie.then(|| bouton("Modifier la série", Variante::Secondaire, Callback::new(move |_| f.reprendre(&r2, true, true))))}
-                {bouton("Annuler", Variante::Danger, Callback::new(move |_| annuler(None)))}
-                {en_serie.then(|| bouton("Annuler la série", Variante::Danger, Callback::new(move |_| annuler(Some("serie")))))}
+                {bouton("Annuler", Variante::Danger, Callback::new(move |_| actions.demander_annulation(r4.clone(), false)))}
+                {en_serie.then(|| bouton("Annuler la série", Variante::Danger, Callback::new(move |_| actions.demander_annulation(r5.clone(), true))))}
             })}
             {bouton("Réserver à nouveau", Variante::Secondaire, Callback::new(move |_| f.reprendre(&r3, false, false)))}
         </li>

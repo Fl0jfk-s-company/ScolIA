@@ -208,9 +208,19 @@ async fn nj76_annuler_reservation_d_autrui_est_404_et_gestionnaire_motive() {
     )
     .await;
     assert!(
-        corps.iter().any(|c| c.contains("Examen blanc")),
+        corps
+            .iter()
+            .any(|c| c.contains("Examen blanc") && c.contains("est annulée par")),
         "{corps:?}"
     );
+    // Le planning porte les lignes de la grille ; le contexte s'ouvre avec les propositions de saisie.
+    let planning = ent
+        .agenda_planning_salle(&p0, d.salle, j, j + Duration::days(6))
+        .await
+        .unwrap();
+    assert!(!planning.creneaux.is_empty());
+    let contexte = ent.agenda_contexte_lieux(&p0).await.unwrap();
+    assert!(!contexte.heure_debut_journee.is_empty());
     // La salle est de nouveau libre : un autre peut la réserver, puis son auteur l'annule seul.
     let r2 = ent
         .agenda_reserver_lieu(&p1, demande(d.salle, j, 10, 11, "Autre"))
