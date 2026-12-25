@@ -825,7 +825,7 @@ async fn devis_perime_signe_seulement_avec_un_accord_expres() {
     let s = c.voyage_car("Devis périmé").await;
     let p = c.presta("Perime").await;
     let mut saisie = devis_manuel(p.id, Some("900"));
-    saisie.valide_jusqu_au = Some(Utc::now().date_naive() - chrono::Days::new(3));
+    saisie.valide_jusqu_au = Some(domain_eleve::horloge::jour_paris() - chrono::Days::new(3));
     let d = c.ent.voyage_devis_ajouter(&prof, s.id, saisie).await.unwrap();
     assert!(d.perime);
     c.ent.voyage_devis_choisir(&prof, s.id, d.id, d.rev).await.unwrap();
