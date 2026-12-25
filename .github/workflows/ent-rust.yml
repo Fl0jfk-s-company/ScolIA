@@ -871,7 +871,7 @@ jobs:
     needs: portee
     if: needs.portee.outputs.frontend == 'true' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/'))
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 110
     env:
       # Mémoire (2026-12-04) : ces jobs compilent ent-api/ent-db (très gros) ; à 4 compilations simultanées le
       # runner (16 Go) est tué (« runner perdu » après ~50 min, sans journal). Même remède que backend-archive.
@@ -923,13 +923,11 @@ jobs:
           echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Build Leptos du serveur (release)
         run: |
-          # Un essai à -j2 borné à 40 min ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
+          # 25-12 : ent-api et ent-web-app compilés ensemble (-j2) dépassent la mémoire du runner, et le nouvel essai
+          # à -j1 n'avait plus assez de ses 40 min. Un seul essai, directement à -j1, avec le temps qu'il lui faut.
           build() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo leptos build --release --server-only; }
           export -f build
-          timeout 40m bash -c build || {
-            echo "::warning::build échoué ou bloqué, nouvel essai à -j1"
-            CARGO_BUILD_JOBS=1 timeout 40m bash -c build
-          }
+          CARGO_BUILD_JOBS=1 timeout 85m bash -c build
 
   # Compile UNE fois les binaires de test (une seule configuration de features : labo), en archive nextest.
   frontend-archive:
