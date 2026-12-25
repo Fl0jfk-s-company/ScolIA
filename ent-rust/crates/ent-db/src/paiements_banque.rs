@@ -739,6 +739,8 @@ impl PgEnt {
         let mut cle_fichier = fichier_connu;
         let mut fichier_utilise = false;
         let mut nouvelles = 0i64;
+        // Tous les comptes inconnus du fichier, masqués : la personne qui confirme voit ce qu'elle confirme.
+        let mut inconnus: Vec<String> = Vec::new();
         for (r, empreinte, compte_emp, masque) in prets {
             let existant: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_fin_releve WHERE etablissement_id = $1 AND empreinte = $2")
                 .bind(etab)
@@ -768,9 +770,11 @@ impl PgEnt {
             }
             if let Some(emp) = compte_emp {
                 if !compte_confirme && !Self::compte_releve_connu(&mut tx, etab, emp).await? {
-                    return Err(conflit(
-                        "ce relevé vient d'un compte bancaire que l'établissement n'a pas enregistré : vérifier le fichier, puis confirmer le compte",
-                    ));
+                    let compte = masque.as_deref().unwrap_or("numéro illisible");
+                    if !inconnus.iter().any(|c| c == compte) {
+                        inconnus.push(compte.to_string());
+                    }
+                    continue;
                 }
             }
             if cle_fichier.is_none() {
@@ -864,6 +868,13 @@ impl PgEnt {
             )
             .await?;
             sorties.push((id, false));
+        }
+        if !inconnus.is_empty() {
+            // Rien n'est importé : la transaction est abandonnée avec les autres relevés du fichier.
+            return Err(EntDbError::ConflitDossierDetail(format!(
+                "{COMPTE_RELEVE_INCONNU} ({}) : vérifier le fichier, puis confirmer le compte",
+                inconnus.join(", ")
+            )));
         }
         tx.commit().await.map_err(db)?;
         Ok((sorties, nouvelles, fichier_utilise))

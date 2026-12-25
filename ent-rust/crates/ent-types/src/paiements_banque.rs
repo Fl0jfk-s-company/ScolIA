@@ -60,6 +60,10 @@ pub struct ProfilImportDto {
     pub col_contrepartie: Option<i32>,
 }
 
+/// Début du refus (409) quand le compte porteur d'un relevé n'est pas connu : l'écran propose alors de le confirmer.
+pub const COMPTE_RELEVE_INCONNU: &str =
+    "ce relevé vient d'un compte bancaire que l'établissement n'a pas enregistré";
+
 /// `POST /paiements/banque/releves` (PAY-175) : le fichier est envoyé en texte (XML camt ou CSV).
 #[derive(Clone, Debug, Deserialize)]
 pub struct ImporterReleveBody {

@@ -2,13 +2,13 @@
 //! Importer un relevé (camt.053, camt.054 ou CSV avec profil), rapprocher ce qui est **certain**, traiter la file
 //! d'exceptions avec ses suggestions. Le serveur décide ; l'écran n'affiche jamais un IBAN complet.
 
-mod modele;
+pub mod modele;
 
 use ent_types::paiements_banque::{ExceptionDto, ReleveDto};
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, TonEtat,
-    Variante,
+    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
+    TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -20,7 +20,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
 use modele::{
-    euros, format_depuis_nom, libelle_format, libelle_raison, libelle_regle, resume_resultat,
+    compte_a_confirmer, euros, format_depuis_nom, libelle_format, libelle_raison, libelle_regle,
+    resume_resultat,
 };
 
 pub const ADRESSE_RAPPROCHEMENT: &str = "/web/rapprochement";
@@ -77,8 +78,15 @@ pub fn PageRapprochement() -> impl IntoView {
     let erreur_fichier = RwSignal::new(None::<String>);
     let champ = NodeRef::<leptos::html::Input>::new();
     let bandeau = RwSignal::new(None::<String>);
+    // Compte inconnu du serveur : la phrase à lire, et la case à cocher avant de renvoyer le même fichier.
+    let compte_inconnu = RwSignal::new(None::<String>);
+    let compte_verifie = RwSignal::new(false);
 
     let choisir = move |_| {
+        // Un autre fichier : la confirmation donnée pour le précédent ne vaut plus.
+        compte_inconnu.set(None);
+        compte_verifie.set(false);
+        contenu.set(String::new());
         let Some(input) = champ.get() else { return };
         spawn_local(async move {
             match lire_texte(&input).await {
@@ -99,7 +107,7 @@ pub fn PageRapprochement() -> impl IntoView {
             }
         });
     };
-    let importer = move || {
+    let importer = move |compte_confirme: bool| {
         let (f, c, p) = (
             format.get_untracked(),
             contenu.get_untracked(),
@@ -116,7 +124,25 @@ pub fn PageRapprochement() -> impl IntoView {
         }
         erreur_fichier.set(None);
         ecriture.lancer(async move {
-            let r = session::client().releve_importer(&f, &c, profil_id).await?;
+            let r = match session::client()
+                .releve_importer(&f, &c, profil_id, compte_confirme)
+                .await
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    return Err(match compte_a_confirmer(&e) {
+                        Some(phrase) => {
+                            compte_verifie.set(false);
+                            compte_inconnu.set(Some(phrase));
+                            ApiError::Conflit(
+                                "rien n'est importé, le compte bancaire est à confirmer".into(),
+                            )
+                        }
+                        None => e,
+                    })
+                }
+            };
+            compte_inconnu.set(None);
             Ok(if r.lignes_nouvelles == 0 {
                 "Ce relevé était déjà importé : aucune ligne nouvelle.".to_string()
             } else {
@@ -168,7 +194,17 @@ pub fn PageRapprochement() -> impl IntoView {
                 view! { <Selection id="rel-profil" libelle="Profil d'import" valeur=profil options=options/> }
             })}
             <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
-                on_click=Callback::new(move |_| importer())>"Importer le relevé"</Bouton>
+                on_click=Callback::new(move |_| importer(false))>"Importer le relevé"</Bouton>
+            {move || compte_inconnu.get().map(|phrase| view! {
+                <Alerte niveau=Niveau::Avertissement titre="Compte bancaire à confirmer">
+                    <p>{phrase}</p>
+                    <p>"Vérifiez qu'il s'agit bien d'un compte de l'établissement et non d'un fichier reçu par erreur. Une fois confirmé, il ne sera plus demandé."</p>
+                </Alerte>
+                <Case id="rel-compte-verifie" libelle="J'ai vérifié : ce compte est bien celui de l'établissement" coche=compte_verifie/>
+                <Bouton variante=Variante::Primaire
+                    desactive=Signal::derive(move || ecriture.en_cours.get() || !compte_verifie.get())
+                    on_click=Callback::new(move |_| importer(true))>"Confirmer le compte et importer"</Bouton>
+            })}
         </section>
         <section class="pile carte" aria-labelledby="rel-rapproche">
             <h2 id="rel-rapproche" class="vs-section-titre">"Rapprochement"</h2>
@@ -201,6 +237,7 @@ pub fn PageRapprochement() -> impl IntoView {
 #[component]
 fn TableauReleves(releves: Vec<ReleveDto>) -> impl IntoView {
     view! {
+        <div class="fin-defilement" role="region" aria-label="Tableau des relevés" tabindex="0">
         <table class="ui-tableau">
             <caption class="visuellement-cache">"Relevés bancaires importés"</caption>
             <thead><tr>
@@ -225,6 +262,7 @@ fn TableauReleves(releves: Vec<ReleveDto>) -> impl IntoView {
                 }).collect_view()}
             </tbody>
         </table>
+        </div>
     }
 }
 

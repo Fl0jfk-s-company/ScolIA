@@ -23,6 +23,7 @@ pub mod motifs;
 pub mod pauses;
 pub mod permanence;
 pub mod registre;
+pub mod reglage_activites;
 pub mod retards;
 pub mod signalements;
 pub mod statistiques;
