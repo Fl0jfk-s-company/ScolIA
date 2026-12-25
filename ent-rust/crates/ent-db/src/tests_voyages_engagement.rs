@@ -8,6 +8,11 @@ fn parent_a(c: &Cadre) -> Acteur<'static> {
     c.a(c.parent, Role::Parent)
 }
 
+/// Le prix affiché à ce signataire : l'accord porte dessus et le serveur refuse s'il a changé.
+async fn prix_vu(c: &Cadre, a: &Acteur<'_>, sortie: Uuid, participant: Uuid) -> Option<i64> {
+    c.ent.voyage_engagement_lire(a, sortie, participant).await.ok().and_then(|v| v.prix_centimes)
+}
+
 #[tokio::test]
 async fn ve_a_invitations_apercu_confirmation_sans_doublon_et_droits() {
     let Some(c) = cadre().await else { return };
@@ -138,7 +143,7 @@ async fn ve_a2_un_titulaire_s_oppose_depuis_son_espace() {
     let p0 = c.participant(s.id, c.eleves[0]).await;
     let pere = c.a(pere_user, Role::Parent);
     // La mère accepte ; le père s'oppose.
-    c.ent.voyage_engagement_signer(&parent_a(&c), s.id, p0, "accepte").await.unwrap();
+    c.ent.voyage_engagement_signer(&parent_a(&c), s.id, p0, "accepte", prix_vu(&c, &parent_a(&c), s.id, p0).await).await.unwrap();
     // Le personnel n'a pas d'engagement ; un autre enfant n'est pas atteignable.
     assert!(est_introuvable(&c.ent.voyage_engagement_opposer(&prof, s.id, p0).await.unwrap_err()));
     let avant: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1").bind(c.parent).fetch_one(c.ent.pool()).await.unwrap();
@@ -415,7 +420,7 @@ async fn ve_a2_parent_interdit_rubrique_rouverte_ne_s_oppose_pas() {
     c.ent.voyage_engagement_envoyer(&c.prof_a(), s.id, true).await.unwrap();
     let p = c.participant(s.id, c.eleves[0]).await;
     let pere = c.a(pere_user, Role::Parent);
-    c.ent.voyage_engagement_signer(&parent_a(&c), s.id, p, "accepte").await.unwrap();
+    c.ent.voyage_engagement_signer(&parent_a(&c), s.id, p, "accepte", prix_vu(&c, &parent_a(&c), s.id, p).await).await.unwrap();
 
     let interdiction = Uuid::new_v4();
     sqlx::query(
