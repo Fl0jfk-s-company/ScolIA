@@ -1,0 +1,30 @@
+{
+  "corps": [
+    {
+      "eleve_id": "00000000-0000-0000-0000-000000000065",
+      "eleve_nom": "MARTIN Léa",
+      "envoye_le": "2027-03-08T09:05:00Z",
+      "mouvement_id": "00000000-0000-0000-0000-000000000001",
+      "retour_le": null,
+      "statut": "en_route"
+    },
+    {
+      "eleve_id": "00000000-0000-0000-0000-000000000066",
+      "eleve_nom": "MARTIN Léa",
+      "envoye_le": "2027-03-08T09:05:00Z",
+      "mouvement_id": "00000000-0000-0000-0000-000000000002",
+      "retour_le": "2027-03-08T09:40:00Z",
+      "statut": "retour_en_classe"
+    },
+    {
+      "eleve_id": "00000000-0000-0000-0000-000000000067",
+      "eleve_nom": "MARTIN Léa",
+      "envoye_le": "2027-03-08T09:05:00Z",
+      "mouvement_id": "00000000-0000-0000-0000-000000000003",
+      "retour_le": null,
+      "statut": "pris_en_charge"
+    }
+  ],
+  "route": "GET /sante/mouvements/envois",
+  "statut": 200
+}

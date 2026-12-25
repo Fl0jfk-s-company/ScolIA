@@ -1125,7 +1125,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let mut total = 0;
+        let borne = crate::service::etablissements_du_test();
         for (etab,) in etabs {
+            if borne.as_ref().is_some_and(|b| !b.contains(&etab)) {
+                continue;
+            }
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             let ids: Vec<Uuid> = sqlx::query_scalar(
                 "SELECT d.id FROM ent_inscription_decision d

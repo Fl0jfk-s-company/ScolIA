@@ -1,0 +1,42 @@
+{
+  "corps": [
+    {
+      "affecte_a_user_id": "00000000-0000-0000-0000-000000000384",
+      "ar_document_id": null,
+      "ar_recu_le": null,
+      "correspondant": "Mairie de Poudlard",
+      "date_courrier": "2026-10-05",
+      "document_id": null,
+      "envoi_mode": null,
+      "id": "00000000-0000-0000-0000-000000000001",
+      "numero": "A-2026-0001",
+      "objet": "Convention de mise à disposition de la salle",
+      "recommande_numero": null,
+      "sens": "arrivee",
+      "sensibilite": "C2",
+      "service": "Secrétariat",
+      "suite": "a_traiter",
+      "traite_le": null
+    },
+    {
+      "affecte_a_user_id": "00000000-0000-0000-0000-000000000384",
+      "ar_document_id": null,
+      "ar_recu_le": null,
+      "correspondant": "Mairie de Poudlard",
+      "date_courrier": "2026-10-05",
+      "document_id": null,
+      "envoi_mode": null,
+      "id": "00000000-0000-0000-0000-000000000002",
+      "numero": "A-2026-0002",
+      "objet": "Convention de mise à disposition de la salle",
+      "recommande_numero": null,
+      "sens": "arrivee",
+      "sensibilite": "C2",
+      "service": "Secrétariat",
+      "suite": "a_traiter",
+      "traite_le": null
+    }
+  ],
+  "route": "GET /documents/courrier/mon",
+  "statut": 200
+}

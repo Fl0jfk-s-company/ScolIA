@@ -68,6 +68,10 @@ async fn crous_procedure_complete_et_liste_figee() {
     assert_eq!(d.echeance, aujourdhui() + Duration::days(5));
     assert!(ent.postbac_justificatif_demander(etab, vs, "cpe", e, annee, None).await.is_err(), "une seule demande ouverte");
     assert!(ent.postbac_liste_ajouter(etab, vs, "cpe", liste, e, "defaut_assiduite", ancien, Some(d.id)).await.is_err());
+    // La demande se retrouve sans que personne ait noté son identifiant, avec le nom de l'étudiant.
+    let suivies = ent.postbac_justificatif_lister(etab, vs, "cpe", annee).await.unwrap();
+    let s = suivies.iter().find(|s| s.id == d.id).expect("demande en cours listée");
+    assert!(s.nom.starts_with("Crous") && !s.repondue && !s.echue && s.issue.is_none());
     // Ni « sans réponse » ni « non justifié » avant l'échéance et sans réponse.
     assert!(ent.postbac_justificatif_conclure(etab, vs, "cpe", d.id, "sans_reponse").await.is_err());
     assert!(ent.postbac_justificatif_conclure(etab, vs, "cpe", d.id, "non_justifie").await.is_err());

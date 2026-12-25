@@ -1,0 +1,17 @@
+# Périscolaire et transports (socle 43) : le personnel fait l'appel d'une activité et lit « qui monte à quel arrêt » ; la famille
+# inscrit ou retire son enfant ; la remise en fin de garderie et les perturbations du jour. Créer une activité, facturer et
+# gérer les lignes restent sur le web.
+GET /periscolaire/activites
+GET /periscolaire/activites/{id}/seances
+GET /periscolaire/activites/{id}/inscriptions
+GET /periscolaire/seances/{id}/appel
+POST /periscolaire/seances/{id}/appel
+GET /periscolaire/seances/{id}/remise/{id}
+POST /periscolaire/seances/{id}/remise
+GET /transports/lignes
+GET /transports/lignes/{id}/montees
+GET /transports/perturbations
+GET /famille/periscolaire/activites
+GET /famille/periscolaire/calendrier
+POST /famille/periscolaire/inscriptions/{id}/retrait
+POST /famille/periscolaire/activites/{id}/inscription

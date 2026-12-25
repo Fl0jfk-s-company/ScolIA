@@ -2,8 +2,9 @@
 //! Méthodes préfixées `cmp_`. Aucune réponse n'est gardée : le serveur répond `no-store`.
 
 use ent_types::competences::{
-    ElementDto, NouveauReferentielDto, NouvelElementDto, ParametreDto, ReferentielDto,
-    ReferentielNationalDto, ReglageParametreDto, VersionDetailDto,
+    DefinirEchelleElementDto, EchelleElementDto, ElementDto, NouveauReferentielDto,
+    NouvelElementDto, ParametreDto, ReferentielDto, ReferentielNationalDto, ReglageParametreDto,
+    VersionDetailDto,
 };
 use uuid::Uuid;
 
@@ -120,5 +121,31 @@ impl ApiClient {
         let corps = serde_json::to_value(r).map_err(|e| ApiError::Decodage(e.to_string()))?;
         self.appel(Methode::Put, "/competences/parametres", Some(corps))
             .await
+    }
+
+    /// `GET /competences/elements/{id}/echelle` : l'échelle propre de l'élément, ou `None` s'il suit celle de l'année.
+    pub async fn cmp_element_echelle(&self, id: Uuid) -> Result<EchelleElementDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/competences/elements/{id}/echelle"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /competences/elements/{id}/echelle` : impose (ou retire, avec `None`) l'échelle d'un élément de brouillon.
+    pub async fn cmp_element_echelle_definir(
+        &self,
+        id: Uuid,
+        echelle: Option<String>,
+    ) -> Result<EchelleElementDto, ApiError> {
+        let corps = serde_json::to_value(DefinirEchelleElementDto { echelle })
+            .map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Put,
+            &format!("/competences/elements/{id}/echelle"),
+            Some(corps),
+        )
+        .await
     }
 }

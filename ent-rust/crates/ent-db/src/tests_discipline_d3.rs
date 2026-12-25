@@ -23,8 +23,7 @@ use uuid::Uuid;
 
 async fn labo() -> Option<PgEnt> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, _) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
-        e.install_brain_p0();
+    let (ent, _) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {
     })
     .await;
     Some(ent)
@@ -764,4 +763,36 @@ async fn d3_contre_revue_interdiction_protection_effacement() {
     assert!(!motif.contains("victime"), "motif de la mesure vidé : {motif}");
     assert!(interdit(ent.discipline_procedure_for_actor(etab, cast.cpe.user_id, "cpe", p.id).await));
     assert!(ent.discipline_procedure_for_actor(etab, dir.0, dir.1, p.id).await.is_ok(), "la direction garde la preuve");
+}
+
+/// D-342 : l'enfant quitte l'espace famille du parent interdit de remise, mais sa procédure reste trouvable et lisible.
+#[tokio::test]
+async fn d3_le_parent_interdit_retrouve_sa_procedure() {
+    let Some(ent) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let cast = crate::tests_rls_stricte::seed_supplementaire(&ent).await;
+    let (etab, lea, parent) = (cast.etablissement_id, cast.eleve_lea_id, cast.parent_lea.user_id);
+    let objet = |id: Uuid, o: &'static str| {
+        sqlx::query("UPDATE ent_eleve_interdiction SET objet = ARRAY[$2] WHERE id = $1").bind(id).bind(o).execute(ent.pool_verif())
+    };
+    let trouve = || async {
+        let l = ent.mes_enfants_pour(etab, parent, "parent", crate::UsageEnfants::Discipline).await.unwrap();
+        l.into_iter().find(|e| e.eleve.id == lea)
+    };
+    let interdiction = interdire_communication(&ent, &cast, lea, parent).await;
+    objet(interdiction, "remise").await.unwrap();
+    assert!(trouve().await.is_none(), "sans procédure, rien");
+    let p = ent
+        .discipline_engager_procedure_for_actor(cast.direction.user_id, "direction", engager(&cast, lea, vec![], None))
+        .await
+        .unwrap();
+    assert!(trouve().await.is_none(), "engagée, rien ne lui est encore adressé");
+    emettre_et_remettre(&ent, &cast, p.id, piece(NaturePieceProcedure::InformationPrealable, ModeRemise::RemiseMainPropre)).await;
+    let e = trouve().await.expect("convoqué, il trouve la procédure");
+    assert!(e.eleve.classe.is_none() && !e.peut_voir_notes && !e.peut_voir_vs, "le nom, et rien d'autre");
+    assert!(ent.mes_enfants_for_parent(etab, parent, "parent").await.unwrap().iter().all(|e| e.eleve.id != lea));
+    assert_eq!(ent.discipline_procedures_famille_d3_for_actor(etab, parent, "parent", lea).await.unwrap().len(), 1);
+    objet(interdiction, "communication").await.unwrap();
+    assert!(trouve().await.is_none(), "communication interdite");
 }

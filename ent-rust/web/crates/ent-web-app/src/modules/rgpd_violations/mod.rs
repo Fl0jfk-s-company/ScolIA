@@ -232,10 +232,10 @@ pub fn PageRegistreViolations() -> impl IntoView {
                 <LienBouton href="/web/rgpd/violations/saisir" variante=Variante::Primaire>
                     "Saisir une violation signalée"
                 </LienBouton>
-                <a class="ui-bouton ui-bouton-secondaire" href="/rgpd/violations/export.csv" download="registre-violations.csv">
+                <a class="ui-btn ui-btn--secondaire" href="/rgpd/violations/export.csv" download="registre-violations.csv">
                     "Exporter le registre (CSV)"
                 </a>
-                <a class="ui-bouton ui-bouton-secondaire" download="registre-violations.pdf"
+                <a class="ui-btn ui-btn--secondaire" download="registre-violations.pdf"
                     href=move || lien_registre_pdf(&etat.get(), a_notifier.get())>
                     "Registre en PDF (filtre appliqué)"
                 </a>
@@ -486,7 +486,7 @@ fn Fiche(v: ViolationDto, version: RwSignal<u32>) -> impl IntoView {
             sous_titre=sous_titre
         >
             <LienBouton href="/web/rgpd/violations" variante=Variante::Secondaire>"Registre"</LienBouton>
-            <a class="ui-bouton ui-bouton-secondaire" href=lien_fiche_pdf(v.id)
+            <a class="ui-btn ui-btn--secondaire" href=lien_fiche_pdf(v.id)
                 download=format!("violation-{}.pdf", v.reference)>
                 "Fiche PDF"
             </a>

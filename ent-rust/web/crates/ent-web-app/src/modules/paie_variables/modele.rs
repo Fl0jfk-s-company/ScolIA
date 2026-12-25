@@ -2,7 +2,7 @@
 //! règles d'affichage des gestes. Le serveur reste l'autorité (droits, jamais pour sa propre paie, gel d'une période arrêtée).
 
 use chrono::{Datelike, NaiveDate};
-use ent_types::paie_rh::{AnomaliePeriodeDto, VariableDto};
+use ent_types::paie_rh::{AnomaliePeriodeDto, SalarieDto, VariableDto};
 use ent_web_ui::TonEtat;
 
 const MOIS: [&str; 12] = [
@@ -19,6 +19,14 @@ const MOIS: [&str; 12] = [
     "novembre",
     "décembre",
 ];
+
+/// « Maud Fontaine (matricule M12) » : un matricule seul ne suffit pas à reconnaître quelqu'un. « Matricule M12 » sans nom.
+pub fn libelle_salarie(s: &SalarieDto) -> String {
+    match &s.nom {
+        Some(nom) => format!("{nom} (matricule {})", s.matricule),
+        None => format!("Matricule {}", s.matricule),
+    }
+}
 
 /// « décembre 2026 » à partir d'un jour quelconque du mois.
 pub fn libelle_mois_annee(d: NaiveDate) -> String {
@@ -321,5 +329,24 @@ mod tests {
             phrase_collecte(3, 1),
             "3 variable(s) créée(s), 1 annulée(s)."
         );
+    }
+
+    #[test]
+    fn un_salarie_se_reconnait_a_son_nom() {
+        let mut s = SalarieDto {
+            id: Uuid::nil(),
+            agent_id: Uuid::nil(),
+            employeur_id: Uuid::nil(),
+            matricule: "M12".into(),
+            nom: Some("Maud Fontaine".into()),
+            nir_masque: String::new(),
+            iban_masque: None,
+            iban_en_attente: false,
+            opposition_bulletin_electronique: false,
+            cree_le: chrono::DateTime::UNIX_EPOCH,
+        };
+        assert_eq!(libelle_salarie(&s), "Maud Fontaine (matricule M12)");
+        s.nom = None;
+        assert_eq!(libelle_salarie(&s), "Matricule M12");
     }
 }

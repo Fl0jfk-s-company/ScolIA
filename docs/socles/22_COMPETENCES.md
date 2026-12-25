@@ -855,12 +855,12 @@ cmp_import_ligne              id, etablissement_id, import_id, rang INT, eleve_i
 | **2443** | C1 | `cmp_referentiel`, `cmp_referentiel_version`, `cmp_element`, `cmp_element_niveau`, `cmp_correspondance` |
 | **2444** | C2 | `cmp_positionnement`, `cmp_positionnement_historique` (déclencheur d'ajout seul) |
 | **2445** | C6 | `cmp_auto_positionnement`, `cmp_auto_positionnement_ouverture` |
-| **2446** | C3 | `cmp_synthese`, `cmp_synthese_historique`, `cmp_elements_travailles` |
-| **2447** | C3 | `cmp_projet`, `cmp_projet_cours`, `cmp_projet_eleve` |
+| **2446** | C3 | `cmp_synthese`, `cmp_synthese_historique` |
+| **2447** | C3 | `cmp_elements_travailles`, `cmp_elements_travailles_historique` |
 | **2448** | C4 | `cmp_bilan_cycle`, `cmp_bilan_composante`, `cmp_bilan_avis`, `cmp_bilan_prise_connaissance` (déclencheur d'immuabilité) |
 | **2449** | C5 | `cmp_attestation_type`, `cmp_attestation`, `cmp_attestation_historique` |
 | **2450** | C12 | `cmp_import`, `cmp_import_ligne` ; reprise des modèles A et B ; vues de compatibilité |
-| 2451–2456 | réserve | C7, C9, C11 et ajouts de la passe personas |
+| 2451–2456 | réserve | C7, C9, C11 et ajouts de la passe personas. Pris : 2451 et 2452 (C7), **2453** (C3c : `cmp_projet`, `cmp_projet_cours`, `cmp_projet_eleve`) |
 | **2457** | C13 | RLS stricte (contrôle que toutes les tables `cmp_*` l'ont) |
 | **2458–2459** | C13 | retrait des vues de compatibilité puis des tables 088 et 181 **après la durée d'archive** (migration destructrice : décision, point de sauvegarde vérifié, note dans `MIGRATIONS.md`, E8) |
 Chaque migration est **additive et rejouable** (E8 : `IF NOT EXISTS`, données de référence en `ON CONFLICT DO NOTHING`) ; `MIGRATION_TAG` = la plus haute du répertoire ; ordre croissant dans `migrate.rs`.
@@ -1027,12 +1027,12 @@ Chaque migration est **additive et rejouable** (E8 : `IF NOT EXISTS`, données d
 2452  cmp_evaluation_type          id, etablissement_id, auteur_personne_id, libelle ; cmp_evaluation_type_element (element_id, seuils)  -- CMP-242
       cmp_observation_activite     etablissement_id, positionnement_id, nature ('projet','oral','groupe','engagement','tp','autre'),
                                    projet_id NULL                                                    -- R-C22, R-C23
-2453  cmp_bilan_coredacteur        etablissement_id, bilan_id, personne_id, role ('pp','coordonnateur_dispositif')   -- R-C24
+2455  cmp_bilan_coredacteur        etablissement_id, bilan_id, personne_id, role ('pp','coordonnateur_dispositif')   -- R-C24
       cmp_bilan_demande_appui      id, etablissement_id, bilan_id, composante_id, professeur_personne_id, echeance, etat  -- CMP-248
 2454  cmp_tuteur_proposition       id, etablissement_id, eleve_id, element_id, niveau_id, tuteur_libelle, recue_le, validee_par NULL  -- CMP-260
       cmp_purge_rapport            id, etablissement_id, cycle_fin_annee_id, nb_lignes, execute_le                  -- CMP-264
 ```
-`cmp_bilan_prise_connaissance` porte déjà un enregistrement par personne (R-C28) ; contrainte unique `(etablissement_id, bilan_id, personne_id)` ajoutée en 2453 (R-C29). Aucune exception D-036.
+`cmp_bilan_prise_connaissance` porte déjà un enregistrement par personne (R-C28) ; contrainte unique `(etablissement_id, bilan_id, personne_id)` ajoutée en 2455 (R-C29). Aucune exception D-036.
 
 ### 28.7 Lots modifiés
 - **C2** : + CMP-240 à 245, R-C22, R-C23, R-C25, R-C30 ; table `cmp_observation_activite`.

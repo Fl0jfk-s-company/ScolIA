@@ -1,0 +1,36 @@
+{
+  "corps": {
+    "cours_id": "00000000-0000-4000-8000-000000000201",
+    "cours_libelle": "Mathématiques · 3e A",
+    "effectif": 24,
+    "eleves": [
+      {
+        "alertes": [
+          {
+            "faits": [
+              "Moyenne du cours : 6,50, sous le seuil de 8,00"
+            ],
+            "libelle": "Moyenne du cours sous le seuil",
+            "regle": "cours_sous_seuil"
+          }
+        ],
+        "eleve_id": "00000000-0000-4000-8000-000000000202",
+        "moyenne_cours_m": 6500,
+        "nom": "Martin",
+        "prenom": "Léa"
+      }
+    ],
+    "mention": "Ces alertes aident à repérer ; elles ne décident de rien.",
+    "periode_id": "00000000-0000-4000-8000-000000000203",
+    "seuils": {
+      "absences_evaluations": 3,
+      "baisse_generale_m": 2000,
+      "matieres_sous_seuil": 3,
+      "note_basse_m": 8000,
+      "position": "normal"
+    },
+    "sous_seuil": 1
+  },
+  "route": "GET /eva/v11/cours/{id}/alertes",
+  "statut": 200
+}

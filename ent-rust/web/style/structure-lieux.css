@@ -1,0 +1,20 @@
+/* Sites, bâtiments et salles (socle 5, S2). Classes préfixées `stl-`. */
+.stl-section { margin-block: 1.5rem; }
+.stl-sites, .stl-batiments { list-style: none; padding: 0; margin: 0; }
+.stl-site { border: 1px solid var(--ui-bordure, #d0d5dd); border-radius: 0.5rem; padding: 0.75rem 1rem; margin-bottom: 0.75rem; }
+.stl-site__tete { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.stl-batiments { margin-block: 0.5rem; padding-left: 1rem; }
+.stl-batiment { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding-block: 0.25rem; }
+.stl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-block: 0.5rem; }
+.stl-filtres { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1rem; margin-block: 0.75rem; }
+.stl-champs { border: 1px solid var(--ui-bordure, #d0d5dd); border-radius: 0.5rem; padding: 0.75rem 1rem; display: grid; gap: 0.75rem; max-width: 36rem; margin-block: 0.75rem; }
+.stl-ajout summary { cursor: pointer; }
+.stl-table-conteneur { overflow-x: auto; }
+.stl-table { width: 100%; border-collapse: collapse; }
+.stl-table th, .stl-table td { text-align: left; padding: 0.5rem; border-bottom: 1px solid var(--ui-bordure, #d0d5dd); vertical-align: top; }
+@media (max-width: 640px) {
+  .stl-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .stl-table, .stl-table tbody, .stl-table tr, .stl-table th, .stl-table td { display: block; width: 100%; }
+  .stl-table tr { border: 1px solid var(--ui-bordure, #d0d5dd); border-radius: 0.5rem; margin-bottom: 0.75rem; padding: 0.5rem; }
+  .stl-table th, .stl-table td { border-bottom: 0; padding: 0.25rem 0; }
+}

@@ -593,3 +593,79 @@ pub struct PreparerArriveeDto {
     pub arrivee_le: Option<NaiveDate>,
     pub collegues: Vec<AgentResumeDto>,
 }
+
+// ---------------------------------------------------------------------------
+// Import STS-web (socle 9, lot X6, expérimental)
+// ---------------------------------------------------------------------------
+
+/// Corps de `POST /imports/sts-agents/apercu` et `POST /imports/sts-agents/appliquer` : l'export XML de
+/// STS-web (`sts_emp_….xml`), en base64 pour conserver l'encodage d'origine.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportStsBody {
+    pub nom_fichier: String,
+    pub xml_b64: String,
+    /// Accepter un fichier d'une autre année scolaire que l'année courante.
+    #[serde(default)]
+    pub annee_differente_autorisee: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TypeStsDto {
+    pub type_individu: String,
+    pub nombre: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AvertissementStsDto {
+    pub code: String,
+    pub message: String,
+    pub id_sts: Option<String>,
+}
+
+/// Rapport de lecture : aucune donnée sensible (ni NUMEN, ni date de naissance).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RapportStsDto {
+    pub uai: Option<String>,
+    pub uai_confirmee: bool,
+    pub annee: Option<i32>,
+    pub nb_individus_lus: i32,
+    pub nb_sans_nom: i32,
+    pub nb_doublons_ignores: i32,
+    pub nb_homonymes_dans_le_fichier: i32,
+    pub par_type: Vec<TypeStsDto>,
+    pub nb_avertissements: i32,
+    pub avertissements: Vec<AvertissementStsDto>,
+    pub notes: Vec<String>,
+}
+
+/// Un individu du fichier et ce que l'import ferait de lui : `nouveau` (créé à la validation) ou
+/// `a_trancher` (une personne ou un agent de même identité existe, ou un homonyme figure dans
+/// le fichier : jamais fusionné ni créé automatiquement).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneStsDto {
+    pub id_sts: String,
+    pub type_individu: Option<String>,
+    pub nom: String,
+    pub prenom: Option<String>,
+    pub statut: String,
+    #[serde(default)]
+    pub homonyme_dans_le_fichier: bool,
+    #[serde(default)]
+    pub correspondances: Vec<CorrespondanceAgentDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApercuStsDto {
+    pub rapport: RapportStsDto,
+    pub nb_nouveaux: i32,
+    pub nb_a_trancher: i32,
+    pub lignes: Vec<LigneStsDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResultatImportStsDto {
+    pub nb_crees: i32,
+    /// Individus laissés de côté pour décision humaine (correspondance ou homonyme).
+    pub nb_a_trancher: i32,
+    pub nb_echecs: i32,
+}

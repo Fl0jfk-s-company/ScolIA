@@ -1,0 +1,28 @@
+{
+  "corps": {
+    "au": "2027-06-20",
+    "candidats_exterieurs": 4,
+    "du": "2027-06-15",
+    "epreuves": [
+      {
+        "coffre": "Coffre du secrétariat",
+        "debut": "2027-06-15T06:00:00Z",
+        "epreuve_id": "00000000-0000-4000-8000-000000000002",
+        "etape": "a_ouvrir",
+        "libelle": "Philosophie",
+        "nombre_copies": null,
+        "observation": null,
+        "ouverte_le": null,
+        "recu_le": "2027-06-14T14:30:00Z",
+        "remis_le": null,
+        "scelles_intacts": null
+      }
+    ],
+    "purgee": false,
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "surveillants_convoques": 12,
+    "titre": "Baccalauréat 2027"
+  },
+  "route": "GET /examens/centre/sessions/{id}/suivi",
+  "statut": 200
+}

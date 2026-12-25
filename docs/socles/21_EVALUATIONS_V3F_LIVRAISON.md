@@ -95,3 +95,13 @@ Contre-revue : `revues/21_V3F_BAREME_DETAILLE_CONTRE_REVUE.md` (dossier partagé
 ## Base utilisée
 
 PostgreSQL 16 local du conteneur, base neuve dont le nom contient « test ». Aucune base de production, aucun secret, aucune donnée réelle.
+
+## 7. Écrans web (fil 40, 2026-12-06)
+
+Écran Leptos `/web/evaluations/bareme-detaille` sur les routes `/eva/v3f/*` existantes (aucune route ni migration),
+module `ent-web-app/src/modules/evaluations_bareme/` : exercices (définir tant qu'aucun point n'est saisi, somme égale au
+barème), visibilité du détail pour la famille, réussite par exercice (sans nom ni rang), grille des points par élève
+(lignes modifiées seulement, total affiché à côté, détail périmé dit), conversion en deux temps (aperçu avec empreinte,
+confirmation avec motif, toute modification de la demande invalide l'aperçu). Modèle d'écran testé en natif (14 tests).
+**Niveau : implémenté ; non parcouru dans un navigateur ni testé contre le backend en local : CI de la PR.**
+Reste : duplication de plusieurs évaluations (EVA-125, route prête) et détail côté famille.

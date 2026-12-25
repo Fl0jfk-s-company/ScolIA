@@ -25,8 +25,7 @@ use uuid::Uuid;
 
 async fn labo() -> Option<PgEnt> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, _) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
-        e.install_brain_p0();
+    let (ent, _) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {
     })
     .await;
     Some(ent)
@@ -650,9 +649,14 @@ async fn d4_suspension_liste_du_jour_et_remise() {
         .expect("suspension de l'élève");
     let etats = ent.discipline_etats_attendus_for_actor(etab, dir.0, dir.1, aujourdhui).await.unwrap();
     assert!(etats.iter().any(|e| e.eleve_id == lea && e.etat == EtatAttendu::AccesSuspendu && e.acces_interdit));
+    let en_cours = ent.discipline_suspensions_en_cours_for_actor(etab, dir.0, dir.1).await.expect("lecture");
+    assert!(en_cours.iter().any(|s| s.id == su.id));
+    assert!(interdit(ent.discipline_suspensions_en_cours_for_actor(etab, cast.cpe.user_id, "cpe").await));
     ent.discipline_suspension_geste_for_actor(etab, dir.0, dir.1, su.id, Some(aujourdhui), false).await.expect("saisine du DASEN");
     let levee = ent.discipline_suspension_geste_for_actor(etab, dir.0, dir.1, su.id, None, true).await.expect("levée");
     assert!(levee.levee_le.is_some());
+    let en_cours = ent.discipline_suspensions_en_cours_for_actor(etab, dir.0, dir.1).await.expect("lecture");
+    assert!(en_cours.iter().all(|s| s.id != su.id), "une suspension levée sort de la liste");
     let etats = ent.discipline_etats_attendus_for_actor(etab, dir.0, dir.1, aujourdhui).await.unwrap();
     assert!(etats.iter().all(|e| !(e.eleve_id == lea && e.etat == EtatAttendu::AccesSuspendu)));
 }
