@@ -803,6 +803,31 @@ impl PgEnt {
         Ok(())
     }
 
+    /// Plus de geste de scolarité ni de service à partir du jour du départ (passé ou prévu) : la date
+    /// de sortie est le premier jour d'absence.
+    pub(crate) async fn refuser_apres_depart(
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        eleve: Uuid,
+        jour: NaiveDate,
+    ) -> Result<(), EntDbError> {
+        let parti: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve
+              WHERE etablissement_id = $1 AND id = $2 AND (status = 'sorti' OR statut = 'sorti' OR date_sortie <= $3))",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(jour)
+        .fetch_one(conn)
+        .await?;
+        if parti {
+            return Err(EntDbError::ConflitDossier(
+                "l'élève a quitté l'établissement à cette date (départ enregistré) : ce geste n'est plus possible",
+            ));
+        }
+        Ok(())
+    }
+
     /// Sortie posée hors de la clôture de scolarisation (fiche de l'élève, facturation) : la classe, les
     /// groupes et une affectation déjà prévue l'an prochain s'arrêtent aussi, avec l'inscription en cours.
     pub(crate) async fn fermer_scolarite_sortie(
@@ -1386,6 +1411,7 @@ impl PgEnt {
             None
         };
         let mut tx = self.ouvrir_tx_eleve(etab, eleve).await?;
+        Self::refuser_apres_depart(&mut tx, etab, eleve, cmd.date_effet).await?;
         Self::ecrire_changement_attribut(&mut tx, etab, eleve, cmd.kind, valeur, cmd.date_effet, cmd.acteur).await?;
         if let Some(m) = derogation {
             // Dérogation tracée : motif codé, jamais de détail libre (raison médicale sans détail).

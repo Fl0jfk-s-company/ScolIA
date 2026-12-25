@@ -4595,6 +4595,10 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .get(cmd.etablissement_id, cmd.eleve_id)
             .await?
             .ok_or(DomainError::NotFound)?;
+        {
+            let mut tx = self.ouvrir_tx_eleve(cmd.etablissement_id, cmd.eleve_id).await?;
+            Self::refuser_apres_depart(&mut tx, cmd.etablissement_id, cmd.eleve_id, cmd.date_effet).await?;
+        }
         if cmd.kind == AttributKind::Regime {
             let mut tx = TenantTx::begin(&self.pool, cmd.etablissement_id).await?;
             crate::bascule_regime::abandonner_apres_tx(
@@ -4694,6 +4698,12 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .get(cmd.etablissement_id, cmd.eleve_id)
             .await?
             .ok_or(DomainError::NotFound)?;
+        // Un élève déjà sorti garde sa date et son motif : ils ne se réécrivent pas par une seconde sortie.
+        if current.status == EleveStatus::Sorti {
+            return Err(EntDbError::ConflitDossier(
+                "cet élève est déjà sorti : la date et le motif de son départ sont conservés",
+            ));
+        }
         let planned = plan_sortir(&current, cmd.clone(), today_utc())?;
         let etab = planned.eleve.etablissement_id;
         let eleve_id = planned.eleve.id;
@@ -10221,6 +10231,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .ok_or(DomainError::NotFound)?;
         let actor = cmd.actor_user_id.clone();
         let grille = plan_poser_grille_repas(cmd)?;
+        {
+            let mut tx = self.ouvrir_tx_eleve(grille.etablissement_id, grille.eleve_id).await?;
+            Self::refuser_apres_depart(&mut tx, grille.etablissement_id, grille.eleve_id, grille.date_debut).await?;
+        }
         // R0 (RR-06) : la grille précédente du même service est close la veille ; jamais de chevauchement.
         let grille = self.repas.poser_grille_sans_chevauchement(&grille).await?;
         self.events
