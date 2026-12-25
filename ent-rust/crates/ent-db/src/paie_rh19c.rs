@@ -50,6 +50,16 @@ fn compte_de<'a>(choix: &'a BTreeMap<String, String>) -> impl Fn(&str) -> String
 }
 
 /// Aperçu (lignes, écart, comptes manquants) de lignes d'écriture ; l'entité comptable peut ne pas exister (alors tout manque).
+/// R-RH58 : retire de la réponse les lignes du net à payer et du prélèvement à la source, et l'écart qui les donnerait.
+/// L'écriture transmise reste entière.
+fn masquer_impot(mut d: EcriturePaieDto) -> EcriturePaieDto {
+    d.lignes.retain(|l| {
+        l.libelle != paie::ecritures::LIBELLE_NET && l.libelle != paie::ecritures::LIBELLE_PAS
+    });
+    d.ecart_centimes = 0;
+    d
+}
+
 async fn apercu(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -282,7 +292,10 @@ impl PgEnt {
         role: &str,
         calcul: Uuid,
     ) -> Result<Preparee, EntDbError> {
-        let j = self.paie_journal_a(etab, actor, role, calcul).await?;
+        // L'écriture se calcule sur le journal entier, sinon elle serait déséquilibrée pour qui ne voit pas l'impôt ; les
+        // réponses sont masquées par l'appelant (`masquer_impot`).
+        self.paie_exiger_montants(etab, actor, role).await?;
+        let j = self.paie_journal_complet(etab, calcul).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let choix = comptes_etab(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
@@ -330,7 +343,11 @@ impl PgEnt {
         let t = deja_transmise(&mut tx, etab, "journal", calcul).await?;
         let d = apercu(&mut tx, etab, lignes, ecart, t).await?;
         tx.commit().await.map_err(db)?;
-        Ok(d)
+        if self.paie_voit_impot(etab, actor, role).await? {
+            Ok(d)
+        } else {
+            Ok(masquer_impot(d))
+        }
     }
 
     /// Transmet l'écriture du journal d'un calcul validé à la comptabilité, **en brouillard** (`paie.valider`, puis
@@ -347,11 +364,14 @@ impl PgEnt {
             .await?;
         let (lignes, ecart, date, piece, libelle) =
             self.preparer_journal(etab, actor, role, calcul).await?;
-        self.transmettre(
-            etab, actor, role, "journal", calcul, None, lignes, ecart, date, piece, libelle,
-            maintenant,
-        )
-        .await
+        let voit_impot = self.paie_voit_impot(etab, actor, role).await?;
+        let d = self
+            .transmettre(
+                etab, actor, role, "journal", calcul, None, lignes, ecart, date, piece, libelle,
+                maintenant,
+            )
+            .await?;
+        Ok(if voit_impot { d } else { masquer_impot(d) })
     }
 
     #[allow(clippy::too_many_arguments)]

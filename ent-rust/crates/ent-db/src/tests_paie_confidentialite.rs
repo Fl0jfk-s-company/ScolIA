@@ -5,6 +5,7 @@
 //! | R-RH58 : sans `paie.calculer`, ni taux ni montant d'impôt, à la lecture comme à la validation ; lecture journalisée | `la_direction_ne_voit_pas_l_impot` |
 //! | personne ne fixe son propre profil de cotisation ; l'affectation est journalisée | `pas_son_propre_profil` |
 //! | deux contrats sur le mois : calcul refusé, jamais un seul des deux payé en silence | `deux_contrats_dans_le_mois` |
+//! | la direction transmet l'écriture entière à la comptabilité sans voir ni net ni impôt | `ecriture_transmise_par_la_direction` |
 //! | le bulletin au coffre n'est lu que par son titulaire, même avec `documents.personnels.lire` | `bulletin_au_coffre_pour_son_seul_titulaire` |
 
 use super::*;
@@ -317,4 +318,70 @@ async fn bulletin_au_coffre_pour_son_seul_titulaire() {
         .lire_document_for_actor(&titulaire, document, None)
         .await
         .is_ok());
+}
+
+#[tokio::test]
+async fn ecriture_transmise_par_la_direction() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let b = banc(&ent, &cast).await;
+    donner(&ent, b.c.etab, b.c.gest, &["comptabilite.parametrer"]).await;
+    let entite = ent_types::comptabilite::CreerEntiteBody {
+        raison_sociale: "OGEC".into(),
+        siren: None,
+        regime: None,
+        seuil_double_validation_centimes: None,
+    };
+    ent.cg_creer_entite_a(b.c.etab, b.c.gest, SEC, &entite, t(7, 9))
+        .await
+        .unwrap();
+    ent.cg_ouvrir_exercice_a(
+        b.c.etab,
+        b.c.gest,
+        SEC,
+        &ent_types::comptabilite::OuvrirExerciceBody {
+            du: chrono::NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(),
+            au: chrono::NaiveDate::from_ymd_opt(2027, 8, 31).unwrap(),
+        },
+        t(7, 9),
+    )
+    .await
+    .unwrap();
+    let k = ent
+        .paie_calculer_a(b.c.etab, b.c.gest, SEC, &octobre(&b.c), t(10, 9))
+        .await
+        .unwrap();
+    ent.paie_valider_a(b.c.etab, b.c.valid, COMPTA, k.id, t(10, 10))
+        .await
+        .unwrap();
+    let dir = cast.direction.user_id;
+    donner(&ent, b.c.etab, dir, &["paie.valider", "comptabilite.saisir"]).await;
+
+    let sans_impot = |d: &ent_types::paie_rh19c::EcriturePaieDto| {
+        assert!(!d.lignes.is_empty() && d.ecart_centimes == 0);
+        assert!(!d.lignes.iter().any(|l| {
+            l.libelle == ent_paie::ecritures::LIBELLE_NET || l.libelle == ent_paie::ecritures::LIBELLE_PAS
+        }));
+    };
+    let apercu = ent
+        .paie_ecriture_journal_apercu_a(b.c.etab, dir, "direction", k.id)
+        .await
+        .unwrap();
+    sans_impot(&apercu);
+    let transmise = ent
+        .paie_ecriture_journal_transmettre_a(b.c.etab, dir, "direction", k.id, t(10, 11))
+        .await
+        .expect("l'écriture entière est équilibrée");
+    sans_impot(&transmise);
+    assert!(transmise.ecriture_id.is_some());
+    // Qui établit la paie voit les deux lignes.
+    let entiere = ent
+        .paie_ecriture_journal_apercu_a(b.c.etab, b.c.gest, SEC, k.id)
+        .await
+        .unwrap();
+    assert!(entiere
+        .lignes
+        .iter()
+        .any(|l| l.libelle == ent_paie::ecritures::LIBELLE_NET));
 }

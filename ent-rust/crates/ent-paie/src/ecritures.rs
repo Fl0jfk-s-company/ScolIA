@@ -108,6 +108,10 @@ fn charge_autres(rubrique: &str) -> bool {
 /// Une ligne du journal : (rubrique, nature, montant salarié, montant employeur).
 pub type LigneJournal<'a> = (&'a str, &'a str, i64, i64);
 
+/// Libellés des deux lignes qui disent le net et l'impôt (masquées à qui n'établit pas la paie).
+pub const LIBELLE_NET: &str = "Salaires nets à payer";
+pub const LIBELLE_PAS: &str = "Prélèvement à la source";
+
 /// Écriture de paie d'un journal : lignes regroupées par compte, et écart (débits − crédits, 0 si équilibrée).
 /// `compte(role)` donne le compte du schéma ; `net_a_payer` et `pas` viennent des totaux des bulletins.
 pub fn ecriture_paie(
@@ -178,10 +182,10 @@ pub fn ecriture_paie(
         cot_pat_autres,
         0,
     );
-    poser("dette_net", "Salaires nets à payer", 0, net_a_payer);
+    poser("dette_net", LIBELLE_NET, 0, net_a_payer);
     poser("dette_acomptes", "Acomptes retenus", 0, acomptes);
     poser("dette_saisies", "Saisies sur salaire", 0, saisies);
-    poser("dette_pas", "Prélèvement à la source", 0, pas);
+    poser("dette_pas", LIBELLE_PAS, 0, pas);
     poser("dette_urssaf", "URSSAF, CSG et CRDS", 0, dette_urssaf);
     poser(
         "dette_autres_organismes",

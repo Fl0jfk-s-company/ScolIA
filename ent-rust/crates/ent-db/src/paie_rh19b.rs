@@ -97,6 +97,22 @@ impl PgEnt {
         self.paie_exiger_montants(etab, actor, role).await?;
         // R-RH58 : sans `paie.calculer`, ni prélèvement à la source ni net à payer (individuels avec un seul salarié).
         let voit_impot = self.paie_voit_impot(etab, actor, role).await?;
+        let mut j = self.paie_journal_complet(etab, calcul).await?;
+        if !voit_impot {
+            j.pas_centimes = 0;
+            j.net_a_payer_centimes = 0;
+            j.lignes.retain(|l| l.rubrique != "prelevement_source");
+        }
+        Ok(j)
+    }
+
+    /// Le journal entier, sans contrôle de droit ni masque : réservé aux traitements du serveur (écriture comptable), dont
+    /// l'appelant a vérifié le droit et masque sa réponse.
+    pub(crate) async fn paie_journal_complet(
+        &self,
+        etab: Uuid,
+        calcul: Uuid,
+    ) -> Result<JournalPaieDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let k: Option<(i32, i32, String)> = sqlx::query_as(
             "SELECT annee, mois, etat FROM ent_paie_calcul WHERE etablissement_id = $1 AND id = $2",
@@ -145,12 +161,11 @@ impl PgEnt {
             brut_centimes: t.1,
             cotisations_sal_centimes: t.2,
             cotisations_pat_centimes: t.3,
-            pas_centimes: if voit_impot { t.4 } else { 0 },
-            net_a_payer_centimes: if voit_impot { t.5 } else { 0 },
+            pas_centimes: t.4,
+            net_a_payer_centimes: t.5,
             cout_employeur_centimes: t.6,
             lignes: lignes
                 .into_iter()
-                .filter(|l| voit_impot || l.0 != "prelevement_source")
                 .map(|l| JournalLigneDto {
                     rubrique: l.0,
                     nature: l.1,
