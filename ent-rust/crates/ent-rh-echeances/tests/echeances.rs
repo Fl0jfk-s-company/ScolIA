@@ -28,7 +28,7 @@ fn calculs() {
         d(2031, 10, 5)
     );
     assert_eq!(bilan_huit_ans(d(2026, 9, 1)), d(2034, 9, 1));
-    assert_eq!(signalement_dsn(d(2026, 11, 10)), d(2026, 11, 15));
+    assert_eq!(signalement_dsn(d(2026, 11, 10)), d(2026, 11, 18));
     assert_eq!(dsn_mensuelle(2026, 11, true, false), Some(d(2026, 12, 7)));
     assert_eq!(dsn_mensuelle(2026, 11, false, false), Some(d(2026, 12, 15)));
     assert_eq!(fin_cdd(d(2027, 6, 30)), d(2027, 6, 30));

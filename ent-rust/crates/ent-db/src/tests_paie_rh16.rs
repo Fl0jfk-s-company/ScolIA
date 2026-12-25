@@ -434,8 +434,13 @@ async fn liste_des_calculs_pour_le_gestionnaire() {
     assert!(l.employeurs.iter().any(|e| e.id == b.c.employeur));
     let c = l.calculs.iter().find(|c| c.id == calcul).expect("le calcul est listé");
     assert_eq!((c.annee, c.mois, c.etat.as_str()), (annee, 12, "valide"));
-    assert_eq!((c.nb_bulletins, c.brut_total_centimes, c.net_a_payer_total_centimes), (1, 200_000, 152_000));
+    assert_eq!((c.nb_bulletins, c.brut_total_centimes, c.net_a_payer_total_centimes), (1, 200_000, 0));
     assert!(!c.lance_par_moi, "le validateur n'est pas le lanceur");
+    // Qui établit la paie voit le net à payer ; le validateur seul ne l'a pas (R-RH58, ci-dessus 0).
+    donner(&ent, b.c.etab, b.c.valid, &["paie.calculer"]).await;
+    let l = ent.paie_calculs_a(b.c.etab, b.c.valid, COMPTA).await.unwrap();
+    let c = l.calculs.iter().find(|c| c.id == calcul).expect("le calcul est listé");
+    assert_eq!(c.net_a_payer_total_centimes, 152_000);
     // Sans droit de lecture ni de calcul : refus.
     interdit(ent.paie_calculs_a(b.c.etab, cast.cpe.user_id, "cpe").await);
 }

@@ -7,10 +7,16 @@
 //!
 //! Règles de lecture ([NV] = à faire valider par l'expert paie et le juriste, K-RH10, avant la bascule) :
 //! * arrondi au centime « demi vers l'extérieur », ligne par ligne ;
-//! * seuils de taux réduits (maladie, allocations familiales) et réduction générale appréciés **sur le mois** [NV : régularisation annuelle] ;
-//! * rémunération de la réduction générale : brut moins la majoration des heures supplémentaires et complémentaires [NV] ;
+//! * maladie et allocations familiales employeur : **taux unique** depuis le 01/01/2026 (LFSS 2025, art. 18 : taux réduits supprimés,
+//!   fondus dans la réduction générale) ; avant 2026, seuils des taux réduits appréciés sur le mois ;
+//! * réduction générale (RGDU) appréciée **sur le mois** [NV : régularisation annuelle] ; SMIC propre à la réduction
+//!   (`rgdu_smic_horaire` : celui du 1er janvier, toute l'année 2026), augmenté des heures supplémentaires et complémentaires ;
+//!   rémunération = **tout** le brut soumis, majorations comprises ;
 //! * réduction plafonnée aux cotisations patronales qu'elle couvre (maladie, vieillesse, allocations, FNAL, CSA, chômage, retraite
-//!   complémentaire et CEG) [NV] ; prévoyance sur la tranche 1 [NV] ;
+//!   complémentaire et CEG, AT/MP dans la limite de `rgdu_at_mp_max` de la rémunération) [NV] ; prévoyance sur la tranche 1 [NV] ;
+//! * heures d'absence au-delà de l'horaire du contrat (mois de 23 jours ouvrés) : la retenue s'arrête au salaire de base ;
+//! * heures supplémentaires exonérées d'impôt : montant **net**, brut des heures moins la quote-part (brut des heures / brut
+//!   total) des cotisations et CSG déductibles, appliquée au mois [NV] ;
 //! * apprenti : cotisations salariales et CSG sur la part du brut au-delà du seuil (en part du SMIC) ; stagiaire : cotisations
 //!   (hors chômage, retraite complémentaire, prévoyance) et CSG sur la part au-delà de la franchise [NV] ;
 //! * net social = brut moins toutes les retenues salariales (CSG et CRDS, prévoyance et complémentaire santé comprises) [NV].
@@ -70,15 +76,10 @@ pub fn valider(e: &Entrees) -> Result<(), ErreurCalcul> {
     {
         return Err(invalide("trop de lignes de variables"));
     }
-    let mut h_abs = 0i64;
     for a in &e.absences {
         if !(0..=30_000).contains(&a.heures_centiemes) {
             return Err(invalide("heures d'absence hors bornes"));
         }
-        h_abs += a.heures_centiemes;
-    }
-    if h_abs > e.contrat_heures_centiemes {
-        return Err(invalide("absences supérieures aux heures du contrat"));
     }
     for h in e
         .heures_supplementaires
@@ -238,6 +239,23 @@ fn taux_anciennete(l: &Lecteur<'_>, annees: u32) -> i64 {
     }
 }
 
+/// Taux employeur « à seuil » (maladie, allocations familiales) : unique depuis 2026 (LFSS 2025, art. 18).
+fn taux_selon_seuil(
+    l: &Lecteur<'_>,
+    annee: i32,
+    remuneration: i64,
+    smic_mensuel: i64,
+    seuil: &str,
+    taux_reduit: &str,
+    taux_plein: &str,
+) -> i64 {
+    if annee < 2026 && remuneration <= pm_de(smic_mensuel, l.val(seuil, "")) {
+        l.val(taux_reduit, "")
+    } else {
+        l.val(taux_plein, "")
+    }
+}
+
 pub fn calculer(
     e: &Entrees,
     referentiel: &Referentiel,
@@ -262,6 +280,8 @@ pub fn calculer(
     let base_prorata = pm_de(base, e.prorata_presence_pm);
     s.gain(rub::SALAIRE_BASE, 0, base_prorata, None, base_prorata);
     let mut h_abs = 0i64;
+    // La retenue cumulée ne dépasse jamais le salaire de base du mois.
+    let mut reste_retenue = base_prorata.max(0);
     for nature in [
         NatureAbsence::NonRemuneree,
         NatureAbsence::Arret,
@@ -275,7 +295,8 @@ pub fn calculer(
             .sum();
         if h > 0 {
             h_abs += h;
-            let retenue = rapport(base, h, ch);
+            let retenue = rapport(base, h, ch).min(reste_retenue);
+            reste_retenue -= retenue;
             s.gain(nature.code(), 0, h, None, -retenue);
         }
     }
@@ -313,7 +334,6 @@ pub fn calculer(
             primes_non_soumises += p.montant_centimes;
         }
     }
-    let mut maj_total = 0i64; // part « majoration » des heures majorées
     let mut hs_total = 0i64; // montant des heures supplémentaires et complémentaires
     let mut h_majorees = 0i64;
     let mut h_sup = 0i64;
@@ -326,7 +346,6 @@ pub fn calculer(
                 continue;
             }
             let montant = rapport(base, h.heures_centiemes * (UN + h.majoration_pm), ch * UN);
-            let sans_maj = rapport(base, h.heures_centiemes, ch);
             s.gain(
                 rubrique,
                 i as u32,
@@ -335,7 +354,6 @@ pub fn calculer(
                 montant,
             );
             hs_total += montant;
-            maj_total += montant - sans_maj;
             h_majorees += h.heures_centiemes;
             if sup {
                 h_sup += h.heures_centiemes;
@@ -384,13 +402,16 @@ pub fn calculer(
 
     // ---- 3. Cotisations ---------------------------------------------------------------------------------------------------
     if brut_pat > 0 || brut_sal > 0 {
-        // Maladie : taux réduit jusqu'au seuil (en part du SMIC), taux haut au-delà.
-        let seuil_maladie = pm_de(smic_mensuel, l.val("seuil_maladie_pat_smic", ""));
-        let t = if a_pat.total <= seuil_maladie {
-            l.val("taux_maladie_pat", "")
-        } else {
-            l.val("taux_maladie_pat_haut", "")
-        };
+        // Maladie : taux unique depuis 2026 ; avant, taux réduit jusqu'au seuil (en part du SMIC).
+        let t = taux_selon_seuil(
+            &l,
+            e.periode.annee,
+            a_pat.total,
+            smic_mensuel,
+            "seuil_maladie_pat_smic",
+            "taux_maladie_pat",
+            "taux_maladie_pat_haut",
+        );
         s.ligne(
             rub::MALADIE,
             Nature::Cotisation,
@@ -415,12 +436,15 @@ pub fn calculer(
             Some(l.val("taux_vieillesse_deplafonnee_sal", "")),
             Some(l.val("taux_vieillesse_deplafonnee_pat", "")),
         );
-        let seuil_af = pm_de(smic_mensuel, l.val("seuil_allocations_familiales_smic", ""));
-        let t = if a_pat.total <= seuil_af {
-            l.val("taux_allocations_familiales_pat", "")
-        } else {
-            l.val("taux_allocations_familiales_pat_haut", "")
-        };
+        let t = taux_selon_seuil(
+            &l,
+            e.periode.annee,
+            a_pat.total,
+            smic_mensuel,
+            "seuil_allocations_familiales_smic",
+            "taux_allocations_familiales_pat",
+            "taux_allocations_familiales_pat_haut",
+        );
         s.ligne(
             rub::ALLOCATIONS_FAMILIALES,
             Nature::Cotisation,
@@ -608,12 +632,10 @@ pub fn calculer(
         );
     }
     let seuil_rgdu = l.val("rgdu_seuil_smic", "");
-    let rem_rgdu = (brut_pat - maj_total).max(0);
-    if hors_stagiaire
-        && smic_mensuel > 0
-        && rem_rgdu > 0
-        && rem_rgdu < pm_de(smic_mensuel, seuil_rgdu)
-    {
+    // SMIC de la réduction générale : paramètre distinct du SMIC en vigueur (gelé au 1er janvier).
+    let smic_rgdu = rapport(l.val("rgdu_smic_horaire", ""), heures_remunerees, 100);
+    let rem_rgdu = brut_pat.max(0);
+    if hors_stagiaire && smic_rgdu > 0 && rem_rgdu > 0 && rem_rgdu < pm_de(smic_rgdu, seuil_rgdu) {
         let tmin = l.val("rgdu_tmin", "");
         let tdelta = if effectif < l.val("seuil_effectif_50", "") {
             l.val("rgdu_tdelta_moins_50", "")
@@ -624,7 +646,7 @@ pub fn calculer(
         // Coefficient exact en virgule fixe (10^18), puis arrondi au dix-millième : aucun arrondi intermédiaire.
         let fixe = crate::montant::ECHELLE_FIXE;
         let ratio_fp =
-            seuil_rgdu as i128 * smic_mensuel as i128 * (fixe / UN as i128) / rem_rgdu as i128;
+            seuil_rgdu as i128 * smic_rgdu as i128 * (fixe / UN as i128) / rem_rgdu as i128;
         let x_fp = ((ratio_fp - fixe) / 2).clamp(0, fixe);
         let pw_fp = crate::montant::puissance_fixe(x_fp, puissance);
         let exact_fp = tmin as i128 * fixe + tdelta as i128 * pw_fp; // en millionièmes × 10^18
@@ -641,7 +663,9 @@ pub fn calculer(
             rub::RETRAITE_T2,
             rub::CEG_T1,
             rub::CEG_T2,
-        ]);
+        ]) + s
+            .pat(&[rub::AT_MP])
+            .min(pm_de(rem_rgdu, l.val("rgdu_at_mp_max", "")));
         let red = pm_de(rem_rgdu, coef_rgdu).min(plafond_cotis);
         s.push(
             rub::RGDU,
@@ -701,10 +725,15 @@ pub fn calculer(
         .sum();
     let net_social = brut - total_sal;
     let csg_nd_crds = s.sal(&[rub::CSG_NON_DEDUCTIBLE, rub::CRDS]);
-    let exo_ir = if hs_total > 0 && hors_stagiaire {
+    let exo_ir = if hs_total > 0 && hors_stagiaire && brut > 0 {
         let reste =
             (l.val("hs_exoneration_ir_plafond", "") - cumuls.get("exoneration_ir_hs")).max(0);
-        hs_total.min(reste)
+        // Montant net, « méthode réelle » (notice 2041-AE) : brut des heures moins la quote-part des charges déductibles
+        // (cotisations et CSG déductible, nettes des réductions) au prorata du brut.
+        let deductibles = total_sal - csg_nd_crds;
+        (hs_total - rapport(deductibles, hs_total, brut))
+            .max(0)
+            .min(reste)
     } else {
         0
     };

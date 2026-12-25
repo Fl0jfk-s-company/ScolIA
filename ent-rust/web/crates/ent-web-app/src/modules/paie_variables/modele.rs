@@ -97,7 +97,8 @@ pub fn phrase_quantite(unite: &str, q: i64) -> String {
 
 /// « 12,50 » ou « 12.5 » → 1250 centimes ; refuse le négatif, le zéro et plus de deux décimales.
 pub fn montant_en_centimes(texte: &str) -> Option<i64> {
-    let t = texte.trim().replace(',', ".").replace(' ', "");
+    // Un montant collé d'un tableur porte souvent des espaces insécables (U+00A0, U+202F).
+    let t = texte.replace(char::is_whitespace, "").replace(',', ".");
     if t.is_empty() || t.starts_with('-') {
         return None;
     }
@@ -121,6 +122,21 @@ pub fn montant_en_centimes(texte: &str) -> Option<i64> {
     };
     let total = e * 100 + d;
     (total > 0).then_some(total)
+}
+
+/// Décider une prime pose aussitôt la variable : il faut les deux droits (`paie.variables.gerer` et `.decider`).
+pub fn peut_decider_prime(gerer: bool, decider: bool) -> bool {
+    gerer && decider
+}
+
+/// Mois choisi (« AAAA-MM ») ; vide : le mois en cours ; illisible : refus expliqué.
+pub fn mois_demande(saisie: &str, aujourd_hui: NaiveDate) -> Result<NaiveDate, &'static str> {
+    let s = saisie.trim();
+    if s.is_empty() {
+        return Ok(aujourd_hui);
+    }
+    NaiveDate::parse_from_str(&format!("{s}-01"), "%Y-%m-%d")
+        .map_err(|_| "Mois illisible (attendu AAAA-MM).")
 }
 
 /// Durée en heures et minutes saisie en centièmes d'heure : « 1,5 » → 150. Refuse le négatif, le zéro et plus de 24 h.
@@ -263,6 +279,30 @@ mod tests {
         assert_eq!(montant_en_centimes("abc"), None);
         assert_eq!(montant_en_centimes(""), None);
         assert_eq!(montant_en_centimes(",5"), None);
+    }
+
+    #[test]
+    fn montants_colles_avec_espaces_insecables() {
+        assert_eq!(montant_en_centimes("1\u{202f}234,56"), Some(123_456));
+        assert_eq!(montant_en_centimes("1\u{a0}234,5\u{a0}"), Some(123_450));
+    }
+
+    #[test]
+    fn prime_demande_les_deux_droits() {
+        assert!(peut_decider_prime(true, true));
+        assert!(!peut_decider_prime(false, true));
+        assert!(!peut_decider_prime(true, false));
+    }
+
+    #[test]
+    fn mois_choisi_ou_en_cours() {
+        let j = NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
+        assert_eq!(mois_demande("", j), Ok(j));
+        assert_eq!(
+            mois_demande("2026-11", j),
+            Ok(NaiveDate::from_ymd_opt(2026, 11, 1).unwrap())
+        );
+        assert!(mois_demande("2026-13", j).is_err());
     }
 
     #[test]
