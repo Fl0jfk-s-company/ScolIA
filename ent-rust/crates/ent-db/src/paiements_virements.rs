@@ -1,5 +1,5 @@
 //! Paiements, lot P7b : **IBAN de remboursement saisi** par le payeur (signé par passkey) et **lot de virements sortants**
-//! pain.001 à double validation (`25_PAIEMENTS.md` §11 ; CF-69 ; migration 5518). Complète P7 (`paiements_recouvrement.rs`).
+//! pain.001 à double validation (`25_PAIEMENTS.md` §11 ; CF-69 ; migrations 5518 et 6978). Complète P7 (`paiements_recouvrement.rs`).
 //!
 //! Garanties : seul **le payeur du foyer** déclare et signe un IBAN ; l'IBAN est contrôlé (modulo 97), **chiffré**, rendu
 //! **masqué** ; l'IBAN d'un **autre foyer** est refusé (empreinte HMAC comparée aux mandats et aux IBAN déjà déclarés) ; un
@@ -83,9 +83,11 @@ struct LigneIban {
     preuve_id: Option<Uuid>,
     signe_le: Option<chrono::DateTime<chrono::Utc>>,
     cree_le: chrono::DateTime<chrono::Utc>,
+    revoque_le: Option<chrono::DateTime<chrono::Utc>>,
 }
 
-const COLS_IBAN: &str = "id, foyer_id, payeur_user_id, iban_masque, titulaire, iban_empreinte, preuve_id, signe_le, cree_le";
+const COLS_IBAN: &str =
+    "id, foyer_id, payeur_user_id, iban_masque, titulaire, iban_empreinte, preuve_id, signe_le, cree_le, revoque_le";
 
 fn iban_dto(l: &LigneIban, champs: &ChampsSensibles) -> Result<IbanSaisiDto, EntDbError> {
     Ok(IbanSaisiDto {
@@ -111,6 +113,40 @@ async fn iban_verrouille(
         .await
         .map_err(db)?
         .ok_or_else(introuvable)
+}
+
+/// L'IBAN d'un autre foyer est refusé : mandats (toutes versions) et IBAN **signés** encore actifs. Un IBAN seulement déclaré
+/// ne prouve rien : il ne prive pas le vrai titulaire de son compte. Relu à la signature, sous le même verrou.
+async fn exiger_iban_libre(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+    empreinte: &str,
+) -> Result<(), EntDbError> {
+    // Deux foyers qui présentent le même compte en même temps passent l'un après l'autre.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('iban_saisi:' || $1::text || $2, 0))")
+        .bind(etab)
+        .bind(empreinte)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    let (autre,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id <> $2 AND iban_empreinte = $3)
+             OR EXISTS (SELECT 1 FROM ent_pay_iban_saisi WHERE etablissement_id = $1 AND foyer_id <> $2 AND iban_empreinte = $3
+                           AND preuve_id IS NOT NULL AND revoque_le IS NULL)",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .bind(empreinte)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    if autre {
+        return Err(conflit(
+            "ce compte est déjà rattaché à un autre foyer : contactez la comptabilité",
+        ));
+    }
+    Ok(())
 }
 
 /// Texte à signer et son haché : l'empreinte de l'IBAN entre dans le haché, jamais dans le texte.
@@ -147,29 +183,7 @@ impl PgEnt {
         let empreinte = champs.empreinte(USAGE_EMPREINTE, &iban)?;
         let mut tx = self.fin_tx(etab).await?;
         verrou_foyer(&mut tx, etab, b.foyer_id).await?;
-        // Deux foyers qui déclarent le même compte en même temps passent l'un après l'autre.
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('iban_saisi:' || $1::text || $2, 0))")
-            .bind(etab)
-            .bind(&empreinte)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        // L'IBAN d'un autre foyer est refusé : mandats (toutes versions) et IBAN déjà déclarés.
-        let (autre,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (SELECT 1 FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id <> $2 AND iban_empreinte = $3)
-                 OR EXISTS (SELECT 1 FROM ent_pay_iban_saisi WHERE etablissement_id = $1 AND foyer_id <> $2 AND iban_empreinte = $3)",
-        )
-        .bind(etab)
-        .bind(b.foyer_id)
-        .bind(&empreinte)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
-        if autre {
-            return Err(conflit(
-                "ce compte est déjà rattaché à un autre foyer : contactez la comptabilité",
-            ));
-        }
+        exiger_iban_libre(&mut tx, etab, b.foyer_id, &empreinte).await?;
         let id = Uuid::new_v4();
         let masque = domain_eleve::masquer_iban(&iban);
         sqlx::query(
@@ -232,10 +246,12 @@ impl PgEnt {
         let champs = ChampsSensibles::depuis_env();
         let mut tx = self.fin_tx(etab).await?;
         let l: Vec<LigneIban> = sqlx::query_as(&format!(
-            "SELECT {COLS_IBAN} FROM ent_pay_iban_saisi WHERE etablissement_id = $1 AND foyer_id = ANY($2) ORDER BY cree_le DESC LIMIT 50"
+            "SELECT {COLS_IBAN} FROM ent_pay_iban_saisi WHERE etablissement_id = $1 AND foyer_id = ANY($2) AND payeur_user_id = $3
+                AND revoque_le IS NULL ORDER BY cree_le DESC LIMIT 50"
         ))
         .bind(etab)
         .bind(&foyers)
+        .bind(actor)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -260,8 +276,8 @@ impl PgEnt {
             {
                 return Err(introuvable());
             }
-            if l.preuve_id.is_some() {
-                return Err(conflit("ce compte est déjà signé"));
+            if l.preuve_id.is_some() || l.revoque_le.is_some() {
+                return Err(conflit("ce compte est déjà signé ou retiré"));
             }
             texte_et_hache(&l, &champs)?
         };
@@ -301,9 +317,10 @@ impl PgEnt {
         {
             return Err(introuvable());
         }
-        if l.preuve_id.is_some() {
-            return Err(conflit("ce compte est déjà signé"));
+        if l.preuve_id.is_some() || l.revoque_le.is_some() {
+            return Err(conflit("ce compte est déjà signé ou retiré"));
         }
+        exiger_iban_libre(&mut tx, etab, l.foyer_id, &l.iban_empreinte).await?;
         let (texte, sha) = texte_et_hache(&l, &champs)?;
         if sha != v.texte_sha256 {
             return Err(conflit("le compte a changé depuis le défi : recommencez"));
@@ -344,6 +361,61 @@ impl PgEnt {
         let d = iban_dto(&l2, &champs)?;
         tx.commit().await.map_err(db)?;
         Ok(d)
+    }
+
+    /// Le payeur retire un compte qu'il a déclaré : définitif, plus aucun virement n'y part, même déjà
+    /// demandé ou validé (sauf fichier bancaire déjà produit).
+    pub async fn retirer_iban_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
+        if !est_famille(role) {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = self.fin_tx(etab).await?;
+        let l = iban_verrouille(&mut tx, etab, id).await?;
+        // Un ancien payeur retire encore son propre compte.
+        if l.payeur_user_id != actor {
+            return Err(introuvable());
+        }
+        if l.revoque_le.is_some() {
+            return Ok(());
+        }
+        sqlx::query("UPDATE ent_pay_iban_saisi SET revoque_le = now(), revoque_par = $3 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .bind(actor)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        journaliser_tx(
+            &mut tx,
+            &acte(
+                etab,
+                actor,
+                role,
+                Chemin::Famille,
+                "iban_remboursement.retirer",
+                "iban_remboursement",
+                id,
+            )
+            .foyer(l.foyer_id)
+            .detail("IBAN retiré (non journalisé)"),
+        )
+        .await?;
+        evt(
+            &mut tx,
+            etab,
+            &format!("{EVT_IBAN}_retire"),
+            id,
+            Some(actor),
+            &[],
+        )
+        .await?;
+        tx.commit().await.map_err(db)
     }
 
     /// Demande de virement du payeur sur un IBAN **signé** de son foyer (la validation reste celle de P7 : N3, seconde au-delà du seuil).
@@ -509,8 +581,8 @@ pub(crate) async fn exiger_payeur_iban_actuel(
     etab: Uuid,
     remboursement: Uuid,
 ) -> Result<(), EntDbError> {
-    let r: Option<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT s.payeur_user_id, s.foyer_id FROM ent_pay_remboursement r
+    let r: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
+        "SELECT s.payeur_user_id, s.foyer_id, s.revoque_le IS NOT NULL FROM ent_pay_remboursement r
            JOIN ent_pay_iban_saisi s ON s.etablissement_id = r.etablissement_id AND s.id = r.iban_saisi_id
           WHERE r.etablissement_id = $1 AND r.id = $2",
     )
@@ -519,8 +591,55 @@ pub(crate) async fn exiger_payeur_iban_actuel(
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    if let Some((payeur, foyer)) = r {
+    if let Some((payeur, foyer, retire)) = r {
+        if retire {
+            return Err(conflit(
+                "le payeur a retiré ce compte bancaire : annuler le remboursement et en demander un nouveau",
+            ));
+        }
         exiger_payeur_actuel(conn, etab, payeur, foyer).await?;
+    }
+    Ok(())
+}
+
+/// Le compte de destination saisi est-il celui de cette personne (à quelque compte ENT que ce soit) ? Pour **refuser** seulement.
+pub(crate) async fn est_beneficiaire(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    remboursement: Uuid,
+    actor: Uuid,
+) -> Result<bool, EntDbError> {
+    let payeur: Option<Uuid> = sqlx::query_scalar(
+        "SELECT s.payeur_user_id FROM ent_pay_remboursement r
+           JOIN ent_pay_iban_saisi s ON s.etablissement_id = r.etablissement_id AND s.id = r.iban_saisi_id
+          WHERE r.etablissement_id = $1 AND r.id = $2",
+    )
+    .bind(etab)
+    .bind(remboursement)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    crate::individu::meme_individu_opt(conn, etab, payeur, actor).await
+}
+
+/// R-P28 : un compte bancaire récent attend 48 h après la première validation, au lot comme à la remise seule.
+pub(crate) async fn exiger_delai_iban_recent(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    remboursement: Uuid,
+) -> Result<(), EntDbError> {
+    let (trop_tot,): (bool,) = sqlx::query_as(
+        "SELECT COALESCE(remise_possible_le > now(), false) FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(remboursement)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    if trop_tot {
+        return Err(conflit(
+            "compte bancaire enregistré depuis moins de 30 jours : la remise attend 48 heures après la première validation, le temps que le payeur puisse réagir",
+        ));
     }
     Ok(())
 }
@@ -727,6 +846,7 @@ impl PgEnt {
             }
             exiger_mandat_utilisable(&mut tx, etab, *id).await?;
             exiger_payeur_iban_actuel(&mut tx, etab, *id).await?;
+            exiger_delai_iban_recent(&mut tx, etab, *id).await?;
             // L'IBAN mis au lot est celui que le valideur a vu : un mandat renouvelé depuis la validation bloque ici aussi.
             figer_ou_verifier_mandat(&mut tx, etab, *id, false).await?;
             total += montant;
@@ -870,6 +990,14 @@ impl PgEnt {
         }
         controle_validateur(actor, l.prepare_par_user_id, l.valide_1_par_user_id)
             .map_err(conflit)?;
+        // Même règle entre deux comptes d'une même personne.
+        if crate::individu::meme_individu(&mut tx, etab, l.prepare_par_user_id, actor).await?
+            || crate::individu::meme_individu_opt(&mut tx, etab, l.valide_1_par_user_id, actor).await?
+        {
+            return Err(conflit(
+                "le lot est validé par une autre personne que celles qui l'ont préparé ou déjà validé",
+            ));
+        }
         // Rien n'a changé depuis la préparation : chaque remboursement est toujours au lot, validé, et son compte utilisable.
         let ids: Vec<(Uuid, String)> = sqlx::query_as("SELECT id, statut FROM ent_pay_remboursement WHERE etablissement_id = $1 AND lot_id = $2")
             .bind(etab)
@@ -1009,6 +1137,7 @@ impl PgEnt {
         for (rid, montant, e2e, _) in rows {
             exiger_mandat_utilisable(&mut tx, etab, rid).await?;
             exiger_payeur_iban_actuel(&mut tx, etab, rid).await?;
+            exiger_delai_iban_recent(&mut tx, etab, rid).await?;
             exiger_destination_figee(&mut tx, etab, rid, &champs).await?;
             let (iban, bic, nom_benef) = destination(&mut tx, etab, rid, &champs).await?;
             virements.push(LigneVirement {
@@ -1110,6 +1239,7 @@ impl PgEnt {
             ));
         }
         for (rid, foyer, montant) in rows {
+            exiger_delai_iban_recent(&mut tx, etab, rid).await?;
             sqlx::query("UPDATE ent_pay_remboursement SET statut = 'remis', remis_par = $3, remis_le = now(), reference_remise = $4 WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
                 .bind(rid)

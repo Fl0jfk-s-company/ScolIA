@@ -13,9 +13,12 @@ use crate::portes_ouvertes::ligne_csv;
 use crate::rdv_inscription::{destinataires, texte};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
+use crate::Quota;
 
 const QUESTIONS_MAX: usize = 10;
 const LOT_MAX: i64 = 200;
+/// Gestes d'une famille qui partent en courriel, par compte et par heure.
+const QUOTA_FAMILLE: Quota = Quota::new(20, 3600);
 
 fn introuvable() -> EntDbError {
     EntDbError::Domain(domain_eleve::DomainError::NotFound)
@@ -673,6 +676,7 @@ impl PgEnt {
         }
         let email = normaliser_email(&b.contact_email)?;
         let signature = texte(&b.signature, 160, "signature trop longue")?;
+        self.part_limiter(actor).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         verrouiller(&mut tx, offre).await?;
         let o = offre_tx(&mut tx, etab, offre).await?;
@@ -744,6 +748,18 @@ impl PgEnt {
         Ok(id)
     }
 
+    /// Chaque geste de famille envoie des courriels : limite par compte, avant toute transaction.
+    async fn part_limiter(&self, actor: Uuid) -> Result<(), EntDbError> {
+        let decision = self
+            .limiteur_debit()
+            .verifier("partenariats.famille", "user", &actor.to_string(), QUOTA_FAMILLE)
+            .await;
+        if decision.est_limite() {
+            return Err(conflit("trop de changements : réessayez plus tard"));
+        }
+        Ok(())
+    }
+
     /// Inscription d'un enfant du compte, ou « introuvable ».
     async fn part_la_mienne(
         &self,
@@ -781,6 +797,7 @@ impl PgEnt {
         inscription: Uuid,
     ) -> Result<(), EntDbError> {
         let offre = self.part_la_mienne(etab, actor, role, inscription).await?;
+        self.part_limiter(actor).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         verrouiller(&mut tx, offre).await?;
         let o = offre_tx(&mut tx, etab, offre).await?;
@@ -812,6 +829,7 @@ impl PgEnt {
         creneau: Option<Uuid>,
     ) -> Result<(), EntDbError> {
         let offre = self.part_la_mienne(etab, actor, role, inscription).await?;
+        self.part_limiter(actor).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         verrouiller(&mut tx, offre).await?;
         if !offre_tx(&mut tx, etab, offre).await?.ouverte(Utc::now()) {
@@ -821,6 +839,21 @@ impl PgEnt {
             creneau_libre(&mut tx, etab, offre, c, Some(inscription), true).await?;
         } else if creneau_a_choisir(&mut tx, etab, offre).await? {
             return Err(invalide("choisissez un créneau"));
+        }
+        // Même créneau redemandé : ni écriture ni courriel.
+        let inchange: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_part_inscription
+              WHERE etablissement_id = $1 AND id = $2 AND statut IN ('soumise', 'validee')
+                AND creneau_id IS NOT DISTINCT FROM $3)",
+        )
+        .bind(etab)
+        .bind(inscription)
+        .bind(creneau)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if inchange {
+            return commit(tx).await;
         }
         let n = sqlx::query(
             "UPDATE ent_part_inscription SET creneau_id = $3, modifie_le = now()

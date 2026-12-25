@@ -209,6 +209,8 @@ struct ContexteCoffre {
     liens: HashSet<(Uuid, Uuid)>,
     /// (personne, élève) dont la personne est **payeuse**, autorité parentale et interdictions non lues : l'argent.
     liens_argent: HashSet<(Uuid, Uuid)>,
+    /// (personne, élève) avec la rubrique « vie scolaire » : exigée en plus pour un courrier de vie scolaire.
+    liens_vie_scolaire: HashSet<(Uuid, Uuid)>,
     /// Droits de la défense : la convocation disciplinaire reste ouverte au titulaire visé par une interdiction de remise.
     liens_defense: HashSet<(Uuid, Uuid)>,
     majeurs: HashSet<Uuid>,
@@ -257,7 +259,10 @@ impl ContexteCoffre {
                     VUE_DEFENSE => &self.liens_defense,
                     _ => &self.liens,
                 };
-                liens.contains(&(p, e)) && !self.majeurs.contains(&e)
+                liens.contains(&(p, e))
+                    && !self.majeurs.contains(&e)
+                    && (c.nature_code != COURRIER_VIE_SCOLAIRE.code
+                        || self.liens_vie_scolaire.contains(&(p, e)))
             }
             // Document « pour moi » : factures dont on est payeur, documents qui concernent la personne.
             None => true,
@@ -369,6 +374,24 @@ fn vue_coffre(nature: &str, domaine: Domaine) -> &'static str {
     }
 }
 
+/// La vue porte déjà les dates, la suspension et la fermeture de l'espace famille.
+async fn liens_vie_scolaire(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    personnes: &[Uuid],
+) -> Result<HashSet<(Uuid, Uuid)>, EntDbError> {
+    let l: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT personne_id, eleve_id FROM ent_eleve_lien_rubrique
+          WHERE etablissement_id = $1 AND rubrique = 'vie_scolaire' AND personne_id = ANY($2)",
+    )
+    .bind(etab)
+    .bind(personnes)
+    .fetch_all(conn)
+    .await
+    .map_err(db)?;
+    Ok(l.into_iter().collect())
+}
+
 /// `vue` : nom constant, jamais construit depuis une entrée.
 async fn liens_de(
     conn: &mut PgConnection,
@@ -433,12 +456,14 @@ async fn charger(
     let liens_argent = liens_de(&mut *conn, VUE_ARGENT, etab, &t.personnes, jour).await?;
     let liens_defense = liens_de(&mut *conn, VUE_DEFENSE, etab, &t.personnes, jour).await?;
     let majeurs = majeurs_parmi(&mut *conn, etab, &eleves, jour).await?;
+    let liens_vie_scolaire = liens_vie_scolaire(&mut *conn, etab, &t.personnes).await?;
     Ok((
         ContexteCoffre {
             titulaires: t,
             liens,
             liens_argent,
             liens_defense,
+            liens_vie_scolaire,
             majeurs,
         },
         cands,
@@ -1341,6 +1366,11 @@ async fn destinataire_valable(
                         }
                         return non("cette personne ne peut pas recevoir ce document : autorité parentale absente, lien suspendu ou interdiction en cours");
                     }
+                    if doc.nature_code == COURRIER_VIE_SCOLAIRE.code
+                        && !liens_vie_scolaire(&mut *conn, etab, &[p]).await?.contains(&(p, e))
+                    {
+                        return non("cette personne n'a pas accès à la vie scolaire de l'élève");
+                    }
                     if majeur && dom != Domaine::Financier {
                         return non("l'élève est majeur : ses documents lui sont adressés, sauf ce qui relève du payeur");
                     }
@@ -1823,8 +1853,22 @@ mod tests {
             liens: liens.iter().copied().collect(),
             liens_argent: liens.iter().copied().collect(),
             liens_defense: liens.iter().copied().collect(),
+            liens_vie_scolaire: liens.iter().copied().collect(),
             majeurs: majeurs.iter().copied().collect(),
         }
+    }
+
+    #[test]
+    fn courrier_de_vie_scolaire_sans_la_rubrique() {
+        let (p, e) = (Uuid::new_v4(), Uuid::new_v4());
+        let mut c = cand("C2", "scolarite");
+        c.nature_code = COURRIER_VIE_SCOLAIRE.code.into();
+        c.eleve_id = Some(e);
+        c.mad_personne = Some(p);
+        let mut x = ctx(&[p], &[], &[(p, e)], &[]);
+        assert!(x.autorise(&c), "témoin");
+        x.liens_vie_scolaire.clear();
+        assert!(!x.autorise(&c));
     }
 
     #[test]

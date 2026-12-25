@@ -386,7 +386,10 @@ impl PgEnt {
                 }
             }
             "employeur" => {
-                if suis_le_salarie || !self.rh_gere_entretiens(etab, actor, role).await? {
+                if suis_le_salarie
+                    || crate::paie_rh3b::est_soi_meme(tx, etab, cur.salarie_id, actor).await?
+                    || !self.rh_gere_entretiens(etab, actor, role).await?
+                {
                     return Err(EntDbError::Forbidden);
                 }
             }
@@ -513,7 +516,8 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         // Sur son propre entretien, même la direction a le regard du salarié (partie employeur non signée masquée).
-        let dto = composer(&mut tx, etab, cur, !gere || mine).await?;
+        let soi = crate::paie_rh3b::est_soi_meme(&mut tx, etab, cur.salarie_id, actor).await?;
+        let dto = composer(&mut tx, etab, cur, !gere || mine || soi).await?;
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
@@ -627,7 +631,7 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cur = charger_formation(&mut tx, etab, formation).await?;
-        if mes_salaries(&mut tx, etab, actor).await?.contains(&cur.salarie_id) {
+        if crate::paie_rh3b::est_soi_meme(&mut tx, etab, cur.salarie_id, actor).await? {
             return Err(refus("on ne décide pas de sa propre demande de formation"));
         }
         if cur.etat != "demandee" {
