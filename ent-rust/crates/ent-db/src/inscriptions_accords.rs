@@ -233,7 +233,8 @@ async fn protege_tx(
 }
 
 /// Élève connu : la personne derrière cette adresse a-t-elle un lien suspendu ou interdit, sans aucun lien ouvert ?
-/// Un nouvel élève, ou une adresse sans lien, n'est pas bloqué.
+/// Un nouvel élève, ou une adresse sans lien, n'est pas bloqué. Un titulaire seulement privé de remise, de visite ou de
+/// contact garde son autorité parentale : il donne encore son accord (même règle que les droits de la défense, 6437).
 pub(crate) async fn lien_ferme_tx(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -259,7 +260,7 @@ pub(crate) async fn lien_ferme_tx(
                        AND (l.suspendu_le IS NOT NULL OR EXISTS (SELECT 1 FROM ent_lien_interdictions(
                                 l.etablissement_id, l.eleve_id, l.id, l.personne_id, l.created_at))))
             AND NOT EXISTS (
-                    SELECT 1 FROM ent_eleve_lien_famille f
+                    SELECT 1 FROM ent_eleve_lien_defense f
                      WHERE f.etablissement_id = $1 AND f.eleve_id = $2
                        AND (f.personne_id IN (SELECT id FROM qui) OR f.user_id IN (SELECT id FROM comptes)))",
     )

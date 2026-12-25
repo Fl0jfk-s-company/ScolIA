@@ -1582,7 +1582,7 @@ async fn g3c_remise_et_telechargement_refuses_si_la_qualite_est_perdue() {
                 .unwrap();
         }
     };
-    fin("CURRENT_DATE - 2").await;
+    fin("ent_aujourdhui() - 2").await;
     let r = ent
         .droits_remise_defi_a(etab, dir, DIR, d.id, extrait, t0())
         .await
@@ -1611,7 +1611,7 @@ async fn g3c_remise_et_telechargement_refuses_si_la_qualite_est_perdue() {
     ent.droits_telechargement_defi(etab, parent, extrait, t0())
         .await
         .expect("téléchargement permis");
-    fin("CURRENT_DATE - 2").await;
+    fin("ent_aujourdhui() - 2").await;
     let r = ent
         .droits_telechargement_defi(etab, parent, extrait, t0())
         .await
