@@ -451,3 +451,55 @@ async fn anciens_contacts_ouverts_listes_puis_fermes_sur_confirmation() {
         "droit requis"
     );
 }
+
+/// Classe choisie à la main pendant la montée d'année : gardée par le réimport, comme une saisie,
+/// alors qu'une montée automatique suit le fichier.
+#[tokio::test]
+async fn choix_de_montee_garde_par_le_reimport() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let ids = classes(&ent, etab, &["6R", "6S", "6T"]).await;
+    let (main, auto) = (nom(), nom());
+    let lot = apercu(&ent, &c, &main, "").await;
+    let e_main = appliquer(&ent, &c, lot.id).await.lignes[0].eleve_id.unwrap();
+    let lot = apercu(&ent, &c, &auto, "").await;
+    let e_auto = appliquer(&ent, &c, lot.id).await.lignes[0].eleve_id.unwrap();
+    let annee: Uuid = sqlx::query_scalar("SELECT annee_id FROM ent_classe WHERE id = $1")
+        .bind(ids[0])
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let (user_id, role) = adm(&c);
+    let acteur = crate::ref_commun::Acteur {
+        etablissement_id: etab,
+        user_id,
+        role,
+    };
+    ent.ref_affecter_lot_avec_choix(
+        &acteur,
+        annee,
+        &[(e_main, ids[0]), (e_auto, ids[0])],
+        false,
+        "montee",
+        &[e_main].into_iter().collect(),
+    )
+    .await
+    .unwrap();
+
+    let lot = apercu(&ent, &c, &main, "6S").await;
+    let ch = lot.lignes[0].changement_classe.clone().unwrap();
+    assert_eq!((ch.a_la_main, ch.decision.as_str()), (true, "garder"));
+    appliquer(&ent, &c, lot.id).await;
+    assert_eq!(ouverte(&affectations(&ent, e_main).await), ids[0]);
+
+    let lot = apercu(&ent, &c, &auto, "6S").await;
+    let ch = lot.lignes[0].changement_classe.clone().unwrap();
+    assert_eq!((ch.a_la_main, ch.decision.as_str()), (false, "appliquer"));
+
+    // Remplacée à la demande, l'affectation vient du fichier : le fichier suivant peut la suivre.
+    let lot = apercu(&ent, &c, &main, "6S").await;
+    choisir(&ent, &c, lot.lignes[0].id, "classe_appliquer", None).await.unwrap();
+    appliquer(&ent, &c, lot.id).await;
+    let lot = apercu(&ent, &c, &main, "6T").await;
+    assert!(!lot.lignes[0].changement_classe.as_ref().unwrap().a_la_main);
+}

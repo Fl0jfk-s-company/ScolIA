@@ -212,7 +212,9 @@ impl PgEnt {
                     .map(|c| (l.eleve_id, c))
             })
             .collect();
-        self.ref_affecter_lot(a, cible_id, &items, apercu, "montee").await
+        let a_la_main = choix.iter().map(|c| c.eleve_id).collect();
+        self.ref_affecter_lot_avec_choix(a, cible_id, &items, apercu, "montee", &a_la_main)
+            .await
     }
 
     /// Montée sans choix manuel.

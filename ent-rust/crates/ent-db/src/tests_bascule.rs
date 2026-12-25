@@ -220,6 +220,15 @@ async fn montee_triee_controle_et_reglages_repris() {
         .await
         .unwrap();
     assert_eq!(rapport.a_creer, 2, "{rapport:?}");
+    // Seule la classe choisie à la main est marquée (un réimport la gardera).
+    let marques: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT eleve_id FROM ent_affectation WHERE annee_id = $1 AND choisie_a_la_main",
+    )
+    .bind(suivante.id)
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(marques, vec![camarade]);
     let apres = ent.ref_controle_ouverture(&dir, suivante.id).await.unwrap();
     assert_eq!(sans_classe(&apres), sans_classe(&avant) - 2);
 

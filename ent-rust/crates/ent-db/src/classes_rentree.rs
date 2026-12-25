@@ -31,8 +31,10 @@ async fn classe_ouverte(
     eleve: Uuid,
     annee: Uuid,
 ) -> Result<Option<(Uuid, String)>, EntDbError> {
+    // Un choix fait à la main pendant la montée se lit comme une saisie.
     Ok(sqlx::query_as(
-        "SELECT classe_id, source FROM ent_affectation
+        "SELECT classe_id, CASE WHEN choisie_a_la_main THEN 'saisie' ELSE source END
+           FROM ent_affectation
           WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_id = $3
             AND classe_id IS NOT NULL AND date_fin IS NULL",
     )

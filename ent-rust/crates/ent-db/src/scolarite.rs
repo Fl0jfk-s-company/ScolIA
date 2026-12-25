@@ -1214,7 +1214,7 @@ impl PgEnt {
         annee: Uuid,
     ) -> Result<(), EntDbError> {
         sqlx::query(
-            "UPDATE ent_affectation SET source = 'lot'
+            "UPDATE ent_affectation SET source = 'lot', choisie_a_la_main = false
               WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_id = $3
                 AND classe_id IS NOT NULL AND date_fin IS NULL",
         )

@@ -705,6 +705,21 @@ impl PgEnt {
         apercu: bool,
         source: &str,
     ) -> Result<RapportLot, EntDbError> {
+        self.ref_affecter_lot_avec_choix(a, annee_id, items, apercu, source, &Default::default())
+            .await
+    }
+
+    /// Comme [`Self::ref_affecter_lot`] ; les élèves de `a_la_main` ont eu leur classe choisie par
+    /// une personne, ce que l'affectation retient.
+    pub(crate) async fn ref_affecter_lot_avec_choix(
+        &self,
+        a: &Acteur<'_>,
+        annee_id: Uuid,
+        items: &[(Uuid, Uuid)],
+        apercu: bool,
+        source: &str,
+        a_la_main: &std::collections::HashSet<Uuid>,
+    ) -> Result<RapportLot, EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         if !matches!(source, "lot" | "montee") || items.len() > 10_000 {
             return Err(invalide());
@@ -798,6 +813,21 @@ impl PgEnt {
                         }
                     }
                 }
+            }
+            // Classe choisie à la main (posée à l'instant, ou déjà en place) : on le retient.
+            if !apercu && a_la_main.contains(&eleve_id) {
+                sqlx::query(
+                    "UPDATE ent_affectation SET choisie_a_la_main = true
+                      WHERE etablissement_id = $1 AND eleve_id = $2 AND annee_id = $3
+                        AND classe_id = $4 AND date_fin IS NULL",
+                )
+                .bind(e)
+                .bind(eleve_id)
+                .bind(annee_id)
+                .bind(classe_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
             }
         }
         let mut events = Vec::new();
