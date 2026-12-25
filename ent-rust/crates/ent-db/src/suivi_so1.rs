@@ -707,13 +707,18 @@ impl PgEnt {
                 return Err(EntDbError::Forbidden);
             }
         }
+        let proches = Self::eleves_proches(&mut tx, etab, acteur).await?;
         let v = sqlx::query_as::<_, EntreeAcces>(
             "SELECT id, acteur_user_id, casquette, cercle, categorie, objet_id, contexte, le FROM ent_sui_acces \
-             WHERE etablissement_id = $1 AND cercle = $2 ORDER BY le DESC, id LIMIT $3",
+             WHERE etablissement_id = $1 AND cercle = $2 \
+               AND (objet_id IS NULL OR (objet_id NOT IN (SELECT id FROM ent_ip_dossier WHERE etablissement_id = $1 AND eleve_id = ANY ($4)) \
+                    AND objet_id NOT IN (SELECT id FROM ent_sui_preoccupation WHERE etablissement_id = $1 AND eleve_id = ANY ($4)))) \
+             ORDER BY le DESC, id LIMIT $3",
         )
         .bind(etab)
         .bind(cercle)
         .bind(limite.clamp(1, 500))
+        .bind(&proches)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
