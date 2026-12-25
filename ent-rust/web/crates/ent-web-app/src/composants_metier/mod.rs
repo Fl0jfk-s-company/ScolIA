@@ -7,6 +7,7 @@ pub mod choix_enfant;
 pub mod classes;
 pub mod confirmation_detaillee;
 pub mod declaration;
+pub mod lien_sorties_internes;
 pub mod nom_eleve;
 pub mod personnes_recuperation;
 pub mod recherche_eleve;

@@ -143,6 +143,18 @@ pub(crate) fn generer_pain001(p: &Pain001) -> String {
     x
 }
 
+/// Règle R-CG23, **commune à tous les lots de virements sortants** (fournisseurs ici, remboursements des familles du socle 25,
+/// lot P7) : le préparateur ne valide pas son propre lot, et la seconde validation est celle d'une autre personne que la première.
+pub(crate) fn controle_validateur(actor: Uuid, preparateur: Uuid, valide_1: Option<Uuid>) -> Result<(), &'static str> {
+    if actor == preparateur {
+        return Err("le préparateur ne valide pas son lot (R-CG23)");
+    }
+    if Some(actor) == valide_1 {
+        return Err("la seconde validation est celle d'une autre personne (R-CG23)");
+    }
+    Ok(())
+}
+
 /// Prochain jour ouvré (samedi et dimanche exclus ; les jours fériés TARGET ne sont pas connus) à partir de `d` inclus.
 pub(crate) fn jour_ouvre(mut d: NaiveDate) -> NaiveDate {
     while matches!(d.weekday(), Weekday::Sat | Weekday::Sun) {
@@ -641,12 +653,7 @@ impl PgEnt {
         if !self.paiement_a_droit(etab, actor, role, droit).await? {
             return Err(EntDbError::Forbidden);
         }
-        if actor == preparateur {
-            return Err(conflit("le préparateur ne valide pas son lot (R-CG23)"));
-        }
-        if Some(actor) == valide_1 {
-            return Err(conflit("la seconde validation est celle d'une autre personne (R-CG23)"));
-        }
+        controle_validateur(actor, preparateur, valide_1).map_err(conflit)?;
         // Rien n'a changé depuis la préparation : factures toujours au bon à payer, IBAN toujours ceux validés, et le validateur
         // n'a proposé ni décidé aucun de ces IBAN.
         let date_exec: NaiveDate = sqlx::query_scalar("SELECT date_execution FROM ent_cg_lot_paiement WHERE etablissement_id = $1 AND id = $2")

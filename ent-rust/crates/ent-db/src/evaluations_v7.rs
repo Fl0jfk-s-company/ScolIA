@@ -768,6 +768,11 @@ impl PgEnt {
         let r = self.eva_v7_acces_echange(etab, acteur, role, b.eleve_id).await?;
         let message = controler_message_revision(&b.message).map_err(refus)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if !crate::structure_etab::structure::booleen(&mut tx, etab, "evaluations.demandes_revision").await? {
+            return Err(conflit(
+                "l'établissement ne reçoit pas les demandes de révision en ligne : adressez-vous au professeur",
+            ));
+        }
         // Le résultat de l'élève (fiche conservée d'abord) à une évaluation PUBLIÉE et ouverte ; sinon « introuvable »
         // (une évaluation non publiée n'existe pas pour la famille : aucun oracle).
         let cible = sqlx::query(

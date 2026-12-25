@@ -416,11 +416,7 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                 loop {
                     if let Some(Err(e)) = ent
                         .tache_de_fond_valeur("rdv.rappels", &instance_id(), || {
-                            ent.emettre_rappels_rdv(
-                                chrono::Utc::now(),
-                                chrono::Duration::hours(24),
-                                None,
-                            )
+                            ent.emettre_rappels_rdv_regles(chrono::Utc::now())
                         })
                         .await
                         .transpose()
@@ -534,6 +530,7 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                                 + b.fin_de_periode
                                 + b.regie_relances
                                 + b.pilotage_calculs
+                                + b.voyages_rappels_relances
                                 + b.erreurs
                                 > 0 =>
                         {
@@ -661,6 +658,15 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                             Ok(_) => {}
                             Err(e) => tracing::warn!("recalcul des impacts d'absences : {e}"),
                         }
+                    }
+                    if let Some(Err(e)) = ent
+                        .tache_de_fond_valeur("remplacements.purge", &instance_id(), || {
+                            ent.purger_remplacements_echus()
+                        })
+                        .await
+                        .transpose()
+                    {
+                        tracing::warn!("purge des demandes de remplacement : {e}");
                     }
                     if let Some(r) = ent
                         .tache_de_fond_valeur("absences.purge_pieces", &instance_id(), || {

@@ -1,0 +1,13 @@
+{
+  "corps": {
+    "appels_aujourdhui": 3,
+    "cout_estime_mois_centimes": 12,
+    "jetons_entree_mois": 1200,
+    "jetons_sortie_mois": 800,
+    "plafond_mensuel_centimes": 5000,
+    "quota_jour": 50,
+    "quota_restant": 47
+  },
+  "route": "GET /ia/consommation",
+  "statut": 200
+}

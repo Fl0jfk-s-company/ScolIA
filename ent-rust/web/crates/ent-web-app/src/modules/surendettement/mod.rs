@@ -12,6 +12,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use crate::modules::finances_comptes::SelectionFoyer;
 use crate::modules::pilotage_paiements::euros;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -93,7 +94,7 @@ fn FormulaireDeclaration(ecriture: Ecriture) -> impl IntoView {
     let invalide = RwSignal::new(None::<String>);
     let declarer = move || {
         let Ok(f) = Uuid::parse_str(foyer.get_untracked().trim()) else {
-            invalide.set(Some("Indiquez l'identifiant du foyer.".into()));
+            invalide.set(Some("Choisissez le foyer.".into()));
             return;
         };
         let c = commission.get_untracked();
@@ -132,7 +133,7 @@ fn FormulaireDeclaration(ecriture: Ecriture) -> impl IntoView {
         <section class="pile carte" aria-labelledby="sur-decl">
             <h2 id="sur-decl" class="vs-section-titre">"Déclarer une procédure"</h2>
             <p>"La déclaration fige l'état de créance du foyer à la date de recevabilité et suspend ses relances."</p>
-            <ChampTexte id="sur-foyer".to_string() libelle="Identifiant du foyer".to_string() valeur=foyer requis=true/>
+            <SelectionFoyer id="sur-foyer" valeur=foyer/>
             <ChampTexte id="sur-commission".to_string() libelle="Commission".to_string() valeur=commission requis=true/>
             <ChampTexte id="sur-recev".to_string() libelle="Date de recevabilité (AAAA-MM-JJ)".to_string() valeur=recevabilite requis=true/>
             <ChampTexte id="sur-bodacc".to_string() libelle="Publication au BODACC (AAAA-MM-JJ, facultatif)".to_string() valeur=bodacc requis=false/>

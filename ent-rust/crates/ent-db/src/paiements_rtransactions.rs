@@ -160,6 +160,14 @@ pub fn veille_ouvree(date: NaiveDate) -> NaiveDate {
     j
 }
 
+/// Libellé donné à la famille : un décès ne s'annonce pas dans un avis automatique ; la comptabilité lit le motif exact.
+pub fn libelle_famille(code: &str, libelle: &str) -> String {
+    match code {
+        "MD07" => "motif communiqué par votre banque".to_string(),
+        _ => libelle.to_string(),
+    }
+}
+
 /// Fenêtre d'un remboursement : `8_semaines` (sans condition), `13_mois` (non autorisé), sinon refus.
 pub fn fenetre_remboursement(date_reglement: NaiveDate, recue_le: NaiveDate) -> Result<&'static str, EntDbError> {
     if recue_le < date_reglement {
@@ -482,7 +490,9 @@ impl PgEnt {
         let raison_manuel = if geste_etab {
             None
         } else {
-            raison_paiement_manuel(motif.definitif, motif.cause_etablissement, precedents, i64::from(prm.rejets_avant_manuel), motif.libelle)
+            // Raison lue par la famille aussi (mode de paiement, explication) : jamais le décès.
+            let court = if motif.code == "MD07" { "Prélèvement impossible" } else { motif.libelle };
+            raison_paiement_manuel(motif.definitif, motif.cause_etablissement, precedents, i64::from(prm.rejets_avant_manuel), court)
         };
         let est_refund = type_rtr == "refund";
         let suite = if raison_manuel.is_some() {
@@ -620,7 +630,8 @@ impl PgEnt {
                     == "suspendu";
         }
         let pause = est_refund.then(|| recue_le.max(jour) + Duration::days(PAUSE_RELANCES_JOURS));
-        let explication = explication_payeur(&type_rtr, p.montant_centimes, motif.libelle, suite, raison_manuel.as_deref(), mandat_suspendu, motif.cause_etablissement);
+        let pour_famille = libelle_famille(motif.code, motif.libelle);
+        let explication = explication_payeur(&type_rtr, p.montant_centimes, &pour_famille, suite, raison_manuel.as_deref(), mandat_suspendu, motif.cause_etablissement);
         // Trace historique (rejets) : alimente l'export comptable (contre-passation 411/512) et la liste des rejets.
         let rejet_id = if type_rtr == "revocation" {
             None
@@ -977,7 +988,7 @@ impl PgEnt {
                 foyer: nom_foyer(&l.foyer, l.foyer_id),
                 montant_centimes: l.montant_centimes,
                 date_reglement: l.date_reglement,
-                libelle_motif: if l.cause_etablissement { "Erreur de l'établissement".to_string() } else { l.libelle_motif },
+                libelle_motif: if l.cause_etablissement { "Erreur de l'établissement".to_string() } else { libelle_famille(&l.code_motif, &l.libelle_motif) },
                 explication: l.explication,
                 suite: l.suite,
                 mandat_suspendu: l.mandat_suspendu,

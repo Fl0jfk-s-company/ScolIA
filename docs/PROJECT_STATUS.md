@@ -3,6 +3,10 @@
 Date : 2026-11-05 (mise à jour du 2026-11-04). Branche : `ENT` (D-001).
 Sources : audit en lecture seule du 2026-11-02 et prototype Leptos (`docs/LEPTOS_CALL_PROTOTYPE.md`).
 
+## Sorties : petits manques (2026-12-24, branche `wt/reste`)
+- **Implémenté et testé en local** : écran « Réglages des sorties » (`/web/voyages/reglages`, direction et comptabilité ; boîte de la cuisine : direction) ; `Reply-To` des e-mails aux transporteurs et à la cuisine (adresse réglée, à défaut courriel de contact de l'établissement, à défaut adresse de l'expéditeur) ; signature d'un devis périmé seulement avec un accord exprès, noté dans l'intention signée ; « pas de panier » mémorisé, distinct de « pas encore calculé » (migration 6936).
+- **Pas encore** : relève des e-mails entrants (choix technique non arrêté), CI, contre-revue, vérification du build WebAssembly et du parcours en navigateur.
+
 ## Lot de sécurité, suites de l'audit du 22 décembre (2026-12-24, branche `claude/project-thread-ngsacv`)
 - **Implémenté et testé en local** : personne ne fixe son profil de cotisation ni une variable sur sa propre paie ; un refus du CPE à l'internat ne se contourne plus par une nouvelle annonce ; la fusion de deux fournisseurs est proposée par une personne et confirmée par une autre (migration 6462, réglage) ; cercle de protection ouvert par le chef d'établissement, complété par une autre personne ; extrait RGPD : mandat prouvé par l'écrit, vérification et assemblage par deux personnes (migration 6463, réglage) ; auteur au journal des fournisseurs de connexion.
 - **Trouvé en relisant ce qui est entré dans `ENT` depuis le 22 décembre, et corrigé** : les adresses d'agenda (emploi du temps, travail à faire) se taisent quand l'accès du compte est suspendu ou fermé ; la confirmation d'une fusion et le scellement d'un exercice exigent la présence du titulaire sur mobile ; un geste sensible mobile est refusé si la session n'a pas pu être contrôlée.

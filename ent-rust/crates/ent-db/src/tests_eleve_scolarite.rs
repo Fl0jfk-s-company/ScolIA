@@ -5,7 +5,7 @@
 use super::*;
 use crate::scolarite::*;
 use chrono::{Duration, NaiveDate};
-use domain_eleve::{
+use domain_eleve::{ChangeRegime, 
     statut_derive, ChangeStatus, CodeModalite, CreateEleve, DomainError, EleveStatus,
     EtablissementScolarite, EtatInscription, MotifDerogationRegime, MotifEntree, MotifSortie,
     NatureCapacite, PeriodeScolarisation, SortirEleve, StatutApprenant, TypeEtablissement, TypeMobilite,
@@ -459,6 +459,30 @@ async fn pont_des_chemins_herites_sortir_et_change_status() {
     .await
     .unwrap();
     assert_eq!((motif.as_deref(), nb), (Some("demenagement"), 1));
+    // Déjà sorti : ni seconde sortie (date et motif conservés), ni changement de régime.
+    let encore = ent
+        .sortir(SortirEleve {
+            etablissement_id: etab,
+            eleve_id: e.id,
+            date_sortie: aujourdhui() + Duration::days(5),
+            motif_sortie: Some("autre".into()),
+            actor_user_id: None,
+        })
+        .await;
+    assert!(matches!(encore, Err(EntDbError::ConflitDossier(_))), "{encore:?}");
+    let regime = ent
+        .change_regime(ChangeRegime {
+            etablissement_id: etab,
+            eleve_id: e.id,
+            nouveau_regime: "interne".into(),
+            date_effet: aujourdhui(),
+            actor_user_id: None,
+        })
+        .await;
+    assert!(matches!(regime, Err(EntDbError::ConflitDossier(_))), "{regime:?}");
+    let (sort,): (Option<NaiveDate>,) =
+        sqlx::query_as("SELECT date_sortie FROM ent_eleve WHERE id = $1").bind(e.id).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(sort, Some(aujourdhui()));
     // Réactivation par l'ancien chemin : la scolarisation est rouverte.
     ent.change_status(ChangeStatus {
         etablissement_id: etab,

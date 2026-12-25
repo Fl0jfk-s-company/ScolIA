@@ -165,3 +165,32 @@ async fn eleve_protege_invisible_et_souhaits_propres_a_chaque_parent() {
     assert!(pp.campagnes[0].eleves.iter().any(|x| x.eleve_id == michael));
     assert!(ent.repartitions_for_actor(etab, dir, "direction").await.unwrap().campagnes[0].annuaire.len() > 1);
 }
+
+#[tokio::test]
+async fn donnees_de_demo_matiere_et_professeur_principal() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), cast.etablissement_id).await.unwrap();
+    for (prof, classe) in [(cast.profs[0].user_id, "4B"), (cast.profs[1].user_id, "5A")] {
+        let (matiere, pp): (bool, bool) = sqlx::query_as(
+            "SELECT s.matiere_id IS NOT NULL, s.professeur_principal FROM ent_service_enseignement s
+               JOIN ent_classe c ON c.id = s.classe_id AND c.etablissement_id = s.etablissement_id
+              WHERE s.etablissement_id = $1 AND s.prof_user_id = $2 AND c.code = $3 LIMIT 1",
+        )
+        .bind(cast.etablissement_id)
+        .bind(prof)
+        .bind(classe)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert!(matiere && pp, "{classe}");
+    }
+    // Aucun cours de démo sans matière.
+    let sans: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_cours WHERE etablissement_id = $1 AND matiere_id IS NULL")
+        .bind(cast.etablissement_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(sans, 0);
+}
