@@ -480,6 +480,66 @@ async fn copilote_agrege_les_retards() {
     assert!(rep.reponse.contains("notés à l'appel"), "{}", rep.reponse);
 }
 
+/// Questions nominatives du quotidien : absents du jour, liste d'une classe, équipe, « mes classes », chacune dans les droits.
+#[tokio::test]
+async fn copilote_repond_aux_questions_nominatives_dans_les_droits() {
+    let Some((l, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&l, &cast).await;
+    let (cpe, prof) = (cast.cpe.user_id, cast.prof.user_id);
+
+    let rep = demander(&l, &m, cpe, Role::Cpe, "Liste des élèves de la 3A").await;
+    assert_eq!(rep.intention, "liste_eleves", "{}", rep.reponse);
+    assert_eq!(noms(&rep), ["Noé Bellamy", "Tom Garnier", "Alix Perrin"], "{}", rep.reponse);
+    // Le professeur de la 4B ne liste pas la 3A, et ses classes ne sont que les siennes.
+    let rep = demander(&l, &m, prof, Role::Prof, "Liste des élèves de la 3A").await;
+    assert!(noms(&rep).is_empty(), "{}", rep.reponse);
+    let rep = demander(&l, &m, prof, Role::Prof, "Liste des élèves de mes classes").await;
+    assert_eq!(noms(&rep).len(), 3, "{}", rep.reponse);
+    assert!(rep.donnees["eleves"].as_array().unwrap().iter().all(|e| e["classe"] == "4B"), "{}", rep.reponse);
+    let rep = demander(&l, &m, prof, Role::Prof, "Combien d'élèves dans ma classe ?").await;
+    assert_eq!(rep.donnees["effectif"], 3, "{}", rep.reponse);
+    // Qui voit tout l'établissement doit nommer la classe.
+    let rep = demander(&l, &m, cpe, Role::Cpe, "Combien d'élèves dans mes classes ?").await;
+    assert_eq!(rep.intention, "precision", "{}", rep.reponse);
+    let rep = demander(&l, &m, cpe, Role::Cpe, "Liste des élèves de 3e").await;
+    assert_eq!(rep.intention, "precision", "{}", rep.reponse);
+
+    sqlx::query(
+        "INSERT INTO ent_absence (id, etablissement_id, eleve_id, debut, fin, motif)
+         SELECT $1, $2, $3, $4, $4, motif FROM ent_absence WHERE etablissement_id = $2 LIMIT 1",
+    )
+    .bind(Uuid::new_v4())
+    .bind(m.etab)
+    .bind(m.tom)
+    .bind(m.jour)
+    .execute(l.pool_verif())
+    .await
+    .unwrap();
+    let rep = demander(&l, &m, cpe, Role::Cpe, "Qui est absent aujourd'hui ?").await;
+    assert_eq!(rep.intention, "absents_du_jour", "{}", rep.reponse);
+    assert!(noms(&rep).contains(&"Tom Garnier".to_string()), "{}", rep.reponse);
+    let rep = demander(&l, &m, prof, Role::Prof, "Qui est absent aujourd'hui ?").await;
+    assert!(!noms(&rep).contains(&"Tom Garnier".to_string()), "{}", rep.reponse);
+    assert!(demander(&l, &m, cast.compta.user_id, Role::Compta, "Qui est absent aujourd'hui ?").await.refusee);
+    // Finalement présent : l'absence annulée ne le fait plus figurer parmi les absents.
+    sqlx::query("UPDATE ent_absence SET statut = 'annulee_present' WHERE etablissement_id = $1 AND eleve_id = $2 AND debut = $3")
+        .bind(m.etab)
+        .bind(m.tom)
+        .bind(m.jour)
+        .execute(l.pool_verif())
+        .await
+        .unwrap();
+    let rep = demander(&l, &m, cpe, Role::Cpe, "Qui est absent aujourd'hui ?").await;
+    assert_eq!(rep.intention, "absents_du_jour", "{}", rep.reponse);
+    assert!(!noms(&rep).contains(&"Tom Garnier".to_string()), "{}", rep.reponse);
+
+    let rep = demander(&l, &m, cast.direction.user_id, Role::Direction, "Qui sont les professeurs de la 4B ?").await;
+    assert_eq!(rep.intention, "equipe_classe", "{}", rep.reponse);
+    for q in ["Liste des élèves de la 3A", "Qui est absent aujourd'hui ?", "Qui sont les professeurs de la 3A ?"] {
+        assert!(demander(&l, &m, cast.parent_lea.user_id, Role::Parent, q).await.refusee, "{q}");
+    }
+}
+
 /// §2 : situation financière, avec le périmètre « familles de 3e » : un compteur et un montant, aucun nom.
 #[tokio::test]
 async fn copilote_agrege_les_impayes_par_niveau() {

@@ -20232,6 +20232,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 copilote::REPONSE_COURRIER,
                 json!({ "lien": "/web/assistant/message" }),
             ),
+            copilote::Intention::Coordonnees => ReponseCopilote::new(
+                "coordonnees",
+                question,
+                "Je ne donne ni adresse ni téléphone ici. Ouvrez la fiche de l'élève depuis « Élèves » : vous y verrez ce que vos droits permettent.",
+                json!({ "lien": "/web/eleves" }),
+            ),
             copilote::Intention::Inconnu => ReponseCopilote::new(
                 "inconnu",
                 question,
@@ -20249,6 +20255,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             | copilote::Intention::EmploiDuTemps { .. }
             | copilote::Intention::SallesLibres { .. }
             | copilote::Intention::MenuCantine { .. }
+            | copilote::Intention::Absents { .. }
+            | copilote::Intention::ListeEleves { .. }
+            | copilote::Intention::Professeurs { .. }
             | copilote::Intention::ProgrammeSemaine { .. }) => {
                 let (reponse, v) = self
                     .copilote_agreger(etablissement_id, actor_user_id, role, question, jour, i)
