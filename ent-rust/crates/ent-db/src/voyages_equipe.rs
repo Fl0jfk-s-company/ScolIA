@@ -262,7 +262,7 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         t.commit().await.map_err(db)?;
-        Ok(CarteAssistance { nom, peut_deposer: acces.gere(Action::VoyagesValider) })
+        Ok(CarteAssistance { nom, peut_deposer: acces.a(Action::VoyagesValider) })
     }
 
     pub async fn voyage_carte_assistance_lire(&self, a: &Acteur<'_>, id: Uuid) -> Result<(String, Vec<u8>), EntDbError> {
@@ -292,7 +292,7 @@ impl PgEnt {
     ) -> Result<CarteAssistance, EntDbError> {
         let mut t = tx(self, a).await?;
         let (_, acces) = charger_avec_acces(self, &mut t, a, id, false).await?;
-        if !acces.gere(Action::VoyagesValider) {
+        if !acces.a(Action::VoyagesValider) {
             return Err(refus(RefusMetier::Interdit, "Seule la direction dépose la carte d'assistance."));
         }
         let v = self
