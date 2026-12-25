@@ -211,3 +211,75 @@ async fn tuteur_desactive_sans_lien_et_convention_annulee_sans_document_emis() {
     .unwrap();
     assert_eq!(etat, "annule");
 }
+
+async fn rendre_majeur(pool: &sqlx::PgPool, cast: &LaboCast) {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE ent_eleve SET date_naissance = DATE '2000-01-15' WHERE etablissement_id = $1 AND id = $2")
+        .bind(cast.etablissement_id)
+        .bind(cast.eleve_lea_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// Le secrétariat enregistre la signature papier du chef si l'établissement le permet, et le chef en est averti ; il ne
+/// manquait plus que les responsables : la convention se clôt à la majorité, sans être renvoyée.
+#[tokio::test]
+async fn papier_du_chef_sur_reglage_puis_cloture_a_la_majorite() {
+    let Some((mut ent, cast, pool)) = labo().await else { return };
+    ent.install_mail_dry_run();
+    let etab = cast.etablissement_id;
+    let adm = secretariat(&cast);
+    let (stage, _) = convention_lancee(&ent, &cast, &pool).await;
+    let ouvrir = |oui: bool| {
+        sqlx::query(
+            "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_booleen, version, socle_proprietaire)
+             VALUES ($1, 'signatures.papier_chef_par_secretariat', 'booleen', $2, 1, 35)
+             ON CONFLICT (etablissement_id, cle) DO UPDATE SET valeur_booleen = $2",
+        )
+        .bind(etab)
+        .bind(oui)
+    };
+    let attendus = |role_chef: bool| {
+        let (ent, adm) = (&ent, &adm);
+        async move {
+            let c = ent.convention_stage_for_actor(adm, stage).await.unwrap();
+            c.signataires
+                .into_iter()
+                .filter(|s| s.etat == "invite" && s.requis && s.role != "titulaire" && (s.role == "etablissement") == role_chef)
+                .map(|s| s.id)
+                .collect::<Vec<Uuid>>()
+        }
+    };
+    let papier = |signataires: Vec<Uuid>| PapierConventionBody {
+        signataires,
+        fichier_base64: base64::engine::general_purpose::STANDARD.encode(scan()),
+    };
+    let autres = attendus(false).await;
+    ent.papier_convention_stage_for_actor(&adm, stage, papier(autres), &contexte(), BASE).await.expect("autres");
+    let chef = attendus(true).await;
+    assert_eq!(chef.len(), 1);
+
+    ouvrir(false).execute(&pool).await.unwrap();
+    let r = ent.papier_convention_stage_for_actor(&adm, stage, papier(chef.clone()), &contexte(), BASE).await;
+    assert!(matches!(r, Err(EntDbError::Refus(..))), "{r:?}");
+    assert_eq!(attendus(true).await, chef, "rien n'a été déposé");
+    ouvrir(true).execute(&pool).await.unwrap();
+    ent.papier_convention_stage_for_actor(&adm, stage, papier(chef), &contexte(), BASE).await.expect("chef");
+    let avis: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'documents.signature_papier_chef'",
+    )
+    .bind(cast.direction.user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(avis, 1);
+
+    assert!(!ent.clore_convention_eleve_majeur_for_actor(&adm, &contexte(), stage, BASE).await.unwrap(), "encore mineur");
+    rendre_majeur(&pool, &cast).await;
+    assert!(ent.clore_convention_eleve_majeur_for_actor(&adm, &contexte(), stage, BASE).await.unwrap());
+    assert_eq!(ent.convention_stage_for_actor(&adm, stage).await.unwrap().etat, "signee");
+    assert!(!ent.clore_convention_eleve_majeur_for_actor(&adm, &contexte(), stage, BASE).await.unwrap(), "une seule fois");
+}

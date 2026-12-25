@@ -893,6 +893,8 @@ pub fn registre() -> Vec<DefinitionParam> {
             defaut: json!("06:30"),
             socle_proprietaire: 10,
         },
+        booleen("absences.professeur_lit_motif", "Les professeurs lisent le motif d'absence écrit par la famille (sinon, seulement qu'un motif a été transmis)", false, 12),
+        booleen("signatures.papier_chef_par_secretariat", "Le secrétariat peut enregistrer la signature papier du chef d'établissement (scan obligatoire, chef prévenu)", true, 35),
         entier("afaire.justifier_absence_jours", "Jours laissés aux familles pour justifier une absence", 1, 30, 3, 9),
         entier("afaire.signer_carnet_jours", "Jours laissés aux familles pour signer un mot du carnet", 1, 30, 7, 9),
         entier("formulaires.seuil_validation", "Formulaires : nombre d'élèves au-delà duquel la publication attend une seconde personne", 1, 5000, 200, 18),

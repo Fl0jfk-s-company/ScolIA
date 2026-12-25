@@ -5090,6 +5090,27 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         .await
     }
 
+    /// Le texte écrit par la famille se lit de la vie scolaire (`absences.lire_motif`) ; le reste du personnel ne le lit que si
+    /// l'établissement l'a choisi (`absences.professeur_lit_motif`), et la famille passe par la règle de l'auteur.
+    pub async fn lit_motif_famille(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+    ) -> Result<bool, EntDbError> {
+        if !Role::parse(role).is_some_and(Role::is_staff) {
+            return Ok(false);
+        }
+        if self
+            .a_action_etablissement(etablissement_id, actor_user_id, role, Action::AbsencesLireMotif)
+            .await?
+        {
+            return Ok(true);
+        }
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+        crate::structure_etab::structure::booleen(&mut tx, etablissement_id, "absences.professeur_lit_motif").await
+    }
+
     pub async fn list_absences_eleve(
         &self,
         etablissement_id: Uuid,
@@ -9726,6 +9747,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 "storage_key non conforme : lecture du magasin refusée (stub)"
             );
             let bytes = stub(&doc);
+            return Ok((doc, bytes));
+        }
+        if let Some(bytes) = self
+            .bulletin_du_document_sans_accompagnements(etablissement_id, role, doc.id)
+            .await?
+        {
             return Ok((doc, bytes));
         }
         match self.lire_objet(doc.etablissement_id, key).await {
@@ -18245,6 +18272,19 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Err(EntDbError::FichierAbsent);
         }
         let (nom, mime) = nom_fichier_document(&doc);
+        // Bulletin dont ce lecteur ne doit pas lire la rubrique « accompagnements » : le lien vise une copie sans elle.
+        let sans_rubrique = self
+            .bulletin_du_document_sans_accompagnements(etablissement_id, role, doc.id)
+            .await?;
+        let copie = match &sans_rubrique {
+            Some(octets) => {
+                let copie = ent_object::ObjectStore::key_for(etablissement_id, "documents", Uuid::new_v4(), "pdf");
+                self.refleter_dans_magasin(etablissement_id, &copie, &mime, octets).await?;
+                Some(copie)
+            }
+            None => None,
+        };
+        let key = copie.as_deref().unwrap_or(key);
         let lien = self.emettre_lien(
             key,
             actor_user_id,

@@ -1790,14 +1790,10 @@ impl PgEnt {
             )
             .await?;
         let ids: Vec<Uuid> = liste.iter().map(|r| r.id).collect();
-        let ecartes = crate::inscriptions_decisions::ecartes_parmi(
-            &mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?,
-            etab,
-            actor,
-            &ids,
-        )
-        .await?;
-        liste.retain(|r| !ecartes.contains(&r.id));
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ecartes = crate::inscriptions_decisions::ecartes_parmi(&mut tx, etab, actor, &ids).await?;
+        let caches = self.dossiers_caches_tx(&mut tx, etab, actor, role, &ids).await?;
+        liste.retain(|r| !ecartes.contains(&r.id) && !caches.contains(&r.id));
         Ok(liste)
     }
 
@@ -1810,17 +1806,7 @@ impl PgEnt {
     ) -> Result<DossierDto, EntDbError> {
         let (g, dec, val) = self.ins_personnel(etab, actor, role).await?;
         let d = self.dossier_row(etab, id).await?;
-        // Un membre du personnel déporté (conflit d'intérêts, INS-63) ne voit plus le dossier.
-        if crate::inscriptions_decisions::ecarte_tx(
-            &mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?,
-            etab,
-            id,
-            actor,
-        )
-        .await?
-        {
-            return Err(introuvable());
-        }
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let actions = actions_personnel(&d.nature, &d.statut, g, dec, val);
         let mut dto = self.dossier_dto(etab, d, LecteurDossier::Personnel, actions).await?;
         // Le motif interne de la décision est réservé à `inscriptions.decider` (D-069 M8).
@@ -1842,7 +1828,7 @@ impl PgEnt {
     ) -> Result<DossierDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let motif = opt(&b.motif);
         if motif.as_deref().is_some_and(|m| m.chars().count() > 1000) {
             return Err(invalide("motif trop long"));
@@ -1899,7 +1885,7 @@ impl PgEnt {
     ) -> Result<DossierDto, EntDbError> {
         // Règle 2 : le droit d'abord, puis l'existence (garde d'écart), puis la forme de la demande.
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let motif = opt(&b.motif);
         let controle = match b.statut.as_str() {
             "acceptee" => ent_types::inscriptions_pieces::ControlePieceBody {
@@ -1929,7 +1915,7 @@ impl PgEnt {
     ) -> Result<DossierDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let t = b.texte.trim();
         if t.is_empty() || t.chars().count() > 2000 {
             return Err(invalide("commentaire vide ou trop long (2000 caractères)"));
@@ -1962,7 +1948,7 @@ impl PgEnt {
     ) -> Result<i64, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         // Fermeture du secrétariat : les délais des familles sont suspendus, donc les relances aussi.
         self.exiger_secretariat_ouvert(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -2188,7 +2174,7 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
     ) -> Result<DossierDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsDecider)
             .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         if !["admis", "liste_attente", "refuse"].contains(&b.decision.as_str()) {
             return Err(invalide("décision : admis, liste_attente ou refuse"));
         }
@@ -2247,7 +2233,7 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
     ) -> Result<ValidationDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsValider)
             .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let regime = regime_valide(&b.regime)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = dossier_tx(&mut tx, etab, id).await?;
@@ -2619,7 +2605,7 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
     ) -> Result<CorrespondancesDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsValider)
             .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = dossier_tx(&mut tx, etab, id).await?;
         let responsables = Self::responsables_tx(&mut tx, etab, id).await?;
@@ -4561,7 +4547,7 @@ impl PgEnt {
             // Un dossier dont la personne est écartée (conflit d'intérêts) ne bloque pas les autres familles.
             let mut suivis = Vec::new();
             for (dossier, enfant) in f.dossiers.into_iter().zip(f.enfants) {
-                match self.refuser_si_ecarte(etab, actor, dossier).await {
+                match self.refuser_si_ecarte(etab, actor, role, dossier).await {
                     Ok(()) => suivis.push((dossier, enfant)),
                     Err(EntDbError::Domain(domain_eleve::DomainError::NotFound)) => {}
                     Err(e) => return Err(e),

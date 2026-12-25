@@ -433,6 +433,27 @@ fn LigneRemboursement(r: RemboursementDto, ecriture: Ecriture) -> impl IntoView 
             Ok("Remboursement annulé : le montant revient au crédit.".to_string())
         });
     };
+    let motif_rejet = RwSignal::new(String::new());
+    let rejeter = move || {
+        let (jour, motif) = (saisie.get_untracked(), motif_rejet.get_untracked());
+        if !jour_valide(&jour) || motif.trim().is_empty() {
+            invalide.set(Some(
+                "Indiquez la date du rejet (AAAA-MM-JJ) et le motif lu sur le relevé.".into(),
+            ));
+            return;
+        }
+        invalide.set(None);
+        ecriture.lancer(async move {
+            session::client()
+                .remboursement_rejeter(id, jour.trim(), motif.trim())
+                .await?;
+            Ok(
+                "Rejet enregistré : le montant revient au crédit et la famille est prévenue."
+                    .to_string(),
+            )
+        });
+    };
+    let apres_remise = matches!(statut.as_str(), "remis" | "execute");
     let a_valider = matches!(statut.as_str(), "a_valider" | "attente_seconde_validation")
         .then(|| libelle_valider(&statut));
     let avant_remise = matches!(
@@ -453,12 +474,13 @@ fn LigneRemboursement(r: RemboursementDto, ecriture: Ecriture) -> impl IntoView 
             {r.reference_remise.clone().map(|m| view! { <p class="texte-attenue">"Remis : "{m}</p> })}
             {r.execute_le.map(|d| view! { <p class="texte-attenue">{format!("Exécuté le {} ({})", d.format("%d/%m/%Y"), r.execute_mention.clone().unwrap_or_default())}</p> })}
             {r.motif_annulation.clone().map(|m| view! { <p class="texte-attenue">"Annulé : "{m}</p> })}
+            {r.rejete_le.map(|d| view! { <p class="texte-attenue">{format!("Rejeté par la banque le {} : {}", d.format("%d/%m/%Y"), r.motif_rejet.clone().unwrap_or_default())}</p> })}
             {a_valider.map(|libelle| view! {
                 <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
                     on_click=Callback::new(move |_| valider())>{libelle}</Bouton>
             })}
-            {(statut != "execute" && statut != "annule").then(|| view! {
-                <ChampTexte id=format!("remb-saisie-{id}") libelle="Référence de remise, date de valeur (AAAA-MM-JJ) ou motif d'annulation".to_string() valeur=saisie requis=false/>
+            {(avant_remise || apres_remise).then(|| view! {
+                <ChampTexte id=format!("remb-saisie-{id}") libelle=if apres_remise { "Date lue sur le relevé (AAAA-MM-JJ)" } else { "Référence de remise ou motif d'annulation" }.to_string() valeur=saisie requis=false/>
                 <div class="rangee">
                     {(statut == "valide").then(|| view! {
                         <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || retenue || ecriture.en_cours.get())
@@ -467,6 +489,11 @@ fn LigneRemboursement(r: RemboursementDto, ecriture: Ecriture) -> impl IntoView 
                     {(statut == "remis").then(|| view! {
                         <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
                             on_click=Callback::new(move |_| executer())>"Constater l'exécution"</Bouton>
+                    })}
+                    {apres_remise.then(|| view! {
+                        <ChampTexte id=format!("remb-rejet-{id}") libelle="Motif du rejet, s'il y en a un".to_string() valeur=motif_rejet requis=false/>
+                        <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                            on_click=Callback::new(move |_| rejeter())>"Rejeté par la banque"</Bouton>
                     })}
                     {avant_remise.then(|| view! {
                         <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())

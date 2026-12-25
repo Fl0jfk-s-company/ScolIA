@@ -421,8 +421,8 @@ async fn prorata_fratrie_quotient_bourse() {
     let _g = grille(&ent, &c).await;
     ent.creer_reduction_for_actor(
         etab,
-        u,
-        r,
+        c.direction.user_id,
+        Role::Direction.as_str(),
         &ReductionBody {
             annee_scolaire: ANNEE.into(),
             code: "FRAT2".into(),
