@@ -20,6 +20,7 @@ mod edition;
 mod engagement;
 mod espace_famille;
 mod famille;
+mod fil;
 mod modele_famille;
 pub use famille::PageSortieFamille;
 mod jour_j;
@@ -555,6 +556,7 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         <urgence::ContactsUrgence d=d.clone() ecriture=ecriture/>
         <bilan_sortie::Bilan d=d.clone() ecriture=ecriture/>
         <espace_famille::EspaceFamille id=id/>
+        <fil::FilEquipe id=id/>
         <budget::Budget id=id etat=s.etat.clone() version=s.version recharger=recharger/>
         <achats::Achats d=d.clone() recharger=recharger/>
         <Circulaire d=d.clone()/>

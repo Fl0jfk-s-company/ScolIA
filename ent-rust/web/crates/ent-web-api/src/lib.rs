@@ -237,6 +237,8 @@ mod voyages_achats;
 mod voyages_cuisine;
 mod voyages_engagement;
 mod voyages_equipe;
+mod voyages_fil;
+pub use voyages_fil::{FilDto, FilFamilleDto, NouvellePublication, PhotoFilDto, PublicationFilDto};
 mod voyages_familles;
 mod voyages_series;
 mod voyages_urgence;
@@ -246,9 +248,8 @@ pub use voyages_cuisine::{
     PanierDto, RepasDto, SansPanierDto,
 };
 pub use voyages_equipe::{
-    CarteAssistanceDto,
-    CelluleSuiviDto, LigneSuiviSignaturesDto, MessageTransporteurDto, PieceJointeDto,
-    PiecesJointesDto, SuiviRelanceDto, SuiviSignaturesDto,
+    CarteAssistanceDto, CelluleSuiviDto, LigneSuiviSignaturesDto, MessageTransporteurDto,
+    PieceJointeDto, PiecesJointesDto, SuiviRelanceDto, SuiviSignaturesDto,
 };
 pub use voyages_urgence::{ContactsEleveDto, ContactsSortieDto, JoignableDto};
 

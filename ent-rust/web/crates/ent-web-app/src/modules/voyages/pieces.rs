@@ -160,9 +160,10 @@ fn ExportDossier(id: Uuid) -> impl IntoView {
 /// Carte d'assistance de l'établissement : l'équipe l'ouvre, la direction la dépose ou la remplace.
 #[component]
 fn CarteAssistance(id: Uuid) -> impl IntoView {
-    let l = LocalResource::new(
-        move || async move { session::client().voyage_carte_assistance(id).await },
-    );
+    let l =
+        LocalResource::new(
+            move || async move { session::client().voyage_carte_assistance(id).await },
+        );
     let ecriture = Ecriture::nouveau(Callback::new(move |_| l.refetch()));
     let erreur = RwSignal::new(None::<String>);
     let champ = NodeRef::<leptos::html::Input>::new();

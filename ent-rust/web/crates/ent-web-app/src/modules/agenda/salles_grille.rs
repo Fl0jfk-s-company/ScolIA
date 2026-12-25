@@ -86,8 +86,16 @@ fn tableau(f: Formulaire, actions: Actions, p: PlanningSalle) -> impl IntoView {
     let jours = jours_grille(&p, p.du);
     let lignes = lignes_grille(&p);
     let salle = p.salle_id.to_string();
-    let alternance = p.semaine_ab.as_ref().map(|l| format!(" · semaine {l}")).unwrap_or_default();
-    let legende = format!("{}, semaine du {}{alternance}", p.salle_libelle, date_longue(p.du));
+    let alternance = p
+        .semaine_ab
+        .as_ref()
+        .map(|l| format!(" · semaine {l}"))
+        .unwrap_or_default();
+    let legende = format!(
+        "{}, semaine du {}{alternance}",
+        p.salle_libelle,
+        date_longue(p.du)
+    );
     view! {
         <div class="sal-defile">
             <table class="sal-grille">

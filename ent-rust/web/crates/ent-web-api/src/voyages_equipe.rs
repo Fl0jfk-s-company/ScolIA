@@ -73,7 +73,7 @@ pub struct CarteAssistanceDto {
 }
 
 impl ApiClient {
-    async fn octets_de(&self, chemin: &str) -> Result<Vec<u8>, ApiError> {
+    pub(crate) async fn octets_de(&self, chemin: &str) -> Result<Vec<u8>, ApiError> {
         let (statut, octets) =
             crate::transport::envoyer_octets(&self.url(chemin), self.auth()).await?;
         if (200..300).contains(&statut) {
@@ -163,8 +163,12 @@ impl ApiClient {
     }
 
     pub async fn voyage_carte_assistance(&self, id: Uuid) -> Result<CarteAssistanceDto, ApiError> {
-        self.appel(Methode::Get, &format!("/voyages/{id}/carte-assistance"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/voyages/{id}/carte-assistance"),
+            None,
+        )
+        .await
     }
 
     pub async fn voyage_carte_assistance_contenu(&self, id: Uuid) -> Result<Vec<u8>, ApiError> {
