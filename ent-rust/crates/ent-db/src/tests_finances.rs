@@ -2595,7 +2595,7 @@ async fn prelevement_a_la_piece_jamais_en_double() {
                 facture_id: facture,
                 mandat_id: mandat,
                 montant_centimes: 10_000,
-                date_execution: chrono::Utc::now().date_naive() + chrono::Days::new(40),
+                date_execution: domain_eleve::horloge::jour_paris() + chrono::Days::new(40),
                 actor_user_id: u,
             },
         )
