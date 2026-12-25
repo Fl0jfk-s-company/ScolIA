@@ -503,3 +503,47 @@ async fn choix_de_montee_garde_par_le_reimport() {
     let lot = apercu(&ent, &c, &main, "6T").await;
     assert!(!lot.lignes[0].changement_classe.as_ref().unwrap().a_la_main);
 }
+
+/// Frère ou sœur d'abord rejeté puis corrigé : la séparation du couple est reprise.
+#[tokio::test]
+async fn ligne_corrigee_reprend_la_separation_du_couple() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (a, ar) = adm(&c);
+    let s = nom();
+    let parents = format!(
+        "Fictif{s};Anne;anne-{s}@exemple.test;mere;oui;Fictif{s};Paul;paul-{s}@exemple.test;pere;oui"
+    );
+    let body = ImportBody {
+        tous_responsables_legaux: false,
+        nom_fichier: "parents.csv".into(),
+        contenu: format!(
+            "{ENTETE_PARENTS}{s};Lou;02/05/2014;F;;;{parents}\n{s};Max;31/02/2012;M;;;{parents}\n{s};Zoé;31/02/2010;F;;;{parents}\n"
+        ),
+    };
+    let lot = ent.previsualiser_import_for_actor(etab, a, ar, &body).await.unwrap();
+    choisir(&ent, &c, lot.lignes[0].id, "parents_separer", None).await.unwrap();
+    let corriger = |ligne: Uuid, date: &str| {
+        let b = TraiterLigneBody {
+            action: "corriger".into(),
+            corrections: [("date_naissance".to_string(), date.to_string())].into(),
+        };
+        let ent = &ent;
+        async move { ent.traiter_ligne_import_for_actor(etab, a, ar, ligne, &b).await.unwrap() }
+    };
+    // Corrigée avant validation.
+    let l = corriger(lot.lignes[1].id, "03/06/2012").await;
+    assert!(l.foyer_parents.unwrap().separes);
+    let mut eleves: Vec<Uuid> = appliquer(&ent, &c, lot.id)
+        .await
+        .lignes
+        .iter()
+        .filter_map(|l| l.eleve_id)
+        .collect();
+    // Corrigée après validation : créée aussitôt, dans les mêmes deux foyers.
+    let l = corriger(lot.lignes[2].id, "04/07/2010").await;
+    assert_eq!(l.statut, "creee");
+    eleves.push(l.eleve_id.unwrap());
+    assert_eq!(eleves.len(), 3);
+    assert_eq!(foyers(&ent, &eleves).await, 2);
+}

@@ -1236,6 +1236,43 @@ impl PgEnt {
         Ok(changees)
     }
 
+    /// Une ligne corrigée (frère ou sœur d'abord rejeté) reprend la séparation déjà décidée pour
+    /// son couple sur les autres lignes du lot, pour ne pas réunir des parents séparés.
+    async fn reprendre_separation(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        lot_id: Uuid,
+        ligne_id: Uuid,
+        donnees: &BTreeMap<String, String>,
+    ) -> Result<bool, EntDbError> {
+        let Some((_, couple)) = couple_legal(donnees) else {
+            return Ok(false);
+        };
+        let autres: Vec<Value> = sqlx::query_scalar(
+            "SELECT ent_import_ligne_donnees(l) FROM ent_import_ligne l
+              WHERE etablissement_id = $1 AND lot_id = $2 AND id <> $3 AND resp_separes",
+        )
+        .bind(etab)
+        .bind(lot_id)
+        .bind(ligne_id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        let separes = autres
+            .iter()
+            .any(|d| couple_legal(&donnees_map(d)).is_some_and(|(_, c)| c == couple));
+        sqlx::query(
+            "UPDATE ent_import_ligne SET resp_separes = $3 WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(ligne_id)
+        .bind(separes)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+        Ok(separes)
+    }
+
     /// Sépare (ou réunit) un couple : toutes les lignes du lot qui le citent suivent, pour que
     /// les frères et sœurs soient traités de la même façon.
     async fn decider_foyer_couple(
@@ -1510,19 +1547,13 @@ impl PgEnt {
                 let (l, motifs) = valider_ligne(&m);
                 let (statut, motifs, existant) =
                     Self::classer_ligne(&mut tx, etab, &l, motifs, &classes).await?;
+                let separes = statut == "a_creer"
+                    && Self::reprendre_separation(&mut tx, etab, lot_id, ligne_id, &m).await?;
                 if statut == "a_creer" && statut_lot == "applique" {
                     let classe = l
                         .classe
                         .as_ref()
                         .and_then(|c| classes.get(&c.to_lowercase()).copied());
-                    let (separes,): (bool,) = sqlx::query_as(
-                        "SELECT resp_separes FROM ent_import_ligne WHERE etablissement_id = $1 AND id = $2",
-                    )
-                    .bind(etab)
-                    .bind(ligne_id)
-                    .fetch_one(&mut *tx)
-                    .await
-                    .map_err(db)?;
                     let e =
                         Self::creer_depuis_ligne(&mut tx, etab, &l, classe, lot_id, actor, separes)
                             .await?;
