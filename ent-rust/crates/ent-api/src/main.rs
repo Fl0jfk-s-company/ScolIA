@@ -18,6 +18,8 @@ fn format_journal_json() -> bool {
 }
 
 fn main() {
+    // TLS sortant post-quantique (X25519MLKEM768) : SSO, SMS, SMTP, stockage objet.
+    ent_tls::installer();
     let filtre = EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
     if format_journal_json() {
         tracing_subscriber::fmt()

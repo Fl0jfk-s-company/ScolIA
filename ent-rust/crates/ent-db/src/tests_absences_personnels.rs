@@ -2421,8 +2421,14 @@ async fn a1_reprise_de_l_existant_sans_motif_en_clair() {
     );
 }
 
+// 2316 suit dans le même envoi (une seule transaction) : 2302 seule reposait les gardes R-AP10 d'avant l'individu dans
+// la base commune, et `r_ap10_un_second_compte_de_l_absent_ne_decide_pas` échouait selon l'ordre des tests.
 async fn rejouer_2302(x: &Cadre) {
-    sqlx::raw_sql(include_str!("../../../migrations/2302_absp_absence.sql"))
+    sqlx::raw_sql(concat!(
+        include_str!("../../../migrations/2302_absp_absence.sql"),
+        "\n",
+        include_str!("../../../migrations/2316_absp_individu.sql")
+    ))
         .execute(x.ent.pool())
         .await
         .expect("rejeu de la migration 2302");

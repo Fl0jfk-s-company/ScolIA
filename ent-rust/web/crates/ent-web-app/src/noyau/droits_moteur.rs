@@ -73,6 +73,22 @@ impl DroitsMoteur {
         self.a("edt.gerer")
     }
 
+    /// Consulter l'historique, les contrôles et l'aperçu des publications d'emploi du temps
+    /// (`edt.publication_lire`, socle 10 T5).
+    pub fn peut_lire_publications_edt(&self) -> bool {
+        self.a("edt.publication_lire")
+    }
+
+    /// Publier ou diffuser une version d'emploi du temps (`edt.publier`).
+    pub fn peut_publier_edt(&self) -> bool {
+        self.a("edt.publier")
+    }
+
+    /// Revenir à la version précédente d'un emploi du temps (`edt.revenir_version`).
+    pub fn peut_revenir_version_edt(&self) -> bool {
+        self.a("edt.revenir_version")
+    }
+
     /// Valider, refuser ou annuler une absence de personnel (`personnels.absences.valider`, socle 15) :
     /// droit distinct de `edt.gerer` (AR-07, AR-21). Un CPE qui organise les remplacements peut
     /// ne pas avoir ce droit : le bouton n'est alors pas proposé.
@@ -88,6 +104,11 @@ impl DroitsMoteur {
     /// Accorder et révoquer des délégations de droits (`delegations.gerer`).
     pub fn peut_gerer_delegations(&self) -> bool {
         self.a("delegations.gerer")
+    }
+
+    /// Habiliter à signer et organiser l'intérim de direction (`signature.habiliter`, chef d'établissement).
+    pub fn peut_habiliter_signature(&self) -> bool {
+        self.a("signature.habiliter")
     }
 
     /// Fiche d'organisation d'un agent (`personnels.lire`, direction et secrétariat).

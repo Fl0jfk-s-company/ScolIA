@@ -9455,7 +9455,7 @@ async fn explorer_spine_notifications_famille(
     })
     .await
     .map_err(|e| e.to_string())?;
-    r.geste("admini décide une bourse → attendu : mail famille");
+    r.geste("admini décide une bourse → attendu : aucun mail aux responsables (BD-03)");
 
     // 5) Conseil de classe (visible famille) → mail famille.
     let conseil = ent
@@ -9506,12 +9506,13 @@ async fn explorer_spine_notifications_famille(
         .list_mails_recents_for_actor(etab, Role::Direction.as_str(), 200)
         .await
         .map_err(|e| e.to_string())?;
-    let attendu: [(&str, Uuid); 6] = [
+    // Socle 26, BA0 (BD-03) : la décision de bourse ne notifie plus les responsables (lot BA2 : `aide.decision`).
+    let _ = bourse.id;
+    let attendu: [(&str, Uuid); 5] = [
         ("bulletin", bulletin.id),
         ("doc_a_signer", doc.id),
         ("facture", facture.id),
         ("quittance", quittance.id),
-        ("bourse_acceptee", bourse.id),
         ("conseil_decision", dossier.id),
     ];
     for (kind, source_id) in attendu {

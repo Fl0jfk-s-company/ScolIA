@@ -633,6 +633,12 @@ fn specs_domaine_eleve_dossier() -> Vec<Spec> {
 
 #[test]
 fn domaine_eleve_dossier() {
+    // L'élève ouvre d'abord « Mes espaces », qui crée sa fiche de personne : elle ne doit pas lui ouvrir `/dossier/moi/*`.
+    // Sans cet appel, le résultat dépendait de l'ordre des tests (fiche créée ou non par `domaine_espaces`).
+    if let Some(m) = monde() {
+        let rep = rt().block_on(m.appel("GET", "/espaces", Some(m.jeton(Eleve)), None));
+        assert!(rep.est_succes(), "l'élève ouvre ses espaces : {}", rep.statut);
+    }
     jouer("élève / dossier", &specs_domaine_eleve_dossier());
 }
 
@@ -757,6 +763,12 @@ fn specs_domaine_accords() -> Vec<Spec> {
             "POST",
             "/accords/retirer",
             Some(r#"{"objet_code":"droit_image","eleve_id":"{eleve}"}"#),
+        ),
+        ecrire_sur_b(
+            "accords-reprendre-B",
+            "POST",
+            "/accords/renouvellement/reprendre",
+            Some(r#"{"objet_code":"droit_image","eleve_id":"{eleve}","version_vue":1,"usages":["fil_classe"]}"#),
         ),
         ecrire_sur_b("accords-decisions-B", "GET", "/accords/objets/droit_image/eleves/{eleve}/decisions", None),
     ]

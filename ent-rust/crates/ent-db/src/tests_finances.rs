@@ -35,6 +35,16 @@ fn distributeur(ent: &PgEnt, etab: Uuid) -> Distributeur {
     })
 }
 
+/// Jour de confirmation d'une relance de palier 2 ou plus : le jour courant, ou le premier jour suivant où la règle S-176
+/// (ni vendredi, ni veille d'un jour non ouvré) l'autorise. Sans cela, le test échouait les vendredis et samedis.
+pub(crate) fn jour_de_relance() -> NaiveDate {
+    let mut jour = crate::finances::aujourd_hui();
+    while !crate::paiements_recouvrement::jour_relance_autorise(2, jour) {
+        jour += Duration::days(1);
+    }
+    jour
+}
+
 fn d(a: i32, m: u32, j: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(a, m, j).unwrap()
 }
@@ -1193,7 +1203,7 @@ async fn sepa_rejets_reglements_relances_export() {
     let avant = compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.relance'", c.parent_lea.user_id).await;
     assert_eq!(avant, 0);
     let conf = ent
-        .decider_relance_for_actor(etab, u, r, rel.proposees[0].id, true)
+        .decider_relance_au(etab, u, r, rel.proposees[0].id, true, crate::tests_finances::jour_de_relance())
         .await
         .unwrap();
     assert_eq!(conf.statut, "envoyee");
@@ -1656,7 +1666,7 @@ async fn faits_finances_comptabilises_une_fois() {
     assert!(tiers.starts_with('C') && tiers.len() == 7, "numéro lisible, sans nom : {tiers}");
 
     // Règlement par chèque : une écriture de plus ; la facture n'est pas recomptabilisée.
-    ent.enregistrer_reglement_for_actor(
+    let reg = ent.enregistrer_reglement_for_actor(
         etab,
         u,
         rl,
@@ -1672,6 +1682,23 @@ async fn faits_finances_comptabilises_une_fois() {
     // Rejouer ne recrée rien de ce qui est déjà comptabilisé (d'autres tests peuvent seulement en ajouter).
     assert!(ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap().len() >= avant);
     assert_eq!(r3.factures + r3.avoirs + r3.encaissements + r3.rejets, (ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap().len() - avant) as i64);
+    // Règlement annulé : l'écriture inverse (tiers au débit, chèques à encaisser au crédit), une seule fois.
+    ent.annuler_reglement_for_actor(etab, u, rl, reg.id, &ent_types::paiements_reglement::AnnulerReglementBody { nature: "erreur_saisie".into(), motif: "saisi deux fois".into() })
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        let r4 = ent.cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now()).await.unwrap();
+        assert!(r4.refuses.is_empty(), "{r4:?}");
+        let ecritures = ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap();
+        let sens = |t: &str| {
+            let v: Vec<_> = ecritures.iter().filter(|e| e.origine_type.as_deref() == Some(t) && e.total_centimes == total).collect();
+            assert_eq!(v.len(), 1, "{t}");
+            let l = v[0].lignes.iter().find(|l| l.tiers_numero.is_some()).expect("ligne du tiers");
+            (l.debit_centimes, l.credit_centimes)
+        };
+        assert_eq!(sens("encaissement_cheque"), (0, total));
+        assert_eq!(sens("annulation_encaissement_cheque"), (total, 0));
+    }
     // Droit : la lecture seule ne comptabilise pas.
     assert!(ent.cg_comptabiliser_finances_a(etab, c.prof.user_id, "prof", &periode, Utc::now()).await.is_err());
 }
@@ -1761,6 +1788,75 @@ async fn b3_accord_du_dossier_deduit_de_la_facture_sans_double_source() {
     assert_eq!(bourse_de(famille), 0, "mode famille : rien n'est déduit de la facture (versement : lot B4)");
 }
 
+/// Socle 26, BA0 (BD-01) : la section « bourses » du dossier exige `bourses.gerer`, jamais le secrétariat seul.
+#[test]
+fn ba0_bd01_role_bourses_discret() {
+    assert!(PgEnt::role_can_manage_bourses("direction"));
+    assert!(!PgEnt::role_can_manage_bourses("parent"));
+    assert!(!PgEnt::role_can_manage_bourses("eleve"));
+}
+
+/// Socle 26, BA0 (BD-04) : deux foyers payeurs → aucune ligne de bourse répartie, une tâche à la comptabilité.
+#[tokio::test]
+async fn ba0_bd04_bourse_deux_foyers_payeurs() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let _g = grille(&ent, &c).await;
+    let bt = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_bourse_type (id, etablissement_id, code, libelle) VALUES ($1, $2, 'NAT', 'Bourse nationale')")
+        .bind(bt)
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_fin_bourse_bareme (id, etablissement_id, annee_scolaire, bourse_type_id, echelon, montant_annuel_centimes)
+         VALUES ($1, $2, $3, $4, '3', 120000)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(ANNEE)
+    .bind(bt)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let f1 = foyer(&ent, etab, "Foyer A bourse").await;
+    let f2 = foyer(&ent, etab, "Foyer B bourse").await;
+    let el = eleve(&ent, etab, "DeuxFoyers", d(2016, 1, 1), "demi_pension").await;
+    payeur_personne(&ent, etab, el, "ParentA", f1, 50).await;
+    payeur_personne(&ent, etab, el, "ParentB", f2, 50).await;
+    sqlx::query(
+        "INSERT INTO ent_eleve_bourse (id, etablissement_id, eleve_id, bourse_type_id, echelon, avec_procuration, status, date_debut)
+         VALUES ($1, $2, $3, $4, '3', true, 'acceptee', '2030-09-01')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(el)
+    .bind(bt)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let mut tx = ent.pool_verif().begin().await.unwrap();
+    crate::finances::facturer_annee_eleve(&mut tx, etab, ANNEE, el, None, None, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+    for f in [f1, f2] {
+        let l = lignes_foyer(&ent, etab, f).await;
+        assert!(!l.iter().any(|x| x.0.contains(":bourse:")), "aucune bourse répartie entre deux foyers");
+    }
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_fin_tache WHERE etablissement_id = $1 AND eleve_id = $2 AND nature = 'part_non_couverte' AND categorie = 'bourse'",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(n, 1, "une tâche « bénéficiaire à désigner » ouverte");
+}
+
 /// Notifications des modules récents : un règlement enregistré prévient le payeur (reçu) dans l'ENT **et** par les canaux externes
 /// (e-mail, push), en enveloppe neutre (aucun montant sur un écran verrouillé), une seule fois même si la requête est rejouée.
 #[tokio::test]
@@ -1836,7 +1932,7 @@ async fn relance_recalculee_au_moment_de_l_envoi() {
     };
     // Tout le retard est réglé après la proposition : rien ne part.
     ent.enregistrer_reglement_for_actor(etab, u, r, &regler(du)).await.unwrap();
-    let conf = ent.decider_relance_for_actor(etab, u, r, id, true).await.unwrap();
+    let conf = ent.decider_relance_au(etab, u, r, id, true, jour_de_relance()).await.unwrap();
     assert_eq!(conf.statut, "annulee");
     assert_eq!(
         compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.relance'", c.parent_lea.user_id).await,

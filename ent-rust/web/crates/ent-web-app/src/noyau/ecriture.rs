@@ -57,7 +57,8 @@ impl Ecriture {
                 Ok(message) => {
                     ctx.notifications.succes(message.clone());
                     ctx.annonce.set(message);
-                    ctx.recharger.run(());
+                    // La page a pu être quittée : ne pas paniquer sur un rappel libéré.
+                    let _ = ctx.recharger.try_run(());
                 }
                 Err(e) => ctx.erreur.set(Some(message_echec(e))),
             }
