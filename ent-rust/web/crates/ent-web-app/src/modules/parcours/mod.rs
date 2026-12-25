@@ -4,8 +4,8 @@
 
 use ent_web_api::{BilanParcours, CertificatParcours, LigneSaisie, Parcours};
 use ent_web_ui::{
-    AccesRefuse, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Variante,
-    ZoneTexte,
+    AccesRefuse, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection, Squelette,
+    Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -318,6 +318,7 @@ fn Detail(
             Ok("Collègue ajouté à l'équipe.".to_string())
         });
     });
+    let a_confirmer = RwSignal::new(false);
     let supprimer = Callback::new(move |_| {
         ecriture.lancer(async move {
             session::client().parcours_supprimer(id).await?;
@@ -355,7 +356,10 @@ fn Detail(
                 Some(Ok(l)) => l.into_iter().map(|c| view! { <Certificat certificat=c ecriture=ecriture/> }).collect_view().into_any(),
             }}
             {gestionnaire.then(|| view! {
-                <Bouton variante=Variante::Secondaire on_click=supprimer>"Supprimer ce parcours"</Bouton>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| a_confirmer.set(true))>"Supprimer ce parcours"</Bouton>
+                <Confirmation ouvert=a_confirmer id="pa-supprimer" titre="Supprimer ce parcours ?"
+                    message="Les certificats en préparation sont effacés. S'il y a des certificats émis, le parcours est seulement fermé."
+                    libelle_confirmer="Supprimer" danger=true on_confirmer=supprimer/>
             })}
         </section>
     }
