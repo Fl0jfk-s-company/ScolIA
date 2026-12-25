@@ -1169,25 +1169,43 @@ pub async fn charger_bts(
         classes.colonne("annee_formation"),
     );
     let mut classe_de: BTreeMap<&str, Uuid> = BTreeMap::new();
+    let mut code_de: BTreeMap<&str, String> = BTreeMap::new();
+    // Les classes existent déjà si l'emploi du temps a été chargé (voir `charger_edt`).
+    let du_referentiel = ent
+        .referentiel_classes(
+            "admin",
+            etab,
+            Some(annee.id),
+            chrono::Utc::now().date_naive(),
+        )
+        .await
+        .map_err(etape("classes"))?;
     for i in 0..cid.len() {
         let rang: i16 = cannee[i]
             .parse()
             .map_err(|_| ErreurDemo::Lecture("71_bts_classes".into()))?;
+        let code = format!("SIO{rang}");
+        code_de.insert(cid[i], code.clone());
         if let Some(c) = rattachees.iter().find(|c| c.annee_formation == rang) {
             classe_de.insert(cid[i], c.classe_id);
             continue;
         }
-        let classe = ent
-            .referentiel_creer_classe(
-                "admin",
-                etab,
-                Some(annee.id),
-                &format!("SIO{rang}"),
-                Some(clib[i]),
-                Some("BTS"),
-            )
-            .await
-            .map_err(etape("classe de BTS"))?;
+        let classe_id = match du_referentiel.iter().find(|c| c.code == code) {
+            Some(c) => c.id,
+            None => {
+                ent.referentiel_creer_classe(
+                    "admin",
+                    etab,
+                    Some(annee.id),
+                    &code,
+                    Some(clib[i]),
+                    Some("BTS"),
+                )
+                .await
+                .map_err(etape("classe de BTS"))?
+                .id
+            }
+        };
         ent.bts_classe_rattacher(
             etab,
             admin,
@@ -1195,14 +1213,14 @@ pub async fn charger_bts(
             &NouvelleClasseBts {
                 unite_id: unite,
                 annee_id: annee.id,
-                classe_id: classe.id,
+                classe_id,
                 annee_formation: rang,
                 referentiel_id: referentiel,
             },
         )
         .await
         .map_err(etape("rattachement de la classe de BTS"))?;
-        classe_de.insert(cid[i], classe.id);
+        classe_de.insert(cid[i], classe_id);
     }
     // Étudiants : fiche (badge BTS00001…), classe, compte.
     let col = |n: &str| etuds.colonne(n);
@@ -1239,7 +1257,7 @@ pub async fn charger_bts(
                         date_naissance: Some(date(nais[i])?),
                         numero_badge: Some(badge),
                         redoublant: false,
-                        classe: None,
+                        classe: code_de.get(cla[i]).cloned(),
                         regime: None,
                         mef: None,
                         site: None,
@@ -1320,7 +1338,7 @@ pub async fn charger_bts(
     Ok((nouveaux, candidats, epreuves))
 }
 
-/// Palier CPGE : unité, convention universitaire, étudiants (fiches élèves sans classe, badge `CPGE00001`…), inscriptions
+/// Palier CPGE : unité, convention universitaire, étudiants (fiches élèves, badge `CPGE00001`…), inscriptions
 /// parallèles, trinômes, colloscope publié et notes de colles. Les attestations CVEC (documents) ne sont pas chargées.
 /// Les étudiants déjà présents (badge) ne sont pas recréés ni leurs inscriptions ; trinômes, colloscope et notes ne
 /// sont posés que si l'unité n'a aucun trinôme : le palier est rejouable. Retourne `(étudiants créés, trinômes, colles, notes)`.
@@ -1420,6 +1438,12 @@ pub async fn charger_cpge(
         etuds.colonne("sexe"),
         etuds.colonne("naissance"),
     );
+    let classe_de: BTreeMap<&str, &str> = jeu
+        .colonne("75c_cpge_classes", "id")
+        .into_iter()
+        .zip(jeu.colonne("75c_cpge_classes", "libelle"))
+        .collect();
+    let classe_cpge = etuds.colonne("classe_cpge_id");
     let mut reel: BTreeMap<&str, Uuid> = BTreeMap::new();
     let mut nouveaux: BTreeSet<&str> = BTreeSet::new();
     for i in 0..eid.len() {
@@ -1444,7 +1468,10 @@ pub async fn charger_cpge(
             date_naissance: Some(date(nais[i])?),
             numero_badge: Some(badge),
             redoublant: false,
-            classe: None,
+            classe: classe_cpge
+                .get(i)
+                .and_then(|c| classe_de.get(c))
+                .map(|c| c.to_string()),
             regime: None,
             mef: None,
             site: None,
