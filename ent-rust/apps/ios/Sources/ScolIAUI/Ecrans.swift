@@ -495,8 +495,11 @@ struct EcranAbsences: View {
                     if !enfant.peutJustifierAbsence { Text("Votre compte n'a pas le droit de justifier les absences de cet enfant.").font(.footnote) }
                 }
                 if !r.carnetASigner.isEmpty {
-                    Section("Carnet à signer (sur le web)") {
-                        ForEach(r.carnetASigner) { Ligne(titre: $0.titre, detail: dateFr($0.dateEntree)) }
+                    Section("Carnet à signer") {
+                        ForEach(r.carnetASigner) { c in
+                            Ligne(titre: c.titre, detail: dateFr(c.dateEntree))
+                            SignerCarnet(modele: modele, entreeId: c.id, titre: c.titre, recharger: { rechargement += 1 })
+                        }
                     }
                 }
                 if let e = erreur { MessageErreur(texte: e) }

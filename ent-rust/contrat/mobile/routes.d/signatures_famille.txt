@@ -1,0 +1,4 @@
+# Signatures de la famille (ou de l'élève majeur) : PAI et carnet de correspondance.
+# Fixtures dans `contrat/mobile/signatures_famille/`, décodées par `SignaturesFamilleTest` (Kotlin) et `SignaturesFamilleTests` (Swift).
+POST /sante/pai-v2/{id}/signatures
+POST /carnet/{id}/signer

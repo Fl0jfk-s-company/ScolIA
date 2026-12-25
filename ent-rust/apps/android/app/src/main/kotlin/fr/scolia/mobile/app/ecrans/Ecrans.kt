@@ -437,8 +437,7 @@ private fun EcranAbsences(modele: AppModele) {
             if (!enfant.peutJustifierAbsence) Text("Votre compte n'a pas le droit de justifier les absences de cet enfant.")
             if (r.carnetASigner.isNotEmpty()) {
                 Titre("Carnet à signer")
-                r.carnetASigner.forEach { Ligne(it.titre, dateFr(it.dateEntree)) }
-                Text("La signature du carnet se fait sur le web pour le moment.", style = MaterialTheme.typography.bodySmall)
+                r.carnetASigner.forEach { Ligne(it.titre, dateFr(it.dateEntree)); SignerCarnet(modele, it.id, it.titre, recharger) }
             }
             MessageErreur(erreur)
             val a = aJustifier
