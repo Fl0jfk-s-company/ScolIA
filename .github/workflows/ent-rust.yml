@@ -878,6 +878,9 @@ jobs:
       CARGO_BUILD_JOBS: "2"
       LEPTOS_OUTPUT_NAME: ent-web
       LEPTOS_SITE_PKG_DIR: pkg
+      # 25-12 : au niveau d'optimisation de production, ent-api dépasse la mémoire du runner à -j2 et les 40 min à -j1.
+      # Ce job vérifie que le serveur compile en configuration release (rien n'en est livré ni exécuté) : niveau 1.
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
     defaults:
       run:
         working-directory: ent-rust/web
