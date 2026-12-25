@@ -1249,8 +1249,15 @@ pub fn liens_compte() -> Vec<EntreeNav> {
 /// Niveau du premier degré (maternelle, élémentaire) ; un niveau absent reste admis (classe multiniveaux).
 pub fn niveau_premier_degre(niveau: Option<&str>) -> bool {
     niveau.map_or(true, |n| {
-        let c: String = n.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_uppercase();
-        matches!(c.as_str(), "" | "TPS" | "PS" | "MS" | "GS" | "CP" | "CE1" | "CE2" | "CM1" | "CM2")
+        let c: String = n
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+            .to_uppercase();
+        matches!(
+            c.as_str(),
+            "" | "TPS" | "PS" | "MS" | "GS" | "CP" | "CE1" | "CE2" | "CM1" | "CM2"
+        )
     })
 }
 

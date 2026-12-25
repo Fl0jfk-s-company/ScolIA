@@ -152,6 +152,46 @@ pub async fn charger_socle(
     }
 
     // Une salle doit être liée à un site existant (garde SQL) : un site unique pour l'établissement fictif.
+    // Identité de l'établissement : documents et bulletins la lisent dans le profil. Jamais réécrite si elle existe.
+    let acteur_profil = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
+    if ent.structure_profil(&acteur_profil).await.map_err(etape("profil de l'établissement"))?.is_none() {
+        let val = |c: &str| {
+            etab_t
+                .colonnes
+                .iter()
+                .position(|x| x == c)
+                .map(|i| ligne[i].clone())
+                .filter(|v| !v.is_empty())
+        };
+        ent.structure_profil_definir(
+            &acteur_profil,
+            ent_db::structure_etab::ProfilSaisie {
+                nom_officiel: nom.to_string(),
+                nom_usage: None,
+                logo_document_id: None,
+                uai: val("uai_fictif"),
+                secteur: "prive_sous_contrat".into(),
+                contrat_type: Some("association".into()),
+                degres: vec!["second".into()],
+                types: vec!["college".into(), "lycee".into()],
+                academie_code: None,
+                departement_code: None,
+                zone_calendrier: None,
+                regime_local: None,
+                tutelle_libelle: val("organisme_gestion"),
+                adresse: val("adresse").map(|a| {
+                    format!("{a}, {} {}", val("code_postal").unwrap_or_default(), val("commune").unwrap_or_default())
+                }),
+                telephone: val("telephone"),
+                courriel_contact: val("courriel"),
+                jours_ouvres: None,
+                version_attendue: None,
+            },
+        )
+        .await
+        .map_err(etape("profil de l'établissement"))?;
+    }
+
     const SITE: &str = "principal";
     if !ent
         .ref_sites(&acteur)
