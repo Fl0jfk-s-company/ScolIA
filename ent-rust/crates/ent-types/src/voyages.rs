@@ -881,3 +881,11 @@ pub struct ConservationPurgeResultatDto {
     pub nb_lignes: i64,
     pub objets: Vec<String>,
 }
+
+/// Réglages de l'argent des sorties (`GET` / `PUT /voyages/argent/reglages`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglagesArgentSortieDto {
+    pub collecte_organisateur: bool,
+    pub cheques_vacances: bool,
+    pub alerte_acompte_jours: i32,
+}

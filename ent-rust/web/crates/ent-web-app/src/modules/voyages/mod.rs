@@ -28,6 +28,7 @@ mod modele_serie;
 mod modele_terrain;
 mod programmation;
 mod programme;
+pub mod reglages_argent;
 mod repercussions;
 mod sante_sortie;
 mod serie;
@@ -117,6 +118,7 @@ fn VuePersonnel() -> impl IntoView {
                 <LienBouton href=format!("{}/serie", navigation::VOYAGES) variante=Variante::Secondaire>"Nouvelle série hebdomadaire"</LienBouton>
             })}
             <LienBouton href=format!("{}/programmation", navigation::VOYAGES) variante=Variante::Secondaire>"Programmation annuelle"</LienBouton>
+            {move || moteur.get().a("voyages.argent").then(|| view! { <LienBouton href=format!("{}/reglages-argent", navigation::VOYAGES) variante=Variante::Secondaire>"Réglages de l'argent"</LienBouton> })}
             {move || moteur.get().a("voyages.valider").then(|| view! { <LienBouton href=format!("{}/conservation", navigation::VOYAGES) variante=Variante::Secondaire>"Conservation des données"</LienBouton> })}
         </div>
         <Tableau/>
