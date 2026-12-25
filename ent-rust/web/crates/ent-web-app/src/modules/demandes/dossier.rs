@@ -55,6 +55,7 @@ fn date(d: chrono::DateTime<chrono::Utc>) -> String {
 fn valeur_affichee(champ: &str, valeur: &str) -> String {
     match champ {
         "lieu" | "precision_lieu" | "suggestions" => valeur.to_string(),
+        "type_attestation" | "objet_perdu" => libelle_option(valeur),
         _ if valeur.contains('_') => libelle_option(valeur),
         _ => valeur.to_string(),
     }
@@ -200,7 +201,7 @@ fn ListeFichiers(demande: Uuid, fichiers: Vec<FichierDto>, ecriture: Ecriture) -
                         <Bouton variante=Variante::Secondaire taille=Taille::Compacte
                             on_click=Callback::new(move |_| ecriture.lancer(async move {
                                 let l = session::client().demandes_lien_fichier(demande, fid).await?;
-                                ouvrir_adresse(&l.url).map_err(ent_web_api::ApiError::Conflit)?;
+                                ouvrir_adresse(&session::client().adresse_signee(&l.url)).map_err(ent_web_api::ApiError::Conflit)?;
                                 Ok("Téléchargement lancé.".to_string())
                             }))>{libelle}</Bouton>
                     }

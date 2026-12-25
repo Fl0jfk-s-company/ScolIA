@@ -227,6 +227,19 @@ async fn ex16_centre_chaine_purge_tableau_bord() {
         "deux témoins distincts"
     );
     assert!(
+        refus(
+            ent.examens_centre_reception_for_actor(
+                etab,
+                adm,
+                "administratif",
+                ep,
+                reception(t0, dir, cast.parent_lea.user_id)
+            )
+            .await
+        ),
+        "un parent n'est pas témoin"
+    );
+    assert!(
         conflit(
             ent.examens_centre_reception_for_actor(
                 etab,

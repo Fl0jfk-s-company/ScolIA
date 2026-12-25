@@ -1037,6 +1037,57 @@ impl PgEnt {
             .collect())
     }
 
+    /// Fil « Informations » : les publications, puis pour une famille ou un élève les annonces qui lui sont
+    /// déjà adressées (mêmes droits que « À la une », [`PgEnt::list_annonces_famille_for_actor`]).
+    /// Une annonce n'a pas de suivi de lecture : elle est rendue « lue ».
+    pub async fn pub_fil_complet_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+    ) -> Result<Vec<PublicationFil>, EntDbError> {
+        let mut fil = self.pub_fil_for_actor(etab, user, role).await?;
+        let eleves: Vec<Uuid> = match ent_auth::Role::parse(role) {
+            Some(ent_auth::Role::Parent) => self
+                .mes_enfants_for_parent(etab, user, role)
+                .await?
+                .into_iter()
+                .map(|x| x.eleve.id)
+                .collect(),
+            Some(ent_auth::Role::Eleve) => self.eleve_id_for_compte(etab, user).await?.into_iter().collect(),
+            _ => return Ok(fil),
+        };
+        let mut vus: HashSet<Uuid> = HashSet::new();
+        for eleve in eleves {
+            for a in self.list_annonces_famille_for_actor(etab, user, role, eleve).await? {
+                if !vus.insert(a.id) {
+                    continue;
+                }
+                fil.push(PublicationFil {
+                    id: a.id,
+                    nature: "annonce".into(),
+                    statut: "publiee".into(),
+                    version: 1,
+                    epinglee: false,
+                    importance: "normale".into(),
+                    titre: a.titre,
+                    chapeau: None,
+                    corps: a.corps,
+                    publiee_le: Some(a.created_at),
+                    eleve_id: None,
+                    lue: true,
+                    prise_requise: false,
+                    prise_faite: false,
+                    prise_echeance: None,
+                });
+            }
+        }
+        fil.sort_by_key(|p| {
+            (!p.epinglee, p.importance != "importante", std::cmp::Reverse(p.publiee_le))
+        });
+        Ok(fil)
+    }
+
     /// Marque la publication lue (un jour, pas une heure) ; refusée si elle n'est pas adressée à ce compte.
     pub async fn pub_marquer_lue_for_actor(
         &self,

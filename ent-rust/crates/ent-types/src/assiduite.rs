@@ -597,6 +597,16 @@ pub struct ConfigTableauDto {
     pub preference: Option<Vec<PreferencePanneauDto>>,
 }
 
+/// Une activité hors cours et son appel : élément de `GET /assiduite/activites-appelees` et corps du `PUT`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActiviteAppeleeDto {
+    /// `permanence`, `etude`, `cdi`, `demi_pension` ou `accompagnement`.
+    pub type_activite: String,
+    pub active: bool,
+    /// Un professeur n'y ouvre un appel qu'avec ses propres élèves (sans effet sur l'accompagnement).
+    pub reserve_vie_scolaire: bool,
+}
+
 /// Corps de `PUT /assiduite/tableau/heure-bascule` et sa réponse.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeureBasculeBody {

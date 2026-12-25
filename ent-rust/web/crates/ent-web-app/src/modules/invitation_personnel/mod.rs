@@ -138,7 +138,7 @@ pub fn PageInvitationPersonnel() -> impl IntoView {
                             </Alerte>
                         }.into_any();
                     }
-                    match apercu.get().map(|mut o| o.take()) {
+                    match apercu.get() {
                         None => view! { <p>"Vérification de l'invitation…"</p> }.into_any(),
                         Some(None) => ().into_any(),
                         Some(Some(Err(e))) => view! {

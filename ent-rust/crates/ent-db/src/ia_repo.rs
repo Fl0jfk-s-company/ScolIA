@@ -449,7 +449,7 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(ent_ia::TACHES
             .iter()
-            .filter(|t| t.profils.contains(&profil))
+            .filter(|t| t.profils.contains(&profil) && !ent_ia::TACHES_A_VENIR.contains(&t.code))
             .map(|t| {
                 let ligne = ouvertures
                     .iter()
@@ -622,6 +622,9 @@ impl PgEnt {
         if !tache.profils.contains(&profil) || profil != Profil::Personnel {
             return Err(refus("cette tâche n'existe pas pour ce profil"));
         }
+        if ent_ia::TACHES_A_VENIR.contains(&tache.code) {
+            return Err(refus("cette fonction n'est pas encore disponible"));
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_ia_tache_ouverte (id, etablissement_id, tache_code, profil, ouverte, niveau_minimal) VALUES ($1,$2,$3,$4,$5,$6) \
@@ -699,7 +702,18 @@ impl PgEnt {
         }
         let mut droits = Vec::new();
         for a in std::iter::once(Action::IaUtiliser).chain(tache.droits_requis()) {
-            if !droits.contains(&a) && self.a_action_etablissement(etab, acteur, role, a).await? {
+            if droits.contains(&a) {
+                continue;
+            }
+            let mut tenu = self.a_action_etablissement(etab, acteur, role, a).await?;
+            // Lecture filtrée au périmètre : un droit limité (« mes classes ») suffit, s'il désigne au moins un élève.
+            if !tenu && ent_ia::TACHES_PORTEE_FILTREE.contains(&tache.code) {
+                tenu = self
+                    .eleves_autorises(etab, acteur, role, a)
+                    .await?
+                    .is_none_or(|e| !e.is_empty());
+            }
+            if tenu {
                 droits.push(a);
             }
         }

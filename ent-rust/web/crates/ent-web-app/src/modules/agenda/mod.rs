@@ -9,6 +9,10 @@
 pub mod modele;
 pub mod rdv;
 pub mod salles;
+pub mod salles_actions;
+pub mod salles_formulaire;
+pub mod salles_grille;
+pub mod salles_reglages;
 
 use chrono::NaiveDate;
 use ent_types::agenda::{
@@ -325,7 +329,7 @@ fn CorpsEvenement(d: EvenementDetail, ecriture: Ecriture, fermer: RwSignal<bool>
     let reponse = RwSignal::new(String::new());
     let motif = RwSignal::new(String::new());
     let peut = peut_repondre(&d.statut, d.ma_reponse.as_deref());
-    let ics = format!("/agenda/evenements/{id}/ics");
+    let ics = format!("/web/api/agenda/evenements/{id}/ics");
     let statut = libelle_statut(&d.statut).map(|l| (l, ton_statut(&d.statut)));
     let coupon = d.coupon.clone();
     let organisateur = d.je_suis_organisateur;

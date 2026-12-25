@@ -105,7 +105,9 @@ fn Comptes(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
             </div>
             {move || match liste.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
-                Some(Err(ApiError::Interdit(_))) => refus_info().into_any(),
+                Some(Err(ApiError::Interdit(_))) => view! {
+                    <Alerte niveau=Niveau::Info titre="La liste des comptes est réservée à la comptabilité. Les rubriques « Prises en charge » et « Tâches » restent à votre disposition."/>
+                }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! {
                     <EtatVide titre="Aucun compte" message="Aucun compte ne correspond à ces filtres."/>

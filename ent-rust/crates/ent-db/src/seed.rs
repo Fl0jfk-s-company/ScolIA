@@ -657,8 +657,41 @@ impl PgEnt {
         )
         .await?;
 
+        // Chaque enseignement de démo porte une matière : sans elle, pas de conseil ni de bulletin à planifier, et un
+        // cours sans matière compte dans la moyenne générale sans apparaître sur le bulletin.
+        self.ensure_matiere_lab(etab, "TRANSFIG", "Transfiguration", Some("LAB:Transfiguration".into()), &admin.user_id.to_string())
+            .await?;
+        let mut tx_matieres = TenantTx::begin(self.pool(), etab).await.map_err(crate::evaluations::db)?;
+        sqlx::query(
+            "UPDATE ent_edt_creneau c SET matiere_id = m.id
+               FROM ent_matiere m
+              WHERE c.etablissement_id = $1 AND c.matiere_id IS NULL
+                AND m.etablissement_id = c.etablissement_id AND lower(m.libelle) = lower(btrim(c.matiere_libelle))",
+        )
+        .bind(etab)
+        .execute(&mut *tx_matieres)
+        .await?;
+        tx_matieres.commit().await.map_err(crate::evaluations::db)?;
+
         // Référentiel scolaire : classes, affectations et services déduits du labo.
         self.amorcer_referentiel(etab).await?;
+
+        // Professeurs principaux de démo : Rogue en 4B, McGonagall en 5A.
+        let mut tx_pp = TenantTx::begin(self.pool(), etab).await.map_err(crate::evaluations::db)?;
+        for (prof, classe) in [(profs[0].user_id, "4B"), (profs[1].user_id, "5A")] {
+            sqlx::query(
+                "UPDATE ent_service_enseignement s SET professeur_principal = TRUE
+                   FROM ent_classe c
+                  WHERE s.etablissement_id = $1 AND s.prof_user_id = $2 AND c.etablissement_id = s.etablissement_id
+                    AND c.id = s.classe_id AND c.code = $3",
+            )
+            .bind(etab)
+            .bind(prof)
+            .bind(classe)
+            .execute(&mut *tx_pp)
+            .await?;
+        }
+        tx_pp.commit().await.map_err(crate::evaluations::db)?;
 
         let parent_weasley = weasley_parent_foyer
             .map(|(p, _)| p)

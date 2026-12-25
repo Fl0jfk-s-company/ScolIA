@@ -37,7 +37,7 @@ pub fn rendre_trombinoscope(
                     let (l, h) = (j.largeur as f32, j.hauteur as f32);
                     let k = ((largeur - 10.0) / l).min(HAUTEUR_PHOTO / h);
                     let (l, h) = (l * k, h * k);
-                    d.images.push(j);
+                    d.images.push(j.into());
                     let idx = d.images.len() - 1;
                     let page = d.pages.len() - 1;
                     d.poser_image_page(page, idx, x + (largeur - l) / 2.0, haut - h, l, h);

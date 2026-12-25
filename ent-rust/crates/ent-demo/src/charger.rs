@@ -152,6 +152,46 @@ pub async fn charger_socle(
     }
 
     // Une salle doit être liée à un site existant (garde SQL) : un site unique pour l'établissement fictif.
+    // Identité de l'établissement : documents et bulletins la lisent dans le profil. Jamais réécrite si elle existe.
+    let acteur_profil = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
+    if ent.structure_profil(&acteur_profil).await.map_err(etape("profil de l'établissement"))?.is_none() {
+        let val = |c: &str| {
+            etab_t
+                .colonnes
+                .iter()
+                .position(|x| x == c)
+                .map(|i| ligne[i].clone())
+                .filter(|v| !v.is_empty())
+        };
+        ent.structure_profil_definir(
+            &acteur_profil,
+            ent_db::structure_etab::ProfilSaisie {
+                nom_officiel: nom.to_string(),
+                nom_usage: None,
+                logo_document_id: None,
+                uai: val("uai_fictif"),
+                secteur: "prive_sous_contrat".into(),
+                contrat_type: Some("association".into()),
+                degres: vec!["second".into()],
+                types: vec!["college".into(), "lycee".into()],
+                academie_code: None,
+                departement_code: None,
+                zone_calendrier: None,
+                regime_local: None,
+                tutelle_libelle: val("organisme_gestion"),
+                adresse: val("adresse").map(|a| {
+                    format!("{a}, {} {}", val("code_postal").unwrap_or_default(), val("commune").unwrap_or_default())
+                }),
+                telephone: val("telephone"),
+                courriel_contact: val("courriel"),
+                jours_ouvres: None,
+                version_attendue: None,
+            },
+        )
+        .await
+        .map_err(etape("profil de l'établissement"))?;
+    }
+
     const SITE: &str = "principal";
     if !ent
         .ref_sites(&acteur)
@@ -673,7 +713,8 @@ pub async fn charger_compta(
     if entite.is_err() {
         let b = ent_types::comptabilite::CreerEntiteBody {
             raison_sociale: "OGEC Sainte-Aurore (fictif)".into(),
-            siren: None,
+            // SIREN fictif de clé valide : sans lui, le FEC reste provisoire (anomalie de format).
+            siren: Some("123456782".into()),
             regime: None,
             seuil_double_validation_centimes: None,
         };
@@ -1229,6 +1270,8 @@ pub async fn charger_edt(
             .map_err(etape("placement d'EDT"))?;
         poses += 1;
     }
+    let codes: Vec<String> = grille.iter().map(|g| g.code.clone()).collect();
+    poses += crate::charger_edt_postbac::placer(ent, jeu, &acteur, annee.id, version.id, &codes).await?;
     publier_edt(ent, &acteur, version.id, annee.date_debut).await?;
     Ok((poses, groupes))
 }
@@ -2731,7 +2774,7 @@ async fn charger_paie_mois(
 /// validation par la comptable (une autre personne), compte émetteur, factures déposées par l'administrateur,
 /// rapprochées, puis bon à payer par la comptable (et par la direction au-delà du seuil). Le fournisseur
 /// « iban_modifie_a_valider » garde sa proposition en attente (scénario du changement d'IBAN bloqué). Les factures
-/// « payées » du jeu restent à « bon à payer » : le paiement exige un lot, après la carence de l'IBAN (R-CG26).
+/// « payées » du jeu restent à « bon à payer » : le paiement exige un lot, après la carence de l'IBAN (R-CG26), déjà passée.
 /// Rejouable (des factures existent : rien). Retourne le nombre de factures déposées et les refus rencontrés.
 pub async fn charger_achats_fournisseurs(
     ent: &PgEnt,
@@ -2782,6 +2825,8 @@ pub async fn charger_achats_fournisseurs(
         .await
         .map_err(etape("connexion direction"))?;
     let now = chrono::Utc::now();
+    // Les IBAN du jeu sont validés depuis longtemps : la carence (R-CG26) est passée et les factures sont payables.
+    let iban_le = now - chrono::Duration::days(45);
 
     // Compte émetteur des virements (IBAN fictif de forme valide).
     if let Err(e) = ent
@@ -2800,6 +2845,11 @@ pub async fn charger_achats_fournisseurs(
         .await
     {
         refus_vus.push(format!("compte émetteur : {e}"));
+    }
+
+    // Catalogue d'achat livré : sans lui, aucune demande d'achat ne peut être saisie.
+    if let Err(e) = ent.cg_initialiser_categories_achat_a(etab, admin, "admin", now).await {
+        refus_vus.push(format!("catégories d'achat : {e}"));
     }
 
     // Fournisseurs du jeu (nom -> id) et leur IBAN.
@@ -2821,6 +2871,8 @@ pub async fn charger_achats_fournisseurs(
             .find(|f| f.raison_sociale == fnom[i])
             .map(|f| f.id)
     };
+    // IBAN saisis et validés il y a un mois : le délai de carence est passé, la comptable peut préparer un lot.
+    let iban_le = now - chrono::Duration::days(30);
     for i in 0..fnom.len() {
         let Some(id) = existants
             .iter()
@@ -2844,7 +2896,7 @@ pub async fn charger_achats_fournisseurs(
                     telephone: Some(tel.clone()),
                     principal: true,
                 },
-                now - chrono::Duration::days(2),
+                iban_le - chrono::Duration::days(2),
             )
             .await
         {
@@ -2863,7 +2915,7 @@ pub async fn charger_achats_fournisseurs(
                     titulaire: fnom[i].to_string(),
                     rib_reference: Some(format!("RIB-DEMO-{:02}", i + 1)),
                 },
-                now,
+                iban_le,
             )
             .await;
         let banque = match prop {
@@ -2887,17 +2939,14 @@ pub async fn charger_achats_fournisseurs(
                     numero: tel.clone(),
                     note: "Contre-appel au numéro connu du fournisseur (démo)".into(),
                 },
-                now,
+                iban_le,
             )
             .await;
         if let Err(e) = contre {
             refus_vus.push(format!("contre-appel {} : {e}", fnom[i]));
             continue;
         }
-        if let Err(e) = ent
-            .cg_valider_iban_a(etab, compta.user_id, &compta.role, banque, now)
-            .await
-        {
+        if let Err(e) = ent.cg_valider_iban_a(etab, compta.user_id, &compta.role, banque, iban_le).await {
             refus_vus.push(format!("validation de l'IBAN {} : {e}", fnom[i]));
         }
     }
@@ -2995,6 +3044,60 @@ pub async fn charger_achats_fournisseurs(
             .await;
     }
     Ok((n, refus_vus))
+}
+
+/// L'export des prélèvements exige un créancier validé à deux : l'administrateur le propose, le comptable le valide.
+/// Daté d'avant-hier pour que le délai d'un nouveau compte soit passé. Rien à faire s'il existe déjà.
+async fn creancier_de_demo(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<(), ErreurDemo> {
+    let deja = ent
+        .creanciers_for_actor(etab, admin, "admin")
+        .await
+        .map_err(etape("créancier"))?;
+    if !deja.is_empty() {
+        return Ok(());
+    }
+    let comptes = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (cm, cp, cw) = (
+        comptes.colonne("courriel"),
+        comptes.colonne("profil"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
+    let Some(i) = (0..cm.len()).find(|&i| cp[i] == "compta") else {
+        return Ok(());
+    };
+    let second = ent
+        .login(cm[i], cw[i], etab)
+        .await
+        .map_err(etape("connexion du comptable"))?
+        .user_id;
+    let avant_hier = chrono::Utc::now() - chrono::Duration::days(2);
+    let propose = ent
+        .proposer_creancier(
+            etab,
+            admin,
+            "admin",
+            &ent_types::paiements_prelevements::ProposerCreancierBody {
+                serie: None,
+                nom: "OGEC Sainte-Aurore (fictif)".into(),
+                ics: "FR72ZZZ123456".into(),
+                iban: iban_fr_fictif(1),
+                bic: Some("BNPAFRPP".into()),
+                adresse: ent_types::paiements_prelevements::AdresseCreancierDto {
+                    rue: "1 rue de l'École".into(),
+                    numero: None,
+                    code_postal: "14000".into(),
+                    ville: "Caen".into(),
+                    pays: None,
+                },
+            },
+            avant_hier,
+        )
+        .await
+        .map_err(etape("proposition du créancier"))?;
+    ent.valider_creancier(etab, second, "compta", propose.id, avant_hier)
+        .await
+        .map_err(etape("validation du créancier"))?;
+    Ok(())
 }
 
 /// IBAN français fictif de forme valide (clé mod 97), banque et guichet de test, compte dérivé du rang.
@@ -3604,6 +3707,7 @@ pub async fn charger_facturation_familles(
                 }
                 reels.push((fj, foyer));
             }
+            creancier_de_demo(ent, jeu, etab, admin).await?;
             let execution = aujourd_hui + chrono::Duration::days(30);
             let prep = ent
                 .preparer_prelevements_for_actor(
@@ -3620,17 +3724,18 @@ pub async fn charger_facturation_familles(
                 rap.refus
                     .push(format!("prélèvement écarté ({}) : {}", e.foyer, e.motif));
             }
-            ent.exporter_prelevements_for_actor(
-                etab,
-                admin,
-                role,
-                &ExportPrelevementsBody {
-                    date_execution: execution,
-                    format: Some("csv".into()),
-                },
-            )
-            .await
-            .map_err(etape("export des prélèvements"))?;
+            // Sans créancier validé à deux, l'export est refusé : le chargeur le dit et continue (la démo ne vit pas de ce palier).
+            if let Err(e) = ent
+                .exporter_prelevements_for_actor(
+                    etab,
+                    admin,
+                    role,
+                    &ExportPrelevementsBody { date_execution: execution, format: Some("csv".into()) },
+                )
+                .await
+            {
+                rap.refus.push(format!("export des prélèvements : {e}"));
+            }
             let exportes = ent
                 .prelevements_for_actor(etab, admin, role, Some("exporte".into()), Some(execution))
                 .await

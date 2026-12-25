@@ -38,7 +38,10 @@ pub struct BilanRecalculAlertes {
 
 /// Adresse de l'export d'un signalement (`csv` ou `pdf`) : un lien de téléchargement, jamais d'appel JSON.
 pub fn adresse_export_signalement(signalement: Uuid, format: &str) -> String {
-    format!("/vs/signalements/{signalement}/export.{format}")
+    format!(
+        "{}/vs/signalements/{signalement}/export.{format}",
+        crate::PREFIXE_RELAIS
+    )
 }
 
 impl ApiClient {
@@ -91,7 +94,7 @@ mod tests {
         let id = Uuid::nil();
         assert_eq!(
             adresse_export_signalement(id, "pdf"),
-            "/vs/signalements/00000000-0000-0000-0000-000000000000/export.pdf"
+            "/web/api/vs/signalements/00000000-0000-0000-0000-000000000000/export.pdf"
         );
         assert_eq!(ISSUES_ALERTE_SUIVI.len(), 4);
     }

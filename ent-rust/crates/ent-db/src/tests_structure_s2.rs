@@ -294,7 +294,22 @@ async fn salle_toujours_liee_a_un_site_de_son_etablissement() {
     );
     assert_eq!(cree.equipements, vec!["paillasses", "hotte"]);
     assert_eq!(cree.site_code.as_deref(), Some("PRINC"));
-    assert!(!cree.reservable, "pas réservable par défaut");
+    // D-058 : toute salle est réservable tant que l'établissement ou la fiche ne dit pas le contraire ;
+    // le réglage coupé, une salle créée sans précision ne l'est pas.
+    assert!(cree.reservable, "réservable par défaut");
+    ent.structure_parametre_definir(
+        &a,
+        "structure.salles_reservables_par_defaut",
+        json!(false),
+        None,
+    )
+    .await
+    .unwrap();
+    let fermee = ent
+        .structure_salle_creer(&a, salle("LAB9", sa))
+        .await
+        .unwrap();
+    assert!(!fermee.reservable, "réglage coupé : pas réservable");
     // Le bâtiment du site A ne va pas avec une salle de l'annexe.
     let mut autre = salle("LAB2", s2);
     autre.batiment_id = Some(bat.id);

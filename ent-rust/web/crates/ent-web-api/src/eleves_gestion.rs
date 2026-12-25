@@ -48,6 +48,14 @@ pub struct GrilleRepasEleve {
     pub date_fin: Option<NaiveDate>,
 }
 
+/// Période datée d'un attribut de l'élève (classe, régime, MEF, site).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct PeriodeEleve {
+    pub kind: String,
+    pub valeur: String,
+    pub date_debut: NaiveDate,
+}
+
 /// Affectation à une chambre, telle que la liste d'un jour la rend.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct AffectationDuJour {
@@ -107,6 +115,12 @@ impl ApiClient {
             )
             .await?;
         Ok(())
+    }
+
+    /// `GET /eleves/{id}/periodes` : l'historique daté, changements prévus compris.
+    pub async fn periodes_eleve(&self, eleve: Uuid) -> Result<Vec<PeriodeEleve>, ApiError> {
+        self.appel(Methode::Get, &format!("/eleves/{eleve}/periodes"), None)
+            .await
     }
 
     /// `GET /eleves/{id}/repas/grilles`.

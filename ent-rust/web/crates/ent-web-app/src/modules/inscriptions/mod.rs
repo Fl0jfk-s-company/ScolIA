@@ -553,6 +553,10 @@ pub fn PageReinscription() -> impl IntoView {
     view! {
         <Title text="Réinscription"/>
         <EnTetePage titre="Réinscription" sous_titre="Confirmer la scolarité de l'année prochaine".to_string()/>
+        <p>
+            "Un autre enfant à inscrire ? "
+            <a href=crate::noyau::navigation::PREINSCRIPTION>"Faire une préinscription"</a>
+        </p>
         {move || match dossiers.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Réservé aux responsables légaux."/> }.into_any(),

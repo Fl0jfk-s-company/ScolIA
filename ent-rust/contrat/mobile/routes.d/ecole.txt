@@ -1,0 +1,19 @@
+# Premier degré (socle 50, lot E50-8) : l'appel de l'école, le cahier journal, le livret et l'équipe de classe.
+# Classes et noms des élèves via le référentiel (lecture). Profil d'école, export ONDE, liste communale, affectation de
+# l'équipe et annulation restent sur le web (D-003).
+GET /referentiel/mes-classes
+GET /referentiel/classes/{id}
+POST /ecoles/appels
+GET /ecoles/appels/{id}
+POST /ecoles/appels/{id}/lignes
+POST /ecoles/appels/{id}/cloturer
+POST /ecoles/appels/{id}/rouvrir
+GET /ecoles/classes/{classe}/cahier-journal/{jour}
+PUT /ecoles/classes/{classe}/cahier-journal/{jour}
+POST /ecoles/cahier-journal/{id}/viser
+POST /ecoles/cahier-journal/{id}/rouvrir
+GET /ecoles/livret/{annee}/{eleve}/{periode}
+PUT /ecoles/livret/{annee}/{eleve}/{periode}/positions
+PUT /ecoles/livret/{annee}/{eleve}/{periode}/appreciation
+POST /ecoles/livret/{annee}/{eleve}/{periode}/viser
+GET /ecoles/classes/{classe}/equipe

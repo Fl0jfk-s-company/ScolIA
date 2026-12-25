@@ -3811,8 +3811,8 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
                 let hash = ent_auth::hash_password(&mdp).map_err(ent_auth::AuthError::from)?;
                 let u = Uuid::new_v4();
                 sqlx::query(
-                    "INSERT INTO ent_user (id, email, password_hash, display_name, created_at, updated_at)
-                     VALUES ($1,$2,$3,$4,now(),now())",
+                    "INSERT INTO ent_user (id, email, password_hash, display_name, activation_attendue, created_at, updated_at)
+                     VALUES ($1,$2,$3,$4,true,now(),now())",
                 )
                 .bind(u)
                 .bind(&email)

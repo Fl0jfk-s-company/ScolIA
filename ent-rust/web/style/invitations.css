@@ -1,0 +1,7 @@
+.invitations__bloc { margin-bottom: 2rem; }
+.invitations__outils { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; margin: .75rem 0; }
+.invitations__defilement { overflow-x: auto; }
+.invitations__tableau { width: 100%; border-collapse: collapse; }
+.invitations__tableau th, .invitations__tableau td { padding: .5rem; text-align: left; border-bottom: 1px solid rgb(0 0 0 / 8%); }
+.invitations__note { display: block; font-size: .875rem; opacity: .75; }
+.invitations__liste { columns: 2 18rem; }

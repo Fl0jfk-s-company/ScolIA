@@ -46,6 +46,8 @@ async fn pages_des_sorties_dans_la_coquille() {
         ("/web/voyages", "Sorties et voyages"),
         ("/web/voyages", "Chargement des sorties"),
         ("/web/voyages/nouveau", "Nouvelle sortie"),
+        ("/web/voyages/prestataires", "Transporteurs et prestataires"),
+        ("/web/voyages/courrier", "Courriers à trier"),
         ("/web/voyages/nouveau", "Créer le brouillon"),
         ("/web/voyages/nouveau", "Classes concernées"),
         (&format!("/web/voyages/{id}"), "Chargement de la sortie"),

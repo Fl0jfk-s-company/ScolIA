@@ -1886,29 +1886,21 @@ impl PgEnt {
                 }),
             }
         }
-        for (source, raison) in [
-            (
-                "echeances",
-                "pas encore branchée (travaux du cahier de textes, échéances de l'établissement)",
-            ),
-            (
-                "partages",
-                "pas encore branchée (agendas partagés entre personnes)",
-            ),
-        ] {
-            if voulue(source) {
-                absentes.push(SourceIndisponible {
-                    source: source.into(),
-                    raison: raison.into(),
-                });
+        // Sources non reprises ici : dites au personnel (R-AG1), rien à signaler aux familles et aux élèves.
+        if parsed.is_staff() {
+            for (source, raison) in [
+                ("echeances", "à consulter dans le cahier de textes"),
+                ("partages", "les agendas partagés entre personnes ne sont pas repris ici"),
+                // Port du socle 42 : l'adaptateur n'existe pas encore.
+                ("sorties", "à consulter dans Sorties et voyages"),
+            ] {
+                if voulue(source) {
+                    absentes.push(SourceIndisponible {
+                        source: source.into(),
+                        raison: raison.into(),
+                    });
+                }
             }
-        }
-        if voulue("sorties") {
-            // Port du socle 42 : l'adaptateur n'existe pas encore (R-AG1 : on le dit).
-            absentes.push(SourceIndisponible {
-                source: "sorties".into(),
-                raison: "pas encore branchée à l'agenda".into(),
-            });
         }
         elements.sort_by(|a, b| a.debut.cmp(&b.debut).then_with(|| a.titre.cmp(&b.titre)));
         Ok(VueAgenda {

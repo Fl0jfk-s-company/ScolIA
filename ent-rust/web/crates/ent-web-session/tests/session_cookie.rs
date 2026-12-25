@@ -353,6 +353,35 @@ async fn le_relais_refuse_les_routes_qui_emettent_un_jeton() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn le_relais_ouvre_les_seules_routes_publiques_sans_cookie() {
+    let Some(b) = banc().await else { return };
+    let chemin = "/web/api/auth/forgot-password";
+    let corps = json!({ "email": format!("inconnu-{}@ent.lab", Uuid::new_v4()) });
+    // Sans en-tête anti-CSRF : refusé, même sur une route publique.
+    let r = b
+        .http
+        .post(format!("{}{chemin}", b.base))
+        .json(&corps)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    let r = nav(&b, reqwest::Method::POST, chemin)
+        .json(&corps)
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_success(), "{}", r.status());
+    // Une route voisine non listée reste fermée.
+    let r = nav(&b, reqwest::Method::POST, "/web/api/auth/change-password")
+        .json(&corps)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn deconnexion_revoque_en_base_et_efface_le_cookie() {
     let Some(b) = banc().await else { return };
     let (etab, email) = compte(&b, "prof").await;
