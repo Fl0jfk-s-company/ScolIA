@@ -426,7 +426,10 @@ fn SortiesGroupe(eleve: Uuid) -> impl IntoView {
 /// Le serveur ne propose que des camarades internes de la même classe et refuse tout autre choix.
 #[component]
 fn Voeux(eleve: Uuid) -> impl IntoView {
-    let annees = LocalResource::new(move || async move { session::client().annees_statut().await });
+    // Les années viennent de la réponse des vœux : le référentiel des années est réservé au personnel.
+    let annees = LocalResource::new(move || async move {
+        session::client().internat_voeux_famille(None, eleve).await
+    });
     view! {
         <section class="classe-section" aria-labelledby="fa-voeux">
             <h2 id="fa-voeux">"Vœux de cohabitation"</h2>
@@ -434,11 +437,10 @@ fn Voeux(eleve: Uuid) -> impl IntoView {
             {move || match annees.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| annees.refetch())/> }.into_any(),
-                Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune année scolaire n'est déclarée."</p> }.into_any(),
-                Some(Ok(l)) => {
-                    let defaut = l.iter().find(|a| a.courante).or(l.first()).map(|a| a.id.to_string()).unwrap_or_default();
+                Some(Ok(v)) => {
+                    let defaut = v.annee_id.map(|a| a.to_string()).unwrap_or_default();
                     let choix = RwSignal::new(defaut);
-                    let options: Vec<(String, String)> = l.iter().map(|a| (a.id.to_string(), a.libelle.clone())).collect();
+                    let options: Vec<(String, String)> = v.annees.iter().map(|a| (a.id.to_string(), a.libelle.clone())).collect();
                     view! {
                         <Selection id="fa-voeux-annee" libelle="Année" valeur=choix options=options/>
                         {move || match Uuid::parse_str(&choix.get()) {
@@ -457,7 +459,11 @@ fn VoeuxAnnee(annee: Uuid, eleve: Uuid) -> impl IntoView {
     let version = RwSignal::new(0u32);
     let vue = LocalResource::new(move || {
         let _ = version.get();
-        async move { session::client().internat_voeux_famille(annee, eleve).await }
+        async move {
+            session::client()
+                .internat_voeux_famille(Some(annee), eleve)
+                .await
+        }
     });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     view! {

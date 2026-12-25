@@ -143,7 +143,10 @@ fn ContenuFiche(fiche: EleveFicheDto) -> impl IntoView {
             morceaux.push(format!("Classe {c}"));
         }
         if let Some(r) = f.regime.clone().filter(|r| !r.trim().is_empty()) {
-            morceaux.push(format!("régime {r}"));
+            morceaux.push(format!(
+                "régime {}",
+                crate::composants_metier::regime_lisible(&r)
+            ));
         }
         morceaux.join(" · ")
     };
@@ -212,6 +215,7 @@ fn ContenuFiche(fiche: EleveFicheDto) -> impl IntoView {
         {move || match onglet.get() {
             Onglet::Synthese => view! { <SectionSynthese id=id synthese=synthese/> }.into_any(),
             Onglet::Identite => view! { <SectionIdentite id=id fiche=fiche/> }.into_any(),
+            Onglet::Scolarite => view! { <super::scolarite::SectionScolarite id=id/> }.into_any(),
             Onglet::Historique => view! { <SectionHistorique id=id/> }.into_any(),
         }}
     }

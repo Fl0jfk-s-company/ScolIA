@@ -1,0 +1,7 @@
+# Accueil et sûreté (socle 14, AC4a) : alerte de mise en sûreté (PPMS) : voir, déclencher, lever, qui est là, pointer un élève.
+# La relecture du registre, l'export et la remise d'un élève restent sur le web (D-003).
+GET /accueil/alerte
+POST /accueil/alerte
+POST /accueil/alerte/{id}/lever
+GET /accueil/alerte/presents
+POST /accueil/alerte/pointages

@@ -155,7 +155,7 @@ data class EntreeEdition(val demiJournee: String = "matin", val domaine: String 
 
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur valide, droits compris. */
 object Ecole {
-    val MODULE = Module("ECOLE", "École", 191, "mes_classes")
+    val MODULE = Module("ECOLE", "École", 212, "mes_classes")
 
     /**
      * Proposé au personnel qui enseigne ou qui peut faire l'appel de tout l'établissement ; le serveur juge chaque appel
@@ -198,6 +198,19 @@ object Ecole {
 
     val DEMI_JOURNEES = listOf("matin", "apres_midi")
     val MOTIFS = listOf("inconnu", "maladie", "rdv_medical", "famille", "transport", "intemperies", "autre")
+
+    /** Motifs de réouverture d'un appel clôturé : la liste codée du serveur, distincte des motifs d'absence. */
+    val MOTIFS_REOUVERTURE = listOf("erreur_saisie", "information_tardive", "demande_famille", "autre")
+
+    fun libelleMotifReouverture(code: String) = when (code) {
+        "erreur_saisie" -> "Erreur de saisie"
+        "information_tardive" -> "Information arrivée après coup"
+        "demande_famille" -> "Demande de la famille"
+        else -> "Autre"
+    }
+
+    /** La correction d'un appel clôturé appartient à la direction et au secrétariat, pas au professeur (le serveur juge). */
+    fun peutRouvrirAppel(role: String) = role != "prof"
 
     fun libelleDemiJournee(code: String) = when (code) {
         "matin" -> "Matin"
@@ -283,7 +296,7 @@ object Ecole {
     fun confirmationCloture(attendus: List<String>, saisies: Map<String, SaisieAppel>, demi: String): String =
         "Clôturer l'appel du ${libelleDemiJournee(demi).lowercase()} ? ${resume(attendus, saisies)}. Une correction ensuite demandera un motif."
 
-    fun motifReouvertureValide(motif: String) = motif.isNotBlank() && motif in MOTIFS && motif != "inconnu"
+    fun motifReouvertureValide(motif: String) = motif in MOTIFS_REOUVERTURE
 
     // ---------- Cahier journal ----------
 
@@ -370,9 +383,22 @@ object Ecole {
     fun erreurAppreciation(texte: String): String? =
         if (texte.trim().length > APPRECIATION_MAX) "L'appréciation dépasse $APPRECIATION_MAX caractères." else null
 
-    /** Le visa exige tous les domaines positionnés et une appréciation rédigée (le serveur reste juge). */
-    fun pretAViser(livret: LivretPeriode, choix: Map<String, String>, appreciation: String): Boolean =
-        !livret.vise && livret.domainesAttendus.isNotEmpty() && livret.domainesAttendus.all { choix[it] != null } && appreciation.isNotBlank()
+    /** Domaines du cycle 1 et des cycles 2-3, comme le serveur. */
+    private val DOMAINES_PAR_CYCLE = listOf(
+        setOf("langage", "eps", "arts", "mathematiques", "explorer_le_monde"),
+        setOf("francais", "mathematiques", "langues_vivantes", "eps", "arts", "emc", "sciences", "histoire_geographie", "numerique"),
+    )
+
+    /**
+     * Le visa exige une appréciation et tous les domaines d'un des cycles de la classe : une classe à deux cycles
+     * (GS-CP) n'exige pas les deux. Le serveur reste juge.
+     */
+    fun pretAViser(livret: LivretPeriode, choix: Map<String, String>, appreciation: String): Boolean {
+        val attendus = livret.domainesAttendus
+        if (livret.vise || attendus.isEmpty() || appreciation.isBlank()) return false
+        return attendus.all { choix[it] != null } ||
+            DOMAINES_PAR_CYCLE.any { c -> attendus.containsAll(c) && c.all { choix[it] != null } }
+    }
 
     fun resumeLivret(livret: LivretPeriode, choix: Map<String, String>): String {
         val faits = livret.domainesAttendus.count { choix[it] != null }

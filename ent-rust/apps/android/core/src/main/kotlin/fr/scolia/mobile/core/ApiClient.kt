@@ -128,11 +128,28 @@ class ApiClient(
     val appli: String = APPLI_INCONNUE,
     /** Générateur de clés d'idempotence (UUID v4) ; injectable pour les tests. */
     private val nouvelleCle: () -> String = { UUID.randomUUID().toString() },
+    /** MB4c : clé d'appareil ; signe les gestes ★ (présence du titulaire) et l'enrôlement. Absent : aucune signature. */
+    private val signataire: SignataireAppareil? = null,
+    /** Horloge en secondes Unix (injectable pour les tests). */
+    private val maintenantS: () -> Long = { System.currentTimeMillis() / 1000 },
 ) {
     internal val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
         encodeDefaults = true
+    }
+
+    /**
+     * MB4c : lie cet appareil à la session courante (`POST /mobile/appareils`, signé par la clé qu'il présente).
+     * La clé de l'appareil est créée une fois et réutilisée ; le serveur la rattache à la nouvelle session.
+     */
+    internal suspend fun enrolerAppareil(nom: String, plateforme: String) {
+        val s = signataire ?: return
+        val cle = s.clePublique() ?: s.creerCle()
+        val corps = json.encodeToString(
+            EnrolementAppareilBody.serializer(), EnrolementAppareilBody(nom.trim().take(80), plateforme, cle),
+        )
+        envoyerSansReponse("POST", SignatureAppareil.CHEMIN_ENROLEMENT, corps)
     }
 
     // ---------- Authentification ----------
@@ -450,8 +467,24 @@ class ApiClient(
                 }
             }
         }
+        // MB4c : geste ★ (ou enrôlement) = signature d'appareil. Sans clé ou si le titulaire refuse, la requête part
+        // sans signature : le serveur la refuse (`appareil.non_lie` / `presence.requise`), jamais de repli silencieux.
+        val entetesSignes = if (authentifie && signataire != null &&
+            (SignatureAppareil.estGesteSensible(methode, chemin) ||
+                (methode == "POST" && chemin == SignatureAppareil.CHEMIN_ENROLEMENT))
+        ) {
+            val presence = chemin != SignatureAppareil.CHEMIN_ENROLEMENT
+            val t = maintenantS()
+            val message = SignatureAppareil.message(
+                methode, chemin, (corps ?: "").toByteArray(Charsets.UTF_8), entetes["Idempotency-Key"], t, presence,
+            )
+            val sig = signataire.signer(message, presence)
+            if (sig == null) entetes else entetes + (SignatureAppareil.EN_TETE to SignatureAppareil.enTete(t, presence, sig))
+        } else {
+            entetes
+        }
         val reponse = try {
-            transport.executer(RequeteHttp(methode, baseUrl.trimEnd('/') + chemin, entetes, corps, binaire))
+            transport.executer(RequeteHttp(methode, baseUrl.trimEnd('/') + chemin, entetesSignes, corps, binaire))
         } catch (e: ErreurApi) {
             throw e
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -530,3 +563,10 @@ class ApiClient(
         fun q(s: String): String = URLEncoder.encode(s, Charsets.UTF_8).replace("+", "%20")
     }
 }
+
+@Serializable
+internal data class EnrolementAppareilBody(
+    val nom: String,
+    val plateforme: String,
+    @SerialName("cle_publique") val clePublique: String,
+)

@@ -77,7 +77,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /** Déclaration de l'écran du module « École » (une ligne dans [RegistreEcrans]). */
-val ecranEcole = EcranDeclare(Ecole.MODULE) { m, c, _ -> EcranEcole(m, c.me.userId) }
+val ecranEcole = EcranDeclare(Ecole.MODULE) { m, c, _ -> EcranEcole(m, c.me.userId, Ecole.peutRouvrirAppel(c.me.role)) }
 
 private fun <T> direct(v: T): Lecture<T> = Lecture(v, false, System.currentTimeMillis())
 
@@ -141,7 +141,7 @@ private fun Bascule(codes: List<String>, choisi: String?, libelle: (String) -> S
  * journal, le livret ou l'équipe. Profil d'école, ONDE, liste communale et affectation de l'équipe restent sur le web.
  */
 @Composable
-fun EcranEcole(modele: AppModele, moi: String?) {
+fun EcranEcole(modele: AppModele, moi: String?, peutRouvrir: Boolean) {
     val client = modele.client!!
     val aujourdHui = remember { LocalDate.now().toString() }
     var classeId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -169,7 +169,7 @@ fun EcranEcole(modele: AppModele, moi: String?) {
                 }
                 HorizontalDivider()
                 when (section) {
-                    "appel" -> SectionAppel(modele, classe, aujourdHui)
+                    "appel" -> SectionAppel(modele, classe, aujourdHui, peutRouvrir)
                     "cahier" -> SectionCahier(modele, classe, aujourdHui)
                     "livret" -> SectionLivret(modele, classe, aujourdHui)
                     else -> SectionEquipe(modele, classe, aujourdHui, moi)
@@ -182,7 +182,7 @@ fun EcranEcole(modele: AppModele, moi: String?) {
 // ---------- Appel ----------
 
 @Composable
-private fun SectionAppel(modele: AppModele, classe: ClasseEcole, jour: String) {
+private fun SectionAppel(modele: AppModele, classe: ClasseEcole, jour: String, peutRouvrir: Boolean) {
     val client = modele.client!!
     val portee = rememberCoroutineScope()
     var demi by rememberSaveable { mutableStateOf(Ecole.demiJourneeParDefaut(LocalTime.now().hour)) }
@@ -300,6 +300,8 @@ private fun SectionAppel(modele: AppModele, classe: ClasseEcole, jour: String) {
                 enabled = !envoi,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ecole-cloturer"),
             ) { Text("Appel fait") }
+        } else if (!peutRouvrir) {
+            Text("Une correction se demande à la direction de l'école.")
         } else {
             OutlinedButton(
                 onClick = { reouvrir = true },
@@ -337,13 +339,13 @@ private fun SectionAppel(modele: AppModele, classe: ClasseEcole, jour: String) {
                 text = {
                     Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
                         Text("Motif de la correction (obligatoire, tracé) :")
-                        Ecole.MOTIFS.filter { it != "inconnu" }.forEach { v ->
+                        Ecole.MOTIFS_REOUVERTURE.forEach { v ->
                             Row(
                                 Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = v == motif, role = Role.RadioButton, onClick = { motif = v }),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 RadioButton(selected = v == motif, onClick = null)
-                                Text(Ecole.libelleMotif(v), Modifier.padding(start = 8.dp))
+                                Text(Ecole.libelleMotifReouverture(v), Modifier.padding(start = 8.dp))
                             }
                         }
                     }

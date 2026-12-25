@@ -4,9 +4,11 @@
 //! n'ajoute aucune règle métier.
 
 pub mod appel;
+pub mod configuration;
 pub mod equipe;
 pub mod modele;
 pub mod modele_appel;
+pub mod modele_configuration;
 pub mod modele_equipe;
 pub mod modele_suivi;
 pub mod suivi;
@@ -16,6 +18,7 @@ use ent_web_ui::{Badge, EnTetePage, EtatVide, Squelette, TonEtat};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{libelle_jours, libelle_seuil, libelle_type, libelle_uai};
@@ -24,6 +27,8 @@ use modele::{libelle_jours, libelle_seuil, libelle_type, libelle_uai};
 #[component]
 pub fn PageEcoles() -> impl IntoView {
     let ecoles = LocalResource::new(|| async { session::client().ecoles().await });
+    let moteur = use_droits_moteur();
+    let peut_gerer = Signal::derive(move || moteur.get().peut_gerer_referentiel());
     view! {
         <Title text="Écoles"/>
         <EnTetePage
@@ -37,11 +42,15 @@ pub fn PageEcoles() -> impl IntoView {
             Some(Ok(liste)) if liste.is_empty() => view! {
                 <EtatVide
                     titre="Aucune école"
-                    message="Aucun site de l'établissement n'est déclaré comme école. Le profil d'une école se pose depuis l'administration du référentiel."
+                    message="Aucun site de l'établissement n'est encore déclaré comme école."
                 />
             }.into_any(),
             Some(Ok(liste)) => view! { <TableauEcoles ecoles=liste/> }.into_any(),
         }}
+        {move || peut_gerer.get().then(|| view! {
+            <configuration::ProfilEcole ecoles=ecoles/>
+            <configuration::NiveauxClasse/>
+        })}
     }
 }
 

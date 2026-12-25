@@ -38,6 +38,16 @@ async fn niveau(ent: &PgEnt, etab: Uuid, code: &str) -> Uuid {
         .unwrap()
 }
 
+/// Les affectations des tests d'appel et de livret débutent au 2000-01-01 : l'année de `classe` (2090) est étendue
+/// vers le passé, sinon le déclencheur `ent_trg_affectation_dates` refuse l'affectation (« affectation_hors_annee »).
+pub(crate) async fn annee_depuis_2000(ent: &PgEnt, annee: Uuid) {
+    sqlx::query("UPDATE ent_annee_scolaire SET date_debut = '2000-01-01' WHERE id = $1")
+        .bind(annee)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+}
+
 pub(crate) async fn classe(ent: &PgEnt, etab: Uuid, site: Uuid) -> Uuid {
     let annee: Uuid = sqlx::query_scalar(
         "INSERT INTO ent_annee_scolaire (id, etablissement_id, libelle, date_debut, date_fin)

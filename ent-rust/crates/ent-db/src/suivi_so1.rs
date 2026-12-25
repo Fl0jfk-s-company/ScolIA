@@ -489,6 +489,16 @@ impl PgEnt {
         self.suivi_exiger(etab, acteur, role, Action::SuiviCelluleProtectionGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
+        // La personne empêchée ne lève pas son propre empêchement : un autre décideur le fait (audit du 2026-12-22).
+        let vise: Option<Uuid> = sqlx::query_scalar("SELECT agent_id FROM ent_ip_empechement WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(empechement_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        if vise.is_some() && vise == Self::suivi_agent_de(&mut tx, etab, acteur).await? {
+            return Err(EntDbError::Forbidden);
+        }
         // Levé : l'empêchement ne couvre plus aujourd'hui (`au` est inclus). S'il n'a pas commencé avant aujourd'hui,
         // il n'a plus de période : on le retire ; sinon on le termine hier.
         let supprime = sqlx::query(
@@ -656,6 +666,13 @@ impl PgEnt {
         self.suivi_exiger(etab, acteur, role, Action::SuiviJournalLire).await?;
         let dpo = self.a_action_etablissement(etab, acteur, role, Action::SuiviNiveauAttester).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // CSOC-02 : le journal de la cellule est invisible de la personne mise en cause.
+        if cercle == "protection" {
+            let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
+            if Self::ip_position(&mut tx, etab, acteur, jour).await?.bloque {
+                return Err(EntDbError::Forbidden);
+            }
+        }
         if !dpo {
             let titulaire = match Self::suivi_agent_de(&mut tx, etab, acteur).await? {
                 Some(ag) => {
@@ -677,13 +694,18 @@ impl PgEnt {
                 return Err(EntDbError::Forbidden);
             }
         }
+        let proches = Self::eleves_proches(&mut tx, etab, acteur).await?;
         let v = sqlx::query_as::<_, EntreeAcces>(
             "SELECT id, acteur_user_id, casquette, cercle, categorie, objet_id, contexte, le FROM ent_sui_acces \
-             WHERE etablissement_id = $1 AND cercle = $2 ORDER BY le DESC, id LIMIT $3",
+             WHERE etablissement_id = $1 AND cercle = $2 \
+               AND (objet_id IS NULL OR (objet_id NOT IN (SELECT id FROM ent_ip_dossier WHERE etablissement_id = $1 AND eleve_id = ANY ($4)) \
+                    AND objet_id NOT IN (SELECT id FROM ent_sui_preoccupation WHERE etablissement_id = $1 AND eleve_id = ANY ($4)))) \
+             ORDER BY le DESC, id LIMIT $3",
         )
         .bind(etab)
         .bind(cercle)
         .bind(limite.clamp(1, 500))
+        .bind(&proches)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;

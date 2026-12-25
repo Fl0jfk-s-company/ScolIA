@@ -4,9 +4,10 @@ use chrono::NaiveDate;
 use uuid::Uuid;
 
 use crate::{
-    ApiClient, ApiError, AppelEcoleApi, EcoleProfilApi, EntreeCahierJournalSaisieApi,
-    ExportOndeApi, LigneAppelEcoleSaisieApi, ListeCommuneApi, LivretPeriodeApi,
-    MembreEquipeClasseApi, MembreEquipeSaisiApi, Methode, PageCahierJournalApi, PositionLivretApi,
+    ApiClient, ApiError, AppelEcoleApi, ClasseNiveauApi, EcoleProfilApi, EcoleProfilSaisiApi,
+    EntreeCahierJournalSaisieApi, ExportOndeApi, LigneAppelEcoleSaisieApi, ListeCommuneApi,
+    LivretPeriodeApi, MembreEquipeClasseApi, MembreEquipeSaisiApi, Methode, PageCahierJournalApi,
+    PositionLivretApi,
 };
 
 impl ApiClient {
@@ -189,16 +190,17 @@ impl ApiClient {
         .await
     }
 
-    /// `GET /ecoles/onde/{site}/{nature}?au=…`.
+    /// `GET /ecoles/onde/{site}/{nature}?du=…&au=…` (`du` obligatoire hors effectifs).
     pub async fn export_onde_ecole(
         &self,
         site: Uuid,
         nature: &str,
+        du: NaiveDate,
         au: NaiveDate,
     ) -> Result<ExportOndeApi, ApiError> {
         self.appel(
             Methode::Get,
-            &format!("/ecoles/onde/{site}/{nature}?au={au}"),
+            &format!("/ecoles/onde/{site}/{nature}?du={du}&au={au}"),
             None,
         )
         .await
@@ -250,5 +252,44 @@ impl ApiClient {
     pub async fn annuler_equipe_ecole(&self, id: Uuid) -> Result<(), ApiError> {
         self.appel(Methode::Post, &format!("/ecoles/equipe/{id}/annuler"), None)
             .await
+    }
+}
+
+impl ApiClient {
+    /// `POST /ecoles` : crée ou remplace le profil d'école d'un site.
+    pub async fn poser_ecole(
+        &self,
+        saisie: &EcoleProfilSaisiApi,
+    ) -> Result<EcoleProfilApi, ApiError> {
+        let corps = serde_json::json!(saisie);
+        self.appel(Methode::Post, "/ecoles", Some(corps)).await
+    }
+
+    /// `GET /classes/{classe}/niveaux-ecole`.
+    pub async fn niveaux_classe_ecole(
+        &self,
+        classe: Uuid,
+    ) -> Result<Vec<ClasseNiveauApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/classes/{classe}/niveaux-ecole"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /classes/{classe}/niveaux-ecole` : remplace les niveaux de la classe.
+    pub async fn poser_niveaux_classe_ecole(
+        &self,
+        classe: Uuid,
+        niveaux: &[Uuid],
+    ) -> Result<Vec<ClasseNiveauApi>, ApiError> {
+        let corps = serde_json::json!({ "niveau_ids": niveaux });
+        self.appel(
+            Methode::Put,
+            &format!("/classes/{classe}/niveaux-ecole"),
+            Some(corps),
+        )
+        .await
     }
 }

@@ -49,6 +49,14 @@ pub const MOTIFS: [(&str, &str); 7] = [
     ("autre", "Autre"),
 ];
 
+/// Motifs de réouverture d'un appel clôturé : la liste codée du serveur.
+pub const MOTIFS_REOUVERTURE: [(&str, &str); 4] = [
+    ("erreur_saisie", "Erreur de saisie"),
+    ("information_tardive", "Information arrivée après coup"),
+    ("demande_famille", "Demande de la famille"),
+    ("autre", "Autre"),
+];
+
 pub fn libelle_motif(code: &str) -> &'static str {
     MOTIFS
         .iter()

@@ -3,7 +3,7 @@
 //! `competences.evaluer`, lire = `competences.lire`, viser et rouvrir = `cahier.viser`.
 //! (Portée « mes élèves » et lecture par la famille : lots suivants.)
 
-use domain_eleve::{
+use domain_eleve::{livret_complet, 
     appreciation_valide, domaine_du_niveau, domaines_livret, maitrise_connue, periode_connue, cycle_niveau,
 };
 use ent_auth::Action;
@@ -45,6 +45,16 @@ pub struct LivretPeriode {
 impl PgEnt {
     fn exiger_livret(role: &str, action: Action) -> Result<(), EntDbError> {
         if Self::peut_etablissement(role, action) {
+            Ok(())
+        } else {
+            Err(EntDbError::Forbidden)
+        }
+    }
+
+    /// Porte du livret au quotidien (lire, positionner, apprécier) : le professeur y entre par sa classe, que
+    /// `acces_classe` vérifie ensuite ; viser et rouvrir restent des gestes d'établissement (`exiger_livret`).
+    fn exiger_livret_classe(role: &str, action: Action) -> Result<(), EntDbError> {
+        if Self::porte_classe_ouverte(role, action) {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -166,7 +176,7 @@ impl PgEnt {
         periode: &str,
         positions: &[PositionLivret],
     ) -> Result<LivretPeriode, EntDbError> {
-        Self::exiger_livret(role, Action::CompetencesEvaluer)?;
+        Self::exiger_livret_classe(role, Action::CompetencesEvaluer)?;
         if !periode_connue(periode) {
             return Err(invalide("période : T1, T2, T3, S1 ou S2"));
         }
@@ -223,7 +233,7 @@ impl PgEnt {
         periode: &str,
         appreciation: &str,
     ) -> Result<LivretPeriode, EntDbError> {
-        Self::exiger_livret(role, Action::CompetencesEvaluer)?;
+        Self::exiger_livret_classe(role, Action::CompetencesEvaluer)?;
         if !periode_connue(periode) {
             return Err(invalide("période : T1, T2, T3, S1 ou S2"));
         }
@@ -265,7 +275,7 @@ impl PgEnt {
         eleve_id: Uuid,
         periode: &str,
     ) -> Result<LivretPeriode, EntDbError> {
-        Self::exiger_livret(role, Action::CompetencesLire)?;
+        Self::exiger_livret_classe(role, Action::CompetencesLire)?;
         if !periode_connue(periode) {
             return Err(invalide("période : T1, T2, T3, S1 ou S2"));
         }
@@ -275,7 +285,7 @@ impl PgEnt {
         Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await
     }
 
-    /// Vise la période : tous les domaines attendus sont positionnés et l'appréciation est rédigée.
+    /// Vise la période : tous les domaines d'un cycle de la classe sont positionnés et l'appréciation est rédigée.
     pub async fn ecole_livret_viser_for_actor(
         &self,
         etablissement_id: Uuid,
@@ -294,7 +304,9 @@ impl PgEnt {
         if l.vise {
             return Err(conflit("période déjà visée"));
         }
-        if l.domaines_attendus.iter().any(|d| !l.positions.iter().any(|p| &p.domaine == d)) {
+        let niveaux = Self::livret_niveaux(&mut tx, etablissement_id, annee_id, eleve_id).await?;
+        let positionnes: Vec<&str> = l.positions.iter().map(|p| p.domaine.as_str()).collect();
+        if !livret_complet(&niveaux, &positionnes) {
             return Err(conflit("livret incomplet : des domaines ne sont pas positionnés"));
         }
         if l.appreciation.is_none() {

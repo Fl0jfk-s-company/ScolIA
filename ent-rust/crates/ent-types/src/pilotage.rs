@@ -1,0 +1,118 @@
+//! Socle 47 (pilotage) : types JSON des routes `/pilotage/*` (lots PI1 à PI4). Aucune valeur de cellule masquée n'y figure : `numerateur`,
+//! `denominateur`, `effectif_base` et `taux` valent `null` dès que la diffusion n'est pas `publiable` (R-PI4, R-PI5).
+
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct IndicateurDto {
+    pub code: String,
+    pub domaine: String,
+    pub libelle: String,
+    pub sensibilite: String,
+    pub unite: String,
+    pub periode_min: String,
+    pub k: i64,
+    pub complement: bool,
+    pub axes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ParametrerIndicateurBody {
+    pub masque: bool,
+    pub k: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct OuvrirPeriodeBody {
+    pub annee_id: Uuid,
+    /// `jour`, `semaine`, `mois`, `trimestre`, `periode_evaluation` ou `annee` : jamais un intervalle libre.
+    pub nature: String,
+    pub debut: NaiveDate,
+    pub fin: NaiveDate,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PeriodeDto {
+    pub id: Uuid,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RecalculerBody {
+    pub code: String,
+    pub periode_id: Uuid,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CalculDto {
+    pub calcul_id: Uuid,
+}
+
+/// Une cellule rendue par la porte unique.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ValeurDto {
+    pub modalite_id: Option<Uuid>,
+    pub modalite_libelle: Option<String>,
+    /// `publiable`, `masque_primaire`, `masque_secondaire`, `sans_objet` ou `incomplet`.
+    pub diffusion: String,
+    pub numerateur: Option<f64>,
+    pub denominateur: Option<f64>,
+    pub effectif_base: Option<i64>,
+    /// Taux prêt à afficher (« ≈ 12 % »), pour les indicateurs de part.
+    pub taux: Option<String>,
+    pub fiabilite_pct: Option<i16>,
+    /// Date du calcul (R-PI7).
+    pub calcule_le: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ValeursDto {
+    pub code: String,
+    pub periode_id: Uuid,
+    pub valeurs: Vec<ValeurDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ComparaisonDto {
+    pub code: String,
+    pub periode_id: Uuid,
+    pub actuelle: Vec<ValeurDto>,
+    /// `null` : la période équivalente de l'an dernier n'a pas été calculée (jamais un zéro inventé).
+    pub periode_precedente_id: Option<Uuid>,
+    pub precedente: Vec<ValeurDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TuileDto {
+    pub code: String,
+    pub libelle: String,
+    pub largeur: i16,
+    pub epinglee: bool,
+    /// `null` : indisponible (masqué, absent ou pas encore calculé), jamais un zéro.
+    pub valeurs: Option<Vec<ValeurDto>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TableauDto {
+    pub profil: String,
+    pub modele_etablissement: bool,
+    pub periode_id: Uuid,
+    pub tuiles: Vec<TuileDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DefinirModeleBody {
+    pub tuiles: Vec<TuileModeleBody>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TuileModeleBody {
+    pub code: String,
+    pub largeur: i16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EpingleBody {
+    pub code: String,
+}

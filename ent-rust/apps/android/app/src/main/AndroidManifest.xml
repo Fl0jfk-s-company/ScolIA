@@ -7,6 +7,10 @@
     <!-- Lecture du QR code de rattachement, demandée au moment du scan. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Visioconférence d'un rendez-vous : micro et caméra demandés à l'entrée dans la salle ; réglage du son. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- Données d'élèves : pas de sauvegarde cloud ni de transfert d'appareil. -->
     <application
@@ -38,6 +42,18 @@
                 <data android:scheme="https" android:host="*.scolia.fr" android:pathPrefix="/rejoindre" />
             </intent-filter>
         </activity>
+
+        <!-- Photos prises par l'appli (ticket de note de frais, facture) : l'appareil photo écrit dans un fichier privé du cache,
+             avec un accès temporaire à ce seul fichier. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fichiers"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <!-- Écran de scan zxing (orientation libre). -->
         <activity

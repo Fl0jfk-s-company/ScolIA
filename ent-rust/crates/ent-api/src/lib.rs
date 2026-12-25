@@ -6,18 +6,38 @@ mod masque;
 pub mod mobile_signature;
 pub mod anti_abus;
 pub mod purge;
+pub mod taches;
 mod apprentissage_contrats;
+mod postbac_crous;
+mod postbac_statut;
 mod apprentissage_maitre;
+mod apprentissage_qualite;
 mod apprentissage_suivi;
 mod auth;
 pub mod client_ip;
 pub mod flux_limite;
 mod dossier;
+mod automatismes;
+mod periscolaire;
 mod personnels;
+mod paiements_banque;
+mod paiements_pilotage;
+mod paiements_public;
+mod paiements_surendettement;
 mod personnels_delegations;
+mod paiements_caisse;
+mod paiements_attestation;
+mod paiements_porte_monnaie;
+mod paiements_reglement;
 mod personnels_depart;
+mod personnels_planning;
+mod personnels_renouvellement;
 mod personnels_export;
 mod paiements_mandats;
+mod paiements_prelevements;
+mod paiements_plans;
+mod paiements_recouvrement;
+mod paiements_rtransactions;
 mod personnels_repartition;
 mod personnels_revue;
 mod personnels_equipes;
@@ -37,7 +57,8 @@ mod dto;
 pub mod http_garde;
 pub mod enveloppe;
 pub mod idempotence;
-mod mobile_appareils;
+pub mod mobile_appareils;
+pub mod mobile_gestes;
 #[cfg(feature = "labo")]
 mod mobile_labo;
 pub mod mobile_domaines;
@@ -56,6 +77,9 @@ mod ical;
 mod finances;
 mod finances_comptes;
 mod finances_grilles;
+mod imports_siecle;
+mod imports_sts;
+mod imports_sts_agents;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
@@ -67,6 +91,7 @@ mod internat_bilan;
 mod internat_argent;
 mod internat_nuit;
 mod accueil;
+mod fiche_rentree;
 mod visio;
 mod visio_transport;
 mod internat_securite;
@@ -92,18 +117,28 @@ mod structure_groupes;
 mod structure_offre;
 mod structure_periodes;
 mod comptabilite;
+mod comptabilite_reglementaire;
 mod comptabilite_achats;
+mod comptabilite_regie;
+mod comptabilite_notes_frais;
+mod comptabilite_recurrences;
 mod paie_rh;
+mod comptabilite_pieces;
 mod materiel;
 mod messagerie_m2_m4;
 mod messagerie_m3;
 mod voyages;
 mod voyages_achats;
 mod voyages_v0d;
+mod voyages_engagement;
 mod voyages_v1;
+mod voyages_appels;
 mod voyages_argent;
 mod edt_s2;
 mod edt_t5;
+mod edt_t13;
+mod edt_t9;
+mod edt_t6;
 mod roles;
 mod routes;
 mod afaire;
@@ -149,6 +184,7 @@ mod examens_ex7;
 mod examens_ex8;
 mod examens_ex11;
 mod examens_ex10;
+mod competences_c5;
 mod examens_ex9;
 mod examens_ex12;
 mod suivi_so1;
@@ -163,6 +199,8 @@ mod suivi_so11;
 mod examens_ex14;
 mod examens_ex15;
 mod examens_ex16;
+mod examens_ex13;
+mod examens_errata;
 mod orientation_or1;
 mod orientation_or2;
 mod orientation_or3;
@@ -177,6 +215,7 @@ mod agenda;
 mod communication_s28;
 mod publications_an1a;
 mod publications_an2a;
+mod publications_an3;
 mod accords_s18;
 mod formulaires_s18;
 // Socle 27, lot G3a : guichet des demandes de droits (`/rgpd/demandes`).
@@ -185,6 +224,7 @@ mod acces_traces;
 mod rgpd_extrait;
 // Socle 27, palier G5 : registre des violations de données (`/rgpd/violations`).
 mod rgpd_violations;
+mod internat_encadrement;
 mod eleve_propositions;
 mod eleve_fusion;
 mod eleve_garde;
@@ -198,6 +238,9 @@ mod sante_s2c;
 mod sante_s3;
 mod sante_s4;
 mod sante_s7;
+mod sante_s8;
+mod sante_s6;
+mod sante_s10;
 mod inclusion_in1;
 mod inclusion_in2;
 mod inclusion_in2b;
@@ -215,15 +258,29 @@ mod inclusion_in8d;
 mod inclusion_in9;
 mod cdi;
 mod competences_c1;
+mod instances_dem0;
+mod elections_dem1;
 mod competences_c2;
 mod competences_c7;
 mod competences_c3;
+mod competences_c3b;
+mod competences_c3c;
 mod bourses_b0;
+mod pilotage;
 mod postbac;
+mod postbac_bts;
 mod paie_rh6;
 mod paie_moi;
 mod paie_rh7;
 mod paie_rh21;
+mod paie_dsn;
+mod paie_rh2c;
+mod paie_rh23;
+mod paie_rh24;
+mod paie_rh25;
+mod paie_rh26;
+mod paie_rh8;
+mod paie_rh9;
 pub mod tenant;
 mod ui;
 
@@ -389,6 +446,17 @@ pub fn app(state: AppState) -> Router {
             state.clone(),
             idempotence::idempotence,
         ))
+        // Audit 2026-12-19, M1 : geste ★ depuis une appli mobile = signature d'appareil avec présence (production).
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            mobile_gestes::exiger_signature_gestes,
+        ))
+        // MB4c : preuve de possession de la clé d'appareil d'une session liée ; **à l'extérieur** de l'idempotence (une
+        // requête non signée ne revendique aucune clé) et à l'intérieur de `contexte_droits` (elle lit la session).
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            mobile_appareils::signature_appareil,
+        ))
         // R2 (D-017) : droits effectifs de la personne, une fois par requête.
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -430,6 +498,8 @@ pub fn app(state: AppState) -> Router {
             axum::http::header::X_FRAME_OPTIONS,
             axum::http::HeaderValue::from_static("SAMEORIGIN"),
         ))
+        // Audit 2026-12-19, S4 : HSTS en production (`ENT_ENV` non explicitement labo/dev/test).
+        .layer(axum::middleware::from_fn(hsts_production))
         // Journalisation des requêtes (méthode, chemin, statut, latence) au niveau
         // INFO pour qu'elles apparaissent avec le `RUST_LOG=info` par défaut.
         .layer(
@@ -461,11 +531,10 @@ pub fn app(state: AppState) -> Router {
 pub async fn boot_from_env() -> Result<(AppState, String), String> {
     let url = std::env::var("ENT_DATABASE_URL")
         .map_err(|_| "ENT_DATABASE_URL requis (postgres://…@127.0.0.1/…)".to_string())?;
-    let mut ent = PgEnt::connect(&url)
+    let ent = PgEnt::connect(&url)
         .await
         .map_err(|e| format!("connect: {e}"))?;
     ent.migrate().await.map_err(|e| format!("migrate: {e}"))?;
-    ent.install_brain_p0();
     // E1 (contre-revue, Moyen A) : alerte si le rôle applicatif n'a pas le droit d'exécuter le jeton d'annulation.
     let _ = ent.controler_droit_annulation_messagerie().await;
     if let Ok(purged) = ent.purge_expired_sessions().await {
@@ -495,6 +564,21 @@ pub async fn boot_from_env() -> Result<(AppState, String), String> {
 }
 
 // Tests L6 : ceux qui exigent `/auth/register` ou le cast labo sont gatés un à un.
+/// Audit 2026-12-19, S4 : `Strict-Transport-Security` en production (absent en labo / dev / test / démo en `http`).
+async fn hsts_production(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let mut res = next.run(req).await;
+    if let Some(v) = ent_auth::hsts() {
+        res.headers_mut().insert(
+            axum::http::header::STRICT_TRANSPORT_SECURITY,
+            axum::http::HeaderValue::from_static(v),
+        );
+    }
+    res
+}
+
 #[cfg(test)]
 mod tests_l6;
 #[cfg(all(test, feature = "labo"))]
@@ -564,6 +648,10 @@ mod tests_comptabilite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite_achats;
 #[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_notes_frais;
+#[cfg(all(test, feature = "labo"))]
+mod tests_comptabilite_recurrences;
+#[cfg(all(test, feature = "labo"))]
 mod tests_postbac;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh;
@@ -627,7 +715,6 @@ mod tests {
         let url = local_url()?;
         let mut ent = PgEnt::connect(&url).await.ok()?;
         ent.migrate().await.ok()?;
-        ent.install_brain_p0();
         // Messagerie en dry-run : les invitations / liens envoyés sont consultables.
         ent.install_mail_dry_run();
         Some(AppState::nouveau(ent))
@@ -2670,8 +2757,10 @@ mod tests {
         let transport = Arc::new(FakeOidcTransport::new(idp.clone()));
         state.ent.set_oidc_transport(transport.clone());
 
-        // Le compte local existe **déjà** : le SSO ne crée pas de compte.
-        let direction = register_and_login_role(&app, etab, &idp.email, "direction").await;
+        // Le compte local existe **déjà** : le SSO ne crée pas de compte. Celui de la direction, qui déclare elle-même le
+        // fournisseur, ne se rattache jamais par e-mail (audit du 2026-12-22, 01-01 ; `tests_correctif_s01`).
+        let direction = register_and_login_role(&app, etab, &format!("dir-sso-{}@ent.local", Uuid::new_v4()), "direction").await;
+        register_and_login_role(&app, etab, &idp.email, "cpe").await;
         let prof_email = format!("prof-sso-{}@ent.local", Uuid::new_v4());
         let prof = register_and_login_role(&app, etab, &prof_email, "prof").await;
         let parent_email = format!("par-sso-{}@ent.local", Uuid::new_v4());
@@ -2857,7 +2946,7 @@ mod tests {
         let session = json_body(complete).await;
         assert_eq!(session["mfa_required"], false);
         assert_eq!(session["etablissement_id"], etab.to_string());
-        assert_eq!(session["role"], "direction");
+        assert_eq!(session["role"], "cpe");
         assert_eq!(session["email"], idp.email);
         assert!(session["token"].is_string(), "session ouverte après vérification");
 
@@ -3877,9 +3966,8 @@ mod sans_labo {
         let url = std::env::var("ENT_DATABASE_URL")
             .ok()
             .filter(|u| !u.trim().is_empty())?;
-        let mut ent = PgEnt::connect(&url).await.ok()?;
+        let ent = PgEnt::connect(&url).await.ok()?;
         ent.migrate().await.ok()?;
-        ent.install_brain_p0();
         Some(AppState::nouveau(ent))
     }
 
@@ -3929,3 +4017,4 @@ mod sans_labo {
         assert!(html.contains("loginForm"));
     }
 }
+

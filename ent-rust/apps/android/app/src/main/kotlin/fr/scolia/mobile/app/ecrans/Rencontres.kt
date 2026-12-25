@@ -17,6 +17,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,8 @@ import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MODULE_RENCONTRES
 import fr.scolia.mobile.core.RencontreFamille
+import fr.scolia.mobile.core.VisioRdv
+import fr.scolia.mobile.core.rejoindreVisio
 import fr.scolia.mobile.core.Rencontres
 import fr.scolia.mobile.core.annulerCreneau
 import fr.scolia.mobile.core.creneauxRencontre
@@ -101,6 +104,55 @@ private fun EcranCreneaux(modele: AppModele, r: RencontreFamille, retour: () -> 
     var erreur by remember { mutableStateOf<String?>(null) }
     var resultat by remember { mutableStateOf<String?>(null) }
     val portee = rememberCoroutineScope()
+    // Salle de visio ouverte : adresse et jeton rendus par le serveur, gardés en mémoire seulement (jamais sauvegardés).
+    var entree by remember { mutableStateOf<VisioRdv.Issue.Entree?>(null) }
+    // Salle d'attente : le rendez-vous attendu ; tant que l'écran est ouvert, on redemande à entrer à intervalle régulier.
+    var attenteDe by remember { mutableStateOf<String?>(null) }
+    val attente = attenteDe != null
+    val salle = entree
+    if (salle != null) {
+        SalleVisio(salle.url, salle.jeton, quitter = { entree = null })
+        return
+    }
+
+    suspend fun essai(creneauId: String) {
+        try {
+            when (val i = VisioRdv.issue(client.rejoindreVisio(creneauId))) {
+                is VisioRdv.Issue.EnAttente -> attenteDe = creneauId
+                is VisioRdv.Issue.Entree -> { attenteDe = null; entree = i }
+                is VisioRdv.Issue.Refus -> { attenteDe = null; erreur = i.message }
+            }
+        } catch (x: ErreurApi.NonAuthentifie) {
+            attenteDe = null
+            modele.sessionPerdue()
+        } catch (x: ErreurApi.AppliTropAncienne) {
+            attenteDe = null
+            MiseAJour.exiger(x.message)
+        } catch (x: kotlinx.coroutines.CancellationException) {
+            throw x
+        } catch (x: Exception) {
+            attenteDe = null
+            erreur = VisioRdv.messageErreur(x)
+        }
+    }
+
+    fun rejoindre(creneauId: String) {
+        envoi = true
+        erreur = null
+        attenteDe = null
+        portee.launch {
+            try { essai(creneauId) } finally { envoi = false }
+        }
+    }
+
+    LaunchedEffect(attenteDe) {
+        val id = attenteDe ?: return@LaunchedEffect
+        // Une nouvelle réponse « attente » garde le même identifiant : c'est la boucle qui relance, pas la clé de l'effet.
+        while (attenteDe == id) {
+            kotlinx.coroutines.delay(VisioRdv.RELANCE_ATTENTE_MS)
+            essai(id)
+        }
+    }
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = retour, modifier = Modifier.heightIn(min = 48.dp)) { Text("‹ Rencontres") }
@@ -112,6 +164,7 @@ private fun EcranCreneaux(modele: AppModele, r: RencontreFamille, retour: () -> 
             }
         }
         MessageErreur(erreur)
+        if (attente) Text(VisioRdv.MESSAGE_ATTENTE, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("visio-attente"))
         Chargeur(r.rencontreId + r.eleveId + version, modele::sessionPerdue, {
             Lecture(client.creneauxRencontre(r.rencontreId, r.eleveId), false, System.currentTimeMillis())
         }) { enseignants, _ ->
@@ -139,6 +192,9 @@ private fun EcranCreneaux(modele: AppModele, r: RencontreFamille, retour: () -> 
                         if (Rencontres.reserverPossible(c)) {
                             Button(onClick = { action = Action.Reserver(e, c) }, enabled = !envoi, modifier = Modifier.heightIn(min = 48.dp).testTag("reserver-${c.id}")) { Text("Réserver") }
                         } else if (Rencontres.annulerPossible(c)) {
+                            if (VisioRdv.rejoignable(c, java.time.Instant.now())) {
+                                Button(onClick = { rejoindre(c.id) }, enabled = !envoi, modifier = Modifier.heightIn(min = 48.dp).testTag("rejoindre-${c.id}")) { Text("Rejoindre") }
+                            }
                             OutlinedButton(onClick = { action = Action.Annuler(e, c) }, enabled = !envoi, modifier = Modifier.heightIn(min = 48.dp).testTag("annuler-${c.id}")) { Text("Annuler") }
                         }
                     }

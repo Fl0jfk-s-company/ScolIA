@@ -1,0 +1,34 @@
+# syntax=docker/dockerfile:1
+# Image « seed » de la démo : chargeur seed_demo + générateur/contrôleur Python du jeu de données + vérification
+# des connexions par rôle. Le jeu de données (generateur/ et donnees/) n'est pas dans l'image : il est monté en /demo.
+#
+# Contexte attendu :  seed_demo   binaire release (ubuntu-24.04, glibc)
+#                     (le reste vient de ent-rust/deploy/demo/)
+ARG BASE=mirror.gcr.io/library/ubuntu:24.04
+FROM ${BASE}
+
+ARG GIT_SHA=dev
+LABEL org.opencontainers.image.title="scolia-demo-seed" \
+      org.opencontainers.image.description="ENT ScolIA : chargeur de données de démonstration (labo, jamais production)" \
+      org.opencontainers.image.source="https://github.com/Fl0jfk-s-company/ScolIA" \
+      org.opencontainers.image.revision="${GIT_SHA}"
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates python3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin ent
+
+COPY seed_demo /usr/local/bin/seed_demo
+COPY seed-entrypoint.sh /usr/local/bin/seed-entrypoint.sh
+COPY verifier_roles.py /usr/local/bin/verifier_roles.py
+RUN chmod 0755 /usr/local/bin/seed-entrypoint.sh /usr/local/bin/seed_demo
+
+# Garde « local ou labo » de seed_demo : refuse tout environnement prod. Posés ici ET dans le compose.
+ENV ENT_ENV=lab \
+    SCOLA_ENV=lab \
+    RUST_MIN_STACK=16777216 \
+    RUST_LOG=info
+USER ent
+WORKDIR /demo
+ENTRYPOINT ["/usr/local/bin/seed-entrypoint.sh"]
+CMD ["aide"]

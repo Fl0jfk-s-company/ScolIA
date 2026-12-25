@@ -23,16 +23,41 @@ data class PublicationFil(
     @SerialName("publiee_le") val publieeLe: String? = null,
     @SerialName("eleve_id") val eleveId: String? = null,
     val lue: Boolean = false,
+    // AN3 : prise de connaissance demandée par l'auteur, faite pour cette version, échéance (jour ISO).
+    @SerialName("prise_requise") val priseRequise: Boolean = false,
+    @SerialName("prise_faite") val priseFaite: Boolean = false,
+    @SerialName("prise_echeance") val priseEcheance: String? = null,
 )
 
 @Serializable
 data class AccuseLecture(val lue: Boolean = true)
+
+/** Réponse de `POST /publications/{id}/prise-de-connaissance` : version prise et horodatage du geste. */
+@Serializable
+data class PriseConnaissance(
+    val version: Int = 1,
+    @SerialName("pris_le") val prisLe: String? = null,
+)
 
 /** Logique d'écran pure (testée hors Android). Le serveur décide de l'audience ; l'appli affiche et pose l'accusé. */
 object Annonces {
     const val CHEMIN_FIL = "/publications/fil"
 
     fun lue(id: String) = "/publications/${ApiClient.seg(id)}/lue"
+
+    fun priseDeConnaissance(id: String) = "/publications/${ApiClient.seg(id)}/prise-de-connaissance"
+
+    /** Prise de connaissance demandée et pas encore faite pour cette version (une correction de fond la rend à refaire). */
+    fun priseAFaire(p: PublicationFil): Boolean = p.priseRequise && !p.priseFaite
+
+    /** Ce que dit l'écran : à faire (avec l'échéance), faite, ou rien quand elle n'est pas demandée. */
+    fun libellePrise(p: PublicationFil): String? = when {
+        !p.priseRequise -> null
+        p.priseFaite -> "Prise de connaissance faite"
+        else -> date(p.priseEcheance)?.let { "Prise de connaissance à faire avant le $it" } ?: "Prise de connaissance à faire"
+    }
+
+    fun nonPrises(l: List<PublicationFil>): Int = l.count { priseAFaire(it) }
 
     /** Épinglées d'abord, puis les plus récentes ; ordre stable (identifiant) à date égale. */
     fun ordonner(l: List<PublicationFil>): List<PublicationFil> =
@@ -67,6 +92,7 @@ object Annonces {
         add(libelleNature(p.nature))
         date(p.publieeLe)?.let { add(it) }
         if (!p.lue) add("non lue")
+        if (priseAFaire(p)) add("à accuser")
     }.joinToString(" · ")
 
     /** Chapeau d'abord, puis le corps ; les lignes vides en trop sont retirées. */
@@ -82,6 +108,10 @@ suspend fun ApiClient.filAnnonces(): List<PublicationFil> =
 /** `POST /publications/{id}/lue` : accusé de lecture (idempotent côté serveur ; clé rejouée en cas de doute). */
 suspend fun ApiClient.accuserLecture(id: String, cle: String? = null): AccuseLecture =
     post(Annonces.lue(id), "{}", AccuseLecture.serializer(), cle = cle)
+
+/** `POST /publications/{id}/prise-de-connaissance` : le geste, horodaté par le serveur (idempotent tant qu'aucune correction de fond). */
+suspend fun ApiClient.prendreConnaissance(id: String, cle: String? = null): PriseConnaissance =
+    post(Annonces.priseDeConnaissance(id), "{}", PriseConnaissance.serializer(), cle = cle)
 
 /** Informations (socle 17) : le fil des publications adressées à la personne. Tous les profils. */
 val MODULE_ANNONCES = Module("ANNONCES", "Informations", 199, "message")

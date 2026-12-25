@@ -10,8 +10,8 @@
 use chrono::NaiveDate;
 use ent_web_api::{AppelEcoleApi, ClasseApi, EleveClasseApi};
 use ent_web_ui::{
-    Alerte, Annonce, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
-    TonEtat, Variante,
+    Alerte, Annonce, Badge, Bouton, EnTetePage, EtatVide, Niveau, Selection, Squelette, TonEtat,
+    Variante,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -20,8 +20,9 @@ use uuid::Uuid;
 
 use super::modele_appel::{
     demi_journee_par_defaut, libelle_demi_journee, lignes_a_envoyer, nom_eleve, resume,
-    saisies_depuis, sans_statut, Choix, Saisie, MOTIFS,
+    saisies_depuis, sans_statut, Choix, Saisie, MOTIFS, MOTIFS_REOUVERTURE,
 };
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::message_echec;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -194,7 +195,8 @@ fn FeuilleEcole(ouvert: Ouvert, recharger: Callback<()>) -> impl IntoView {
     let message = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let en_cours = RwSignal::new(false);
-    let motif_reouverture = RwSignal::new(String::new());
+    let motif_reouverture = RwSignal::new(MOTIFS_REOUVERTURE[0].0.to_string());
+    let moteur = use_droits_moteur();
 
     let saisies = move || -> Vec<Saisie> {
         lignes.with_value(|l| {
@@ -277,15 +279,11 @@ fn FeuilleEcole(ouvert: Ouvert, recharger: Callback<()>) -> impl IntoView {
 
     let rouvrir = move |_| {
         let motif = motif_reouverture.get_untracked();
-        if motif.trim().is_empty() {
-            erreur.set(Some("Indiquez le motif de la correction.".to_string()));
-            return;
-        }
         erreur.set(None);
         en_cours.set(true);
         spawn_local(async move {
             match session::client()
-                .rouvrir_appel_ecole(appel_id, motif.trim())
+                .rouvrir_appel_ecole(appel_id, &motif)
                 .await
             {
                 Ok(_) => {
@@ -348,7 +346,7 @@ fn FeuilleEcole(ouvert: Ouvert, recharger: Callback<()>) -> impl IntoView {
                                                                 view! {
                                                                     <button
                                                                         type="button"
-                                                                        class=move || if v.choix.get() == Some(c) { "ui-bouton ui-bouton--primaire ui-bouton--compact" } else { "ui-bouton ui-bouton--secondaire ui-bouton--compact" }
+                                                                        class=move || if v.choix.get() == Some(c) { "ui-btn ui-btn--primaire ui-btn--compact" } else { "ui-btn ui-btn--secondaire ui-btn--compact" }
                                                                         aria-pressed=move || (v.choix.get() == Some(c)).to_string()
                                                                         disabled=cloture
                                                                         on:click=move |_| v.choix.set(Some(c))
@@ -404,13 +402,23 @@ fn FeuilleEcole(ouvert: Ouvert, recharger: Callback<()>) -> impl IntoView {
             .into_any()
         }}
         {if cloture {
+            let motifs_reouverture: Vec<(String, String)> = MOTIFS_REOUVERTURE
+                .iter()
+                .map(|(c, l)| (c.to_string(), l.to_string()))
+                .collect();
             view! {
-                <div class="ui-barre-filtres">
-                    <ChampTexte id="appel-ecole-motif" libelle="Motif de la correction" valeur=motif_reouverture/>
-                    <Bouton variante=Variante::Secondaire en_cours=en_cours on_click=Callback::new(rouvrir)>
-                        "Rouvrir pour corriger"
-                    </Bouton>
-                </div>
+                {move || if moteur.get().a("appel.corriger") {
+                    view! {
+                        <div class="ui-barre-filtres">
+                            <Selection id="appel-ecole-motif" libelle="Motif de la correction" valeur=motif_reouverture options=motifs_reouverture.clone()/>
+                            <Bouton variante=Variante::Secondaire en_cours=en_cours on_click=Callback::new(rouvrir)>
+                                "Rouvrir pour corriger"
+                            </Bouton>
+                        </div>
+                    }.into_any()
+                } else {
+                    view! { <p>"Une correction se demande à la direction de l'école."</p> }.into_any()
+                }}
             }
             .into_any()
         } else {

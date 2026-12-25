@@ -208,7 +208,7 @@ public struct EntreeEdition: Equatable, Identifiable, Sendable {
 }
 
 public extension Module {
-    static let ecole = Module(id: "ecole", titre: "École", ordre: 191, symbole: "building.columns")
+    static let ecole = Module(id: "ecole", titre: "École", ordre: 212, symbole: "building.columns")
 }
 
 /// Logique d'écran pure (testée hors iOS). Aucune règle métier : le serveur valide, droits compris.
@@ -260,6 +260,21 @@ public enum Ecole {
 
     public static let demiJournees = ["matin", "apres_midi"]
     public static let motifs = ["inconnu", "maladie", "rdv_medical", "famille", "transport", "intemperies", "autre"]
+
+    /// Motifs de réouverture d'un appel clôturé : la liste codée du serveur, distincte des motifs d'absence.
+    public static let motifsReouverture = ["erreur_saisie", "information_tardive", "demande_famille", "autre"]
+
+    public static func libelleMotifReouverture(_ code: String) -> String {
+        switch code {
+        case "erreur_saisie": return "Erreur de saisie"
+        case "information_tardive": return "Information arrivée après coup"
+        case "demande_famille": return "Demande de la famille"
+        default: return "Autre"
+        }
+    }
+
+    /// La correction d'un appel clôturé appartient à la direction et au secrétariat, pas au professeur (le serveur juge).
+    public static func peutRouvrirAppel(role: String) -> Bool { role != "prof" }
 
     public static func libelleDemiJournee(_ code: String) -> String {
         switch code {
@@ -354,7 +369,7 @@ public enum Ecole {
     }
 
     public static func motifReouvertureValide(_ motif: String) -> Bool {
-        !motif.trimmingCharacters(in: .whitespaces).isEmpty && motifs.contains(motif) && motif != "inconnu"
+        motifsReouverture.contains(motif)
     }
 
     // MARK: Cahier journal
@@ -463,10 +478,19 @@ public enum Ecole {
         texte.trimmingCharacters(in: .whitespacesAndNewlines).count > appreciationMax ? "L'appréciation dépasse \(appreciationMax) caractères." : nil
     }
 
-    /// Le visa exige tous les domaines positionnés et une appréciation rédigée (le serveur reste juge).
+    /// Domaines du cycle 1 et des cycles 2-3, comme le serveur.
+    private static let domainesParCycle: [[String]] = [
+        ["langage", "eps", "arts", "mathematiques", "explorer_le_monde"],
+        ["francais", "mathematiques", "langues_vivantes", "eps", "arts", "emc", "sciences", "histoire_geographie", "numerique"],
+    ]
+
+    /// Le visa exige une appréciation et tous les domaines d'un des cycles de la classe : une classe à deux cycles
+    /// (GS-CP) n'exige pas les deux. Le serveur reste juge.
     public static func pretAViser(_ livret: LivretPeriode, _ choix: [String: String], _ appreciation: String) -> Bool {
-        !livret.estVise && !livret.domaines.isEmpty && livret.domaines.allSatisfy { choix[$0] != nil }
-            && !appreciation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let attendus = livret.domaines
+        if livret.estVise || attendus.isEmpty || appreciation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
+        return attendus.allSatisfy { choix[$0] != nil }
+            || domainesParCycle.contains { c in c.allSatisfy { attendus.contains($0) && choix[$0] != nil } }
     }
 
     public static func resumeLivret(_ livret: LivretPeriode, _ choix: [String: String]) -> String {

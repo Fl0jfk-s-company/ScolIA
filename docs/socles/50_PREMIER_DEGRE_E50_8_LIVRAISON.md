@@ -26,3 +26,9 @@
 
 ## Reste du socle 50 côté mobile
 Mot aux familles et photo de classe (E50-8, conception), déclaration d'absence à l'avance par la famille, vue famille de l'appel et du livret : lots suivants (aucune route familiale n'existe encore).
+
+## Mise à jour après le versement de la PR 667
+
+La réouverture d'un appel propose les quatre motifs codés du serveur et n'est montrée qu'au personnel non
+professeur. Le visa du livret suit le serveur : un cycle complet suffit pour une classe à deux cycles. Le module
+« École » passe à l'ordre d'affichage 212 (191 est pris par « Mon colloscope »).

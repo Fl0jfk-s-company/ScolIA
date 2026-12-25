@@ -94,7 +94,10 @@ final class EcoleTests: XCTestCase {
     }
 
     func testLaReouvertureExigeUnMotifCodeConnu() {
-        XCTAssertTrue(Ecole.motifReouvertureValide("maladie"))
+        XCTAssertTrue(Ecole.motifReouvertureValide("erreur_saisie"))
+        XCTAssertFalse(Ecole.motifReouvertureValide("maladie"))
+        XCTAssertTrue(Ecole.peutRouvrirAppel(role: "direction"))
+        XCTAssertFalse(Ecole.peutRouvrirAppel(role: "prof"))
         XCTAssertFalse(Ecole.motifReouvertureValide("inconnu"))
         XCTAssertFalse(Ecole.motifReouvertureValide(""))
         XCTAssertFalse(Ecole.motifReouvertureValide("n'importe quoi"))
@@ -121,6 +124,10 @@ final class EcoleTests: XCTestCase {
         XCTAssertFalse(Ecole.pretAViser(l, ["francais": "atteints"], "Bien"))
         XCTAssertFalse(Ecole.pretAViser(l, ["francais": "atteints", "mathematiques": "depasses"], " "))
         XCTAssertTrue(Ecole.pretAViser(l, ["francais": "atteints", "mathematiques": "depasses"], "Bien"))
+        let c1 = ["langage", "eps", "arts", "mathematiques", "explorer_le_monde"]
+        let gsCp = LivretPeriode(eleveId: "e1", anneeId: "a1", periode: "T1", domainesAttendus: c1 + ["francais", "langues_vivantes", "emc", "sciences", "histoire_geographie", "numerique"])
+        XCTAssertTrue(Ecole.pretAViser(gsCp, Dictionary(uniqueKeysWithValues: c1.map { ($0, "atteints") }), "Bien"))
+        XCTAssertFalse(Ecole.pretAViser(gsCp, ["langage": "atteints"], "Bien"))
         let vise = LivretPeriode(eleveId: "e1", anneeId: "a1", periode: "T1", domainesAttendus: ["francais", "mathematiques"], vise: true)
         XCTAssertFalse(Ecole.pretAViser(vise, ["francais": "atteints", "mathematiques": "depasses"], "Bien"))
         XCTAssertEqual(Ecole.positionsAEnvoyer(l.domaines, ["francais": "atteints", "hors_cycle": "atteints"]), [PositionLivret(domaine: "francais", maitrise: "atteints")])
@@ -175,7 +182,7 @@ final class EcoleTests: XCTestCase {
         _ = try await c.saisirAppelEcole("p1", lignes: Ecole.lignesAEnvoyer(Ecole.toutPresent(appel.attendusListe, saisies)))
         let clos = try await c.cloturerAppelEcole("p1")
         XCTAssertTrue(clos.estCloture)
-        _ = try await c.rouvrirAppelEcole("p1", motif: "maladie")
+        _ = try await c.rouvrirAppelEcole("p1", motif: "erreur_saisie")
         let ouvrir = try corps(s.recues[0])
         XCTAssertEqual(ouvrir["classe_id"] as? String, "c1")
         XCTAssertEqual(ouvrir["demi_journee"] as? String, "matin")
@@ -185,7 +192,7 @@ final class EcoleTests: XCTestCase {
         XCTAssertNil(lignes[0]["motif"])
         XCTAssertEqual(lignes[1]["motif"] as? String, "maladie")
         XCTAssertEqual(lignes[2]["statut"] as? String, "present")
-        XCTAssertEqual(try corps(s.recues[3])["motif"] as? String, "maladie")
+        XCTAssertEqual(try corps(s.recues[3])["motif"] as? String, "erreur_saisie")
         XCTAssertTrue(s.recues.allSatisfy { $0.entetes["Idempotency-Key"] == "cle-neuve" })
     }
 

@@ -5,7 +5,7 @@ import SwiftUI
 private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
 
 /// Déclaration de l'écran du module « École » (une ligne dans `RegistreEcrans`).
-let ecranEcole = EcranDeclare(.ecole) { EcranEcole(modele: $0.modele, moi: $0.me.userId) }
+let ecranEcole = EcranDeclare(.ecole) { EcranEcole(modele: $0.modele, moi: $0.me.userId, peutRouvrir: Ecole.peutRouvrirAppel(role: $0.me.role)) }
 
 /// Exécute une action du serveur avec le traitement commun des erreurs ; rend `nil` en cas d'échec (le message est posé
 /// dans `erreur`). Le serveur reste seul juge : un refus de droit (403) est dit tel quel.
@@ -32,6 +32,7 @@ private func garde<T>(_ modele: AppModele, _ erreur: Binding<String?>, _ bloc: (
 struct EcranEcole: View {
     let modele: AppModele
     let moi: String?
+    let peutRouvrir: Bool
     private let aujourdhui = AbsencesPersonnel.aujourdhui()
     @State private var classeId: String?
     @State private var section = "appel"
@@ -64,7 +65,7 @@ struct EcranEcole: View {
                     }
                     .padding()
                     switch section {
-                    case "appel": SectionAppelEcole(modele: modele, classe: classe, jour: aujourdhui).id("appel-\(classe.id)")
+                    case "appel": SectionAppelEcole(modele: modele, peutRouvrir: peutRouvrir, classe: classe, jour: aujourdhui).id("appel-\(classe.id)")
                     case "cahier": SectionCahierEcole(modele: modele, classe: classe, aujourdhui: aujourdhui).id("cahier-\(classe.id)")
                     case "livret": SectionLivretEcole(modele: modele, classe: classe, jour: aujourdhui).id("livret-\(classe.id)")
                     default: SectionEquipeEcole(modele: modele, classe: classe, jour: aujourdhui, moi: moi)
@@ -80,6 +81,7 @@ struct EcranEcole: View {
 
 private struct SectionAppelEcole: View {
     let modele: AppModele
+    let peutRouvrir: Bool
     let classe: ClasseEcole
     let jour: String
     @State private var demi = Ecole.demiJourneeParDefaut(heure: Calendar.current.component(.hour, from: Date()))
@@ -206,7 +208,11 @@ private struct SectionAppelEcole: View {
                 }
                 Section {
                     if a.estCloture {
-                        Button("Rouvrir pour corriger") { reouvrir = true }.disabled(envoi)
+                        if peutRouvrir {
+                            Button("Rouvrir pour corriger") { reouvrir = true }.disabled(envoi)
+                        } else {
+                            Text("Une correction se demande à la direction de l'école.")
+                        }
                     } else {
                         Button("Enregistrer") { enregistrer(a, succes: "Appel enregistré.", cloturer: false) }
                             .disabled(envoi || saisies.isEmpty)
@@ -232,8 +238,8 @@ private struct SectionAppelEcole: View {
         }
         .confirmationDialog("Motif de la correction (obligatoire, tracé)", isPresented: $reouvrir, titleVisibility: .visible) {
             if let a = appel {
-                ForEach(Ecole.motifs.filter { $0 != "inconnu" }, id: \.self) { m in
-                    Button(Ecole.libelleMotif(m)) { rouvrir(a, motif: m) }
+                ForEach(Ecole.motifsReouverture, id: \.self) { m in
+                    Button(Ecole.libelleMotifReouverture(m)) { rouvrir(a, motif: m) }
                 }
             }
         }

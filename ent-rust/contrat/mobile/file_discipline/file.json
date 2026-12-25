@@ -1,0 +1,34 @@
+{
+  "corps": [
+    {
+      "eleves": 3,
+      "eleves_sans_suite": 3,
+      "engagement_obligatoire": true,
+      "etat": "declare",
+      "fait_constate": true,
+      "gravite": "immediate",
+      "id": "00000000-0000-0000-0000-00000000000a",
+      "lieu_type": "cour",
+      "numero": "INC-2027-0007",
+      "pris_en_charge_par": null,
+      "rapports_attendus": 2,
+      "survenu_le": "2027-03-08T10:15:00Z"
+    },
+    {
+      "eleves": 1,
+      "eleves_sans_suite": 0,
+      "engagement_obligatoire": false,
+      "etat": "pris_en_charge",
+      "fait_constate": false,
+      "gravite": "ordinaire",
+      "id": "00000000-0000-0000-0000-00000000000b",
+      "lieu_type": "salle",
+      "numero": "INC-2027-0006",
+      "pris_en_charge_par": "00000000-0000-0000-0000-000000000004",
+      "rapports_attendus": 0,
+      "survenu_le": "2027-03-07T14:00:00Z"
+    }
+  ],
+  "route": "GET /discipline/file",
+  "statut": 200
+}

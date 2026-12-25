@@ -161,3 +161,24 @@ pub struct MembreEquipeSaisiDto {
     pub du: NaiveDate,
     pub au: Option<NaiveDate>,
 }
+
+/// Profil d'école envoyé à `POST /ecoles` (crée ou remplace le profil du site).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EcoleProfilSaisiDto {
+    pub site_id: Uuid,
+    pub type_ecole: String,
+    pub uai_ecole: Option<String>,
+    pub directeur_user_id: Option<Uuid>,
+    pub jours: JoursEcoleDto,
+    pub seuil_signalement: Option<i16>,
+    pub mois_signalement: Option<String>,
+}
+
+/// Niveau posé sur une classe d'école (`GET /classes/{classe}/niveaux-ecole`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClasseNiveauDto {
+    pub niveau_id: Uuid,
+    pub code: String,
+    pub libelle: String,
+    pub cycle: Option<i16>,
+}

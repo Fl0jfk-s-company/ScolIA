@@ -49,6 +49,45 @@ impl PgEnt {
         est_prof(role) || Self::peut_etablissement(role, tout)
     }
 
+    /// La personne tient-elle la classe ce jour-là (équipe de classe, ATSEM exclu) ?
+    async fn tient_la_classe(
+        tx: &mut TenantTx<'_>,
+        etab: Uuid,
+        user_id: Uuid,
+        classe_id: Uuid,
+        jour: NaiveDate,
+    ) -> Result<bool, EntDbError> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM public.ent_ecole_classe_equipe
+                             WHERE etablissement_id = $1 AND classe_id = $2 AND user_id = $3
+                               AND fonction IN ('titulaire', 'remplacant', 'decloisonne', 'decharge')
+                               AND du <= $4 AND (au IS NULL OR au >= $4) AND annule_le IS NULL)",
+        )
+        .bind(etab)
+        .bind(classe_id)
+        .bind(user_id)
+        .bind(jour)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(db)
+    }
+
+    /// Le professeur tient la classe : il voit le nom de ses élèves même sans service d'enseignement.
+    pub async fn ecole_prof_tient_la_classe(
+        &self,
+        etablissement_id: Uuid,
+        role: &str,
+        user_id: Uuid,
+        classe_id: Uuid,
+        jour: NaiveDate,
+    ) -> Result<bool, EntDbError> {
+        if !est_prof(role) {
+            return Ok(false);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        Self::tient_la_classe(&mut tx, etablissement_id, user_id, classe_id, jour).await
+    }
+
     /// Contrôle de portée : détenteur de `tout` d'établissement, ou professeur affecté à la classe ce jour-là
     /// comme titulaire, remplaçant, décloisonné ou en décharge.
     pub(crate) async fn acces_classe(
@@ -63,20 +102,7 @@ impl PgEnt {
         if !est_prof(role) {
             return if Self::peut_etablissement(role, tout) { Ok(()) } else { Err(EntDbError::Forbidden) };
         }
-        let affecte: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM public.ent_ecole_classe_equipe
-                             WHERE etablissement_id = $1 AND classe_id = $2 AND user_id = $3
-                               AND fonction IN ('titulaire', 'remplacant', 'decloisonne', 'decharge')
-                               AND du <= $4 AND (au IS NULL OR au >= $4) AND annule_le IS NULL)",
-        )
-        .bind(etab)
-        .bind(classe_id)
-        .bind(user_id)
-        .bind(jour)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(db)?;
-        if affecte {
+        if Self::tient_la_classe(tx, etab, user_id, classe_id, jour).await? {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)

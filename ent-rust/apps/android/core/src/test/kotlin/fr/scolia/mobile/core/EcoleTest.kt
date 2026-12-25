@@ -105,7 +105,10 @@ class EcoleTest {
 
     @Test
     fun la_reouverture_exige_un_motif_code_connu() {
-        assertTrue(Ecole.motifReouvertureValide("maladie"))
+        assertTrue(Ecole.motifReouvertureValide("erreur_saisie"))
+        assertFalse(Ecole.motifReouvertureValide("maladie"))
+        assertTrue(Ecole.peutRouvrirAppel("direction"))
+        assertFalse(Ecole.peutRouvrirAppel("prof"))
         assertFalse(Ecole.motifReouvertureValide("inconnu"))
         assertFalse(Ecole.motifReouvertureValide(""))
         assertFalse(Ecole.motifReouvertureValide("n'importe quoi"))
@@ -137,6 +140,10 @@ class EcoleTest {
         assertFalse(Ecole.pretAViser(l, mapOf("francais" to "atteints"), "Bien"))
         assertFalse(Ecole.pretAViser(l, mapOf("francais" to "atteints", "mathematiques" to "depasses"), " "))
         assertTrue(Ecole.pretAViser(l, mapOf("francais" to "atteints", "mathematiques" to "depasses"), "Bien"))
+        val c1 = listOf("langage", "eps", "arts", "mathematiques", "explorer_le_monde")
+        val gsCp = l.copy(domainesAttendus = c1 + listOf("francais", "langues_vivantes", "emc", "sciences", "histoire_geographie", "numerique"))
+        assertTrue(Ecole.pretAViser(gsCp, c1.associateWith { "atteints" }, "Bien"))
+        assertFalse(Ecole.pretAViser(gsCp, mapOf("langage" to "atteints"), "Bien"))
         assertFalse(Ecole.pretAViser(l.copy(vise = true), mapOf("francais" to "atteints", "mathematiques" to "depasses"), "Bien"))
         assertEquals(
             listOf(PositionLivret("francais", "atteints")),
@@ -204,14 +211,14 @@ class EcoleTest {
         assertEquals(SaisieAppel("absent", "", "maladie"), saisies["e2"])
         c.saisirAppelEcole("p1", Ecole.lignesAEnvoyer(Ecole.toutPresent(appel.attendus, saisies)))
         assertTrue(c.cloturerAppelEcole("p1").cloture)
-        c.rouvrirAppelEcole("p1", "maladie")
+        c.rouvrirAppelEcole("p1", "erreur_saisie")
         val corps = s.recues.map { it.methode + " " + it.url.removePrefix(FauxServeur.BASE) to it.corps }
         assertEquals("""{"classe_id":"c1","jour":"2026-12-19","demi_journee":"matin"}""", corps[0].second)
         assertEquals(
             """{"lignes":[{"eleve_id":"e1","statut":"retard","heure_arrivee":"08:35:00"},{"eleve_id":"e2","statut":"absent","motif":"maladie"},{"eleve_id":"e3","statut":"present"}]}""",
             corps[1].second,
         )
-        assertEquals("""{"motif":"maladie"}""", corps[3].second)
+        assertEquals("""{"motif":"erreur_saisie"}""", corps[3].second)
         assertTrue(s.recues.all { it.entetes["Idempotency-Key"] == "cle-neuve" || it.methode == "GET" })
     }
 

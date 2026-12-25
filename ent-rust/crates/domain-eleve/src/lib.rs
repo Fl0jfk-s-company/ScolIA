@@ -8,6 +8,7 @@
 //! Historique daté : [`periode`] — dates d'effet classe / régime / MEF / site.
 
 pub mod brouillon;
+pub mod bts;
 mod absence;
 pub mod horloge;
 mod annonce;
@@ -41,6 +42,7 @@ mod notes;
 mod bulletin_pdf;
 pub mod bulletin_trame;
 mod pdf_commun;
+mod repas_badge;
 mod periode;
 mod ecole;
 mod ecole_appel;
@@ -243,7 +245,7 @@ pub use annonce::{
 pub use retard::{plan_declarer_retard, DeclarerRetard, Retard};
 pub use conseil_classe::{
     plan_ajouter_dossier_conseil, plan_creer_conseil_classe, plan_decider_dossier_conseil,
-    plan_tenir_conseil, AjouterDossierConseil, ConseilClasse, ConseilClasseDossier,
+    AjouterDossierConseil, ConseilClasse, ConseilClasseDossier,
     ConseilClasseStatut, CreerConseilClasse, DeciderDossierConseil, MentionConseil,
 };
 pub use info_comp::{
@@ -340,6 +342,9 @@ pub use cdi::{
     ModeAcquisition, NatureNotice, NiveauLecture, RoleAuteur, StatutExemplaire,
     duree_nature_par_defaut, echeance as echeance_pret, refus_pret, regle_par_defaut, CategorieEmprunteur,
 };
+pub use repas_badge::{
+    code_badge_depuis_octets, fin_affichee_badge, normaliser_code_badge, CauseFinBadge, LONGUEUR_CODE_BADGE,
+};
 pub use repas_menus::{
     a_un_choix_vegetarien, controler_publication, semaine_a_un_choix_vegetarien, ControlePublication,
     MotifModificationMenu, OptionMenu, PlatDuMenu,
@@ -351,7 +356,7 @@ pub use repas_plats::{
 pub use ecole::{cycle_niveau, rang_niveau, uai_valide, valider_niveaux, RefusNiveaux, TypeEcole, NIVEAUX_MAX_PAR_CLASSE};
 pub use ecole_cahier::{contenu_valide, domaine_connu, CONTENU_MAX, DOMAINES, ENTREES_MAX};
 pub use ecole_livret::{
-    appreciation_valide, domaine_du_niveau, domaines_livret, maitrise_connue, periode_connue, APPRECIATION_MAX, MAITRISES,
+    appreciation_valide, domaine_du_niveau, livret_complet, domaines_livret, maitrise_connue, periode_connue, APPRECIATION_MAX, MAITRISES,
     PERIODES,
 };
 pub use ecole_onde::{

@@ -47,7 +47,7 @@ pub fn PageAbsencesBoursiers() -> impl IntoView {
                 " Seulement les élèves qui ont franchi le seuil"
             </label>
             " "
-            <a class="ui-bouton ui-bouton-secondaire" href=ADRESSE_EXPORT_BOURSES_CSV download="absences-boursiers.csv">"Exporter en CSV"</a>
+            <a class="ui-btn ui-btn--secondaire" href=ADRESSE_EXPORT_BOURSES_CSV download="absences-boursiers.csv">"Exporter en CSV"</a>
         </p>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),

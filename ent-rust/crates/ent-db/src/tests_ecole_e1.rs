@@ -24,6 +24,7 @@ async fn ecole_avec_deux_eleves(ent: &PgEnt, etab: Uuid, a: Uuid, b: Uuid) -> Uu
     ent.ecole_profil_poser_for_actor(etab, "direction", saisie(s, "elementaire")).await.unwrap();
     let c = classe(ent, etab, s).await;
     let annee: Uuid = sqlx::query_scalar("SELECT annee_id FROM ent_classe WHERE id = $1").bind(c).fetch_one(ent.pool_verif()).await.unwrap();
+    crate::tests_ecole_e0::annee_depuis_2000(ent, annee).await;
     for e in [a, b] {
         sqlx::query(
             "INSERT INTO ent_affectation (id, etablissement_id, annee_id, eleve_id, classe_id, date_debut)

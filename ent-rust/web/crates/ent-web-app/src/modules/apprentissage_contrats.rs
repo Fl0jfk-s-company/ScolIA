@@ -41,6 +41,19 @@ pub fn texte_essai(jours_comptes: i64, jours_restants: i64, terminee: bool) -> S
     }
 }
 
+/// Retour d'une resynchronisation : nombre d'écarts consignés.
+pub fn texte_resync(ecarts: usize) -> String {
+    match ecarts {
+        0 => "Resynchronisation consignée : aucun écart relevé pour ce contrat dans cet import (vérifiez que l'import le concerne).".to_string(),
+        1 => {
+            "Resynchronisation consignée : 1 écart relevé (le contrat n'a pas changé).".to_string()
+        }
+        n => {
+            format!("Resynchronisation consignée : {n} écarts relevés (le contrat n'a pas changé).")
+        }
+    }
+}
+
 #[component]
 pub fn PageApprentissageContrats() -> impl IntoView {
     let droits = use_droits();
@@ -94,6 +107,7 @@ fn UnContrat(contrat: ContratSuiviApi, ecriture: Ecriture) -> impl IntoView {
             <FormEtape contrat=id ecriture=ecriture/>
             <FormAvenant contrat=id ecriture=ecriture/>
             <FormLien contrat=id/>
+            <FormResync contrat=id ecriture=ecriture/>
             <div class="fgc-actions">
                 <Bouton
                     variante=Variante::Secondaire
@@ -232,6 +246,49 @@ fn FormAvenant(contrat: Uuid, ecriture: Ecriture) -> impl IntoView {
     }
 }
 
+/// Resynchronisation d'un contrat reçu d'un CFA : consigne les écarts d'un import validé, sans modifier le contrat.
+#[component]
+fn FormResync(contrat: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let import = RwSignal::new(String::new());
+    let jour = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let i = match uuid_saisi(&import.get_untracked()) {
+            Ok(i) => i,
+            Err(m) => return erreur.set(Some(m)),
+        };
+        let j = jour.get_untracked();
+        let date = if j.trim().is_empty() {
+            None
+        } else {
+            match date_saisie(&j) {
+                Ok(d) => Some(d),
+                Err(m) => return erreur.set(Some(m)),
+            }
+        };
+        erreur.set(None);
+        ecriture.lancer(async move {
+            let n = session::client()
+                .apprentissage_resynchroniser_contrat(contrat, i, date)
+                .await?;
+            Ok(texte_resync(n))
+        });
+    };
+    view! {
+        <details>
+            <summary>"Resynchroniser avec le fichier du CFA"</summary>
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                <p>"Pour un contrat reçu d'un CFA : les écarts avec le fichier sont consignés au dossier du contrat. Le contrat lui-même ne change pas ; une correction passe par un avenant ou une étape datée."</p>
+                <ChampTexte id=format!("rs-i-{contrat}") libelle="Identifiant de l'import" valeur=import requis=true aide="Copié depuis la page des fichiers reçus du CFA."/>
+                <ChampTexte id=format!("rs-j-{contrat}") libelle="Date d'effet" valeur=jour aide="AAAA-MM-JJ ; aujourd'hui par défaut."/>
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Resynchroniser"</Bouton></div>
+            </form>
+        </details>
+    }
+}
+
 #[component]
 fn FormLien(contrat: Uuid) -> impl IntoView {
     let personne = RwSignal::new(String::new());
@@ -325,7 +382,7 @@ fn Calendrier() -> impl IntoView {
         <RetourEcriture ecriture=ecr/>
         <section class="fgc-section" aria-labelledby="ct-cal">
             <h2 id="ct-cal" class="vs-section-titre">"Calendrier d'alternance"</h2>
-            <p>"Un calendrier se publie une fois : une correction crée une nouvelle version."</p>
+            <p>"Un calendrier se publie une fois : une correction crée une nouvelle version. "<a href="/web/apprentissage/calendrier">"Créer, modifier ou ajouter une exception"</a>"."</p>
             <ChampTexte id="cal-id" libelle="Identifiant du calendrier" valeur=id/>
             {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
             <div class="fgc-actions">
@@ -350,5 +407,8 @@ mod tests {
             "Essai en cours : 10 jour(s) comptés, 35 restant(s)."
         );
         assert!(texte_essai(45, 0, true).starts_with("Essai terminé"));
+        assert!(texte_resync(0).contains("aucun écart relevé"));
+        assert!(texte_resync(1).contains("1 écart relevé"));
+        assert!(texte_resync(3).contains("3 écarts relevés"));
     }
 }
