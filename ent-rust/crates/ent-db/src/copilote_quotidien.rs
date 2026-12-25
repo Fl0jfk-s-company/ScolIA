@@ -142,7 +142,13 @@ impl PgEnt {
                 }
             })
             .collect();
-        simple(I, question, format!("{} salle(s) libre(s) {quand} : {}.", salles.len(), noms.join(", ")), salles.len())
+        // Une salle sans capacité saisie passe le filtre des places : le dire.
+        let inconnues = salles.iter().filter(|s| s.capacite.is_none()).count();
+        let reserve = match places {
+            Some(p) if inconnues > 0 => format!(" Capacité non renseignée pour {inconnues} d'entre elles : vérifiez qu'elles tiennent {p} personnes."),
+            _ => String::new(),
+        };
+        simple(I, question, format!("{} salle(s) libre(s) {quand} : {}.{reserve}", salles.len(), noms.join(", ")), salles.len())
     }
 
     pub(crate) async fn copilote_menu(

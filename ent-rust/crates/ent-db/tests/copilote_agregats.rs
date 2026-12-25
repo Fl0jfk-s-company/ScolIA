@@ -338,6 +338,10 @@ async fn copilote_agrege_l_effectif_par_niveau_cycle_et_etablissement() {
     let cycle4 = demander(&l, &m, adm, Role::Administratif, "Combien d'élèves en cycle 4 ?").await;
     assert!(cycle4.donnees["effectif"].as_i64().unwrap() < somme);
     assert!(cycle4.donnees["effectif"].as_i64().unwrap() >= 4 + q4b);
+    // Les élèves sans classe sont annoncés : la somme par niveau n'est pas l'effectif.
+    let total_reel = demander(&l, &m, adm, Role::Administratif, "Combien d'élèves au total ?").await.donnees["effectif"].as_i64().unwrap();
+    assert_eq!(rep.donnees["sans_classe"].as_i64(), Some(total_reel - somme), "{}", rep.reponse);
+    assert_eq!(rep.reponse.contains("sans classe"), total_reel > somme, "{}", rep.reponse);
     // Total établissement : jamais moins que les classes.
     let total = demander(&l, &m, adm, Role::Administratif, "Combien d'élèves au total ?").await;
     assert!(total.donnees["effectif"].as_i64().unwrap() >= somme);

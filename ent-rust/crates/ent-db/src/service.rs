@@ -19948,7 +19948,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     ReponseCopilote::new(
                         "sans_compte",
                         question,
-                        format!("{n} élève(s) actif(s) sans compte ENT."),
+                        // La liste des élèves sans compte s'arrête à 100 : ne pas l'annoncer comme un total.
+                        format!("{}{n} élève(s) actif(s) sans compte ENT.", if n >= 100 { "Au moins " } else { "" }),
                         json!({ "sans_compte": n }),
                     )
                 }

@@ -554,6 +554,15 @@ impl PgEnt {
         };
         texte.push_str(&phrase_groupes(&groupes, |g| format!("{} {}", g.libelle, g.eleves)));
         texte.push('.');
+        // Sans cela, la somme par niveau paraîtrait être l'effectif de l'établissement.
+        let mut sans_classe = 0;
+        if ens.genre == Genre::Etablissement {
+            let actifs = self.copilote_compter_actifs(etablissement_id, jour, ens.eleves.as_deref()).await?;
+            sans_classe = (actifs - n as i64).max(0);
+            if sans_classe > 0 {
+                texte.push_str(&format!(" S'y ajoutent {sans_classe} élève(s) sans classe, soit {actifs} en tout."));
+            }
+        }
         Ok((
             ReponseCopilote::new(
                 "effectif",
@@ -562,6 +571,7 @@ impl PgEnt {
                 json!({
                     "perimetre": ens.libelle,
                     "effectif": n,
+                    "sans_classe": sans_classe,
                     "au": au,
                     "regroupement": nom_regroupement(regroupement),
                     "groupes": groupes.iter().map(|g| json!({ "libelle": g.libelle, "eleves": g.eleves })).collect::<Vec<_>>(),
