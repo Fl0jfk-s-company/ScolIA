@@ -7359,7 +7359,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(r
             .matieres
             .iter()
-            .filter(|m| m.matiere_id != Uuid::nil())
+            .filter(|m| !m.sans_matiere)
             .filter_map(|m| {
                 m.moyenne.affichee_m.map(|a| MoyenneMatiere {
                     matiere_id: m.matiere_id,

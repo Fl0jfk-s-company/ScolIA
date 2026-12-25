@@ -946,12 +946,14 @@ impl PgEnt {
         }
         // La génération vaut pour la tâche « bulletins à générer de nouveau » de la classe.
         let maintenant = Utc::now();
+        let periode_annee = self.eva_periode_pour_classe(etab, body.periode_id, body.classe_id).await?;
+        if let Some(periode_annee) = periode_annee {
         crate::afaire::fermer_tache(
             &mut tx,
             &crate::afaire::FermetureTache {
                 etablissement_id: etab,
                 nature: NATURE_A_REFAIRE,
-                objet_id: body.classe_id,
+                objet_id: objet_a_refaire(body.classe_id, periode_annee),
                 destinataire: None,
                 motif: crate::afaire::MotifClotureAfaire::Faite,
                 par_compte_id: Some(acteur),
@@ -960,6 +962,7 @@ impl PgEnt {
             },
         )
         .await?;
+        }
         tx.commit().await.map_err(db)?;
         let bulletins = self.eva_bulletins_par_ids(etab, &crees).await?;
         let alertes = self
@@ -1492,6 +1495,11 @@ const AVERTISSEMENT_NON_PUBLIE: &str = "Les notes non publiées ne sont pas comp
 /// Nom de fichier sûr : lettres ASCII, chiffres et tirets.
 pub(crate) const NATURE_A_REFAIRE: &str = "evaluations.bulletins_a_refaire";
 
+/// Objet de la tâche « à générer de nouveau » : une classe sur une période (générer une autre période ne la ferme pas).
+fn objet_a_refaire(classe: Uuid, periode: Uuid) -> Uuid {
+    Uuid::from_u128(classe.as_u128() ^ periode.as_u128().rotate_left(1))
+}
+
 /// Périodes de notes pour lesquelles des élèves d'une classe ont déjà un bulletin sur cette période de l'année, avec
 /// « l'un d'eux est publié aux familles ».
 pub(crate) async fn bulletins_de_classe_tx(
@@ -1523,12 +1531,17 @@ pub(crate) async fn signaler_bulletins_a_refaire_tx(
     tx: &mut TenantTx<'_>,
     etab: Uuid,
     classe: Uuid,
+    periode: Uuid,
     par: Option<Uuid>,
     maintenant: DateTime<Utc>,
 ) -> Result<(), EntDbError> {
-    let code: String = sqlx::query_scalar("SELECT code FROM ent_classe WHERE etablissement_id = $1 AND id = $2")
+    let code: String = sqlx::query_scalar(
+        "SELECT c.code || ', ' || p.libelle FROM ent_classe c, ent_periode p
+          WHERE c.etablissement_id = $1 AND c.id = $2 AND p.etablissement_id = $1 AND p.id = $3",
+    )
         .bind(etab)
         .bind(classe)
+        .bind(periode)
         .fetch_one(&mut **tx)
         .await
         .map_err(db)?;
@@ -1537,7 +1550,7 @@ pub(crate) async fn signaler_bulletins_a_refaire_tx(
         &crate::afaire::OuvertureTache {
             etablissement_id: etab,
             nature: NATURE_A_REFAIRE,
-            objet_id: classe,
+            objet_id: objet_a_refaire(classe, periode),
             eleve_id: None,
             valeurs: vec![(crate::afaire::Var::Libelle, code)],
             destinataires: vec![],

@@ -107,6 +107,8 @@ struct LigneCalc {
     eleve: Uuid,
     nature: &'static str,
     matiere: Option<Uuid>,
+    /// Ligne d'un cours sans matière (`matiere` est alors vide).
+    cours: Option<Uuid>,
     num: Option<i128>,
     den: Option<i128>,
     affichee_m: Option<i64>,
@@ -288,6 +290,7 @@ fn ligne_moyenne(eleve: Uuid, nature: &'static str, matiere: Option<Uuid>, m: &d
         eleve,
         nature,
         matiere,
+        cours: None,
         num: m.exacte.map(|r| r.numerateur()),
         den: m.exacte.map(|r| r.denominateur()),
         affichee_m: m.affichee_m,
@@ -300,8 +303,10 @@ fn lignes_eleve(eleve: Uuid, m: &MoyennesEleve) -> Vec<LigneCalc> {
         .matieres
         .iter()
         .map(|x| {
-            let matiere = (x.matiere_id != Uuid::nil()).then_some(x.matiere_id);
-            ligne_moyenne(eleve, "moyenne_matiere", matiere, &x.moyenne, Some(x.coef_m))
+            let matiere = (!x.sans_matiere).then_some(x.matiere_id);
+            let mut l = ligne_moyenne(eleve, "moyenne_matiere", matiere, &x.moyenne, Some(x.coef_m));
+            l.cours = x.sans_matiere.then_some(x.matiere_id);
+            l
         })
         .collect();
     out.push(ligne_moyenne(eleve, "moyenne_generale", None, &m.generale, None));
@@ -317,7 +322,7 @@ fn empreinte(lignes: &[LigneCalc], appreciations: &[(Uuid, i32)]) -> String {
                 "L|{}|{}|{}|{}|{}|{}|{}\n",
                 l.eleve,
                 l.nature,
-                l.matiere.map(|m| m.to_string()).unwrap_or_default(),
+                l.matiere.or(l.cours).map(|m| m.to_string()).unwrap_or_default(),
                 l.num.map(|n| n.to_string()).unwrap_or_default(),
                 l.den.map(|n| n.to_string()).unwrap_or_default(),
                 l.affichee_m.map(|n| n.to_string()).unwrap_or_default(),
@@ -420,8 +425,8 @@ async fn prendre_instantane_tx(
     for l in &calcul.lignes {
         sqlx::query(
             "INSERT INTO eva_instantane_ligne (id, etablissement_id, instantane_id, eleve_id, nature, matiere_id,
-                                               valeur_num, valeur_den, valeur_affichee, coef)
-             VALUES ($1, $2, $3, $4, $5, $6, $7::numeric, $8::numeric, $9::bigint / 1000.0, $10::bigint / 1000.0)",
+                                               valeur_num, valeur_den, valeur_affichee, coef, cours_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7::numeric, $8::numeric, $9::bigint / 1000.0, $10::bigint / 1000.0, $11)",
         )
         .bind(Uuid::new_v4())
         .bind(etab)
@@ -433,6 +438,7 @@ async fn prendre_instantane_tx(
         .bind(l.den.map(|n| n.to_string()))
         .bind(l.affichee_m)
         .bind(l.coef_m)
+        .bind(l.cours)
         .execute(&mut **tx)
         .await
         .map_err(db)?;
@@ -479,7 +485,8 @@ async fn reversionner_tx(
     Ok(Some(v))
 }
 
-/// Verrou partagé sur l'état de chaque classe du public : un arrêt concurrent attend la fin de la transaction, ou la
+/// Verrou exclusif sur l'état de chaque classe du public (la reprise de l'instantané écrit ensuite : un verrou partagé
+/// ferait s'attendre deux publications l'une l'autre) : un arrêt concurrent attend la fin de la transaction, ou la
 /// transaction attend l'arrêt puis en voit l'effet. À prendre avant de décider d'après [`classes_arretees_tx`].
 pub(crate) async fn verrouiller_etats_public_tx(
     tx: &mut TenantTx<'_>,
@@ -505,7 +512,7 @@ pub(crate) async fn verrouiller_etats_public_tx(
             .await
             .map_err(db)?;
         sqlx::query(
-            "SELECT 1 FROM eva_periode_etat WHERE etablissement_id = $1 AND periode_id = $2 AND classe_id = $3 FOR SHARE",
+            "SELECT 1 FROM eva_periode_etat WHERE etablissement_id = $1 AND periode_id = $2 AND classe_id = $3 FOR UPDATE",
         )
         .bind(etab)
         .bind(periode)
@@ -620,7 +627,7 @@ async fn finaliser_arret_tx(
             reprendre_instantanes_tx(tx, etab, e.evaluation_id, Some(cp.classe_id), par, "évaluation partagée publiée").await?
         {
             if !bulletins_de_classe_tx(tx, etab, classe, periode).await?.is_empty() {
-                signaler_bulletins_a_refaire_tx(tx, etab, classe, par, maintenant).await?;
+                signaler_bulletins_a_refaire_tx(tx, etab, classe, periode, par, maintenant).await?;
                 reprises.push((classe, periode));
             }
         }
@@ -846,8 +853,8 @@ async fn ecrire_avec_effet_tx(
             eleve_id: corps.eleve_id,
             periode_id: cible.periode.periode_id,
             matiere_id: cible.matiere,
-            matiere_avant_m: moyenne_de(&avant, cible.matiere),
-            matiere_apres_m: moyenne_de(&apres, cible.matiere),
+            matiere_avant_m: moyenne_de(&avant, Some(cible.matiere.unwrap_or(cible.cours_id))),
+            matiere_apres_m: moyenne_de(&apres, Some(cible.matiere.unwrap_or(cible.cours_id))),
             generale_avant_m: generale_avant,
             generale_apres_m: generale_apres,
             seuils_franchis_m: seuils,
@@ -1261,6 +1268,24 @@ impl PgEnt {
                     cachees.len()
                 ));
             }
+        }
+        // Cours sans matière : leurs notes comptent, sur une ligne au nom du cours ; la direction peut les relier.
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let sans_matiere: Vec<String> = sqlx::query_scalar(
+            "SELECT libelle FROM ent_cours WHERE etablissement_id = $1 AND id = ANY($2) AND matiere_id IS NULL ORDER BY 1",
+        )
+        .bind(etab)
+        .bind(evaluations.iter().map(|e| e.cours_id).collect::<Vec<_>>())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.rollback().await.map_err(db)?;
+        if !sans_matiere.is_empty() {
+            avertissements.push(format!(
+                "Cours sans matière avec des évaluations : {}. Chacun a sa propre ligne au bulletin, sous le nom du cours : \
+                 reliez-les à une matière.",
+                sans_matiere.iter().map(|l| format!("« {l} »")).collect::<Vec<_>>().join(", ")
+            ));
         }
         let partagees = evaluations.iter().filter(|e| e.a_publier && e.attend_autres_classes).count();
         if partagees > 0 {
@@ -2453,12 +2478,12 @@ async fn lignes_version_tx(
     version: i32,
 ) -> Result<Vec<LigneInstantaneDto>, EntDbError> {
     let lignes = sqlx::query(
-        "SELECT l.eleve_id, l.nature, l.matiere_id, (l.valeur_affichee * 1000)::bigint AS valeur_m,
+        "SELECT l.eleve_id, l.nature, COALESCE(l.matiere_id, l.cours_id) AS matiere_id, (l.valeur_affichee * 1000)::bigint AS valeur_m,
                 (l.coef * 1000)::bigint AS coef_m
            FROM eva_instantane_ligne l
            JOIN eva_instantane i ON i.id = l.instantane_id AND i.etablissement_id = l.etablissement_id
           WHERE i.etablissement_id = $1 AND i.periode_id = $2 AND i.classe_id = $3 AND i.version = $4
-          ORDER BY l.eleve_id, l.nature DESC, l.matiere_id NULLS LAST",
+          ORDER BY l.eleve_id, l.nature DESC, l.matiere_id NULLS LAST, l.cours_id",
     )
     .bind(etab)
     .bind(cp.periode_id)
@@ -2579,6 +2604,7 @@ mod tests {
             eleve: Uuid::from_u128(1),
             nature: "moyenne_generale",
             matiere: None,
+            cours: None,
             num: Some(249),
             den: Some(25),
             affichee_m: Some(9_960),

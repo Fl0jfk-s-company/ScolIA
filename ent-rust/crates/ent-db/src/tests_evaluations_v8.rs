@@ -841,3 +841,98 @@ async fn la_moyenne_arretee_est_celle_du_bulletin_sans_les_evaluations_cachees()
     assert_eq!(moyenne_publiee(&ent, &w, eleve).await, Some(8_000));
     assert_eq!(moyenne_arretee(&ent, &w, w.classe_a, eleve).await, Some(8_000));
 }
+
+/// Les notes d'un cours sans matière ne disparaissent pas : le cours a sa propre ligne, sous son nom, et la moyenne
+/// générale se recalcule à partir des lignes affichées.
+#[tokio::test]
+async fn un_cours_sans_matiere_a_sa_ligne_et_la_moyenne_se_recalcule() {
+    let Some((ent, cast)) = labo().await else { return };
+    let w = monde_v1(&ent, &cast).await;
+    let eleve = w.eleves_a[0];
+    // Un service sans matière (atelier) : son cours n'a pas de matière.
+    let autre_prof: Uuid = sqlx::query_scalar("SELECT prof_user_id FROM ent_service_enseignement WHERE cours_id = $1 LIMIT 1")
+        .bind(w.cours_fr)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_service_enseignement (id, etablissement_id, annee_id, prof_user_id, matiere_id, matiere_libelle, classe_id)
+         VALUES ($1, $2, $3, $4, NULL, 'Potions', $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(w.etab)
+    .bind(w.annee)
+    .bind(autre_prof)
+    .bind(w.classe_a)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let potions_cours: Uuid = sqlx::query_scalar(
+        "SELECT cours_id FROM ent_service_enseignement WHERE etablissement_id = $1 AND prof_user_id = $2 AND matiere_id IS NULL AND annee_id = $3",
+    )
+    .bind(w.etab)
+    .bind(autre_prof)
+    .bind(w.annee)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    let maths = creer(&ent, &w, w.prof, w.cours_maths, "Contrôle de maths", d(2031, 10, 10)).await;
+    saisir(&ent, &w, jour(), maths, eleve, "12").await;
+    let atelier = creer(&ent, &w, autre_prof, potions_cours, "Exposé", d(2031, 10, 11)).await;
+    ent.eva_v1_ecrire_resultat_for_actor(w.etab, autre_prof, PROF, &crate::evaluations_v1::EcrireResultat {
+        evaluation_id: atelier,
+        eleve_id: eleve,
+        statut: domain_eleve::evaluation_moteur::StatutCalcul::Note,
+        valeur_m: Some(16_000),
+        motif: None,
+        commentaire_eleve: None,
+        source: crate::evaluations_v1::SourceResultat::Saisie,
+    })
+    .await
+    .unwrap();
+    let apercu = ent.eva_v8_apercu_arret_for_actor(w.etab, w.direction, DIR, jour(), w.t1, w.classe_a).await.unwrap();
+    arreter(&ent, &w, jour()).await;
+
+    let periode_note = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_note_periode (id, etablissement_id, code, libelle, date_debut, date_fin, statut, periode_id)
+         VALUES ($1, $2, $3, 'Trimestre 1', '2031-09-01', '2031-12-20', 'ouverte', $4)",
+    )
+    .bind(periode_note)
+    .bind(w.etab)
+    .bind(format!("T1-{}", &periode_note.simple().to_string()[..6]))
+    .bind(w.t1)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    // Bulletin (même calcul) : deux lignes nommées, dont la moyenne recompose la générale.
+    let calc = ent.eva_calculer_classe(w.etab, w.classe_a, periode_note, true).await.unwrap();
+    let lignes: Vec<(&str, f64)> = calc
+        .matieres
+        .iter()
+        .filter_map(|(m, lib, _, coef)| calc.moyennes.get(&(eleve, *m)).map(|x| (lib.as_str(), x.valeur() * coef)))
+        .collect();
+    assert!(lignes.iter().any(|(l, _)| *l == "Potions"), "{lignes:?}");
+    let coefs: f64 = calc.matieres.iter().filter(|(m, ..)| calc.moyennes.contains_key(&(eleve, *m))).map(|x| x.3).sum();
+    let recomposee = lignes.iter().map(|x| x.1).sum::<f64>() / coefs;
+    let generale = calc.generales[&eleve].valeur();
+    assert!((recomposee - generale).abs() < 1e-9 && (generale - 14.0).abs() < 1e-9, "{recomposee} / {generale} {lignes:?}");
+    // Relevé : la même ligne, sous le nom du cours.
+    let releve = ent.releve_eleve_for_actor(w.etab, w.direction, DIR, eleve, periode_note).await.unwrap();
+    let potions = releve.matieres.iter().find(|m| m.matiere_libelle == "Potions").expect("ligne du cours au relevé");
+    assert_eq!((potions.moyenne, potions.evaluations.len()), (Some(16.0), 1));
+    assert_eq!(releve.moyenne_generale, Some(14.0));
+    // Évolution depuis le dernier conseil : nommée comme le cours, sans identifiant de matière inventé.
+    let evolution = ent.eva_v11_changements_for_actor(w.etab, w.direction, DIR, jour(), eleve, w.t1).await.unwrap();
+    let ligne = evolution.matieres.iter().find(|m| m.libelle == "Potions").expect("ligne du cours dans l'évolution");
+    assert_eq!(ligne.matiere_id, None);
+    // Instantané : la ligne porte le cours, faute de matière.
+    let du_cours: i64 = sqlx::query_scalar("SELECT count(*) FROM eva_instantane_ligne WHERE cours_id = $1 AND eleve_id = $2")
+        .bind(potions_cours)
+        .bind(eleve)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(du_cours, 1);
+    assert!(apercu.avertissements.iter().any(|a| a.contains("Potions") && a.contains("sans matière")), "{:?}", apercu.avertissements);
+}

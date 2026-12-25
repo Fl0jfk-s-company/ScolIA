@@ -302,7 +302,9 @@ impl RapportReprise {
 /// Moyenne d'une matière, avec son coefficient et son explication.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MatiereCalculee {
+    /// Matière, ou cours quand celui-ci n'a pas de matière (`sans_matiere`).
     pub matiere_id: Uuid,
+    pub sans_matiere: bool,
     pub moyenne: MoyenneCalculee,
     pub coef_m: i64,
     pub hors_moyenne_generale: bool,
@@ -1482,7 +1484,8 @@ pub(crate) async fn moyennes_tx_avec(
            SELECT DISTINCT ON (r.evaluation_id)
                 r.evaluation_id, ev.titre, (ev.bareme * 1000)::bigint AS bareme_m, (ev.coef * 1000)::bigint AS coef_m,
                 ev.comptage, ev.hors_bareme_autorise, ev.etat, ev.cours_id, ev.matiere_id AS sous_matiere_id,
-                co.matiere_id AS matiere_id, co.classe_id AS cours_classe_id, r.statut, (r.valeur * 1000)::bigint AS valeur_m,
+                COALESCE(co.matiere_id, co.id) AS matiere_id, (co.matiere_id IS NULL) AS sans_matiere,
+                co.classe_id AS cours_classe_id, r.statut, (r.valeur * 1000)::bigint AS valeur_m,
                 ev.date_eval
            FROM eva_resultat r
            JOIN eva_evaluation ev ON ev.id = r.evaluation_id AND ev.etablissement_id = r.etablissement_id
@@ -1512,8 +1515,13 @@ pub(crate) async fn moyennes_tx_avec(
     let mut par_matiere: BTreeMap<Uuid, Vec<EntreeCalcul>> = BTreeMap::new();
     // Classe du cours de l'évaluation, par matière : dernier recours pour un coefficient (M2).
     let mut classe_du_cours: BTreeMap<Uuid, Uuid> = BTreeMap::new();
+    // Lignes tenues par un cours sans matière (la clé est alors l'identifiant du cours).
+    let mut sans_matiere: BTreeSet<Uuid> = BTreeSet::new();
     for l in &lignes {
         let matiere: Option<Uuid> = l.try_get("matiere_id").map_err(db)?;
+        if l.try_get::<bool, _>("sans_matiere").map_err(db)? {
+            sans_matiere.extend(matiere);
+        }
         if let Some(c) = l
             .try_get::<Option<Uuid>, _>("cours_classe_id")
             .map_err(db)?
@@ -1557,7 +1565,7 @@ pub(crate) async fn moyennes_tx_avec(
     let externes = sqlx::query(
         "SELECT x.id, COALESCE(x.libelle, 'Résultat externe') AS libelle, (x.valeur * 1000)::bigint AS valeur_m,
                 (x.bareme * 1000)::bigint AS bareme_m, (x.coef * 1000)::bigint AS coef_m,
-                x.compte_dans_cours_id, co.matiere_id
+                x.compte_dans_cours_id, COALESCE(co.matiere_id, co.id) AS matiere_id, (co.matiere_id IS NULL) AS sans_matiere
            FROM eva_resultat_externe x
            JOIN ent_cours co ON co.id = x.compte_dans_cours_id AND co.etablissement_id = x.etablissement_id
           WHERE x.etablissement_id = $1 AND x.eleve_id IN (SELECT eva_fiches_de_l_eleve($1, $2))
@@ -1576,6 +1584,9 @@ pub(crate) async fn moyennes_tx_avec(
     .map_err(db)?;
     for x in &externes {
         let matiere: Option<Uuid> = x.try_get("matiere_id").map_err(db)?;
+        if x.try_get::<bool, _>("sans_matiere").map_err(db)? {
+            sans_matiere.extend(matiere);
+        }
         let evaluation = EvalCalcul {
             id: x.try_get("id").map_err(db)?,
             titre: format!("{} (résultat externe)", x.try_get::<String, _>("libelle").map_err(db)?),
@@ -1614,7 +1625,7 @@ pub(crate) async fn moyennes_tx_avec(
     if !publiees_seulement {
         let publiees: Vec<Option<Uuid>> = sqlx::query_scalar(
             "SELECT n.matiere_id FROM (
-                 SELECT co.matiere_id, ev.date_eval
+                 SELECT COALESCE(co.matiere_id, co.id) AS matiere_id, ev.date_eval
                    FROM eva_resultat r
                    JOIN eva_evaluation ev ON ev.id = r.evaluation_id AND ev.etablissement_id = r.etablissement_id
                    JOIN ent_cours co ON co.id = ev.cours_id AND co.etablissement_id = ev.etablissement_id
@@ -1623,7 +1634,7 @@ pub(crate) async fn moyennes_tx_avec(
                  OFFSET 0
                ) n WHERE eva_periode_dans($1, $3, n.date_eval)
              UNION
-             SELECT co.matiere_id
+             SELECT COALESCE(co.matiere_id, co.id)
                FROM eva_resultat_externe x
                JOIN ent_cours co ON co.id = x.compte_dans_cours_id AND co.etablissement_id = x.etablissement_id
               WHERE x.etablissement_id = $1 AND x.eleve_id IN (SELECT eva_fiches_de_l_eleve($1, $2))
@@ -1772,7 +1783,7 @@ pub(crate) async fn moyennes_tx_avec(
                 avertissements.push(format!(
                     "Moyenne de la matière indisponible : calcul impossible, données ou réglage incohérents ({}). \
                      Elle n'entre pas dans la moyenne générale.",
-                    if *matiere_id == Uuid::nil() { "matière non renseignée" } else { "voir le référentiel" }
+                    if sans_matiere.contains(matiere_id) { "cours sans matière" } else { "voir le référentiel" }
                 ));
                 matieres.push(MatiereCalculee {
                     matiere_id: *matiere_id,
@@ -1782,6 +1793,7 @@ pub(crate) async fn moyennes_tx_avec(
                     ),
                     coef_m: 0,
                     hors_moyenne_generale: true,
+                    sans_matiere: sans_matiere.contains(matiere_id),
                 });
                 continue;
             }
@@ -1795,7 +1807,7 @@ pub(crate) async fn moyennes_tx_avec(
                 avertissements.push(format!(
                     "Coefficient de la matière introuvable pour la classe de l'élève : coefficient 1 \
                      appliqué faute de mieux, à vérifier par la direction ({}).",
-                    if *matiere_id == Uuid::nil() { "matière non renseignée" } else { "voir le référentiel des coefficients" }
+                    if sans_matiere.contains(matiere_id) { "cours sans matière" } else { "voir le référentiel des coefficients" }
                 ));
                 (1000, false)
             }
@@ -1811,6 +1823,7 @@ pub(crate) async fn moyennes_tx_avec(
             moyenne,
             coef_m,
             hors_moyenne_generale: hors,
+            sans_matiere: sans_matiere.contains(matiere_id),
         });
     }
     let mut generale = moyenne_generale(&pour_generale, &regles).map_err(erreur_calcul)?;

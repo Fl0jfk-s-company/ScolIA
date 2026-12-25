@@ -1154,7 +1154,7 @@ impl PgEnt {
             for (eleve, _, _) in &eleves {
                 let r = moyennes_tx(&mut tx, etab, *eleve, p, publiees_seulement).await?;
                 for m in &r.matieres {
-                    if m.matiere_id == Uuid::nil() {
+                    if m.matiere_id.is_nil() {
                         continue;
                     }
                     coefs.entry(m.matiere_id).or_insert(m.coef_m as f64 / 1000.0);
@@ -1189,8 +1189,13 @@ impl PgEnt {
         ids_matieres.extend(services.into_iter().map(|(m,)| m));
         let ids_matieres: Vec<Uuid> = ids_matieres.into_iter().collect();
         let matieres_rows: Vec<(Uuid, String, String)> = sqlx::query_as(
-            "SELECT m.id, m.libelle, m.code FROM ent_matiere m
-              WHERE m.etablissement_id = $1 AND m.id = ANY($2) ORDER BY m.libelle, m.code",
+            // Un cours sans matière a sa ligne sous son nom (sa clé est l'identifiant du cours).
+            "SELECT id, libelle, code FROM (
+                 SELECT m.id, m.libelle, m.code FROM ent_matiere m WHERE m.etablissement_id = $1 AND m.id = ANY($2)
+                 UNION ALL
+                 SELECT c.id, c.libelle, '' FROM ent_cours c
+                  WHERE c.etablissement_id = $1 AND c.id = ANY($2) AND c.matiere_id IS NULL
+             ) x ORDER BY libelle, code",
         )
         .bind(etab)
         .bind(&ids_matieres)
@@ -1362,7 +1367,7 @@ impl PgEnt {
                     "SELECT q.titre, q.date_eval, q.coef_m, q.bareme_m, q.matiere_id, q.statut, q.valeur_m FROM (
                        SELECT DISTINCT ON (r.evaluation_id)
                             ev.titre, ev.date_eval, ev.id AS evaluation_id, (ev.coef * 1000)::bigint AS coef_m,
-                            (ev.bareme * 1000)::bigint AS bareme_m, co.matiere_id, r.statut, (r.valeur * 1000)::bigint AS valeur_m
+                            (ev.bareme * 1000)::bigint AS bareme_m, COALESCE(co.matiere_id, co.id) AS matiere_id, r.statut, (r.valeur * 1000)::bigint AS valeur_m
                        FROM eva_resultat r
                        JOIN eva_evaluation ev ON ev.id = r.evaluation_id AND ev.etablissement_id = r.etablissement_id
                        JOIN ent_cours co ON co.id = ev.cours_id AND co.etablissement_id = ev.etablissement_id
