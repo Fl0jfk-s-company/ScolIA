@@ -2551,3 +2551,45 @@ async fn retrait_refuse_une_fois_le_prelevement_cree() {
     let inconnu = ReportLotBody { foyer_id: Uuid::new_v4(), ..report };
     assert!(ent.reporter_du_lot_for_actor(etab, u, r, &inconnu).await.is_err(), "foyer d'ailleurs");
 }
+
+/// L'ancien prélèvement à la pièce ne se double pas quand deux demandes arrivent en même temps.
+#[tokio::test]
+async fn prelevement_a_la_piece_jamais_en_double() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let el = eleve(&ent, etab, "Nils", d(2016, 4, 4), "externe").await;
+    let f = foyer(&ent, etab, "Foyer pièce").await;
+    payeur_compte(&ent, etab, el, c.parent_lea.user_id, f, 100).await;
+    let (facture, mandat) = (Uuid::new_v4(), Uuid::new_v4());
+    exec(
+        &ent,
+        "INSERT INTO ent_fac_facture (id, etablissement_id, foyer_id, numero, libelle, statut, total_centimes, emise_at)
+         VALUES ($1, $2, $3, 'H-DOUBLE', 'Pièce historique', 'emise', 10000, now())",
+        &[facture, etab, f],
+    )
+    .await;
+    exec(
+        &ent,
+        "INSERT INTO ent_fac_sepa_mandat (id, etablissement_id, foyer_id, rum, iban, titulaire, statut, signe_at)
+         VALUES ($1, $2, $3, 'H-' || $1::text, 'FR7630006000011234567890189', 'Titulaire', 'actif', now())",
+        &[mandat, etab, f],
+    )
+    .await;
+    let demande = || {
+        ent.planifier_prelevement_for_actor(
+            r,
+            domain_eleve::PlanifierPrelevement {
+                etablissement_id: etab,
+                facture_id: facture,
+                mandat_id: mandat,
+                montant_centimes: 10_000,
+                date_execution: chrono::Utc::now().date_naive() + chrono::Days::new(40),
+                actor_user_id: u,
+            },
+        )
+    };
+    let (a, b) = tokio::join!(demande(), demande());
+    assert_eq!(a.is_ok() as u8 + b.is_ok() as u8, 1, "{:?} / {:?}", a.err(), b.err());
+    assert_eq!(compter(&ent, "SELECT count(*) FROM ent_fac_sepa_prelevement WHERE facture_id = $1", facture).await, 1);
+}
