@@ -352,6 +352,24 @@ pub fn App() -> impl IntoView {
                     // Le macro `view!` regroupe les enfants par 16 : au-delà de 256 enfants directs, le tuple de tête dépasse 16 et ne compile plus.
                     // Les dernières routes vivent donc dans un groupe sans mise en page propre (chemin vide, simple `Outlet`).
                     <ParentRoute path=path!("") view=GroupeRoutes>
+                        <Route path=path!("rh/recrutement") view=modules::rh_recrutement::PageRecrutement/>
+                        <Route path=path!("rh/entretiens") view=modules::rh_entretiens::PageEntretiens/>
+                        <Route path=path!("paie/dsn") view=modules::paie_dsn::PageDsn/>
+                        <Route path=path!("sante/mouvements") view=modules::sante_mouvements::PageMouvementsSante/>
+                        <Route path=path!("sante/registre") view=modules::sante_registre::PageRegistreSante/>
+                        <Route path=path!("ecoles") view=modules::ecole::PageEcoles/>
+                        <Route path=path!("instances") view=modules::instances::PageInstances/>
+                        <Route path=path!("instances/:id") view=modules::instances::PageInstance/>
+                        <Route path=path!("elections/delegues") view=modules::instances::PageCampagneDelegues/>
+                        <Route path=path!("elections/delegues/:id") view=modules::instances::PageScrutin/>
+                        <Route path=path!("appel-ecole") view=modules::ecole::appel::PageAppelEcole/>
+                        <Route path=path!("cahier-journal") view=modules::ecole::suivi::PageCahierJournalEcole/>
+                        <Route path=path!("livret-ecole") view=modules::ecole::suivi::PageLivretEcole/>
+                        <Route path=path!("equipe-ecole") view=modules::ecole::equipe::PageEquipeEcole/>
+                        <Route path=path!("ecole-commune") view=modules::ecole::suivi::PageCommuneOnde/>
+                        <Route path=path!("regie-publique") view=modules::regie_publique::PageRegiePublique/>
+                        <Route path=path!("apprentissage/calendrier") view=modules::apprentissage_calendrier::PageApprentissageCalendrier/>
+                        <Route path=path!("apprentissage/qualite") view=modules::apprentissage_qualite::PageApprentissageQualite/>
                         <Route path=path!("discipline/execution") view=modules::discipline::PageExecution/>
                         <Route path=path!("discipline/execution/:id") view=modules::discipline::PageExecutionSanction/>
                         <Route path=path!("discipline/accueil") view=modules::discipline::PageAccueil/>

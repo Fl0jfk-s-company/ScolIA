@@ -1193,7 +1193,7 @@ async fn voeux_saisis_par_la_famille_limites_aux_camarades_de_classe() {
     // La famille voit les camarades de classe internes (prénom et nom), pas ceux d'une autre classe.
     let vue = b
         .ent
-        .voeux_famille_a(b.etab, p1, PARENT, annee, n1, juin)
+        .voeux_famille_a(b.etab, p1, PARENT, Some(annee), n1, juin)
         .await
         .unwrap();
     assert!(vue.camarades.iter().any(|c| c.eleve_id == n2));

@@ -75,6 +75,8 @@ async fn preparer() -> Option<Env> {
     let app_permissif = PgPoolOptions::new().max_connections(2).connect(u.as_str()).await.unwrap();
 
     let (etab_a, etab_b) = (cast.etablissement_id, Uuid::new_v4());
+    // Les tâches transverses jouées par un test se limitent aux établissements qu'il a inscrits : B en fait partie.
+    crate::tenant_tx::inscrire_etablissement_du_test(etab_b);
     let (eleve, user) = (cast.eleve_lea_id, cast.direction.user_id);
     let (fiche_a, fiche_b) = (Uuid::new_v4(), Uuid::new_v4());
     // Une fiche par établissement pour le même élève (l'unicité est par établissement).

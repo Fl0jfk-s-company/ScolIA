@@ -3,7 +3,9 @@ import Foundation
 // Surveillance d'examen, côté personnel (socle 38, lot EX16 mobile ; EXA-421), miroir de `SurveillanceExamens.kt`. Sources :
 // `ent-db/src/examens_ex4.rs` (`MaSurveillance`), `ent-db/src/examens_ex6.rs`, `ent-api/src/examens_ex4.rs` et `examens_ex6.rs`.
 // Le surveillant voit sa salle, pointe les candidats, signale un incident ; le serveur juge (R-EX12) : jamais le motif d'un
-// aménagement, seulement les codes des mesures. Aucun cache hors ligne dans ce lot. Hors du lot : erratum reçu en salle (EXA-422).
+// aménagement, seulement les codes des mesures. Aucun cache hors ligne dans ce lot.
+// Erratum reçu en salle (EXA-422) : `ent-db/src/examens_errata.rs`, `GET /examens/mes-errata`, `POST /examens/errata/{id}/lu`. La gestion
+// publie une correction du sujet ; le surveillant la lit dans sa salle et accuse réception (un seul accusé, rejouable sans effet).
 
 public struct MaSurveillance: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
@@ -49,6 +51,32 @@ public struct LigneAppelExamen: Decodable, Equatable, Identifiable, Sendable {
         sortieLe = try c.decodeIfPresent(String.self, forKey: .sortieLe)
         copieRendue = try c.decodeIfPresent(Bool.self, forKey: .copieRendue) ?? false
         mesures = try c.decodeIfPresent([String].self, forKey: .mesures) ?? []
+    }
+}
+
+/// Un erratum reçu en salle (`GET /examens/mes-errata`) : une correction du sujet, numérotée par épreuve.
+public struct ErratumExamen: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let epreuveId: String
+    public let libelleEpreuve: String
+    public let numero: Int
+    public let texte: String
+    public let publieLe: String
+    public let lu: Bool
+    public init(id: String, epreuveId: String, libelleEpreuve: String, numero: Int, texte: String, publieLe: String, lu: Bool = false) {
+        self.id = id; self.epreuveId = epreuveId; self.libelleEpreuve = libelleEpreuve; self.numero = numero; self.texte = texte
+        self.publieLe = publieLe; self.lu = lu
+    }
+    enum CodingKeys: String, CodingKey { case id, epreuveId, libelleEpreuve, numero, texte, publieLe, lu }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        epreuveId = try c.decode(String.self, forKey: .epreuveId)
+        libelleEpreuve = try c.decode(String.self, forKey: .libelleEpreuve)
+        numero = try c.decode(Int.self, forKey: .numero)
+        texte = try c.decode(String.self, forKey: .texte)
+        publieLe = try c.decode(String.self, forKey: .publieLe)
+        lu = try c.decodeIfPresent(Bool.self, forKey: .lu) ?? false
     }
 }
 
@@ -151,6 +179,26 @@ public enum SurveillanceExamens {
     /// Un candidat présent et pas encore sorti peut quitter la salle ; un absent ou un non pointé, non.
     public static func peutSortir(_ c: LigneAppelExamen) -> Bool { (c.statut == "present" || c.statut == "retard") && c.sortieLe == nil }
 
+    /// Errata d'une épreuve, les non lus d'abord, puis du plus récent au plus ancien.
+    public static func erratasEpreuve(_ l: [ErratumExamen], epreuveId: String) -> [ErratumExamen] {
+        l.filter { $0.epreuveId == epreuveId }.sorted { ($0.lu ? 1 : 0, -$0.numero) < ($1.lu ? 1 : 0, -$1.numero) }
+    }
+
+    public static func nbNonLus(_ l: [ErratumExamen], epreuveId: String? = nil) -> Int {
+        l.filter { !$0.lu && (epreuveId == nil || $0.epreuveId == epreuveId) }.count
+    }
+
+    /// « 2 errata à lire » ; vide s'il n'y en a pas (rien à afficher).
+    public static func libelleNonLus(_ n: Int) -> String {
+        switch n {
+        case 0: return ""
+        case 1: return "1 erratum à lire"
+        default: return "\(n) errata à lire"
+        }
+    }
+
+    public static func titreErratum(_ e: ErratumExamen) -> String { "Erratum n° \(e.numero) · \(e.libelleEpreuve)" }
+
     public static func erreurIncident(_ description: String) -> String? {
         let t = description.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.isEmpty { return "Décris ce qui s'est passé." }
@@ -165,6 +213,7 @@ public enum SurveillanceExamens {
     public static func intentionEmargement(_ candidat: String, _ statut: String) -> String { "exa-emargement:\(candidat):\(statut)" }
     public static func intentionSortie(_ candidat: String, abandon: Bool) -> String { "exa-sortie:\(candidat):\(abandon)" }
     public static func intentionIncident(_ c: IncidentBody) -> String { "exa-incident:\(c.salleEpreuveId ?? ""):\(c.nature):\(c.description)" }
+    public static func intentionErratumLu(_ erratumId: String) -> String { "exa-erratum-lu:\(erratumId)" }
 }
 
 public extension ApiClient {
@@ -177,6 +226,12 @@ public extension ApiClient {
 
     func sortieCandidat(_ candidatId: String, copieRendue: Bool, abandon: Bool, cle: String? = nil) async throws {
         _ = try await envoyer("POST", "/examens/candidats/\(seg(candidatId))/sortie", corps: try Self.encodeur.encode(SortieBody(copieRendue: copieRendue, abandon: abandon)), cle: cle)
+    }
+
+    func erratasExamen() async throws -> [ErratumExamen] { try await get("/examens/mes-errata") }
+
+    func accuserErratum(_ erratumId: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/examens/errata/\(seg(erratumId))/lu", corps: Data("{}".utf8), cle: cle)
     }
 
     func signalerIncidentExamen(_ epreuveId: String, _ corps: IncidentBody, cle: String? = nil) async throws -> CreeIncident {
