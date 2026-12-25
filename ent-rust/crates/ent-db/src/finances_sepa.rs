@@ -1039,6 +1039,7 @@ impl PgEnt {
         } else {
             None
         };
+        crate::paiements_creancier::exiger_creancier_valide(&mut tx, etab, crediteur.as_ref().map(|c| c.iban.as_str())).await?;
         // Recontrôle juste avant le fichier : rien de déjà réglé ne part à la banque.
         let ecarts = ecarts_du_lot(&mut tx, etab, b.date_execution).await?;
         for e in &ecarts {
