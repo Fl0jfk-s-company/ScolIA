@@ -6,6 +6,26 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-25 (vendredi soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Verdicts relevés sur les seuls runs nommés « ENT Rust ».
+
+**Sur ENT.** ENT = **e60970a3** (PR 753, socle 50 E50-8 : le premier degré sur mobile ; 12 h 34 UTC). **« ENT Rust » entièrement vert sur cette tête** (run de 14 h 57 UTC). Autres verts depuis hier soir : ea47af9c, 2dc30f3c, fb9e290a. Deux rouges : f87c8a1e (seules les « Captures iOS » annulées) et **b7bcbdf3** (grappe paquets 5, 6 et 7 : vrai échec du « build release du serveur » frontend, qui entraîne les agrégats backend et frontend), réparé à la tête suivante. Versées depuis hier soir : grappes paquets 3, 4, 5, 6 et 7 (#746, #747, #752), 749 (sécurité : extrait RGPD d'un élève et suivi de protection, deux fuites fermées), 753.
+
+**Prêt mais pas encore sur ENT.** **12 PR ouvertes vers ENT, dont 10 hors brouillon** (29 et 12 hier). Depuis hier soir : 6 PR versées et 20 fermées sans versement direct (reprises dans les grappes). Une PR (754) est dans la file de versement.
+
+**En cours** : fils de grappes, de code et de CI qui alimentent la file ; ce fil tient le point.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26 novembre.
+
+**Décisions attendues de Florian** : aucune.
+
+**À fournir par Florian plus tard** : rien de nouveau (F-09 comptes Apple et Google Play avant mars 2027, exports anonymisés Charlemagne ; voir `A_FOURNIR_PAR_FLORIAN.md`).
+
+**Ce qui a coincé** : le job « Captures iOS » reste parfois annulé et affiche la tête rouge sans défaut de code. La grappe des paquets 5 à 7 a cassé le build release du serveur frontend, réparé depuis.
+
+---
+
 ## 2026-12-24 (jeudi soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Verdicts relevés sur les seuls runs nommés « ENT Rust ».
