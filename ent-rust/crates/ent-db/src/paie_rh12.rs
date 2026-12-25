@@ -467,18 +467,21 @@ impl PgEnt {
             }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let etat: Option<String> = sqlx::query_scalar(
-            "SELECT etat FROM ent_rh_contrat WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        let (etat, salarie): (String, Uuid) = sqlx::query_as(
+            "SELECT etat, salarie_id FROM ent_rh_contrat WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
         )
         .bind(etab)
         .bind(contrat_id)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(db)?;
-        match etat.as_deref() {
-            None => return Err(introuvable()),
-            Some("signe" | "en_cours") => {}
-            Some(_) => return Err(refus("le profil se fixe sur un contrat signé et en cours")),
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        // Personne ne fixe la population ni la classification qui servent à calculer sa propre paie (R-RH62).
+        if crate::paie_rh3b::est_soi_meme(&mut tx, etab, salarie, actor).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        if !matches!(etat.as_str(), "signe" | "en_cours") {
+            return Err(refus("le profil se fixe sur un contrat signé et en cours"));
         }
         let posterieur: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_paie_profil WHERE etablissement_id = $1 AND contrat_id = $2 AND du >= $3",

@@ -1490,7 +1490,7 @@ impl PgEnt {
     /// avec le drapeau d'arbitrage, et seule la direction (`droits.arbitrer`) peut la débloquer
     /// ([`PgEnt::droits_arbitrer_identite`]). Valeur prudente, notée (D-069).
     ///
-    /// `piece_document_id` : pièce d'identité du coffre (socle 7), validée (F8) : un `ent_doc_piece` de
+    /// `piece_document_id` : pièce d'identité du coffre (socle 7), ou mandat écrit déposé avec elle (mode « mandat »), validée (F8) : un `ent_doc_piece` de
     /// l'établissement, de type « pièce d'identité », dont l'objet n'est partagé avec aucune autre pièce.
     /// Elle est **détruite à la clôture** (R-RG16, CL27-70, E1) ; aucune autre fonction ne la rend.
     #[allow(clippy::too_many_arguments)]
@@ -1528,8 +1528,12 @@ impl PgEnt {
         if mode == "piece" && piece_document_id.is_none() && reussie {
             return Err(invalide("référence de la pièce consultée obligatoire"));
         }
-        if mode != "piece" && piece_document_id.is_some() {
-            return Err(invalide("une pièce ne se référence qu'au mode « pièce »"));
+        // Un mandat se prouve : l'écrit signé et la pièce d'identité du mandataire, déposés ensemble au coffre.
+        if mode == "mandat" && piece_document_id.is_none() && reussie {
+            return Err(invalide("référence du mandat écrit, déposé avec la pièce d'identité du mandataire, obligatoire"));
+        }
+        if !matches!(mode, "piece" | "mandat") && piece_document_id.is_some() {
+            return Err(invalide("une pièce ne se référence qu'aux modes « pièce » et « mandat »"));
         }
         let note = note.and_then(|n| texte(n, 3, 1000));
         let jour = self.aujourdhui_etablissement(etab).await?;
@@ -2969,6 +2973,28 @@ parviendra au plus tard le {}. Le motif de cette prolongation vous est donné da
             .await
     }
 
+    /// Passage de fond des alertes d'échéance, établissement par établissement.
+    pub async fn droits_echeances_tache(&self) -> Result<usize, EntDbError> {
+        let borne = crate::service::etablissements_du_test();
+        let mut total = 0;
+        for etab in crate::tenant_tx::etablissements_systeme(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("droits_echeances"),
+        )
+        .await
+        .map_err(db)?
+        {
+            if borne.as_ref().is_some_and(|b| !b.contains(&etab)) {
+                continue;
+            }
+            match self.droits_alerter_echeances(etab).await {
+                Ok(n) => total += n,
+                Err(e) => tracing::warn!(error = %e, "alertes d'échéance des demandes de droits non exécutées pour un établissement"),
+            }
+        }
+        Ok(total)
+    }
+
     /// Variante à horloge injectée (Pf8) : `jour` est le jour de l'établissement, `maintenant` l'instant
     /// d'émission des avis. Les tests ne dépendent ainsi jamais de l'heure réelle.
     pub async fn droits_alerter_echeances_a(
@@ -3766,6 +3792,31 @@ pub(crate) async fn identite_etablie(
     )
     .bind(etab)
     .bind(demande)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)
+}
+
+/// L'identité n'a-t-elle été établie que par `acteur` lui-même ? Non si le demandeur s'est connecté, ou si une autre personne a vérifié la
+/// pièce, même quand `acteur` a ensuite arbitré la qualité (l'arbitrage remplace l'auteur sur la vérification, pas dans le journal).
+pub(crate) async fn identite_etablie_par_lui_seul(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    demande: Uuid,
+    acteur: Uuid,
+) -> Result<bool, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT NOT EXISTS (SELECT 1 FROM rgp_demande_identite
+                             WHERE etablissement_id = $1 AND demande_id = $2 AND resultat = 'verifiee'
+                               AND verifie_par_compte_id IS DISTINCT FROM $3)
+            AND NOT EXISTS (SELECT 1 FROM rgp_demande_journal
+                             WHERE etablissement_id = $1 AND demande_id = $2
+                               AND evenement IN ('identite_verifiee', 'identite_a_arbitrer')
+                               AND par_compte_id IS DISTINCT FROM $3)",
+    )
+    .bind(etab)
+    .bind(demande)
+    .bind(acteur)
     .fetch_one(&mut *conn)
     .await
     .map_err(db)

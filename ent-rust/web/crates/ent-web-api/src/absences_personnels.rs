@@ -6,12 +6,13 @@
 
 use chrono::NaiveDate;
 use ent_types::absences_personnels::{
-    AbsenceDto, AnnulerSeanceBody, AppelVolontairesBody, ArretRecuBody, ChangerFinBody,
-    CompteursTableauDeBordDto, ConfirmerBody, DecisionBody, DecisionExterneBody, DeclarationDto,
-    DeclarerAbsenceBody, DeposerPieceBody, EcheanceAbsenceDto, ImpactDto, JournalAbsenceDto,
-    LecturePieceDto, LienPieceDto, MessageAbsenceDto, NatureDto, PieceAbsenceDto,
-    PosterMessageBody, PresenceDto, ProchaineEtapeDto, PropositionDto, RefuserSollicitationBody,
-    RequalifierBody, SignalerAbsenceBody, SollicitationDto, SolliciterBody, TableauJourDto,
+    AbsenceDto, AnnulerSeanceBody, AppelVolontairesBody, ArretRecuBody, AvisFamillesApercu,
+    ChangerFinBody, CompteursTableauDeBordDto, ConfirmerBody, DecisionBody, DecisionExterneBody,
+    DeclarationDto, DeclarerAbsenceBody, DeposerPieceBody, EcheanceAbsenceDto, EngagementTouche,
+    EnvoyerAvisFamillesBody, ImpactDto, JournalAbsenceDto, LecturePieceDto, LienPieceDto,
+    MaintenirEngagementBody, MessageAbsenceDto, NatureDto, PieceAbsenceDto, PosterMessageBody,
+    PresenceDto, ProchaineEtapeDto, PropositionDto, RefuserSollicitationBody, RequalifierBody,
+    SignalerAbsenceBody, SollicitationDto, SolliciterBody, TableauJourDto,
 };
 use ent_types::personnels::AgentResumeDto;
 use uuid::Uuid;
@@ -87,6 +88,46 @@ impl ApiClient {
     pub async fn absp_impact(&self, id: Uuid) -> Result<Vec<ImpactDto>, ApiError> {
         self.appel(Methode::Get, &format!("{BASE}/{id}/impact"), None)
             .await
+    }
+
+    /// `GET /personnels/absences/{id}/engagements` : rencontres, rendez-vous et surveillances touchés.
+    pub async fn absp_engagements(&self, id: Uuid) -> Result<Vec<EngagementTouche>, ApiError> {
+        self.appel(Methode::Get, &format!("{BASE}/{id}/engagements"), None)
+            .await
+    }
+
+    /// `POST /personnels/absences/{id}/engagements` : « maintenu » ou retour en arrière.
+    pub async fn absp_maintenir_engagement(
+        &self,
+        id: Uuid,
+        b: &MaintenirEngagementBody,
+    ) -> Result<Vec<EngagementTouche>, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("{BASE}/{id}/engagements"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `GET /personnels/absences/{id}/avis-familles` : message proposé et nombre de familles à prévenir.
+    pub async fn absp_avis_familles(&self, id: Uuid) -> Result<AvisFamillesApercu, ApiError> {
+        self.appel(Methode::Get, &format!("{BASE}/{id}/avis-familles"), None)
+            .await
+    }
+
+    /// `POST /personnels/absences/{id}/avis-familles` : envoi validé.
+    pub async fn absp_envoyer_avis_familles(
+        &self,
+        id: Uuid,
+        b: &EnvoyerAvisFamillesBody,
+    ) -> Result<AvisFamillesApercu, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("{BASE}/{id}/avis-familles"),
+            corps(b)?,
+        )
+        .await
     }
 
     /// `GET /personnels/absences/{id}/prochaine-etape` : qui doit agir.

@@ -27,6 +27,7 @@ use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::telechargement::enregistrer_telechargement;
 use crate::noyau::temps::{date_heure_paris, paris_vers_utc};
 
 #[component]
@@ -97,6 +98,21 @@ fn LigneDecision(d: DecisionDto, apres: Callback<()>) -> impl IntoView {
             })
         });
     };
+    let telecharger = move |_| {
+        lecture.lancer(async move {
+            let octets = session::client().inscription_courrier_pdf(id).await?;
+            Ok(
+                match enregistrer_telechargement(
+                    "courrier-decision.pdf",
+                    "application/pdf",
+                    &octets,
+                ) {
+                    Ok(()) => "Courrier téléchargé.".to_string(),
+                    Err(e) => e,
+                },
+            )
+        });
+    };
     let publier = move |_| {
         ecriture.lancer(async move {
             session::client()
@@ -132,6 +148,10 @@ fn LigneDecision(d: DecisionDto, apres: Callback<()>) -> impl IntoView {
                 <Bouton taille=Taille::Compacte variante=Variante::Discret
                     en_cours=Signal::derive(move || lecture.en_cours.get()) on_click=Callback::new(voir_courrier)>
                     "Relire le courrier à la famille"
+                </Bouton>
+                <Bouton taille=Taille::Compacte variante=Variante::Discret
+                    en_cours=Signal::derive(move || lecture.en_cours.get()) on_click=Callback::new(telecharger)>
+                    "Télécharger le courrier (PDF)"
                 </Bouton>
                 {move || (a_publier && moteur.get().a("inscriptions.decider")).then(|| view! {
                     <Bouton taille=Taille::Compacte variante=Variante::Secondaire

@@ -78,6 +78,30 @@ async fn t9_flux_du_professeur_annule_revocation_et_jeton_hache() {
     let autre = acteur(&cast, cast.cpe.user_id, Role::Cpe);
     assert!(est_404(ent.edt_abonnement_revoquer(&autre, cree.abonnement.id).await));
     assert_eq!(ent.edt_abonnements(&p).await.unwrap().len(), 1);
+    // Accès suspendu (engagement coupé) : la connexion est refusée, l'adresse d'agenda se tait aussi ; elle revient à la reprise.
+    let eng: Uuid = sqlx::query_scalar(
+        "SELECT e.id FROM ent_agent_engagement e JOIN ent_agent a ON a.id = e.agent_id JOIN ent_personne p ON p.id = a.personne_id
+          WHERE e.etablissement_id = $1 AND p.user_id = $2 AND e.annule_le IS NULL",
+    )
+    .bind(cast.etablissement_id)
+    .bind(cast.prof.user_id)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    let suspension = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_agent_engagement_suspension (id, etablissement_id, engagement_id, du, motif_code, acces_suspendu)
+         VALUES ($1, $2, $3, ent_aujourdhui_etab($2), 'disponibilite', true)",
+    )
+    .bind(suspension)
+    .bind(cast.etablissement_id)
+    .bind(eng)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    assert!(est_404(ent.edt_flux_par_jeton(&j).await));
+    sqlx::query("DELETE FROM ent_agent_engagement_suspension WHERE id = $1").bind(suspension).execute(ent.pool()).await.unwrap();
+    assert!(ent.edt_flux_par_jeton(&j).await.is_ok());
     ent.edt_abonnement_revoquer(&p, cree.abonnement.id).await.unwrap();
     assert!(est_404(ent.edt_flux_par_jeton(&j).await));
     assert!(ent.edt_abonnements(&p).await.unwrap().is_empty());

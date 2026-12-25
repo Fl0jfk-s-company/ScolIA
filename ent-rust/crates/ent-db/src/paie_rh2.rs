@@ -791,6 +791,9 @@ impl PgEnt {
         .map_err(|e| {
             if exclusion(&e) {
                 conflit("une rémunération couvre déjà cette période")
+            } else if matches!(&e, sqlx::Error::Database(d) if d.code().as_deref() == Some("23514") && d.message().contains("R-RH81")) {
+                // Garde de schéma du lot RH23 : aucun montant pour un engagement dont le régime n'est pas la paie.
+                refus("aucune rémunération pour un engagement dont le régime n'est pas la paie (R-RH81)")
             } else {
                 db(e)
             }
@@ -1102,6 +1105,16 @@ impl PgEnt {
     ) -> Result<(i32, i32), EntDbError> {
         self.fin_exiger(etab, actor, role, Action::RhDossierGerer)
             .await?;
+        self.rh_actualiser_contrats_interne(etab, actor, jour, maintenant).await
+    }
+
+    pub(crate) async fn rh_actualiser_contrats_interne(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        jour: NaiveDate,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(i32, i32), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let avs: Vec<(Uuid, Uuid, Uuid, NaiveDate)> = sqlx::query_as(
             "SELECT a.id, a.contrat_id, c.salarie_id, a.nouveau_terme FROM ent_rh_avenant a \

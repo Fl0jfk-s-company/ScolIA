@@ -35,10 +35,11 @@
 //!   sensible **tracée avant d'être servie** (R-RG8) : l'échec de la trace refuse la lecture ;
 //! * aucun établissement ne fuit vers un autre : tout passe par `TenantTx` et refuse en 404 neutre.
 
+use crate::acces_controle::lire_reglage_acces;
 use crate::champs_chiffres::{ChampsSensibles, CHAMPS_CHIFFRES};
 use crate::conservation::{categorie, categorie_de_table};
 use crate::droits_demandes::{
-    db, etat_courant, exiger_ouverte, identite_etablie, invalide, journal, qualite_a_la_date,
+    db, etat_courant, exiger_ouverte, identite_etablie, identite_etablie_par_lui_seul, invalide, journal, qualite_a_la_date,
     qualite_de_soi, texte,
 };
 use crate::extrait_personne::{fournisseurs_de, hors_extrait, Fournisseur, FOURNISSEURS};
@@ -456,6 +457,7 @@ fn est_table_de_foyer_payeur(nom: &str) -> bool {
             | "ent_fac_sepa_mandat"
             | "ent_fin_compte"
             | "ent_fin_compte_payeur"
+            | "ent_fin_tranche_imposee"
             | "ent_fin_reglement"
             | "ent_fin_rejet"
             | "ent_foyer_quotient"
@@ -464,10 +466,56 @@ fn est_table_de_foyer_payeur(nom: &str) -> bool {
             | "ent_fin_designation"
             | "ent_fin_prise_en_charge"
             | "ent_fin_journal"
+            | "ent_fin_credit_accord"
+            | "ent_fin_relance_pause"
+            | "ent_fin_lot_report"
             | "brs_quotient"
             | "brs_dossier"
+            // Les suites d'un dossier de bourse suivent la règle du dossier.
+            | "brs_dossier_historique"
+            | "brs_fonds_historique"
+            | "brs_echeance"
+            | "brs_piece"
+            | "brs_prime"
+            | "brs_recours"
+            | "brs_relance"
             | "brs_fonds_demande"
     )
+}
+
+#[cfg(all(test, feature = "labo"))]
+pub(crate) fn reservee_au_payeur(table: &str) -> bool {
+    est_table_de_foyer_payeur(table) || condition_payeur(table).is_some()
+}
+
+/// Tables de finances portées par l'élève mais qui décrivent **qui paie et à quelles conditions** (montants, motifs) :
+/// une ligne ne sort, dans l'extrait de l'élève, que si le demandeur est payeur — et du compte de la ligne quand elle en
+/// a un. Un parent non payeur, ou l'élève lui-même, n'en reçoit rien.
+fn condition_payeur(table: &str) -> Option<String> {
+    const DEBITEUR: &str = "public.ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id)";
+    // La ligne désigne un compte : il doit être celui que paie le demandeur.
+    let du_compte = format!(
+        "AND (x.compte_id IS NULL OR EXISTS (SELECT 1 FROM public.ent_fin_compte c \
+             WHERE c.etablissement_id = x.etablissement_id AND c.id = x.compte_id AND c.foyer_id = {DEBITEUR}))"
+    );
+    let compte = match table {
+        "ent_fin_exception" => format!("AND (x.foyer_id IS NULL OR {DEBITEUR} = x.foyer_id)"),
+        "ent_fac_ligne" => format!(
+            "AND {DEBITEUR} = (SELECT f.foyer_id FROM public.ent_fac_facture f \
+                  WHERE f.etablissement_id = x.etablissement_id AND f.id = x.facture_id)"
+        ),
+        "ent_fin_consequence" | "ent_fin_tache" => du_compte,
+        "ent_fin_tarif_force" | "ent_fin_controle_normal" | "ent_fin_reduction_eleve" | "ent_per_a_facturer"
+        // Échelon et montant d'une aide disent les revenus du foyer.
+        | "brs_aide_attribution" | "ent_eleve_bourse" => String::new(),
+        _ => return None,
+    };
+    Some(format!(
+        "x.eleve_id = p.sujet AND EXISTS (SELECT 1 FROM public.ent_eleve_lien l WHERE l.etablissement_id = p.etab \
+             AND l.eleve_id = p.sujet AND l.personne_id = p.dem_personne AND l.est_payeur AND l.suspendu_le IS NULL \
+             AND (l.date_debut IS NULL OR l.date_debut <= public.ent_aujourdhui_etab(l.etablissement_id)) \
+             AND (l.date_fin IS NULL OR l.date_fin >= public.ent_aujourdhui_etab(l.etablissement_id)) {compte})"
+    ))
 }
 
 /// R-S50 : un passage confidentiel à l'infirmerie, et ce qui s'y rattache, ne sort que pour l'élève lui-même.
@@ -1058,6 +1106,14 @@ async fn section_eleve(
                     motif: "passages que l'élève a demandé de garder confidentiels, s'il y en a : à voir avec l'infirmerie".into(),
                 });
             }
+            continue;
+        }
+        if let Some(cond) = condition_payeur(t.nom) {
+            a_traiter.push((regle(t.nom, &cond), Some(*t)));
+            exclusions.push(Exclusion {
+                table: t.nom.to_string(),
+                motif: "lignes d'un compte dont le demandeur n'est pas payeur : elles relèvent de l'extrait de la personne payeuse".into(),
+            });
             continue;
         }
         if let Some(cond) = indirects.get(t.nom) {
@@ -1875,6 +1931,14 @@ impl PgEnt {
         if !identite_etablie(&mut tx, etab, demande).await? {
             return Err(EntDbError::ConflitDossier(
                 "identité et qualité du demandeur à établir avant d'assembler l'extrait",
+            ));
+        }
+        // Une seule personne ne peut pas se déclarer convaincue de l'identité d'une famille puis sortir le dossier (réglage 6463).
+        if lire_reglage_acces(&mut tx, etab).await?.extrait_deux_personnes == 1
+            && identite_etablie_par_lui_seul(&mut tx, etab, demande, acteur).await?
+        {
+            return Err(EntDbError::ConflitDossier(
+                "l'extrait s'assemble par une autre personne que celle qui a vérifié l'identité du demandeur",
             ));
         }
         let info = info_demande(&mut tx, etab, demande).await?;

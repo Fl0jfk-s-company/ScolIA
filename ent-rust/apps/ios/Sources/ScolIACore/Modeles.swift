@@ -293,6 +293,8 @@ public struct AppelLigne: Codable, Identifiable, Equatable, Sendable {
     public let eleveId: String
     public let eleveLabel: String?
     public var etat: String
+    /// Où est l'élève (« en sortie », « en stage », « prévenu »…), sans motif ; absent sinon.
+    public var libelleCourt: String? = nil
     public var id: String { eleveId }
 }
 
@@ -304,6 +306,8 @@ public struct Appel: Codable, Identifiable, Equatable, Sendable {
     public let creneauId: String?
     public let matiereLibelle: String?
     public var lignes: [AppelLigne]
+    /// « à 15 h 35 » : cours pas commencé, confirmation à demander avant de valider.
+    public var coursAVenir: String? = nil
     public var estClos: Bool { statut == "clos" }
 }
 

@@ -7,3 +7,5 @@ GET /demandes/file
 GET /demandes/{id}
 POST /demandes/{id}/prendre
 POST /demandes/{id}/annuler
+GET /demandes/{id}/dossier
+POST /demandes/{id}/messages

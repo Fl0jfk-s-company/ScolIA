@@ -115,6 +115,11 @@ pub fn composer(s: &SaisiePublication) -> Result<NouvellePublicationBody, String
                     .map_err(|_| "Choisissez une classe.".to_string())?,
             ),
         },
+        regime @ ("demi_pensionnaires" | "internes" | "externes") => CritereAudienceDto {
+            sens: "inclure".into(),
+            type_: regime.into(),
+            cible_id: None,
+        },
         _ => return Err("Destinataires inconnus.".into()),
     };
     Ok(NouvellePublicationBody {

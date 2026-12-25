@@ -34,7 +34,7 @@ pub fn SortiesASigner() -> impl IntoView {
                             {if n == 0 { "Sorties signées".to_string() } else { format!("Sorties à signer ({n})") }}
                         </h2>
                         <ul class="voy-liste">
-                            {v.into_iter().map(|e| view! { <CarteEngagement e=e ecriture=ecriture/> }).collect_view()}
+                            {v.into_iter().map(|e| view! { <CarteEngagement e=e ecriture=ecriture relire=Callback::new(move |_| l.refetch())/> }).collect_view()}
                         </ul>
                     </section>
                 }.into_any()
@@ -44,8 +44,25 @@ pub fn SortiesASigner() -> impl IntoView {
 }
 
 #[component]
-fn CarteEngagement(e: EngagementFamilleDto, ecriture: Ecriture) -> impl IntoView {
+fn CarteEngagement(
+    e: EngagementFamilleDto,
+    ecriture: Ecriture,
+    relire: Callback<()>,
+) -> impl IntoView {
     let (sid, pid) = (e.sortie_id, e.participant_id);
+    let prix = e.prix_centimes;
+    let signer = move |decision: &'static str, retour: &'static str| {
+        ecriture.lancer(async move {
+            let r = session::client()
+                .voyage_engagement_signer(sid, pid, decision, prix)
+                .await;
+            if matches!(r, Err(ApiError::Conflit(_))) {
+                // La sortie a changé depuis l'affichage : la carte se relit, le message dit pourquoi.
+                let _ = relire.try_run(());
+            }
+            r.map(|_| retour.to_string())
+        })
+    };
     let ics_erreur = RwSignal::new(None::<String>);
     let opposition = RwSignal::new(false);
     let ton = match e.decision.as_deref() {
@@ -62,21 +79,18 @@ fn CarteEngagement(e: EngagementFamilleDto, ecriture: Ecriture) -> impl IntoView
             </div>
             <p class="voy-carte__detail">{format!("Pour {}", e.enfant_prenom)}</p>
             <p class="voy-carte__detail">{periode(e.debut, e.fin)}</p>
+            {e.destination_libelle.clone().map(|d| view! { <p class="voy-carte__detail">{d}</p> })}
             {e.point_rendez_vous.clone().map(|r| view! { <p class="voy-carte__detail">{format!("Rendez-vous : {r}")}</p> })}
+            {e.prix_centimes.map(|c| view! { <p class="voy-carte__detail"><strong>{format!("Participation : {} par élève", super::budget::modele::euros(c))}</strong></p> })}
+            {e.paiement_modalites.clone().map(|m| view! { <p class="voy-carte__detail">{format!("Paiement : {m}")}</p> })}
             <div class="voy-actions">
                 {signable.then(|| view! {
                     <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours
                         libelle_accessible=format!("Accepter pour {}", e.enfant_prenom)
-                        on_click=Callback::new(move |_| ecriture.lancer(async move {
-                            session::client().voyage_engagement_signer(sid, pid, "accepte").await?;
-                            Ok("Votre accord est enregistré.".to_string())
-                        }))>"J'accepte"</Bouton>
+                        on_click=Callback::new(move |_| signer("accepte", "Votre accord est enregistré."))>"J'accepte"</Bouton>
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
                         libelle_accessible=format!("Refuser pour {}", e.enfant_prenom)
-                        on_click=Callback::new(move |_| ecriture.lancer(async move {
-                            session::client().voyage_engagement_signer(sid, pid, "refuse").await?;
-                            Ok("Votre refus est enregistré.".to_string())
-                        }))>"Je refuse"</Bouton>
+                        on_click=Callback::new(move |_| signer("refuse", "Votre refus est enregistré."))>"Je refuse"</Bouton>
                 })}
                 <Bouton variante=Variante::Discret
                     on_click=Callback::new(move |_| {

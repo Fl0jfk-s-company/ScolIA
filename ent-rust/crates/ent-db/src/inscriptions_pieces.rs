@@ -1499,7 +1499,20 @@ impl PgEnt {
         .map_err(db)?;
         let mut total = BilanPurgeInscriptionDto::default();
         for (etab,) in etabs {
-            let b = self.purger_pieces_non_aboutis(etab, delai_jours).await?;
+            // Le délai réglé par l'établissement l'emporte sur celui du lancement.
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let regle: Option<i32> = sqlx::query_scalar(
+                "SELECT valeur_entier FROM ent_parametre
+                  WHERE etablissement_id = $1 AND cle = 'inscriptions.purge_non_aboutis_jours'",
+            )
+            .bind(etab)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .flatten();
+            tx.commit().await.map_err(db)?;
+            let delai = regle.map_or(delai_jours, i64::from);
+            let b = self.purger_pieces_non_aboutis(etab, delai).await?;
             total.dossiers += b.dossiers;
             total.fichiers_detruits += b.fichiers_detruits;
             total.echecs += b.echecs;

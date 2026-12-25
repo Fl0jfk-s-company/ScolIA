@@ -11,6 +11,29 @@ use uuid::Uuid;
 // Notifications
 // ---------------------------------------------------------------------------
 
+/// Une des quatre lignes de réglage (`absences`, `travail`, `argent`, `vie`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneNotifDto {
+    pub ligne: String,
+    /// `false` : la ligne suit le réglage général (les champs suivants en sont le reflet).
+    pub personnalise: bool,
+    pub email: bool,
+    pub sms: bool,
+    pub push: bool,
+    pub quotidien: bool,
+}
+
+/// `GET/PUT /notifications/reglages-fins` : lignes et heures calmes de fin de semaine.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglagesFinsDto {
+    #[serde(default)]
+    pub calme_we_debut: Option<u16>,
+    #[serde(default)]
+    pub calme_we_fin: Option<u16>,
+    #[serde(default)]
+    pub lignes: Vec<LigneNotifDto>,
+}
+
 /// `GET/PUT /notifications/preferences`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PreferencesDto {
@@ -161,6 +184,14 @@ pub struct RencontreDto {
 pub struct NouvelleRencontreBody {
     pub titre: String,
     pub classe_id: Uuid,
+}
+
+/// `POST /rencontres/{id}/creneaux/classe` : tous les enseignants de la classe.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlageRencontreBody {
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+    pub duree_minutes: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

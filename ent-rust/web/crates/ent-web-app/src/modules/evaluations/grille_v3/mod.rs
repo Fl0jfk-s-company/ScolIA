@@ -309,6 +309,17 @@ fn focaliser(id: &str) {
     }
 }
 
+fn selectionner(ev: &leptos::ev::FocusEvent) {
+    use leptos::wasm_bindgen::JsCast;
+    if let Some(i) = ev
+        .target()
+        .and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok())
+    {
+        i.select();
+    }
+}
+
+/// (flèche gauche sort de la case, flèche droite sort de la case) : au début, à la fin, ou contenu entièrement sélectionné.
 fn curseur(ev: &leptos::ev::KeyboardEvent) -> (bool, bool) {
     use leptos::wasm_bindgen::JsCast;
     ev.target()
@@ -319,7 +330,8 @@ fn curseur(ev: &leptos::ev::KeyboardEvent) -> (bool, bool) {
                 i.selection_start().ok().flatten().unwrap_or(0),
                 i.selection_end().ok().flatten().unwrap_or(0),
             );
-            (a == 0 && b == 0, a == n && b == n)
+            let tout = a == 0 && b == n;
+            (tout || (a == 0 && b == 0), tout || (a == n && b == n))
         })
         .unwrap_or((false, false))
 }
@@ -664,7 +676,13 @@ fn TableauV3(
                                     aria-describedby="eva3-aide"
                                     readonly=!editable
                                     prop:value=move || texte.get()
-                                    on:focus=move |_| selection.set(Some((i, j)))
+                                    on:focus=move |ev| {
+                                        selection.set(Some((i, j)));
+                                        // Comme dans un tableur : la frappe remplace le contenu de la case.
+                                        selectionner(&ev);
+                                    }
+                                    // Sans cela, le relâchement du clic replacerait le curseur et annulerait la sélection.
+                                    on:mouseup=move |ev| ev.prevent_default()
                                     on:input=move |ev| {
                                         texte.set(event_target_value(&ev));
                                         if !matches!(etat.get_untracked(), EtatCase::Conflit(_)) {
@@ -1388,6 +1406,7 @@ fn DialogueEvaluation(
     let annoncee = RwSignal::new(false);
     let motif = RwSignal::new(String::new());
     let motif_retrait = RwSignal::new(String::new());
+    let motif_publication = RwSignal::new(String::new());
     let motif_annul = RwSignal::new(String::new());
     let programme_le = RwSignal::new(String::new());
     let en_cours = RwSignal::new(false);
@@ -1406,6 +1425,7 @@ fn DialogueEvaluation(
                 en_cours.set(e.en_cours_de_correction);
                 motif.set(String::new());
                 motif_retrait.set(String::new());
+                motif_publication.set(String::new());
                 motif_annul.set(String::new());
                 programme_le.set(String::new());
                 erreurs.set(Vec::new());
@@ -1464,6 +1484,10 @@ fn DialogueEvaluation(
             };
             match action {
                 "retirer" => corps.motif = Some(motif_retrait.get_untracked()),
+                "maintenant" => {
+                    corps.motif =
+                        Some(motif_publication.get_untracked()).filter(|m| !m.trim().is_empty())
+                }
                 "programmer" => {
                     let t = programme_le.get_untracked();
                     match NaiveDateTime::parse_from_str(t.trim(), "%Y-%m-%dT%H:%M") {
@@ -1572,6 +1596,7 @@ fn DialogueEvaluation(
                                                 <Bouton variante=Variante::Secondaire on_click=publier("a_l_arret")>"Publier à l'arrêt des notes"</Bouton>
                                                 <Bouton variante=Variante::Discret on_click=publier("annuler_programmation")>"Annuler la programmation"</Bouton>
                                             </div>
+                                            <ChampTexte id="eva3-e-motif-pub" libelle="Motif (après l'arrêt des notes)" valeur=motif_publication aide="Après l'arrêt, seule la direction publie : le motif est journalisé et les moyennes arrêtées sont reprises."/>
                                             <ChampTexte id="eva3-e-prog" libelle="Programmer la publication (heure de l'établissement)" valeur=programme_le genre="datetime-local" erreur=err("programme")/>
                                             <Bouton variante=Variante::Secondaire on_click=publier("programmer")>"Programmer"</Bouton>
                                             <Case id="eva3-e-encours" libelle="En cours de correction (suspend la publication automatique au délai maximal)" coche=en_cours/>

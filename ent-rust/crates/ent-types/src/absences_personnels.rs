@@ -1379,3 +1379,40 @@ pub struct TableauCriseDto {
     pub creneaux: Vec<CriseCreneauDto>,
     pub classes_sans_cours: Vec<CriseClasseDto>,
 }
+
+/// Un engagement hors cours d'un agent absent (rencontre avec les familles, rendez-vous, surveillance).
+/// Aucune identité d'élève ou de famille, aucun motif.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EngagementTouche {
+    pub genre: String,
+    pub reference_id: Uuid,
+    pub libelle: String,
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+    pub proposition: String,
+    pub maintenu: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MaintenirEngagementBody {
+    pub genre: String,
+    pub reference_id: Uuid,
+    pub maintenu: bool,
+}
+
+/// Message aux familles proposé depuis une absence (jamais de motif), à relire avant envoi.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AvisFamillesApercu {
+    pub titre: String,
+    pub corps: String,
+    pub a_prevenir: i64,
+    pub deja_prevenues: i64,
+    /// Rendez-vous confidentiels touchés : la personne qui les reçoit prévient elle-même.
+    pub rendez_vous_confidentiels: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EnvoyerAvisFamillesBody {
+    pub titre: String,
+    pub corps: String,
+}

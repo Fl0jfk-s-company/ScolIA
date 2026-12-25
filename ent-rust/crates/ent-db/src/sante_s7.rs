@@ -190,6 +190,20 @@ pub struct FichesHorsLigne {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct ContactsEleve {
+    pub nom: String,
+    pub prenom: String,
+    pub classe: Option<String>,
+    pub joignables: Vec<crate::sante_s2b::Joignable>,
+    pub consigne_direction: Option<&'static str>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ContactsSortie {
+    pub fiches: Vec<ContactsEleve>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct TrousseSortieVue {
     pub trousse_id: Uuid,
     pub eleve_id: Uuid,
@@ -549,27 +563,7 @@ impl PgEnt {
     /// Fiches d'urgence hors ligne (SAN-223) : la fiche minimale de chaque participant, pour l'encadrant seulement.
     pub async fn sante_sortie_fiches_hors_ligne_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, sortie_id: Uuid)
         -> Result<FichesHorsLigne, EntDbError> {
-        let (s, participants) = {
-            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            let (acces, s) = self.s7_acces(&mut tx, etab, acteur, role, sortie_id, true).await?;
-            if acces != Acces::Encadrant {
-                return Err(EntDbError::Forbidden);
-            }
-            if !matches!(s.etat.as_str(), "prete" | "en_cours") {
-                return Err(refus(RefusMetier::Conflit, "Les fiches se remettent quand la sortie est prête ou en cours."));
-            }
-            if Self::s7_volet_clos(&mut tx, etab, sortie_id).await? {
-                return Err(refus(RefusMetier::Conflit, "Le volet santé de cette sortie est clos : les fiches sont effacées."));
-            }
-            let (p, en_attente) = Self::s7_participants(&mut tx, etab, sortie_id, acces).await?;
-            // Partir avec une fiche manquante serait pire que d'attendre : la direction tranche d'abord.
-            if en_attente > 0 {
-                return Err(refus(RefusMetier::Conflit,
-                    "Des élèves ajoutés hors des classes validées attendent l'accord de la direction."));
-            }
-            tx.commit().await.map_err(db)?;
-            (s, p)
-        };
+        let (s, participants) = self.s7_fiches_ouvertes(etab, acteur, role, sortie_id).await?;
         let mut fiches = Vec::with_capacity(participants.len());
         for eleve in &participants {
             fiches.push(self.sante_fiche_urgence_sortie(etab, acteur, role, *eleve).await?);
@@ -598,6 +592,64 @@ impl PgEnt {
             numeros_pays,
             fiches,
         })
+    }
+
+    /// Contacts d'urgence seuls (nom, joignables autorisés, consigne de la direction) : mêmes conditions que les
+    /// fiches hors ligne, **sans aucune donnée de santé**. Un accès par élève est journalisé avant la réponse.
+    pub async fn sante_sortie_contacts_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, sortie_id: Uuid)
+        -> Result<ContactsSortie, EntDbError> {
+        let (_, participants) = self.s7_fiches_ouvertes(etab, acteur, role, sortie_id).await?;
+        let mut fiches = Vec::with_capacity(participants.len());
+        for eleve_id in participants {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let jour = crate::sante_s2c::jour_etab(&mut tx, etab).await?;
+            let (nom, prenom, classe): (String, String, Option<String>) = sqlx::query_as(
+                "SELECT nom, prenom, classe FROM ent_eleve WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(eleve_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            let (interdites, sans_cible) = crate::sante_s2b::interdictions(&mut tx, etab, eleve_id, jour).await?;
+            tx.commit().await.map_err(db)?;
+            let joignables = self.s2b_joignables(etab, eleve_id, jour, &interdites).await?;
+            // Fail-closed : la trace précède la réponse.
+            self.tracer_acces_sante(etab, acteur, role, Some(eleve_id), "fiche_urgence").await?;
+            fiches.push(ContactsEleve {
+                nom,
+                prenom,
+                classe,
+                joignables,
+                consigne_direction: sans_cible.then_some(crate::sante_s2c::CONSIGNE_SANS_CIBLE),
+            });
+        }
+        Ok(ContactsSortie { fiches })
+    }
+
+    /// Conditions communes aux fiches et aux contacts : encadrant, sortie prête ou en cours, volet santé ouvert,
+    /// aucun élève en attente de l'accord de la direction.
+    async fn s7_fiches_ouvertes(&self, etab: Uuid, acteur: Uuid, role: &str, sortie_id: Uuid)
+        -> Result<(SortieLigne, Vec<Uuid>), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (acces, s) = self.s7_acces(&mut tx, etab, acteur, role, sortie_id, true).await?;
+        if acces != Acces::Encadrant {
+            return Err(EntDbError::Forbidden);
+        }
+        if !matches!(s.etat.as_str(), "prete" | "en_cours") {
+            return Err(refus(RefusMetier::Conflit, "Les fiches se remettent quand la sortie est prête ou en cours."));
+        }
+        if Self::s7_volet_clos(&mut tx, etab, sortie_id).await? {
+            return Err(refus(RefusMetier::Conflit, "Le volet santé de cette sortie est clos : les fiches sont effacées."));
+        }
+        let (p, en_attente) = Self::s7_participants(&mut tx, etab, sortie_id, acces).await?;
+        // Partir avec une fiche manquante serait pire que d'attendre : la direction tranche d'abord.
+        if en_attente > 0 {
+            return Err(refus(RefusMetier::Conflit,
+                "Des élèves ajoutés hors des classes validées attendent l'accord de la direction."));
+        }
+        tx.commit().await.map_err(db)?;
+        Ok((s, p))
     }
 
     /// Clore le volet santé de la sortie (SAN-225) : toutes les trousses emportées sont rendues ; les fiches s'effacent.

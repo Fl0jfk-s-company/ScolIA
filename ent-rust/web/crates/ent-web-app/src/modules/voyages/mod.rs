@@ -6,20 +6,34 @@
 //! (`SortieDetailDto::commandes`), qui revérifie le droit, l'étape et la version à chaque appel ;
 //! un refus (403/409/422) est affiché tel quel. Les familles ne voient que leur enfant.
 
+mod a_decider;
+mod achats;
+mod annulation;
+mod autres_repas;
 mod bilan_sortie;
 mod budget;
+mod classe_entiere;
 mod conservation;
 mod controle;
+mod cuisine;
 mod edition;
 mod engagement;
+mod espace_famille;
+mod famille;
 mod guichet;
+mod modele_famille;
+pub use famille::PageSortieFamille;
 mod jour_j;
+mod message_transporteur;
 pub mod modele;
+mod modele_achats;
 mod modele_bilan;
 mod modele_conservation;
 mod modele_controle;
+mod modele_cuisine;
 mod modele_edition;
 mod modele_engagement;
+mod modele_equipe;
 mod modele_guichet;
 mod modele_jour_j;
 mod modele_programmation;
@@ -28,16 +42,27 @@ mod modele_repercussions;
 mod modele_sante_sortie;
 mod modele_serie;
 mod modele_terrain;
+mod options_car;
+mod pieces;
+mod porteur;
+mod prestataires;
 mod programmation;
 mod programme;
+mod reglages;
 mod repercussions;
 mod sante_sortie;
 mod serie;
+mod suivi;
 mod terrain;
+mod tri_courrier;
+mod urgence;
 
 pub use conservation::PageConservation;
+pub use prestataires::PagePrestataires;
 pub use programmation::PageProgrammation;
+pub use reglages::PageReglagesSorties;
 pub use serie::PageNouvelleSerie;
+pub use tri_courrier::PageTriCourrier;
 
 use ent_types::voyages::{
     CandidatsClasseDto, CommandeDto, ParamsCommandeDto, SortieDetailDto, SortieResumeDto,
@@ -60,10 +85,10 @@ use crate::noyau::navigation;
 use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_heure_paris};
 use modele::{
-    composer, grouper_par_mois, libelle_destination, libelle_etat, libelle_etat_participant,
-    libelle_gravite, libelle_journal, libelle_qui, libelle_role_encadrant, periode, ton_etat,
-    ton_gravite, SaisieVoyage, DESTINATIONS, ETATS_FILTRE, FORMES, MOTIFS_SORTIE, NATURES,
-    ROLES_ENCADRANT,
+    composer, grouper_consultations, grouper_par_mois, libelle_destination, libelle_etat,
+    libelle_etat_participant, libelle_gravite, libelle_journal, libelle_qui,
+    libelle_role_encadrant, periode, ton_etat, ton_gravite, SaisieVoyage, DESTINATIONS,
+    ETATS_FILTRE, FORMES, MOTIFS_SORTIE, NATURES, ROLES_ENCADRANT,
 };
 
 fn adresse(id: Uuid) -> String {
@@ -119,9 +144,13 @@ fn VuePersonnel() -> impl IntoView {
                 <LienBouton href=format!("{}/serie", navigation::VOYAGES) variante=Variante::Secondaire>"Nouvelle série hebdomadaire"</LienBouton>
             })}
             <LienBouton href=format!("{}/programmation", navigation::VOYAGES) variante=Variante::Secondaire>"Programmation annuelle"</LienBouton>
+            <prestataires::LiensPrestataires/>
+            <crate::composants_metier::lien_sorties_internes::LienSortiesInternes/>
+            {move || (moteur.get().a("voyages.autoriser") || moteur.get().a("voyages.budget_valider")).then(|| view! { <LienBouton href=format!("{}/reglages", navigation::VOYAGES) variante=Variante::Secondaire>"Réglages des sorties"</LienBouton> })}
             {move || moteur.get().a("voyages.valider").then(|| view! { <LienBouton href=format!("{}/conservation", navigation::VOYAGES) variante=Variante::Secondaire>"Conservation des données"</LienBouton> })}
         </div>
         <Tableau/>
+        <a_decider::ADecider/>
         <form class="voy-filtres" role="search" on:submit=move |ev| ev.prevent_default()>
             <ChampTexte id="voy-recherche" libelle="Rechercher" genre="search" valeur=q aide="Titre, lieu ou porteur."/>
             <Selection id="voy-etat" libelle="État" valeur=etat options=options_etat/>
@@ -255,6 +284,9 @@ fn CarteFamille(f: VoyageFamilleDto) -> impl IntoView {
                 {f.destination_libelle.clone().unwrap_or_else(|| libelle_destination(&f.destination).to_string())}
             </p>
             {f.point_rendez_vous.clone().map(|r| view! { <p class="voy-carte__detail">{format!("Rendez-vous : {r}")}</p> })}
+            <LienBouton href=format!("{}/{}/famille", navigation::VOYAGES, f.sortie_id) variante=Variante::Secondaire>
+                "Informations, documents et réponses"
+            </LienBouton>
         </li>
     }
 }
@@ -282,6 +314,10 @@ pub fn PageNouveauVoyage() -> impl IntoView {
     let limite = RwSignal::new(String::new());
     let paiement = RwSignal::new(String::new());
     let car = RwSignal::new(false);
+    let sur_place = RwSignal::new(false);
+    let consignes = RwSignal::new(String::new());
+    let responsable = RwSignal::new(String::new());
+    let moteur = use_droits_moteur();
     let choisies = RwSignal::new(Vec::<Uuid>::new());
     let erreurs = RwSignal::new(Vec::<(String, String)>::new());
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
@@ -318,13 +354,30 @@ pub fn PageNouveauVoyage() -> impl IntoView {
         };
         match composer(&saisie) {
             Err(e) => erreurs.set(e),
-            Ok(corps) => {
+            Ok(mut corps) => {
                 erreurs.set(Vec::new());
+                options_car::appliquer(
+                    &mut corps,
+                    sur_place.get_untracked(),
+                    &consignes.get_untracked(),
+                );
+                let pour = Uuid::parse_str(&responsable.get_untracked()).ok();
                 let navigate = navigate.clone();
                 ecriture.lancer(async move {
                     let cree = session::client().voyage_creer(&corps).await?;
+                    // La sortie existe même si le transfert échoue : la fiche le dit et permet de recommencer.
+                    let transfert = match pour {
+                        Some(p) => session::client()
+                            .voyage_changer_porteur(cree.id, p)
+                            .await
+                            .err(),
+                        None => None,
+                    };
                     navigate(&adresse(cree.id), Default::default());
-                    Ok(format!("Sortie « {} » créée en brouillon.", cree.titre))
+                    match transfert {
+                        None => Ok(format!("Sortie « {} » créée en brouillon.", cree.titre)),
+                        Some(e) => Err(e),
+                    }
                 });
             }
         }
@@ -340,11 +393,14 @@ pub fn PageNouveauVoyage() -> impl IntoView {
         <EnTetePage
             surtitre="Sorties et voyages".to_string()
             titre="Nouvelle sortie".to_string()
-            sous_titre="Vous en serez le porteur. Rien n'est envoyé aux familles à cette étape.".to_string()
+            sous_titre="Vous en serez le responsable, sauf choix contraire. Rien n'est envoyé aux familles à cette étape.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
         <form class="voy-formulaire" on:submit=envoyer>
             <ResumeErreurs erreurs=Signal::derive(move || erreurs.get())/>
+            {move || moteur.get().a("voyages.porteur").then(|| view! {
+                <porteur::ChoixResponsable valeur=responsable vide="Moi" id="voy-responsable"/>
+            })}
             <ChampTexte id="voy-titre" libelle="Titre" valeur=titre requis=true erreur=erreur_de("voy-titre")/>
             <Selection id="voy-nature" libelle="Nature" valeur=nature options=options(&NATURES) requis=true erreur=erreur_de("voy-nature")/>
             <Selection id="voy-forme" libelle="Forme" valeur=forme options=options(&FORMES) requis=true erreur=erreur_de("voy-forme")/>
@@ -363,6 +419,7 @@ pub fn PageNouveauVoyage() -> impl IntoView {
             <ChampTexte id="voy-limite" libelle="Date limite d'inscription" genre="date" valeur=limite erreur=erreur_de("voy-limite")/>
             <ChampTexte id="voy-paiement" libelle="Modalités de paiement" valeur=paiement aide="Échéances, moyens acceptés, à qui remettre le règlement."/>
             <Case id="voy-car" libelle="Un car est nécessaire" coche=car/>
+            <options_car::OptionsCar prefixe="voy-car" car=car sur_place=sur_place consignes=consignes/>
             <ZoneTexte id="voy-objectifs" libelle="Objectifs pédagogiques" valeur=objectifs/>
             <fieldset id="voy-classes" class="voy-classes">
                 <legend>"Classes concernées"</legend>
@@ -453,6 +510,8 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
             {s.motif_decision.clone().map(|m| view! { <p class="voy-note">{format!("Note de la direction : {m}")}</p> })}
         </section>
         <Commandes id=id version=s.version commandes=d.commandes.clone() ecriture=ecriture/>
+        <a_decider::ValiderSerie d=d.clone() ecriture=ecriture/>
+        <porteur::Porteur d=d.clone() ecriture=ecriture/>
         <section aria-labelledby="voy-audit">
             <h2 id="voy-audit" class="vs-section-titre">"Points d'attention"</h2>
             {if d.audit.is_empty() {
@@ -476,24 +535,32 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
                 <dt>"Rendez-vous"</dt><dd>{s.point_rendez_vous.clone().unwrap_or_else(|| "Non précisé".into())}</dd>
                 <dt>"Date limite d'inscription"</dt><dd>{s.inscription_limite.map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_else(|| "Non fixée".into())}</dd>
                 <dt>"Modalités de paiement"</dt><dd>{s.paiement_modalites.clone().unwrap_or_else(|| "Non précisées".into())}</dd>
-                <dt>"Car"</dt><dd>{if s.besoin_car { "Nécessaire" } else { "Non" }}</dd>
+                <dt>"Car"</dt><dd>{if !s.besoin_car { "Non" } else if s.car_sur_place { "Nécessaire, reste sur place" } else { "Nécessaire" }}</dd>
+                {s.consignes_transport.clone().map(|c| view! { <dt>"Consignes au transporteur"</dt><dd>{c}</dd> })}
                 {s.objectifs.clone().map(|o| view! { <dt>"Objectifs"</dt><dd>{o}</dd> })}
             </dl>
         </section>
         {d.acces.modifier.then(|| view! { <edition::Edition d=d.clone() recharger=recharger/> })}
         <programme::Programme d=d.clone() recharger=recharger/>
+        <pieces::Pieces id=id/>
         <Encadrants d=d.clone() ecriture=ecriture/>
         <Participants d=d.clone() ecriture=ecriture/>
         {d.acces.participants.then(|| view! { <engagement::PanneauEngagement id=id/> })}
         {d.acces.autoriser.then(|| view! { <guichet::PanneauDesaccords id=id/> })}
         {d.acces.participants.then(|| view! { <guichet::PanneauGuichet id=id/> })}
+        {d.acces.participants.then(|| view! { <suivi::SuiviSignatures id=id direction=d.acces.autoriser/> })}
         <repercussions::Repercussions d=d.clone() ecriture=ecriture/>
+        <annulation::Annulation d=d.clone() ecriture=ecriture/>
+        <cuisine::Cuisine d=d.clone() ecriture=ecriture/>
         <controle::Controle d=d.clone() ecriture=ecriture/>
         <jour_j::JourJ d=d.clone() ecriture=ecriture/>
         <terrain::Terrain d=d.clone() ecriture=ecriture/>
         <sante_sortie::SanteSortie d=d.clone() ecriture=ecriture/>
+        <urgence::ContactsUrgence d=d.clone() ecriture=ecriture/>
         <bilan_sortie::Bilan d=d.clone() ecriture=ecriture/>
+        <espace_famille::EspaceFamille id=id/>
         <budget::Budget id=id etat=s.etat.clone() version=s.version recharger=recharger/>
+        <achats::Achats d=d.clone() recharger=recharger/>
         <Circulaire d=d.clone()/>
         <Journal id=id/>
     }
@@ -508,10 +575,11 @@ fn Commandes(
     commandes: Vec<CommandeDto>,
     ecriture: Ecriture,
 ) -> impl IntoView {
-    // « Valider le budget » porte sur la version de budget lue : elle se lance depuis la section Budget.
+    // « Valider le budget » porte sur la version de budget lue : elle se lance depuis la section Budget ;
+    // « Signer le devis » sur le devis lu : depuis « Transport et prestataires ».
     let commandes: Vec<CommandeDto> = commandes
         .into_iter()
-        .filter(|c| c.code != "valider-budget")
+        .filter(|c| !matches!(c.code.as_str(), "valider-budget" | "signer-devis"))
         .collect();
     if commandes.is_empty() {
         return ().into_any();
@@ -749,6 +817,9 @@ fn Participants(d: SortieDetailDto, ecriture: Ecriture) -> impl IntoView {
                     </ul>
                 }.into_any(),
             }}
+            {move || liste.get().and_then(Result::ok).filter(|_| peut).map(|l| view! {
+                <classe_entiere::RetirerClasses id=id participants=l motif=motif ecriture=ecriture/>
+            })}
             {peut.then(|| view! { <Registre id=id ecriture=ecriture/> })}
         </section>
     }
@@ -794,6 +865,7 @@ fn Registre(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                     {groupes.into_iter().map(|g| view! {
                         <fieldset class="voy-classes">
                             <legend>{g.libelle.clone()}</legend>
+                            <classe_entiere::InscrireClasse id=id groupe=g.clone() ecriture=ecriture/>
                             {g.eleves.into_iter().map(|e| {
                                 let eid = e.eleve_id;
                                 let coche = RwSignal::new(false);
@@ -859,12 +931,14 @@ fn Journal(id: Uuid) -> impl IntoView {
                 <section aria-labelledby="voy-journal">
                     <h2 id="voy-journal" class="vs-section-titre">"Journal"</h2>
                     <ol class="voy-journal">
-                        {l.into_iter().rev().map(|e| view! {
+                        {grouper_consultations(l.into_iter().rev(), |e| (e.action == "liste_consultee").then(|| e.acteur_nom.clone()))
+                            .into_iter().map(|(e, n)| view! {
                             <li>
                                 <strong>{libelle_journal(&e.action)}</strong>
+                                {(n > 1).then(|| format!(" ({n} fois, la dernière)"))}
                                 {format!(" · {}", date_heure_paris(e.a))}
                                 {e.acteur_nom.clone().map(|n| format!(" · {n}"))}
-                                {e.champ.clone().map(|c| format!(" · {c} : {} → {}", e.avant.clone().unwrap_or_default(), e.apres.clone().unwrap_or_default()))}
+                                {e.champ.clone().filter(|_| e.action.starts_with("modifiee")).map(|c| format!(" · {c} : {} → {}", e.avant.clone().unwrap_or_default(), e.apres.clone().unwrap_or_default()))}
                                 {e.motif.clone().map(|m| format!(" · {m}"))}
                             </li>
                         }).collect_view()}

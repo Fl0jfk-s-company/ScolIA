@@ -43,7 +43,7 @@ pub(crate) fn png() -> Vec<u8> {
 
 impl Cadre {
     /// Sortie sans nuitée autorisée (`ouverte`), avec les trois élèves inscrits.
-    async fn ouverte_avec_eleves(&self, titre: &str) -> SortieLigne {
+    pub(crate) async fn ouverte_avec_eleves(&self, titre: &str) -> SortieLigne {
         let s = self.creer(titre, "sans_nuitee").await;
         self.jusqu_a_ouverte(s.id).await;
         let r = self
@@ -675,6 +675,7 @@ pub(crate) fn sejour(c: &Cadre, source: &str, statut: &str, jours: i64, particip
 
 pub(crate) fn part(source: &str, nom: &str, ine: Option<&str>, eleve: Option<Uuid>) -> ParticipantImport {
     ParticipantImport {
+        reponse_famille: None,
         source_id: source.into(),
         nom: Some(nom.into()),
         prenom: Some("Prénom".into()),

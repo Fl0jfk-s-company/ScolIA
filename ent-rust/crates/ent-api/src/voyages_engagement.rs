@@ -97,6 +97,9 @@ async fn calendrier(State(s): State<AppState>, session: EntSession, Path((id, pa
 struct SigneBody {
     /// `accepte` ou `refuse`.
     decision: String,
+    /// Prix affiché à la famille, exigé pour accepter une sortie dont le prix est annoncé.
+    #[serde(default)]
+    prix_centimes: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -110,7 +113,7 @@ async fn signer(
     Path((id, participant)): Path<(Uuid, Uuid)>,
     Json(b): Json<SigneBody>,
 ) -> Res<Json<Etat>> {
-    let etat = s.ent.voyage_engagement_signer(&acteur(&session), id, participant, &b.decision).await.map_err(map_db)?;
+    let etat = s.ent.voyage_engagement_signer(&acteur(&session), id, participant, &b.decision, b.prix_centimes).await.map_err(map_db)?;
     Ok(Json(Etat { etat }))
 }
 

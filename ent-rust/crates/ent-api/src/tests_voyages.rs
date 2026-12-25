@@ -3,6 +3,7 @@
 //! du module Next.js corrigés (circulaire et envoi aux prestataires sans contrôle de droits).
 //! Base locale de labo (cast Harry Potter).
 
+use base64::Engine as _;
 use super::*;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
@@ -695,7 +696,8 @@ async fn routes_budget_prix_pdf_rappels_et_apel_du_lot_v0b() {
 }
 
 /// Lot V0c (HTTP) : session obligatoire, droits de l'annuaire et du tri, cloisonnement, aucune route
-/// de dépôt de courrier entrant (corrige NJ-28) ni de destinataire libre (corrige NJ-11).
+/// ouverte de courrier entrant (corrige NJ-28 ; le dépôt d'un `.eml` demande la file de tri) ni de
+/// destinataire libre (corrige NJ-11).
 #[tokio::test]
 async fn routes_prestataires_devis_et_courrier_du_lot_v0c() {
     let Some(url) = std::env::var("ENT_DATABASE_URL").ok().filter(|u| !u.trim().is_empty()) else {
@@ -714,10 +716,12 @@ async fn routes_prestataires_devis_et_courrier_du_lot_v0c() {
     for (m, u) in [
         ("GET", "/voyages/prestataires".to_string()),
         ("POST", "/voyages/prestataires".to_string()),
+        ("GET", "/voyages/reglage".to_string()),
         ("PUT", "/voyages/reglage".to_string()),
         ("POST", "/voyages/envois/traiter".to_string()),
         ("GET", "/voyages/courrier/tri".to_string()),
         ("GET", "/voyages/courrier/tri/compte".to_string()),
+        ("POST", "/voyages/courrier/eml".to_string()),
         ("POST", format!("/voyages/courrier/{f}/rattacher")),
         ("GET", format!("/voyages/{f}/achats")),
         ("GET", format!("/voyages/{f}/prestataires")),
@@ -748,12 +752,65 @@ async fn routes_prestataires_devis_et_courrier_du_lot_v0c() {
     let (st, v) = appel(&app, "GET", "/voyages/prestataires", Some(b_adm), None).await;
     assert_eq!(st, StatusCode::OK);
     assert!(v.as_array().unwrap().iter().all(|p| p["raison_sociale"] != "Cars HTTP"));
+    // Réglages : lecture réservée (direction, comptabilité) ; le professeur et la famille sont refusés.
+    for t in [prof, parent] {
+        let (st, _) = appel(&app, "GET", "/voyages/reglage", Some(t), None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
+    let dir = cast.direction.token.as_str();
+    let (st, _) = appel(&app, "PUT", "/voyages/reglage", Some(dir), Some(json!({"reponse_email": "sorties@lycee.fr"}))).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, v) = appel(&app, "GET", "/voyages/reglage", Some(dir), None).await;
+    assert_eq!((st, v["reponse_email"].as_str()), (StatusCode::OK, Some("sorties@lycee.fr")), "{v}");
     // Achats d'une sortie inconnue ou d'un autre établissement : introuvable.
     let (st, _) = appel(&app, "GET", &format!("/voyages/{f}/achats"), Some(adm), None).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
-    // Aucune route de dépôt de courrier entrant ni de destinataire libre.
+    // Dépôt d'un message reçu : droit de la file de tri, une seule fois.
+    let message = format!("From: Inconnu <x@exemple.fr>\r\nSubject: Devis\r\nMessage-ID: <{f}@exemple.fr>\r\n\r\nBonjour\r\n");
+    let eml = json!({"contenu_base64": base64::engine::general_purpose::STANDARD.encode(message)});
+    for t in [prof, parent] {
+        let (st, _) = appel(&app, "POST", "/voyages/courrier/eml", Some(t), Some(eml.clone())).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
+    for doublon in [false, true] {
+        let (st, v) = appel(&app, "POST", "/voyages/courrier/eml", Some(adm), Some(eml.clone())).await;
+        assert_eq!((st, v["doublon"].as_bool(), v["statut"].as_str()), (StatusCode::CREATED, Some(doublon), Some("a_trier")), "{v}");
+    }
+    let (st, _) = appel(&app, "POST", "/voyages/courrier/eml", Some(adm), Some(json!({"contenu_base64": "Ym9uam91cg=="}))).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    // Aucune route ouverte de courrier entrant ni de destinataire libre.
     for (m, u) in [("POST", "/voyages/courrier"), ("POST", "/voyages/courrier/entrant"), ("POST", "/voyages/envois")] {
         let (st, _) = appel(&app, m, u, Some(adm), Some(json!({"to": "x@y.fr"}))).await;
         assert!(matches!(st, StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED), "{m} {u} {st}");
     }
+}
+
+/// Signature et cachet des bons pour accord (HTTP) : session obligatoire, seul qui peut signer.
+#[tokio::test]
+async fn routes_images_de_signature_et_de_cachet() {
+    let Some(url) = std::env::var("ENT_DATABASE_URL").ok().filter(|u| !u.trim().is_empty()) else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let ent = PgEnt::connect(&url).await.unwrap();
+    ent.migrate().await.unwrap();
+    let state = AppState::nouveau(ent);
+    let cast = state.ent.seed_labo_cast().await.expect("cast");
+    let app = app(state.clone());
+    let corps = json!({"nom": "s.png", "contenu_base64": "bm9uIHVuZSBpbWFnZQ=="});
+    let (st, _) = appel(&app, "GET", "/voyages/images-signature", None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    for t in [cast.prof.token.as_str(), cast.parent_lea.token.as_str(), cast.administratif.token.as_str()] {
+        let (st, _) = appel(&app, "GET", "/voyages/images-signature", Some(t), None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        let (st, _) = appel(&app, "PUT", "/voyages/images-signature/cachet", Some(t), Some(corps.clone())).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
+    let dir = cast.direction.token.as_str();
+    let (st, v) = appel(&app, "GET", "/voyages/images-signature", Some(dir), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let (st, _) = appel(&app, "PUT", "/voyages/images-signature/autre", Some(dir), Some(corps.clone())).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, v) = appel(&app, "PUT", "/voyages/images-signature/signature", Some(dir), Some(corps)).await;
+    assert!(st.is_client_error(), "{st} {v}");
 }

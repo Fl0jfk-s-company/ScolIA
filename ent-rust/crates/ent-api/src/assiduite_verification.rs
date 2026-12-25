@@ -60,6 +60,7 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/dispenses/{id}/terminer", post(dispense_terminer))
         .route("/assiduite/dispenses/famille", get(dispenses_famille))
         .route("/assiduite/dispenses/cibles", get(dispense_cibles))
+        .route("/assiduite/dispenses/habitude", get(dispense_habitude))
         .route("/assiduite/demandes-dispense", get(demandes_dispense).post(dispense_demander))
         .route("/assiduite/demandes-dispense/{id}/decision", post(dispense_decider))
         .route("/assiduite/alertes-suivi", get(alertes_suivi))
@@ -420,6 +421,10 @@ async fn dispense_demander(State(st): State<AppState>, s: EntSession, Json(d): J
 
 async fn dispense_decider(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(d): Json<ent_db::assiduite_as8::DecisionDispense>) -> Res<Json<ent_db::assiduite_as8::DemandeDispenseVue>> {
     st.ent.dispense_decider_for_actor(s.etablissement_id, s.user_id, &s.role, id, d).await.map(Json).map_err(map_db)
+}
+
+async fn dispense_habitude(State(st): State<AppState>, s: EntSession) -> Res<Json<i64>> {
+    st.ent.dispense_habitude_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(Json).map_err(map_db)
 }
 
 async fn dispense_cibles(State(st): State<AppState>, s: EntSession, Query(f): Query<FiltreDispenses>) -> Res<Json<Vec<ent_db::assiduite_as8::CibleDispense>>> {

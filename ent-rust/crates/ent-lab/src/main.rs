@@ -4147,7 +4147,7 @@ async fn explorer_facturation(
         )
         .await
         .map_err(|e| e.to_string())?;
-    let pdf_fac = domain_eleve::render_facture_pdf("Collège Test", &fac_pdf, &lignes_pdf, enc_pdf);
+    let pdf_fac = domain_eleve::render_facture_pdf(&domain_eleve::Habillage::simple("Collège Test"), &fac_pdf, &lignes_pdf, enc_pdf, &Default::default());
     if !pdf_fac.starts_with(b"%PDF-1.4") || !pdf_fac.windows(5).any(|w| w == b"%%EOF") {
         return Err("PDF facture invalide".into());
     }
@@ -4156,7 +4156,7 @@ async fn explorer_facturation(
         fac_pdf.numero,
         pdf_fac.len()
     ));
-    let q_pdf = domain_eleve::render_quittance_pdf("Collège Test", &q1, &fac_pdf.numero);
+    let q_pdf = domain_eleve::render_quittance_pdf(&domain_eleve::Habillage::simple("Collège Test"), &q1, &fac_pdf.numero);
     if !q_pdf.starts_with(b"%PDF-1.4") {
         return Err("PDF quittance invalide".into());
     }
@@ -6171,7 +6171,7 @@ async fn explorer_dispenses_vs(
     }
     r.geste("prof refusé sur pose dispense VS (attendu)");
 
-    let d = ent
+    let refus_lily = ent
         .poser_dispense_vs_for_actor(
             Role::Parent.as_str(),
             PoserDispenseVs {
@@ -6184,10 +6184,30 @@ async fn explorer_dispenses_vs(
                 actor_user_id: lily,
             },
         )
+        .await;
+    if refus_lily.is_ok() {
+        return Err("un parent ne doit pas poser une dispense sans décision".into());
+    }
+    r.geste("Lily : pose directe refusée, la demande attend une décision (attendu)");
+
+
+    let d = ent
+        .poser_dispense_vs_for_actor(
+            Role::Cpe.as_str(),
+            PoserDispenseVs {
+                etablissement_id: cast.etablissement_id,
+                eleve_id: harry.id,
+                motif: "eps".into(),
+                debut: jour,
+                fin: jour + Duration::days(10),
+                commentaire: "entorse cheville".into(),
+                actor_user_id: cpe,
+            },
+        )
         .await
         .map_err(|e| e.to_string())?;
     r.geste(format!(
-        "Lily pose dispense EPS Harry {} → {}",
+        "CPE pose dispense EPS Harry {} → {}",
         d.debut, d.fin
     ));
 
@@ -9088,6 +9108,20 @@ async fn explorer_vie_croisee_sortie_eleve(
         .await
         .map_err(|e| e.to_string())?;
 
+    // L'établissement ferme les accès le jour même de la sortie (réglage à 0 mois ; 3 mois par défaut).
+    ent.sortie_regler(
+        cast.etablissement_id,
+        cast.direction.user_id,
+        Role::Direction.as_str(),
+        ent_db::conservation_sortie::ReglageSortie {
+            compte_eleve_mois: 0,
+            acces_famille_mois: 0,
+            prevenir_famille: true,
+        },
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
     let sorti = ent
         .sortir(SortirEleve {
             etablissement_id: cast.etablissement_id,
@@ -10188,6 +10222,7 @@ async fn explorer_sso_oidc(
     let provider = ent
         .upsert_oidc_provider_for_actor(
             etab,
+            user.id,
             Role::Direction.as_str(),
             ent_db::OidcProviderParams {
                 slug: "annuaire".into(),

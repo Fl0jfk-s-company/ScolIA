@@ -4,7 +4,7 @@
 //! minimisation selon le lecteur (R-AG5) et fuseau de l'établissement (les jours et heures arrivent
 //! déjà calculés).
 
-use chrono::{Datelike, Duration, NaiveDate, NaiveTime};
+use chrono::{Datelike, Duration, NaiveDate, NaiveTime, Timelike};
 use ent_types::agenda::{
     ApercuPublication, AudienceDto, ElementAgenda, NouvelEvenement, SourceIndisponible, VueAgenda,
 };
@@ -411,6 +411,8 @@ pub fn composer_reservation(
         heure_debut: debut,
         heure_fin: fin,
         intitule: intitule.to_string(),
+        matiere: None,
+        classe: None,
         motif_categorie: None,
         effectif: None,
         mise_en_place: None,
@@ -419,6 +421,358 @@ pub fn composer_reservation(
         serie: None,
         confirmer_partiel: false,
     })
+}
+
+/// Champs ajoutés au formulaire de réservation : matière, classe, collègue, répétition.
+#[derive(Default)]
+pub struct Complements<'a> {
+    pub matiere: &'a str,
+    pub classe: &'a str,
+    /// Identifiant du collègue ; vide = pour moi.
+    pub pour: &'a str,
+    /// `""` (une seule date), `"1"` (chaque semaine) ou `"2"` (toutes les deux semaines).
+    pub repetition: &'a str,
+    pub jusquau: &'a str,
+}
+
+fn non_vide(t: &str) -> Option<String> {
+    let t = t.trim();
+    (!t.is_empty()).then(|| t.to_string())
+}
+
+/// Ajoute à une réservation composée ses compléments. Les dates en conflit sont dites par le serveur.
+pub fn completer_reservation(
+    mut n: ent_types::agenda::NouvelleReservation,
+    c: &Complements<'_>,
+) -> Result<ent_types::agenda::NouvelleReservation, String> {
+    n.matiere = non_vide(c.matiere);
+    n.classe = non_vide(c.classe);
+    n.pour_user_id = Uuid::parse_str(c.pour.trim()).ok();
+    if !c.repetition.is_empty() {
+        let au = NaiveDate::parse_from_str(c.jusquau.trim(), "%Y-%m-%d")
+            .map_err(|_| "Indiquez jusqu'à quelle date répéter.".to_string())?;
+        if au <= n.jour {
+            return Err("La dernière date doit suivre la première.".to_string());
+        }
+        n.serie = Some(ent_types::agenda::SerieReservation {
+            jours_semaine: vec![n.jour.weekday().number_from_monday() as i16],
+            intervalle_semaines: Some(if c.repetition == "2" { 2 } else { 1 }),
+            au,
+        });
+    }
+    Ok(n)
+}
+
+/// Modification envoyée : le formulaire entier (tout ou rien côté serveur). Une série ne change pas de
+/// date. `avait_beneficiaire` : retirer le collègue s'envoie avec l'identifiant nul.
+pub fn composer_modification(
+    n: &ent_types::agenda::NouvelleReservation,
+    serie: bool,
+    avait_beneficiaire: bool,
+    peut_choisir: bool,
+) -> ent_types::agenda::ModificationReservation {
+    ent_types::agenda::ModificationReservation {
+        salle_id: Some(n.salle_id),
+        jour: (!serie).then_some(n.jour),
+        heure_debut: Some(n.heure_debut),
+        heure_fin: Some(n.heure_fin),
+        intitule: Some(n.intitule.clone()),
+        matiere: Some(n.matiere.clone().unwrap_or_default()),
+        classe: Some(n.classe.clone().unwrap_or_default()),
+        commentaire: Some(n.commentaire.clone().unwrap_or_default()),
+        pour_user_id: peut_choisir
+            .then(|| {
+                n.pour_user_id
+                    .or_else(|| avait_beneficiaire.then(Uuid::nil))
+            })
+            .flatten(),
+        portee: serie.then(|| "serie".to_string()),
+    }
+}
+
+/// Règle d'une salle saisie ; les bornes sont revérifiées par le serveur.
+pub fn composer_regle(
+    mode: &str,
+    valideur: &str,
+    delai: &str,
+    duree: &str,
+    horizon: &str,
+) -> Result<ent_types::agenda::RegleLieu, String> {
+    let entier = |t: &str, nom: &str| {
+        t.trim()
+            .parse::<i32>()
+            .map_err(|_| format!("{nom} : indiquez un nombre."))
+    };
+    let valideur = Uuid::parse_str(valideur.trim()).ok();
+    if mode == "sur_validation" && valideur.is_none() {
+        return Err("Désignez le valideur.".to_string());
+    }
+    Ok(ent_types::agenda::RegleLieu {
+        mode: mode.to_string(),
+        valideur_user_id: valideur,
+        delai_min_heures: entier(delai, "Délai")?,
+        duree_max_minutes: entier(duree, "Durée")?,
+        horizon_jours: entier(horizon, "Horizon")?,
+    })
+}
+
+// ───── Grille de la semaine d'une salle ─────
+
+/// Ce qui occupe une case de la grille.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Occupation {
+    /// `cours`, `reservation`, `indisponible` ou `libere`.
+    pub genre: &'static str,
+    pub titre: String,
+    pub detail: String,
+    pub reservation: Option<Uuid>,
+    /// Couleur par matière (classe CSS `agd-mat-N`), pour les cours et les réservations.
+    pub couleur: Option<u8>,
+}
+
+/// Couleur stable d'une matière : la même d'une semaine et d'un appareil à l'autre.
+pub fn couleur_matiere(matiere: Option<&str>) -> Option<u8> {
+    let m = matiere?.trim().to_lowercase();
+    if m.is_empty() {
+        return None;
+    }
+    Some((m.chars().map(u32::from).sum::<u32>() % 6) as u8)
+}
+
+/// Jours de la grille : du lundi au vendredi, samedi et dimanche seulement s'ils sont occupés.
+pub fn jours_grille(p: &ent_types::agenda::PlanningSalle, lundi: NaiveDate) -> Vec<NaiveDate> {
+    let occupe = |j: NaiveDate| {
+        p.reservations.iter().any(|r| r.jour == j)
+            || p.cours.iter().any(|c| c.jour == j)
+            || p.indisponibles.iter().any(|i| i.jour == j)
+    };
+    (0..7)
+        .map(|i| (i, lundi + chrono::Duration::days(i)))
+        .filter(|(i, j)| *i < 5 || occupe(*j))
+        .map(|(_, j)| j)
+        .collect()
+}
+
+/// Trou de la grille horaire à partir duquel il devient une ligne (pause méridienne).
+const TROU_MINUTES: i64 = 30;
+
+/// Une ligne de la grille : le créneau `[debut, fin)` prérempli au clic ; `jusqua` est le début de la
+/// ligne suivante (ce qui tombe dans une récréation s'affiche sur la ligne d'avant).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LigneGrille {
+    pub debut: NaiveTime,
+    pub fin: NaiveTime,
+    pub jusqua: NaiveTime,
+}
+
+fn hm(h: u32, m: u32) -> NaiveTime {
+    NaiveTime::from_hms_opt(h, m, 0).unwrap_or(NaiveTime::MIN)
+}
+
+/// Lignes de la grille : les créneaux de l'établissement (à défaut, heures pleines dès 8 h 30), la pause
+/// méridienne comprise, élargies à ce qui commence plus tôt ou finit plus tard, au moins jusqu'à 18 h.
+pub fn lignes_grille(p: &ent_types::agenda::PlanningSalle) -> Vec<LigneGrille> {
+    let une_heure = chrono::Duration::hours(1);
+    let mut creneaux: Vec<(NaiveTime, NaiveTime)> = p
+        .creneaux
+        .iter()
+        .map(|c| (c.heure_debut, c.heure_fin))
+        .collect();
+    if creneaux.is_empty() {
+        creneaux = (8..18).map(|h| (hm(h, 30), hm(h + 1, 30))).collect();
+    }
+    creneaux.sort();
+    let mut lignes: Vec<(NaiveTime, NaiveTime)> = Vec::new();
+    for (d, f) in creneaux {
+        if let Some(&(_, fin)) = lignes.last() {
+            if d - fin >= chrono::Duration::minutes(TROU_MINUTES) {
+                lignes.push((fin, d));
+            }
+        }
+        lignes.push((d, f));
+    }
+    let plages: Vec<(NaiveTime, NaiveTime)> = p
+        .reservations
+        .iter()
+        .map(|r| (r.heure_debut, r.heure_fin))
+        .chain(p.cours.iter().map(|c| (c.heure_debut, c.heure_fin)))
+        .collect();
+    let tot = plages.iter().map(|x| x.0).min();
+    let tard = plages
+        .iter()
+        .map(|x| x.1)
+        .chain(std::iter::once(hm(18, 0)))
+        .max()
+        .unwrap_or_else(|| hm(18, 0));
+    while let (Some(t), Some(&(premier, _))) = (tot, lignes.first()) {
+        if t >= premier {
+            break;
+        }
+        let (avant, tour) = premier.overflowing_sub_signed(une_heure);
+        lignes.insert(0, (if tour != 0 { NaiveTime::MIN } else { avant }, premier));
+    }
+    while let Some(&(_, fin)) = lignes.last() {
+        if fin >= tard {
+            break;
+        }
+        let (apres, tour) = fin.overflowing_add_signed(une_heure);
+        if tour != 0 {
+            lignes.push((fin, hm(23, 59)));
+            break;
+        }
+        lignes.push((fin, apres));
+    }
+    (0..lignes.len())
+        .map(|i| {
+            let (debut, fin) = lignes[i];
+            let jusqua = lignes.get(i + 1).map_or(fin, |s| s.0.max(fin));
+            LigneGrille { debut, fin, jusqua }
+        })
+        .collect()
+}
+
+/// « 8 h 30 », « 14 h ».
+pub fn libelle_heure(t: NaiveTime) -> String {
+    match t.minute() {
+        0 => format!("{} h", t.hour()),
+        m => format!("{} h {m:02}", t.hour()),
+    }
+}
+
+/// Ce qui chevauche la plage `[de, a)` du jour.
+pub fn cellule(
+    p: &ent_types::agenda::PlanningSalle,
+    jour: NaiveDate,
+    de: NaiveTime,
+    a: NaiveTime,
+) -> Vec<Occupation> {
+    let touche = |d: NaiveTime, f: NaiveTime| d < a && de < f;
+    let horaire =
+        |d: NaiveTime, f: NaiveTime| format!("{}–{}", d.format("%H:%M"), f.format("%H:%M"));
+    let mut out = Vec::new();
+    for c in p
+        .cours
+        .iter()
+        .filter(|c| c.jour == jour && touche(c.heure_debut, c.heure_fin))
+    {
+        out.push(Occupation {
+            genre: "cours",
+            titre: [c.matiere.clone().unwrap_or_default(), c.classe.clone()]
+                .into_iter()
+                .filter(|t| !t.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · "),
+            detail: [
+                horaire(c.heure_debut, c.heure_fin),
+                c.professeur.clone().unwrap_or_default(),
+            ]
+            .into_iter()
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · "),
+            reservation: None,
+            couleur: couleur_matiere(c.matiere.as_deref()),
+        });
+    }
+    for r in p
+        .reservations
+        .iter()
+        .filter(|r| r.jour == jour && touche(r.heure_debut, r.heure_fin))
+    {
+        let qui = r
+            .pour_nom
+            .clone()
+            .or_else(|| r.demandeur_nom.clone())
+            .unwrap_or_default();
+        let mut detail = vec![horaire(r.heure_debut, r.heure_fin), qui];
+        detail.extend(r.classe.clone());
+        if r.statut == "demandee" {
+            detail.push("à valider".into());
+        }
+        detail.extend(r.commentaire.clone());
+        detail.retain(|t| !t.is_empty());
+        out.push(Occupation {
+            genre: "reservation",
+            titre: r.intitule.clone(),
+            detail: detail.join(" · "),
+            reservation: Some(r.id),
+            couleur: couleur_matiere(r.matiere.as_deref()),
+        });
+    }
+    for i in p
+        .indisponibles
+        .iter()
+        .filter(|i| i.jour == jour && touche(i.heure_debut, i.heure_fin))
+    {
+        out.push(Occupation {
+            genre: "indisponible",
+            titre: "Indisponible".into(),
+            detail: horaire(i.heure_debut, i.heure_fin),
+            reservation: None,
+            couleur: None,
+        });
+    }
+    if out.is_empty() {
+        for l in p
+            .liberees
+            .iter()
+            .filter(|l| l.jour == jour && touche(l.heure_debut, l.heure_fin))
+        {
+            out.push(Occupation {
+                genre: "libere",
+                titre: "Libre".into(),
+                detail: l.raison.clone(),
+                reservation: None,
+                couleur: None,
+            });
+        }
+    }
+    out
+}
+
+/// Annulation envoyée. Le motif est facultatif pour ses propres réservations, obligatoire pour le
+/// gestionnaire qui annule celle d'un autre (le serveur le revérifie).
+pub fn composer_annulation(
+    concerne: bool,
+    motif: &str,
+    serie: bool,
+) -> Result<ent_types::agenda::AnnulationReservation, String> {
+    let motif = motif.trim();
+    if !concerne && motif.is_empty() {
+        return Err("Indiquez le motif : il est communiqué à la personne concernée.".to_string());
+    }
+    if motif.chars().count() > 300 {
+        return Err("Le motif dépasse 300 caractères.".to_string());
+    }
+    Ok(ent_types::agenda::AnnulationReservation {
+        motif: non_vide(motif),
+        portee: serie.then(|| "serie".to_string()),
+    })
+}
+
+/// Minuscules sans accents, pour chercher un nom.
+fn pour_recherche(t: &str) -> String {
+    t.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à' | 'â' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' => 'i',
+            'ô' | 'ö' => 'o',
+            'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            '-' => ' ',
+            autre => autre,
+        })
+        .collect()
+}
+
+/// Vrai si le nom contient chaque mot cherché, dans n'importe quel ordre.
+pub fn nom_correspond(nom: &str, recherche: &str) -> bool {
+    let nom = pour_recherche(nom);
+    pour_recherche(recherche)
+        .split_whitespace()
+        .all(|mot| nom.contains(mot))
 }
 
 pub fn libelle_statut_reservation(statut: &str) -> &'static str {
@@ -795,5 +1149,131 @@ mod tests {
             libelle_statut_reservation("tombee"),
             "Annulée : le cours est rétabli"
         );
+    }
+    #[test]
+    fn serie_collegue_et_modification_composes() {
+        let salle = Uuid::from_u128(1);
+        let n = composer_reservation(&SaisieReservation {
+            salle_id: salle,
+            jour: "2026-11-23",
+            heure_debut: "14:00",
+            heure_fin: "15:00",
+            intitule: "Atelier",
+            commentaire: "",
+        })
+        .unwrap();
+        let collegue = Uuid::from_u128(2).to_string();
+        let c = Complements {
+            matiere: " SVT ",
+            pour: &collegue,
+            repetition: "2",
+            jusquau: "2026-12-07",
+            ..Default::default()
+        };
+        let r = completer_reservation(n.clone(), &c).unwrap();
+        let serie = r.serie.clone().unwrap();
+        assert_eq!(
+            (serie.jours_semaine, serie.intervalle_semaines),
+            (vec![1], Some(2))
+        );
+        assert_eq!(r.matiere.as_deref(), Some("SVT"));
+        assert!(r.pour_user_id.is_some() && r.classe.is_none());
+        let sans_fin = Complements {
+            repetition: "1",
+            ..Default::default()
+        };
+        assert!(completer_reservation(n.clone(), &sans_fin).is_err());
+        // Série : pas de jour ; retirer le collègue envoie l'identifiant nul.
+        let m = composer_modification(&n, true, true, true);
+        assert!(m.jour.is_none() && m.portee.as_deref() == Some("serie"));
+        assert_eq!(m.pour_user_id, Some(Uuid::nil()));
+        assert!(composer_modification(&n, false, true, false)
+            .pour_user_id
+            .is_none());
+    }
+
+    #[test]
+    fn grille_de_la_semaine() {
+        use ent_types::agenda::{CoursSalleVue, PlanningSalle};
+        let lundi = lundi_de(d(2026, 11, 25));
+        assert_eq!(lundi, d(2026, 11, 23));
+        let h = |h: u32, m: u32| NaiveTime::from_hms_opt(h, m, 0).unwrap();
+        let p = PlanningSalle {
+            salle_id: Uuid::nil(),
+            salle_libelle: "B12".into(),
+            du: lundi,
+            au: lundi + chrono::Duration::days(6),
+            reservations: vec![],
+            cours: vec![CoursSalleVue {
+                jour: lundi + chrono::Duration::days(5),
+                heure_debut: h(7, 30),
+                heure_fin: h(9, 30),
+                classe: "4B".into(),
+                matiere: Some("Maths".into()),
+                professeur: None,
+            }],
+            liberees: vec![],
+            indisponibles: vec![],
+            creneaux: vec![],
+        };
+        // Le samedi occupé apparaît, pas le dimanche ; sans grille, les lignes sont à la demie, élargies
+        // à ce qui commence plus tôt.
+        assert_eq!(jours_grille(&p, lundi).len(), 6);
+        let lignes = lignes_grille(&p);
+        assert_eq!(lignes.first().map(|l| l.debut), Some(h(7, 30)));
+        assert!(lignes.iter().any(|l| l.debut == h(8, 30)));
+        let samedi = lundi + chrono::Duration::days(5);
+        let c = cellule(&p, samedi, h(8, 30), h(9, 30));
+        assert_eq!(c[0].titre, "Maths · 4B");
+        assert!(cellule(&p, samedi, h(9, 30), h(10, 30)).is_empty());
+    }
+
+    #[test]
+    fn lignes_de_la_grille_de_l_etablissement() {
+        use ent_types::agenda::{CreneauGrilleSalle, PlanningSalle};
+        let h = |h: u32, m: u32| NaiveTime::from_hms_opt(h, m, 0).unwrap();
+        let c = |a, b| CreneauGrilleSalle {
+            heure_debut: a,
+            heure_fin: b,
+        };
+        let p = PlanningSalle {
+            salle_id: Uuid::nil(),
+            salle_libelle: "B12".into(),
+            du: d(2026, 11, 23),
+            au: d(2026, 11, 29),
+            reservations: vec![],
+            cours: vec![],
+            liberees: vec![],
+            indisponibles: vec![],
+            creneaux: vec![
+                c(h(8, 30), h(9, 25)),
+                c(h(9, 30), h(10, 25)),
+                c(h(13, 30), h(14, 25)),
+            ],
+        };
+        let l = lignes_grille(&p);
+        // La récréation de 5 minutes n'a pas de ligne, la pause méridienne si.
+        assert_eq!(l[0].jusqua, h(9, 30));
+        assert_eq!((l[2].debut, l[2].fin), (h(10, 25), h(13, 30)));
+        assert_eq!(l.last().map(|x| x.fin >= h(18, 0)), Some(true));
+        assert_eq!(libelle_heure(h(8, 30)), "8 h 30");
+        assert_eq!(libelle_heure(h(14, 0)), "14 h");
+    }
+
+    #[test]
+    fn annulation_motif_obligatoire_pour_autrui() {
+        assert!(composer_annulation(false, "  ", false).is_err());
+        let a = composer_annulation(true, "  ", true).unwrap();
+        assert_eq!((a.motif, a.portee.as_deref()), (None, Some("serie")));
+        let a = composer_annulation(false, " Travaux ", false).unwrap();
+        assert_eq!(a.motif.as_deref(), Some("Travaux"));
+        assert!(composer_annulation(true, &"x".repeat(301), false).is_err());
+    }
+
+    #[test]
+    fn recherche_d_un_collegue() {
+        assert!(nom_correspond("Hélène Le-Goff", "goff hele"));
+        assert!(nom_correspond("Hélène Le-Goff", ""));
+        assert!(!nom_correspond("Hélène Le-Goff", "martin"));
     }
 }

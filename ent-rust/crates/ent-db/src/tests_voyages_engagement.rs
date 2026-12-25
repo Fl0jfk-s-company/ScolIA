@@ -53,8 +53,12 @@ async fn ve_a_famille_voit_ses_enfants_signe_une_fois_et_preuve() {
     let ics = c.ent.voyage_engagement_ics(&parent, s.id, p0).await.unwrap();
     assert!(ics.contains("SUMMARY:Voyage Londres") && ics.contains("BEGIN:VEVENT"));
     // Décision inconnue : refus. Bonne décision : le moteur d'exigences répond, le participant est prêt.
-    assert!(c.ent.voyage_engagement_signer(&parent, s.id, p0, "peut-etre").await.is_err());
-    assert_eq!(c.ent.voyage_engagement_signer(&parent, s.id, p0, "accepte").await.unwrap(), "remplie");
+    assert!(c.ent.voyage_engagement_signer(&parent, s.id, p0, "peut-etre", None).await.is_err());
+    // Le prix affiché n'est plus le bon : l'accord est refusé, rien n'est écrit.
+    let autre_prix = Some(v.prix_centimes.unwrap_or(0) + 100);
+    assert!(est_refus(&c.ent.voyage_engagement_signer(&parent, s.id, p0, "accepte", autre_prix).await.unwrap_err()));
+    assert!(c.ent.voyage_engagement_lire(&parent, s.id, p0).await.unwrap().signable);
+    assert_eq!(c.ent.voyage_engagement_signer(&parent, s.id, p0, "accepte", v.prix_centimes).await.unwrap(), "remplie");
     assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "pret");
     let (decision, sha, ouverte): (String, String, bool) = sqlx::query_as(
         "SELECT decision, vue_sha256, ouverte_le IS NOT NULL FROM ent_sortie_invitation WHERE participant_id = $1 AND decision IS NOT NULL",
@@ -65,7 +69,7 @@ async fn ve_a_famille_voit_ses_enfants_signe_une_fois_et_preuve() {
     .unwrap();
     assert_eq!((decision.as_str(), sha.len(), ouverte), ("accepte", 64, true));
     // On ne répond pas deux fois ; la liste montre la décision.
-    assert!(est_refus(&c.ent.voyage_engagement_signer(&parent, s.id, p0, "refuse").await.unwrap_err()));
+    assert!(est_refus(&c.ent.voyage_engagement_signer(&parent, s.id, p0, "refuse", None).await.unwrap_err()));
     let apres = c.ent.voyage_engagement_lire(&parent, s.id, p0).await.unwrap();
     assert_eq!(apres.decision.as_deref(), Some("accepte"));
     assert!(!apres.signable);
@@ -81,7 +85,7 @@ async fn ve_a_refus_bloque_revocation_et_cloisonnement() {
     c.ent.voyage_engagement_envoyer(&prof, s.id, true).await.unwrap();
     let p0 = c.participant(s.id, c.eleves[0]).await;
     // Un refus bloque : le participant n'est pas prêt.
-    assert_eq!(c.ent.voyage_engagement_signer(&parent, s.id, p0, "refuse").await.unwrap(), "refusee");
+    assert_eq!(c.ent.voyage_engagement_signer(&parent, s.id, p0, "refuse", None).await.unwrap(), "refusee");
     assert_ne!(c.etat_participant(s.id, c.eleves[0]).await, "pret");
     // Cloisonnement : un autre établissement ne gère ni ne lit rien.
     assert!(autre.ent.voyage_engagement_suivi(&autre.prof_a(), s.id).await.is_err());
@@ -211,7 +215,7 @@ async fn ve_a_parent_interdit_ni_invite_ni_lecteur() {
         assert!(mes.iter().all(|e| e.participant_id != p), "{objet}");
         assert!(est_introuvable(&c.ent.voyage_engagement_lire(&parent, invite_avant.id, p).await.unwrap_err()), "{objet}");
         assert!(est_introuvable(&c.ent.voyage_engagement_ics(&parent, invite_avant.id, p).await.unwrap_err()), "{objet}");
-        assert!(est_introuvable(&c.ent.voyage_engagement_signer(&parent, invite_avant.id, p, "accepte").await.unwrap_err()), "{objet}");
+        assert!(est_introuvable(&c.ent.voyage_engagement_signer(&parent, invite_avant.id, p, "accepte", None).await.unwrap_err()), "{objet}");
         let apres = c.ent.voyage_engagement_apercu(&prof, invite_apres.id).await.unwrap();
         assert_eq!(apres.a_emettre, a_emettre - 1, "{objet} : le parent interdit n'est plus à inviter");
         c.ent.voyage_engagement_envoyer(&prof, invite_apres.id, true).await.unwrap();
@@ -240,7 +244,7 @@ async fn ve_a_parent_interdit_ni_invite_ni_lecteur() {
             c.ent.regler_rubriques_lien_for_actor(c.etab, c.dir, "direction", lien, &regler(true)).await.unwrap();
             let vue = c.ent.voyage_engagement_lire(&parent, invite_avant.id, p).await.expect("rubrique rouverte : lisible");
             assert!(!vue.signable, "{objet}");
-            assert!(c.ent.voyage_engagement_signer(&parent, invite_avant.id, p, "accepte").await.is_err(), "{objet} : ne signe pas");
+            assert!(c.ent.voyage_engagement_signer(&parent, invite_avant.id, p, "accepte", None).await.is_err(), "{objet} : ne signe pas");
             let encore = c.ent.voyage_engagement_apercu(&prof, invite_apres.id).await.unwrap();
             assert_eq!(encore.a_emettre, 0, "{objet} : toujours pas à inviter");
         }

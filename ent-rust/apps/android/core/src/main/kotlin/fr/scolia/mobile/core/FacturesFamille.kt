@@ -1,13 +1,15 @@
 package fr.scolia.mobile.core
 
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.Serializable
 
 // ---------- Mes factures, côté famille (socle 24, espace famille) ----------
 // Source : `ent-types/src/finances.rs` (`EspaceFamilleFinancesDto`), route `GET /finances/famille` : le serveur ne renvoie
-// que les foyers dont la personne est **payeuse** (une famille séparée ne voit jamais l'autre foyer). **Lecture seule** :
-// aucun paiement ni changement de mode de règlement depuis l'appli (ils restent sur le web). Aucun cache hors ligne
-// (données financières).
+// que les foyers dont la personne est **payeuse** (une famille séparée ne voit jamais l'autre foyer). Aucun paiement ni
+// changement de mode de règlement depuis l'appli (ils restent sur le web) ; seule écriture : l'accord pour déduire une
+// avance. Aucun cache hors ligne (données financières).
 
 @Serializable
 data class FactureFamille(
@@ -60,9 +62,26 @@ data class CompteFamille(
 @Serializable
 data class EspaceFinancesFamille(val comptes: List<CompteFamille> = emptyList())
 
+/** `GET /finances/famille/accord-credit` : l'accord de chaque foyer pour déduire son avance d'une facture. */
+@Serializable
+data class AccordCredit(
+    @SerialName("foyer_id") val foyerId: String,
+    val foyer: String = "",
+    val donne: Boolean = false,
+    /** L'établissement demande cet accord ; sinon rien n'est proposé. */
+    val demande: Boolean = false,
+)
+
+@Serializable
+data class ChoixAccordCredit(@SerialName("foyer_id") val foyerId: String, val donne: Boolean)
+
 /** Logique d'écran pure (testée hors Android). Le serveur décide de tout ; l'appli affiche. */
 object FacturesFamille {
     const val CHEMIN = "/finances/famille"
+    const val CHEMIN_ACCORD = "/finances/famille/accord-credit"
+    const val MENTION_AVANCES = "Avec votre accord, une somme payée d'avance est déduite de vos prochaines factures."
+
+    fun etatAccord(a: AccordCredit): String = "${a.foyer} : ${if (a.donne) "accord donné" else "pas d'accord"}"
 
     const val MENTION_WEB = "Le paiement et le choix du mode de règlement se font sur le web ; pour une question, contactez le secrétariat."
 
@@ -127,11 +146,21 @@ object FacturesFamille {
     }
 }
 
+/** La pièce en PDF ; le serveur refuse celle d'un autre foyer. */
+suspend fun ApiClient.facturePdf(id: String): ByteArray = getOctets("/facturation/factures/${ApiClient.seg(id)}/pdf")
+
 /** `GET /finances/famille` : mes foyers payeurs, leurs factures, échéances et mandats. */
 suspend fun ApiClient.financesFamille(): EspaceFinancesFamille =
     get(FacturesFamille.CHEMIN, EspaceFinancesFamille.serializer())
 
-/** Mes factures (socle 24) : lecture seule, pour les familles. */
+suspend fun ApiClient.mesAccordsCredit(): List<AccordCredit> =
+    get(FacturesFamille.CHEMIN_ACCORD, ListSerializer(AccordCredit.serializer()))
+
+suspend fun ApiClient.choisirAccordCredit(choix: ChoixAccordCredit, cle: String? = null) {
+    postSansReponse(FacturesFamille.CHEMIN_ACCORD, Json.encodeToString(ChoixAccordCredit.serializer(), choix), cle)
+}
+
+/** Mes factures (socle 24), pour les familles. */
 val MODULE_FACTURES = Module("FACTURES", "Mes factures", 198, "liste")
 
 val DECLARATION_FACTURES = declarer(MODULE_FACTURES) { it.profil == Profil.FAMILLE }
