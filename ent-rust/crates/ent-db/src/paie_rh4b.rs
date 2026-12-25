@@ -187,7 +187,7 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(|| refus("ce salarié n'est pas à cet employeur"))?;
-        // Personne ne pose un élément variable sur sa propre paie, même décidé par la direction (R-RH62).
+        // R-RH41 : jamais ses propres variables.
         if est_soi_meme(&mut tx, etab, s.salarie_id, actor).await? {
             return Err(EntDbError::Forbidden);
         }

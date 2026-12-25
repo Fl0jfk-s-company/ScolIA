@@ -37,6 +37,21 @@ fn texte_ok(t: &str, min: usize, max: usize) -> bool {
     n >= min && n <= max && !t.chars().any(char::is_control)
 }
 
+/// Le jour d'un instant dans le fuseau de l'établissement (`ent_etablissement_parametre.fuseau`, défaut Europe/Paris) :
+/// jamais la date UTC, qui diffère entre minuit et une ou deux heures à Paris.
+pub(crate) async fn jour_etab(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    instant: DateTime<Utc>,
+) -> Result<NaiveDate, EntDbError> {
+    sqlx::query_scalar("SELECT ent_aujourdhui_etab($1, $2)")
+        .bind(etab)
+        .bind(instant)
+        .fetch_one(conn)
+        .await
+        .map_err(db)
+}
+
 /// Le salarié est-il l'acteur lui-même (R-RH22 : personne ne décide sur sa propre paie) ?
 pub(crate) async fn est_soi_meme(
     conn: &mut sqlx::PgConnection,
@@ -243,10 +258,10 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::RhTempsGerer)
             .await?;
         let debut = premier_du_mois(mois);
-        if debut > maintenant.date_naive() {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if debut > jour_etab(&mut tx, etab, maintenant).await? {
             return Err(refus("l'acquisition d'un mois futur est refusée"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Règles en vigueur le premier du mois (une règle qui commence en cours de mois s'applique au mois suivant).
         let regles: Vec<(Uuid, i64, Option<i64>)> = sqlx::query_as(
             "SELECT type_id, quantite_mensuelle_milli, plafond_milli FROM ent_rh_regle_acquisition \
@@ -385,8 +400,11 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        let (debut, fin, etat): (DateTime<Utc>, DateTime<Utc>, String) = sqlx::query_as(
-            "SELECT a.debut, a.fin, a.etat FROM ent_absp_absence a \
+        // L'intervalle est [début, fin[ : la dernière journée absente est celle de l'instant précédant la fin, jours pris dans le
+        // fuseau de l'établissement.
+        let (du, dernier, etat): (NaiveDate, NaiveDate, String) = sqlx::query_as(
+            "SELECT ent_aujourdhui_etab($1, a.debut), ent_aujourdhui_etab($1, a.fin - interval '1 second'), a.etat \
+               FROM ent_absp_absence a \
                JOIN ent_rh_salarie s ON s.etablissement_id = a.etablissement_id AND s.agent_id = a.agent_id \
               WHERE a.etablissement_id = $1 AND a.id = $2 AND s.id = $3",
         )
@@ -400,9 +418,7 @@ impl PgEnt {
         if !["validee", "prise_en_compte", "traitee", "close", "passee"].contains(&etat.as_str()) {
             return Err(conflit("seule une absence validée se décompte"));
         }
-        let du = debut.date_naive();
-        // L'intervalle est [début, fin[ : la fin tombe sur le jour suivant la dernière journée absente.
-        let au = (fin - chrono::Duration::seconds(1)).date_naive().max(du);
+        let au = dernier.max(du);
         let jours = i64::from(jours_ouvres(du, au));
         if jours == 0 {
             return Err(refus("aucun jour ouvré à décompter"));
@@ -542,6 +558,7 @@ impl PgEnt {
         if deja {
             return Err(conflit("ce congé est déjà recrédité"));
         }
+        let jour = jour_etab(&mut tx, etab, maintenant).await?;
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_rh_compteur_mvt (id, etablissement_id, salarie_id, type_id, date_mvt, quantite_milli, origine, \
@@ -552,7 +569,7 @@ impl PgEnt {
         .bind(etab)
         .bind(salarie)
         .bind(type_id)
-        .bind(maintenant.date_naive())
+        .bind(jour)
         .bind(-prise)
         .bind(absence)
         .bind(actor)
@@ -599,12 +616,12 @@ impl PgEnt {
         if !(1..=2400).contains(&s.duree_centi) {
             return Err(refus("durée hors limites (24 heures au plus)"));
         }
-        if s.le > maintenant.date_naive() + chrono::Duration::days(31) {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if s.le > jour_etab(&mut tx, etab, maintenant).await? + chrono::Duration::days(31) {
             return Err(refus(
                 "une heure ne se demande pas plus d'un mois à l'avance",
             ));
         }
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_scalar::<_, bool>(
             "SELECT true FROM ent_rh_salarie WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
         )
@@ -836,10 +853,12 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(|| refus("la régularisation concerne un régime annualisé"))?;
         let au = au.ok_or_else(|| conflit("la période d'annualisation n'est pas terminée"))?;
-        if au >= maintenant.date_naive() {
+        if au >= jour_etab(&mut tx, etab, maintenant).await? {
             return Err(conflit("la période d'annualisation n'est pas terminée"));
         }
         let annuelles = annuelles.ok_or_else(|| refus("régime sans heures annuelles"))?;
+        // Les heures dues sont celles de la période du régime, pas d'une année entière.
+        let annuelles = crate::paie_rh13e::proratiser_periode(annuelles, du, au);
         let faites: i64 = sqlx::query_scalar(
             "SELECT COALESCE(sum(m.quantite_milli), 0)::BIGINT FROM ent_rh_compteur_mvt m \
                JOIN ent_rh_compteur_type t ON t.etablissement_id = m.etablissement_id AND t.id = m.type_id \

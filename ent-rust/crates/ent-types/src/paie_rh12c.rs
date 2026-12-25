@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiaisonAbsenceDto {
     pub nature_code: String,
-    /// `non_remuneree`, `arret` ou `conge`.
+    /// `non_remuneree`, `arret` ou `sans_retenue` (`conge` : ancienne valeur, refusée au calcul).
     pub traitement: String,
 }
 

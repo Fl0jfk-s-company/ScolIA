@@ -483,7 +483,7 @@ async fn accidents_et_signalement() {
         )
         .await,
     );
-    // Avec arrêt : déclaration sous 2 jours ouvrés (mercredi 9 → vendredi 11), signalement DSN à J+5.
+    // Avec arrêt : déclaration sous 2 jours ouvrés (mercredi 9 → vendredi 11), signalement DSN à 5 jours ouvrés.
     let a = ent
         .rh_declarer_accident_a(
             c.etab,
@@ -496,7 +496,7 @@ async fn accidents_et_signalement() {
         .await
         .unwrap();
     assert_eq!(a.declaration_due_le, jour(12, 11));
-    assert_eq!(a.signalement_dsn_du_le, Some(jour(12, 14)));
+    assert_eq!(a.signalement_dsn_du_le, Some(jour(12, 16)));
     // Bénin : au registre, sans signalement DSN.
     let b = ent
         .rh_declarer_accident_a(
