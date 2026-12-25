@@ -97,17 +97,20 @@ pub fn peut_valider(lot: &LotImportDto) -> bool {
 }
 
 /// Couples de responsables légaux des élèves à créer : (nom du couple, ligne à traiter,
-/// nombre d'élèves, séparés), filtrés par nom ; et le nombre de couples non montrés.
+/// nombre d'élèves, séparés), filtrés par nom ; et le nombre de couples non montrés. Un couple dont un seul enfant
+/// est séparé (courriel différent d'une ligne à l'autre, homonymes) donne deux entrées : rien ne reste caché.
 pub fn couples(
     lot: &LotImportDto,
     filtre: &str,
 ) -> (Vec<(String, uuid::Uuid, usize, bool)>, usize) {
     let filtre = filtre.trim().to_lowercase();
-    let mut m = std::collections::BTreeMap::<String, (uuid::Uuid, usize, bool)>::new();
+    let mut m = std::collections::BTreeMap::<(String, bool), (uuid::Uuid, usize)>::new();
     for l in &lot.lignes {
         if let Some(f) = &l.foyer_parents {
             if f.parents.to_lowercase().contains(&filtre) {
-                m.entry(f.parents.clone()).or_insert((l.id, 0, f.separes)).1 += 1;
+                m.entry((f.parents.clone(), f.separes))
+                    .or_insert((l.id, 0))
+                    .1 += 1;
             }
         }
     }
@@ -115,7 +118,7 @@ pub fn couples(
     let v: Vec<_> = m
         .into_iter()
         .take(LIGNES_AFFICHEES)
-        .map(|(nom, (id, n, separes))| (nom, id, n, separes))
+        .map(|((nom, separes), (id, n))| (nom, id, n, separes))
         .collect();
     let cachees = total - v.len();
     (v, cachees)
