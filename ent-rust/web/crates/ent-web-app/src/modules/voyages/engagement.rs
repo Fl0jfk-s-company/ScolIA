@@ -61,7 +61,10 @@ fn CarteEngagement(e: EngagementFamilleDto, ecriture: Ecriture) -> impl IntoView
             </div>
             <p class="voy-carte__detail">{format!("Pour {}", e.enfant_prenom)}</p>
             <p class="voy-carte__detail">{periode(e.debut, e.fin)}</p>
+            {e.destination_libelle.clone().map(|d| view! { <p class="voy-carte__detail">{d}</p> })}
             {e.point_rendez_vous.clone().map(|r| view! { <p class="voy-carte__detail">{format!("Rendez-vous : {r}")}</p> })}
+            {e.prix_centimes.map(|c| view! { <p class="voy-carte__detail"><strong>{format!("Participation : {} par élève", super::budget::modele::euros(c))}</strong></p> })}
+            {e.paiement_modalites.clone().map(|m| view! { <p class="voy-carte__detail">{format!("Paiement : {m}")}</p> })}
             <div class="voy-actions">
                 {signable.then(|| view! {
                     <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours

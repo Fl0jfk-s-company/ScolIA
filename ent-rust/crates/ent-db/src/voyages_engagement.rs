@@ -66,8 +66,10 @@ pub(crate) fn construire_ics(uid: Uuid, titre: &str, debut: DateTime<Utc>, fin: 
 }
 
 /// Empreinte de ce qui est montré à la famille au moment de la décision.
-pub(crate) fn empreinte_vue(titre: &str, debut: DateTime<Utc>, fin: DateTime<Utc>, rdv: Option<&str>, enfant: &str) -> String {
-    empreinte(&format!("{titre}|{}|{}|{}|{enfant}", debut.timestamp(), fin.timestamp(), rdv.unwrap_or("")))
+pub(crate) fn empreinte_vue(titre: &str, debut: DateTime<Utc>, fin: DateTime<Utc>, rdv: Option<&str>, enfant: &str, prix: Option<i64>) -> String {
+    // Le prix annoncé fait partie de ce que la famille accepte ; sans prix, l'empreinte reste celle d'avant.
+    let prix = prix.map(|p| format!("|{p}")).unwrap_or_default();
+    empreinte(&format!("{titre}|{}|{}|{}|{enfant}{prix}", debut.timestamp(), fin.timestamp(), rdv.unwrap_or("")))
 }
 
 // ───────────────────────── Vues ─────────────────────────
@@ -110,12 +112,17 @@ pub struct EngagementFamille {
     pub decision: Option<String>,
     /// Une décision est possible (campagne ouverte, rien de signé par ce titulaire).
     pub signable: bool,
+    pub destination_libelle: Option<String>,
+    pub paiement_modalites: Option<String>,
+    /// Dernier prix annoncé aux familles ; absent tant qu'aucun prix n'est figé.
+    pub prix_centimes: Option<i64>,
 }
 
-type LigneFamille = (Uuid, Uuid, String, DateTime<Utc>, DateTime<Utc>, Option<String>, String, Option<String>, Option<String>);
+#[allow(clippy::type_complexity)]
+type LigneFamille = (Uuid, Uuid, String, DateTime<Utc>, DateTime<Utc>, Option<String>, String, Option<String>, Option<String>, Option<String>, Option<String>, Option<i64>);
 
 fn vue_famille(r: LigneFamille) -> EngagementFamille {
-    let (sortie_id, participant_id, titre, debut, fin, point_rendez_vous, enfant_prenom, decision, campagne) = r;
+    let (sortie_id, participant_id, titre, debut, fin, point_rendez_vous, enfant_prenom, decision, campagne, destination_libelle, paiement_modalites, prix_centimes) = r;
     EngagementFamille {
         sortie_id,
         participant_id,
@@ -126,6 +133,9 @@ fn vue_famille(r: LigneFamille) -> EngagementFamille {
         enfant_prenom,
         signable: campagne.as_deref() == Some("ouverte") && decision.is_none(),
         decision,
+        destination_libelle,
+        paiement_modalites,
+        prix_centimes,
     }
 }
 
@@ -134,7 +144,10 @@ fn vue_famille(r: LigneFamille) -> EngagementFamille {
 fn requete_famille(filtre: &str) -> String {
     format!(
         "SELECT s.id, sp.id, s.titre, s.debut, s.fin, s.point_rendez_vous, e.prenom, i.decision,
-                CASE WHEN l.agit THEN (SELECT c.statut FROM ent_sortie_campagne c WHERE c.etablissement_id = s.etablissement_id AND c.sortie_id = s.id) END
+                CASE WHEN l.agit THEN (SELECT c.statut FROM ent_sortie_campagne c WHERE c.etablissement_id = s.etablissement_id AND c.sortie_id = s.id) END,
+                s.destination_libelle, s.paiement_modalites,
+                (SELECT x.montant_centimes FROM ent_sortie_prix_fige x
+                  WHERE x.etablissement_id = s.etablissement_id AND x.sortie_id = s.id ORDER BY x.rang DESC LIMIT 1)
            FROM ent_sortie_invitation i
            JOIN ent_sortie s ON s.etablissement_id = i.etablissement_id AND s.id = i.sortie_id
            JOIN ent_sortie_participant sp ON sp.etablissement_id = i.etablissement_id AND sp.id = i.participant_id
@@ -213,7 +226,7 @@ impl PgEnt {
                 return Err(refus(RefusMetier::Conflit, "Les signatures ne sont pas ouvertes pour cette sortie."));
             }
             let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(a.etablissement_id).fetch_one(&mut *t).await.map_err(db)?;
-            let sha = empreinte_vue(&v.titre, v.debut, v.fin, v.point_rendez_vous.as_deref(), &v.enfant_prenom);
+            let sha = empreinte_vue(&v.titre, v.debut, v.fin, v.point_rendez_vous.as_deref(), &v.enfant_prenom, v.prix_centimes);
             t.commit().await.map_err(db)?;
             (personne, sha, jour)
         };
@@ -494,10 +507,11 @@ mod tests {
     fn instantane_change_avec_ce_qui_est_montre() {
         let d = Utc::now();
         let f = d + chrono::Duration::days(2);
-        let base = empreinte_vue("Londres", d, f, Some("Cour"), "Léa");
+        let base = empreinte_vue("Londres", d, f, Some("Cour"), "Léa", None);
         assert_eq!(base.len(), 64);
-        assert_eq!(base, empreinte_vue("Londres", d, f, Some("Cour"), "Léa"));
-        assert_ne!(base, empreinte_vue("Londres", d, f, Some("Gare"), "Léa"));
-        assert_ne!(base, empreinte_vue("Londres", d, f, Some("Cour"), "Zoé"));
+        assert_eq!(base, empreinte_vue("Londres", d, f, Some("Cour"), "Léa", None));
+        assert_ne!(base, empreinte_vue("Londres", d, f, Some("Gare"), "Léa", None));
+        assert_ne!(base, empreinte_vue("Londres", d, f, Some("Cour"), "Zoé", None));
+        assert_ne!(base, empreinte_vue("Londres", d, f, Some("Cour"), "Léa", Some(2200)));
     }
 }

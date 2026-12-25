@@ -312,10 +312,11 @@ fn Demandes(id: Uuid, achats: AchatsDto, ecriture: Ecriture) -> impl IntoView {
                 .voyage_devis_demander(id, &ids, true)
                 .await?;
             let partis = v.iter().filter(|e| e.statut == "envoye").count();
-            Ok(format!(
-                "{} demande(s) préparée(s), {partis} partie(s).",
-                v.len()
-            ))
+            Ok(if partis == v.len() {
+                format!("{} demande(s) envoyée(s).", v.len())
+            } else {
+                format!("{} demande(s) enregistrée(s), {} en attente d'envoi.", v.len(), v.len() - partis)
+            })
         });
     };
     view! {
@@ -327,7 +328,14 @@ fn Demandes(id: Uuid, achats: AchatsDto, ecriture: Ecriture) -> impl IntoView {
                 let libres = demandables(&v);
                 let sans_adresse = v.iter().filter(|c| !c.joignable).count();
                 view! {
-                    {libres.is_empty().then(|| view! { <p class="texte-attenue">"Aucun prestataire à solliciter : l'annuaire est tenu par le secrétariat, la comptabilité et la direction."</p> })}
+                    {libres.is_empty().then(|| {
+                        let texte = if v.iter().any(|c| c.demande_envoyee) {
+                            "Tous les prestataires joignables ont déjà reçu la demande."
+                        } else {
+                            "Aucun prestataire à solliciter : l'annuaire est tenu par le secrétariat, la comptabilité et la direction."
+                        };
+                        view! { <p class="texte-attenue">{texte}</p> }
+                    })}
                     {(sans_adresse > 0).then(|| view! { <p class="texte-attenue">{format!("{sans_adresse} prestataire(s) sans adresse vérifiée ne sont pas proposés.")}</p> })}
                     <ul class="voy-liste voy-liste--simple">
                         {libres.into_iter().map(|c| {
@@ -591,7 +599,7 @@ fn Envois(achats: AchatsDto, ecriture: Ecriture) -> impl IntoView {
                 </li>
             }).collect_view()}
         </ul>
-        <p class="texte-attenue">"Les réponses par courrier électronique ne sont pas relevées automatiquement : saisissez le devis reçu."</p>
+        <p class="texte-attenue">"Les réponses par courrier électronique ne sont pas relevées automatiquement : saisissez le devis reçu, ou déposez le message (fichier .eml) dans « Courriers à trier »."</p>
         <RelanceFile ecriture=ecriture/>
     }
     .into_any()

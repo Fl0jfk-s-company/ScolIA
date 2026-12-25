@@ -120,7 +120,15 @@ fn Courrier(
     ecriture: Ecriture,
 ) -> impl IntoView {
     let cid = c.id;
-    let sortie = RwSignal::new(String::new());
+    // La référence d'une sortie dans l'objet la propose d'avance ; la personne confirme.
+    let objet = c.objet.to_uppercase();
+    let sortie = RwSignal::new(
+        sorties
+            .iter()
+            .find(|s| !matches!(s.etat.as_str(), "close" | "refusee" | "annulee") && objet.contains(&s.reference.to_uppercase()))
+            .map(|s| s.id.to_string())
+            .unwrap_or_default(),
+    );
     let presta = RwSignal::new(
         c.prestataire_connu_id
             .map(|i| i.to_string())

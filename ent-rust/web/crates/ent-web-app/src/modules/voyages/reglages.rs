@@ -153,9 +153,17 @@ fn Formulaire(r: ReglageSortiesDto, ecriture: Ecriture) -> impl IntoView {
     let relances = RwSignal::new(r.relances_familles_auto);
     let basculer = move |ev: leptos::ev::Event| {
         let actives = event_target_checked(&ev);
+        if ecriture.en_cours.get_untracked() {
+            relances.set(!actives);
+            return;
+        }
         relances.set(actives);
         ecriture.lancer(async move {
-            session::client().voyages_relances_familles(actives).await?;
+            if let Err(e) = session::client().voyages_relances_familles(actives).await {
+                // La case revient à l'état réellement enregistré.
+                relances.set(!actives);
+                return Err(e);
+            }
             Ok(if actives {
                 "Les familles seront relancées automatiquement."
             } else {

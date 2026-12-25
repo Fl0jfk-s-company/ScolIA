@@ -555,6 +555,13 @@ pub struct EngagementFamilleDto {
     /// `accepte`, `refuse` ou absent tant que rien n'est signé.
     pub decision: Option<String>,
     pub signable: bool,
+    #[serde(default)]
+    pub destination_libelle: Option<String>,
+    #[serde(default)]
+    pub paiement_modalites: Option<String>,
+    /// Dernier prix annoncé aux familles.
+    #[serde(default)]
+    pub prix_centimes: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

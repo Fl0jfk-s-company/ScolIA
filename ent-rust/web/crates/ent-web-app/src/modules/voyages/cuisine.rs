@@ -160,6 +160,7 @@ fn Contenu(
             {(en_attente > 0).then(|| view! { <Alerte niveau=Niveau::Avertissement titre=format!("{en_attente} personne(s) pas encore comptée(s) dans la commande : relancez le calcul.")/> })}
             <details>
                 <summary>"Un panier par personne"</summary>
+                <p class="texte-attenue">"Vos choix sont enregistrés quand vous lancez le calcul."</p>
                 <ul class="voy-liste voy-liste--simple">
                     {lignes.into_iter().enumerate().map(|(i, (p, c))| view! {
                         <li class="voy-ligne">

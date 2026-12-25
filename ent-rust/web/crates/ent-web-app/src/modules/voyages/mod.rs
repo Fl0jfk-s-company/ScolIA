@@ -71,7 +71,7 @@ use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_heure_paris};
 use modele::{
     composer, grouper_par_mois, libelle_destination, libelle_etat, libelle_etat_participant,
-    libelle_gravite, libelle_journal, libelle_qui, libelle_role_encadrant, periode, ton_etat,
+    grouper_consultations, libelle_gravite, libelle_journal, libelle_qui, libelle_role_encadrant, periode, ton_etat,
     ton_gravite, SaisieVoyage, DESTINATIONS, ETATS_FILTRE, FORMES, MOTIFS_SORTIE, NATURES,
     ROLES_ENCADRANT,
 };
@@ -874,12 +874,14 @@ fn Journal(id: Uuid) -> impl IntoView {
                 <section aria-labelledby="voy-journal">
                     <h2 id="voy-journal" class="vs-section-titre">"Journal"</h2>
                     <ol class="voy-journal">
-                        {l.into_iter().rev().map(|e| view! {
+                        {grouper_consultations(l.into_iter().rev(), |e| (e.action == "liste_consultee").then(|| e.acteur_nom.clone()))
+                            .into_iter().map(|(e, n)| view! {
                             <li>
                                 <strong>{libelle_journal(&e.action)}</strong>
+                                {(n > 1).then(|| format!(" ({n} fois, la dernière)"))}
                                 {format!(" · {}", date_heure_paris(e.a))}
                                 {e.acteur_nom.clone().map(|n| format!(" · {n}"))}
-                                {e.champ.clone().map(|c| format!(" · {c} : {} → {}", e.avant.clone().unwrap_or_default(), e.apres.clone().unwrap_or_default()))}
+                                {e.champ.clone().filter(|_| e.action.starts_with("modifiee")).map(|c| format!(" · {c} : {} → {}", e.avant.clone().unwrap_or_default(), e.apres.clone().unwrap_or_default()))}
                                 {e.motif.clone().map(|m| format!(" · {m}"))}
                             </li>
                         }).collect_view()}

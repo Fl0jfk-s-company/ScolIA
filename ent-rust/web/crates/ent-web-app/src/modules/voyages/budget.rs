@@ -260,12 +260,47 @@ fn Version(id: Uuid, v: BudgetVersionDto, b: BudgetDto, ecriture: Ecriture) -> i
             })}
             {peut.then(|| view! {
                 <Parametres id=id numero=numero rev=rev nb=v.nb_payants marge=v.marge_pct motif=v.marge_motif.clone() prereglee=b.marge_prereglee ecriture=ecriture/>
+                <DevisAInscrire id=id numero=numero rev=rev ecriture=ecriture/>
                 <SaisieLigneForm id=id numero=numero rev=rev ecriture=ecriture/>
                 <div class="voy-actions">
                     <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=abandonner>"Abandonner cette version"</Bouton>
                 </div>
             })}
         </div>
+    }
+}
+
+/// Les devis du dossier à montant confirmé : un bouton inscrit la somme au budget, sans la ressaisir.
+#[component]
+fn DevisAInscrire(id: Uuid, numero: i32, rev: i32, ecriture: Ecriture) -> impl IntoView {
+    let achats = LocalResource::new(move || async move { session::client().voyage_achats(id).await });
+    view! {
+        {move || achats.get().and_then(Result::ok).map(|a| {
+            let devis: Vec<_> = a
+                .devis
+                .into_iter()
+                .filter(|d| matches!(d.statut.as_str(), "choisi" | "signe") && d.montant_centimes.is_some())
+                .collect();
+            (!devis.is_empty()).then(|| view! {
+                <div class="voy-actions">
+                    {devis.into_iter().map(|d| {
+                        let did = d.id;
+                        let libelle = format!(
+                            "Inscrire le devis de {} ({})",
+                            d.raison_sociale,
+                            euros(d.montant_centimes.unwrap_or_default())
+                        );
+                        view! {
+                            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                                on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                    session::client().voyage_budget_ligne_depuis_devis(id, numero, rev, did).await?;
+                                    Ok("Devis inscrit au budget.".to_string())
+                                }))>{libelle}</Bouton>
+                        }
+                    }).collect_view()}
+                </div>
+            })
+        })}
     }
 }
 
