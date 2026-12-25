@@ -11,6 +11,7 @@ use crate::modules::absences_personnels::fichiers::{lire_piece_choisie, Lecture,
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::a_paris;
 
 fn intitule(p: &PublicationFilDto) -> &'static str {
     match (p.type_.as_str(), p.nature_point.as_deref()) {
@@ -44,7 +45,7 @@ fn Photo(sortie: Uuid, photo: PhotoFilDto) -> impl IntoView {
 
 #[component]
 fn Publication(sortie: Uuid, p: PublicationFilDto) -> impl IntoView {
-    let titre = format!("{} · {}", intitule(&p), p.publiee_le.format("%d/%m %H:%M"));
+    let titre = format!("{} · {}", intitule(&p), a_paris(p.publiee_le).format("%d/%m %H:%M"));
     let masquees = p.photos_masquees.unwrap_or(0);
     view! {
         <p><strong>{titre}</strong>{(p.retiree == Some(true)).then_some(" · retirée")}</p>
@@ -168,6 +169,9 @@ fn Redaction(id: Uuid, ecriture: Ecriture) -> impl IntoView {
             <input id="voy-fil-photo" class="ui-champ__controle" type="file" accept="image/jpeg,image/png" node_ref=champ
                 on:change=move |_| {
                     let Some(input) = champ.get() else { return };
+                    // Autre photo, autres élèves : rien de ce qui a été déclaré pour la précédente ne vaut pour elle.
+                    aucun.set(false);
+                    visibles.set(Vec::new());
                     leptos::task::spawn_local(async move {
                         match lire_piece_choisie(&input).await {
                             Lecture::Aucun => choisi.set(None),
@@ -223,6 +227,7 @@ fn Redaction(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                 texte.set(String::new());
                 choisi.set(None);
                 visibles.set(Vec::new());
+                aucun.set(false);
                 if let Some(input) = champ.get_untracked() {
                     input.set_value("");
                 }

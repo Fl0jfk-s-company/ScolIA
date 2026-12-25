@@ -53,6 +53,45 @@ async fn pieces_jointes_droits_type_controle_et_retrait() {
 }
 
 #[tokio::test]
+async fn dossier_zip_suit_les_droits_de_lecture_et_se_journalise() {
+    let Some(c) = cadre().await else { return };
+    let s = c.voyage_car("Voyage à Naples").await;
+    let prof = c.a(c.prof, Role::Prof);
+    assert!(est_refus(&c.ent.voyage_dossier_zip(&prof, s.id).await.unwrap_err()), "dossier vide");
+    // Deux fichiers de même nom : les deux sont dans l'archive.
+    for _ in 0..2 {
+        c.ent.voyage_piece_jointe_ajouter(&prof, s.id, "programme", "prog.pdf", None, &pdf()).await.unwrap();
+    }
+    let (nom, archive) = c.ent.voyage_dossier_zip(&prof, s.id).await.unwrap();
+    assert!(nom.ends_with(".zip"));
+    let texte = String::from_utf8_lossy(&archive);
+    assert!(texte.contains("fichiers-programme/prog.pdf") && texte.contains("fichiers-programme/2-prog.pdf"));
+    let autre = cadre().await.unwrap();
+    for a in [c.a(c.accueil, Role::Accueil), c.a(c.parent, Role::Parent), autre.a(autre.dir, Role::Direction)] {
+        assert!(c.ent.voyage_dossier_zip(&a, s.id).await.is_err());
+    }
+    assert_eq!(actions_journal(&c, s.id).await.iter().filter(|a| *a == "dossier_exporte").count(), 1);
+}
+
+#[tokio::test]
+async fn carte_d_assistance_deposee_par_la_direction_lue_par_l_equipe() {
+    let Some(c) = cadre().await else { return };
+    let s = c.voyage_car("Voyage à Madrid").await;
+    let (prof, dir) = (c.a(c.prof, Role::Prof), c.a(c.dir, Role::Direction));
+    let vide = c.ent.voyage_carte_assistance(&prof, s.id).await.unwrap();
+    assert!(vide.nom.is_none() && !vide.peut_deposer);
+    assert!(est_refus(&c.ent.voyage_carte_assistance_deposer(&prof, s.id, "c.pdf", None, &pdf()).await.unwrap_err()));
+    c.ent.voyage_carte_assistance_deposer(&dir, s.id, "carte.pdf", None, &pdf()).await.unwrap();
+    // Remplacée, jamais doublée ; l'équipe l'ouvre.
+    c.ent.voyage_carte_assistance_deposer(&dir, s.id, "carte-2027.pdf", None, &pdf()).await.unwrap();
+    assert_eq!(c.ent.voyage_carte_assistance_lire(&prof, s.id).await.unwrap(), ("carte-2027.pdf".to_string(), pdf()));
+    let autre = cadre().await.unwrap();
+    for a in [c.a(c.parent, Role::Parent), autre.a(autre.dir, Role::Direction)] {
+        assert!(c.ent.voyage_carte_assistance_lire(&a, s.id).await.is_err());
+    }
+}
+
+#[tokio::test]
 async fn export_du_suivi_des_signatures_journalise_et_reserve() {
     let Some(c) = cadre().await else { return };
     let s = c.voyage_car("Sortie Lyon").await;
