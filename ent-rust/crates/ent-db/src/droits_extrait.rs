@@ -468,6 +468,7 @@ fn est_table_de_foyer_payeur(nom: &str) -> bool {
             | "ent_fin_journal"
             | "ent_fin_credit_accord"
             | "ent_fin_relance_pause"
+            | "ent_fin_lot_report"
             | "brs_quotient"
             | "brs_dossier"
             // Les suites d'un dossier de bourse suivent la règle du dossier.

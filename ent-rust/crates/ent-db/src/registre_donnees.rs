@@ -1345,6 +1345,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_fin_grille_version", "finances", Portee::Etablissement),
     t("ent_fin_journal", "finances", Portee::Etablissement).perso().export(),
     t("ent_fin_lettrage", "finances", Portee::Etablissement).perso().export(),
+    t("ent_fin_lot_report", "finances", Portee::Etablissement).perso().export(),
     t("ent_fin_mandat_defi", "finances", Portee::Etablissement).perso(),
     t("ent_fin_mandat_preuve", "finances", Portee::Etablissement).perso().export(),
     t("ent_fin_mandat_version", "finances", Portee::Etablissement).perso().export(),

@@ -672,7 +672,13 @@ impl PgEnt {
                 });
                 continue;
             }
+            let report = crate::finances_sepa::reporte_jusqu_au(&mut tx, etab, foyer).await?;
             for (f, c) in du {
+                if report.is_some_and(|j| c.date_cible <= j) {
+                    ecartes.push(Ecarte { foyer, facture: Some(f.id), echeance: Some(c.id), code: "reporte_comptabilite",
+                        motif: format!("facture {} : famille retirée du prélèvement par la comptabilité", f.numero) });
+                    continue;
+                }
                 // Le mandat annoncé s'il sert encore, sinon un mandat utilisable du foyer.
                 // Jamais un autre mandat que celui annoncé au payeur (R-P6) : sinon l'échéance est écartée.
                 let annonce = c

@@ -204,6 +204,23 @@ struct PrelevementRow {
     created_at: DateTime<Utc>,
 }
 
+/// Date jusqu'à laquelle la comptabilité a retiré ce foyer des prélèvements (EQ048), tous circuits confondus.
+pub(crate) async fn reporte_jusqu_au(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+) -> Result<Option<NaiveDate>, EntDbError> {
+    let r: Option<(NaiveDate,)> = sqlx::query_as(
+        "SELECT jusqu_au FROM ent_fin_lot_report WHERE etablissement_id = $1 AND foyer_id = $2",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(r.map(|r| r.0))
+}
+
 /// Lignes prévues d'une date dont le montant dépasse ce qui reste dû, ce qui est déjà parti à la banque compris.
 async fn ecarts_du_lot(
     conn: &mut PgConnection,
@@ -460,6 +477,31 @@ impl PgEnt {
     ) -> Result<RapportPreparationDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationGerer)
             .await?;
+        self.lot_prelevements(etab, actor, role, b, false).await
+    }
+
+    /// Ce que la préparation donnerait, sans rien créer ni prévenir personne.
+    pub async fn apercu_prelevements_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &PreparationBody,
+    ) -> Result<RapportPreparationDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
+        self.lot_prelevements(etab, actor, role, b, true).await
+    }
+
+    /// La préparation elle-même ; `a_blanc` annule la transaction (lignes, pré-notifications, journal).
+    async fn lot_prelevements(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &PreparationBody,
+        a_blanc: bool,
+    ) -> Result<RapportPreparationDto, EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
         let p = params_tx(&mut tx, etab).await?;
         let today = aujourd_hui();
@@ -567,6 +609,24 @@ impl PgEnt {
                     } else {
                         "une situation ouverte suspend les prélèvements de ce foyer".into()
                     },
+                    retour_propose: false,
+                });
+                continue;
+            }
+            let report: Option<(String,)> = sqlx::query_as(
+                "SELECT motif FROM ent_fin_lot_report WHERE etablissement_id = $1 AND foyer_id = $2 AND jusqu_au >= $3",
+            )
+            .bind(etab)
+            .bind(foyer)
+            .bind(b.date_execution)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            if let Some((motif,)) = report {
+                rapport.ecartes.push(FoyerEcarteDto {
+                    foyer_id: foyer,
+                    foyer: nom,
+                    motif: format!("reporté par la comptabilité : {motif}"),
                     retour_propose: false,
                 });
                 continue;
@@ -721,6 +781,11 @@ impl PgEnt {
                 ),
             )
             .await?;
+            rapport.lignes.push(FoyerLotDto {
+                foyer_id: foyer,
+                foyer: nom.clone(),
+                montant_centimes: total,
+            });
             rapport.prelevements_crees += ids.len() as i64;
             rapport.prenotifications += 1;
             rapport.montant_centimes += total;
@@ -750,8 +815,148 @@ impl PgEnt {
             )
             .await?;
         }
-        tx.commit().await.map_err(db)?;
+        if a_blanc {
+            tx.rollback().await.map_err(db)?;
+        } else {
+            tx.commit().await.map_err(db)?;
+        }
         Ok(rapport)
+    }
+
+    pub async fn reporter_du_lot_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &ReportLotBody,
+    ) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
+        let motif = b.motif.trim();
+        if !(3..=300).contains(&motif.chars().count()) {
+            return Err(invalide("motif obligatoire (3 à 300 caractères)"));
+        }
+        if b.jusqu_au < aujourd_hui() {
+            return Err(invalide("date de report passée"));
+        }
+        let mut tx = self.fin_tx(etab).await?;
+        crate::finances::foyer_existe(&mut tx, etab, b.foyer_id).await?;
+        verrou_foyer(&mut tx, etab, b.foyer_id).await?;
+        // Un prélèvement déjà créé partirait quand même : ne jamais répondre « retiré » dans ce cas.
+        let (deja,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_fac_sepa_prelevement WHERE etablissement_id = $1 AND foyer_id = $2
+                AND statut IN ('prevu', 'exporte') AND date_execution BETWEEN $3 AND $4)",
+        )
+        .bind(etab)
+        .bind(b.foyer_id)
+        .bind(aujourd_hui())
+        .bind(b.jusqu_au)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if deja {
+            return Err(conflit(
+                "un prélèvement de ce foyer est déjà préparé ou parti à la banque sur cette période : il ne peut plus être retiré ici",
+            ));
+        }
+        sqlx::query(
+            "INSERT INTO ent_fin_lot_report (etablissement_id, foyer_id, jusqu_au, motif, cree_par)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (etablissement_id, foyer_id) DO UPDATE
+                SET jusqu_au = $3, motif = $4, cree_par = $5, cree_le = now()",
+        )
+        .bind(etab)
+        .bind(b.foyer_id)
+        .bind(b.jusqu_au)
+        .bind(motif)
+        .bind(actor)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser_tx(
+            &mut tx,
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "prelevements.reporter", "compte")
+                .foyer(b.foyer_id)
+                .detail(&format!("jusqu'au {}", b.jusqu_au.format("%d/%m/%Y")))
+                .motif(motif),
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// Passe quotidienne (EQ048) : à partir du jour choisi, une fois par mois, la comptabilité est prévenue du lot à
+    /// valider. Rien n'est créé : familles et banque n'apprennent rien avant sa validation.
+    pub(crate) async fn annoncer_lot_prelevement(
+        &self,
+        etab: Uuid,
+        jour: NaiveDate,
+    ) -> Result<bool, EntDbError> {
+        let mut tx = self.fin_tx(etab).await?;
+        let r: Option<(Option<i16>, Option<NaiveDate>)> = sqlx::query_as(
+            "SELECT lot_prelevement_jour, lot_prelevement_annonce_le FROM ent_fin_parametres WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let Some((Some(choisi), deja)) = r else {
+            return Ok(false);
+        };
+        if jour.day() < choisi as u32 || deja.is_some_and(|d| (d.year(), d.month()) == (jour.year(), jour.month())) {
+            return Ok(false);
+        }
+        let p = params_tx(&mut tx, etab).await?;
+        let (date,): (Option<NaiveDate>,) = sqlx::query_as(
+            "SELECT min(e.date_echeance) FROM ent_fac_echeance e
+               JOIN ent_fac_facture f ON f.etablissement_id = e.etablissement_id AND f.id = e.facture_id
+              WHERE e.etablissement_id = $1 AND f.statut = 'emise' AND f.type_piece = 'facture'
+                AND e.date_echeance BETWEEN $2 AND $2 + 45",
+        )
+        .bind(etab)
+        .bind(jour + chrono::Duration::days(i64::from(p.jours_prenotification)))
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let comptes = self
+            .porteurs_du_droit_conn(&mut tx, etab, Action::FacturationGerer)
+            .await?;
+        tx.commit().await.map_err(db)?;
+        let (Some(date), Some(&premier)) = (date, comptes.first()) else {
+            return Ok(false);
+        };
+        // L'aperçu s'annule : l'auteur technique ne laisse aucune trace.
+        let apercu = self
+            .lot_prelevements(etab, premier, "compta", &PreparationBody { date_execution: date }, true)
+            .await?;
+        if apercu.lignes.is_empty() {
+            return Ok(false);
+        }
+        let mut tx = self.fin_tx(etab).await?;
+        let corps = format!(
+            "{} famille(s), {}, à prélever le {} : vérifiez le lot puis validez-le dans Facturation.",
+            apercu.lignes.len(),
+            euros(apercu.montant_centimes),
+            date.format("%d/%m/%Y")
+        );
+        let avis = crate::notif_modules::Avis {
+            etablissement_id: etab,
+            kind: "fin.lot_a_valider",
+            titre: "Lot de prélèvements à valider",
+            corps: &corps,
+            eleve_id: None,
+            objet_id: etab,
+            cle: format!("fin.lot:{etab}:{}", jour.format("%Y-%m")),
+        };
+        crate::notif_modules::notifier_comptes(&mut tx, &avis, &comptes).await?;
+        sqlx::query("UPDATE ent_fin_parametres SET lot_prelevement_annonce_le = $2 WHERE etablissement_id = $1")
+            .bind(etab)
+            .bind(jour)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(true)
     }
 
     pub async fn prelevements_for_actor(
@@ -996,6 +1201,8 @@ impl PgEnt {
         let mut rapport = RapportExecutionDto::default();
         for (id, foyer, facture, montant, e2e) in rows {
             verrou_foyer(&mut tx, etab, foyer).await?;
+            // La pièce a pu être réglée entre-temps : la banque a prélevé le montant plein, l'excédent est dû au foyer.
+            let en_trop = montant - facture_row(&mut tx, etab, facture).await?.reste();
             let (enc, _) = encaisser_tx(
                 &mut tx,
                 etab,
@@ -1018,6 +1225,12 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+            if en_trop > 0 {
+                crate::paiements_recouvrement::credit_prelevement_en_trop(
+                    &mut tx, etab, actor, foyer, id, en_trop,
+                )
+                .await?;
+            }
             // Reçu : le payeur sait que le prélèvement est passé (une notification par encaissement, rejouable sans doublon).
             notifier_payeurs(
                 &mut tx,

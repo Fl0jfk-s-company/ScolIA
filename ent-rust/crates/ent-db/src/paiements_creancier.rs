@@ -957,6 +957,7 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
+            let report = crate::finances_sepa::reporte_jusqu_au(&mut tx, etab, foyer_id).await?;
             let mut candidates: Vec<Candidate> = Vec::new();
             for f in factures {
                 for (e, couvert) in echeances_couvertes(&mut tx, etab, &f).await? {
@@ -965,6 +966,11 @@ impl PgEnt {
                         continue;
                     }
                     let date_prevue = jour_ouvre_suivant_ou_egal(e.date_echeance);
+                    // Famille retirée par la comptabilité : rien ne lui est annoncé.
+                    if report.is_some_and(|j| date_prevue <= j) {
+                        ecarter(&mut rapport, format!("facture {} : retirée du prélèvement par la comptabilité", f.numero));
+                        continue;
+                    }
                     let derniere: Option<(i64, NaiveDate)> = sqlx::query_as(
                         "SELECT l.montant_centimes, l.date_prevue FROM ent_pay_prenotification_echeance l
                            JOIN ent_pay_prenotification p ON p.etablissement_id = l.etablissement_id AND p.id = l.prenotification_id

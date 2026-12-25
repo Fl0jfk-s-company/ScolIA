@@ -435,6 +435,7 @@ fn LigneRemboursement(r: RemboursementDto, ecriture: Ecriture) -> impl IntoView 
                 <Badge libelle=libelle_statut(&r.statut).to_string() ton=ton_statut(&r.statut)/>
                 {format!(" Remboursement n° {} — {} — {}", r.numero, euros(r.montant_centimes), libelle_mode(&r.mode))}
                 {r.iban_masque.clone().map(|m| format!(" ({m})"))}
+                {r.titulaire_mandat.clone().map(|t| format!(", compte de {t}"))}
                 {r.seconde_validation_requise.then_some(" — seconde validation par une autre personne requise")}
             </p>
             {r.reference_remise.clone().map(|m| view! { <p class="texte-attenue">"Remis : "{m}</p> })}

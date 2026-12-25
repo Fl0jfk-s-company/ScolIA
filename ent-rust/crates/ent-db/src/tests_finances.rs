@@ -2449,3 +2449,96 @@ async fn prelevement_reduit_ou_retire_apres_un_reglement() {
     let apres = ent.prelevements_for_actor(etab, u, r, Some("prevu".into()), Some(date)).await.unwrap();
     assert!(apres.iter().all(|p| p.foyer_id != f), "ligne retirée du lot");
 }
+
+/// Lot annoncé seul au jour choisi : rien n'est créé ni envoyé aux familles, une seule annonce par mois, et une famille
+/// reportée sort du lot.
+#[tokio::test]
+async fn lot_annonce_sans_rien_creer_et_famille_reportee() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let (ud, rd) = direction(&c);
+    grille(&ent, &c).await;
+    let e = eleve(&ent, etab, "Noa", d(2017, 3, 3), "externe").await;
+    let f = foyer(&ent, etab, "Foyer du lot").await;
+    payeur_compte(&ent, etab, e, c.parent_lea.user_id, f, 100).await;
+    exec(&ent, "UPDATE ent_fac_sepa_mandat SET statut = 'revoke' WHERE etablissement_id = $1", &[etab]).await;
+    ent.creer_mandat_sepa_for_actor(
+        Role::Compta.as_str(),
+        u,
+        CreerMandatSepa {
+            etablissement_id: etab,
+            foyer_id: f,
+            rum: format!("RUM-{}", &Uuid::new_v4().simple().to_string()[..10]),
+            iban: "FR7630006000011234567890189".into(),
+            bic: None,
+            titulaire: "Parent".into(),
+            signe_at: Utc::now(),
+            actor_user_id: u,
+        },
+    )
+    .await
+    .unwrap();
+    inscription_validee(&ent, etab, e).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let factures = brouillons(&ent, etab, f, "facture").await;
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures }).await.unwrap();
+    let mut reglages = ent.reglages_facturation_auto_for_actor(etab, u, r).await.unwrap();
+    assert_eq!(reglages.lot_prelevement_jour, None, "coupé par défaut");
+    let jour = d(2030, 9, 10);
+    assert!(!ent.annoncer_lot_prelevement(etab, jour).await.unwrap());
+    reglages.lot_prelevement_jour = Some(5);
+    ent.modifier_reglages_facturation_auto_for_actor(etab, ud, rd, &reglages).await.unwrap();
+    assert!(!ent.annoncer_lot_prelevement(etab, d(2030, 9, 4)).await.unwrap(), "avant le jour");
+    assert!(ent.annoncer_lot_prelevement(etab, jour).await.unwrap());
+    assert!(!ent.annoncer_lot_prelevement(etab, d(2030, 9, 11)).await.unwrap(), "une fois par mois");
+    assert!(ent.prelevements_for_actor(etab, u, r, None, None).await.unwrap().iter().all(|p| p.foyer_id != f));
+    let avant = compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.prenotification'", c.parent_lea.user_id).await;
+    let date = PreparationBody { date_execution: d(2030, 10, 30) };
+    let apercu = ent.apercu_prelevements_for_actor(etab, u, r, &date).await.unwrap();
+    assert!(apercu.lignes.iter().any(|l| l.foyer_id == f && l.montant_centimes > 0));
+    assert_eq!(avant, compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.prenotification'", c.parent_lea.user_id).await);
+    let report = ReportLotBody { foyer_id: f, jusqu_au: d(2030, 10, 31), motif: "Chèque annoncé".into() };
+    ent.reporter_du_lot_for_actor(etab, u, r, &report).await.unwrap();
+    let apres = ent.apercu_prelevements_for_actor(etab, u, r, &date).await.unwrap();
+    assert!(apres.lignes.iter().all(|l| l.foyer_id != f));
+    assert!(apres.ecartes.iter().any(|x| x.foyer_id == f && x.motif.contains("Chèque annoncé")));
+}
+
+/// Retirer une famille alors que son prélèvement est déjà créé : refusé, pour ne jamais répondre « retiré » à tort.
+#[tokio::test]
+async fn retrait_refuse_une_fois_le_prelevement_cree() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    grille(&ent, &c).await;
+    let e = eleve(&ent, etab, "Lou", d(2017, 3, 3), "externe").await;
+    let f = foyer(&ent, etab, "Foyer déjà préparé").await;
+    payeur_compte(&ent, etab, e, c.parent_lea.user_id, f, 100).await;
+    exec(&ent, "UPDATE ent_fac_sepa_mandat SET statut = 'revoke' WHERE etablissement_id = $1", &[etab]).await;
+    ent.creer_mandat_sepa_for_actor(
+        Role::Compta.as_str(),
+        u,
+        CreerMandatSepa {
+            etablissement_id: etab,
+            foyer_id: f,
+            rum: format!("RUM-{}", &Uuid::new_v4().simple().to_string()[..10]),
+            iban: "FR7630006000011234567890189".into(),
+            bic: None,
+            titulaire: "Parent".into(),
+            signe_at: Utc::now(),
+            actor_user_id: u,
+        },
+    )
+    .await
+    .unwrap();
+    inscription_validee(&ent, etab, e).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let factures = brouillons(&ent, etab, f, "facture").await;
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures }).await.unwrap();
+    ent.preparer_prelevements_for_actor(etab, u, r, &PreparationBody { date_execution: d(2030, 9, 30) }).await.unwrap();
+    let report = ReportLotBody { foyer_id: f, jusqu_au: d(2030, 9, 30), motif: "Chèque annoncé".into() };
+    assert!(matches!(ent.reporter_du_lot_for_actor(etab, u, r, &report).await, Err(EntDbError::ConflitDossier(_))));
+    let inconnu = ReportLotBody { foyer_id: Uuid::new_v4(), ..report };
+    assert!(ent.reporter_du_lot_for_actor(etab, u, r, &inconnu).await.is_err(), "foyer d'ailleurs");
+}

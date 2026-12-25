@@ -19,6 +19,9 @@ pub struct ReglagesFacturationAutoDto {
     /// Une avance n'est déduite d'une facture qu'avec l'accord du foyer.
     #[serde(default)]
     pub accord_payeur_credit: bool,
+    /// Jour du mois (1 à 28) où le lot de prélèvements est préparé et annoncé à la comptabilité ; vide : jamais.
+    #[serde(default)]
+    pub lot_prelevement_jour: Option<i16>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
