@@ -629,6 +629,14 @@ fn p12_les_taches_paiements_sont_a_modele_avec_repli_ou_brouillon() {
 }
 
 #[test]
+fn les_taches_a_venir_sont_declarees() {
+    for code in TACHES_A_VENIR {
+        assert!(tache(code).is_some(), "{code}");
+    }
+    assert!(!TACHES_A_VENIR.contains(&"classes.lister"));
+}
+
+#[test]
 fn les_taches_de_comprehension_sans_modele_sont_locales() {
     let t = tache("liste.filtrer").unwrap();
     assert!(!t.avec_modele);

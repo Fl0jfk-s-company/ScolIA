@@ -36,20 +36,21 @@ struct ExecTache<'a> {
 
 impl ExecTache<'_> {
     async fn lire_vue(&self, id: &'static str) -> Result<(String, u32), EntDbError> {
+        // CH6a : même périmètre que les écrans, jamais celui du modèle. Lu avant d'ouvrir la transaction (une connexion à la fois).
+        let perimetre = if id == "structure.classe.lire" {
+            self.ent
+                .classes_dans_perimetre(self.etab, self.acteur, self.role)
+                .await?
+        } else {
+            None
+        };
         let mut tx = TenantTx::begin(self.ent.pool(), self.etab)
             .await
             .map_err(db)?;
         let vue = match id {
             "assistant.etat.lire" => lire_etat(&mut tx, self.etab, self.profil).await?,
             "assistant.journal.resumer" => resumer_journal(&mut tx, self.etab).await?,
-            // CH6a : même périmètre que les écrans (`classes_dans_perimetre`), jamais celui du modèle.
-            "structure.classe.lire" => {
-                let perimetre = self
-                    .ent
-                    .classes_dans_perimetre(self.etab, self.acteur, self.role)
-                    .await?;
-                lire_classes(&mut tx, self.etab, perimetre).await?
-            }
+            "structure.classe.lire" => lire_classes(&mut tx, self.etab, perimetre).await?,
             _ => return Err(EntDbError::Forbidden),
         };
         tx.commit().await.map_err(db)?;
@@ -271,7 +272,7 @@ async fn resumer_journal(
 }
 
 /// Classes et effectifs (socle 5), **dans le périmètre de la personne** : `None` = aucune restriction, sinon seulement ces classes.
-/// Aucune liste nominative. Volume borné par le registre (100).
+/// Un élève sorti, archivé ou absorbé par une fusion ne compte pas. Aucune liste nominative. Volume borné par le registre (100).
 async fn lire_classes(
     conn: &mut sqlx::PgConnection,
     etab: Uuid,
@@ -279,7 +280,8 @@ async fn lire_classes(
 ) -> Result<(String, u32), EntDbError> {
     let mut lignes: Vec<(String, i64)> = sqlx::query_as(
         "SELECT classe, count(*)::bigint FROM ent_eleve
-          WHERE etablissement_id = $1 AND classe IS NOT NULL
+          WHERE etablissement_id = $1 AND btrim(classe) <> '' AND fusionne_dans IS NULL
+            AND COALESCE(statut, 'scolarise') NOT IN ('sorti', 'archive')
           GROUP BY classe ORDER BY classe LIMIT 500",
     )
     .bind(etab)

@@ -322,6 +322,21 @@ pub const TACHES: &[Tache] = &[
     },
 ];
 
+/// Tâches déclarées dont l'exécution n'existe pas encore (lots suivants) : ni montrées, ni ouvrables. Une ligne s'enlève au branchement.
+pub const TACHES_A_VENIR: &[&str] = &[
+    "liste.filtrer",
+    "eleve.resumer",
+    "eleve.quoi_de_neuf",
+    "classe.quoi_de_neuf",
+    "action.preparer",
+    "a_faire.expliquer",
+    "paiements.expliquer_rejet",
+    "paiements.suggerer_identification",
+    "paiements.resume_file",
+    "paiements.preparer_relance",
+    "paiements.preparer_plan",
+];
+
 pub fn tache(code: &str) -> Option<&'static Tache> {
     TACHES.iter().find(|t| t.code == code)
 }

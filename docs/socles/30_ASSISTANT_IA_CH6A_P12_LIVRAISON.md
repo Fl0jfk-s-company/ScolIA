@@ -22,6 +22,7 @@ Aucun geste interdit n'existe au registre : valider un lot, imputer, rembourser,
 
 ## Branchement (fait)
 `structure.classe.lire` est servie par l'exécuteur (`ia_taches.rs`) avec le **même périmètre que les écrans** (`classes_dans_perimetre`), via la tâche locale `classes.lister`. Effectifs seulement, aucune liste nominative.
+Elle répond sur `POST /ia/taches/classes.lister` ; les élèves sortis, archivés ou fusionnés ne comptent pas. Elle est aujourd'hui refusée aux professeurs : la porte de décision exige une portée établissement, à élargir avec les capacités à cible. Les onze autres tâches sont dans `TACHES_A_VENIR` : déclarées, mais ni montrées à l'écran ni ouvrables tant qu'elles ne sont pas branchées.
 
 ## Reste à faire (hors de cette PR)
 - Branchement des autres capacités : elles exigent une **cible** (élève, classe, filtre) que l'exécuteur actuel (`POST /ia/taches/{tache}`, sans corps) ne porte pas, ou n'ont pas encore de service de route (`notifications.a_faire.lire`). Elles suivent l'exécuteur paramétré (CH4/CH5). Chaque lecture appelle le **même service que la route** du socle (l'exécuteur `ia_taches.rs` refuse tout identifiant non servi : refus par défaut, rien n'est exposé tant qu'il n'est pas branché).
