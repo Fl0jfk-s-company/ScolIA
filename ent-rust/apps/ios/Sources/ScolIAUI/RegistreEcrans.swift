@@ -99,6 +99,7 @@ enum RegistreEcrans {
             ecranEngagementVoyage,
             ecranEcrireEtablissement,
             ecranDroitsDonnees,
+            ecranPropositionsDossier,
         ]
 
     static func pour(_ module: Module) -> EcranDeclare? {

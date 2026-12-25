@@ -103,6 +103,7 @@ object RegistreEcrans {
         ecranEngagementVoyage,
         ecranEcrireEtablissement,
         ecranDroitsDonnees,
+        ecranPropositionsDossier,
     )
 
     fun pour(module: Module): EcranDeclare? = declares.firstOrNull { it.module == module }
