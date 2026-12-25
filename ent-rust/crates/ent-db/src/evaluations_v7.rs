@@ -265,7 +265,7 @@ impl PgEnt {
                SELECT DISTINCT ON (r.evaluation_id)
                     r.evaluation_id, ev.titre, ev.date_eval, r.statut, (r.valeur * 1000)::bigint AS valeur_m,
                     (ev.bareme * 1000)::bigint AS bareme_m, (ev.coef * 1000)::bigint AS coef_m, r.commentaire_eleve,
-                    ev.etat AS etat_evaluation, ev.hors_bareme_autorise, co.matiere_id,
+                    ev.etat AS etat_evaluation, ev.hors_bareme_autorise, COALESCE(co.matiere_id, co.id) AS matiere_id,
                     COALESCE((SELECT eva_etat_rang(pe.etat) FROM eva_periode_eleve_jour($1, $2, ev.date_eval) pe), 4)
                         AS rang_periode
                FROM eva_resultat r
@@ -384,7 +384,9 @@ impl PgEnt {
         ids_matieres.extend(par_matiere.keys().copied());
         let ids_matieres: Vec<Uuid> = ids_matieres.into_iter().filter(|m| !m.is_nil()).collect();
         let libelles: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
-            "SELECT id, libelle FROM ent_matiere WHERE etablissement_id = $1 AND id = ANY($2)",
+            "SELECT id, libelle FROM ent_matiere WHERE etablissement_id = $1 AND id = ANY($2)
+             UNION ALL
+             SELECT id, libelle FROM ent_cours WHERE etablissement_id = $1 AND id = ANY($2) AND matiere_id IS NULL",
         )
         .bind(etab)
         .bind(&ids_matieres)
@@ -403,7 +405,7 @@ impl PgEnt {
         let mut matieres: Vec<MatiereReleveDto> = Vec::new();
         for m in &calc.matieres {
             matieres.push(MatiereReleveDto {
-                matiere_id: (!m.matiere_id.is_nil()).then_some(m.matiere_id),
+                matiere_id: (!m.sans_matiere && !m.matiere_id.is_nil()).then_some(m.matiere_id),
                 matiere_libelle: libelle(m.matiere_id),
                 moyenne_m: m.moyenne.affichee_m,
                 coef_m: m.coef_m,
