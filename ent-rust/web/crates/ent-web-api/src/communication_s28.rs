@@ -8,8 +8,8 @@ use ent_types::communication::{
     EnseignantClasseDto, EnseignantCreneauxDto, EnvoiDto, EtatConsentementDto, FormulaireDto,
     FormulaireFamilleDto, LigneBilanDto, LignePlanningDto, NouveauFormulaireBody,
     NouveauxCreneauxBody, NouvelleCampagneBody, NouvelleRencontreBody, PlafondsDto,
-    PlageRencontreBody, PreferencesDto, ReglagesFinsDto, RencontreDto, RencontreFamilleDto, ReponseFormulaireBody,
-    ResultatsFormulaireDto,
+    PlageRencontreBody, PreferencesDto, ReglagesFinsDto, RencontreDto, RencontreFamilleDto,
+    ReponseFormulaireBody, ResultatsFormulaireDto,
 };
 use serde_json::json;
 use uuid::Uuid;
