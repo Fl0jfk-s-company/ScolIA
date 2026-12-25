@@ -5527,6 +5527,76 @@ pub(crate) async fn detail_tx(
     })
 }
 
+impl PgEnt {
+    /// Mentions de la pièce imprimée. L'appelant a déjà vérifié le droit de lire la facture.
+    pub async fn mentions_facture(
+        &self,
+        etab: Uuid,
+        facture: Uuid,
+    ) -> Result<domain_eleve::MentionsFacture, EntDbError> {
+        let mut tx = self.fin_tx(etab).await?;
+        let (type_piece, compte, foyer): (String, Option<String>, Uuid) = sqlx::query_as(
+            "SELECT f.type_piece, fo.libelle, f.foyer_id FROM ent_fac_facture f
+               LEFT JOIN ent_foyer fo ON fo.etablissement_id = f.etablissement_id AND fo.id = f.foyer_id
+              WHERE f.etablissement_id = $1 AND f.id = $2",
+        )
+        .bind(etab)
+        .bind(facture)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        // Une adresse à protéger n'est jamais écrite dans `ent_personne.adresse` (R-A39).
+        let payeurs: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT concat_ws(' ', p.prenom, p.nom), p.adresse FROM ent_personne p
+              WHERE p.etablissement_id = $1 AND p.id IN (SELECT personne_id FROM ent_fin_payeur_compte
+                     WHERE etablissement_id = $1 AND foyer_id = $2 AND NOT ancien)
+              ORDER BY p.nom, p.prenom, p.id",
+        )
+        .bind(etab)
+        .bind(foyer)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (avoirs,): (i64,) = sqlx::query_as(
+            "SELECT COALESCE(SUM(montant_centimes), 0)::bigint FROM ent_fin_lettrage
+              WHERE etablissement_id = $1 AND facture_id = $2 AND piece = 'avoir'",
+        )
+        .bind(etab)
+        .bind(facture)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let echeances: Vec<(NaiveDate, i64)> = sqlx::query_as(
+            "SELECT date_echeance, montant_centimes FROM ent_fac_echeance
+              WHERE etablissement_id = $1 AND facture_id = $2 ORDER BY rang",
+        )
+        .bind(etab)
+        .bind(facture)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let destinataire = match payeurs
+            .iter()
+            .map(|p| p.0.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+        {
+            s if s.is_empty() => compte.unwrap_or_default(),
+            s => s,
+        };
+        Ok(domain_eleve::MentionsFacture {
+            avoir: type_piece == "avoir",
+            destinataire,
+            adresse: payeurs
+                .into_iter()
+                .find_map(|p| p.1)
+                .map(|a| a.split_whitespace().collect::<Vec<_>>().join(" ")),
+            echeances,
+            avoirs_imputes_centimes: avoirs,
+        })
+    }
+}
+
 pub(crate) async fn mode_paiement(
     conn: &mut PgConnection,
     etab: Uuid,

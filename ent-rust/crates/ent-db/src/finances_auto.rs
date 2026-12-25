@@ -1145,9 +1145,15 @@ impl PgEnt {
     ) -> Result<Vec<ExceptionDto>, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationLire)
             .await?;
+        let vote = self
+            .a_action_etablissement(etab, actor, role, Action::FacturationVoter)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let r = exceptions_tx(&mut tx, etab, annee.as_deref(), None).await?;
+        let mut r = exceptions_tx(&mut tx, etab, annee.as_deref(), None).await?;
         tx.commit().await.map_err(db)?;
+        for x in &mut r {
+            x.decidable = vote && x.statut == "a_valider";
+        }
         Ok(r)
     }
 
@@ -2020,6 +2026,7 @@ async fn exceptions_tx(
             au: r.get("au"),
             motif: r.get("motif"),
             statut: r.get("statut"),
+            decidable: false,
             cree_le: r.get("cree_le"),
         })
         .collect())

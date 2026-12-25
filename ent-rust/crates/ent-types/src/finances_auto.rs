@@ -40,6 +40,9 @@ pub struct ExceptionDto {
     pub motif: String,
     /// `a_valider`, `active`, `refusee` ou `arretee`.
     pub statut: String,
+    /// La personne connectée peut le valider ou le refuser. Rempli par la liste.
+    #[serde(default)]
+    pub decidable: bool,
     pub cree_le: DateTime<Utc>,
 }
 

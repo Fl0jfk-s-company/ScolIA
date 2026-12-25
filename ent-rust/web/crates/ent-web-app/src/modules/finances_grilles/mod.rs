@@ -24,8 +24,8 @@ use ent_web_api::finances_grilles::NouveauTarif;
 use ent_web_api::types_finances_auto::{ChoixDto, ChoixTarifsDto, EffectifTarifDto};
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, LienBouton, Niveau,
-    Selection, Squelette, Statistique, TonEtat, Variante,
+    AccesRefuse, Alerte, Badge, Bouton, Case, ChampTexte, Confirmation, EnTetePage, EtatVide,
+    LienBouton, Niveau, Selection, Squelette, Statistique, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -122,6 +122,7 @@ fn SectionVersions(version: RwSignal<u32>) -> impl IntoView {
                 Some(Ok(v)) if v.is_empty() => view! {
                     <EtatVide titre="Aucune grille"
                         message="Créez la première version ci-dessous : vide, ou en copiant une année précédente."/>
+                    <FormulaireCreation versions=v version=version/>
                 }.into_any(),
                 Some(Ok(v)) => view! {
                     <ul class="ui-liste">
@@ -381,6 +382,8 @@ fn TableTarifs(
         }
         .into_any();
     }
+    let a_retirer = RwSignal::new(None::<Uuid>);
+    let confirmer = RwSignal::new(false);
     let retirer = move |tarif: Uuid| {
         ecriture.lancer(async move {
             session::client().retirer_tarif_grille(id, tarif).await?;
@@ -420,7 +423,10 @@ fn TableTarifs(
                                         {move || (modifiable && moteur.get().peut_gerer_facturation()).then(|| view! {
                                             <Bouton variante=Variante::Secondaire
                                                 desactive=Signal::derive(move || ecriture.en_cours.get())
-                                                on_click=Callback::new(move |_| retirer(tid))>
+                                                on_click=Callback::new(move |_| {
+                                                    a_retirer.set(Some(tid));
+                                                    confirmer.set(true);
+                                                })>
                                                 "Retirer"
                                             </Bouton>
                                         })}
@@ -431,6 +437,10 @@ fn TableTarifs(
                     </tbody>
                 </table>
             }).collect_view()}
+            <Confirmation ouvert=confirmer id="grille-retirer-tarif" titre="Retirer ce tarif ?"
+                message="Les élèves qu'il concernait n'auront plus de montant pour cet article."
+                libelle_confirmer="Retirer"
+                on_confirmer=Callback::new(move |_| if let Some(t) = a_retirer.get_untracked() { retirer(t) })/>
         </section>
     }
     .into_any()
