@@ -3,6 +3,7 @@
 //! configuration publique de connexion.
 
 pub mod acces_inclusion;
+pub mod cle_envoi;
 pub mod coquille;
 pub mod dialogue;
 pub mod droits;

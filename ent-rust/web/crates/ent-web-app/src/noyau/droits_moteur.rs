@@ -73,6 +73,22 @@ impl DroitsMoteur {
         self.a("edt.gerer")
     }
 
+    /// Consulter l'historique, les contrôles et l'aperçu des publications d'emploi du temps
+    /// (`edt.publication_lire`, socle 10 T5).
+    pub fn peut_lire_publications_edt(&self) -> bool {
+        self.a("edt.publication_lire")
+    }
+
+    /// Publier ou diffuser une version d'emploi du temps (`edt.publier`).
+    pub fn peut_publier_edt(&self) -> bool {
+        self.a("edt.publier")
+    }
+
+    /// Revenir à la version précédente d'un emploi du temps (`edt.revenir_version`).
+    pub fn peut_revenir_version_edt(&self) -> bool {
+        self.a("edt.revenir_version")
+    }
+
     /// Valider, refuser ou annuler une absence de personnel (`personnels.absences.valider`, socle 15) :
     /// droit distinct de `edt.gerer` (AR-07, AR-21). Un CPE qui organise les remplacements peut
     /// ne pas avoir ce droit : le bouton n'est alors pas proposé.
@@ -90,6 +106,11 @@ impl DroitsMoteur {
         self.a("delegations.gerer")
     }
 
+    /// Habiliter à signer et organiser l'intérim de direction (`signature.habiliter`, chef d'établissement).
+    pub fn peut_habiliter_signature(&self) -> bool {
+        self.a("signature.habiliter")
+    }
+
     /// Fiche d'organisation d'un agent (`personnels.lire`, direction et secrétariat).
     pub fn peut_lire_personnels(&self) -> bool {
         self.a("personnels.lire")
@@ -100,9 +121,94 @@ impl DroitsMoteur {
         self.a("services.gerer")
     }
 
+    /// Lire le tableau des échéances RH (`rh.echeances.lire`, socle 49).
+    pub fn peut_lire_echeances_rh(&self) -> bool {
+        self.a("rh.echeances.lire")
+    }
+
+    /// Tenir les dossiers RH : marquer une échéance faite, recalculer (`rh.dossier.gerer`, socle 49).
+    pub fn peut_gerer_dossiers_rh(&self) -> bool {
+        self.a("rh.dossier.gerer")
+    }
+
+    /// Paramétrer la paie : campagne de fin d'année, notes de version (`rh.parametrer`, socle 49).
+    pub fn peut_parametrer_paie(&self) -> bool {
+        self.a("rh.parametrer")
+    }
+
+    /// Voir les calculs de paie, avec nets et impôt de tous (`paie.calculer` ou `paie.valider`, R-RH58).
+    pub fn peut_voir_montants_paie(&self) -> bool {
+        self.a("paie.calculer") || self.a("paie.valider")
+    }
+
+    /// Consulter un bulletin sur motif, sans rien sur l'impôt (`paie.bulletins.lire`, socle 49).
+    pub fn peut_lire_calculs_paie(&self) -> bool {
+        self.a("paie.bulletins.lire")
+    }
+
+    /// Lancer et annuler un calcul de paie (`paie.calculer`, socle 49).
+    pub fn peut_calculer_paie(&self) -> bool {
+        self.a("paie.calculer")
+    }
+
+    /// Valider un calcul de paie, par un autre compte que celui qui l'a lancé (`paie.valider`, socle 49).
+    pub fn peut_valider_paie(&self) -> bool {
+        self.a("paie.valider")
+    }
+
+    /// Collecter, poser et valider les variables de paie du mois (`paie.variables.gerer`, socle 49).
+    pub fn peut_gerer_variables_paie(&self) -> bool {
+        self.a("paie.variables.gerer")
+    }
+
+    /// Décider une prime ou une indemnité (`paie.variables.decider`, direction ; jamais pour soi, socle 49).
+    pub fn peut_decider_variables_paie(&self) -> bool {
+        self.a("paie.variables.decider")
+    }
+
+    /// Arrêter ou rouvrir les variables du mois (`paie.arreter`, socle 49).
+    pub fn peut_arreter_paie(&self) -> bool {
+        self.a("paie.arreter")
+    }
+
+    /// Déclarer, annuler les heures complémentaires et supplémentaires (`rh.temps.gerer`, socle 49).
+    pub fn peut_gerer_temps_rh(&self) -> bool {
+        self.a("rh.temps.gerer")
+    }
+
+    /// Valider ou refuser une heure déclarée (`rh.temps.valider`, socle 49).
+    pub fn peut_valider_temps_rh(&self) -> bool {
+        self.a("rh.temps.valider")
+    }
+
+    /// Santé et sécurité au travail (`rh.sst.gerer`, socle 49).
+    pub fn peut_gerer_sst(&self) -> bool {
+        self.a("rh.sst.gerer")
+    }
+
     /// Terminer ou annuler une mission du personnel (`missions.gerer`, direction et secrétariat).
     pub fn peut_gerer_missions(&self) -> bool {
         self.a("missions.gerer")
+    }
+
+    /// Créer un type de mission propre à l'établissement (`missions.types.gerer`).
+    pub fn peut_gerer_types_mission(&self) -> bool {
+        self.a("missions.types.gerer")
+    }
+
+    /// Constituer, modifier et clore les équipes du personnel (`equipes.gerer`).
+    pub fn peut_gerer_equipes(&self) -> bool {
+        self.a("equipes.gerer")
+    }
+
+    /// Tenir le registre du courrier : enregistrer, affecter, classer, rechercher (`documents.courrier.gerer`).
+    pub fn peut_gerer_courrier(&self) -> bool {
+        self.a("documents.courrier.gerer")
+    }
+
+    /// Mettre un document émis à disposition d'une famille ou d'un élève (`documents.emettre`).
+    pub fn peut_emettre_documents(&self) -> bool {
+        self.a("documents.emettre")
     }
 
     /// Créer et modifier les agents et leurs engagements, dont le départ guidé (`personnels.gerer`).
@@ -115,9 +221,34 @@ impl DroitsMoteur {
         self.a("acces.revue")
     }
 
+    /// Gérer les activités périscolaires : inscriptions, séances, appel (`periscolaire.gerer`).
+    pub fn peut_gerer_periscolaire(&self) -> bool {
+        self.a("periscolaire.gerer")
+    }
+
+    /// Consulter les activités périscolaires (la gestion implique la lecture, comme côté serveur).
+    pub fn peut_lire_periscolaire(&self) -> bool {
+        self.a("periscolaire.lire") || self.a("periscolaire.gerer")
+    }
+
+    /// Gérer lignes, arrêts et abonnements de transport scolaire (`transport.gerer`).
+    pub fn peut_gerer_transports(&self) -> bool {
+        self.a("transport.gerer")
+    }
+
+    /// Voir qui monte à quel arrêt (la gestion implique la lecture).
+    pub fn peut_lire_transports(&self) -> bool {
+        self.a("transport.lire") || self.a("transport.gerer")
+    }
+
     /// Préparer et lancer des campagnes (quelle que soit la portée : le serveur borne le ciblage).
     pub fn peut_lancer_campagne(&self) -> bool {
         self.a("campagnes.lancer")
+    }
+
+    /// Publier des informations de l'établissement (socle 17, quelle que soit la portée : le serveur borne le ciblage).
+    pub fn peut_publier(&self) -> bool {
+        self.a("annonces.publier")
     }
 
     /// Organiser les rencontres parents-professeurs (portée établissement).
@@ -135,6 +266,16 @@ impl DroitsMoteur {
         self.a_etablissement("facturation.lire") || self.a_etablissement("facturation.gerer")
     }
 
+    /// Scanner les passages au self (socle 40, R0).
+    pub fn peut_scanner_repas(&self) -> bool {
+        self.a_etablissement("repas.scanner") || self.a_etablissement("repas.gerer")
+    }
+
+    /// Gérer la restauration : annuler un passage, saisir après coup, volumes (socle 40).
+    pub fn peut_gerer_repas(&self) -> bool {
+        self.a_etablissement("repas.gerer")
+    }
+
     /// Générer, émettre, prélever, relancer, exporter (S2-9).
     pub fn peut_gerer_facturation(&self) -> bool {
         self.a_etablissement("facturation.gerer")
@@ -148,6 +289,22 @@ impl DroitsMoteur {
     /// Infirmerie : saisir passages, PAI, contraintes publiées, protocoles.
     pub fn peut_saisir_sante(&self) -> bool {
         self.a("sante.saisir")
+    }
+
+    /// Internat : ouvrir un appel, pointer, clôturer, agir sur un cas.
+    pub fn peut_pointer_internat(&self) -> bool {
+        self.a("internat.appel")
+    }
+
+    /// Internat : hébergement, gestes sur la liaison, transmission à la discipline, vigilances (`internat.gerer`,
+    /// exigé sur tout l'établissement par le serveur).
+    pub fn peut_gerer_internat(&self) -> bool {
+        self.a_etablissement("internat.gerer")
+    }
+
+    /// Internat : déclarer un événement de nuit, ouvrir une préoccupation.
+    pub fn peut_declarer_evenement_internat(&self) -> bool {
+        self.a("internat.evenement.declarer")
     }
 
     /// Ouvrir et suivre les dispositifs d'accompagnement (PAP, PPS…), définir les aménagements.
@@ -281,6 +438,18 @@ mod tests {
         assert!(d.peut_lire_referentiel() && d.peut_gerer_referentiel());
         let l = DroitsMoteur::new(vec![droit("referentiel.lire", "etablissement")]);
         assert!(l.peut_lire_referentiel() && !l.peut_gerer_referentiel());
+    }
+
+    #[test]
+    fn valider_un_appel_ne_donne_pas_la_gestion_de_l_internat() {
+        let d = DroitsMoteur::new(vec![
+            droit("internat.appel", "etablissement"),
+            droit("internat.appel.valider", "etablissement"),
+        ]);
+        assert!(d.peut_pointer_internat());
+        assert!(!d.peut_gerer_internat() && !d.peut_declarer_evenement_internat());
+        let d = DroitsMoteur::new(vec![droit("internat.gerer", "etablissement")]);
+        assert!(d.peut_gerer_internat());
     }
 
     #[test]

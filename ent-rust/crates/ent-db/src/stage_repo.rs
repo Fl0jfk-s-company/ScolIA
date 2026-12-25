@@ -15,7 +15,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::outbox::Publier;
-use crate::service::{EntDbError, RefusMetier};
+use crate::erreurs::{EntDbError, RefusMetier};
 use crate::tenant_tx::TenantTx;
 
 pub struct PgStageRepo {
@@ -23,7 +23,7 @@ pub struct PgStageRepo {
 }
 
 /// Convertit un motif typé en refus métier lisible (422 saisie invalide, 409 conflit d'état).
-pub(crate) fn refus_stage(e: StageErreur) -> EntDbError {
+pub fn refus_stage(e: StageErreur) -> EntDbError {
     let nature = if e.est_conflit() {
         RefusMetier::Conflit
     } else {
@@ -37,12 +37,16 @@ fn map_sqlx(e: sqlx::Error) -> DomainError {
 }
 
 /// Violation de contrainte → motif typé quand la contrainte est connue ; sinon classement commun.
-pub(crate) fn ecriture(e: sqlx::Error) -> EntDbError {
+pub fn ecriture(e: sqlx::Error) -> EntDbError {
     if let sqlx::Error::Database(d) = &e {
         match d.constraint().unwrap_or_default() {
             "ent_entreprise_siret_uq" => return refus_stage(StageErreur::SiretDoublon),
             "ent_convention_stage_sans_chevauchement" => {
                 return refus_stage(StageErreur::Chevauchement)
+            }
+            "ent_stage_chevauchement_excl" => return refus_stage(StageErreur::Chevauchement),
+            "ent_stage_dates_chk" | "ent_stage_duree_chk" => {
+                return refus_stage(StageErreur::DatesInvalides)
             }
             "ent_entreprise_siret_cle_chk" => return refus_stage(StageErreur::SiretInvalide),
             "ent_convention_dates_chk" => return refus_stage(StageErreur::DatesInvalides),
@@ -131,7 +135,11 @@ impl PgStageRepo {
             "#,
         )
         .bind(etablissement_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(EntRow::into_entreprise).collect())
@@ -154,7 +162,11 @@ impl PgStageRepo {
         )
         .bind(etablissement_id)
         .bind(entreprise_ids)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().collect())
@@ -175,7 +187,11 @@ impl PgStageRepo {
         )
         .bind(etablissement_id)
         .bind(id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(EntRow::into_entreprise))
@@ -330,7 +346,11 @@ impl PgStageRepo {
         ))
         .bind(etablissement_id)
         .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_all(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(ConvRow::into_convention).collect())
@@ -347,7 +367,11 @@ impl PgStageRepo {
         ))
         .bind(etablissement_id)
         .bind(id)
-        .fetch_optional(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
+        .fetch_optional(
+            &mut *TenantTx::begin(&self.pool, etablissement_id)
+                .await
+                .map_err(map_sqlx)?,
+        )
         .await
         .map_err(map_sqlx)?;
         Ok(row.map(ConvRow::into_convention))

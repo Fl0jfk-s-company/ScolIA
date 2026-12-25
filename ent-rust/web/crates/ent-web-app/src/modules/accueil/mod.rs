@@ -41,6 +41,7 @@ pub fn PageAccueil() -> impl IntoView {
             titre="Bonjour".to_string()
             sous_titre="Voici votre journée.".to_string()
         />
+        <crate::modules::postbac::LienMonBts/>
         {move || match portail.get() {
             None => view! {
                 <GrilleBento libelle="Tableau de bord">

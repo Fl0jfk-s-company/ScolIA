@@ -5,11 +5,16 @@ import UIKit
 
 /// Lecteur de QR code (AVFoundation, aucune dépendance externe).
 struct ScannerQR: UIViewControllerRepresentable {
+    var consigne = "Caméra : visez le QR code ScolIA"
+    /// Formats lus : QR code par défaut ; le comptoir du CDI ajoute les codes-barres de ses cartes et exemplaires.
+    var formats: [AVMetadataObject.ObjectType] = [.qr]
     let surCode: (String) -> Void
 
     func makeUIViewController(context: Context) -> ControleurScan {
         let c = ControleurScan()
         c.surCode = surCode
+        c.consigne = consigne
+        c.formats = formats
         return c
     }
 
@@ -18,6 +23,8 @@ struct ScannerQR: UIViewControllerRepresentable {
 
 final class ControleurScan: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     var surCode: ((String) -> Void)?
+    var consigne = "Caméra : visez le QR code ScolIA"
+    var formats: [AVMetadataObject.ObjectType] = [.qr]
     private let session = AVCaptureSession()
     private var lu = false
     private var apercu: AVCaptureVideoPreviewLayer?
@@ -25,9 +32,9 @@ final class ControleurScan: UIViewController, AVCaptureMetadataOutputObjectsDele
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        view.accessibilityLabel = "Caméra : visez le QR code ScolIA"
+        view.accessibilityLabel = consigne
         AVCaptureDevice.requestAccess(for: .video) { [weak self] accorde in
-            DispatchQueue.main.async { accorde ? self?.configurer() : self?.afficher("Accès à la caméra refusé. Autorisez-le dans Réglages, ou saisissez l'adresse.") }
+            DispatchQueue.main.async { accorde ? self?.configurer() : self?.afficher("Accès à la caméra refusé. Autorisez-le dans Réglages, ou saisissez le texte à la main.") }
         }
     }
 
@@ -57,7 +64,7 @@ final class ControleurScan: UIViewController, AVCaptureMetadataOutputObjectsDele
         guard session.canAddOutput(sortie) else { return }
         session.addOutput(sortie)
         sortie.setMetadataObjectsDelegate(self, queue: .main)
-        sortie.metadataObjectTypes = [.qr]
+        sortie.metadataObjectTypes = formats.filter { sortie.availableMetadataObjectTypes.contains($0) }
         let couche = AVCaptureVideoPreviewLayer(session: session)
         couche.frame = view.layer.bounds
         couche.videoGravity = .resizeAspectFill

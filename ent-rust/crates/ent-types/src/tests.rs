@@ -129,7 +129,8 @@ fn vie_scolaire() {
     aller_retour::<EnfantFamilleDto>(
         r#"{"id":"6f1c3c80-0000-4000-8000-000000000002","nom":"Potter","prenom":"Harry","classe":"4B",
             "status":"actif","lien":"mere","peut_voir_notes":true,"peut_voir_vs":true,
-            "peut_justifier_absence":true,"peut_autoriser_sorties":false}"#,
+            "peut_justifier_absence":true,"peut_autoriser_sorties":false,
+            "rubriques":["notes","messagerie"]}"#,
     );
     aller_retour::<JustifierAbsenceBody>(r#"{"motif_justif":"Maladie"}"#);
     aller_retour::<DecisionAbsenceBody>(r#"{"note":null}"#);
@@ -284,6 +285,7 @@ fn finances_aller_retour() {
         total_credit_centimes: 100,
         empreinte: "ab".into(),
         created_at: chrono::DateTime::from_timestamp(0, 0).unwrap(),
+        annule_le: None,
         contenu: None,
     };
     assert!(!serde_json::to_string(&e).unwrap().contains("contenu"));

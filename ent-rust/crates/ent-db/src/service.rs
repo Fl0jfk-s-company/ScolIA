@@ -1,71 +1,38 @@
-use crate::absence_repo::PgAbsenceRepo;
 use crate::appel_repo::{Appel, AppelLigne, AppelStatut, LigneEtat, PgAppelRepo};
-use crate::annonce_repo::PgAnnonceRepo;
-use crate::retard_repo::PgRetardRepo;
-use crate::competence_repo::{EvaluationLue, PgCompetenceRepo};
+use crate::competence_repo::EvaluationLue;
 use crate::auth_repo::{
     AssuranceSession, AuthUser, ClientSession, OptionsSession, PgAuthRepo, PorteeSession,
     SessionInfo, StaffMember,
 };
-use crate::passkey_repo::{ChallengeRow, CounterOutcome, InsertPasskey, PasskeyRow, PgPasskeyRepo};
+use crate::passkey_repo::{ChallengeRow, CounterOutcome, InsertPasskey, PasskeyRow};
 use crate::oidc_repo::{
-    OidcProviderPublic, OidcProviderRow, OidcProviderUpsert, OidcStateInsert, PgOidcRepo,
+    OidcProviderPublic, OidcProviderRow, OidcProviderUpsert, OidcStateInsert,
 };
-use crate::carnet_repo::PgCarnetRepo;
-use crate::cahier_texte_repo::PgCahierTexteRepo;
 use crate::edt_repo::{jour_semaine_iso, EdtCreneau, PgEdtRepo};
-use crate::eleve_compte_repo::{EleveCompte, PgEleveCompteRepo};
+use crate::eleve_compte_repo::EleveCompte;
 use crate::eleve_repo::PgEleveRepo;
-use crate::tenant_tx::{RlsMode, TenantTx};
-use std::time::Duration;
+use crate::tenant_tx::TenantTx;
 use crate::event_store::PgEventStore;
-use crate::foyer_repo::{CreateLien, DroitLien, EleveLien, LienDossierFoyer, PgFoyerRepo, UpdateLien};
-use crate::mail_repo::{InsertMailOutbox, MailOutboxRow, PgMailRepo};
-use crate::sms_repo::{InsertSmsOutbox, PgSmsRepo};
-use crate::push_repo::{InsertPushOutbox, PgPushRepo, PushDevice, RegisterPushDevice};
-use crate::bank_repo::{BankRapprochementRow, BankRepo};
-use crate::matiere_repo::{CreateMatiere, Matiere, PgMatiereRepo};
-use crate::migrate::apply_socle_migrations;
-use crate::continuum_repo::PgContinuumRepo;
-use crate::document_repo::PgDocumentRepo;
-use crate::motif_repo::{AbsenceMotif, PgMotifRepo};
+use crate::foyer_repo::{CreateLien, DroitLien, EleveLien, LienDossierFoyer, UpdateLien};
+use crate::mail_repo::{InsertMailOutbox, MailOutboxRow};
+use crate::sms_repo::InsertSmsOutbox;
+use crate::push_repo::{InsertPushOutbox, PushDevice, RegisterPushDevice};
+use crate::bank_repo::BankRapprochementRow;
+use crate::matiere_repo::{CreateMatiere, Matiere};
+use crate::motif_repo::AbsenceMotif;
 use crate::fac_repo::PgFacRepo;
 use crate::facturation_service::{Acte, Chemin};
 use crate::infirmerie_repo::PgInfirmerieRepo;
-use crate::psy_repo::PgPsyRepo;
-use crate::msg_repo::{PgMsgRepo, PorteeFil};
+use crate::msg_repo::PorteeFil;
 use crate::messagerie_m0b::{
     FilOuvert, MessageEnvoye, OptionsEnvoiMessage, PageFils, ParamsListeFils,
 };
 
 /// Titre des push de messagerie : jamais le sujet du fil (M0a, D4).
 const TITRE_PUSH_MESSAGE: &str = "Nouveau message";
-use crate::note_repo::{Note, PgNoteRepo, SaisirNote};
-use crate::option_repo::PgOptionRepo;
+use crate::note_repo::{Note, SaisirNote};
 use crate::periode_repo::PgPeriodeRepo;
-use crate::repas_repo::PgRepasRepo;
-use crate::sortie_repo::PgSortieRepo;
-use crate::internat_repo::PgInternatRepo;
-use crate::dispense_vs_repo::PgDispenseVsRepo;
-use crate::journal_repo::PgJournalRepo;
-use crate::doc_signer_repo::PgDocSignerRepo;
-use crate::conseil_classe_repo::PgConseilClasseRepo;
-use crate::info_comp_repo::PgInfoCompRepo;
-use crate::vacances_repo::PgVacancesRepo;
-use crate::menu_cantine_repo::PgMenuCantineRepo;
-use crate::quotient_repo::PgQuotientRepo;
-use crate::tva_repo::PgTvaRepo;
-use crate::param_etab_repo::PgParamEtabRepo;
-use crate::salle_repo::PgSalleRepo;
-use crate::filiere_repo::PgFiliereRepo;
-use crate::inscription_repo::PgInscriptionRepo;
-use crate::iban_histo_repo::{IbanHisto, PgIbanHistoRepo};
-use crate::tarif_conso_repo::PgTarifConsoRepo;
-use crate::absence_rh_repo::PgAbsenceRhRepo;
-use crate::stage_repo::PgStageRepo;
-use crate::edt_contrainte_repo::PgEdtContrainteRepo;
-use crate::signal_repo::PgSignalRepo;
-use crate::url_guard::{assert_local_postgres_url, UrlGuardError};
+use crate::iban_histo_repo::IbanHisto;
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use crate::eleve_repo::BadgeResolu;
 use crate::restauration_r0::{refus_repas, ConsignesPassage};
@@ -159,7 +126,7 @@ use domain_eleve::{
     plan_annuler_doc_a_signer, plan_publier_doc_a_signer, plan_signer_doc_a_signer, DocASigner,
     PublierDocASigner, SignerDocASigner,
     plan_ajouter_dossier_conseil, plan_creer_conseil_classe, plan_decider_dossier_conseil,
-    plan_tenir_conseil, AjouterDossierConseil, ConseilClasse, ConseilClasseDossier,
+    AjouterDossierConseil, ConseilClasse, ConseilClasseDossier,
     CreerConseilClasse, DeciderDossierConseil,
     plan_creer_info_comp_champ, plan_upsert_info_comp_valeur, CreerInfoCompChamp, InfoCompChamp,
     InfoCompValeur, UpsertInfoCompValeur,
@@ -197,29 +164,28 @@ use ent_auth::{
     Passkey, PasskeyAuthentication, PasskeyEngine, PasskeyError, PasskeyRegistration,
     PublicKeyCredential, RegisterPublicKeyCredential, Role, SecretBox, SecretBoxError,
 };
-use ent_brain::BrainP0;
 use crate::outbox::{Causalite, ConfigDistribution, Distributeur, Publier};
 use crate::reactions::{consommateurs_standard, NotificationInterne};
-use ent_events::{types, AggregateKind, EventBusError, EventHandler, MetierEvent, MetierEventDraft};
-use ent_mail::{MailAttachment, MailReceipt, MailSendStatus, MailService, OutgoingMail};
-use ent_sms::{OutgoingSms, SmsService};
-use ent_push::{OutgoingPush, PushPlatform, PushService};
-use ent_bank::{plan_action_ligne, BankConnector, BankMatchAction, BankParseError};
-use ent_object::presign::{Disposition, LinkSpec, PresignError, Presigner};
-use ent_object::upload::{ErreurFichier, PolitiqueFichiers, UsageFichier};
+use ent_events::{types, AggregateKind, EventHandler, MetierEvent, MetierEventDraft};
+use ent_mail::{MailAttachment, MailReceipt, MailSendStatus, OutgoingMail};
+use ent_sms::OutgoingSms;
+use ent_push::{OutgoingPush, PushPlatform};
+use ent_bank::{plan_action_ligne, BankMatchAction};
+use ent_object::presign::{Disposition, LinkSpec, PresignError};
+use ent_object::upload::{ErreurFichier, UsageFichier};
 use ent_object::{ObjectStore, ObjectStoreError};
 use crate::objets::cle_reprise;
 use ent_oidc::{
     build_authorization_url, discover, exchange_authorization_code, generate_pkce, random_token,
-    valider_url, HttpOidcTransport, OidcDiscovery, OidcError, OidcProviderConfig, OidcTransport,
+    valider_url, OidcDiscovery, OidcError, OidcProviderConfig, OidcTransport,
     UrlPolicy,
 };
-use std::sync::{Arc, RwLock};
+#[allow(unused_imports)] // utilisé seulement par les tests (`tests_reglage_pool`)
+use std::time::Duration;
+use std::sync::Arc;
 use serde_json::json;
 use crate::copilote::{self, ReponseCopilote};
-use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
-use thiserror::Error;
 use uuid::Uuid;
 
 /// Commande de provisionnement d'un compte personnel (staff).
@@ -365,163 +331,13 @@ pub struct CompteEleveProvisionne {
     pub lien_envoye: bool,
 }
 
-/// Contrôles de démarrage fail-closed (hors labo/test).
-struct RpConfigCheck;
-
-impl RpConfigCheck {
-    fn verifier() -> Result<(), EntDbError> {
-        PasskeyEngine::from_env()?;
-        SecretBox::from_env()?;
-        Ok(())
-    }
-}
 
 /// Contexte (AAD) du chiffrement du secret client OIDC.
 const OIDC_SECRET_AAD: &[u8] = b"ent_oidc_provider.client_secret";
 
-/// Nature d'un refus métier explicite (voir [`EntDbError::Refus`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RefusMetier {
-    /// Donnée invalide (HTTP 422).
-    Invalide,
-    /// État incompatible avec l'action (HTTP 409).
-    Conflit,
-    /// Action refusée par une règle métier (HTTP 403).
-    Interdit,
-}
+pub use ent_db_noyau::erreurs::{CauseRefusEcriture, EntDbError, RefusMetier};
+pub use ent_db_noyau::{PgEntCore, ReglagePool};
 
-/// Cause d'un refus de DROIT à l'écriture d'un résultat d'évaluation (socle 21). Une cause par règle : un refus de
-/// portée ne se présente jamais comme une période arrêtée.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CauseRefusEcriture {
-    /// L'acteur n'est ni titulaire, ni co-enseignant, ni suppléant en saisie du cours et ne porte pas `notes.corriger`.
-    HorsDeVosCours,
-    /// La période de la classe de l'élève est arrêtée (ou fermée) : seule la direction corrige, avec un motif.
-    PeriodeArretee,
-    /// L'élève n'a ni classe ni période à la date de l'évaluation (verrouillé comme un élève arrêté, M8).
-    EleveSansPeriode,
-    /// Période OUVERTE : la saisie revient au professeur du cours ; un porteur de `notes.corriger` hors du cours ne
-    /// saisit pas à sa place (il corrige après l'arrêt, avec un motif).
-    SaisieReserveeAuProfesseur,
-}
-
-impl CauseRefusEcriture {
-    /// Message destiné à l'utilisateur (aucune donnée personnelle).
-    pub fn message(self) -> &'static str {
-        match self {
-            Self::HorsDeVosCours => "ce cours n'est pas l'un de vos cours : vous ne pouvez pas y saisir de résultat",
-            Self::PeriodeArretee => "période arrêtée : seule la direction corrige, avec un motif écrit",
-            Self::EleveSansPeriode => {
-                "cet élève n'a ni classe ni période à la date de l'évaluation : saisie impossible (vérifiez son affectation à la classe à cette date)"
-            }
-            Self::SaisieReserveeAuProfesseur => {
-                "période ouverte : la saisie revient au professeur du cours ; la direction corrige après l'arrêt de la période, avec un motif écrit"
-            }
-        }
-    }
-}
-
-#[derive(Debug, Error)]
-pub enum EntDbError {
-    #[error(transparent)]
-    Url(#[from] UrlGuardError),
-    #[error(transparent)]
-    Sqlx(#[from] sqlx::Error),
-    #[error(transparent)]
-    Domain(#[from] DomainError),
-    #[error(transparent)]
-    Event(#[from] EventBusError),
-    #[error(transparent)]
-    Migrate(#[from] crate::migrate::MigrateError),
-    #[error(transparent)]
-    Auth(#[from] AuthError),
-    #[error(transparent)]
-    Passkey(#[from] PasskeyError),
-    #[error(transparent)]
-    Oidc(#[from] OidcError),
-    #[error(transparent)]
-    Secrets(#[from] SecretBoxError),
-    #[error("parcours SSO inconnu, expiré ou déjà utilisé")]
-    OidcStateInvalide,
-    #[error("aucun compte local rattaché à cette identité SSO (création par un administrateur requise)")]
-    OidcCompteInconnu,
-    #[error("fournisseur SSO introuvable ou désactivé")]
-    OidcProviderInconnu,
-    /// 2ᵉ facteur (passkey) requis pour ce compte
-    #[error("2ᵉ facteur (passkey) requis pour ce compte")]
-    PasskeyRequis,
-    /// Configuration de démarrage invalide (variable d'environnement) : refus de démarrer.
-    #[error("configuration invalide : {0}")]
-    Configuration(String),
-    #[error("accès refusé pour ce rôle")]
-    Forbidden,
-    /// Refus de droit à l'écriture d'un résultat, avec sa cause (socle 21). Interne à `ent-db` : l'écriture simple et les
-    /// lots V4 la rendent en `Forbidden` ; seule la saisie en lot (V3) la présente case par case.
-    #[error("{}", .0.message())]
-    RefusDroitEcriture(CauseRefusEcriture),
-    /// Saisie refusée par une règle du dossier élève (message sans donnée personnelle).
-    #[error("valeur invalide : {0}")]
-    SaisieInvalide(&'static str),
-    /// Opération du dossier élève incompatible avec l'état actuel.
-    #[error("opération en conflit : {0}")]
-    ConflitDossier(&'static str),
-    /// Même conflit, avec un détail construit (liste de domaines, de types d'événements) : le
-    /// message est destiné à l'utilisateur et ne contient aucune donnée personnelle.
-    #[error("opération en conflit : {0}")]
-    ConflitDossierDetail(String),
-    /// Refus métier explicite (S2-6) : le message est destiné à l'utilisateur.
-    #[error("{1}")]
-    Refus(RefusMetier, &'static str),
-    /// Mot de passe actuel absent ou incorrect (re-vérification d'une action sensible).
-    #[error("mot de passe actuel requis ou incorrect")]
-    MotDePasseActuelInvalide,
-    /// Envoi d'un lien impossible : la messagerie n'est pas prête (aucun secret n'est produit).
-    #[error("envoi impossible : la messagerie n'est pas configurée")]
-    EnvoiImpossible,
-    /// Lien de récupération de passkey inconnu, déjà utilisé, annulé ou expiré.
-    #[error("lien de récupération invalide ou expiré")]
-    RecuperationLienInvalide,
-    /// Finalisation demandée avant la fin du délai de sécurité (D-018).
-    #[error("délai de sécurité en cours")]
-    RecuperationDelaiEnCours(DateTime<Utc>),
-    /// Lien de changement d'e-mail inconnu, déjà utilisé, annulé ou expiré (RF-01).
-    #[error("lien de changement d'adresse invalide ou expiré")]
-    EmailLienInvalide,
-    /// Plafond de passkeys atteint pour ce compte.
-    #[error("limite de passkeys atteinte ({0} maximum)")]
-    PasskeyPlafond(i64),
-    /// Nom de passkey invalide (trop long ou caractères de contrôle).
-    #[error("nom de passkey invalide")]
-    PasskeyNomInvalide,
-    #[error("inventaire de sauvegarde d'un autre établissement refusé")]
-    InventairePorteeEtrangere,
-    #[error("code ou libellé matière vide")]
-    MatiereInvalide,
-    #[error("note hors barème")]
-    NoteInvalide,
-    #[error("appel déjà clos ou introuvable")]
-    AppelInvalide,
-    #[error("motif d'absence inconnu pour cet établissement")]
-    MotifInconnu,
-    #[error("code motif invalide")]
-    MotifInvalide,
-    #[error(transparent)]
-    Bank(#[from] BankParseError),
-    #[error(transparent)]
-    Object(#[from] ObjectStoreError),
-    #[error(transparent)]
-    EdtImport(#[from] EdtImportParseError),
-    #[error("fichier absent pour ce document")]
-    FichierAbsent,
-    /// Liens courts de fichiers non émissibles (secret de signature absent ou invalide : fail-closed).
-    #[error("liens de fichiers indisponibles")]
-    LiensIndisponibles,
-    /// D2 : fichier déposé refusé (type réel, taille, nom, fichier actif, antivirus).
-    #[error("{0}")]
-    Fichier(ErreurFichier),
-    #[error("import EDT refusé : conflits détectés")]
-    EdtImportConflicts,
-}
 
 /// Issue d'une tentative de connexion par mot de passe : soit une session est
 /// ouverte, soit un 2ᵉ facteur (passkey) est exigé avant toute session.
@@ -578,6 +394,13 @@ pub struct BankRapprochementSummary {    pub lines: usize,
     pub errors: usize,
 }
 
+/// Écran qui demande la liste des enfants et garde une règle propre sous interdiction (D-342).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UsageEnfants {
+    Messagerie,
+    Discipline,
+}
+
 /// Enfant vu depuis le portail famille (lien + flags).
 #[derive(Debug, Clone)]
 pub struct EnfantFamille {
@@ -587,6 +410,8 @@ pub struct EnfantFamille {
     pub peut_voir_vs: bool,
     pub peut_justifier_absence: bool,
     pub peut_autoriser_sorties: bool,
+    /// Rubriques ouvertes à ce responsable (`dossier_personnes::RUBRIQUES_PARENT`) : les écrans n'en montrent pas d'autre.
+    pub rubriques: Vec<String>,
 }
 
 /// Vrai si `key` est un segment « simple » (alphanumérique, `-`, `_`), non vide.
@@ -709,311 +534,70 @@ pub(crate) struct DroitsAppel {
     pub tout: bool,
 }
 
-pub struct PgEnt {
-    pool: PgPool,
-    /// Tests en mode strict (`ENT_RLS_MODE=strict`) : pool du rôle propriétaire, réservé aux
-    /// vérifications et à la préparation des données ; le code testé passe par `pool` (rôle
-    /// applicatif sans BYPASSRLS, strict). Voir `tests_rls_stricte.rs`.
-    #[cfg(test)]
-    pub(crate) pool_verif: Option<PgPool>,
-    pub(crate) eleves: PgEleveRepo,
-    absences: PgAbsenceRepo,
-    periodes: PgPeriodeRepo,
-    pub(crate) foyers: PgFoyerRepo,
-    matieres: PgMatiereRepo,
-    notes: PgNoteRepo,
-    appels: PgAppelRepo,
-    motifs: PgMotifRepo,
-    signaux: PgSignalRepo,
-    pub(crate) eleve_comptes: PgEleveCompteRepo,
-    options: PgOptionRepo,
-    documents: PgDocumentRepo,
-    pub(crate) repas: PgRepasRepo,
-    continuum: PgContinuumRepo,
-    sorties: PgSortieRepo,
-    pub(crate) internat: PgInternatRepo,
-    dispenses_vs: PgDispenseVsRepo,
-    journal: PgJournalRepo,
-    docs_signer: PgDocSignerRepo,
-    conseils: PgConseilClasseRepo,
-    info_comp: PgInfoCompRepo,
-    vacances: PgVacancesRepo,
-    menus: PgMenuCantineRepo,
-    quotients: PgQuotientRepo,
-    tva: PgTvaRepo,
-    params: PgParamEtabRepo,
-    salles: PgSalleRepo,
-    filieres: PgFiliereRepo,
-    inscriptions: PgInscriptionRepo,
-    iban_histo: PgIbanHistoRepo,
-    tarifs: PgTarifConsoRepo,
-    pub(crate) absences_rh: PgAbsenceRhRepo,
-    stages: PgStageRepo,
-    edt_contraintes: PgEdtContrainteRepo,
-    annonces: PgAnnonceRepo,
-    retards: PgRetardRepo,
-    competences: PgCompetenceRepo,
-    carnet: PgCarnetRepo,
-    cahier_texte: PgCahierTexteRepo,
-    infirmerie: PgInfirmerieRepo,
-    psy: PgPsyRepo,
-    edt: PgEdtRepo,
-    pub(crate) messages: PgMsgRepo,
-    facturation: PgFacRepo,
-    mail_outbox: PgMailRepo,
-    mailer: MailService,
-    sms_outbox: PgSmsRepo,
-    sms: SmsService,
-    push_devices: PgPushRepo,
-    push: PushService,
-    bank_repo: BankRepo,
-    bank: BankConnector,
-    objects: ObjectStore,
-    pub(crate) presigner: Presigner,
-    /// D2 : politique des fichiers déposés (signatures, tailles, antivirus).
-    pub(crate) uploads: PolitiqueFichiers,
-    auth: PgAuthRepo,
-    passkeys: PgPasskeyRepo,
-    passkey_engine: Option<PasskeyEngine>,
-    /// Coffre des secrets au repos (`ENT_SECRETS_KEY`). `None` seulement si la clé
-    /// est absente/invalide hors labo/test : `connect` refuse alors de démarrer.
-    secrets: Option<SecretBox>,
-    recup: crate::recuperation_repo::PgRecuperationRepo,
-    email_change: crate::email_change_repo::PgEmailChangeRepo,
-    oidc: PgOidcRepo,
-    oidc_transport: RwLock<Arc<dyn OidcTransport>>,
-    pub(crate) events: PgEventStore,
-    brain: Option<BrainP0>,
-    /// Un envoi `DryRun` compte comme réussi (labo / tests uniquement).
-    mail_dry_run_accepte: bool,
+#[cfg(all(test, feature = "labo"))]
+thread_local! {
+    static ETABS_DU_TEST: std::cell::RefCell<Vec<Uuid>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// `ENT_DATABASE_MIGRATION_URL` (non vide) : URL du rôle propriétaire pour les migrations.
-fn migration_url_from_env() -> Option<String> {
-    std::env::var("ENT_DATABASE_MIGRATION_URL")
-        .ok()
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
+/// Tests : la base est commune et les tâches de fond (file des messages d'inscription, publication
+/// des décisions échues) traitent tous les établissements ; sans cette borne, un test fait le travail
+/// d'un test lancé en parallèle. Chaque test tourne sur son fil : `labo()` y inscrit ses établissements.
+#[cfg(all(test, feature = "labo"))]
+pub(crate) fn borner_au_test(etab: Uuid) {
+    ETABS_DU_TEST.with(|e| e.borrow_mut().push(etab));
 }
 
-/// Réglage du pool applicatif (audit R-05) : taille, délai d'attente d'une connexion et
-/// durée maximale d'une requête, par variables d'environnement. Valeurs hors bornes ou
-/// illisibles → refus de démarrer (jamais un repli silencieux).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ReglagePool {
-    pub max_connexions: u32,
-    pub delai_acquisition: Duration,
-    /// `0` = pas de limite (déconseillé).
-    pub delai_requete_ms: u64,
-}
-
-impl ReglagePool {
-    pub const MAX_DEFAUT: u32 = 20;
-    pub const ACQUISITION_DEFAUT_S: u64 = 5;
-    pub const REQUETE_DEFAUT_MS: u64 = 30_000;
-
-    /// `lire(nom)` rend la valeur de la variable (testable sans toucher l'environnement).
-    pub fn depuis(lire: impl Fn(&str) -> Option<String>) -> Result<Self, EntDbError> {
-        fn nombre(
-            lire: &impl Fn(&str) -> Option<String>,
-            nom: &str,
-            defaut: u64,
-            min: u64,
-            max: u64,
-        ) -> Result<u64, EntDbError> {
-            let Some(v) = lire(nom).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) else {
-                return Ok(defaut);
-            };
-            v.parse::<u64>()
-                .ok()
-                .filter(|n| (min..=max).contains(n))
-                .ok_or_else(|| {
-                    EntDbError::Configuration(format!(
-                        "{nom} doit être un entier entre {min} et {max}"
-                    ))
-                })
+pub(crate) fn etablissements_du_test() -> Option<Vec<Uuid>> {
+    #[cfg(all(test, feature = "labo"))]
+    {
+        let l = ETABS_DU_TEST.with(|e| e.borrow().clone());
+        if !l.is_empty() {
+            return Some(l);
         }
-        Ok(Self {
-            max_connexions: nombre(&lire, "ENT_DB_POOL_MAX", Self::MAX_DEFAUT as u64, 1, 200)? as u32,
-            delai_acquisition: Duration::from_secs(nombre(
-                &lire,
-                "ENT_DB_ACQUIRE_TIMEOUT_SECS",
-                Self::ACQUISITION_DEFAUT_S,
-                1,
-                120,
-            )?),
-            delai_requete_ms: nombre(
-                &lire,
-                "ENT_DB_STATEMENT_TIMEOUT_MS",
-                Self::REQUETE_DEFAUT_MS,
-                0,
-                600_000,
-            )?,
-        })
     }
+    None
+}
 
-    pub fn depuis_env() -> Result<Self, EntDbError> {
-        Self::depuis(|n| std::env::var(n).ok())
+/// Façade métier : l'état partagé (`PgEntCore`, dans `ent-db-noyau`) plus les dépôts qui dépendent
+/// encore du code resté dans `ent-db`. Elle se déréférence vers le noyau : `pg.pool`, `pg.eleves`,
+/// `pg.mailer()`… s'écrivent comme avant.
+pub struct PgEnt {
+    core: PgEntCore,
+    facturation: PgFacRepo,
+    infirmerie: PgInfirmerieRepo,
+}
+
+impl std::ops::Deref for PgEnt {
+    type Target = PgEntCore;
+    fn deref(&self) -> &PgEntCore {
+        &self.core
     }
 }
+
+impl std::ops::DerefMut for PgEnt {
+    fn deref_mut(&mut self) -> &mut PgEntCore {
+        &mut self.core
+    }
+}
+
 
 impl PgEnt {
-    /// Connexion **uniquement** si l'URL est localhost / 127.0.0.1.
+    /// Connexion **uniquement** si l'URL est localhost / 127.0.0.1 (voir `PgEntCore::connect`).
     pub async fn connect(database_url: &str) -> Result<Self, EntDbError> {
-        assert_local_postgres_url(database_url)?;
-        // Fail-closed hors labo/test (socle 1, A5/A7) : configuration WebAuthn
-        // (rp_id + origines https) et clé de chiffrement des secrets obligatoires.
-        if !ent_auth::env_non_prod() {
-            RpConfigCheck::verifier()?;
-        }
-        // B-04 : le mode RLS est validé et journalisé ; hors labo, seul `strict` démarre.
-        let mode_rls = RlsMode::verifier_demarrage(
-            std::env::var("ENT_RLS_MODE").ok().as_deref(),
-            ent_auth::env_non_prod(),
-        )
-        .map_err(EntDbError::Configuration)?;
-        tracing::info!(mode = ?mode_rls, "mode RLS effectif (ENT_RLS_MODE)");
-        // R-05 : taille du pool, délai d'acquisition et durée maximale d'une requête.
-        let reglage = ReglagePool::depuis_env()?;
-        tracing::info!(
-            max = reglage.max_connexions,
-            acquisition_s = reglage.delai_acquisition.as_secs(),
-            requete_ms = reglage.delai_requete_ms,
-            "pool de connexions"
-        );
-        let mut options: sqlx::postgres::PgConnectOptions = database_url.parse()?;
-        if reglage.delai_requete_ms > 0 {
-            options = options.options([("statement_timeout", reglage.delai_requete_ms.to_string())]);
-        }
-        let pool = PgPoolOptions::new()
-            .max_connections(reglage.max_connexions)
-            .acquire_timeout(reglage.delai_acquisition)
-            .connect_with(options)
-            .await?;
-        let mut ent = Self::from_pool(pool);
-        // Production : le stockage d'objets est S3 ou rien (F-013, PRA §18.4) ; sans
-        // configuration S3 complète le démarrage échoue au lieu de retomber sur le disque.
-        if !ent_auth::env_non_prod() {
-            ent.objects = ObjectStore::from_env_strict(false)?;
-        }
-        Ok(ent)
+        Ok(Self::depuis_noyau(PgEntCore::connect(database_url).await?))
     }
 
     pub fn from_pool(pool: PgPool) -> Self {
+        Self::depuis_noyau(PgEntCore::from_pool(pool))
+    }
+
+    fn depuis_noyau(core: PgEntCore) -> Self {
+        let pool = core.pool.clone();
         Self {
-            eleves: PgEleveRepo::new(pool.clone()),
-            absences: PgAbsenceRepo::new(pool.clone()),
-            periodes: PgPeriodeRepo::new(pool.clone()),
-            foyers: PgFoyerRepo::new(pool.clone()),
-            matieres: PgMatiereRepo::new(pool.clone()),
-            notes: PgNoteRepo::new(pool.clone()),
-            appels: PgAppelRepo::new(pool.clone()),
-            motifs: PgMotifRepo::new(pool.clone()),
-            signaux: PgSignalRepo::new(pool.clone()),
-            eleve_comptes: PgEleveCompteRepo::new(pool.clone()),
-            options: PgOptionRepo::new(pool.clone()),
-            documents: PgDocumentRepo::new(pool.clone()),
-            repas: PgRepasRepo::new(pool.clone()),
-            continuum: PgContinuumRepo::new(pool.clone()),
-            sorties: PgSortieRepo::new(pool.clone()),
-            internat: PgInternatRepo::new(pool.clone()),
-            dispenses_vs: PgDispenseVsRepo::new(pool.clone()),
-            journal: PgJournalRepo::new(pool.clone()),
-            docs_signer: PgDocSignerRepo::new(pool.clone()),
-            conseils: PgConseilClasseRepo::new(pool.clone()),
-            info_comp: PgInfoCompRepo::new(pool.clone()),
-            vacances: PgVacancesRepo::new(pool.clone()),
-            menus: PgMenuCantineRepo::new(pool.clone()),
-            quotients: PgQuotientRepo::new(pool.clone()),
-            tva: PgTvaRepo::new(pool.clone()),
-            params: PgParamEtabRepo::new(pool.clone()),
-            salles: PgSalleRepo::new(pool.clone()),
-            filieres: PgFiliereRepo::new(pool.clone()),
-            inscriptions: PgInscriptionRepo::new(pool.clone()),
-            iban_histo: PgIbanHistoRepo::new(pool.clone()),
-            tarifs: PgTarifConsoRepo::new(pool.clone()),
-            absences_rh: PgAbsenceRhRepo::new(pool.clone()),
-            stages: PgStageRepo::new(pool.clone()),
-            edt_contraintes: PgEdtContrainteRepo::new(pool.clone()),
-            annonces: PgAnnonceRepo::new(pool.clone()),
-            retards: PgRetardRepo::new(pool.clone()),
-            competences: PgCompetenceRepo::new(pool.clone()),
-            carnet: PgCarnetRepo::new(pool.clone()),
-            cahier_texte: PgCahierTexteRepo::new(pool.clone()),
-            infirmerie: PgInfirmerieRepo::new(pool.clone()),
-            psy: PgPsyRepo::new(pool.clone()),
-            edt: PgEdtRepo::new(pool.clone()),
-            messages: PgMsgRepo::new(pool.clone()),
             facturation: PgFacRepo::new(pool.clone()),
-            mail_outbox: PgMailRepo::new(pool.clone()),
-            mailer: MailService::from_env(),
-            sms_outbox: PgSmsRepo::new(pool.clone()),
-            sms: SmsService::from_env(),
-            push_devices: PgPushRepo::new(pool.clone()),
-            push: PushService::from_env(),
-            bank_repo: BankRepo::new(pool.clone()),
-            bank: BankConnector::from_env(),
-            objects: ObjectStore::from_env(),
-            presigner: Presigner::from_env(),
-            uploads: PolitiqueFichiers::depuis_env(),
-            auth: PgAuthRepo::new(pool.clone()),
-            passkeys: PgPasskeyRepo::new(pool.clone()),
-            passkey_engine: match PasskeyEngine::from_env() {
-                Ok(e) => Some(e),
-                Err(err) => {
-                    tracing::warn!(error = %err, "WebAuthn indisponible : passkeys désactivées (fail-closed)");
-                    None
-                }
-            },
-            secrets: SecretBox::from_env().ok(),
-            recup: crate::recuperation_repo::PgRecuperationRepo::new(pool.clone()),
-            email_change: crate::email_change_repo::PgEmailChangeRepo::new(pool.clone()),
-            oidc: PgOidcRepo::new(pool.clone()),
-            oidc_transport: RwLock::new(Arc::new(HttpOidcTransport::from_env())),
-            events: PgEventStore::new(pool.clone()),
-            pool,
-            #[cfg(test)]
-            pool_verif: None,
-            brain: None,
-            mail_dry_run_accepte: cfg!(feature = "labo"),
+            infirmerie: PgInfirmerieRepo::new(pool),
+            core,
         }
-    }
-
-    /// Lab : force dry-run SMTP / SMS / push + banque + objet mémoire.
-    pub fn install_mail_dry_run(&mut self) {
-        self.mailer = MailService::dry_run_only();
-        // Mode lab/test explicite : un reçu `DryRun` vaut envoi réussi.
-        self.mail_dry_run_accepte = true;
-        self.sms = SmsService::dry_run_only();
-        self.push = PushService::dry_run_only();
-        self.bank = BankConnector::dry_run_only();
-        // Labo : respecte ENT_OBJECT_BACKEND (disk | memory | s3) / ENT_OBJECT_DIR / ENT_OBJECT_MEMORY ;
-        // sans choix explicite, la mémoire (aucun fichier laissé sur disque).
-        self.objects = ObjectStore::from_env();
-        let choix_explicite = std::env::var("ENT_OBJECT_BACKEND").is_ok_and(|v| !v.trim().is_empty());
-        if !(self.objects.is_memory() || self.objects.is_s3() || (self.objects.is_disk() && choix_explicite)) {
-            self.objects = ObjectStore::memory_only();
-        }
-    }
-
-    /// Tests (labo uniquement) : messagerie « prête » mais qui n'envoie rien de
-    /// confirmé. `live = false` → reçus `DryRun` ; `live = true` → tentative SMTP
-    /// vers un port local fermé (reçu `Failed`). `accepter_dry_run = false`
-    /// reproduit le comportement de production (un `DryRun` n'est pas un envoi).
-    #[cfg(feature = "labo")]
-    pub fn installer_mailer_de_test(&mut self, live: bool, accepter_dry_run: bool) {
-        self.mailer = MailService::with_config(
-            ent_mail::SmtpConfig {
-                from: "ent-test@example.test".into(),
-                auth_user: "ent-test".into(),
-                pass: "x".into(),
-                host: "127.0.0.1".into(),
-                port: 1,
-                secure: false,
-            },
-            live,
-        );
-        self.mail_dry_run_accepte = accepter_dry_run;
     }
 
     /// Expédie les messages d'inscription en file (après validation des transactions
@@ -1024,53 +608,9 @@ impl PgEnt {
             &self.mailer,
             self.mail_dry_run_accepte,
             limite,
+            etablissements_du_test(),
         )
         .await?)
-    }
-
-    pub fn mailer(&self) -> &MailService {
-        &self.mailer
-    }
-
-    pub fn sms(&self) -> &SmsService {
-        &self.sms
-    }
-
-    pub fn push(&self) -> &PushService {
-        &self.push
-    }
-
-    pub fn bank(&self) -> &BankConnector {
-        &self.bank
-    }
-
-    /// Remplace le magasin d'objets (tests et labo : fournisseur simulé, panne injectée).
-    pub fn installer_objets(&mut self, objets: ObjectStore) {
-        self.objects = objets;
-    }
-
-    pub fn objects(&self) -> &ObjectStore {
-        &self.objects
-    }
-
-    /// Émetteur de liens courts (jetons HMAC locaux ou URL SigV4).
-    pub fn presigner(&self) -> &Presigner {
-        &self.presigner
-    }
-
-    /// D2 : remplace la politique des fichiers déposés (tests, branchement d'un antivirus).
-    pub fn installer_politique_fichiers(&mut self, politique: PolitiqueFichiers) {
-        self.uploads = politique;
-    }
-
-    /// D2 : politique courante (tailles maximales, analyseur).
-    pub fn politique_fichiers(&self) -> &PolitiqueFichiers {
-        &self.uploads
-    }
-
-    /// Remplace l'émetteur de liens (tests / démarrage explicite).
-    pub fn installer_presigner(&mut self, presigner: Presigner) {
-        self.presigner = presigner;
     }
 
     pub async fn set_user_telephone(
@@ -1087,40 +627,6 @@ impl PgEnt {
         email: &str,
     ) -> Result<(), EntDbError> {
         Ok(self.auth.set_email(user_id, email).await?)
-    }
-
-    /// Applique les migrations. Si `ENT_DATABASE_MIGRATION_URL` est définie (rôle
-    /// **propriétaire** des tables, C4), elles passent par une connexion dédiée,
-    /// fermée ensuite : le rôle applicatif (`ENT_DATABASE_URL`) n'a alors aucun
-    /// droit DDL. Sinon : comportement historique (migrations via le pool applicatif).
-    pub async fn migrate(&self) -> Result<(), EntDbError> {
-        // Tests en mode strict : les migrations passent par le propriétaire (le rôle applicatif n'a pas de DDL).
-        #[cfg(test)]
-        if let Some(proprietaire) = &self.pool_verif {
-            apply_socle_migrations(proprietaire).await?;
-            return Ok(());
-        }
-        match migration_url_from_env() {
-            Some(url) => {
-                assert_local_postgres_url(&url)?;
-                let owner_pool = PgPoolOptions::new().max_connections(2).connect(&url).await?;
-                let r = apply_socle_migrations(&owner_pool).await;
-                owner_pool.close().await;
-                r?;
-            }
-            None => {
-                // Pas de durée maximale de requête pour les migrations (R-05) : une
-                // reprise de données longue ne doit pas être coupée par `statement_timeout`.
-                let options = (*self.pool.connect_options())
-                    .clone()
-                    .options([("statement_timeout", "0")]);
-                let mig = PgPoolOptions::new().max_connections(2).connect_with(options).await?;
-                let r = apply_socle_migrations(&mig).await;
-                mig.close().await;
-                r?;
-            }
-        }
-        Ok(())
     }
 
     /// Sonde de disponibilité (readiness) : la base répond.
@@ -1248,17 +754,6 @@ impl PgEnt {
         Ok(sondes)
     }
 
-    pub fn install_brain_p0(&mut self) -> &BrainP0 {
-        let brain = BrainP0::install();
-        self.events.register_handler(brain.runtime.clone());
-        self.brain = Some(brain);
-        self.brain.as_ref().expect("brain just installed")
-    }
-
-    pub fn brain(&self) -> Option<&BrainP0> {
-        self.brain.as_ref()
-    }
-
     /// Distributeur de l'outbox (socle 2, S2-0) avec les consommateurs standard
     /// (réactions entre domaines). Le lancer avec `Arc::new(d).lancer()`.
     pub fn distributeur(&self, config: ConfigDistribution) -> Distributeur {
@@ -1280,6 +775,10 @@ impl PgEnt {
         // Socle 41 : séjours d'internat et affectations suivent le régime (R-IT1, RI-05).
         for c in crate::internat_reactions::consommateurs_internat() {
             d.enregistrer(c).expect("consommateur d'internat au nom unique");
+        }
+        // Socle 14, lot AC1 : avis à la personne visitée.
+        for c in crate::accueil_ac1::consommateurs_accueil() {
+            d.enregistrer(c).expect("consommateur d'accueil au nom unique");
         }
         // Socle 2, lot E8 : projection des pastilles de l'élève (consommateur D0).
         for c in crate::eleve_indicateurs::consommateurs_indicateurs() {
@@ -1350,7 +849,7 @@ impl PgEnt {
     /// Facture, quittance : seulement les **payeurs du foyer concerné** (D-014, RP1-11),
     /// jamais les responsables d'un autre foyer du même élève.
     #[allow(clippy::too_many_arguments)]
-    async fn notify_payeurs_foyer_mail(
+    pub(crate) async fn notify_payeurs_foyer_mail(
         &self,
         etablissement_id: Uuid,
         foyer_id: Uuid,
@@ -1761,8 +1260,9 @@ impl PgEnt {
             source_aggregate,
             source_id,
             actor_user_id,
-            None,
-            true,
+            self.foyers
+                .comptes_famille_a_prevenir(etablissement_id, eleve_id, DroitLien::pour_kind(kind))
+                .await?,
         )
         .await
     }
@@ -1799,6 +1299,16 @@ impl PgEnt {
         let sollicitables_seulement = !seulement
             .as_ref()
             .is_some_and(|s| s.len() == 1 && s[0] == fil.created_by_user_id);
+        // Liens communicants seulement : une interdiction de communication ferme la messagerie (M0a, D1) ; pour un
+        // contact ouvert par l'établissement, jamais une personne « ne pas solliciter » (D6).
+        let user_ids: Vec<Uuid> = self
+            .foyers
+            .list_liens_eleve_actifs(fil.etablissement_id, fil.eleve_id, sollicitables_seulement)
+            .await?
+            .iter()
+            .map(|l| l.user_id)
+            .filter(|u| seulement.as_ref().is_none_or(|s| s.contains(u)))
+            .collect();
         self.envoyer_push_parents_vers(
             fil.etablissement_id,
             fil.eleve_id,
@@ -1808,8 +1318,7 @@ impl PgEnt {
             source_aggregate,
             source_id,
             actor_user_id,
-            seulement,
-            sollicitables_seulement,
+            user_ids,
         )
         .await
     }
@@ -1825,26 +1334,8 @@ impl PgEnt {
         source_aggregate: &str,
         source_id: Uuid,
         actor_user_id: Option<Uuid>,
-        seulement: Option<Vec<Uuid>>,
-        sollicitables_seulement: bool,
+        user_ids: Vec<Uuid>,
     ) -> Result<usize, EntDbError> {
-        // Liens ACTIFS seulement (S2-1) : un responsable suspendu n'est plus notifié ; jamais
-        // une personne visée par une interdiction de communication (M0a, D1) ni, pour un
-        // contact ouvert par l'établissement, une personne « ne pas solliciter » (D6).
-        let liens = self
-            .foyers
-            .list_liens_eleve_actifs(etablissement_id, eleve_id, sollicitables_seulement)
-            .await?;
-        let user_ids: Vec<Uuid> = liens
-            .iter()
-            .filter(|l| match DroitLien::pour_kind(kind) {
-                Some(DroitLien::Notes) => l.peut_voir_notes,
-                Some(DroitLien::VieScolaire) => l.peut_voir_vs,
-                None => true,
-            })
-            .map(|l| l.user_id)
-            .filter(|u| seulement.as_ref().is_none_or(|s| s.contains(u)))
-            .collect();
         let devices = self
             .push_devices
             .list_active_for_users(etablissement_id, &user_ids)
@@ -2083,6 +1574,20 @@ impl PgEnt {
             .auth
             .register(email, password, display_name, etablissement_id, role)
             .await?)
+    }
+
+    /// Inscrit plusieurs comptes d'un coup (hachages en parallèle) : même résultat que [`Self::register_user`] pour
+    /// chacun, dans l'ordre d'entrée. `(courriel, mot de passe, nom affiché, établissement, rôle)`.
+    pub async fn register_users(
+        &self,
+        items: &[(String, String, Option<String>, Uuid, String)],
+    ) -> Vec<Result<AuthUser, EntDbError>> {
+        self.auth
+            .register_many(items)
+            .await
+            .into_iter()
+            .map(|r| r.map_err(EntDbError::from))
+            .collect()
     }
 
     pub async fn login(
@@ -3229,7 +2734,33 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         {
             return Ok(false);
         }
+        // 01-01 : la direction déclare elle-même son fournisseur, qui affirme l'adresse qu'il veut. Un compte que la
+        // hiérarchie des comptes lui interdit de toucher, ou tenu au secret professionnel, ne se rattache jamais ainsi.
+        if matches!(
+            self.auth.role_in(etablissement_id, user_id).await?.as_deref().and_then(Role::parse),
+            None | Some(Role::Admin | Role::Direction | Role::Psy | Role::Infirmerie)
+        ) || self.porte_un_secret_professionnel(etablissement_id, user_id).await?
+        {
+            return Ok(false);
+        }
         Ok(self.passkeys.count_for_user(user_id).await? == 0)
+    }
+
+    /// Un rôle paramétrable en cours donne-t-il à ce compte un droit de santé, de psychologue ou de protection ?
+    async fn porte_un_secret_professionnel(&self, etab: Uuid, user: Uuid) -> Result<bool, EntDbError> {
+        let actions: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT d.action FROM ent_role_attribution a
+               JOIN ent_role_droit d ON d.etablissement_id = a.etablissement_id AND d.role_id = a.role_id
+              WHERE a.etablissement_id = $1 AND a.user_id = $2 AND a.clos_le IS NULL",
+        )
+        .bind(etab)
+        .bind(user)
+        .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
+        .await?;
+        Ok(actions
+            .iter()
+            .filter_map(|a| Action::parse(a))
+            .any(Action::est_secret_professionnel))
     }
 
     /// Transport SSO courant (HTTP en production, simulé dans les tests).
@@ -4960,7 +4491,9 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
                 // santé indirecte ; ni l'administrateur technique ni le secrétariat ne la lisent, la direction oui.
                 dispositifs: parsed == Role::Direction,
                 repas: true,
-                bourses: true,
+                // Socle 26, BA0 (BD-01) : la section « bourses » exige le droit `bourses.gerer` (circulaire : discrétion) ;
+                // le secrétariat (`eleves.gerer`) et l'administrateur technique ne la reçoivent plus par défaut.
+                bourses: Self::role_can_manage_bourses(role),
                 continuum: true,
             });
         }
@@ -5030,32 +4563,28 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             });
         }
         if parsed == Role::Parent {
-            let lien = self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?;
-            let Some(l) = lien else {
-                return Ok(none);
-            };
-            // Socle 13, lot D0 (contre-revue E1) : la vie scolaire ne se lit que par un lien **communicant**
-            // (`ent_eleve_lien_communicant` exclut les interdictions de communication), et avec `peut_voir_vs`.
-            let vs = l.peut_voir_vs
-                && self
-                    .foyers
-                    .lien_communicant(etablissement_id, actor_user_id, eleve_id)
-                    .await?
-                    .is_some_and(|(c, _)| c.peut_voir_vs);
+            // Sous interdiction (`libre` faux), il ne reste que les rubriques rouvertes par la direction.
+            let libre = self.lien_parent_eleve(etablissement_id, actor_user_id, eleve_id).await?.is_some();
+            // Chaque section suit la rubrique ouverte à ce responsable (`ent_eleve_lien_rubrique`, interdictions comprises).
+            let (notes, vs, documents) = (
+                self.foyers.parent_lit_notes(etablissement_id, actor_user_id, eleve_id).await?,
+                self.foyers.rubrique_ouverte(etablissement_id, actor_user_id, eleve_id, "vie_scolaire").await?,
+                self.foyers.rubrique_ouverte(etablissement_id, actor_user_id, eleve_id, "documents").await?,
+            );
             return Ok(DossierSections {
-                identite: true,
-                scolarite: true,
-                famille: true,
-                options: l.peut_voir_notes,
-                notes: l.peut_voir_notes,
+                identite: libre,
+                scolarite: libre,
+                famille: libre,
+                options: notes,
+                notes,
                 vs,
-                documents: true,
+                documents,
                 dispositifs: false,
-                repas: true,
-                bourses: true,
-                continuum: true,
+                repas: libre,
+                // Socle 26, BA0 (BD-02) : fermée aux parents ; la famille verra sa bourse dans son compte financier
+                // (seul le payeur bénéficiaire, FAC-259 du socle 24), pas dans le dossier de l'élève.
+                bourses: false,
+                continuum: libre,
             });
         }
         if parsed == Role::Eleve {
@@ -5622,10 +5151,10 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
                 .await;
         }
         if parsed == Role::Parent {
-            let lien = self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?;
-            return Ok(lien.map(|l| l.peut_voir_vs).unwrap_or(false));
+            return Ok(self
+                .foyers
+                .rubrique_ouverte(etablissement_id, actor_user_id, eleve_id, "vie_scolaire")
+                .await?);
         }
         if parsed == Role::Eleve {
             let linked = self
@@ -6333,6 +5862,51 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 return Err(DomainError::NotFound.into());
             }
         }
+        // Un lien suspendu ne s'efface pas : le recréer rendrait l'accès sans trace de la décision. Un lien sans
+        // autorité parentale non plus, sauf par qui peut suspendre : le recréer donnerait l'autorité par défaut.
+        let (suspendu, autorite): (bool, bool) = sqlx::query_as(
+            "SELECT suspendu_le IS NOT NULL, autorite_parentale FROM ent_eleve_lien WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etablissement_id)
+        .bind(lien_id)
+        .fetch_optional(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
+        .await?
+        .ok_or(DomainError::NotFound)?;
+        if suspendu {
+            return Err(EntDbError::ConflitDossier(
+                "ce lien est suspendu : la direction le rétablit ou le clôt depuis le dossier de l'élève",
+            ));
+        }
+        if !autorite {
+            self.exiger_action_quelconque(
+                etablissement_id,
+                actor_user_id,
+                role,
+                Action::LiensSuspendre,
+            )
+            .await?;
+        }
+        // Même garde pour les droits de parent et le payeur : le lien recréé les rouvrirait tous, sans trace.
+        let (regle,): (bool,) = sqlx::query_as(
+            "SELECT (NOT l.peut_voir_notes OR NOT l.peut_voir_vs)
+                    AND EXISTS (SELECT 1 FROM ent_eleve_lien_droit d WHERE d.etablissement_id = l.etablissement_id AND d.lien_id = l.id)
+                 OR EXISTS (SELECT 1 FROM ent_eleve_lien_droit d
+                             WHERE d.etablissement_id = l.etablissement_id AND d.lien_id = l.id AND NOT d.accorde)
+                 OR EXISTS (SELECT 1 FROM ent_eleve_lien_finance f WHERE f.etablissement_id = l.etablissement_id AND f.lien_id = l.id)
+                 OR EXISTS (SELECT 1 FROM ent_fin_payeur_compte pc
+                             WHERE pc.etablissement_id = l.etablissement_id AND pc.lien_id = l.id AND pc.ancien)
+               FROM ent_eleve_lien l WHERE l.etablissement_id = $1 AND l.id = $2",
+        )
+        .bind(etablissement_id)
+        .bind(lien_id)
+        .fetch_one(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
+        .await?;
+        if regle {
+            return Err(EntDbError::ConflitDossier(
+                "ce lien porte un réglage (rubrique fermée, « paie seul », partage) ou des factures à régler : le retirer d'abord \
+                 depuis le dossier de l'élève, ou suspendre le lien",
+            ));
+        }
         self.foyers
             .delete_lien(etablissement_id, lien_id)
             .await?;
@@ -6355,7 +5929,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     }
 
     pub async fn link_parent(&self, cmd: CreateLien) -> Result<EleveLien, EntDbError> {
-        Ok(self.foyers.link_parent(cmd).await?)
+        self.foyers.link_parent(cmd).await
     }
 
     pub(crate) fn edt_repo(&self) -> &PgEdtRepo {
@@ -6376,6 +5950,36 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .foyers
             .lien_parent_eleve(etablissement_id, user_id, eleve_id)
             .await?)
+    }
+
+    /// Titulaire de l'autorité parentale, sans interdiction en cours : exigé pour agir au nom de la famille.
+    pub async fn est_titulaire_autorise(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        eleve_id: Uuid,
+    ) -> Result<bool, EntDbError> {
+        Ok(self.foyers.est_titulaire_autorise(etablissement_id, user_id, eleve_id).await?)
+    }
+
+    /// Socle 36, SO0 (DSOC-03, R-SOC14) : seule règle d'accès d'une famille au suivi psychologique d'un élève : lien
+    /// actif **avec autorité parentale**, personne non visée par une interdiction en cours, élève **mineur**. Même
+    /// source de vérité que la santé (`ent_san_famille_autorisee`) ; un lien « actif » seul ne suffit plus.
+    pub(crate) async fn famille_autorisee_psy(
+        &self,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        eleve_id: Uuid,
+    ) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+        let ok: bool = sqlx::query_scalar("SELECT ent_sui_famille_autorisee($1, $2, $3)")
+            .bind(etablissement_id)
+            .bind(user_id)
+            .bind(eleve_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(ok)
     }
 
     pub async fn eleves_lies(
@@ -6401,20 +6005,72 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
         let liens = self
             .foyers
-            .liens_for_parent(etablissement_id, parent_user_id)
+            .liens_espace_famille(etablissement_id, parent_user_id)
             .await?;
+        let mut ouvertes = self.foyers.rubriques_ouvertes(etablissement_id, parent_user_id).await?;
+        let libres = self.foyers.eleves_de("ent_eleve_lien_famille", etablissement_id, parent_user_id).await?;
         let mut out = Vec::with_capacity(liens.len());
         for lien in liens {
-            let Some(eleve) = self.eleves.get(etablissement_id, lien.eleve_id).await? else {
+            let Some(mut eleve) = self.eleves.get(etablissement_id, lien.eleve_id).await? else {
                 continue;
             };
+            let rubriques = ouvertes.remove(&lien.eleve_id).unwrap_or_default();
+            // Sous interdiction, la classe (donc où se trouve l'enfant) n'est dite qu'avec une rubrique qui la montre déjà.
+            if !libres.contains(&lien.eleve_id)
+                && !rubriques.iter().any(|r| matches!(r.as_str(), "notes" | "emploi_du_temps" | "cahier"))
+            {
+                eleve.classe = None;
+                eleve.status = EleveStatus::Actif;
+            }
             out.push(EnfantFamille {
+                rubriques,
                 eleve,
                 lien: lien.lien,
                 peut_voir_notes: lien.peut_voir_notes,
                 peut_voir_vs: lien.peut_voir_vs,
                 peut_justifier_absence: lien.peut_justifier_absence,
                 peut_autoriser_sorties: lien.peut_autoriser_sorties,
+            });
+        }
+        Ok(out)
+    }
+
+    /// `mes_enfants_for_parent`, complété des enfants qu'une interdiction retire de l'espace famille mais que cet usage laisse
+    /// ouverts (D-342) : nom et prénom seulement, aucun droit, classe et statut d'inscription tus.
+    pub async fn mes_enfants_pour(
+        &self,
+        etablissement_id: Uuid,
+        parent_user_id: Uuid,
+        role: &str,
+        usage: UsageEnfants,
+    ) -> Result<Vec<EnfantFamille>, EntDbError> {
+        let mut out = self.mes_enfants_for_parent(etablissement_id, parent_user_id, role).await?;
+        let mut autres = match usage {
+            UsageEnfants::Messagerie => {
+                self.foyers.eleves_de("ent_eleve_lien_messagerie", etablissement_id, parent_user_id).await?
+            }
+            UsageEnfants::Discipline => {
+                let convoque = self.eleves_en_procedure(etablissement_id, parent_user_id).await?;
+                let mut l = self.foyers.eleves_de("ent_eleve_lien_defense", etablissement_id, parent_user_id).await?;
+                l.retain(|e| convoque.contains(e));
+                l
+            }
+        };
+        autres.retain(|id| !out.iter().any(|e| e.eleve.id == *id));
+        for id in autres {
+            let Some(mut eleve) = self.eleves.get(etablissement_id, id).await? else {
+                continue;
+            };
+            eleve.classe = None;
+            eleve.status = EleveStatus::Actif;
+            out.push(EnfantFamille {
+                eleve,
+                lien: "autre".into(),
+                peut_voir_notes: false,
+                peut_voir_vs: false,
+                peut_justifier_absence: false,
+                peut_autoriser_sorties: false,
+                rubriques: Vec::new(),
             });
         }
         Ok(out)
@@ -6625,10 +6281,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 .await;
         }
         if parsed == Role::Parent {
-            let lien = self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?;
-            return Ok(lien.map(|l| l.peut_voir_notes).unwrap_or(false));
+            return Ok(self
+                .foyers
+                .parent_lit_notes(etablissement_id, actor_user_id, eleve_id)
+                .await?);
         }
         if parsed == Role::Eleve {
             let linked = self
@@ -7883,10 +7539,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Err(EntDbError::Forbidden);
         }
         if matches!(parsed, Role::Parent)
-            && self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
+            && !self
+                .foyers
+                .rubrique_ouverte(etablissement_id, actor_user_id, eleve_id, "emploi_du_temps")
                 .await?
-                .is_none()
         {
             return Err(EntDbError::Forbidden);
         }
@@ -10037,10 +9693,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         match parsed {
             r if r.is_staff() => {}
             Role::Parent => {
-                if self
-                    .lien_parent_eleve(etablissement_id, actor_user_id, doc.eleve_id)
+                if !self
+                    .foyers
+                    .rubrique_ouverte(etablissement_id, actor_user_id, doc.eleve_id, "documents")
                     .await?
-                    .is_none()
                 {
                     return Err(EntDbError::Forbidden);
                 }
@@ -10156,10 +9812,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 return Err(EntDbError::Forbidden);
             }
         } else if matches!(parsed, Role::Parent) {
-            if self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
+            if !self
+                .foyers
+                .rubrique_ouverte(etablissement_id, actor_user_id, eleve_id, "documents")
                 .await?
-                .is_none()
             {
                 return Err(EntDbError::Forbidden);
             }
@@ -10304,6 +9960,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         {
             return Err(EntDbError::Forbidden);
         }
+        // Personne n'accepte sa propre demande ; un accès à une pièce de santé se décide par qui peut la lire (SD-05).
+        if cmd.accepter && grant.grantee_user_id == cmd.actor_user_id {
+            return Err(EntDbError::Forbidden);
+        }
+        if cmd.accepter && doc.confidentialite == DocConfidentialite::Sante {
+            self.exiger_action_quelconque(cmd.etablissement_id, cmd.actor_user_id, role, Action::DocumentsLireSante)
+                .await?;
+        }
         self.decider_grant_document(cmd).await
     }
 
@@ -10419,30 +10083,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             && doc.tiroir == DocTiroir::Famille
             && doc.confidentialite == DocConfidentialite::Standard
         {
-            let lien = self
-                .lien_parent_eleve(etablissement_id, actor_user_id, doc.eleve_id)
-                .await?;
-            let Some(lien) = lien else {
-                return Ok(false);
-            };
-            // V0 (D3c) : un bulletin ou un livret de compétences est une donnée de notes ;
-            // un responsable privé de l'accès aux notes par la direction ne le lit pas.
-            if Self::document_de_notes(doc) && !lien.peut_voir_notes {
-                return Ok(false);
-            }
-            // V14 (R-V43, contre-revue E1) : le bulletin du logiciel tiers n'est jamais remis au responsable visé par
-            // une interdiction de communication (lien communicant, la règle qui choisit ses destinataires). Limité aux
-            // documents V14 : les bulletins ScolIA (V0) relèvent de leur propre lot.
-            let bulletin_tiers = doc
-                .code
-                .as_deref()
-                .is_some_and(|c| c.starts_with(crate::evaluations_v14::PREFIXE_CODE_DOCUMENT));
-            if bulletin_tiers
-                && self
-                    .foyers
-                    .lien_communicant(etablissement_id, actor_user_id, doc.eleve_id)
-                    .await?
-                    .is_none()
+            // V0 (D3c) : un bulletin ou un livret de compétences est une donnée de notes ; tout autre document suit la
+            // rubrique « documents ».
+            let rubrique = if Self::document_de_notes(doc) { "notes" } else { "documents" };
+            if !self
+                .foyers
+                .rubrique_ouverte(etablissement_id, actor_user_id, doc.eleve_id, rubrique)
+                .await?
             {
                 return Ok(false);
             }
@@ -10965,6 +10612,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             deja,
         )?;
         self.repas.insert_passage(&passage, Some(actor_user_id)).await?;
+        // Socle 25, P9 : débit du porte-monnaie, **au mieux** : un échec ne bloque jamais le repas (R-F20).
+        if let Err(e) = self.porte_monnaie_debiter_passage(etablissement_id, eleve.id, passage.id, kind.as_str(), jour).await {
+            tracing::warn!(error = %e, "débit du porte-monnaie impossible : le repas est servi quand même");
+        }
         self.events
             .publish(MetierEventDraft {
                 etablissement_id,
@@ -11207,11 +10858,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Bourse,
                 aggregate_id: b.id,
                 eleve_id: Some(b.eleve_id),
-                payload: json!({
-                    "echelon": b.echelon,
-                    "avec_procuration": b.avec_procuration,
-                    "status": b.status.as_str(),
-                }),
+                // Socle 26, BA0 (BD-09) : ni échelon (indice de revenus) ni procuration dans la chronologie.
+                payload: json!({ "status": b.status.as_str() }),
                 actor_user_id: actor,
             })
             .await?;
@@ -11236,7 +10884,6 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?
             .ok_or(DomainError::NotFound)?;
         let actor = cmd.actor_user_id.clone();
-        let actor_uuid = actor.as_deref().and_then(|s| Uuid::parse_str(s).ok());
         let b = plan_decider_bourse(&current, cmd)?;
         self.repas.upsert_bourse(&b).await?;
         self.events
@@ -11246,57 +10893,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Bourse,
                 aggregate_id: b.id,
                 eleve_id: Some(b.eleve_id),
-                payload: json!({
-                    "status": b.status.as_str(),
-                    "avec_procuration": b.avec_procuration,
-                    "deductible": bourse_deductible_facture(&b, today_utc()),
-                }),
+                payload: json!({ "status": b.status.as_str() }),
                 actor_user_id: actor,
             })
             .await?;
 
-        // Répercussion famille : la décision de bourse est notifiée aux responsables.
-        let eleve = self.eleves.get(b.etablissement_id, b.eleve_id).await?;
-        let (prenom, nom) = eleve
-            .as_ref()
-            .map(|e| (e.prenom.as_str(), e.nom.as_str()))
-            .unwrap_or(("l'élève", ""));
-        let statut_lbl = match b.status {
-            domain_eleve::BourseStatus::Acceptee => "acceptée",
-            domain_eleve::BourseStatus::Refusee => "refusée",
-            domain_eleve::BourseStatus::Demandee => "enregistrée",
-            domain_eleve::BourseStatus::Cloturee => "clôturée",
-        };
-        let sujet = format!("Décision bourse — {prenom} {nom}");
-        let corps = format!(
-            "La demande de bourse de {prenom} {nom} est {statut_lbl}. Détail dans le portail famille."
-        );
-        let kind = format!("bourse_{}", b.status.as_str());
-        let _ = self
-            .notify_parents_mail(
-                b.etablissement_id,
-                b.eleve_id,
-                &kind,
-                &sujet,
-                &corps,
-                "bourse",
-                b.id,
-                actor_uuid,
-                Vec::new(),
-            )
-            .await;
-        let _ = self
-            .notify_parents_push(
-                b.etablissement_id,
-                b.eleve_id,
-                &kind,
-                "Décision bourse",
-                &corps,
-                "bourse",
-                b.id,
-                actor_uuid,
-            )
-            .await;
+        // Socle 26, BA0 (BD-03) : plus aucun courriel ni push aux responsables (fuite à l'autre parent, au tiers lié,
+        // sur un écran verrouillé) ; l'information du bénéficiaire passera par la nature `aide.decision` du socle 8,
+        // adressée au seul bénéficiaire (lot BA2). D'ici là, l'événement ci-dessus suffit à la comptabilité.
         Ok(b)
     }
 
@@ -11437,7 +11041,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         eleve_id: Uuid,
     ) -> Result<Option<Uuid>, EntDbError> {
         let liens = self.foyers.list_liens_eleve(etablissement_id, eleve_id).await?;
-        Ok(liens.into_iter().find_map(|l| l.foyer_id))
+        let Some((lien, foyer)) = liens.into_iter().find_map(|l| l.foyer_id.map(|f| (l.id, f))) else {
+            return Ok(None);
+        };
+        Ok(Some(self.foyers.foyer_debiteur(etablissement_id, lien, foyer).await?))
     }
 
     pub async fn enregistrer_scolarite_annee(
@@ -11850,10 +11457,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if cmd.etablissement_id != etablissement_id {
             return Err(DomainError::TenantMismatch.into());
         }
-        let lien = self
-            .lien_parent_eleve(etablissement_id, parent_user_id, cmd.eleve_id)
-            .await?;
-        if lien.is_none() {
+        if !self
+            .est_titulaire_autorise(etablissement_id, parent_user_id, cmd.eleve_id)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         self.choisir_option_n1(cmd, true).await
@@ -11960,10 +11567,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         mime_type: Option<&str>,
         contenu: Option<&[u8]>,
     ) -> Result<EleveDocument, EntDbError> {
-        let lien = self
-            .lien_parent_eleve(etablissement_id, parent_user_id, eleve_id)
-            .await?;
-        if lien.is_none() {
+        if !self
+            .est_titulaire_autorise(etablissement_id, parent_user_id, eleve_id)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let camp = self
@@ -12025,10 +11632,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if cmd.etablissement_id != etablissement_id {
             return Err(DomainError::TenantMismatch.into());
         }
-        let lien = self
-            .lien_parent_eleve(etablissement_id, parent_user_id, cmd.eleve_id)
-            .await?;
-        if lien.is_none() {
+        if !self
+            .est_titulaire_autorise(etablissement_id, parent_user_id, cmd.eleve_id)
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let camp = self
@@ -12903,10 +12510,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             self.exiger_perimetre_prof(etablissement_id, user_id, role, eleve_id).await?;
         }
         if parent
-            && self
-                .lien_parent_eleve(etablissement_id, user_id, eleve_id)
+            && !self
+                .est_titulaire_autorise(etablissement_id, user_id, eleve_id)
                 .await?
-                .is_none()
         {
             return Err(EntDbError::Forbidden);
         }
@@ -13134,12 +12740,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
         if parent
             && !self
-                .lien_parent_eleve(etablissement_id, user_id, eleve_id)
+                .foyers
+                .rubrique_ouverte(etablissement_id, user_id, eleve_id, "vie_scolaire")
                 .await?
-                .map(|l| l.peut_voir_vs)
-                .unwrap_or(false)
         {
-            // Le journal expose des faits de vie scolaire : exige `peut_voir_vs`.
+            // Le journal expose des faits de vie scolaire.
             return Err(EntDbError::Forbidden);
         }
         if eleve {
@@ -13293,6 +12898,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     pub async fn list_annonces_for_actor(
         &self,
         etablissement_id: Uuid,
+        lecteur_user_id: Uuid,
         role: &str,
         limit: i64,
     ) -> Result<Vec<Annonce>, EntDbError> {
@@ -13300,7 +12906,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if matches!(parsed, Role::Parent | Role::Eleve) {
             return Err(EntDbError::Forbidden);
         }
-        Ok(self.annonces.list(etablissement_id, limit).await?)
+        // PD-04 : les aperçus ne sont visibles que de leur auteur.
+        Ok(self.annonces.list(etablissement_id, lecteur_user_id, limit).await?)
     }
 
     /// Annonces visibles par la famille d'un élève (ciblage classe respecté).
@@ -13312,14 +12919,50 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         eleve_id: Uuid,
     ) -> Result<Vec<Annonce>, EntDbError> {
-        let eleve = self
-            .charger_eleve_si_autorise(etablissement_id, user_id, role, eleve_id)
+        let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
+        let eleve = if matches!(parsed, Role::Parent) {
+            // PD-03, D-342 : rubrique « annonces ». Fermée, la liste est vide ; sans lien, l'accès est refusé.
+            let communicant: Option<bool> = sqlx::query_scalar(
+                "SELECT bool_or(EXISTS (SELECT 1 FROM ent_eleve_lien_annonces c WHERE c.etablissement_id = l.etablissement_id AND c.id = l.id))
+                   FROM ent_eleve_lien_actif l
+                  WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3",
+            )
+            .bind(etablissement_id)
+            .bind(user_id)
+            .bind(eleve_id)
+            .fetch_one(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
             .await?;
+            match communicant {
+                None => return Err(EntDbError::Forbidden),
+                Some(false) => return Ok(Vec::new()),
+                Some(true) => self.eleves.get(etablissement_id, eleve_id).await?.ok_or(DomainError::NotFound)?,
+            }
+        } else {
+            self.charger_eleve_si_autorise(etablissement_id, user_id, role, eleve_id)
+                .await?
+        };
+        let eleve_majeur = if matches!(parsed, Role::Eleve) {
+            let jour = self.aujourdhui_etablissement(etablissement_id).await?;
+            let mut c = TenantTx::begin(self.pool(), etablissement_id).await?;
+            crate::documents_coffre::majeurs_parmi(&mut c, etablissement_id, &[eleve_id], jour)
+                .await?
+                .contains(&eleve_id)
+        } else {
+            false
+        };
         // M0b (D18) : par identifiant de classe (affectations du jour), pas par libellé.
         let classes = self.classes_de_eleve(etablissement_id, eleve_id).await?;
         Ok(self
             .annonces
-            .list_visibles_famille(etablissement_id, &classes, eleve.classe.as_deref(), 100)
+            .list_visibles_famille(
+                etablissement_id,
+                &classes,
+                eleve.classe.as_deref(),
+                100,
+                // PD-02 : un compte élève mineur ne lit que les annonces « tous » ; un majeur (PD-07)
+                // lit celles qui lui sont adressées.
+                matches!(parsed, Role::Eleve) && !eleve_majeur,
+            )
             .await?)
     }
 
@@ -13561,20 +13204,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         conseil_id: Uuid,
         actor_user_id: Uuid,
     ) -> Result<ConseilClasse, EntDbError> {
-        if !Self::role_can_gerer_conseil_classe(role) {
-            return Err(EntDbError::Forbidden);
-        }
-        let current = self
+        // Tenir fige les décisions : même droit et même commande que la route EVA, jamais `conseils.gerer` seul.
+        self.tenir_conseil(etablissement_id, actor_user_id, role, conseil_id, None)
+            .await?;
+        Ok(self
             .conseils
             .get_conseil(etablissement_id, conseil_id)
             .await?
-            .ok_or(DomainError::NotFound)?;
-        self.exiger_classe_dans_perimetre(etablissement_id, actor_user_id, role, &current.classe)
-            .await?;
-        let held = plan_tenir_conseil(current, etablissement_id)?;
-        self.conseils.update_statut(&held).await?;
-        let _ = actor_user_id;
-        Ok(held)
+            .ok_or(DomainError::NotFound)?)
     }
 
     pub async fn ajouter_dossier_conseil_for_actor(
@@ -13773,8 +13410,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
         if parent {
             // V0 (D3d) : les décisions du conseil sont des données de notes (droit du lien).
-            let lien = self.lien_parent_eleve(etablissement_id, user_id, eleve_id).await?;
-            if !lien.is_some_and(|l| l.peut_voir_notes) {
+            if !self.foyers.parent_lit_notes(etablissement_id, user_id, eleve_id).await? {
                 return Err(EntDbError::Forbidden);
             }
         }
@@ -14548,27 +14184,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     ) -> Result<VoeuInscription, EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff = Self::role_can_manage_eleves(role) || parsed.can_manage_continuum();
-        let parent = matches!(parsed, Role::Parent);
-        let eleve = matches!(parsed, Role::Eleve);
-        if !staff && !parent && !eleve {
-            return Err(EntDbError::Forbidden);
-        }
-        if parent
-            && self
-                .lien_parent_eleve(cmd.etablissement_id, cmd.actor_user_id, cmd.eleve_id)
-                .await?
-                .is_none()
-        {
-            return Err(EntDbError::Forbidden);
-        }
-        if eleve {
-            let linked = self
-                .eleve_comptes
-                .eleve_id_for_user(cmd.etablissement_id, cmd.actor_user_id)
-                .await?;
-            if linked != Some(cmd.eleve_id) {
-                return Err(EntDbError::Forbidden);
-            }
+        if !staff {
+            return Err(refus_voeux_famille(parsed));
         }
         self.eleves
             .get(cmd.etablissement_id, cmd.eleve_id)
@@ -14579,22 +14196,25 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?
             .ok_or(DomainError::FiliereInvalide)?;
         let planned = plan_poser_voeu(cmd)?;
-        let saved = self.filieres.upsert_voeu(&planned).await?;
-        self.events
-            .publish(MetierEventDraft {
-                etablissement_id: saved.etablissement_id,
-                type_name: types::VOEU.to_string(),
-                aggregate: AggregateKind::Voeu,
-                aggregate_id: saved.id,
-                eleve_id: Some(saved.eleve_id),
-                payload: json!({
-                    "filiere_id": saved.filiere_id,
-                    "rang": saved.rang,
-                    "annee_scolaire": saved.annee_scolaire,
-                }),
-                actor_user_id: Some(saved.created_by_user_id.to_string()),
-            })
-            .await?;
+        // OD2 : l'écriture, le journal et l'événement partent dans une seule transaction.
+        let mut tx = TenantTx::begin(self.pool(), planned.etablissement_id).await.map_err(crate::ref_commun::db)?;
+        let saved = crate::filiere_repo::PgFiliereRepo::upsert_voeu_conn(&mut tx, &planned).await?;
+        journal_voeu(&mut tx, &saved, "voeu_pose", "Vœu posé").await?;
+        tx.publier(MetierEventDraft {
+            etablissement_id: saved.etablissement_id,
+            type_name: types::VOEU.to_string(),
+            aggregate: AggregateKind::Voeu,
+            aggregate_id: saved.id,
+            eleve_id: Some(saved.eleve_id),
+            payload: json!({
+                "filiere_id": saved.filiere_id,
+                "rang": saved.rang,
+                "annee_scolaire": saved.annee_scolaire,
+            }),
+            actor_user_id: Some(saved.created_by_user_id.to_string()),
+        })
+        .await?;
+        tx.commit().await.map_err(crate::ref_commun::db)?;
         Ok(saved)
     }
 
@@ -14647,39 +14267,30 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     ) -> Result<(), EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let staff = Self::role_can_manage_eleves(role) || parsed.can_manage_continuum();
-        let parent = matches!(parsed, Role::Parent);
-        let eleve = matches!(parsed, Role::Eleve);
-        if !staff && !parent && !eleve {
-            return Err(EntDbError::Forbidden);
-        }
-        if parent
-            && self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?
-                .is_none()
-        {
-            return Err(EntDbError::Forbidden);
-        }
-        if eleve {
-            let linked = self
-                .eleve_comptes
-                .eleve_id_for_user(etablissement_id, actor_user_id)
-                .await?;
-            if linked != Some(eleve_id) {
-                return Err(EntDbError::Forbidden);
-            }
+        if !staff {
+            return Err(refus_voeux_famille(parsed));
         }
         self.eleves
             .get(etablissement_id, eleve_id)
             .await?
             .ok_or(DomainError::NotFound)?;
-        let deleted = self
-            .filieres
-            .delete_voeu(etablissement_id, eleve_id, voeu_id)
-            .await?;
-        if !deleted {
-            return Err(DomainError::NotFound.into());
-        }
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(crate::ref_commun::db)?;
+        let ligne: Option<(Uuid, i16, String)> = sqlx::query_as(
+            "DELETE FROM ent_voeu_inscription WHERE etablissement_id = $1 AND eleve_id = $2 AND id = $3 RETURNING filiere_id, rang, annee_scolaire",
+        )
+        .bind(etablissement_id).bind(eleve_id).bind(voeu_id)
+        .fetch_optional(&mut *tx).await.map_err(crate::ref_commun::db)?
+        .map(|(f, r, a): (Uuid, i16, String)| (f, r, a));
+        let (filiere_id, rang, annee) = ligne.ok_or(DomainError::NotFound)?;
+        sqlx::query(
+            "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle, payload, visible_famille, actor_user_id, created_at)
+             VALUES ($1,$2,$3,'voeux','voeu_retire','Vœu retiré',$4,false,$5, now())",
+        )
+        .bind(Uuid::new_v4()).bind(etablissement_id).bind(eleve_id)
+        .bind(json!({ "voeu_id": voeu_id, "filiere_id": filiere_id, "rang": rang, "annee_scolaire": annee }))
+        .bind(actor_user_id)
+        .execute(&mut *tx).await.map_err(crate::ref_commun::db)?;
+        tx.commit().await.map_err(crate::ref_commun::db)?;
         Ok(())
     }
 
@@ -14955,17 +14566,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     .find(|m| m.id == n.matiere_id)
                     .map(|m| m.code.clone())
                     .unwrap_or_else(|| "?".into());
-                let note_20 = if n.sur > 0.0 {
-                    n.valeur * 20.0 / n.sur
-                } else {
-                    n.valeur
-                };
+                // EX0 (XD2, XD3) : seules les notes publiées sont lues (`list_for_eleve`) et
+                // elles sortent telles quelles, avec leur barème, sans recalcul sur 20.
                 lignes.push(LigneNotanet {
                     ine: e.ine.clone().unwrap_or_default(),
                     nom: e.nom.clone(),
                     prenom: e.prenom.clone(),
                     matiere,
-                    note_sur_20: note_20,
+                    note: n.valeur,
+                    sur: n.sur,
                 });
             }
         }
@@ -15364,33 +14973,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         {
             return Ok(false);
         }
-        let (ok,): (bool,) = sqlx::query_as(
-            r#"
-            SELECT COALESCE(bool_or(
-                l.peut_voir_vs
-                AND NOT EXISTS (
-                    SELECT 1 FROM ent_eleve_interdiction i
-                     WHERE i.etablissement_id = l.etablissement_id
-                       AND i.eleve_id = l.eleve_id
-                       AND i.personne_id = l.personne_id
-                       AND i.levee_le IS NULL
-                       AND i.du <= ent_aujourdhui_etab(l.etablissement_id)
-                       AND (i.au IS NULL OR i.au >= ent_aujourdhui_etab(l.etablissement_id))
-                       AND 'communication' = ANY (i.objet))
-            ), false)
-              FROM ent_eleve_lien_actif l
-             WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id = $3
-            "#,
-        )
-        .bind(etablissement_id)
-        .bind(eleve_id)
-        .bind(parent_user_id)
-        .fetch_one(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(|e| {
-            EntDbError::Domain(crate::pg_err::map_sqlx("stage", e))
-        })?)
-        .await
-        .map_err(|e| EntDbError::Domain(crate::pg_err::map_sqlx("stage", e)))?;
-        Ok(ok)
+        Ok(self
+            .foyers
+            .rubrique_ouverte(etablissement_id, parent_user_id, eleve_id, "vie_scolaire")
+            .await?)
     }
 
     pub async fn exporter_lsun_csv_for_actor(
@@ -15483,10 +15069,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Err(EntDbError::Forbidden);
         }
         if parent
-            && self
-                .lien_parent_eleve(etablissement_id, user_id, eleve_id)
+            && !self
+                .foyers
+                .rubrique_ouverte(etablissement_id, user_id, eleve_id, "vie_scolaire")
                 .await?
-                .is_none()
         {
             return Err(EntDbError::Forbidden);
         }
@@ -16129,12 +15715,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: entretien.id,
                 eleve_id: Some(entretien.eleve_id),
-                payload: json!({
-                    "kind": entretien.kind.as_str(),
-                    "jour": entretien.jour.to_string(),
-                    "duree_minutes": entretien.duree_minutes,
-                    "signale_famille": entretien.signale_famille,
-                }),
+                // Socle 36, SO0 (DSOC-04, R-SOC16) : événement muet, ni nature, ni jour, ni durée.
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16167,10 +15749,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if staff_psy {
                 // ok
             } else if is_parent {
-                let lien = self
-                    .lien_parent_eleve(etablissement_id, actor_user_id, eid)
-                    .await?;
-                if lien.is_none() {
+                if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eid).await? {
                     return Err(EntDbError::Forbidden);
                 }
             } else {
@@ -16242,10 +15821,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: dossier.id,
                 eleve_id: Some(dossier.eleve_id),
-                payload: json!({
-                    "suivi_actif": dossier.suivi_actif,
-                    "signale_famille": dossier.signale_famille,
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16268,10 +15844,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Ok(self.psy.get_dossier(etablissement_id, eleve_id).await?);
         }
         if parsed == Role::Parent {
-            let lien = self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?;
-            if lien.is_none() {
+            if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eleve_id).await? {
                 return Err(EntDbError::Forbidden);
             }
             return Ok(self
@@ -16340,10 +15913,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if parsed != Role::Parent {
                 return Err(EntDbError::Forbidden);
             }
-            let lien = self
-                .lien_parent_eleve(etablissement_id, actor_user_id, eleve_id)
-                .await?;
-            if lien.is_none() {
+            if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eleve_id).await? {
                 return Err(EntDbError::Forbidden);
             }
         }
@@ -16365,71 +15935,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: dossier.id,
                 eleve_id: Some(eleve_id),
-                payload: json!({
-                    "kind": "orientation",
-                    "canal": "pdf",
-                    "octets": bytes.len(),
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor_user_id.to_string()),
             })
             .await?;
         Ok(bytes)
-    }
-
-    /// Envoie le courrier d'orientation PDF aux parents (SMTP dry-run / live).
-    pub async fn envoyer_courrier_orientation_psy_for_actor(
-        &self,
-        etablissement_id: Uuid,
-        actor_user_id: Uuid,
-        role: &str,
-        eleve_id: Uuid,
-    ) -> Result<usize, EntDbError> {
-        self.exiger_module_sante(etablissement_id).await?;
-        if !self
-            .staff_eleve(etablissement_id, actor_user_id, role, Action::PsySaisir, eleve_id)
-            .await?
-        {
-            return Err(EntDbError::Forbidden);
-        }
-        let dossier = self
-            .psy
-            .get_dossier(etablissement_id, eleve_id)
-            .await?
-            .ok_or(DomainError::NotFound)?;
-        // Socle 8 N0a (E4) : plus de pièce jointe (suivi psychologique, C3) ; le courrier reste
-        // téléchargeable après authentification par la route dédiée.
-        let (_bytes, sujet, corps) = self
-            .build_courrier_orientation_psy_pdf(etablissement_id, eleve_id)
-            .await?;
-        let n = self
-            .notify_parents_mail(
-                etablissement_id,
-                eleve_id,
-                "courrier_psy",
-                &sujet,
-                &corps,
-                "psy_dossier",
-                dossier.id,
-                Some(actor_user_id),
-                vec![],
-            )
-            .await?;
-        self.events
-            .publish(MetierEventDraft {
-                etablissement_id,
-                type_name: types::PSY_COURRIER.to_string(),
-                aggregate: AggregateKind::Psy,
-                aggregate_id: dossier.id,
-                eleve_id: Some(eleve_id),
-                payload: json!({
-                    "kind": "orientation",
-                    "canal": "smtp",
-                    "mails": n,
-                }),
-                actor_user_id: Some(actor_user_id.to_string()),
-            })
-            .await?;
-        Ok(n)
     }
 
     pub async fn creer_rdv_psy_for_actor(
@@ -16464,14 +15974,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: rdv.id,
                 eleve_id: Some(rdv.eleve_id),
-                payload: json!({
-                    "kind": rdv.kind.as_str(),
-                    "jour": rdv.jour.to_string(),
-                    "heure_debut": rdv.heure_debut.format("%H:%M").to_string(),
-                    "heure_fin": rdv.heure_fin.format("%H:%M").to_string(),
-                    "statut": rdv.statut.as_str(),
-                    "signale_famille": rdv.signale_famille,
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16518,10 +16021,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 aggregate: AggregateKind::Psy,
                 aggregate_id: updated.id,
                 eleve_id: Some(updated.eleve_id),
-                payload: json!({
-                    "statut": updated.statut.as_str(),
-                    "action": "statut",
-                }),
+                payload: json!({}),
                 actor_user_id: Some(actor.to_string()),
             })
             .await?;
@@ -16554,10 +16054,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if staff_psy {
                 // ok
             } else if is_parent {
-                let lien = self
-                    .lien_parent_eleve(etablissement_id, actor_user_id, eid)
-                    .await?;
-                if lien.is_none() {
+                if !self.famille_autorisee_psy(etablissement_id, actor_user_id, eid).await? {
                     return Err(EntDbError::Forbidden);
                 }
             } else {
@@ -16867,16 +16364,6 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if !allowed {
             return Err(EntDbError::Forbidden);
         }
-        // M0a (D1) : un parent visé par une interdiction de communication ne lit pas le carnet.
-        if Role::parse(role) == Some(Role::Parent)
-            && self
-                .foyers
-                .lien_communicant(etablissement_id, actor_user_id, eleve_id)
-                .await?
-                .is_none()
-        {
-            return Err(EntDbError::Forbidden);
-        }
         let famille_only = Role::parse(role)
             .map(|r| matches!(r, Role::Parent | Role::Eleve))
             .unwrap_or(false);
@@ -16909,13 +16396,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         if !can || !Role::parse(role).map(|r| r == Role::Parent).unwrap_or(false) {
             return Err(EntDbError::Forbidden);
         }
-        // M0a (D1, D7) : seul un titulaire de l'autorité parentale non visé par une interdiction
-        // de communication signe.
-        let signataire = self
-            .foyers
-            .lien_communicant(etablissement_id, actor_user_id, current.eleve_id)
-            .await?;
-        if !signataire.is_some_and(|(_, autorite)| autorite) {
+        // M0a (D1, D7), D-342 : seul un titulaire de l'autorité parentale signe, sans aucune interdiction en cours. Une
+        // rubrique « vie scolaire » rouverte sous interdiction donne la lecture, jamais la signature.
+        if !self.foyers.est_titulaire_autorise(etablissement_id, actor_user_id, current.eleve_id).await? {
             return Err(EntDbError::Forbidden);
         }
         let signed = plan_signer_carnet_entree(
@@ -16995,11 +16478,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
         if parsed == Role::Parent {
             // M0a (D1) : un lien visé par une interdiction de communication n'ouvre rien.
-            let lien = self
+            return Ok(self
                 .foyers
-                .lien_communicant(etablissement_id, actor_user_id, eleve_id)
-                .await?;
-            return Ok(lien.is_some());
+                .rubrique_ouverte(etablissement_id, actor_user_id, eleve_id, "messagerie")
+                .await?);
         }
         if parsed == Role::Eleve {
             let linked = self
@@ -17323,7 +16805,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     }
 
     /// Portées des fils à créer (M0b D22, D23) : voir [`Self::ouvrir_fils_for_actor`].
-    async fn portees_ouverture(
+    pub(crate) async fn portees_ouverture(
         &self,
         role: &str,
         cmd: &OuvrirFil,
@@ -17387,7 +16869,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// Seul le message d'un **personnel** est différé (vers une famille ou un élève) ; la
     /// famille qui écrit est enregistrée tout de suite. La direction (`messagerie.urgence_hors_plage`)
     /// remet immédiatement avec un motif, tracé dans la ligne du message.
-    async fn remise_et_derogation(
+    pub(crate) async fn remise_et_derogation(
         &self,
         etablissement_id: Uuid,
         actor_user_id: Uuid,
@@ -17450,7 +16932,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// Avis au responsable (M0b D24, D14) : immédiat, ou différé à la fin de la plage calme par
     /// la chaîne S2-8 (retries, statut, relecture du droit à l'envoi). Jamais bloquant ; les
     /// erreurs sont journalisées.
-    async fn avertir_famille_message(
+    pub(crate) async fn avertir_famille_message(
         &self,
         fil: &MsgFil,
         message_id: Uuid,
@@ -17540,7 +17022,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// Prévient les personnels qu'une famille a écrit (M0b, D13) : dans l'ENT, et selon leurs
     /// préférences par la chaîne S2-8 (texte neutre, jamais le sujet ni le contenu). Jamais
     /// bloquant ; les erreurs sont journalisées.
-    async fn prevenir_personnels_famille(
+    pub(crate) async fn prevenir_personnels_famille(
         &self,
         fil: &MsgFil,
         msg: &Message,
@@ -18039,7 +17521,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Ok(PageFils { fils, suivant });
         }
         if parsed == Role::Parent {
-            let lies = self.eleves_lies(etablissement_id, actor_user_id).await?;
+            let lies = self.foyers.eleves_de("ent_eleve_lien_messagerie", etablissement_id, actor_user_id).await?;
             if let Some(eid) = eleve_id {
                 if !lies.contains(&eid) {
                     return Err(EntDbError::Forbidden);
@@ -18762,20 +18244,34 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// ni l'historique bancaire, ni les mandats SEPA, et ne peut ni créer ni
     /// révoquer de mandat (RS3-01 : le chemin historique `/facturation/*` ne
     /// filtrait pas `est_payeur`, contrairement au chemin `/finances/*`).
-    async fn foyer_ids_parent(
+    pub(crate) async fn foyer_ids_parent(
         &self,
         etablissement_id: Uuid,
         parent_user_id: Uuid,
     ) -> Result<Vec<Uuid>, EntDbError> {
-        let liens = self
+        self.foyers_finances(etablissement_id, parent_user_id, false).await
+    }
+
+    /// Foyers dont le compte connecté **voit** les factures : ceux qu'il paie, et celui du payeur de son foyer quand la direction
+    /// lui a accordé le partage des données financières (migration 6456). Lecture seulement.
+    pub(crate) async fn foyer_ids_finances(
+        &self,
+        etablissement_id: Uuid,
+        parent_user_id: Uuid,
+    ) -> Result<Vec<Uuid>, EntDbError> {
+        self.foyers_finances(etablissement_id, parent_user_id, true).await
+    }
+
+    async fn foyers_finances(
+        &self,
+        etablissement_id: Uuid,
+        parent_user_id: Uuid,
+        avec_partage: bool,
+    ) -> Result<Vec<Uuid>, EntDbError> {
+        let mut ids = self
             .foyers
-            .liens_for_parent(etablissement_id, parent_user_id)
+            .foyers_finances(etablissement_id, parent_user_id, avec_partage)
             .await?;
-        let mut ids: Vec<Uuid> = liens
-            .into_iter()
-            .filter(|l| l.est_payeur)
-            .filter_map(|l| l.foyer_id)
-            .collect();
         // F2 (FD-15) : un élève majeur payeur retrouve le compte de sa fiche « personne ».
         {
             let mut tx = TenantTx::begin(self.pool(), etablissement_id)
@@ -18809,7 +18305,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if facture.statut == FactureStatut::Brouillon {
                 return Ok(false);
             }
-            let foyers = self.foyer_ids_parent(etablissement_id, actor_user_id).await?;
+            let foyers = self.foyer_ids_finances(etablissement_id, actor_user_id).await?;
             return Ok(foyers.contains(&facture.foyer_id));
         }
         Ok(false)
@@ -18966,7 +18462,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 .await?);
         }
         if matches!(parsed, Role::Parent | Role::Eleve) {
-            let foyers = self.foyer_ids_parent(etablissement_id, actor_user_id).await?;
+            let foyers = self.foyer_ids_finances(etablissement_id, actor_user_id).await?;
             if parsed == Role::Eleve && foyers.is_empty() {
                 // Un élève qui n'est pas payeur n'a aucune route financière (R-F8, FD-15).
                 return Err(EntDbError::Forbidden);
@@ -19082,7 +18578,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Err(EntDbError::Forbidden);
         }
         if matches!(parsed, Role::Parent | Role::Eleve) {
-            let foyers = self.foyer_ids_parent(etablissement_id, actor_user_id).await?;
+            let foyers = self.foyer_ids_finances(etablissement_id, actor_user_id).await?;
             if parsed == Role::Eleve && foyers.is_empty() {
                 // Un élève qui n'est pas payeur n'a aucune route financière (R-F8, FD-15).
                 return Err(EntDbError::Forbidden);
@@ -19339,7 +18835,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .first_eleve_id_foyer(facture.etablissement_id, facture.foyer_id)
             .await?
         {
-            let pdf = domain_eleve::render_quittance_pdf(quittance, &facture.numero);
+            let etab = self
+                .nom_etablissement_document(facture.etablissement_id)
+                .await?;
+            let pdf = domain_eleve::render_quittance_pdf(&etab, quittance, &facture.numero);
             let _ = self
                 .notify_payeurs_foyer_mail(
                     facture.etablissement_id,
@@ -20264,9 +19763,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// Copilote — répond à une question du personnel en **lecture seule**.
     ///
     /// Déterministe : intention → requête sur les tables centrales, toujours
-    /// filtrée par `etablissement_id`. Le rôle est vérifié **par intention** ;
-    /// une question interdite renvoie une réponse `refusee = true` (pas d'erreur
-    /// HTTP) pour que l'UI l'affiche simplement.
+    /// filtrée par `etablissement_id`. Socle 30, lot CH0 : **un seul moteur de droits** (D-017 :
+    /// `a_action_etablissement` et `eleves_autorises`, rôles attribués et délégations compris), une classe
+    /// résolue **par identifiant**, des listes plafonnées et un journal sans contenu. Le refus est
+    /// signalé par `refusee = true` (le routeur répond alors 403, corps inchangé).
     pub async fn copilote_repondre(
         &self,
         etablissement_id: Uuid,
@@ -20274,8 +19774,60 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
         question: &str,
     ) -> Result<ReponseCopilote, EntDbError> {
-        let r = Role::parse(role).unwrap_or(Role::Parent);
-        let jour = today_utc();
+        // Socle 47, PI0 : le jour est celui de l'établissement (RD-01), les droits viennent des actions du catalogue (RD-03) et un
+        // rôle inconnu est refusé (RD-04) : plus de repli sur « parent ».
+        let jour = self.aujourdhui_etablissement(etablissement_id).await?;
+        let (reponse, volume) = self
+            .copilote_calculer(etablissement_id, actor_user_id, role, question, jour)
+            .await?;
+        self.copilote_journaliser(
+            etablissement_id,
+            actor_user_id,
+            &reponse.intention,
+            volume,
+            reponse.refusee,
+        )
+        .await;
+        self.copilote_tracer_pi0(etablissement_id, actor_user_id, &reponse)
+            .await?;
+        Ok(reponse)
+    }
+
+    /// Socle 47, PI0 (RD-05) : toute question est tracée, sans le texte ni les noms.
+    async fn copilote_tracer_pi0(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        reponse: &ReponseCopilote,
+    ) -> Result<(), EntDbError> {
+        let nb_nommes = reponse.donnees.get("eleves").and_then(|e| e.as_array()).map_or(0, |e| e.len()) as i32;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(crate::internat_nuit::db)?;
+        sqlx::query(
+            "INSERT INTO ent_pil_consultation (id, etablissement_id, user_id, intention, refusee, nb_eleves_nommes) VALUES ($1,$2,$3,$4,$5,$6)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etablissement_id)
+        .bind(actor_user_id)
+        .bind(&reponse.intention)
+        .bind(reponse.refusee)
+        .bind(nb_nommes)
+        .execute(&mut *tx)
+        .await
+        .map_err(crate::internat_nuit::db)?;
+        tx.commit().await.map_err(crate::internat_nuit::db)?;
+        Ok(())
+    }
+
+    /// Réponse du copilote et volume servi (nombre de lignes nominatives ou de comptages), sans journal.
+    async fn copilote_calculer(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+        question: &str,
+        jour: NaiveDate,
+    ) -> Result<(ReponseCopilote, i64), EntDbError> {
+        let mut volume = 0i64;
         let reponse = match copilote::analyser(question) {
             copilote::Intention::Capacites => ReponseCopilote::new(
                 "capacites",
@@ -20294,130 +19846,31 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 "Je ne comprends pas encore cette question. Essayez par exemple :",
                 json!({ "capacites": copilote::CAPACITES }),
             ),
-            copilote::Intention::Effectif { classe } => {
-                if !r.can_read_effectif() {
-                    ReponseCopilote::refus("effectif", question)
-                } else {
-                    match classe {
-                        Some(c) => {
-                            let n = self
-                                .eleves_en_classe_au(etablissement_id, &c, jour)
-                                .await?
-                                .len();
-                            ReponseCopilote::new(
-                                "effectif",
-                                question,
-                                format!("Effectif {c} : {n} élève(s) au {jour}."),
-                                json!({ "classe": c, "effectif": n, "au": jour.to_string() }),
-                            )
-                        }
-                        None => {
-                            let n = self.eleves.count_actifs_au(etablissement_id, jour).await?;
-                            ReponseCopilote::new(
-                                "effectif",
-                                question,
-                                format!("Effectif total : {n} élève(s) actif(s) au {jour}."),
-                                json!({ "effectif": n, "au": jour.to_string() }),
-                            )
-                        }
-                    }
-                }
-            }
-            copilote::Intention::AbsencesNonJustifiees { classe, jours } => {
-                if !r.can_lire_vs_absences() {
-                    ReponseCopilote::refus("absences_non_justifiees", question)
-                } else {
-                    let depuis = jour - chrono::Duration::days(i64::from(jours));
-                    let rows = self
-                        .absences
-                        .count_a_traiter_par_eleve_depuis(
-                            etablissement_id,
-                            depuis,
-                            classe.as_deref(),
-                            jour,
-                        )
-                        .await?;
-                    // Revue finale socle 1 : même portée que `absences.lire` (professeur :
-                    // ses élèves) ; avant, le copilote listait tout l'établissement.
-                    let rows = match self
-                        .eleves_autorises(etablissement_id, actor_user_id, role, Action::AbsencesLire)
-                        .await?
-                    {
-                        None => rows,
-                        Some(ids) => rows.into_iter().filter(|r| ids.contains(&r.0)).collect(),
-                    };
-                    let total: i64 = rows.iter().map(|(_, _, _, n)| *n).sum();
-                    let contexte = match &classe {
-                        Some(c) => format!("classe {c}, "),
-                        None => String::new(),
-                    };
-                    let detail = rows
-                        .iter()
-                        .take(5)
-                        .map(|(_, nom, prenom, n)| format!("{prenom} {nom} ({n})"))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    let eleves: Vec<_> = rows
-                        .iter()
-                        .map(|(id, nom, prenom, n)| {
-                            json!({ "eleve_id": id, "nom": nom, "prenom": prenom, "total": n })
-                        })
-                        .collect();
-                    let mut msg = format!(
-                        "Absences non justifiées ({contexte}{jours} derniers jours, depuis {depuis}) : {total} au total chez {} élève(s).",
-                        rows.len()
-                    );
-                    if !detail.is_empty() {
-                        msg.push_str(&format!(" Détail : {detail}."));
-                    }
-                    ReponseCopilote::new(
-                        "absences_non_justifiees",
-                        question,
-                        msg,
-                        json!({
-                            "classe": classe,
-                            "jours": jours,
-                            "depuis": depuis.to_string(),
-                            "total": total,
-                            "eleves": eleves,
-                        }),
-                    )
-                }
-            }
-            copilote::Intention::Impayes => {
-                if !Self::role_can_lire_facturation(role) {
-                    ReponseCopilote::refus("impayes", question)
-                } else {
-                    let list = self
-                        .list_factures_famille_enriched(etablissement_id, actor_user_id, role)
-                        .await?;
-                    let mut nb = 0i64;
-                    let mut reste = 0i64;
-                    for (f, _encaisse, reste_facture) in &list {
-                        if f.statut != domain_eleve::FactureStatut::Soldee && *reste_facture > 0 {
-                            nb += 1;
-                            reste += *reste_facture;
-                        }
-                    }
-                    ReponseCopilote::new(
-                        "impayes",
-                        question,
-                        format!(
-                            "Factures non soldées : {nb} facture(s), reste dû {}.",
-                            copilote::format_eur(reste)
-                        ),
-                        json!({ "factures_non_soldees": nb, "reste_du_centimes": reste }),
-                    )
-                }
+            // Questions qui portent sur un périmètre (classe, niveau, cycle, établissement) : module dédié.
+            i @ (copilote::Intention::Effectif { .. }
+            | copilote::Intention::AbsencesNonJustifiees { .. }
+            | copilote::Intention::Retards { .. }
+            | copilote::Intention::Moyennes { .. }
+            | copilote::Intention::ElevesEnDifficulte { .. }
+            | copilote::Intention::Impayes { .. }) => {
+                let (reponse, v) = self
+                    .copilote_agreger(etablissement_id, actor_user_id, role, question, jour, i)
+                    .await?;
+                volume = v;
+                reponse
             }
             copilote::Intention::SansCompte => {
-                if !Self::role_can_manage_eleves(role) {
+                if !self
+                    .a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesGerer)
+                    .await?
+                {
                     ReponseCopilote::refus("sans_compte", question)
                 } else {
                     let n = self
                         .list_eleves_sans_compte_for_actor(etablissement_id, actor_user_id, role)
                         .await?
                         .len();
+                    volume = 1;
                     ReponseCopilote::new(
                         "sans_compte",
                         question,
@@ -20437,6 +19890,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     Err(e) => return Err(e),
                     Ok(v) => {
                         let n = v.len();
+                        volume = 1;
                         ReponseCopilote::new(
                             "alertes_cpe",
                             question,
@@ -20447,7 +19901,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 }
             }
         };
-        Ok(reponse)
+        Ok((reponse, volume))
     }
 }
 
@@ -20648,3 +20102,25 @@ mod tests_reglage_pool {
     }
 }
 
+
+
+/// OD1 (socle 37) : la famille et l'élève n'écrivent plus de vœux hors du circuit du conseil (fiche de dialogue, socle 23).
+fn refus_voeux_famille(role: Role) -> EntDbError {
+    if matches!(role, Role::Parent | Role::Eleve) {
+        EntDbError::Refus(RefusMetier::Interdit, "La saisie des vœux passe par la fiche de dialogue.")
+    } else {
+        EntDbError::Forbidden
+    }
+}
+
+async fn journal_voeu(conn: &mut sqlx::PgConnection, v: &VoeuInscription, action: &str, libelle: &str) -> Result<(), EntDbError> {
+    sqlx::query(
+        "INSERT INTO ent_journal_modif (id, etablissement_id, eleve_id, domaine, action, libelle, payload, visible_famille, actor_user_id, created_at)
+         VALUES ($1,$2,$3,'voeux',$4,$5,$6,false,$7, now())",
+    )
+    .bind(Uuid::new_v4()).bind(v.etablissement_id).bind(v.eleve_id).bind(action).bind(libelle)
+    .bind(json!({ "voeu_id": v.id, "filiere_id": v.filiere_id, "rang": v.rang, "annee_scolaire": v.annee_scolaire }))
+    .bind(v.created_by_user_id)
+    .execute(conn).await.map_err(crate::ref_commun::db)?;
+    Ok(())
+}

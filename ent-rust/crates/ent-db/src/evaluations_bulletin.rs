@@ -28,7 +28,7 @@ use ent_object::ObjectStore;
 use ent_pdf::{Align, Colonne, Document, Ligne, Meta, Tableau};
 use ent_types::evaluations::{
     BulletinConseilDto, BulletinContenuDto, BulletinDetailDto, BulletinDto, BulletinLigneDto,
-    ExportLivretDto, GenererBulletinsBody, PublierBulletinsBody, RapportBulletinsDto,
+    DemandeATraiterDto, DemandeExplicationDto, DemandeExplicationSaisieDto, ExportLivretDto, ReponseDemandeDto, GenererBulletinsBody, PublierBulletinsBody, RapportBulletinsDto,
 };
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -280,7 +280,8 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        // Décisions du conseil le plus récent (non annulé) de la classe pour la période.
+        // Décisions du conseil le plus récent **tenu** de la classe pour la période (BD2 : un conseil seulement planifié n'a rien
+        // décidé ; ses propositions ne s'impriment pas — le bulletin sort alors sans rubrique du conseil, CB-31).
         type DecisionTuple = (Uuid, String, Option<String>, Option<String>, Option<String>);
         let decisions: Vec<DecisionTuple> = sqlx::query_as(
             "SELECT d.eleve_id, d.appreciation, d.mention, d.decision_code, d.avis_orientation
@@ -288,7 +289,7 @@ impl PgEnt {
               WHERE d.etablissement_id = $1 AND d.conseil_id = (
                     SELECT c.id FROM ent_conseil_classe c
                      WHERE c.etablissement_id = $1 AND c.classe_id = $2 AND c.periode_id = $3
-                       AND c.statut <> 'annule'
+                       AND c.statut = 'tenu'
                      ORDER BY c.jour DESC, c.created_at DESC LIMIT 1)",
         )
         .bind(etab)
@@ -524,7 +525,17 @@ impl PgEnt {
         let alertes = self
             .eva_alertes_jamais_publiees(etab, body.classe_id, periode.date_debut, periode.date_fin)
             .await?;
-        Ok(RapportBulletinsDto { bulletins, inchanges, alertes })
+        let (conseil_tenu,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_conseil_classe
+                             WHERE etablissement_id = $1 AND classe_id = $2 AND periode_id = $3 AND statut = 'tenu')",
+        )
+        .bind(etab)
+        .bind(body.classe_id)
+        .bind(body.periode_id)
+        .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+        .await
+        .map_err(db)?;
+        Ok(RapportBulletinsDto { bulletins, inchanges, alertes, conseil_non_tenu: !conseil_tenu })
     }
 
     async fn eva_bulletins_par_ids(&self, etab: Uuid, ids: &[Uuid]) -> Result<Vec<BulletinDto>, EntDbError> {
@@ -670,6 +681,7 @@ impl PgEnt {
             inchanges: total.saturating_sub(bulletins.len() as u32),
             bulletins,
             alertes: Vec::new(),
+            conseil_non_tenu: false,
         })
     }
 
@@ -1048,6 +1060,212 @@ fn nettoyer_nom(s: &str) -> String {
         "x".into()
     } else {
         n
+    }
+}
+
+// ───────────────────────────── Demande d'explication (socle 23, BUL-260) ─────────────────────────────
+
+const CIBLES_DEMANDE: [&str; 4] = ["appreciation", "mention", "moyenne", "autre"];
+/// Demandes ouvertes qu'un même demandeur peut avoir sur un même bulletin.
+const DEMANDES_OUVERTES_MAX: i64 = 5;
+
+type LigneDemande = (
+    Uuid,
+    Uuid,
+    Uuid,
+    String,
+    Option<String>,
+    String,
+    String,
+    Option<String>,
+    Option<DateTime<Utc>>,
+    DateTime<Utc>,
+);
+
+const SELECT_DEMANDE: &str = "SELECT id, bulletin_id, eleve_id, cible, matiere, message, etat, reponse, repondu_le, cree_le \
+     FROM ent_bul_demande";
+
+fn demande_de(l: LigneDemande) -> DemandeExplicationDto {
+    DemandeExplicationDto {
+        id: l.0,
+        bulletin_id: l.1,
+        eleve_id: l.2,
+        cible: l.3,
+        matiere: l.4,
+        message: l.5,
+        etat: l.6,
+        reponse: l.7,
+        repondu_le: l.8,
+        cree_le: l.9,
+    }
+}
+
+impl PgEnt {
+    /// Une famille ou un élève demande une explication sur un bulletin **publié** qu'il peut lire. Le personnel
+    /// n'écrit pas ici. Cinq demandes ouvertes au plus par demandeur et par bulletin.
+    pub async fn demander_explication_bulletin_a(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        bulletin_id: Uuid,
+        saisie: &DemandeExplicationSaisieDto,
+    ) -> Result<DemandeExplicationDto, EntDbError> {
+        if !matches!(Role::parse(role), Some(Role::Parent | Role::Eleve)) {
+            return Err(EntDbError::Forbidden);
+        }
+        if !CIBLES_DEMANDE.contains(&saisie.cible.as_str()) {
+            return Err(refus("cible de la demande inconnue"));
+        }
+        let message = texte_borne(&saisie.message, 1000)?;
+        if message.is_empty() {
+            return Err(refus("message obligatoire"));
+        }
+        let matiere = match saisie.matiere.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(m) => Some(texte_borne(m, 120)?),
+        };
+        // Même contrôle d'accès que la lecture : une famille sans droit n'apprend pas l'existence du bulletin.
+        let (bulletin, _, _) = self.eva_bulletin_accessible(etab, acteur, role, bulletin_id).await?;
+        if bulletin.statut != "publie" {
+            return Err(introuvable());
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let (ouvertes,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM ent_bul_demande \
+              WHERE etablissement_id = $1 AND bulletin_id = $2 AND demandeur_user_id = $3 AND etat = 'ouverte'",
+        )
+        .bind(etab)
+        .bind(bulletin_id)
+        .bind(acteur)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if ouvertes >= DEMANDES_OUVERTES_MAX {
+            return Err(conflit("trop de demandes ouvertes sur ce bulletin : attendez la réponse"));
+        }
+        let ligne: LigneDemande = sqlx::query_as(
+            "INSERT INTO ent_bul_demande (id, etablissement_id, bulletin_id, eleve_id, demandeur_user_id, cible, matiere, message) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+             RETURNING id, bulletin_id, eleve_id, cible, matiere, message, etat, reponse, repondu_le, cree_le",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(bulletin_id)
+        .bind(bulletin.eleve_id)
+        .bind(acteur)
+        .bind(&saisie.cible)
+        .bind(matiere)
+        .bind(message)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(demande_de(ligne))
+    }
+
+    /// Les demandes d'un bulletin : celles du demandeur pour une famille ou un élève, toutes pour le personnel
+    /// qui lit les notes de l'élève.
+    pub async fn demandes_bulletin_a(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        bulletin_id: Uuid,
+    ) -> Result<Vec<DemandeExplicationDto>, EntDbError> {
+        let (bulletin, _, _) = self.eva_bulletin_accessible(etab, acteur, role, bulletin_id).await?;
+        let staff = Role::parse(role).is_some_and(|r| r.is_staff());
+        let lignes: Vec<LigneDemande> = sqlx::query_as(&format!(
+            "{SELECT_DEMANDE} WHERE etablissement_id = $1 AND bulletin_id = $2 AND ($3 OR demandeur_user_id = $4) \
+              ORDER BY cree_le DESC, id"
+        ))
+        .bind(etab)
+        .bind(bulletin.id)
+        .bind(staff)
+        .bind(acteur)
+        .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
+        .await
+        .map_err(db)?;
+        Ok(lignes.into_iter().map(demande_de).collect())
+    }
+
+    /// Demandes ouvertes que le personnel peut traiter : seulement celles des élèves dont il lit les notes.
+    pub async fn demandes_a_traiter_a(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<DemandeATraiterDto>, EntDbError> {
+        Self::exiger_staff(role)?;
+        let lignes: Vec<(Uuid, Uuid, Uuid, String, Option<String>, String, String, Option<String>, Option<DateTime<Utc>>, DateTime<Utc>, String, String)> =
+            sqlx::query_as(
+                "SELECT d.id, d.bulletin_id, d.eleve_id, d.cible, d.matiere, d.message, d.etat, d.reponse, d.repondu_le, d.cree_le, \
+                        e.nom, e.prenom \
+                   FROM ent_bul_demande d JOIN ent_eleve e ON e.etablissement_id = d.etablissement_id AND e.id = d.eleve_id \
+                  WHERE d.etablissement_id = $1 AND d.etat = 'ouverte' ORDER BY d.cree_le, d.id LIMIT 300",
+            )
+            .bind(etab)
+            .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
+            .await
+            .map_err(db)?;
+        let mut sortie = Vec::new();
+        for l in lignes {
+            if self.eva_acces_bulletins(etab, acteur, role, l.2).await.is_err() {
+                continue;
+            }
+            sortie.push(DemandeATraiterDto {
+                eleve_nom: l.10,
+                eleve_prenom: l.11,
+                demande: demande_de((l.0, l.1, l.2, l.3, l.4, l.5, l.6, l.7, l.8, l.9)),
+            });
+        }
+        Ok(sortie)
+    }
+
+    /// Le personnel qui lit les notes de l'élève répond (une fois) ; la réponse est tracée avec son auteur.
+    pub async fn repondre_demande_bulletin_a(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        demande_id: Uuid,
+        saisie: &ReponseDemandeDto,
+    ) -> Result<DemandeExplicationDto, EntDbError> {
+        Self::exiger_staff(role)?;
+        let reponse = texte_borne(&saisie.reponse, 1500)?;
+        if reponse.is_empty() {
+            return Err(refus("réponse obligatoire"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let cible: Option<(Uuid, String)> = sqlx::query_as(
+            "SELECT eleve_id, etat FROM ent_bul_demande WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(demande_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (eleve_id, etat) = cible.ok_or_else(introuvable)?;
+        if !self.eva_acces_bulletins(etab, acteur, role, eleve_id).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        if etat != "ouverte" {
+            return Err(conflit("demande déjà répondue"));
+        }
+        let ligne: LigneDemande = sqlx::query_as(
+            "UPDATE ent_bul_demande SET etat = 'repondue', reponse = $3, repondu_par = $4, repondu_le = now() \
+              WHERE etablissement_id = $1 AND id = $2 \
+              RETURNING id, bulletin_id, eleve_id, cible, matiere, message, etat, reponse, repondu_le, cree_le",
+        )
+        .bind(etab)
+        .bind(demande_id)
+        .bind(reponse)
+        .bind(acteur)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(demande_de(ligne))
     }
 }
 

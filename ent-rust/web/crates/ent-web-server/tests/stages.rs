@@ -1,4 +1,4 @@
-//! Rendu serveur des écrans des **stages, lot ST1 (a)** (socle 39) : périodes, organismes, réglages. Aucune base ni backend :
+//! Rendu serveur des écrans des **stages, lots ST1 (a) et (b)** (socle 39) : périodes, organismes, réglages, dossiers. Aucune base ni backend :
 //! les données sont chargées par le navigateur avec la session ; le serveur rend la structure et les états de chargement.
 //! Les droits, le verrou de version et les règles de dates sont éprouvés par `ent-api`/`ent-db`.
 
@@ -46,6 +46,10 @@ async fn pages_stages_dans_la_coquille() {
         (
             format!("/web/stages/organismes/{id}"),
             "Chargement de l'organisme",
+        ),
+        (
+            format!("/web/stages/dossiers/{id}"),
+            "Chargement du dossier",
         ),
     ] {
         let page = html(&base, &chemin).await;

@@ -63,3 +63,21 @@ Chaque revue du contradicteur est résumée ici avec le traitement de chaque obj
 
 ## 7. Débit
 Mesure : lots arrivés sur `ENT` par jour, et lots de code terminés sur branche par jour. Au 2026-11-07 : 1 intégration sur ENT en 1,5 jour (lot 6) ; environ 6 lots de code terminés par jour sur branche.
+
+## CI par grappe (2026-12-12)
+
+Une CI complète coûte environ 580 minutes de runner pour 20 jobs simultanés au plus : tester chaque PR en entier plafonne le débit à environ 2 PR par heure.
+
+- Une PR ordinaire (branche de lot vers ENT) ne passe que formatage, audits (licences, doublons, provenance), clippy backend et frontend. Elle ne prouve pas que les tests passent.
+- La suite complète (archives, 20 tranches de tests, RLS stricte sur ENT, builds release, tests frontend) tourne sur ENT, sur `workflow_dispatch` et sur toute branche `grappe/*`.
+- Une grappe regroupe 5 PR au plus, assemblées par `scripts/ci/grappe.sh N1 … N5`. Verte, elle se fusionne par commit de fusion (jamais squash : les PR du lot sont alors marquées fusionnées). Rouge, on la coupe en deux pour trouver la PR fautive.
+- ENT n'avance que par une grappe entièrement verte, ou par une PR qui a elle-même passé la CI complète (branche `grappe/*`).
+- Les avis de sécurité (`cargo deny check advisories`, `cargo audit`) restent visibles en avertissement sur une PR ordinaire mais BLOQUENT sur ENT, `workflow_dispatch` et les grappes : aucune dépendance vulnérable n'entre dans ENT. Le correctif de dépendance se verse par une grappe.
+
+## File de versement native (2026-12-16)
+
+Depuis le transfert du dépôt dans l'organisation, ENT est protégée par le ruleset « ENT file de versement » (fichier `ci/ruleset_ENT_file_de_versement.json` du dossier projet) : PR obligatoire, squash seul, contrôles requis `Formatage (cargo fmt)`, `Audits des dépendances` et `Backend (clippy, compilation, tests)`, et file de versement (une construction à la fois, 5 PR au plus par groupe).
+
+- Une PR verte (CI de PR : formatage, audits, clippy) se met en file avec « Merge when ready » (ou `gh api repos/{owner}/{repo}/pulls/{n}/ccr/auto_merge`, ou le bouton de l'interface). GitHub construit alors `gh-readonly-queue/ENT/...` et lance la suite COMPLÈTE (événement `merge_group`). ENT n'avance que si elle est verte ; sinon la PR sort de la file, sans toucher ENT.
+- Les grappes manuelles (`scripts/ci/grappe.sh`) ne servent plus, sauf si la file est indisponible.
+- Un échec « runner perdu » (infrastructure) se relance une fois ; un test rouge se corrige.

@@ -279,7 +279,8 @@ fn jouer_impl(domaine: &str, specs: &[Spec], doubles: Option<&[Double]>) {
 /// scolaire, carnet, journal, fils). Les autres personnels gardent l'établissement.
 const GESTION_HORS_PROF: &[Acteur] = &[Admin, Direction, Administratif, Cpe];
 /// Les huit profils de personnel du jeu de labo (tous ont une fiche) : seuls eux reçoivent une réponse ; familles et élèves sont refusés.
-const ESPACES_PERSONNELS: &[Acteur] = &Acteur::STAFF;
+/// Lot ET2b : l'élève utilise les espaces de cours dont il est membre (liste, quota, badge) ; les familles n'ont rien.
+const ESPACES_UTILISATEURS: &[Acteur] = &[Admin, Direction, Administratif, Cpe, Prof, Compta, Infirmiere, Psy, Eleve];
 const STAFF_HORS_PROF: &[Acteur] = &[Admin, Direction, Administratif, Cpe, Compta, Infirmiere, Psy];
 const STAFF: &[Acteur] = &Acteur::STAFF;
 const TOUS: &[Acteur] = &Acteur::TOUS;
@@ -529,6 +530,38 @@ fn specs_domaine_eleve_dossier() -> Vec<Spec> {
             ecrire_sur_b("lever-conflit-interet-B", "POST",
                 "/dossier/conflits-interet/00000000-0000-0000-0000-000000000001/lever", None),
             lire("conflits-interet", "/dossier/conflits-interet", &[Admin, Direction], &[Admin, Direction]),
+            // Socle 4 (lot A4a) : décisions sur l'autorité d'un lien. Aucune lecture ni écriture sur le lien d'un autre établissement.
+            ecrire_sur_b("lien-decision-B", "POST", "/dossier/liens/00000000-0000-0000-0000-000000000001/decision-autorite",
+                Some(r#"{"qualite":"tuteur","reference_piece":"RG 1","motif":"Separation"}"#)),
+            ecrire_sur_b("lien-clore-B", "POST", "/dossier/liens/00000000-0000-0000-0000-000000000001/clore", Some("{}")),
+            // Droits des parents : accès rubrique par rubrique (04_DROITS_DES_PARENTS.md).
+            ecrire_sur_b("lien-rubriques-lecture-B", "GET", "/dossier/liens/00000000-0000-0000-0000-000000000001/rubriques", None),
+            ecrire_sur_b("lien-rubriques-B", "PUT", "/dossier/liens/00000000-0000-0000-0000-000000000001/rubriques",
+                Some(r#"{"motif":"Separation","rubriques":[{"code":"notes","ouverte":true}]}"#)),
+            ecrire_sur_b("lien-decisions-B", "GET", "/dossier/liens/00000000-0000-0000-0000-000000000001/decisions", None),
+            // Socle 4 (lot A3a) : foyers datés, adresses, résidence et foyer du jour. Aucune lecture ni écriture sur
+            // un foyer ou un élève d'un autre établissement ; jamais d'adresse dans un journal ni un événement.
+            ecrire_sur_b("foyer-lecture-B", "GET", "/dossier/foyers/00000000-0000-0000-0000-000000000001", None),
+            ecrire_sur_b("foyer-membre-ajout-B", "POST", "/dossier/foyers/00000000-0000-0000-0000-000000000001/membres",
+                Some(r#"{"personne_id":"00000000-0000-0000-0000-000000000002"}"#)),
+            ecrire_sur_b("foyer-membre-retrait-B", "POST",
+                "/dossier/foyers/00000000-0000-0000-0000-000000000001/membres/00000000-0000-0000-0000-000000000002/retirer", Some("{}")),
+            ecrire_sur_b("foyer-demenagement-B", "POST", "/dossier/foyers/00000000-0000-0000-0000-000000000001/demenager",
+                Some(r#"{"adresse":{"voie":"rue de la Separation","code_postal":"76000","commune_libelle":"Rouen"}}"#)),
+            ecrire_sur_b("foyer-adresse-correction-B", "POST", "/dossier/foyers/00000000-0000-0000-0000-000000000001/adresse-corrigee",
+                Some(r#"{"adresse":{"voie":"rue de la Separation","code_postal":"76000","commune_libelle":"Rouen"}}"#)),
+            Spec { interdits: &["\"voie\":"], ..lire("residence-eleve", "/dossier/eleves/{eleve}/residence",
+                &[Admin, Direction, Administratif, Cpe, Compta, Infirmiere], &[Admin, Direction, Administratif, Cpe, Compta, Infirmiere]) },
+            ecrire_sur_b("residence-definition-B", "POST", "/dossier/eleves/{eleve}/residences",
+                Some(r#"{"foyer_id":"00000000-0000-0000-0000-000000000001","mode":"principale","du":"2026-09-01","fondement":"declaration"}"#)),
+            ecrire_sur_b("residence-fermeture-B", "POST", "/dossier/eleves/{eleve}/residences/00000000-0000-0000-0000-000000000001/fermer",
+                Some(r#"{"au":"2026-12-31"}"#)),
+            ecrire_sur_b("exception-residence-B", "POST", "/dossier/eleves/{eleve}/exceptions-residence",
+                Some(r#"{"foyer_id":"00000000-0000-0000-0000-000000000001","du":"2026-10-01","au":"2026-10-03"}"#)),
+            ecrire_sur_b("exception-contestation-B", "POST",
+                "/dossier/eleves/{eleve}/exceptions-residence/00000000-0000-0000-0000-000000000001/contester", None),
+            ecrire_sur_b("exception-annulation-B", "POST",
+                "/dossier/eleves/{eleve}/exceptions-residence/00000000-0000-0000-0000-000000000001/annuler", None),
             // Socle 4 (lot A2) : coordonnées, vérification, préférences, consentements, divergences
             // et identité d'une personne. Aucune écriture ni lecture sur la personne d'un autre
             // établissement ; les listes ne portent que des valeurs masquées ; une coordonnée n'est
@@ -600,6 +633,12 @@ fn specs_domaine_eleve_dossier() -> Vec<Spec> {
 
 #[test]
 fn domaine_eleve_dossier() {
+    // L'élève ouvre d'abord « Mes espaces », qui crée sa fiche de personne : elle ne doit pas lui ouvrir `/dossier/moi/*`.
+    // Sans cet appel, le résultat dépendait de l'ordre des tests (fiche créée ou non par `domaine_espaces`).
+    if let Some(m) = monde() {
+        let rep = rt().block_on(m.appel("GET", "/espaces", Some(m.jeton(Eleve)), None));
+        assert!(rep.est_succes(), "l'élève ouvre ses espaces : {}", rep.statut);
+    }
     jouer("élève / dossier", &specs_domaine_eleve_dossier());
 }
 
@@ -691,7 +730,8 @@ fn domaine_psy() {
 fn specs_domaine_documents() -> Vec<Spec> {
     vec![
             // RF-15 : la liste suit « dossier.lire » (D-017) ; un professeur ne liste que ses élèves.
-            lire("documents-liste", "/eleves/{eleve}/documents", TOUS, STAFF_HORS_PROF),
+            // SO0 (R-SOC32) : la psychologue ne lit pas le dossier de tous les élèves, donc pas leurs documents.
+            lire("documents-liste", "/eleves/{eleve}/documents", &[Admin, Direction, Administratif, Cpe, Prof, Compta, Infirmiere, Parent, Eleve, ParentAutreFoyer, ParentSansDrapeaux], &[Admin, Direction, Administratif, Cpe, Compta, Infirmiere]),
             lire("document-fichier", "/documents/{doc}/fichier",
                 &[Admin, Direction, Administratif, Parent, Eleve], &[]),
             // Document restreint (verrouillé) : seuls les rôles de gestion documentaire.
@@ -723,6 +763,12 @@ fn specs_domaine_accords() -> Vec<Spec> {
             "POST",
             "/accords/retirer",
             Some(r#"{"objet_code":"droit_image","eleve_id":"{eleve}"}"#),
+        ),
+        ecrire_sur_b(
+            "accords-reprendre-B",
+            "POST",
+            "/accords/renouvellement/reprendre",
+            Some(r#"{"objet_code":"droit_image","eleve_id":"{eleve}","version_vue":1,"usages":["fil_classe"]}"#),
         ),
         ecrire_sur_b("accords-decisions-B", "GET", "/accords/objets/droit_image/eleves/{eleve}/decisions", None),
     ]
@@ -778,6 +824,7 @@ fn specs_domaine_finances_comptes() -> Vec<Spec> {
         borne_a("fin-journal", "GET", "/finances/journal", None, &[]),
         borne_a("fin-comptes", "GET", "/finances/comptes", None, &[]),
         borne_a("fin-mes-comptes", "GET", "/finances/mes-comptes", None, &[]),
+        borne_a("fin-designations-a-accepter", "GET", "/finances/famille/designations-a-accepter", None, &[]),
         borne_a("fin-taches", "GET", "/finances/taches", None, &[]),
         borne_a("fin-consequences", "GET", "/finances/consequences", None, &[]),
         borne_a("fin-prises-en-charge", "GET", "/finances/prises-en-charge", None, &[]),
@@ -933,6 +980,47 @@ fn specs_domaine_edt() -> Vec<Spec> {
             ecrire_sur_b("edt-annonce-B", "DELETE", "/edt/versions/{appel}/annonce", None),
             ecrire_sur_b("edt-individuelle-B", "POST", "/edt/individuelles",
                 Some(r#"{"eleve_id":"{eleve}","motif_code":"upe2a","ajouter":["{appel}"]}"#)),
+            // Socle 10, lot T6 : contraintes d'établissement (encadrement seul) et campagne de vœux (le professeur ne
+            // lit que les siens ; aucune liste de vœux d'un collègue). Aucune ressource n'existe sous l'identifiant
+            // d'un créneau : tout est refusé ou introuvable, y compris sur la cible B.
+            Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-contraintes", "/edt/annees/{appel}/contraintes",
+                &[Direction, Administratif], &[Direction, Administratif]) },
+            Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-voeux-campagnes", "/edt/voeux/campagnes",
+                &[Direction, Administratif, Prof], &[Direction, Administratif, Prof]) },
+            lire("edt-diagnostic", "/edt/versions/{appel}/diagnostic", &[], &[]),
+            lire("edt-voeux-synthese", "/edt/voeux/campagnes/{appel}/synthese", &[], &[]),
+            lire("edt-voeux-liste", "/edt/voeux/campagnes/{appel}/voeux", &[], &[]),
+            lire("edt-voeux-mes", "/edt/voeux/campagnes/{appel}/mes-voeux", &[], &[]),
+            lire("edt-voeux-reconduction", "/edt/voeux/campagnes/{appel}/reconduction", &[], &[]),
+            ecrire_sur_b("edt-contrainte-B", "POST", "/edt/annees/{appel}/contraintes",
+                Some(r#"{"nature":"lieu_indisponible","libelle":"x","lieu_id":"{appel}"}"#)),
+            ecrire_sur_b("edt-contrainte-retrait-B", "DELETE", "/edt/contraintes/{appel}", None),
+            ecrire_sur_b("edt-campagne-ouvrir-B", "POST", "/edt/voeux/campagnes/{appel}/ouvrir", None),
+            ecrire_sur_b("edt-campagne-relancer-B", "POST", "/edt/voeux/campagnes/{appel}/relancer", None),
+            ecrire_sur_b("edt-campagne-clore-B", "POST", "/edt/voeux/campagnes/{appel}/clore", None),
+            ecrire_sur_b("edt-voeu-poser-B", "POST", "/edt/voeux/campagnes/{appel}/voeux",
+                Some(r#"{"nature":"aucun"}"#)),
+            ecrire_sur_b("edt-voeu-modifier-B", "PUT", "/edt/voeux/{appel}", Some(r#"{"nature":"aucun"}"#)),
+            ecrire_sur_b("edt-voeu-retirer-B", "DELETE", "/edt/voeux/{appel}", None),
+            ecrire_sur_b("edt-voeu-arbitrage-B", "POST", "/edt/voeux/{appel}/arbitrage",
+                Some(r#"{"decision":"souple"}"#)),
+            // Socle 10, lot T13 : demandes des professeurs. Aucune demande n'existe sous l'identifiant d'un créneau : tout est
+            // refusé ou introuvable, y compris sur la cible B ; un professeur ne voit que les siennes.
+            Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-demandes-mes", "/edt/demandes",
+                &[Prof], &[Prof]) },
+            Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-demandes-file", "/edt/demandes/file",
+                &[Direction, Administratif], &[Direction, Administratif]) },
+            Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-demandes-reglage", "/edt/demandes/reglage",
+                &[Direction, Administratif], &[Direction, Administratif]) },
+            // Socle 10, lot T9 : abonnements iCal. La liste ne rend que les abonnements du compte appelant : vie scolaire comprise
+            // (`edt.abonner`) et tout parent, quel que soit l'enfant ; les droits sur l'élève sont vérifiés à la création et au flux.
+            Spec { b: Attendu::RefuseOuIndistinct, ..lire("edt-abonnements", "/edt/abonnements",
+                &[Direction, Administratif, Cpe, Prof, Parent, ParentAutreFoyer, ParentSansDrapeaux, Eleve],
+                &[Direction, Administratif, Cpe, Prof, Parent, ParentAutreFoyer, ParentSansDrapeaux, Eleve]) },
+            ecrire_sur_b("edt-abonnement-revocation-B", "DELETE", "/edt/abonnements/{appel}", None),
+            ecrire_sur_b("edt-demande-echange-B", "POST", "/edt/demandes/{appel}/echange", Some(r#"{"accepte":true}"#)),
+            ecrire_sur_b("edt-demande-annuler-B", "POST", "/edt/demandes/{appel}/annuler", None),
+            ecrire_sur_b("edt-demande-decision-B", "POST", "/edt/demandes/{appel}/decision", Some(r#"{"accepte":false,"motif":"x"}"#)),
     ]
 }
 
@@ -1375,6 +1463,11 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("GET", "/health"),
     ("GET", "/health/detail"), // supervision : 404 si métriques fermées, 401 sans jeton ; jamais de session
     ("GET", "/ready"),
+    // Socle 11, lot MB3a : associations de domaine des applis (publiques par nature : lues par Android et iOS sans
+    // session). Contenu = configuration de la plateforme, aucune donnée d'établissement ; 404 si rien de configuré.
+    ("GET", "/.well-known/assetlinks.json"),
+    ("GET", "/.well-known/apple-app-site-association"),
+    ("GET", "/apple-app-site-association"),
     ("POST", "/labo/bootstrap"), // fermé hors labo par ENT_ENV / ENT_ALLOW_LABO
     ("POST", "/auth/register"),  // fermé hors labo
     ("POST", "/auth/login"),
@@ -1382,6 +1475,8 @@ const PUBLIQUES: &[(&str, &str)] = &[
     // le jeton de l'adresse (244 bits, haché en base, révocable) tient lieu de session, et les droits du compte abonné
     // sont relus à chaque lecture. Jeton inconnu, révoqué ou droits retirés : 404 sans rien dire de plus.
     ("GET", "/cahier/c3/calendrier/{jeton}"),
+    // Socle 10, lot T9 : flux iCal de l'emploi du temps, même principe (jeton haché, révocable, expirant, droits relus).
+    ("GET", "/edt/abonnements/flux/{jeton}"),
     ("GET", "/auth/etablissement"), // C2 : fiche publique de l'établissement de l'adresse
     ("POST", "/auth/passkey/login/start"),
     ("POST", "/auth/passkey/login/finish"),
@@ -1429,6 +1524,14 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/inscriptions/invitations/accepter"),
     // Journal de voyage (socle 42, V0d) : famille SANS compte ; le jeton du lien nominatif (empreinte seule en base,
     // expirant, révocable, débit limité) fait foi, l'établissement vient du jeton. Réponses identiques pour tout jeton refusé.
+    // Maître d'apprentissage (socle 51, PBA9) : le jeton de son lien nominatif (empreinte seule en base, expirant, révocable,
+    // journalisé, débit limité) fait foi ; l'établissement vient du jeton ; même réponse 404 pour tout lien refusé.
+    ("GET", "/apprentissage/maitre/{jeton}/livret"),
+    ("POST", "/apprentissage/maitre/{jeton}/livret"),
+    ("GET", "/apprentissage/maitre/{jeton}/visites"),
+    ("POST", "/apprentissage/maitre/{jeton}/visites/{id}/confirmer"),
+    ("GET", "/apprentissage/maitre/{jeton}/entretiens"),
+    ("POST", "/apprentissage/maitre/{jeton}/entretiens/{id}/signer"),
     ("GET", "/voyages/journal/lien/{jeton}"),
     ("GET", "/voyages/journal/lien/{jeton}/photos/{phid}"),
 ];
@@ -2070,7 +2173,8 @@ fn specs_domaine_annuaire_et_vie_scolaire_famille() -> Vec<Spec> {
                 STAFF_HORS_PROF) },
             // Un parent doit avoir le drapeau « vie scolaire » (Narcissa, Molly : non).
             // RP1-07 : la comptabilité ne lit plus le journal de vie scolaire (ni liée, ni non liée).
-            lire("journal", "/eleves/{eleve}/journal", &[Admin, Direction, Administratif, Cpe, Prof, Infirmiere, Psy, Parent, Eleve], &[Admin, Direction, Administratif, Cpe, Infirmiere, Psy]),
+            // Socle 36, SO0 (R-SOC32) : la psychologue ne lit pas le journal de vie scolaire.
+            lire("journal", "/eleves/{eleve}/journal", &[Admin, Direction, Administratif, Cpe, Prof, Infirmiere, Parent, Eleve], &[Admin, Direction, Administratif, Cpe, Infirmiere]),
             // Socle 13 D14 : `/eleves/{eleve}/points-vs` (solde gelé de D0) est retiré avec l'ancienne génération.
     ]
 }
@@ -2437,12 +2541,15 @@ fn specs_domaine_espaces() -> Vec<Spec> {
         ("espaces-telechargement-inconnu", format!("/espaces/elements/{INCONNU}/telechargement")),
         ("espaces-apercu-inconnu", format!("/espaces/elements/{INCONNU}/apercu")),
         ("espaces-partages-de-inconnu", format!("/espaces/partages?element_id={INCONNU}")),
+        // Lot ET2 : espaces de cours.
+        ("espaces-cours-membres-inconnu", format!("/espaces/{INCONNU}/cours/membres")),
+        ("espaces-cours-historique-inconnu", format!("/espaces/{INCONNU}/cours/membres/historique")),
     ];
     let mut v = vec![
-        lire("espaces-liste", "/espaces", ESPACES_PERSONNELS, ESPACES_PERSONNELS),
-        lire("espaces-quota", "/espaces/quota", ESPACES_PERSONNELS, ESPACES_PERSONNELS),
-        lire("espaces-badge", "/espaces/invitations/non-vues", ESPACES_PERSONNELS, ESPACES_PERSONNELS),
-        lire("espaces-partages-avec-moi", "/espaces/partages/avec-moi", ESPACES_PERSONNELS, ESPACES_PERSONNELS),
+        lire("espaces-liste", "/espaces", ESPACES_UTILISATEURS, ESPACES_UTILISATEURS),
+        lire("espaces-quota", "/espaces/quota", ESPACES_UTILISATEURS, ESPACES_UTILISATEURS),
+        lire("espaces-badge", "/espaces/invitations/non-vues", ESPACES_UTILISATEURS, ESPACES_UTILISATEURS),
+        lire("espaces-partages-avec-moi", "/espaces/partages/avec-moi", ESPACES_UTILISATEURS, ESPACES_UTILISATEURS),
     ];
     for (nom, chemin) in par_id {
         // `lire` exige des `&'static str` : on fuit volontairement ces quelques chaînes de test (durée du processus).

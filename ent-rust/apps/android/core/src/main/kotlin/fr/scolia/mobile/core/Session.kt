@@ -91,7 +91,15 @@ class ServiceConnexion(
     private val memoirePush: MemoirePush = MemoirePushMemoire(),
     private val rpId: String = LecteurRattachement.DOMAINE_SCOLIA,
     private val appId: String = "fr.scolia.mobile",
+    /** MB4c : nom affiché dans « Mes appareils ». */
+    private val nomAppareil: String = "Appareil Android",
 ) {
+    /** Signature d'un défi passkey du serveur hors connexion (mandat SEPA) : mêmes contrôles de domaine que la connexion. */
+    suspend fun signerDefi(options: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonObject {
+        val reponse = passkey.signer(PasskeyPont.optionsConnexion(options, rpId))
+        return PasskeyPont.assertionPourServeur(reponse)
+    }
+
     suspend fun connexionPasskey(email: String): EtatConnexion {
         val defi = client.passkeyLoginStart(email)
         return terminerPasskey(defi)
@@ -168,7 +176,19 @@ class ServiceConnexion(
         coffre.ecrire(jeton)
         val etat = charger()
         enregistrerPush()
+        lierAppareil()
         return etat
+    }
+
+    /** MB4c : lie la clé de l'appareil à la session. Au mieux : sans lien, seuls les gestes ★ sont refusés par le serveur. */
+    private suspend fun lierAppareil() {
+        try {
+            client.enrolerAppareil(nomAppareil, "android")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Réseau, refus du serveur, pas de biométrie enrôlée, titulaire qui annule : la session reste valable.
+        }
     }
 
     private suspend fun charger(): EtatConnexion {
@@ -253,6 +273,21 @@ class TransportHttps(
             }
             val statut = c.responseCode
             val flux = if (statut >= 400) c.errorStream else c.inputStream
+            if (requete.binaire && statut in 200..299) {
+                // Fichier (PDF) : octets tels quels, plafonnés pour ne pas saturer la mémoire.
+                val octets = flux?.use { f ->
+                    val sortie = java.io.ByteArrayOutputStream()
+                    val tampon = ByteArray(16 * 1024)
+                    while (true) {
+                        val n = f.read(tampon)
+                        if (n < 0) break
+                        if (sortie.size() + n > PLAFOND_FICHIER_OCTETS) throw IOException("Fichier trop volumineux.")
+                        sortie.write(tampon, 0, n)
+                    }
+                    sortie.toByteArray()
+                } ?: ByteArray(0)
+                return@withContext ReponseHttp(statut, "", octets)
+            }
             val texte = flux?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
             ReponseHttp(statut, texte)
         } finally {
@@ -262,6 +297,7 @@ class TransportHttps(
 
     private companion object {
         val METHODES = setOf("GET", "POST", "PUT", "DELETE")
+        const val PLAFOND_FICHIER_OCTETS = 25 * 1024 * 1024
     }
 }
 

@@ -4,6 +4,7 @@
 //! |---|---|---|---|
 //! | `d1.affectation_inscription` | référentiel | affectation de l'élève à la classe cible (année de la classe) ; élève rendu actif dans la classe de l'année courante | oui |
 //! | `d2.invitations_responsables` | personnes | une invitation par responsable avec e-mail et sans compte rattaché (second parent compris, D-014), et une invitation de **confirmation** envoyée au titulaire d'un compte existant dont le lien est en attente (I0) ; messages mis en file | **non** |
+//! | `d9.fiche_rentree_inscription` | dossier administratif | INS-38 : l'élève rejoint la campagne de fiche de rentrée ouverte de l'année cible (une fiche par titulaire, tâche dans l'à-faire de la famille) | oui |
 //! | `d8.accueil_inscription` | communication | message d'accueil : notification interne aux responsables déjà titulaires d'un compte, e-mail au déposant (mis en file) | **non** |
 //!
 //! **Aucun e-mail n'est envoyé dans la transaction du distributeur** (I0, §2.2 pt 17) : les
@@ -30,6 +31,7 @@ use uuid::Uuid;
 pub const CONSOMMATEUR_AFFECTATION: &str = "d1.affectation_inscription";
 pub const CONSOMMATEUR_INVITATIONS: &str = "d2.invitations_responsables";
 pub const CONSOMMATEUR_ACCUEIL: &str = "d8.accueil_inscription";
+pub const CONSOMMATEUR_FICHE_RENTREE: &str = "d9.fiche_rentree_inscription";
 
 const TYPES: &[&str] = &[types::INSCRIPTION_VALIDEE];
 
@@ -44,6 +46,7 @@ pub fn consommateurs_inscriptions(
         Arc::new(Affectation),
         Arc::new(Invitations),
         Arc::new(Accueil),
+        Arc::new(FicheRentree),
     ]
 }
 
@@ -111,6 +114,8 @@ pub async fn expedier_envois(
     mailer: &MailService,
     dry_run_accepte: bool,
     limite: i64,
+    // `None` en service : toute la file. Les tests la bornent à leurs établissements.
+    seulement: Option<Vec<Uuid>>,
 ) -> Result<usize, sqlx::Error> {
     let envoi = Envoi {
         mailer: mailer.clone(),
@@ -123,30 +128,66 @@ pub async fn expedier_envois(
     // entier (avant : un échec au 40ᵉ message annulait la transaction et renvoyait les 39 premiers).
     let mut tx = pool.begin().await?;
     #[allow(clippy::type_complexity)] // une ligne de file : colonnes lues telles quelles, sans type métier à nommer
-    let lot: Vec<(Uuid, Uuid, Option<Uuid>, String, String, String, String, i32, Option<Uuid>, String)> =
+    let mut lot: Vec<(Uuid, Uuid, Option<Uuid>, String, String, String, String, i32, Option<Uuid>, String)> =
         sqlx::query_as(
             "SELECT id, etablissement_id, invitation_id, kind, destinataire, sujet, corps, tentatives,
                     accord_demande_id, cle
                FROM ent_inscription_envoi
               WHERE statut = 'a_envoyer' AND prochain_essai <= now()
+                AND ($2::uuid[] IS NULL OR etablissement_id = ANY($2))
                 AND (invitation_id IS NULL OR EXISTS (
                       SELECT 1 FROM ent_inscription_invitation i
                        WHERE i.id = ent_inscription_envoi.invitation_id
                          AND i.etablissement_id = ent_inscription_envoi.etablissement_id
                          AND i.statut IN ('a_envoyer', 'non_envoyee', 'envoyee')
                          AND i.expire_le > now()))
-                -- Une demande d'accord annulée, répondue ou expirée ne part plus (ni son code).
-                AND (accord_demande_id IS NULL OR EXISTS (
-                      SELECT 1 FROM ent_inscription_accord_demande ad
-                       WHERE ad.id = ent_inscription_envoi.accord_demande_id
-                         AND ad.etablissement_id = ent_inscription_envoi.etablissement_id
-                         AND ad.etat = 'envoyee' AND ad.expire_le > now()))
               ORDER BY prochain_essai, created_at LIMIT $1
               FOR UPDATE SKIP LOCKED",
         )
         .bind(limite)
+        .bind(seulement)
         .fetch_all(&mut *tx)
         .await?;
+    // Une demande d'accord annulée, répondue ou expirée ne part plus (ni son code). `ent_inscription_accord_demande`
+    // est sous RLS : la vérification se fait sous le contexte de l'établissement de chaque ligne (audit 2026-12-11,
+    // P2-5 : une jointure sans contexte ne rendrait plus rien en RLS stricte, et plus aucun lien d'accord ne partirait).
+    // Les lignes périmées ne bloquent pas la tête de file : elles sont repoussées d'un mois (statut inchangé).
+    let mut perimes: Vec<(Uuid, Uuid)> = Vec::new();
+    let mut gardes = Vec::with_capacity(lot.len());
+    for l in lot.drain(..) {
+        let Some(dm) = l.8 else {
+            gardes.push(l);
+            continue;
+        };
+        let mut ctx = crate::tenant_tx::TenantTx::begin(pool, l.1).await?;
+        let (vivante,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_inscription_accord_demande
+                             WHERE id = $1 AND etablissement_id = $2 AND etat = 'envoyee' AND expire_le > now())",
+        )
+        .bind(dm)
+        .bind(l.1)
+        .fetch_one(&mut *ctx)
+        .await?;
+        if vivante {
+            gardes.push(l);
+        } else {
+            perimes.push((l.0, l.1));
+        }
+    }
+    lot = gardes;
+    if !perimes.is_empty() {
+        let ids: Vec<Uuid> = perimes.iter().map(|p| p.0).collect();
+        let etabs: Vec<Uuid> = perimes.iter().map(|p| p.1).collect();
+        sqlx::query(
+            "UPDATE ent_inscription_envoi e SET prochain_essai = now() + interval '30 days'
+               FROM unnest($1::uuid[], $2::uuid[]) AS r(id, etablissement_id)
+              WHERE e.id = r.id AND e.etablissement_id = r.etablissement_id",
+        )
+        .bind(&ids)
+        .bind(&etabs)
+        .execute(&mut *tx)
+        .await?;
+    }
     if !lot.is_empty() {
         let ids: Vec<Uuid> = lot.iter().map(|l| l.0).collect();
         let etabs: Vec<Uuid> = lot.iter().map(|l| l.1).collect();
@@ -495,7 +536,7 @@ Les informations de rentrée vous seront communiquées dans votre espace."
     };
     // Responsables déjà titulaires d'un compte (lien actif, profil parent).
     let destinataires: Vec<(Uuid,)> = sqlx::query_as(
-        "SELECT DISTINCT l.user_id FROM ent_eleve_lien_actif l
+        "SELECT DISTINCT l.user_id FROM ent_eleve_lien_famille l
            JOIN ent_membership m ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
           WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND m.role = 'parent'",
     )
@@ -560,5 +601,54 @@ impl Consommateur for Accueil {
         evt: &'a EvenementDistribue,
     ) -> FutureTraitement<'a> {
         Box::pin(accueillir(tx, evt))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// D9 — fiche de rentrée (INS-38)
+// ---------------------------------------------------------------------------
+
+struct FicheRentree;
+
+/// L'élève validé rejoint la campagne de fiche de rentrée ouverte de l'année cible de son dossier (rejouable :
+/// fiches, sections et enfants sont insérés sans doublon). Aucune campagne ouverte : rien à faire, l'élève sera pris
+/// à l'ouverture de la campagne.
+async fn ouvrir_fiche_rentree(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), String> {
+    let etab = evt.etablissement_id();
+    let (Some(dossier_id), Some(eleve_id)) = (dossier_de(evt), evt.event().eleve_id) else {
+        return Ok(());
+    };
+    let annee: Option<String> = sqlx::query_scalar(
+        "SELECT c.annee_cible FROM ent_inscription_dossier d
+           JOIN ent_inscription_campagne c ON c.id = d.campagne_id AND c.etablissement_id = d.etablissement_id
+          WHERE d.etablissement_id = $1 AND d.id = $2 AND d.statut = 'validee'",
+    )
+    .bind(etab)
+    .bind(dossier_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(sql)?;
+    let Some(annee) = annee else {
+        return Ok(());
+    };
+    crate::fiche_rentree::rejoindre_campagne_ouverte_tx(tx, etab, eleve_id, &annee, Utc::now())
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+impl Consommateur for FicheRentree {
+    fn nom(&self) -> &'static str {
+        CONSOMMATEUR_FICHE_RENTREE
+    }
+    fn types(&self) -> &'static [&'static str] {
+        TYPES
+    }
+    fn traiter<'a>(
+        &'a self,
+        tx: &'a mut PgConnection,
+        evt: &'a EvenementDistribue,
+    ) -> FutureTraitement<'a> {
+        Box::pin(ouvrir_fiche_rentree(tx, evt))
     }
 }

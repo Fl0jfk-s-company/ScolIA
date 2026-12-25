@@ -7,9 +7,12 @@
 //! Pattern : `plan_*` (invariants + événement) puis apply (repo + bus).
 //! Historique daté : [`periode`] — dates d'effet classe / régime / MEF / site.
 
+pub mod brouillon;
+pub mod bts;
 mod absence;
 pub mod horloge;
 mod annonce;
+pub mod publication;
 mod carnet;
 mod champs;
 mod continuum;
@@ -37,11 +40,16 @@ mod cahier_texte;
 mod competence;
 mod notes;
 mod bulletin_pdf;
+pub mod bulletin_trame;
 mod pdf_commun;
+mod repas_badge;
 mod periode;
 mod repas;
 mod repas_r0;
+mod cdi;
 mod repas_droit;
+mod repas_menus;
+mod repas_plats;
 mod retard;
 mod sortie;
 mod internat;
@@ -49,6 +57,8 @@ mod dispense_vs;
 mod journal;
 mod doc_signer;
 mod conseil_classe;
+pub mod conseil_planif;
+pub mod paie_rh;
 mod info_comp;
 mod vacances;
 mod homonyme;
@@ -68,11 +78,15 @@ mod onde_export;
 mod tarif_conso;
 mod notanet_export;
 mod parcoursup_export;
+pub mod pilotage;
 mod stage;
+pub mod stage_dossier;
 mod stage_param;
 mod edt_contrainte;
 mod absence_rh;
 mod lsun_export;
+pub mod csv_travail;
+pub mod residence;
 mod protection;
 mod indicateur;
 /// Socle 2, lot S2-7 : règles de calcul des moyennes, exports de livrets.
@@ -226,7 +240,7 @@ pub use annonce::{
 pub use retard::{plan_declarer_retard, DeclarerRetard, Retard};
 pub use conseil_classe::{
     plan_ajouter_dossier_conseil, plan_creer_conseil_classe, plan_decider_dossier_conseil,
-    plan_tenir_conseil, AjouterDossierConseil, ConseilClasse, ConseilClasseDossier,
+    AjouterDossierConseil, ConseilClasse, ConseilClasseDossier,
     ConseilClasseStatut, CreerConseilClasse, DeciderDossierConseil, MentionConseil,
 };
 pub use info_comp::{
@@ -279,6 +293,7 @@ pub use notanet_export::{
 pub use parcoursup_export::{
     plan_exporter_parcoursup, render_parcoursup_csv, ExporterParcoursup, LigneParcoursup,
 };
+pub use stage_dossier as dossier_stage;
 pub use stage_param::{
     periode as periode_stage, valider_contact, valider_etat_organisme, valider_organisme,
     valider_parametres, valider_periode, valider_publics, valider_site, ContactSaisie,
@@ -316,6 +331,23 @@ pub use repas::{
     EleveDispenseRepas, EleveGrilleRepas, EnregistrerPassageBadge, ExporterVolumesRepas,
     JoursMasque, PassageRepas, PassageSource, PoserDispenseRepas, PoserGrilleRepas, RepasActivite,
     RepasActiviteKind, VolumeRepasJour,
+};
+pub use cdi::{
+    code_barres_depuis_numero, code_barres_saisi_admis, code_barres_valide, isbn13_depuis, issn_depuis, normaliser_texte,
+    normaliser_titre, refus_transition_statut, Adaptation, DevenirRetrait, DomaineExemplaire, EtatExemplaire,
+    ModeAcquisition, NatureNotice, NiveauLecture, RoleAuteur, StatutExemplaire,
+    duree_nature_par_defaut, echeance as echeance_pret, refus_pret, regle_par_defaut, CategorieEmprunteur,
+};
+pub use repas_badge::{
+    code_badge_depuis_octets, fin_affichee_badge, normaliser_code_badge, CauseFinBadge, LONGUEUR_CODE_BADGE,
+};
+pub use repas_menus::{
+    a_un_choix_vegetarien, controler_publication, semaine_a_un_choix_vegetarien, ControlePublication,
+    MotifModificationMenu, OptionMenu, PlatDuMenu,
+};
+pub use repas_plats::{
+    plats_non_publiables, valider_libelle_plat, valider_origine_viande, Allergene, AllergenesPlat, CategoriePlat,
+    LabelPlat, PresenceAllergene, RefusPlat,
 };
 pub use repas_droit::{
     calculer_droit, causes_classees, expliquer_droit, service_ouvert_le, CauseNonRepas, Droit, EntreeDroit,

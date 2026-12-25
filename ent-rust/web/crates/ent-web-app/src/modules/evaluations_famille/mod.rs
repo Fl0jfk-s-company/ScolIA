@@ -50,7 +50,7 @@ pub fn PageReleveExplique() -> impl IntoView {
             sous_titre="Vos notes publiées, comment les moyennes se calculent, ce qui vient et vos demandes.".to_string()
         />
         {move || match id.get() {
-            Some(e) => view! { <p class="eva-periode"><a href=lien_eleve(e)>"Notes et bulletins"</a></p><Contenu eleve=e/> }.into_any(),
+            Some(e) => view! { <p class="eva-periode"><a href=lien_eleve(e)>"Notes et bulletins"</a>" · "<a href=format!("/web/competences/eleves/{e}")>"Compétences travaillées"</a></p><Contenu eleve=e/> }.into_any(),
             None => view! { <EtatVide titre="Élève introuvable" message="Adresse invalide."/> }.into_any(),
         }}
     }
@@ -58,7 +58,7 @@ pub fn PageReleveExplique() -> impl IntoView {
 
 #[component]
 fn Contenu(eleve: Uuid) -> impl IntoView {
-    let periodes = LocalResource::new(|| async { session::client().periodes_notes().await });
+    let periodes = LocalResource::new(|| async { session::client().periodes_notes_annee().await });
     let choix = RwSignal::new(String::new());
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));

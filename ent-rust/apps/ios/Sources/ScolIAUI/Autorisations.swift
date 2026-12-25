@@ -1,0 +1,234 @@
+#if os(iOS)
+import ScolIACore
+import SwiftUI
+
+private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
+
+/// Autorisations et consentements (socle 18), miroir de `Autorisations.kt` : la famille décide, usage par usage, pour chacun
+/// de ses enfants, et peut retirer un accord donné. Jamais d'accord par défaut. Le serveur juge tout. Rien en cache hors ligne.
+struct EcranAutorisations: View {
+    let modele: AppModele
+    @State private var version = 0
+
+    var body: some View {
+        List {
+            // Renouvellement de rentrée (socle 18, FO8) : reprendre en un geste, après relecture, ce qui était accordé l'an dernier.
+            Chargeur(modele: modele, cle: "renouvellement#\(version)", charger: {
+                direct(try await modele.client!.planRenouvellement())
+            }) { plan, _ in
+                if let m = plan.campagne?.message { Text(m) }
+                if Renouvellement.aRenouveler(plan) > 0 {
+                    Section("À reprendre pour la rentrée") {
+                        ForEach(plan.sujets) { s in
+                            ForEach(s.accords) { a in
+                                NavigationLink {
+                                    ReprendreAccord(modele: modele, s: s, a: a) { version += 1 }
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(a.libelle) · \(s.prenom)").font(.headline)
+                                        Text("Reprendre mes choix de l'an dernier").font(.subheadline).foregroundStyle(.secondary)
+                                    }
+                                    .accessibilityElement(children: .combine)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Chargeur(modele: modele, cle: "autorisations#\(version)", charger: {
+                direct(try await modele.client!.mesAccords())
+            }) { sujets, _ in
+                let n = Autorisations.aDecider(sujets)
+                if n > 0 { Text("\(n) choix à faire.").foregroundStyle(.red) }
+                if sujets.allSatisfy({ $0.accords.isEmpty }) { Text("Aucune autorisation à donner.") }
+                ForEach(sujets.filter { !$0.accords.isEmpty }) { s in
+                    Section(s.prenom) {
+                        ForEach(s.accords) { a in
+                            NavigationLink {
+                                DecisionAccord(modele: modele, s: s, a: a) { version += 1 }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(a.libelle).font(.headline)
+                                    ForEach(a.usages) { u in
+                                        Text("\(u.libelle) : \(Autorisations.libelleUsage(u))").font(.subheadline).foregroundStyle(.secondary)
+                                    }
+                                }
+                                .accessibilityElement(children: .combine)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Autorisations")
+        .masqueSiCapture()
+    }
+}
+
+private struct DecisionAccord: View {
+    let modele: AppModele
+    let s: MesAccordsSujet
+    let a: MonAccord
+    let fini: () -> Void
+    @State private var choix: [String: Bool]
+    @State private var confirmer = false
+    @State private var retirer = false
+    @State private var envoi = false
+    @State private var erreur: String?
+    @State private var resultat: String?
+
+    init(modele: AppModele, s: MesAccordsSujet, a: MonAccord, fini: @escaping () -> Void) {
+        self.modele = modele; self.s = s; self.a = a; self.fini = fini
+        _choix = State(initialValue: Autorisations.choixInitial(a))
+    }
+
+    var body: some View {
+        Form {
+            if let r = resultat {
+                Section { Text(r).font(.headline).accessibilityAddTraits(.updatesFrequently) }
+            } else {
+                Section { Text("Pour \(s.prenom)") }
+                if a.texteProvisoire {
+                    Text("Ce texte est provisoire : l'établissement doit encore le confirmer.").foregroundStyle(.red)
+                }
+                if !a.texte.isEmpty { Section { Text(a.texte) } }
+                Section {
+                    ForEach(a.usages) { u in
+                        Toggle(isOn: Binding(get: { choix[u.code] == true }, set: { choix[u.code] = $0 })) {
+                            VStack(alignment: .leading) {
+                                Text(u.libelle)
+                                Text(libelle(choix[u.code])).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
+                        .disabled(envoi)
+                    }
+                }
+                Section {
+                    if let e = erreur { MessageErreur(texte: e) }
+                    Button("Enregistrer mon choix") { confirmer = true }
+                        .disabled(envoi || !Autorisations.complet(a, choix) || !Autorisations.modifie(a, choix))
+                    if Autorisations.retraitPossible(a) {
+                        Button("Retirer mon accord", role: .destructive) { retirer = true }.disabled(envoi)
+                    }
+                }
+            }
+        }
+        .navigationTitle(a.libelle)
+        .navigationBarTitleDisplayMode(.inline)
+        .masqueSiCapture()
+        .confirmationDialog("Enregistrer votre choix ?", isPresented: $confirmer, titleVisibility: .visible) {
+            Button("Enregistrer") { Task { await lancer(retrait: false) } }
+        } message: { Text("« \(a.libelle) » pour \(s.prenom). L'établissement en sera informé.") }
+        .confirmationDialog("Retirer votre accord ?", isPresented: $retirer, titleVisibility: .visible) {
+            Button("Retirer", role: .destructive) { Task { await lancer(retrait: true) } }
+        } message: { Text("« \(a.libelle) » pour \(s.prenom). L'établissement en sera informé.") }
+    }
+
+    private func libelle(_ c: Bool?) -> String {
+        switch c { case .some(true): return "J'autorise"; case .some(false): return "Je n'autorise pas"; case .none: return "Choix à faire" }
+    }
+
+    @MainActor
+    private func lancer(retrait: Bool) async {
+        envoi = true
+        erreur = nil
+        defer { envoi = false }
+        do {
+            if retrait {
+                let c = Autorisations.corpsRetrait(a, eleveId: s.eleveId)
+                _ = try await modele.cles.executer(Autorisations.intentionRetirer(c)) { (k: String) async throws -> MaDecision in
+                    try await modele.client!.retirerAccord(c, cle: k)
+                }
+            } else {
+                let c = Autorisations.corps(a, eleveId: s.eleveId, choix)
+                _ = try await modele.cles.executer(Autorisations.intentionDecider(c)) { (k: String) async throws -> MaDecision in
+                    try await modele.client!.deciderAccord(c, cle: k)
+                }
+            }
+            resultat = Autorisations.libelleResultat(retrait: retrait)
+            fini()
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let m) {
+            modele.miseAJourRequise = m
+        } catch ErreurApi.horsLigne {
+            erreur = Autorisations.messageCoupure
+        } catch {
+            erreur = error.localizedDescription
+        }
+    }
+}
+
+/// Reprise des choix de l'an dernier (socle 18, FO8) : la famille voit le texte en vigueur et celui de l'an dernier, confirme
+/// qu'elle a lu, puis reprend en un geste ce qu'elle avait accordé. Un usage nouveau ou un refus n'est jamais repris.
+private struct ReprendreAccord: View {
+    let modele: AppModele
+    let s: SujetRenouvellement
+    let a: AccordRenouvellement
+    let fini: () -> Void
+    @State private var lu = false
+    @State private var envoi = false
+    @State private var erreur: String?
+    @State private var resultat: String?
+
+    var body: some View {
+        Form {
+            if let r = resultat {
+                Section { Text(r).font(.headline).accessibilityAddTraits(.updatesFrequently) }
+            } else {
+                Section { Text("Pour \(s.prenom)") }
+                if a.texteProvisoire {
+                    Text("Ce texte est provisoire : l'établissement doit encore le confirmer.").foregroundStyle(.red)
+                }
+                Section("Texte en vigueur (version \(a.versionCourante))") { Text(a.texte) }
+                if let t = a.textePrecedent {
+                    Section("Texte de l'an dernier (version \(a.versionPrecedente ?? 0))") { Text(t) }
+                }
+                Section {
+                    ForEach(a.usages) { u in
+                        HStack {
+                            Text(u.libelle)
+                            Spacer()
+                            Text(Renouvellement.libelleStatut(u.statut)).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                    Text("Les points nouveaux ne sont jamais repris : décidez-les à part.").font(.footnote).foregroundStyle(.secondary)
+                }
+                Section {
+                    Toggle(Renouvellement.confirmation, isOn: $lu).disabled(envoi)
+                    if let e = erreur { MessageErreur(texte: e) }
+                    Button("Reprendre mes choix de l'an dernier") { Task { await lancer() } }
+                        .disabled(envoi || !lu || Renouvellement.usagesAReprendre(a).isEmpty)
+                }
+            }
+        }
+        .navigationTitle(a.libelle)
+        .navigationBarTitleDisplayMode(.inline)
+        .masqueSiCapture()
+    }
+
+    @MainActor
+    private func lancer() async {
+        envoi = true
+        erreur = nil
+        defer { envoi = false }
+        do {
+            let c = Renouvellement.corps(a, eleveId: s.eleveId)
+            _ = try await modele.cles.executer(Renouvellement.intention(c)) { (k: String) async throws -> MaDecision in
+                try await modele.client!.reprendreChoix(c, cle: k)
+            }
+            resultat = Renouvellement.resultat
+            fini()
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let m) {
+            modele.miseAJourRequise = m
+        } catch ErreurApi.horsLigne {
+            erreur = Autorisations.messageCoupure
+        } catch {
+            erreur = error.localizedDescription
+        }
+    }
+}
+#endif

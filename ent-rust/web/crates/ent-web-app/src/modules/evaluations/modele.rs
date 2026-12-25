@@ -3,7 +3,10 @@
 //! le serveur les fournit, arrondies selon la règle de l'établissement.
 
 use chrono::NaiveDate;
-use ent_types::evaluations::{PeriodeNotesDto, SaisieResultatBody, ServiceEvaluationDto};
+use ent_types::evaluations::{
+    ConseilDto, PeriodeNotesDto, PreparationConseilDto, PreparationEleveDto, SaisieResultatBody,
+    ServiceEvaluationDto,
+};
 use ent_types::referentiel::EnseignementDto;
 use uuid::Uuid;
 
@@ -226,6 +229,61 @@ pub fn libelle_code(liste: &[(&str, &'static str)], code: Option<&str>) -> &'sta
         .unwrap_or("—")
 }
 
+/// Une décision a-t-elle été prise pour cet élève ?
+pub fn decision_prise(e: &PreparationEleveDto) -> bool {
+    e.decision.as_ref().is_some_and(|d| d.decided_at.is_some())
+}
+
+/// Le formulaire de décision d'un élève est-il encore utile ? Le serveur refuse toute écriture sur un conseil
+/// annulé et toute modification d'une décision déjà prise d'un conseil tenu.
+pub fn decision_modifiable(statut_conseil: &str, e: &PreparationEleveDto) -> bool {
+    match statut_conseil {
+        "annule" => false,
+        "tenu" => !decision_prise(e),
+        _ => true,
+    }
+}
+
+/// Message de confirmation de « Conseil tenu ».
+pub fn message_tenir(p: &PreparationConseilDto) -> String {
+    let sans = p.eleves.iter().filter(|e| !decision_prise(e)).count();
+    let manque = match sans {
+        0 => "Tous les élèves ont une décision.".to_string(),
+        1 => "Attention : 1 élève n'a pas de décision enregistrée.".to_string(),
+        n => format!("Attention : {n} élèves n'ont pas de décision enregistrée."),
+    };
+    format!(
+        "Conseil de {} du {}. {manque} Les décisions enregistrées ne se modifieront plus et figureront sur les \
+         bulletins. Une saisie en cours non enregistrée sera perdue : enregistrez-la d'abord.",
+        p.conseil.classe,
+        p.conseil.jour.format("%d/%m/%Y")
+    )
+}
+
+/// Avertissement avant de générer les bulletins (`None` : un conseil de la classe est tenu pour la période).
+pub fn avertissement_conseil(
+    conseils: &[ConseilDto],
+    classe: Uuid,
+    periode: Uuid,
+) -> Option<&'static str> {
+    let mut planifie = false;
+    for c in conseils
+        .iter()
+        .filter(|c| c.classe_id == Some(classe) && c.periode_id == Some(periode))
+    {
+        match c.statut.as_str() {
+            "tenu" => return None,
+            "planifie" => planifie = true,
+            _ => {}
+        }
+    }
+    Some(if planifie {
+        "Le conseil est planifié mais n'est pas marqué « tenu » : les bulletins sortiront sans mention, décision ni appréciation du conseil."
+    } else {
+        "Aucun conseil tenu trouvé pour cette classe et cette période : les bulletins sortiront sans mention, décision ni appréciation du conseil."
+    })
+}
+
 /// Option vide → `None` (pour l'API).
 pub fn option_code(v: &str) -> Option<String> {
     let v = v.trim();
@@ -250,6 +308,49 @@ pub fn nom_fichier(base: &str) -> String {
     } else {
         n
     }
+}
+
+/// Objets d'une demande d'explication (codes du serveur).
+pub const CIBLES_DEMANDE: [(&str, &str); 4] = [
+    ("appreciation", "Une appréciation"),
+    ("mention", "La mention ou l'avis du conseil"),
+    ("moyenne", "Une moyenne"),
+    ("autre", "Autre chose"),
+];
+
+pub fn libelle_cible_demande(code: &str) -> &str {
+    CIBLES_DEMANDE
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map(|(_, l)| *l)
+        .unwrap_or(code)
+}
+
+/// Demande d'explication saisie : le message est obligatoire (1000 caractères au plus) ; la matière est facultative.
+pub fn composer_demande(
+    cible: &str,
+    matiere: &str,
+    message: &str,
+) -> Result<ent_types::evaluations::DemandeExplicationSaisieDto, String> {
+    if !CIBLES_DEMANDE.iter().any(|(c, _)| *c == cible) {
+        return Err("Choisissez ce sur quoi porte la demande.".to_string());
+    }
+    let message = message.trim();
+    if message.is_empty() {
+        return Err("Écrivez votre question.".to_string());
+    }
+    if message.chars().count() > 1000 {
+        return Err("Le message est limité à 1000 caractères.".to_string());
+    }
+    let matiere = matiere.trim();
+    if matiere.chars().count() > 120 {
+        return Err("La matière est limitée à 120 caractères.".to_string());
+    }
+    Ok(ent_types::evaluations::DemandeExplicationSaisieDto {
+        cible: cible.to_string(),
+        matiere: (!matiere.is_empty()).then(|| matiere.to_string()),
+        message: message.to_string(),
+    })
 }
 
 #[cfg(test)]
@@ -288,6 +389,94 @@ mod tests {
     }
 
     use super::*;
+
+    fn conseil(statut: &str) -> ConseilDto {
+        ConseilDto {
+            id: Uuid::from_u128(1),
+            classe_id: Some(Uuid::from_u128(2)),
+            classe: "4B".into(),
+            periode_id: Some(Uuid::from_u128(3)),
+            periode_libelle: "Trimestre 1".into(),
+            jour: NaiveDate::from_ymd_opt(2026, 12, 15).unwrap(),
+            heure: chrono::NaiveTime::from_hms_opt(17, 0, 0).unwrap(),
+            lieu: String::new(),
+            statut: statut.into(),
+        }
+    }
+
+    fn eleve(decide: bool) -> PreparationEleveDto {
+        PreparationEleveDto {
+            eleve_id: Uuid::from_u128(4),
+            nom: "Martin".into(),
+            prenom: "Léa".into(),
+            moyenne_generale: None,
+            appreciations_manquantes: vec![],
+            appreciation_generale: None,
+            absences: None,
+            absences_non_justifiees: None,
+            retards: None,
+            sanctions: None,
+            decision: Some(ent_types::evaluations::DecisionConseilDto {
+                appreciation: String::new(),
+                mention: None,
+                decision_code: None,
+                avis_orientation: None,
+                decided_at: decide
+                    .then(|| chrono::DateTime::from_timestamp(1_800_000_000, 0).expect("instant")),
+            }),
+            voeux: vec![],
+        }
+    }
+
+    #[test]
+    fn conseil_tenu_fige_seulement_les_decisions_prises() {
+        assert!(decision_modifiable("planifie", &eleve(true)));
+        assert!(!decision_modifiable("tenu", &eleve(true)));
+        assert!(decision_modifiable("tenu", &eleve(false)));
+        assert!(!decision_modifiable("annule", &eleve(false)));
+    }
+
+    #[test]
+    fn confirmation_de_tenue_compte_les_eleves_sans_decision() {
+        let mut p = PreparationConseilDto {
+            conseil: conseil("planifie"),
+            periode: None,
+            arrondi: "centieme".into(),
+            moyenne_classe: None,
+            appreciations_manquantes: 0,
+            appreciations_generales_manquantes: 0,
+            peut_decider: true,
+            decisions_le: None,
+            eleves: vec![eleve(true), eleve(false), eleve(false)],
+        };
+        let m = message_tenir(&p);
+        assert!(
+            m.contains("2 élèves n'ont pas de décision") && m.contains("15/12/2026"),
+            "{m}"
+        );
+        assert!(m.contains("ne se modifieront plus"), "{m}");
+        p.eleves.truncate(1);
+        assert!(message_tenir(&p).contains("Tous les élèves ont une décision"));
+    }
+
+    #[test]
+    fn bulletins_avertissement_tant_que_le_conseil_n_est_pas_tenu() {
+        let (c, p) = (Uuid::from_u128(2), Uuid::from_u128(3));
+        assert_eq!(
+            avertissement_conseil(&[conseil("planifie"), conseil("tenu")], c, p),
+            None
+        );
+        assert!(avertissement_conseil(&[conseil("planifie")], c, p)
+            .unwrap()
+            .contains("planifié"));
+        for l in [vec![], vec![conseil("annule")]] {
+            assert!(avertissement_conseil(&l, c, p)
+                .unwrap()
+                .contains("Aucun conseil tenu"));
+        }
+        // Le conseil d'une autre période ne compte pas.
+        assert!(avertissement_conseil(&[conseil("tenu")], c, Uuid::from_u128(9)).is_some());
+    }
 
     #[test]
     fn lecture_des_cellules() {
@@ -359,6 +548,7 @@ mod tests {
     fn periode_proposee() {
         let p = |id: u128, d: (u32, u32), f: (u32, u32)| PeriodeNotesDto {
             id: Uuid::from_u128(id),
+            periode_annee_id: None,
             code: format!("T{id}"),
             libelle: String::new(),
             date_debut: NaiveDate::from_ymd_opt(2026, d.0, d.1).unwrap(),
@@ -371,5 +561,21 @@ mod tests {
         let j = NaiveDate::from_ymd_opt(2026, 8, 10).unwrap();
         assert_eq!(periode_par_defaut(&l, j), Some(Uuid::from_u128(2)));
         assert_eq!(periode_par_defaut(&[], j), None);
+    }
+
+    #[test]
+    fn demande_d_explication() {
+        let d = composer_demande("mention", " Maths ", " Pourquoi ? ").unwrap();
+        assert_eq!(d.matiere.as_deref(), Some("Maths"));
+        assert_eq!(d.message, "Pourquoi ?");
+        assert!(composer_demande("mention", "", "x")
+            .unwrap()
+            .matiere
+            .is_none());
+        assert!(composer_demande("inconnue", "", "x").is_err());
+        assert!(composer_demande("autre", "", "  ").is_err());
+        assert!(composer_demande("autre", "", &"a".repeat(1001)).is_err());
+        assert_eq!(libelle_cible_demande("moyenne"), "Une moyenne");
+        assert_eq!(libelle_cible_demande("zz"), "zz");
     }
 }

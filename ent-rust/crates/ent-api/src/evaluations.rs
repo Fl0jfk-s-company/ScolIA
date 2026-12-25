@@ -11,12 +11,13 @@ use axum::response::Response;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use ent_types::evaluations::{
+    DemandeATraiterDto, DemandeExplicationDto, DemandeExplicationSaisieDto, ReponseDemandeDto,
     AppreciationBody, AppreciationDto, AvisVoeuBody, BilanCycleBody, BilanCycleDto,
     BulletinDetailDto, BulletinDto, CoefMatiereBody, ConseilDto, CreerConseilBody,
     DecisionConseilBody, DecisionConseilDto, ExportLivretDto, GenererBulletinsBody,
     PeriodeNotesDto, PreparationConseilDto, PublierBulletinsBody, RapportBulletinsDto,
     ReglesCalculDto, ReleveEleveDto, ReponseFamilleBody, ServiceEvaluationDto,
-    StatutPeriodeBody, VoeuAvisDto, VueClasseDto,
+    StatutPeriodeBody, TenirConseilBody, VoeuAvisDto, VueClasseDto,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -53,6 +54,7 @@ pub fn routes() -> Router<AppState> {
         .route("/evaluations/conseils", get(conseils).post(creer_conseil))
         .route("/evaluations/conseils/{id}/preparation", get(preparation))
         .route("/evaluations/conseils/{id}/decisions", put(decider))
+        .route("/evaluations/conseils/{id}/tenir", post(tenir))
         .route("/evaluations/conseils/{id}/avis-voeux", put(avis_voeu))
         // Orientation et socle
         .route("/evaluations/eleves/{id}/orientation", get(orientation))
@@ -66,6 +68,12 @@ pub fn routes() -> Router<AppState> {
         .route("/evaluations/bulletins/publier", post(publier_bulletins))
         .route("/evaluations/bulletins/{id}", get(bulletin))
         .route("/evaluations/bulletins/{id}/pdf", get(bulletin_pdf))
+        .route(
+            "/evaluations/bulletins/{id}/demandes",
+            get(demandes_bulletin).post(demander_explication),
+        )
+        .route("/evaluations/demandes/a-traiter", get(demandes_a_traiter))
+        .route("/evaluations/demandes/{id}/reponse", post(repondre_demande))
         .route("/evaluations/eleves/{id}/bulletins", get(bulletins_eleve))
         // Livrets
         .route("/evaluations/exports", post(exporter))
@@ -277,6 +285,19 @@ async fn decider(
         .map_err(map_db)
 }
 
+async fn tenir(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<TenirConseilBody>,
+) -> Res<Json<ConseilDto>> {
+    s.ent
+        .tenir_conseil_eva_for_actor(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
 async fn avis_voeu(
     State(s): State<AppState>,
     session: EntSession,
@@ -346,6 +367,52 @@ async fn bilans_eleve(
 ) -> Res<Json<Vec<BilanCycleDto>>> {
     s.ent
         .bilans_cycle_eleve_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn demandes_bulletin(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<DemandeExplicationDto>>> {
+    s.ent
+        .demandes_bulletin_a(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn demander_explication(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DemandeExplicationSaisieDto>,
+) -> Res<Json<DemandeExplicationDto>> {
+    s.ent
+        .demander_explication_bulletin_a(session.etablissement_id, session.user_id, &session.role, id, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn demandes_a_traiter(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<DemandeATraiterDto>>> {
+    s.ent
+        .demandes_a_traiter_a(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn repondre_demande(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ReponseDemandeDto>,
+) -> Res<Json<DemandeExplicationDto>> {
+    s.ent
+        .repondre_demande_bulletin_a(session.etablissement_id, session.user_id, &session.role, id, &b)
         .await
         .map(Json)
         .map_err(map_db)

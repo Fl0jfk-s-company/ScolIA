@@ -934,7 +934,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let eleve = self.eleve_majeur_du_compte(&mut tx, etab, acteur, role).await?;
         let lie: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_actif
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille
                              WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3)",
         )
         .bind(etab)
@@ -1115,7 +1115,7 @@ mod tests {
                                   "ent-db/src/sante_s2.rs", "ent-db/src/sante_s2b.rs", "ent-db/src/sante_s2c.rs",
                                   "ent-db/src/sante_s3.rs", "ent-db/src/sante_s3/renouvellement.rs",
                                   "ent-db/src/sante_s3/inaptitudes.rs", "ent-db/src/sante_s7.rs"];
-        const TABLES: [&str; 6] = ["ent_san_", "ent_pai", "ent_fiche_sante", "ent_infirmerie_passage", "ent_sante_",
+        const TABLES: [&str; 6] = ["ent_san_", "ent_pai_", "ent_fiche_sante", "ent_infirmerie_passage", "ent_sante_",
                                    "ent_contrainte_publiee"];
         let racine = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut fichiers = Vec::new();
@@ -1151,7 +1151,8 @@ mod tests {
                     _ => continue,
                 };
                 let cible = cible.trim_start_matches("public.");
-                if TABLES.iter().any(|t| cible.starts_with(t)) {
+                // `ent_pai` seul (le PAI) ; `ent_paie_*` est la paie, pas la santé.
+                if cible == "ent_pai" || TABLES.iter().any(|t| cible.starts_with(t)) {
                     fautes.push(format!("{rel} {verbe} {cible}"));
                 }
             }

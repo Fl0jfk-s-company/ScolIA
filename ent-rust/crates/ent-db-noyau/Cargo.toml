@@ -1,0 +1,61 @@
+[package]
+name = "ent-db-noyau"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Noyau d'ent-db : PgEntCore, erreurs, transactions RLS, dépôts élémentaires (découpe d'ent-db, étape 1)"
+
+[features]
+# Labo : cast Harry Potter, mot de passe public `LABO_PASSWORD`, scénarios.
+# DÉSACTIVÉE par défaut ; jamais dans l'image de production (L4).
+labo = []
+# Éléments réservés aux tests des crates qui dépendent du noyau (ex. forçage du mode RLS). Activée par
+# `ent-db` en dev-dependency seulement : jamais dans un binaire de production.
+test-support = []
+
+[dependencies]
+chrono = { workspace = true }
+domain-eleve = { path = "../domain-eleve" }
+ent-auth = { path = "../ent-auth" }
+ent-events = { path = "../ent-events" }
+# Brique discipline (socle 13, D-026) : vocabulaire, règles et projections pures.
+ent-discipline = { path = "../ent-discipline" }
+ent-visio = { path = "../ent-visio" }
+ent-ia = { path = "../ent-ia" }
+ent-mail = { path = "../ent-mail" }
+ent-sms = { path = "../ent-sms" }
+ent-push = { path = "../ent-push" }
+ent-bank = { path = "../ent-bank" }
+ent-object = { path = "../ent-object" }
+ent-oidc = { path = "../ent-oidc" }
+# Reprise Next.js → ScolIA (socle 28, R2) : décodeur et simulation purs (aucune dépendance base ni réseau).
+ent-reprise = { path = "../ent-reprise" }
+ent-pdf = { path = "../ent-pdf" }
+# Moteur de calcul de la paie (socle 49, RH12) : fonction pure, aucune dépendance.
+ent-paie = { path = "../ent-paie" }
+# Échéances légales du personnel (socle 49, RH6a/RH6b) : calculs purs, et dates civiles de la DSN.
+ent-rh-echeances = { path = "../ent-rh-echeances" }
+ent-dsn = { path = "../ent-dsn" }
+# Types JSON partagés (S2-7 : les services d'évaluation produisent directement ces DTO).
+ent-types = { path = "../ent-types" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { version = "0.8", default-features = false, features = [
+    "runtime-tokio",
+    "postgres",
+    "uuid",
+    "chrono",
+    "json",
+    "derive",
+] }
+thiserror = { workspace = true }
+tracing = "0.1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+url = "2"
+uuid = { workspace = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+webauthn-authenticator-rs = { version = "0.5.5", features = ["softpasskey"] }

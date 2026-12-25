@@ -12,7 +12,7 @@ mod roles;
 mod secretbox;
 mod token;
 
-pub use env::{ct_eq, env_non_prod, env_non_prod_from, ENVS_NON_PROD};
+pub use env::{ct_eq, env_non_prod, env_non_prod_from, hsts, hsts_pour, ENVS_NON_PROD, HSTS_PROD};
 pub use secretbox::{is_sealed, SecretBox, SecretBoxError, SEALED_PREFIX};
 pub use passkey::{
     rp_config_from_env, RpConfig, AuthenticationResult, CreationChallengeResponse, CredentialID, Passkey,
@@ -20,7 +20,7 @@ pub use passkey::{
     RegisterPublicKeyCredential, RequestChallengeResponse, DEFAULT_RP_NAME,
 };
 pub use password::{hash_password, verify_password, PasswordError};
-pub use actions::{modele_par_defaut, Action, Portee};
+pub use actions::{modele_par_defaut, suivi_defaut_hors_personnel, Action, Portee};
 pub use roles::Role;
 pub use minimisation::{
     vue_personnel, vue_titulaire, DroitsPersonnel, Groupe, Masquage, Raison, VueGroupes,

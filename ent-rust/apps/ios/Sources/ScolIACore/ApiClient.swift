@@ -109,6 +109,10 @@ public final class ApiClient: @unchecked Sendable {
     /// l'enveloppe d'erreur codée et exige `Idempotency-Key` sur les écritures.
     public let appli: String
     private let nouvelleCle: @Sendable () -> String
+    /// MB4c : clé d'appareil ; signe les gestes ★ (présence du titulaire) et l'enrôlement. Absent : aucune signature.
+    private let signataire: SignataireAppareil?
+    /// Horloge en secondes Unix (injectable pour les tests).
+    private let maintenantS: @Sendable () -> Int64
 
     public static let enTeteAppli = "X-ScolIA-Appli"
     public static let appliInconnue = "ios/0.0.0 (build 0)"
@@ -134,13 +138,28 @@ public final class ApiClient: @unchecked Sendable {
 
     public init(baseURL: URL, transport: Transport, jeton: @escaping @Sendable () -> String?, etablissementIdLabo: String? = nil,
                 appli: String = ApiClient.appliInconnue,
-                nouvelleCle: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() }) {
+                nouvelleCle: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() },
+                signataire: SignataireAppareil? = nil,
+                maintenantS: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970) }) {
         self.baseURL = baseURL
         self.transport = transport
         self.jeton = jeton
         self.etablissementIdLabo = etablissementIdLabo
         self.appli = appli
         self.nouvelleCle = nouvelleCle
+        self.signataire = signataire
+        self.maintenantS = maintenantS
+    }
+
+    /// MB4c : lie cet appareil à la session courante (`POST /mobile/appareils`, signé par la clé qu'il présente).
+    /// La clé de l'appareil est créée une fois et réutilisée ; le serveur la rattache à la nouvelle session.
+    func enrolerAppareil(nom: String, plateforme: String) async throws {
+        guard let s = signataire else { return }
+        let cle = try s.clePublique() ?? s.creerCle()
+        let corps = try JSONSerialization.data(withJSONObject: [
+            "nom": String(nom.trimmingCharacters(in: .whitespaces).prefix(80)), "plateforme": plateforme, "cle_publique": cle,
+        ] as [String: String], options: [.sortedKeys])
+        _ = try await envoyer("POST", SignatureAppareil.cheminEnrolement, corps: corps)
     }
 
     // MARK: Authentification
@@ -167,6 +186,24 @@ public final class ApiClient: @unchecked Sendable {
     public func passkeyLoginFinish(token: String, credential: [String: Any]) async throws -> AuthSession {
         let corps = try JSONSerialization.data(withJSONObject: ["token": token, "credential": credential])
         return try decoder(try await envoyer("POST", "/auth/passkey/login/finish", corps: corps, authentifie: false), brut: true)
+    }
+
+    /// Aperçu d'une invitation d'agent (lien `/invitation-personnel?token=…`). Public : le jeton est la preuve ; toute
+    /// invitation non valide reçoit la même réponse 400, affichée telle quelle sans en déduire la cause.
+    public func consulterInvitationAgent(jeton: String) async throws -> InvitationAgentApercu {
+        let corps = try JSONSerialization.data(withJSONObject: ["token": jeton])
+        return try decoder(try await envoyer("POST", "/invitations/personnel/consulter", corps: corps, authentifie: false), brut: true)
+    }
+
+    /// Accepte l'invitation. Nouvelle identité : sans session. Identité existante : `authentifie: true` (session de ce
+    /// compte) et `confirmerRattachement`.
+    public func accepterInvitationAgent(jeton: String, _ a: InvitationAgentAcceptation, authentifie: Bool = false) async throws -> InvitationAgentAcceptee {
+        var corps: [String: Any] = ["token": jeton, "confirmer_rattachement": a.confirmerRattachement]
+        if let v = a.motDePasse { corps["mot_de_passe"] = v }
+        if let v = a.email { corps["email"] = v }
+        if let v = a.nomAffiche { corps["nom_affiche"] = v }
+        let data = try await envoyer("POST", "/invitations/personnel/accepter", corps: try JSONSerialization.data(withJSONObject: corps), authentifie: authentifie)
+        return try decoder(data, brut: true)
     }
 
     public func passkeyRegisterStart() async throws -> PasskeyChallenge {
@@ -327,6 +364,19 @@ public final class ApiClient: @unchecked Sendable {
             // Toute écriture authentifiée porte une clé d'idempotence (§5.2) ; `/auth/*` est hors registre.
             if ["POST", "PUT", "PATCH", "DELETE"].contains(methode) && !chemin.hasPrefix("/auth") {
                 entetes["Idempotency-Key"] = cle ?? nouvelleCle()
+            }
+        }
+        // MB4c : geste ★ (ou enrôlement) = signature d'appareil. Sans clé ou si le titulaire refuse, la requête part
+        // sans signature : le serveur la refuse (`appareil.non_lie` / `presence.requise`), jamais de repli silencieux.
+        if authentifie, let s = signataire,
+           SignatureAppareil.estGesteSensible(methode: methode, chemin: chemin)
+            || (methode == "POST" && chemin == SignatureAppareil.cheminEnrolement) {
+            let presence = chemin != SignatureAppareil.cheminEnrolement
+            let t = maintenantS()
+            let message = SignatureAppareil.message(methode: methode, cheminEtRequete: chemin, corps: corps ?? Data(),
+                                                    cleIdempotence: entetes["Idempotency-Key"], instant: t, presence: presence)
+            if let sig = await s.signer(message, presence: presence) {
+                entetes[SignatureAppareil.enTete] = SignatureAppareil.valeurEnTete(instant: t, presence: presence, signature: sig)
             }
         }
         let reponse: ReponseHttp

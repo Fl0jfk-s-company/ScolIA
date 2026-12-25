@@ -193,7 +193,7 @@ async fn eleve_du_participant(
     participant: Uuid,
 ) -> Result<(Uuid, bool), EntDbError> {
     sqlx::query_as(
-        "SELECT sp.eleve_id, COALESCE(e.date_naissance + INTERVAL '18 years' <= ent_aujourdhui_etab($1), false)
+        "SELECT sp.eleve_id, COALESCE(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)
            FROM ent_sortie_participant sp JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
           WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.id = $3",
     )
@@ -254,6 +254,16 @@ async fn synchroniser(conn: &mut PgConnection, etab: Uuid, s: &SortieLigne, c: &
         .map_err(db)?;
     }
     Ok(())
+}
+
+/// Avant un départ : un participant ajouté après l'ouverture reçoit ses exigences et chaque état est recalculé.
+/// Sans campagne, rien ne change.
+pub(crate) async fn actualiser(conn: &mut PgConnection, etab: Uuid, user: Option<Uuid>, s: &SortieLigne) -> Result<(), EntDbError> {
+    let Some(c) = campagne_de(conn, etab, s.id).await? else {
+        return Ok(());
+    };
+    synchroniser(conn, etab, s, &c).await?;
+    recalculer_tous(conn, etab, user, s).await
 }
 
 #[derive(FromRow)]
@@ -1053,7 +1063,7 @@ async fn destinataires(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Res
     // Participants dont l'autorisation de participation manque ou est à revoir (jamais un refus : le titulaire a
     // répondu), mineurs ou majeurs.
     let concernes: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
-        "SELECT sp.id, sp.eleve_id, COALESCE(e.date_naissance + INTERVAL '18 years' <= ent_aujourdhui_etab($1), false)
+        "SELECT sp.id, sp.eleve_id, COALESCE(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)
            FROM ent_sortie_exigence x
            JOIN ent_sortie_participant sp ON sp.etablissement_id = x.etablissement_id AND sp.id = x.participant_id
            JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
@@ -1083,7 +1093,7 @@ async fn destinataires(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Res
             continue;
         }
         let titulaires: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
-            "SELECT personne_id, user_id FROM ent_eleve_lien_sollicitable
+            "SELECT personne_id, user_id FROM ent_eleve_lien_activites_sollicitable
               WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale",
         )
         .bind(etab)

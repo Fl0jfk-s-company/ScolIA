@@ -76,3 +76,27 @@ impl ApiClient {
         .await
     }
 }
+
+impl ApiClient {
+    /// `POST /imports/sts-agents/apercu` : lecture d'un export STS-web et aperçu (aucune écriture).
+    pub async fn sts_apercu(
+        &self,
+        b: &ent_types::personnels::ImportStsBody,
+    ) -> Result<ent_types::personnels::ApercuStsDto, ApiError> {
+        let corps =
+            serde_json::to_value(b).map_err(|_| ApiError::Decodage("requête illisible".into()))?;
+        self.appel(Methode::Post, "/imports/sts-agents/apercu", Some(corps))
+            .await
+    }
+
+    /// `POST /imports/sts-agents/appliquer` : crée les agents sans correspondance (relit le fichier).
+    pub async fn sts_appliquer(
+        &self,
+        b: &ent_types::personnels::ImportStsBody,
+    ) -> Result<ent_types::personnels::ResultatImportStsDto, ApiError> {
+        let corps =
+            serde_json::to_value(b).map_err(|_| ApiError::Decodage("requête illisible".into()))?;
+        self.appel(Methode::Post, "/imports/sts-agents/appliquer", Some(corps))
+            .await
+    }
+}

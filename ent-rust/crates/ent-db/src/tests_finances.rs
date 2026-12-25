@@ -35,6 +35,16 @@ fn distributeur(ent: &PgEnt, etab: Uuid) -> Distributeur {
     })
 }
 
+/// Jour de confirmation d'une relance de palier 2 ou plus : le jour courant, ou le premier jour suivant où la règle S-176
+/// (ni vendredi, ni veille d'un jour non ouvré) l'autorise. Sans cela, le test échouait les vendredis et samedis.
+pub(crate) fn jour_de_relance() -> NaiveDate {
+    let mut jour = crate::finances::aujourd_hui();
+    while !crate::paiements_recouvrement::jour_relance_autorise(2, jour) {
+        jour += Duration::days(1);
+    }
+    jour
+}
+
 fn d(a: i32, m: u32, j: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(a, m, j).unwrap()
 }
@@ -1039,6 +1049,18 @@ async fn sepa_rejets_reglements_relances_export() {
     assert_eq!(rej.suite, "representation");
     assert_eq!(rej.frais_centimes, 0);
     assert!(rej.facture_frais_id.is_none(), "FD-13 : facture de frais émise");
+    // La famille voit le rejet sur l'échéance rouverte, tant que rien ne l'a remplacé.
+    let rejetees = || async {
+        ent.espace_finances_famille(etab, c.parent_lea.user_id)
+            .await
+            .unwrap()
+            .comptes
+            .iter()
+            .flat_map(|x| &x.echeances)
+            .filter_map(|e| e.echeance.rejet_suite.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rejetees().await, ["representation"], "sera présenté à nouveau, rien à payer");
     assert!(matches!(
         ent.traiter_rejet_for_actor(
             etab,
@@ -1087,6 +1109,7 @@ async fn sepa_rejets_reglements_relances_export() {
         .await
         .unwrap();
     assert!(prevs2.iter().any(|p| p.presentation == 2));
+    assert!(rejetees().await.is_empty(), "un nouveau prélèvement est en cours");
     ent.exporter_prelevements_for_actor(
         etab,
         u,
@@ -1113,6 +1136,7 @@ async fn sepa_rejets_reglements_relances_export() {
         .await
         .unwrap();
     assert_eq!(rej2.suite, "manuel");
+    assert_eq!(rejetees().await, ["manuel"], "second rejet : à régler");
     let compte_a = ent.compte_foyer_for_actor(etab, u, r, fa).await.unwrap();
     assert_eq!(compte_a.mode_paiement, "manuel");
     let rap3 = ent
@@ -1179,7 +1203,7 @@ async fn sepa_rejets_reglements_relances_export() {
     let avant = compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.relance'", c.parent_lea.user_id).await;
     assert_eq!(avant, 0);
     let conf = ent
-        .decider_relance_for_actor(etab, u, r, rel.proposees[0].id, true)
+        .decider_relance_au(etab, u, r, rel.proposees[0].id, true, crate::tests_finances::jour_de_relance())
         .await
         .unwrap();
     assert_eq!(conf.statut, "envoyee");
@@ -1248,6 +1272,51 @@ async fn sepa_rejets_reglements_relances_export() {
         .await,
         Err(EntDbError::ConflitDossier(_))
     ));
+
+    // CG0 (KD-01) : le fichier est conservé et re-téléchargeable à l'identique.
+    let relu = ent
+        .export_comptable_contenu_for_actor(etab, u, r, exp.id)
+        .await
+        .unwrap();
+    assert_eq!(relu.empreinte, exp.empreinte);
+    assert_eq!(relu.contenu.as_deref(), Some(contenu.as_str()));
+    // CG0 (KD-05) : tiers lisibles, plus de « F » + UUID.
+    assert!(contenu.contains("|C000001|"), "tiers lisible");
+    // CG0 (R-CG14) : annulation tracée (motif obligatoire), puis ré-export avec numérotation continue.
+    assert!(matches!(
+        ent.annuler_export_comptable_for_actor(etab, u, r, exp.id, "x").await,
+        Err(EntDbError::SaisieInvalide(_))
+    ));
+    let annule = ent
+        .annuler_export_comptable_for_actor(etab, u, r, exp.id, "fichier perdu chez le cabinet")
+        .await
+        .unwrap();
+    assert!(annule.annule_le.is_some());
+    assert!(matches!(
+        ent.annuler_export_comptable_for_actor(etab, u, r, exp.id, "fichier perdu chez le cabinet")
+            .await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    let second = ent
+        .exporter_comptabilite_for_actor(
+            etab,
+            u,
+            r,
+            &ExportComptableBody {
+                debut: hier - Duration::days(5),
+                fin: hier,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(second.nb_ecritures, exp.nb_ecritures, "mêmes pièces ré-exportées");
+    let premier_num = |c: &str| -> u32 {
+        c.lines().nth(1).unwrap().split('|').nth(2).unwrap().parse().unwrap()
+    };
+    assert!(
+        premier_num(second.contenu.as_deref().unwrap()) > premier_num(&contenu),
+        "la numérotation continue d'un export à l'autre"
+    );
 
     // Espace famille : le payeur A voit ses pièces émises, IBAN masqué, paiement en ligne désactivé.
     let fam = ent
@@ -1522,4 +1591,391 @@ async fn rls_tables_finances() {
         .execute(&mut *tx)
         .await;
     assert!(r.is_err(), "écriture hors établissement refusée par la RLS");
+}
+
+/// Socle 48, lot CG1c : les faits émis des socles 24 et 25 deviennent des écritures en brouillard, une fois, équilibrées, sur un
+/// tiers « famille » sans nom (`C000…`) ; rejouer ne change rien.
+#[tokio::test]
+async fn faits_finances_comptabilises_une_fois() {
+    use crate::tests_paie_rh1::{donner, SEC};
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let _g = grille(&ent, &c).await;
+    let eleve = eleve(&ent, etab, "Alice", d(2018, 3, 1), "demi_pension").await;
+    let fa = foyer(&ent, etab, "Foyer A").await;
+    payeur_compte(&ent, etab, eleve, c.parent_lea.user_id, fa, 100).await;
+    inscription_validee(&ent, etab, eleve).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let (u, rl) = compta(&c);
+    let pieces = brouillons(&ent, etab, fa, "facture").await;
+    let em = ent
+        .emettre_for_actor(etab, u, rl, &EmissionBody { factures: pieces })
+        .await
+        .unwrap();
+    assert_eq!(em.emises.len(), 1, "{:?}", em.refus);
+    let total = em.emises[0].total_centimes;
+
+    // Sans entité comptable : refus net, aucune écriture.
+    let sec = c.administratif.user_id;
+    donner(&ent, etab, sec, &["comptabilite.parametrer", "comptabilite.saisir", "comptabilite.lire"]).await;
+    let aujourd_hui = domain_eleve::horloge::jour_paris();
+    let periode = ent_types::comptabilite::ComptabiliserFinancesBody { du: aujourd_hui - Duration::days(2), au: aujourd_hui + Duration::days(2) };
+    assert!(ent.cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now()).await.is_err());
+
+    // Entité et exercice couvrant le jour du test.
+    ent.cg_creer_entite_a(
+        etab,
+        sec,
+        SEC,
+        &ent_types::comptabilite::CreerEntiteBody {
+            raison_sociale: "OGEC de test".into(),
+            siren: None,
+            regime: None,
+            seuil_double_validation_centimes: None,
+        },
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let annee = aujourd_hui.format("%Y").to_string().parse::<i32>().unwrap();
+    let ex = ent
+        .cg_ouvrir_exercice_a(
+            etab,
+            sec,
+            SEC,
+            &ent_types::comptabilite::OuvrirExerciceBody { du: d(annee, 1, 1), au: d(annee, 12, 31) },
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+
+    let r1 = ent.cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now()).await.unwrap();
+    // La base de labo est partagée : d'autres tests peuvent avoir émis des pièces le même jour ; on contrôle la nôtre.
+    assert!(r1.factures >= 1 && r1.refuses.is_empty(), "{r1:?}");
+    let ecritures = ent.cg_ecritures_a(etab, sec, SEC, ex.id, Some("brouillard"), None).await.unwrap();
+    let nos: Vec<_> = ecritures
+        .iter()
+        .filter(|e| e.origine_type.as_deref() == Some("facture_famille") && e.total_centimes == total)
+        .collect();
+    assert!(!nos.is_empty());
+    let e = nos[0];
+    let debit: i64 = e.lignes.iter().map(|l| l.debit_centimes).sum();
+    let credit: i64 = e.lignes.iter().map(|l| l.credit_centimes).sum();
+    assert_eq!((debit, credit), (total, total));
+    let tiers = e.lignes.iter().find_map(|l| l.tiers_numero.clone()).expect("tiers famille");
+    assert!(tiers.starts_with('C') && tiers.len() == 7, "numéro lisible, sans nom : {tiers}");
+
+    // Règlement par chèque : une écriture de plus ; la facture n'est pas recomptabilisée.
+    let reg = ent.enregistrer_reglement_for_actor(
+        etab,
+        u,
+        rl,
+        &ReglementBody { foyer_id: fa, montant_centimes: total, moyen: "cheque".into(), reference: None, recu_le: None },
+    )
+    .await
+    .unwrap();
+    let r2 = ent.cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now()).await.unwrap();
+    assert!(r2.encaissements >= 1 && r2.refuses.is_empty(), "{r2:?}");
+    let avant = ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap().len();
+    let r3 = ent.cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now()).await.unwrap();
+    assert!(r3.refuses.is_empty(), "{r3:?}");
+    // Rejouer ne recrée rien de ce qui est déjà comptabilisé (d'autres tests peuvent seulement en ajouter).
+    assert!(ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap().len() >= avant);
+    assert_eq!(r3.factures + r3.avoirs + r3.encaissements + r3.rejets, (ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap().len() - avant) as i64);
+    // Règlement annulé : l'écriture inverse (tiers au débit, chèques à encaisser au crédit), une seule fois.
+    ent.annuler_reglement_for_actor(etab, u, rl, reg.id, &ent_types::paiements_reglement::AnnulerReglementBody { nature: "erreur_saisie".into(), motif: "saisi deux fois".into() })
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        let r4 = ent.cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now()).await.unwrap();
+        assert!(r4.refuses.is_empty(), "{r4:?}");
+        let ecritures = ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap();
+        let sens = |t: &str| {
+            let v: Vec<_> = ecritures.iter().filter(|e| e.origine_type.as_deref() == Some(t) && e.total_centimes == total).collect();
+            assert_eq!(v.len(), 1, "{t}");
+            let l = v[0].lignes.iter().find(|l| l.tiers_numero.is_some()).expect("ligne du tiers");
+            (l.debit_centimes, l.credit_centimes)
+        };
+        assert_eq!(sens("encaissement_cheque"), (0, total));
+        assert_eq!(sens("annulation_encaissement_cheque"), (total, 0));
+    }
+    // Droit : la lecture seule ne comptabilise pas.
+    assert!(ent.cg_comptabiliser_finances_a(etab, c.prof.user_id, "prof", &periode, Utc::now()).await.is_err());
+}
+
+/// Socle 26, lot B3 : l'accord d'un dossier de bourse (`mode = deduction`) se déduit de la facture ; un dossier en mode
+/// `famille` ne déduit rien ; l'ancienne source (`ent_eleve_bourse`) se tait dès qu'un dossier existe pour l'année.
+#[tokio::test]
+async fn b3_accord_du_dossier_deduit_de_la_facture_sans_double_source() {
+    use crate::bourses_b0::{AccorderDossier, CreerCampagne, OuvrirDossier};
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let _g = grille(&ent, &c).await;
+    let bt = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_bourse_type (id, etablissement_id, code, libelle) VALUES ($1, $2, $3, 'Bourse B3')")
+        .bind(bt)
+        .bind(etab)
+        .bind(format!("B3{}", &bt.simple().to_string()[..8]))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    // Barème de l'ancienne source : 4 000 € ; l'accord du dossier : 1 200 €.
+    ent.poser_bareme_bourse_for_actor(
+        etab,
+        u,
+        r,
+        &BaremeBourseBody { annee_scolaire: ANNEE.into(), bourse_type_id: bt, echelon: "4".into(), montant_annuel_centimes: 400_000 },
+    )
+    .await
+    .unwrap();
+    let f = foyer(&ent, etab, "Foyer B3").await;
+    let deduit = eleve(&ent, etab, "B3Deduit", d(2016, 1, 1), "demi_pension").await;
+    let famille = eleve(&ent, etab, "B3Famille", d(2016, 2, 2), "demi_pension").await;
+    payeur_personne(&ent, etab, deduit, "Martin", f, 100).await;
+    payeur_personne(&ent, etab, famille, "Martin2", f, 100).await;
+    for el in [deduit, famille] {
+        sqlx::query(
+            "INSERT INTO ent_eleve_bourse (id, etablissement_id, eleve_id, bourse_type_id, echelon, avec_procuration, status, date_debut)
+             VALUES ($1, $2, $3, $4, '4', true, 'acceptee', '2030-09-01')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(el)
+        .bind(bt)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let camp = ent
+        .bourses_campagne_creer_for_actor(
+            etab,
+            u,
+            r,
+            CreerCampagne { annee_scolaire: ANNEE.into(), libelle: "B3".into(), ouverture: jour, cloture_prevue: jour + Duration::days(30) },
+        )
+        .await
+        .unwrap();
+    for (el, mode, montant) in [(deduit, "deduction", 120_000), (famille, "famille", 120_000)] {
+        let dos = ent
+            .bourses_dossier_ouvrir_for_actor(etab, u, r, OuvrirDossier { campagne_id: camp.id, eleve_id: el, reference_externe: None })
+            .await
+            .unwrap();
+        ent.bourses_dossier_accorder_for_actor(
+            etab,
+            u,
+            r,
+            dos.id,
+            AccorderDossier { version: dos.version, echelon: 3, montant_annuel_centimes: montant, mode_versement: mode.into() },
+        )
+        .await
+        .unwrap();
+    }
+    let mut tx = ent.pool_verif().begin().await.unwrap();
+    for el in [deduit, famille] {
+        crate::finances::facturer_annee_eleve(&mut tx, etab, ANNEE, el, None, None, Default::default())
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let l = lignes_foyer(&ent, etab, f).await;
+    let bourse_de = |el: Uuid| -> i64 {
+        l.iter().filter(|x| x.0.contains(&el.to_string()) && x.0.contains(":bourse:")).map(|x| x.1).sum()
+    };
+    assert_eq!(bourse_de(deduit), -120_000, "l'accord du dossier (1 200 €) fait seul foi, pas le barème de l'ancienne source (4 000 €)");
+    assert_eq!(bourse_de(famille), 0, "mode famille : rien n'est déduit de la facture (versement : lot B4)");
+}
+
+/// Socle 26, BA0 (BD-01) : la section « bourses » du dossier exige `bourses.gerer`, jamais le secrétariat seul.
+#[test]
+fn ba0_bd01_role_bourses_discret() {
+    assert!(PgEnt::role_can_manage_bourses("direction"));
+    assert!(!PgEnt::role_can_manage_bourses("parent"));
+    assert!(!PgEnt::role_can_manage_bourses("eleve"));
+}
+
+/// Socle 26, BA0 (BD-04) : deux foyers payeurs → aucune ligne de bourse répartie, une tâche à la comptabilité.
+#[tokio::test]
+async fn ba0_bd04_bourse_deux_foyers_payeurs() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let _g = grille(&ent, &c).await;
+    let bt = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_bourse_type (id, etablissement_id, code, libelle) VALUES ($1, $2, 'NAT', 'Bourse nationale')")
+        .bind(bt)
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_fin_bourse_bareme (id, etablissement_id, annee_scolaire, bourse_type_id, echelon, montant_annuel_centimes)
+         VALUES ($1, $2, $3, $4, '3', 120000)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(ANNEE)
+    .bind(bt)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let f1 = foyer(&ent, etab, "Foyer A bourse").await;
+    let f2 = foyer(&ent, etab, "Foyer B bourse").await;
+    let el = eleve(&ent, etab, "DeuxFoyers", d(2016, 1, 1), "demi_pension").await;
+    payeur_personne(&ent, etab, el, "ParentA", f1, 50).await;
+    payeur_personne(&ent, etab, el, "ParentB", f2, 50).await;
+    sqlx::query(
+        "INSERT INTO ent_eleve_bourse (id, etablissement_id, eleve_id, bourse_type_id, echelon, avec_procuration, status, date_debut)
+         VALUES ($1, $2, $3, $4, '3', true, 'acceptee', '2030-09-01')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(el)
+    .bind(bt)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let mut tx = ent.pool_verif().begin().await.unwrap();
+    crate::finances::facturer_annee_eleve(&mut tx, etab, ANNEE, el, None, None, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+    for f in [f1, f2] {
+        let l = lignes_foyer(&ent, etab, f).await;
+        assert!(!l.iter().any(|x| x.0.contains(":bourse:")), "aucune bourse répartie entre deux foyers");
+    }
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_fin_tache WHERE etablissement_id = $1 AND eleve_id = $2 AND nature = 'part_non_couverte' AND categorie = 'bourse'",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(n, 1, "une tâche « bénéficiaire à désigner » ouverte");
+}
+
+/// Notifications des modules récents : un règlement enregistré prévient le payeur (reçu) dans l'ENT **et** par les canaux externes
+/// (e-mail, push), en enveloppe neutre (aucun montant sur un écran verrouillé), une seule fois même si la requête est rejouée.
+#[tokio::test]
+async fn un_reglement_enregistre_envoie_un_recu_au_payeur_par_tous_les_canaux() {
+    let Some((ent, cast)) = labo().await else { return };
+    let c = &cast;
+    let etab = c.etablissement_id;
+    let (u, r) = compta(c);
+    let eleve = eleve(&ent, etab, "Rita", d(2017, 2, 2), "externe").await;
+    let f = foyer(&ent, etab, "Foyer reçu").await;
+    payeur_compte(&ent, etab, eleve, c.parent_lea.user_id, f, 100).await;
+    let corps = ReglementBody { foyer_id: f, montant_centimes: 5_000, moyen: "especes".into(), reference: None, recu_le: None };
+    ent.enregistrer_reglement_for_actor(etab, u, r, &corps).await.unwrap();
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.recu'", c.parent_lea.user_id).await,
+        1,
+        "reçu dans l'ENT"
+    );
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_notification_envoi WHERE destinataire_user_id = $1 AND kind = 'fin.recu' AND canal = 'email'", c.parent_lea.user_id).await,
+        1,
+        "reçu par e-mail"
+    );
+    // Aucun montant dans le texte stocké ni dans l'enveloppe externe.
+    let (titre, texte): (String, String) = sqlx::query_as("SELECT titre, corps FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.recu'")
+        .bind(c.parent_lea.user_id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!titre.contains('€') && !texte.contains('€') && !texte.contains("50"));
+    assert!(crate::notifications::canal_externe_neutre("fin.recu"));
+    assert!(crate::notifications::canal_externe_neutre("fin.rejet"));
+    assert!(crate::notifications::canal_externe_neutre("paiements.mandat_invitation"));
+    assert!(!crate::notifications::canal_externe_neutre("compta.bap_a_donner"));
+    // Un second règlement est un autre fait : un second reçu.
+    ent.enregistrer_reglement_for_actor(etab, u, r, &corps).await.unwrap();
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.recu'", c.parent_lea.user_id).await,
+        2
+    );
+}
+
+/// Une relance confirmée après un paiement ne part pas avec le montant figé à la proposition : montant recalculé, et
+/// relance annulée (ni message ni frais) si plus rien n'est en retard.
+#[tokio::test]
+async fn relance_recalculee_au_moment_de_l_envoi() {
+    let Some((ent, c)) = labo().await else {
+        return;
+    };
+    let _g = grille(&ent, &c).await;
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let eleve = eleve(&ent, etab, "Lea", d(2018, 3, 1), "externe").await;
+    let fa = foyer(&ent, etab, "Foyer A").await;
+    payeur_compte(&ent, etab, eleve, c.parent_lea.user_id, fa, 100).await;
+    inscription_validee(&ent, etab, eleve).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let facture = brouillons(&ent, etab, fa, "facture").await[0];
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    exec_corrige(&ent, "UPDATE ent_fac_echeance SET date_echeance = (now() - interval '40 days')::date WHERE facture_id = $1 AND rang = 1", &[facture]).await;
+    let rel = ent.proposer_relances_for_actor(etab, u, r).await.unwrap();
+    assert_eq!(rel.proposees.len(), 1);
+    let (id, du) = (rel.proposees[0].id, rel.proposees[0].montant_du_centimes);
+
+    let regler = |montant: i64| ReglementBody {
+        foyer_id: fa,
+        montant_centimes: montant,
+        moyen: "cheque".into(),
+        reference: Some("CHQ 1".into()),
+        recu_le: None,
+    };
+    // Tout le retard est réglé après la proposition : rien ne part.
+    ent.enregistrer_reglement_for_actor(etab, u, r, &regler(du)).await.unwrap();
+    let conf = ent.decider_relance_au(etab, u, r, id, true, jour_de_relance()).await.unwrap();
+    assert_eq!(conf.statut, "annulee");
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.relance'", c.parent_lea.user_id).await,
+        0
+    );
+}
+
+/// La sortie saisie au dossier élève (scolarité) crédite la facture comme celle saisie en finances : les deux chemins
+/// publient `eleve.sortie` avec des clés différentes (`date_sortie`, `date`).
+#[tokio::test]
+async fn sortie_saisie_au_dossier_prise_en_compte_par_la_facture() {
+    let Some((ent, c)) = labo().await else {
+        return;
+    };
+    let _g = grille(&ent, &c).await;
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let eleve = eleve(&ent, etab, "Noa", d(2018, 3, 1), "externe").await;
+    let fa = foyer(&ent, etab, "Foyer A").await;
+    payeur_compte(&ent, etab, eleve, c.parent_lea.user_id, fa, 100).await;
+    inscription_validee(&ent, etab, eleve).await;
+    let dist = distributeur(&ent, etab);
+    dist.distribuer_tout().await.unwrap();
+    let facture = brouillons(&ent, etab, fa, "facture").await[0];
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    // Sortie aujourd'hui, avant le début de l'année facturée : toute la scolarité est à créditer.
+    ent.cloturer_scolarisation(
+        Role::Administratif.as_str(),
+        crate::scolarite::ClotureScolarisation {
+            etablissement_id: etab,
+            eleve_id: eleve,
+            date_sortie: domain_eleve::horloge::jour_paris(),
+            motif: domain_eleve::MotifSortie::Demenagement,
+            motif_libre: None,
+            destination: Default::default(),
+            exeat_document_id: None,
+            acteur: Some(c.administratif.user_id),
+        },
+    )
+    .await
+    .unwrap();
+    dist.distribuer_tout().await.unwrap();
+    assert_eq!(brouillons(&ent, etab, fa, "avoir").await.len(), 1, "avoir de sortie");
 }

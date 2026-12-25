@@ -7,10 +7,11 @@ use ent_types::eleve_protection::ConsultationDto;
 use ent_types::eleve_synthese::{CompteurPastilleDto, EleveFicheDto, EleveListeDto, SyntheseDto};
 use ent_types::identifiants::IdentifiantDto;
 use ent_types::identite::IdentiteVersionDto;
+use ent_types::scolarite::ChangerClasseBody;
 use uuid::Uuid;
 
 use crate::communication::encoder_requete;
-use crate::{ApiClient, ApiError, Methode};
+use crate::{ApiClient, ApiError, Methode, PREFIXE_RELAIS};
 
 /// Filtres de la liste des élèves. Une valeur vide n'est pas envoyée.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -53,12 +54,33 @@ impl FiltreListeEleves {
     }
 }
 
-/// Adresse de la photo d'un élève (GET avec le cookie de session ; 404 si absente ou masquée).
+/// Adresse de la photo d'un élève pour une balise `<img>` (GET avec le cookie de session, donc par le relais ; 404 si absente ou
+/// masquée).
 pub fn adresse_photo_eleve(eleve: Uuid) -> String {
-    format!("/eleves/{eleve}/photo")
+    format!("{PREFIXE_RELAIS}/eleves/{eleve}/photo")
 }
 
 impl ApiClient {
+    /// `POST /eleves/{id}/scolarite/classe` : change l'élève de classe à la date d'effet (204).
+    pub async fn changer_classe_eleve(
+        &self,
+        eleve: Uuid,
+        classe_id: Uuid,
+        date_effet: chrono::NaiveDate,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::to_value(ChangerClasseBody {
+            classe_id,
+            date_effet,
+        })
+        .map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/eleves/{eleve}/scolarite/classe"),
+            Some(corps),
+        )
+        .await
+    }
+
     /// `GET /eleves/liste` : une page de la liste des élèves visibles du lecteur (personnel).
     pub async fn eleves_liste(&self, f: &FiltreListeEleves) -> Result<EleveListeDto, ApiError> {
         self.appel(Methode::Get, &f.chemin(), None).await
@@ -141,6 +163,9 @@ mod tests {
     #[test]
     fn la_photo_se_demande_par_l_identifiant_seul() {
         let id = Uuid::nil();
-        assert_eq!(adresse_photo_eleve(id), format!("/eleves/{id}/photo"));
+        assert_eq!(
+            adresse_photo_eleve(id),
+            format!("/web/api/eleves/{id}/photo")
+        );
     }
 }

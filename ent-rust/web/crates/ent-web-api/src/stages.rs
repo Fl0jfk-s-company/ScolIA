@@ -242,4 +242,98 @@ impl ApiClient {
         )
         .await
     }
+
+    // ───────────── Dossiers de stage (lot ST1 (b)) ─────────────
+
+    /// `GET /stages/dossiers?periode_id=&eleve_id=&etat=`.
+    pub async fn stages_dossiers(
+        &self,
+        f: &FiltreStagesDossiers,
+    ) -> Result<Vec<StageListeDto>, ApiError> {
+        let mut params = Vec::new();
+        if let Some(p) = f.periode_id {
+            params.push(format!("periode_id={p}"));
+        }
+        if let Some(e) = f.eleve_id {
+            params.push(format!("eleve_id={e}"));
+        }
+        if let Some(e) = f.etat.as_deref().filter(|e| !e.is_empty()) {
+            params.push(format!("etat={e}"));
+        }
+        let chemin = if params.is_empty() {
+            "/stages/dossiers".to_string()
+        } else {
+            format!("/stages/dossiers?{}", params.join("&"))
+        };
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `GET /stages/dossiers/{id}` : dossier, exigences, contrôles et journal.
+    pub async fn stages_dossier(&self, id: Uuid) -> Result<StageDto, ApiError> {
+        self.appel(Methode::Get, &format!("/stages/dossiers/{id}"), None)
+            .await
+    }
+
+    /// `POST /stages/dossiers`.
+    pub async fn stages_creer_dossier(&self, b: &CreerStageBody) -> Result<StageDto, ApiError> {
+        self.appel(Methode::Post, "/stages/dossiers", corps(b)?)
+            .await
+    }
+
+    /// `PUT /stages/dossiers/{id}` : remplace la fiche.
+    pub async fn stages_modifier_dossier(
+        &self,
+        id: Uuid,
+        b: &ModifierStageBody,
+    ) -> Result<StageDto, ApiError> {
+        self.appel(Methode::Put, &format!("/stages/dossiers/{id}"), corps(b)?)
+            .await
+    }
+
+    /// `PUT /stages/dossiers/{id}/horaires`.
+    pub async fn stages_definir_horaires(
+        &self,
+        id: Uuid,
+        b: &DefinirHorairesBody,
+    ) -> Result<StageDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/stages/dossiers/{id}/horaires"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `PUT /stages/dossiers/{id}/activites`.
+    pub async fn stages_definir_activites(
+        &self,
+        id: Uuid,
+        b: &DefinirActivitesBody,
+    ) -> Result<StageDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/stages/dossiers/{id}/activites"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `POST /stages/dossiers/{id}/transitions`.
+    pub async fn stages_transition(
+        &self,
+        id: Uuid,
+        b: &TransitionStageBody,
+    ) -> Result<StageDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/stages/dossiers/{id}/transitions"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    /// `GET /stages/referents` : le personnel qu'on peut désigner référent.
+    pub async fn stages_referents(&self) -> Result<Vec<ReferentStageDto>, ApiError> {
+        self.appel(Methode::Get, "/stages/referents", None).await
+    }
 }

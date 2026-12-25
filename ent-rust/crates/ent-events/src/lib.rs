@@ -215,6 +215,15 @@ pub mod types {
     pub const MESSAGERIE_PIECE_ANALYSEE: &str = "messagerie.piece_analysee";
     pub const MESSAGERIE_CARTE_INSEREE: &str = "messagerie.carte_inseree";
     pub const MESSAGERIE_LU_JUSQUA: &str = "messagerie.lu_jusqua";
+    pub const MESSAGERIE_MOT_CREE: &str = "messagerie.mot_cree";
+    pub const MESSAGERIE_MOT_SIGNE: &str = "messagerie.mot_signe";
+    pub const MESSAGERIE_FILS_REDISTRIBUES: &str = "messagerie.fils_redistribues";
+    pub const MESSAGERIE_SIGNALEMENT_CREE: &str = "messagerie.signalement_cree";
+    pub const MESSAGERIE_SIGNALEMENT_TRAITE: &str = "messagerie.signalement_traite";
+    pub const MESSAGERIE_FIL_GELE: &str = "messagerie.fil_gele";
+    pub const MESSAGERIE_GEL_LEVE: &str = "messagerie.gel_leve";
+    pub const MESSAGERIE_FILS_CLOS_SORTIE: &str = "messagerie.fils_clos_sortie";
+    pub const MESSAGERIE_LOT_ELIMINATION_VISE: &str = "messagerie.lot_elimination_vise";
     pub const ANNONCE_APERCU: &str = "annonce.apercu";
     pub const ANNONCE_RETIREE: &str = "annonce.retiree";
     pub const LIEN_VERIFIE: &str = "lien.verifie";
@@ -241,6 +250,23 @@ pub mod types {
     pub const FAC_AVOIR_EMIS: &str = "fac.avoir_emis";
     pub const FAC_SEPA_PRENOTIFICATION: &str = "fac.sepa_prenotification";
     pub const FAC_REGLEMENT: &str = "fac.reglement";
+    /// Socle 25, lot P1a : caisses (agrégat `Bank`, identifiant = caisse ; aucun montant dans la charge).
+    pub const PAIEMENTS_CAISSE_OUVERTE: &str = "paiements.caisse_ouverte";
+    pub const PAIEMENTS_CAISSE_CLOSE: &str = "paiements.caisse_close";
+    pub const PAIEMENTS_MOUVEMENT_CAISSE: &str = "paiements.mouvement_caisse";
+    /// Socle 25, lot P1b : enveloppes de l'accueil (agrégat `Bank`, identifiant = enveloppe ; aucun montant).
+    /// Socle 25, lot P1c : remise de chèques (agrégat `Bank`, identifiant = remise ; aucun montant).
+    pub const PAIEMENTS_REMISE_CHEQUES: &str = "paiements.remise_cheques";
+    /// Socle 25, lot P1d : annulation d'un règlement (agrégat `Bank`, identifiant = règlement ; aucun montant).
+    pub const PAIEMENTS_REGLEMENT_ANNULE: &str = "paiements.reglement_annule";
+    /// Socle 25, lot P9 : porte-monnaie de cantine (agrégat `Bank`, identifiant = porte-monnaie ; aucun montant).
+    pub const PAIEMENTS_PORTE_MONNAIE_RECHARGE: &str = "paiements.porte_monnaie_recharge";
+    pub const PAIEMENTS_PORTE_MONNAIE_DEBIT: &str = "paiements.porte_monnaie_debit";
+    pub const PAIEMENTS_PORTE_MONNAIE_SOLDE_BAS: &str = "paiements.porte_monnaie_solde_bas";
+    /// Socle 25, lot P10 : attestation délivrée (agrégat `Bank`, identifiant = attestation ; aucun montant).
+    pub const PAIEMENTS_ATTESTATION_DELIVREE: &str = "paiements.attestation_delivree";
+    pub const PAIEMENTS_ENVELOPPE_RECUE: &str = "paiements.enveloppe_recue";
+    pub const PAIEMENTS_ENVELOPPE_RECEPTIONNEE: &str = "paiements.enveloppe_receptionnee";
     pub const FAC_RELANCE_PROPOSEE: &str = "fac.relance_proposee";
     pub const FAC_RELANCE_ANNULEE: &str = "fac.relance_annulee";
     pub const FAC_EXPORT_COMPTABLE: &str = "fac.export_comptable";
@@ -412,9 +438,44 @@ pub mod types {
     pub const INTERNAT_EXERCICE_A_FAIRE: &str = "internat.exercice_a_faire";
     // Socle 14, lot AC0 : registre des visiteurs. Codes, compteurs et durées ; jamais un nom ni un organisme.
     /// Arrivée d'un visiteur : motif, visite d'une personne ou d'un service, nombre d'accompagnants.
+    /// Socle 23, lot B1 : conseils de classe. Charge utile : identifiants, codes et dates seulement (R-V17).
+    pub const CONSEILS_SERIE_CREEE: &str = "conseils.serie_creee";
+    pub const CONSEILS_PLANIFIE: &str = "conseils.planifie";
+    pub const CONSEILS_REPORTE: &str = "conseils.reporte";
+    pub const CONSEILS_ANNULE: &str = "conseils.annule";
+    pub const CONSEILS_PRESIDENCE_DELEGUEE: &str = "conseils.presidence_deleguee";
+    pub const CONSEILS_MENTIONS_MAJ: &str = "conseils.mentions_maj";
+    /// Lot B2 : la préparation s'ouvre ; un avis ou une note est déposé (nature seule, jamais le texte).
+    pub const CONSEILS_PREPARATION_OUVERTE: &str = "conseils.preparation_ouverte";
+    pub const CONSEILS_AVIS_DEPOSE: &str = "conseils.avis_depose";
+    /// Lot B3 : la séance. Identifiants et codes seulement, jamais une appréciation ni une mention.
+    pub const CONSEILS_SEANCE_OUVERTE: &str = "conseils.seance_ouverte";
+    pub const CONSEILS_EXAMEN_ARRETE: &str = "conseils.examen_arrete";
+    pub const CONSEILS_DELEGUES_SORTIS: &str = "conseils.delegues_sortis";
+    pub const CONSEILS_TENU: &str = "conseils.tenu";
+    /// Lot B4 : procès-verbal validé, synthèse des délégués validée (identifiants seulement).
+    pub const CONSEILS_PV_PRODUIT: &str = "conseils.pv_produit";
+    pub const CONSEILS_SYNTHESE_VALIDEE: &str = "conseils.synthese_validee";
     pub const ACCUEIL_VISITE_ARRIVEE: &str = "accueil.visite_arrivee";
     /// Départ d'un visiteur : durée en minutes.
     pub const ACCUEIL_VISITE_DEPART: &str = "accueil.visite_depart";
+    /// Élève remis à une personne vérifiée à l'accueil (AC2) : identifiants (élève, personne), verdict, motif codé.
+    pub const ACCUEIL_ELEVE_REMIS: &str = "accueil.eleve_remis";
+    /// Remise refusée à l'accueil (interdiction, personne non autorisée) : fait de sûreté, mêmes champs.
+    pub const ACCUEIL_REMISE_REFUSEE: &str = "accueil.remise_refusee";
+    /// Alerte de mise en sûreté déclenchée (AC4) : identifiant, nature codée, exercice oui / non.
+    pub const ACCUEIL_ALERTE_DECLENCHEE: &str = "accueil.alerte_declenchee";
+    /// Alerte de mise en sûreté levée (AC4).
+    pub const ACCUEIL_ALERTE_LEVEE: &str = "accueil.alerte_levee";
+    // Socle 4, lot A8 : fiche de rentrée. Identifiants et compteurs ; jamais de nom, de coordonnée ni de remarque.
+    /// Campagne de fiche de rentrée ouverte (année, nombre de fiches).
+    pub const FICHE_RENTREE_OUVERTE: &str = "fiche_rentree.ouverte";
+    /// Campagne de fiche de rentrée close.
+    pub const FICHE_RENTREE_CLOSE: &str = "fiche_rentree.close";
+    /// Fiche envoyée par un titulaire (fiche, campagne, nombre de sections modifiées).
+    pub const FICHE_RENTREE_ENVOYEE: &str = "fiche_rentree.envoyee";
+    /// Fiche traitée par le secrétariat.
+    pub const FICHE_RENTREE_TRAITEE: &str = "fiche_rentree.traitee";
     // Socle 41, palier I8 : rentrée et installation. Identifiants, codes, dates et compteurs ; jamais de nom.
     /// Campagne d'installation configurée (année, nombre de jours et de créneaux, capacité, fenêtre).
     pub const INTERNAT_INSTALLATION_CONFIGUREE: &str = "internat.installation_configuree";
@@ -424,6 +485,12 @@ pub mod types {
     pub const INTERNAT_INSTALLATION_ANNULEE: &str = "internat.installation_annulee";
     /// Année de l'internat close : date de fin posée, compteurs.
     pub const INTERNAT_ANNEE_CLOSE: &str = "internat.annee_close";
+    // Socle 41, lot I7a : bilan de la semaine. Identifiants, dates et compteurs ; jamais de texte.
+    /// Bilan hebdomadaire publié aux titulaires par une personne (INT-204) : semaine, nombre de lignes.
+    pub const INTERNAT_BILAN_HEBDOMADAIRE: &str = "internat.bilan_hebdomadaire";
+    // Socle 41, lot I9a : nuits du mois transmises au 24. Identifiants, mois et compteurs ; jamais de montant ni de cause.
+    /// Nuits du mois calculées pour la facturation : mois, élèves, versions ajoutées.
+    pub const INTERNAT_NUITS_MOIS: &str = "internat.nuits_mois";
     pub const DISPENSE_VS: &str = "vs.dispense";
     pub const DISPENSE_VS_CLOTURE: &str = "vs.dispense_cloture";
     pub const JOURNAL_ENTREE: &str = "journal.entree";
@@ -519,6 +586,16 @@ pub mod types {
     pub const PERSONNEL_DEPART_PLANIFIE: &str = "personnel.depart_planifie";
     pub const PERSONNEL_DEPART_ANNULE: &str = "personnel.depart_annule";
     pub const PERSONNEL_PARTI: &str = "personnel.parti";
+    /// Socle 43 : activités périscolaires et transports (identifiants seulement, jamais de nom).
+    pub const ACTIVITE_INSCRIPTION: &str = "activite.inscription";
+    pub const ACTIVITE_SEANCE_ANNULEE: &str = "activite.seance_annulee";
+    pub const ACTIVITE_APPEL_CLOTURE: &str = "activite.appel_cloture";
+    pub const TRANSPORT_ABONNEMENT_CREE: &str = "transport.abonnement_cree";
+    pub const TRANSPORT_ABONNEMENT_CLOS: &str = "transport.abonnement_clos";
+    pub const TRANSPORT_IMPORT_APPLIQUE: &str = "transport.import_applique";
+    /// Socle 6, lot P15a : planning de service (agrégat `Agent` ; identifiants seulement).
+    pub const PLANNING_MODIFIE: &str = "planning.modifie";
+    pub const PLANNING_ECHANGE_VALIDE: &str = "planning.echange_valide";
     pub const REVUE_ACCES_OUVERTE: &str = "acces.revue_ouverte";
     pub const REVUE_ACCES_CLOSE: &str = "acces.revue_close";
     /// Socle 5 (R-S23, R-P26) : noms que le socle 6 consomme (alignés, pas ceux de la première
@@ -528,6 +605,16 @@ pub mod types {
     pub const REFERENTIEL_CLASSE_ARCHIVEE: &str = "referentiel.classe_archivee";
     pub const REFERENTIEL_GROUPE_FERME: &str = "referentiel.groupe_ferme";
     pub const PERSONNE_COORDONNEES_MODIFIEES: &str = "personne.coordonnees_modifiees";
+    /// Socle 4, lot A3a : foyers et résidence. Charges utiles sans adresse ni nom (identifiants et codes seulement).
+    pub const FOYER_CREE: &str = "foyer.cree";
+    pub const FOYER_MEMBRES_MODIFIES: &str = "foyer.membres_modifies";
+    pub const FOYER_ADRESSE_CHANGEE: &str = "foyer.adresse_changee";
+    pub const FOYER_ADRESSE_CORRIGEE: &str = "foyer.adresse_corrigee";
+    pub const ELEVE_RESIDENCE_CHANGEE: &str = "eleve.residence_changee";
+    pub const ELEVE_RESIDENCE_EXCEPTION: &str = "eleve.residence_exception";
+    /// Socle 4, lot A4a : qualité d'un lien et fin d'un lien (qualités et codes seulement, jamais de motif).
+    pub const LIEN_QUALITE_CHANGEE: &str = "lien.qualite_changee";
+    pub const LIEN_CLOS: &str = "lien.clos";
     pub const PERSONNE_COMPTE_RATTACHE: &str = "personne.compte_rattache";
     pub const PERSONNE_FUSIONNEE: &str = "personne.fusionnee";
     pub const PERSONNE_DEFUSIONNEE: &str = "personne.defusionnee";
@@ -753,6 +840,10 @@ pub enum AggregateKind {
     AgendaEvenement,
     /// Réservation de lieu (socle 19, lot AG3). Charge utile : identifiants seulement.
     AgendaReservation,
+    /// Rendez-vous individuel (socle 19, lot AG4). Charge utile : identifiants seulement.
+    AgendaRdv,
+    /// Campagne de rendez-vous (socle 19, lot AG5). Charge utile : identifiants seulement.
+    AgendaCampagne,
     /// Stages : paramètres, périodes, sites, contacts (socle 39, lot ST1). Les stages eux-mêmes
     /// et les organismes gardent `ConventionStage` et `Entreprise`.
     Stage,
@@ -768,8 +859,20 @@ pub enum AggregateKind {
     /// désormais punitions et procédures de la génération S2-4 (DV-20 : elles ne réutilisent plus `Sanction`).
     /// Charge utile : identifiants et codes seulement (E14).
     Discipline,
+    /// Brique examens du socle 38 (lot EX1) : calendrier, règles, sessions. Charge utile : identifiants et codes seulement.
+    Examen,
+    /// Brique orientation du socle 37 (lot OR1) : calendrier, référentiels. Charge utile : identifiants et codes seulement.
+    Orientation,
     /// Accueil et sûreté du socle 14 (lot AC0 : registre des visiteurs). Charge utile : codes et compteurs seulement.
     Accueil,
+    /// Conseils de classe du socle 23 (lot B1). Charge utile : identifiants et codes, jamais une mention ni un texte.
+    Conseil,
+    /// Module apprentissage et échanges CFA du socle 51 (lots PBA8 à PBA10). Charge utile : identifiants seulement (E14).
+    Apprentissage,
+    /// Socle 43 : activités périscolaires (activité, inscription, séance). Identifiants seulement.
+    Periscolaire,
+    /// Socle 43 : transports (ligne, abonnement). Identifiants seulement.
+    Transport,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

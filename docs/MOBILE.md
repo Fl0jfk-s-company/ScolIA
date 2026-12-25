@@ -57,6 +57,9 @@ Le serveur décide de tout (D-003) : la liste d'écrans n'est qu'un **affichage*
 | EDT | `GET /eleves/{id}/edt?jour=`, `GET /edt/mes-creneaux?jour=` |
 | Messagerie | `GET /messages/fils`, `GET /messages/fils/{id}`, `POST /messages/fils/{id}/repondre` (**confirmation** avant envoi) |
 | Mon compte | `GET /auth/sessions`, `DELETE /auth/sessions/{id}` (révoquer un autre appareil), `POST /auth/logout` ; ajout d'une passkey (mot de passe actuel) tant qu'il n'y en a aucune |
+| Matériel (personnel ; socle 44, M6) | `GET /materiel/biens/scan?etiquette=`, `POST /materiel/interventions` (**confirmation** avant envoi, clé d'idempotence rejouée si l'issue est incertaine), `GET /materiel/interventions`. Scan du code `MAT:<étiquette>` (zxing / AVFoundation) ou saisie ; panne sur un bien ou sur un lieu. Prêts, inventaire, réservations et file de suivi : web. |
+| Orientation (élève et famille ; socle 37) | `GET /orientation/eleves/{id}/rencontres`, `GET /orientation/eleves/{id}/entretiens`, `POST /orientation/rencontres/{id}/reponse` (famille : confirmer la date proposée ou la décliner avec un motif, clé d'idempotence). Rencontre obligatoire (3e, 2de) et entretiens d'orientation ; jamais les points abordés, les suites seulement si l'équipe les a partagées (R-OR20). Carnet de l'élève : `GET` et `POST /orientation/carnet` (nature, visibilité préréglée « équipe », titre, contenu ; la famille lit ce qui lui est partagé ; « formation » et « document » : web). Vœux : web. Fixtures : `contrat/mobile/orientation/`. **Non compilé ici** : vérifié par la CI mobile. |
+| Formulaires (famille, élève ; socle 18) | `GET /frm/a-repondre`, `GET /frm/{id}/eleves/{eleve_id}`, `POST /frm/{id}/repondre` (**confirmation** avant envoi, clé d'idempotence rejouée si l'issue est incertaine). Questions affichées selon les conditions du serveur ; texte, nombre, échelle, date, heure, choix, oui/non, prise de connaissance. **Grilles, classements et accords (autorisations) : sur le web** ; si l'une est obligatoire, l'envoi est refusé avec ce message. Jamais en cache hors ligne. |
 | Mise à jour requise (426) | aucune : écran bloquant, lien vers le magasin d'applis |
 
 **Saisie de notes (MB2 puis palier « notes eva », 2026-11-27)** : l'ancien écran appelait `POST /eleves/{id}/notes`, fermée côté serveur (410, V0 D1), et a été retiré en MB2 ; il est remplacé par l'écran « Saisir des notes » sur la grille d'évaluation `/eva/*` (cours, période, création, saisie par lot avec versions et conflits, publication confirmée ; `docs/socles/11_MB_NOTES_EVA.md`). Le banc MB2 l'a détecté, avec deux autres écrans cassés (cahier de textes du personnel sans classe : 403 ; annonces de l'établissement pour une famille ou un élève : 403), corrigés.
@@ -130,6 +133,21 @@ Interface prête (`FournisseurPush`), implémentation par défaut inactive. À l
 - **Build Debug et passkeys** : le build Debug a l'identifiant `fr.scolia.mobile.debug` ; une passkey native n'y fonctionne que si `assetlinks.json` déclare aussi ce paquet et son empreinte de signature debug (M1). Sans cela, se connecter au labo par mot de passe.
 - **Invitation** (lien ou QR) : le code est lu et validé, jamais mémorisé ni envoyé, tant que le serveur n'a pas de route d'activation (M2 ci-dessous).
 
+## 8 ter. Ajouter un module mobile (registres, 2026-12-12)
+
+Refactor sans changement visible de `PLAN_DECOUPE_MOBILE` (D1 en partie, D3). Un module = **des fichiers neufs**, plus au plus une ligne alphabétique dans chaque registre :
+
+| Quoi | Android | iOS |
+|---|---|---|
+| Identité (id, titre, ordre, icône) et règle de visibilité | `core/.../<Module>.kt` : `val MODULE_X = Module(...)` + `declarer(MODULE_X) { c -> ... }` | `ScolIACore/<Module>.swift` : `static let` dans une extension de `Module` + `DeclarationModule(...)` |
+| Registre des déclarations | une ligne dans `RegistreModules.kt` | une ligne dans `RegistreModules.swift` |
+| Écran | `EcranDeclare(MODULE_X) { m, c, ouvrir -> ... }` dans le fichier du module | `EcranDeclare(.x) { ctx in ... }` dans le fichier du module |
+| Registre des écrans | une ligne dans `RegistreEcrans.kt` | une ligne dans `RegistreEcrans.swift` |
+| Icône | nom neutre (`liste`, `calendrier`, `personne`…) résolu dans `Racine.kt` ; un nom neuf = une ligne | `symbole` SF Symbols dans la déclaration |
+| Routes et clés ignorées | `contrat/mobile/routes.d/<module>.txt`, `cles_ignorees.d/<module>.txt` | idem (mêmes fichiers) |
+
+Ne plus modifier `Capacites`, le `when` d'`EcranModule`, `icone()`, `routes.txt` ni `cles_ignorees.txt`. Le test de caractérisation `CapacitesCaracterisationTest` / `CapacitesCaracterisationTests` fige l’espace des 19 modules d’origine (20 avec Autorisations, famille seulement ; empreinte mise à jour) sur 4 096 jeux de droits par profil (empreinte FNV-1a partagée : `contrat/mobile/regles/espaces_fnv.txt`) ; `RegistreModulesTest` garde identifiants et ordres uniques. Si un module neuf change volontairement l'espace d'un profil, mettre à jour l'empreinte **dans la même PR, avec la justification de droits**. Les paliers D2 (client et modèles éclatés), D4 et D5 restent à faire.
+
 ## 9. API manquantes ou à adapter pour le mobile
 
 | # | Besoin | État | Proposition |
@@ -148,6 +166,12 @@ Interface prête (`FournisseurPush`), implémentation par défaut inactive. À l
 | M12 | Signature du carnet, pièces jointes, nouveau fil | existe | non porté (web) ; à réévaluer |
 
 Aucune modification du backend n'a été faite dans ce chantier. Depuis : enveloppe d'erreur codée et `Idempotency-Key` (MB1 serveur), désinscription push et durée mobile réservée à la passkey (MB0).
+
+## Périscolaire et transports (socle 43, E1 mobile)
+
+Deux modules pour le personnel : « Activités » (droit `periscolaire.lire` ou `periscolaire.gerer` : séances à appeler, appel présent / absent / excusé, rejouable) et « Transports » (`transport.lire` ou `transport.gerer` : qui monte à quel arrêt, par jour). API : `GET /periscolaire/activites`, `/activites/{id}/seances`, `/activites/{id}/inscriptions`, `GET`/`POST /periscolaire/seances/{id}/appel`, `GET /transports/lignes`, `/transports/lignes/{id}/montees`. Création, inscription, abonnement et import restent sur le web (D-003). Cœurs Kotlin et Swift testés ; écrans non compilés ici.
+
+Famille (lot P1, ajouté) : module « Activités de l'enfant » (profil famille) : inscrire ou retirer l'enfant (la demande vaut autorisation ; liste d'attente si complet), prochaines séances sur 30 jours avec séances annulées signalées. API : `GET /famille/periscolaire/activites`, `/calendrier`, `POST /famille/periscolaire/activites/{id}/inscription`, `/inscriptions/{id}/retrait`. Cœurs Kotlin (testé) et Swift (non exécuté ici, pas de chaîne Swift) ; écrans non compilés ici.
 
 ## 10. Vérifications (2026-11-06, conteneur Linux, deuxième passe)
 
@@ -168,6 +192,17 @@ Aucune modification du backend n'a été faite dans ce chantier. Depuis : envelo
 
 ### CI GitHub (palier MB1 client)
 Le workflow `ent-rust.yml` lance `mobile-android` (validation du wrapper Gradle, `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleRelease`, SDK 36) et `mobile-ios-coeur` (`swift test` dans l'image `swift:6.1-noble`) sur ENT et sur toute branche dont le diff touche `ent-rust/apps/**`, `ent-rust/contrat/**` (fixtures MB2) ou le workflow ; leurs résultats figurent dans le commentaire de veille. L'interface SwiftUI reste en passe Mac (§11).
+
+### Captures d'écran en CI (2026-12-19, à relire à l'œil)
+Aucun écran mobile n'avait été vu sur un appareil. Deux jobs de `ent-rust.yml`, **non bloquants** (`continue-on-error`, absents de la synthèse, jamais sur `merge_group`), rendent les écrans principaux et publient les PNG en artefact (14 jours) :
+
+| Job | Artefact | Comment |
+|---|---|---|
+| `mobile-android-captures` | `captures-android` | Roborazzi 1.52.0 (bibliothèque seule, sans plugin) sur Robolectric, rendu natif, 411×891 dp. Code : `app/src/apercus/kotlin/…/CapturesEcransTest.kt`, compilé **seulement** avec `-Pscolia.captures=true` (le build requis ne change pas). |
+| `mobile-ios-captures` | `captures-ios` | `xcodebuild test` sur simulateur iPhone (runner `macos-15`), cible `ScolIAUITests` ajoutée à `Package.swift` **seulement** si `SCOLIA_CAPTURES` est défini ; vues hébergées dans une `UIWindow` 393×852 pt. `AppModele.brancherPourCaptures` est le miroir d'Android `brancherPourTest`. |
+
+Les deux rejouent les **fixtures dorées** du contrat mobile (`ent-rust/contrat/mobile`, `route` → `corps`) : mêmes JSON que le serveur, données fictives. Pour chaque persona (professeur, vie scolaire, direction, famille, élève) : la coquille puis chaque module que ses droits ouvrent, plus rattachement, connexion et verrou. Un fichier `<persona>__routes_sans_fixture.txt` liste les appels sans fixture (écran affiché en erreur 404) : ce sont les fixtures à écrire. Ce ne sont **pas** des tests de non-régression visuelle (pas de comparaison à une référence).
+**État : écrit mais jamais compilé ni exécuté** (ni SDK Android, ni Xcode dans les conteneurs de travail). Le premier run de CI fait foi ; corriger les jobs avant de les rendre bloquants.
 
 ### Lancer les vérifications
 ```
@@ -218,3 +253,13 @@ Restant (non bloquant, à traiter ; la compilation Android est faite, celle d'iO
 - une seule instance de transport HTTP à partager (OkHttp / URLSession) ;
 - iOS au-delà de 5 onglets (famille : 7) : onglet « Plus » système, à remplacer éventuellement par un menu maison comme sur Android ;
 - clé du jeton non liée à la biométrie (§4).
+
+## Ajouts du 2026-12-18 (écrans à concevoir, socles 3, 7 et 20)
+
+| Écran | Rôle | Doc |
+|---|---|---|
+| Mon courrier (ordre 240) | personnel avec `documents.courrier.gerer` | `socles/07_COURRIER_MOBILE_LIVRAISON.md` |
+| Réinscription (ordre 193) | famille | `socles/03_REINSCRIPTION_MOBILE_LIVRAISON.md` |
+| Mes rendus (ordre 194) | élève | `socles/20_REMISE_COPIE_MOBILE_LIVRAISON.md` |
+
+Le bouton « rejoindre » de la visio d'un rendez-vous (`POST /visio/rdv/{creneau_id}/rejoindre`, socle 33) n'est **pas** codé : la route rend une adresse LiveKit et un jeton, et la salle exige le SDK LiveKit natif (Kotlin et Swift), une dépendance à valider (identité, licence, activité, dépendances, sécurité : règle « briques libres » de `CLAUDE.md`). Décision à prendre avant tout code.

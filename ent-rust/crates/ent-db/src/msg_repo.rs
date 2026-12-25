@@ -173,7 +173,7 @@ async fn lire_borne(tx: &mut TenantTx<'_>) -> Result<(DateTime<Utc>, u64, i64), 
 /// - `emis` : ni dans le futur (tolérance [`FLUX_TOLERANCE_HORLOGE_SECONDES`]) ni plus ancien que la fenêtre ;
 /// - `xid` : dans `[xmin − FLUX_MARGE_XID, xmin]` (la borne ne recule jamais : un curseur légitime est ≤ xmin) ;
 /// - `differe` : dans `[maintenant − 2 × fenêtre, maintenant]`.
-pub(crate) fn curseur_borne(apres: &PositionFlux, maintenant: DateTime<Utc>, xmin: u64, cluster: i64) -> bool {
+pub fn curseur_borne(apres: &PositionFlux, maintenant: DateTime<Utc>, xmin: u64, cluster: i64) -> bool {
     let fenetre = chrono::Duration::seconds(FLUX_FENETRE_SECONDES as i64);
     let tolerance = chrono::Duration::seconds(FLUX_TOLERANCE_HORLOGE_SECONDES);
     apres.cluster == cluster
@@ -650,7 +650,7 @@ impl PgMsgRepo {
                FROM ent_msg_participant p
                JOIN ent_personne pe ON pe.etablissement_id = p.etablissement_id AND pe.id = p.personne_id
               WHERE p.etablissement_id = $1 AND p.fil_id = $2 AND p.au IS NULL AND p.suspendu_le IS NULL
-                AND p.cote = 'etablissement' AND pe.user_id IS NOT NULL AND pe.user_id <> $3",
+                AND p.cote = 'etablissement' AND pe.user_id IS NOT NULL AND pe.user_id <> $3 AND NOT p.muet",
         )
         .bind(etablissement_id)
         .bind(fil_id)
@@ -701,7 +701,7 @@ impl PgMsgRepo {
                FROM ent_msg_participant p
                JOIN ent_personne pe ON pe.etablissement_id = p.etablissement_id AND pe.id = p.personne_id
               WHERE p.etablissement_id = $1 AND p.fil_id = $2 AND p.au IS NULL AND p.suspendu_le IS NULL
-                AND p.cote = 'famille' AND pe.user_id IS NOT NULL",
+                AND p.cote = 'famille' AND pe.user_id IS NOT NULL AND NOT p.muet",
         )
         .bind(etablissement_id)
         .bind(fil_id)
@@ -1476,9 +1476,9 @@ impl PgMsgRepo {
         sollicitables_seulement: bool,
     ) -> Result<Vec<(Option<Uuid>, Vec<Uuid>)>, DomainError> {
         let vue = if sollicitables_seulement {
-            "ent_eleve_lien_sollicitable"
+            "ent_eleve_lien_messagerie_sollicitable"
         } else {
-            "ent_eleve_lien_communicant"
+            "ent_eleve_lien_messagerie"
         };
         let rows: Vec<(Option<Uuid>, Uuid)> = sqlx::query_as(&format!(
             "SELECT DISTINCT foyer_id, user_id FROM {vue}
@@ -1646,11 +1646,11 @@ impl PgMsgRepo {
     /// que quand un client l'interroge : sans client connecté, un gel passerait inaperçu. Le distributeur d'avis l'appelle
     /// à chaque passage ; l'échec de la lecture est journalisé (`warn!`) et n'interrompt rien. Aucune donnée n'est lue
     /// (la borne est un compteur du cluster).
-    pub(crate) async fn observer_borne_hors_flux(&self, etablissement_id: Uuid) {
+    pub async fn observer_borne_hors_flux(&self, etablissement_id: Uuid) {
         match TenantTx::begin(&self.pool, etablissement_id).await {
             Ok(mut tx) => {
                 let lu = lire_borne(&mut tx).await;
-                #[cfg(all(test, feature = "labo"))]
+                #[cfg(all(any(test, feature = "test-support"), feature = "labo"))]
                 if lu.is_ok() {
                     crate::msg_xmin_gele::compter_hors_flux(etablissement_id);
                 }
@@ -1673,7 +1673,7 @@ impl PgMsgRepo {
     /// attendue, puis la ligne a disparu. Prédicat d'existence pour le distributeur d'avis (M-1) : aucun contenu.
     ///
     /// `attente` borne l'attente de ce verrou (`lock_timeout`, côté base) : au-delà, erreur (55P03) et l'appelant reporte.
-    pub(crate) async fn message_existe_sous_verrou(
+    pub async fn message_existe_sous_verrou(
         &self,
         etablissement_id: Uuid,
         message_id: Uuid,
@@ -1687,7 +1687,7 @@ impl PgMsgRepo {
     /// Même contrôle, erreur **brute** : le code SQLSTATE reste lisible (`Database::code`) alors que le dépôt le réduit
     /// à `Infrastructure`. Passe 5, faible 2 : les tests exigent 42501 (rôle sans droit) ou 55P03 (verrou tenu) ; la
     /// réponse HTTP n'en est pas changée (l'API n'appelle que la version de domaine ci-dessus).
-    pub(crate) async fn message_existe_sous_verrou_brut(
+    pub async fn message_existe_sous_verrou_brut(
         &self,
         etablissement_id: Uuid,
         message_id: Uuid,

@@ -1,0 +1,149 @@
+//! Appels faits hors ligne : conflits à trancher (socle 12, lot AS10, AS-134). Une opération reçue après coup n'écrase jamais
+//! une ligne que quelqu'un d'autre a changée : elle attend ici que la vie scolaire décide. Le serveur décide des droits
+//! (`appel.corriger`) ; appliquer exige un motif et laisse une correction historisée.
+
+use ent_web_api::ConflitHorsLigne;
+use ent_web_ui::{Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, Taille, Variante};
+use leptos::prelude::*;
+use leptos_meta::Title;
+
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::navigation;
+
+/// « Retard (7 min) », « Localisé : infirmerie », « Absent ».
+pub fn libelle_propose(c: &ConflitHorsLigne) -> String {
+    let base = match c.etat_propose.as_str() {
+        "present" => "Présent",
+        "absent" => "Absent",
+        "retard" => "En retard",
+        "localise" => "Localisé",
+        "present_dispense" => "Présent dispensé",
+        autre => autre,
+    };
+    match (c.minutes, c.lieu_code.as_deref()) {
+        (Some(m), _) => format!("{base} ({m} min)"),
+        (None, Some(l)) => format!("{base} : {l}"),
+        _ => base.to_string(),
+    }
+}
+
+#[component]
+pub fn PageConflitsHorsLigne() -> impl IntoView {
+    let liste = LocalResource::new(|| async {
+        crate::noyau::session::client().conflits_hors_ligne().await
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    view! {
+        <Title text="Appels hors ligne : conflits"/>
+        <EnTetePage
+            surtitre="Vie scolaire".to_string()
+            titre="Appels hors ligne : conflits".to_string()
+            sous_titre="Un geste fait sans réseau n'écrase jamais ce qui a changé entre-temps : décidez ici.".to_string()
+        />
+        <p><a href=navigation::ASSIDUITE>"← Assiduité"</a></p>
+        <RetourEcriture ecriture=ecriture/>
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun conflit" message="Tous les appels reçus hors ligne ont été appliqués ou n'avaient rien à changer."/> }.into_any(),
+            Some(Ok(l)) => view! {
+                <ul class="jvs-liste">
+                    {l.into_iter().map(|c| view! { <LigneConflit conflit=c ecriture=ecriture/> }).collect_view()}
+                </ul>
+            }.into_any(),
+        }}
+    }
+}
+
+#[component]
+fn LigneConflit(conflit: ConflitHorsLigne, ecriture: Ecriture) -> impl IntoView {
+    let id = conflit.operation_id;
+    let motif = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let nom = if conflit.eleve_nom.is_empty() {
+        "Élève".to_string()
+    } else {
+        conflit.eleve_nom.clone()
+    };
+    let jour = conflit
+        .jour
+        .map(|j| j.format("%d/%m/%Y").to_string())
+        .unwrap_or_default();
+    let propose = libelle_propose(&conflit);
+    let raison = conflit.raison_libelle.clone();
+    let recue = conflit.recue_le.format("%d/%m/%Y %H:%M").to_string();
+    let ecarter = move |_| {
+        ecriture.lancer(async move {
+            crate::noyau::session::client()
+                .conflit_hors_ligne_trancher(id, "ecarter", None)
+                .await?;
+            Ok("Opération écartée : la ligne du serveur reste.".to_string())
+        });
+    };
+    let appliquer = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let m = motif.get_untracked();
+        if m.trim().is_empty() {
+            erreur.set(Some("Indiquez le motif de la correction.".into()));
+            return;
+        }
+        erreur.set(None);
+        ecriture.lancer(async move {
+            crate::noyau::session::client()
+                .conflit_hors_ligne_trancher(id, "appliquer", Some(m.trim()))
+                .await?;
+            Ok("Opération appliquée : correction historisée.".to_string())
+        });
+    };
+    view! {
+        <li>
+            <strong>{nom}</strong> " · appel du " {jour} " : l'appareil dit « " {propose} " »"
+            <span class="texte-attenue">{format!(" · {raison} · reçu le {recue}")}</span>
+            <form on:submit=appliquer novalidate=true>
+                <ChampTexte id=format!("conf-motif-{id}") libelle="Motif (pour appliquer)" valeur=motif/>
+                {move || erreur.get().map(|e| view! { <p role="alert">{e}</p> })}
+                <Bouton variante=Variante::Primaire taille=Taille::Compacte soumettre=true en_cours=ecriture.en_cours>"Appliquer"</Bouton>
+                " "
+                <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours on_click=Callback::new(ecarter)>"Écarter"</Bouton>
+            </form>
+        </li>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+    use uuid::Uuid;
+
+    fn conflit(etat: &str, minutes: Option<i32>, lieu: Option<&str>) -> ConflitHorsLigne {
+        ConflitHorsLigne {
+            operation_id: Uuid::nil(),
+            appel_id: Uuid::nil(),
+            eleve_id: Uuid::nil(),
+            eleve_nom: "Léa".into(),
+            jour: None,
+            etat_propose: etat.into(),
+            minutes,
+            lieu_code: lieu.map(String::from),
+            raison_code: "ligne_modifiee".into(),
+            raison_libelle: "x".into(),
+            saisie_appareil_le: Utc::now(),
+            recue_le: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn l_etat_propose_est_lisible() {
+        assert_eq!(
+            libelle_propose(&conflit("retard", Some(7), None)),
+            "En retard (7 min)"
+        );
+        assert_eq!(
+            libelle_propose(&conflit("localise", None, Some("infirmerie"))),
+            "Localisé : infirmerie"
+        );
+        assert_eq!(libelle_propose(&conflit("absent", None, None)), "Absent");
+    }
+}

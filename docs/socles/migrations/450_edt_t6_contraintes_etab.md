@@ -1,0 +1,5 @@
+Plage 440–459 : **450** `edt_t6_contraintes_etab` (contraintes d'établissement), **451** `edt_t6_voeux` (campagnes, vœux, journal en ajout seul, déclencheur de gel à la clôture) et **456** `edt_t6_rls_permissive` (RLS des 4 tables, placée après 455 donc après 580). 457–459 restent réservées (T13 en 4xx libre, T11 en 458–459). `MIGRATION_TAG` inchangé. Aucune colonne JSON ni tableau. Registre des tables +4 ; compte de `tests_rls.rs` +4.
+
+Plage 440–459 : **457** `edt_t13_demandes` (demandes des professeurs, journal en ajout seul, réglage d'auto-acceptation ; RLS posée dans le même fichier, enregistrée juste après 456 donc après 580). 458–459 restent réservées à T11. `MIGRATION_TAG` inchangé. Aucune colonne JSON ni tableau. Registre des tables +3 ; compte de `tests_rls.rs` +3.
+
+Plage 440–459 : **458** `edt_t9_abonnements` (abonnements iCal à jeton haché ; RLS dans le même fichier, enregistrée juste après 457). **459** reste réservée à T11. `MIGRATION_TAG` inchangé. Registre des tables +1 ; compte de `tests_rls.rs` +1.

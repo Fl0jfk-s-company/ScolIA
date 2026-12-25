@@ -85,6 +85,8 @@ pub const FOURNISSEURS: &[Fournisseur] = &[
     f("sorties_voyages", "42", &["sorties_voyages"]),
     f("stages", "39", &["stages"]),
     f("vie_pratique", "41", &["vie_pratique"]),
+    // Socle 43 : activités périscolaires (inscriptions, présences, remises) et abonnements de transport de l'élève.
+    f("periscolaire", "43", &["periscolaire", "transports"]),
     f("sante", "34", &["sante"]),
     fp("comptes", "1", &["identite_acces"]),
     fp("documents", "7", &["documents"]),
@@ -102,6 +104,9 @@ pub fn hors_extrait(t: &ClasseTable) -> Option<&'static str> {
     }
     if t.domaine == "mise_en_service" {
         return Some("transit de mise en service : résumés minimisés de la file de rapprochement, purgés avec la zone de reprise ; la personne retrouve ses données dans son dossier, pas dans la trace de reprise");
+    }
+    if t.domaine == "paie_rh" {
+        return Some("dossier de paie et de personnel (NIR et IBAN scellés, pièces) : remis par un geste dédié, journalisé et à double validation (socle 49, lot RH12, D-041), jamais par l'extrait automatique");
     }
     None
 }

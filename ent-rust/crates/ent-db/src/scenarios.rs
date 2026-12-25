@@ -34,9 +34,8 @@ async fn labo() -> Option<(PgEnt, LaboCast)> {
     if assert_local_postgres_url(&url).is_err() {
         panic!("ENT_DATABASE_URL must be local");
     }
-    let mut ent = PgEnt::connect(&url).await.expect("connect");
+    let ent = PgEnt::connect(&url).await.expect("connect");
     ent.migrate().await.expect("migrate");
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.expect("seed cast");
     Some((ent, cast))
 }
@@ -691,8 +690,9 @@ async fn appel_cloture_remonte_dans_ent_absence() {
         .await
         .expect("tom présent"));
 
-    let brain = ent.brain().expect("brain");
-    assert!(brain.journal.types().contains(&"appel.closed".to_string()));
+    let clos: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_metier_event WHERE etablissement_id = $1 AND type = 'appel.closed'")
+        .bind(cast.etablissement_id).fetch_one(ent.pool_verif()).await.expect("outbox");
+    assert!(clos >= 1);
 }
 
 /// Continuité N-1/N/N+1 + montée rapide sans passage juridique.
@@ -2801,11 +2801,13 @@ async fn facture_et_bourse_notifient_les_responsables() {
             .any(|m| m.kind == "quittance" && m.source_id == Some(quittance.id)),
         "l'encaissement doit notifier la quittance à la famille"
     );
+    // Socle 26, BA0 (BD-03) : plus aucun courriel ni push aux responsables sur une décision de bourse (fuite à l'autre
+    // parent, au tiers lié, sur un écran verrouillé) ; l'information passera par `aide.decision` (lot BA2).
     assert!(
-        mails
+        !mails
             .iter()
-            .any(|m| m.kind == "bourse_acceptee" && m.source_id == Some(bourse.id)),
-        "la décision de bourse doit être notifiée aux responsables"
+            .any(|m| m.kind.starts_with("bourse_") && m.source_id == Some(bourse.id)),
+        "la décision de bourse ne doit plus être notifiée aux responsables (BD-03)"
     );
 }
 
@@ -2944,6 +2946,23 @@ async fn copilote_repond_et_respecte_les_roles() {
     assert!(!rep.refusee);
     let total = rep.donnees["effectif"].as_i64().expect("effectif entier");
     assert!(total >= 10, "effectif total: {total}");
+    // Socle 47, PI0 : le jour est celui de l'établissement (RD-01) ; la question est tracée sans le texte ni les noms (RD-05).
+    let jour_etab = ent.aujourdhui_etablissement(etab).await.unwrap();
+    assert_eq!(rep.donnees["au"].as_str(), Some(jour_etab.to_string().as_str()));
+    let (nb, nommes): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), COALESCE(sum(nb_eleves_nommes), 0)::bigint FROM ent_pil_consultation WHERE etablissement_id = $1 AND user_id = $2 AND intention = 'effectif'",
+    )
+    .bind(etab)
+    .bind(cast.administratif.user_id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(nb >= 1 && nommes == 0);
+    assert!(sqlx::query("UPDATE ent_pil_consultation SET intention = 'x' WHERE etablissement_id = $1").bind(etab).execute(ent.pool_verif()).await.is_err());
+    assert!(sqlx::query("DELETE FROM ent_pil_consultation WHERE etablissement_id = $1").bind(etab).execute(ent.pool_verif()).await.is_err());
+    // Un rôle inconnu n'a aucun droit (RD-04) : refus, jamais un repli sur « parent ».
+    let inconnu = ent.copilote_repondre(etab, cast.administratif.user_id, "inconnu", "Combien d'élèves au total ?").await.unwrap();
+    assert!(inconnu.refusee, "rôle inconnu refusé");
 
     // 2) Effectif 4B — Harry, Hermione, Ginny.
     let rep4b = ent
@@ -3021,6 +3040,115 @@ async fn copilote_repond_et_respecte_les_roles() {
         .await
         .expect("copilote autre tenant");
     assert_eq!(rep_vide.donnees["effectif"].as_i64(), Some(0));
+}
+
+/// Socle 30, CH0 (DI-01, DI-02, DI-03, DI-05, DI-07) : un professeur ne lit l'effectif d'une classe que dans sa
+/// portée (réponse identique à « classe inconnue » sinon), une classe est résolue par identifiant, la liste
+/// nominative est plafonnée et chaque question laisse une trace **sans contenu**.
+#[tokio::test]
+async fn copilote_ch0_portee_classe_et_journal() {
+    let Some((ent, cast)) = labo().await else {
+        eprintln!("skip scénario: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = cast.etablissement_id;
+
+    // Professeur neuf (aucun créneau, aucun rôle hérité d'autres scénarios de la base partagée) : sa portée ne dépend que
+    // du rôle posé ci-dessous.
+    let prof = crate::tests_messagerie_m1::nouvel_utilisateur(&ent, etab, Role::Prof.as_str(), "ProfCopilote").await;
+    // La classe 4B est résolue d'abord (par identifiant) : le rôle du professeur la désigne explicitement, de façon
+    // déterministe même si d'autres scénarios de la base partagée donnent au professeur des créneaux dans d'autres classes.
+    let rep_4b = ent
+        .copilote_repondre(etab, cast.administratif.user_id, Role::Administratif.as_str(), "effectif de la 4B")
+        .await
+        .expect("4B");
+    let classe_4b: Uuid = rep_4b.donnees["classe_id"]
+        .as_str()
+        .and_then(|s| s.parse().ok())
+        .expect("identifiant de la 4B");
+
+    // D-017 : le profil « professeur » n'a pas `eleves.lire` par défaut (refus de l'effectif) ; un rôle paramétré le lui
+    // ouvre sur la seule classe 4B.
+    let sans_droit = ent
+        .copilote_repondre(etab, prof, Role::Prof.as_str(), "combien d'élèves en 4B ?")
+        .await
+        .expect("prof sans droit");
+    assert!(sans_droit.refusee, "sans `eleves.lire`, l'effectif est refusé");
+    let role = ent
+        .creer_role_for_actor(
+            etab,
+            cast.admin.user_id,
+            "admin",
+            crate::droits_repo::RoleSaisie {
+                nom: format!("Effectif de la 4B {}", uuid::Uuid::new_v4().simple()),
+                description: None,
+                modele: None,
+                droits: vec![crate::droits_repo::Droit {
+                    action: ent_auth::Action::ElevesLire,
+                    portee: ent_auth::Portee::Designes,
+                    cibles: vec![classe_4b],
+                }],
+            },
+        )
+        .await
+        .expect("rôle effectif de mes classes");
+    ent.attribuer_role_for_actor(etab, cast.admin.user_id, "admin", role.id, prof, None)
+        .await
+        .expect("attribution au professeur");
+
+    // DI-02 : le professeur de 4B ne voit pas l'effectif de la 5A ; la réponse ne se distingue pas d'une classe inconnue.
+    let hors = ent
+        .copilote_repondre(etab, prof, Role::Prof.as_str(), "combien d'élèves en 5A ?")
+        .await
+        .expect("5A hors portée");
+    let inconnue = ent
+        .copilote_repondre(etab, prof, Role::Prof.as_str(), "combien d'élèves en 3Z ?")
+        .await
+        .expect("classe inconnue");
+    assert_eq!(hors.intention, "classe_introuvable");
+    assert_eq!(inconnue.intention, "classe_introuvable");
+    assert!(hors.donnees["effectif"].is_null(), "aucun effectif hors portée");
+    assert_eq!(hors.donnees, inconnue.donnees);
+
+    // DI-07 : la classe est retrouvée par son code, quelle que soit l'écriture (« 4 b », « 4B »).
+    let rep = ent
+        .copilote_repondre(etab, cast.administratif.user_id, Role::Administratif.as_str(), "effectif de la 4B")
+        .await
+        .expect("4B");
+    assert_eq!(rep.donnees["effectif"].as_i64(), Some(3));
+    assert!(rep.donnees["classe_id"].is_string(), "la classe est résolue par identifiant");
+
+    // DI-05 : le plafond ne dépasse jamais 50 lignes et signale le reste.
+    let abs = ent
+        .copilote_repondre(etab, cast.cpe.user_id, Role::Cpe.as_str(), "absences non justifiées depuis 30 jours")
+        .await
+        .expect("absences");
+    assert!(abs.donnees["eleves"].as_array().map(|a| a.len() <= 50).unwrap_or(false));
+    assert!(abs.donnees["autres"].as_i64().is_some());
+
+    // DI-06 : les impayés ne contiennent aucun nom.
+    let imp = ent
+        .copilote_repondre(etab, cast.compta.user_id, Role::Compta.as_str(), "factures impayées")
+        .await
+        .expect("impayés");
+    assert!(imp.donnees.get("eleves").is_none() && imp.donnees.get("familles").is_none());
+
+    // DI-03 : le journal garde l'intention et le volume, jamais la question ni un nom.
+    let lignes: Vec<(String, String, serde_json::Value)> = sqlx::query_as(
+        "SELECT action, libelle, payload FROM ent_journal_modif
+          WHERE etablissement_id = $1 AND domaine = 'copilote' AND actor_user_id = $2",
+    )
+    .bind(etab)
+    .bind(prof)
+    .fetch_all(ent.pool())
+    .await
+    .expect("lecture du journal");
+    assert!(lignes.len() >= 2, "une ligne par question : {}", lignes.len());
+    for (_, libelle, payload) in &lignes {
+        let texte = format!("{libelle} {payload}");
+        assert!(!texte.contains("5A") && !texte.contains("3Z"), "aucun contenu de question : {texte}");
+        assert!(payload.get("intention").is_some() && payload.get("volume").is_some());
+    }
 }
 
 /// Réinitialisation de mot de passe par jeton : usage unique, révocation des

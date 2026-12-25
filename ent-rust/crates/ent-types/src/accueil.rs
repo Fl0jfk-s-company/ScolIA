@@ -73,3 +73,255 @@ pub struct VisiteursPresentsDto {
     pub visites: Vec<VisiteDto>,
     pub depart_non_enregistre: Vec<VisiteDto>,
 }
+
+// ───────────────────────── AC2 : remise d'un élève à une personne ─────────────────────────
+
+/// Une personne qui peut (ou ne doit pas) prendre l'élève. Jamais d'adresse ni de téléphone ici.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PersonneRemiseDto {
+    pub personne_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    /// Relation avec l'élève (libellé du lien ou du contact) ; absente pour une personne interdite.
+    #[serde(default)]
+    pub relation: Option<String>,
+}
+
+/// Qui peut prendre l'élève aujourd'hui. Les interdictions sont rendues **sans motif ni fondement**.
+/// `interdiction_sans_cible` : une interdiction sans personne identifiée est en vigueur, on ne peut pas vérifier qui est
+/// à la porte : aucune remise (consigne : appeler la direction).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PersonnesAutoriseesDto {
+    pub eleve_id: Uuid,
+    pub jour: chrono::NaiveDate,
+    pub autorisees: Vec<PersonneRemiseDto>,
+    pub interdites: Vec<PersonneRemiseDto>,
+    pub interdiction_sans_cible: bool,
+}
+
+/// Remise d'un élève à une personne identifiée. `motif` : `fin_de_journee`, `sortie_anticipee`, `rendez_vous`,
+/// `maladie_famille`, `autre`. La pièce d'identité doit avoir été vue.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RemiseSaisieDto {
+    pub eleve_id: Uuid,
+    pub personne_id: Uuid,
+    pub motif: String,
+    pub piece_verifiee: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RemiseDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub personne_id: Uuid,
+    /// `remis` ou `refuse`.
+    pub issue: String,
+    /// `autorisee`, `interdite`, `sans_cible`, `non_autorisee`.
+    pub verdict: String,
+    #[serde(default)]
+    pub relation: Option<String>,
+    pub motif: String,
+    pub a: DateTime<Utc>,
+}
+
+// ───────────────────────── AC4 : mise en sûreté ─────────────────────────
+
+/// Déclenchement d'une alerte (`incendie`, `intrusion`, `confinement`, `evacuation`, `autre`), réelle ou exercice.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AlerteSaisieDto {
+    pub kind: String,
+    #[serde(default)]
+    pub exercice: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AlerteDto {
+    pub id: Uuid,
+    pub kind: String,
+    pub exercice: bool,
+    pub declenchee_le: DateTime<Utc>,
+    pub levee_le: Option<DateTime<Utc>>,
+}
+
+/// Pointage d'un élève pendant l'alerte : `en_securite` ou `manquant`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PointageSaisieDto {
+    pub eleve_id: Uuid,
+    pub statut: String,
+}
+
+/// Qui est dans l'établissement pendant l'alerte : compteurs et identifiants seulement (aucun nom d'élève ici).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PresentsAlerteDto {
+    pub produite_le: DateTime<Utc>,
+    pub alerte: AlerteDto,
+    /// Élèves comptés présents ou en retard à l'appel du jour.
+    pub eleves_en_classe: i32,
+    /// Internes présents ou à chercher (port de l'internat).
+    pub internes: i32,
+    /// Visiteurs et accompagnants sur site (AC0).
+    pub visiteurs: i32,
+    pub en_securite: i32,
+    /// Élèves comptés présents et pas encore pointés « en sécurité », ou pointés « manquant ».
+    pub a_chercher: Vec<Uuid>,
+}
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use super::*;
+    use chrono::TimeZone;
+    use std::path::PathBuf;
+
+    fn alerte(levee: bool) -> AlerteDto {
+        AlerteDto {
+            id: Uuid::from_u128(1),
+            kind: "confinement".into(),
+            exercice: true,
+            declenchee_le: Utc.with_ymd_and_hms(2027, 3, 8, 9, 0, 0).unwrap(),
+            levee_le: levee.then(|| Utc.with_ymd_and_hms(2027, 3, 8, 9, 20, 0).unwrap()),
+        }
+    }
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ces types sérialisent.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(nom: &str, route: &str, statut: u16, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/mise_en_surete/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        verifier(
+            "alerte_ouverte",
+            "GET /accueil/alerte",
+            200,
+            serde_json::to_value(alerte(false)).unwrap(),
+        );
+        verifier(
+            "declencher",
+            "POST /accueil/alerte",
+            201,
+            serde_json::to_value(alerte(false)).unwrap(),
+        );
+        verifier(
+            "lever",
+            "POST /accueil/alerte/{id}/lever",
+            200,
+            serde_json::to_value(alerte(true)).unwrap(),
+        );
+        let presents = PresentsAlerteDto {
+            produite_le: Utc.with_ymd_and_hms(2027, 3, 8, 9, 5, 0).unwrap(),
+            alerte: alerte(false),
+            eleves_en_classe: 212,
+            internes: 18,
+            visiteurs: 3,
+            en_securite: 150,
+            a_chercher: vec![Uuid::from_u128(11), Uuid::from_u128(12)],
+        };
+        verifier(
+            "presents",
+            "GET /accueil/alerte/presents",
+            200,
+            serde_json::to_value(presents).unwrap(),
+        );
+    }
+
+    /// Les corps envoyés par les applis se lisent avec les types du serveur.
+    #[test]
+    fn corps_des_applis_lus_par_le_serveur() {
+        let a: AlerteSaisieDto =
+            serde_json::from_str(r#"{"kind":"incendie","exercice":true}"#).unwrap();
+        assert!(a.exercice);
+        let a: AlerteSaisieDto = serde_json::from_str(r#"{"kind":"intrusion"}"#).unwrap();
+        assert!(!a.exercice);
+        let p: PointageSaisieDto = serde_json::from_str(&format!(
+            r#"{{"eleve_id":"{}","statut":"manquant"}}"#,
+            Uuid::from_u128(11)
+        ))
+        .unwrap();
+        assert_eq!(p.statut, "manquant");
+    }
+
+    #[test]
+    fn fixtures_mobiles_remise_identiques_aux_types() {
+        use chrono::NaiveDate;
+        let p = |n: u128, nom: &str, rel: Option<&str>| PersonneRemiseDto {
+            personne_id: Uuid::from_u128(n),
+            nom: nom.into(),
+            prenom: "Jean".into(),
+            relation: rel.map(|r| r.into()),
+        };
+        let autorisees = PersonnesAutoriseesDto {
+            eleve_id: Uuid::from_u128(7),
+            jour: NaiveDate::from_ymd_opt(2027, 3, 8).unwrap(),
+            autorisees: vec![
+                p(21, "Granger", Some("Père")),
+                p(22, "Weasley", Some("Tiers autorisé")),
+            ],
+            interdites: vec![p(23, "Rogue", None)],
+            interdiction_sans_cible: false,
+        };
+        verifier_dossier(
+            "remise_eleve",
+            "personnes_autorisees",
+            "GET /accueil/eleves/{id}/personnes-autorisees",
+            200,
+            serde_json::to_value(autorisees).unwrap(),
+        );
+        let remise = RemiseDto {
+            id: Uuid::from_u128(30),
+            eleve_id: Uuid::from_u128(7),
+            personne_id: Uuid::from_u128(21),
+            issue: "remis".into(),
+            verdict: "autorisee".into(),
+            relation: Some("Père".into()),
+            motif: "sortie_anticipee".into(),
+            a: Utc.with_ymd_and_hms(2027, 3, 8, 14, 30, 0).unwrap(),
+        };
+        verifier_dossier(
+            "remise_eleve",
+            "remettre",
+            "POST /accueil/remises",
+            201,
+            serde_json::to_value(remise).unwrap(),
+        );
+        let b: RemiseSaisieDto = serde_json::from_str(&format!(
+            r#"{{"eleve_id":"{}","personne_id":"{}","motif":"rendez_vous","piece_verifiee":true}}"#,
+            Uuid::from_u128(7),
+            Uuid::from_u128(21)
+        ))
+        .unwrap();
+        assert!(b.piece_verifiee);
+    }
+
+    fn verifier_dossier(
+        dossier: &str,
+        nom: &str,
+        route: &str,
+        statut: u16,
+        corps: serde_json::Value,
+    ) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/{dossier}/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+}

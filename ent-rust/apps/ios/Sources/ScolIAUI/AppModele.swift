@@ -19,6 +19,8 @@ public final class AppModele {
     public var erreur: String?
     /// 426 `appli.trop_ancienne` (§5.3) : dès qu'une réponse le dit, seul l'écran de mise à jour s'affiche.
     public var miseAJourRequise: String?
+    /// Invitation d'agent ouverte par un lien (MB3c) : le jeton ne vit qu'en mémoire, jamais sur disque.
+    public private(set) var invitation: InvitationEnCours?
     /// M5 (MB1) : aucun code sur l'appareil ; la coquille l'affiche en bandeau.
     public var appareilSansVerrou = false
     public private(set) var client: ApiClient?
@@ -26,11 +28,37 @@ public final class AppModele {
     @ObservationIgnored public let cles = ClesIntention()
     public private(set) var lecteur: LecteurHorsLigne?
 
+    /// AS10 : gestes d'appel pris sans réseau, gardés chiffrés sur le téléphone jusqu'à minuit, effacés à la fin de la session
+    /// (R-AS32). Relu au démarrage, réécrit après chaque geste ou envoi.
+    public var journalAppel = JournalAppelHorsLigne()
+    private static let cleJournalAppel = "appel.hors_ligne.journal"
+
+    public func enregistrerJournalAppel() {
+        guard journalAppel.nbEnAttente() > 0, let data = try? journalAppel.exporter() else {
+            cache.effacer(Self.cleJournalAppel)
+            return
+        }
+        let maintenant = Date()
+        let minuit = Calendar.current.startOfDay(for: maintenant).addingTimeInterval(24 * 3600)
+        cache.ecrire(Self.cleJournalAppel, EntreeCache(json: data, horodatage: maintenant, expire: minuit))
+    }
+
+    private func relireJournalAppel() {
+        guard let e = cache.lire(Self.cleJournalAppel) else { return }
+        if e.echue(Date()) || (try? journalAppel.importer(e.json)) == nil { cache.effacer(Self.cleJournalAppel) }
+    }
+
+    private func effacerJournalAppel() {
+        journalAppel.toutEffacer()
+        cache.effacer(Self.cleJournalAppel)
+    }
+
     @ObservationIgnored private var service: ServiceConnexion?
     /// Utilisateur courant lisible hors du fil principal (clé du cache hors ligne).
     @ObservationIgnored private let utilisateur = Boite()
     @ObservationIgnored private let cache = CacheFichiers()
     @ObservationIgnored private let passkey = PasskeyApple()
+    @ObservationIgnored private let signataire = SignataireSecureEnclave()
     @ObservationIgnored public let lecteurLiens: LecteurRattachement
     @ObservationIgnored private let defauts = UserDefaults.standard
 
@@ -59,15 +87,29 @@ public final class AppModele {
         let liste = (defauts.data(forKey: "rattachements")).flatMap { try? JSONDecoder().decode([Rattachement].self, from: $0) } ?? []
         rattachements = liste
         actif = liste.first { $0.id == defauts.string(forKey: "actif") } ?? liste.first
+        // Après l'initialisation de toutes les propriétés stockées (appel de méthode sur `self`).
+        relireJournalAppel()
         if let a = actif {
             configurer(a)
             reprendre()
         }
     }
 
+    /// Branchement sans réseau, sans Keychain ni session pour les captures d'écran de la CI (`ScolIAUITests`) :
+    /// équivalent de `brancherPourTest` côté Android. Jamais appelé par l'appli.
+    public func brancherPourCaptures(_ r: Rattachement, client c: ApiClient, lecteur l: LecteurHorsLigne, etat e: EtatConnexion, verrouille v: Bool = false) {
+        rattachements = [r]
+        actif = r
+        client = c
+        lecteur = l
+        etat = e
+        verrouille = v
+    }
+
     private func configurer(_ r: Rattachement) {
         let coffre = CoffreKeychain(etablissement: r.id)
-        let c = ApiClient(baseURL: r.baseURL, transport: TransportURLSession(autoriserHttp: modeLabo), jeton: { coffre.lire() }, etablissementIdLabo: r.etablissementIdLabo, appli: appli)
+        let c = ApiClient(baseURL: r.baseURL, transport: TransportURLSession(autoriserHttp: modeLabo), jeton: { coffre.lire() }, etablissementIdLabo: r.etablissementIdLabo, appli: appli,
+                       signataire: signataire)
         client = c
         service = ServiceConnexion(client: c, coffre: coffre, cache: cache, passkey: passkey,
                                    memoirePush: MemoirePushDefauts(etablissement: r.id))
@@ -96,8 +138,35 @@ public final class AppModele {
                 }
                 self.rattachements = self.rattachements.filter { $0.id != r.id } + [r]
                 self.choisir(r)
+                // MB3c : un lien d'invitation d'agent (jeton de forme exacte) ouvre l'écran d'acceptation.
+                if let j = r.invitation?.trimmingCharacters(in: .whitespacesAndNewlines), ParcoursInvitation.jetonValide(j) {
+                    self.ouvrirInvitation(j)
+                }
             }
         }
+    }
+
+    /// Aperçu sans effet de l'invitation ; toute invitation non valide reçoit la même réponse du serveur.
+    public func ouvrirInvitation(_ jeton: String) {
+        invitation = InvitationEnCours(jeton: jeton)
+        action {
+            let a = try await self.client!.consulterInvitationAgent(jeton: jeton)
+            self.invitation = InvitationEnCours(jeton: jeton, apercu: a)
+        }
+    }
+
+    /// Nouvelle identité : sans session. Identité existante : avec la session de ce compte et confirmation explicite.
+    public func accepterInvitation(_ corps: InvitationAgentAcceptation) {
+        action {
+            guard let inv = self.invitation else { return }
+            let r = try await self.client!.accepterInvitationAgent(jeton: inv.jeton, corps, authentifie: corps.confirmerRattachement)
+            self.invitation = InvitationEnCours(jeton: inv.jeton, apercu: inv.apercu, acceptee: r)
+        }
+    }
+
+    public func fermerInvitation() {
+        invitation = nil
+        erreur = nil
     }
 
     public func choisir(_ r: Rattachement) {
@@ -115,6 +184,7 @@ public final class AppModele {
         let s = actif?.id == r.id ? service : nil
         let coffre = CoffreKeychain(etablissement: r.id)
         let c = cache
+        effacerJournalAppel()
         Task {
             await s?.deconnexion() // lit le jeton avant de l'effacer
             coffre.effacer()
@@ -168,6 +238,9 @@ public final class AppModele {
 
     public func secondFacteur(_ defi: PasskeyChallenge) { action { self.etat = try await self.service!.terminerPasskey(defi); self.verrouille = false } }
 
+    /// Signature d'un défi passkey du serveur (mandat SEPA) avec la passkey de l'appareil.
+    public func signerDefi(_ options: JSONValue) async throws -> [String: Any] { try await service!.signerDefi(options) }
+
     public func enroler(_ mdp: String) {
         action {
             try await self.service!.enrolerPasskey(motDePasse: mdp, nom: "iPhone")
@@ -176,6 +249,7 @@ public final class AppModele {
     }
 
     public func deconnexion() {
+        effacerJournalAppel()
         action {
             await self.service?.deconnexion()
             self.etat = .deconnecte
@@ -184,6 +258,7 @@ public final class AppModele {
 
     /// Session refusée (révoquée à distance, expirée) : tout est oublié localement.
     public func sessionPerdue() {
+        effacerJournalAppel()
         service?.oublier()
         etat = .deconnecte
         erreur = "Votre session a pris fin. Reconnectez-vous."
@@ -206,6 +281,17 @@ public final class AppModele {
         }
     }
 }
+/// Invitation d'agent en cours d'acceptation (MB3c). Le jeton n'apparaît jamais dans `description`.
+public struct InvitationEnCours: Sendable, CustomStringConvertible {
+    public let jeton: String
+    public var apercu: InvitationAgentApercu?
+    public var acceptee: InvitationAgentAcceptee?
+    public init(jeton: String, apercu: InvitationAgentApercu? = nil, acceptee: InvitationAgentAcceptee? = nil) {
+        self.jeton = jeton; self.apercu = apercu; self.acceptee = acceptee
+    }
+    public var description: String { "InvitationEnCours(<masqué>)" }
+}
+
 /// Texte partagé entre fils, protégé par un verrou.
 final class Boite: @unchecked Sendable {
     private let verrou = NSLock()

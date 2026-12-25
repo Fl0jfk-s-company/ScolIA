@@ -9,9 +9,7 @@ use ent_web_ui::{AccesRefuse, Alerte, Badge, EnTetePage, EtatVide, Niveau, Squel
 use leptos::prelude::*;
 use leptos_meta::Title;
 
-use super::modele::{
-    euros, libelle_echeance, libelle_mode, libelle_statut, ton_echeance, ton_statut,
-};
+use super::modele::{euros, libelle_mode, libelle_statut, pastille_echeance, ton_statut};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
@@ -22,6 +20,12 @@ pub fn PageFinancesFamille() -> impl IntoView {
     view! {
         <Title text="Factures"/>
         <EnTetePage titre="Factures et paiements" sous_titre="Les comptes dont vous êtes payeur dans l'établissement".to_string()/>
+        <p><a href="/web/mes-bourses">"Voir les bourses de mes enfants"</a></p>
+        <p><a href="/web/mes-mandats">"Gérer mes mandats de prélèvement"</a></p>
+        <p><a href="/web/mes-recus">"Mes reçus et quittances"</a></p>
+        <p><a href="/web/mes-attestations">"Mes attestations de paiement"</a></p>
+        <p><a href="/web/mon-porte-monnaie">"Porte-monnaie de cantine"</a></p>
+        <p><a href="/web/mes-prelevements">"Voir mes prélèvements annoncés"</a></p>
         {move || match espace.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement de vos factures…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet espace est réservé aux responsables payeurs."/> }.into_any(),
@@ -64,13 +68,16 @@ fn Compte(compte: CompteFoyerDto) -> impl IntoView {
                         <caption>"Échéancier"</caption>
                         <thead><tr><th scope="col">"Date"</th><th scope="col">"Facture"</th><th scope="col">"Montant"</th><th scope="col">"État"</th></tr></thead>
                         <tbody>
-                            {compte.echeances.iter().map(|e| view! {
+                            {compte.echeances.iter().map(|e| {
+                                let (libelle, ton) = pastille_echeance(&e.echeance);
+                                view! {
                                 <tr>
                                     <th scope="row">{e.echeance.date_echeance.format("%d/%m/%Y").to_string()}</th>
                                     <td>{e.facture_numero.clone()}</td>
                                     <td class="fin-nombre">{euros(e.echeance.montant_centimes)}</td>
-                                    <td><Badge libelle=libelle_echeance(&e.echeance.etat) ton=ton_echeance(&e.echeance.etat)/></td>
+                                    <td><Badge libelle=libelle ton=ton/></td>
                                 </tr>
+                            }
                             }).collect_view()}
                         </tbody>
                     </table></div>

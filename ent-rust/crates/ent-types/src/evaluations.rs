@@ -27,7 +27,12 @@ pub struct ServiceEvaluationDto {
 /// Période de notes et son verrou (`ouverte`, `partielle_appreciations`, `fermee`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PeriodeNotesDto {
+    /// Période **de notes** (`ent_note_periode`) : grilles, bulletins, conseils, secrétariat, synthèses de compétences.
     pub id: Uuid,
+    /// Période **de l'année** (`ent_periode`) à laquelle elle correspond : c'est elle qu'attendent le relevé (V7), la fin de
+    /// période (V8) et le pilotage (V10). `None` si la correspondance n'est pas établie.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub periode_annee_id: Option<Uuid>,
     pub code: String,
     pub libelle: String,
     pub date_debut: NaiveDate,
@@ -298,7 +303,19 @@ pub struct PreparationConseilDto {
     pub appreciations_generales_manquantes: u32,
     /// L'acteur peut saisir les décisions (direction ou professeur principal).
     pub peut_decider: bool,
+    /// Instant de la dernière décision enregistrée (élèves partis compris) : à renvoyer dans [`TenirConseilBody`].
+    /// Donné seulement à qui peut décider.
+    #[serde(default)]
+    pub decisions_le: Option<DateTime<Utc>>,
     pub eleves: Vec<PreparationEleveDto>,
+}
+
+/// « Conseil tenu » : fige les décisions que l'acteur a sous les yeux.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TenirConseilBody {
+    /// `PreparationConseilDto::decisions_le` au moment de l'affichage (`None` : aucune décision). Une décision
+    /// enregistrée depuis par quelqu'un d'autre donne un conflit au lieu d'être figée sans avoir été lue.
+    pub decisions_le: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -440,6 +457,10 @@ pub struct RapportBulletinsDto {
     /// (leurs résultats ne sont pas dans les moyennes imprimées), une ligne par évaluation (titre, date).
     #[serde(default)]
     pub alertes: Vec<String>,
+    /// Génération : aucun conseil **tenu** pour la classe et la période, donc bulletins sans rubrique du conseil (BD2).
+    /// Une information pour l'écran, jamais un blocage.
+    #[serde(default)]
+    pub conseil_non_tenu: bool,
 }
 
 // ───────────────────────────── Consultation famille / élève ─────────────────────────────
@@ -486,4 +507,47 @@ pub struct ExportLivretDto {
     pub anomalies: Vec<String>,
     pub nb_eleves: u32,
     pub empreinte: String,
+}
+
+// ───────────────────────── Demande d'explication sur un bulletin (socle 23, BUL-260) ─────────────────────────
+
+/// Une demande d'explication sur une appréciation ou une mention d'un bulletin publié.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DemandeExplicationSaisieDto {
+    /// `appreciation`, `mention`, `moyenne` ou `autre`.
+    pub cible: String,
+    /// Matière concernée (facultative, 120 caractères au plus).
+    #[serde(default)]
+    pub matiere: Option<String>,
+    /// Le message (1 à 1000 caractères, sans information de santé).
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DemandeExplicationDto {
+    pub id: Uuid,
+    pub bulletin_id: Uuid,
+    pub eleve_id: Uuid,
+    pub cible: String,
+    pub matiere: Option<String>,
+    pub message: String,
+    /// `ouverte` ou `repondue`.
+    pub etat: String,
+    pub reponse: Option<String>,
+    pub repondu_le: Option<DateTime<Utc>>,
+    pub cree_le: DateTime<Utc>,
+}
+
+/// Une demande à traiter par le personnel : la demande et l'élève concerné.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DemandeATraiterDto {
+    pub demande: DemandeExplicationDto,
+    pub eleve_nom: String,
+    pub eleve_prenom: String,
+}
+
+/// La réponse du personnel (1 à 1500 caractères).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReponseDemandeDto {
+    pub reponse: String,
 }

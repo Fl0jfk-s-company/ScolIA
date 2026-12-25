@@ -288,7 +288,7 @@ impl PgInternatRepo {
 // ───────────────────────── Fonctions sur transaction (service : une commande = une transaction) ─────────────────────────
 
 /// Insère une chambre et ses lits (un lit par place, E3 : UUID applicatifs).
-pub(crate) async fn insert_chambre_tx(
+pub async fn insert_chambre_tx(
     conn: &mut PgConnection,
     c: &ChambreInternat,
 ) -> Result<(), DomainError> {
@@ -339,7 +339,7 @@ pub(crate) async fn insert_chambre_tx(
 
 /// Lit une chambre ; `verrou = true` pose un verrou de ligne (`FOR UPDATE`) qui sérialise les
 /// affectations et modifications concurrentes de la même chambre (R-IT10).
-pub(crate) async fn get_chambre_tx(
+pub async fn get_chambre_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     chambre_id: Uuid,
@@ -361,7 +361,7 @@ pub(crate) async fn get_chambre_tx(
 
 /// Écrit une chambre modifiée et ajuste ses lits : ajout des numéros manquants ; retrait des
 /// numéros en trop **seulement s'ils n'ont jamais été affectés** (sinon refus : neutraliser le lit).
-pub(crate) async fn update_chambre_tx(
+pub async fn update_chambre_tx(
     conn: &mut PgConnection,
     c: &ChambreInternat,
 ) -> Result<(), DomainError> {
@@ -430,7 +430,7 @@ pub(crate) async fn update_chambre_tx(
     Ok(())
 }
 
-pub(crate) async fn insert_affectation_tx(
+pub async fn insert_affectation_tx(
     conn: &mut PgConnection,
     a: &AffectationInternat,
 ) -> Result<(), DomainError> {
@@ -458,7 +458,7 @@ pub(crate) async fn insert_affectation_tx(
     Ok(())
 }
 
-pub(crate) async fn update_affectation_fin_tx(
+pub async fn update_affectation_fin_tx(
     conn: &mut PgConnection,
     a: &AffectationInternat,
 ) -> Result<(), DomainError> {
@@ -475,7 +475,7 @@ pub(crate) async fn update_affectation_fin_tx(
     Ok(())
 }
 
-pub(crate) async fn get_affectation_active_tx(
+pub async fn get_affectation_active_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     eleve_id: Uuid,
@@ -497,7 +497,7 @@ pub(crate) async fn get_affectation_active_tx(
 }
 
 /// Affectation ouverte (sans fin) de l'élève, quelle que soit sa date de début.
-pub(crate) async fn get_affectation_ouverte_tx(
+pub async fn get_affectation_ouverte_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     eleve_id: Uuid,
@@ -517,7 +517,7 @@ pub(crate) async fn get_affectation_ouverte_tx(
 
 /// `(debut, fin)` des affectations d'une chambre qui couvrent un jour ≥ `depuis`
 /// (ouvertes, ou terminées après `depuis`) : entrée du calcul du pic d'occupation.
-pub(crate) async fn periodes_chambre_tx(
+pub async fn periodes_chambre_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     chambre_id: Uuid,
@@ -537,7 +537,7 @@ pub(crate) async fn periodes_chambre_tx(
 
 /// Garde-fou d'erreur : traduit les erreurs levées par les gardes de la base (migrations 2820/2823)
 /// en erreurs de domaine précises ; le reste passe par la classification commune.
-pub(crate) fn map_sqlx(e: sqlx::Error) -> DomainError {
+pub fn map_sqlx(e: sqlx::Error) -> DomainError {
     if let sqlx::Error::Database(db) = &e {
         let code = db.code().map(|c| c.to_string()).unwrap_or_default();
         let msg = db.message();

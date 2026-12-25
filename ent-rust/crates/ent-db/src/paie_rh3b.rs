@@ -1,0 +1,1015 @@
+//! Socle 49 (paie), lot RH3b (`docs/socles/49_PAIE.md` §25 ; RHP-145 à 150, RHP-154 ; R-RH14, R-RH22) : règles d'acquisition
+//! paramétrées et acquisition mensuelle idempotente, décompte des congés validés au socle 15, heures du salarié (demande,
+//! validation), régularisation de fin de période d'annualisation proposée puis décidée.
+//!
+//! * **aucune valeur réglementaire dans le code** : quantité mensuelle, plafond, assimilation des absences viennent de la
+//!   règle, datée et sourcée [NV] ; une règle ne se chevauche pas ;
+//! * **idempotence** (R-RH14) : un mouvement d'acquisition par (salarié, type, mois), un décompte par (type, absence) ;
+//!   c'est l'index unique de la base qui l'impose, pas un test applicatif ;
+//! * la demande de congé **vit au socle 15** : ce lot ne fait que décrémenter le compteur d'une absence validée, et recréditer
+//!   si elle est annulée ;
+//! * heures : demandées (`rh.temps.gerer`), validées ou refusées (`rh.temps.valider`), **jamais par le salarié lui-même** ;
+//! * régularisation d'annualisation : **proposée** par le calcul, jamais appliquée seule ; décision motivée de la gestion.
+//!
+//! Hors de ce lot : indemnité de congés payés et provision (RH13b), contrôles de contingent (RH4b), écrans (RH-W3).
+
+use crate::internat_nuit::{conflit, db, refus};
+use crate::paie_rh1::journaliser_detail;
+use crate::service::{EntDbError, PgEnt};
+use crate::tenant_tx::TenantTx;
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use domain_eleve::paie_rh::{acquisition_mois, ecart_annualisation, jours_ouvres};
+use domain_eleve::DomainError;
+use ent_auth::Action;
+use ent_types::paie_rh::*;
+use uuid::Uuid;
+
+fn introuvable() -> EntDbError {
+    EntDbError::Domain(DomainError::NotFound)
+}
+
+fn premier_du_mois(d: NaiveDate) -> NaiveDate {
+    d.with_day(1).unwrap_or(d)
+}
+
+fn texte_ok(t: &str, min: usize, max: usize) -> bool {
+    let n = t.trim().chars().count();
+    n >= min && n <= max && !t.chars().any(char::is_control)
+}
+
+/// Le salarié est-il l'acteur lui-même (R-RH22 : personne ne décide sur sa propre paie) ?
+pub(crate) async fn est_soi_meme(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    salarie: Uuid,
+    actor: Uuid,
+) -> Result<bool, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_rh_salarie s \
+           JOIN ent_agent a ON a.etablissement_id = s.etablissement_id AND a.id = s.agent_id \
+           JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
+          WHERE s.etablissement_id = $1 AND s.id = $2 AND p.user_id = $3)",
+    )
+    .bind(etab)
+    .bind(salarie)
+    .bind(actor)
+    .fetch_one(conn)
+    .await
+    .map_err(db)
+}
+
+type LigneHeure = (Uuid, Uuid, NaiveDate, String, i32, String, bool);
+
+fn heure_dto(l: LigneHeure) -> HeureDto {
+    HeureDto {
+        id: l.0,
+        salarie_id: l.1,
+        le: l.2,
+        nature: l.3,
+        duree_centi: l.4,
+        etat: l.5,
+        attestee: l.6,
+    }
+}
+
+type LigneRegul = (Uuid, Uuid, Uuid, i64, i64, i64, String);
+
+fn regul_dto(l: LigneRegul) -> RegularisationDto {
+    RegularisationDto {
+        id: l.0,
+        salarie_id: l.1,
+        regime_id: l.2,
+        heures_annuelles_milli: l.3,
+        heures_faites_milli: l.4,
+        ecart_milli: l.5,
+        etat: l.6,
+    }
+}
+
+const COLS_HEURE: &str = "id, salarie_id, le, nature, duree_centi, etat, attestee";
+const COLS_REGUL: &str =
+    "id, salarie_id, regime_id, heures_annuelles_milli, heures_faites_milli, ecart_milli, etat";
+
+impl PgEnt {
+    /// Définit la règle d'acquisition d'un compteur (`rh.temps.gerer`) ; le chevauchement de deux règles est refusé.
+    pub async fn rh_definir_regle_acquisition_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        code: &str,
+        s: &DefinirRegleAcquisitionBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<RegleAcquisitionDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::RhTempsGerer)
+            .await?;
+        if s.au.is_some_and(|a| a < s.du) {
+            return Err(refus("la fin précède le début de la règle"));
+        }
+        if !(1..=100_000_000).contains(&s.quantite_mensuelle_milli) {
+            return Err(refus("quantité mensuelle hors limites"));
+        }
+        if s.plafond_milli
+            .is_some_and(|p| !(1..=1_000_000_000).contains(&p) || p < s.quantite_mensuelle_milli)
+        {
+            return Err(refus(
+                "plafond hors limites ou inférieur à l'acquisition d'un mois",
+            ));
+        }
+        if !texte_ok(&s.source_texte, 3, 300) {
+            return Err(refus(
+                "la source de la règle est obligatoire (3 à 300 caractères)",
+            ));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let type_id: Uuid = sqlx::query_scalar(
+            "SELECT id FROM ent_rh_compteur_type WHERE etablissement_id = $1 AND code = $2",
+        )
+        .bind(etab)
+        .bind(code)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(|| refus("ce type de compteur n'est pas déclaré"))?;
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_rh_regle_acquisition (id, etablissement_id, type_id, du, au, quantite_mensuelle_milli, \
+                    plafond_milli, assimile_absences, source_texte, decide_par_user_id, decide_le) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, btrim($9), $10, $11)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(type_id)
+        .bind(s.du)
+        .bind(s.au)
+        .bind(s.quantite_mensuelle_milli)
+        .bind(s.plafond_milli)
+        .bind(s.assimile_absences)
+        .bind(&s.source_texte)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| match e {
+            sqlx::Error::Database(ref d) if d.code().as_deref() == Some("23P01") => {
+                conflit("une règle couvre déjà cette période pour ce compteur")
+            }
+            e => db(e),
+        })?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "regle_acquisition_definie",
+            None,
+            Some(id),
+            Some(code),
+            maintenant,
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(RegleAcquisitionDto {
+            id,
+            code: code.to_string(),
+            du: s.du,
+            au: s.au,
+            quantite_mensuelle_milli: s.quantite_mensuelle_milli,
+            plafond_milli: s.plafond_milli,
+            assimile_absences: s.assimile_absences,
+            source_texte: s.source_texte.trim().to_string(),
+        })
+    }
+
+    /// Règles d'acquisition de l'établissement (`rh.temps.gerer` ou `rh.dossier.lire`).
+    pub async fn rh_regles_acquisition_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<RegleAcquisitionDto>, EntDbError> {
+        if self
+            .fin_exiger(etab, actor, role, Action::RhTempsGerer)
+            .await
+            .is_err()
+        {
+            self.fin_exiger(etab, actor, role, Action::RhDossierLire)
+                .await?;
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<(
+            Uuid,
+            String,
+            NaiveDate,
+            Option<NaiveDate>,
+            i64,
+            Option<i64>,
+            bool,
+            String,
+        )> = sqlx::query_as(
+            "SELECT r.id, t.code, r.du, r.au, r.quantite_mensuelle_milli, r.plafond_milli, r.assimile_absences, r.source_texte \
+               FROM ent_rh_regle_acquisition r \
+               JOIN ent_rh_compteur_type t ON t.etablissement_id = r.etablissement_id AND t.id = r.type_id \
+              WHERE r.etablissement_id = $1 ORDER BY t.code, r.du",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter()
+            .map(|r| RegleAcquisitionDto {
+                id: r.0,
+                code: r.1,
+                du: r.2,
+                au: r.3,
+                quantite_mensuelle_milli: r.4,
+                plafond_milli: r.5,
+                assimile_absences: r.6,
+                source_texte: r.7,
+            })
+            .collect())
+    }
+
+    /// Acquisition du mois pour tous les salariés sous contrat (`rh.temps.gerer`) : tâche mensuelle, **rejouable sans effet**.
+    /// Le mois est un jour quelconque du mois visé ; un mois futur est refusé.
+    pub async fn rh_acquerir_mois_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        mois: NaiveDate,
+        maintenant: DateTime<Utc>,
+    ) -> Result<AcquisitionMoisDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::RhTempsGerer)
+            .await?;
+        let debut = premier_du_mois(mois);
+        if debut > maintenant.date_naive() {
+            return Err(refus("l'acquisition d'un mois futur est refusée"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Règles en vigueur le premier du mois (une règle qui commence en cours de mois s'applique au mois suivant).
+        let regles: Vec<(Uuid, i64, Option<i64>)> = sqlx::query_as(
+            "SELECT type_id, quantite_mensuelle_milli, plafond_milli FROM ent_rh_regle_acquisition \
+              WHERE etablissement_id = $1 AND du <= $2 AND (au IS NULL OR au >= $2)",
+        )
+        .bind(etab)
+        .bind(debut)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let fin = (debut + chrono::Months::new(1)).pred_opt().unwrap_or(debut);
+        let jours_du_mois = fin.day();
+        // Jours calendaires couverts par un contrat, par salarié (verrou de la ligne du salarié).
+        let salaries: Vec<(Uuid, i64)> = sqlx::query_as(
+            "SELECT s.id, COALESCE(sum(GREATEST(0, LEAST($3::date, COALESCE(k.fin_le, k.au, $3::date)) \
+                        - GREATEST($2::date, k.du) + 1)), 0)::BIGINT \
+               FROM ent_rh_salarie s \
+               JOIN ent_rh_contrat k ON k.etablissement_id = s.etablissement_id AND k.salarie_id = s.id \
+                AND k.etat IN ('signe', 'en_cours', 'rompu', 'termine') \
+              WHERE s.etablissement_id = $1 \
+              GROUP BY s.id HAVING COALESCE(sum(GREATEST(0, LEAST($3::date, COALESCE(k.fin_le, k.au, $3::date)) \
+                        - GREATEST($2::date, k.du) + 1)), 0) > 0 \
+              ORDER BY s.id",
+        )
+        .bind(etab)
+        .bind(debut)
+        .bind(fin)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (mut creees, mut deja, mut sans_effet) = (0u32, 0u32, 0u32);
+        for (salarie, jours) in salaries {
+            sqlx::query("SELECT true FROM ent_rh_salarie WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+                .bind(etab)
+                .bind(salarie)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            for (type_id, mensuel, plafond) in &regles {
+                let deja_fait: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM ent_rh_compteur_mvt WHERE etablissement_id = $1 AND type_id = $2 \
+                        AND origine = 'acquisition' AND source_id = md5($3::uuid::text || $2::uuid::text || $4::date::text)::uuid)",
+                )
+                .bind(etab)
+                .bind(type_id)
+                .bind(salarie)
+                .bind(debut)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+                if deja_fait {
+                    deja += 1;
+                    continue;
+                }
+                let courant: i64 = sqlx::query_scalar(
+                    "SELECT COALESCE(sum(quantite_milli), 0)::BIGINT FROM ent_rh_compteur_mvt \
+                      WHERE etablissement_id = $1 AND salarie_id = $2 AND type_id = $3",
+                )
+                .bind(etab)
+                .bind(salarie)
+                .bind(type_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+                let q = acquisition_mois(
+                    *mensuel,
+                    u32::try_from(jours).unwrap_or(0),
+                    jours_du_mois,
+                    courant,
+                    *plafond,
+                );
+                if q == 0 {
+                    sans_effet += 1;
+                    continue;
+                }
+                sqlx::query(
+                    "INSERT INTO ent_rh_compteur_mvt (id, etablissement_id, salarie_id, type_id, date_mvt, quantite_milli, \
+                            origine, source_id, par_user_id, cree_le) \
+                     VALUES ($1, $2, $3, $4, $5, $6, 'acquisition', md5($3::uuid::text || $4::uuid::text || $5::date::text)::uuid, $7, $8)",
+                )
+                .bind(Uuid::new_v4())
+                .bind(etab)
+                .bind(salarie)
+                .bind(type_id)
+                .bind(debut)
+                .bind(q)
+                .bind(actor)
+                .bind(maintenant)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+                creees += 1;
+            }
+        }
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "acquisition_mensuelle",
+            None,
+            None,
+            Some(&debut.format("%Y-%m").to_string()),
+            maintenant,
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(AcquisitionMoisDto {
+            mois: debut,
+            creees,
+            deja_faites: deja,
+            sans_effet,
+        })
+    }
+
+    /// Décompte d'un congé validé au socle 15 (`rh.temps.gerer`) : un mouvement de prise par absence, jamais deux.
+    /// Rend le nouveau solde. Une absence non validée, ou d'un autre salarié, est refusée.
+    pub async fn rh_decompter_conge_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        salarie: Uuid,
+        code: &str,
+        absence: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<SoldeDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::RhTempsGerer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query_scalar::<_, bool>(
+            "SELECT true FROM ent_rh_salarie WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(salarie)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        let (debut, fin, etat): (DateTime<Utc>, DateTime<Utc>, String) = sqlx::query_as(
+            "SELECT a.debut, a.fin, a.etat FROM ent_absp_absence a \
+               JOIN ent_rh_salarie s ON s.etablissement_id = a.etablissement_id AND s.agent_id = a.agent_id \
+              WHERE a.etablissement_id = $1 AND a.id = $2 AND s.id = $3",
+        )
+        .bind(etab)
+        .bind(absence)
+        .bind(salarie)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        if !["validee", "prise_en_compte", "traitee", "close", "passee"].contains(&etat.as_str()) {
+            return Err(conflit("seule une absence validée se décompte"));
+        }
+        let du = debut.date_naive();
+        // L'intervalle est [début, fin[ : la fin tombe sur le jour suivant la dernière journée absente.
+        let au = (fin - chrono::Duration::seconds(1)).date_naive().max(du);
+        let jours = i64::from(jours_ouvres(du, au));
+        if jours == 0 {
+            return Err(refus("aucun jour ouvré à décompter"));
+        }
+        let (type_id, libelle, unite): (Uuid, String, String) = sqlx::query_as(
+            "SELECT id, libelle, unite FROM ent_rh_compteur_type WHERE etablissement_id = $1 AND code = $2",
+        )
+        .bind(etab)
+        .bind(code)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(|| refus("ce type de compteur n'est pas déclaré"))?;
+        if unite != "jours" {
+            return Err(refus("un congé se décompte sur un compteur en jours"));
+        }
+        let dejafait: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_rh_compteur_mvt WHERE etablissement_id = $1 AND type_id = $2 \
+                AND origine = 'prise' AND source_id = $3)",
+        )
+        .bind(etab)
+        .bind(type_id)
+        .bind(absence)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if dejafait {
+            return Err(conflit("ce congé est déjà décompté"));
+        }
+        // Un congé hors solde positif : avertissement, pas blocage (le juriste tranche) — le solde peut donc devenir négatif.
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_rh_compteur_mvt (id, etablissement_id, salarie_id, type_id, date_mvt, quantite_milli, origine, \
+                    source_id, par_user_id, cree_le) VALUES ($1, $2, $3, $4, $5, $6, 'prise', $7, $8, $9)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(salarie)
+        .bind(type_id)
+        .bind(du)
+        .bind(-jours * 1000)
+        .bind(absence)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "conge_decompte",
+            Some(salarie),
+            Some(id),
+            Some(code),
+            maintenant,
+        )
+        .await?;
+        let solde = solde_du(&mut tx, etab, salarie, type_id).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(SoldeDto {
+            code: code.to_string(),
+            libelle,
+            unite,
+            solde_milli: solde,
+        })
+    }
+
+    /// Recrédite un congé décompté dont l'absence a été annulée au socle 15 (`rh.temps.gerer`) ; une seule fois.
+    pub async fn rh_recrediter_conge_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        salarie: Uuid,
+        code: &str,
+        absence: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<SoldeDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::RhTempsGerer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query_scalar::<_, bool>(
+            "SELECT true FROM ent_rh_salarie WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(salarie)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        let etat: String = sqlx::query_scalar(
+            "SELECT a.etat FROM ent_absp_absence a \
+               JOIN ent_rh_salarie s ON s.etablissement_id = a.etablissement_id AND s.agent_id = a.agent_id \
+              WHERE a.etablissement_id = $1 AND a.id = $2 AND s.id = $3",
+        )
+        .bind(etab)
+        .bind(absence)
+        .bind(salarie)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        if etat != "annulee" {
+            return Err(conflit("seule une absence annulée se recrédite"));
+        }
+        let (type_id, libelle, unite): (Uuid, String, String) = sqlx::query_as(
+            "SELECT id, libelle, unite FROM ent_rh_compteur_type WHERE etablissement_id = $1 AND code = $2",
+        )
+        .bind(etab)
+        .bind(code)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(|| refus("ce type de compteur n'est pas déclaré"))?;
+        let prise: Option<i64> = sqlx::query_scalar(
+            "SELECT quantite_milli FROM ent_rh_compteur_mvt WHERE etablissement_id = $1 AND type_id = $2 \
+                AND origine = 'prise' AND source_id = $3",
+        )
+        .bind(etab)
+        .bind(type_id)
+        .bind(absence)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let prise = prise.ok_or_else(|| conflit("ce congé n'a pas été décompté"))?;
+        let deja: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_rh_compteur_mvt WHERE etablissement_id = $1 AND type_id = $2 \
+                AND origine = 'correction' AND source_id = $3)",
+        )
+        .bind(etab)
+        .bind(type_id)
+        .bind(absence)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if deja {
+            return Err(conflit("ce congé est déjà recrédité"));
+        }
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_rh_compteur_mvt (id, etablissement_id, salarie_id, type_id, date_mvt, quantite_milli, origine, \
+                    source_id, motif, par_user_id, cree_le) \
+             VALUES ($1, $2, $3, $4, $5, $6, 'correction', $7, 'congé annulé au socle 15', $8, $9)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(salarie)
+        .bind(type_id)
+        .bind(maintenant.date_naive())
+        .bind(-prise)
+        .bind(absence)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "conge_recredite",
+            Some(salarie),
+            Some(id),
+            Some(code),
+            maintenant,
+        )
+        .await?;
+        let solde = solde_du(&mut tx, etab, salarie, type_id).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(SoldeDto {
+            code: code.to_string(),
+            libelle,
+            unite,
+            solde_milli: solde,
+        })
+    }
+
+    /// Demande d'heure d'un salarié (`rh.temps.gerer`) : le salarié ne se saisit pas lui-même (R-RH22).
+    pub async fn rh_demander_heure_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        salarie: Uuid,
+        s: &DemanderHeureBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<HeureDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::RhTempsGerer)
+            .await?;
+        if !["complementaire", "supplementaire"].contains(&s.nature.as_str()) {
+            return Err(refus("nature d'heure inconnue"));
+        }
+        if !(1..=2400).contains(&s.duree_centi) {
+            return Err(refus("durée hors limites (24 heures au plus)"));
+        }
+        if s.le > maintenant.date_naive() + chrono::Duration::days(31) {
+            return Err(refus(
+                "une heure ne se demande pas plus d'un mois à l'avance",
+            ));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query_scalar::<_, bool>(
+            "SELECT true FROM ent_rh_salarie WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(salarie)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        if est_soi_meme(&mut tx, etab, salarie, actor).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_rh_heure (id, etablissement_id, salarie_id, le, nature, duree_centi, attestee, \
+                    demande_par_user_id, demande_le) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(salarie)
+        .bind(s.le)
+        .bind(&s.nature)
+        .bind(s.duree_centi)
+        .bind(s.attestee)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| match e {
+            sqlx::Error::Database(ref d) if d.code().as_deref() == Some("23505") => {
+                conflit("cette heure est déjà demandée pour ce jour")
+            }
+            e => db(e),
+        })?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            if s.attestee {
+                "heure_attestee"
+            } else {
+                "heure_demandee"
+            },
+            Some(salarie),
+            Some(id),
+            Some(&s.nature),
+            maintenant,
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(HeureDto {
+            id,
+            salarie_id: salarie,
+            le: s.le,
+            nature: s.nature.clone(),
+            duree_centi: s.duree_centi,
+            etat: "demandee".into(),
+            attestee: s.attestee,
+        })
+    }
+
+    /// Valide ou refuse une heure demandée (`rh.temps.valider`) : jamais pour soi-même, refus motivé.
+    pub async fn rh_decider_heure_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        heure: Uuid,
+        s: &DecisionBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<HeureDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::RhTempsValider)
+            .await?;
+        let motif = s.motif.as_deref().map(str::trim).filter(|m| !m.is_empty());
+        if !s.accepter && !motif.is_some_and(|m| texte_ok(m, 3, 200)) {
+            return Err(refus("un refus est motivé (3 à 200 caractères)"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (salarie, etat): (Uuid, String) = sqlx::query_as(
+            "SELECT salarie_id, etat FROM ent_rh_heure WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(heure)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        if est_soi_meme(&mut tx, etab, salarie, actor).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        if etat != "demandee" {
+            return Err(conflit("cette heure est déjà décidée"));
+        }
+        let nouvel = if s.accepter { "validee" } else { "refusee" };
+        let l: LigneHeure = sqlx::query_as(&format!(
+            "UPDATE ent_rh_heure SET etat = $3, decide_par_user_id = $4, decide_le = $5, motif_refus = $6 \
+              WHERE etablissement_id = $1 AND id = $2 RETURNING {COLS_HEURE}"
+        ))
+        .bind(etab)
+        .bind(heure)
+        .bind(nouvel)
+        .bind(actor)
+        .bind(maintenant)
+        .bind(if s.accepter { None } else { motif })
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            if s.accepter {
+                "heure_validee"
+            } else {
+                "heure_refusee"
+            },
+            Some(salarie),
+            Some(heure),
+            None,
+            maintenant,
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(heure_dto(l))
+    }
+
+    /// Annule une heure demandée ou validée (`rh.temps.gerer`) ; elle sort de la paie, rien ne s'efface.
+    pub async fn rh_annuler_heure_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        heure: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<HeureDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::RhTempsGerer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (salarie, etat): (Uuid, String) = sqlx::query_as(
+            "SELECT salarie_id, etat FROM ent_rh_heure WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(heure)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        if !["demandee", "validee"].contains(&etat.as_str()) {
+            return Err(conflit("cette heure ne s'annule plus"));
+        }
+        let l: LigneHeure = sqlx::query_as(&format!(
+            "UPDATE ent_rh_heure SET etat = 'annulee' WHERE etablissement_id = $1 AND id = $2 RETURNING {COLS_HEURE}"
+        ))
+        .bind(etab)
+        .bind(heure)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "heure_annulee",
+            Some(salarie),
+            Some(heure),
+            None,
+            maintenant,
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(heure_dto(l))
+    }
+
+    /// Heures d'un salarié sur un mois (`rh.temps.gerer` ou `rh.dossier.lire`).
+    pub async fn rh_heures_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        salarie: Uuid,
+        mois: NaiveDate,
+    ) -> Result<Vec<HeureDto>, EntDbError> {
+        if self
+            .fin_exiger(etab, actor, role, Action::RhTempsGerer)
+            .await
+            .is_err()
+        {
+            self.fin_exiger(etab, actor, role, Action::RhDossierLire)
+                .await?;
+        }
+        let debut = premier_du_mois(mois);
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<LigneHeure> = sqlx::query_as(&format!(
+            "SELECT {COLS_HEURE} FROM ent_rh_heure WHERE etablissement_id = $1 AND salarie_id = $2 \
+                AND le >= $3 AND le < ($3::date + interval '1 month')::date ORDER BY le, demande_le"
+        ))
+        .bind(etab)
+        .bind(salarie)
+        .bind(debut)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter().map(heure_dto).collect())
+    }
+
+    /// Propose la régularisation de fin de période d'un régime annualisé **terminé** (`rh.temps.gerer`) ; une seule par
+    /// régime. Les heures faites sont les acquisitions du compteur `heures_annualisees` datées dans la période.
+    pub async fn rh_proposer_regularisation_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        regime: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<RegularisationDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::RhTempsGerer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (salarie, du, au, annuelles): (Uuid, NaiveDate, Option<NaiveDate>, Option<i64>) = sqlx::query_as(
+            "SELECT k.salarie_id, r.du, r.au, r.heures_annuelles_milli FROM ent_rh_regime_temps r \
+               JOIN ent_rh_contrat k ON k.etablissement_id = r.etablissement_id AND k.id = r.contrat_id \
+              WHERE r.etablissement_id = $1 AND r.id = $2 AND r.annualise",
+        )
+        .bind(etab)
+        .bind(regime)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(|| refus("la régularisation concerne un régime annualisé"))?;
+        let au = au.ok_or_else(|| conflit("la période d'annualisation n'est pas terminée"))?;
+        if au >= maintenant.date_naive() {
+            return Err(conflit("la période d'annualisation n'est pas terminée"));
+        }
+        let annuelles = annuelles.ok_or_else(|| refus("régime sans heures annuelles"))?;
+        let faites: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(sum(m.quantite_milli), 0)::BIGINT FROM ent_rh_compteur_mvt m \
+               JOIN ent_rh_compteur_type t ON t.etablissement_id = m.etablissement_id AND t.id = m.type_id \
+              WHERE m.etablissement_id = $1 AND m.salarie_id = $2 AND t.code = 'heures_annualisees' \
+                AND m.origine = 'acquisition' AND m.date_mvt BETWEEN $3 AND $4",
+        )
+        .bind(etab)
+        .bind(salarie)
+        .bind(du)
+        .bind(au)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let ecart = ecart_annualisation(annuelles, faites);
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_rh_regularisation_periode (id, etablissement_id, salarie_id, regime_id, heures_annuelles_milli, \
+                    heures_faites_milli, ecart_milli, propose_par_user_id, propose_le) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(salarie)
+        .bind(regime)
+        .bind(annuelles)
+        .bind(faites)
+        .bind(ecart)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| match e {
+            sqlx::Error::Database(ref d) if d.code().as_deref() == Some("23505") => {
+                conflit("une régularisation existe déjà pour cette période")
+            }
+            e => db(e),
+        })?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "regularisation_proposee",
+            Some(salarie),
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(RegularisationDto {
+            id,
+            salarie_id: salarie,
+            regime_id: regime,
+            heures_annuelles_milli: annuelles,
+            heures_faites_milli: faites,
+            ecart_milli: ecart,
+            etat: "proposee".into(),
+        })
+    }
+
+    /// Applique ou refuse une régularisation proposée (`rh.temps.valider`) : motivé, jamais pour soi-même, une seule fois.
+    pub async fn rh_decider_regularisation_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        regularisation: Uuid,
+        s: &DecisionBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<RegularisationDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::RhTempsValider)
+            .await?;
+        let motif = s.motif.as_deref().map(str::trim).filter(|m| !m.is_empty());
+        if !motif.is_some_and(|m| texte_ok(m, 3, 200)) {
+            return Err(refus("la décision est motivée (3 à 200 caractères)"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (salarie, etat): (Uuid, String) = sqlx::query_as(
+            "SELECT salarie_id, etat FROM ent_rh_regularisation_periode WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(regularisation)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        if est_soi_meme(&mut tx, etab, salarie, actor).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        if etat != "proposee" {
+            return Err(conflit("cette régularisation est déjà décidée"));
+        }
+        let nouvel = if s.accepter { "appliquee" } else { "refusee" };
+        let l: LigneRegul = sqlx::query_as(&format!(
+            "UPDATE ent_rh_regularisation_periode SET etat = $3, decide_par_user_id = $4, decide_le = $5, motif = $6 \
+              WHERE etablissement_id = $1 AND id = $2 RETURNING {COLS_REGUL}"
+        ))
+        .bind(etab)
+        .bind(regularisation)
+        .bind(nouvel)
+        .bind(actor)
+        .bind(maintenant)
+        .bind(motif)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            if s.accepter {
+                "regularisation_appliquee"
+            } else {
+                "regularisation_refusee"
+            },
+            Some(salarie),
+            Some(regularisation),
+            None,
+            maintenant,
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(regul_dto(l))
+    }
+
+    /// Régularisations d'un salarié (`rh.temps.gerer` ou `rh.dossier.lire`).
+    pub async fn rh_regularisations_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        salarie: Uuid,
+    ) -> Result<Vec<RegularisationDto>, EntDbError> {
+        if self
+            .fin_exiger(etab, actor, role, Action::RhTempsGerer)
+            .await
+            .is_err()
+        {
+            self.fin_exiger(etab, actor, role, Action::RhDossierLire)
+                .await?;
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<LigneRegul> = sqlx::query_as(&format!(
+            "SELECT {COLS_REGUL} FROM ent_rh_regularisation_periode WHERE etablissement_id = $1 AND salarie_id = $2 \
+              ORDER BY propose_le, id"
+        ))
+        .bind(etab)
+        .bind(salarie)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter().map(regul_dto).collect())
+    }
+}
+
+async fn solde_du(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    salarie: Uuid,
+    type_id: Uuid,
+) -> Result<i64, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT COALESCE(sum(quantite_milli), 0)::BIGINT FROM ent_rh_compteur_mvt \
+          WHERE etablissement_id = $1 AND salarie_id = $2 AND type_id = $3",
+    )
+    .bind(etab)
+    .bind(salarie)
+    .bind(type_id)
+    .fetch_one(conn)
+    .await
+    .map_err(db)
+}

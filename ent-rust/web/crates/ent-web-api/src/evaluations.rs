@@ -6,9 +6,10 @@
 use ent_types::evaluations::{
     AppreciationBody, AppreciationDto, AvisVoeuBody, BulletinDetailDto, BulletinDto, ConseilDto,
     CreerConseilBody, CreerDevoirGrilleBody, DecisionConseilBody, DecisionConseilDto,
-    DevoirGrilleDto, ExportLivretDto, GenererBulletinsBody, GrilleDto, PeriodeNotesDto,
-    PreparationConseilDto, PublierBulletinsBody, RapportBulletinsDto, RapportSaisieDto,
-    ReleveEleveDto, SaisieGrilleBody, ServiceEvaluationDto, VoeuAvisDto, VueClasseDto,
+    DemandeATraiterDto, DemandeExplicationDto, DemandeExplicationSaisieDto, DevoirGrilleDto,
+    ExportLivretDto, GenererBulletinsBody, GrilleDto, PeriodeNotesDto, PreparationConseilDto,
+    PublierBulletinsBody, RapportBulletinsDto, RapportSaisieDto, ReleveEleveDto, ReponseDemandeDto,
+    SaisieGrilleBody, ServiceEvaluationDto, TenirConseilBody, VoeuAvisDto, VueClasseDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -17,6 +18,14 @@ use crate::{ApiClient, ApiError, Methode};
 
 fn corps<T: serde::Serialize>(valeur: &T) -> Result<serde_json::Value, ApiError> {
     serde_json::to_value(valeur).map_err(|e| ApiError::Decodage(e.to_string()))
+}
+
+/// Remplace l'identifiant de chaque période de notes par celui de sa période de l'année ; écarte celles qui n'en ont pas.
+fn vers_periodes_annee(periodes: Vec<PeriodeNotesDto>) -> Vec<PeriodeNotesDto> {
+    periodes
+        .into_iter()
+        .filter_map(|p| p.periode_annee_id.map(|id| PeriodeNotesDto { id, ..p }))
+        .collect()
 }
 
 impl ApiClient {
@@ -30,6 +39,12 @@ impl ApiClient {
     pub async fn periodes_notes(&self) -> Result<Vec<PeriodeNotesDto>, ApiError> {
         self.appel(Methode::Get, "/evaluations/periodes", None)
             .await
+    }
+
+    /// Les mêmes périodes, désignées par la **période de l'année** : ce qu'attendent les routes `/eva/v7`, `/eva/v8` et
+    /// `/eva/v10`. Leur passer l'identifiant d'une période de notes répond 404.
+    pub async fn periodes_notes_annee(&self) -> Result<Vec<PeriodeNotesDto>, ApiError> {
+        Ok(vers_periodes_annee(self.periodes_notes().await?))
     }
 
     /// `PUT /evaluations/periodes/{id}/statut` (`ouverte`, `partielle_appreciations`, `fermee`).
@@ -167,6 +182,20 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /evaluations/conseils/{id}/tenir` : fige les décisions (sans effet si le conseil est déjà tenu).
+    pub async fn tenir_conseil(
+        &self,
+        conseil: Uuid,
+        body: &TenirConseilBody,
+    ) -> Result<ConseilDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/evaluations/conseils/{conseil}/tenir"),
+            Some(corps(body)?),
+        )
+        .await
+    }
+
     /// `PUT /evaluations/conseils/{id}/avis-voeux`.
     pub async fn avis_voeu(
         &self,
@@ -287,5 +316,75 @@ impl ApiClient {
             Some(json!({ "format": format, "classe_id": classe, "periode_id": periode })),
         )
         .await
+    }
+
+    /// `GET /evaluations/bulletins/{id}/demandes` : demandes d'explication du demandeur (tout le personnel qui lit les notes).
+    pub async fn demandes_bulletin(
+        &self,
+        id: Uuid,
+    ) -> Result<Vec<DemandeExplicationDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/evaluations/bulletins/{id}/demandes"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /evaluations/bulletins/{id}/demandes` : demande une explication sur un bulletin publié.
+    pub async fn demander_explication(
+        &self,
+        id: Uuid,
+        saisie: &DemandeExplicationSaisieDto,
+    ) -> Result<DemandeExplicationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/evaluations/bulletins/{id}/demandes"),
+            Some(corps(saisie)?),
+        )
+        .await
+    }
+
+    /// `GET /evaluations/demandes/a-traiter` : demandes ouvertes des élèves dont le personnel lit les notes.
+    pub async fn demandes_a_traiter(&self) -> Result<Vec<DemandeATraiterDto>, ApiError> {
+        self.appel(Methode::Get, "/evaluations/demandes/a-traiter", None)
+            .await
+    }
+
+    /// `POST /evaluations/demandes/{id}/reponse` : répond (une fois).
+    pub async fn repondre_demande(
+        &self,
+        id: Uuid,
+        saisie: &ReponseDemandeDto,
+    ) -> Result<DemandeExplicationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/evaluations/demandes/{id}/reponse"),
+            Some(corps(saisie)?),
+        )
+        .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+
+    /// Le relevé, la fin de période et le pilotage lisent la période de l'année, pas la période de notes (404 sinon).
+    #[test]
+    fn les_periodes_de_l_annee_portent_leur_propre_identifiant() {
+        let p = |id: u128, annee: Option<u128>| PeriodeNotesDto {
+            id: Uuid::from_u128(id),
+            periode_annee_id: annee.map(Uuid::from_u128),
+            code: "T1".into(),
+            libelle: "Trimestre 1".into(),
+            date_debut: NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(),
+            date_fin: NaiveDate::from_ymd_opt(2026, 12, 18).unwrap(),
+            statut: "ouverte".into(),
+        };
+        let l = vers_periodes_annee(vec![p(1, Some(10)), p(2, None)]);
+        assert_eq!(l.len(), 1, "sans correspondance : rien à demander");
+        assert_eq!(l[0].id, Uuid::from_u128(10));
     }
 }

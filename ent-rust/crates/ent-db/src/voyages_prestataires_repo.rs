@@ -2026,3 +2026,13 @@ impl PgEnt {
         self.voyages_envois_traiter(a.etablissement_id, 50).await
     }
 }
+
+impl PgEnt {
+    /// Nom de l'établissement, pour l'en-tête d'un document officiel.
+    pub async fn nom_etablissement_document(&self, etab: Uuid) -> Result<String, EntDbError> {
+        let mut t = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let nom = nom_etablissement(&mut t, etab).await?;
+        t.commit().await.map_err(db)?;
+        Ok(nom)
+    }
+}

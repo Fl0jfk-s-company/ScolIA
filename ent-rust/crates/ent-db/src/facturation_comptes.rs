@@ -134,9 +134,8 @@ pub(crate) async fn comptes_du_user(
     sqlx::query_as::<_, (Uuid, Uuid)>(
         "SELECT c.id, c.foyer_id FROM ent_fin_compte c
           WHERE c.etablissement_id = $1 AND c.etat = 'actif'
-            AND (EXISTS (SELECT 1 FROM ent_eleve_lien_actif l
-                          WHERE l.etablissement_id = c.etablissement_id AND l.foyer_id = c.foyer_id
-                            AND l.user_id = $2 AND l.est_payeur)
+            AND (EXISTS (SELECT 1 FROM ent_fin_payeur_compte l
+                          WHERE l.etablissement_id = c.etablissement_id AND l.foyer_id = c.foyer_id AND l.user_id = $2)
               OR EXISTS (SELECT 1 FROM ent_eleve_compte ec
                            JOIN ent_personne p ON p.etablissement_id = ec.etablissement_id AND p.eleve_id = ec.eleve_id
                            JOIN ent_eleve e ON e.etablissement_id = ec.etablissement_id AND e.id = ec.eleve_id
@@ -144,7 +143,7 @@ pub(crate) async fn comptes_du_user(
                             AND p.id = c.personne_id
                             -- M5 : l'élève n'accède au compte que s'il est majeur **aujourd'hui** et qu'une
                             -- désignation à son nom a pris effet (date d'effet atteinte).
-                            AND e.date_naissance IS NOT NULL AND e.date_naissance <= ($3::date - interval '18 years')::date
+                            AND ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, $3::date)
                             AND EXISTS (SELECT 1 FROM ent_fin_designation d
                                          WHERE d.etablissement_id = c.etablissement_id AND d.compte_id = c.id
                                            AND d.statut IN ('effective', 'en_attente') AND d.du <= $3)))
@@ -170,7 +169,7 @@ pub(crate) async fn foyers_eleve_majeur_payeur(
            JOIN ent_eleve_compte ec ON ec.etablissement_id = p.etablissement_id AND ec.eleve_id = p.eleve_id
            JOIN ent_eleve e ON e.etablissement_id = ec.etablissement_id AND e.id = ec.eleve_id
           WHERE c.etablissement_id = $1 AND ec.user_id = $2 AND c.etat = 'actif'
-            AND e.date_naissance IS NOT NULL AND e.date_naissance <= ($3::date - interval '18 years')::date
+            AND ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, $3::date)
             AND EXISTS (SELECT 1 FROM ent_fin_designation d
                          WHERE d.etablissement_id = c.etablissement_id AND d.compte_id = c.id
                            AND d.statut IN ('effective', 'en_attente') AND d.du <= $3)",
@@ -366,7 +365,8 @@ impl PgEnt {
 
     /// Cherche le payeur présent par ses **nom et prénom complets** (correspondance exacte, sans
     /// casse) : 5 résultats au plus, aucune adresse ni aucun solde. Soumise au quota du guichet et
-    /// journalisée (le texte cherché ne l'est pas). Une recherche partielle est refusée (E3).
+    /// journalisée (le texte cherché ne l'est pas). Une recherche partielle est refusée (E3). Une personne créée depuis un
+    /// compte porte son nom entier dans `nom`, sans prénom : elle se compare au nom complet, dans les deux ordres.
     pub async fn guichet_rechercher_for_actor(
         &self,
         etab: Uuid,
@@ -386,11 +386,12 @@ impl PgEnt {
         let mut tx = self.fin_tx(etab).await?;
         let rows: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT DISTINCT c.id, c.libelle_facturation FROM ent_fin_compte c
-               JOIN ent_eleve_lien l ON l.etablissement_id = c.etablissement_id AND l.foyer_id = c.foyer_id
-                                    AND l.est_payeur AND l.suspendu_le IS NULL
+               JOIN ent_fin_payeur_compte l ON l.etablissement_id = c.etablissement_id AND l.foyer_id = c.foyer_id
                JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
               WHERE c.etablissement_id = $1 AND c.etat = 'actif'
-                AND lower(p.nom) = lower($2) AND lower(p.prenom) = lower($3)
+                AND ((lower(p.nom) = lower($2) AND lower(p.prenom) = lower($3))
+                     OR (coalesce(btrim(p.prenom), '') = ''
+                         AND lower(p.nom) IN (lower($3 || ' ' || $2), lower($2 || ' ' || $3))))
               ORDER BY c.libelle_facturation, c.id LIMIT 5",
         )
         .bind(etab)
@@ -460,6 +461,7 @@ impl PgEnt {
         });
         Ok(GuichetCompteDto {
             compte_id: compte,
+            foyer_id: c.foyer_id,
             libelle: c.libelle_facturation,
             solde_centimes: vue.solde_centimes,
             echeances: vue
@@ -1440,6 +1442,68 @@ impl PgEnt {
         .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
+    }
+
+    /// Les répartitions proposées qui attendent la réponse de la personne connectée (R-F30) : seulement celles qui
+    /// visent **un de ses comptes** et qu'elle n'a pas encore acceptées. Elle ne voit que ses parts et le nombre des
+    /// autres payeurs ; toute autre personne reçoit une liste vide.
+    pub async fn designations_a_accepter_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+    ) -> Result<Vec<DesignationAAccepterDto>, EntDbError> {
+        let mut tx = self.fin_tx(etab).await?;
+        let mes: Vec<Uuid> = comptes_du_user(&mut tx, etab, actor).await?.into_iter().map(|c| c.0).collect();
+        if mes.is_empty() {
+            tx.commit().await.map_err(db)?;
+            return Ok(Vec::new());
+        }
+        let lignes: Vec<(Uuid, Uuid, String, String, NaiveDate, Uuid, String, i32, i16)> = sqlx::query_as(
+            "SELECT d.groupe_id, d.eleve_id, e.prenom, d.categorie, d.du, d.compte_id, c.libelle_facturation,
+                    d.part_bps, d.rang
+               FROM ent_fin_designation d
+               JOIN ent_eleve e ON e.etablissement_id = d.etablissement_id AND e.id = d.eleve_id
+               JOIN ent_fin_compte c ON c.etablissement_id = d.etablissement_id AND c.id = d.compte_id
+              WHERE d.etablissement_id = $1 AND d.statut = 'en_attente' AND d.acceptation = 'en_attente'
+                AND d.compte_id = ANY($2)
+              ORDER BY d.du, d.groupe_id, d.rang, d.id
+              LIMIT 200",
+        )
+        .bind(etab)
+        .bind(&mes)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let groupes: Vec<Uuid> = lignes.iter().map(|l| l.0).collect();
+        let autres: Vec<(Uuid, i64)> = sqlx::query_as(
+            "SELECT groupe_id, count(*)::BIGINT FROM ent_fin_designation
+              WHERE etablissement_id = $1 AND groupe_id = ANY($2) AND NOT (compte_id = ANY($3))
+              GROUP BY groupe_id",
+        )
+        .bind(etab)
+        .bind(&groupes)
+        .bind(&mes)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let mut out: Vec<DesignationAAccepterDto> = Vec::new();
+        for (groupe, eleve, prenom, categorie, du, compte, libelle, bps, rang) in lignes {
+            let part = PartPayeurDto { compte_id: compte, libelle, part_bps: bps, rang };
+            match out.iter_mut().find(|d| d.groupe_id == groupe) {
+                Some(d) => d.mes_parts.push(part),
+                None => out.push(DesignationAAccepterDto {
+                    groupe_id: groupe,
+                    eleve_id: eleve,
+                    eleve_prenom: prenom,
+                    categorie,
+                    date_effet: du,
+                    mes_parts: vec![part],
+                    autres_payeurs: autres.iter().find(|a| a.0 == groupe).map_or(0, |a| a.1 as i32),
+                }),
+            }
+        }
+        Ok(out)
     }
 
     /// FD-15 : les comptes débiteurs de la personne connectée (payeur d'un foyer, ou élève majeur payeur).

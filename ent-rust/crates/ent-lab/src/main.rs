@@ -94,9 +94,8 @@ async fn run_personas() -> Result<(), String> {
         .map_err(|_| "ENT_DATABASE_URL requis (127.0.0.1 uniquement)".to_string())?;
     assert_local_postgres_url(&url).map_err(|e| e.to_string())?;
 
-    let mut ent = PgEnt::connect(&url).await.map_err(|e| e.to_string())?;
+    let ent = PgEnt::connect(&url).await.map_err(|e| e.to_string())?;
     ent.migrate().await.map_err(|e| e.to_string())?;
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.map_err(|e| e.to_string())?;
 
     let mut out = String::new();
@@ -177,7 +176,6 @@ async fn run() -> Result<(), String> {
     );
     let mut ent = PgEnt::connect(&url).await.map_err(|e| e.to_string())?;
     ent.migrate().await.map_err(|e| e.to_string())?;
-    ent.install_brain_p0();
     ent.install_mail_dry_run();
     let cast = ent.seed_labo_cast().await.map_err(|e| e.to_string())?;
     // Device push Lily (app native simulée) — pour messagerie / carnet / seuil.
@@ -4149,7 +4147,7 @@ async fn explorer_facturation(
         )
         .await
         .map_err(|e| e.to_string())?;
-    let pdf_fac = domain_eleve::render_facture_pdf(&fac_pdf, &lignes_pdf, enc_pdf);
+    let pdf_fac = domain_eleve::render_facture_pdf("Collège Test", &fac_pdf, &lignes_pdf, enc_pdf);
     if !pdf_fac.starts_with(b"%PDF-1.4") || !pdf_fac.windows(5).any(|w| w == b"%%EOF") {
         return Err("PDF facture invalide".into());
     }
@@ -4158,7 +4156,7 @@ async fn explorer_facturation(
         fac_pdf.numero,
         pdf_fac.len()
     ));
-    let q_pdf = domain_eleve::render_quittance_pdf(&q1, &fac_pdf.numero);
+    let q_pdf = domain_eleve::render_quittance_pdf("Collège Test", &q1, &fac_pdf.numero);
     if !q_pdf.starts_with(b"%PDF-1.4") {
         return Err("PDF quittance invalide".into());
     }
@@ -6534,16 +6532,16 @@ async fn explorer_conseil_classe(
     let tenu = ent
         .tenir_conseil_classe_for_actor(
             cast.etablissement_id,
-            Role::Cpe.as_str(),
+            Role::Direction.as_str(),
             conseil.id,
-            cpe,
+            cast.direction.user_id,
         )
         .await
         .map_err(|e| e.to_string())?;
     if tenu.statut.as_str() != "tenu" {
         return Err("conseil doit passer tenu".into());
     }
-    r.geste("CPE clôture le conseil (tenu)");
+    r.geste("direction clôture le conseil (tenu)");
 
     let vue = ent
         .list_conseils_eleve_for_actor(
@@ -8346,7 +8344,7 @@ async fn explorer_staff_sans_metier(
                 jour,
                 kind: EntretienPsyKind::Individuel,
                 duree_minutes: 45,
-                note_confidentielle: "suivi anxiete scolaire - confidentiel".into(),
+                note_confidentielle: String::new(), // socle 36 SO0 : notes cliniques gelées
                 signale_famille: true,
                 actor_user_id: psy.user_id,
             },
@@ -8398,7 +8396,7 @@ async fn explorer_staff_sans_metier(
                 jour,
                 kind: EntretienPsyKind::Crise,
                 duree_minutes: 30,
-                note_confidentielle: "interdit".into(),
+                note_confidentielle: String::new(), // socle 36 SO0 : notes cliniques gelées
                 signale_famille: false,
                 actor_user_id: inf.user_id,
             },
@@ -8421,7 +8419,7 @@ async fn explorer_staff_sans_metier(
                 heure_fin: NaiveTime::from_hms_opt(14, 45, 0).unwrap(),
                 kind: EntretienPsyKind::Orientation,
                 motif: "point orientation 3e".into(),
-                note_interne: "préparer dossier Parcoursup".into(),
+                note_interne: String::new(), // socle 36 SO0 : notes cliniques gelées
                 signale_famille: true,
                 actor_user_id: psy.user_id,
             },
@@ -8516,7 +8514,7 @@ async fn explorer_staff_sans_metier(
                 eleve_id: cast.eleve_lea_id,
                 axes_suivi: "anxiété scolaire · orientation 3e".into(),
                 contacts_externes: "CMP Dr Pomfrey".into(),
-                note_confidentielle: "hypothèse clinique confidentielle".into(),
+                note_confidentielle: String::new(), // socle 36 SO0 : notes cliniques gelées
                 suivi_actif: true,
                 signale_famille: true,
                 actor_user_id: psy.user_id,
@@ -8552,7 +8550,7 @@ async fn explorer_staff_sans_metier(
                 eleve_id: cast.eleve_lea_id,
                 axes_suivi: "anxiété scolaire · orientation 3e · confiance".into(),
                 contacts_externes: "CMP Dr Pomfrey".into(),
-                note_confidentielle: "évolution positive".into(),
+                note_confidentielle: String::new(), // socle 36 SO0 : notes cliniques gelées
                 suivi_actif: true,
                 signale_famille: false,
                 actor_user_id: psy.user_id,
@@ -8617,7 +8615,7 @@ async fn explorer_staff_sans_metier(
                 eleve_id: cast.eleve_lea_id,
                 axes_suivi: "anxiété scolaire · orientation 3e · confiance".into(),
                 contacts_externes: "CMP Dr Pomfrey".into(),
-                note_confidentielle: "évolution positive".into(),
+                note_confidentielle: String::new(), // socle 36 SO0 : notes cliniques gelées
                 suivi_actif: true,
                 signale_famille: true,
                 actor_user_id: psy.user_id,
@@ -8673,40 +8671,7 @@ async fn explorer_staff_sans_metier(
     }
     r.geste("CPE refusé sur courrier orientation PDF (attendu)");
 
-    let mails_psy = ent
-        .envoyer_courrier_orientation_psy_for_actor(
-            cast.etablissement_id,
-            psy.user_id,
-            Role::Psy.as_str(),
-            cast.eleve_lea_id,
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-    if mails_psy < 1 {
-        return Err("envoi SMTP courrier psy attendu (≥1 parent)".into());
-    }
-    let outbox_psy = ent
-        .count_mails_kind(cast.etablissement_id, "courrier_psy")
-        .await
-        .map_err(|e| e.to_string())?;
-    if outbox_psy < 1 {
-        return Err("outbox courrier_psy vide".into());
-    }
-    r.geste(format!(
-        "psy envoie courrier orientation SMTP dry-run ({mails_psy} dest., outbox={outbox_psy})"
-    ));
-    let refuse_mail_cpe = ent
-        .envoyer_courrier_orientation_psy_for_actor(
-            cast.etablissement_id,
-            cast.cpe.user_id,
-            Role::Cpe.as_str(),
-            cast.eleve_lea_id,
-        )
-        .await;
-    if refuse_mail_cpe.is_ok() {
-        return Err("CPE ne doit pas envoyer le courrier psy par mail".into());
-    }
-    r.geste("CPE refusé sur envoi SMTP courrier psy (attendu)");
+    // Socle 36, SO0 (DSOC-02) : plus d'envoi du courrier par courriel ; mise à disposition dans l'ENT seulement.
 
     r.trou(
         "infirmerie: passages + fiche + PDF + PAI + ordonnances + S3 live disque OK — natives fiche/PAI/passages + moyennes + HTTP PUT si ENT_OBJECT_S3_HTTP=1",
@@ -9490,7 +9455,7 @@ async fn explorer_spine_notifications_famille(
     })
     .await
     .map_err(|e| e.to_string())?;
-    r.geste("admini décide une bourse → attendu : mail famille");
+    r.geste("admini décide une bourse → attendu : aucun mail aux responsables (BD-03)");
 
     // 5) Conseil de classe (visible famille) → mail famille.
     let conseil = ent
@@ -9541,12 +9506,13 @@ async fn explorer_spine_notifications_famille(
         .list_mails_recents_for_actor(etab, Role::Direction.as_str(), 200)
         .await
         .map_err(|e| e.to_string())?;
-    let attendu: [(&str, Uuid); 6] = [
+    // Socle 26, BA0 (BD-03) : la décision de bourse ne notifie plus les responsables (lot BA2 : `aide.decision`).
+    let _ = bourse.id;
+    let attendu: [(&str, Uuid); 5] = [
         ("bulletin", bulletin.id),
         ("doc_a_signer", doc.id),
         ("facture", facture.id),
         ("quittance", quittance.id),
-        ("bourse_acceptee", bourse.id),
         ("conseil_decision", dossier.id),
     ];
     for (kind, source_id) in attendu {

@@ -1,0 +1,8 @@
+# Apprentissage (socle 51, PBA9 et PBA10), lecture seule : apprenti (contrat, visites, entretiens, livret) et personnel qui suit
+# les apprentis (contrats suivis, alertes). Saisies, signatures, dérogations et échanges CFA restent sur le web (D-003).
+GET /apprentissage/mes-contrats
+GET /apprentissage/mon-livret/{id}
+GET /apprentissage/contrats
+GET /apprentissage/alertes
+GET /apprentissage/mon-calendrier
+GET /postbac/mon-statut

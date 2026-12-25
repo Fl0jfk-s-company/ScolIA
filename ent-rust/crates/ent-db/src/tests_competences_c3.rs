@@ -34,7 +34,7 @@ async fn referentiel_maths(ent: &PgEnt, etab: Uuid, dir: Uuid, matiere: Uuid) ->
 }
 
 fn pos(eleve: Uuid, element: Uuid, niveau: &str) -> Positionner {
-    Positionner { eleve_id: eleve, element_id: element, date: None, statut: "positionne".into(), niveau: Some(niveau.into()) }
+    Positionner { eleve_id: eleve, element_id: element, date: None, statut: "positionne".into(), niveau: Some(niveau.into()), motif: None }
 }
 
 fn valider(eleve: Uuid, matiere: Uuid, periode: Uuid, statut: &str, niveau: Option<&str>) -> ValiderSynthese {
@@ -97,4 +97,40 @@ async fn la_synthese_se_propose_se_valide_et_garde_ses_versions() {
     ] {
         assert!(sqlx::query(sql).bind(etab).execute(ent.pool_verif()).await.is_err(), "{sql} doit être refusé");
     }
+
+    // Appréciations closes (21) : la synthèse ne se modifie plus.
+    crate::tests_evaluations::statut(&ent, &cast, &m, "fermee").await;
+    assert!(ent.competences_synthese_valider_for_actor(etab, prof, "prof", valider(eleve, maths, periode, "valide", Some("fragile"))).await.is_err());
+}
+
+#[tokio::test]
+async fn la_validation_attend_l_etat_de_la_periode_en_cours_de_changement() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&ent, &cast).await;
+    let (etab, dir, prof, eleve) = (m.etab, cast.direction.user_id, cast.prof.user_id, m.eleves[0]);
+    sqlx::query("SELECT eva_etat_assurer($1, $2, $3)").bind(etab).bind(m.periode_eva).bind(m.classe).execute(ent.pool_verif()).await.unwrap();
+    // Les transitions se font un cran à la fois.
+    sqlx::query("UPDATE eva_periode_etat SET etat = 'notes_arretees', modifie_par = $4 WHERE etablissement_id = $1 AND periode_id = $2 AND classe_id = $3")
+        .bind(etab)
+        .bind(m.periode_eva)
+        .bind(m.classe)
+        .bind(dir)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    // La direction clôt les appréciations, sans avoir encore validé sa transaction.
+    let mut tx = ent.pool_verif().begin().await.unwrap();
+    sqlx::query("UPDATE eva_periode_etat SET etat = 'appreciations_closes', modifie_par = $4 WHERE etablissement_id = $1 AND periode_id = $2 AND classe_id = $3")
+        .bind(etab)
+        .bind(m.periode_eva)
+        .bind(m.classe)
+        .bind(dir)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let saisie = ent.competences_synthese_valider_for_actor(etab, prof, "prof", valider(eleve, m.maths, m.periode, "non_evalue", None));
+    tokio::pin!(saisie);
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(700), &mut saisie).await.is_err(), "la validation doit attendre le verrou");
+    tx.commit().await.unwrap();
+    assert!(matches!(saisie.await, Err(EntDbError::Refus(crate::service::RefusMetier::Conflit, t)) if t.starts_with("appréciations closes")));
 }

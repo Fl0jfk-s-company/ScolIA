@@ -1,0 +1,3 @@
+# Visioconférence d'un rendez-vous (socle 33, lot VI1c) : la famille rejoint la salle de son rendez-vous parents-professeurs
+# réservé (salle d'attente, puis adresse et jeton du serveur média). Animer et admettre : web.
+POST /visio/rdv/{creneau_id}/rejoindre
