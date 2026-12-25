@@ -44,6 +44,12 @@ pub mod bulletin_trame;
 mod pdf_commun;
 mod repas_badge;
 mod periode;
+mod ecole;
+mod ecole_appel;
+mod ecole_cahier;
+mod ecole_commune;
+mod ecole_livret;
+mod ecole_onde;
 mod repas;
 mod repas_r0;
 mod cdi;
@@ -346,6 +352,23 @@ pub use repas_menus::{
 pub use repas_plats::{
     plats_non_publiables, valider_libelle_plat, valider_origine_viande, Allergene, AllergenesPlat, CategoriePlat,
     LabelPlat, PresenceAllergene, RefusPlat,
+};
+pub use ecole::{cycle_niveau, rang_niveau, uai_valide, valider_niveaux, RefusNiveaux, TypeEcole, NIVEAUX_MAX_PAR_CLASSE};
+pub use ecole_cahier::{contenu_valide, domaine_connu, CONTENU_MAX, DOMAINES, ENTREES_MAX};
+pub use ecole_livret::{
+    appreciation_valide, domaine_du_niveau, livret_complet, domaines_livret, maitrise_connue, periode_connue, APPRECIATION_MAX, MAITRISES,
+    PERIODES,
+};
+pub use ecole_onde::{
+    controler as controler_export_onde, rendre_csv as rendre_csv_onde_ecole, Anomalie as AnomalieOnde,
+    LigneOndeEcole, VERSION_FORMAT as VERSION_FORMAT_ONDE,
+};
+pub use ecole_commune::{
+    rendre_csv as rendre_csv_commune, LigneCommune, VERSION_FORMAT as VERSION_FORMAT_COMMUNE,
+};
+pub use ecole_appel::{
+    compter_non_justifiees, motif_connu, motif_legitime, periode_comptage, valider_ligne, AbsenceDemiJournee,
+    DemiJournee, RefusLigne, StatutAppel, MOTIFS_ABSENCE,
 };
 pub use repas_droit::{
     calculer_droit, causes_classees, expliquer_droit, service_ouvert_le, CauseNonRepas, Droit, EntreeDroit,

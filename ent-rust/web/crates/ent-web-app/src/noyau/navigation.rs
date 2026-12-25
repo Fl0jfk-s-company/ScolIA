@@ -37,6 +37,13 @@ pub const POUVOIRS_SIGNATURE: &str = "/web/personnels/signature";
 pub const CAMPAGNE_PAIE: &str = "/web/paie/campagne";
 /// Calculs de paie (socle 49, RH12b) : `paie.calculer` ou `paie.valider`.
 pub const CALCULS_PAIE: &str = "/web/paie/calculs";
+/// Socle 4 : espace du premier degré.
+pub const ECOLES: &str = "/web/ecoles";
+pub const APPEL_ECOLE: &str = "/web/appel-ecole";
+pub const CAHIER_JOURNAL: &str = "/web/cahier-journal";
+pub const LIVRET_ECOLE: &str = "/web/livret-ecole";
+pub const EQUIPE_ECOLE: &str = "/web/equipe-ecole";
+pub const ECOLE_COMMUNE: &str = "/web/ecole-commune";
 /// Recette parallèle de la paie (socle 49, RH22) : `paie.calculer` ou `paie.valider`.
 pub const RECETTE_PAIE: &str = "/web/paie/recette";
 pub const CONGES_ARRETS_PAIE: &str = "/web/paie/conges-arrets";
@@ -51,6 +58,12 @@ pub const MES_VARIABLES_PAIE: &str = "/web/rh/mes-variables";
 /// Temps de travail du personnel (socle 49, RH3b) : heures complémentaires et supplémentaires.
 pub const TEMPS_RH: &str = "/web/rh/temps";
 pub const ECHEANCES_RH: &str = "/web/rh/echeances";
+/// Recrutement, DPAE et registre unique du personnel (socle 49, RH2c) : `rh.recruter`.
+pub const RECRUTEMENT_RH: &str = "/web/rh/recrutement";
+/// Entretiens professionnels (socle 49, RH8) : `rh.entretiens.gerer`.
+pub const ENTRETIENS_RH: &str = "/web/rh/entretiens";
+/// Déclarations sociales nominatives (socle 49, RH17) : `paie.dsn.generer` ou `paie.dsn.deposer`.
+pub const DSN_PAIE: &str = "/web/paie/dsn";
 /// Santé et sécurité au travail (socle 49, RH-W6) : réservées à `rh.sst.gerer`.
 pub const SANTE_SECURITE_RH: &str = "/web/rh/sante-securite";
 pub const MISSIONS_PERSONNEL: &str = "/web/personnels/missions";
@@ -68,6 +81,10 @@ pub const REVUE_ACCES_PERSONNEL: &str = "/web/personnels/revue-acces";
 /// Registre du courrier (socle 7, D12) : « Mon courrier » pour tout le personnel, registre selon `documents.courrier.gerer`.
 pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";
 /// Coffre de documents (socle 7, D12c) : famille, élève et agent ; chemin disjoint du registre du courrier.
+/// Mouvements de l'infirmerie (socle 34, SW1) : envois, file, présents ; selon `sante.envoyer`, `sante.registre.saisir`, `sante.mouvements.lire`.
+pub const MOUVEMENTS_SANTE: &str = "/web/sante/mouvements";
+/// Registre des mouvements et fermetures de l'infirmerie (socle 34, SW2) : cercle de soins et direction.
+pub const REGISTRE_SANTE: &str = "/web/sante/registre";
 pub const MES_DOCUMENTS: &str = "/web/mes-documents";
 pub const AUTOMATISMES: &str = "/web/automatismes";
 /// Activités périscolaires et transports (socle 43, lots P0 et T0).
@@ -97,6 +114,8 @@ pub const IMPORT_STS_AGENTS: &str = "/web/imports/sts-agents";
 /// Socle 51 (post-bac) : statut d'apprenant daté (droit `eleves.scolarite.gerer`) et étudiants boursiers (droit `postbac.crous`).
 pub const POSTBAC_STATUT: &str = "/web/postbac/statut";
 pub const POSTBAC_CROUS: &str = "/web/postbac/crous";
+/// Socle 46 : instances, mandats et élection des délégués (droit `instances.lire`, accordé au personnel qui lit les notes).
+pub const INSTANCES: &str = "/web/instances";
 pub const MES_CLASSES: &str = "/web/mes-classes";
 pub const VIE_SCOLAIRE: &str = "/web/vie-scolaire";
 pub const JOURNEE: &str = "/web/journee";
@@ -466,6 +485,17 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.mes_classes {
         v.push(entree("Mes classes", MES_CLASSES, NomIcone::Ecole));
+        v.push(entree("Appel de l'école", APPEL_ECOLE, NomIcone::Ecole));
+        v.push(entree("Cahier journal", CAHIER_JOURNAL, NomIcone::Ecole));
+        v.push(entree("Livret scolaire", LIVRET_ECOLE, NomIcone::Ecole));
+        v.push(entree("Équipe de classe", EQUIPE_ECOLE, NomIcone::Ecole));
+    }
+    // La direction vise le cahier journal et le livret, et corrige l'appel : elle ouvre les mêmes écrans que le
+    // professeur, sur toutes les classes.
+    if !droits.mes_classes && droits.personnel && moteur.a("cahier.viser") {
+        v.push(entree("Appel de l'école", APPEL_ECOLE, NomIcone::Ecole));
+        v.push(entree("Cahier journal", CAHIER_JOURNAL, NomIcone::Ecole));
+        v.push(entree("Livret scolaire", LIVRET_ECOLE, NomIcone::Ecole));
     }
     if droits.voir_classes {
         v.push(entree("Classes", CLASSES, NomIcone::Ecole));
@@ -474,6 +504,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // reste accessible à tout le personnel par « Classes » ; l'adresse directe consulte sans écrire.
     if moteur.peut_gerer_referentiel() {
         v.push(entree("Référentiel", REFERENTIEL, NomIcone::Salle));
+        v.push(entree("Écoles", ECOLES, NomIcone::Ecole));
+        if !droits.mes_classes {
+            v.push(entree("Équipe de classe", EQUIPE_ECOLE, NomIcone::Ecole));
+        }
+        v.push(entree("ONDE et commune", ECOLE_COMMUNE, NomIcone::Ecole));
     }
     if droits.personnel && moteur.peut_gerer_referentiel() {
         v.push(entree("Sites et salles", SITES_SALLES, NomIcone::Salle));
@@ -674,6 +709,23 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Personne,
         ));
     }
+    if moteur.peut_envoyer_sante()
+        || moteur.peut_saisir_registre_sante()
+        || moteur.peut_lire_mouvements_sante()
+    {
+        v.push(entree(
+            "Envois à l'infirmerie",
+            MOUVEMENTS_SANTE,
+            NomIcone::Personne,
+        ));
+    }
+    if moteur.peut_lire_registre_sante() || moteur.peut_fermer_infirmerie() {
+        v.push(entree(
+            "Registre de l'infirmerie",
+            REGISTRE_SANTE,
+            NomIcone::Personne,
+        ));
+    }
     if moteur.peut_gerer_accompagnement() {
         v.push(entree("Accompagnement", ACCOMPAGNEMENT, NomIcone::Personne));
     }
@@ -728,6 +780,15 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel && moteur.peut_voir_montants_paie() {
         v.push(entree("Recette de la paie", RECETTE_PAIE, NomIcone::Agenda));
+    }
+    if droits.personnel && moteur.peut_recruter_rh() {
+        v.push(entree("Recrutement RH", RECRUTEMENT_RH, NomIcone::Personne));
+    }
+    if droits.personnel && moteur.peut_gerer_entretiens_rh() {
+        v.push(entree("Entretiens RH", ENTRETIENS_RH, NomIcone::Personne));
+    }
+    if droits.personnel && (moteur.peut_generer_dsn() || moteur.peut_deposer_dsn()) {
+        v.push(entree("DSN", DSN_PAIE, NomIcone::Agenda));
     }
     if droits.personnel && (moteur.peut_lire_calculs_paie() || moteur.peut_calculer_paie()) {
         v.push(entree(
@@ -1167,6 +1228,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Ecole,
         ));
     }
+    if moteur.a_etablissement("instances.lire") {
+        v.push(entree("Instances", INSTANCES, NomIcone::Personne));
+    }
     // Administration des rôles : toujours en dernier.
     if droits.gerer_roles {
         v.push(entree("Rôles et droits", ROLES, NomIcone::Passkey));
@@ -1232,6 +1296,10 @@ mod tests {
                 CONTINUITE,
                 PROGRESSIONS,
                 MES_CLASSES,
+                APPEL_ECOLE,
+                CAHIER_JOURNAL,
+                LIVRET_ECOLE,
+                EQUIPE_ECOLE,
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,

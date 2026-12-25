@@ -651,13 +651,19 @@ impl PgEnt {
         sqlx::query_as::<_, ClasseResume>(&format!(
             "SELECT {COLONNES_CLASSE_RESUME} FROM ent_classe c
              WHERE c.etablissement_id = $1 AND c.annee_id = $2
-               AND EXISTS (
+               AND (EXISTS (
                  SELECT 1 FROM ent_service_enseignement s
                   WHERE s.etablissement_id = c.etablissement_id AND s.prof_user_id = $4
                     AND (s.classe_id = c.id
                          OR s.groupe_id IN (SELECT g.id FROM ent_groupe g
                                              WHERE g.etablissement_id = c.etablissement_id
                                                AND g.classe_id = c.id)))
+                 -- Premier degré : l'instituteur tient sa classe par l'équipe, sans service d'enseignement.
+                 OR EXISTS (
+                 SELECT 1 FROM ent_ecole_classe_equipe q
+                  WHERE q.etablissement_id = c.etablissement_id AND q.classe_id = c.id AND q.user_id = $4
+                    AND q.fonction IN ('titulaire', 'remplacant', 'decloisonne', 'decharge')
+                    AND q.du <= $3 AND (q.au IS NULL OR q.au >= $3) AND q.annule_le IS NULL))
              ORDER BY c.code"
         ))
         .bind(etablissement_id)

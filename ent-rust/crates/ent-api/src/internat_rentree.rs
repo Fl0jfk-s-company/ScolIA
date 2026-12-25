@@ -222,7 +222,7 @@ async fn saisir_voeux(
 
 #[derive(Debug, Deserialize)]
 struct ParAnneeEleve {
-    annee_id: Uuid,
+    annee_id: Option<Uuid>,
     eleve_id: Uuid,
 }
 
