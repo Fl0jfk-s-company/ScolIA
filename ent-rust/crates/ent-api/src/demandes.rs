@@ -502,7 +502,7 @@ fn champs_de(code: &str) -> Vec<ChampGuichet> {
         .collect()
 }
 
-async fn sources(s: &AppState, session: &EntSession) -> Result<ent_db::demandes_routage::SourcesFiles, Echec> {
+async fn sources(s: &AppState, session: EntSession) -> Result<ent_db::demandes_routage::SourcesFiles, Echec> {
     s.ent
         .sources_demandes_for_actor(session.etablissement_id, session.user_id, &session.role, None)
         .await
@@ -538,7 +538,7 @@ fn texte_valeur(v: &Valeur) -> String {
 
 async fn dossier(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Result<Json<DossierDto>, Echec> {
     let (etab, user, role) = (session.etablissement_id, session.user_id, session.role.clone());
-    let src = sources(&s, &session).await?;
+    let src = sources(&s, session.clone()).await?;
     let lien = s.ent.lien_demande_for_actor(etab, user, &role, &src, id).await.map_err(echec)?;
     let service = lien == "traitant";
     struct Base {
@@ -667,7 +667,7 @@ async fn ecrire(
     Path(id): Path<Uuid>,
     Json(m): Json<NouveauMessageDto>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), Echec> {
-    let src = sources(&s, &session).await?;
+    let src = sources(&s, session.clone()).await?;
     let fichiers = joints(m.fichiers)?;
     let mid = s
         .ent
@@ -684,7 +684,7 @@ async fn cloturer(
     Json(c): Json<ClotureDto>,
 ) -> Result<Json<EtatDemandeDto>, Echec> {
     let issue = Issue::parse(&c.issue).ok_or_else(|| echec(RefusDemande::Invalide("Choisissez l'issue de la demande.")))?;
-    let src = sources(&s, &session).await?;
+    let src = sources(&s, session.clone()).await?;
     let fichiers = joints(c.fichiers)?;
     let e = s
         .ent
@@ -718,7 +718,7 @@ async fn lien_fichier(
     session: EntSession,
     Path((id, fichier)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<LienDto>, Echec> {
-    let src = sources(&s, &session).await?;
+    let src = sources(&s, session.clone()).await?;
     let url = s
         .ent
         .lien_fichier_demande_for_actor(session.etablissement_id, session.user_id, &session.role, &src, id, fichier)
@@ -903,7 +903,7 @@ async fn noter_mesures(
     Path(id): Path<Uuid>,
     Json(c): Json<MesuresDto>,
 ) -> Result<StatusCode, Echec> {
-    let src = sources(&s, &session).await?;
+    let src = sources(&s, session.clone()).await?;
     s.ent
         .noter_mesures_registre_for_actor(session.etablissement_id, session.user_id, &session.role, &src, id, &c.texte)
         .await

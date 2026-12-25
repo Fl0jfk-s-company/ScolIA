@@ -1474,6 +1474,8 @@ async fn g4b_une_duree_plus_courte_efface_ses_seules_lignes_echues() {
     assert!(refus.is_err());
     // Ici 90 mois « plus longue ailleurs » : la partition reste, les lignes de cet établissement (12 mois) partent.
     let autre = Uuid::new_v4();
+    // La purge ne parcourt que les établissements inscrits par le test (base partagée).
+    crate::tenant_tx::inscrire_etablissement_du_test(autre);
     sqlx::query("INSERT INTO ent_etablissement (id, slug, nom) VALUES ($1, 'tr35-' || substr($1::text, 1, 8), 'Autre')")
         .bind(autre)
         .execute(ent.pool_verif())
@@ -1555,6 +1557,8 @@ async fn g4b_une_duree_raccourcie_attend_30_jours() {
 
     // Même situation, raccourcie il y a plus de 30 jours, sur un autre établissement : les lignes échues partent.
     let ancien = Uuid::new_v4();
+    // La purge ne parcourt que les établissements inscrits par le test (base partagée).
+    crate::tenant_tx::inscrire_etablissement_du_test(ancien);
     sqlx::query("INSERT INTO ent_etablissement (id, slug, nom) VALUES ($1, 'tr35-' || substr($1::text, 1, 8), 'Ancien')")
         .bind(ancien)
         .execute(ent.pool_verif())
