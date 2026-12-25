@@ -87,7 +87,10 @@ async fn personne_ne_fixe_sa_propre_remuneration() {
     let quand = |j| chrono::NaiveDate::from_ymd_opt(2026, 9, j).unwrap().and_hms_opt(9, 0, 0).unwrap().and_utc();
     let k = ent.rh_preparer_contrat_a(c.etab, c.gest, SEC, moi.id, &cdi(du), quand(7)).await.unwrap().id;
     let decembre = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
-    ent.rh_signer_contrat_a(c.etab, c.valid, "compta", k, &signature(), quand(8), decembre).await.unwrap();
+    assert!(interdit(ent.rh_signer_contrat_a(c.etab, c.valid, "compta", k, &signature(), quand(8), decembre).await), "son propre contrat");
+    let dir = cast.direction.user_id;
+    donner(&ent, c.etab, dir, &["rh.contrat.signer"]).await;
+    ent.rh_signer_contrat_a(c.etab, dir, "direction", k, &signature(), quand(8), decembre).await.unwrap();
     let r = ent
         .rh_fixer_remuneration_a(
             c.etab,
