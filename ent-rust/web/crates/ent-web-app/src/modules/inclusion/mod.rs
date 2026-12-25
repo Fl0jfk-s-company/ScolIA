@@ -66,7 +66,6 @@ pub fn PageInclusion() -> impl IntoView {
                                 {liens.into_iter().map(|(libelle, href)| view! { <li><a href=href>{libelle}</a></li> }).collect_view()}
                             </ul>
                         </nav>
-                        <p class="texte-attenue">"Les autres écrans de l'inclusion s'ouvrent ici au fur et à mesure."</p>
                     </section>
                 }.into_any()},
             }},

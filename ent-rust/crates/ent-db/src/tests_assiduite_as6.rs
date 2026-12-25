@@ -987,3 +987,31 @@ async fn as6_cloisonnement_par_etablissement() {
     let al = alertes(&ent, etab, lea, "absence_apres_presence").await;
     assert_eq!(al[0].1, "ouverte");
 }
+
+/// Pendant les vacances saisies, l'emploi du temps hebdomadaire ne produit aucune séance : aucun appel n'est attendu
+/// ni compté comme manquant.
+#[tokio::test]
+async fn as6_aucun_appel_manquant_pendant_les_vacances() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    // Un jour lointain, même jour de semaine : la période ne gêne aucun autre scénario.
+    let jour = jour_ouvre(&ent, &cast).await + Duration::days(7 * 40);
+    creneau(&ent, &cast, jour, (8, 0), (9, 0)).await;
+    assert!(!ent.seances_du_jour(etab, jour).await.unwrap().is_empty());
+    let periode = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_periode_vacances (id, etablissement_id, libelle, kind, debut, fin, created_by_user_id)
+         VALUES ($1, $2, 'Vacances (test AS6)', 'vacances', $3, $3, $4)",
+    )
+    .bind(periode)
+    .bind(etab)
+    .bind(jour)
+    .bind(cast.direction.user_id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(ent.seances_du_jour(etab, jour).await.unwrap().is_empty());
+    sqlx::query("DELETE FROM ent_periode_vacances WHERE id = $1").bind(periode).execute(ent.pool_verif()).await.unwrap();
+}

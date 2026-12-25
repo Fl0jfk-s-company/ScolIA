@@ -146,6 +146,22 @@ pub fn libelle_gravite(gravite: &str) -> &'static str {
     }
 }
 
+/// Regroupe les lignes voisines de même clé (consultations répétées par la même personne) : la
+/// première gardée (la plus récente) avec son nombre. `None` : jamais regroupée.
+pub fn grouper_consultations<T, K: PartialEq>(
+    lignes: impl IntoIterator<Item = T>,
+    cle: impl Fn(&T) -> Option<K>,
+) -> Vec<(T, u32)> {
+    let mut sortie: Vec<(T, u32)> = Vec::new();
+    for l in lignes {
+        match sortie.last_mut() {
+            Some((p, n)) if cle(p).is_some() && cle(p) == cle(&l) => *n += 1,
+            _ => sortie.push((l, 1)),
+        }
+    }
+    sortie
+}
+
 /// Phrase lisible d'une ligne du journal.
 pub fn libelle_journal(action: &str) -> &'static str {
     match action {
@@ -170,6 +186,9 @@ pub fn libelle_journal(action: &str) -> &'static str {
         "annulee" => "Annulée",
         "requalifiee" => "Requalifiée en sortie avec car",
         "porteur_change" => "Porteur changé",
+        "piece_ajoutee" => "Fichier joint au dossier",
+        "piece_retiree" => "Fichier retiré du dossier",
+        "message_transporteur" => "Message au transporteur",
         "programme_modifie" => "Programme modifié",
         "participant_inscrit" => "Élèves inscrits",
         "participants_acceptes" => "Élèves acceptés par la direction",
@@ -181,6 +200,60 @@ pub fn libelle_journal(action: &str) -> &'static str {
         "liste_consultee" => "Liste nominative consultée",
         "liste_exportee" => "Liste exportée",
         "circulaire_generee" => "Circulaire préparée",
+        "autorisation_guichet" => "Autorisation reçue au guichet",
+        "autorisations_attestees" => "Autorisations attestées",
+        "avenant_emis" => "Avenant émis",
+        "avoirs_a_revoir" => "Avoirs à revoir",
+        "bilan_cout_reel" => "Coût réel saisi",
+        "budget_ligne_ajoutee" => "Ligne ajoutée au budget",
+        "budget_ligne_depuis_devis" => "Ligne de budget reprise d'un devis",
+        "budget_ligne_modifiee" => "Ligne de budget modifiée",
+        "budget_ligne_supprimee" => "Ligne de budget supprimée",
+        "budget_parametre" => "Paramètres du budget modifiés",
+        "budget_version_abandonnee" => "Version de budget abandonnée",
+        "budget_version_creee" => "Version de budget créée",
+        "budget_version_validee" => "Version de budget validée",
+        "campagne_close" => "Campagne close",
+        "campagne_ouverte" => "Campagne ouverte",
+        "commande_confirmee" => "Commande confirmée par le prestataire",
+        "courrier_rattache" => "Courrier rattaché au dossier",
+        "desaccord_decide" => "Désaccord tranché",
+        "desaccord_declare" => "Désaccord signalé",
+        "devis_choisi" => "Devis choisi",
+        "devis_demandes" => "Devis demandés",
+        "devis_ecarte" => "Devis écarté",
+        "devis_montant_confirme" => "Montant du devis confirmé",
+        "devis_recu" => "Devis reçu",
+        "devis_relances" => "Prestataires relancés pour un devis",
+        "devis_signe" => "Devis signé",
+        "document_emis" => "Document émis",
+        "engagement_invitations_emises" => "Invitations envoyées aux familles",
+        "engagement_invitations_revoquees" => "Invitations révoquées",
+        "exigence_derogee" => "Exigence levée par dérogation",
+        "internat_synchronise" => "Internat informé",
+        "journal_active" => "Journal de voyage ouvert",
+        "journal_delegues_modifies" => "Délégués du journal de voyage modifiés",
+        "journal_ferme" => "Journal de voyage fermé",
+        "journal_liens_emis" => "Liens du journal de voyage émis",
+        "journal_liens_revoques" => "Liens du journal de voyage révoqués",
+        "journal_publication" => "Publication au journal de voyage",
+        "journal_publication_retiree" => "Publication retirée du journal de voyage",
+        "liste_nominative_demandee" => "Liste nominative demandée",
+        "liste_nominative_refusee" => "Liste nominative refusée",
+        "liste_nominative_validee" => "Liste nominative validée",
+        "ordres_mission_emis" => "Ordres de mission émis",
+        "relance_autorisations" => "Familles relancées",
+        "repas_attribue" => "Panier-repas attribué",
+        "repas_attribution_retiree" => "Attribution de panier-repas retirée",
+        "repas_calcules" => "Paniers-repas calculés",
+        "repas_modifies" => "Paniers-repas modifiés",
+        "repercussion_decidee" => "Changement de scolarité traité",
+        "repercussion_participant_retire" => "Élève retiré après un changement de scolarité",
+        "retour_anticipe" => "Retour anticipé",
+        "retour_arriere_reprise" => "Reprise après retour en arrière",
+        "reunion_parents_planifiee" => "Réunion de parents planifiée",
+        "sortie_close" => "Sortie close",
+        "sortie_reprise" => "Sortie reprise",
         _ => "Action enregistrée",
     }
 }
@@ -579,6 +652,13 @@ mod tests {
         s.pays = String::new();
         s.effectif = String::new();
         assert!(composer(&s).is_ok());
+    }
+
+    #[test]
+    fn journal_regroupe_les_consultations_voisines() {
+        let l = ["a", "a", "b", "a", "x", "x"];
+        let g = grouper_consultations(l, |v| (*v != "x").then_some(*v));
+        assert_eq!(g, vec![("a", 2), ("b", 1), ("a", 1), ("x", 1), ("x", 1)]);
     }
 
     #[test]

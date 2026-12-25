@@ -332,26 +332,37 @@ fn VueEleve(moi: Moi) -> impl IntoView {
     };
     let retards: LocalResource<Result<Vec<Retard>, ApiError>> =
         LocalResource::new(move || async move { session::client().retards_eleve(eleve_id).await });
-    // La majorité vient du serveur (fiche de l'élève) ; lui seul décide ensuite d'accepter le motif.
-    let majeur: LocalResource<Result<bool, ApiError>> = LocalResource::new(move || async move {
-        session::client()
-            .fiche_dossier(eleve_id)
-            .await
-            .map(|f| f.majeur)
+    // Élève majeur : il donne lui-même le motif et peut prévenir (le serveur revérifie).
+    let majeur = moi.eleve_majeur;
+    let notifications = use_notifications();
+    let annonce = RwSignal::new(String::new());
+    let decl_ouvert = RwSignal::new(false);
+    let declaree = Callback::new(move |_| {
+        let t = "Absence déclarée : la vie scolaire est prévenue.";
+        notifications.succes(t);
+        annonce.set(t.to_string());
     });
     view! {
-        {move || match majeur.get() {
-            None => view! { <Squelette lignes=3 libelle="Chargement des absences…"/> }.into_any(),
-            Some(r) => {
-                let peut_agir = matches!(r, Ok(true));
-                view! {
-                    <SectionEpisodes eleve_id=eleve_id peut_agir=peut_agir/>
-                    {matches!(r, Ok(false)).then(|| view! {
-                        <p class="vs-note">"Vos responsables légaux donnent le motif des absences ; vous les consultez ici."</p>
-                    })}
-                }.into_any()
-            }
-        }}
+        <Annonce message=Signal::derive(move || annonce.get())/>
+        {majeur
+            .then(|| view! {
+                <div class="abs-declarer">
+                    <Bouton on_click=Callback::new(move |_| decl_ouvert.set(true))>
+                        "Déclarer une absence"
+                    </Bouton>
+                </div>
+                <DialogueDeclaration
+                    ouvert=decl_ouvert
+                    origine=Origine::Famille
+                    eleve=Signal::derive(move || Some((eleve_id, "vous-même".to_string())))
+                    on_fait=declaree
+                />
+            })}
+        <SectionEpisodes eleve_id=eleve_id peut_agir=majeur/>
+        {(!majeur)
+            .then(|| view! {
+                <p class="vs-note">"Vos responsables légaux donnent le motif des absences ; vous les consultez ici."</p>
+            })}
         <section class="abs-section" aria-labelledby="ret-titre">
             <h2 id="ret-titre" class="vs-section-titre">"Mes retards"</h2>
             <SectionRetards retards=retards/>

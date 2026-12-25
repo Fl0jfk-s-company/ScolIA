@@ -29,18 +29,7 @@ pub(crate) async fn est_moi(
     actor: Uuid,
     salarie: Uuid,
 ) -> Result<bool, EntDbError> {
-    sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM ent_rh_salarie s \
-           JOIN ent_agent a ON a.etablissement_id = s.etablissement_id AND a.id = s.agent_id \
-           JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
-          WHERE s.etablissement_id = $1 AND s.id = $2 AND p.user_id = $3)",
-    )
-    .bind(etab)
-    .bind(salarie)
-    .bind(actor)
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(db)
+    crate::paie_rh3b::est_soi_meme(conn, etab, salarie, actor).await
 }
 
 /// Dernier salaire mensuel de base d'un salarié, lu sur son bulletin validé le plus récent jusqu'à `au`.
@@ -269,10 +258,10 @@ impl PgEnt {
         if !(0..=1_000_000).contains(&s.taux_charges_pm) {
             return Err(refus("taux de charges hors bornes"));
         }
-        if s.au > maintenant.date_naive() {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if s.au > crate::paie_rh3b::jour_etab(&mut tx, etab, maintenant).await? {
             return Err(refus("date de provision dans le futur"));
         }
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let existe: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM ent_rh_employeur WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
         )

@@ -16,7 +16,7 @@
 
 use crate::internat_nuit::{conflit, db, refus};
 use crate::paie_rh1::journaliser_detail;
-use crate::paie_rh3b::est_soi_meme;
+use crate::paie_rh3b::{est_ma_fiche, est_soi_meme};
 use crate::paie_rh4::variables_de;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -187,7 +187,7 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(|| refus("ce salarié n'est pas à cet employeur"))?;
-        // Personne ne pose un élément variable sur sa propre paie, même décidé par la direction (R-RH62).
+        // R-RH41 : jamais ses propres variables.
         if est_soi_meme(&mut tx, etab, s.salarie_id, actor).await? {
             return Err(EntDbError::Forbidden);
         }
@@ -298,7 +298,7 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         // Une variable d'autrui reste introuvable : on ne révèle pas son existence.
-        if !est_soi_meme(&mut tx, etab, salarie, actor).await? {
+        if !est_ma_fiche(&mut tx, etab, salarie, actor).await? {
             return Err(introuvable());
         }
         if per != "ouverte" {
@@ -613,7 +613,9 @@ impl PgEnt {
         .map_err(db)?;
         for s in concernes {
             if est_soi_meme(&mut tx, etab, s, actor).await? {
-                return Err(EntDbError::Forbidden);
+                return Err(refus(
+                    "cette période comporte une variable vous concernant : un autre compte doit l'arrêter",
+                ));
             }
         }
         let ouvertes: i64 = sqlx::query_scalar(

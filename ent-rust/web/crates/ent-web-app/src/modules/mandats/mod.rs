@@ -37,22 +37,6 @@ pub fn PageMandatsFamille() -> impl IntoView {
         async { session::client().mandats().await }
     });
     let foyer = RwSignal::new(String::new());
-    // Les foyers de facturation de la personne connectée : jamais un identifiant à saisir.
-    let famille = LocalResource::new(|| async { session::client().finances_famille().await });
-    let foyers = move || {
-        famille.get().map(|r| {
-            r.map(|e| {
-                modele::foyers_proposes(e.comptes.iter().map(|c| (c.foyer_id, c.foyer.clone())))
-            })
-        })
-    };
-    Effect::new(move |_| {
-        if let Some(Ok(l)) = foyers() {
-            if let [(id, _)] = l.as_slice() {
-                foyer.set(id.clone());
-            }
-        }
-    });
     let iban = RwSignal::new(String::new());
     let titulaire = RwSignal::new(String::new());
     let invalide = RwSignal::new(None::<String>);
@@ -94,19 +78,7 @@ pub fn PageMandatsFamille() -> impl IntoView {
         <section class="pile carte" aria-labelledby="mandat-nouveau">
             <h2 id="mandat-nouveau" class="vs-section-titre">"Nouveau mandat"</h2>
             <p>"Votre IBAN est chiffré et ne s'affiche plus jamais en entier. La signature se fait avec votre passkey."</p>
-            {move || match foyers() {
-                None => view! { <Squelette lignes=1 libelle="Chargement de votre foyer…"/> }.into_any(),
-                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| famille.refetch())/> }.into_any(),
-                Some(Ok(l)) if l.is_empty() => view! {
-                    <Alerte niveau=Niveau::Info titre="Aucun compte de facturation n'est à votre nom : adressez-vous à la comptabilité.".to_string()/>
-                }.into_any(),
-                Some(Ok(l)) if l.len() == 1 => view! { <p>"Foyer : "<strong>{l[0].1.clone()}</strong></p> }.into_any(),
-                Some(Ok(l)) => {
-                    let mut options = vec![(String::new(), "Choisissez le foyer".to_string())];
-                    options.extend(l);
-                    view! { <Selection id="mandat-foyer" libelle="Foyer" valeur=foyer options=options requis=true/> }.into_any()
-                }
-            }}
+            <FoyerPayeur valeur=foyer/>
             <ChampTexte id="mandat-iban".to_string() libelle="IBAN".to_string() valeur=iban requis=true/>
             <ChampTexte id="mandat-titulaire".to_string() libelle="Titulaire du compte".to_string() valeur=titulaire requis=true/>
             {move || invalide.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
@@ -116,6 +88,26 @@ pub fn PageMandatsFamille() -> impl IntoView {
                 "Créer le mandat"
             </Bouton>
         </section>
+    }
+}
+
+/// Le payeur choisit parmi ses propres foyers, par leur nom ; s'il n'en a qu'un, il est déjà choisi.
+#[component]
+fn FoyerPayeur(valeur: RwSignal<String>) -> impl IntoView {
+    let espace = LocalResource::new(|| async { session::client().finances_famille().await });
+    view! {
+        {move || match espace.get() {
+            None => view! { <Squelette lignes=1 libelle="Chargement de vos foyers…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| espace.refetch())/> }.into_any(),
+            Some(Ok(e)) => {
+                let mut options: Vec<(String, String)> = e.comptes.into_iter().map(|c| (c.foyer_id.to_string(), c.foyer)).collect();
+                if options.len() == 1 && valeur.get_untracked().is_empty() {
+                    valeur.set(options[0].0.clone());
+                }
+                options.insert(0, (String::new(), "Choisir le foyer…".to_string()));
+                view! { <Selection id="mandat-foyer".to_string() libelle="Foyer".to_string() valeur=valeur options=options requis=true/> }.into_any()
+            }
+        }}
     }
 }
 

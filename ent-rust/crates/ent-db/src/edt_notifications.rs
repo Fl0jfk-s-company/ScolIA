@@ -317,6 +317,25 @@ async fn horloge(
     Ok((local, veille))
 }
 
+/// Heure du rappel du matin réglée par l'établissement ; `None` : pas de rappel. Bornée entre 05:00 et 09:00.
+async fn heure_rappel(conn: &mut PgConnection, etab: Uuid) -> Result<Option<NaiveTime>, String> {
+    use crate::structure_etab::structure;
+    if !structure::booleen(&mut *conn, etab, "edt.rappel_matin")
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        return Ok(None);
+    }
+    let v = structure::parametre(conn, etab, "edt.heure_rappel_matin")
+        .await
+        .map_err(|e| e.to_string())?;
+    let h = v
+        .as_str()
+        .and_then(|s| NaiveTime::parse_from_str(s, "%H:%M").ok())
+        .unwrap_or_else(|| heure(HEURE_RAPPEL_MATIN.0, HEURE_RAPPEL_MATIN.1));
+    Ok(Some(h.clamp(heure(5, 0), heure(9, 0))))
+}
+
 /// Ce qui est modifié, tel que le notifieur le lit : la séance si elle est matérialisée, sinon le créneau du plan à la
 /// date (une exception historique peut porter sur un jour dont la séance n'a pas encore été générée).
 const SELECT_CIBLE: &str = "SELECT coalesce(s.id, '00000000-0000-0000-0000-000000000000'::uuid) AS id,
@@ -670,6 +689,7 @@ async fn traiter_modification(
     };
     let maintenant = evt.event().created_at;
     let (local, veille) = horloge(&mut *conn, etab, maintenant).await?;
+    let rappel = heure_rappel(&mut *conn, etab).await?;
     // Jours concernés : le jour de la séance, et le jour d'arrivée d'un déplacement.
     let mut jours = vec![s.jour];
     if let Some(j) = m.apres_jour.filter(|j| *j != s.jour) {
@@ -743,7 +763,8 @@ async fn traiter_modification(
                 continue;
             }
         }
-        let plan = planifier(local, debut, veille, d.dest, d.affecte_la_journee);
+        let mut plan = planifier(local, debut, veille, d.dest, d.affecte_la_journee);
+        plan.rappel_local = plan.rappel_local.zip(rappel).map(|(j, h)| j.date().and_time(h));
         // Le remplaçant désigné apprend qu'il assure le cours (jamais le motif de l'absence).
         if !retablie
             && m.type_code == "intervenant"
@@ -831,6 +852,7 @@ async fn traiter_lot(conn: &mut PgConnection, evt: &EvenementDistribue) -> Resul
     }
     let maintenant = evt.event().created_at;
     let (local, veille) = horloge(&mut *conn, etab, maintenant).await?;
+    let rappel = heure_rappel(&mut *conn, etab).await?;
     // Personnes et nombre de séances qui les concernent.
     let mut par_user: BTreeMap<Uuid, (Destinataire, i64)> = BTreeMap::new();
     for s in &seances {
@@ -915,7 +937,8 @@ async fn traiter_lot(conn: &mut PgConnection, evt: &EvenementDistribue) -> Resul
             )
         };
         // Un lot touche la journée de la famille : conservateur, le message part selon l'urgence du délai.
-        let plan = planifier(local, debut, veille, d.dest, true);
+        let mut plan = planifier(local, debut, veille, d.dest, true);
+        plan.rappel_local = plan.rappel_local.zip(rappel).map(|(j, h)| j.date().and_time(h));
         envoyer(
             &mut *conn, etab, evt, &d, kind, &titre, &corps, &plan, maintenant, "",
         )

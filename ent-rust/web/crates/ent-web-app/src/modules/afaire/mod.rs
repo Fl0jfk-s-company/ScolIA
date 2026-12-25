@@ -27,21 +27,16 @@ use modele::{
 
 #[component]
 pub fn PageAFaire() -> impl IntoView {
-    let droits = use_droits();
     let liste = LocalResource::new(|| async { session::client().a_faire().await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    let droits = use_droits();
     view! {
         <Title text="À faire"/>
         <EnTetePage
             titre="À faire".to_string()
-            sous_titre=Signal::derive(move || {
-                if droits.get().portail_famille {
-                    "Ce qui vous attend, enfant par enfant.".to_string()
-                } else {
-                    "Ce qui vous attend.".to_string()
-                }
-            })
+            sous_titre="Ce qui vous attend.".to_string()
         />
+        {move || droits.get().portail_famille.then(|| view! { <p class="texte-attenue">"Les démarches sont rangées enfant par enfant."</p> })}
         <RetourEcriture ecriture=ecriture/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement de vos démarches…"/> }.into_any(),

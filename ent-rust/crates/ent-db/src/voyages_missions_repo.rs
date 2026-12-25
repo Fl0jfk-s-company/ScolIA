@@ -468,6 +468,7 @@ impl PgEnt {
                     objet,
                     corps,
                     document: Some(doc),
+                    document_joint: None,
                     commande: None,
                     copie: None,
                 },

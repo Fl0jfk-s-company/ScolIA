@@ -1071,7 +1071,7 @@ impl PgEnt {
                     })
                 })
                 .collect();
-            self.exiger_couverture(etab, actor, role, &a_couvrir)
+            self.exiger_couverture_periode(etab, actor, role, &a_couvrir, None, None)
                 .await?;
         }
         let id = Uuid::new_v4();

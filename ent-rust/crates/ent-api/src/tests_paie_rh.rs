@@ -92,6 +92,15 @@ async fn rh_http_sans_session_et_sans_droit() {
             Some(json!({ "nature_piece": "rib", "document_id": id })),
         ),
         ("DELETE", format!("/rh/salaries/{id}/pieces/{id}"), None),
+        ("GET", format!("/rh/salaries/{id}/documents"), None),
+        (
+            "POST",
+            format!("/rh/salaries/{id}/documents"),
+            Some(json!({
+                "titre": "Diplôme",
+                "fichier": { "nom": "d.pdf", "mime_type": "application/pdf", "contenu_base64": "JVBERi0x" }
+            })),
+        ),
         ("GET", format!("/rh/salaries/{id}/dossier"), None),
         ("GET", format!("/rh/salaries/{id}/contrats"), None),
         (

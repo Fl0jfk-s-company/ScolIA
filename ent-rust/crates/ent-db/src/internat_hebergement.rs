@@ -457,6 +457,7 @@ pub(crate) async fn affecter_tx(
     .await
     .map_err(db)?;
     let sexe = sexe.ok_or(DomainError::NotFound)?;
+    crate::PgEnt::refuser_apres_depart(conn, etab, d.eleve_id, d.debut).await?;
 
     // Zone fermée (travaux) : refus comme pour une chambre fermée.
     if let Some(zone_id) = chambre.zone_id {

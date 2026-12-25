@@ -1,0 +1,27 @@
+{
+  "corps": {
+    "actif": true,
+    "conservation_jours": 30,
+    "mention": "Vous échangez avec un assistant automatique. Vérifiez toujours ce qu'il vous répond avant de l'utiliser.",
+    "modele_branche": true,
+    "taches": [
+      {
+        "avec_modele": true,
+        "code": "texte.reformuler",
+        "ouverte": true
+      },
+      {
+        "avec_modele": true,
+        "code": "document.repondre",
+        "ouverte": true
+      },
+      {
+        "avec_modele": true,
+        "code": "message.preparer",
+        "ouverte": false
+      }
+    ]
+  },
+  "route": "GET /ia/etat",
+  "statut": 200
+}

@@ -32,6 +32,8 @@ pub const CATALOGUE_NATIONAL: &[(&str, &str, bool, bool)] = &[
     ("rgdu_tdelta_50_et_plus", "millioniemes", false, false),
     ("rgdu_puissance", "millioniemes", false, false),
     ("rgdu_seuil_smic", "millioniemes", false, false),
+    ("rgdu_smic_horaire", "centimes", false, false),
+    ("rgdu_at_mp_max", "millioniemes", false, false),
     ("taux_csg_deductible", "millioniemes", false, false),
     ("taux_csg_non_deductible", "millioniemes", false, false),
     ("taux_crds", "millioniemes", false, false),
@@ -692,7 +694,7 @@ impl PgEnt {
         if etat != "saisi" {
             return Err(conflit("cette valeur est déjà décidée"));
         }
-        if saisi == actor {
+        if crate::individu::meme_individu(&mut tx, etab, saisi, actor).await? {
             return Err(conflit(
                 "la validation est faite par une autre personne que la saisie",
             ));

@@ -15,6 +15,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use crate::modules::finances_comptes::SelectionFoyer;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -281,7 +282,7 @@ fn FormulairePlan(ecriture: Ecriture) -> impl IntoView {
     let invalide = RwSignal::new(None::<String>);
     let proposer = move || {
         let Ok(f) = Uuid::parse_str(foyer.get_untracked().trim()) else {
-            invalide.set(Some("Indiquez l'identifiant du foyer.".into()));
+            invalide.set(Some("Choisissez le foyer.".into()));
             return;
         };
         let n = match nb_valide(&nb.get_untracked()) {
@@ -309,7 +310,7 @@ fn FormulairePlan(ecriture: Ecriture) -> impl IntoView {
         <section class="pile carte" aria-labelledby="plan-form">
             <h2 id="plan-form" class="vs-section-titre">"Proposer un plan d'apurement"</h2>
             <p>"Le plan porte sur le dû actuel du foyer, réparti en mensualités. Signé, il suspend les relances et vaut reconnaissance de dette."</p>
-            <ChampTexte id="plan-foyer-id".to_string() libelle="Identifiant du foyer".to_string() valeur=foyer requis=true/>
+            <SelectionFoyer id="plan-foyer-id" valeur=foyer/>
             <ChampTexte id="plan-nb-c".to_string() libelle="Nombre de mensualités (2 à 36)".to_string() valeur=nb requis=true/>
             <ChampTexte id="plan-premiere-c".to_string() libelle="Première mensualité (AAAA-MM-JJ)".to_string() valeur=premiere requis=true/>
             {move || invalide.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
@@ -398,7 +399,7 @@ fn FormulaireDossier(ecriture: Ecriture) -> impl IntoView {
     let invalide = RwSignal::new(None::<String>);
     let preparer = move || {
         let Ok(f) = Uuid::parse_str(foyer.get_untracked().trim()) else {
-            invalide.set(Some("Indiquez l'identifiant du foyer.".into()));
+            invalide.set(Some("Choisissez le foyer.".into()));
             return;
         };
         let (n, p, o) = (
@@ -426,7 +427,7 @@ fn FormulaireDossier(ecriture: Ecriture) -> impl IntoView {
         <section class="pile carte" aria-labelledby="dossier-form">
             <h2 id="dossier-form" class="vs-section-titre">"Préparer un dossier"</h2>
             <p>"Le dossier est préparé ici ; il ne part jamais seul. La direction décide, puis une personne envoie ou dépose."</p>
-            <ChampTexte id="dos-foyer".to_string() libelle="Identifiant du foyer".to_string() valeur=foyer requis=true/>
+            <SelectionFoyer id="dos-foyer" valeur=foyer/>
             <Selection id="dos-nature".to_string() libelle="Nature".to_string() valeur=nature
                 options=NATURES_DOSSIER.iter().map(|(v, l)| (v.to_string(), l.to_string())).collect()/>
             <ChampTexte id="dos-pieces".to_string() libelle="Pièces jointes (liste)".to_string() valeur=pieces/>
