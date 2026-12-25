@@ -459,6 +459,25 @@ async fn copilote_agrege_les_retards() {
     assert_eq!(rep.donnees["total"], 2);
     // La comptabilité ne lit pas l'assiduité.
     assert!(demander(&l, &m, cast.compta.user_id, Role::Compta, "retards des 3e").await.refusee);
+
+    // Le registre d'assiduité ne se lit qu'avec la vérification des appels : un professeur ne l'obtient pas par l'assistant.
+    sqlx::query(
+        "INSERT INTO ent_asd_retard (id, etablissement_id, eleve_id, jour, arrivee_heure, minutes, motif_code, cree_par)
+         SELECT $1, etablissement_id, id, $3, '08:10', 10, 'transport', $4 FROM ent_eleve
+          WHERE etablissement_id = $2 AND classe = '4B' AND prenom = 'Harry'",
+    )
+    .bind(Uuid::new_v4())
+    .bind(m.etab)
+    .bind(m.jour - Duration::days(1))
+    .bind(cpe)
+    .execute(l.pool_verif())
+    .await
+    .unwrap();
+    let rep = demander(&l, &m, cpe, Role::Cpe, "retards de la 4B").await;
+    assert_eq!(rep.donnees["total"], 1, "{}", rep.reponse);
+    let rep = demander(&l, &m, cast.prof.user_id, Role::Prof, "retards de la 4B").await;
+    assert_eq!(rep.donnees["total"], 0, "{}", rep.reponse);
+    assert!(rep.reponse.contains("notés à l'appel"), "{}", rep.reponse);
 }
 
 /// §2 : situation financière, avec le périmètre « familles de 3e » : un compteur et un montant, aucun nom.
