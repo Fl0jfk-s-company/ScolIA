@@ -97,6 +97,7 @@ public enum RegistreModules {
             PlansPaiement.declaration,
             RepartitionsPaiement.declaration,
             FicheRentreeMobile.declaration,
+            EngagementVoyageEcran.declaration,
         ]
 
     public static func priorite(_ m: Module) -> Int? {
