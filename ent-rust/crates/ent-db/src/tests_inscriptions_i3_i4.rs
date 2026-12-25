@@ -1172,6 +1172,32 @@ async fn i4_parent_declare_sans_autorite_a_confirmer_sur_piece() {
     ent.decider_for_actor(etab, d, dr, dossier, &admis).await.unwrap();
 }
 
+/// Une inscription ordinaire n'est pas retenue : un seul parent déclaré, ou un parent et un proche sans autorité (qui n'est
+/// ni père ni mère), n'ont rien à confirmer, même quand la campagne demande l'accord de tous les titulaires.
+#[tokio::test]
+async fn i4_parent_seul_declare_admis_sans_piece() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (a, ar) = adm(&c);
+    let (d, dr) = dir(&c);
+    let camp = campagne_avec(&ent, &c, "tous_les_titulaires", &[]).await;
+    let mut proche = second_parent(&email("proche"));
+    proche.autorite_parentale = false;
+    proche.lien = Some("autre".into());
+    for (nom, second) in [("Unique", None), ("Entouree", Some(proche))] {
+        let jeton = verifier(&ent, etab, &email("mere")).await;
+        let dossier = deposer(&ent, etab, &jeton, camp, nom, second).await;
+        let ac = accords(&ent, &c, dossier).await;
+        assert!(ac.complet && ac.accords.len() == 1, "{nom} : {ac:?}");
+        ent.changer_statut_for_actor(etab, a, ar, dossier, &mise_en_en_instruction(dossier)).await.unwrap();
+        let admis = DecisionBody { decision: "admis".into(), motif: None };
+        ent.decider_for_actor(etab, d, dr, dossier, &admis).await.unwrap();
+    }
+}
+
 /// L'adresse du second parent est devenue celle du déposant : aucun lien ne part, l'accord se reçoit sur papier.
 #[tokio::test]
 async fn i4_adresse_partagee_aucun_lien_envoye() {
