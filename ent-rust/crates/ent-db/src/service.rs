@@ -7519,9 +7519,26 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         etablissement_id: Uuid,
         jour: NaiveDate,
     ) -> Result<Vec<EdtCreneau>, EntDbError> {
+        // Vacances, férié, pont, fermeture : aucun cours, donc aucun appel attendu ni compté comme manquant.
+        if self.jour_sans_cours(etablissement_id, jour).await? {
+            return Ok(Vec::new());
+        }
         let list = self.edt.list_pour_jour(etablissement_id, jour).await?;
         self.filtrer_creneaux_semaine_ab(etablissement_id, jour, list)
             .await
+    }
+
+    /// Jour fermé par une période de vacances ou un événement du calendrier. Les week-ends et les jours hors
+    /// année ne sont pas jugés ici : la grille de l'emploi du temps s'en charge.
+    async fn jour_sans_cours(&self, etab: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
+        use crate::structure_calendrier::{calendrier, Cible};
+        if jour_est_ferme(&self.vacances.list_couvrant(etab, jour).await?, jour) {
+            return Ok(true);
+        }
+        let mut tx = crate::TenantTx::begin(self.pool(), etab).await?;
+        let cible = Cible { site_id: None, niveau_id: None, classe_id: None, groupe_id: None };
+        let j = calendrier::jour(&mut tx, etab, jour, &cible).await?;
+        Ok(!j.ouvre && !matches!(j.type_jour.as_str(), "non_travaille" | "hors_annee"))
     }
 
     /// EDT classe de l'élève au jour J — staff ou parent lié.
