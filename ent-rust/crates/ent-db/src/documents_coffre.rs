@@ -792,6 +792,26 @@ impl PgEnt {
     /// l'autorité parentale (lien actif et non suspendu au jour) et l'élève lui-même. Même contrôle d'accès que la mise à
     /// disposition (`documents.emettre`, lecture du domaine sur le sujet) ; la liste est une aide, jamais un droit : la
     /// mise à disposition relit les droits du destinataire et refuse ce qui ne convient pas (mineur, sensibilité, nature).
+    /// Vrai si au moins une personne retrouve ce document dans son espace (un destinataire avec un compte).
+    pub async fn document_dans_un_espace(
+        &self,
+        etab: Uuid,
+        document_id: Uuid,
+    ) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let oui: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_doc_mise_a_disposition
+                             WHERE etablissement_id = $1 AND document_id = $2 AND retiree_le IS NULL)",
+        )
+        .bind(etab)
+        .bind(document_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(oui)
+    }
+
     pub async fn destinataires_possibles_for_actor(
         &self,
         a: &Acteur<'_>,

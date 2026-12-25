@@ -561,6 +561,8 @@ mod tests_messagerie_m3_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m2_m4_http;
 #[cfg(all(test, feature = "labo"))]
+mod tests_certificat;
+#[cfg(all(test, feature = "labo"))]
 mod tests_internat;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p0;
