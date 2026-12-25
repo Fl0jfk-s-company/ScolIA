@@ -1717,6 +1717,22 @@ mod tests {
             .unwrap();
         assert_eq!(avant.status(), StatusCode::OK);
 
+        // L'accès après la sortie est réglable (socle 27 G12, 3 mois par défaut) : ici, fermeture le jour même.
+        let reglage = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/conservation/sorties/reglage")
+                    .header("authorization", format!("Bearer {}", cast.direction.token))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"compte_eleve_mois":0,"acces_famille_mois":3,"prevenir_famille":true}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(reglage.status(), StatusCode::OK);
+
         // L'admini sort l'élève.
         let sortie = app
             .clone()

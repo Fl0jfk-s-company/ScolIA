@@ -903,7 +903,9 @@ async fn g3b_finances_de_l_eleve_reservees_au_payeur() {
             )
             .await
             .expect("saisie");
-        ent.droits_verifier_identite(etab, dir, DIR, d.id, "mandat", true, Some("pièce vue au guichet"), None)
+        let (piece, _, _) = crate::tests_rgpd_g3a_correctifs::piece_identite(&ent, &cast).await;
+        // Celui qui vérifie l'identité n'est pas celui qui assemble l'extrait.
+        ent.droits_verifier_identite(etab, cast.administratif.user_id, "administratif", d.id, "mandat", true, Some("pièce vue au guichet"), Some(piece))
             .await
             .expect("identité");
         ent.droits_arbitrer_identite(etab, dir, DIR, d.id, true, "livret de famille vu au guichet")

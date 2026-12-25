@@ -131,6 +131,16 @@ impl PgEnt {
         }
         self.exiger_eleve_visible(etab, acteur, role, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Un identifiant qui n'est pas un élève de l'établissement est refusé, pas accepté sans effet.
+        let connu: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if !connu {
+            return Err(refus("élève introuvable"));
+        }
         let levee = sqlx::query(
             "UPDATE ent_ia_exclusion SET levee_le = now(), levee_par_user_id = $3 \
              WHERE etablissement_id = $1 AND eleve_id = $2 AND levee_le IS NULL",
