@@ -233,23 +233,25 @@ async fn pdf(
     for (e, cas) in eleves {
         // Un courrier d'argent cite les pièces d'un seul payeur : chaque payeur a son exemplaire, à relire avant le dépôt.
         // Les autres documents ne changent que d'adresse : un seul exemplaire à imprimer.
-        let mut exemplaires: Vec<(Option<Uuid>, String)> = if m.domaine == Domaine::Finances && courrier_deposable(m)
-        {
-            s.ent
-                .courrier_destinataires_depot(&acteur(&se), m, e.eleve_id)
-                .await
-                .map_err(map_db)?
-                .into_iter()
-                .map(|d| (d.personne_id, d.nom.unwrap_or_default()))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        if exemplaires.len() < 2 {
+        let mut exemplaires: Vec<(Option<Uuid>, String)> =
+            if m.domaine == Domaine::Finances && courrier_deposable(m) {
+                s.ent
+                    .courrier_destinataires_depot(&acteur(&se), m, e.eleve_id)
+                    .await
+                    .map_err(map_db)?
+                    .into_iter()
+                    .map(|d| (d.personne_id, d.nom.unwrap_or_default()))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+        // Même avec un seul payeur, l'exemplaire relu est le sien : celui qui sera déposé.
+        if exemplaires.is_empty() {
             exemplaires = vec![(None, String::new())];
         }
+        let plusieurs = exemplaires.len() > 1;
         for (dest, qui) in exemplaires {
-            let nom = if qui.is_empty() {
+            let nom = if !plusieurs || qui.is_empty() {
                 nom_de(&e)
             } else {
                 format!("{} ({qui})", nom_de(&e))
@@ -269,13 +271,12 @@ async fn pdf(
                     etablissement = etab;
                 }
                 // Un champ manquant n'arrête pas le lot : l'élève est signalé, à corriger.
-                Err((StatusCode::UNPROCESSABLE_ENTITY | StatusCode::NOT_FOUND, motif)) => {
-                    ecartes.push(Ecarte {
+                Err((StatusCode::UNPROCESSABLE_ENTITY | StatusCode::NOT_FOUND, motif)) => ecartes
+                    .push(Ecarte {
                         eleve_id: e.eleve_id,
                         nom,
                         motif,
-                    })
-                }
+                    }),
                 Err(autre) => return Err(autre),
             }
         }
