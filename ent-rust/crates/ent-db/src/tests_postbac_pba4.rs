@@ -496,10 +496,9 @@ async fn cpge_mon_colloscope_etudiant_voit_ses_colles_sa_note_et_ses_credits_jam
     assert!(m1.colles.iter().find(|c| c.id != faite).unwrap().note.is_none(), "pas de note avant la colle");
     // Relevé de notes post-bac (PDF) : sa note de colle y figure ; un camarade ou un compte sans élève reçoit « introuvable ».
     let periode = Uuid::new_v4();
-    sqlx::query("INSERT INTO ent_periode (id, etablissement_id, annee_id, code, libelle, kind, date_debut, date_fin) VALUES ($1, $2, $3, $4, 'Semestre', 'trimestre', $5, $6)")
+    sqlx::query("INSERT INTO ent_note_periode (id, etablissement_id, code, libelle, date_debut, date_fin) VALUES ($1, $2, $3, 'Semestre', $4, $5)")
         .bind(periode)
         .bind(etab)
-        .bind(annee)
         .bind(code("S"))
         .bind(jour - Duration::days(1))
         .bind(jour + Duration::days(1))
