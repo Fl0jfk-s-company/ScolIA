@@ -5,7 +5,6 @@ use super::tests_internat_i2::{banc, est_interdit, Banc, CPE, DIR};
 use super::tests_internat_i3::parent;
 use super::tests_internat_i4::{brouillon, h, repondre, saisie_groupe, soumettre, t0, PROF};
 use super::tests_internat_i4_passe2::distribuer;
-use super::*;
 use ent_types::internat_vie::*;
 use uuid::Uuid;
 
