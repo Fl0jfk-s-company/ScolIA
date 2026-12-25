@@ -7585,7 +7585,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .get(etablissement_id, eleve_id)
             .await?
             .ok_or(DomainError::NotFound)?;
-        let classe = eleve.classe.ok_or(DomainError::NotFound)?;
+        // Sans classe (étudiant de prépa, élève pas encore affecté) : emploi du temps vide, pas une erreur.
+        let Some(classe) = eleve.classe else {
+            return Ok(Vec::new());
+        };
         let list = self
             .list_edt_creneaux_jour(etablissement_id, jour)
             .await?
@@ -9167,7 +9170,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
     ) -> Result<Vec<AbsenceMotif>, EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
-        if !parsed.is_staff() && parsed != Role::Parent {
+        // Libellés seuls ; l'élève majeur en a besoin pour prévenir (la déclaration, elle, vérifie la majorité).
+        if !parsed.is_staff() && !matches!(parsed, Role::Parent | Role::Eleve) {
             return Err(EntDbError::Forbidden);
         }
         self.list_motifs_absence(etablissement_id).await

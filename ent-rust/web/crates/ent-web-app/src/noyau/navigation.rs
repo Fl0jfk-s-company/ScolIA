@@ -343,6 +343,15 @@ fn entree(libelle: &str, href: &str, icone: NomIcone) -> EntreeNav {
     }
 }
 
+/// « Mon BTS » : proposé à l'étudiant (et aux titulaires d'un étudiant mineur) qui a un dossier de BTS. Le serveur dit s'il
+/// y en a un ; la page reste contrôlée par lui.
+pub fn avec_mon_bts(mut entrees: Vec<EntreeNav>, a_un_dossier: bool) -> Vec<EntreeNav> {
+    if a_un_dossier {
+        entrees.push(entree("Mon BTS", MON_BTS, NomIcone::Ecole));
+    }
+    entrees
+}
+
 /// Entrées visibles pour le profil de base seul (avant la réponse du moteur de droits).
 /// Ajoute « Inclusion » à la fin de la liste quand la sonde du serveur donne au moins une capacité (aucune entrée
 /// tant qu'elle n'a pas répondu ou si elle échoue : rien n'est deviné).
@@ -1296,6 +1305,13 @@ pub fn ecran_de_saisie(chemin: &str) -> bool {
 mod tests {
     use super::*;
     use crate::noyau::droits::droits_du_role;
+
+    #[test]
+    fn mon_bts_seulement_avec_un_dossier() {
+        let a_la_page = |v: Vec<EntreeNav>| v.iter().any(|e| e.href == MON_BTS);
+        assert!(a_la_page(avec_mon_bts(Vec::new(), true)));
+        assert!(!a_la_page(avec_mon_bts(Vec::new(), false)));
+    }
 
     #[test]
     fn entrees_selon_le_profil() {
