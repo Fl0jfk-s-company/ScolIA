@@ -594,7 +594,7 @@ async fn personne_tx(
 
 /// Écrit une entrée de journal dans la transaction (domaine « dossier »).
 #[allow(clippy::too_many_arguments)]
-async fn journal_tx(
+pub(crate) async fn journal_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     eleve_id: Option<Uuid>,

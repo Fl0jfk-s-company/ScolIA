@@ -379,3 +379,75 @@ async fn parents_signales_au_meme_foyer_et_separables_avant_validation() {
         .await
         .is_err());
 }
+
+/// Contact non légal importé avant la fermeture d'office : listé, fermé seulement s'il est confirmé.
+#[tokio::test]
+async fn anciens_contacts_ouverts_listes_puis_fermes_sur_confirmation() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (a, ar) = adm(&c);
+    let s = nom();
+    let body = ImportBody {
+        tous_responsables_legaux: false,
+        nom_fichier: "contacts.csv".into(),
+        contenu: format!(
+            "{ENTETE_PARENTS}{s};Lou;02/05/2014;F;;;Voisin{s};Guy;guy-{s}@exemple.test;autre;non;;;;;\n"
+        ),
+    };
+    let lot = ent
+        .previsualiser_import_for_actor(etab, a, ar, &body)
+        .await
+        .unwrap();
+    let eleve = appliquer(&ent, &c, lot.id).await.lignes[0]
+        .eleve_id
+        .unwrap();
+    // Le correctif ferme d'office : rien à signaler.
+    let avant = ent.contacts_importes_ouverts(etab, a).await.unwrap();
+    assert!(avant.iter().all(|x| x.eleve_id != eleve));
+    // État d'un import antérieur au correctif : aucune ligne de réglage.
+    sqlx::query(
+        "DELETE FROM ent_eleve_lien_droit WHERE lien_id IN (SELECT id FROM ent_eleve_lien WHERE eleve_id = $1)",
+    )
+    .bind(eleve)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let liste = ent.contacts_importes_ouverts(etab, a).await.unwrap();
+    let lien = liste
+        .iter()
+        .find(|x| x.eleve_id == eleve)
+        .expect("listé")
+        .lien_id;
+    assert_eq!(
+        ent.fermer_contacts_importes(etab, a, &[]).await.unwrap(),
+        0,
+        "rien sans confirmation"
+    );
+    assert_eq!(
+        ent.fermer_contacts_importes(etab, a, &[lien])
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        ent.fermer_contacts_importes(etab, a, &[lien])
+            .await
+            .unwrap(),
+        0,
+        "rejouable"
+    );
+    let fermees: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_eleve_lien_droit WHERE lien_id = $1 AND NOT accorde",
+    )
+    .bind(lien)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(fermees, 7);
+    assert!(
+        ent.contacts_importes_ouverts(etab, Uuid::new_v4())
+            .await
+            .is_err(),
+        "droit requis"
+    );
+}

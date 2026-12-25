@@ -711,6 +711,8 @@ mod referentiel_annee;
 mod bascule_regime;
 mod bascule_annee;
 mod classes_rentree;
+mod contacts_ouverts;
+pub use contacts_ouverts::ContactOuvert;
 mod departs;
 mod referentiel_seances;
 pub mod edt_admin;
