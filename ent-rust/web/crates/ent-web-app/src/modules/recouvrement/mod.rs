@@ -25,7 +25,7 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
 use modele::{
-    consigne_second_regard, euros, jour_valide, libelle_mode, libelle_statut,
+    consigne_second_regard, jour_valide, libelle_mode, libelle_statut,
     libelle_statut_famille, libelle_valider, montant_en_centimes, remise_retenue, ton_statut,
     ORIGINES, SITUATIONS,
 };

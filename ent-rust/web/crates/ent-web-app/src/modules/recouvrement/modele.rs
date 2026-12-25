@@ -252,6 +252,7 @@ mod tests {
             mode: "virement".into(),
             statut: statut.into(),
             iban_masque: None,
+            en_lot: false,
             titulaire_mandat: None,
             seconde_validation_requise: motif.is_some(),
             second_regard_motif: motif.map(Into::into),

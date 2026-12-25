@@ -65,6 +65,8 @@ mod tests {
             en_lot,
             titulaire_mandat: None,
             seconde_validation_requise: false,
+            second_regard_motif: None,
+            remise_possible_le: None,
             demande_le: Utc::now(),
             valide_1_le: None,
             valide_2_le: None,
