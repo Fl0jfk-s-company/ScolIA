@@ -10,7 +10,7 @@ use axum::response::Response;
 use axum::routing::post;
 use axum::{Json, Router};
 use base64::Engine as _;
-use ent_courriers::Modele;
+use ent_courriers::{Domaine, Modele};
 use ent_db::courriers::CibleCourrier;
 use ent_db::courriers_serie::{courrier_sensible, EleveSerie, SERIE_MAX};
 use ent_db::Acteur;
@@ -228,27 +228,52 @@ async fn pdf(
     let (mut documents, mut contenus, mut ecartes) = (Vec::new(), Vec::new(), Vec::new());
     let mut etablissement = String::new();
     for (e, cas) in eleves {
-        match composer_un(&s, &se, m, lot.demande(cas, None)).await {
-            Ok((contenu, etab)) => {
-                documents.push(Fichier {
-                    eleve_id: e.eleve_id,
-                    nom: format!("{}-{}.pdf", m.code, nom_de(&e).replace(' ', "-")),
-                    pdf_base64: b64(&rendre_document(
-                        meta(m, etab.clone()),
-                        &habillage,
-                        &contenu,
-                    )),
-                });
-                contenus.push(contenu);
-                etablissement = etab;
+        // Un courrier d'argent cite les pièces d'un seul payeur : chaque payeur a son exemplaire, à relire avant le dépôt.
+        // Les autres documents ne changent que d'adresse : un seul exemplaire à imprimer.
+        let mut exemplaires: Vec<(Option<Uuid>, String)> = if m.domaine == Domaine::Finances {
+            s.ent
+                .courrier_destinataires_depot(&acteur(&se), m, e.eleve_id)
+                .await
+                .map_err(map_db)?
+                .into_iter()
+                .map(|d| (d.personne_id, d.nom.unwrap_or_default()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if exemplaires.len() < 2 {
+            exemplaires = vec![(None, String::new())];
+        }
+        for (dest, qui) in exemplaires {
+            let nom = if qui.is_empty() {
+                nom_de(&e)
+            } else {
+                format!("{} ({qui})", nom_de(&e))
+            };
+            match composer_un(&s, &se, m, lot.demande(cas, dest)).await {
+                Ok((contenu, etab)) => {
+                    documents.push(Fichier {
+                        eleve_id: e.eleve_id,
+                        nom: format!("{}-{}.pdf", m.code, nom.replace(' ', "-")),
+                        pdf_base64: b64(&rendre_document(
+                            meta(m, etab.clone()),
+                            &habillage,
+                            &contenu,
+                        )),
+                    });
+                    contenus.push(contenu);
+                    etablissement = etab;
+                }
+                // Un champ manquant n'arrête pas le lot : l'élève est signalé, à corriger.
+                Err((StatusCode::UNPROCESSABLE_ENTITY | StatusCode::NOT_FOUND, motif)) => {
+                    ecartes.push(Ecarte {
+                        eleve_id: e.eleve_id,
+                        nom,
+                        motif,
+                    })
+                }
+                Err(autre) => return Err(autre),
             }
-            // Un champ manquant n'arrête pas le lot : l'élève est signalé, à corriger.
-            Err((StatusCode::UNPROCESSABLE_ENTITY, motif)) => ecartes.push(Ecarte {
-                eleve_id: e.eleve_id,
-                nom: nom_de(&e),
-                motif,
-            }),
-            Err(autre) => return Err(autre),
         }
     }
     let groupe_base64 = (!contenus.is_empty()).then(|| {

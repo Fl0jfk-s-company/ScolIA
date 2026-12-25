@@ -322,6 +322,7 @@ pub const COURRIER_VIE_SCOLAIRE: NatureDecl = NatureDecl {
     code: "courriers.vie_scolaire",
     libelle: "Courrier de vie scolaire",
     sensibilite: Sensibilite::C2,
+    mentions_neutres: true,
     ..COURRIER_SCOLARITE
 };
 
