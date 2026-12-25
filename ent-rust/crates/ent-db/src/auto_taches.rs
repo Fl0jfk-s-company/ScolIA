@@ -4,7 +4,7 @@
 //! DR-04) et écrit un **passage** dans `ent_plateforme_tache_passage` (début, fin, résultat, nombre d'objets, erreur
 //! codée). Une tâche non déclarée est refusée (test CI : `tache_de_fond("…")` dans le code ⇒ déclarée ici).
 //!
-//! Les boucles de `ent-api/src/main.rs` passent par ce registre au fil des lots (AU1 : les trois premières ; les autres
+//! Les boucles de `ent-api/src/taches.rs` passent par ce registre au fil des lots (AU1 : les trois premières ; les autres
 //! suivent sans changement de comportement). Ici, aucun accès aux données d'un établissement.
 
 use crate::personnels::db;
@@ -425,22 +425,28 @@ mod tests {
         );
     }
 
-    /// CI : tout `tache_de_fond("code"` du serveur est déclaré au catalogue.
+    /// CI : tout `tache_de_fond("code"` et `tache_de_fond_valeur("code"` du serveur est déclaré au catalogue.
     #[test]
     fn toute_tache_utilisee_est_declaree() {
-        let main = std::fs::read_to_string(concat!(
+        let taches = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../ent-api/src/main.rs"
+            "/../ent-api/src/taches.rs"
         ))
-        .expect("main.rs");
+        .expect("taches.rs");
         let mut n = 0;
-        for morceau in main.split("tache_de_fond(\"").skip(1) {
-            let code = morceau.split('"').next().unwrap();
-            assert!(
-                tache_declaree(code).is_some(),
-                "tâche non déclarée : {code}"
-            );
-            n += 1;
+        for appel in ["tache_de_fond(", "tache_de_fond_valeur("] {
+            for morceau in taches.split(appel).skip(1) {
+                let code = morceau
+                    .trim_start()
+                    .strip_prefix('"')
+                    .and_then(|m| m.split('"').next())
+                    .expect("code de tâche écrit en toutes lettres");
+                assert!(
+                    tache_declaree(code).is_some(),
+                    "tâche non déclarée : {code}"
+                );
+                n += 1;
+            }
         }
         assert!(
             n >= 3,

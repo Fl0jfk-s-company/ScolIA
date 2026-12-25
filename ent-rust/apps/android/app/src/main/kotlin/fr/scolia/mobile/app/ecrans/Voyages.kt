@@ -36,7 +36,7 @@ import java.time.ZoneId
 
 // Voyages et sorties (socle 42). Lecture seule : l'autorisation parentale, l'argent, la validation et les pièces restent
 // sur le web (acte juridique et financier). Famille : « mon enfant » seulement. Encadrant : les sorties que je porte ou
-// que j'encadre, avec le point de rendez-vous et les consignes. Rien n'est gardé hors ligne ; un 403 ou un 404 se lit
+// que j'encadre, avec le point de rendez-vous et les consignes. Seule la fiche d'appel d'étape se garde hors ligne (AppelsVoyage) ; un 403 ou un 404 se lit
 // « aucune information ». Les photos du journal ne sont pas rapatriées.
 
 private fun <T> directVoyages(v: T): Lecture<T> = Lecture(v, false, System.currentTimeMillis())
@@ -119,6 +119,7 @@ private fun JournalDesVoyages(modele: AppModele) {
 private fun VoyagesEncadrant(modele: AppModele) {
     val client = modele.client!!
     var ouvert by remember { mutableStateOf<String?>(null) }
+    AppelsEtapeVoyage(modele)
     Chargeur("voyages-encadrant", modele::sessionPerdue, {
         directVoyages(try { client.voyagesAVenir() } catch (e: ErreurApi.Interdit) { emptyList() } catch (e: ErreurApi.Introuvable) { emptyList() })
     }) { liste, _ ->

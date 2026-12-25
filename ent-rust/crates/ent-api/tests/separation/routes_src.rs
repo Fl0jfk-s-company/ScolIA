@@ -22,6 +22,15 @@ const METHODES: [(&str, &str); 5] = [
 /// vie scolaire, personnels, services d'enseignement). Une nouvelle source de routes doit être ajoutée ici (le test d'inventaire compare avec les fichiers de `src/`).
 pub const SOURCES: &[&str] = &[
     include_str!("../../src/routes.rs"),
+    include_str!("../../src/examens_errata.rs"),
+    include_str!("../../src/paie_dsn.rs"),
+    include_str!("../../src/paie_rh23.rs"),
+    include_str!("../../src/paie_rh24.rs"),
+    include_str!("../../src/paie_rh25.rs"),
+    include_str!("../../src/paie_rh26.rs"),
+    include_str!("../../src/paie_rh2c.rs"),
+    include_str!("../../src/paie_rh8.rs"),
+    include_str!("../../src/paie_rh9.rs"),
     include_str!("../../src/cdi.rs"),
     include_str!("../../src/materiel.rs"),
     include_str!("../../src/messagerie_m3.rs"),
@@ -32,6 +41,8 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/paie_rh.rs"),
     include_str!("../../src/comptabilite_pieces.rs"),
     include_str!("../../src/competences_c1.rs"),
+    include_str!("../../src/instances_dem0.rs"),
+    include_str!("../../src/elections_dem1.rs"),
     include_str!("../../src/competences_c2.rs"),
     include_str!("../../src/competences_c7.rs"),
     include_str!("../../src/bourses_b0.rs"),
@@ -136,6 +147,7 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/paiements_rtransactions.rs"),
     include_str!("../../src/paiements_pilotage.rs"),
     include_str!("../../src/paiements_surendettement.rs"),
+    include_str!("../../src/paiements_public.rs"),
     include_str!("../../src/personnels_revue.rs"),
     include_str!("../../src/absences_personnels.rs"),
     include_str!("../../src/absences_personnels_pieces.rs"),
@@ -177,6 +189,7 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/voyages_v1.rs"),
     include_str!("../../src/voyages_engagement.rs"),
     include_str!("../../src/voyages_argent.rs"),
+    include_str!("../../src/voyages_appels.rs"),
     include_str!("../../src/assiduite.rs"),
     include_str!("../../src/assiduite_familles.rs"),
     include_str!("../../src/discipline.rs"),
@@ -249,6 +262,7 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/acces_traces.rs"),
     include_str!("../../src/rgpd_violations.rs"),
     include_str!("../../src/apprentissage_suivi.rs"),
+    include_str!("../../src/apprentissage_qualite.rs"),
     include_str!("../../src/apprentissage_contrats.rs"),
     include_str!("../../src/apprentissage_maitre.rs"),
     include_str!("../../src/postbac_statut.rs"),
@@ -257,12 +271,25 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/edt_t13.rs"),
     include_str!("../../src/edt_t9.rs"),
     include_str!("../../src/edt_t6.rs"),
+    include_str!("../../src/competences_c5.rs"),
+    include_str!("../../src/sante_s8.rs"),
+    include_str!("../../src/sante_s6.rs"),
+    include_str!("../../src/sante_s10.rs"),
     include_str!("../../src/internat_encadrement.rs"),
 ];
 
 /// Fichiers de `src/` contenant `.route(` : doit être couvert par `SOURCES`.
 pub const NOMS_SOURCES: &[&str] = &[
     "routes.rs",
+    "examens_errata.rs",
+    "paie_dsn.rs",
+    "paie_rh23.rs",
+    "paie_rh24.rs",
+    "paie_rh25.rs",
+    "paie_rh26.rs",
+    "paie_rh2c.rs",
+    "paie_rh8.rs",
+    "paie_rh9.rs",
     "cdi.rs",
     "comptabilite.rs",
     "comptabilite_reglementaire.rs",
@@ -270,6 +297,8 @@ pub const NOMS_SOURCES: &[&str] = &[
     "paie_rh.rs",
     "comptabilite_pieces.rs",
     "competences_c1.rs",
+    "instances_dem0.rs",
+    "elections_dem1.rs",
     "competences_c2.rs",
     "competences_c7.rs",
     "bourses_b0.rs",
@@ -374,6 +403,7 @@ pub const NOMS_SOURCES: &[&str] = &[
     "paiements_rtransactions.rs",
     "paiements_pilotage.rs",
     "paiements_surendettement.rs",
+    "paiements_public.rs",
     "personnels_revue.rs",
     "absences_personnels.rs",
     "absences_personnels_pieces.rs",
@@ -415,6 +445,7 @@ pub const NOMS_SOURCES: &[&str] = &[
     "voyages_v1.rs",
     "voyages_engagement.rs",
     "voyages_argent.rs",
+    "voyages_appels.rs",
     "assiduite.rs",
     "assiduite_familles.rs",
     "discipline.rs",
@@ -487,6 +518,7 @@ pub const NOMS_SOURCES: &[&str] = &[
     "acces_traces.rs",
     "rgpd_violations.rs",
     "apprentissage_suivi.rs",
+    "apprentissage_qualite.rs",
     "apprentissage_contrats.rs",
     "apprentissage_maitre.rs",
     "postbac_statut.rs",
@@ -498,6 +530,10 @@ pub const NOMS_SOURCES: &[&str] = &[
     "edt_t13.rs",
     "edt_t9.rs",
     "edt_t6.rs",
+    "competences_c5.rs",
+    "sante_s8.rs",
+    "sante_s6.rs",
+    "sante_s10.rs",
     "internat_encadrement.rs",
 ];
 
@@ -565,7 +601,10 @@ pub fn instancier(chemin: &str) -> String {
     let mut reste = chemin;
     while let Some(d) = reste.find('{') {
         out.push_str(&reste[..d]);
-        let f = reste[d..].find('}').map(|x| d + x).unwrap_or(reste.len() - 1);
+        let f = reste[d..]
+            .find('}')
+            .map(|x| d + x)
+            .unwrap_or(reste.len() - 1);
         let nom = &reste[d + 1..f];
         out.push_str(if nom.starts_with('*') { "x" } else { neutre });
         reste = &reste[f + 1..];

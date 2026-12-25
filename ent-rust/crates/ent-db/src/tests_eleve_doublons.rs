@@ -203,6 +203,8 @@ async fn cloisonnement_et_tache_quotidienne() {
     let (etab, autre) = (Uuid::new_v4(), Uuid::new_v4());
     // La tâche parcourt les établissements connus de la plateforme (racine `ent_etablissement`).
     for (id, slug) in [(etab, "doublons-a"), (autre, "doublons-b")] {
+        // Créés à la main : la tâche sous test (globale) doit les voir malgré la borne des tests.
+        crate::tenant_tx::inscrire_etablissement_du_test(id);
         sqlx::query("INSERT INTO ent_etablissement (id, slug, nom) VALUES ($1, $2 || '-' || substr($1::text, 1, 8), 'Test doublons')")
             .bind(id)
             .bind(slug)

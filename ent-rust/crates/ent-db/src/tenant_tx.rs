@@ -235,6 +235,39 @@ impl ContexteSysteme {
     }
 }
 
+/// Tests : la base est commune à tous les tests lancés en parallèle, et un usage transverse
+/// traiterait aussi les établissements des voisins (rappel parti, statut recalculé, échéance
+/// consommée avant que leur propriétaire ne l'observe). Chaque test tourne sur son fil : le semis y
+/// inscrit ses établissements, et le parcours s'y limite. Aucune inscription (service, labo) : tout.
+#[cfg(feature = "test-support")]
+mod borne_des_tests {
+    use std::cell::RefCell;
+    use uuid::Uuid;
+
+    thread_local! {
+        static ETABS_DU_TEST: RefCell<Vec<Uuid>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub fn inscrire(etab: Uuid) {
+        ETABS_DU_TEST.with(|e| e.borrow_mut().push(etab));
+    }
+
+    pub fn borner(ids: &mut Vec<Uuid>) {
+        ETABS_DU_TEST.with(|e| {
+            let e = e.borrow();
+            if !e.is_empty() {
+                ids.retain(|i| e.contains(i));
+            }
+        });
+    }
+}
+
+/// Inscrit un établissement créé par le test en cours (voir `borne_des_tests`).
+#[cfg(feature = "test-support")]
+pub fn inscrire_etablissement_du_test(etab: Uuid) {
+    borne_des_tests::inscrire(etab);
+}
+
 /// Établissements à parcourir pour un usage transverse nommé (table `ent_etablissement`, sans RLS).
 pub async fn etablissements_systeme(
     pool: &PgPool,
@@ -248,7 +281,11 @@ pub async fn etablissements_systeme(
     .fetch_all(pool)
     .await?;
     tracing::info!(target: "ent_rls_systeme", contexte = contexte.nom(), etablissements = ids.len(), "acces_systeme");
-    Ok(ids.into_iter().map(|(i,)| i).collect())
+    #[allow(unused_mut)]
+    let mut ids: Vec<Uuid> = ids.into_iter().map(|(i,)| i).collect();
+    #[cfg(feature = "test-support")]
+    borne_des_tests::borner(&mut ids);
+    Ok(ids)
 }
 
 /// Ligne dont la première colonne est l'identifiant d'établissement.

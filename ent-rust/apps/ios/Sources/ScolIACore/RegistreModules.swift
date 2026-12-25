@@ -51,6 +51,7 @@ public enum RegistreModules {
             .personnesAutorisees,
             .sorties,
             .surveillanceExamen,
+            .ceremoniesPersonnel,
             .colles,
             MonColloscope.declaration,
             MonBts.declaration,
@@ -84,6 +85,7 @@ public enum RegistreModules {
             Demandes.declaration,
             DemandesAValider.declaration,
             PeriodesStage.declaration,
+            Instances.declaration,
         ]
 
     public static func priorite(_ m: Module) -> Int? {
