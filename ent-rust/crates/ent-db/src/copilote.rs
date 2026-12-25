@@ -349,7 +349,7 @@ pub fn analyser(question: &str) -> Intention {
         ],
     ) || (q.contains("famille") && q.contains("retard"))
     {
-        return if question_comprise(&q, &perimetre) { Intention::Impayes { perimetre } } else { Intention::Inconnu };
+        return if question_comprise(&q, &perimetre) && !comparaison(&q) { Intention::Impayes { perimetre } } else { Intention::Inconnu };
     }
 
     // « En difficulté » : moyenne générale sous un seuil (avant « moyenne » et « absences », qui peuvent s'y trouver).
@@ -372,12 +372,12 @@ pub fn analyser(question: &str) -> Intention {
             && perimetre != Perimetre::Etablissement)
     {
         // « les notes de Lucas en 4e » : un nom ou un critère inconnu ne doit pas recevoir la moyenne de toute la 4e.
-        return if question_comprise(&q, &perimetre) { Intention::Moyennes { perimetre, par } } else { Intention::Inconnu };
+        return if question_comprise(&q, &perimetre) && !comparaison(&q) { Intention::Moyennes { perimetre, par } } else { Intention::Inconnu };
     }
 
     // Retards (de présence) : « retard », « en retard », « retardataire ».
     if contient_un(&q, &["retard"]) {
-        if !question_comprise(&q, &perimetre) {
+        if !question_comprise(&q, &perimetre) || fenetre_ou_seuil_ignore(&q) {
             return Intention::Inconnu;
         }
         return Intention::Retards {
@@ -390,7 +390,7 @@ pub fn analyser(question: &str) -> Intention {
 
     // Absences : « absence » ou « absent », y compris « non justifie ».
     if contient_un(&q, &["absence", "absences", "absent", "absents", "non justifie", "non justifiee", "non justifiees"]) {
-        if !question_comprise(&q, &perimetre) {
+        if !question_comprise(&q, &perimetre) || fenetre_ou_seuil_ignore(&q) {
             return Intention::Inconnu;
         }
         let jours = jours.unwrap_or(COPILOTE_JOURS_DEFAUT);
@@ -407,7 +407,7 @@ pub fn analyser(question: &str) -> Intention {
     // Effectif : « combien … eleve » ou « effectif ».
     if q.contains("effectif") || (q.contains("combien") && q.contains("eleve")) {
         // « combien d'élèves internes » : un critère non compris ne doit pas recevoir l'effectif total.
-        return if question_comprise(&q, &perimetre) { Intention::Effectif { perimetre, par } } else { Intention::Inconnu };
+        return if question_comprise(&q, &perimetre) && !comparaison(&q) { Intention::Effectif { perimetre, par } } else { Intention::Inconnu };
     }
 
     Intention::Inconnu
@@ -606,8 +606,48 @@ fn question_comprise(q_normalisee: &str, perimetre: &Perimetre) -> bool {
     let niveau_perdu = *perimetre == Perimetre::Etablissement && mots.iter().any(|m| NIVEAUX.contains(m));
     !division
         && !niveau_perdu
+        && !restriction_perdue(&mots, perimetre)
         // Un chiffre : code de classe, niveau, seuil ou durée. Une lettre seule : élision (« d », « l ») ou « a ».
         && mots.iter().all(|m| m.len() == 1 || m.chars().any(|c| c.is_ascii_digit()) || MOTS.contains(m))
+}
+
+/// Vrai si la question cite, avec des mots connus, une restriction que la réponse ne suivrait pas.
+fn restriction_perdue(mots: &[&str], perimetre: &Perimetre) -> bool {
+    let a = |liste: &[&str]| mots.iter().any(|m| liste.contains(m));
+    // Le premier degré, les CAP, les BTS et les autres cycles ne sont pas des périmètres connus.
+    let hors_perimetre = a(&["cp", "ce1", "ce2", "cm1", "cm2", "cap", "bts", "maternelle", "elementaire", "primaire"])
+        || (*perimetre == Perimetre::Etablissement && a(&["cycle"]));
+    // « en 4A et en 4B », « au collège et au lycée » : seul le premier serait compté.
+    let mut cites: Vec<Perimetre> = Vec::new();
+    for m in mots {
+        let p = Niveau::depuis_mot(m).map(Perimetre::Niveau).or_else(|| classe_du_mot(m).map(Perimetre::Classe));
+        if let Some(p) = p.filter(|p| !cites.contains(p)) {
+            cites.push(p);
+        }
+    }
+    let plusieurs = cites.len() > 1 || (a(&["college"]) && a(&["lycee"]));
+    // « élèves sans absence », « qui n'ont pas de retard » : le contraire de ce qui serait compté.
+    let compte = a(&["compte", "comptes"]);
+    let negation = (a(&["sans"]) && !compte)
+        || (a(&["pas"]) && !compte && !a(&["justifie", "justifiee", "justifies", "justifiees"]));
+    // « 1er trimestre » se lirait « première », « troisième trimestre » « troisième ».
+    let rang = mots.windows(2).any(|m| {
+        matches!(m[1], "trimestre" | "semestre") && !matches!(m[0], "ce" | "le" | "du" | "au" | "par")
+    });
+    hors_perimetre || plusieurs || negation || rang
+}
+
+/// Vrai si une comparaison (« plus de », « moins de ») ou une ancienneté (« depuis ») serait ignorée.
+fn comparaison(q_normalisee: &str) -> bool {
+    q_normalisee.split(|c: char| !c.is_alphanumeric()).any(|m| matches!(m, "plus" | "moins" | "depuis"))
+}
+
+/// Absences et retards se comptent sur N jours, avec un seuil « plus de » ou « au moins » : « cette semaine »,
+/// « ce trimestre » ou « moins de 3 » seraient ignorés.
+fn fenetre_ou_seuil_ignore(q_normalisee: &str) -> bool {
+    let mots: Vec<&str> = q_normalisee.split(|c: char| !c.is_alphanumeric()).filter(|m| !m.is_empty()).collect();
+    mots.iter().any(|m| matches!(*m, "semaine" | "semaines" | "mois" | "annee" | "trimestre" | "semestre"))
+        || mots.iter().enumerate().any(|(i, m)| *m == "moins" && (i == 0 || mots[i - 1] != "au"))
 }
 
 /// Emploi du temps sans classe citée : seuls « mes cours » sont compris, jamais ceux d'une personne nommée.
@@ -814,6 +854,27 @@ mod tests {
         }
         for q in ["Combien d'élèves internes ?", "Les notes de Lucas en 4e", "Quelle est la moyenne de maths des 3e ?", "Combien d'élèves boursiers en 3e ?"] {
             assert_eq!(analyser(q), Intention::Inconnu, "{q}");
+        }
+    }
+
+    /// Des mots connus peuvent aussi restreindre la question : jamais le chiffre d'un autre ensemble.
+    #[test]
+    fn une_restriction_non_suivie_n_est_pas_comprise() {
+        for q in [
+            "Combien d'élèves en CP ?", "Combien d'élèves en CM2 ?", "Combien d'élèves en maternelle ?", "Combien d'élèves en cycle 2 ?",
+            "Effectif de la 4A et de la 4B", "Moyenne des 3e et des 4e", "Combien d'élèves au collège et au lycée ?",
+            "Combien d'élèves sans absence ?", "Quels élèves n'ont pas de retard ?", "Combien d'élèves sans classe ?",
+            "Quelle est la moyenne du 1er trimestre ?", "Moyenne des 3e au 2e trimestre", "Moyenne du troisième trimestre",
+            "Absences de cette semaine", "Retards de la 4B ce mois", "Quels élèves ont moins de 3 absences ?",
+            "Combien d'élèves ont plus de 15 de moyenne ?", "Impayés de plus de 500", "Factures impayées depuis 60 jours",
+        ] {
+            assert_eq!(analyser(q), Intention::Inconnu, "{q}");
+        }
+        for q in [
+            "Absences pas justifiées de la 4B", "Qui a au moins 3 retards ?", "Moyenne des 3e ce trimestre", "Élèves sans compte",
+            "Quels élèves n'ont pas de compte ?", "Combien d'élèves en 3e au collège ?",
+        ] {
+            assert_ne!(analyser(q), Intention::Inconnu, "{q}");
         }
     }
 
