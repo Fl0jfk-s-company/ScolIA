@@ -85,7 +85,9 @@ object QuiAppeler {
     fun appelables(n: NumeroTel): List<Pair<String, String>> =
         listOfNotNull(n.ligneDirecte?.let { "Ligne directe" to it }, n.portable?.let { "Portable" to it })
 
-    fun lienTel(numero: String): String = "tel:" + numero.filter { it.isDigit() || it == '+' }
+    /** Dans « +33 (0)2 35… », le « (0) » ne se compose pas. */
+    fun lienTel(numero: String): String = "tel:" +
+        (if (numero.trimStart().startsWith("+")) numero.replace("(0)", "") else numero).filter { it.isDigit() || it == '+' }
 }
 
 // ---------- Appels ----------

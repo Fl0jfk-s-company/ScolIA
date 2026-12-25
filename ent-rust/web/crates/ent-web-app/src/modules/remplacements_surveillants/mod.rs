@@ -40,6 +40,13 @@ pub fn PageRemplacementsSurveillants() -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| demandes.refetch()));
     let moteur = use_droits_moteur();
     // Même règle que le serveur, qui reste juge : ces rôles, ou le droit de valider les absences.
+    // La durée de conservation est à la main de la direction et de l'administration.
+    let regle = move || {
+        ctx.moi
+            .get()
+            .and_then(Result::ok)
+            .is_some_and(|m| matches!(m.role.as_str(), "admin" | "direction"))
+    };
     let gestion = move || {
         moteur.get().a("personnels.absences.valider")
             || ctx
@@ -56,7 +63,8 @@ pub fn PageRemplacementsSurveillants() -> impl IntoView {
             sous_titre="Proposer des créneaux, recueillir les disponibilités, retenir quelqu'un.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
-        {move || gestion().then(|| view! { <NouvelleDemande ecriture=ecriture/> <Conservation/> })}
+        {move || gestion().then(|| view! { <NouvelleDemande ecriture=ecriture/> })}
+        {move || regle().then(|| view! { <Conservation/> })}
         {move || match demandes.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des demandes…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| demandes.refetch())/> }.into_any(),

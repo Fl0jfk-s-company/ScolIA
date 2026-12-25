@@ -4,6 +4,7 @@
 pub mod modele;
 
 use ent_types::annuaire_tel::{EnregistrerNumeroBody, ImportNumerosBody, NumeroDto};
+use ent_types::personnels::AgentResumeDto;
 use ent_web_ui::{
     Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Taille, Variante, ZoneTexte,
 };
@@ -42,6 +43,8 @@ pub fn PageQuiAppeler() -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| numeros.refetch()));
     let saisie = RwSignal::new(String::new());
     let modifie = RwSignal::new(None::<NumeroDto>);
+    let agents =
+        LocalResource::new(|| async { session::client().annuaire_personnel("", "actif").await });
     let gere = move || moteur.get().peut_gerer_personnels();
     view! {
         <Title text="Qui appeler ?"/>
@@ -85,7 +88,7 @@ pub fn PageQuiAppeler() -> impl IntoView {
             }
         }}
         {move || gere().then(|| view! {
-            {move || view! { <Saisie existant=modifie.get() modifie=modifie ecriture=ecriture/> }}
+            {move || view! { <Saisie existant=modifie.get() agents=agents.get().and_then(Result::ok).unwrap_or_default() modifie=modifie ecriture=ecriture/> }}
             <Import ecriture=ecriture/>
         })}
     }
@@ -147,11 +150,26 @@ fn Ligne(
 #[component]
 fn Saisie(
     existant: Option<NumeroDto>,
+    agents: Vec<AgentResumeDto>,
     modifie: RwSignal<Option<NumeroDto>>,
     ecriture: Ecriture,
 ) -> impl IntoView {
     let id: Option<Uuid> = existant.as_ref().map(|n| n.id);
-    let agent_id = existant.as_ref().and_then(|n| n.agent_id);
+    let rattache = existant.as_ref().and_then(|n| n.agent_id);
+    let agent = RwSignal::new(rattache.map(|a| a.to_string()).unwrap_or_default());
+    let mut options_agents = vec![(String::new(), "Personne en particulier".to_string())];
+    // Une personne partie n'est plus dans l'annuaire : sans cette ligne, l'enregistrement la détacherait en silence.
+    if let Some(a) = rattache.filter(|a| !agents.iter().any(|x| x.agent_id == *a)) {
+        options_agents.push((
+            a.to_string(),
+            "Personne rattachée (plus en activité)".into(),
+        ));
+    }
+    options_agents.extend(
+        agents
+            .into_iter()
+            .map(|a| (a.agent_id.to_string(), a.nom_affiche)),
+    );
     let texte = |f: fn(&NumeroDto) -> Option<String>| {
         RwSignal::new(existant.as_ref().and_then(f).unwrap_or_default())
     };
@@ -174,7 +192,7 @@ fn Saisie(
             ligne_directe: plein(ligne),
             portable: plein(portable),
             synonymes: plein(mots),
-            agent_id,
+            agent_id: Uuid::parse_str(&agent.get_untracked()).ok(),
         };
         ecriture.lancer(async move {
             session::client().numero_enregistrer(id, &corps).await?;
@@ -196,6 +214,7 @@ fn Saisie(
             <p class="texte-attenue">"Uniquement des numéros professionnels."</p>
             <ChampTexte id="qa-libelle" libelle="Qui l'on joint" valeur=libelle requis=true/>
             <Selection id="qa-categorie" libelle="Catégorie" valeur=categorie options=options/>
+            <Selection id="qa-agent" libelle="Numéro de (repris dans l'organigramme)" valeur=agent options=options_agents/>
             <ChampTexte id="qa-poste" libelle="Poste interne" valeur=poste/>
             <ChampTexte id="qa-ligne" libelle="Ligne directe" valeur=ligne/>
             <ChampTexte id="qa-portable" libelle="Portable professionnel" valeur=portable/>
@@ -231,7 +250,7 @@ fn Import(ecriture: Ecriture) -> impl IntoView {
         <details class="classe-section">
             <summary>"Importer depuis un tableur"</summary>
             <ZoneTexte id="qa-import" libelle="Tableau collé" valeur=contenu
-                aide="Colonnes : Libellé, Catégorie, Poste, Ligne directe, Portable, Mots. Un libellé déjà présent est mis à jour."/>
+                aide="Colonnes : Libellé, Catégorie, Poste, Ligne directe, Portable, Mots. Un libellé déjà présent est mis à jour ; une colonne absente du tableau ne change rien."/>
             <Bouton en_cours=ecriture.en_cours on_click=importer>"Importer"</Bouton>
             {move || refusees.get().into_iter().map(|r| view! { <p class="ui-champ__erreur">{r}</p> }).collect_view()}
         </details>

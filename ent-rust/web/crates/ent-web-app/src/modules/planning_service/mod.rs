@@ -4,7 +4,7 @@
 
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime};
 use ent_types::personnels::AgentResumeDto;
-use ent_types::personnels_planning::{EchangeDto, PosteDto, ServiceJourDto};
+use ent_types::personnels_planning::{EchangeDto, PosteDto, RegleSuivieDto, ServiceJourDto};
 use ent_web_ui::{
     Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Taille, Variante,
 };
@@ -140,7 +140,8 @@ pub fn PagePlanningService() -> impl IntoView {
             {move || match echanges.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement des échanges…"/> }.into_any(),
                 // Un compte sans fiche d'agent n'a simplement pas d'échanges.
-                Some(Err(_)) => view! { <p class="texte-attenue">"Aucun échange à afficher."</p> }.into_any(),
+                Some(Err(ent_web_api::ApiError::Interdit(_))) => view! { <p class="texte-attenue">"Aucun échange à afficher."</p> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| echanges.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucun échange."</p> }.into_any(),
                 Some(Ok(l)) => {
                     let gestion = gere();
@@ -321,7 +322,11 @@ fn Gestion(
     collegues: LocalResource<Result<Vec<AgentResumeDto>, ent_web_api::ApiError>>,
 ) -> impl IntoView {
     let postes = LocalResource::new(|| async { session::client().planning_postes().await });
-    let ecriture = Ecriture::nouveau(Callback::new(move |_| postes.refetch()));
+    let regles = LocalResource::new(|| async { session::client().planning_regles().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        postes.refetch();
+        regles.refetch();
+    }));
     view! {
         <section class="classe-section" aria-labelledby="pl-gestion">
             <h2 id="pl-gestion">"Tenir le planning"</h2>
@@ -336,6 +341,12 @@ fn Gestion(
                         <Affecter postes=l agents=agents ecriture=ecriture/>
                     }.into_any()
                 }
+            }}
+            {move || match regles.get() {
+                None => ().into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| regles.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => ().into_any(),
+                Some(Ok(l)) => view! { <Affectations regles=l ecriture=ecriture/> }.into_any(),
             }}
         </section>
         <Compteurs/>
@@ -477,6 +488,44 @@ fn Affecter(
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| exception("ajout"))>"Ajouter ce jour"</Bouton>
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| exception("retrait"))>"Retirer ce jour"</Bouton>
         </div>
+    }
+}
+
+/// Les affectations en cours ou à venir : on y met fin ce soir, ou on retire celle qui n'a pas commencé.
+#[component]
+fn Affectations(regles: Vec<RegleSuivieDto>, ecriture: Ecriture) -> impl IntoView {
+    view! {
+        <h3>"Affectations dans la durée"</h3>
+        <ul class="ui-liste">
+            {regles.into_iter().map(|r| {
+                let id = r.id;
+                let commencee = r.du <= aujourdhui();
+                let geste = if commencee { "Terminer aujourd'hui" } else { "Retirer" };
+                let nom = format!("{geste} : {}, {}", r.agent_nom, r.poste_libelle);
+                let periode = match r.au {
+                    Some(a) => format!("Du {} au {}", r.du.format("%d/%m/%Y"), a.format("%d/%m/%Y")),
+                    None if !commencee => format!("À partir du {}", r.du.format("%d/%m/%Y")),
+                    None => format!("Depuis le {}", r.du.format("%d/%m/%Y")),
+                };
+                // Terminée aujourd'hui, une affectation qui finit ce jour n'a plus rien à terminer.
+                let utile = r.au != Some(aujourdhui());
+                view! {
+                    <li class="ui-liste__element">
+                        <div class="ui-liste__principal">
+                            <span class="ui-liste__titre">{format!("{} : {}", r.poste_libelle, r.agent_nom)}</span>
+                            <span class="ui-liste__detail">{periode}</span>
+                        </div>
+                        {utile.then(|| view! {
+                            <Bouton taille=Taille::Compacte variante=Variante::Secondaire libelle_accessible=nom
+                                on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                    session::client().planning_regle_finir(id, commencee.then(aujourdhui)).await?;
+                                    Ok("Affectation mise à jour.".to_string())
+                                }))>{geste}</Bouton>
+                        })}
+                    </li>
+                }
+            }).collect_view()}
+        </ul>
     }
 }
 

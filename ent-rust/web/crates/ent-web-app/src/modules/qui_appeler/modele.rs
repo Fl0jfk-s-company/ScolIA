@@ -105,8 +105,13 @@ pub fn chercher(liste: &[NumeroDto], saisie: &str) -> Vec<NumeroDto> {
     trouves.into_iter().map(|t| t.1).collect()
 }
 
-/// Adresse `tel:` d'un numéro affiché.
+/// Adresse `tel:` d'un numéro affiché. Dans « +33 (0)2 35… », le « (0) » ne se compose pas.
 pub fn lien_tel(n: &str) -> String {
+    let n = if n.trim_start().starts_with('+') {
+        n.replace("(0)", "")
+    } else {
+        n.to_string()
+    };
     let chiffres: String = n
         .chars()
         .filter(|c| c.is_ascii_digit() || *c == '+')
@@ -158,5 +163,6 @@ mod tests {
     fn le_lien_d_appel_ne_garde_que_les_chiffres() {
         assert_eq!(lien_tel("02 35.12 (34)"), "tel:02351234");
         assert_eq!(lien_tel("+33 6 00"), "tel:+33600");
+        assert_eq!(lien_tel("+33 (0)2 35 00"), "tel:+3323500");
     }
 }

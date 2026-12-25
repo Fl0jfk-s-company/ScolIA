@@ -16,5 +16,6 @@ class QuiAppelerTest {
         assertEquals(emptyList(), noms("comptabilite"))
         assertEquals(3, noms("").size)
         assertEquals("tel:+33600", QuiAppeler.lienTel("+33 6 00"))
+        assertEquals("tel:+3323500", QuiAppeler.lienTel("+33 (0)2 35 00"))
     }
 }

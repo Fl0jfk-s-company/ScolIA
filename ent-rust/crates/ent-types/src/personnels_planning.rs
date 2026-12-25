@@ -69,6 +69,18 @@ pub struct RegleDto {
     pub au: Option<NaiveDate>,
 }
 
+/// `GET /planning/regles` : une affectation en cours ou à venir, avec les noms en clair.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RegleSuivieDto {
+    pub id: Uuid,
+    pub agent_id: Uuid,
+    pub agent_nom: String,
+    pub poste_id: Uuid,
+    pub poste_libelle: String,
+    pub du: NaiveDate,
+    pub au: Option<NaiveDate>,
+}
+
 /// `POST /planning/exceptions` : ajout ou retrait d'un service un jour donné (motif codé).
 #[derive(Clone, Debug, Deserialize)]
 pub struct PoserExceptionBody {

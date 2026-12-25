@@ -102,8 +102,34 @@ fn refus_ecriture(e: sqlx::Error) -> EntDbError {
     }
 }
 
+/// Colonnes présentes dans un tableau collé : une colonne absente laisse la valeur déjà enregistrée.
+struct Colonnes {
+    categorie: bool,
+    poste: bool,
+    ligne: bool,
+    portable: bool,
+    synonymes: bool,
+}
+
+impl Colonnes {
+    /// Complète la ligne lue avec ce que le tableau ne dit pas. Le rattachement à un agent survit toujours.
+    fn completer(&self, b: EnregistrerNumeroBody, existant: &NumeroDto) -> EnregistrerNumeroBody {
+        let garder = |lue: bool, v: Option<String>, ancien: &Option<String>| if lue { v } else { ancien.clone() };
+        EnregistrerNumeroBody {
+            // Une case de catégorie vide ne rétrograde pas un numéro d'urgence.
+            categorie: if self.categorie && !b.categorie.is_empty() { b.categorie } else { existant.categorie.clone() },
+            poste: garder(self.poste, b.poste, &existant.poste),
+            ligne_directe: garder(self.ligne, b.ligne_directe, &existant.ligne_directe),
+            portable: garder(self.portable, b.portable, &existant.portable),
+            synonymes: garder(self.synonymes, b.synonymes, &existant.synonymes),
+            agent_id: existant.agent_id,
+            libelle: b.libelle,
+        }
+    }
+}
+
 /// Lit le tableau collé : la première ligne nomme les colonnes (« libelle » ou « nom » obligatoire).
-fn lire(contenu: &str) -> Result<Vec<(usize, EnregistrerNumeroBody)>, &'static str> {
+fn lire(contenu: &str) -> Result<(Colonnes, Vec<(usize, EnregistrerNumeroBody)>), &'static str> {
     let mut lignes = contenu.trim_start_matches('\u{feff}').lines().enumerate().filter(|(_, l)| !l.trim().is_empty());
     let (_, entete) = lignes.next().ok_or("Collez le tableau, avec sa ligne de titres.")?;
     let sep = ['\t', ';', ','].into_iter().find(|s| entete.contains(*s)).unwrap_or(';');
@@ -139,18 +165,32 @@ fn lire(contenu: &str) -> Result<Vec<(usize, EnregistrerNumeroBody)>, &'static s
     if v.len() > ENTREES_MAX as usize {
         return Err("1000 lignes au plus.");
     }
-    Ok(v)
+    let colonnes = Colonnes {
+        categorie: categorie.is_some(),
+        poste: poste.is_some(),
+        ligne: ligne.is_some(),
+        portable: portable.is_some(),
+        synonymes: synonymes.is_some(),
+    };
+    Ok((colonnes, v))
 }
 
 impl PgEnt {
     pub async fn numeros_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<Vec<NumeroDto>, EntDbError> {
         self.exiger_personnels(etab, actor, role, Action::PersonnelsAnnuaire).await?;
+        let gere = self.a_action_etablissement(etab, actor, role, Action::PersonnelsGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Le numéro d'une personne partie n'est plus proposé aux collègues ; qui tient la liste le voit encore.
         let l: Vec<Ligne> = sqlx::query_as(&format!(
-            "SELECT {COLONNES} FROM ent_annuaire_tel WHERE etablissement_id = $1
+            "SELECT {COLONNES} FROM ent_annuaire_tel t WHERE etablissement_id = $1
+                AND ($2 OR agent_id IS NULL
+                     OR EXISTS (SELECT 1 FROM ent_agent_engagement e
+                                 WHERE e.etablissement_id = t.etablissement_id AND e.agent_id = t.agent_id
+                                   AND (e.au IS NULL OR e.au >= ent_jour_etablissement($1))))
               ORDER BY (categorie <> 'urgence'), lower(libelle)"
         ))
         .bind(etab)
+        .bind(gere)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -218,28 +258,31 @@ impl PgEnt {
         body: &ImportNumerosBody,
     ) -> Result<ImportNumerosResultat, EntDbError> {
         self.exiger_personnels(etab, actor, role, Action::PersonnelsGerer).await?;
-        let lignes = lire(&body.contenu).map_err(invalide)?;
+        let (colonnes, lignes) = lire(&body.contenu).map_err(invalide)?;
         let mut r = ImportNumerosResultat::default();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         for (no, brute) in lignes {
-            let b = match normaliser(&brute) {
+            let existant: Option<Ligne> = sqlx::query_as(&format!(
+                "SELECT {COLONNES} FROM ent_annuaire_tel WHERE etablissement_id = $1 AND lower(libelle) = lower($2)"
+            ))
+            .bind(etab)
+            .bind(brute.libelle.trim())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            let existant = existant.map(dto);
+            let complete = match &existant {
+                Some(e) => colonnes.completer(brute, e),
+                None => brute,
+            };
+            let b = match normaliser(&complete) {
                 Ok(b) => b,
                 Err(raison) => {
                     r.refusees.push(format!("Ligne {no} : {raison}"));
                     continue;
                 }
             };
-            let existant: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(
-                "SELECT id, agent_id FROM ent_annuaire_tel WHERE etablissement_id = $1 AND lower(libelle) = lower($2)",
-            )
-            .bind(etab)
-            .bind(&b.libelle)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
-            // Le rattachement à un agent, fait à l'écran, survit à un réimport.
-            let b = EnregistrerNumeroBody { agent_id: existant.and_then(|e| e.1), ..b };
-            ecrire(&mut tx, etab, existant.map(|e| e.0), &b).await.map_err(refus_ecriture)?;
+            ecrire(&mut tx, etab, existant.as_ref().map(|e| e.id), &b).await.map_err(refus_ecriture)?;
             if existant.is_some() {
                 r.mis_a_jour += 1;
             } else {
@@ -257,7 +300,7 @@ mod tests {
 
     #[test]
     fn lit_un_tableau_et_refuse_les_numeros_douteux() {
-        let v = lire("Libellé\tPoste\tPortable\tMots\nVie scolaire\t214\t\tCPE, absences\n").unwrap();
+        let (_, v) = lire("Libellé\tPoste\tPortable\tMots\nVie scolaire\t214\t\tCPE, absences\n").unwrap();
         let b = normaliser(&v[0].1).unwrap();
         assert_eq!((b.libelle.as_str(), b.categorie.as_str(), b.poste.as_deref()), ("Vie scolaire", "service", Some("214")));
         assert!(normaliser(&EnregistrerNumeroBody { libelle: "X".into(), ..Default::default() }).is_err());

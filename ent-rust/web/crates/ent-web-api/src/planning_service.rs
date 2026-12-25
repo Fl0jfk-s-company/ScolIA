@@ -126,6 +126,24 @@ impl ApiClient {
         .await
     }
 
+    pub async fn planning_regles(&self) -> Result<Vec<RegleSuivieDto>, ApiError> {
+        self.appel(Methode::Get, "/planning/regles", None).await
+    }
+
+    /// `au` : dernier jour tenu ; sans date, l'affectation est annulée en entier.
+    pub async fn planning_regle_finir(
+        &self,
+        id: Uuid,
+        au: Option<NaiveDate>,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/planning/regles/{id}/annulation"),
+            corps(serde_json::json!({ "au": au })),
+        )
+        .await
+    }
+
     /// `nature` : `ajout` ou `retrait`.
     pub async fn planning_exception_poser(
         &self,

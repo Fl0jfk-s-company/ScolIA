@@ -99,7 +99,10 @@ public enum QuiAppeler {
     }
 
     public static func lienTel(_ numero: String) -> String {
-        "tel:" + numero.filter { $0.isNumber || $0 == "+" }
+        // Dans « +33 (0)2 35… », le « (0) » ne se compose pas.
+        let international = numero.drop { $0 == " " }.hasPrefix("+")
+        let compose = international ? numero.replacingOccurrences(of: "(0)", with: "") : numero
+        return "tel:" + compose.filter { $0.isNumber || $0 == "+" }
     }
 }
 

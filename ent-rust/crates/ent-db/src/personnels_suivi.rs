@@ -27,6 +27,12 @@ const POINTS_PAR_DEFAUT: &[&str] = &[
 const AGENT_NOM: &str = "btrim(coalesce(p.prenom || ' ', '') || p.nom)";
 
 async fn points_tx(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<PointArriveeDto>, EntDbError> {
+    // Deux premières ouvertures simultanées ne posent pas deux fois la liste proposée.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('ent_arrivee_point'), hashtext($1::text))")
+        .bind(etab)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
     let deja: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_arrivee_point WHERE etablissement_id = $1")
         .bind(etab)
         .fetch_one(&mut *conn)
@@ -54,6 +60,8 @@ async fn points_tx(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<PointArriv
     Ok(l.into_iter().map(|(id, libelle)| PointArriveeDto { id, libelle }).collect())
 }
 
+/// Une arrivée est le premier jour d'une présence continue : un contrat renouvelé sans interruption n'en est pas
+/// une. Après un départ, la personne revient avec une liste vierge (les coches d'avant ne valent plus).
 async fn arrivees_tx(conn: &mut PgConnection, etab: Uuid) -> Result<ArriveesDto, EntDbError> {
     let points = points_tx(conn, etab).await?;
     let auj: NaiveDate = sqlx::query_scalar("SELECT ent_jour_etablissement($1)")
@@ -62,15 +70,24 @@ async fn arrivees_tx(conn: &mut PgConnection, etab: Uuid) -> Result<ArriveesDto,
         .await
         .map_err(db)?;
     let lignes: Vec<(Uuid, String, NaiveDate, Vec<Uuid>)> = sqlx::query_as(&format!(
-        "SELECT a.id, {AGENT_NOM}, min(e.du),
+        "WITH eng AS (SELECT agent_id, du, au FROM ent_agent_engagement WHERE etablissement_id = $1),
+              present AS (SELECT agent_id, min(du) AS du FROM eng WHERE au IS NULL OR au >= $3 GROUP BY agent_id),
+              arrivee AS (
+                  SELECT v.agent_id,
+                         (SELECT max(s.du) FROM eng s
+                           WHERE s.agent_id = v.agent_id AND s.du <= v.du
+                             AND NOT EXISTS (SELECT 1 FROM eng x WHERE x.agent_id = s.agent_id AND x.du < s.du
+                                                AND (x.au IS NULL OR x.au >= s.du - 1))) AS du
+                    FROM present v)
+         SELECT a.id, {AGENT_NOM}, v.du,
                 coalesce((SELECT array_agg(f.point_id) FROM ent_arrivee_fait f
-                           WHERE f.etablissement_id = a.etablissement_id AND f.agent_id = a.id), '{{}}')
-           FROM ent_agent a
+                           WHERE f.etablissement_id = a.etablissement_id AND f.agent_id = a.id
+                             AND f.fait_le::date > coalesce((SELECT max(x.au) FROM eng x
+                                                              WHERE x.agent_id = a.id AND x.au < v.du), '-infinity'::date)), '{{}}')
+           FROM arrivee v
+           JOIN ent_agent a ON a.etablissement_id = $1 AND a.id = v.agent_id
            JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
-           JOIN ent_agent_engagement e ON e.etablissement_id = a.etablissement_id AND e.agent_id = a.id
-          WHERE a.etablissement_id = $1 AND (e.au IS NULL OR e.au >= $3)
-          GROUP BY a.etablissement_id, a.id, p.prenom, p.nom
-         HAVING min(e.du) >= $2
+          WHERE v.du >= $2
           ORDER BY 3, 2
           LIMIT 300"
     ))
@@ -192,7 +209,8 @@ impl PgEnt {
         }
         let sql = if b.fait {
             "INSERT INTO ent_arrivee_fait (etablissement_id, agent_id, point_id, fait_par) VALUES ($1, $2, $3, $4)
-             ON CONFLICT DO NOTHING"
+             ON CONFLICT (etablissement_id, agent_id, point_id)
+             DO UPDATE SET fait_le = now(), fait_par = excluded.fait_par"
         } else {
             "DELETE FROM ent_arrivee_fait WHERE etablissement_id = $1 AND agent_id = $2 AND point_id = $3 AND $4::uuid IS NOT NULL"
         };
