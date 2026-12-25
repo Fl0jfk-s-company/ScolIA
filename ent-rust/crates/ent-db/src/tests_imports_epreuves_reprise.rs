@@ -21,7 +21,7 @@ fn suffixe() -> String {
 }
 
 fn ine() -> String {
-    format!("IN{}", &Uuid::new_v4().simple().to_string()[..9].to_uppercase())
+    format!("IN{}", Uuid::new_v4().simple().to_string()[..9].to_uppercase())
 }
 
 /// Ligne CSV sans responsable.
