@@ -20,9 +20,9 @@ mod edition;
 mod engagement;
 mod espace_famille;
 mod famille;
+mod guichet;
 mod modele_famille;
 pub use famille::PageSortieFamille;
-mod guichet;
 mod jour_j;
 mod message_transporteur;
 pub mod modele;
@@ -550,9 +550,9 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         <Encadrants d=d.clone() ecriture=ecriture/>
         <Participants d=d.clone() ecriture=ecriture/>
         {d.acces.participants.then(|| view! { <engagement::PanneauEngagement id=id/> })}
-        {d.acces.participants.then(|| view! { <suivi::SuiviSignatures id=id direction=d.acces.autoriser/> })}
         {d.acces.autoriser.then(|| view! { <guichet::PanneauDesaccords id=id/> })}
         {d.acces.participants.then(|| view! { <guichet::PanneauGuichet id=id/> })}
+        {d.acces.participants.then(|| view! { <suivi::SuiviSignatures id=id direction=d.acces.autoriser/> })}
         <repercussions::Repercussions d=d.clone() ecriture=ecriture/>
         <annulation::Annulation d=d.clone() ecriture=ecriture/>
         <cuisine::Cuisine d=d.clone() ecriture=ecriture/>

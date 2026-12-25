@@ -4,13 +4,13 @@
 
 use super::*;
 
-/// Le prix affiché à la famille au moment où elle répond (exigé à l'accord).
-async fn prix_vu(c: &Cadre, a: &Acteur<'_>, sortie: Uuid, participant: Uuid) -> Option<i64> {
-    c.ent.voyage_engagement_lire(a, sortie, participant).await.ok().and_then(|v| v.prix_centimes)
-}
-
 fn parent_a(c: &Cadre) -> Acteur<'static> {
     c.a(c.parent, Role::Parent)
+}
+
+/// Le prix affiché à ce signataire : l'accord porte dessus et le serveur refuse s'il a changé.
+async fn prix_vu(c: &Cadre, a: &Acteur<'_>, sortie: Uuid, participant: Uuid) -> Option<i64> {
+    c.ent.voyage_engagement_lire(a, sortie, participant).await.ok().and_then(|v| v.prix_centimes)
 }
 
 #[tokio::test]
@@ -181,6 +181,10 @@ async fn ve_a2_un_titulaire_s_oppose_depuis_son_espace_seulement_apres_l_accord_
     let apres: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1").bind(c.parent).fetch_one(c.ent.pool()).await.unwrap();
     assert_eq!(apres, avant, "la mère n'est pas informée de la position du père");
     c.ent.voyage_desaccord_decider(&c.dir_a(), s.id, p0, "Décision motivée").await.unwrap();
+    assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "pret");
+    // Tranchée par la direction : le père ne rebloque pas l'élève, et le refus ne dit rien de plus.
+    let apres_decision = c.ent.voyage_engagement_opposer(&pere, s.id, p0).await.unwrap_err();
+    assert_eq!(format!("{apres_decision:?}"), m1);
     assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "pret");
 }
 

@@ -228,14 +228,15 @@ fn FormulaireCoupon(
                             let depot = piece.as_ref().map(|f| depot_fichier(&f.nom, &f.mime, &f.octets));
                             let scan_envoye = depot.as_ref().map(|x| (x.nom.as_str(), x.contenu_base64.as_str()));
                             session::client().voyage_autorisation_guichet(id, p, &d, sg, jour, scan_envoye).await?;
+                            // La saisie n'est vidée qu'une fois acceptée : un refus se corrige sans tout ressaisir.
+                            eleve.set(String::new());
+                            date.set(String::new());
+                            scan.set(None);
+                            if let Some(input) = champ.get_untracked() {
+                                input.set_value("");
+                            }
                             Ok("Coupon papier enregistré.".to_string())
                         });
-                        eleve.set(String::new());
-                        date.set(String::new());
-                        scan.set(None);
-                        if let Some(input) = champ.get_untracked() {
-                            input.set_value("");
-                        }
                     })>"Enregistrer le coupon"</Bouton>
             </div>
         </form>
