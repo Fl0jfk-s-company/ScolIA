@@ -266,6 +266,10 @@ async fn echange_demande_acceptation_validation_et_compteurs() {
     let e2 = c.ent.repondre_echange_for_actor(c.etab, c.u2, e.id, true).await.unwrap();
     assert_eq!(e2.etat, "accepte");
     assert!(est_interdit(&c.ent.decider_echange_for_actor(c.etab, c.u2, "prof", e.id, true).await.unwrap_err()));
+    // Même avec le droit de gérer le planning, un participant ne valide pas son propre échange.
+    for participant in [c.u1, c.u2] {
+        assert!(est_conflit(&c.ent.decider_echange_for_actor(c.etab, participant, "direction", e.id, true).await.unwrap_err()));
+    }
     let v = c.ent.decider_echange_for_actor(c.etab, c.direction, "direction", e.id, true).await.unwrap();
     assert_eq!(v.etat, "valide");
     // Le planning a changé : a2 tient le lundi, pas a1 ; les autres jours inchangés.

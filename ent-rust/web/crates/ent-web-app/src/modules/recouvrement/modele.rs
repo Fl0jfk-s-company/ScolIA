@@ -1,6 +1,10 @@
 //! Logique pure de l'écran du recouvrement (situations, crédits, remboursements) : aucune dépendance au navigateur.
 
+use chrono::{DateTime, Utc};
+use ent_types::paiements_recouvrement::RemboursementDto;
 use ent_web_ui::TonEtat;
+
+use crate::noyau::temps::date_heure_paris;
 
 pub const SITUATIONS: [(&str, &str); 7] = [
     ("oubli", "Oubli (les relances continuent)"),
@@ -86,6 +90,80 @@ pub fn libelle_statut(s: &str) -> &'static str {
     }
 }
 
+/// « le vendredi 25 décembre, 11:39 » (heure de Paris), au milieu d'une phrase.
+fn le_jour(utc: DateTime<Utc>) -> String {
+    format!("le {}", date_heure_paris(utc).to_lowercase())
+}
+
+/// Le bouton de validation dit laquelle des deux validations il donne.
+pub fn libelle_valider(statut: &str) -> &'static str {
+    match statut {
+        "attente_seconde_validation" => "Donner la seconde validation",
+        _ => "Valider (N3)",
+    }
+}
+
+/// La remise à la banque est-elle encore retenue par le délai de 48 heures d'un IBAN récent ?
+pub fn remise_retenue(r: &RemboursementDto, maintenant: DateTime<Utc>) -> bool {
+    r.remise_possible_le.is_some_and(|le| le > maintenant)
+}
+
+/// Ce qui reste à faire, et pourquoi, tant qu'une seconde personne ou le délai de 48 heures retient le remboursement.
+pub fn consigne_second_regard(
+    r: &RemboursementDto,
+    maintenant: DateTime<Utc>,
+) -> Option<(&'static str, String)> {
+    let iban_recent = r.second_regard_motif.as_deref() == Some("iban_recent");
+    let raison = match r.second_regard_motif.as_deref() {
+        Some("iban_recent") => "Le compte bancaire est enregistré depuis moins de 30 jours.",
+        Some("cumul") => {
+            "Le seuil est dépassé avec les autres remboursements des 30 derniers jours."
+        }
+        _ => "Le montant dépasse le seuil de l'établissement.",
+    };
+    let retenue = r
+        .remise_possible_le
+        .filter(|_| remise_retenue(r, maintenant));
+    match r.statut.as_str() {
+        "a_valider" if r.seconde_validation_requise => Some((
+            "Deux personnes, autres que celle qui a fait la demande, doivent valider",
+            if iban_recent {
+                format!("{raison} Le payeur est prévenu dès la première validation, et la remise à la banque attend 48 heures pour qu'il puisse réagir. Si vous n'êtes que deux, la famille peut faire elle-même la demande depuis son espace, ou remboursez par chèque.")
+            } else {
+                raison.to_string()
+            },
+        )),
+        "attente_seconde_validation" => {
+            let premiere = r
+                .valide_1_le
+                .map(|le| format!(" Première validation donnée {}.", le_jour(le)))
+                .unwrap_or_default();
+            let delai = retenue
+                .map(|le| {
+                    format!(
+                        " La seconde validation peut être donnée dès maintenant ; la remise à la banque sera possible 48 heures après la première, {}.",
+                        le_jour(le)
+                    )
+                })
+                .unwrap_or_default();
+            Some((
+                "Une autre personne doit donner la seconde validation",
+                format!("{raison}{premiere} Ni cette personne ni celle qui a fait la demande ne peuvent donner la seconde.{delai}"),
+            ))
+        }
+        "valide" => retenue.map(|le| {
+            (
+                "Validé, remise à la banque retenue 48 heures",
+                format!(
+                    "{raison} Le payeur est prévenu et a le temps de réagir. Remise possible {}.",
+                    le_jour(le)
+                ),
+            )
+        }),
+        _ => None,
+    }
+}
+
 pub fn ton_statut(s: &str) -> TonEtat {
     match s {
         "execute" => TonEtat::Ok,
@@ -160,6 +238,84 @@ mod tests {
         assert_eq!(libelle_mode("paypal"), "Inconnu");
         assert!(jour_valide("2026-12-13"));
         assert!(!jour_valide("13/12/2026"));
+    }
+
+    fn remboursement(statut: &str, motif: Option<&str>) -> RemboursementDto {
+        let instant = |s: &str| Some(s.parse::<DateTime<Utc>>().unwrap());
+        let recent = motif == Some("iban_recent") && statut != "a_valider";
+        RemboursementDto {
+            id: uuid::Uuid::nil(),
+            numero: 1,
+            credit_id: uuid::Uuid::nil(),
+            foyer_id: uuid::Uuid::nil(),
+            montant_centimes: 5000,
+            mode: "virement".into(),
+            statut: statut.into(),
+            iban_masque: None,
+            titulaire_mandat: None,
+            seconde_validation_requise: motif.is_some(),
+            second_regard_motif: motif.map(Into::into),
+            remise_possible_le: if recent {
+                instant("2026-12-27T09:00:00Z")
+            } else {
+                None
+            },
+            demande_le: instant("2026-12-24T08:00:00Z").unwrap(),
+            valide_1_le: if statut == "a_valider" {
+                None
+            } else {
+                instant("2026-12-25T09:00:00Z")
+            },
+            valide_2_le: None,
+            remis_le: None,
+            reference_remise: None,
+            execute_le: None,
+            execute_mention: None,
+            motif_annulation: None,
+        }
+    }
+
+    #[test]
+    fn iban_recent_dit_qui_valide_et_quand_la_remise_est_possible() {
+        let avant: DateTime<Utc> = "2026-12-26T09:00:00Z".parse().unwrap();
+        let apres: DateTime<Utc> = "2026-12-27T09:00:00Z".parse().unwrap();
+        let r = remboursement("a_valider", Some("iban_recent"));
+        let (titre, texte) = consigne_second_regard(&r, avant).unwrap();
+        assert!(titre.contains("Deux personnes") && texte.contains("48 heures"));
+
+        let r = remboursement("attente_seconde_validation", Some("iban_recent"));
+        let (titre, texte) = consigne_second_regard(&r, avant).unwrap();
+        assert!(titre.contains("autre personne"));
+        // Heure de Paris, en hiver : 9 h UTC se lit 10 h.
+        assert!(
+            texte.contains("27 décembre") && texte.contains("10:00"),
+            "{texte}"
+        );
+        assert!(texte.contains("dès maintenant"));
+
+        let r = remboursement("valide", Some("iban_recent"));
+        assert!(remise_retenue(&r, avant));
+        assert!(consigne_second_regard(&r, avant).is_some());
+        assert!(
+            !remise_retenue(&r, apres),
+            "à l'heure dite, la remise s'ouvre"
+        );
+        assert_eq!(consigne_second_regard(&r, apres), None);
+    }
+
+    #[test]
+    fn sans_second_regard_aucune_consigne() {
+        let le: DateTime<Utc> = "2026-12-26T09:00:00Z".parse().unwrap();
+        for s in ["a_valider", "valide", "remis", "execute", "annule"] {
+            assert_eq!(consigne_second_regard(&remboursement(s, None), le), None);
+        }
+        let r = remboursement("attente_seconde_validation", Some("cumul"));
+        let (_, texte) = consigne_second_regard(&r, le).unwrap();
+        assert!(texte.contains("30 derniers jours") && !texte.contains("48 heures"));
+        assert_ne!(
+            libelle_valider("a_valider"),
+            libelle_valider("attente_seconde_validation")
+        );
     }
 
     #[test]

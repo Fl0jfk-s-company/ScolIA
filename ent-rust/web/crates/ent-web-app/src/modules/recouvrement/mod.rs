@@ -22,8 +22,9 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
 use modele::{
-    euros, jour_valide, libelle_mode, libelle_statut, libelle_statut_famille, montant_en_centimes,
-    ton_statut, ORIGINES, SITUATIONS,
+    consigne_second_regard, euros, jour_valide, libelle_mode, libelle_statut,
+    libelle_statut_famille, libelle_valider, montant_en_centimes, remise_retenue, ton_statut,
+    ORIGINES, SITUATIONS,
 };
 
 pub const ADRESSE_RECOUVREMENT: &str = "/web/recouvrement";
@@ -370,6 +371,9 @@ fn LigneRemboursement(r: RemboursementDto, ecriture: Ecriture) -> impl IntoView 
     let saisie = RwSignal::new(String::new());
     let invalide = RwSignal::new(None::<String>);
     let statut = r.statut.clone();
+    let maintenant = chrono::Utc::now();
+    let retenue = remise_retenue(&r, maintenant);
+    let consigne = consigne_second_regard(&r, maintenant);
     let valider = move || {
         ecriture.lancer(async move {
             let r = session::client().remboursement_valider(id).await?;
@@ -425,6 +429,8 @@ fn LigneRemboursement(r: RemboursementDto, ecriture: Ecriture) -> impl IntoView 
             Ok("Remboursement annulé : le montant revient au crédit.".to_string())
         });
     };
+    let a_valider = matches!(statut.as_str(), "a_valider" | "attente_seconde_validation")
+        .then(|| libelle_valider(&statut));
     let avant_remise = matches!(
         statut.as_str(),
         "a_valider" | "attente_seconde_validation" | "valide"
@@ -436,20 +442,22 @@ fn LigneRemboursement(r: RemboursementDto, ecriture: Ecriture) -> impl IntoView 
                 {format!(" Remboursement n° {} — {} — {}", r.numero, euros(r.montant_centimes), libelle_mode(&r.mode))}
                 {r.iban_masque.clone().map(|m| format!(" ({m})"))}
                 {r.titulaire_mandat.clone().map(|t| format!(", compte de {t}"))}
-                {r.seconde_validation_requise.then_some(" — seconde validation par une autre personne requise")}
             </p>
+            {consigne.map(|(titre, texte)| view! {
+                <Alerte niveau=Niveau::Info titre=titre><p>{texte}</p></Alerte>
+            })}
             {r.reference_remise.clone().map(|m| view! { <p class="texte-attenue">"Remis : "{m}</p> })}
             {r.execute_le.map(|d| view! { <p class="texte-attenue">{format!("Exécuté le {} ({})", d.format("%d/%m/%Y"), r.execute_mention.clone().unwrap_or_default())}</p> })}
             {r.motif_annulation.clone().map(|m| view! { <p class="texte-attenue">"Annulé : "{m}</p> })}
-            {matches!(statut.as_str(), "a_valider" | "attente_seconde_validation").then(|| view! {
+            {a_valider.map(|libelle| view! {
                 <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
-                    on_click=Callback::new(move |_| valider())>"Valider (N3)"</Bouton>
+                    on_click=Callback::new(move |_| valider())>{libelle}</Bouton>
             })}
             {(statut != "execute" && statut != "annule").then(|| view! {
                 <ChampTexte id=format!("remb-saisie-{id}") libelle="Référence de remise, date de valeur (AAAA-MM-JJ) ou motif d'annulation".to_string() valeur=saisie requis=false/>
                 <div class="rangee">
                     {(statut == "valide").then(|| view! {
-                        <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                        <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || retenue || ecriture.en_cours.get())
                             on_click=Callback::new(move |_| remettre())>"Remettre (dépôt effectué)"</Bouton>
                     })}
                     {(statut == "remis").then(|| view! {

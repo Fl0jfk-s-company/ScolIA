@@ -1577,7 +1577,7 @@ async fn la_ligne_d_un_prelevement_ne_devient_pas_un_reglement() {
     )
     .await;
     let e2e = format!("SDD-{}", &Uuid::new_v4().simple().to_string()[..20]);
-    sqlx::query("INSERT INTO ent_fac_sepa_prelevement (id, etablissement_id, mandat_id, facture_id, foyer_id, montant_centimes, date_execution, end_to_end_id, statut) VALUES ($1, $2, $3, $4, $5, 10000, '2031-03-10', $6, 'exporte')")
+    sqlx::query("INSERT INTO ent_fac_sepa_prelevement (id, etablissement_id, mandat_id, facture_id, foyer_id, montant_centimes, date_execution, end_to_end_id, statut) VALUES ($1, $2, $3, $4, $5, 10000, '2026-03-10', $6, 'exporte')")
         .bind(Uuid::new_v4()).bind(etab).bind(f.mandat).bind(f.facture).bind(f.foyer).bind(&e2e)
         .execute(ent.pool_verif()).await.unwrap();
     // La pièce ne doit plus que 50 € : exception « trop perçu », la pièce est ouverte et le chèque a le montant de la ligne.
@@ -1602,6 +1602,7 @@ async fn la_ligne_d_un_prelevement_ne_devient_pas_un_reglement() {
                     1_750,
                 ),
                 profil_id: None,
+                compte_confirme: false,
             },
         )
         .await
