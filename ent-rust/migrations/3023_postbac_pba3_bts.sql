@@ -203,6 +203,7 @@ CREATE TABLE IF NOT EXISTS public.ent_bts_habilitation (
         fondement <> 'arrete_recteur' OR (arrete_objet_id IS NOT NULL AND au IS NOT NULL AND au > du AND au <= du + interval '5 years')),
     CONSTRAINT ent_bts_habilitation_contrat_chk CHECK (fondement <> 'plein_droit_contrat' OR voie = 'scolaire'),
     CONSTRAINT ent_bts_habilitation_cfa_public_chk CHECK (fondement <> 'plein_droit_cfa_public' OR voie = 'apprentissage'),
+    CONSTRAINT ent_bts_habilitation_dates_chk CHECK (au IS NULL OR au > du),
     CONSTRAINT ent_bts_habilitation_retrait_chk CHECK ((retire_le IS NULL) = (retrait_motif IS NULL)),
     CONSTRAINT ent_bts_habilitation_unite_fk FOREIGN KEY (etablissement_id, unite_id)
         REFERENCES public.ent_postbac_unite (etablissement_id, id) ON DELETE RESTRICT,
@@ -425,6 +426,8 @@ BEGIN
     IF EXISTS (SELECT 1 FROM public.ent_exa_ccf_evaluation ev
                  JOIN public.ent_bts_ccf_lien l ON l.etablissement_id = ev.etablissement_id AND l.situation_id = ev.situation_id
                  JOIN public.ent_exa_candidat xc ON xc.etablissement_id = ev.etablissement_id AND xc.id = ev.candidat_id
+                 -- La session du candidat : un redoublant évalué à la session précédente reste libre pour la suivante.
+                 JOIN public.ent_bts_exa_epreuve x ON x.etablissement_id = xc.etablissement_id AND x.exa_epreuve_id = xc.epreuve_id AND x.session = v_session
                 WHERE ev.etablissement_id = NEW.etablissement_id AND l.epreuve_id = NEW.epreuve_id AND xc.eleve_id = v_eleve
                   AND ev.statut = 'evalue') THEN
         RAISE EXCEPTION 'ent_bts_mode : une évaluation de CCF existe déjà, le mode ne change plus' USING ERRCODE = '23514';
@@ -439,7 +442,9 @@ BEGIN
         SELECT r.unite_id, r.specialite_code INTO v_unite, v_spec FROM public.ent_bts_referentiel r WHERE r.etablissement_id = NEW.etablissement_id AND r.id = v_ref;
         IF NOT EXISTS (SELECT 1 FROM public.ent_bts_habilitation h
                         WHERE h.etablissement_id = NEW.etablissement_id AND h.unite_id = v_unite AND h.specialite_code = v_spec AND h.voie = v_voie
-                          AND h.du <= CURRENT_DATE AND (h.au IS NULL OR CURRENT_DATE < h.au) AND (h.retire_le IS NULL OR CURRENT_DATE < h.retire_le)) THEN
+                          AND h.du <= public.ent_jour_etablissement(NEW.etablissement_id)
+                          AND (h.au IS NULL OR public.ent_jour_etablissement(NEW.etablissement_id) < h.au)
+                          AND (h.retire_le IS NULL OR public.ent_jour_etablissement(NEW.etablissement_id) < h.retire_le)) THEN
             RAISE EXCEPTION 'ent_bts_mode : aucune habilitation de la formation au CCF pour cette voie' USING ERRCODE = '23514';
         END IF;
     ELSIF NEW.mode = 'benefice' THEN
@@ -541,17 +546,22 @@ AS $$
 DECLARE
     v_epreuve UUID;
     v_eleve UUID;
+    v_session SMALLINT;
     v_mode TEXT;
 BEGIN
     SELECT epreuve_id INTO v_epreuve FROM public.ent_bts_ccf_lien WHERE etablissement_id = NEW.etablissement_id AND situation_id = NEW.situation_id;
     IF v_epreuve IS NULL THEN
         RETURN NEW;
     END IF;
-    SELECT eleve_id INTO v_eleve FROM public.ent_exa_candidat WHERE etablissement_id = NEW.etablissement_id AND id = NEW.candidat_id;
+    SELECT xc.eleve_id, x.session INTO v_eleve, v_session
+      FROM public.ent_exa_candidat xc
+      LEFT JOIN public.ent_bts_exa_epreuve x ON x.etablissement_id = xc.etablissement_id AND x.exa_epreuve_id = xc.epreuve_id
+     WHERE xc.etablissement_id = NEW.etablissement_id AND xc.id = NEW.candidat_id;
     SELECT m.mode INTO v_mode
       FROM public.ent_bts_mode m
       JOIN public.ent_bts_candidat c ON c.etablissement_id = m.etablissement_id AND c.id = m.candidat_id
      WHERE m.etablissement_id = NEW.etablissement_id AND m.epreuve_id = v_epreuve AND c.eleve_id = v_eleve AND c.etat = 'actif'
+       AND (v_session IS NULL OR c.session = v_session)
      ORDER BY c.session DESC, m.version DESC LIMIT 1;
     IF v_mode IS DISTINCT FROM 'ccf' THEN
         RAISE EXCEPTION 'ent_bts_ccf_evaluation : candidat en épreuve ponctuelle (ou sans mode décidé) : pas d''évaluation de CCF' USING ERRCODE = '23514';
@@ -703,7 +713,7 @@ $$;
 -- Le stage de section de technicien supérieur devient un dispositif du socle 39 (contrôles en lecture seulement, PBA3-b).
 INSERT INTO ref_stage_dispositif (code, libelle, ordre, observation_seule, regime_at, allocation, texte_source) VALUES
     ('stage_sts', 'Stage de section de technicien supérieur (BTS)', 60, false, true, true,
-     'C. éduc. D643-4, D643-25 ; L124-1 à L124-20 : convention, gratification au-delà de 2 mois')
+     'C. éduc. D643-4, D643-25, L124-1 à L124-20 : convention, gratification au-delà de 2 mois')
 ON CONFLICT (code) DO NOTHING;
 
 SELECT ent_rls_poser(ARRAY[

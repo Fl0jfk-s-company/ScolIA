@@ -833,6 +833,22 @@ pub(crate) async fn qualite_a_la_date(
     if suspendu {
         return Ok(QualiteConstatee::Restreinte);
     }
+    // Une interdiction en cours vise le demandeur : même traitement, la direction arbitre (10-02). Le guichet n'apprend
+    // pas laquelle.
+    let interdit: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien l
+                         CROSS JOIN LATERAL ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id, l.created_at) i
+                         WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id = $3)",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .bind(compte)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    if interdit {
+        return Ok(QualiteConstatee::Restreinte);
+    }
     // Protection au dossier (adresse mise de côté, « ne pas solliciter ») : la qualité devient **restreinte**
     // et la suite passe par un arbitrage de la direction (CL27-02, R-RG38, R-RG46). Le guichet n'apprend ici
     // que l'existence d'une protection, jamais son contenu — et le journal visible ne l'expose jamais au

@@ -10,8 +10,8 @@ use std::collections::{HashMap, HashSet};
 
 use ent_types::competences::{
     ElementDto, NouveauReferentielDto, NouvelElementDto, ReferentielDto, ReglageParametreDto,
-    VersionDetailDto, VersionDto, CODE_MAX, ECHELLES, LIBELLE_ELEMENT_MAX, LIBELLE_REFERENTIEL_MAX,
-    METHODES, MODES, NATURES, OUVERTURE_MAX, SEUIL_MAX, SEUIL_MIN,
+    VersionDetailDto, VersionDto, CODE_MAX, ECHELLES, ECHELLES_ELEMENT, LIBELLE_ELEMENT_MAX,
+    LIBELLE_REFERENTIEL_MAX, METHODES, MODES, NATURES, OUVERTURE_MAX, SEUIL_MAX, SEUIL_MIN,
 };
 use uuid::Uuid;
 
@@ -63,6 +63,33 @@ pub fn libelle_echelle(echelle: &str) -> &'static str {
         "atteinte" => "Atteinte des attendus",
         _ => "Échelle inconnue",
     }
+}
+
+/// Échelle propre d'un élément (lot C7a) : `None` = l'élément suit l'échelle de l'année du niveau de l'élève.
+pub fn libelle_echelle_element(echelle: Option<&str>) -> &'static str {
+    match echelle {
+        None => "Échelle de l'année",
+        Some("cecrl") => "CECRL (langues vivantes)",
+        Some("lsl") => "Livret scolaire du lycée (4 degrés)",
+        Some("acquis") => "Acquis du référentiel de diplôme",
+        Some(_) => "Échelle inconnue",
+    }
+}
+
+pub fn options_echelles_element() -> Vec<(String, String)> {
+    let mut v = vec![(String::new(), libelle_echelle_element(None).to_string())];
+    v.extend(ECHELLES_ELEMENT.iter().map(|e| {
+        (
+            (*e).to_string(),
+            libelle_echelle_element(Some(e)).to_string(),
+        )
+    }));
+    v
+}
+
+/// Un bloc de regroupement ou un élément retiré n'a pas d'échelle propre (le serveur le refuse).
+pub fn echelle_reglable(e: &ElementDto) -> bool {
+    e.nature != "bloc" && e.retire_le.is_none()
 }
 
 pub fn libelle_methode(methode: &str) -> &'static str {
@@ -960,5 +987,43 @@ mod tests {
             s.starts_with("Compétence c1, niveau 2") && s.ends_with("retiré"),
             "{s}"
         );
+    }
+
+    #[test]
+    fn l_echelle_propre_d_un_element_se_lit_en_mots() {
+        assert_eq!(libelle_echelle_element(None), "Échelle de l'année");
+        assert_eq!(
+            libelle_echelle_element(Some("cecrl")),
+            "CECRL (langues vivantes)"
+        );
+        assert_eq!(libelle_echelle_element(Some("zzz")), "Échelle inconnue");
+        let codes: Vec<String> = options_echelles_element()
+            .into_iter()
+            .map(|(c, _)| c)
+            .collect();
+        assert_eq!(codes, ["", "cecrl", "lsl", "acquis"]);
+    }
+
+    #[test]
+    fn un_bloc_ou_un_element_retire_n_a_pas_d_echelle_propre() {
+        let mut e = ElementDto {
+            id: Uuid::from_u128(1),
+            parent_id: None,
+            nature: "item".into(),
+            code: "E1".into(),
+            libelle_officiel: "Élément".into(),
+            libelle_famille: None,
+            composante: None,
+            adapte: false,
+            ordre: 0,
+            retire_le: None,
+            niveaux: vec![],
+        };
+        assert!(echelle_reglable(&e));
+        e.nature = "bloc".into();
+        assert!(!echelle_reglable(&e));
+        e.nature = "item".into();
+        e.retire_le = Some(chrono::Utc::now());
+        assert!(!echelle_reglable(&e));
     }
 }

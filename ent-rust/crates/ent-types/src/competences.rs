@@ -46,6 +46,23 @@ pub struct EchelleDto {
     pub niveaux: Vec<NiveauEchelleDto>,
 }
 
+/// Échelles qu'un élément peut imposer (lot C7a) : CECRL (langues vivantes), LSL (lycée), acquis (diplôme).
+pub const ECHELLES_ELEMENT: [&str; 3] = ["cecrl", "lsl", "acquis"];
+
+/// `GET/PUT /competences/elements/{id}/echelle` : échelle propre d'un élément ; `None` : l'élément suit l'échelle de l'année.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EchelleElementDto {
+    pub element_id: Uuid,
+    #[serde(default)]
+    pub echelle: Option<String>,
+}
+
+/// Corps de `PUT /competences/elements/{id}/echelle`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DefinirEchelleElementDto {
+    pub echelle: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttestationTypeDto {
     pub code: String,

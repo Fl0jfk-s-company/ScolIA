@@ -5,6 +5,7 @@ import Foundation
 // (`MonPassage`, `GET /examens/eleves/{id}/certifications`), `examens_ex15.rs` (`MonInvitation`,
 // `GET /examens/eleves/{id}/invitations`). **Lecture seule** : l'accord de publication, l'opposition au droit à l'image et
 // la réponse à l'invitation se font sur le web (D-003). Le serveur juge qui peut lire. Rien en cache hors ligne.
+// Résultats (EX13) : seuls les résultats **publiés** à la date nationale (R-EX25) arrivent ici, le serveur filtre.
 
 /// Une convocation : jour, heure, salle, table, matériel, aménagements prévus.
 public struct ConvocationExamen: Decodable, Equatable, Sendable {
@@ -86,11 +87,45 @@ public struct InvitationCeremonie: Decodable, Equatable, Identifiable, Sendable 
     }
 }
 
+/// Un passage d'oral (`GET /examens/oral/mes-passages`, EX10) ; ne porte pas l'élève, le serveur ne renvoie que ceux de la famille.
+public struct PassageOral: Decodable, Equatable, Sendable {
+    public let epreuveId: String
+    public let candidatId: String
+    public let jury: String
+    public let debut: String
+    public let fin: String
+    public let salleEpreuveId: String?
+    public let etat: String
+    public init(epreuveId: String, candidatId: String, jury: String, debut: String, fin: String, salleEpreuveId: String? = nil, etat: String = "planifie") {
+        self.epreuveId = epreuveId; self.candidatId = candidatId; self.jury = jury; self.debut = debut; self.fin = fin
+        self.salleEpreuveId = salleEpreuveId; self.etat = etat
+    }
+}
+
+/// Un résultat officiel **publié** (`GET /examens/mes-resultats`, EX13) : décision, mention et moyenne si communiquée.
+public struct ResultatExamen: Decodable, Equatable, Identifiable, Sendable {
+    public let eleveId: String
+    public let examenCode: String
+    public let sessionLibelle: String
+    public let decision: String
+    public let mention: String?
+    public let moyenne: Double?
+    /// Date nationale de résultat (AAAA-MM-JJ).
+    public let dateResultat: String
+    public var id: String { "\(eleveId)|\(examenCode)|\(sessionLibelle)" }
+    public init(eleveId: String, examenCode: String, sessionLibelle: String, decision: String, mention: String? = nil, moyenne: Double? = nil, dateResultat: String) {
+        self.eleveId = eleveId; self.examenCode = examenCode; self.sessionLibelle = sessionLibelle; self.decision = decision
+        self.mention = mention; self.moyenne = moyenne; self.dateResultat = dateResultat
+    }
+}
+
 public enum Examens {
     /// Aucune lecture ne doit passer par le cache hors ligne.
     public static let prefixeChemins = "/examens/"
 
     public static let mentionWeb = "L'accord de publication, l'opposition au droit à l'image et la réponse à l'invitation se font sur le web."
+
+    public static let mentionOraux = "Les passages d'oral concernent tous vos enfants ; le serveur n'indique pas lequel. Aucune note n'est affichée ici."
 
     private static func instant(_ iso: String) -> Date? {
         let avecFraction = ISO8601DateFormatter()
@@ -142,6 +177,29 @@ public enum Examens {
         return r
     }
 
+    /// Passages d'oral dans l'ordre chronologique (ordre stable à égalité).
+    public static func ordonnerPassagesOraux(_ l: [PassageOral]) -> [PassageOral] {
+        l.enumerated().sorted { a, b in
+            let da = instant(a.element.debut) ?? Date(timeIntervalSince1970: 0)
+            let db = instant(b.element.debut) ?? Date(timeIntervalSince1970: 0)
+            return da != db ? da < db : a.offset < b.offset
+        }.map(\.element)
+    }
+
+    public static func detailPassageOral(_ p: PassageOral) -> String {
+        let fin = dateHeure(p.fin).components(separatedBy: " à ").last ?? ""
+        let creneau = fin.isEmpty ? dateHeure(p.debut) : "\(dateHeure(p.debut)) – \(fin)"
+        return "\(creneau) · \(p.jury)"
+    }
+
+    public static func libelleEtatPassageOral(_ e: String) -> String {
+        switch e {
+        case "passe": return "Passé"
+        case "absent": return "Absent"
+        default: return "Planifié"
+        }
+    }
+
     public static func libelleResultat(_ r: String) -> String {
         switch r {
         case "reussi": return "Réussi"
@@ -160,6 +218,44 @@ public enum Examens {
         var parts = ["Passé le " + p.passeLe.prefix(10).split(separator: "-").reversed().joined(separator: "/")]
         if let n = p.niveau, !n.trimmingCharacters(in: .whitespaces).isEmpty { parts.append("niveau \(n)") }
         if p.attestationLe != nil { parts.append("attestation disponible") }
+        return parts.joined(separator: " · ")
+    }
+
+    public static func libelleDecision(_ d: String) -> String {
+        switch d {
+        case "admis": return "Admis"
+        case "ajourne": return "Ajourné"
+        case "second_groupe": return "Second groupe"
+        case "admis_apres_second_groupe": return "Admis après le second groupe"
+        case "absent": return "Absent"
+        default: return d
+        }
+    }
+
+    public static func libelleMention(_ m: String) -> String {
+        switch m {
+        case "assez_bien": return "Mention assez bien"
+        case "bien": return "Mention bien"
+        case "tres_bien": return "Mention très bien"
+        case "felicitations": return "Mention très bien avec les félicitations du jury"
+        default: return m
+        }
+    }
+
+    /// Résultats de l'enfant, du plus récent au plus ancien (ordre stable à égalité).
+    public static func resultatsDe(_ eleveId: String, _ l: [ResultatExamen]) -> [ResultatExamen] {
+        l.enumerated().filter { $0.element.eleveId == eleveId }.sorted { a, b in
+            a.element.dateResultat != b.element.dateResultat ? a.element.dateResultat > b.element.dateResultat : a.offset < b.offset
+        }.map(\.element)
+    }
+
+    public static func titreResultat(_ r: ResultatExamen) -> String { "\(r.examenCode) · \(r.sessionLibelle)" }
+
+    /// « Résultat du 05/07/2026 · Mention bien · moyenne 14,25 » ; la moyenne n'est montrée que si elle est communiquée.
+    public static func detailResultat(_ r: ResultatExamen) -> String {
+        var parts = ["Résultat du " + r.dateResultat.prefix(10).split(separator: "-").reversed().joined(separator: "/")]
+        if let m = r.mention, !m.trimmingCharacters(in: .whitespaces).isEmpty { parts.append(libelleMention(m)) }
+        if let x = r.moyenne { parts.append("moyenne " + String(format: "%.2f", x).replacingOccurrences(of: ".", with: ",")) }
         return parts.joined(separator: " · ")
     }
 
@@ -207,6 +303,11 @@ public enum Examens {
 public extension ApiClient {
     /// `GET /examens/mes-convocations` : les convocations de l'élève ou de tous les enfants du responsable.
     func mesConvocationsExamens() async throws -> [ConvocationExamen] { try await get("/examens/mes-convocations") }
+    /// `GET /examens/oral/mes-passages` : les passages d'oral de l'élève ou de tous ses enfants (aucune note).
+    func mesPassagesOraux() async throws -> [PassageOral] { try await get("/examens/oral/mes-passages") }
+
+    /// `GET /examens/mes-resultats` : les résultats publiés de l'élève ou de tous les enfants du responsable (le serveur filtre).
+    func mesResultatsExamens() async throws -> [ResultatExamen] { try await get("/examens/mes-resultats") }
     func certificationsEleve(_ eleveId: String) async throws -> [PassageCertification] { try await get("/examens/eleves/\(seg(eleveId))/certifications") }
     func invitationsEleve(_ eleveId: String) async throws -> [InvitationCeremonie] { try await get("/examens/eleves/\(seg(eleveId))/invitations") }
 }
@@ -214,10 +315,10 @@ public extension ApiClient {
 // MARK: - Module (registre)
 
 extension Module {
-    /// Examens de l'enfant (socle 38) : convocations, certifications, cérémonie de remise ; lecture, pour la famille.
+    /// Examens (socle 38) : convocations, résultats publiés, certifications, cérémonie de remise ; lecture, pour la famille et l'élève.
     public static let examens = Module(id: "examens", titre: "Examens", ordre: 207, symbole: "graduationcap")
 }
 
 extension DeclarationModule {
-    public static let examens = DeclarationModule(.examens) { $0.profil == .famille }
+    public static let examens = DeclarationModule(.examens) { $0.profil == .famille || $0.profil == .eleve }
 }

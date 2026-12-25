@@ -1,0 +1,13 @@
+# Comptabilité (socle 48, CG6b ; fiche CG-M1) : notes de frais sur mobile : photographier le ticket (dépôt du justificatif), créer une
+# note d'une dépense, la soumettre, l'annuler, et pour un valideur ouvrir le justificatif, valider, refuser ou renvoyer.
+# Les trajets au barème kilométrique, les notes de plusieurs dépenses, la comptabilisation et le règlement restent sur le web (D-003).
+GET /comptabilite/notes-frais
+POST /comptabilite/notes-frais
+GET /comptabilite/notes-frais/{id}
+POST /comptabilite/notes-frais/justificatifs
+POST /comptabilite/notes-frais/{id}/soumettre
+POST /comptabilite/notes-frais/{id}/valider
+POST /comptabilite/notes-frais/{id}/refuser
+POST /comptabilite/notes-frais/{id}/renvoyer
+POST /comptabilite/notes-frais/{id}/annuler
+GET /comptabilite/notes-frais/{id}/lignes/{ligne}/justificatif/lien

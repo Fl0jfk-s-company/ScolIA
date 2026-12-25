@@ -180,6 +180,8 @@ pub enum Regroupement {
 pub enum DroitRequis {
     /// Tout responsable au lien actif (information de santé : « la famille doit savoir », sans détail).
     Lien,
+    /// Participant d'un fil : rubrique « messagerie » du lien.
+    Messagerie,
     VieScolaire,
     Notes,
     /// Socle 34 S0 (contre-revue M1) : avis de santé. Même règle que la lecture (migration 720,
@@ -189,12 +191,13 @@ pub enum DroitRequis {
 }
 
 impl DroitRequis {
-    /// Colonne de `ent_eleve_lien` ; `None` pour le seul lien actif.
-    pub fn colonne(self) -> Option<&'static str> {
+    /// Rubrique de l'espace famille dont dépend l'avis (migration 6455) ; `None` : le lien suffit, ou une règle propre.
+    pub fn rubrique(self) -> Option<&'static str> {
         match self {
             DroitRequis::Lien | DroitRequis::Sante => None,
-            DroitRequis::VieScolaire => Some("peut_voir_vs"),
-            DroitRequis::Notes => Some("peut_voir_notes"),
+            DroitRequis::Messagerie => Some("messagerie"),
+            DroitRequis::VieScolaire => Some("vie_scolaire"),
+            DroitRequis::Notes => Some("notes"),
         }
     }
 }

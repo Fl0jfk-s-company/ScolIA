@@ -94,9 +94,8 @@ async fn run_personas() -> Result<(), String> {
         .map_err(|_| "ENT_DATABASE_URL requis (127.0.0.1 uniquement)".to_string())?;
     assert_local_postgres_url(&url).map_err(|e| e.to_string())?;
 
-    let mut ent = PgEnt::connect(&url).await.map_err(|e| e.to_string())?;
+    let ent = PgEnt::connect(&url).await.map_err(|e| e.to_string())?;
     ent.migrate().await.map_err(|e| e.to_string())?;
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.map_err(|e| e.to_string())?;
 
     let mut out = String::new();
@@ -177,7 +176,6 @@ async fn run() -> Result<(), String> {
     );
     let mut ent = PgEnt::connect(&url).await.map_err(|e| e.to_string())?;
     ent.migrate().await.map_err(|e| e.to_string())?;
-    ent.install_brain_p0();
     ent.install_mail_dry_run();
     let cast = ent.seed_labo_cast().await.map_err(|e| e.to_string())?;
     // Device push Lily (app native simulée) — pour messagerie / carnet / seuil.
@@ -4149,7 +4147,7 @@ async fn explorer_facturation(
         )
         .await
         .map_err(|e| e.to_string())?;
-    let pdf_fac = domain_eleve::render_facture_pdf(&fac_pdf, &lignes_pdf, enc_pdf);
+    let pdf_fac = domain_eleve::render_facture_pdf("Collège Test", &fac_pdf, &lignes_pdf, enc_pdf);
     if !pdf_fac.starts_with(b"%PDF-1.4") || !pdf_fac.windows(5).any(|w| w == b"%%EOF") {
         return Err("PDF facture invalide".into());
     }
@@ -4158,7 +4156,7 @@ async fn explorer_facturation(
         fac_pdf.numero,
         pdf_fac.len()
     ));
-    let q_pdf = domain_eleve::render_quittance_pdf(&q1, &fac_pdf.numero);
+    let q_pdf = domain_eleve::render_quittance_pdf("Collège Test", &q1, &fac_pdf.numero);
     if !q_pdf.starts_with(b"%PDF-1.4") {
         return Err("PDF quittance invalide".into());
     }
@@ -6534,16 +6532,16 @@ async fn explorer_conseil_classe(
     let tenu = ent
         .tenir_conseil_classe_for_actor(
             cast.etablissement_id,
-            Role::Cpe.as_str(),
+            Role::Direction.as_str(),
             conseil.id,
-            cpe,
+            cast.direction.user_id,
         )
         .await
         .map_err(|e| e.to_string())?;
     if tenu.statut.as_str() != "tenu" {
         return Err("conseil doit passer tenu".into());
     }
-    r.geste("CPE clôture le conseil (tenu)");
+    r.geste("direction clôture le conseil (tenu)");
 
     let vue = ent
         .list_conseils_eleve_for_actor(
@@ -9457,7 +9455,7 @@ async fn explorer_spine_notifications_famille(
     })
     .await
     .map_err(|e| e.to_string())?;
-    r.geste("admini décide une bourse → attendu : mail famille");
+    r.geste("admini décide une bourse → attendu : aucun mail aux responsables (BD-03)");
 
     // 5) Conseil de classe (visible famille) → mail famille.
     let conseil = ent
@@ -9508,12 +9506,13 @@ async fn explorer_spine_notifications_famille(
         .list_mails_recents_for_actor(etab, Role::Direction.as_str(), 200)
         .await
         .map_err(|e| e.to_string())?;
-    let attendu: [(&str, Uuid); 6] = [
+    // Socle 26, BA0 (BD-03) : la décision de bourse ne notifie plus les responsables (lot BA2 : `aide.decision`).
+    let _ = bourse.id;
+    let attendu: [(&str, Uuid); 5] = [
         ("bulletin", bulletin.id),
         ("doc_a_signer", doc.id),
         ("facture", facture.id),
         ("quittance", quittance.id),
-        ("bourse_acceptee", bourse.id),
         ("conseil_decision", dossier.id),
     ];
     for (kind, source_id) in attendu {

@@ -20,7 +20,6 @@ async fn ent_avec_pannes() -> Option<(PgEnt, Arc<Pannes>)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
     let mut ent = PgEnt::connect(&url).await.expect("connect");
     ent.migrate().await.expect("migrate");
-    ent.install_brain_p0();
     let (f, pannes) = FaultyProvider::new(Arc::new(MemoryProvider::new()));
     ent.installer_objets(ObjectStore::with_provider(Arc::new(f)));
     Some((ent, pannes))

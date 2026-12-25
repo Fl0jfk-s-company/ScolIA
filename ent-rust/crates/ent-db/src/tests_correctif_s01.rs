@@ -268,6 +268,30 @@ async fn s01_pas_de_rattachement_par_email_d_un_compte_a_passkey() {
     assert_eq!(m.rattachements(victime).await, 0);
 }
 
+/// Audit du 2026-12-22 (01-01) : le fournisseur déclaré par la direction n'ouvre ni l'administrateur, ni une autre
+/// direction, ni le psychologue, ni l'infirmière, ni un compte à qui un rôle paramétrable donne la santé.
+#[tokio::test]
+async fn s01_comptes_proteges_jamais_rattaches_par_email() {
+    let Some(m) = monde().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let mut ouverts = Vec::new();
+    for role in [Role::Admin, Role::Direction, Role::Psy, Role::Infirmerie] {
+        let (id, email) = m.compte(m.a, role).await;
+        if m.sso_affirme(&email).await.is_ok() || m.rattachements(id).await > 0 {
+            ouverts.push(role.as_str());
+        }
+    }
+    let (id, email) = m.compte(m.a, Role::Personnel).await;
+    crate::tests_paie_rh1::donner(&m.ent, m.a, id, &["sante.lire"]).await;
+    if m.sso_affirme(&email).await.is_ok() {
+        ouverts.push("personnel avec droit de santé");
+    }
+    assert!(ouverts.is_empty(), "comptes pris par le fournisseur de la direction : {ouverts:?}");
+    let (_, email) = m.compte(m.a, Role::Prof).await;
+    m.sso_affirme(&email).await.expect("un professeur se rattache toujours");
+}
+
 /// Audit S-01 (d) : l'appartenance est contrôlée AVANT d'écrire le rattachement.
 /// Une identité qui n'est pas membre de A n'est jamais rattachée au fournisseur de A.
 #[tokio::test]

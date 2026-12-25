@@ -1,0 +1,14 @@
+/* Rattrapages dus (A8) et grève avec tableau de crise (A9) : s'ajoute à absences-personnels.css. Jetons seulement. */
+.absp-synthese { margin: 0 0 var(--esp-3); font-weight: var(--graisse-forte); }
+.absp-sous-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--esp-1); }
+.absp-creneau { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); padding: var(--esp-2) 0; border-bottom: 1px solid var(--c-ligne); }
+.absp-plage { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--esp-3); border: 1px solid var(--c-ligne-forte); border-radius: var(--rayon-petit); padding: var(--esp-3); margin: 0; }
+.absp-plage legend { font-weight: var(--graisse-forte); padding-inline: var(--esp-1); }
+.absp-cases { border: 1px solid var(--c-ligne-forte); border-radius: var(--rayon-petit); padding: var(--esp-3); margin: 0; max-height: 22rem; overflow-y: auto; }
+.absp-liste-cases { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: var(--esp-1); }
+.absp-tableau { width: 100%; border-collapse: collapse; }
+.absp-tableau th, .absp-tableau td { padding: var(--esp-2) var(--esp-3); text-align: left; border-bottom: 1px solid var(--c-ligne); }
+.absp-carte--retard { border-inline-start: 4px solid var(--c-mal, currentColor); }
+@media (max-width: 640px) {
+  .absp-tableau { display: block; overflow-x: auto; }
+}

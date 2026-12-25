@@ -280,7 +280,8 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        // Décisions du conseil le plus récent (non annulé) de la classe pour la période.
+        // Décisions du conseil le plus récent **tenu** de la classe pour la période (BD2 : un conseil seulement planifié n'a rien
+        // décidé ; ses propositions ne s'impriment pas — le bulletin sort alors sans rubrique du conseil, CB-31).
         type DecisionTuple = (Uuid, String, Option<String>, Option<String>, Option<String>);
         let decisions: Vec<DecisionTuple> = sqlx::query_as(
             "SELECT d.eleve_id, d.appreciation, d.mention, d.decision_code, d.avis_orientation
@@ -288,7 +289,7 @@ impl PgEnt {
               WHERE d.etablissement_id = $1 AND d.conseil_id = (
                     SELECT c.id FROM ent_conseil_classe c
                      WHERE c.etablissement_id = $1 AND c.classe_id = $2 AND c.periode_id = $3
-                       AND c.statut <> 'annule'
+                       AND c.statut = 'tenu'
                      ORDER BY c.jour DESC, c.created_at DESC LIMIT 1)",
         )
         .bind(etab)
@@ -524,7 +525,17 @@ impl PgEnt {
         let alertes = self
             .eva_alertes_jamais_publiees(etab, body.classe_id, periode.date_debut, periode.date_fin)
             .await?;
-        Ok(RapportBulletinsDto { bulletins, inchanges, alertes })
+        let (conseil_tenu,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_conseil_classe
+                             WHERE etablissement_id = $1 AND classe_id = $2 AND periode_id = $3 AND statut = 'tenu')",
+        )
+        .bind(etab)
+        .bind(body.classe_id)
+        .bind(body.periode_id)
+        .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+        .await
+        .map_err(db)?;
+        Ok(RapportBulletinsDto { bulletins, inchanges, alertes, conseil_non_tenu: !conseil_tenu })
     }
 
     async fn eva_bulletins_par_ids(&self, etab: Uuid, ids: &[Uuid]) -> Result<Vec<BulletinDto>, EntDbError> {
@@ -670,6 +681,7 @@ impl PgEnt {
             inchanges: total.saturating_sub(bulletins.len() as u32),
             bulletins,
             alertes: Vec::new(),
+            conseil_non_tenu: false,
         })
     }
 

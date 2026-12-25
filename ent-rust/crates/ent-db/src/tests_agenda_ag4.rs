@@ -629,6 +629,43 @@ async fn lien_rompu_met_le_rendez_vous_a_revoir() {
     nettoyer_rdv(&ent, etab).await;
 }
 
+/// Audit du 2026-12-22 (06-03) : un rendez-vous restreint suit la même règle ; le responsable écarté perd l'accès tout de
+/// suite, puis la révision le retire et prévient l'hôte.
+#[tokio::test]
+async fn responsable_ecarte_perd_le_rendez_vous_restreint() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let lea = cast.parent_lea.user_id;
+    let psy = cast.psys.first().expect("psychologue du cast").user_id;
+    let psy_a = Acteur { etablissement_id: etab, user_id: psy, role: Role::Psy.as_str() };
+    let mut p = proposition(cast.eleve_lea_id, vec![creneau(6, 11, 30)]);
+    p.nature = Some("psychologue".into());
+    p.motif_detail = None;
+    let vue = ent.agenda_rdv_proposer(&psy_a, p).await.unwrap();
+    assert!(vue.restreint);
+    ent.agenda_rdv_lire(&parent(&cast, lea), vue.id).await.expect("invité tant que son lien est valide");
+    sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = now(), suspendu_par = $4, suspension_motif = 'test' WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+        .bind(etab)
+        .bind(cast.eleve_lea_id)
+        .bind(lea)
+        .bind(cast.direction.user_id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let lu = ent.agenda_rdv_lire(&parent(&cast, lea), vue.id).await;
+    let revus = ent.agenda_reviser_rdv_liens(Utc::now(), Some(etab)).await.unwrap();
+    let statut = ent.agenda_rdv_lire(&psy_a, vue.id).await.unwrap().statut;
+    sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = NULL, suspendu_par = NULL, suspension_motif = NULL, suspension_reference = NULL WHERE etablissement_id = $1")
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    nettoyer_rdv(&ent, etab).await;
+    assert_eq!((est_404(&lu), revus, statut.as_str()), (true, 1, "a_revoir"));
+}
+
 #[test]
 fn creneaux_valides_bornes() {
     use crate::agenda_rdv::valider_creneaux;

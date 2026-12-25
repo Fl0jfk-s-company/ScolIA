@@ -212,20 +212,6 @@ pub fn plan_decider_dossier_conseil(
     Ok(current)
 }
 
-pub fn plan_tenir_conseil(
-    mut c: ConseilClasse,
-    etablissement_id: Uuid,
-) -> Result<ConseilClasse, DomainError> {
-    if c.etablissement_id != etablissement_id {
-        return Err(DomainError::TenantMismatch);
-    }
-    if c.statut != ConseilClasseStatut::Planifie {
-        return Err(DomainError::ConseilClasseInvalide);
-    }
-    c.statut = ConseilClasseStatut::Tenu;
-    Ok(c)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

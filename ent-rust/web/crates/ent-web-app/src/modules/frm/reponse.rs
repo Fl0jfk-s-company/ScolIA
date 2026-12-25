@@ -66,8 +66,12 @@ fn ListeARepondre(l: Vec<ARepondreFrm>) -> impl IntoView {
         <ul class="jvs-liste">
             {l.into_iter().map(|a| {
                 let n = rang.iter().position(|e| *e == a.eleve_id).map(|i| i + 1).unwrap_or(1);
-                let href = format!("{}/{}/eleves/{}", navigation::FORMULAIRES_FRM, a.formulaire_id, a.eleve_id);
-                let enfant = plusieurs.then(|| format!(" · enfant {n}"));
+                let href = if a.anonyme {
+                    format!("{}/{}/anonyme", navigation::FORMULAIRES_FRM, a.formulaire_id)
+                } else {
+                    format!("{}/{}/eleves/{}", navigation::FORMULAIRES_FRM, a.formulaire_id, a.eleve_id)
+                };
+                let enfant = (plusieurs && !a.anonyme).then(|| format!(" · enfant {n}"));
                 view! {
                     <li class="jvs-ligne">
                         <div>
@@ -213,7 +217,7 @@ fn maj(etat: Etat, q: Uuid, f: impl FnOnce(&mut SaisieReponse)) {
 }
 
 #[component]
-fn Champ(q: FrmQuestionDto, etat: Etat) -> impl IntoView {
+pub(super) fn Champ(q: FrmQuestionDto, etat: Etat) -> impl IntoView {
     let qid = q.id;
     let t = q.type_question.clone();
     let libelle = if q.obligatoire {

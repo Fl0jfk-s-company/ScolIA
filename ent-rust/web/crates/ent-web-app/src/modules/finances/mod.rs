@@ -22,8 +22,8 @@ use ent_web_api::types_finances::{
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Niveau,
-    OptionSegment, Segmente, Selection, Squelette, Taille, TonEtat, Variante,
+    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, LienBouton,
+    Niveau, OptionSegment, Segmente, Selection, Squelette, Taille, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -34,8 +34,8 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
-    annee_valide, centimes_depuis_saisie, emettables, euros, libelle_echeance, libelle_prelevement,
-    libelle_relance, libelle_statut, libelle_suite, lien_telechargement, ton_echeance, ton_statut,
+    annee_valide, centimes_depuis_saisie, emettables, euros, libelle_prelevement, libelle_relance,
+    libelle_statut, libelle_suite, lien_telechargement, pastille_echeance, ton_statut,
     total_selection, CODES_REJET, MOYENS,
 };
 
@@ -51,6 +51,25 @@ pub fn PageComptabilite() -> impl IntoView {
     view! {
         <Title text="Comptabilité"/>
         <EnTetePage titre="Comptabilité" sous_titre="Facturation des familles, prélèvements, relances et export comptable".to_string()/>
+        <Show when=move || gestion.get()>
+            <p>
+                <LienBouton href=crate::modules::rapprochement::ADRESSE_RAPPROCHEMENT variante=Variante::Secondaire>
+                    "Relevés bancaires et rapprochement"
+                </LienBouton>
+                " "
+                <LienBouton href=crate::modules::pilotage_paiements::ADRESSE_PILOTAGE_PAIEMENTS variante=Variante::Secondaire>
+                    "Pilotage des paiements"
+                </LienBouton>
+                " "
+                <LienBouton href=crate::modules::surendettement::ADRESSE_SURENDETTEMENT variante=Variante::Secondaire>
+                    "Surendettement"
+                </LienBouton>
+                " "
+                <LienBouton href=crate::modules::regie_publique::ADRESSE_REGIE_PUBLIQUE variante=Variante::Secondaire>
+                    "Régie et agent comptable"
+                </LienBouton>
+            </p>
+        </Show>
         <Segmente nom="fin-onglet" legende="Rubrique" valeur=onglet options=vec![
             OptionSegment::new("factures", "Factures"),
             OptionSegment::new("prelevements", "Prélèvements"),
@@ -213,7 +232,7 @@ fn TableFactures(
     });
     view! {
         <RetourEcriture ecriture=ecriture/>
-        <div class="fin-defilement"><table class="fin-tableau">
+        <div class="fin-defilement"><table class="fin-tableau"><caption class="ui-sr">"Pièces de facturation"</caption>
             <thead><tr>
                 <th scope="col"><span class="ui-sr">"Sélection"</span></th>
                 <th scope="col">"Pièce"</th><th scope="col">"Foyer"</th><th scope="col">"Libellé"</th>
@@ -319,11 +338,11 @@ fn ContenuDetail(
                 <tbody>
                     {d.echeances.into_iter().map(|e| view! {
                         <tr>
-                            <th scope="row">{e.libelle}</th>
+                            <th scope="row">{e.libelle.clone()}</th>
                             <td>{e.date_echeance.format("%d/%m/%Y").to_string()}</td>
                             <td class="fin-nombre">{euros(e.montant_centimes)}</td>
                             <td class="fin-nombre">{euros(e.couvert_centimes)}</td>
-                            <td><Badge libelle=libelle_echeance(&e.etat) ton=ton_echeance(&e.etat)/>
+                            <td>{let (libelle, ton) = pastille_echeance(&e); view! { <Badge libelle=libelle ton=ton/> }}
                                 {e.prelevement.map(|p| format!(" ({})", libelle_prelevement(&p)))}</td>
                         </tr>
                     }).collect_view()}
@@ -542,7 +561,7 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun prélèvement" message="Préparez un lot à une date d'exécution."/> }.into_any(),
                 Some(Ok(l)) => view! {
-                    <div class="fin-defilement"><table class="fin-tableau">
+                    <div class="fin-defilement"><table class="fin-tableau"><caption class="ui-sr">"Lot de prélèvements"</caption>
                         <thead><tr><th scope="col">"Foyer"</th><th scope="col">"Facture"</th><th scope="col">"Date"</th>
                             <th scope="col">"Montant"</th><th scope="col">"IBAN"</th><th scope="col">"État"</th><th scope="col">"Rejet"</th></tr></thead>
                         <tbody>
@@ -572,7 +591,7 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun rejet" message="Aucun rejet de prélèvement n'a été traité."/> }.into_any(),
                 Some(Ok(l)) => view! {
-                    <div class="fin-defilement"><table class="fin-tableau">
+                    <div class="fin-defilement"><table class="fin-tableau"><caption class="ui-sr">"Rejets de prélèvement"</caption>
                         <thead><tr><th scope="col">"Foyer"</th><th scope="col">"Motif"</th><th scope="col">"Montant"</th><th scope="col">"Frais"</th><th scope="col">"Suite"</th></tr></thead>
                         <tbody>
                             {l.into_iter().map(|r| view! {
@@ -648,7 +667,7 @@ fn OngletRelances(gestion: Signal<bool>) -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
             Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune relance" message="Aucune échéance en retard n'a été relevée."/> }.into_any(),
             Some(Ok(l)) => view! {
-                <div class="fin-defilement"><table class="fin-tableau">
+                <div class="fin-defilement"><table class="fin-tableau"><caption class="ui-sr">"Relances"</caption>
                     <thead><tr><th scope="col">"Foyer"</th><th scope="col">"Facture"</th><th scope="col">"Palier"</th>
                         <th scope="col">"Dû"</th><th scope="col">"Retard"</th><th scope="col">"État"</th><th scope="col">"Décision"</th></tr></thead>
                     <tbody>
@@ -748,7 +767,7 @@ fn OngletParametrage(gestion: Signal<bool>) -> impl IntoView {
                 None | Some(Ok(None)) => view! { <p>"Indiquez une année pour afficher sa grille."</p> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
                 Some(Ok(Some(l))) => view! {
-                    <div class="fin-defilement"><table class="fin-tableau">
+                    <div class="fin-defilement"><table class="fin-tableau"><caption class="ui-sr">"Grille tarifaire"</caption>
                         <thead><tr><th scope="col">"Article"</th><th scope="col">"Niveau"</th><th scope="col">"Régime"</th><th scope="col">"Quotient"</th><th scope="col">"Montant annuel"</th></tr></thead>
                         <tbody>{l.into_iter().map(|t| view! {
                             <tr>
@@ -975,7 +994,7 @@ fn OngletExport(gestion: Signal<bool>) -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun export" message="Aucun export comptable n'a encore été produit."/> }.into_any(),
                 Some(Ok(l)) => view! {
-                    <div class="fin-defilement"><table class="fin-tableau">
+                    <div class="fin-defilement"><table class="fin-tableau"><caption class="ui-sr">"Exports comptables"</caption>
                         <thead><tr><th scope="col">"Export"</th><th scope="col">"Période"</th><th scope="col">"Écritures"</th><th scope="col">"Total"</th><th scope="col">"Empreinte"</th></tr></thead>
                         <tbody>{l.into_iter().map(|e| view! {
                             <tr>

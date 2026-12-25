@@ -1,0 +1,204 @@
+//! Messagerie, lot M9a (`docs/socles/16_MESSAGERIE.md` §11.2, MSG-182, CM-39 à CM-53) : parcours de départ d'un personnel,
+//! redistribution de ses fils.
+//!
+//! * **Proposition** (lecture, sans effet) : les fils individuels (famille, élève, carnet) où le partant est participant
+//!   actif, et les fils internes qui seraient clos. Jamais les fils de boîte (la boîte survit au départ de ses membres, M3),
+//!   jamais les fils gelés ni C3.
+//! * **Exécution** (direction seulement, MSG-182 « validation par la direction ») : le successeur devient participant
+//!   (`successeur`), le partant sort (`depart`), un message **neutre** signé de la direction est ajouté (« Paul D. a quitté
+//!   l'établissement ; Marie L. reprend la conversation » : prénom et initiale, jamais le motif), les fils internes du partant
+//!   sont clos. Les messages écrits restent signés de leur auteur. Aucun avis n'est émis ; les familles voient le message à
+//!   leur prochaine lecture. L'exécution est **reprenable** : un fil déjà traité n'est pas retraité.
+//! * Ce lot ne lit pas le départ du socle 6 (`ent_agent_depart`) : la direction l'appelle après ou avant le départ, sur des
+//!   comptes. Le branchement automatique à l'exécution du départ (et la suppléance, §11.2) restent à faire.
+
+use ent_auth::Role;
+use ent_events::{types, AggregateKind, MetierEventDraft};
+use serde::Serialize;
+use serde_json::json;
+use sqlx::FromRow;
+use uuid::Uuid;
+
+use crate::service::{EntDbError, PgEnt};
+use crate::tenant_tx::TenantTx;
+
+fn db(e: sqlx::Error) -> EntDbError {
+    EntDbError::Sqlx(e)
+}
+
+#[derive(Debug, Clone, Serialize, FromRow, PartialEq, Eq)]
+pub struct FilARedistribuer {
+    pub fil_id: Uuid,
+    pub nature: String,
+    /// `redistribuer` (famille, élève, carnet) ou `clore` (interne).
+    pub action: String,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct BilanRedistribution {
+    pub redistribues: usize,
+    pub clos: usize,
+}
+
+const SQL_FILS: &str = "SELECT f.id AS fil_id, f.nature,
+        CASE WHEN f.nature = 'interne' THEN 'clore' ELSE 'redistribuer' END AS action
+   FROM ent_msg_fil f
+  WHERE f.etablissement_id = $1 AND f.etat = 'ouvert' AND f.sensibilite <> 'C3'
+    AND f.nature IN ('famille', 'eleve', 'carnet', 'interne')
+    AND EXISTS (SELECT 1 FROM ent_msg_participant p
+                  JOIN ent_personne pe ON pe.etablissement_id = p.etablissement_id AND pe.id = p.personne_id
+                 WHERE p.etablissement_id = f.etablissement_id AND p.fil_id = f.id AND p.au IS NULL
+                   AND p.cote = 'etablissement' AND p.boite_id IS NULL AND pe.user_id = $2)
+    AND NOT EXISTS (SELECT 1 FROM ent_msg_participant px WHERE px.etablissement_id = f.etablissement_id
+                      AND px.fil_id = f.id AND px.boite_id IS NOT NULL)
+  ORDER BY f.created_at, f.id";
+
+impl PgEnt {
+    pub(crate) async fn exiger_direction_msg(&self, role: &str) -> Result<(), EntDbError> {
+        if matches!(Role::parse(role), Some(Role::Admin | Role::Direction)) {
+            Ok(())
+        } else {
+            Err(EntDbError::Forbidden)
+        }
+    }
+
+    /// MSG-182 : ce que le départ de `partant` touche dans la messagerie (aucune écriture).
+    pub async fn proposer_redistribution_depart_for_actor(
+        &self,
+        etab: Uuid,
+        _actor: Uuid,
+        role: &str,
+        partant: Uuid,
+    ) -> Result<Vec<FilARedistribuer>, EntDbError> {
+        self.exiger_direction_msg(role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let v = sqlx::query_as::<_, FilARedistribuer>(SQL_FILS)
+            .bind(etab)
+            .bind(partant)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        Ok(v)
+    }
+
+    /// MSG-182 : exécute la redistribution validée par la direction.
+    pub async fn redistribuer_fils_depart_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        partant: Uuid,
+        successeur: Uuid,
+    ) -> Result<BilanRedistribution, EntDbError> {
+        self.exiger_direction_msg(role).await?;
+        if partant == successeur {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Le successeur est un personnel de l'établissement, jamais une famille ni un élève.
+        let (ok,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2
+                              AND role NOT IN ('parent', 'eleve'))
+                AND ent_msg_personne_du_compte($1, $2) IS NOT NULL",
+        )
+        .bind(etab)
+        .bind(successeur)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !ok {
+            return Err(EntDbError::Forbidden);
+        }
+        let fils: Vec<FilARedistribuer> = sqlx::query_as(SQL_FILS)
+            .bind(etab)
+            .bind(partant)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        let texte: (String,) = sqlx::query_as(
+            "SELECT (SELECT btrim(coalesce(left(pe.prenom, 40), '') || ' ' || upper(left(pe.nom, 1)) || '.')
+                       FROM ent_personne pe WHERE pe.etablissement_id = $1 AND pe.user_id = $2 AND pe.fusionnee_dans IS NULL)
+                    || ' a quitté l''établissement ; '
+                    || (SELECT btrim(coalesce(left(pe.prenom, 40), '') || ' ' || upper(left(pe.nom, 1)) || '.')
+                          FROM ent_personne pe WHERE pe.etablissement_id = $1 AND pe.user_id = $3 AND pe.fusionnee_dans IS NULL)
+                    || ' reprend la conversation.'",
+        )
+        .bind(etab)
+        .bind(partant)
+        .bind(successeur)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut bilan = BilanRedistribution::default();
+        for f in &fils {
+            if f.action == "clore" {
+                sqlx::query(
+                    "UPDATE ent_msg_fil SET etat = 'clos', clos_le = now() WHERE etablissement_id = $1 AND id = $2",
+                )
+                .bind(etab)
+                .bind(f.fil_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+                bilan.clos += 1;
+                continue;
+            }
+            sqlx::query(
+                "INSERT INTO ent_msg_participant (id, etablissement_id, fil_id, personne_id, cote, qualite, raison)
+                 VALUES (gen_random_uuid(), $1, $2, ent_msg_personne_du_compte($1, $3), 'etablissement', 'successeur', 'mission')
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(etab)
+            .bind(f.fil_id)
+            .bind(successeur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            sqlx::query(
+                "UPDATE ent_msg_participant SET au = now(), motif_sortie = 'depart'
+                  WHERE etablissement_id = $1 AND fil_id = $2 AND au IS NULL AND cote = 'etablissement'
+                    AND boite_id IS NULL AND personne_id IN (SELECT id FROM ent_personne
+                         WHERE etablissement_id = $1 AND user_id = $3)",
+            )
+            .bind(etab)
+            .bind(f.fil_id)
+            .bind(partant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            sqlx::query(
+                "INSERT INTO ent_msg (id, etablissement_id, fil_id, auteur_user_id, corps, created_at, type)
+                 VALUES ($1, $2, $3, $4, $5, clock_timestamp(), 'systeme')",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(f.fil_id)
+            .bind(actor)
+            .bind(&texte.0)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            sqlx::query("UPDATE ent_msg_fil SET last_message_at = clock_timestamp() WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(f.fil_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            bilan.redistribues += 1;
+        }
+        tx.commit().await.map_err(db)?;
+        self.events
+            .publish(MetierEventDraft {
+                etablissement_id: etab,
+                type_name: types::MESSAGERIE_FILS_REDISTRIBUES.to_string(),
+                aggregate: AggregateKind::MsgFil,
+                aggregate_id: Uuid::new_v4(),
+                eleve_id: None,
+                // Des comptes et des nombres : ni noms, ni sujets.
+                payload: json!({ "redistribues": bilan.redistribues, "clos": bilan.clos }),
+                actor_user_id: Some(actor.to_string()),
+            })
+            .await?;
+        Ok(bilan)
+    }
+}

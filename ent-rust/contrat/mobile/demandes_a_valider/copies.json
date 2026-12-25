@@ -1,0 +1,22 @@
+{
+  "corps": [
+    {
+      "agrafage": false,
+      "avertissement_delai": true,
+      "copies_total": 120,
+      "couleur": true,
+      "demande_id": "00000000-0000-0000-0000-000000000007",
+      "demandeur_nom": "Martin Claire",
+      "etat": "a_valider",
+      "exemplaires_total": 30,
+      "format": "A4",
+      "numero": "DEM-2027-0060",
+      "pour_le": "2027-03-12",
+      "recto_verso": true,
+      "retrait_lieu": null,
+      "site_id": "00000000-0000-0000-0000-000000000008"
+    }
+  ],
+  "route": "GET /demandes/copies/a-valider",
+  "statut": 200
+}

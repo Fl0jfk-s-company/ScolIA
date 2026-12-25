@@ -1,0 +1,11 @@
+{
+  "corps": {
+    "etat": "attente",
+    "jeton": null,
+    "role": null,
+    "salle": null,
+    "url": null
+  },
+  "route": "POST /visio/rdv/{creneau_id}/rejoindre",
+  "statut": 200
+}

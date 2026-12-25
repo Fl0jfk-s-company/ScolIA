@@ -1,0 +1,35 @@
+{
+  "corps": [
+    {
+      "eleve_id": "00000000-0000-4000-8000-000000000021",
+      "prenom": "Léa",
+      "creneaux": {
+        "campagne_id": "00000000-0000-4000-8000-000000000022",
+        "titre": "Installation de la rentrée",
+        "lieu": "Accueil de l'internat",
+        "ouverte": true,
+        "ouverte_du": "2026-08-17",
+        "ouverte_au": "2026-08-30",
+        "creneaux": [
+          { "jour": "2026-08-31", "debut": "09:00:00", "fin": "09:30:00", "places": 4, "restantes": 2 },
+          { "jour": "2026-08-31", "debut": "09:30:00", "fin": "10:00:00", "places": 4, "restantes": 0 }
+        ]
+      },
+      "reservation": {
+        "id": "00000000-0000-4000-8000-000000000023",
+        "campagne_id": "00000000-0000-4000-8000-000000000022",
+        "eleve_id": "00000000-0000-4000-8000-000000000021",
+        "nom": "Martin",
+        "prenom": "Léa",
+        "jour": "2026-08-31",
+        "debut": "09:00:00",
+        "fin": "09:30:00",
+        "statut": "confirmee",
+        "par_l_internat": false,
+        "remplace_id": null
+      }
+    }
+  ],
+  "route": "GET /internat/installation/famille",
+  "statut": 200
+}

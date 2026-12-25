@@ -8,6 +8,7 @@ description = "Connecteur banque — import relevé CSV dry-run / live stub + ra
 
 [dependencies]
 serde = { workspace = true }
+chrono = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

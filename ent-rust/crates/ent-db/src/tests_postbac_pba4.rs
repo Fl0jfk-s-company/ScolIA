@@ -414,3 +414,114 @@ async fn cpge_trinomes_colloscope_colles_notes_report_et_heures() {
     assert!(ent.cpge_colles_du_jour(etab, dir, "direction", jour + Duration::days(7)).await.unwrap().is_empty(), "colles à venir annulées");
     assert_eq!(ent.cpge_colles_du_jour(etab, dir, "direction", jour).await.unwrap()[0].etat, "faite");
 }
+
+/// Compte face élève (rôle `eleve`) rattaché à l'étudiant par `ent_eleve_compte`.
+async fn compte_etudiant(ent: &PgEnt, etab: Uuid, eleve: Uuid) -> Uuid {
+    let user = Uuid::new_v4();
+    let pool = ent.pool_verif();
+    sqlx::query("INSERT INTO ent_user (id, email, password_hash, display_name, created_at, updated_at) VALUES ($1, $2, 'x', 'Étudiant', now(), now())")
+        .bind(user)
+        .bind(format!("cpge-{}@ent.lab", user.simple()))
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_membership (user_id, etablissement_id, role, created_at) VALUES ($1, $2, 'eleve', now())")
+        .bind(user)
+        .bind(etab)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_eleve_compte (etablissement_id, eleve_id, user_id, created_at) VALUES ($1, $2, $3, now())")
+        .bind(etab)
+        .bind(eleve)
+        .bind(user)
+        .execute(pool)
+        .await
+        .unwrap();
+    user
+}
+
+#[tokio::test]
+async fn cpge_mon_colloscope_etudiant_voit_ses_colles_sa_note_et_ses_credits_jamais_ceux_des_autres() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let (dir, prof) = (cast.direction.user_id, cast.prof.user_id);
+    donner(&ent, etab, dir, &["postbac.unites", "postbac.cpge"]).await;
+    donner(&ent, etab, prof, &["cpge.colles"]).await;
+    let annee = annee(&ent, etab).await;
+    let unite = unite_cpge(&ent, etab, dir).await;
+    let colleur = agent_de(&ent, etab, prof).await;
+    let matiere = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_matiere (id, etablissement_id, code, libelle) VALUES ($1,$2,$3,'Physique')")
+        .bind(matiere)
+        .bind(etab)
+        .bind(code("MP"))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let jour = aujourdhui();
+    let (e1, e2, e3, autre) = (etudiant(&ent, etab).await, etudiant(&ent, etab).await, etudiant(&ent, etab).await, etudiant(&ent, etab).await);
+    let (u1, u2) = (compte_etudiant(&ent, etab, e1).await, compte_etudiant(&ent, etab, e2).await);
+    let sans_trinome = compte_etudiant(&ent, etab, autre).await;
+    let t1 = ent.cpge_trinome_creer(etab, dir, "direction", unite, annee, 1, &[e1, e2, e3], jour).await.unwrap();
+    let debut = Utc.with_ymd_and_hms(jour.year(), jour.month(), jour.day(), 15, 0, 0).unwrap();
+    let offres = [OffreColle { matiere_id: matiere, colleur_agent_id: colleur, creneau_debut: debut, duree_minutes: 60, salle_id: None }];
+    let colles = proposer_rotation(&[t1], &offres, 2).unwrap();
+    let v1 = ent
+        .cpge_colloscope_proposer(etab, dir, "direction", unite, annee, (jour, jour + Duration::days(14)), "algorithme", &colles)
+        .await
+        .unwrap();
+    // Tant que rien n'est publié, l'étudiant ne voit aucune colle.
+    let avant = ent.cpge_mon_colloscope(etab, u1, jour - Duration::days(14), jour).await.unwrap();
+    assert!(avant.colles.is_empty(), "un colloscope proposé reste invisible de l'étudiant");
+    ent.cpge_colloscope_publier(etab, dir, "direction", v1).await.unwrap();
+    let m1 = ent.cpge_mon_colloscope(etab, u1, jour - Duration::days(14), jour).await.unwrap();
+    assert_eq!(m1.colles.len(), 2, "deux semaines de colles pour son trinôme");
+    assert!(m1.colles.iter().all(|c| c.trinome_numero == 1 && c.matiere_libelle.as_deref() == Some("Physique")));
+    assert!(m1.colles[0].colleur_libelle.is_some(), "le nom du colleur est rendu");
+    assert_eq!(m1.camarades.len(), 2, "ses deux camarades, pas lui-même");
+    assert_eq!(m1.credits, None);
+    // Le colleur note : chacun ne voit que SA note.
+    let faite = ent.cpge_colles_du_jour(etab, prof, "prof", jour).await.unwrap()[0].id;
+    ent.cpge_colle_noter(etab, prof, "prof", faite, e1, Some(14.5), false, Some("Bon raisonnement".into())).await.unwrap();
+    ent.cpge_colle_noter(etab, prof, "prof", faite, e2, Some(9.0), false, Some("Confidentiel".into())).await.unwrap();
+    let m1 = ent.cpge_mon_colloscope(etab, u1, jour - Duration::days(14), jour).await.unwrap();
+    let la_mienne = m1.colles.iter().find(|c| c.id == faite).unwrap();
+    assert_eq!((la_mienne.etat.as_str(), la_mienne.note, la_mienne.appreciation.as_deref()), ("faite", Some(14.5), Some("Bon raisonnement")));
+    let m2 = ent.cpge_mon_colloscope(etab, u2, jour - Duration::days(14), jour).await.unwrap();
+    assert_eq!(m2.colles.iter().find(|c| c.id == faite).unwrap().note, Some(9.0));
+    assert!(m1.colles.iter().all(|c| c.appreciation.as_deref() != Some("Confidentiel")), "jamais l'appréciation d'un camarade");
+    assert!(m1.colles.iter().find(|c| c.id != faite).unwrap().note.is_none(), "pas de note avant la colle");
+    // Relevé de notes post-bac (PDF) : sa note de colle y figure ; un camarade ou un compte sans élève reçoit « introuvable ».
+    let periode = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_note_periode (id, etablissement_id, code, libelle, date_debut, date_fin) VALUES ($1, $2, $3, 'Semestre', $4, $5)")
+        .bind(periode)
+        .bind(etab)
+        .bind(code("S"))
+        .bind(jour - Duration::days(1))
+        .bind(jour + Duration::days(1))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let (_, pdf) = ent.postbac_releve_pdf(etab, u1, "eleve", e1, periode).await.unwrap();
+    let texte = ent_pdf::releve::texte(&pdf);
+    assert!(texte.contains("Physique") && texte.contains("14,50 / 20"), "sa colle : {texte}");
+    assert!(!texte.contains("9,00"), "jamais la note d'un camarade");
+    for tiers in [u2, sans_trinome] {
+        assert!(matches!(
+            ent.postbac_releve_pdf(etab, tiers, "eleve", e1, periode).await,
+            Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))
+        ));
+    }
+    // `depuis` filtre le passé ; crédits attribués par une instance.
+    let futur = ent.cpge_mon_colloscope(etab, u1, jour + Duration::days(1), jour).await.unwrap();
+    assert_eq!(futur.colles.len(), 1);
+    ent.cpge_credits_attribuer(etab, dir, "direction", e1, annee, 60, "Conseil de classe").await.unwrap();
+    assert_eq!(ent.cpge_mon_colloscope(etab, u1, jour, jour).await.unwrap().credits, Some(60));
+    assert_eq!(ent.cpge_mon_colloscope(etab, u2, jour, jour).await.unwrap().credits, None, "les crédits d'un autre ne se voient pas");
+    // Un compte sans trinôme, ou sans élève (le colleur), obtient un colloscope vide.
+    assert!(ent.cpge_mon_colloscope(etab, sans_trinome, jour - Duration::days(14), jour).await.unwrap().colles.is_empty());
+    assert!(ent.cpge_mon_colloscope(etab, prof, jour - Duration::days(14), jour).await.unwrap().colles.is_empty());
+}

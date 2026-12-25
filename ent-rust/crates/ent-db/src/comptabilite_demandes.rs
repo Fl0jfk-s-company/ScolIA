@@ -537,7 +537,7 @@ pub(crate) async fn resoudre_lignes(
     Ok(out)
 }
 
-async fn ecrire_lignes(conn: &mut PgConnection, etab: Uuid, demande: Uuid, lignes: &[LigneResolue]) -> Result<(i64, i64), EntDbError> {
+pub(crate) async fn ecrire_lignes(conn: &mut PgConnection, etab: Uuid, demande: Uuid, lignes: &[LigneResolue]) -> Result<(i64, i64), EntDbError> {
     sqlx::query("DELETE FROM ent_cg_demande_ligne WHERE etablissement_id = $1 AND demande_id = $2")
         .bind(etab)
         .bind(demande)

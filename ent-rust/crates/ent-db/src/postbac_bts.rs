@@ -20,9 +20,13 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use uuid::Uuid;
 
-fn introuvable() -> EntDbError {
+pub(crate) fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::NotFound)
 }
+
+mod suite;
+use suite::{bts_evt, bts_notifier};
+pub use suite::*;
 
 /// Erreur d'écriture : les gardes de la base parlent français ; on traduit les plus courantes en refus lisibles.
 pub(crate) fn erreur_bts(e: sqlx::Error) -> EntDbError {
@@ -212,6 +216,7 @@ pub struct NouvelleHabilitationBts {
 pub struct CandidatBtsVue {
     pub id: Uuid,
     pub eleve_id: Uuid,
+    pub eleve_nom: String,
     pub referentiel_id: Uuid,
     pub session: i16,
     pub voie: String,
@@ -270,6 +275,7 @@ pub struct ModeVue {
 pub struct BeneficeVue {
     pub id: Uuid,
     pub eleve_id: Uuid,
+    pub eleve_nom: String,
     pub specialite_code: String,
     pub epreuve_code: String,
     pub note_centiemes: i32,
@@ -376,7 +382,7 @@ impl PgEnt {
     }
 
     pub async fn bts_referentiels(&self, etab: Uuid, acteur: Uuid, role: &str, unite: Option<Uuid>) -> Result<Vec<ReferentielVue>, EntDbError> {
-        self.bts_exiger(etab, acteur, role).await?;
+        self.bts_lecture_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(&format!(
             "{SELECT_REF} WHERE r.etablissement_id = $1 AND ($2::uuid IS NULL OR r.unite_id = $2) ORDER BY r.specialite_code, r.version DESC LIMIT 200"
@@ -612,12 +618,20 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(erreur_bts)?;
+        bts_evt(&mut tx, etab, "postbac.bts_referentiel_publie", id, None, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(PublicationVue { referentiel_id: id, avertissement_moins_de_la_moitie_en_ccf: regles::moins_de_la_moitie_en_ccf(obligatoires, en_ccf) })
     }
 
     /// Copie une version (publiée ou non) en nouveau brouillon, épreuves et exigences de stage comprises.
-    pub async fn bts_referentiel_nouvelle_version(&self, etab: Uuid, acteur: Uuid, role: &str, source: Uuid) -> Result<Uuid, EntDbError> {
+    pub async fn bts_referentiel_nouvelle_version(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        source: Uuid,
+        premiere_session: Option<i16>,
+    ) -> Result<Uuid, EntDbError> {
         self.bts_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let s = sqlx::query("SELECT unite_id, specialite_code, libelle, arrete_reference, premiere_session FROM ent_bts_referentiel WHERE etablissement_id = $1 AND id = $2")
@@ -659,7 +673,7 @@ impl PgEnt {
         .bind(&spec)
         .bind(s.get::<String, _>("libelle"))
         .bind(s.get::<String, _>("arrete_reference"))
-        .bind(s.get::<i16, _>("premiere_session"))
+        .bind(premiere_session.unwrap_or_else(|| s.get::<i16, _>("premiere_session")))
         .bind(version)
         .bind(acteur)
         .execute(&mut *tx)
@@ -803,6 +817,7 @@ impl PgEnt {
             }
             _ => erreur_bts(e),
         })?;
+        bts_evt(&mut tx, etab, "postbac.bts_habilitation", id, None, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
@@ -856,6 +871,7 @@ impl PgEnt {
         if r.rows_affected() == 0 {
             return Err(conflit("habilitation introuvable ou déjà retirée"));
         }
+        bts_evt(&mut tx, etab, "postbac.bts_habilitation", id, None, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -875,15 +891,7 @@ impl PgEnt {
             return Err(refus("la forme progressive hors formation continue, distance ou candidat individuel exige la dérogation du recteur"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let etat: Option<String> = sqlx::query_scalar("SELECT etat FROM ent_bts_referentiel WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(n.referentiel_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
-        if etat.as_deref() != Some("publie") {
-            return Err(conflit("le référentiel doit être publié pour recevoir des candidats"));
-        }
+        bts_referentiel_sert_session(&mut tx, etab, n.referentiel_id, n.session).await?;
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_bts_candidat (id, etablissement_id, eleve_id, referentiel_id, session, voie, forme, derogation_forme_objet_id, cree_par)
@@ -969,12 +977,13 @@ impl PgEnt {
     }
 
     pub async fn bts_candidats(&self, etab: Uuid, acteur: Uuid, role: &str, referentiel: Option<Uuid>, session: Option<i16>) -> Result<Vec<CandidatBtsVue>, EntDbError> {
-        self.bts_exiger(etab, acteur, role).await?;
+        self.bts_lecture_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
-            "SELECT id, eleve_id, referentiel_id, session, voie, forme, etat, exa_session_id FROM ent_bts_candidat
-              WHERE etablissement_id = $1 AND ($2::uuid IS NULL OR referentiel_id = $2) AND ($3::int2 IS NULL OR session = $3)
-              ORDER BY session DESC, cree_le LIMIT 1000",
+            "SELECT c.id, c.eleve_id, (SELECT e.nom || ' ' || e.prenom FROM ent_eleve e WHERE e.etablissement_id = c.etablissement_id AND e.id = c.eleve_id) AS eleve_nom,
+                    c.referentiel_id, c.session, c.voie, c.forme, c.etat, c.exa_session_id FROM ent_bts_candidat c
+              WHERE c.etablissement_id = $1 AND ($2::uuid IS NULL OR c.referentiel_id = $2) AND ($3::int2 IS NULL OR c.session = $3)
+              ORDER BY c.session DESC, eleve_nom LIMIT 1000",
         )
         .bind(etab)
         .bind(referentiel)
@@ -1003,6 +1012,19 @@ impl PgEnt {
         if r.rows_affected() == 0 {
             return Err(conflit("candidat introuvable ou déjà retiré"));
         }
+        sqlx::query(
+            "UPDATE ent_exa_candidat xc SET retire_le = now()
+               FROM ent_bts_exa_epreuve x, ent_bts_candidat c, ent_bts_epreuve e
+              WHERE c.etablissement_id = $1 AND c.id = $2 AND xc.etablissement_id = c.etablissement_id AND xc.eleve_id = c.eleve_id
+                AND xc.retire_le IS NULL AND x.etablissement_id = xc.etablissement_id AND x.exa_epreuve_id = xc.epreuve_id AND x.session = c.session
+                AND e.etablissement_id = x.etablissement_id AND e.id = x.epreuve_id AND e.referentiel_id = c.referentiel_id
+                AND NOT EXISTS (SELECT 1 FROM ent_exa_ccf_evaluation ev WHERE ev.etablissement_id = xc.etablissement_id AND ev.candidat_id = xc.id)",
+        )
+        .bind(etab)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(erreur_bts)?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -1040,6 +1062,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(erreur_bts)?;
+        bts_evt(&mut tx, etab, "postbac.bts_benefice", id, Some(n.eleve_id), acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(id)
     }
@@ -1048,8 +1071,9 @@ impl PgEnt {
         self.bts_exiger(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
-            "SELECT id, eleve_id, specialite_code, epreuve_code, (note * 100)::int4 AS note_c, session_obtention, valable_jusqu_session, forme_origine, renonce_le
-               FROM ent_bts_benefice WHERE etablissement_id = $1 AND ($2::uuid IS NULL OR eleve_id = $2) ORDER BY saisi_le DESC LIMIT 500",
+            "SELECT b.id, b.eleve_id, (SELECT e.nom || ' ' || e.prenom FROM ent_eleve e WHERE e.etablissement_id = b.etablissement_id AND e.id = b.eleve_id) AS eleve_nom,
+                    b.specialite_code, b.epreuve_code, (b.note * 100)::int4 AS note_c, b.session_obtention, b.valable_jusqu_session, b.forme_origine, b.renonce_le
+               FROM ent_bts_benefice b WHERE b.etablissement_id = $1 AND ($2::uuid IS NULL OR b.eleve_id = $2) ORDER BY b.saisi_le DESC LIMIT 500",
         )
         .bind(etab)
         .bind(eleve)
@@ -1057,20 +1081,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(rows
-            .iter()
-            .map(|r| BeneficeVue {
-                id: r.get("id"),
-                eleve_id: r.get("eleve_id"),
-                specialite_code: r.get("specialite_code"),
-                epreuve_code: r.get("epreuve_code"),
-                note_centiemes: r.get("note_c"),
-                session_obtention: r.get("session_obtention"),
-                valable_jusqu_session: r.get("valable_jusqu_session"),
-                forme_origine: r.get("forme_origine"),
-                renonce_le: r.get("renonce_le"),
-            })
-            .collect())
+        Ok(rows.iter().map(benefice_depuis).collect())
     }
 
     /// Renonciation définitive : exige la confirmation explicite.
@@ -1090,6 +1101,7 @@ impl PgEnt {
         if r.rows_affected() == 0 {
             return Err(conflit("bénéfice introuvable ou déjà renoncé"));
         }
+        bts_evt(&mut tx, etab, "postbac.bts_benefice", id, None, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -1132,6 +1144,7 @@ impl PgEnt {
                     EXISTS (SELECT 1 FROM ent_exa_ccf_evaluation ev
                               JOIN ent_bts_ccf_lien l ON l.etablissement_id = ev.etablissement_id AND l.situation_id = ev.situation_id
                               JOIN ent_exa_candidat xc ON xc.etablissement_id = ev.etablissement_id AND xc.id = ev.candidat_id
+                              JOIN ent_bts_exa_epreuve x ON x.etablissement_id = xc.etablissement_id AND x.exa_epreuve_id = xc.epreuve_id AND x.session = $5
                              WHERE ev.etablissement_id = e.etablissement_id AND l.epreuve_id = e.id AND xc.eleve_id = $3 AND ev.statut = 'evalue') AS verrouille
                FROM ent_bts_epreuve e WHERE e.etablissement_id = $1 AND e.referentiel_id = $6 ORDER BY e.ordre, e.code",
         )
@@ -1211,6 +1224,9 @@ impl PgEnt {
             .map_err(erreur_bts)?;
             n += 1;
         }
+        if n > 0 {
+            modes_annoncer(&mut tx, etab, candidat, acteur).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(n)
     }
@@ -1252,6 +1268,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(erreur_bts)?;
+        modes_annoncer(&mut tx, etab, candidat, acteur).await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -1279,11 +1296,23 @@ impl PgEnt {
             .await
             .map_err(db)?
             .ok_or_else(introuvable)?;
-        if r.get::<String, _>("etat") != "publie" {
-            return Err(conflit("seul un référentiel publié prépare une session"));
-        }
+        bts_referentiel_sert_session(&mut tx, etab, referentiel, session).await?;
+        // Une session annulée se prépare à nouveau : ses liens d'épreuves sont rompus (seul cas permis par la base).
+        sqlx::query(
+            "DELETE FROM ent_bts_exa_epreuve m USING ent_exa_epreuve x, ent_exa_session s, ent_bts_epreuve e
+              WHERE m.etablissement_id = $1 AND m.session = $3 AND e.etablissement_id = m.etablissement_id AND e.id = m.epreuve_id AND e.referentiel_id = $2
+                AND x.etablissement_id = m.etablissement_id AND x.id = m.exa_epreuve_id
+                AND s.etablissement_id = x.etablissement_id AND s.id = x.session_id AND s.etat = 'annulee'",
+        )
+        .bind(etab)
+        .bind(referentiel)
+        .bind(session)
+        .execute(&mut *tx)
+        .await
+        .map_err(erreur_bts)?;
         let existante: Option<Uuid> = sqlx::query_scalar(
-            "SELECT exa_session_id FROM ent_bts_candidat WHERE etablissement_id = $1 AND referentiel_id = $2 AND session = $3 AND exa_session_id IS NOT NULL LIMIT 1",
+            "SELECT c.exa_session_id FROM ent_bts_candidat c JOIN ent_exa_session s ON s.etablissement_id = c.etablissement_id AND s.id = c.exa_session_id AND s.etat <> 'annulee'
+              WHERE c.etablissement_id = $1 AND c.referentiel_id = $2 AND c.session = $3 LIMIT 1",
         )
         .bind(etab)
         .bind(referentiel)
@@ -1380,7 +1409,7 @@ impl PgEnt {
                 .await
                 .map_err(erreur_bts)?;
         }
-        sqlx::query("UPDATE ent_bts_candidat SET exa_session_id = $4 WHERE etablissement_id = $1 AND referentiel_id = $2 AND session = $3 AND etat = 'actif' AND exa_session_id IS NULL")
+        sqlx::query("UPDATE ent_bts_candidat SET exa_session_id = $4 WHERE etablissement_id = $1 AND referentiel_id = $2 AND session = $3 AND etat = 'actif' AND (exa_session_id IS NULL OR exa_session_id IN (SELECT id FROM ent_exa_session WHERE etablissement_id = $1 AND etat = 'annulee'))")
             .bind(etab)
             .bind(referentiel)
             .bind(session)
@@ -1403,6 +1432,8 @@ impl PgEnt {
                JOIN ent_bts_exa_epreuve x ON x.etablissement_id = c.etablissement_id AND x.session = c.session
                JOIN ent_bts_epreuve e ON e.etablissement_id = x.etablissement_id AND e.id = x.epreuve_id AND e.referentiel_id = c.referentiel_id
               WHERE c.etablissement_id = $1 AND c.referentiel_id = $2 AND c.session = $3 AND c.etat = 'actif'
+                AND NOT EXISTS (SELECT 1 FROM ent_exa_epreuve ep JOIN ent_exa_session es ON es.etablissement_id = ep.etablissement_id AND es.id = ep.session_id
+                      WHERE ep.etablissement_id = x.etablissement_id AND ep.id = x.exa_epreuve_id AND es.etat = 'annulee')
                 AND (SELECT m.mode FROM ent_bts_mode m WHERE m.etablissement_id = c.etablissement_id AND m.candidat_id = c.id AND m.epreuve_id = e.id
                       ORDER BY m.version DESC LIMIT 1) = 'ccf'
              ON CONFLICT (etablissement_id, epreuve_id, eleve_id) WHERE retire_le IS NULL DO NOTHING",
@@ -1419,9 +1450,11 @@ impl PgEnt {
                FROM ent_bts_exa_epreuve x, ent_bts_candidat c
               WHERE xc.etablissement_id = $1 AND xc.retire_le IS NULL AND x.etablissement_id = xc.etablissement_id AND x.exa_epreuve_id = xc.epreuve_id
                 AND x.session = $3 AND c.etablissement_id = xc.etablissement_id AND c.eleve_id = xc.eleve_id AND c.referentiel_id = $2
-                AND c.session = x.session AND c.etat = 'actif'
-                AND COALESCE((SELECT m.mode FROM ent_bts_mode m WHERE m.etablissement_id = c.etablissement_id AND m.candidat_id = c.id AND m.epreuve_id = x.epreuve_id
-                               ORDER BY m.version DESC LIMIT 1), 'ponctuel') <> 'ccf'
+                AND c.session = x.session
+                AND NOT EXISTS (SELECT 1 FROM ent_bts_candidat a WHERE a.etablissement_id = xc.etablissement_id AND a.eleve_id = xc.eleve_id
+                       AND a.referentiel_id = $2 AND a.session = x.session AND a.etat = 'actif'
+                       AND (SELECT m.mode FROM ent_bts_mode m WHERE m.etablissement_id = a.etablissement_id AND m.candidat_id = a.id AND m.epreuve_id = x.epreuve_id
+                             ORDER BY m.version DESC LIMIT 1) = 'ccf')
                 AND NOT EXISTS (SELECT 1 FROM ent_exa_ccf_evaluation ev WHERE ev.etablissement_id = xc.etablissement_id AND ev.candidat_id = xc.id)",
         )
         .bind(etab)
@@ -1478,6 +1511,7 @@ fn candidat_depuis(r: &sqlx::postgres::PgRow) -> CandidatBtsVue {
     CandidatBtsVue {
         id: r.get("id"),
         eleve_id: r.get("eleve_id"),
+        eleve_nom: r.get::<Option<String>, _>("eleve_nom").unwrap_or_default(),
         referentiel_id: r.get("referentiel_id"),
         session: r.get("session"),
         voie: r.get("voie"),
@@ -1512,4 +1546,59 @@ pub(crate) async fn lire_modes(conn: &mut sqlx::PgConnection, etab: Uuid, candid
         .collect();
     v.sort_by(|a, b| a.epreuve_code.cmp(&b.epreuve_code));
     Ok(v)
+}
+
+/// Une version sert la session si elle est publiée, ou remplacée et encore en cours : session antérieure à la première session
+/// de la version qui la suit, ou session déjà ouverte sur elle. Aucune version ne sert une session d'avant sa première.
+async fn bts_referentiel_sert_session(tx: &mut sqlx::PgConnection, etab: Uuid, referentiel: Uuid, session: i16) -> Result<(), EntDbError> {
+    let r: Option<(String, i16, Option<i16>, bool)> = sqlx::query_as(
+        "SELECT r.etat, r.premiere_session,
+                (SELECT s.premiere_session FROM ent_bts_referentiel s WHERE s.etablissement_id = r.etablissement_id AND s.unite_id = r.unite_id
+                    AND s.specialite_code = r.specialite_code AND s.version > r.version AND s.etat <> 'brouillon' ORDER BY s.version LIMIT 1),
+                EXISTS (SELECT 1 FROM ent_bts_candidat c WHERE c.etablissement_id = r.etablissement_id AND c.referentiel_id = r.id AND c.session = $3)
+           FROM ent_bts_referentiel r WHERE r.etablissement_id = $1 AND r.id = $2",
+    )
+    .bind(etab)
+    .bind(referentiel)
+    .bind(session)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db)?;
+    let (etat, premiere, suivante, ouverte) = r.ok_or_else(introuvable)?;
+    if session < premiere {
+        return Err(conflit("cette session précède la première session du référentiel"));
+    }
+    match etat.as_str() {
+        "publie" => Ok(()),
+        "remplace" if ouverte || suivante.is_some_and(|p| session < p) => Ok(()),
+        "remplace" => Err(conflit("cette version est remplacée : utilisez la version publiée pour cette session")),
+        _ => Err(conflit("le référentiel doit être publié")),
+    }
+}
+
+pub(crate) fn benefice_depuis(r: &sqlx::postgres::PgRow) -> BeneficeVue {
+    BeneficeVue {
+        id: r.get("id"),
+        eleve_id: r.get("eleve_id"),
+        eleve_nom: r.get::<Option<String>, _>("eleve_nom").unwrap_or_default(),
+        specialite_code: r.get("specialite_code"),
+        epreuve_code: r.get("epreuve_code"),
+        note_centiemes: r.get("note_c"),
+        session_obtention: r.get("session_obtention"),
+        valable_jusqu_session: r.get("valable_jusqu_session"),
+        forme_origine: r.get("forme_origine"),
+        renonce_le: r.get("renonce_le"),
+    }
+}
+
+/// Événement et avis quand le mode d'au moins une épreuve d'un candidat est fixé.
+async fn modes_annoncer(conn: &mut sqlx::PgConnection, etab: Uuid, candidat: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
+    let eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_bts_candidat WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(candidat)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+    let ev = bts_evt(conn, etab, "examens.mode_fixe", candidat, Some(eleve), acteur).await?;
+    bts_notifier(conn, etab, eleve, ev, "Épreuves de BTS", "Le mode d'une de vos épreuves de BTS a été fixé. Ouvrez « Mon BTS » pour le voir.").await
 }
