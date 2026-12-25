@@ -389,8 +389,8 @@ async fn raison_seconde_validation(
     etab: Uuid,
     id: Uuid,
 ) -> Result<Option<&'static str>, EntDbError> {
-    let (montant, seuil, foyer, mandat): (i64, i64, Uuid, Option<Uuid>) = sqlx::query_as(
-        "SELECT montant_centimes, seuil_seconde_validation_centimes, foyer_id, mandat_id
+    let (montant, seuil, foyer, mandat, saisi): (i64, i64, Uuid, Option<Uuid>, Option<Uuid>) = sqlx::query_as(
+        "SELECT montant_centimes, seuil_seconde_validation_centimes, foyer_id, mandat_id, iban_saisi_id
            FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2",
     )
     .bind(etab)
@@ -420,15 +420,39 @@ async fn raison_seconde_validation(
             return Ok(Some("iban_recent"));
         }
         empreinte = e;
+    } else if let Some(i) = saisi {
+        // IBAN saisi : l'âge compte depuis sa **signature** (déclarer d'avance ne vieillit pas un compte), la première de ce payeur
+        // pour ce compte ; un compte retiré ne compte plus.
+        let (e, recent): (String, bool) = sqlx::query_as(
+            "SELECT s.iban_empreinte,
+                    COALESCE((SELECT min(x.signe_le) FROM ent_pay_iban_saisi x
+                               WHERE x.etablissement_id = s.etablissement_id AND x.foyer_id = s.foyer_id
+                                 AND x.payeur_user_id = s.payeur_user_id AND x.iban_empreinte = s.iban_empreinte
+                                 AND x.revoque_le IS NULL), now())
+                      > now() - make_interval(days => $3)
+               FROM ent_pay_iban_saisi s WHERE s.etablissement_id = $1 AND s.id = $2",
+        )
+        .bind(etab)
+        .bind(i)
+        .bind(IBAN_RECENT_JOURS)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+        if recent {
+            return Ok(Some("iban_recent"));
+        }
+        empreinte = Some(e);
     }
     if seconde_validation_requise(montant, seuil) {
         return Ok(Some("montant"));
     }
     let (autres,): (i64,) = sqlx::query_as(
-        "SELECT COALESCE(sum(montant_centimes), 0)::BIGINT FROM ent_pay_remboursement
-          WHERE etablissement_id = $1 AND id <> $2 AND statut NOT IN ('a_valider', 'annule')
-            AND valide_1_le > now() - make_interval(days => $3)
-            AND (foyer_id = $4 OR ($5::TEXT IS NOT NULL AND mandat_empreinte = $5))",
+        "SELECT COALESCE(sum(r.montant_centimes), 0)::BIGINT FROM ent_pay_remboursement r
+          WHERE r.etablissement_id = $1 AND r.id <> $2 AND r.statut NOT IN ('a_valider', 'annule')
+            AND r.valide_1_le > now() - make_interval(days => $3)
+            AND (r.foyer_id = $4 OR ($5::TEXT IS NOT NULL AND (r.mandat_empreinte = $5 OR EXISTS (
+                 SELECT 1 FROM ent_pay_iban_saisi s WHERE s.etablissement_id = r.etablissement_id AND s.id = r.iban_saisi_id
+                    AND s.iban_empreinte = $5))))",
     )
     .bind(etab)
     .bind(id)
@@ -1470,7 +1494,7 @@ impl PgEnt {
             return Err(invalide("référence trop longue"));
         }
         let mut tx = self.fin_tx(etab).await?;
-        let (statut, foyer, montant, trop_tot): (String, Uuid, i64, bool) = sqlx::query_as("SELECT statut, foyer_id, montant_centimes, COALESCE(remise_possible_le > now(), false) FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+        let (statut, foyer, montant): (String, Uuid, i64) = sqlx::query_as("SELECT statut, foyer_id, montant_centimes FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
             .bind(etab)
             .bind(id)
             .fetch_optional(&mut *tx)
@@ -1480,9 +1504,7 @@ impl PgEnt {
         if statut != "valide" {
             return Err(conflit("seul un remboursement validé se remet"));
         }
-        if trop_tot {
-            return Err(conflit("IBAN enregistré depuis moins de 30 jours : la remise attend 48 heures après la première validation, le temps que le payeur puisse réagir"));
-        }
+        crate::paiements_virements::exiger_delai_iban_recent(&mut tx, etab, id).await?;
         exiger_hors_lot(&mut tx, etab, id).await?;
         exiger_mandat_utilisable(&mut tx, etab, id).await?;
         crate::paiements_virements::exiger_payeur_iban_actuel(&mut tx, etab, id).await?;
@@ -2079,7 +2101,7 @@ pub(crate) async fn demander_tx(
     }
     if let Some(i) = iban_saisi {
         let (ok,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (SELECT 1 FROM ent_pay_iban_saisi WHERE etablissement_id = $1 AND id = $2 AND foyer_id = $3 AND preuve_id IS NOT NULL AND payeur_user_id = $4)",
+            "SELECT EXISTS (SELECT 1 FROM ent_pay_iban_saisi WHERE etablissement_id = $1 AND id = $2 AND foyer_id = $3 AND preuve_id IS NOT NULL AND revoque_le IS NULL AND payeur_user_id = $4)",
         )
         .bind(etab)
         .bind(i)

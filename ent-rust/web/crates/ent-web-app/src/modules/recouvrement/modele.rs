@@ -91,7 +91,7 @@ pub fn libelle_statut(s: &str) -> &'static str {
 }
 
 /// « le vendredi 25 décembre, 11:39 » (heure de Paris), au milieu d'une phrase.
-fn le_jour(utc: DateTime<Utc>) -> String {
+pub fn le_jour(utc: DateTime<Utc>) -> String {
     format!("le {}", date_heure_paris(utc).to_lowercase())
 }
 

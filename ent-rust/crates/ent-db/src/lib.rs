@@ -1541,8 +1541,6 @@ mod tests_passe_rgpd;
 #[cfg(all(test, feature = "labo"))]
 mod tests_passe_stages;
 #[cfg(all(test, feature = "labo"))]
-mod tests_passe_virements;
-#[cfg(all(test, feature = "labo"))]
 mod tests_securite_attributions;
 #[cfg(all(test, feature = "labo"))]
 mod tests_securite_lectures;

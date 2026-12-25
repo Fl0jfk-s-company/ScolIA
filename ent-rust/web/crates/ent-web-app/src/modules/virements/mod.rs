@@ -17,14 +17,14 @@ use uuid::Uuid;
 
 use crate::modules::comptabilite_factures::modele::nom_fichier_virement;
 use crate::modules::finances::modele::lien_telechargement;
-use crate::modules::recouvrement::euros;
+use crate::modules::recouvrement::{euros, le_jour};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::webauthn;
 
 use modele::{
-    candidats_au_lot, iban_plausible, identifiants_coches, libelle_etat_lot, ton_etat_lot,
+    candidats_au_lot, iban_plausible, identifiants_coches, libelle_etat_lot, retenus, ton_etat_lot,
 };
 
 pub const ADRESSE_MES_IBANS: &str = "/web/mes-ibans";
@@ -174,6 +174,18 @@ fn CarteIban(
             Ok("Votre demande de virement est enregistrée.".to_string())
         });
     };
+    // Retirer est définitif : un second appui le confirme.
+    let confirmer = RwSignal::new(false);
+    let retirer = move || {
+        if !confirmer.get_untracked() {
+            confirmer.set(true);
+            return;
+        }
+        ecriture.lancer(async move {
+            session::client().iban_retirer(id).await?;
+            Ok("Compte retiré : plus aucun remboursement n'y sera versé.".to_string())
+        });
+    };
     view! {
         <section class="pile carte" aria-label=format!("Compte {}", iban.iban_masque)>
             <h2 class="vs-section-titre">{iban.iban_masque.clone()}</h2>
@@ -199,6 +211,13 @@ fn CarteIban(
                 <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
                     on_click=Callback::new(move |_| rembourser(c))>{format!("Me rembourser {libelle} sur ce compte")}</Bouton>
             }).collect_view())}
+            {move || confirmer.get().then(|| view! {
+                <p>"Un remboursement déjà demandé sur ce compte ne partira plus : vous devrez en demander un nouveau."</p>
+            })}
+            <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                on_click=Callback::new(move |_| retirer())>
+                {move || if confirmer.get() { "Confirmer le retrait" } else { "Retirer ce compte" }}
+            </Bouton>
         </section>
     }
 }
@@ -231,7 +250,7 @@ pub fn PageLotsRemboursement() -> impl IntoView {
             .and_then(|r| r.ok())
             .map(|c| {
                 let tous: Vec<_> = c.into_iter().flat_map(|x| x.remboursements).collect();
-                let cand = candidats_au_lot(&tous);
+                let cand = candidats_au_lot(&tous, chrono::Utc::now());
                 identifiants_coches(&cand, &coches.get_untracked())
             })
             .unwrap_or_default();
@@ -263,7 +282,12 @@ pub fn PageLotsRemboursement() -> impl IntoView {
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet espace est réservé à la comptabilité."/> }.into_any(),
             Some(Ok(c)) => {
                 let tous: Vec<_> = c.into_iter().flat_map(|x| x.remboursements).collect();
-                let cand: Vec<_> = candidats_au_lot(&tous).into_iter().cloned().collect();
+                let maintenant = chrono::Utc::now();
+                let cand: Vec<_> = candidats_au_lot(&tous, maintenant).into_iter().cloned().collect();
+                let attente = retenus(&tous, maintenant)
+                    .into_iter()
+                    .filter_map(|r| r.remise_possible_le.map(|le| (r.numero, r.montant_centimes, le)))
+                    .collect::<Vec<_>>();
                 view! {
                     <section class="pile carte" aria-labelledby="lot-nouveau">
                         <h2 id="lot-nouveau" class="vs-section-titre">"Préparer un lot"</h2>
@@ -283,6 +307,12 @@ pub fn PageLotsRemboursement() -> impl IntoView {
                                 }
                             }).collect_view().into_any()
                         }}
+                        {(!attente.is_empty()).then(|| view! {
+                            <p class="texte-attenue">"Comptes bancaires récents : ces virements entrent dans un lot 48 heures après leur première validation."</p>
+                            <ul>{attente.into_iter().map(|(n, m, le)| view! {
+                                <li>{format!("N° {n} — {} — possible {}", euros(m), le_jour(le))}</li>
+                            }).collect_view()}</ul>
+                        })}
                         <ChampTexte id="lot-date".to_string() libelle="Date d'exécution".to_string() valeur=date genre="date" requis=true/>
                         {move || invalide.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                         <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())

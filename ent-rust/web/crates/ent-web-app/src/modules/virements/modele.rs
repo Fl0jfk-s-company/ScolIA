@@ -1,8 +1,11 @@
 //! Logique pure de l'écran « comptes de remboursement et lots de virements » (aucune dépendance au navigateur).
 
+use chrono::{DateTime, Utc};
 use ent_types::paiements_recouvrement::RemboursementDto;
 use ent_web_ui::TonEtat;
 use uuid::Uuid;
+
+use crate::modules::recouvrement::remise_retenue;
 
 pub fn libelle_etat_lot(etat: &str) -> &'static str {
     match etat {
@@ -30,12 +33,31 @@ pub fn iban_plausible(iban: &str) -> bool {
     (15..=34).contains(&net.len()) && net.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
-/// Remboursements que la comptabilité peut mettre dans un lot : virements validés, libres de tout lot.
-pub fn candidats_au_lot(remboursements: &[RemboursementDto]) -> Vec<&RemboursementDto> {
+/// Remboursements que la comptabilité peut mettre dans un lot : virements validés, libres de tout lot, délai de 48 heures d'un
+/// compte récent écoulé.
+pub fn candidats_au_lot(
+    remboursements: &[RemboursementDto],
+    maintenant: DateTime<Utc>,
+) -> Vec<&RemboursementDto> {
+    libres(remboursements)
+        .filter(|r| !remise_retenue(r, maintenant))
+        .collect()
+}
+
+/// Virements validés que le délai de 48 heures retient encore : montrés, pas cochables.
+pub fn retenus(
+    remboursements: &[RemboursementDto],
+    maintenant: DateTime<Utc>,
+) -> Vec<&RemboursementDto> {
+    libres(remboursements)
+        .filter(|r| remise_retenue(r, maintenant))
+        .collect()
+}
+
+fn libres(remboursements: &[RemboursementDto]) -> impl Iterator<Item = &RemboursementDto> {
     remboursements
         .iter()
         .filter(|r| r.mode == "virement" && r.statut == "valide" && !r.en_lot)
-        .collect()
 }
 
 /// Identifiants cochés, dans l'ordre de la liste, sans doublon.
@@ -50,7 +72,6 @@ pub fn identifiants_coches(candidats: &[&RemboursementDto], coches: &[Uuid]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
 
     fn remb(mode: &str, statut: &str, en_lot: bool) -> RemboursementDto {
         RemboursementDto {
@@ -87,9 +108,22 @@ mod tests {
             remb("virement", "a_valider", false),
         ];
         let autre = Uuid::from_u128(99);
-        let c = candidats_au_lot(&l);
+        let c = candidats_au_lot(&l, Utc::now());
         assert_eq!(c.len(), 1);
         assert_eq!(identifiants_coches(&c, &[c[0].id, autre]), vec![c[0].id]);
+    }
+
+    #[test]
+    fn un_compte_recent_attend_48_heures_avant_d_entrer_au_lot() {
+        let maintenant: DateTime<Utc> = "2026-12-26T09:00:00Z".parse().unwrap();
+        let mut r = remb("virement", "valide", false);
+        r.remise_possible_le = Some(maintenant + chrono::Duration::hours(1));
+        let l = [r];
+        assert!(candidats_au_lot(&l, maintenant).is_empty());
+        assert_eq!(retenus(&l, maintenant).len(), 1);
+        let apres = maintenant + chrono::Duration::hours(1);
+        assert_eq!(candidats_au_lot(&l, apres).len(), 1);
+        assert!(retenus(&l, apres).is_empty());
     }
 
     #[test]

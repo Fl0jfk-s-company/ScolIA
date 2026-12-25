@@ -99,12 +99,11 @@ async fn iban_saisi_declare_et_signe_par_le_payeur_seul_jamais_celui_d_un_autre_
             .await
             .unwrap();
     assert!(ent_auth::is_sealed(&stocke) && !stocke.contains(&iban[4..14]) && emp.len() == 64);
-    // L'IBAN d'un autre foyer est refusé (même payeur, autre foyer, même compte).
-    assert!(matches!(
-        ent.declarer_iban_for_actor(etab, lea, PARENT, &declarer(autre.foyer, &iban))
-            .await,
-        Err(EntDbError::ConflitDossier(_))
-    ));
+    // Un IBAN seulement déclaré ne prive personne de son compte : l'autre foyer le déclare aussi, seule la signature tranche.
+    let concurrent = ent
+        .declarer_iban_for_actor(etab, lea, PARENT, &declarer(autre.foyer, &iban))
+        .await
+        .expect("déclaration non signée, sans effet sur les autres");
 
     // Non signé : aucun virement n'y part.
     let corps = DemanderRemboursementIbanBody {
@@ -155,6 +154,16 @@ async fn iban_saisi_declare_et_signe_par_le_payeur_seul_jamais_celui_d_un_autre_
         .signer_iban_for_actor(etab, lea, PARENT, i.id, &corps_sig, &assertion)
         .await
         .is_err());
+    // Signé par un foyer, l'IBAN est refusé à l'autre : à la signature comme à une nouvelle déclaration.
+    assert!(matches!(
+        signer(&ent, etab, &mut dev, lea, concurrent.id).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    assert!(matches!(
+        ent.declarer_iban_for_actor(etab, lea, PARENT, &declarer(autre.foyer, &iban))
+            .await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
     let (n,): (i64,) =
         sqlx::query_as("SELECT count(*) FROM ent_pay_signature_preuve WHERE objet_id = $1")
             .bind(i.id)
@@ -219,14 +228,15 @@ async fn iban_saisi_declare_et_signe_par_le_payeur_seul_jamais_celui_d_un_autre_
         .await
         .is_err());
 
-    // La validation reste celle de P7 (N3) ; la remise individuelle reste possible hors lot.
+    // La validation reste celle de P7 (N3) ; un compte signé à l'instant demande une seconde personne (R-P28).
     let ex = exporteurs(&ent, &c).await;
     let (vu, vr) = ex[0];
     let v = ent
         .valider_remboursement_for_actor(etab, vu, vr, r.id)
         .await
         .expect("validation");
-    assert_eq!(v.statut, "valide");
+    assert_eq!(v.statut, "attente_seconde_validation");
+    assert_eq!(v.second_regard_motif.as_deref(), Some("iban_recent"));
     assert!(!v.en_lot);
     let _ = aujourd_hui();
 
@@ -246,6 +256,127 @@ async fn iban_saisi_declare_et_signe_par_le_payeur_seul_jamais_celui_d_un_autre_
         payeur_actuel(&ent, etab, r.id).await,
         Err(EntDbError::ConflitDossier(_))
     ));
+}
+
+async fn signer(
+    ent: &PgEnt,
+    etab: Uuid,
+    dev: &mut WebauthnAuthenticator<SoftPasskey>,
+    user: Uuid,
+    iban: Uuid,
+) -> Result<IbanSaisiDto, EntDbError> {
+    let defi = ent
+        .demarrer_signature_iban_for_actor(etab, user, iban)
+        .await?;
+    let rcr: ent_auth::RequestChallengeResponse =
+        serde_json::from_value(defi.options.clone()).unwrap();
+    let assertion = dev.do_authentication(origine(), rcr).unwrap();
+    let corps = SignerBody {
+        defi_id: defi.defi_id,
+        credential: serde_json::to_value(&assertion).unwrap(),
+    };
+    ent.signer_iban_for_actor(etab, user, PARENT, iban, &corps, &assertion)
+        .await
+}
+
+/// R-P28 vaut pour un IBAN saisi : deux personnes, 48 heures, avis au payeur ; l'âge compte depuis la signature, pas la
+/// déclaration ; un compte retiré ne reçoit plus rien.
+#[tokio::test]
+async fn iban_saisi_recent_deux_personnes_48_heures_puis_retrait() {
+    use crate::tests_paiements_securite_643::{avis, gerants_valideurs};
+    use ent_types::paiements_recouvrement::RemettreRemboursementBody;
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (lea, tom) = (c.parent_lea.user_id, c.parent_tom.user_id);
+    let (f, credit) = credit_prepare(&ent, &c, 6_000).await;
+    let gv = gerants_valideurs(&ent, &c).await;
+    assert!(gv.len() >= 2, "comptabilité et direction");
+    let i = ent
+        .declarer_iban_for_actor(etab, lea, PARENT, &declarer(f.foyer, &iban_alea()))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_pay_iban_saisi SET cree_le = now() - interval '40 days' WHERE id = $1")
+        .bind(i.id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let mut dev = enroler(&ent, etab, lea).await;
+    signer(&ent, etab, &mut dev, lea, i.id)
+        .await
+        .expect("signature");
+    let corps = |iban: Uuid| DemanderRemboursementIbanBody {
+        iban_saisi_id: iban,
+        montant_centimes: Some(1_000),
+    };
+    let dem = ent
+        .demander_remboursement_iban_famille(etab, lea, PARENT, credit, &corps(i.id))
+        .await
+        .expect("demande");
+    let titre = "Remboursement vers un nouveau compte bancaire";
+    let avant = avis(&ent, etab, lea, titre).await;
+    let v = ent
+        .valider_remboursement_for_actor(etab, gv[0].0, gv[0].1, dem.id)
+        .await
+        .unwrap();
+    assert_eq!(v.statut, "attente_seconde_validation", "déclaré il y a 40 jours, signé à l'instant");
+    assert_eq!(avis(&ent, etab, lea, titre).await, avant + 1);
+    let v = ent
+        .valider_remboursement_for_actor(etab, gv[1].0, gv[1].1, dem.id)
+        .await
+        .unwrap();
+    assert_eq!(v.statut, "valide");
+    let remise = RemettreRemboursementBody {
+        reference: "VIR 1".into(),
+    };
+    let remettre = || ent.remettre_remboursement_for_actor(etab, gv[0].0, gv[0].1, dem.id, &remise);
+    assert!(matches!(remettre().await, Err(EntDbError::ConflitDossier(_))), "avant 48 heures");
+    // La base le garantit aussi, sans passer par le service.
+    assert!(
+        sqlx::query("UPDATE ent_pay_remboursement SET statut = 'remis' WHERE id = $1")
+            .bind(dem.id)
+            .execute(ent.pool_verif())
+            .await
+            .is_err()
+    );
+    sqlx::query("UPDATE ent_pay_remboursement SET remise_possible_le = now() - interval '1 minute' WHERE id = $1")
+        .bind(dem.id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+
+    // Retrait par le seul payeur : le virement déjà validé ne part plus, le compte disparaît et ne ressert pas.
+    assert!(ent.retirer_iban_for_actor(etab, tom, PARENT, i.id).await.is_err());
+    ent.retirer_iban_for_actor(etab, lea, PARENT, i.id)
+        .await
+        .expect("retrait");
+    assert!(matches!(remettre().await, Err(EntDbError::ConflitDossier(_))), "compte retiré");
+    let restants = ent.ibans_famille_for_actor(etab, lea, PARENT).await.unwrap();
+    assert!(restants.iter().all(|x| x.id != i.id));
+    assert!(ent
+        .demander_remboursement_iban_famille(etab, lea, PARENT, credit, &corps(i.id))
+        .await
+        .is_err());
+
+    // Un compte signé depuis plus de 30 jours suit la règle ordinaire.
+    let ancien = ent
+        .declarer_iban_for_actor(etab, lea, PARENT, &declarer(f.foyer, &iban_alea()))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_pay_iban_saisi SET preuve_id = $2, signe_le = now() - interval '40 days' WHERE id = $1")
+        .bind(ancien.id)
+        .bind(Uuid::new_v4())
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let dem = ent
+        .demander_remboursement_iban_famille(etab, lea, PARENT, credit, &corps(ancien.id))
+        .await
+        .expect("demande");
+    let v = ent
+        .valider_remboursement_for_actor(etab, gv[0].0, gv[0].1, dem.id)
+        .await
+        .unwrap();
+    assert_eq!((v.statut.as_str(), v.remise_possible_le), ("valide", None));
 }
 
 #[tokio::test]
@@ -575,6 +706,21 @@ async fn lot_complet_de_la_preparation_a_la_remise() {
         Err(EntDbError::ConflitDossier(_))
     ));
     versions(-1).await.unwrap();
+    // Compte récent : pas de lot avant le délai de 48 heures (R-P28).
+    let delai = |quand: Option<chrono::DateTime<chrono::Utc>>| {
+        sqlx::query("UPDATE ent_pay_remboursement SET remise_possible_le = $2 WHERE id = $1")
+            .bind(dem.id)
+            .bind(quand)
+            .execute(ent.pool_verif())
+    };
+    delai(Some(chrono::Utc::now() + chrono::Duration::hours(1)))
+        .await
+        .unwrap();
+    assert!(matches!(
+        ent.preparer_lot_remboursements_for_actor(etab, gu, gr, &b).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    delai(None).await.unwrap();
     let lot = ent
         .preparer_lot_remboursements_for_actor(etab, gu, gr, &b)
         .await
