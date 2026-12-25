@@ -494,6 +494,27 @@ async fn cpge_mon_colloscope_etudiant_voit_ses_colles_sa_note_et_ses_credits_jam
     assert_eq!(m2.colles.iter().find(|c| c.id == faite).unwrap().note, Some(9.0));
     assert!(m1.colles.iter().all(|c| c.appreciation.as_deref() != Some("Confidentiel")), "jamais l'appréciation d'un camarade");
     assert!(m1.colles.iter().find(|c| c.id != faite).unwrap().note.is_none(), "pas de note avant la colle");
+    // Relevé de notes post-bac (PDF) : sa note de colle y figure ; un camarade ou un compte sans élève reçoit « introuvable ».
+    let periode = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_note_periode (id, etablissement_id, code, libelle, date_debut, date_fin) VALUES ($1, $2, $3, 'Semestre', $4, $5)")
+        .bind(periode)
+        .bind(etab)
+        .bind(code("S"))
+        .bind(jour - Duration::days(1))
+        .bind(jour + Duration::days(1))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let (_, pdf) = ent.postbac_releve_pdf(etab, u1, "eleve", e1, periode).await.unwrap();
+    let texte = ent_pdf::releve::texte(&pdf);
+    assert!(texte.contains("Physique") && texte.contains("14,50 / 20"), "sa colle : {texte}");
+    assert!(!texte.contains("9,00"), "jamais la note d'un camarade");
+    for tiers in [u2, sans_trinome] {
+        assert!(matches!(
+            ent.postbac_releve_pdf(etab, tiers, "eleve", e1, periode).await,
+            Err(EntDbError::Domain(domain_eleve::DomainError::NotFound))
+        ));
+    }
     // `depuis` filtre le passé ; crédits attribués par une instance.
     let futur = ent.cpge_mon_colloscope(etab, u1, jour + Duration::days(1), jour).await.unwrap();
     assert_eq!(futur.colles.len(), 1);

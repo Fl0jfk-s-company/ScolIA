@@ -10,7 +10,6 @@ use crate::internat_nuit::db;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use crate::voyages_pdf::{rendre, Bloc};
-use chrono::NaiveDate;
 use domain_eleve::DomainError;
 use ent_types::evaluations::ReleveEleveDto;
 use sqlx::Row;
@@ -207,6 +206,7 @@ impl PgEnt {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::NaiveDate;
     use ent_types::evaluations::{PeriodeNotesDto, ReleveEvaluationDto, ReleveMatiereDto};
 
     fn releve() -> ReleveEleveDto {
@@ -214,6 +214,7 @@ mod tests {
             eleve_id: Uuid::nil(),
             periode: PeriodeNotesDto {
                 id: Uuid::nil(),
+                periode_annee_id: None,
                 code: "S1".into(),
                 libelle: "Semestre 1".into(),
                 date_debut: NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(),
