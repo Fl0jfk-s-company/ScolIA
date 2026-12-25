@@ -191,7 +191,7 @@ fn FormulaireCoupon(
             <ChampTexte id="voy-guichet-date" libelle="Date de signature du coupon" valeur=date genre="date" requis=true
                 aide="La date écrite sur le coupon, pas celle d'aujourd'hui."/>
             <div class="ui-champ">
-                <label class="ui-champ__libelle" for="voy-guichet-scan">"Scan du coupon (facultatif)"</label>
+                <label class="ui-champ__libelle" for="voy-guichet-scan">"Scan du coupon (obligatoire après un refus en ligne)"</label>
                 <input id="voy-guichet-scan" class="ui-champ__controle" type="file" accept="application/pdf,image/*"
                     node_ref=champ aria-describedby="voy-guichet-scan-aide"
                     on:change=move |_| {

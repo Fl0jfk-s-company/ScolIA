@@ -751,3 +751,7 @@ async fn schema_v1_sans_json_ni_bytea_et_avec_cles_composites() {
 #[cfg(test)]
 #[path = "tests_voyages_engagement.rs"]
 mod engagement;
+
+#[cfg(test)]
+#[path = "tests_passe_voyages.rs"]
+mod passe;

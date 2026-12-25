@@ -33,6 +33,7 @@ use serde_json::json;
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
+use crate::notif_modules::{notifier_comptes, Avis};
 use crate::notifications::{notifier_personne, EnvoiAPlanifier};
 use crate::ref_commun::{conflit, db, introuvable, invalide, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
@@ -548,6 +549,65 @@ async fn ecrire_signature(
     recalculer(conn, etab, user, s, participant).await
 }
 
+/// La dernière décision **en ligne** de ce signataire est un refus (ou un retrait) : seule une pièce peut l'écarter.
+async fn refus_en_ligne(conn: &mut PgConnection, etab: Uuid, participant: Uuid, code: &str, signataire: Uuid) -> Result<bool, EntDbError> {
+    let decision: Option<String> = sqlx::query_scalar(
+        "SELECT f.decision FROM ent_sortie_exigence x
+           JOIN ent_sortie_exigence_fait f ON f.etablissement_id = x.etablissement_id AND f.exigence_id = x.id
+          WHERE x.etablissement_id = $1 AND x.participant_id = $2 AND x.code = $3
+            AND f.signataire_personne_id = $4 AND f.type = 'formulaire'
+          ORDER BY f.cree_le DESC, f.id DESC LIMIT 1",
+    )
+    .bind(etab)
+    .bind(participant)
+    .bind(code)
+    .bind(signataire)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    Ok(matches!(decision.as_deref(), Some("refuse" | "retire")))
+}
+
+/// Prévient le titulaire dont le refus en ligne vient d'être suivi d'un coupon papier d'accord. Texte sans nom
+/// d'élève ; un titulaire sous interdiction (non sollicitable) n'est pas prévenu (D-342).
+async fn prevenir_coupon_apres_refus(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    s: &SortieLigne,
+    participant: Uuid,
+    signataire: Uuid,
+) -> Result<(), EntDbError> {
+    let (eleve, majeur) = eleve_du_participant(conn, etab, s.id, participant).await?;
+    let comptes: Vec<Uuid> = sqlx::query_scalar(if majeur {
+        "SELECT user_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = $2 AND $3::uuid IS NOT NULL"
+    } else {
+        "SELECT user_id FROM ent_eleve_lien_activites_sollicitable
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND personne_id = $3 AND user_id IS NOT NULL"
+    })
+    .bind(etab)
+    .bind(eleve)
+    .bind(signataire)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let corps = format!(
+        "Un coupon papier d'accord à votre nom a été enregistré pour la sortie « {} », après votre refus en ligne. \
+         Si vous n'êtes pas d'accord, contactez l'établissement.",
+        s.titre
+    );
+    let avis = Avis {
+        etablissement_id: etab,
+        kind: "voyages.autorisation_papier",
+        titre: "Coupon papier enregistré après votre refus",
+        corps: &corps,
+        eleve_id: None,
+        objet_id: participant,
+        cle: format!("voyages:papier:{}", Uuid::new_v4()),
+    };
+    notifier_comptes(conn, &avis, &comptes).await?;
+    Ok(())
+}
+
 // ───────────────────────── Campagne ─────────────────────────
 
 impl PgEnt {
@@ -700,6 +760,14 @@ impl PgEnt {
         if !date_signature_plausible(g.signee_le, jour) {
             return Err(refus(RefusMetier::Invalide, "La date de la signature papier est invalide (future ou trop ancienne)."));
         }
+        let apres_refus = g.decision == "accepte"
+            && refus_en_ligne(&mut t, a.etablissement_id, g.participant_id, &g.code, g.signataire_personne_id).await?;
+        if apres_refus && g.scan.is_none() {
+            return Err(refus(
+                RefusMetier::Invalide,
+                "Ce responsable a refusé en ligne : joignez le scan du coupon signé pour enregistrer son accord.",
+            ));
+        }
         let scan = match &g.scan {
             None => None,
             Some(sc) => {
@@ -731,6 +799,9 @@ impl PgEnt {
         )
         .await?;
         journaliser(&mut t, a, id, Fait { champ: Some(&g.code), ..Fait::simple("autorisation_guichet") }).await?;
+        if apres_refus {
+            prevenir_coupon_apres_refus(&mut t, a.etablissement_id, &s, g.participant_id, g.signataire_personne_id).await?;
+        }
         let m = matrice_de(&mut t, a, &s, &acces).await?;
         t.commit().await.map_err(db)?;
         Ok(m)
@@ -769,6 +840,13 @@ impl PgEnt {
         }
         synchroniser(&mut t, a.etablissement_id, &s, &c).await?;
         for l in &att.lignes {
+            // L'attestation n'a pas de pièce : elle n'écarte jamais un refus donné en ligne.
+            if refus_en_ligne(&mut t, a.etablissement_id, l.participant_id, AUTORISATION, l.signataire_personne_id).await? {
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "Un responsable de la liste a refusé en ligne : saisissez son accord au guichet, avec le scan du coupon.",
+                ));
+            }
             ecrire_signature(
                 &mut t,
                 a.etablissement_id,

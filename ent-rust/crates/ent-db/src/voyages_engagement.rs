@@ -208,7 +208,8 @@ impl PgEnt {
 
     /// Signe (`accepte` ou `refuse`) pour mon enfant. La décision est écrite par le moteur d'exigences, qui
     /// revérifie la sortie, la campagne et mon autorité parentale ; la preuve est posée sur l'invitation.
-    /// Retourne l'état de l'exigence.
+    /// Retourne seulement ce que ce titulaire a fait : `refusee`, `remplie` (autorisation complète) ou `attendue`
+    /// (en attente) ; jamais la position de l'autre.
     pub async fn voyage_engagement_signer(&self, a: &Acteur<'_>, sortie: Uuid, participant: Uuid, decision: &str) -> Result<String, EntDbError> {
         if !matches!(decision, "accepte" | "refuse") {
             return Err(invalide());
@@ -260,7 +261,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         t.commit().await.map_err(db)?;
-        Ok(etat)
+        // Un refus ou une autre réserve venus de l'autre titulaire ne se distinguent pas d'une simple attente.
+        Ok(match decision {
+            "accepte" if etat != "remplie" => "attendue".to_string(),
+            _ => etat,
+        })
     }
 
     // ───────────────────────── Gestion (organisateur) ─────────────────────────
