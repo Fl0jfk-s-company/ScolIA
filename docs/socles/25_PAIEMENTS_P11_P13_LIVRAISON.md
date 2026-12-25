@@ -15,3 +15,13 @@ Statut : implémenté et testé en unitaire ; les tests avec base sont ignorés 
 
 ## Correctifs de contre-revue inclus
 Lot déjà généré non annulable, IBAN revérifié au remboursement, doublons d'import de relevé écartés. Restent ouverts : mandat choisi par foyer et non par payeur, recharge espèces du porte-monnaie hors caisse, motif interne visible des familles, clés d'idempotence, rejeu des débits échoués.
+
+## P14 : établissement public (migration 5516)
+- **Régie** (PAY-233) : l'agent comptable (droit d'export) nomme le régisseur avec son agrément et un plafond d'encaisse. Refusé si le candidat est l'ordonnateur (direction, administrateur), si l'agent qui agrée est le régisseur, ou si le candidat ne peut pas encaisser. Seul le régisseur verse l'encaisse (espèces et chèques non annulés, moins les versements), jamais plus que l'encaisse ; la nomination ne se termine qu'à encaisse nulle.
+- **Transmission à l'agent comptable** (PAY-235, R-P33) : la comptabilité propose (état de créance du jour), l'ordonnateur seul autorise la poursuite ou propose la non-valeur au conseil d'administration. Impossible si une procédure de surendettement est en cours.
+- **Organismes payeurs** (PAY-222, R-P31) : somme attendue et délai de mandatement ; la relance à l'organisme n'est possible qu'après le délai. Le branchement sur les relances des familles reste à faire.
+- Routes `/paiements/public/*`, page `/web/regie-publique`. Tout est refusé hors établissement public (régime de l'entité de facturation, jamais deviné).
+- Non fait : export vers Op@le (PAY-234, format à confirmer [NV]) ; mobile (hors périmètre).
+
+## Contre-revue : points moyens traités
+Recharge en espèces du porte-monnaie : date du jour et plafond de 1 000 € par foyer et par jour, partagé avec le guichet ; motif interne de contre-passation masqué à la famille ; `/finances/reglements` exige le droit d'encaisser ; clés d'idempotence (5515) sur règlements et recharges, 409 au second envoi. Reste ouvert : mandat choisi par foyer et non par payeur, rejeu des débits échoués (relève du socle 40).

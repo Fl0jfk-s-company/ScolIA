@@ -73,4 +73,25 @@ final class SurveillanceExamensTests: XCTestCase {
         let j2 = try JSONSerialization.jsonObject(with: s.recues[2].corps!) as! [String: Any]
         XCTAssertEqual(j2["salle_epreuve_id"] as? String, "se1")
     }
+
+    let errata = """
+    [{"id":"r1","epreuve_id":"e1","libelle_epreuve":"Français","numero":1,"texte":"Question 3 : lire 12 et non 21.","publie_le":"2027-06-01T08:10:00Z","lu":true},
+     {"id":"r3","epreuve_id":"e2","libelle_epreuve":"Maths","numero":1,"texte":"Exercice 2 : figure jointe.","publie_le":"2027-06-02T07:30:00Z","lu":false},
+     {"id":"r2","epreuve_id":"e1","libelle_epreuve":"Français","numero":2,"texte":"Question 5 : ignorer la dernière phrase.","publie_le":"2027-06-01T08:40:00Z"}]
+    """
+
+    func testErrataRecusEnSalleLesNonLusDAbord() async throws {
+        let s = FauxServeur(["GET /examens/mes-errata": (200, errata), "POST /examens/errata/r2/lu": (204, "")])
+        let c = client(s)
+        let tous = try await c.erratasExamen()
+        XCTAssertEqual(SurveillanceExamens.erratasEpreuve(tous, epreuveId: "e1").map(\.id), ["r2", "r1"])
+        XCTAssertEqual(SurveillanceExamens.nbNonLus(tous), 2)
+        XCTAssertEqual(SurveillanceExamens.nbNonLus(tous, epreuveId: "e1"), 1)
+        XCTAssertEqual(SurveillanceExamens.libelleNonLus(0), "")
+        XCTAssertEqual(SurveillanceExamens.libelleNonLus(1), "1 erratum à lire")
+        XCTAssertEqual(SurveillanceExamens.libelleNonLus(2), "2 errata à lire")
+        XCTAssertEqual(SurveillanceExamens.titreErratum(tous.first { $0.id == "r2" }!), "Erratum n° 2 · Français")
+        try await c.accuserErratum("r2", cle: SurveillanceExamens.intentionErratumLu("r2"))
+        XCTAssertEqual(s.recues.last?.entetes["Idempotency-Key"], "exa-erratum-lu:r2")
+    }
 }

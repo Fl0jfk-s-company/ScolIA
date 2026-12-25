@@ -143,7 +143,10 @@ fn ContenuFiche(fiche: EleveFicheDto) -> impl IntoView {
             morceaux.push(format!("Classe {c}"));
         }
         if let Some(r) = f.regime.clone().filter(|r| !r.trim().is_empty()) {
-            morceaux.push(format!("régime {r}"));
+            morceaux.push(format!(
+                "régime {}",
+                crate::composants_metier::regime_lisible(&r)
+            ));
         }
         morceaux.join(" · ")
     };
