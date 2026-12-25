@@ -20219,7 +20219,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             | copilote::Intention::Retards { .. }
             | copilote::Intention::Moyennes { .. }
             | copilote::Intention::ElevesEnDifficulte { .. }
-            | copilote::Intention::Impayes { .. }) => {
+            | copilote::Intention::Impayes { .. }
+            | copilote::Intention::AppelsManquants
+            | copilote::Intention::EmploiDuTemps { .. }
+            | copilote::Intention::SallesLibres { .. }
+            | copilote::Intention::MenuCantine { .. }
+            | copilote::Intention::ProgrammeSemaine { .. }) => {
                 let (reponse, v) = self
                     .copilote_agreger(etablissement_id, actor_user_id, role, question, jour, i)
                     .await?;
@@ -20241,7 +20246,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     ReponseCopilote::new(
                         "sans_compte",
                         question,
-                        format!("{n} élève(s) actif(s) sans compte ENT."),
+                        // La liste des élèves sans compte s'arrête à 100 : ne pas l'annoncer comme un total.
+                        format!("{}{n} élève(s) actif(s) sans compte ENT.", if n >= 100 { "Au moins " } else { "" }),
                         json!({ "sans_compte": n }),
                     )
                 }

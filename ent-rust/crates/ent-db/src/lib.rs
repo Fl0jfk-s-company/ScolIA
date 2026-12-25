@@ -386,6 +386,7 @@ pub fn question_besoins_particuliers(texte: &str) -> bool {
 }
 mod copilote_agregats;
 mod copilote_garde;
+mod copilote_quotidien;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::edt_repo;
 #[allow(unused_imports)]

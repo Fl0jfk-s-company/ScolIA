@@ -41,7 +41,7 @@ pub fn PageMessageIa() -> impl IntoView {
         {move || match cible.get() {
             None => view! {
                 <EtatVide titre="Aucun destinataire choisi"
-                    message="Ouvrez une conversation de la messagerie, ou la fiche d'un élève, puis choisissez « Rédiger avec l'assistant »."/>
+                    message="Ouvrez une conversation de la messagerie, puis choisissez « Rédiger avec l'assistant »."/>
             }.into_any(),
             Some((fil, eleve)) => view! {
                 <super::formation::PorteIa><FormulaireMessage fil=fil eleve=eleve/></super::formation::PorteIa>
@@ -67,13 +67,17 @@ fn FormulaireMessage(fil: Option<Uuid>, eleve: Option<Uuid>) -> impl IntoView {
         };
         let navigate = navigate.clone();
         ecriture.lancer(async move {
-            session::client().ia_preparer_message(&b).await.map(|r| {
-                navigate(
-                    &format!("/web/assistant/brouillons/{}", r.brouillon_id),
-                    Default::default(),
-                );
-                "Message préparé : vérifiez-le avant de l'envoyer.".to_string()
-            })
+            session::client()
+                .ia_preparer_message(&b)
+                .await
+                .map_err(super::modele::erreur_assistant)
+                .map(|r| {
+                    navigate(
+                        &format!("/web/assistant/brouillons/{}", r.brouillon_id),
+                        Default::default(),
+                    );
+                    "Message préparé : vérifiez-le avant de l'envoyer.".to_string()
+                })
         });
     };
     view! {

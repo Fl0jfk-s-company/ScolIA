@@ -136,9 +136,60 @@ impl PgEnt {
             Intention::Impayes { perimetre } => {
                 self.copilote_impayes(etablissement_id, acteur, role, question, jour, &perimetre).await
             }
+            Intention::AppelsManquants => self.copilote_appels(etablissement_id, acteur, role, question, jour).await,
+            Intention::EmploiDuTemps { perimetre, demain } => {
+                self.copilote_edt(etablissement_id, acteur, role, question, jour, &perimetre, demain).await
+            }
+            Intention::SallesLibres { demain, heure, places } => {
+                self.copilote_salles(etablissement_id, acteur, role, question, jour, demain, heure, places).await
+            }
+            Intention::MenuCantine { demain } => self.copilote_menu(etablissement_id, acteur, role, question, jour, demain).await,
+            Intention::ProgrammeSemaine { prochaine } => {
+                self.copilote_programme(etablissement_id, acteur, role, question, jour, prochaine).await
+            }
             // Les autres intentions ne portent pas sur un périmètre : elles restent dans `copilote_calculer`.
             _ => Ok((ReponseCopilote::new("inconnu", question, "Question non prise en charge ici.", Value::Null), 0)),
         }
+    }
+
+    /// Appels du jour non faits ou non clos, par le service de la route (`appel.verifier`, mêmes délais de l'établissement).
+    /// Des classes, des matières et des heures : aucun élève nommé.
+    async fn copilote_appels(
+        &self,
+        etablissement_id: Uuid,
+        acteur: Uuid,
+        role: &str,
+        question: &str,
+        jour: NaiveDate,
+    ) -> Result<(ReponseCopilote, i64), EntDbError> {
+        let maintenant = jour.and_time(PgEnt::maintenant_local().time());
+        let v = match self.verifier_appels_for_actor(etablissement_id, acteur, role, jour, maintenant).await {
+            Ok(v) => v,
+            Err(EntDbError::Forbidden) => return Ok((ReponseCopilote::refus("appels_manquants", question), 0)),
+            Err(e) => return Err(e),
+        };
+        let mut sans = v.seances_sans_appel;
+        sans.sort_by(|a, b| (a.heure_debut, &a.classe).cmp(&(b.heure_debut, &b.classe)));
+        let total = sans.len();
+        let detail = sans
+            .iter()
+            .take(COPILOTE_PLAFOND_LISTE)
+            .map(|s| {
+                let etat = if s.etat == "non_clos" { "non clos" } else { "non fait" };
+                format!("{} {} à {} ({etat})", s.classe, s.matiere, s.heure_debut.format("%H h %M"))
+            })
+            .collect::<Vec<_>>();
+        let reponse = match total {
+            0 => "Aucun appel en retard à cette heure.".to_string(),
+            _ => {
+                let suite = if total > detail.len() { " ; et d'autres à voir dans la vie scolaire" } else { "" };
+                format!("{total} appel(s) à vérifier : {}{suite}.", detail.join(" ; "))
+            }
+        };
+        Ok((
+            ReponseCopilote::new("appels_manquants", question, reponse, json!({ "total": total })),
+            i64::try_from(total).unwrap_or(i64::MAX),
+        ))
     }
 
     // ───────────────────────────── Résolution du périmètre ─────────────────────────────
@@ -454,11 +505,12 @@ impl PgEnt {
         if ens.genre == Genre::Etablissement && par.is_none() {
             let n = self.copilote_compter_actifs(etablissement_id, jour, ens.eleves.as_deref()).await?;
             let portee_txt = if ens.portee_limitee { " dans votre périmètre" } else { "" };
+            let le = jour.format("%d/%m/%Y");
             return Ok((
                 ReponseCopilote::new(
                     "effectif",
                     question,
-                    format!("Effectif total : {n} élève(s) actif(s) au {jour}{portee_txt}."),
+                    format!("Effectif total : {n} élève(s) actif(s) au {le}{portee_txt}."),
                     json!({ "effectif": n, "au": jour.to_string() }),
                 ),
                 1,
@@ -477,6 +529,7 @@ impl PgEnt {
         let tous: HashSet<Uuid> = par_classe.values().flatten().copied().collect();
         let n = tous.len();
         let au = jour.to_string();
+        let le = jour.format("%d/%m/%Y");
 
         // Une seule classe : réponse historique (classe, identifiant, effectif).
         if ens.genre == Genre::Classe && par.is_none() {
@@ -485,7 +538,7 @@ impl PgEnt {
                 ReponseCopilote::new(
                     "effectif",
                     question,
-                    format!("Effectif {} : {n} élève(s) au {jour}{}.", c.code, if ens.portee_limitee { ", dans votre périmètre" } else { "" }),
+                    format!("Effectif {} : {n} élève(s) au {le}{}.", c.code, if ens.portee_limitee { ", dans votre périmètre" } else { "" }),
                     json!({ "classe": c.code, "classe_id": c.id, "effectif": n, "au": au }),
                 ),
                 1,
@@ -496,11 +549,20 @@ impl PgEnt {
         let groupes = groupes_effectif(&ens.classes, &par_classe, regroupement);
         let portee_txt = if ens.portee_limitee { ", dans votre périmètre" } else { "" };
         let mut texte = match ens.genre {
-            Genre::Etablissement => format!("Effectif des classes de l'établissement : {n} élève(s) au {jour}{portee_txt}"),
-            _ => format!("Effectif ({}) : {n} élève(s) au {jour}{portee_txt}", ens.libelle),
+            Genre::Etablissement => format!("Effectif des classes de l'établissement : {n} élève(s) au {le}{portee_txt}"),
+            _ => format!("Effectif ({}) : {n} élève(s) au {le}{portee_txt}", ens.libelle),
         };
         texte.push_str(&phrase_groupes(&groupes, |g| format!("{} {}", g.libelle, g.eleves)));
         texte.push('.');
+        // Sans cela, la somme par niveau paraîtrait être l'effectif de l'établissement.
+        let mut sans_classe = 0;
+        if ens.genre == Genre::Etablissement {
+            let actifs = self.copilote_compter_actifs(etablissement_id, jour, ens.eleves.as_deref()).await?;
+            sans_classe = (actifs - n as i64).max(0);
+            if sans_classe > 0 {
+                texte.push_str(&format!(" S'y ajoutent {sans_classe} élève(s) sans classe, soit {actifs} en tout."));
+            }
+        }
         Ok((
             ReponseCopilote::new(
                 "effectif",
@@ -509,6 +571,7 @@ impl PgEnt {
                 json!({
                     "perimetre": ens.libelle,
                     "effectif": n,
+                    "sans_classe": sans_classe,
                     "au": au,
                     "regroupement": nom_regroupement(regroupement),
                     "groupes": groupes.iter().map(|g| json!({ "libelle": g.libelle, "eleves": g.eleves })).collect::<Vec<_>>(),
@@ -629,6 +692,7 @@ impl PgEnt {
             Err(r) => return Ok((r, 0)),
         };
         let depuis = jour - chrono::Duration::days(i64::from(jours));
+        let depuis_lisible = depuis.format("%d/%m/%Y");
         let mut rows = self
             .copilote_compter_par_eleve(etablissement_id, mesure, depuis, jour, ens.eleves.as_deref())
             .await?;
@@ -684,10 +748,10 @@ impl PgEnt {
         let portee_txt = if ens.portee_limitee { ", dans votre périmètre" } else { "" };
         let mut msg = match mesure {
             Mesure::Absences => format!(
-                "Absences à traiter, comptées par séance ({contexte}{jours} derniers jours, depuis {depuis}{seuil}{portee_txt}) : {total} au total chez {nb_eleves} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal."
+                "Absences à traiter, comptées par séance ({contexte}{jours} derniers jours, depuis le {depuis_lisible}{seuil}{portee_txt}) : {total} au total chez {nb_eleves} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal."
             ),
             Mesure::Retards => format!(
-                "Retards comptés ({contexte}{jours} derniers jours, depuis {depuis}{seuil}{portee_txt}) : {total} au total chez {nb_eleves} élève(s)."
+                "Retards comptés ({contexte}{jours} derniers jours, depuis le {depuis_lisible}{seuil}{portee_txt}) : {total} au total chez {nb_eleves} élève(s)."
             ),
         };
         if !detail.is_empty() {

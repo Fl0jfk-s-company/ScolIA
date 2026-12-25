@@ -232,6 +232,112 @@ pub fn phrase_proteges(n: u32) -> Option<String> {
     }
 }
 
+/// Portée qu'exige le serveur pour répondre : certaines questions se limitent au périmètre de la personne (ses classes),
+/// les autres demandent le droit sur tout l'établissement.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Portee {
+    Perimetre,
+    Etablissement,
+}
+
+/// Exemples de questions, chacun avec les droits dont **un seul** suffit à le proposer. Affichage seulement : le serveur décide.
+const SUGGESTIONS: &[(Portee, &[&str], &str)] = {
+    use Portee::{Etablissement as E, Perimetre as P};
+    &[
+        (
+            P,
+            &["eleves.annuaire", "eleves.lire"],
+            "Combien d'élèves par niveau ?",
+        ),
+        (
+            E,
+            &["appel.verifier"],
+            "Quels appels manquent aujourd'hui ?",
+        ),
+        (
+            P,
+            &["absences.lire"],
+            "Absences non justifiées des 3e depuis 7 jours ?",
+        ),
+        (
+            P,
+            &["absences.lire"],
+            "Quels élèves de 4e ont le plus de retards ?",
+        ),
+        (E, &["notes.lire"], "Quelle est la moyenne par niveau ?"),
+        (
+            E,
+            &["notes.lire"],
+            "Quels élèves de 3e sont en difficulté ?",
+        ),
+        (E, &["facturation.lire"], "Factures impayées ?"),
+        (E, &["eleves.gerer"], "Combien d'élèves sans compte ?"),
+        (E, &["discipline.alertes.lire"], "Alertes CPE ouvertes ?"),
+        (E, &["ia.utiliser"], "Mes cours aujourd'hui ?"),
+        (
+            E,
+            &["agenda.lieux.lire"],
+            "Quelles salles sont libres à 14h ?",
+        ),
+        (
+            E,
+            &["ia.utiliser"],
+            "Qu'est-ce qu'on mange à la cantine demain ?",
+        ),
+        (E, &["ia.utiliser"], "Quel est le programme de la semaine ?"),
+    ]
+};
+
+pub fn suggestions(a: impl Fn(&str, Portee) -> bool) -> Vec<&'static str> {
+    SUGGESTIONS
+        .iter()
+        .filter(|(portee, droits, _)| droits.iter().any(|d| a(d, *portee)))
+        .map(|(_, _, q)| *q)
+        .collect()
+}
+
+/// Exemples que le serveur joint à « je ne comprends pas » et à « aide ».
+pub fn exemples_de_la_reponse(donnees: &serde_json::Value) -> Vec<String> {
+    donnees["capacites"]
+        .as_array()
+        .map(|v| {
+            v.iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Le serveur explique pourquoi l'assistant ne répond pas (503) : on garde son message au lieu de l'erreur générique.
+pub fn erreur_assistant(e: ent_web_api::ApiError) -> ent_web_api::ApiError {
+    match e {
+        ent_web_api::ApiError::Serveur(503, message) if !message.trim().is_empty() => {
+            ent_web_api::ApiError::Conflit(message)
+        }
+        autre => autre,
+    }
+}
+
+/// Élèves nommés par une réponse : (lien vers leur page, libellé). Seuls les liens internes à l'ENT web sont suivis.
+pub fn eleves_de_la_reponse(donnees: &serde_json::Value) -> Vec<(Option<String>, String)> {
+    let Some(l) = donnees.get("eleves").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let texte =
+        |e: &serde_json::Value, c: &str| e.get(c).and_then(|v| v.as_str()).map(str::to_string);
+    l.iter()
+        .filter_map(|e| {
+            let nom = texte(e, "nom")?;
+            let prenom = texte(e, "prenom").unwrap_or_default();
+            let classe = texte(e, "classe")
+                .map(|c| format!(" ({c})"))
+                .unwrap_or_default();
+            let lien = texte(e, "lien").filter(|l| l.starts_with("/web/"));
+            Some((lien, format!("{prenom} {nom}{classe}")))
+        })
+        .collect()
+}
+
 pub fn demandeur_lisible(code: &str) -> &'static str {
     match code {
         "responsable" => "Demandée par un responsable",
@@ -402,5 +508,42 @@ mod tests {
         let tous = liens_panneau(true, true);
         assert!(tous.iter().any(|(_, a)| a.ends_with("/journal")));
         assert!(tous.iter().any(|(_, a)| a.ends_with("/reglages")));
+    }
+}
+
+#[cfg(test)]
+mod tests_questions {
+    use super::*;
+
+    #[test]
+    fn les_exemples_suivent_les_droits() {
+        assert!(suggestions(|_, _| false).is_empty());
+        let vs = suggestions(|d, p| {
+            d == "absences.lire" || (d == "notes.lire" && p == Portee::Perimetre)
+        });
+        assert!(
+            !vs.is_empty()
+                && vs
+                    .iter()
+                    .all(|q| !q.contains("Factures") && !q.contains("moyenne"))
+        );
+    }
+
+    #[test]
+    fn les_eleves_nommes_ne_suivent_que_des_liens_de_lent() {
+        let d = serde_json::json!({ "eleves": [
+            { "nom": "Martin", "prenom": "Léa", "classe": "3B", "lien": "/web/eleves/1" },
+            { "nom": "Durand", "lien": "https://exemple.invalid/x" },
+        ]});
+        let l = eleves_de_la_reponse(&d);
+        assert_eq!(
+            l[0],
+            (
+                Some("/web/eleves/1".to_string()),
+                "Léa Martin (3B)".to_string()
+            )
+        );
+        assert_eq!(l[1].0, None);
+        assert!(eleves_de_la_reponse(&serde_json::Value::Null).is_empty());
     }
 }
