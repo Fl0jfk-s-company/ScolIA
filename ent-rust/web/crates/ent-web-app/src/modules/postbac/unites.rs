@@ -10,6 +10,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::bts::SectionsBts;
 use super::cpge::SectionsCpge;
 use super::modele::{
     code_unite_valide, libelle_modele, libelle_nature, libelle_sous_public, libelle_statut,
@@ -243,6 +244,7 @@ fn Detail(
 ) -> impl IntoView {
     let id = unite.id;
     let est_cpge = unite.nature == "cpge";
+    let est_bts = matches!(unite.nature.as_str(), "section_bts" | "ufa");
     let cfa_nom = unite.cfa_partenaire_id.and_then(|c| {
         cfa.iter()
             .find(|x| x.id == c)
@@ -264,6 +266,7 @@ fn Detail(
         <SousPublics unite=id refs=refs.clone() ecriture=ecriture/>
         <Periodisation unite=id annee=refs.annee_courante_id annee_libelle=refs.annee_courante_libelle.clone() ecriture=ecriture/>
         {est_cpge.then(|| view! { <SectionsCpge unite=id refs=refs.clone()/> })}
+        {est_bts.then(|| view! { <SectionsBts unite=id refs=refs.clone()/> })}
     }
 }
 

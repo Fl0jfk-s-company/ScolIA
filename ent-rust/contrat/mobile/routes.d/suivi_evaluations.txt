@@ -1,0 +1,5 @@
+# Suivi des évaluations (socle 21, V10 et V11) : élèves en difficulté d'un cours (professeur) et évaluations à publier (direction).
+# Lecture seule. Les cours et périodes viennent de /eva/enseignements et /eva/cours/{id}/periodes (liste historique).
+# Seuils, alertes de classe, suites humaines, harmonisation et statistiques restent sur le web (D-003).
+GET /eva/v11/cours/{id}/alertes
+GET /eva/v10/non-publiees

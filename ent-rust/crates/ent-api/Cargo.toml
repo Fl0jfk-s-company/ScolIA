@@ -71,11 +71,13 @@ chrono = { workspace = true }
 domain-eleve = { path = "../domain-eleve" }
 ent-auth = { path = "../ent-auth" }
 ent-db = { path = "../ent-db" }
+ent-echanges = { path = "../ent-echanges" }
 ent-discipline = { path = "../ent-discipline" }
 ent-visio = { path = "../ent-visio" }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 ent-sms = { path = "../ent-sms" }
 ent-obs = { path = "../ent-obs" }
+ent-tls = { path = "../ent-tls" }
 ent-types = { path = "../ent-types" }
 serde = { workspace = true }
 serde_json = { workspace = true }

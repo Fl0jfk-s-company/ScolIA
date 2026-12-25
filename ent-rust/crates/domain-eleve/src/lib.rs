@@ -8,6 +8,7 @@
 //! Historique daté : [`periode`] — dates d'effet classe / régime / MEF / site.
 
 pub mod brouillon;
+pub mod bts;
 mod absence;
 pub mod horloge;
 mod annonce;
@@ -41,6 +42,7 @@ mod notes;
 mod bulletin_pdf;
 pub mod bulletin_trame;
 mod pdf_commun;
+mod repas_badge;
 mod periode;
 mod repas;
 mod repas_r0;
@@ -237,7 +239,7 @@ pub use annonce::{
 pub use retard::{plan_declarer_retard, DeclarerRetard, Retard};
 pub use conseil_classe::{
     plan_ajouter_dossier_conseil, plan_creer_conseil_classe, plan_decider_dossier_conseil,
-    plan_tenir_conseil, AjouterDossierConseil, ConseilClasse, ConseilClasseDossier,
+    AjouterDossierConseil, ConseilClasse, ConseilClasseDossier,
     ConseilClasseStatut, CreerConseilClasse, DeciderDossierConseil, MentionConseil,
 };
 pub use info_comp::{
@@ -333,6 +335,9 @@ pub use cdi::{
     normaliser_titre, refus_transition_statut, Adaptation, DevenirRetrait, DomaineExemplaire, EtatExemplaire,
     ModeAcquisition, NatureNotice, NiveauLecture, RoleAuteur, StatutExemplaire,
     duree_nature_par_defaut, echeance as echeance_pret, refus_pret, regle_par_defaut, CategorieEmprunteur,
+};
+pub use repas_badge::{
+    code_badge_depuis_octets, fin_affichee_badge, normaliser_code_badge, CauseFinBadge, LONGUEUR_CODE_BADGE,
 };
 pub use repas_menus::{
     a_un_choix_vegetarien, controler_publication, semaine_a_un_choix_vegetarien, ControlePublication,

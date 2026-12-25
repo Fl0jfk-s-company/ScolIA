@@ -15,7 +15,6 @@
 - La fiche prévoyait `note_frais_id` dans `ent_cg_paiement`. La table livrée en 2972 lie chaque paiement à une ligne de lot et à une facture (non nulles) : plutôt que de la défaire, le remboursement a sa table (`ent_cg_note_frais_reglement`).
 
 ## Hors lot
-- **Dépôt du justificatif** (photo, antivirus, désarmement) : chaîne d'entrée de CG20 non versée ; l'écran prend l'identifiant d'un objet déjà déposé. À brancher avec CG20 (CGA-390, dépôt depuis le mobile).
 - **Virement de remboursement** : l'IBAN des agents n'est pas conservé par la comptabilité ; le règlement consigne le moyen, la référence et l'écriture. Un lot SEPA de remboursement viendra avec CG7 si le comité le demande.
 - Régularisation de TVA non récupérable, avoirs partiels et imputations multiples (autres volets de CG6b), mobile (aucune carte prévue dans `LOTS_MOBILE_ET_ECRANS_A_CONCEVOIR.md`).
 
@@ -23,4 +22,10 @@
 
 Corrigé après revue : brouillons invisibles aux tiers (R-CG54), verrous contre les créations concurrentes (barème, tiers « personnel »), CHECK « personne ne comptabilise sa propre note », rejet d'une ligne dont le hors-taxe tombe à 0.
 
-Restent **proposés, non implémentés** : extourne d'une note déjà comptabilisée ; unicité douce des justificatifs et contrôle de leur propriétaire (dépend de CG20) ; blocage de la comptabilisation tant que le barème livré est « à confirmer » ; date d'écriture dans une période clôturée (la date de comptabilisation serait plus sûre) ; recalcul du niveau « direction » si les droits de l'agent changent entre soumission et validation ; réponse NotFound uniforme pour les actions (valider, refuser, régler) sur une note invisible.
+Restent **proposés, non implémentés** : extourne d'une note déjà comptabilisée ; blocage de la comptabilisation tant que le barème livré est « à confirmer » ; recalcul du niveau « direction » si les droits de l'agent changent entre soumission et validation ; réponse NotFound uniforme pour les actions (valider, refuser, régler) sur une note invisible.
+
+## Corrections avant versement (2026-12-22)
+
+- **Justificatif** : une ligne n'accepte qu'un fichier déposé par l'agent lui-même (geste `note_frais_modifiee` / `justificatif_depose` sur l'objet), et le même contenu (empreinte) ne sert qu'à une note, hors notes refusées ou annulées. La route de dépôt écrit ce geste dans la même transaction que l'objet. Test `cg6b_justificatif_propre_et_unique`.
+- **Exercice clos ou absent** à la date de la dépense : l'écriture est datée du jour de comptabilisation, `date_piece` garde la date de la dépense. Test `cg6b_depense_hors_exercice_comptabilisee_au_jour`.
+- **Dépôt et consultation** : `POST /comptabilite/notes-frais/justificatifs` (`achats.demander` ; antivirus à échec fermé, PDF désarmé, JPEG nettoyé) et `GET /comptabilite/notes-frais/{id}/lignes/{ligne}/justificatif/lien` (lien court, visibilité de la note, consultation journalisée). Écran web : choix du fichier et « Voir le justificatif ». Test `cg6b_depot_du_justificatif`. Mobile : PR 721.

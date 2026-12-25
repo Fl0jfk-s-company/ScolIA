@@ -1,0 +1,20 @@
+{
+  "corps": {
+    "au_nom_de": false,
+    "commentaire_eleve": null,
+    "courant": true,
+    "depose_par": null,
+    "depot_id": "00000000-0000-0000-0000-000000000386",
+    "empreinte": "ab12",
+    "en_retard": true,
+    "nb_fichiers": 0,
+    "numero": 2,
+    "pieces": [],
+    "recu_heure": "17:42:05",
+    "recu_jour": "2026-12-21",
+    "recu_le": "2026-12-21T16:42:00Z",
+    "texte": "La potion de ralentissement."
+  },
+  "route": "POST /cahier/c5/travaux/{id}/depot",
+  "statut": 201
+}

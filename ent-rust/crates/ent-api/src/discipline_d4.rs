@@ -45,7 +45,7 @@ pub fn routes() -> Router<AppState> {
         .route("/discipline/sanctions/{id}/revocation", post(revoquer_sursis))
         .route("/discipline/responsabilisations/{id}/gestes", post(geste_responsabilisation))
         // Suspension conservatoire de l'accès (R421-12-1)
-        .route("/discipline/suspensions", post(suspendre_acces))
+        .route("/discipline/suspensions", get(suspensions_en_cours).post(suspendre_acces))
         .route("/discipline/suspensions/{id}", post(geste_suspension))
         // Accueil des exclus de la classe
         .route("/discipline/accueil/seances", get(seances_accueil).post(creer_seance_accueil))
@@ -301,6 +301,15 @@ async fn revoquer_sursis(
 // Suspension conservatoire de l'accès
 // ---------------------------------------------------------------------------------------------------------------
 
+async fn suspensions_en_cours(State(state): State<AppState>, session: EntSession) -> Res<Json<Vec<SuspensionVue>>> {
+    state
+        .ent
+        .discipline_suspensions_en_cours_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
 #[derive(Deserialize)]
 struct SuspensionEntree {
     qualite: String,
@@ -522,6 +531,91 @@ mod tests {
 
     fn g(geste: &str) -> GesteEntree {
         GesteEntree { geste: geste.into(), le: None, jour: None, heures: None, motif: None }
+    }
+
+    /// Les vues serveur se relisent dans les types d'`ent-types` que l'écran web utilise : une dérive de champ casse ici.
+    #[test]
+    fn les_vues_serveur_se_relisent_dans_les_types_partages() {
+        use ent_db::discipline_d4::LigneAccueil;
+        use ent_types::discipline_d4 as t;
+        let id = Uuid::nil();
+        let jour = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let instant = chrono::DateTime::<chrono::Utc>::from_timestamp(1_790_000_000, 0).unwrap();
+        let resp = ResponsabilisationVue {
+            id,
+            sanction_id: id,
+            eleve_id: id,
+            origine: "sanction".into(),
+            structure_id: None,
+            structure_nom: None,
+            activite: "Aide à la bibliothèque".into(),
+            lieu: None,
+            referent_user_id: None,
+            hors_temps_scolaire: false,
+            accord_requis: false,
+            accord_recueilli_le: None,
+            accord_par: None,
+            convention_signee_le: None,
+            heures_prevues: 4,
+            heures_realisees: 0,
+            debut: jour,
+            fin: jour,
+            attestation_recue_le: None,
+            etat: "prevue".into(),
+        };
+        let lu: t::ResponsabilisationDto = serde_json::from_value(serde_json::to_value(&resp).unwrap()).unwrap();
+        assert_eq!(lu.activite, "Aide à la bibliothèque");
+        let suivre = ExecutionASuivre {
+            responsabilisations: vec![resp],
+            alternatives: vec![],
+            responsabilisations_a_prevoir: vec![id],
+            sursis_en_cours: vec![],
+        };
+        let lu: t::ExecutionASuivreDto = serde_json::from_value(serde_json::to_value(&suivre).unwrap()).unwrap();
+        assert_eq!((lu.responsabilisations.len(), lu.responsabilisations_a_prevoir.len()), (1, 1));
+        let seance = SeanceAccueil {
+            id,
+            jour,
+            debut: instant,
+            fin: instant,
+            lieu: Some("Salle 4".into()),
+            surveillant_user_id: None,
+            capacite: 6,
+            accueillis: 2,
+            etat: "prevue".into(),
+        };
+        let liste = ListeAccueil {
+            seance,
+            eleves: vec![LigneAccueil {
+                id,
+                eleve_id: id,
+                eleve_nom: "Camille Martin".into(),
+                classe: Some("4B".into()),
+                travail_prevu: true,
+                presence: None,
+            }],
+        };
+        let lu: t::ListeAccueilDto = serde_json::from_value(serde_json::to_value(&liste).unwrap()).unwrap();
+        assert_eq!((lu.seance.capacite, lu.eleves.len()), (6, 1));
+        let jourl = ListeDuJour { jour, eleves: vec![], parents: vec![] };
+        let lu: t::ListeDuJourDto = serde_json::from_value(serde_json::to_value(&jourl).unwrap()).unwrap();
+        assert_eq!(lu.jour, jour);
+        let sus = SuspensionVue {
+            id,
+            qualite: "eleve".into(),
+            eleve_id: id,
+            personne_id: None,
+            debut: jour,
+            fin: jour,
+            motif_code: "menaces".into(),
+            saisine_dasen_le: None,
+            levee_le: None,
+        };
+        let lu: t::SuspensionDto = serde_json::from_value(serde_json::to_value(&sus).unwrap()).unwrap();
+        assert_eq!(lu.motif_code, "menaces");
+        let etat = EtatDuJour { eleve_id: id, etat: ent_discipline::EtatAttendu::ExcluClasse, service: None, acces_interdit: false };
+        let lu: t::EtatDuJourDto = serde_json::from_value(serde_json::to_value(&etat).unwrap()).unwrap();
+        assert_eq!(lu.etat, "exclu_classe");
     }
 
     #[test]

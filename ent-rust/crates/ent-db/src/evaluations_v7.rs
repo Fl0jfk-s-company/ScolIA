@@ -216,10 +216,9 @@ impl PgEnt {
         Ok(r)
     }
 
-    /// Demande de révision = échange écrit : pour un parent, le lien doit être COMMUNICANT (interdiction de
-    /// communication relue, D1 du socle 16), comme pour la messagerie et le carnet. Le relevé, « à venir » et le projet
-    /// ne sont pas des échanges et restent sur le lien actif (`eva_v7_acces_famille`).
-    async fn eva_v7_acces_echange(
+    /// Demande de révision = acte : pour un parent, aucune interdiction en cours (D-342), comme pour la signature du carnet.
+    /// Une rubrique « notes » rouverte sous interdiction donne le relevé, « à venir » et le projet (`eva_v7_acces_famille`).
+    pub(crate) async fn eva_v7_acces_echange(
         &self,
         etab: Uuid,
         acteur: Uuid,
@@ -230,7 +229,7 @@ impl PgEnt {
         if r == Role::Parent
             && self
                 .foyers
-                .lien_communicant(etab, acteur, eleve)
+                .lien_parent_eleve(etab, acteur, eleve)
                 .await?
                 .is_none()
         {

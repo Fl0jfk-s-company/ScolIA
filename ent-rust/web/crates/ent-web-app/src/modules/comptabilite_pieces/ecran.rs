@@ -97,10 +97,6 @@ fn Deposer(ecriture: Ecriture) -> impl IntoView {
             "Relevé (classé sans écriture)".to_string(),
         ),
         (
-            "note_de_frais".to_string(),
-            "Note de frais (classée sans écriture)".to_string(),
-        ),
-        (
             "autre".to_string(),
             "Autre pièce (classée sans écriture)".to_string(),
         ),
@@ -420,7 +416,6 @@ fn Validation(d: PieceDetailDto, ecriture: Ecriture) -> impl IntoView {
     });
     let classes = vec![
         ("releve".to_string(), "Relevé".to_string()),
-        ("note_de_frais".to_string(), "Note de frais".to_string()),
         ("autre".to_string(), "Autre pièce".to_string()),
     ];
     let proposes_valid = proposes.clone();

@@ -6,7 +6,6 @@
 use crate::internat_nuit::db;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
-use ent_auth::Action;
 use ent_types::paie_rh16::{CalculPaieResumeDto, CalculsPaieDto, EmployeurPaieDto};
 use uuid::Uuid;
 
@@ -20,14 +19,7 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
     ) -> Result<CalculsPaieDto, EntDbError> {
-        let lire = self
-            .fin_exiger(etab, actor, role, Action::PaieBulletinsLire)
-            .await
-            .is_ok();
-        if !lire {
-            self.fin_exiger(etab, actor, role, Action::PaieCalculer)
-                .await?;
-        }
+        self.paie_exiger_montants(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let employeurs: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT id, raison_sociale FROM ent_rh_employeur WHERE etablissement_id = $1 ORDER BY raison_sociale, id",

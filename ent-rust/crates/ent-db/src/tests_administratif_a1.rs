@@ -480,14 +480,14 @@ async fn droit_d_acces_d_un_parent_sans_les_donnees_de_l_autre() {
     let mut voisin = contact("VoisinEcole", "0677777777");
     voisin.commentaire = Some("note interne du secrétariat".into());
     ent.ajouter_contact_for_actor(etab, d, r, dos.eleve, &voisin).await.unwrap();
-    // Une interdiction visant A, posée par la direction.
+    // Une interdiction visant B, posée par la direction : A n'en voit rien.
     ent.poser_interdiction_for_actor(
         etab,
         d,
         r,
         dos.eleve,
         &InterdictionSaisie {
-            personne_id: Some(dos.pers_a),
+            personne_id: Some(dos.pers_b),
             objet: vec!["remise".into()],
             fondement: "decision_justice".into(),
             motif: Some("Jugement du 3 mai : motif sensible".into()),
@@ -534,11 +534,31 @@ async fn droit_d_acces_d_un_parent_sans_les_donnees_de_l_autre() {
 
     // Fiche : aucune donnée de B ni interdiction, nulle part dans la réponse.
     let fiche = ent.fiche_eleve_for_actor(etab, a, "parent", dos.eleve).await.unwrap().unwrap();
-    assert!(fiche.interdictions.is_empty(), "jamais une interdiction qui le vise");
+    assert!(fiche.interdictions.is_empty(), "jamais une interdiction, même visant l'autre");
     let texte = format!("{:?} {:?}", fiche.responsables, fiche.contacts);
     for secret in [TEL_B, ADRESSE_B, EMAIL_B, "GrandMereDeB", "motif sensible", "Jugement", "note interne"] {
         assert!(!texte.contains(secret), "fuite vers l'autre parent : {secret}");
     }
+    // Une interdiction visant A, posée par la direction : il ne lit plus rien (audit du 2026-12-22, migration 6437).
+    ent.poser_interdiction_for_actor(
+        etab,
+        d,
+        r,
+        dos.eleve,
+        &InterdictionSaisie {
+            personne_id: Some(dos.pers_a),
+            objet: vec!["remise".into()],
+            fondement: "decision_justice".into(),
+            motif: Some("Jugement du 3 mai : motif sensible".into()),
+            consigne: "Ne pas remettre ; prévenir la direction".into(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(ent.fiche_eleve_for_actor(etab, a, "parent", dos.eleve).await.unwrap().is_none());
+    assert!(ent.responsables_eleve_for_actor(etab, a, "parent", dos.eleve).await.is_err());
+    assert!(ent.contacts_eleve_for_actor(etab, a, "parent", dos.eleve).await.is_err());
     // L'interdiction n'est pas non plus lisible par la route dédiée.
     assert!(matches!(
         ent.interdictions_eleve_for_actor(etab, a, "parent", dos.eleve).await,

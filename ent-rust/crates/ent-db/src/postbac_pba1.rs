@@ -351,6 +351,16 @@ impl PgEnt {
         sqlx::query_as(&sql).bind(etab).bind(eleve).fetch_all(&mut *conn).await.map_err(db)
     }
 
+    /// Libre-service : les périodes de statut de l'apprenant connecté (son propre compte élève, sans droit de catalogue).
+    pub async fn mon_statut_apprenant(&self, etab: Uuid, user: Uuid) -> Result<Vec<PeriodeStatut>, EntDbError> {
+        let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let sql = format!(
+            "SELECT {COL_PERIODE} FROM ent_eleve_statut WHERE etablissement_id = $1 \
+               AND eleve_id IN (SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2) ORDER BY du"
+        );
+        sqlx::query_as(&sql).bind(etab).bind(user).fetch_all(&mut *conn).await.map_err(db)
+    }
+
     /// Statut d'un élève à un jour (usage interne : assiduité, avis, facturation déduisent leurs règles de lui, R-PBA3).
     pub async fn statut_apprenant_a(&self, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Result<Option<String>, EntDbError> {
         let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;

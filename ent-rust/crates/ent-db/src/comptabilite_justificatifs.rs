@@ -1,13 +1,12 @@
 //! Socle 48 (comptabilité), lot CG6b : **dépôt du justificatif d'une ligne de note de frais** (photo du ticket ou PDF).
 //!
 //! Jusqu'ici une ligne ne pouvait citer qu'un identifiant d'objet déjà existant, sans route pour le créer. Ici : contrôle de forme et
-//! antivirus (échec fermé, comme les pièces entrantes), PDF désarmé, JPEG nettoyé (métadonnées, dont la position GPS), stockage dans
+//! antivirus (échec fermé, PDF désarmé, JPEG nettoyé (métadonnées, dont la position GPS), stockage dans
 //! `ent_objet`, puis l'identifiant est rendu pour la ligne. Un fichier infecté est **refusé** (aucune copie conservée). Droit :
 //! `achats.demander` (celui de la note). Les objets non rattachés restent dans le stockage de l'établissement ; la purge est celle du
 //! socle 7.
 
 use crate::comptabilite::{entite_id, geste};
-use crate::comptabilite_pieces::nom_affiche;
 use crate::internat_nuit::{db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -16,9 +15,20 @@ use ent_auth::Action;
 use ent_object::upload::{ErreurFichier, TypeFichier, UsageFichier};
 use ent_object::ObjectStore;
 use ent_object::presign::{Disposition, LinkSpec, PresignError};
-use ent_types::comptabilite_notes_frais::JustificatifDeposeDto;
-use ent_types::comptabilite_pieces::LienAffichageDto;
+use ent_types::comptabilite_notes_frais::{JustificatifDeposeDto, LienJustificatifDto};
 use uuid::Uuid;
+
+/// Nom d'affichage assaini : dernier segment, sans caractère de contrôle, 120 caractères au plus.
+fn nom_affiche(nom: &str) -> String {
+    let base = nom.rsplit(['/', '\\']).next().unwrap_or("").trim();
+    let propre: String = base.chars().filter(|c| !c.is_control()).take(120).collect();
+    let propre = propre.trim().to_string();
+    if propre.is_empty() {
+        "piece".to_string()
+    } else {
+        propre
+    }
+}
 
 impl PgEnt {
     /// Dépose un justificatif de note de frais (`achats.demander`).
@@ -86,7 +96,7 @@ impl PgEnt {
             actor,
             "note_frais_modifiee",
             Some(objet_id),
-            Some("justificatif déposé"),
+            Some("justificatif_depose"),
             maintenant,
         )
         .await?;
@@ -109,7 +119,7 @@ impl PgEnt {
         note: Uuid,
         ligne: Uuid,
         maintenant: DateTime<Utc>,
-    ) -> Result<LienAffichageDto, EntDbError> {
+    ) -> Result<LienJustificatifDto, EntDbError> {
         let n = self.cg_note_frais_a(etab, actor, role, note, maintenant).await?;
         let objet = n
             .lignes
@@ -151,6 +161,6 @@ impl PgEnt {
                 PresignError::Disabled => EntDbError::LiensIndisponibles,
                 _ => EntDbError::FichierAbsent,
             })?;
-        Ok(LienAffichageDto { url: link.url, expires_at: link.expires_at })
+        Ok(LienJustificatifDto { url: link.url, expires_at: link.expires_at })
     }
 }

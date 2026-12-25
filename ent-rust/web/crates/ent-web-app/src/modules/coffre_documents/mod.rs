@@ -124,7 +124,7 @@ fn Coffre(famille: bool) -> impl IntoView {
                     view! {
                         <p class="texte-attenue" role="status">{phrase}</p>
                         <p>
-                            <a class="ui-bouton ui-bouton--secondaire" href=export download="mes-documents.zip">"Tout télécharger (ZIP)"</a>
+                            <a class="ui-btn ui-btn--secondaire" href=export download="mes-documents.zip">"Tout télécharger (ZIP)"</a>
                         </p>
                         <ListeCoffre lignes=trier(l)/>
                     }.into_any()
@@ -149,7 +149,7 @@ fn ListeCoffre(lignes: Vec<LigneCoffreDto>) -> impl IntoView {
                     l.depuis.format("%d/%m/%Y"),
                     if l.numero_version > 1 { format!(" — version {}", l.numero_version) } else { String::new() },
                 );
-                let accessible = format!("Ouvrir le document : {titre}");
+                let accessible = format!("Ouvrir le document : {titre} (nouvel onglet)");
                 view! {
                     <li class="ui-liste__element">
                         <div class="ui-liste__principal">
@@ -158,7 +158,7 @@ fn ListeCoffre(lignes: Vec<LigneCoffreDto>) -> impl IntoView {
                         </div>
                         <Badge libelle=etat ton=ton/>
                         {(l.sensibilite == "C3").then(|| view! { <Badge libelle="Confidentiel" ton=ent_web_ui::TonEtat::Mal/> })}
-                        <a class="ui-bouton ui-bouton--primaire" href=lien target="_blank" rel="noopener" aria-label=accessible>"Ouvrir"</a>
+                        <a class="ui-btn ui-btn--primaire" href=lien target="_blank" rel="noopener noreferrer" aria-label=accessible>"Ouvrir"</a>
                     </li>
                 }
             }).collect_view()}

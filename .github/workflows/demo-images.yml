@@ -1,0 +1,361 @@
+# Images de la démo ScolIA (serveur web + chargeur) : construites par la CI, publiées sur GHCR, jamais compilées
+# sur la machine de démonstration (la compilation complète prend ~2 h). Utilisées par ent-rust/deploy/demo/demo.sh.
+#
+# Principe : les binaires sont compilés sur le runner avec le cache cargo (comme les jobs frontend-build-* de
+# ent-rust.yml), puis simplement empaquetés (Dockerfile.web / Dockerfile.seed). Pas de compilation dans « docker build ».
+# Aucun secret : seul GITHUB_TOKEN publie sur ghcr.io/<propriétaire>/scolia-demo-{web,seed}. Aucune base distante.
+#
+# Étiquettes : sha-<12 car.> (immuable), puis ENT (mobile) seulement après un essai de démarrage à vide réussi.
+# Déclencheurs : chaque nuit (la veille de la démo, les images sont fraîches), à la demande, et quand les fichiers
+# de la démo changent. Un commit déjà publié n'est pas reconstruit (sauf « forcer »).
+
+name: Images de démo
+
+on:
+  schedule:
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+    inputs:
+      forcer:
+        description: "Reconstruire même si les images de ce commit existent déjà"
+        type: boolean
+        default: false
+  push:
+    branches: [ENT]
+    paths:
+      - "ent-rust/deploy/demo/**"
+      - ".github/workflows/demo-images.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-images
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_MIN_STACK: "16777216"
+  RUST_TOOLCHAIN: "1.99.0"
+
+jobs:
+  preparer:
+    name: Étiquette et images déjà publiées
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      sha: ${{ steps.p.outputs.sha }}
+      registre: ${{ steps.p.outputs.registre }}
+      construire: ${{ steps.p.outputs.construire }}
+    steps:
+      - id: p
+        env:
+          FORCER: ${{ inputs.forcer }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          sha="sha-${GITHUB_SHA::12}"
+          registre="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "registre=$registre" >> "$GITHUB_OUTPUT"
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin >/dev/null
+          construire=true
+          if [ "$FORCER" != "true" ] \
+             && docker buildx imagetools inspect "$registre/scolia-demo-web:$sha" >/dev/null 2>&1 \
+             && docker buildx imagetools inspect "$registre/scolia-demo-seed:$sha" >/dev/null 2>&1; then
+            construire=false
+            echo "Les images $sha existent déjà : rien à reconstruire."
+          fi
+          echo "construire=$construire" >> "$GITHUB_OUTPUT"
+
+  # WebAssembly du frontend (profil wasm-release, précompression) : même commande que frontend-build-wasm.
+  wasm:
+    name: Web — WebAssembly (release)
+    needs: preparer
+    if: needs.preparer.outputs.construire == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      LEPTOS_OUTPUT_NAME: ent-web
+      LEPTOS_SITE_PKG_DIR: pkg
+    defaults:
+      run:
+        working-directory: ent-rust/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Écrit par les exécutions sur ENT seulement (limite de 10 Go du dépôt).
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
+          workspaces: "ent-rust/web -> target"
+          shared-key: demo-wasm
+      - name: Fichier d'échange de 12 Go (le build release du wasm manque de mémoire sans lui)
+        working-directory: /
+        run: |
+          libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          taille=12
+          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          sudo fallocate -l "${taille}G" /mnt/ent-swapfile
+          sudo chmod 600 /mnt/ent-swapfile
+          sudo mkswap /mnt/ent-swapfile
+          sudo swapon /mnt/ent-swapfile
+      - name: Outils Leptos (versions épinglées, D-010)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-leptos@0.3.11,wasm-bindgen-cli@0.2.130
+      - name: wasm-opt (binaryen version_123)
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSL --fail --retry 15 --retry-delay 20 --retry-max-time 420 --retry-all-errors -o binaryen.tar.gz https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz
+          tar xzf binaryen.tar.gz
+          echo "${{ runner.temp }}/binaryen-version_123/bin" >> "$GITHUB_PATH"
+      - name: Build Leptos du WebAssembly (release, précompressé)
+        run: cargo leptos build --release --precompress --frontend-only
+      - name: Contrôle du site produit
+        run: |
+          ls -l target/site/pkg
+          for f in ent-web.js ent-web.css; do test -s "target/site/pkg/$f" || { echo "::error::$f absent de target/site/pkg"; exit 1; }; done
+          compgen -G 'target/site/pkg/*.wasm' > /dev/null || { echo "::error::wasm absent"; exit 1; }
+          # Polices et marque (assets/ → racine du site) : le serveur les expose sous /polices et /marque.
+          [ -d target/site/polices ] || { echo "::warning::assets absents du site, copie de ent-rust/web/assets"; cp -rn assets/. target/site/; }
+          ls target/site
+      - uses: actions/upload-artifact@v7
+        with:
+          name: demo-site
+          path: ent-rust/web/target/site
+          if-no-files-found: error
+          retention-days: 3
+
+  # Serveur natif (ent-api + pages rendues côté serveur), SANS feature labo : le binaire est celui de production
+  # côté code ; seul l'environnement (ENT_ENV=lab) en fait une démo.
+  serveur:
+    name: Web — serveur natif (release)
+    needs: preparer
+    if: needs.preparer.outputs.construire == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CARGO_BUILD_JOBS: "2" # ent-api/ent-db : pic mémoire (voir ent-rust.yml, frontend-build-serveur)
+      LEPTOS_OUTPUT_NAME: ent-web
+      LEPTOS_SITE_PKG_DIR: pkg
+    defaults:
+      run:
+        working-directory: ent-rust/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
+          workspaces: "ent-rust/web -> target"
+          shared-key: demo-serveur
+      - name: Outils Leptos (versions épinglées, D-010)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-leptos@0.3.11,wasm-bindgen-cli@0.2.130
+      - name: Fichier d'échange de 12 Go
+        working-directory: /
+        run: |
+          libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          taille=12
+          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          sudo fallocate -l "${taille}G" /mnt/ent-swapfile
+          sudo chmod 600 /mnt/ent-swapfile
+          sudo mkswap /mnt/ent-swapfile
+          sudo swapon /mnt/ent-swapfile
+      - name: Build Leptos du serveur (release)
+        run: |
+          # Un essai à -j2 borné à 60 min ; échec ou OOM : un seul nouvel essai à -j1 (même schéma que ent-rust.yml).
+          build() { "$GITHUB_WORKSPACE/scripts/ci/plafond.sh" cargo leptos build --release --server-only; }
+          export -f build
+          timeout 60m bash -c build || {
+            echo "::warning::build échoué ou bloqué, nouvel essai à -j1"
+            CARGO_BUILD_JOBS=1 timeout 50m bash -c build
+          }
+      - name: Binaire et chemin de ent-api/static (figé dans le binaire)
+        run: |
+          mkdir -p "$RUNNER_TEMP/serveur"
+          cp target/release/ent-web-server "$RUNNER_TEMP/serveur/"
+          printf '%s' "$GITHUB_WORKSPACE/ent-rust/crates/ent-api/static" > "$RUNNER_TEMP/serveur/static-dir.txt"
+          cp -r "$GITHUB_WORKSPACE/ent-rust/crates/ent-api/static" "$RUNNER_TEMP/serveur/static"
+          ls -l "$RUNNER_TEMP/serveur"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: demo-serveur
+          path: ${{ runner.temp }}/serveur
+          if-no-files-found: error
+          retention-days: 3
+
+  # Chargeur seed_demo (espace de travail backend).
+  chargeur:
+    name: Chargeur — seed_demo (release)
+    needs: preparer
+    if: needs.preparer.outputs.construire == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CARGO_BUILD_JOBS: "2"
+    defaults:
+      run:
+        working-directory: ent-rust
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/ENT' }}
+          cache-on-failure: true
+          workspaces: "ent-rust -> target"
+          shared-key: demo-chargeur
+      - name: Fichier d'échange de 12 Go
+        working-directory: /
+        run: |
+          libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          taille=12
+          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          sudo fallocate -l "${taille}G" /mnt/ent-swapfile
+          sudo chmod 600 /mnt/ent-swapfile
+          sudo mkswap /mnt/ent-swapfile
+          sudo swapon /mnt/ent-swapfile
+      - name: Compilation de seed_demo (release)
+        run: |
+          build() { "$GITHUB_WORKSPACE/scripts/ci/plafond.sh" cargo build --locked --release -p ent-demo --bin seed_demo; }
+          export -f build
+          timeout 80m bash -c build || {
+            echo "::warning::build échoué ou bloqué, nouvel essai à -j1"
+            CARGO_BUILD_JOBS=1 timeout 60m bash -c build
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: demo-seed
+          path: ent-rust/target/release/seed_demo
+          if-no-files-found: error
+          retention-days: 3
+
+  images:
+    name: Empaqueter et publier (sha)
+    needs: [preparer, wasm, serveur, chargeur]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRE: ${{ needs.preparer.outputs.registre }}
+      SHA: ${{ needs.preparer.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: demo-site
+          path: ${{ runner.temp }}/ctx-web/site
+      - uses: actions/download-artifact@v8
+        with:
+          name: demo-serveur
+          path: ${{ runner.temp }}/ctx-web
+      - uses: actions/download-artifact@v8
+        with:
+          name: demo-seed
+          path: ${{ runner.temp }}/ctx-seed
+      - name: Contextes de construction
+        run: |
+          chmod 0755 "$RUNNER_TEMP/ctx-web/ent-web-server" "$RUNNER_TEMP/ctx-seed/seed_demo"
+          cp ent-rust/deploy/demo/seed-entrypoint.sh ent-rust/deploy/demo/verifier_roles.py "$RUNNER_TEMP/ctx-seed/"
+          echo "STATIC_DIR=$(cat "$RUNNER_TEMP/ctx-web/static-dir.txt")" >> "$GITHUB_ENV"
+          ls -lR "$RUNNER_TEMP/ctx-web" | head -40
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Image web
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ runner.temp }}/ctx-web
+          file: ent-rust/deploy/demo/Dockerfile.web
+          push: true
+          build-args: |
+            STATIC_DIR=${{ env.STATIC_DIR }}
+            GIT_SHA=${{ github.sha }}
+          tags: ${{ env.REGISTRE }}/scolia-demo-web:${{ env.SHA }}
+      - name: Image chargeur
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ runner.temp }}/ctx-seed
+          file: ent-rust/deploy/demo/Dockerfile.seed
+          push: true
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+          tags: ${{ env.REGISTRE }}/scolia-demo-seed:${{ env.SHA }}
+      - name: Bibliothèques dynamiques présentes dans les images
+        run: |
+          for spec in "scolia-demo-web /usr/local/bin/ent-web-server" "scolia-demo-seed /usr/local/bin/seed_demo"; do
+            set -- $spec
+            manque=$(docker run --rm --entrypoint ldd "$REGISTRE/$1:$SHA" "$2" | grep "not found" || true)
+            if [ -n "$manque" ]; then echo "::error::$1 : bibliothèque manquante : $manque"; exit 1; fi
+            echo "$1 : bibliothèques complètes"
+          done
+
+  # Essai de démarrage à vide avec les images qui viennent d'être publiées : PostgreSQL 18, migrations, serveur,
+  # proxy, paquet web, refus d'un mauvais mot de passe. Si l'essai échoue, l'étiquette mobile ENT n'avance pas.
+  essai:
+    name: Essai de démarrage à vide
+    needs: [preparer, images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Pile à vide
+        env:
+          DEMO_REGISTRY: ${{ needs.preparer.outputs.registre }}
+          DEMO_TAG: ${{ needs.preparer.outputs.sha }}
+        run: |
+          cd ent-rust/deploy/demo
+          ./demo.sh smoke
+      - name: Journaux en cas d'échec
+        if: failure()
+        env:
+          DEMO_REGISTRE: ${{ needs.preparer.outputs.registre }}
+        run: |
+          cd ent-rust/deploy/demo
+          export DEMO_DB_PASSWORD=x DEMO_DIR="$PWD" DEMO_REGISTRY="$DEMO_REGISTRE"
+          docker compose --profile outils logs --tail 100 || true
+
+  promouvoir:
+    name: Étiquette ENT
+    needs: [preparer, essai]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRE: ${{ needs.preparer.outputs.registre }}
+      SHA: ${{ needs.preparer.outputs.sha }}
+    steps:
+      - run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: ENT = ce commit
+        run: |
+          for img in scolia-demo-web scolia-demo-seed; do
+            docker buildx imagetools create -t "$REGISTRE/$img:ENT" "$REGISTRE/$img:$SHA"
+          done

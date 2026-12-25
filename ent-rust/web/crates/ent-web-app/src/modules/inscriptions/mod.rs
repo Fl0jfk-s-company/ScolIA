@@ -11,20 +11,25 @@
 //! (droits `inscriptions.gerer` / `inscriptions.decider`, transitions, effets de la
 //! validation) ; l'écran n'affiche que les actions annoncées par le dossier.
 
+mod decisions;
 mod famille;
 pub mod modele;
+pub mod modele_decisions;
+pub mod modele_pieces;
+mod pieces;
 mod validation;
 
+pub use decisions::PagePropositions;
 pub use famille::{PageInvitation, PagePreinscription};
 
 use ent_web_api::types_inscriptions::{
-    CampagneBody, CampagneDto, CommentaireBody, ConfirmationReinscriptionBody, DecisionBody,
-    DepartBody, DossierDto, PieceDecisionBody, StatutBody,
+    CampagneBody, CampagneDto, CommentaireBody, ConfirmationReinscriptionBody, DepartBody,
+    DossierDto, PieceDecisionBody, StatutBody,
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
     use_notifications, AccesRefuse, Alerte, Badge, Bouton, Case, ChampTexte, Dialogue, EnTetePage,
-    EtatVide, Niveau, Selection, Squelette, Taille, TonEtat, Variante, ZoneTexte,
+    EtatVide, LienBouton, Niveau, Selection, Squelette, Taille, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -61,7 +66,9 @@ pub fn PageInscriptions() -> impl IntoView {
     let choisie = RwSignal::new(None::<Uuid>);
     view! {
         <Title text="Inscriptions"/>
-        <EnTetePage titre="Inscriptions" sous_titre="Campagnes d'admission et de réinscription, instruction des dossiers".to_string()/>
+        <EnTetePage titre="Inscriptions" sous_titre="Campagnes d'admission et de réinscription, instruction des dossiers".to_string()>
+            <LienBouton href="/web/inscriptions/propositions" variante=Variante::Secondaire>"Places proposées"</LienBouton>
+        </EnTetePage>
         {move || match campagnes.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement des campagnes…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! {
@@ -124,7 +131,7 @@ fn ListeCampagnes(
     view! {
         <section aria-labelledby="ins-campagnes" class="pile">
             <h2 id="ins-campagnes">"Campagnes"</h2>
-            <table class="tableau">
+            <table class="tableau"><caption class="ui-sr">"Campagnes d'inscription"</caption>
                 <thead><tr>
                     <th scope="col">"Campagne"</th><th scope="col">"Nature"</th><th scope="col">"Année"</th>
                     <th scope="col">"État"</th><th scope="col">"Dossiers"</th><th scope="col">"Actions"</th>
@@ -252,7 +259,7 @@ fn DossiersCampagne(campagne_id: Uuid) -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun dossier pour cette campagne"/> }.into_any(),
                 Some(Ok(l)) => view! {
-                    <table class="tableau">
+                    <table class="tableau"><caption class="ui-sr">"Dossiers de la campagne"</caption>
                         <thead><tr>
                             <th scope="col">"Élève"</th><th scope="col">"Niveau"</th><th scope="col">"État"</th>
                             <th scope="col">"Pièces manquantes"</th><th scope="col"><span class="visuellement-cache">"Ouvrir"</span></th>
@@ -306,7 +313,6 @@ fn DetailDossier(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView 
     let motif = RwSignal::new(String::new());
     let commentaire = RwSignal::new(String::new());
     let visible = RwSignal::new(false);
-    let decision = RwSignal::new("admis".to_string());
     let executer = move |futur: std::pin::Pin<
         Box<dyn std::future::Future<Output = Result<String, ApiError>>>,
     >| {
@@ -394,7 +400,7 @@ fn DetailDossier(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView 
             }).collect_view()}
         </ul>
         <h4>"Pièces"</h4>
-        <table class="tableau">
+        <table class="tableau"><caption class="ui-sr">"Pièces du dossier"</caption>
             <thead><tr><th scope="col">"Pièce"</th><th scope="col">"État"</th><th scope="col">"Fichier"</th><th scope="col">"Décision"</th></tr></thead>
             <tbody>
                 {dossier.pieces.iter().map(|p| {
@@ -430,19 +436,10 @@ fn DetailDossier(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView 
                 })))>"Relancer les pièces manquantes"</Bouton>
             })}
         </div>
-        {a("decider").then(|| view! {
-            <form class="pile" on:submit=move |ev| {
-                ev.prevent_default();
-                let b = DecisionBody { decision: decision.get_untracked(), motif: motif_opt() };
-                executer(Box::pin(async move { session::client().decider_dossier(id, &b).await.map(|_| "Décision enregistrée.".to_string()) }));
-            }>
-                <Selection id="ins-decision" libelle="Décision" valeur=decision options=vec![
-                    ("admis".to_string(), "Admis".to_string()),
-                    ("liste_attente".to_string(), "Liste d'attente (motif)".to_string()),
-                    ("refuse".to_string(), "Refusé (motif)".to_string()),
-                ]/>
-                <Bouton variante=Variante::Primaire soumettre=true>"Enregistrer la décision"</Bouton>
-            </form>
+        {a("pieces").then(|| view! { <pieces::PanneauPieces dossier_id=id recharger=recharger/> <pieces::PanneauAccords dossier_id=id recharger=recharger/> })}
+        // Lecture : le serveur refuse qui n'a pas le droit ; l'écriture suit le moteur, dans le panneau.
+        {(dossier.nature == "admission").then(|| view! {
+            <decisions::PanneauDecisions dossier_id=id etat=dossier.etat.clone() recharger=recharger/>
         })}
         {a("valider").then(|| view! {
             <validation::ValidationDossier id=id noms=noms.get_value() recharger=recharger/>

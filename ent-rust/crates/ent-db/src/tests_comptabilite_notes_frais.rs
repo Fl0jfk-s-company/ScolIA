@@ -45,17 +45,27 @@ async fn cadre_notes(ent: &PgEnt, cast: &crate::seed::LaboCast) -> Notes {
     Notes { c, prof, cpe }
 }
 
-/// Fichier déjà déposé au registre des objets du socle 7 (la chaîne d'entrée est celle de CG20).
-async fn justificatif(ent: &PgEnt, etab: Uuid) -> Uuid {
+/// Fichier déposé par `agent` : objet du registre du socle 7 et geste de dépôt, comme le fait la route de dépôt.
+async fn justificatif(ent: &PgEnt, etab: Uuid, agent: Uuid) -> Uuid {
     let id = Uuid::new_v4();
     sqlx::query("INSERT INTO ent_objet (id, etablissement_id, cle_objet, taille, sha256, mime) VALUES ($1, $2, $3, 10, $4, 'image/jpeg')")
         .bind(id)
         .bind(etab)
         .bind(format!("{etab}/notes-frais/{id}.jpg"))
-        .bind("0".repeat(64))
+        .bind(id.simple().to_string().repeat(2))
         .execute(ent.pool_verif())
         .await
         .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_cg_geste (id, etablissement_id, acteur_user_id, action, objet_id, detail) \
+         VALUES (gen_random_uuid(), $1, $2, 'note_frais_modifiee', $3, 'justificatif_depose')",
+    )
+    .bind(etab)
+    .bind(agent)
+    .bind(id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
     id
 }
 
@@ -126,7 +136,7 @@ async fn cg6b_circuit_complet() {
     let Some((ent, cast)) = labo().await else { return };
     let n = cadre_notes(&ent, &cast).await;
     let etab = n.c.etab;
-    let ticket = justificatif(&ent, etab).await;
+    let ticket = justificatif(&ent, etab, n.prof).await;
     // Sans droit de dépôt : ni la comptabilité (valideur) ni la direction ne créent une note.
     interdit(ent.cg_creer_note_frais_a(etab, n.c.compta, COMPTA, &note("x", vec![depense("repas", "x", 100, 0, None)]), t(11, 9)).await);
     interdit(ent.cg_creer_note_frais_a(etab, n.c.dir, DIR, &note("x", vec![]), t(11, 9)).await);
@@ -194,6 +204,7 @@ async fn cg6b_circuit_complet() {
     let h: Vec<&str> = p.decisions.iter().map(|x| x.etape.as_str()).collect();
     assert_eq!(h, vec!["soumission", "responsable", "comptabilisation", "reglement"]);
     // Le tiers de l'agent est réutilisé pour une seconde note.
+    let ticket = justificatif(&ent, etab, n.prof).await;
     let n2 = note_soumise(&ent, &n, n.prof, PROF, vec![depense("fournitures", "Cartouches", 1_000, 2_000, Some(ticket))]).await;
     ent.cg_valider_note_frais_a(etab, n.c.compta, COMPTA, n2.note.id, t(11, 11)).await.unwrap();
     let c2 = ent.cg_comptabiliser_note_frais_a(etab, n.c.sec, SEC, n2.note.id, t(11, 12)).await.unwrap();
@@ -205,7 +216,7 @@ async fn cg6b_visibilite_et_totaux() {
     let Some((ent, cast)) = labo().await else { return };
     let n = cadre_notes(&ent, &cast).await;
     let etab = n.c.etab;
-    let ticket = justificatif(&ent, etab).await;
+    let ticket = justificatif(&ent, etab, n.prof).await;
     let s = note_soumise(&ent, &n, n.prof, PROF, vec![depense("repas", "Déjeuner", 2_000, 1_000, Some(ticket))]).await;
     let id = s.note.id;
     // L'agent voit la sienne ; un autre agent ne la voit pas, et ne sait même pas qu'elle existe ; la direction non plus (hors son étape).
@@ -247,7 +258,7 @@ async fn cg6b_separation_des_taches() {
     let Some((ent, cast)) = labo().await else { return };
     let n = cadre_notes(&ent, &cast).await;
     let etab = n.c.etab;
-    let ticket = justificatif(&ent, etab).await;
+    let ticket = justificatif(&ent, etab, n.c.compta).await;
     // La comptabilité peut aussi avancer des frais : elle ne valide pas sa propre note (R-CG23).
     donner(&ent, etab, n.c.compta, &["achats.demander"]).await;
     let s = note_soumise(&ent, &n, n.c.compta, COMPTA, vec![depense("repas", "Déjeuner", 2_000, 0, Some(ticket))]).await;
@@ -330,7 +341,7 @@ async fn cg6b_plafonds_et_direction() {
     let Some((ent, cast)) = labo().await else { return };
     let n = cadre_notes(&ent, &cast).await;
     let etab = n.c.etab;
-    let ticket = justificatif(&ent, etab).await;
+    let ticket = justificatif(&ent, etab, n.prof).await;
     // Réglages : valeurs par défaut, bornes, droit.
     let p = ent.cg_note_frais_parametres_a(etab, n.prof, PROF).await.unwrap();
     assert_eq!((p.plafond_note_centimes, p.plafond_ligne_centimes, p.anciennete_max_jours), (50_000, 30_000, 365));
@@ -355,6 +366,7 @@ async fn cg6b_plafonds_et_direction() {
     let s = ent.cg_soumettre_note_frais_a(etab, n.prof, PROF, b.note.id, &SoumettreNoteFraisBody { derogation_plafond_motif: Some("urgence pédagogique".into()) }, t(11, 10)).await.unwrap();
     assert_eq!((s.note.niveau_requis.as_deref(), s.note.derogation_plafond_motif.as_deref()), (Some("responsable"), Some("urgence pédagogique")));
     // Trois lignes de 40 € (120 €) : sous le plafond de ligne, au-dessus du plafond de note → responsable puis direction.
+    let ticket = justificatif(&ent, etab, n.cpe).await;
     let l = |x: &str| depense("repas", x, 4_000, 0, Some(ticket));
     let s = note_soumise(&ent, &n, n.cpe, CPE, vec![l("a"), l("b"), l("c")]).await;
     assert_eq!((s.note.niveau_requis.as_deref(), s.note.etape_attendue.as_deref()), (Some("direction"), Some("responsable")));
@@ -373,6 +385,7 @@ async fn cg6b_plafonds_et_direction() {
     // Note d'un détenteur de `budget.voter` : une seule validation, celle d'une autre personne de la direction.
     donner(&ent, etab, n.c.dir, &["achats.demander"]).await;
     donner(&ent, etab, n.c.sec, &["budget.voter"]).await;
+    let ticket = justificatif(&ent, etab, n.c.dir).await;
     let sd = note_soumise(&ent, &n, n.c.dir, DIR, vec![depense("repas", "Repas d'accueil", 2_000, 0, Some(ticket))]).await;
     assert_eq!((sd.note.niveau_requis.as_deref(), sd.note.etape_attendue.as_deref()), (Some("direction"), Some("direction")));
     en_conflit(ent.cg_valider_note_frais_a(etab, n.c.dir, DIR, sd.note.id, t(11, 11)).await);
@@ -380,6 +393,7 @@ async fn cg6b_plafonds_et_direction() {
     let vd = ent.cg_valider_note_frais_a(etab, n.c.sec, SEC, sd.note.id, t(11, 11)).await.unwrap();
     assert_eq!((vd.note.etat.as_str(), vd.note.valide_1_par_user_id, vd.note.valide_2_par_user_id), ("validee", Some(n.c.sec), None));
     // Dépense trop ancienne : refusée à la soumission ; dépense datée du futur : refusée à la saisie.
+    let ticket = justificatif(&ent, etab, n.prof).await;
     let mut vieille = depense("repas", "Ancien repas", 1_000, 0, Some(ticket));
     vieille.date_depense = Some(d(2024, 1, 10));
     let o = ent.cg_creer_note_frais_a(etab, n.prof, PROF, &note("Ancien", vec![vieille]), t(11, 9)).await.unwrap();
@@ -419,7 +433,7 @@ async fn cg6b_decisions_motivees() {
     let Some((ent, cast)) = labo().await else { return };
     let n = cadre_notes(&ent, &cast).await;
     let etab = n.c.etab;
-    let ticket = justificatif(&ent, etab).await;
+    let ticket = justificatif(&ent, etab, n.prof).await;
     let motif = |m: &str| DecisionNoteFraisBody { motif: Some(m.into()) };
     let sans_motif = DecisionNoteFraisBody::default();
     // Renvoi : motif obligatoire ; l'agent corrige (lignes remplacées), puis soumet de nouveau.
@@ -480,7 +494,7 @@ async fn cg6b_gardes_de_base() {
     let Some((ent, cast)) = labo().await else { return };
     let n = cadre_notes(&ent, &cast).await;
     let etab = n.c.etab;
-    let ticket = justificatif(&ent, etab).await;
+    let ticket = justificatif(&ent, etab, n.prof).await;
     let b = ent.cg_creer_note_frais_a(etab, n.prof, PROF, &note("Garde", vec![depense("repas", "x", 1_000, 0, Some(ticket))]), t(11, 9)).await.unwrap();
     let pool = ent.pool_verif();
     let refuse = |r: Result<sqlx::postgres::PgQueryResult, sqlx::Error>| assert!(r.is_err(), "la base aurait dû refuser");
@@ -594,4 +608,45 @@ async fn cg6b_depot_du_justificatif() {
         .await
         .unwrap();
     assert_eq!(b.lignes[0].justificatif_objet_id, Some(j.objet_id));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cg6b_justificatif_propre_et_unique() {
+    let Some((ent, cast)) = labo().await else { return };
+    let n = cadre_notes(&ent, &cast).await;
+    let etab = n.c.etab;
+    let mien = justificatif(&ent, etab, n.prof).await;
+    let collegue = justificatif(&ent, etab, n.cpe).await;
+    let avec = |o: Uuid| note("x", vec![depense("repas", "x", 1_000, 0, Some(o))]);
+    // La pièce d'un collègue est introuvable.
+    invalide(ent.cg_creer_note_frais_a(etab, n.prof, PROF, &avec(collegue), t(11, 9)).await);
+    let b = ent.cg_creer_note_frais_a(etab, n.prof, PROF, &avec(mien), t(11, 9)).await.unwrap();
+    // La même pièce ne part pas sur une seconde note ; la note qui la porte se soumet toujours.
+    en_conflit(ent.cg_creer_note_frais_a(etab, n.prof, PROF, &avec(mien), t(11, 9)).await);
+    ent.cg_soumettre_note_frais_a(etab, n.prof, PROF, b.note.id, &SoumettreNoteFraisBody::default(), t(11, 10)).await.unwrap();
+    // Une fois la note refusée, la pièce redevient disponible.
+    ent.cg_decider_note_frais_a(etab, n.c.compta, COMPTA, b.note.id, false, &DecisionNoteFraisBody { motif: Some("non".into()) }, t(11, 11)).await.unwrap();
+    ent.cg_creer_note_frais_a(etab, n.prof, PROF, &avec(mien), t(11, 12)).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cg6b_depense_hors_exercice_comptabilisee_au_jour() {
+    let Some((ent, cast)) = labo().await else { return };
+    let n = cadre_notes(&ent, &cast).await;
+    let etab = n.c.etab;
+    let ticket = justificatif(&ent, etab, n.prof).await;
+    let mut ancienne = depense("repas", "Repas de l'an dernier", 1_000, 0, Some(ticket));
+    ancienne.date_depense = Some(d(2025, 12, 20));
+    let s = note_soumise(&ent, &n, n.prof, PROF, vec![ancienne]).await;
+    ent.cg_valider_note_frais_a(etab, n.c.compta, COMPTA, s.note.id, t(11, 11)).await.unwrap();
+    ent.cg_comptabiliser_note_frais_a(etab, n.c.sec, SEC, s.note.id, t(11, 12)).await.unwrap();
+    let (ecriture, piece): (chrono::NaiveDate, chrono::NaiveDate) =
+        sqlx::query_as("SELECT date_ecriture, date_piece FROM ent_cg_ecriture WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(ecriture_de(&ent, etab, s.note.id).await)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+    assert_eq!(piece, d(2025, 12, 20));
+    assert!(ecriture > piece);
 }

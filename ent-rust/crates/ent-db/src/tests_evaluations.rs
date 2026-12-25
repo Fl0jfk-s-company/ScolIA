@@ -50,7 +50,7 @@ pub(crate) fn fenetre_periode_note(annee_debut: NaiveDate, annee_fin: NaiveDate,
 
 pub(crate) async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
-    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| { e.install_brain_p0(); }).await;
+    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {}).await;
     Some((ent, cast))
 }
 
@@ -833,6 +833,8 @@ async fn periode_complete_de_la_grille_au_bulletin_et_a_l_export() {
         ent.generer_bulletins_for_actor(etab, prof, "prof", &gen_body).await,
         Err(EntDbError::Forbidden)
     ));
+    // BD2 : seules les décisions d'un conseil TENU s'impriment (test dédié dans `tests_bulletins_b0`).
+    sqlx::query("UPDATE ent_conseil_classe SET statut = 'tenu' WHERE id = $1").bind(conseil.id).execute(ent.pool_verif()).await.unwrap();
     let v1 = ent.generer_bulletins_for_actor(etab, dir, "direction", &gen_body).await.unwrap();
     assert_eq!((v1.bulletins.len(), v1.inchanges), (3, 0));
     assert!(v1.bulletins.iter().all(|x| x.version == 1 && x.statut == "genere"));

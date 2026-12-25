@@ -48,6 +48,16 @@ pub(crate) fn dans_la_brique(table: &str) -> bool {
 /// Exceptions motivées : (table, colonne, raison). Ce ne sont jamais des données de salarié.
 pub(crate) const EXCEPTIONS: &[(&str, &str, &str)] = &[
     (
+        "ent_pay_creancier",
+        "iban",
+        "IBAN scellé du compte créancier de l'établissement pour les prélèvements SEPA (paiements, socle 25)",
+    ),
+    (
+        "ent_pay_creancier",
+        "iban_empreinte",
+        "empreinte de l'IBAN créancier de l'établissement (paiements, socle 25)",
+    ),
+    (
         "ent_cg_virement_emetteur",
         "iban_chiffre",
         "IBAN scellé du compte émetteur de l'établissement (comptabilité)",
@@ -91,6 +101,21 @@ pub(crate) const EXCEPTIONS: &[(&str, &str, &str)] = &[
         "ent_cg_fournisseur_banque",
         "iban_masque",
         "IBAN masqué d'un fournisseur (comptabilité)",
+    ),
+    (
+        "ent_cg_compte_bancaire",
+        "iban_empreinte",
+        "empreinte de l'IBAN d'un compte bancaire de l'établissement (comptabilité, trésorerie)",
+    ),
+    (
+        "ent_cg_compte_bancaire",
+        "iban_masque",
+        "IBAN masqué d'un compte bancaire de l'établissement (comptabilité, trésorerie)",
+    ),
+    (
+        "ent_cg_mouvement_bancaire",
+        "contrepartie_iban_empreinte",
+        "empreinte de l'IBAN de la contrepartie d'un mouvement du relevé bancaire (comptabilité, trésorerie)",
     ),
     (
         "ent_fac_sepa_mandat",

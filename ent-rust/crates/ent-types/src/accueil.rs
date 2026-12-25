@@ -165,3 +165,163 @@ pub struct PresentsAlerteDto {
     /// Élèves comptés présents et pas encore pointés « en sécurité », ou pointés « manquant ».
     pub a_chercher: Vec<Uuid>,
 }
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use super::*;
+    use chrono::TimeZone;
+    use std::path::PathBuf;
+
+    fn alerte(levee: bool) -> AlerteDto {
+        AlerteDto {
+            id: Uuid::from_u128(1),
+            kind: "confinement".into(),
+            exercice: true,
+            declenchee_le: Utc.with_ymd_and_hms(2027, 3, 8, 9, 0, 0).unwrap(),
+            levee_le: levee.then(|| Utc.with_ymd_and_hms(2027, 3, 8, 9, 20, 0).unwrap()),
+        }
+    }
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ces types sérialisent.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(nom: &str, route: &str, statut: u16, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/mise_en_surete/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        verifier(
+            "alerte_ouverte",
+            "GET /accueil/alerte",
+            200,
+            serde_json::to_value(alerte(false)).unwrap(),
+        );
+        verifier(
+            "declencher",
+            "POST /accueil/alerte",
+            201,
+            serde_json::to_value(alerte(false)).unwrap(),
+        );
+        verifier(
+            "lever",
+            "POST /accueil/alerte/{id}/lever",
+            200,
+            serde_json::to_value(alerte(true)).unwrap(),
+        );
+        let presents = PresentsAlerteDto {
+            produite_le: Utc.with_ymd_and_hms(2027, 3, 8, 9, 5, 0).unwrap(),
+            alerte: alerte(false),
+            eleves_en_classe: 212,
+            internes: 18,
+            visiteurs: 3,
+            en_securite: 150,
+            a_chercher: vec![Uuid::from_u128(11), Uuid::from_u128(12)],
+        };
+        verifier(
+            "presents",
+            "GET /accueil/alerte/presents",
+            200,
+            serde_json::to_value(presents).unwrap(),
+        );
+    }
+
+    /// Les corps envoyés par les applis se lisent avec les types du serveur.
+    #[test]
+    fn corps_des_applis_lus_par_le_serveur() {
+        let a: AlerteSaisieDto =
+            serde_json::from_str(r#"{"kind":"incendie","exercice":true}"#).unwrap();
+        assert!(a.exercice);
+        let a: AlerteSaisieDto = serde_json::from_str(r#"{"kind":"intrusion"}"#).unwrap();
+        assert!(!a.exercice);
+        let p: PointageSaisieDto = serde_json::from_str(&format!(
+            r#"{{"eleve_id":"{}","statut":"manquant"}}"#,
+            Uuid::from_u128(11)
+        ))
+        .unwrap();
+        assert_eq!(p.statut, "manquant");
+    }
+
+    #[test]
+    fn fixtures_mobiles_remise_identiques_aux_types() {
+        use chrono::NaiveDate;
+        let p = |n: u128, nom: &str, rel: Option<&str>| PersonneRemiseDto {
+            personne_id: Uuid::from_u128(n),
+            nom: nom.into(),
+            prenom: "Jean".into(),
+            relation: rel.map(|r| r.into()),
+        };
+        let autorisees = PersonnesAutoriseesDto {
+            eleve_id: Uuid::from_u128(7),
+            jour: NaiveDate::from_ymd_opt(2027, 3, 8).unwrap(),
+            autorisees: vec![
+                p(21, "Granger", Some("Père")),
+                p(22, "Weasley", Some("Tiers autorisé")),
+            ],
+            interdites: vec![p(23, "Rogue", None)],
+            interdiction_sans_cible: false,
+        };
+        verifier_dossier(
+            "remise_eleve",
+            "personnes_autorisees",
+            "GET /accueil/eleves/{id}/personnes-autorisees",
+            200,
+            serde_json::to_value(autorisees).unwrap(),
+        );
+        let remise = RemiseDto {
+            id: Uuid::from_u128(30),
+            eleve_id: Uuid::from_u128(7),
+            personne_id: Uuid::from_u128(21),
+            issue: "remis".into(),
+            verdict: "autorisee".into(),
+            relation: Some("Père".into()),
+            motif: "sortie_anticipee".into(),
+            a: Utc.with_ymd_and_hms(2027, 3, 8, 14, 30, 0).unwrap(),
+        };
+        verifier_dossier(
+            "remise_eleve",
+            "remettre",
+            "POST /accueil/remises",
+            201,
+            serde_json::to_value(remise).unwrap(),
+        );
+        let b: RemiseSaisieDto = serde_json::from_str(&format!(
+            r#"{{"eleve_id":"{}","personne_id":"{}","motif":"rendez_vous","piece_verifiee":true}}"#,
+            Uuid::from_u128(7),
+            Uuid::from_u128(21)
+        ))
+        .unwrap();
+        assert!(b.piece_verifiee);
+    }
+
+    fn verifier_dossier(
+        dossier: &str,
+        nom: &str,
+        route: &str,
+        statut: u16,
+        corps: serde_json::Value,
+    ) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/{dossier}/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+}
