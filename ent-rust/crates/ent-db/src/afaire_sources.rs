@@ -280,10 +280,14 @@ async fn absences(
     soumis: bool,
     objets: Option<&[Uuid]>,
 ) -> Result<Vec<(Uuid, Uuid, String, NaiveDate, NaiveDate)>, EntDbError> {
+    // Un motif arrive par l'ancienne voie (`motif_justif`) ou comme justificatif d'un épisode.
+    const JUSTIFICATIF: &str = "EXISTS (SELECT 1 FROM ent_asd_absence x
+            JOIN ent_asd_justificatif j ON j.etablissement_id = x.etablissement_id AND j.absence_id = x.id
+           WHERE x.etablissement_id = a.etablissement_id AND x.absence_legacy_id = a.id AND j.presente <> 'retire')";
     let motif = if soumis {
-        "a.motif_justif IS NOT NULL"
+        format!("(a.motif_justif IS NOT NULL OR {JUSTIFICATIF})")
     } else {
-        "a.motif_justif IS NULL"
+        format!("a.motif_justif IS NULL AND NOT {JUSTIFICATIF}")
     };
     let sql = format!(
         "SELECT a.id, a.eleve_id, e.prenom, a.debut, a.fin

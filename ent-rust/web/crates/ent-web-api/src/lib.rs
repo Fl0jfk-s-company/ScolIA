@@ -24,7 +24,9 @@ mod accords_renouvellement;
 mod afaire;
 mod agenda;
 mod appel;
+mod apprentissage_calendrier;
 mod apprentissage_imports;
+mod apprentissage_qualite;
 mod apprentissage_suivi;
 mod assiduite;
 mod assiduite_tableau;
@@ -67,6 +69,7 @@ mod documents_courrier;
 mod dossier;
 mod dossier_moi;
 mod droits_moteur;
+mod ecole;
 mod edt;
 mod edt_publication;
 mod edt_s2;
@@ -103,6 +106,7 @@ mod individu;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
+mod instances;
 mod journee_vs;
 mod materiel;
 mod orientation;
@@ -118,6 +122,7 @@ mod paiements_pilotage;
 mod paiements_plans;
 mod paiements_porte_monnaie;
 mod paiements_prelevements;
+mod paiements_public;
 mod paiements_recouvrement;
 mod paiements_reglement;
 mod paiements_rtransactions;
@@ -174,6 +179,7 @@ mod paie_rh13;
 mod paie_rh16;
 mod paie_rh22;
 mod paie_rh6;
+mod paie_rh_suite;
 mod paie_rh_temps;
 mod periscolaire;
 mod personnels_depart;
@@ -199,6 +205,8 @@ mod roles;
 mod sante;
 mod sante_consignes;
 mod sante_inaptitudes;
+mod sante_mouvements;
+mod sante_registre;
 mod securite;
 mod structure_calendrier;
 mod structure_cours;
@@ -293,6 +301,10 @@ pub use sante_consignes::{
     SaisieConsigne, TrousseConsigne,
 };
 pub use sante_inaptitudes::{InaptitudeEps, ResultatInaptitudeEps, SaisieInaptitude};
+pub use sante_mouvements::{
+    EleveSignale, EnvoiSuivi, EtatInfirmerie, FileInfirmerie, MouvementSante, VueVieScolaireSante,
+};
+pub use sante_registre::{EtatFermetures, FermetureInfirmerie, LigneRegistre};
 pub use securite::EtatSession;
 pub use securite::{
     AppareilSession, ChallengeEnrolement, MoiSecurite, PasskeyCompte, PolitiqueSecurite,
@@ -306,7 +318,12 @@ pub use vie_scolaire::DecisionApi;
 
 // Types partagés avec ent-api : crate `ent-types` (lot 1). Les noms historiques
 // du prototype sont conservés comme alias.
+pub use apprentissage_calendrier::{CalendrierAlternanceApi, JourAlternanceApi};
 pub use apprentissage_imports::{EcartImportApi, LigneImportApi, LigneImportEnvoi};
+pub use apprentissage_qualite::{
+    BilanTaxeApi, ConvocationInstanceApi, HabilitationTaxeApi, ParticipantPerfectionnementApi,
+    ReunionPerfectionnementApi, VersementTaxeApi,
+};
 pub use apprentissage_suivi::{
     AlerteApprentissage, ContratSuiviApi, DerogationTravaux, EchangeCfa, EcheanceDerogation,
     EssaiApprentissage, ExportCfa, IndicateurPublieApi, IndicateursCalcules, LienOuvert,
@@ -348,6 +365,17 @@ pub use ent_types::dossier::{
 pub use ent_types::dossier_droits_parents::{
     ReglageRubrique, ReglerRubriquesBody, RubriqueLienDto, RubriquesLienDto,
 };
+pub use ent_types::ecole::{
+    AppelEcoleDto as AppelEcoleApi, ClasseNiveauDto as ClasseNiveauApi,
+    EcoleProfilDto as EcoleProfilApi, EcoleProfilSaisiDto as EcoleProfilSaisiApi,
+    EntreeCahierJournalDto as EntreeCahierJournalApi,
+    EntreeCahierJournalSaisieDto as EntreeCahierJournalSaisieApi, ExportOndeDto as ExportOndeApi,
+    JoursEcoleDto as JoursEcoleApi, LigneAppelEcoleDto as LigneAppelEcoleApi,
+    LigneAppelEcoleSaisieDto as LigneAppelEcoleSaisieApi, ListeCommuneDto as ListeCommuneApi,
+    LivretPeriodeDto as LivretPeriodeApi, MembreEquipeClasseDto as MembreEquipeClasseApi,
+    MembreEquipeSaisiDto as MembreEquipeSaisiApi, PageCahierJournalDto as PageCahierJournalApi,
+    PositionLivretDto as PositionLivretApi,
+};
 pub use ent_types::edt::EdtCreneauDto as Creneau;
 /// Types des finances (S2-9), partagés avec `ent-api`.
 pub use ent_types::finances as types_finances;
@@ -383,6 +411,12 @@ pub use finances_comptes::{
     SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece, SaisiePriseEnCharge,
 };
 pub use inscriptions::ClientPreinscription;
+pub use instances::{
+    libelle_etat_scrutin, libelle_fondement, libelle_qualite, AnneeCouranteApi, CandidatApi,
+    CollegeInstance, CompositionApi, DelegueApi, EtatCollege, InstanceApi, LigneCampagne,
+    LigneComposition, MandatApi, RegleInstance, ResultatApi, SaisieApi, ScrutinApi,
+    ScrutinDetailApi, SiegeInstance, TypeInstance,
+};
 pub use postbac::{
     AnneeCrousApi, BeneficeBts, CandidatBts, CandidatProposeBts, CfaPartenaire, Choix, ClasseBts,
     Colle, Colloscope, ConventionCpge, DemandeJustificatifApi, DemandeSuivieApi,

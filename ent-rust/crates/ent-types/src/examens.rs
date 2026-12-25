@@ -470,6 +470,31 @@ pub struct SurveillanceDto {
     pub role: String,
 }
 
+/// Un erratum (correction du sujet communiquée en cours d'épreuve, EXA-422). `nb_lus` et `nb_attendus` : suivi de la gestion.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ErratumExamenDto {
+    pub id: Uuid,
+    pub epreuve_id: Uuid,
+    pub libelle_epreuve: String,
+    pub numero: i16,
+    pub texte: String,
+    pub publie_le: chrono::DateTime<chrono::Utc>,
+    #[serde(default)]
+    pub lu: bool,
+    #[serde(default)]
+    pub nb_lus: Option<i64>,
+    #[serde(default)]
+    pub nb_attendus: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NouvelErratumDto {
+    pub texte: String,
+}
+
+/// Longueur maximale d'un erratum (comme le serveur).
+pub const ERRATUM_TEXTE_MAX: usize = 600;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MaSurveillanceDto {
     pub id: Uuid,

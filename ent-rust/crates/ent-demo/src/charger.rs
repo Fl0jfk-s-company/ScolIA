@@ -1982,11 +1982,18 @@ pub async fn charger_paie_bulletins(
                 salaire = plancher;
             }
         }
+        // R-RH41 : la rémunération ne se fixe jamais par l'intéressé. Celle de la directrice est fixée par le compte
+        // administrateur, qui porte aussi le rôle paie de démo ; sans cela elle est refusée et plus aucune paie ne se calcule.
+        let (decideur, role_decideur) = if user == dir.user_id {
+            (admin, "admin")
+        } else {
+            (dir.user_id, rd)
+        };
         if let Err(e) = ent
             .rh_fixer_remuneration_a(
                 etab,
-                dir.user_id,
-                rd,
+                decideur,
+                role_decideur,
                 contrat.id,
                 &FixerRemunerationBody {
                     du: debut,
@@ -2032,6 +2039,7 @@ pub async fn charger_paie_bulletins(
         employeur,
         (gest.user_id, rg),
         (dir.user_id, rd),
+        (admin, "admin"),
         &agents,
         &salaries,
         [
@@ -2053,7 +2061,7 @@ pub async fn charger_paie_bulletins(
 ///   en novembre) sont **déclarées** par la direction (nature « convenance », sans solde), **confirmées** par l'agent, puis
 ///   **validées** par la direction (jamais par l'intéressé) ; la nature est liée au traitement « non rémunérée » (retenue au jour ouvré) ; les éléments de paie sont
 ///   préparés, la période du mois est ouverte, les variables importées, validées, la période arrêtée par la direction, la paie
-///   calculée par la gestionnaire puis validée par la direction : la retenue d'absence figure donc sur le bulletin.
+///   calculée par la gestionnaire puis validée par le compte administrateur (la directrice figure dans la paie) : la retenue d'absence figure donc sur le bulletin.
 /// * Décembre : période ouverte, trois primes (gestionnaire, CPE collège, CPE lycée) **décidées par la direction** (jamais
 ///   pour soi-même : la prime de la cheffe d'établissement du fichier 51 n'est pas chargée) et posées **en brouillon** par la
 ///   gestionnaire : « primes à valider ». La période n'est pas arrêtée.
@@ -2067,6 +2075,7 @@ async fn charger_paie_mois(
     employeur: Uuid,
     gest: (Uuid, &str),
     dir: (Uuid, &str),
+    valideur: (Uuid, &str),
     agents: &std::collections::HashMap<String, (Uuid, Uuid, String)>,
     salaries: &std::collections::HashMap<String, Uuid>,
     [joel, melanie, karim, gestionnaire, cpe2]: [Option<String>; 5],
@@ -2082,6 +2091,8 @@ async fn charger_paie_mois(
     let jour = |m: u32, j: u32| NaiveDate::from_ymd_opt(2026, m, j).ok_or(ErreurDemo::Manifeste);
     let (gu, gr) = gest;
     let (du, dr) = dir;
+    // R-RH62 : la directrice est elle-même dans le calcul ; la validation revient à un autre compte habilité.
+    let (vu, vr) = valideur;
     // Nature sans solde : retenue au jour ouvré, aucun maintien de salaire.
     if let Err(e) = ent
         .paie_definir_liaison_absence_a(
@@ -2234,12 +2245,12 @@ async fn charger_paie_mois(
             .paie_calculer_periode_a(etab, gu, gr, periode.id, now)
             .await
         {
-            Ok(c) => match ent.paie_valider_a(etab, du, dr, c.id, now).await {
+            Ok(c) => match ent.paie_valider_a(etab, vu, vr, c.id, now).await {
                 Ok(v) => {
                     valides += v.bulletins.len();
                     // Journal de paie passé en comptabilité (brouillard à valider par la comptable).
                     if let Err(e) = ent
-                        .paie_ecriture_journal_transmettre_a(etab, du, dr, c.id, now)
+                        .paie_ecriture_journal_transmettre_a(etab, vu, vr, c.id, now)
                         .await
                     {
                         refus_vus.push(format!("journal de paie {mois}/2026 : {e}"));

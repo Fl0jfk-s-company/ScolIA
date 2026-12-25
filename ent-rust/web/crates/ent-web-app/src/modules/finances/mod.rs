@@ -66,6 +66,10 @@ pub fn PageComptabilite() -> impl IntoView {
                 <LienBouton href=crate::modules::surendettement::ADRESSE_SURENDETTEMENT variante=Variante::Secondaire>
                     "Surendettement"
                 </LienBouton>
+                " "
+                <LienBouton href=crate::modules::regie_publique::ADRESSE_REGIE_PUBLIQUE variante=Variante::Secondaire>
+                    "Régie et agent comptable"
+                </LienBouton>
             </p>
         </Show>
         <Segmente nom="fin-onglet" legende="Rubrique" valeur=onglet options=vec![

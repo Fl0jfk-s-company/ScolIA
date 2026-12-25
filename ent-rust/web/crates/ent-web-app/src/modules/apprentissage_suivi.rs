@@ -5,12 +5,13 @@
 use ent_web_api::{AlerteApprentissage, ApiError, DerogationTravaux, ReferentApprentissage};
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
-    Squelette, TonEtat, Variante,
+    Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use crate::modules::apprentissage_cfa::uuid_saisi;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -18,6 +19,18 @@ use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 
 pub const ADRESSE_APPRENTISSAGE: &str = "/web/apprentissage";
+
+/// Codes de travaux saisis séparés par des virgules, des points-virgules ou des retours à la ligne, sans doublon.
+pub fn codes_travaux_saisis(texte: &str) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    for c in texte.split([',', '\n', ';']) {
+        let c = c.trim();
+        if !c.is_empty() && !v.iter().any(|x| x == c) {
+            v.push(c.to_string());
+        }
+    }
+    v
+}
 
 /// Libellé d'une nature d'alerte.
 pub fn libelle_nature_alerte(nature: &str) -> &'static str {
@@ -70,7 +83,7 @@ pub fn PageApprentissageSuivi() -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
             Some(Ok(_)) if !droits.get().personnel => view! { <AccesRefuse message="Cette page est réservée au personnel."/> }.into_any(),
-            Some(Ok(_)) => view! { <p><a href=super::apprentissage_contrats::ADRESSE_APPRENTISSAGE_CONTRATS>"Contrats et calendrier d'alternance"</a>" · "<a href=super::apprentissage_cfa::ADRESSE_APPRENTISSAGE_CFA>"Échanges avec le CFA, indicateurs et aptitudes"</a>" · "<a href=super::apprentissage_imports::ADRESSE_APPRENTISSAGE_IMPORTS>"Fichiers reçus du CFA"</a></p><Alertes/><Contrats/><Derogations/><Referents/> }.into_any(),
+            Some(Ok(_)) => view! { <p><a href=super::apprentissage_contrats::ADRESSE_APPRENTISSAGE_CONTRATS>"Contrats et calendrier d'alternance"</a>" · "<a href=super::apprentissage_cfa::ADRESSE_APPRENTISSAGE_CFA>"Échanges avec le CFA, indicateurs et aptitudes"</a>" · "<a href=super::apprentissage_imports::ADRESSE_APPRENTISSAGE_IMPORTS>"Fichiers reçus du CFA"</a>" · "<a href=super::apprentissage_qualite::ADRESSE_APPRENTISSAGE_QUALITE>"Taxe d'apprentissage et conseil de perfectionnement"</a></p><Alertes/><Contrats/><Derogations/><Referents/> }.into_any(),
         }}
     }
 }
@@ -382,6 +395,7 @@ fn Derogations() -> impl IntoView {
         <RetourEcriture ecriture=ecr/>
         <section class="fgc-section" aria-labelledby="ap-derog">
             <h2 id="ap-derog" class="vs-section-titre">"Dérogations de travaux réglementés"</h2>
+            <FormDerogation ecriture=ecr/>
             {move || match echeances.get() {
                 Some(Ok(e)) if !e.is_empty() => view! {
                     <Alerte niveau=Niveau::Avertissement titre="Échéances à moins de 30 jours">
@@ -400,6 +414,79 @@ fn Derogations() -> impl IntoView {
                 Some(Ok(l)) => l.into_iter().map(|d| view! { <UneDerogation derogation=d ecriture=ecr/> }).collect_view().into_any(),
             }}
         </section>
+    }
+}
+
+/// Déclaration d'une dérogation de travaux réglementés (mineurs). La preuve de date certaine est une pièce déjà déposée au
+/// coffre : on en saisit l'identifiant ; le serveur refuse une preuve absente et une échéance au-delà de 3 ans.
+#[component]
+fn FormDerogation(ecriture: Ecriture) -> impl IntoView {
+    let lieu = RwSignal::new(String::new());
+    let codes = RwSignal::new(String::new());
+    let le = RwSignal::new(String::new());
+    let preuve = RwSignal::new(String::new());
+    let echeance = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    Effect::new(move |_| {
+        if le.get_untracked().is_empty() {
+            le.set(aujourdhui().to_string());
+        }
+    });
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let l = lieu.get_untracked();
+        if l.trim().is_empty() {
+            return erreur.set(Some(
+                "Le lieu (atelier, plateau technique) est obligatoire.".to_string(),
+            ));
+        }
+        let c = codes_travaux_saisis(&codes.get_untracked());
+        if c.is_empty() {
+            return erreur.set(Some(
+                "Indiquez au moins un type de travaux réglementés.".to_string(),
+            ));
+        }
+        let d = match date_saisie(&le.get_untracked()) {
+            Ok(d) => d,
+            Err(m) => return erreur.set(Some(m)),
+        };
+        let p = match uuid_saisi(&preuve.get_untracked()) {
+            Ok(p) => p,
+            Err(_) => return erreur.set(Some(
+                "L'identifiant de la preuve de date certaine est obligatoire (pièce déjà déposée)."
+                    .to_string(),
+            )),
+        };
+        let e = echeance.get_untracked();
+        let ech = if e.trim().is_empty() {
+            None
+        } else {
+            match date_saisie(&e) {
+                Ok(x) => Some(x),
+                Err(m) => return erreur.set(Some(m)),
+            }
+        };
+        erreur.set(None);
+        ecriture.lancer(async move {
+            session::client()
+                .apprentissage_declarer_derogation(l.trim(), &c, d, p, ech)
+                .await?;
+            Ok("Dérogation déclarée.".to_string())
+        });
+    };
+    view! {
+        <details>
+            <summary>"Déclarer une dérogation"</summary>
+            <form class="fgc-formulaire" on:submit=soumettre novalidate=true>
+                <ChampTexte id="dg-l" libelle="Lieu des travaux" valeur=lieu requis=true aide="200 caractères au plus."/>
+                <ZoneTexte id="dg-c" libelle="Types de travaux réglementés" valeur=codes requis=true aide="Un code par ligne ou séparés par des virgules."/>
+                <ChampTexte id="dg-d" libelle="Déclarée le" valeur=le aide="AAAA-MM-JJ" requis=true/>
+                <ChampTexte id="dg-p" libelle="Identifiant de la preuve de date certaine" valeur=preuve requis=true aide="Récépissé ou accusé de réception, déposé au préalable."/>
+                <ChampTexte id="dg-e" libelle="Échéance" valeur=echeance aide="AAAA-MM-JJ ; 3 ans au plus après la déclaration, 3 ans par défaut."/>
+                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+                <div class="fgc-actions"><Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Déclarer la dérogation"</Bouton></div>
+            </form>
+        </details>
     }
 }
 
@@ -471,6 +558,8 @@ mod tests {
         assert!(matches!(ton_echeance(30), TonEtat::Avertissement));
         assert!(matches!(ton_echeance(31), TonEtat::Ok));
         assert_eq!(libelle_etat_contrat("en_cours"), "En cours");
+        assert_eq!(codes_travaux_saisis("a, b\nb;; c ,"), vec!["a", "b", "c"]);
+        assert!(codes_travaux_saisis(" , ").is_empty());
         assert!(date_saisie("2026-12-12").is_ok());
         assert!(date_saisie("12/12/2026").is_err());
         assert_eq!(niveau_saisi(" "), Ok(None));

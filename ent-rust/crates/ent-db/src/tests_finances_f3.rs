@@ -2037,8 +2037,11 @@ async fn f3_acces_inter_etablissements_refuse_sans_effet() {
         .unwrap();
     let compte = |ent: &PgEnt| {
         let p = ent.pool_verif().clone();
+        // Les deux établissements de CE test : la base est commune, les voisins écrivent en parallèle.
+        let etabs = vec![etab, etab2];
         async move {
-            sqlx::query_as::<_, (i64, i64, i64, i64)>("SELECT (SELECT count(*) FROM ent_fin_grille_version), (SELECT count(*) FROM ent_fin_tarif), (SELECT count(*) FROM ent_fin_simulation), (SELECT count(*) FROM ent_fin_famille_type)")
+            sqlx::query_as::<_, (i64, i64, i64, i64)>("SELECT (SELECT count(*) FROM ent_fin_grille_version WHERE etablissement_id = ANY($1)), (SELECT count(*) FROM ent_fin_tarif WHERE etablissement_id = ANY($1)), (SELECT count(*) FROM ent_fin_simulation WHERE etablissement_id = ANY($1)), (SELECT count(*) FROM ent_fin_famille_type WHERE etablissement_id = ANY($1))")
+                .bind(&etabs)
                 .fetch_one(&p).await.unwrap()
         }
     };

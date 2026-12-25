@@ -5,8 +5,8 @@
 use chrono::{DateTime, Utc};
 use ent_types::examens::{
     ControleDto, ConvocationDto, DemandePropositionDto, DeplacerPlaceDto, MaSurveillanceDto,
-    ModifSalleDto, NouvelleSalleDto, NouvelleSurveillanceDto, PlaceExamenDto, ProblemeDto,
-    SalleEpreuveDto, PROBLEMES_CONTROLE, ROLES_SURVEILLANCE,
+    ModifSalleDto, NouvelErratumDto, NouvelleSalleDto, NouvelleSurveillanceDto, PlaceExamenDto,
+    ProblemeDto, SalleEpreuveDto, ERRATUM_TEXTE_MAX, PROBLEMES_CONTROLE, ROLES_SURVEILLANCE,
 };
 use uuid::Uuid;
 
@@ -187,6 +187,29 @@ pub fn valider_surveillance(user: &str, role: &str) -> Result<NouvelleSurveillan
     })
 }
 
+/// Erratum : de 1 à 600 caractères, rogné (comme le serveur).
+pub fn valider_erratum(texte: &str) -> Result<NouvelErratumDto, String> {
+    let t = texte.trim();
+    if t.is_empty() {
+        return Err("Rédigez l'erratum.".to_string());
+    }
+    if t.chars().count() > ERRATUM_TEXTE_MAX {
+        return Err(format!("{ERRATUM_TEXTE_MAX} caractères au plus."));
+    }
+    Ok(NouvelErratumDto {
+        texte: t.to_string(),
+    })
+}
+
+/// « 3 lus sur 4 », ou « non lu » quand personne n'est encore affecté ; la gestion voit le suivi, jamais qui n'a pas lu.
+pub fn suivi_lecture(nb_lus: Option<i64>, nb_attendus: Option<i64>) -> String {
+    match (nb_lus, nb_attendus) {
+        (Some(_), Some(0)) => "Aucune personne affectée à l'épreuve.".to_string(),
+        (Some(l), Some(a)) => format!("{l} lu(s) sur {a}"),
+        _ => String::new(),
+    }
+}
+
 /// Proposition équitable : 1 à 10 par salle, au plus 200 personnes (comme le serveur).
 pub fn valider_proposition(
     pool: Vec<Uuid>,
@@ -343,6 +366,22 @@ mod tests {
         assert_eq!(valider_proposition(pool, "2").unwrap().par_salle, 2);
         let trop: Vec<Uuid> = (0..201).map(Uuid::from_u128).collect();
         assert!(valider_proposition(trop, "2").is_err());
+    }
+
+    #[test]
+    fn erratum_borne_et_suivi_de_lecture() {
+        assert!(valider_erratum("   ").is_err());
+        assert!(valider_erratum(&"x".repeat(601)).is_err());
+        assert_eq!(
+            valider_erratum("  Question 3 : lire 12.  ").unwrap().texte,
+            "Question 3 : lire 12."
+        );
+        assert_eq!(suivi_lecture(Some(3), Some(4)), "3 lu(s) sur 4");
+        assert_eq!(
+            suivi_lecture(Some(0), Some(0)),
+            "Aucune personne affectée à l'épreuve."
+        );
+        assert_eq!(suivi_lecture(None, None), "");
     }
 
     #[test]

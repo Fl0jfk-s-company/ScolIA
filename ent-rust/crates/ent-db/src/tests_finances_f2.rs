@@ -1227,7 +1227,7 @@ async fn m10_acces_inter_etablissements_refuse_sans_effet() {
     let rep = piece_accord(&ent, &c, el, "toutes", vec![(org.id, 10_000)], d(2030, 9, 1)).await;
     let tache_a: (Uuid,) = sqlx::query_as("INSERT INTO ent_fin_tache (id, etablissement_id, nature, eleve_id, depuis) VALUES (gen_random_uuid(), $1, 'payeur_manquant', $2, '2030-09-01') RETURNING id")
         .bind(etab).bind(el).fetch_one(ent.pool_verif()).await.unwrap();
-    let avant: (i64, i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM ent_fin_designation), (SELECT count(*) FROM ent_fin_prise_en_charge), (SELECT count(*) FROM ent_fin_tache WHERE statut = 'ouverte'), (SELECT count(*) FROM ent_fin_compte)").fetch_one(ent.pool_verif()).await.unwrap();
+    let avant: (i64, i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM ent_fin_designation WHERE etablissement_id = ANY($1)), (SELECT count(*) FROM ent_fin_prise_en_charge WHERE etablissement_id = ANY($1)), (SELECT count(*) FROM ent_fin_tache WHERE statut = 'ouverte' AND etablissement_id = ANY($1)), (SELECT count(*) FROM ent_fin_compte WHERE etablissement_id = ANY($1))").bind(vec![etab, etab2]).fetch_one(ent.pool_verif()).await.unwrap();
     let nf = |e: Result<_, EntDbError>| matches!(e, Err(EntDbError::Domain(domain_eleve::DomainError::NotFound)));
     let d2 = d(2030, 9, 1);
     assert!(nf(ent.compte_for_actor(etab2, u2, r2, org.id).await.map(|_| ())));
@@ -1243,7 +1243,7 @@ async fn m10_acces_inter_etablissements_refuse_sans_effet() {
         compte_id: org.id, eleve_id: el2, reference: "R".into(), du: d2, au: d(2031, 6, 30), categories: vec!["toutes".into()], plafond_centimes: None }).await.map(|_| ())));
     assert!(nf(ent.joindre_piece_repartition_for_actor(etab2, c2.administratif.user_id, "administratif", rep.groupe_id, &JoindrePieceBody {
         piece: PieceBody { nature: "accord_des_deux".into(), reference: "x".into(), document_id: None } }).await.map(|_| ())));
-    let apres: (i64, i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM ent_fin_designation), (SELECT count(*) FROM ent_fin_prise_en_charge), (SELECT count(*) FROM ent_fin_tache WHERE statut = 'ouverte'), (SELECT count(*) FROM ent_fin_compte)").fetch_one(ent.pool_verif()).await.unwrap();
+    let apres: (i64, i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM ent_fin_designation WHERE etablissement_id = ANY($1)), (SELECT count(*) FROM ent_fin_prise_en_charge WHERE etablissement_id = ANY($1)), (SELECT count(*) FROM ent_fin_tache WHERE statut = 'ouverte' AND etablissement_id = ANY($1)), (SELECT count(*) FROM ent_fin_compte WHERE etablissement_id = ANY($1))").bind(vec![etab, etab2]).fetch_one(ent.pool_verif()).await.unwrap();
     assert_eq!(avant, apres, "aucun effet en base");
     // Sous RLS : le second établissement ne voit pas le compte du premier.
     let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool_verif(), etab2).await.unwrap();
