@@ -243,6 +243,55 @@ async fn st1c_validation_signatures_par_lien_papier_et_convention_signee() {
         "{envois:?}"
     );
 
+    // STG-241 : un scan déposé se lit puis s'accepte ou se refuse à part ; la saisie groupée ne le valide pas
+    // à l'aveugle.
+    let un = attendus
+        .iter()
+        .find(|s| s.role != "etablissement")
+        .expect("un signataire attendu")
+        .id;
+    let depose = ent_pdf::Document::new(ent_pdf::Meta::default()).octets();
+    let groupe = PapierConventionBody {
+        signataires: vec![un],
+        fichier_base64: base64::engine::general_purpose::STANDARD.encode(&depose),
+    };
+    ent.deposer_papier_for_actor(&adm, un, &depose)
+        .await
+        .expect("dépôt");
+    assert!(ent
+        .papier_convention_stage_for_actor(&adm, stage, groupe, &ctx, BASE)
+        .await
+        .is_err());
+    assert!(ent
+        .lire_papier_stage_for_actor(&prof, stage, un)
+        .await
+        .is_err());
+    assert_eq!(
+        ent.lire_papier_stage_for_actor(&adm, stage, un)
+            .await
+            .unwrap(),
+        depose
+    );
+    ent.controler_papier_stage_for_actor(
+        &adm,
+        stage,
+        un,
+        Some("Page manquante".into()),
+        &ctx,
+        BASE,
+    )
+    .await
+    .expect("refus");
+    let etat = |s: &ConventionStageSuiviDto| {
+        s.signataires.iter().find(|x| x.id == un).unwrap().etat.clone()
+    };
+    let suivi = ent.convention_stage_for_actor(&adm, stage).await.unwrap();
+    assert_eq!(etat(&suivi), "invite", "{suivi:?}");
+    assert!(ent
+        .lire_papier_stage_for_actor(&adm, stage, un)
+        .await
+        .is_err());
+
     // Tous les autres sur un même scan ; l'établissement compris, qui signe alors sur le même papier.
     let scan = base64::engine::general_purpose::STANDARD
         .encode(ent_pdf::Document::new(ent_pdf::Meta::default()).octets());

@@ -146,6 +146,7 @@ fn FormulaireOuvrir(
             <RechercheEleve id="stg-o-eleve".to_string() libelle="Élève".to_string()
                 action="Choisir l'élève".to_string()
                 on_choisir=Callback::new(move |(id, nom): (Uuid, String)| eleve.set(Some((id, nom))))/>
+            <super::ErreurSaisie ecriture=ecriture/>
             <div class="ui-dialogue__actions">
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(false))>"Retour"</Bouton>
                 <Bouton variante=Variante::Primaire on_click=Callback::new(ouvrir)>"Ouvrir le dossier"</Bouton>

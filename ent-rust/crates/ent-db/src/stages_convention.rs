@@ -347,7 +347,7 @@ impl PgEnt {
     }
 
     async fn nom_etablissement_stage(&self, etab: Uuid) -> R<String> {
-        Ok(self.habillage_documents(etab).await?.etablissement)
+        Ok(self.nom_etablissement_document(etab).await?)
     }
 
     // ─────────────── Validation et émission ───────────────
@@ -884,10 +884,8 @@ impl PgEnt {
         let cibles: Vec<Uuid> = tous
             .iter()
             .filter(|s| attendu(s))
-            .filter(|s| match b.signataire_id {
-                Some(id) => s.id == id,
-                None => !(autres_restent && s.role == "etablissement"),
-            })
+            .filter(|s| b.signataire_id.is_none_or(|id| s.id == id))
+            .filter(|s| !(autres_restent && s.role == "etablissement"))
             .map(|s| s.id)
             .collect();
         if cibles.is_empty() {
@@ -1105,23 +1103,77 @@ impl PgEnt {
             })?;
         let tous = signataires(&mut tx, etab, c.circuit_id).await?;
         fin(tx).await?;
-        if !b.signataires.iter().all(|id| {
-            tous.iter()
-                .any(|s| s.id == *id && matches!(s.etat.as_str(), "invite" | "papier_depose"))
-        }) {
+        // Un scan déposé par le signataire se contrôle à part, après lecture : ici il serait validé sans
+        // avoir été vu, et le fichier envoyé ignoré.
+        if !b
+            .signataires
+            .iter()
+            .all(|id| tous.iter().any(|s| s.id == *id && s.etat == "invite"))
+        {
             return Err(refus(
                 RefusMetier::Conflit,
                 "une des signatures cochées n'est plus attendue",
             ));
         }
         for id in &b.signataires {
-            if tous.iter().any(|s| s.id == *id && s.etat == "invite") {
-                self.deposer_papier_for_actor(a, *id, &octets).await?;
-            }
+            self.deposer_papier_for_actor(a, *id, &octets).await?;
             self.controler_papier_for_actor(a, ctx, *id, DecisionPapier::Valider)
                 .await?;
         }
         self.suites_signature_stage(etab, c.circuit_id, base_url)
+            .await
+    }
+
+    /// Le signataire d'une convention active de ce stage dont le scan attend le contrôle ; refus sinon.
+    async fn papier_a_controler(&self, a: &Acteur<'_>, stage_id: Uuid, signataire_id: Uuid) -> R<Uuid> {
+        let etab = a.etablissement_id;
+        self.exiger_stage(etab, a.user_id, a.role, Action::StagesPreparer)
+            .await?;
+        let mut tx = tenant(self.pool(), etab).await?;
+        let c = convention_active(&mut tx, etab, stage_id)
+            .await?
+            .filter(|c| c.etat == "a_signer")
+            .ok_or_else(|| refus(RefusMetier::Conflit, "aucune convention n'attend de signature"))?;
+        let tous = signataires(&mut tx, etab, c.circuit_id).await?;
+        fin(tx).await?;
+        if !tous
+            .iter()
+            .any(|s| s.id == signataire_id && s.etat == "papier_depose")
+        {
+            return Err(refus(RefusMetier::Conflit, "aucun document n'attend votre contrôle"));
+        }
+        Ok(c.circuit_id)
+    }
+
+    /// STG-241 : le scan déposé par un signataire, à lire avant de l'accepter (consultation journalisée).
+    pub async fn lire_papier_stage_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        stage_id: Uuid,
+        signataire_id: Uuid,
+    ) -> R<Vec<u8>> {
+        self.papier_a_controler(a, stage_id, signataire_id).await?;
+        Ok(self.lire_papier_for_actor(a, signataire_id).await?)
+    }
+
+    /// STG-241 : accepte (`motif_refus` absent) ou refuse le scan déposé. Refusé, le signataire redevient attendu.
+    pub async fn controler_papier_stage_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        stage_id: Uuid,
+        signataire_id: Uuid,
+        motif_refus: Option<String>,
+        ctx: &ContexteSignature<'_>,
+        base_url: &str,
+    ) -> R<()> {
+        let circuit_id = self.papier_a_controler(a, stage_id, signataire_id).await?;
+        let decision = match motif_refus {
+            None => DecisionPapier::Valider,
+            Some(m) => DecisionPapier::Refuser(m),
+        };
+        self.controler_papier_for_actor(a, ctx, signataire_id, decision)
+            .await?;
+        self.suites_signature_stage(a.etablissement_id, circuit_id, base_url)
             .await
     }
 

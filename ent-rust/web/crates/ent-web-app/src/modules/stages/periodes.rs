@@ -216,6 +216,7 @@ fn LignePeriode(
                 <ChampTexte id=format!("stg-m-du-{id}") libelle="Du".to_string() valeur=du genre="date" requis=true/>
                 <ChampTexte id=format!("stg-m-au-{id}") libelle="Au".to_string() valeur=au genre="date" requis=true/>
                 <ChampTexte id=format!("stg-m-motif-{id}") libelle="Motif (300 caractères)".to_string() valeur=motif/>
+                <super::ErreurSaisie ecriture=ecriture/>
                 <div class="ui-dialogue__actions">
                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| modif.set(false))>"Retour"</Bouton>
                     <Bouton variante=Variante::Primaire on_click=Callback::new(enregistrer)>"Enregistrer"</Bouton>
@@ -321,6 +322,7 @@ fn FormulairePlanifier(
                     }}
                 </fieldset>
             })}
+            <super::ErreurSaisie ecriture=ecriture/>
             <div class="ui-dialogue__actions">
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(false))>"Retour"</Bouton>
                 <Bouton variante=Variante::Primaire on_click=Callback::new(planifier)>"Planifier"</Bouton>

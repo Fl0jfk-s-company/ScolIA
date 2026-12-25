@@ -511,10 +511,10 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Vigilance", VIGILANCE_DISCIPLINE, NomIcone::Annonce));
     }
     if droits.personnel
-        && (moteur.a("stages.lire")
-            || moteur.a("stages.periodes.gerer")
-            || moteur.a("stages.organismes.gerer")
-            || moteur.a("stages.parametrer"))
+        && (moteur.a_etablissement("stages.lire")
+            || moteur.a_etablissement("stages.periodes.gerer")
+            || moteur.a_etablissement("stages.organismes.gerer")
+            || moteur.a_etablissement("stages.parametrer"))
     {
         v.push(entree("Stages", STAGES, NomIcone::Ecole));
     }

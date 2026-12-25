@@ -2,8 +2,9 @@
 //! lien, enregistrer un papier signé, ouvrir le PDF. Le serveur décide de tout ; l'écran affiche ses refus.
 
 use ent_types::stages::{
-    ConventionStageSuiviDto, EnvoisConventionDto, PapierConventionBody, RelanceConventionBody,
-    SignataireConventionDto, SignerEtablissementBody, StageDto, ValiderStageBody,
+    ControlePapierBody, ConventionStageSuiviDto, EnvoisConventionDto, PapierConventionBody,
+    RelanceConventionBody, SignataireConventionDto, SignerEtablissementBody, StageDto,
+    ValiderStageBody,
 };
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, Niveau, Selection, Squelette, Taille, TonEtat, Variante,
@@ -128,7 +129,7 @@ fn Signatures(
         ecriture.lancer(async move {
             let octets = session::client().stages_convention_pdf(id).await?;
             enregistrer_telechargement("convention-de-stage.pdf", "application/pdf", &octets)
-                .map_err(ent_web_api::ApiError::Decodage)?;
+                .map_err(ent_web_api::ApiError::Invalide)?;
             Ok("Convention téléchargée.".to_string())
         });
     };
@@ -143,16 +144,21 @@ fn Signatures(
     let en_attente: Vec<SignataireConventionDto> = c
         .signataires
         .iter()
-        .filter(|s| matches!(s.etat.as_str(), "invite" | "papier_depose"))
+        .filter(|s| s.etat == "invite")
         .cloned()
         .collect();
     let je_signe = c.je_signe;
+    let autres_restent = c.signataires.iter().any(|s| {
+        s.requis
+            && s.role != "etablissement"
+            && matches!(s.etat.as_str(), "attendu" | "invite" | "papier_depose")
+    });
     let signer = move |_| {
         ecriture.lancer(async move {
             let defi = session::client().stages_signature_defi(id).await?;
             let credential = crate::noyau::webauthn::signer_defi(&defi.options)
                 .await
-                .map_err(ent_web_api::ApiError::Decodage)?;
+                .map_err(ent_web_api::ApiError::Invalide)?;
             let corps = SignerEtablissementBody {
                 defi_id: defi.defi_id,
                 credential,
@@ -164,7 +170,10 @@ fn Signatures(
         });
     };
     view! {
-        {je_signe.then(|| view! {
+        {(je_signe && autres_restent).then(|| view! {
+            <p>"Vous signerez pour l'établissement en dernier, quand les autres signatures seront arrivées."</p>
+        })}
+        {(je_signe && !autres_restent).then(|| view! {
             <p>"C'est à vous de signer pour l'établissement. Lisez la convention, puis confirmez avec votre passkey."</p>
             <Bouton en_cours=ecriture.en_cours on_click=Callback::new(signer)>"Signer pour l'établissement"</Bouton>
         })}
@@ -176,7 +185,8 @@ fn Signatures(
             {c.signataires.iter().map(|s| {
                 let (libelle, ton) = etat_signature(s);
                 let sid = s.id;
-                let relancable = a_signer && s.etat == "invite" && s.contact.is_some();
+                let relancable = a_signer && s.etat == "invite" && s.contact.is_some()
+                    && !(autres_restent && s.role == "etablissement");
                 view! {
                     <li class="stg-carte">
                         <strong>{s.nom.clone()}</strong>{format!(" · {}", s.libelle)}" "
@@ -185,6 +195,10 @@ fn Signatures(
                             Some(x) => format!(" · {x}"),
                             None => " · aucun courriel : signature sur papier".to_string(),
                         }}</span>
+                        {
+                            let depose = a_signer && s.etat == "papier_depose";
+                            move || (depose && peut.get()).then(|| view! { <Controle id=id signataire=sid ecriture=ecriture/> })
+                        }
                         {move || (relancable && peut.get()).then(|| view! {
                             " "<Bouton variante=Variante::Secondaire taille=Taille::Compacte
                                 on_click=Callback::new(move |_| relancer(Some(sid)))>"Renvoyer le lien"</Bouton>
@@ -204,6 +218,67 @@ fn Signatures(
             let en_attente = StoredValue::new(en_attente);
             move || (a_signer && peut.get()).then(|| view! { <Papier id=id en_attente=en_attente.get_value() ecriture=ecriture/> })
         }
+    }
+}
+
+/// Un scan déposé par le signataire : on le lit, puis on l'accepte ou on le refuse avec un motif.
+#[component]
+fn Controle(id: Uuid, signataire: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let motif = RwSignal::new(String::new());
+    let ouvrir = move |_| {
+        ecriture.lancer(async move {
+            let octets = session::client()
+                .stages_papier_depose(id, signataire)
+                .await?;
+            let (mime, nom) = type_scan(&octets);
+            enregistrer_telechargement(nom, mime, &octets)
+                .map_err(ent_web_api::ApiError::Invalide)?;
+            Ok("Document téléchargé.".to_string())
+        });
+    };
+    let controler = move |accepte: bool| {
+        if !accepte && motif.get_untracked().trim().chars().count() < 3 {
+            ecriture
+                .erreur
+                .set(Some("Indiquez le motif du refus.".into()));
+            return;
+        }
+        ecriture.lancer(async move {
+            let corps = ControlePapierBody {
+                accepte,
+                motif: (!accepte).then(|| motif.get_untracked()),
+            };
+            session::client()
+                .stages_papier_controle(id, signataire, &corps)
+                .await?;
+            Ok(if accepte {
+                "Signature papier acceptée.".to_string()
+            } else {
+                "Document refusé. Renvoyez le lien pour qu'un autre soit déposé.".to_string()
+            })
+        });
+    };
+    view! {
+        <div class="stg-actions">
+            <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(ouvrir)>"Lire le document déposé"</Bouton>
+            <Bouton taille=Taille::Compacte en_cours=ecriture.en_cours on_click=Callback::new(move |_| controler(true))>"Accepter"</Bouton>
+            <label for=format!("stg-motif-{signataire}")>"Motif si refus"</label>
+            <input type="text" id=format!("stg-motif-{signataire}") maxlength="500"
+                prop:value=move || motif.get() on:input=move |e| motif.set(event_target_value(&e))/>
+            <Bouton variante=Variante::Secondaire taille=Taille::Compacte en_cours=ecriture.en_cours
+                on_click=Callback::new(move |_| controler(false))>"Refuser"</Bouton>
+        </div>
+    }
+}
+
+/// Type d'un scan d'après ses premiers octets (PDF, JPEG ou PNG acceptés au dépôt).
+fn type_scan(octets: &[u8]) -> (&'static str, &'static str) {
+    if octets.starts_with(b"%PDF-") {
+        ("application/pdf", "signature-papier.pdf")
+    } else if octets.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        ("image/jpeg", "signature-papier.jpg")
+    } else {
+        ("image/png", "signature-papier.png")
     }
 }
 
@@ -232,7 +307,7 @@ fn Papier(id: Uuid, en_attente: Vec<SignataireConventionDto>, ecriture: Ecriture
         ecriture.lancer(async move {
             let fichier_base64 = lire_scan(input)
                 .await
-                .map_err(ent_web_api::ApiError::Decodage)?;
+                .map_err(ent_web_api::ApiError::Invalide)?;
             session::client()
                 .stages_papier(
                     id,

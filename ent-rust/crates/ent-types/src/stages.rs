@@ -725,6 +725,15 @@ pub struct PapierConventionBody {
     pub fichier_base64: String,
 }
 
+/// Contrôle d'un scan déposé par un signataire : accepté, ou refusé avec son motif.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControlePapierBody {
+    pub accepte: bool,
+    /// Exigé au refus (3 à 500 caractères).
+    #[serde(default)]
+    pub motif: Option<String>,
+}
+
 /// Une convention qui concerne le compte connecté (élève ou responsable).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MaConventionDto {

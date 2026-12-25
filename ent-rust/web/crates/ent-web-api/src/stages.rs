@@ -437,6 +437,31 @@ impl ApiClient {
         .await
     }
 
+    /// Scan déposé par un signataire, à lire avant de l'accepter.
+    pub async fn stages_papier_depose(
+        &self,
+        id: Uuid,
+        signataire: Uuid,
+    ) -> Result<Vec<u8>, ApiError> {
+        self.stages_octets(&format!(
+            "/stages/dossiers/{id}/convention/signataires/{signataire}/papier"
+        ))
+        .await
+    }
+
+    pub async fn stages_papier_controle(
+        &self,
+        id: Uuid,
+        signataire: Uuid,
+        b: &ControlePapierBody,
+    ) -> Result<(), ApiError> {
+        self.stages_sans_retour(
+            &format!("/stages/dossiers/{id}/convention/signataires/{signataire}/controle"),
+            corps(b)?,
+        )
+        .await
+    }
+
     pub async fn stages_papier(&self, id: Uuid, b: &PapierConventionBody) -> Result<(), ApiError> {
         self.stages_sans_retour(
             &format!("/stages/dossiers/{id}/convention/papier"),

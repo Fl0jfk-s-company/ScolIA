@@ -135,7 +135,7 @@ pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
     article(&mut blocs, 7, "Durée et horaires", &[
         paragraphe(
             "La durée hebdomadaire de présence ne dépasse pas 30 heures avant 15 ans et 35 heures à partir de 15 ans ; \
-             la durée quotidienne ne dépasse pas 7 heures, avec une pause d'au moins 30 minutes au-delà de 4 h 30.",
+             la durée quotidienne ne dépasse pas 8 heures (7 heures avant 15 ans), avec une pause d'au moins 30 minutes au-delà de 4 h 30.",
         ),
         paragraphe(
             "Le repos quotidien est d'au moins 14 heures consécutives et le repos hebdomadaire de 2 jours, dimanche \

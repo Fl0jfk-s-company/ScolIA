@@ -38,7 +38,7 @@ pub fn PageSignatureLien() -> impl IntoView {
             .and_then(|e| Uuid::parse_str(&e).ok()),
     );
     let page = LocalResource::new(move || async move {
-        session::client()
+        session::client_public()
             .stages_lien(&jeton.get_value(), etab.get_value())
             .await
     });
@@ -69,11 +69,11 @@ fn Contenu(
 ) -> impl IntoView {
     let telecharger = move |_| {
         ecriture.lancer(async move {
-            let octets = session::client()
+            let octets = session::client_public()
                 .stages_lien_pdf(&jeton.get_value(), etab.get_value())
                 .await?;
             enregistrer_telechargement("convention-de-stage.pdf", "application/pdf", &octets)
-                .map_err(ent_web_api::ApiError::Decodage)?;
+                .map_err(ent_web_api::ApiError::Invalide)?;
             Ok("Convention téléchargée.".to_string())
         });
     };
@@ -110,7 +110,7 @@ fn Signer(
         en_cours.set(true);
         ecriture.erreur.set(None);
         leptos::task::spawn_local(async move {
-            match session::client()
+            match session::client_public()
                 .stages_lien_code(&jeton.get_value(), etab.get_value())
                 .await
             {
@@ -136,7 +136,7 @@ fn Signer(
             code: code.get().trim().to_string(),
         };
         ecriture.lancer(async move {
-            session::client()
+            session::client_public()
                 .stages_lien_signer(&jeton.get_value(), etab.get_value(), &corps)
                 .await?;
             Ok("Convention signée.".to_string())
@@ -172,8 +172,8 @@ fn Papier(
         ecriture.lancer(async move {
             let fichier_base64 = lire_scan(input)
                 .await
-                .map_err(ent_web_api::ApiError::Decodage)?;
-            session::client()
+                .map_err(ent_web_api::ApiError::Invalide)?;
+            session::client_public()
                 .stages_lien_papier(
                     &jeton.get_value(),
                     etab.get_value(),

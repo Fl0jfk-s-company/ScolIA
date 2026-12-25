@@ -54,7 +54,7 @@ fn Ligne(c: MaConventionDto, ecriture: Ecriture) -> impl IntoView {
         ecriture.lancer(async move {
             let octets = session::client().stages_mon_pdf(id).await?;
             enregistrer_telechargement("convention-de-stage.pdf", "application/pdf", &octets)
-                .map_err(ent_web_api::ApiError::Decodage)?;
+                .map_err(ent_web_api::ApiError::Invalide)?;
             Ok("Convention téléchargée.".to_string())
         });
     };

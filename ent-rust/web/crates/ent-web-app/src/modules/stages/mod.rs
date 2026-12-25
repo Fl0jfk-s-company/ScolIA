@@ -27,6 +27,16 @@ mod periodes;
 mod reglages;
 mod signature_lien;
 
+/// Refus de saisie affiché dans la fenêtre : celui de la page resterait caché derrière elle.
+#[component]
+fn ErreurSaisie(ecriture: crate::noyau::ecriture::Ecriture) -> impl IntoView {
+    view! {
+        {move || ecriture.erreur.get().map(|m| view! {
+            <ent_web_ui::Alerte niveau=ent_web_ui::Niveau::Erreur titre=m/>
+        })}
+    }
+}
+
 use ent_web_ui::{EnTetePage, OptionSegment, Segmente, Squelette};
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -66,7 +76,9 @@ pub fn PageStages() -> impl IntoView {
     let section = RwSignal::new("dossiers".to_string());
     let offertes = Memo::new(move |_| {
         let m = moteur.get();
-        sections_stages(|a| m.a(a))
+        // Le serveur ne lit les stages qu'à l'échelle de l'établissement : une portée « mes classes »
+        // ne donnerait que des onglets refusés.
+        sections_stages(|a| m.a_etablissement(a))
     });
     Effect::new(move |_| {
         let o = offertes.get();
@@ -87,7 +99,10 @@ pub fn PageStages() -> impl IntoView {
         {move || {
             let o = offertes.get();
             if o.is_empty() {
-                view! { <Squelette lignes=3 libelle="Chargement des stages…"/> }.into_any()
+                view! {
+                    <Squelette lignes=3 libelle="Chargement des stages…"/>
+                    <p><a href=crate::noyau::navigation::MES_CONVENTIONS_STAGE>"Mes conventions de stage"</a></p>
+                }.into_any()
             } else {
                 let opts: Vec<OptionSegment> = o.iter().map(|(c, l)| OptionSegment::new(*c, *l)).collect();
                 view! {

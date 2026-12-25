@@ -40,6 +40,14 @@ pub fn routes() -> Router<AppState> {
             "/stages/dossiers/{id}/convention/papier",
             post(papier).layer(DefaultBodyLimit::max(CORPS_MAX)),
         )
+        .route(
+            "/stages/dossiers/{id}/convention/signataires/{signataire}/papier",
+            get(papier_a_lire),
+        )
+        .route(
+            "/stages/dossiers/{id}/convention/signataires/{signataire}/controle",
+            post(controle_papier),
+        )
         .route("/stages/dossiers/{id}/convention/pdf", get(pdf))
         .route(
             "/stages/dossiers/{id}/convention/signature/defi",
@@ -86,6 +94,38 @@ fn fichier_pdf(octets: Vec<u8>) -> Response {
     h.insert(
         "x-robots-tag",
         HeaderValue::from_static("noindex, nofollow"),
+    );
+    r
+}
+
+/// Scan déposé par un tiers : servi en pièce jointe, type lu sur les premiers octets, jamais deviné par le
+/// navigateur.
+fn fichier_scan(octets: Vec<u8>) -> Response {
+    let (mime, nom) = if octets.starts_with(b"%PDF-") {
+        (
+            "application/pdf",
+            "attachment; filename=\"signature-papier.pdf\"",
+        )
+    } else if octets.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        (
+            "image/jpeg",
+            "attachment; filename=\"signature-papier.jpg\"",
+        )
+    } else if octets.starts_with(&[0x89, b'P', b'N', b'G']) {
+        ("image/png", "attachment; filename=\"signature-papier.png\"")
+    } else {
+        (
+            "application/octet-stream",
+            "attachment; filename=\"signature-papier\"",
+        )
+    };
+    let mut r = fichier_pdf(octets);
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+    h.insert(header::CONTENT_DISPOSITION, HeaderValue::from_static(nom));
+    h.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
     );
     r
 }
@@ -206,6 +246,45 @@ async fn papier(
     };
     s.ent
         .papier_convention_stage_for_actor(&acteur(&se), id, b, &ctx, &base_url_publique())
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn papier_a_lire(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path((id, signataire)): Path<(Uuid, Uuid)>,
+) -> Res<Response> {
+    let octets = s
+        .ent
+        .lire_papier_stage_for_actor(&acteur(&se), id, signataire)
+        .await
+        .map_err(map_db)?;
+    Ok(fichier_scan(octets))
+}
+
+async fn controle_papier(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path((id, signataire)): Path<(Uuid, Uuid)>,
+    Json(b): Json<ControlePapierBody>,
+) -> Res<StatusCode> {
+    let m = MoteurDocuments::depuis_env();
+    let ctx = ContexteSignature {
+        moteur: m.moteur(),
+        horodatage: &HorodatageAucun,
+    };
+    let motif = (!b.accepte).then(|| b.motif.unwrap_or_default());
+    s.ent
+        .controler_papier_stage_for_actor(
+            &acteur(&se),
+            id,
+            signataire,
+            motif,
+            &ctx,
+            &base_url_publique(),
+        )
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
