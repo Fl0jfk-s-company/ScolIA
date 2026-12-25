@@ -997,10 +997,12 @@ impl PgEnt {
         .fetch_one(&mut **tx)
         .await
         .map_err(db)?;
+        let creees: HashSet<Uuid> = diff.creees.iter().copied().collect();
+        let a_revoir_set: HashSet<Uuid> = a_revoir.iter().copied().collect();
         let touchees: HashMap<Uuid, &LigneSeance> = avant
             .iter()
             .chain(apres.iter())
-            .filter(|s| diff.creees.contains(&s.id) || a_revoir.contains(&s.id))
+            .filter(|s| creees.contains(&s.id) || a_revoir_set.contains(&s.id))
             .map(|s| (s.id, s))
             .collect();
         let cours_touches = touchees
@@ -1128,23 +1130,6 @@ impl PgEnt {
         Ok(v.flatten().unwrap_or(defaut))
     }
 
-    async fn parametre_entier(
-        &self,
-        tx: &mut TenantTx<'_>,
-        etab: Uuid,
-        cle: &str,
-        defaut: i32,
-    ) -> Result<i32, EntDbError> {
-        let v: Option<Option<i32>> = sqlx::query_scalar(
-            "SELECT valeur_entier FROM ent_parametre WHERE etablissement_id = $1 AND cle = $2",
-        )
-        .bind(etab)
-        .bind(cle)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(db)?;
-        Ok(v.flatten().unwrap_or(defaut))
-    }
 
     // ───────────────────────────── EDT-150 : contrôler ─────────────────────────────
 
@@ -1234,9 +1219,7 @@ impl PgEnt {
         let instant: DateTime<Utc> = match diffusion_le {
             Some(i) => i,
             None => {
-                let delai = self
-                    .parametre_entier(tx, etab, "edt.publication_delai_jours_ouvres", 2)
-                    .await?;
+                let delai = crate::structure_etab::structure::entier(&mut *tx, etab, "edt.publication_delai_jours_ouvres").await?;
                 let jour = ajouter_jours_ouvres(aujourdhui, u32::try_from(delai).unwrap_or(2));
                 sqlx::query_scalar(
                     "SELECT (($2::date + time '06:00') AT TIME ZONE coalesce((SELECT fuseau FROM ent_etablissement_parametre

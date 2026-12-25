@@ -16,6 +16,8 @@
 pub mod brouillon;
 pub mod conversations;
 pub mod documents;
+pub mod exclusions;
+pub mod formation;
 pub mod incidents;
 pub mod journal;
 pub mod message;
@@ -46,6 +48,7 @@ use crate::noyau::session;
 use modele::{libelle_tache, reformulation_recevable, TACHE_REFORMULER};
 
 /// Mention permanente, rappelée à l'écran même si le serveur n'a pas répondu.
+const MESSAGE_NON_ACTIVE: &str = "L'administrateur de l'établissement peut l'activer dans les réglages de l'assistant. L'ENT fonctionne normalement sans lui.";
 const MENTION: &str = "Vous échangez avec un assistant automatique. Vérifiez toujours ce qu'il vous répond avant de l'utiliser.";
 
 // ═══════════════════════════════════ Assistant (personnel) ═══════════════════════════════════
@@ -66,6 +69,9 @@ pub fn PageAssistant() -> impl IntoView {
             Some(Err(e)) => view! {
                 <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| etat.refetch())/>
             }.into_any(),
+            Some(Ok(e)) if e.formation_a_suivre => view! {
+                <formation::CarteFormation on_suivie=Callback::new(move |_| etat.refetch())/>
+            }.into_any(),
             Some(Ok(e)) => view! { <CorpsAssistant etat=e/> }.into_any(),
         }}
     }
@@ -77,7 +83,7 @@ fn CorpsAssistant(etat: EtatIaDto) -> impl IntoView {
         return view! {
             <EtatVide
                 titre="L'assistant n'est pas activé"
-                message="La direction ou l'administration peut l'activer dans les réglages de l'assistant. L'ENT fonctionne normalement sans lui."
+                message=MESSAGE_NON_ACTIVE
             />
         }
         .into_any();
@@ -103,11 +109,11 @@ fn CorpsAssistant(etat: EtatIaDto) -> impl IntoView {
         }
         .into_any();
     }
-    view! { <FormulaireReformuler conservation=etat.conservation_jours/> }.into_any()
+    view! { <FormulaireReformuler/> }.into_any()
 }
 
 #[component]
-fn FormulaireReformuler(conservation: u8) -> impl IntoView {
+fn FormulaireReformuler() -> impl IntoView {
     let texte = RwSignal::new(String::new());
     let reponse = RwSignal::new(None::<ReponseTacheIaDto>);
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
@@ -137,7 +143,7 @@ fn FormulaireReformuler(conservation: u8) -> impl IntoView {
         <section class="classe-section ia-section" aria-labelledby="ia-saisie">
             <h2 id="ia-saisie">"Texte à reformuler"</h2>
             <ZoneTexte id="ia-texte".to_string() libelle="Collez ou tapez votre texte".to_string() valeur=texte requis=true
-                aide=format!("{TEXTE_IA_MAX} caractères au plus. N'y mettez ni nom d'élève, ni adresse, ni donnée de santé : remplacez-les par « l'élève », « la famille ». Rien n'est conservé au-delà de la réponse ({conservation} jour(s) pour la trace de la demande, sans le texte).")/>
+                aide=format!("{TEXTE_IA_MAX} caractères au plus. N'y mettez ni nom d'élève, ni adresse, ni donnée de santé : remplacez-les par « l'élève », « la famille ». Le texte n'est pas gardé ; la trace de la demande (qui, quand, quelle fonction) reste au journal de l'établissement.")/>
             <Bouton variante=Variante::Primaire en_cours=Signal::derive(move || ecriture.en_cours.get())
                 on_click=Callback::new(envoyer)>
                 "Reformuler"
@@ -182,7 +188,10 @@ pub fn PageReglagesIa() -> impl IntoView {
             Some(Err(e)) => view! {
                 <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| charge.refetch())/>
             }.into_any(),
-            Some(Ok((r, f, e))) => view! { <CorpsReglages reglages=r fournisseur=f etat=e version=version/> }.into_any(),
+            Some(Ok((r, f, e))) => view! {
+                <CorpsReglages reglages=r fournisseur=f etat=e version=version/>
+                <exclusions::ElevesHorsIa/>
+            }.into_any(),
         }}
     }
 }
@@ -255,7 +264,7 @@ fn CorpsReglages(
                 {if actif { "Couper l'assistant (coupe-circuit)" } else { "Activer l'assistant" }}
             </Bouton>
             <dl class="ia-reglages">
-                <dt>"Conservation de la trace d'une demande"</dt><dd>{format!("{} jour(s)", reglages.conservation_jours)}</dd>
+                <dt>"Conservation des conversations"</dt><dd>{format!("{} jour(s)", reglages.conservation_jours)}</dd>
                 <dt>"Plafond mensuel"</dt><dd>{modele::euros(reglages.plafond_mensuel_centimes)}</dd>
                 <dt>"Demandes par jour et par personne (personnel)"</dt><dd>{reglages.quota_personnel_jour}</dd>
             </dl>

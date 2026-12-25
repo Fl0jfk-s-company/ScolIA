@@ -1,0 +1,10 @@
+/* Équipes du personnel (socle 6, P11e). Classes préfixées `eqp-`. */
+.eqp-section { margin-block: 1.5rem; }
+.eqp-liste { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.75rem; }
+.eqp-ligne { padding: 0.75rem; border: 1px solid var(--couleur-bordure, #ddd); border-radius: 0.5rem; }
+.eqp-ligne__tete { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.eqp-membres { list-style: none; padding: 0; margin: 0.5rem 0; display: grid; gap: 0.25rem; }
+.eqp-membre { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.eqp-formulaire { display: grid; gap: 0.75rem; max-width: 32rem; }
+.eqp-actions { display: flex; gap: 0.5rem; }
+.eqp-erreur { color: var(--couleur-danger, #b00020); margin: 0; }

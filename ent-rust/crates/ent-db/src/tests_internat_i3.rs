@@ -554,6 +554,73 @@ async fn r_it19_annonce_titulaire_en_vigueur_attendu_recalcule_et_qualites() {
     assert!(est_attendu(&b, avril(23), b.a[3]).await);
 }
 
+/// Audit du 2026-12-22 (11-01) : un refus du CPE ne se contourne pas en annonçant de nouveau. Sur les mêmes nuits, la nouvelle annonce est
+/// une demande que le CPE décide ; les nuits voisines restent libres ; l'accord du CPE lève son refus, pour la période qu'il couvre.
+#[tokio::test]
+async fn un_refus_du_cpe_ne_se_contourne_pas_par_une_nouvelle_annonce() {
+    let Some(b) = banc().await else { return };
+    let eleve = b.a[0];
+    let mardi = avril(14);
+    let matin = paris(mardi, 9, 0);
+    let (p, _) = parent(&b, eleve, true).await;
+    let (p2, _) = parent(&b, eleve, true).await;
+    let a = annoncer(&b, p, PARENT, eleve, avril(20), avril(22), matin).await.unwrap();
+    assert_eq!(a.statut, "annoncee");
+    b.ent.decider_absence_a(b.etab, b.cpe, CPE, a.id, &decision("refuser", Some("examens blancs")), matin).await.unwrap();
+    // Nuits voisines : la règle ordinaire s'applique.
+    let voisine = annoncer(&b, p, PARENT, eleve, avril(23), avril(23), matin).await.unwrap();
+    assert_eq!(voisine.statut, "annoncee");
+    // Même nuits, ou une partie, par l'un ou l'autre titulaire : une demande au CPE, sans effet avant sa décision.
+    let n = annoncer(&b, p, PARENT, eleve, avril(21), avril(21), matin).await.unwrap();
+    assert_eq!((n.statut.as_str(), n.tardive), ("demandee", false));
+    assert!(b.ent.absences_a_traiter_a(b.etab, b.cpe, CPE).await.unwrap().iter().any(|x| x.id == n.id), "dans la file du CPE");
+    b.ent.annuler_absence_a(b.etab, p, PARENT, n.id, matin).await.unwrap();
+    let n = annoncer(&b, p2, PARENT, eleve, avril(21), avril(21), matin).await.unwrap();
+    assert_eq!(n.statut, "demandee", "annuler, ou passer par l'autre titulaire, ne lève pas le refus");
+    // Le CPE accepte cette nuit seulement : elle est libérée, pas les deux autres.
+    let ok = b.ent.decider_absence_a(b.etab, b.cpe, CPE, n.id, &decision("accepter", None), matin).await.unwrap();
+    assert_eq!(ok.statut, "acceptee");
+    b.ent.annuler_absence_a(b.etab, p2, PARENT, n.id, matin).await.unwrap();
+    let toutes = annoncer(&b, p, PARENT, eleve, avril(20), avril(22), matin).await.unwrap();
+    assert_eq!(toutes.statut, "demandee", "accepter une nuit ne libère pas les trois");
+    b.ent.annuler_absence_a(b.etab, p, PARENT, toutes.id, matin).await.unwrap();
+    let une = annoncer(&b, p, PARENT, eleve, avril(21), avril(21), matin).await.unwrap();
+    assert_eq!(une.statut, "annoncee", "la nuit acceptée par le CPE ne se redemande pas");
+}
+
+/// Même règle pour les sorties, y compris quand le type de sortie se décide sans le CPE.
+#[tokio::test]
+async fn un_refus_de_sortie_par_le_cpe_ne_se_contourne_pas_par_une_nouvelle_demande() {
+    let Some(b) = banc().await else { return };
+    let eleve = b.a[1];
+    let maintenant = paris(avril(14), 12, 0);
+    let (p, pers) = parent(&b, eleve, true).await;
+    b.ent
+        .modifier_type_sortie_a(b.etab, b.cpe, CPE, "retour_tardif", &SortieTypeSaisieDto { decideur: Some("titulaires".into()), ..Default::default() }, maintenant)
+        .await
+        .unwrap();
+    let d = paris(avril(15), 20, 0);
+    let corps = |debut: DateTime<Utc>| demande(eleve, "retour_tardif", debut, debut + Duration::hours(3), false, Some(pers));
+    // Le CPE pose la sortie, sans l'accord de la famille : elle attend ; il la refuse finalement.
+    let s = b.ent.demander_sortie_a(b.etab, b.cpe, CPE, &corps(d), maintenant).await.unwrap();
+    assert_eq!(s.statut, "demandee");
+    b.ent.decider_sortie_a(b.etab, b.cpe, CPE, s.id, &decision("refuser", Some("contrôle le lendemain")), maintenant).await.unwrap();
+    // Un autre jour : le titulaire décide seul, comme le prévoit le type.
+    let autre = b.ent.demander_sortie_a(b.etab, p, PARENT, &corps(d + Duration::days(1)), maintenant).await.unwrap();
+    assert_eq!(autre.statut, "autorisee");
+    // Le même jour, même à une autre heure : le CPE décide.
+    let n = b.ent.demander_sortie_a(b.etab, p, PARENT, &corps(d - Duration::hours(1)), maintenant).await.unwrap();
+    assert_eq!(n.statut, "demandee");
+    // Une sortie de soirée refusée ne dit rien de la nuit : l'absence s'annonce normalement.
+    let (e2, (q, persq)) = (b.a[2], parent(&b, b.a[2], true).await);
+    let s2 = b.ent.demander_sortie_a(b.etab, b.cpe, CPE, &demande(e2, "retour_tardif", d, d + Duration::hours(3), false, Some(persq)), maintenant).await.unwrap();
+    b.ent.decider_sortie_a(b.etab, b.cpe, CPE, s2.id, &decision("refuser", Some("contrôle le lendemain")), maintenant).await.unwrap();
+    assert_eq!(annoncer(&b, q, PARENT, e2, avril(15), avril(15), maintenant).await.unwrap().statut, "annoncee");
+    // Le CPE accepte : la sortie part.
+    let ok = b.ent.decider_sortie_a(b.etab, b.cpe, CPE, n.id, &decision("autoriser", None), maintenant).await.unwrap();
+    assert_eq!(ok.statut, "autorisee");
+}
+
 /// R-IT19 — après l'heure limite (16 h), l'annonce est une DEMANDE au CPE (aucun effet avant sa décision) ; le CPE
 /// accepte ou refuse (motif lu par la famille) ; une nuit passée se régularise (CIT-37) avec un motif.
 #[tokio::test]
@@ -783,6 +850,38 @@ async fn r_it20_opposition_d_un_titulaire_le_plus_restrictif_l_emporte() {
     // Refusée : plus d'opposition possible.
     let r = b.ent.opposer_absence_a(b.etab, p2, PARENT, a.id, &opp(None), paris(mardi, 16, 0)).await;
     assert!(refus_de(&r, "n'est plus en cours"), "{r:?}");
+}
+
+/// Audit du 2026-12-22 (11-01) — annuler puis annoncer de nouveau ne contourne ni l'opposition de l'autre titulaire ni le
+/// refus maintenu par la direction ; la direction, en levant, rend la main à la famille.
+#[tokio::test]
+async fn r_it20_annoncer_de_nouveau_ne_contourne_pas_l_opposition() {
+    let Some(b) = banc().await else { return };
+    let eleve = b.a[0];
+    let mardi = avril(14);
+    let (p1, _) = parent(&b, eleve, true).await;
+    let (p2, _) = parent(&b, eleve, true).await;
+    let non = OppositionDto { motif_texte: None };
+    let tr = |d: &str| TrancheDto { decision: d.into(), motif_texte: None };
+    // Annulée par son auteur après l'opposition, puis annoncée de nouveau.
+    let a = annoncer(&b, p1, PARENT, eleve, avril(16), avril(17), paris(mardi, 9, 0)).await.unwrap();
+    b.ent.opposer_absence_a(b.etab, p2, PARENT, a.id, &non, paris(mardi, 9, 5)).await.unwrap();
+    b.ent.annuler_absence_a(b.etab, p1, PARENT, a.id, paris(mardi, 9, 10)).await.unwrap();
+    let a2 = annoncer(&b, p1, PARENT, eleve, avril(17), avril(17), paris(mardi, 9, 15)).await.unwrap();
+    assert_eq!(a2.statut, "bloquee", "une seule nuit en commun suffit");
+    // Refus maintenu par la direction, puis nouvelle annonce : toujours bloquée.
+    b.ent.trancher_absence_a(b.etab, b.dir, DIR, a2.id, &tr("maintenir"), paris(mardi, 9, 20)).await.unwrap();
+    let a3 = annoncer(&b, p1, PARENT, eleve, avril(17), avril(17), paris(mardi, 9, 25)).await.unwrap();
+    assert_eq!(a3.statut, "bloquee");
+    // Une sortie sur le même jour ne sert pas de détour.
+    let debut = paris(avril(17), 14, 0);
+    let s = SortieDemandeDto { eleve_id: eleve, type_code: "exceptionnelle".into(), debut, fin_prevue: debut + Duration::hours(3), seul: false, avec_personne_id: Some(parent_personne(&b, p1).await), correspondant_id: None };
+    assert_eq!(b.ent.demander_sortie_a(b.etab, p1, PARENT, &s, paris(mardi, 9, 30)).await.unwrap().statut, "bloquee");
+    // La direction lève : la famille peut de nouveau annoncer ces nuits. D'autres nuits n'ont jamais été touchées.
+    b.ent.trancher_absence_a(b.etab, b.dir, DIR, a3.id, &tr("lever"), paris(mardi, 9, 35)).await.unwrap();
+    b.ent.annuler_absence_a(b.etab, p1, PARENT, a3.id, paris(mardi, 9, 40)).await.unwrap();
+    assert_eq!(annoncer(&b, p1, PARENT, eleve, avril(17), avril(17), paris(mardi, 9, 45)).await.unwrap().statut, "annoncee");
+    assert_eq!(annoncer(&b, p1, PARENT, eleve, avril(21), avril(21), paris(mardi, 9, 50)).await.unwrap().statut, "annoncee");
 }
 
 /// R-IT20 appliqué aux sorties : un refus après l'accord d'un autre titulaire, ou une opposition, bloque la sortie
@@ -4880,4 +4979,32 @@ async fn s_m7_la_messagerie_prefere_la_seule_classe_de_l_annee_courante() {
     let r = b.ent.resoudre_classe(b.etab, "m7x").await.unwrap();
     assert_eq!(r, Some(c_cur), "la seule classe de l'année courante d'abord");
     assert_eq!(b.ent.resoudre_classe(b.etab, "inconnue-m7").await.unwrap(), None);
+}
+
+/// Lever un désaccord entre titulaires rend la demande à l'état où elle était : si elle attendait le CPE après son refus, ce refus tient
+/// toujours. Seule une levée qui remet l'absence en vigueur vaut accord du personnel.
+#[tokio::test]
+async fn lever_un_desaccord_ne_leve_pas_le_refus_du_cpe() {
+    let Some(b) = banc().await else { return };
+    let eleve = b.a[0];
+    let matin = paris(avril(14), 9, 0);
+    let min = |m: i64| matin + Duration::minutes(m);
+    let (p, _) = parent(&b, eleve, true).await;
+    let (p2, _) = parent(&b, eleve, true).await;
+    let a = annoncer(&b, p, PARENT, eleve, avril(20), avril(20), min(0)).await.unwrap();
+    b.ent.decider_absence_a(b.etab, b.cpe, CPE, a.id, &decision("refuser", Some("examens blancs")), min(1)).await.unwrap();
+    desaccord_connu(&b, eleve, p2).await;
+    let n = annoncer(&b, p, PARENT, eleve, avril(20), avril(20), min(2)).await.unwrap();
+    assert_eq!(n.statut, "bloquee");
+    let l = b.ent.trancher_absence_a(b.etab, b.dir, DIR, n.id, &tranche_motivee("lever"), min(3)).await.unwrap();
+    assert_eq!(l.statut, "demandee", "le CPE décide toujours");
+    b.ent.annuler_absence_a(b.etab, p, PARENT, n.id, min(4)).await.unwrap();
+    let n = annoncer(&b, p, PARENT, eleve, avril(20), avril(20), min(5)).await.unwrap();
+    let avant: Option<String> = sqlx::query_scalar("SELECT avant_blocage FROM ent_internat_absence WHERE etablissement_id = $1 AND id = $2")
+        .bind(b.etab)
+        .bind(n.id)
+        .fetch_one(b.ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(avant.unwrap_or(n.statut), "demandee", "le refus du CPE n'a pas été levé");
 }

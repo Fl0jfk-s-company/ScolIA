@@ -6,6 +6,8 @@
 //!
 //! Droit : tant que l'action dédiée du catalogue (`ia.exclusion.poser`) n'existe pas, poser ou lever demande `ia.parametrer`.
 
+use chrono::{DateTime, Utc};
+use ent_types::ia::{ExclusionIaDto, ExclusionsIaDto};
 use crate::internat_nuit::{db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -71,6 +73,8 @@ impl PgEnt {
         {
             return Err(EntDbError::Forbidden);
         }
+        // Fiche protégée cachée à ce tiers : même réponse qu'un élève absent.
+        self.exiger_eleve_visible(etab, acteur, role, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let existe: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)",
@@ -125,7 +129,18 @@ impl PgEnt {
         {
             return Err(EntDbError::Forbidden);
         }
+        self.exiger_eleve_visible(etab, acteur, role, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Un identifiant qui n'est pas un élève de l'établissement est refusé, pas accepté sans effet.
+        let connu: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if !connu {
+            return Err(refus("élève introuvable"));
+        }
         let levee = sqlx::query(
             "UPDATE ent_ia_exclusion SET levee_le = now(), levee_par_user_id = $3 \
              WHERE etablissement_id = $1 AND eleve_id = $2 AND levee_le IS NULL",
@@ -153,6 +168,54 @@ impl PgEnt {
         Ok(levee)
     }
 
+    /// Les élèves dont la marque est ouverte, par nom (`ia.parametrer`). Les fiches protégées cachées à ce tiers ne sont
+    /// pas nommées : seul leur nombre est rendu, pour que la marque ne semble pas perdue.
+    pub async fn ia_exclusions_lister(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<ExclusionsIaDto, EntDbError> {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::IaParametrer)
+            .await?
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes: Vec<(Uuid, String, String, Option<String>, String, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT e.id, e.prenom, e.nom, e.classe, x.demandee_par, x.posee_le
+               FROM ent_ia_exclusion x
+               JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
+              WHERE x.etablissement_id = $1 AND x.levee_le IS NULL
+              ORDER BY e.nom, e.prenom, e.id",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let ids: Vec<Uuid> = lignes.iter().map(|l| l.0).collect();
+        let caches = self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?;
+        let proteges = lignes.iter().filter(|l| caches.contains(&l.0)).count();
+        let eleves = lignes
+            .into_iter()
+            .filter(|l| !caches.contains(&l.0))
+            .map(|(eleve_id, prenom, nom, classe, demandee_par, posee_le)| ExclusionIaDto {
+                eleve_id,
+                prenom,
+                nom,
+                classe,
+                demandee_par,
+                posee_le,
+            })
+            .collect();
+        Ok(ExclusionsIaDto {
+            eleves,
+            proteges: u32::try_from(proteges).unwrap_or(u32::MAX),
+        })
+    }
+
     /// Parmi ces élèves, ceux qui portent une marque ouverte. Lue par la construction du contexte, **avant** toute lecture destinée au
     /// modèle (R-CH31) : aucun contrôle de droit ici, ce n'est pas une donnée qu'on montre mais un filtre qu'on applique.
     pub async fn ia_exclus_parmi(
@@ -174,5 +237,42 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(ids.into_iter().collect())
+    }
+
+    /// Noms qui ne doivent jamais partir en clair vers un modèle (élèves, personnes du dossier, comptes de l'établissement) et, à part,
+    /// ceux des élèves « hors IA ». Aucun contrôle de droit : ce n'est pas une donnée qu'on montre mais un filtre qu'on applique.
+    pub async fn ia_noms_a_masquer(
+        &self,
+        etab: Uuid,
+    ) -> Result<(Vec<ent_ia::Personne>, Vec<String>), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes: Vec<(String, String, bool)> = sqlx::query_as(
+            "SELECT 'eleve', btrim(e.prenom || ' ' || e.nom),
+                    EXISTS (SELECT 1 FROM ent_ia_exclusion x WHERE x.etablissement_id = e.etablissement_id AND x.eleve_id = e.id AND x.levee_le IS NULL)
+               FROM ent_eleve e WHERE e.etablissement_id = $1
+             UNION ALL
+             SELECT 'responsable', btrim(COALESCE(p.prenom, '') || ' ' || p.nom), false FROM ent_personne p WHERE p.etablissement_id = $1
+             UNION ALL
+             SELECT 'personnel', u.display_name, false FROM ent_membership m JOIN ent_user u ON u.id = m.user_id
+              WHERE m.etablissement_id = $1 AND u.display_name IS NOT NULL AND m.role NOT IN ('parent', 'eleve')",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let exclus = lignes.iter().filter(|l| l.2).map(|l| l.1.clone()).collect();
+        let personnes = lignes
+            .into_iter()
+            .map(|(genre, nom, _)| ent_ia::Personne {
+                categorie: match genre.as_str() {
+                    "eleve" => ent_ia::Categorie::Eleve,
+                    "responsable" => ent_ia::Categorie::Responsable,
+                    _ => ent_ia::Categorie::Personnel,
+                },
+                nom,
+            })
+            .collect();
+        Ok((personnes, exclus))
     }
 }

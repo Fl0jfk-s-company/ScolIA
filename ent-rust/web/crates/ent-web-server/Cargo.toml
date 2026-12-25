@@ -21,6 +21,8 @@ required-features = ["labo"]
 labo = ["ent-api/labo"]
 
 [dependencies]
+ent-auth = { workspace = true }
+ent-tls = { workspace = true }
 ent-api = { workspace = true }
 ent-db = { workspace = true }
 ent-web-session = { workspace = true }
@@ -40,5 +42,4 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 [dev-dependencies]
 ent-db = { workspace = true }
 ent-types = { workspace = true }
-ent-auth = { workspace = true }
 reqwest = { workspace = true }

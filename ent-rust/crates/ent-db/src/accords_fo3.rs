@@ -272,7 +272,7 @@ impl PgEnt {
             "etablissement"
         } else {
             let titulaire: Option<(i32,)> = sqlx::query_as(
-                "SELECT 1 FROM ent_eleve_lien_communicant
+                "SELECT 1 FROM ent_eleve_lien_famille
                   WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3 AND autorite_parentale LIMIT 1",
             )
             .bind(etab)

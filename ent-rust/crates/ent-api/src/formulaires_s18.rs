@@ -14,11 +14,13 @@ use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use ent_db::accords::{DecisionSaisie, MaDecision};
 use ent_db::accords_fo3::{DesaccordVue, DossierPreuve};
+use ent_db::frm_anonyme::{EtatAnonymat, RecuAnonyme};
 use ent_db::frm_moteur::{
     ApercuAudience, BilanPublication, CritereAudience, FormulaireVue, NouveauFormulaire,
-    NouvelleCondition, NouvelleQuestion, NouvelleSection, StructureVue,
+    NouvelleCondition, NouvelleQuestion, NouvelleSection, StructureVue, ValeurSaisie,
 };
 use ent_db::frm_reponse::{ARepondre, RecuReponse, ReponseSaisie};
+use ent_db::frm_resultats::{ExportCsv, ResultatsVue, SuiviVue, VentilationVue};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -69,6 +71,21 @@ pub fn routes() -> Router<AppState> {
         // Répondre : le répondant est calculé (titulaire communicant, élève selon l'unité et la capacité).
         .route("/frm/{id}/eleves/{eleve_id}", get(pour_repondre))
         .route("/frm/{id}/repondre", post(repondre))
+        // Sondages anonymes (FO4) : participation sans lien avec la réponse, texte libre, notice.
+        .route("/frm/{id}/repondre-anonyme", post(repondre_anonyme))
+        .route("/frm/{id}/anonymat", get(anonymat))
+        .route("/frm/{id}/texte-libre", post(texte_libre))
+        // Résultats (FO6) : agrégats, ventilation, suivi, export journalisé, publication aux répondants.
+        .route("/frm/resultats-publies", get(resultats_a_lire))
+        .route("/frm/{id}/resultats", get(resultats))
+        .route("/frm/{id}/resultats/ventilation", get(ventilation))
+        .route(
+            "/frm/{id}/resultats/publication",
+            post(publication_resultats),
+        )
+        .route("/frm/{id}/resultats-publies", get(resultats_publies))
+        .route("/frm/{id}/suivi", get(suivi))
+        .route("/frm/{id}/export", get(exporter))
         // Accords sur objets (FO3) : règle, désaccord, dossier de preuve.
         .route("/accords/objets/{code}/regle", post(relever_regle))
         .route("/accords/objets/{code}/documents", post(lier_document))
@@ -531,6 +548,184 @@ async fn repondre(
         .frm_repondre(se.etablissement_id, se.user_id, id, r)
         .await
         .map(Json)
+        .map_err(map_db)
+}
+
+// ─── Sondages anonymes (FO4) et résultats (FO6) ──────────────────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+struct CorpsAnonyme {
+    #[serde(default)]
+    valeurs: Vec<ValeurSaisie>,
+}
+
+async fn repondre_anonyme(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(c): Json<CorpsAnonyme>,
+) -> Res<Json<RecuAnonyme>> {
+    s.ent
+        .frm_repondre_anonyme(se.etablissement_id, se.user_id, id, c.valeurs)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn anonymat(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<EtatAnonymat>> {
+    s.ent
+        .frm_anonymat(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct CorpsTexteLibre {
+    actif: bool,
+}
+
+async fn texte_libre(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(c): Json<CorpsTexteLibre>,
+) -> Res<Json<EtatAnonymat>> {
+    s.ent
+        .frm_texte_libre(se.etablissement_id, se.user_id, &se.role, id, c.actif)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct ParamsVersion {
+    #[serde(default)]
+    numero: Option<i32>,
+}
+
+async fn resultats(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Query(p): Query<ParamsVersion>,
+) -> Res<Json<ResultatsVue>> {
+    s.ent
+        .frm_resultats(se.etablissement_id, se.user_id, &se.role, id, p.numero)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct ParamsVentilation {
+    question_id: Uuid,
+    par: String,
+}
+
+async fn ventilation(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Query(p): Query<ParamsVentilation>,
+) -> Res<Json<VentilationVue>> {
+    s.ent
+        .frm_ventilation(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            id,
+            p.question_id,
+            &p.par,
+        )
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn suivi(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<SuiviVue>> {
+    s.ent
+        .frm_suivi(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn exporter(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ExportCsv>> {
+    s.ent
+        .frm_exporter(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Debug, Deserialize)]
+struct CorpsPublication {
+    publier: bool,
+}
+
+async fn publication_resultats(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(c): Json<CorpsPublication>,
+) -> Res<StatusCode> {
+    s.ent
+        .frm_publier_resultats(se.etablissement_id, se.user_id, &se.role, id, c.publier)
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn resultats_publies(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ResultatsVue>> {
+    s.ent
+        .frm_resultats_publies(se.etablissement_id, se.user_id, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Debug, Serialize)]
+struct ResultatALire {
+    formulaire_id: Uuid,
+    titre: String,
+    publie_le: Option<DateTime<Utc>>,
+}
+
+async fn resultats_a_lire(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<ResultatALire>>> {
+    s.ent
+        .frm_resultats_a_lire(se.etablissement_id, se.user_id)
+        .await
+        .map(|l| {
+            Json(
+                l.into_iter()
+                    .map(|(formulaire_id, titre, publie_le)| ResultatALire {
+                        formulaire_id,
+                        titre,
+                        publie_le,
+                    })
+                    .collect(),
+            )
+        })
         .map_err(map_db)
 }
 

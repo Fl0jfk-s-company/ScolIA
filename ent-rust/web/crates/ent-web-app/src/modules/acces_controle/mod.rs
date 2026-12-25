@@ -18,8 +18,8 @@ use ent_web_api::acces_traces_types::{
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, TonEtat,
-    Variante, ZoneTexte,
+    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
+    TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -415,12 +415,19 @@ fn SectionReglages() -> impl IntoView {
 
 #[component]
 fn LigneReglage(l: LigneReglageDto, ecriture: Ecriture) -> impl IntoView {
+    // Un réglage qui vaut 0 ou 1 est une case à cocher.
+    let oui_non = l.min == 0 && l.max == 1;
+    let coche = RwSignal::new(l.valeur == 1);
     let valeur = RwSignal::new(l.valeur.to_string());
     let code = l.code.clone();
     let (min, max) = (l.min, l.max);
     let invalide = RwSignal::new(None::<String>);
     let enregistrer = move || {
-        let v = jours_depuis_texte(&valeur.get_untracked());
+        let v = if oui_non {
+            i64::from(coche.get_untracked())
+        } else {
+            jours_depuis_texte(&valeur.get_untracked())
+        };
         if v < i64::from(min) || v > i64::from(max) {
             invalide.set(Some(format!("La valeur va de {min} à {max}.")));
             return;
@@ -441,8 +448,17 @@ fn LigneReglage(l: LigneReglageDto, ecriture: Ecriture) -> impl IntoView {
         <li class="ui-liste__element">
             <div class="ui-liste__principal">
                 <span class="ui-liste__titre">{l.libelle.clone()}</span>
-                <span class="ui-liste__detail">{format!("Par défaut : {} — de {} à {}", l.defaut, l.min, l.max)}</span>
-                <ChampTexte id=format!("acces-reglage-{}", l.code) libelle="Valeur".to_string() valeur=valeur/>
+                {if oui_non {
+                    view! {
+                        <span class="ui-liste__detail">{if l.defaut == 1 { "Par défaut : oui" } else { "Par défaut : non" }}</span>
+                        <Case id=format!("acces-reglage-{}", l.code) libelle="Oui" coche=coche/>
+                    }.into_any()
+                } else {
+                    view! {
+                        <span class="ui-liste__detail">{format!("Par défaut : {} — de {} à {}", l.defaut, l.min, l.max)}</span>
+                        <ChampTexte id=format!("acces-reglage-{}", l.code) libelle="Valeur".to_string() valeur=valeur/>
+                    }.into_any()
+                }}
                 {move || invalide.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                 <Bouton variante=Variante::Secondaire
                     desactive=Signal::derive(move || ecriture.en_cours.get())

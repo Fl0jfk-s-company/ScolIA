@@ -5,6 +5,7 @@
 
 use ent_web_api::{
     ApiError, ContactUrgenceDto, LienEnAttenteEleveDto, ResponsableDto, ResultatLien,
+    RubriquesLienDto,
 };
 use ent_web_ui::{
     use_notifications, Alerte, Badge, Bouton, Case, ChampTexte, Confirmation, Dialogue, Niveau,
@@ -15,8 +16,9 @@ use leptos::task::spawn_local;
 use uuid::Uuid;
 
 use super::modele::{
-    contact_depuis, libelle_demande, message_guichet, nom_personne, parts_payeurs, piece_a_envoyer,
-    trier_demandes, valider_motif, SaisieResponsable, CASE_VERIFICATION, PIECES_IDENTITE,
+    contact_depuis, libelle_demande, message_guichet, nom_personne, phrase_rubriques,
+    piece_a_envoyer, preparer_payeurs, preparer_rubriques, trier_demandes, valider_motif,
+    SaisiePayeur, SaisieResponsable, CASE_VERIFICATION, PIECES_IDENTITE,
 };
 use crate::noyau::{reconnexion, session};
 
@@ -128,6 +130,19 @@ pub fn DialogueResponsable(
     }
 }
 
+/// Une ligne de la fenêtre des payeurs.
+#[derive(Clone)]
+struct LignePayeur {
+    lien_id: Uuid,
+    nom: String,
+    part: RwSignal<String>,
+    seul: RwSignal<bool>,
+    partage: RwSignal<bool>,
+    a_un_foyer: bool,
+    /// Un autre responsable de l'enfant vit dans le même foyer.
+    foyer_partage: bool,
+}
+
 #[component]
 pub fn DialoguePayeurs(
     ouvert: RwSignal<bool>,
@@ -136,43 +151,49 @@ pub fn DialoguePayeurs(
     recharger: Callback<()>,
 ) -> impl IntoView {
     let notifications = use_notifications();
-    // Une saisie par lien, préremplie avec la part actuelle.
-    let saisies: Vec<(Uuid, String, RwSignal<String>, bool)> = responsables.with_value(|l| {
+    // Une saisie par lien, préremplie avec le réglage actuel.
+    let saisies: Vec<LignePayeur> = responsables.with_value(|l| {
         l.iter()
-            .map(|r| {
-                (
-                    r.lien_id,
-                    nom_personne(&r.personne),
-                    RwSignal::new(
-                        r.part_paiement
-                            .filter(|_| r.est_payeur)
-                            .map(|p| p.to_string())
-                            .unwrap_or_default(),
-                    ),
-                    r.foyer_id.is_some(),
-                )
+            .map(|r| LignePayeur {
+                lien_id: r.lien_id,
+                nom: nom_personne(&r.personne),
+                part: RwSignal::new(
+                    r.part_paiement
+                        .filter(|_| r.est_payeur)
+                        .map(|p| p.to_string())
+                        .unwrap_or_default(),
+                ),
+                seul: RwSignal::new(r.paie_seul),
+                partage: RwSignal::new(r.partage_finances),
+                a_un_foyer: r.foyer_id.is_some(),
+                foyer_partage: r.foyer_id.is_some()
+                    && l.iter()
+                        .any(|a| a.lien_id != r.lien_id && a.foyer_id == r.foyer_id),
             })
             .collect()
     });
-    let valeurs = StoredValue::new(
-        saisies
-            .iter()
-            .map(|(id, _, s, _)| (*id, *s))
-            .collect::<Vec<_>>(),
-    );
+    let valeurs = StoredValue::new(saisies.clone());
     let erreur = RwSignal::new(None::<String>);
     let en_cours = RwSignal::new(false);
     let envoyer = Callback::new(move |_| {
-        let parts: Vec<(Uuid, String)> =
-            valeurs.with_value(|v| v.iter().map(|(id, s)| (*id, s.get_untracked())).collect());
-        let parts = match parts_payeurs(&parts) {
-            Ok(p) => p,
+        let saisies: Vec<SaisiePayeur> = valeurs.with_value(|v| {
+            v.iter()
+                .map(|s| SaisiePayeur {
+                    lien_id: s.lien_id,
+                    part: s.part.get_untracked(),
+                    seul: s.seul.get_untracked(),
+                    partage: s.partage.get_untracked(),
+                })
+                .collect()
+        });
+        let demande = match preparer_payeurs(&saisies) {
+            Ok(d) => d,
             Err(m) => return erreur.set(Some(m)),
         };
         erreur.set(None);
         en_cours.set(true);
         spawn_local(async move {
-            let r = session::client().definir_payeurs(eleve_id, parts).await;
+            let r = session::client().regler_payeurs(eleve_id, &demande).await;
             en_cours.set(false);
             match r {
                 Ok(_) => {
@@ -187,12 +208,22 @@ pub fn DialoguePayeurs(
     view! {
         <Dialogue ouvert=ouvert titre="Payeurs et parts" id="fiche-payeurs">
             <form class="pile" on:submit=move |ev| { ev.prevent_default(); envoyer.run(()); }>
-                <p class="texte-attenue">"Indiquez la part de chaque payeur en pourcentage (total 100 %). Laissez vide pour un non-payeur. Un payeur doit être rattaché à un foyer."</p>
+                <p>"Ce choix vaut pour cet enfant. Les payeurs d'un même foyer ont une facture commune, que chacun voit. Celui qui paie seul a son propre compte et ses propres factures : personne d'autre ne les voit."</p>
+                <p class="texte-attenue">"Indiquez la part de chaque payeur en pourcentage (total 100 %). Laissez vide pour un non-payeur. Les factures déjà émises ne changent pas."</p>
                 {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
-                {saisies.into_iter().map(|(id, nom, s, foyer)| {
-                    let aide = (!foyer).then(|| "Sans foyer : ne peut pas être payeur.".to_string());
+                {saisies.into_iter().map(|s| {
+                    let id = s.lien_id;
+                    let aide = if s.a_un_foyer { "" } else { "Sans foyer : ne peut pas être payeur." };
+                    let (nom, nom_partage, part) = (s.nom.clone(), s.nom.clone(), s.part);
+                    let paie = move || part.with(|p| !p.trim().is_empty());
                     view! {
-                        <ChampTexte id=format!("part-{id}") libelle=format!("Part de {nom} (%)") valeur=s inputmode="numeric" aide=aide.unwrap_or_default()/>
+                        <ChampTexte id=format!("part-{id}") libelle=format!("Part de {} (%)", s.nom) valeur=s.part inputmode="numeric" aide=aide.to_string()/>
+                        <Show when=move || s.a_un_foyer && paie()>
+                            <Case id=format!("seul-{id}") libelle=format!("{nom} paie seul, avec son propre compte") coche=s.seul/>
+                        </Show>
+                        <Show when=move || s.foyer_partage && !paie()>
+                            <Case id=format!("partage-{id}") libelle=format!("{nom_partage} voit les factures de cet enfant payées par le payeur de son foyer, sans payer") coche=s.partage/>
+                        </Show>
                     }
                 }).collect_view()}
                 <div class="ui-dialogue__actions">
@@ -420,6 +451,111 @@ pub fn DialogueSuspension(
                 </div>
             </form>
         </Dialogue>
+    }
+}
+
+/// Ce qu'un responsable voit de l'espace famille, une case par rubrique (`04_DROITS_DES_PARENTS.md`).
+#[component]
+pub fn DialogueRubriques(
+    lien: RwSignal<Option<(Uuid, String)>>,
+    recharger: Callback<()>,
+) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    crate::noyau::dialogue::lier_ouverture(ouvert, lien);
+    let droits = LocalResource::new(move || {
+        let cible = lien.get();
+        async move {
+            match cible {
+                Some((id, _)) => session::client().rubriques_lien(id).await.map(Some),
+                None => Ok(None),
+            }
+        }
+    });
+    view! {
+        <Dialogue ouvert=ouvert titre="Ce que ce responsable voit" id="fiche-rubriques">
+            {move || match droits.get() {
+                None => view! { <p>"Chargement…"</p> }.into_any(),
+                Some(Err(e)) => view! { <Alerte niveau=Niveau::Erreur titre=e.message_utilisateur()/> }.into_any(),
+                Some(Ok(None)) => ().into_any(),
+                Some(Ok(Some(d))) => {
+                    let nom = lien.with_untracked(|l| l.as_ref().map(|(_, n)| n.clone())).unwrap_or_default();
+                    view! { <FormulaireRubriques droits=d nom=nom ouvert=ouvert recharger=recharger/> }.into_any()
+                }
+            }}
+        </Dialogue>
+    }
+}
+
+#[component]
+fn FormulaireRubriques(
+    droits: RubriquesLienDto,
+    nom: String,
+    ouvert: RwSignal<bool>,
+    recharger: Callback<()>,
+) -> impl IntoView {
+    let notifications = use_notifications();
+    let phrase = phrase_rubriques(&droits, &nom);
+    let verrouille = droits.verrouille;
+    let lien_id = droits.lien_id;
+    let cases: Vec<(String, String, RwSignal<bool>)> = droits
+        .rubriques
+        .iter()
+        .map(|r| (r.code.clone(), r.libelle.clone(), RwSignal::new(r.ouverte)))
+        .collect();
+    let avant = StoredValue::new(droits.rubriques);
+    let choix = StoredValue::new(cases.clone());
+    let motif = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let en_cours = RwSignal::new(false);
+    let envoyer = Callback::new(move |_| {
+        let voulu: Vec<(String, bool)> = choix.with_value(|c| {
+            c.iter()
+                .map(|(code, _, s)| (code.clone(), s.get_untracked()))
+                .collect()
+        });
+        let demande =
+            match avant.with_value(|a| preparer_rubriques(a, &voulu, &motif.get_untracked())) {
+                Ok(d) => d,
+                Err(e) => return erreur.set(Some(e)),
+            };
+        erreur.set(None);
+        en_cours.set(true);
+        spawn_local(async move {
+            let res = session::client()
+                .regler_rubriques_lien(lien_id, &demande)
+                .await;
+            en_cours.set(false);
+            match res {
+                Ok(_) => {
+                    notifications.succes("Accès de ce responsable enregistrés.");
+                    ouvert.set(false);
+                    recharger.run(());
+                }
+                Err(e) => erreur.set(Some(message_echec(e))),
+            }
+        });
+    });
+    view! {
+        <form class="pile" on:submit=move |ev| { ev.prevent_default(); envoyer.run(()); }>
+            <p>{phrase}</p>
+            {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+            {cases.into_iter().map(|(code, libelle, coche)| view! {
+                <Case id=format!("rubrique-{code}") libelle=libelle coche=coche desactive=Signal::derive(move || verrouille)/>
+            }).collect_view()}
+            <p class="texte-attenue">"Les factures et les échéances suivent le payeur : elles se règlent avec « Définir les payeurs »."</p>
+            <Show when=move || !verrouille>
+                <ZoneTexte id="rubriques-motif" libelle="Motif" valeur=motif requis=true
+                    aide="Visible du seul personnel habilité ; jamais transmis aux familles."/>
+            </Show>
+            <div class="ui-dialogue__actions">
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(false))>
+                    {if verrouille { "Fermer" } else { "Annuler" }}
+                </Bouton>
+                <Show when=move || !verrouille>
+                    <Bouton soumettre=true en_cours=en_cours>"Enregistrer"</Bouton>
+                </Show>
+            </div>
+        </form>
     }
 }
 

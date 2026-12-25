@@ -32,7 +32,7 @@ const BUDGET_SOURCE: Duration = Duration::from_millis(2500);
 const MAX_LIGNES: usize = 5;
 
 /// Résultat d'une source : `Ok(None)` = pas de tuile (rien à proposer à ce profil).
-type Source = Result<Option<TuilePortail>, EntDbError>;
+pub(crate) type Source = Result<Option<TuilePortail>, EntDbError>;
 
 /// Applique le budget de temps et traduit les erreurs : `Forbidden` → tuile absente (jamais
 /// une tuile d'erreur 403), autre erreur ou délai → tuile « indisponible ».
@@ -47,7 +47,7 @@ where
     }
 }
 
-fn pluriel(n: i64, singulier: &str, pluriel: &str) -> String {
+pub(crate) fn pluriel(n: i64, singulier: &str, pluriel: &str) -> String {
     if n > 1 {
         format!("{n} {pluriel}")
     } else {
@@ -59,12 +59,12 @@ fn hhmm(h: chrono::NaiveTime) -> String {
     h.format("%H:%M").to_string()
 }
 
-fn action(libelle: &str, lien: &str) -> Option<ActionPortail> {
+pub(crate) fn action(libelle: &str, lien: &str) -> Option<ActionPortail> {
     Some(ActionPortail { libelle: libelle.to_string(), lien: lien.to_string() })
 }
 
 /// Tuile « chiffre » : un compteur actionnable, vide si zéro.
-fn tuile_compteur(
+pub(crate) fn tuile_compteur(
     code: &str,
     titre: &str,
     largeur: u8,
@@ -208,8 +208,30 @@ impl PgEnt {
                     avec_budget("messagerie.non_lus", "Messages", 4, self.tuile_messages(e, u, r)),
                     avec_budget("annonces.une", "À la une", 8, self.tuile_annonces_personnel(e, u, r)),
                 );
-                [vs, journee, accueil, inscriptions, propositions, protections, rh, messages, annonces]
+                // Pilotage (direction, comptabilité, secrétariat) : tuiles des modules récents, chacune sous
+                // le droit d'établissement de son module (`portail_direction.rs`).
+                let pilotage: Vec<Option<TuilePortail>> = if matches!(
+                    profil,
+                    ProfilPortail::Direction | ProfilPortail::Comptabilite | ProfilPortail::Secretariat
+                ) {
+                    let (achats, factures, lots, recouvrement, paie, bourses, examens, postbac) = tokio::join!(
+                        avec_budget("compta.achats", "Achats à valider", 4, self.tuile_achats_a_valider(e, u, r)),
+                        avec_budget("compta.factures", "Factures fournisseurs", 4, self.tuile_factures_fournisseurs(e, u, r)),
+                        avec_budget("paiements.lots", "Paiements fournisseurs", 4, self.tuile_lots_paiement(e, u, r)),
+                        avec_budget("paiements.recouvrement", "Paiements des familles", 4, self.tuile_recouvrement(e, u, r, jour)),
+                        avec_budget("paie.suivi", "Paie et RH", 4, self.tuile_paie_rh(e, u, r, jour)),
+                        avec_budget("bourses.instruction", "Bourses", 4, self.tuile_bourses(e, u, r)),
+                        avec_budget("examens.suivi", "Examens", 4, self.tuile_examens(e, u, r)),
+                        avec_budget("postbac.alertes", "Apprentissage et post-bac", 4, self.tuile_postbac_alertes(e, u, r)),
+                    );
+                    vec![achats, factures, lots, recouvrement, paie, bourses, examens, postbac]
+                } else {
+                    Vec::new()
+                };
+                [vs, journee, accueil, inscriptions, propositions, protections, rh]
                     .into_iter()
+                    .chain(pilotage)
+                    .chain([messages, annonces])
                     .flatten()
                     .collect()
             }
@@ -532,6 +554,13 @@ impl PgEnt {
         Ok(Some(t))
     }
 
+    /// Séances **de la personne** dont l'appel du jour est fait.
+    pub async fn mes_appels_faits(&self, e: Uuid, u: Uuid, r: &str, jour: NaiveDate) -> Result<Vec<Uuid>, EntDbError> {
+        let creneaux = self.list_mes_creneaux(e, u, r, jour).await?;
+        let etats = self.etat_appels_du_jour(e, jour).await?;
+        Ok(creneaux.iter().filter(|c| etats.iter().any(|(id, s)| id == &c.id && s == "clos")).map(|c| c.id).collect())
+    }
+
     /// Appels du jour de l'établissement : `(créneau, statut)`. Lecture sous `TenantTx` ; le
     /// professeur ne reçoit que l'état des créneaux de **sa** liste (filtré par l'appelant).
     async fn etat_appels_du_jour(&self, e: Uuid, jour: NaiveDate) -> Result<Vec<(Uuid, String)>, EntDbError> {
@@ -633,7 +662,7 @@ impl PgEnt {
             l.len() as i64,
             ("proposition à traiter", "propositions à traiter"),
             "Aucune proposition en attente",
-            action("Voir les propositions", "/web/eleves"),
+            action("Voir les propositions", "/web/fiches/propositions"),
         )))
     }
 

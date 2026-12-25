@@ -36,7 +36,9 @@ const FENETRE_PASSE_JOURS: i64 = 60;
 /// Propositions traitées montrées encore pendant ce nombre de jours.
 const TRAITEES_VISIBLES_JOURS: i64 = 30;
 /// Cours au plus d'une continuité.
-const MAX_COURS_CONTINUITE: usize = 15;
+const MAX_COURS_CONTINUITE: usize = 30;
+/// EQ104 : durée d'absence connue à partir de laquelle un suivi à distance est proposé.
+const JOURS_ABSENCE_LONGUE: i32 = 14;
 
 fn systeme(etab: Uuid) -> Acteur<'static> {
     Acteur { etablissement_id: etab, user_id: Uuid::nil(), role: "systeme" }
@@ -540,7 +542,7 @@ impl PgEnt {
             return Err(invalide("la fin précède le début"));
         }
         if body.cours_ids.is_empty() || body.cours_ids.len() > MAX_COURS_CONTINUITE {
-            return Err(invalide("indiquez de 1 à 15 cours"));
+            return Err(invalide("indiquez de 1 à 30 cours"));
         }
         let mut cours = body.cours_ids.clone();
         cours.sort();
@@ -626,6 +628,108 @@ impl PgEnt {
             nature: Some(body.nature),
             close: false,
         })
+    }
+
+    /// EQ104 : absences connues d'au moins deux semaines, en cours ou à venir, sans continuité ni refus. Servi à
+    /// qui peut ouvrir la continuité de l'élève (professeur principal, CPE, direction). Aucun motif.
+    pub async fn cdt_continuite_propositions(&self, a: &Acteur<'_>) -> Result<Vec<PropositionContinuiteDto>, EntDbError> {
+        let etab = a.etablissement_id;
+        if !matches!(Role::parse(a.role), Some(Role::Admin | Role::Direction | Role::Cpe | Role::Prof)) {
+            return Err(EntDbError::Forbidden);
+        }
+        let jour = self.jour_etab(etab).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes: Vec<(Uuid, String, String, NaiveDate, NaiveDate)> = sqlx::query_as(
+            "SELECT DISTINCT ON (s.eleve_id) s.eleve_id, e.nom, e.prenom, s.debut_jour, s.fin_jour
+               FROM ent_asd_situation s
+               JOIN ent_eleve e ON e.etablissement_id = s.etablissement_id AND e.id = s.eleve_id
+              WHERE s.etablissement_id = $1 AND s.etat = 'active' AND s.fin_jour >= $2
+                AND s.nature IN ('declaration', 'prise_en_charge_exterieure')
+                AND s.fin_jour - s.debut_jour + 1 >= $3
+                AND NOT EXISTS (SELECT 1 FROM ent_cdt_continuite c
+                                 WHERE c.etablissement_id = s.etablissement_id AND c.eleve_id = s.eleve_id
+                                   AND c.close_par_user_id IS NULL AND c.du <= s.fin_jour
+                                   AND COALESCE(c.au, 'infinity'::date) >= s.debut_jour)
+                AND NOT EXISTS (SELECT 1 FROM ent_cdt_continuite_refus r
+                                 WHERE r.etablissement_id = s.etablissement_id AND r.eleve_id = s.eleve_id
+                                   AND r.du = s.debut_jour)
+              ORDER BY s.eleve_id, s.debut_jour",
+        )
+        .bind(etab)
+        .bind(jour)
+        .bind(JOURS_ABSENCE_LONGUE)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let ids: Vec<Uuid> = lignes.iter().map(|l| l.0).collect();
+        let caches = self.eleves_caches_au_tiers(etab, a.user_id, a.role, &ids).await?;
+        let mut sortie = Vec::new();
+        for (eleve_id, nom, prenom, du, au) in lignes {
+            if caches.contains(&eleve_id) || !self.cdt_peut_continuite(a, eleve_id, CONTINUITE_ABSENCE_LONGUE, jour).await? {
+                continue;
+            }
+            sortie.push(PropositionContinuiteDto { eleve_id, nom, prenom, du, au });
+        }
+        sortie.sort_by(|x, y| x.du.cmp(&y.du).then_with(|| x.nom.cmp(&y.nom)));
+        Ok(sortie)
+    }
+
+    /// EQ104 : ouvre la continuité proposée avec tous les cours de l'élève, ou l'écarte pour cette absence.
+    pub async fn cdt_continuite_proposition_decider(
+        &self,
+        a: &Acteur<'_>,
+        eleve: Uuid,
+        du: NaiveDate,
+        ouvrir: bool,
+    ) -> Result<(), EntDbError> {
+        let etab = a.etablissement_id;
+        let proposition = self
+            .cdt_continuite_propositions(a)
+            .await?
+            .into_iter()
+            .find(|p| p.eleve_id == eleve && p.du == du)
+            .ok_or_else(introuvable)?;
+        let jour = self.jour_etab(etab).await?;
+        if !ouvrir {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            sqlx::query(
+                "INSERT INTO ent_cdt_continuite_refus (etablissement_id, eleve_id, du, refuse_par_user_id)
+                 VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+            )
+            .bind(etab)
+            .bind(eleve)
+            .bind(du)
+            .bind(a.user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            tx.commit().await.map_err(db)?;
+            return Ok(());
+        }
+        let debut = du.max(jour - Duration::days(60));
+        let cours: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT c.id FROM ent_cours c
+              WHERE c.etablissement_id = $1
+                AND EXISTS (SELECT 1 FROM ent_public_cours_jour($1, $2, c.id, NULL, $3, false))
+              ORDER BY c.libelle, c.id LIMIT $4",
+        )
+        .bind(etab)
+        .bind(debut.max(jour))
+        .bind(eleve)
+        .bind(MAX_COURS_CONTINUITE as i64)
+        .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
+        .await
+        .map_err(db)?;
+        if cours.is_empty() {
+            return Err(invalide("cet élève n'a aucun cours à ces dates"));
+        }
+        self.cdt_continuite_ouvrir(
+            a,
+            ContinuiteBody { eleve_id: eleve, du: debut, au: Some(proposition.au), cours_ids: cours, nature: CONTINUITE_ABSENCE_LONGUE.into() },
+        )
+        .await?;
+        Ok(())
     }
 
     /// CDT-207 : clore une continuité à une date.

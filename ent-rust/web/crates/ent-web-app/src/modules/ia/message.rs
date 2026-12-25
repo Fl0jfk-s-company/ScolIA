@@ -43,7 +43,9 @@ pub fn PageMessageIa() -> impl IntoView {
                 <EtatVide titre="Aucun destinataire choisi"
                     message="Ouvrez une conversation de la messagerie, ou la fiche d'un élève, puis choisissez « Rédiger avec l'assistant »."/>
             }.into_any(),
-            Some((fil, eleve)) => view! { <FormulaireMessage fil=fil eleve=eleve/> }.into_any(),
+            Some((fil, eleve)) => view! {
+                <super::formation::PorteIa><FormulaireMessage fil=fil eleve=eleve/></super::formation::PorteIa>
+            }.into_any(),
         }}
     }
 }

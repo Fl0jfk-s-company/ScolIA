@@ -33,6 +33,31 @@ impl ApiClient {
     }
 }
 
+/// Réglage de l'établissement : montants montrés aussi au titulaire de l'autorité parentale qui ne paie pas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub struct ReglageMontantsBourse {
+    pub montants_aux_titulaires: bool,
+}
+
+impl ApiClient {
+    /// `GET /bourses/reglage-famille` (droit `bourses.gerer`).
+    pub async fn bourses_reglage_famille(&self) -> Result<ReglageMontantsBourse, ApiError> {
+        self.appel(Methode::Get, "/bourses/reglage-famille", None)
+            .await
+    }
+
+    /// `PUT /bourses/reglage-famille`.
+    pub async fn bourses_regler_famille(
+        &self,
+        reglage: ReglageMontantsBourse,
+    ) -> Result<ReglageMontantsBourse, ApiError> {
+        let corps =
+            serde_json::json!({ "montants_aux_titulaires": reglage.montants_aux_titulaires });
+        self.appel(Methode::Put, "/bourses/reglage-famille", Some(corps))
+            .await
+    }
+}
+
 /// Une campagne de bourses (personnel).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct CampagneBourse {
@@ -554,6 +579,54 @@ pub struct FondsBourse {
     pub en_attente_centimes: i64,
 }
 
+/// Délibération du conseil d'administration rattachée à un fonds (exigée pour accorder sur le fonds des cantines).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DeliberationFonds {
+    pub id: Uuid,
+    pub fonds_id: Uuid,
+    pub numero: String,
+    pub seance_le: NaiveDate,
+    pub plafond_vote_centimes: i64,
+}
+
+/// Membre de la commission d'un fonds (compte existant de l'établissement).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MembreCommission {
+    pub id: Uuid,
+    pub fonds_id: Uuid,
+    pub user_id: Uuid,
+    pub libelle: String,
+    pub debut: NaiveDate,
+    pub fin: Option<NaiveDate>,
+}
+
+/// Compte proposé à la désignation d'un membre (nom ou courriel, rôle).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct CompteCandidat {
+    pub user_id: Uuid,
+    pub libelle: String,
+    pub role: String,
+}
+
+/// Fonds dont je suis membre de la commission.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct FondsCommission {
+    pub id: Uuid,
+    pub annee_scolaire: String,
+    pub nature: String,
+    pub nature_libelle: String,
+    pub libelle: String,
+}
+
+/// Une lecture de la commission par un membre (journal, jamais le contenu lu).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ConsultationCommission {
+    pub user_id: Uuid,
+    pub libelle: String,
+    pub nb_lignes: i32,
+    pub cree_le: DateTime<Utc>,
+}
+
 /// Une demande au fonds telle que la gestion la lit (identité comprise).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct DemandeFonds {
@@ -608,6 +681,113 @@ impl ApiClient {
         });
         self.appel(Methode::Post, "/bourses/fonds", Some(corps))
             .await
+    }
+
+    /// `GET /bourses/fonds/{id}/deliberations` : de la plus récente à la plus ancienne.
+    pub async fn bourses_fonds_deliberations(
+        &self,
+        fonds: Uuid,
+    ) -> Result<Vec<DeliberationFonds>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/bourses/fonds/{fonds}/deliberations"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /bourses/fonds/{id}/deliberations` : numéro, date de séance et plafond voté (centimes) ; ajout seul.
+    pub async fn bourses_enregistrer_deliberation(
+        &self,
+        fonds: Uuid,
+        numero: &str,
+        seance_le: NaiveDate,
+        plafond_vote_centimes: i64,
+    ) -> Result<DeliberationFonds, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/fonds/{fonds}/deliberations"),
+            Some(serde_json::json!({
+                "numero": numero, "seance_le": seance_le, "plafond_vote_centimes": plafond_vote_centimes,
+            })),
+        )
+        .await
+    }
+
+    /// `GET /bourses/fonds/{id}/membres`.
+    pub async fn bourses_fonds_membres(
+        &self,
+        fonds: Uuid,
+    ) -> Result<Vec<MembreCommission>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/bourses/fonds/{fonds}/membres"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /bourses/fonds/{id}/membres` : un compte existant de l'établissement (aucun compte créé).
+    pub async fn bourses_ajouter_membre(
+        &self,
+        fonds: Uuid,
+        user_id: Uuid,
+    ) -> Result<MembreCommission, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/fonds/{fonds}/membres"),
+            Some(serde_json::json!({ "user_id": user_id })),
+        )
+        .await
+    }
+
+    /// `POST /bourses/fonds/membres/{id}/retrait` : définitif.
+    pub async fn bourses_retirer_membre(&self, membre: Uuid) -> Result<MembreCommission, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/bourses/fonds/membres/{membre}/retrait"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// `GET /bourses/fonds/comptes?q=` : deux lettres au moins, vingt comptes au plus.
+    pub async fn bourses_chercher_comptes(&self, q: &str) -> Result<Vec<CompteCandidat>, ApiError> {
+        let q = crate::encoder_requete(q);
+        self.appel(Methode::Get, &format!("/bourses/fonds/comptes?q={q}"), None)
+            .await
+    }
+
+    /// `GET /moi/commission/fonds` : les fonds dont je suis membre de la commission.
+    pub async fn bourses_mes_fonds_commission(&self) -> Result<Vec<FondsCommission>, ApiError> {
+        self.appel(Methode::Get, "/moi/commission/fonds", None)
+            .await
+    }
+
+    /// `GET /moi/commission/fonds/{id}/demandes?statut=` : lecture pseudonymisée, journalisée côté serveur.
+    pub async fn bourses_commission_membre(
+        &self,
+        fonds: Uuid,
+        statut: &str,
+    ) -> Result<Vec<DemandeFondsCommission>, ApiError> {
+        let mut chemin = format!("/moi/commission/fonds/{fonds}/demandes");
+        if !statut.is_empty() {
+            chemin.push_str(&format!("?statut={}", crate::encoder_requete(statut)));
+        }
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `GET /bourses/fonds/{id}/consultations` : journal des lectures de la commission.
+    pub async fn bourses_consultations_commission(
+        &self,
+        fonds: Uuid,
+    ) -> Result<Vec<ConsultationCommission>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/bourses/fonds/{fonds}/consultations"),
+            None,
+        )
+        .await
     }
 
     /// `POST /bourses/fonds/{id}/plafond` : jamais sous le total déjà accordé.
@@ -721,7 +901,8 @@ pub struct DemandeFondsFamille {
     pub cible_libelle: String,
     /// `en_cours`, `accordee`, `refusee` ou `annulee`.
     pub etat: String,
-    pub montant_demande_centimes: i64,
+    /// Absents pour un titulaire de l'autorité parentale qui ne paie pas (réglage de l'établissement).
+    pub montant_demande_centimes: Option<i64>,
     pub montant_accorde_centimes: Option<i64>,
     pub motif_libelle: Option<String>,
     pub annee_scolaire: String,

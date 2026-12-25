@@ -132,3 +132,65 @@ async fn droits_et_isolation() {
         .unwrap()
         .is_empty());
 }
+
+/// Une fiche protégée cachée à ce compte n'est ni nommée, ni marquable, ni démarquable par lui ; la marque, elle, reste appliquée.
+#[tokio::test]
+async fn fiche_protegee_comptee_sans_etre_nommee() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    // Élève propre à ce test : une mesure de confidentialité ne se supprime pas, elle resterait sur un élève partagé.
+    let (adm, tiers, eleve) = (cast.admin.user_id, cast.administratif.user_id, Uuid::new_v4());
+    sqlx::query(
+        "INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, created_at, updated_at) \
+         VALUES ($1, $2, 'Protege', 'Test', 'actif', now(), now())",
+    )
+    .bind(eleve)
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    donner(&ent, etab, adm, &["ia.parametrer"]).await;
+    donner(&ent, etab, tiers, &["ia.parametrer"]).await;
+    sqlx::query("DELETE FROM ent_ia_exclusion WHERE etablissement_id = $1")
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.ia_exclusion_poser(etab, adm, "admin", eleve, DemandePar::Responsable)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_eleve_confidentialite (id, etablissement_id, eleve_id, niveau, motif_scelle, du, decide_par) \
+         VALUES ($1, $2, $3, 'renforcee', 'enc:v1:mesure', '2020-01-01', $4)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(eleve)
+    .bind(adm)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+
+    let l = ent
+        .ia_exclusions_lister(etab, tiers, "administratif")
+        .await
+        .unwrap();
+    assert!(l.eleves.iter().all(|e| e.eleve_id != eleve));
+    assert_eq!(l.proteges, 1);
+    assert!(ent
+        .ia_exclusion_lever(etab, tiers, "administratif", eleve)
+        .await
+        .is_err());
+    assert!(ent
+        .ia_exclusion_poser(etab, tiers, "administratif", eleve, DemandePar::Etablissement)
+        .await
+        .is_err());
+    // Le filtre appliqué au modèle couvre toujours l'élève.
+    assert!(ent
+        .ia_exclus_parmi(etab, &[eleve])
+        .await
+        .unwrap()
+        .contains(&eleve));
+}

@@ -1,0 +1,27 @@
+{
+  "corps": {
+    "alertes": 0,
+    "depose_le": "2026-12-22T09:00:00Z",
+    "facture_id": null,
+    "facture_numero": null,
+    "fournisseur_id": null,
+    "fournisseur_nom": null,
+    "fournisseur_numero": null,
+    "id": "00000000-0000-4000-8000-000000000201",
+    "canal": "mobile",
+    "etat": "a_valider",
+    "mime": "image/jpeg",
+    "motif_rejet": null,
+    "nb_pages": 1,
+    "neutralises": null,
+    "nom_affiche": "photo.jpg",
+    "numero": "PE-2026-00012",
+    "quarantaine_motif": null,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "taille_octets": 120000,
+    "texte_natif": false,
+    "type_piece": "facture"
+  },
+  "route": "POST /comptabilite/pieces",
+  "statut": 201
+}

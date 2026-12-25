@@ -3,11 +3,23 @@
 //! l'élève et les droits sont décidés par le serveur. Ici on ne vérifie que la forme de la saisie.
 
 use chrono::NaiveDate;
-use ent_web_api::finances_comptes_types::ConsequenceDto;
+use ent_web_api::finances_comptes_types::{CompteDto, ConsequenceDto};
 use ent_web_api::{
     SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece, SaisiePriseEnCharge,
 };
 use uuid::Uuid;
+
+/// Foyers payeurs distincts d'une liste de comptes, par libellé.
+pub fn foyers_des_comptes(comptes: Vec<CompteDto>) -> Vec<(Uuid, String)> {
+    let mut foyers: Vec<(Uuid, String)> = Vec::new();
+    for c in comptes {
+        if !foyers.iter().any(|f| f.0 == c.foyer_id) {
+            foyers.push((c.foyer_id, c.libelle_facturation));
+        }
+    }
+    foyers.sort_by_key(|f| f.1.to_lowercase());
+    foyers
+}
 
 /// Preuves d'identité du payeur au guichet (CF-95), dans l'ordre d'affichage.
 pub const PREUVES: [(&str, &str); 3] = [
@@ -138,6 +150,26 @@ pub fn libelle_statut_consequence(code: &str) -> &'static str {
 /// Un montant en centimes, à la française : `1 234,50 €`.
 pub fn euros(centimes: i64) -> String {
     crate::modules::finances::modele::euros(centimes)
+}
+
+/// Année scolaire en cours à une date : elle commence en septembre.
+pub fn annee_scolaire_de(jour: chrono::NaiveDate) -> String {
+    use chrono::Datelike;
+    let debut = if jour.month() >= 9 {
+        jour.year()
+    } else {
+        jour.year() - 1
+    };
+    format!("{debut}-{}", debut + 1)
+}
+
+/// Moyen de paiement du compte, en mots.
+pub fn libelle_mode(mode: &str) -> &'static str {
+    match mode {
+        "prelevement" => "Prélèvement",
+        "manuel" => "Règlement à la main (chèque, virement, espèces)",
+        _ => "Autre moyen de paiement",
+    }
 }
 
 /// Solde du guichet en phrase : positif = dû, négatif = crédit du payeur.

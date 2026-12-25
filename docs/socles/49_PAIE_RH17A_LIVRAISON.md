@@ -20,3 +20,7 @@ Module `signalement` du même crate : `generer_signalement` écrit le fichier d'
 ## Complément RH18b : retours
 
 Module `retour` : cycle d'état d'une déclaration (`deposer`, `appliquer` : accusé, bilan, CRM nominatif, CRM de cotisations), rattachement par l'empreinte du fichier déposé (retour d'une autre DSN refusé), bilan bloquant → `Rejetee` et tâche datée à J+2, non bloquant → `Acceptee` et tâche à J+10 (libellé sans donnée personnelle), validation des taux de prélèvement à la source (0 à 100 %), `taux_applicable` (taux CRM le plus récent à la date, sinon grille neutre), `ecarts_cotisations` (déclaré contre retenu par organisme et code). 5 tests de plus (31). **Non fait** : la lecture des fichiers de retour eux-mêmes (RH18c), dont le format réel est à consulter ; persistance (migration 2997).
+
+## Complément RH17b : adaptateur depuis les bulletins
+
+Module `adaptateur` d'`ent-dsn` : `adapter_bulletin` transforme un bulletin d'`ent-paie` (lignes de cotisation et de réduction, bases, net fiscal, net versé, heures) en bases, cotisations individuelles et versement de la DSN, selon un **paramétrage** rubrique → code de cotisation et organisme (CTP, retraite, prévoyance), jamais en dur. Une ligne sans correspondance fait échouer l'adaptation en les listant toutes (rien d'omis en silence). `agreger_organismes` produit un bordereau par organisme et par mois dont le versement égale la somme des cotisations. Test de bout en bout : bulletin → individu → organismes → fichier sans aucune anomalie. 4 tests.

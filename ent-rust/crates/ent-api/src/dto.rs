@@ -953,6 +953,8 @@ pub struct EnfantFamilleDto {
     pub peut_voir_vs: bool,
     pub peut_justifier_absence: bool,
     pub peut_autoriser_sorties: bool,
+    /// Rubriques ouvertes à ce responsable ; les écrans masquent les autres (le serveur refuse de toute façon).
+    pub rubriques: Vec<String>,
 }
 
 impl From<&ent_db::EnfantFamille> for EnfantFamilleDto {
@@ -968,6 +970,7 @@ impl From<&ent_db::EnfantFamille> for EnfantFamilleDto {
             peut_voir_vs: e.peut_voir_vs,
             peut_justifier_absence: e.peut_justifier_absence,
             peut_autoriser_sorties: e.peut_autoriser_sorties,
+            rubriques: e.rubriques.clone(),
         }
     }
 }
@@ -1685,17 +1688,6 @@ impl From<&domain_eleve::MandatSepa> for MandatSepaDto {
     }
 }
 
-#[derive(Debug, Deserialize)]
-pub struct CreerMandatSepaBody {
-    pub foyer_id: Uuid,
-    /// Ignorée (F0, RS3-08) : la RUM est attribuée par le serveur.
-    #[serde(default)]
-    pub rum: String,
-    pub iban: String,
-    pub bic: Option<String>,
-    pub titulaire: String,
-}
-
 #[derive(Debug, Serialize)]
 pub struct PrelevementSepaDto {
     pub id: Uuid,
@@ -2200,6 +2192,10 @@ pub struct RecapSortieDto {
     pub eleve_label: Option<String>,
     pub autorisation: Option<AutorisationSortieDto>,
     pub demandes_ouvertes: Vec<DemandeSortieDto>,
+    /// L'accord date d'une année passée : rien n'est ouvert tant que la famille ne le confirme pas.
+    pub a_reconfirmer: bool,
+    /// Jours où l'accord vaut, un bit par jour (lundi = 1).
+    pub jours: i16,
 }
 
 impl From<&domain_eleve::RecapSortieEleve> for RecapSortieDto {
@@ -2213,6 +2209,8 @@ impl From<&domain_eleve::RecapSortieEleve> for RecapSortieDto {
                 .iter()
                 .map(DemandeSortieDto::from)
                 .collect(),
+            a_reconfirmer: false,
+            jours: 127,
         }
     }
 }

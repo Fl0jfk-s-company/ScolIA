@@ -137,7 +137,7 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                         .map(|x| x.label)
                 } else {
                     client
-                        .enfants_famille()
+                        .enfants_messagerie()
                         .await
                         .ok()
                         .and_then(|l| l.into_iter().find(|e| e.id == eleve_id))

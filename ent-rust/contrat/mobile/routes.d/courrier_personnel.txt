@@ -1,0 +1,5 @@
+# Mon courrier (documents, socle 7, lot D12) : le personnel retrouve les courriers arrivés qui lui sont affectés et les
+# marque traité ou classé ; la direction voit les retards. Enregistrement, affectation, scan et départs : web.
+GET /documents/courrier/mon
+GET /documents/courrier/en-retard
+POST /documents/courrier/{id}/suite

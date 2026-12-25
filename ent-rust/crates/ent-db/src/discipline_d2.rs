@@ -1880,7 +1880,8 @@ impl PgEnt {
         if s.etat != "planifiee" || s.debut <= Utc::now() {
             return Err(refus(Refus::SeanceIndisponible));
         }
-        if !regles_d2::preavis_suffisant(aujourdhui, s.jour, est_ouvre)
+        let preavis = crate::structure_etab::structure::entier(tx, etab, "discipline.preavis_retenue_jours").await? as u32;
+        if !regles_d2::preavis_suffisant_de(preavis, aujourdhui, s.jour, est_ouvre)
             && !(gestion && preavis_court)
         {
             return Err(refus(Refus::PreavisInsuffisant));
@@ -2230,6 +2231,9 @@ impl PgEnt {
         &self,
         etab: Uuid,
     ) -> Result<usize, EntDbError> {
+        if !self.automatisme_actif(etab, "discipline.rappels_retenue").await? {
+            return Ok(0);
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows: Vec<(Uuid, Uuid, Uuid, Uuid)> = sqlx::query_as(&format!(
             "WITH {FZ}

@@ -25,7 +25,7 @@ pub struct ReferencesPostbac {
 
 impl PgEnt {
     async fn postbac_lecteur(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        for a in [Action::PostbacUnites, Action::PostbacCpge, Action::PostbacColles] {
+        for a in [Action::PostbacUnites, Action::PostbacCpge, Action::PostbacColles, Action::PostbacBts] {
             if self.a_action_etablissement(etab, acteur, role, a).await? {
                 return Ok(());
             }
@@ -106,3 +106,7 @@ impl PgEnt {
         Ok(v)
     }
 }
+
+/// Pondération des heures assurées en section de technicien supérieur (1,25 = 125 centièmes). Décret n° 2014-940 du 20 août 2014, art. 7.
+pub const PONDERATION_STS_CENTIEMES: i64 = 125;
+pub const PONDERATION_STS_SOURCE: &str = "Décret n° 2014-940 du 20 août 2014, article 7";

@@ -52,6 +52,11 @@ import fr.scolia.mobile.core.Absence
 import fr.scolia.mobile.core.Appel
 import fr.scolia.mobile.core.AppelHorsLigne
 import fr.scolia.mobile.core.envoyerLotAppel
+import fr.scolia.mobile.core.CorrectionAppel
+import fr.scolia.mobile.core.CorrectionLigneBody
+import fr.scolia.mobile.core.appelDetail
+import fr.scolia.mobile.core.corrigerLigne
+import fr.scolia.mobile.core.pointerRetard
 import fr.scolia.mobile.core.Chemins
 import fr.scolia.mobile.core.EdtCreneau
 import fr.scolia.mobile.core.EnfantFamille
@@ -82,7 +87,7 @@ fun EcranModule(module: Module, modele: AppModele, c: EtatConnexion.Connecte, ou
 /** Écrans des modules d'origine. Les nouveaux modules déclarent le leur dans leur propre fichier. */
 val ecransHistoriques: List<EcranDeclare> = listOf(
     EcranDeclare(Module.ACCUEIL) { m, c, ouvrir -> Accueil(m, c, ouvrir) },
-    EcranDeclare(Module.APPEL) { m, c, _ -> EcranAppel(m, c.espace.observe) },
+    EcranDeclare(Module.APPEL) { m, c, _ -> EcranAppel(m, c.espace.observe, c.espace.punit, c.espace.incident) },
     EcranDeclare(Module.VIE_SCOLAIRE) { m, c, _ -> EcranVieScolaireJour(m, c.me.userId) },
     EcranDeclare(Module.ABSENCES) { m, _, _ -> EcranAbsences(m) },
     EcranDeclare(Module.NOTES) { m, c, _ -> EcranNotes(m, c) },
@@ -92,6 +97,8 @@ val ecransHistoriques: List<EcranDeclare> = listOf(
     EcranDeclare(Module.MESSAGERIE) { m, _, _ -> EcranMessagerie(m) },
     EcranDeclare(Module.SIGNALER) { m, _, _ -> EcranSignaler(m) },
     EcranDeclare(Module.MATERIEL) { m, _, _ -> EcranMateriel(m) },
+    EcranDeclare(fr.scolia.mobile.core.Invitations.MODULE) { m, _, _ -> EcranInvitations(m) },
+    EcranDeclare(fr.scolia.mobile.core.Partenariats.MODULE) { m, _, _ -> EcranPartenariats(m) },
     EcranDeclare(Module.FORMULAIRES) { m, _, _ -> EcranFormulaires(m) },
     EcranDeclare(Module.AUTORISATIONS) { m, _, _ -> EcranAutorisations(m) },
     EcranDeclare(Module.AESH) { m, _, _ -> EcranMesAccompagnes(m) },
@@ -132,7 +139,7 @@ private fun Accueil(modele: AppModele, c: EtatConnexion.Connecte, ouvrir: (Modul
         when (c.espace.profil) {
             Profil.PERSONNEL -> Annonces(modele, "annonces") { modele.client!!.annonces() }
             Profil.ELEVE -> c.me.eleveId?.let { id -> Annonces(modele, "annonces-$id") { modele.client!!.annoncesEleve(id) } }
-            Profil.FAMILLE -> AvecEnfants(modele) { e -> Annonces(modele, "annonces-${e.id}") { modele.client!!.annoncesEleve(e.id) } }
+            Profil.FAMILLE -> AvecEnfants(modele, "annonces") { e -> Annonces(modele, "annonces-${e.id}") { modele.client!!.annoncesEleve(e.id) } }
         }
     }
 }
@@ -148,7 +155,7 @@ private fun Annonces(modele: AppModele, cle: String, charger: suspend () -> List
 // ---------- Appel (professeur) ----------
 
 @Composable
-private fun EcranAppel(modele: AppModele, observe: Boolean) {
+private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = false, incident: Boolean = false) {
     val client = modele.client!!
     var appel by remember { mutableStateOf<Appel?>(null) }
     var erreur by remember { mutableStateOf<String?>(null) }
@@ -157,8 +164,14 @@ private fun EcranAppel(modele: AppModele, observe: Boolean) {
     var enAttente by remember { mutableStateOf(modele.journalAppel.nbEnAttente()) }
     var bilan by remember { mutableStateOf<String?>(null) }
     val portee = rememberCoroutineScope()
-    fun noterLocalement(appelId: String, eleveId: String, etat: EtatAppel) {
-        modele.journalAppel.noter(appelId, eleveId, etat.code, null)
+    // Retard à préciser, ou ligne d'un appel validé à corriger : la saisie attend dans un dialogue.
+    var retardDe by remember { mutableStateOf<String?>(null) }
+    var corrige by remember { mutableStateOf<Pair<String, EtatAppel>?>(null) }
+    fun majLigne(eleveId: String, etat: String) {
+        appel = appel?.let { cur -> cur.copy(lignes = cur.lignes.map { if (it.eleveId == eleveId) it.copy(etat = etat) else it }) }
+    }
+    fun noterLocalement(appelId: String, eleveId: String, etat: EtatAppel, minutes: Int? = null) {
+        modele.journalAppel.noter(appelId, eleveId, etat.code, null, minutes = minutes)
         modele.enregistrerJournalAppel()
         enAttente = modele.journalAppel.nbEnAttente()
         appel = appel?.let { cur -> cur.copy(lignes = cur.lignes.map { if (it.eleveId == eleveId) it.copy(etat = etat.code) else it }) }
@@ -233,12 +246,17 @@ private fun EcranAppel(modele: AppModele, observe: Boolean) {
                 Text(l.eleveLabel ?: "Élève", style = MaterialTheme.typography.bodyLarge)
                 BoutonAmenagements(modele, l.eleveId, l.eleveLabel ?: "l'élève")
                 if (observe) BoutonObservation(modele, l.eleveId, l.eleveLabel ?: "l'élève")
+                if (punit || incident) BoutonSanctions(modele, a.id, l.eleveId, l.eleveLabel ?: "l'élève", punit, incident)
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     EtatAppel.entries.forEachIndexed { i, e ->
                         SegmentedButton(
                             selected = l.etat == e.code,
                             onClick = {
-                                if (modele.journalAppel.enAttente(a.id).isNotEmpty()) {
+                                if (a.estClos) {
+                                    if (l.etat != e.code) corrige = l.eleveId to e
+                                } else if (e == EtatAppel.RETARD) {
+                                    retardDe = l.eleveId
+                                } else if (modele.journalAppel.enAttente(a.id).isNotEmpty()) {
                                     // Des gestes attendent déjà : on garde l'ordre de saisie, tout part ensemble.
                                     noterLocalement(a.id, l.eleveId, e)
                                     lancer { envoyerLot(a.id, valider = false) }
@@ -255,7 +273,6 @@ private fun EcranAppel(modele: AppModele, observe: Boolean) {
                                     }
                                 }
                             },
-                            enabled = !a.estClos,
                             shape = SegmentedButtonDefaults.itemShape(i, EtatAppel.entries.size),
                             modifier = Modifier.heightIn(min = 48.dp).semantics {
                                 contentDescription = "${l.eleveLabel ?: "Élève"} : ${e.libelle}"
@@ -268,12 +285,60 @@ private fun EcranAppel(modele: AppModele, observe: Boolean) {
             HorizontalDivider()
         }
     }
+    retardDe?.let { eleveId ->
+        DialogueRetard(
+            nom = a.lignes.firstOrNull { it.eleveId == eleveId }?.eleveLabel ?: "l'élève",
+            annuler = { retardDe = null },
+        ) { minutes ->
+            retardDe = null
+            if (modele.journalAppel.enAttente(a.id).isNotEmpty()) {
+                noterLocalement(a.id, eleveId, EtatAppel.RETARD, minutes)
+                lancer { envoyerLot(a.id, valider = false) }
+            } else {
+                lancer {
+                    try {
+                        modele.cles.executer("marquer:${a.id}:$eleveId:retard:$minutes", famille = "marquer:${a.id}:$eleveId:") { k -> client.pointerRetard(a.id, eleveId, minutes, k) }
+                        majLigne(eleveId, EtatAppel.RETARD.code)
+                    } catch (x: ErreurApi.HorsLigne) {
+                        noterLocalement(a.id, eleveId, EtatAppel.RETARD, minutes)
+                        bilan = AppelHorsLigne.MESSAGE_COUPURE
+                    }
+                }
+            }
+        }
+    }
+    corrige?.let { (eleveId, etat) ->
+        DialogueCorrection(
+            nom = a.lignes.firstOrNull { it.eleveId == eleveId }?.eleveLabel ?: "l'élève",
+            etat = etat,
+            annuler = { corrige = null },
+        ) { minutes, motif, texte ->
+            corrige = null
+            lancer {
+                val ligne = client.appelDetail(a.id).lignes.firstOrNull { it.eleveId == eleveId }
+                    ?: throw IllegalStateException("Cet élève n'est plus sur la feuille.")
+                val affiche = a.lignes.firstOrNull { it.eleveId == eleveId }?.etat
+                if (ligne.etat != affiche) {
+                    // Corrigée par quelqu'un d'autre depuis l'affichage : on montre, sans écraser.
+                    majLigne(eleveId, ligne.etat)
+                    bilan = CorrectionAppel.LIGNE_CHANGEE
+                    return@lancer
+                }
+                val corps = CorrectionLigneBody(eleveId, etat.code, minutes, motif, texte, ligne.version)
+                majLigne(eleveId, client.corrigerLigne(a.id, corps).etat)
+                bilan = "Correction enregistrée."
+            }
+        }
+    }
     if (confirmer) {
         // Action sensible : confirmation explicite (CLAUDE.md, sécurité).
         AlertDialog(properties = DIALOGUE_SECURISE, 
             onDismissRequest = { confirmer = false },
             title = { Text("Valider l'appel ?") },
-            text = { Text("$absents absent(s), $retards retard(s). Les familles seront prévenues ; l'appel ne sera plus modifiable.") },
+            text = {
+                val avance = a.coursAVenir?.let { "\n\nCe cours n'a pas commencé ($it) : les familles des absents seraient prévenues avant même le début." }.orEmpty()
+                Text("$absents absent(s), $retards retard(s). Les familles seront prévenues. Vous pourrez encore corriger une ligne aujourd'hui, avec un motif.$avance")
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmer = false
@@ -282,17 +347,59 @@ private fun EcranAppel(modele: AppModele, observe: Boolean) {
                         if (modele.journalAppel.enAttente(a.id).isNotEmpty()) envoyerLot(a.id, valider = true)
                         else appel = modele.cles.executer("clore:${a.id}") { k -> client.clore(a.id, k) }
                     }
-                }) { Text("Valider") }
+                }) { Text(if (a.coursAVenir == null) "Valider" else "Valider quand même") }
             },
             dismissButton = { TextButton(onClick = { confirmer = false }) { Text("Annuler") } },
         )
     }
 }
 
-// ---------- Famille : enfants, absences ----------
+@Composable
+private fun DialogueRetard(nom: String, annuler: () -> Unit, valider: (Int) -> Unit) {
+    var saisie by rememberSaveable { mutableStateOf("") }
+    val minutes = CorrectionAppel.minutes(saisie)
+    AlertDialog(
+        properties = DIALOGUE_SECURISE,
+        onDismissRequest = annuler,
+        title = { Text("Retard de $nom") },
+        text = { OutlinedTextField(value = saisie, onValueChange = { saisie = it }, label = { Text("Minutes de retard") }, singleLine = true) },
+        confirmButton = { TextButton(enabled = minutes != null, onClick = { minutes?.let(valider) }) { Text("Noter le retard") } },
+        dismissButton = { TextButton(onClick = annuler) { Text("Annuler") } },
+    )
+}
 
 @Composable
-internal fun AvecEnfants(modele: AppModele, contenu: @Composable (EnfantFamille) -> Unit) {
+private fun DialogueCorrection(nom: String, etat: EtatAppel, annuler: () -> Unit, valider: (Int?, String, String?) -> Unit) {
+    var saisie by rememberSaveable { mutableStateOf("") }
+    var motif by rememberSaveable { mutableStateOf(CorrectionAppel.MOTIFS.first().first) }
+    var texte by rememberSaveable { mutableStateOf("") }
+    val retard = etat == EtatAppel.RETARD
+    val minutes = if (retard) CorrectionAppel.minutes(saisie) else null
+    AlertDialog(
+        properties = DIALOGUE_SECURISE,
+        onDismissRequest = annuler,
+        title = { Text("Corriger : $nom, ${etat.libelle.lowercase()}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (retard) OutlinedTextField(value = saisie, onValueChange = { saisie = it }, label = { Text("Minutes de retard") }, singleLine = true)
+                CorrectionAppel.MOTIFS.forEach { (code, libelle) ->
+                    FilterChip(selected = motif == code, onClick = { motif = code }, label = { Text(libelle) })
+                }
+                OutlinedTextField(value = texte, onValueChange = { texte = it.take(200) }, label = { Text("Précision (facultatif)") })
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !retard || minutes != null, onClick = { valider(minutes, motif, texte.trim().ifEmpty { null }) }) { Text("Corriger") }
+        },
+        dismissButton = { TextButton(onClick = annuler) { Text("Annuler") } },
+    )
+}
+
+// ---------- Famille : enfants, absences ----------
+
+/** [rubrique] : rubrique de l'espace famille que l'écran montre ; fermée pour l'enfant choisi, l'écran le dit au lieu d'appeler le serveur. */
+@Composable
+internal fun AvecEnfants(modele: AppModele, rubrique: String? = null, contenu: @Composable (EnfantFamille) -> Unit) {
     var choisi by rememberSaveable { mutableStateOf<String?>(null) }
     Chargeur("enfants", modele::sessionPerdue, { modele.lecteur!!.lire(Chemins.ENFANTS, Chemins.listeEnfants) }) { enfants, _ ->
         if (enfants.isEmpty()) {
@@ -300,7 +407,8 @@ internal fun AvecEnfants(modele: AppModele, contenu: @Composable (EnfantFamille)
         } else {
             val e = enfants.firstOrNull { it.id == choisi } ?: enfants.first()
             ChoixEnfant(enfants, e) { choisi = it.id }
-            contenu(e)
+            if (rubrique == null || e.ouvre(rubrique)) contenu(e)
+            else Text("Cette rubrique n'est pas ouverte sur votre compte pour ${e.prenom}. L'établissement peut vous renseigner.")
         }
     }
 }
@@ -420,7 +528,7 @@ private fun EcranAgenda(modele: AppModele, c: EtatConnexion.Connecte) {
             Titre("Cahier de textes")
             ListeCahier(modele, Chemins.cahier(c.me.eleveId))
         }
-        Profil.FAMILLE -> Column(Modifier.verticalScroll(rememberScrollState())) { AvecEnfants(modele) {
+        Profil.FAMILLE -> Column(Modifier.verticalScroll(rememberScrollState())) { AvecEnfants(modele, "cahier") {
             TravauxAFaire(modele, it.id, peutCocher = false)
             Titre("Cahier de textes")
             ListeCahier(modele, Chemins.cahier(it.id))
@@ -477,7 +585,7 @@ private fun EcranEdt(modele: AppModele, c: EtatConnexion.Connecte) {
             ChangementsEdt(modele, id)
             Chargeur(id, modele::sessionPerdue, { l.lire(Chemins.edtEleve(id, jour), Chemins.listeCreneaux) }) { cr, _ -> ListeEdt(cr) }
         }
-        Profil.FAMILLE -> AvecEnfants(modele) { e ->
+        Profil.FAMILLE -> AvecEnfants(modele, "emploi_du_temps") { e ->
             ChangementsEdt(modele, e.id)
             Chargeur(e.id, modele::sessionPerdue, { l.lire(Chemins.edtEleve(e.id, jour), Chemins.listeCreneaux) }) { cr, _ -> ListeEdt(cr) }
         }

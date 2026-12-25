@@ -124,8 +124,8 @@ async fn coresponsables_visibles(
 ) -> Result<Vec<Uuid>, EntDbError> {
     let rows: Vec<(Uuid,)> = sqlx::query_as(
         "SELECT DISTINCT lb.user_id
-           FROM ent_eleve_lien_sollicitable la
-           JOIN ent_eleve_lien_sollicitable lb
+           FROM ent_eleve_lien_rendez_vous la
+           JOIN ent_eleve_lien_rendez_vous lb
              ON lb.etablissement_id = la.etablissement_id AND lb.eleve_id = la.eleve_id
             AND lb.foyer_id = la.foyer_id AND lb.user_id <> la.user_id
           WHERE la.etablissement_id = $1 AND la.user_id = $2 AND la.eleve_id = $3
@@ -185,6 +185,14 @@ pub struct NouveauxCreneaux {
     pub debut: DateTime<Utc>,
     pub duree_minutes: i32,
     pub nombre: i32,
+}
+
+/// Soirée entière : des créneaux pour **tous** les enseignants de la classe entre deux heures.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PlageRencontre {
+    pub debut: DateTime<Utc>,
+    pub fin: DateTime<Utc>,
+    pub duree_minutes: i32,
 }
 
 /// Créneau tel que vu par une famille : ni le nom ni l'enfant d'une autre famille.
@@ -395,6 +403,75 @@ impl PgEnt {
         Ok(crees)
     }
 
+    /// Propose les créneaux de tous les enseignants de la classe sur la plage, en évitant leurs créneaux
+    /// déjà posés, leurs cours et leurs absences confirmées. N'efface ni ne déplace jamais rien ;
+    /// l'organisateur relit puis ouvre lui-même les réservations.
+    pub async fn generer_creneaux_classe(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        rencontre_id: Uuid,
+        p: PlageRencontre,
+    ) -> Result<usize, EntDbError> {
+        self.exiger_rencontres(etab, acteur, role).await?;
+        if !(5..=120).contains(&p.duree_minutes) || p.fin <= p.debut || p.fin - p.debut > Duration::hours(12) {
+            return Err(EntDbError::SaisieInvalide("plage ou durée de créneau invalide"));
+        }
+        let r = self.rencontre(etab, rencontre_id).await?;
+        if r.statut == "close" {
+            return Err(EntDbError::ConflitDossier("la rencontre est close"));
+        }
+        let profs: Vec<Uuid> = enseignants_de(self.pool(), etab, r.classe_id).await?.into_iter().map(|p| p.0).collect();
+        if profs.is_empty() {
+            return Err(EntDbError::SaisieInvalide("aucun enseignant n'a la classe en service"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        for prof in &profs {
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 9))")
+                .bind(prof)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+        }
+        let crees = sqlx::query(
+            "WITH f AS (SELECT COALESCE((SELECT fuseau FROM ent_etablissement_parametre WHERE etablissement_id = $1), 'Europe/Paris') AS z),
+             c AS (SELECT p.prof, d AS debut, d + make_interval(mins => $5) AS fin
+                     FROM unnest($3::uuid[]) AS p(prof),
+                          generate_series($4::timestamptz, $6::timestamptz - make_interval(mins => $5), make_interval(mins => $5)) AS d)
+             INSERT INTO ent_creneau_rdv (id, etablissement_id, rencontre_id, enseignant_user_id, debut, fin)
+             SELECT gen_random_uuid(), $1, $2, c.prof, c.debut, c.fin FROM c, f
+              WHERE NOT EXISTS (SELECT 1 FROM ent_creneau_rdv k
+                                 WHERE k.etablissement_id = $1 AND k.enseignant_user_id = c.prof
+                                   AND k.debut < c.fin AND k.fin > c.debut)
+                AND NOT EXISTS (SELECT 1 FROM ent_edt_seance s
+                                 WHERE s.etablissement_id = $1 AND s.etat = 'prevue' AND s.statut <> 'annulee'
+                                   AND COALESCE(s.remplacant_user_id, s.prof_user_id) = c.prof
+                                   AND s.jour = (c.debut AT TIME ZONE f.z)::date
+                                   AND COALESCE(s.debut_utc, (s.jour + s.heure_debut) AT TIME ZONE f.z) < c.fin
+                                   AND COALESCE(s.fin_utc, (s.jour + s.heure_fin) AT TIME ZONE f.z) > c.debut)
+                AND NOT EXISTS (SELECT 1 FROM ent_absp_absence a
+                                  JOIN ent_absp_plage pl ON pl.etablissement_id = a.etablissement_id AND pl.absence_id = a.id AND pl.retiree_le IS NULL
+                                  JOIN ent_agent ag ON ag.etablissement_id = a.etablissement_id AND ag.id = a.agent_id
+                                  JOIN ent_personne pe ON pe.etablissement_id = ag.etablissement_id AND pe.id = ag.personne_id
+                                 WHERE a.etablissement_id = $1 AND a.cause = 'rh' AND a.etat NOT IN ('annulee', 'refusee', 'signalee')
+                                   AND pe.user_id = c.prof AND pl.debut < c.fin AND pl.fin > c.debut)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(etab)
+        .bind(rencontre_id)
+        .bind(&profs)
+        .bind(p.debut)
+        .bind(p.duree_minutes)
+        .bind(p.fin)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        tx.commit().await.map_err(db)?;
+        Ok(crees as usize)
+    }
+
     /// Ouvre la prise de rendez-vous et prévient les familles de la classe.
     pub async fn ouvrir_rencontre(
         &self,
@@ -553,7 +630,7 @@ impl PgEnt {
     ) -> Result<Vec<RencontreFamille>, EntDbError> {
         let rows: Vec<(Uuid, String, String, Uuid, String)> = sqlx::query_as(
             "SELECT DISTINCT r.id, r.titre, c.libelle, e.id, e.prenom
-               FROM ent_eleve_lien_sollicitable l
+               FROM ent_eleve_lien_rendez_vous l
                JOIN ent_eleve e ON e.id = l.eleve_id AND e.etablissement_id = l.etablissement_id
                JOIN ent_affectation a
                  ON a.eleve_id = l.eleve_id AND a.etablissement_id = l.etablissement_id
@@ -593,7 +670,7 @@ impl PgEnt {
         let r = self.rencontre(etab, rencontre_id).await?;
         let (ok,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (
-                SELECT 1 FROM ent_eleve_lien_sollicitable l
+                SELECT 1 FROM ent_eleve_lien_rendez_vous l
                   JOIN ent_affectation a
                     ON a.eleve_id = l.eleve_id AND a.etablissement_id = l.etablissement_id
                    AND a.classe_id = $4
@@ -853,7 +930,7 @@ impl PgEnt {
             // RD-05 : le lien (et l'autorité parentale) doit exister AUJOURD'HUI.
             let eleve_id = eleve.ok_or_else(introuvable)?;
             let (lien,): (bool,) = sqlx::query_as(
-                "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_sollicitable l
+                "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_rendez_vous l
                                  WHERE l.etablissement_id = $1 AND l.user_id = $2
                                    AND l.eleve_id = $3 AND l.autorite_parentale)",
             )
@@ -870,7 +947,9 @@ impl PgEnt {
             if statut_rencontre == "close" {
                 return Err(EntDbError::ConflitDossier("la rencontre est close : annulation impossible"));
             }
-            if debut - Duration::hours(DELAI_ANNULATION_FAMILLE_HEURES) <= Utc::now() {
+            let heures = crate::structure_etab::structure::entier(
+                &mut tx, etab, "rendezvous.annulation_famille_heures").await?;
+            if debut - Duration::hours(heures) <= Utc::now() {
                 return Err(EntDbError::ConflitDossier(
                     "le rendez-vous est trop proche pour être annulé en ligne : contactez l'établissement",
                 ));
@@ -1100,7 +1179,7 @@ impl PgEnt {
                 "SELECT k.id, k.enseignant_user_id, k.eleve_id
                    FROM ent_creneau_rdv k
                   WHERE k.etablissement_id = $1 AND k.statut = 'reserve' AND k.debut > $2
-                    AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_sollicitable l
+                    AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_rendez_vous l
                                      WHERE l.etablissement_id = k.etablissement_id
                                        AND l.user_id = k.reserve_par_user_id
                                        AND l.eleve_id = k.eleve_id AND l.autorite_parentale)

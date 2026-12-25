@@ -105,6 +105,9 @@ fn CorpsPanneau(moteur: Signal<DroitsMoteur>) -> impl IntoView {
             Some(Err(e)) => view! {
                 <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| charge.refetch())/>
             }.into_any(),
+            Some(Ok((etat, _))) if etat.formation_a_suivre => view! {
+                <super::formation::CarteFormation on_suivie=Callback::new(move |_| charge.refetch())/>
+            }.into_any(),
             Some(Ok((etat, conv))) => view! { <ContenuPanneau etat=etat conversations=conv moteur=moteur/> }.into_any(),
         }}
     }
@@ -129,7 +132,7 @@ fn ContenuPanneau(
     let intro = if !etat.actif {
         view! {
             <EtatVide titre="L'assistant n'est pas activé"
-                message="La direction ou l'administration peut l'activer. L'ENT fonctionne normalement sans lui."/>
+                message=super::MESSAGE_NON_ACTIVE/>
         }
         .into_any()
     } else if !reformuler_ouvert {
@@ -140,7 +143,7 @@ fn ContenuPanneau(
         }
         .into_any()
     } else {
-        view! { <ReformulationRapide conservation=etat.conservation_jours/> }.into_any()
+        view! { <ReformulationRapide/> }.into_any()
     };
     view! {
         {intro}
@@ -172,7 +175,7 @@ fn ContenuPanneau(
 }
 
 #[component]
-fn ReformulationRapide(conservation: u8) -> impl IntoView {
+fn ReformulationRapide() -> impl IntoView {
     let texte = RwSignal::new(String::new());
     let reponse = RwSignal::new(None::<ReponseTacheIaDto>);
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
@@ -204,7 +207,7 @@ fn ReformulationRapide(conservation: u8) -> impl IntoView {
         <section class="ia-panneau-section" aria-labelledby="ia-panneau-reformuler">
             <h3 id="ia-panneau-reformuler">"Reformuler un texte"</h3>
             <ZoneTexte id="ia-panneau-texte".to_string() libelle="Collez ou tapez votre texte".to_string() valeur=texte requis=true
-                aide=format!("{TEXTE_IA_MAX} caractères au plus. Aucun nom d'élève, aucune donnée de santé : l'assistant ne voit que ce texte. Trace de la demande gardée {conservation} jour(s), sans le texte.")/>
+                aide=format!("{TEXTE_IA_MAX} caractères au plus. Aucun nom d'élève, aucune donnée de santé : l'assistant ne voit que ce texte. Le texte n'est pas gardé ; la trace de la demande (qui, quand, quelle fonction) reste au journal de l'établissement.")/>
             <Bouton variante=Variante::Primaire en_cours=Signal::derive(move || ecriture.en_cours.get())
                 on_click=Callback::new(envoyer)>"Reformuler"</Bouton>
         </section>

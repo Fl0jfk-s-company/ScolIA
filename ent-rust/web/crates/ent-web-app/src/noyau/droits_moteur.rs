@@ -73,6 +73,22 @@ impl DroitsMoteur {
         self.a("edt.gerer")
     }
 
+    /// Consulter l'historique, les contrôles et l'aperçu des publications d'emploi du temps
+    /// (`edt.publication_lire`, socle 10 T5).
+    pub fn peut_lire_publications_edt(&self) -> bool {
+        self.a("edt.publication_lire")
+    }
+
+    /// Publier ou diffuser une version d'emploi du temps (`edt.publier`).
+    pub fn peut_publier_edt(&self) -> bool {
+        self.a("edt.publier")
+    }
+
+    /// Revenir à la version précédente d'un emploi du temps (`edt.revenir_version`).
+    pub fn peut_revenir_version_edt(&self) -> bool {
+        self.a("edt.revenir_version")
+    }
+
     /// Valider, refuser ou annuler une absence de personnel (`personnels.absences.valider`, socle 15) :
     /// droit distinct de `edt.gerer` (AR-07, AR-21). Un CPE qui organise les remplacements peut
     /// ne pas avoir ce droit : le bouton n'est alors pas proposé.
@@ -88,6 +104,11 @@ impl DroitsMoteur {
     /// Accorder et révoquer des délégations de droits (`delegations.gerer`).
     pub fn peut_gerer_delegations(&self) -> bool {
         self.a("delegations.gerer")
+    }
+
+    /// Habiliter à signer et organiser l'intérim de direction (`signature.habiliter`, chef d'établissement).
+    pub fn peut_habiliter_signature(&self) -> bool {
+        self.a("signature.habiliter")
     }
 
     /// Fiche d'organisation d'un agent (`personnels.lire`, direction et secrétariat).
@@ -110,12 +131,37 @@ impl DroitsMoteur {
         self.a("rh.dossier.gerer")
     }
 
+    /// Gérer les postes à pourvoir, les candidatures et le registre unique (`rh.recruter`, socle 49, RH2c).
+    pub fn peut_recruter_rh(&self) -> bool {
+        self.a("rh.recruter")
+    }
+
+    /// Conduire les entretiens professionnels (`rh.entretiens.gerer`, socle 49, RH8).
+    pub fn peut_gerer_entretiens_rh(&self) -> bool {
+        self.a("rh.entretiens.gerer")
+    }
+
+    /// Générer et déposer les déclarations sociales nominatives (`paie.dsn.generer`, socle 49, RH17).
+    pub fn peut_generer_dsn(&self) -> bool {
+        self.a("paie.dsn.generer")
+    }
+
+    /// Déposer une DSN (dépôt manuel) (`paie.dsn.deposer`, socle 49, RH17).
+    pub fn peut_deposer_dsn(&self) -> bool {
+        self.a("paie.dsn.deposer")
+    }
+
     /// Paramétrer la paie : campagne de fin d'année, notes de version (`rh.parametrer`, socle 49).
     pub fn peut_parametrer_paie(&self) -> bool {
         self.a("rh.parametrer")
     }
 
-    /// Lire les calculs de paie et leurs bulletins (`paie.bulletins.lire`, socle 49).
+    /// Voir les calculs de paie, avec nets et impôt de tous (`paie.calculer` ou `paie.valider`, R-RH58).
+    pub fn peut_voir_montants_paie(&self) -> bool {
+        self.a("paie.calculer") || self.a("paie.valider")
+    }
+
+    /// Consulter un bulletin sur motif, sans rien sur l'impôt (`paie.bulletins.lire`, socle 49).
     pub fn peut_lire_calculs_paie(&self) -> bool {
         self.a("paie.bulletins.lire")
     }
@@ -165,9 +211,58 @@ impl DroitsMoteur {
         self.a("missions.gerer")
     }
 
+    /// Créer un type de mission propre à l'établissement (`missions.types.gerer`).
+    pub fn peut_gerer_types_mission(&self) -> bool {
+        self.a("missions.types.gerer")
+    }
+
+    /// Constituer, modifier et clore les équipes du personnel (`equipes.gerer`).
+    pub fn peut_gerer_equipes(&self) -> bool {
+        self.a("equipes.gerer")
+    }
+
+    /// Certificats de parcours : tout membre du personnel qui trouve un élève (`eleves.annuaire`).
+    pub fn peut_tenir_parcours(&self) -> bool {
+        self.a("eleves.annuaire") || self.a("documents.emettre")
+    }
+
+    /// Trombinoscope et fiches d'urgence imprimés (le serveur revérifie élève par élève).
+    pub fn peut_imprimer_trombinoscope(&self) -> bool {
+        ["eleves.annuaire", "sante.urgence_lire"]
+            .iter()
+            .any(|a| self.a(a))
+    }
+
+    /// Cartes d'élève : réservées à qui gère la scolarité.
+    pub fn peut_imprimer_cartes(&self) -> bool {
+        self.a("eleves.scolarite.gerer")
+    }
+
+    /// Au moins un des courriers ou listes à produire (le serveur décide document par document).
+    pub fn peut_produire_courriers(&self) -> bool {
+        [
+            "absences.justifier",
+            "discipline.incidents.traiter",
+            "conseils.planifier",
+            "eleves.scolarite.gerer",
+            "sorties.gerer",
+            "documents.personnels.lire",
+            "documents.emettre",
+            "facturation.lire",
+            "inscriptions.gerer",
+        ]
+        .iter()
+        .any(|a| self.a(a))
+    }
+
     /// Tenir le registre du courrier : enregistrer, affecter, classer, rechercher (`documents.courrier.gerer`).
     pub fn peut_gerer_courrier(&self) -> bool {
         self.a("documents.courrier.gerer")
+    }
+
+    /// Régler l'allure des documents : style, couleur, logo (`documents.modeles.parametrer`).
+    pub fn peut_parametrer_documents(&self) -> bool {
+        self.a("documents.modeles.parametrer")
     }
 
     /// Mettre un document émis à disposition d'une famille ou d'un élève (`documents.emettre`).
@@ -183,6 +278,26 @@ impl DroitsMoteur {
     /// Revue des accès du personnel et tableau de qualité (`acces.revue`, administration et direction).
     pub fn peut_revoir_acces(&self) -> bool {
         self.a("acces.revue")
+    }
+
+    /// Gérer les activités périscolaires : inscriptions, séances, appel (`periscolaire.gerer`).
+    pub fn peut_gerer_periscolaire(&self) -> bool {
+        self.a("periscolaire.gerer")
+    }
+
+    /// Consulter les activités périscolaires (la gestion implique la lecture, comme côté serveur).
+    pub fn peut_lire_periscolaire(&self) -> bool {
+        self.a("periscolaire.lire") || self.a("periscolaire.gerer")
+    }
+
+    /// Gérer lignes, arrêts et abonnements de transport scolaire (`transport.gerer`).
+    pub fn peut_gerer_transports(&self) -> bool {
+        self.a("transport.gerer")
+    }
+
+    /// Voir qui monte à quel arrêt (la gestion implique la lecture).
+    pub fn peut_lire_transports(&self) -> bool {
+        self.a("transport.lire") || self.a("transport.gerer")
     }
 
     /// Préparer et lancer des campagnes (quelle que soit la portée : le serveur borne le ciblage).
@@ -230,9 +345,50 @@ impl DroitsMoteur {
         self.a("sante.lire")
     }
 
+    /// Envoyer un élève à l'infirmerie et suivre son billet de retour (`sante.envoyer`, socle 34).
+    pub fn peut_envoyer_sante(&self) -> bool {
+        self.a("sante.envoyer")
+    }
+
+    /// Tenir le registre des mouvements : arrivée, repos, issue (`sante.registre.saisir`, cercle de soins).
+    pub fn peut_saisir_registre_sante(&self) -> bool {
+        self.a("sante.registre.saisir")
+    }
+
+    /// Voir qui est à l'infirmerie, en route ou à rechercher (`sante.mouvements.lire`, vie scolaire).
+    pub fn peut_lire_mouvements_sante(&self) -> bool {
+        self.a("sante.mouvements.lire")
+    }
+
+    /// Lire le registre des mouvements de l'infirmerie (`sante.registre.lire`, cercle de soins).
+    pub fn peut_lire_registre_sante(&self) -> bool {
+        self.a("sante.registre.lire")
+    }
+
+    /// Déclarer ou rouvrir une fermeture de l'infirmerie (cercle de soins ou direction).
+    pub fn peut_fermer_infirmerie(&self) -> bool {
+        self.a("sante.registre.saisir") || self.a("sante.cercle.gerer")
+    }
+
     /// Infirmerie : saisir passages, PAI, contraintes publiées, protocoles.
     pub fn peut_saisir_sante(&self) -> bool {
         self.a("sante.saisir")
+    }
+
+    /// Internat : ouvrir un appel, pointer, clôturer, agir sur un cas.
+    pub fn peut_pointer_internat(&self) -> bool {
+        self.a("internat.appel")
+    }
+
+    /// Internat : hébergement, gestes sur la liaison, transmission à la discipline, vigilances (`internat.gerer`,
+    /// exigé sur tout l'établissement par le serveur).
+    pub fn peut_gerer_internat(&self) -> bool {
+        self.a_etablissement("internat.gerer")
+    }
+
+    /// Internat : déclarer un événement de nuit, ouvrir une préoccupation.
+    pub fn peut_declarer_evenement_internat(&self) -> bool {
+        self.a("internat.evenement.declarer")
     }
 
     /// Ouvrir et suivre les dispositifs d'accompagnement (PAP, PPS…), définir les aménagements.
@@ -263,6 +419,11 @@ impl DroitsMoteur {
     /// Socle 27, lot G4 : traces d'accès d'un sujet ou d'un agent (demande ou contrôle ouverts), alertes d'accès.
     pub fn peut_consulter_traces_acces(&self) -> bool {
         self.a_etablissement("acces.consulter_traces")
+    }
+
+    /// Socle 27, palier G12 : suivre la fermeture des accès après la sortie d'un élève.
+    pub fn peut_voir_sorties_acces(&self) -> bool {
+        self.a_etablissement("eleves.sortie") || self.a_etablissement("conformite.lire")
     }
 
     /// Socle 27, lot G4 : ouvrir un contrôle interne sur un agent (passkey récente).
@@ -366,6 +527,18 @@ mod tests {
         assert!(d.peut_lire_referentiel() && d.peut_gerer_referentiel());
         let l = DroitsMoteur::new(vec![droit("referentiel.lire", "etablissement")]);
         assert!(l.peut_lire_referentiel() && !l.peut_gerer_referentiel());
+    }
+
+    #[test]
+    fn valider_un_appel_ne_donne_pas_la_gestion_de_l_internat() {
+        let d = DroitsMoteur::new(vec![
+            droit("internat.appel", "etablissement"),
+            droit("internat.appel.valider", "etablissement"),
+        ]);
+        assert!(d.peut_pointer_internat());
+        assert!(!d.peut_gerer_internat() && !d.peut_declarer_evenement_internat());
+        let d = DroitsMoteur::new(vec![droit("internat.gerer", "etablissement")]);
+        assert!(d.peut_gerer_internat());
     }
 
     #[test]

@@ -78,6 +78,24 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/accords/{id}/consulter"),
     ("POST", "/accords/{id}/code"),
     ("POST", "/accords/{id}/repondre"),
+    // Rendez-vous d'inscription et portes ouvertes (socle 3) : pages publiques sans compte, établissement tiré de
+    // l'adresse ; le jeton du lien secret (empreinte seule en base, expirant) fait foi sur les routes `lien` ; débit limité.
+    ("GET", "/rdv-inscription/directions"),
+    ("GET", "/rdv-inscription/directions/{code}/creneaux"),
+    ("POST", "/rdv-inscription/lien/consulter"),
+    ("POST", "/rdv-inscription/lien/annuler"),
+    ("POST", "/rdv-inscription/lien/deplacer"),
+    ("POST", "/rdv-inscription/lien/reconfirmer"),
+    ("GET", "/portes-ouvertes"),
+    ("POST", "/portes-ouvertes/inscriptions"),
+    ("POST", "/portes-ouvertes/lien/consulter"),
+    ("POST", "/portes-ouvertes/lien/annuler"),
+    ("POST", "/portes-ouvertes/lien/changer"),
+    ("POST", "/portes-ouvertes/lien/avis"),
+    ("GET", "/offres-partenaires"),
+    ("GET", "/offres-partenaires/{slug}"),
+    ("GET", "/invitation-evenement/{slug}"),
+    ("POST", "/invitation-evenement/{slug}/reponses"),
 ];
 const HANDLERS_PUBLICS: &[&str] = &["ui_page"];
 
@@ -667,22 +685,26 @@ async fn mandat_actif_ou_cree(m: &Monde, foyer: Uuid) -> Uuid {
             }
         }
     }
-    let mandat = m
-        .appel(
-            "POST",
-            "/facturation/sepa/mandats",
-            Some(&dir),
-            Some(&json!({
-                "foyer_id": foyer,
-                "rum": format!("RS3-{}", &Uuid::new_v4().simple().to_string()[..16]),
-                "iban": "FR7630006000011234567890189",
-                "bic": "AGRIFRPP",
-                "titulaire": "Recette"
-            })),
-        )
-        .await;
-    assert!(mandat.est_succes(), "mandat : {} {}", mandat.statut, mandat.texte);
-    uuid_de(&mandat.json["id"])
+    // La route ne crée plus de mandat (audit du 2026-12-22, 07-01) : celui du test est posé par le service.
+    let ent = ent_db::PgEnt::connect(&std::env::var("ENT_DATABASE_URL").expect("base de test")).await.expect("connexion");
+    let acteur = m.a.user_ids[&Direction];
+    ent.creer_mandat_sepa_for_actor(
+        "direction",
+        acteur,
+        domain_eleve::CreerMandatSepa {
+            etablissement_id: m.a.objets.etab,
+            foyer_id: foyer,
+            rum: String::new(),
+            iban: "FR7630006000011234567890189".into(),
+            bic: Some("AGRIFRPP".into()),
+            titulaire: "Recette".into(),
+            signe_at: chrono::Utc::now(),
+            actor_user_id: acteur,
+        },
+    )
+    .await
+    .expect("mandat")
+    .id
 }
 
 /// Facture émise **sans échéance** du foyer de Harry (F0, FD-04 : une facture à

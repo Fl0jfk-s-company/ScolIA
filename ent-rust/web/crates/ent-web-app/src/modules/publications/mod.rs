@@ -7,6 +7,7 @@
 pub mod actions;
 pub mod apercu;
 pub mod modele;
+pub mod suivi;
 
 use ent_types::publications::{PublicationDto, PublicationFilDto};
 use ent_web_api::ApiError;
@@ -25,10 +26,11 @@ use crate::noyau::temps::aujourdhui;
 use actions::{Affichage, Corriger, Epingle, Historique, ModifierTexte, RetraitPublication};
 use apercu::{ApercuOuvert, ModeApercu, PanneauApercu, SignalApercu};
 use modele::{
-    actions_auteur, avertissement_etat, composer, etiquettes_fil, libelle_nature, libelle_public,
-    libelle_statut, lignes_etat, natures_ouvertes, publics_ouverts, ton_statut, ActionAuteur,
-    SaisiePublication,
+    actions_auteur, avertissement_etat, composer, etat_prise_fil, etiquettes_fil, libelle_nature,
+    libelle_public, libelle_statut, lignes_etat, natures_ouvertes, peut_suivre, publics_ouverts,
+    reglages_suivi, ton_statut, ActionAuteur, SaisiePublication, SaisieSuivi,
 };
+use suivi::{SectionFamillesNonTouchees, SuiviPublication};
 
 /// Page de l'auteur : composer, prévisualiser, publier, programmer, soumettre, corriger, retirer ; et, pour le
 /// second regard, ce qui attend sa validation.
@@ -58,6 +60,7 @@ pub fn PagePublications() -> impl IntoView {
             None => view! { <FormulairePublication classes=classes apercu=apercu ecriture=ecriture/> }.into_any(),
         }}
         <SectionAValider a_valider=a_valider apercu=apercu ecriture=ecriture/>
+        <SectionFamillesNonTouchees/>
         <section class="ra-section" aria-labelledby="pub-liste">
             <h2 id="pub-liste" class="vs-section-titre">"Mes publications"</h2>
             {move || match publications.get() {
@@ -156,6 +159,9 @@ fn FormulairePublication(
     let justification = RwSignal::new(String::new());
     let cible = RwSignal::new("classe".to_string());
     let classe = RwSignal::new(String::new());
+    let prise = RwSignal::new(false);
+    let echeance = RwSignal::new(String::new());
+    let due = RwSignal::new(false);
     let erreur = RwSignal::new(None::<String>);
     let preparer = Callback::new(move |_| {
         let saisie = SaisiePublication {
@@ -169,12 +175,25 @@ fn FormulairePublication(
             cible: cible.get_untracked(),
             classe_id: classe.get_untracked(),
         };
-        match composer(&saisie) {
+        let suivi = reglages_suivi(
+            &SaisieSuivi {
+                prise_connaissance: prise.get_untracked(),
+                echeance: echeance.get_untracked(),
+                information_due: due.get_untracked(),
+            },
+            aujourdhui(),
+        );
+        match composer(&saisie).and_then(|b| suivi.map(|s| (b, s))) {
             Err(m) => erreur.set(Some(m)),
-            Ok(body) => {
+            Ok((body, reglages)) => {
                 erreur.set(None);
                 ecriture.lancer(async move {
-                    let p = session::client().creer_publication(&body).await?;
+                    let mut p = session::client().creer_publication(&body).await?;
+                    if reglages.prise_connaissance_requise || reglages.information_due {
+                        p = session::client()
+                            .regler_suivi_publication(p.id, &reglages)
+                            .await?;
+                    }
                     let a = session::client().apercu_publication(p.id).await?;
                     apercu.set(Some(ApercuOuvert {
                         publication: p,
@@ -207,6 +226,9 @@ fn FormulairePublication(
                 options=vec![
                     ("classe".to_string(), "Une classe".to_string()),
                     ("etablissement".to_string(), "Tout l'établissement".to_string()),
+                    ("demi_pensionnaires".to_string(), "Les demi-pensionnaires".to_string()),
+                    ("internes".to_string(), "Les internes".to_string()),
+                    ("externes".to_string(), "Les externes".to_string()),
                 ]
             />
             {move || (cible.get() == "classe").then(|| match classes.get() {
@@ -221,6 +243,11 @@ fn FormulairePublication(
             {move || importante.get().then(|| view! {
                 <ChampTexte id="pub-justification" libelle="Pourquoi est-elle importante ?" valeur=justification requis=true/>
             })}
+            <Case id="pub-prise" libelle="Demander une prise de connaissance (règlement, consigne à accuser)" coche=prise/>
+            {move || prise.get().then(|| view! {
+                <ChampTexte id="pub-prise-echeance" libelle="À faire avant le (facultatif)" valeur=echeance genre="date"/>
+            })}
+            <Case id="pub-due" libelle="Information due : signaler les familles qui ne la lisent pas" coche=due/>
             {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
             <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>
                 "Voir les destinataires"
@@ -286,6 +313,7 @@ fn LignePublication(
     );
     let pour_apercu = p.clone();
     let titre_acc = p.titre.clone();
+    let suivre = peut_suivre(&p.statut);
     view! {
         <li class="jvs-ligne">
             <div>
@@ -352,6 +380,7 @@ fn LignePublication(
                     </Bouton>
                 })}
                 {historique.then(|| view! { <Historique id=id/> })}
+                {suivre.then(|| view! { <SuiviPublication p=p.clone() ecriture=ecriture/> })}
             </div>
             {modifier.then(|| view! { <ModifierTexte p=p.clone() ecriture=ecriture/> })}
             {epingler.then(|| view! { <Epingle p=p.clone() ecriture=ecriture/> })}
@@ -399,6 +428,8 @@ fn ListeFil(lignes: Vec<PublicationFilDto>, ecriture: Ecriture) -> impl IntoView
                 let importante = p.importance == "importante";
                 let (epinglee, version) = (p.epinglee, p.version);
                 let lue = p.lue;
+                let prise = etat_prise_fil(&p);
+                let prise_a_faire = p.prise_requise && !p.prise_faite;
                 view! {
                     <li class="jvs-ligne">
                         <article>
@@ -408,7 +439,24 @@ fn ListeFil(lignes: Vec<PublicationFilDto>, ecriture: Ecriture) -> impl IntoView
                             <p class="texte-multiligne">{p.corps.clone()}</p>
                         </article>
                         {etiquettes_fil(importante, epinglee, version).into_iter().map(|(l, t)| view! { <Badge libelle=l ton=t/> }).collect_view()}
-                        {(!lue).then(|| view! {
+                        {prise.map(|(l, t)| view! { <Badge libelle=l ton=t/> })}
+                        {prise_a_faire.then(|| view! {
+                            <Bouton
+                                variante=Variante::Primaire
+                                taille=Taille::Compacte
+                                en_cours=ecriture.en_cours
+                                libelle_accessible=format!("Prendre connaissance de « {} »", p.titre)
+                                on_click=Callback::new(move |_| {
+                                    ecriture.lancer(async move {
+                                        session::client().prendre_connaissance_publication(id).await?;
+                                        Ok("Prise de connaissance enregistrée.".to_string())
+                                    });
+                                })
+                            >
+                                "J'ai pris connaissance"
+                            </Bouton>
+                        })}
+                        {(!lue && !prise_a_faire).then(|| view! {
                             <Bouton
                                 variante=Variante::Secondaire
                                 taille=Taille::Compacte

@@ -43,6 +43,8 @@ pub enum Var {
     Montant,
     /// Sensible (C2) : un motif ne figure jamais dans l'index.
     Motif,
+    /// Texte neutre fixé par une règle de l'établissement (socle 31) : validé à la rédaction, relu à la validation.
+    Libelle,
 }
 
 impl Var {
@@ -56,6 +58,7 @@ impl Var {
             Self::Nombre => "nombre",
             Self::Montant => "montant",
             Self::Motif => "motif",
+            Self::Libelle => "libelle",
         }
     }
     pub fn depuis_code(c: &str) -> Option<Self> {
@@ -68,13 +71,14 @@ impl Var {
             "nombre" => Self::Nombre,
             "montant" => Self::Montant,
             "motif" => Self::Motif,
+            "libelle" => Self::Libelle,
             _ => return None,
         })
     }
     /// Sensibilité C0 à C3 (IA_COEUR §7.2).
     pub fn sensibilite(self) -> u8 {
         match self {
-            Self::Prenom => 1,
+            Self::Prenom | Self::Libelle => 1,
             Self::Montant | Self::Motif => 2,
             _ => 0,
         }
@@ -193,6 +197,20 @@ pub const FILE_PROTECTIONS: &str = "dir.protections";
 pub const FILE_DECISIONS: &str = "dir.decisions";
 /// Escalade d'une décision restée sans réponse : file d'administration (droit `afaire.rapprocher`).
 pub const FILE_ADMIN: &str = "admin.decisions";
+/// Comptabilité (socle 48) : bon à payer des factures fournisseurs, niveau comptable puis niveau direction.
+pub const FILE_COMPTA_BAP: &str = "compta.bap";
+pub const FILE_COMPTA_BAP_DIRECTION: &str = "compta.bap_direction";
+/// Facturation des familles (socle 25) : file de repli des paiements à régulariser sans payeur joignable.
+pub const FILE_FACTURATION: &str = "fin.facturation";
+/// CDI (socle 45) : file de repli technique (un prêt en retard n'est jamais mis en liste nominative, R-CDI4).
+pub const FILE_CDI: &str = "cdi.comptoir";
+/// Post-bac (socle 51) : coordination CPGE, file de repli des colles sans colleur joignable.
+pub const FILE_CPGE: &str = "postbac.cpge";
+
+/// Absences des personnels (socle 15) : à trancher par les valideurs, cours à couvrir par l'organisation.
+pub const FILE_ABSENCES_PERSONNEL: &str = "dir.absences";
+pub const FILE_REMPLACEMENTS: &str = "edt.remplacements";
+pub const FILE_ECHEANCES_RH: &str = "rh.echeances";
 
 /// Registre statique des natures (aucune table de définition, §22).
 pub const NATURES: &[NatureDeclaree] = &[
@@ -293,6 +311,22 @@ pub const NATURES: &[NatureDeclaree] = &[
         ..BASE
     },
     NatureDeclaree {
+        code: "dos.fiche_rentree",
+        socle: 4,
+        objet_type: "fiche_rentree",
+        gabarit: "Fiche de rentrée à remplir",
+        variables: &[],
+        destinataires: "le titulaire de l'autorité parentale dont c'est la fiche (une tâche par titulaire, tous ses enfants)",
+        cardinalite: Cardinalite::ParResponsable,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(72),
+        action: Some(ActionDeclaree::Lien { libelle: "Remplir la fiche", lien: "/web/fiche-rentree" }),
+        file_repli: FILE_JUSTIFICATIFS,
+        public_famille: true,
+        ..BASE
+    },
+    NatureDeclaree {
         code: "vs.trancher_justificatif",
         socle: 12,
         objet_type: "absence",
@@ -377,6 +411,220 @@ pub const NATURES: &[NatureDeclaree] = &[
         escalade: Some(EscaladeDeclaree { delai_heures: 168, file: FILE_ADMIN }),
         // Ouverte par l'escalade du 29 lui-même : pas de source à rapprocher.
         derivee: false,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "evaluations.bulletins_a_refaire",
+        socle: 22,
+        objet_type: "classe",
+        gabarit: "Bulletins à générer de nouveau : {libelle}",
+        variables: &[Var::Libelle],
+        destinataires: "direction (file de décision)",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::Due,
+        action: Some(ActionDeclaree::Lien { libelle: "Générer les bulletins", lien: "/web/evaluations/bulletins" }),
+        file_repli: FILE_DECISIONS,
+        // Ouverte par la publication qui change la moyenne, close par la génération : pas de source à rapprocher.
+        derivee: false,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "regles.tache",
+        socle: 31,
+        objet_type: "regle",
+        gabarit: "{libelle}",
+        variables: &[Var::Libelle],
+        destinataires: "désignés par la règle de l'établissement (direction ou personne nommée) ; direction à défaut",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: Some(7),
+        action: Some(ActionDeclaree::Lien { libelle: "Examiner", lien: "/web/a-faire" }),
+        file_repli: FILE_DECISIONS,
+        // Produite par une règle (socle 31) à partir d'un fait : pas de source à rapprocher.
+        derivee: false,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "compta.bap_comptable",
+        socle: 48,
+        objet_type: "facture_fournisseur",
+        gabarit: "Facture fournisseur à valider (bon à payer)",
+        variables: &[],
+        destinataires: "porteurs du droit de valider les factures fournisseurs (file de la comptabilité)",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(48),
+        action: Some(ActionDeclaree::Lien {
+            libelle: "Donner le bon à payer",
+            lien: "/web/comptabilite/factures",
+        }),
+        // Ni fournisseur ni montant dans l'index : seul l'objet suit (R-PO5).
+        file_repli: FILE_COMPTA_BAP,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "compta.bap_direction",
+        socle: 48,
+        objet_type: "facture_fournisseur",
+        gabarit: "Facture fournisseur : bon à payer de la direction",
+        variables: &[],
+        destinataires: "porteurs du droit de voter le budget (seuil de la direction dépassé, autre personne que le comptable)",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(48),
+        action: Some(ActionDeclaree::Lien {
+            libelle: "Donner le bon à payer",
+            lien: "/web/comptabilite/factures",
+        }),
+        file_repli: FILE_COMPTA_BAP_DIRECTION,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "fin.regler_rejet",
+        socle: 25,
+        objet_type: "facture",
+        gabarit: "Prélèvement rejeté : paiement à régulariser",
+        variables: &[],
+        destinataires: "payeurs du foyer (liens actifs) ; à défaut, la file de la facturation",
+        cardinalite: Cardinalite::ParResponsable,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: None,
+        action: Some(ActionDeclaree::Lien { libelle: "Voir mes factures", lien: "/web/mes-factures" }),
+        file_repli: FILE_FACTURATION,
+        public_famille: true,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "fin.tache_facturation",
+        socle: 25,
+        objet_type: "tache_facturation",
+        gabarit: "Facturation : un dossier à compléter",
+        variables: &[],
+        destinataires: "les personnes qui gèrent la facturation (file de la facturation)",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: None,
+        action: Some(ActionDeclaree::Lien { libelle: "Traiter", lien: "/web/comptabilite/suivi" }),
+        file_repli: FILE_FACTURATION,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "fin.relances_a_valider",
+        socle: 25,
+        objet_type: "facturation",
+        gabarit: "Relances de paiement à valider",
+        variables: &[],
+        destinataires: "les personnes qui gèrent la facturation (file de la facturation)",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: None,
+        action: Some(ActionDeclaree::Lien { libelle: "Relire les relances", lien: "/web/comptabilite/suivi" }),
+        file_repli: FILE_FACTURATION,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "fin.brouillons_a_emettre",
+        socle: 25,
+        objet_type: "facturation",
+        gabarit: "Factures en brouillon à émettre",
+        variables: &[],
+        destinataires: "les personnes qui gèrent la facturation (file de la facturation)",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: None,
+        action: Some(ActionDeclaree::Lien { libelle: "Relire les brouillons", lien: "/web/comptabilite/suivi" }),
+        file_repli: FILE_FACTURATION,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "cdi.rendre_pret",
+        socle: 45,
+        objet_type: "pret",
+        gabarit: "Ouvrage du CDI à rendre",
+        variables: &[],
+        destinataires: "l'emprunteur lui-même (jamais de liste nominative pour le personnel, R-CDI4)",
+        cardinalite: Cardinalite::ParResponsable,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: None,
+        action: Some(ActionDeclaree::Lien { libelle: "Voir mes rappels", lien: "/web/a-faire" }),
+        file_repli: FILE_CDI,
+        public_famille: true,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "rh.absence_a_valider",
+        socle: 15,
+        objet_type: "absence_personnel",
+        // Ni nom ni motif dans l'index (R-AP2) : l'écran du propriétaire les montre selon les droits.
+        gabarit: "Absence d'un personnel à traiter — {date}",
+        variables: &[Var::Date],
+        destinataires: "porteurs du droit de valider les absences des personnels",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: Some(1),
+        priorite: PrioriteAfaire::Due,
+        action: Some(ActionDeclaree::Lien {
+            libelle: "Traiter",
+            lien: "/web/personnel/instruction-absences",
+        }),
+        file_repli: FILE_ABSENCES_PERSONNEL,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "rh.cours_a_couvrir",
+        socle: 15,
+        objet_type: "absence_personnel",
+        gabarit: "Cours sans professeur à couvrir — {date}",
+        variables: &[Var::Date],
+        destinataires: "personnes chargées de l'emploi du temps et des remplacements",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::Due,
+        action: Some(ActionDeclaree::Lien {
+            libelle: "Organiser",
+            lien: "/web/edt/remplacements",
+        }),
+        file_repli: FILE_REMPLACEMENTS,
+        urgente: true,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "rh.echeance_proche",
+        socle: 24,
+        objet_type: "echeance_rh",
+        gabarit: "Échéance du personnel à traiter — {date}",
+        variables: &[Var::Date],
+        destinataires: "porteurs du droit de gérer les dossiers du personnel",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(48),
+        action: Some(ActionDeclaree::Lien {
+            libelle: "Voir les échéances",
+            lien: "/web/rh/echeances",
+        }),
+        file_repli: FILE_ECHEANCES_RH,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "postbac.colle_a_noter",
+        socle: 51,
+        objet_type: "colle",
+        gabarit: "Colle du {date} à noter",
+        variables: &[Var::Date],
+        destinataires: "le colleur de la colle ; à défaut, la coordination CPGE",
+        cardinalite: Cardinalite::ParResponsable,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: None,
+        action: Some(ActionDeclaree::Lien { libelle: "Noter la colle", lien: "/web/postbac/colles" }),
+        file_repli: FILE_CPGE,
         ..BASE
     },
 ];

@@ -37,12 +37,13 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::{date_complete, date_heure_paris};
 use modele::{
-    arbre, brouillon, geste_element, libelle_echelle, libelle_etat, libelle_methode, libelle_mode,
-    libelle_nature, libelle_origine, modes_proposes, niveau_de_troisieme, obstacles_publication,
-    options_echelles, options_methodes, options_natures, parents_possibles, peut_ouvrir_brouillon,
-    phrase_element, phrase_parametre, resultat_incertain, resume_versions, verifier_element,
-    verifier_referentiel, verifier_reglage, versions_recentes, GesteElement, SaisieReglage,
-    ECHELLE_DEFAUT, METHODE_DEFAUT, MODE_DEFAUT, OUVERTURE_DEFAUT, SEUIL_DEFAUT,
+    arbre, brouillon, echelle_reglable, geste_element, libelle_echelle, libelle_echelle_element,
+    libelle_etat, libelle_methode, libelle_mode, libelle_nature, libelle_origine, modes_proposes,
+    niveau_de_troisieme, obstacles_publication, options_echelles, options_echelles_element,
+    options_methodes, options_natures, parents_possibles, peut_ouvrir_brouillon, phrase_element,
+    phrase_parametre, resultat_incertain, resume_versions, verifier_element, verifier_referentiel,
+    verifier_reglage, versions_recentes, GesteElement, SaisieReglage, ECHELLE_DEFAUT,
+    METHODE_DEFAUT, MODE_DEFAUT, OUVERTURE_DEFAUT, SEUIL_DEFAUT,
 };
 
 const RACINE: &str = "/web/competences";
@@ -512,6 +513,7 @@ fn VueVersion(d: VersionDetailDto, recharge: RwSignal<u32>) -> impl IntoView {
                                 <th scope="col">"Libellé"</th>
                                 <th scope="col">"Nature"</th>
                                 <th scope="col">"Composante"</th>
+                                <th scope="col">"Échelle"</th>
                                 <th scope="col"><span class="ui-sr">"Actions"</span></th>
                             </tr>
                         </thead>
@@ -524,6 +526,7 @@ fn VueVersion(d: VersionDetailDto, recharge: RwSignal<u32>) -> impl IntoView {
                                 let retire = e.retire_le.is_some();
                                 let famille = e.libelle_famille.clone();
                                 let e_action = e.clone();
+                                let e_echelle = e.clone();
                                 view! {
                                     <tr class=if retire { "cmp-retire" } else { "" }>
                                         <th scope="row">
@@ -536,6 +539,9 @@ fn VueVersion(d: VersionDetailDto, recharge: RwSignal<u32>) -> impl IntoView {
                                         </td>
                                         <td>{libelle_nature(&e.nature)}{retire.then_some(" (retiré)")}</td>
                                         <td>{e.composante.clone().unwrap_or_else(|| "—".to_string())}</td>
+                                        <td>
+                                            {echelle_reglable(&e).then(|| view! { <EchelleElement element=e_echelle.clone() modifiable=est_brouillon/> })}
+                                        </td>
                                         <td>
                                             {move || {
                                                 if !moteur.get().a(GERER) { return ().into_any(); }
@@ -602,6 +608,55 @@ fn VueVersion(d: VersionDetailDto, recharge: RwSignal<u32>) -> impl IntoView {
             danger=true
             on_confirmer=retirer
         />
+    }
+}
+
+/// Échelle propre d'un élément (lot C7a) : CECRL pour une langue vivante, LSL au lycée, acquis d'un diplôme. Se règle
+/// **sur un brouillon seulement** (R-C3) ; sans réglage, l'élément suit l'échelle de l'année du niveau de l'élève.
+#[component]
+fn EchelleElement(element: ElementDto, modifiable: bool) -> impl IntoView {
+    let id = element.id;
+    let code = element.code.clone();
+    let recharge = RwSignal::new(0u32);
+    let courante = LocalResource::new(move || {
+        let _ = recharge.get();
+        async move { session::client().cmp_element_echelle(id).await }
+    });
+    let moteur = use_droits_moteur();
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| recharge.update(|v| *v += 1)));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match courante.get() {
+            None => view! { <span class="texte-attenue">"…"</span> }.into_any(),
+            Some(Err(_)) => view! { <span class="texte-attenue">"Échelle non lisible"</span> }.into_any(),
+            Some(Ok(x)) => {
+                let libelle = libelle_echelle_element(x.echelle.as_deref());
+                if !(modifiable && moteur.get().a(GERER)) {
+                    return view! { <span>{libelle}</span> }.into_any();
+                }
+                let choix = RwSignal::new(x.echelle.clone().unwrap_or_default());
+                let enregistrer = {
+                    let code = code.clone();
+                    Callback::new(move |_| {
+                        let v = choix.get_untracked();
+                        let code = code.clone();
+                        ecriture.lancer(async move {
+                            session::client()
+                                .cmp_element_echelle_definir(id, (!v.is_empty()).then_some(v))
+                                .await?;
+                            Ok(format!("Échelle de l'élément {code} enregistrée."))
+                        });
+                    })
+                };
+                view! {
+                    <Selection id=format!("cmp-echelle-{id}") libelle=format!("Échelle de {code}") valeur=choix options=options_echelles_element()/>
+                    <Bouton variante=Variante::Secondaire
+                        libelle_accessible=format!("Enregistrer l'échelle de l'élément {code}")
+                        desactive=Signal::derive(move || ecriture.en_cours.get())
+                        on_click=enregistrer>"Enregistrer"</Bouton>
+                }.into_any()
+            }
+        }}
     }
 }
 

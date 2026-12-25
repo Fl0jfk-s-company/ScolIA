@@ -30,7 +30,16 @@ pub fn routes() -> Router<AppState> {
             "/personnels/fonctions",
             get(fonctions_catalogue).post(creer_fonction),
         )
+        .route(
+            "/imports/sts-agents/apercu",
+            post(crate::imports_sts_agents::apercu).layer(axum::extract::DefaultBodyLimit::max(10 * 1024 * 1024)),
+        )
+        .route(
+            "/imports/sts-agents/appliquer",
+            post(crate::imports_sts_agents::appliquer).layer(axum::extract::DefaultBodyLimit::max(10 * 1024 * 1024)),
+        )
         .route("/personnels/agents", post(creer_agent))
+        .route("/personnels/import", post(importer))
         .route("/personnels/agents/{id}", get(fiche))
         .route("/personnels/agents/{id}/identite", put(modifier_identite))
         .route(
@@ -192,6 +201,19 @@ async fn creer_fonction(
 
 /// 201 avec l'agent créé, ou 409 `correspondances_a_confirmer` : aucune écriture tant que la direction
 /// n'a pas choisi une personne existante (`personne_id`) ou confirmé la création (`confirmer_nouvelle`).
+async fn importer(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<ImportPersonnelBody>,
+) -> Res<Json<ResultatImportPersonnelDto>> {
+    state
+        .ent
+        .importer_personnel_for_actor(session.etablissement_id, session.user_id, &session.role, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
 async fn creer_agent(
     State(state): State<AppState>,
     session: EntSession,

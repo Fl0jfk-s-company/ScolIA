@@ -1,5 +1,5 @@
 //! Messagerie, suivi de l'établissement (socle 16, lots M0b et M3) : messages des familles non traités
-//! (MSG-329), plage calme (D24) et liens à vérifier après une interdiction de communication (D25).
+//! (MSG-329), plage calme (D24) et liens à vérifier après une interdiction posée par libellé (D25).
 //! Routes `/messages/non-traites`, `/messagerie/reglage`, `/messagerie/liens-a-verifier` et
 //! `/messagerie/liens/{id}/verification` d'`ent-api` ; droits et règles restent au serveur.
 
@@ -31,13 +31,26 @@ pub struct ReglagePlageCalme {
     pub motif: Option<String>,
 }
 
-/// Lien familial créé après une interdiction de communication par libellé (`LienAVerifier`).
+/// Lien familial créé après une interdiction par libellé (`LienAVerifier`).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct LienAVerifier {
     pub lien_id: Uuid,
     pub eleve_id: Uuid,
     pub interdiction_id: Uuid,
     pub cree_le: DateTime<Utc>,
+}
+
+/// Notification interne reçue (`NotificationDto` d'ent-api).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct NotificationRecue {
+    pub id: Uuid,
+    #[serde(default)]
+    pub eleve_id: Option<Uuid>,
+    pub kind: String,
+    pub titre: String,
+    pub corps: String,
+    pub lu: bool,
+    pub created_at: DateTime<Utc>,
 }
 
 #[derive(Serialize)]
@@ -52,6 +65,11 @@ fn corps<T: Serialize>(valeur: &T) -> Result<serde_json::Value, ApiError> {
 }
 
 impl ApiClient {
+    /// `GET /notifications` : mes notifications dans l'ENT (les 100 plus récentes).
+    pub async fn mes_notifications_recues(&self) -> Result<Vec<NotificationRecue>, ApiError> {
+        self.appel(Methode::Get, "/notifications", None).await
+    }
+
     /// `GET /messages/non-traites` : messages des familles sans réponse, du plus ancien au plus récent.
     pub async fn messages_non_traites(&self, limite: u32) -> Result<Vec<FilNonTraite>, ApiError> {
         self.appel(

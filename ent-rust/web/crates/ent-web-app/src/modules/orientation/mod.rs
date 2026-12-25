@@ -4,7 +4,7 @@
 mod activites;
 mod admissions;
 mod affelnet;
-mod choix;
+pub(crate) mod choix;
 mod devenir;
 mod entretiens;
 pub mod modele;

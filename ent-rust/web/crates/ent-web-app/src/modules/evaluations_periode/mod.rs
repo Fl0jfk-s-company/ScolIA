@@ -43,7 +43,7 @@ fn ton(code: &str) -> TonEtat {
 
 #[component]
 pub fn PageFinDePeriode() -> impl IntoView {
-    let periodes = LocalResource::new(|| async { session::client().periodes_notes().await });
+    let periodes = LocalResource::new(|| async { session::client().periodes_notes_annee().await });
     let classes = LocalResource::new(|| async { session::client().classes(aujourdhui()).await });
     let periode = RwSignal::new(String::new());
     let classe = RwSignal::new(String::new());
@@ -268,9 +268,9 @@ fn ContenuArret(
                     </p>
                     <p class="texte-attenue">
                         {format!("{} cas concerné(s), {} case(s) vide(s)", e.concernes, e.cases_vides)}
-                        {e.a_publier.then_some(" · sera publiée")}
-                        {e.retiree.then_some(" · retirée pour vérification, publiée quand même")}
-                        {e.en_cours_de_correction.then_some(" · en cours de correction, publiée quand même")}
+                        {(e.a_publier && !e.retiree && !e.en_cours_de_correction).then_some(" · sera publiée")}
+                        {e.retiree.then_some(" · retirée pour vérification : ne compte pas")}
+                        {e.en_cours_de_correction.then_some(" · en cours de correction : ne compte pas sans publication")}
                         {e.attend_autres_classes.then_some(" · attend l'arrêt des autres classes de son public")}
                     </p>
                 </li>

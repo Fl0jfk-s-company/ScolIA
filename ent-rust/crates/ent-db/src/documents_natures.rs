@@ -33,6 +33,10 @@ use crate::tenant_tx::TenantTx;
 /// Clés des données figées d'une attestation : le contrat avec le moteur de rendu (D1) et avec la vérification publique.
 pub const CLE_NOM: &str = "titulaire.nom";
 pub const CLE_PRENOM: &str = "titulaire.prenom";
+/// Certificat de parcours : nom du parcours, puis lignes et signataires numérotés sur deux chiffres.
+pub const CLE_PARCOURS: &str = "parcours.nom";
+pub const PREFIXE_LIGNE: &str = "parcours.ligne.";
+pub const PREFIXE_SIGNATAIRE: &str = "parcours.signataire.";
 /// Date de naissance ISO `AAAA-MM-JJ`.
 pub const CLE_NAISSANCE: &str = "titulaire.naissance";
 /// Niveau d'enseignement seul (« 4e ») : jamais la division ni un dispositif.
@@ -222,25 +226,27 @@ type LigneDepot = (
 pub const DEPOT_MAX_OCTETS: usize = 10 * 1024 * 1024;
 
 /// Adaptateur provisoire du droit de lien `recevoir_documents` (socle 4, Q-D29 : non codé) : les titulaires de
-/// l'autorité parentale dont le lien n'est pas suspendu et est actif à `jour`, dans un ordre stable (nom, identifiant).
+/// l'autorité parentale (les payeurs pour un document financier) dont le lien n'est pas suspendu et est actif à `jour`, dans un ordre stable (nom, identifiant).
 /// Le jour où le droit existera, **cette seule fonction** change.
 pub(crate) async fn titulaires_destinataires(
     conn: &mut PgConnection,
     etab: Uuid,
     eleve: Uuid,
     jour: NaiveDate,
+    vue: &'static str,
 ) -> Result<Vec<DestinataireDoc>, EntDbError> {
-    let lignes: Vec<(Uuid, String, Option<String>, bool)> = sqlx::query_as(
+    let lignes: Vec<(Uuid, String, Option<String>, bool)> = sqlx::query_as(&format!(
         "SELECT p.id, p.nom, p.prenom, p.user_id IS NOT NULL
-           FROM ent_eleve_lien l
+           FROM {vue} l
            JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
           WHERE l.etablissement_id = $1 AND l.eleve_id = $2
-            AND l.autorite_parentale AND l.suspendu_le IS NULL
+            AND l.{qualite} AND l.suspendu_le IS NULL
             AND (l.date_debut IS NULL OR l.date_debut <= $3)
             AND (l.date_fin IS NULL OR l.date_fin >= $3)
             AND p.fusionnee_dans IS NULL
           ORDER BY p.nom, p.id",
-    )
+        qualite = qualite_exigee(vue),
+    ))
     .bind(etab)
     .bind(eleve)
     .bind(jour)
@@ -265,6 +271,33 @@ fn nom_complet(prenom: Option<&str>, nom: &str) -> String {
     match prenom.map(str::trim).filter(|p| !p.is_empty()) {
         Some(p) => format!("{p} {}", nom.trim()),
         None => nom.trim().to_string(),
+    }
+}
+
+pub(crate) const VUE_FAMILLE: &str = "ent_eleve_lien_famille";
+/// Coffre : rubrique « documents » ouverte à ce responsable (migration 6455).
+pub(crate) const VUE_DOCUMENTS: &str = "ent_eleve_lien_documents";
+pub(crate) const VUE_ARGENT: &str = "ent_eleve_lien_actif";
+pub(crate) const VUE_DEFENSE: &str = "ent_eleve_lien_defense";
+
+/// Colonne du lien exigée par la vue : un document financier suit la personne qui paie, avec ou sans autorité parentale.
+pub(crate) fn qualite_exigee(vue: &str) -> &'static str {
+    if vue == VUE_ARGENT {
+        "est_payeur"
+    } else {
+        "autorite_parentale"
+    }
+}
+
+/// Liens qui ouvrent un document (D-342). Un titulaire de l'autorité parentale visé par une interdiction ne reçoit rien sur
+/// l'enfant, sauf les documents financiers dont il est payeur et la convocation disciplinaire (droits de la défense).
+pub(crate) fn vue_titulaires(nature: &str, domaine: Option<Domaine>) -> &'static str {
+    if domaine == Some(Domaine::Financier) {
+        VUE_ARGENT
+    } else if nature.starts_with("discipline.convocation") {
+        VUE_DEFENSE
+    } else {
+        VUE_FAMILLE
     }
 }
 
@@ -293,16 +326,33 @@ impl PgEnt {
             .fetch_optional(&mut *conn)
             .await
             .map_err(db)?;
-        let (mut nom_n, mut nom_u, mut prenoms, mut rang, mut prenom_u, naissance, precision, version_id) =
-            ident.ok_or_else(introuvable)?;
+        let (
+            mut nom_n,
+            mut nom_u,
+            mut prenoms,
+            mut rang,
+            mut prenom_u,
+            naissance,
+            precision,
+            version_id,
+        ) = ident.ok_or_else(introuvable)?;
         // Socle 2, E7 : une version sensible dépassée est scellée ; une attestation d'une période
         // passée est un usage légitime de l'état civil d'alors, on rend ses valeurs.
         if nom_n == domain_eleve::MARQUEUR_SCELLE {
-            let v = crate::eleve_identite_scellee::desceller_identite_courte(&mut *conn, etab, version_id).await?;
+            let v = crate::eleve_identite_scellee::desceller_identite_courte(
+                &mut *conn, etab, version_id,
+            )
+            .await?;
             nom_n = v.get("nom_naissance").cloned().unwrap_or(nom_n);
             nom_u = v.get("nom_usage").cloned();
-            prenoms = v.get("prenoms").map(|p| domain_eleve::decoder_prenoms(p)).unwrap_or(prenoms);
-            rang = v.get("rang_prenom_usuel").and_then(|r| r.parse().ok()).unwrap_or(rang);
+            prenoms = v
+                .get("prenoms")
+                .map(|p| domain_eleve::decoder_prenoms(p))
+                .unwrap_or(prenoms);
+            rang = v
+                .get("rang_prenom_usuel")
+                .and_then(|r| r.parse().ok())
+                .unwrap_or(rang);
             prenom_u = v.get("prenom_usage").cloned();
         }
         let naissance = match (naissance, precision.as_deref()) {
@@ -476,7 +526,8 @@ impl PgEnt {
                 None => Vec::new(),
             }
         } else {
-            titulaires_destinataires(&mut tx, a.etablissement_id, eleve_id, jour).await?
+            titulaires_destinataires(&mut tx, a.etablissement_id, eleve_id, jour, VUE_DOCUMENTS)
+                .await?
         };
         // Signataire désigné pour la nature : si l'émetteur n'est pas lui, « par délégation » (R-D3, §9.6).
         let designe: Option<(Option<Uuid>,)> = sqlx::query_as(

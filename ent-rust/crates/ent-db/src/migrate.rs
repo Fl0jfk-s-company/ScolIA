@@ -334,6 +334,18 @@ const GARDES_DE_REJEU: &[(&str, &str)] = &[
         END IF;
     END $$",
     ),
+    // 2343 repose `ent_pub_journal_acte_chk` sans les gestes du suivi de lecture, ajoutés par 2344 : une base qui a déjà
+    // réglé un suivi ou relancé une famille refuserait l'ADD. On retire ces lignes de test ; 2344, rejouée ensuite, élargit.
+    (
+        "2343_publications_an2a_cycle",
+        "DO $$ BEGIN
+        IF to_regclass('public.ent_pub_journal') IS NOT NULL THEN
+            ALTER TABLE public.ent_pub_journal DISABLE TRIGGER ent_pub_journal_ajout_seul;
+            DELETE FROM public.ent_pub_journal WHERE acte IN ('suivi_regle', 'relancee');
+            ALTER TABLE public.ent_pub_journal ENABLE TRIGGER ent_pub_journal_ajout_seul;
+        END IF;
+    END $$",
+    ),
     // 2412 rejoue la reprise de l'ancien cahier (`SELECT … FROM ent_cdt_reprise(NULL)`) ; en installation elle passe
     // avant 2407, mais au rejeu le gel des années closes (2407) existe déjà et refuserait, à raison, ses INSERT dans une
     // année figée : le gel n'a AUCUNE exception (une exception par pile d'appel ou par drapeau est contournable). On
@@ -387,6 +399,10 @@ pub async fn rejouer_liste(pool: &PgPool, liste: &[(&str, &str)]) -> Result<(), 
         // pendant la reprise (PostgreSQL refuse alors l'`ALTER TABLE` : « being used by active queries »). La reprise
         // est rejouée par le bloc final de 472, avec les fonctions de 472 (qui lisent les archives).
         "469_eva_v1_reprise_executee",
+        // 030 crée l'index « un mandat SEPA actif par foyer », remplacé par 5504 (« un par payeur »). Rejoué après un test qui a
+        // posé deux mandats actifs pour deux payeurs d'un même foyer (permis depuis 5504), l'index d'origine est refusé (23505).
+        // 030 reste couverte par `apply_all` sur base neuve.
+        "030_sepa",
         // 2965 pose la liste fermée du journal comptable (`ent_cg_geste_action_check`) SANS les gestes budgétaires que 2966 y
         // ajoute. Rejoué après un test du budget (CG2), son `ADD CONSTRAINT` est refusé (23514) par les lignes du journal
         // qui portent déjà une action budgétaire (le journal est en ajout seul). 2966, rejoué juste après, repose la liste
@@ -398,6 +414,7 @@ pub async fn rejouer_liste(pool: &PgPool, liste: &[(&str, &str)]) -> Result<(), 
     ];
     // Connexion détachée : fermée en fin de fonction, ce qui libère le verrou de session même en cas d'erreur.
     let mut verrou = pool.acquire().await?.detach();
+    attendre_les_rejeux(&mut verrou).await?;
     // 7770042 : verrou des préparations de rôles (GRANT sur le catalogue), cf. `tests_rls_stricte`.
     sqlx::query("SELECT pg_advisory_lock(7770042)").execute(&mut verrou).await?;
     sqlx::query("SELECT pg_advisory_lock($1)").bind(CLE_REJEU).execute(&mut verrou).await?;
@@ -503,6 +520,7 @@ pub async fn remettre_search_path(pool: &PgPool) -> Result<(), MigrateError> {
         .find(|(nom, _)| *nom == "690_t1_search_path_fonctions")
         .expect("690 est dans le tableau des migrations");
     let mut verrou = pool.acquire().await?.detach();
+    attendre_les_rejeux(&mut verrou).await?;
     sqlx::query("SELECT pg_advisory_lock(7770042)").execute(&mut verrou).await?;
     sqlx::query("SELECT pg_advisory_lock($1)").bind(CLE_REJEU).execute(&mut verrou).await?;
     let mut tentative = 0u64;
@@ -517,6 +535,16 @@ pub async fn remettre_search_path(pool: &PgPool) -> Result<(), MigrateError> {
             r => break r,
         }
     }
+}
+
+/// Tests : une attente de verrou de rejeu n'est pas l'objet du test. Sous charge, un rejeu complet dépasse le délai
+/// d'instruction du pool et les voisins en attente échouaient (57014). Borne large, sur une connexion détachée.
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
+async fn attendre_les_rejeux(c: &mut sqlx::PgConnection) -> Result<(), sqlx::Error> {
+    sqlx::query("SET statement_timeout = '10min'").execute(&mut *c).await?;
+    sqlx::query("SET lock_timeout = 0").execute(c).await?;
+    Ok(())
 }
 
 /// Verrou consultatif entre les rejeux de migrations (exclusif) et les tests qui vérifient un déclencheur ou une
@@ -537,6 +565,7 @@ pub struct GardeRejeu(sqlx::PgConnection);
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
 pub async fn garde_rejeu_partagee(pool: &PgPool) -> GardeRejeu {
     let mut c = pool.acquire().await.expect("connexion").detach();
+    attendre_les_rejeux(&mut c).await.expect("délais");
     sqlx::query("SELECT pg_advisory_lock_shared($1)").bind(CLE_REJEU).execute(&mut c).await.expect("verrou");
     GardeRejeu(c)
 }
@@ -582,7 +611,19 @@ async fn apply_sql_file(pool: &PgPool, sql: &str) -> Result<(), MigrateError> {
 /// entre les deux dans le tableau).
 #[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
-const REJEUX_GROUPES: &[&[&str]] = &[&["2419_cdt_suites_gel_filles", "2420_cdt_suites2_gel_echeances"]];
+const REJEUX_GROUPES: &[&[&str]] = &[
+    &["2419_cdt_suites_gel_filles", "2420_cdt_suites2_gel_echeances"],
+    // 2316 recrée les fonctions des gardes R-AP10 posées par 2300 et 2302, qui retirent puis reposent aussi leurs
+    // déclencheurs : rejoués un à un, un test voisin décidait sans garde, ou avec celle d'avant l'individu
+    // (`r_ap10_un_second_compte_de_l_absent_ne_decide_pas`).
+    &["2300_absp_a0_correctifs", "2302_absp_absence", "2316_absp_individu"],
+    // 2546 repose la garde « ajout seul » stricte de `acc_trace` et sa purge ; 6871 et 6872 les remplacent.
+    &[
+        "2546_rgpd_g4_traces_acces",
+        "6871_acc_trace_duree_par_etablissement",
+        "6872_acc_trace_purge_horloge_base",
+    ],
+];
 
 /// Rejeu d'un groupe de fichiers dans une seule transaction ; un échec toléré (liste fermée de [`rejeu_tolere`]) est
 /// annulé par un point de reprise, sans interrompre la transaction.
@@ -702,6 +743,48 @@ pub fn split_statements(sql: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    /// `split_statements` coupe sur chaque `;` hors `$$ … $$` : un `;` dans une chaîne `'…'` couperait l'instruction en
+    /// deux (« unterminated quoted string », migration 3023 le 19-12 : toutes les tranches de la file en échec).
+    /// Ce garde échoue sur la PR, pas en file.
+    #[test]
+    fn aucune_migration_n_a_de_point_virgule_dans_une_chaine() {
+        let dossier = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
+        let mut fautes = Vec::new();
+        for entree in std::fs::read_dir(&dossier).expect("dossier des migrations") {
+            let chemin = entree.expect("entrée").path();
+            if chemin.extension().and_then(|e| e.to_str()) != Some("sql") {
+                continue;
+            }
+            let sql = std::fs::read_to_string(&chemin).expect("lecture");
+            let (mut dans_chaine, mut dans_dollar, mut ligne) = (false, false, 1usize);
+            let mut rest = sql.as_str();
+            while let Some(c) = rest.chars().next() {
+                if c == '\n' {
+                    ligne += 1;
+                }
+                if !dans_chaine && rest.starts_with("$$") {
+                    dans_dollar = !dans_dollar;
+                    rest = &rest[2..];
+                    continue;
+                }
+                if !dans_dollar {
+                    if !dans_chaine && rest.starts_with("--") {
+                        let fin = rest.find('\n').unwrap_or(rest.len());
+                        rest = &rest[fin..];
+                        continue;
+                    }
+                    if c == '\'' {
+                        dans_chaine = !dans_chaine;
+                    } else if c == ';' && dans_chaine {
+                        fautes.push(format!("{}:{ligne}", chemin.file_name().and_then(|n| n.to_str()).unwrap_or("?")));
+                    }
+                }
+                rest = &rest[c.len_utf8()..];
+            }
+        }
+        assert!(fautes.is_empty(), "point-virgule dans une chaîne SQL (le découpeur de migrations couperait l'instruction) : {fautes:?}");
+    }
+
     #[test]
     fn le_rejeu_ne_tolere_que_les_ordres_exacts_attendus() {
         use super::{rejeu_tolere, ORDRE_460_DOUBLONS};

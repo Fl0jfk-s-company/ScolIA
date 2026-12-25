@@ -29,9 +29,8 @@ struct Env {
 async fn preparer() -> Option<Env> {
     let url = crate::url_guard::url_labo_ou_echec()?;
     assert_local_postgres_url(&url).expect("ENT_DATABASE_URL doit être locale");
-    let mut ent = PgEnt::connect(&url).await.expect("connect");
+    let ent = PgEnt::connect(&url).await.expect("connect");
     ent.migrate().await.expect("migrate");
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.expect("seed cast");
     let admin = PgPoolOptions::new().max_connections(2).connect(&url).await.unwrap();
 
@@ -76,6 +75,8 @@ async fn preparer() -> Option<Env> {
     let app_permissif = PgPoolOptions::new().max_connections(2).connect(u.as_str()).await.unwrap();
 
     let (etab_a, etab_b) = (cast.etablissement_id, Uuid::new_v4());
+    // Les tâches transverses jouées par un test se limitent aux établissements qu'il a inscrits : B en fait partie.
+    crate::tenant_tx::inscrire_etablissement_du_test(etab_b);
     let (eleve, user) = (cast.eleve_lea_id, cast.direction.user_id);
     let (fiche_a, fiche_b) = (Uuid::new_v4(), Uuid::new_v4());
     // Une fiche par établissement pour le même élève (l'unicité est par établissement).
@@ -258,6 +259,26 @@ async fn rls_politiques_presentes_et_forcees() {
     let (bypass, sup): (bool, bool) = sqlx::query_as("SELECT rolbypassrls, rolsuper FROM pg_roles WHERE rolname = $1")
         .bind(ROLE).fetch_one(&e.admin).await.unwrap();
     assert!(!bypass && !sup);
+    nettoyer(&e).await;
+}
+
+/// Audit 2026-12-19 (suite du constat R1 du 2026-12-11) : une vue sans `security_invoker` s'évalue avec les droits de son
+/// propriétaire et contourne la RLS si celui-ci est superutilisateur ou `BYPASSRLS`. Toute vue de `public` doit donc
+/// porter `security_invoker=true` : le test échoue pour toute vue future qui l'oublierait.
+#[tokio::test]
+async fn toute_vue_publique_est_security_invoker() {
+    let Some(e) = preparer().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let sans: Vec<String> = sqlx::query_scalar(
+        "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+          WHERE n.nspname = 'public' AND c.relkind = 'v' \
+            AND NOT COALESCE('security_invoker=true' = ANY (c.reloptions), false) ORDER BY 1",
+    )
+    .fetch_all(&e.admin)
+    .await
+    .unwrap();
+    assert!(sans.is_empty(), "vues sans security_invoker=true (contournent la RLS) : {sans:?}");
     nettoyer(&e).await;
 }
 

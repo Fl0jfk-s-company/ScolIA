@@ -180,6 +180,15 @@ impl ApiClient {
             .await
     }
 
+    /// Import SIECLE BEE (X5, expérimental) : rapport de lecture + lot prévisualisé.
+    pub async fn previsualiser_import_siecle(
+        &self,
+        b: &ImportSiecleBody,
+    ) -> Result<ApercuSiecleDto, ApiError> {
+        self.appel(Methode::Post, "/imports/siecle", Some(corps(b)?))
+            .await
+    }
+
     pub async fn appliquer_import(&self, lot_id: Uuid) -> Result<LotImportDto, ApiError> {
         self.appel(Methode::Post, &format!("/imports/{lot_id}/appliquer"), None)
             .await
@@ -222,7 +231,7 @@ impl ClientPreinscription {
         self.jeton.is_some()
     }
 
-    async fn appel<T: serde::de::DeserializeOwned>(
+    pub(crate) async fn appel<T: serde::de::DeserializeOwned>(
         &self,
         methode: Methode,
         chemin: &str,
@@ -337,6 +346,20 @@ impl ClientPreinscription {
         self.appel(
             Methode::Post,
             &format!("/preinscription/dossiers/{id}/mandat/signer"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /preinscription/dossiers/{id}/decision` : ce que la famille a le droit de voir de la décision
+    /// (jamais le motif interne, ni un autre candidat).
+    pub async fn decision_famille(
+        &self,
+        id: Uuid,
+    ) -> Result<ent_types::inscriptions_decisions::DecisionFamilleDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/preinscription/dossiers/{id}/decision"),
             None,
         )
         .await

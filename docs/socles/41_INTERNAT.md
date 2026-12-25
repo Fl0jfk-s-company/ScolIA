@@ -936,7 +936,7 @@ Colonnes : acteur · droit D-017 (§21.1) ; règles ; événement émis ; lot. �
 | R-IT16 | **Clôture** impossible avec un attendu non pointé ou une activité en attente ; chaque absent non couvert ouvre un cas. | I2 |
 | R-IT17 | **Correction après validation** : fait motivé, historique visible, avis de correction aux destinataires de la validation. | I2 |
 | R-IT18 | **Un cas ne se ferme que par une issue**, avec l'heure de chaque étape ; il est transmis au matin. | I2 |
-| R-IT19 | **Annonce d'absence** par un titulaire (ou le majeur) seulement ; heure limite ; au-delà, demande au CPE. | I3 |
+| R-IT19 | **Annonce d'absence** par un titulaire (ou le majeur) seulement ; heure limite ; au-delà, demande au CPE. Un refus du CPE vaut pour toute nouvelle annonce ou sortie sur la même période : elle redevient une demande qu'il décide, jusqu'à ce qu'il l'accepte pour toute cette période. | I3 |
 | R-IT20 | **Désaccord connu des titulaires** (4) : l'annonce ou la sortie est bloquée et renvoyée au CPE ; chacun ne voit que ce qui le concerne. | I3 |
 | R-IT21 | **Sortie de groupe** : un refus n'exclut que l'élève concerné (corrige DI-14). | I4 |
 | R-IT22 | **Élève majeur** : il décide de ses sorties et annonces dans le cadre du règlement ; ses parents sont informés seulement si le règlement le prévoit et qu'il est à leur charge (S-4115). | I3 |

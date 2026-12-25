@@ -55,6 +55,15 @@ pub mod types_com {
 /// Audiences possibles d'une campagne ou d'un formulaire.
 pub const AUDIENCES: [&str; 4] = ["etablissement", "niveau", "classe", "groupe"];
 
+/// Audiences par régime (EQ019) : sans cible, réservées aux envois et aux annonces.
+pub const AUDIENCES_REGIME: [&str; 3] = ["demi_pensionnaires", "internes", "externes"];
+
+/// Audience qui vise tout l'établissement ou une part de celui-ci : sans cible désignée,
+/// elle exige la portée établissement.
+pub(crate) fn audience_globale(audience: &str) -> bool {
+    audience == "etablissement" || AUDIENCES_REGIME.contains(&audience)
+}
+
 pub(crate) fn hex(octets: &[u8]) -> String {
     octets.iter().map(|o| format!("{o:02x}")).collect()
 }
@@ -176,6 +185,9 @@ pub(crate) async fn eleves_de_audience(
             AND ($3 = 'etablissement'
                  OR ($3 = 'classe' AND a.classe_id = ANY($4))
                  OR ($3 = 'groupe' AND a.groupe_id = ANY($4))
+                 OR ($3 = 'demi_pensionnaires' AND ent_regime_vers_code(e.regime) = 'demi_pensionnaire')
+                 OR ($3 = 'internes' AND ent_regime_vers_code(e.regime) IN ('interne', 'interne_externe'))
+                 OR ($3 = 'externes' AND ent_regime_vers_code(e.regime) = 'externe')
                  OR ($3 = 'niveau' AND a.classe_id IN (
                         SELECT c.id FROM ent_classe c
                          WHERE c.etablissement_id = $1 AND c.niveau_id = ANY($4))))",
@@ -261,7 +273,7 @@ pub(crate) async fn responsables_de(
            FROM (
                 SELECT l.user_id, (array_agg(l.eleve_id ORDER BY l.eleve_id))[1] AS eleve_id,
                        count(DISTINCT l.eleve_id) AS nb
-                  FROM ent_eleve_lien_sollicitable l
+                  FROM ent_eleve_lien_annonces_sollicitable l
                   JOIN ent_membership m
                     ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
                  WHERE l.etablissement_id = $1 AND l.eleve_id = ANY($2)
@@ -277,7 +289,16 @@ pub(crate) async fn responsables_de(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(rows
+    // Ligne « vie de l'établissement » personnalisée : l'aperçu compte les mêmes canaux que l'envoi.
+    let lignes: Vec<(Uuid, bool, bool, bool)> = sqlx::query_as(
+        "SELECT user_id, canal_email, canal_sms, canal_push FROM ent_preference_notification_ligne
+          WHERE etablissement_id = $1 AND ligne = 'vie'",
+    )
+    .bind(etab)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut responsables: Vec<Responsable> = rows
         .into_iter()
         .map(|l| Responsable {
             user_id: l.0,
@@ -296,7 +317,13 @@ pub(crate) async fn responsables_de(
             },
             a_push: l.12,
         })
-        .collect())
+        .collect();
+    for r in &mut responsables {
+        if let Some(l) = lignes.iter().find(|l| l.0 == r.user_id) {
+            (r.pref.email, r.pref.sms, r.pref.push) = (l.1, l.2, l.3);
+        }
+    }
+    Ok(responsables)
 }
 
 struct Calcul {
@@ -344,7 +371,7 @@ impl PgEnt {
         c: &Campagne,
     ) -> Result<Calcul, EntDbError> {
         let perimetre = self.perimetre_campagne(etab, acteur, role).await?;
-        if c.audience == "etablissement" && perimetre.is_some() {
+        if audience_globale(&c.audience) && perimetre.is_some() {
             // Un rôle limité à des classes ne peut pas écrire à tout l'établissement.
             return Err(EntDbError::Forbidden);
         }
@@ -404,7 +431,7 @@ impl PgEnt {
         n: NouvelleCampagne,
     ) -> Result<Campagne, EntDbError> {
         let perimetre = self.perimetre_campagne(etab, acteur, role).await?;
-        if n.audience == "etablissement" && perimetre.is_some() {
+        if audience_globale(&n.audience) && perimetre.is_some() {
             return Err(EntDbError::Forbidden);
         }
         let titre = nettoyer(&n.titre, 200, "titre invalide")?;
@@ -417,7 +444,13 @@ impl PgEnt {
         cibles.sort();
         cibles.dedup();
         let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        valider_audience(&mut conn, etab, &n.audience, &cibles).await?;
+        if AUDIENCES_REGIME.contains(&n.audience.as_str()) {
+            if !cibles.is_empty() {
+                return Err(EntDbError::SaisieInvalide("cette audience n'a pas de cible"));
+            }
+        } else {
+            valider_audience(&mut conn, etab, &n.audience, &cibles).await?;
+        }
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_campagne

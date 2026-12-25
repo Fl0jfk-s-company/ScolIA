@@ -84,6 +84,14 @@ const TYPES_AFAIRE: &[&str] = &[
     types::ELEVE_DECEDE,
     types::ELEVE_MAJEUR,
     types::ELEVE_LIEN_UPDATED,
+    crate::absences_personnels::EVT_SIGNALEE,
+    crate::absences_personnels::EVT_DECLAREE,
+    crate::absences_personnels::EVT_VALIDEE,
+    crate::absences_personnels::EVT_REFUSEE,
+    crate::absences_personnels::EVT_PRISE_EN_COMPTE,
+    crate::absences_personnels::EVT_MODIFIEE,
+    crate::absences_personnels::EVT_ANNULEE,
+    crate::absences_personnels::EVT_REOUVERTE,
 ];
 
 /// (nature, motif si l'objet n'est plus dans la source) pour un événement.
@@ -115,6 +123,10 @@ fn natures_de_levenement(type_name: &str) -> Vec<(&'static str, MotifClotureAfai
         t if t == types::ELEVE_CARNET_ENTREE => vec![("vs.signer_carnet", SansObjet)],
         t if t == types::DOC_SIGNE => vec![("doc.signer", Faite)],
         t if t == types::DOC_A_SIGNER => vec![("doc.signer", SansObjet)],
+        t if t.starts_with("absence_personnel.") => {
+            let motif = if t == crate::absences_personnels::EVT_ANNULEE { SansObjet } else { Faite };
+            vec![("rh.absence_a_valider", motif), ("rh.cours_a_couvrir", motif)]
+        }
         _ => vec![],
     }
 }
@@ -747,7 +759,7 @@ impl PgEnt {
             return Ok(false);
         };
         let (n,): (i64,) = sqlx::query_as(
-            "SELECT count(*) FROM ent_eleve_lien_actif l
+            "SELECT count(*) FROM ent_eleve_lien_famille l
               WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id = $3",
         )
         .bind(etab)
@@ -769,7 +781,7 @@ impl PgEnt {
         let (sans, avec): (i64, i64) = sqlx::query_as(
             "SELECT count(*) FILTER (WHERE NOT (l.autorite_parentale AND l.peut_justifier_absence)),
                     count(*) FILTER (WHERE l.autorite_parentale AND l.peut_justifier_absence)
-               FROM ent_eleve_lien_actif l
+               FROM ent_eleve_lien_famille l
               WHERE l.etablissement_id = $1 AND l.user_id = $2",
         )
         .bind(etab)

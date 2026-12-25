@@ -165,7 +165,11 @@ async fn cellule_protection_jamais_vide_au_plus_quatre_et_empechement() {
     let emp = ent.suivi_empechement_declarer(etab, dir, "direction", chef, "auteur_presume", None).await.unwrap();
     let decideurs = ent.suivi_cellule_decideurs(etab, dir, "direction").await.unwrap();
     assert!(decideurs.iter().all(|m| m.agent_id != chef) && decideurs.len() == 3);
-    ent.suivi_empechement_lever(etab, dir, "direction", emp).await.unwrap();
+    // Il ne lève pas lui-même son empêchement et ne lit plus le journal de la cellule (audit du 2026-12-22).
+    assert!(matches!(ent.suivi_empechement_lever(etab, dir, "direction", emp).await, Err(EntDbError::Forbidden)));
+    assert!(matches!(ent.suivi_journal_lire(etab, dir, "direction", "protection", 50).await, Err(EntDbError::Forbidden)));
+    donner(&ent, etab, cast.cpe.user_id, &DROITS).await;
+    ent.suivi_empechement_lever(etab, cast.cpe.user_id, "cpe", emp).await.unwrap();
     assert_eq!(ent.suivi_cellule_decideurs(etab, dir, "direction").await.unwrap().len(), 4);
 
     // On retire jusqu'au dernier : refus pour celui-ci.
@@ -175,6 +179,10 @@ async fn cellule_protection_jamais_vide_au_plus_quatre_et_empechement() {
     }
     assert!(ent.suivi_cercle_retirer(etab, dir, "direction", m_cpe).await.is_err());
     assert_eq!(ent.suivi_cercle_lister(etab, dir, "direction", "protection").await.unwrap().len(), 1);
+    // Sorti de la cellule, on n'y revient pas soi-même : une autre personne habilitée inscrit (audit du 2026-12-22).
+    let r = ent.suivi_cercle_ajouter(etab, dir, "direction", "protection", chef, "titulaire").await;
+    assert!(matches!(r, Err(EntDbError::Refus(..))), "{r:?}");
+    ent.suivi_cercle_ajouter(etab, cast.cpe.user_id, "cpe", "protection", chef, "titulaire").await.unwrap();
 }
 
 #[tokio::test]

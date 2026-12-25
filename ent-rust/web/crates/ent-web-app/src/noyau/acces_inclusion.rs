@@ -20,6 +20,12 @@ impl AccesInclusion {
         matches!(self.dto.gestion.as_deref(), Some("droit" | "referent"))
     }
 
+    /// Gère par le droit (direction), pas comme simple référent : seule la direction change le mode du document et
+    /// désigne les référents. Affichage seulement, le serveur décide.
+    pub fn direction(&self) -> bool {
+        self.dto.gestion.as_deref() == Some("droit")
+    }
+
     pub fn coordonnateur_upe2a(&self) -> bool {
         self.dto.coordonnateur_upe2a
     }
@@ -109,6 +115,13 @@ mod tests {
             assert!(a.a_une_entree(), "{a:?}");
             assert_eq!(a.phrases().len(), 1, "{a:?}");
         }
+    }
+
+    #[test]
+    fn seule_la_gestion_par_le_droit_est_la_direction() {
+        assert!(dto(|d| d.gestion = Some("droit".into())).direction());
+        assert!(!dto(|d| d.gestion = Some("referent".into())).direction());
+        assert!(!AccesInclusion::default().direction());
     }
 
     #[test]

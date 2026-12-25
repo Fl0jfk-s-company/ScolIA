@@ -52,6 +52,32 @@ pub struct DemandeJustificatif {
     pub issue: Option<String>,
 }
 
+/// Ligne d'une liste telle que lue à l'écran : avec l'identité de l'étudiant, que la direction signe.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct LigneCrousLue {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub nature: String,
+    pub date_fait: NaiveDate,
+    pub demande_id: Option<Uuid>,
+}
+
+/// Demande de justificatif suivie : toutes celles en cours, et les conclues des boursiers de l'année.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct DemandeSuivie {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub echeance: NaiveDate,
+    pub repondue: bool,
+    /// Échéance dépassée au jour de l'établissement.
+    pub echue: bool,
+    pub issue: Option<String>,
+}
+
 fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::NotFound)
 }
@@ -577,6 +603,48 @@ impl PgEnt {
         Ok(())
     }
 
+    /// Année scolaire courante (identifiant et libellé), pour les écrans CROUS.
+    pub async fn postbac_crous_annee(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Option<(Uuid, String)>, EntDbError> {
+        self.crous_exiger(etab, acteur, role, false).await?;
+        let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query_as("SELECT id, libelle FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante")
+            .bind(etab)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)
+    }
+
+    /// Demandes de justificatif à suivre pour l'année : sans elle, une demande en cours serait introuvable (consultation
+    /// journalisée).
+    pub async fn postbac_justificatif_lister(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        annee: Uuid,
+    ) -> Result<Vec<DemandeSuivie>, EntDbError> {
+        self.crous_exiger(etab, acteur, role, false).await?;
+        let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let j = jour(&mut conn, etab).await?;
+        let demandes: Vec<DemandeSuivie> = sqlx::query_as(
+            "SELECT d.id, d.eleve_id, e.nom, e.prenom, d.echeance, d.repondu_le IS NOT NULL AS repondue, d.echeance < $3 AS echue, d.issue \
+               FROM ent_postbac_justificatif_demande d \
+               JOIN ent_eleve e ON e.etablissement_id = d.etablissement_id AND e.id = d.eleve_id \
+              WHERE d.etablissement_id = $1 AND (d.issue IS NULL OR EXISTS (SELECT 1 FROM ent_postbac_boursier b \
+                     WHERE b.etablissement_id = d.etablissement_id AND b.eleve_id = d.eleve_id AND b.annee_id = $2)) \
+              ORDER BY (d.issue IS NULL) DESC, d.echeance DESC, d.id LIMIT 500",
+        )
+        .bind(etab)
+        .bind(annee)
+        .bind(j)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        drop(conn);
+        self.tracer_consultation(etab, acteur, role, None, "justificatifs_crous", "Consultation des demandes de justificatif CROUS", false).await?;
+        Ok(demandes)
+    }
+
     /// Lit une liste et ses lignes (consultation journalisée).
     pub async fn postbac_liste_lire(
         &self,
@@ -584,7 +652,7 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
         liste: Uuid,
-    ) -> Result<(ListeCrous, Vec<LigneCrous>), EntDbError> {
+    ) -> Result<(ListeCrous, Vec<LigneCrousLue>), EntDbError> {
         self.crous_exiger(etab, acteur, role, false).await?;
         let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let l: Option<ListeCrous> = sqlx::query_as(
@@ -597,9 +665,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let l = l.ok_or_else(introuvable)?;
-        let lignes: Vec<LigneCrous> = sqlx::query_as(
-            "SELECT id, eleve_id, nature, date_fait, demande_id FROM ent_postbac_liste_crous_ligne \
-              WHERE etablissement_id = $1 AND liste_id = $2 ORDER BY date_fait, id",
+        let lignes: Vec<LigneCrousLue> = sqlx::query_as(
+            "SELECT l.id, l.eleve_id, e.nom, e.prenom, l.nature, l.date_fait, l.demande_id FROM ent_postbac_liste_crous_ligne l \
+               JOIN ent_eleve e ON e.etablissement_id = l.etablissement_id AND e.id = l.eleve_id \
+              WHERE l.etablissement_id = $1 AND l.liste_id = $2 ORDER BY e.nom, e.prenom, l.date_fait, l.id",
         )
         .bind(etab)
         .bind(liste)

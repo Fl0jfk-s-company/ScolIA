@@ -1,0 +1,101 @@
+# Portier : vérifie un paquet de PR empilées sur ENT AVANT de les armer dans la file de versement.
+# Déclenchement manuel seulement (workflow_dispatch) : hors file, hors CI d'ENT, aucun secret, aucun déploiement.
+# Même image de runner, même toolchain, mêmes plafonds mémoire et même PostgreSQL 18 que la CI d'ENT.
+# Lance scripts/ci/portier.sh (voir son en-tête) : empilement, migrations en double, cargo check --tests,
+# tests ciblés sur base réelle. Aucun test n'est sauté ni assoupli ; la suite complète reste celle de la file.
+name: Portier
+
+on:
+  workflow_dispatch:
+    inputs:
+      prs:
+        description: "Numéros des PR du paquet, séparés par des espaces (ex. : 671 725)"
+        required: true
+        type: string
+      avec_file:
+        description: "Empiler sur la pointe de la file (ENT + PR déjà en file) au lieu d'ENT seul"
+        required: false
+        default: false
+        type: boolean
+      tout_labo:
+        description: "Jouer tous les tests des crates touchés (plus long)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portier-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  RUST_TOOLCHAIN: "1.99.0"
+
+jobs:
+  portier:
+    name: Portier — paquet ${{ inputs.prs }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      ENT_DATABASE_URL: postgres://ent_ci@127.0.0.1:5432/ent_ci_test
+      PORTIER_PG_EXTERNE: "1"
+      PORTIER_DIR: ${{ github.workspace }}/../portier-arbres
+      CARGO_TARGET_DIR: ${{ github.workspace }}/ent-rust/target
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Le script vient de la branche du déclenchement (ENT par défaut) ; la base empilée reste origin/ENT.
+          fetch-depth: 0
+      - name: Valider la liste de PR (chiffres et espaces seulement)
+        env:
+          PRS: ${{ inputs.prs }}
+        run: |
+          [[ "$PRS" =~ ^[0-9]+( [0-9]+)*$ ]] || { echo "::error::liste de PR invalide : chiffres séparés par des espaces"; exit 1; }
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: "false"
+          cache-on-failure: false
+          workspaces: "ent-rust -> target"
+          shared-key: backend-archive
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.150
+      - uses: ./.github/actions/postgres18
+      - uses: ./.github/actions/postgres-rapide
+      - name: Libérer du disque
+        working-directory: /
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift \
+            /usr/lib/jvm /opt/microsoft /usr/lib/google-cloud-sdk /usr/local/julia* /usr/local/share/powershell /opt/az /usr/lib/mono \
+            /usr/local/.ghcup /usr/local/share/chromium /usr/lib/firefox /usr/local/graalvm /usr/share/miniconda /opt/pipx /home/linuxbrew
+      - name: Fichier d'échange de 12 Go (pointe mémoire de ent-db, comme la CI d'ENT)
+        working-directory: /
+        run: |
+          libre=$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)
+          taille=12
+          [ "$libre" -lt 15 ] && taille=$(( libre > 11 ? libre - 3 : 8 ))
+          sudo fallocate -l "${taille}G" /mnt/ent-swapfile
+          sudo chmod 600 /mnt/ent-swapfile
+          sudo mkswap /mnt/ent-swapfile
+          sudo swapon /mnt/ent-swapfile
+      - name: Portier
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRS: ${{ inputs.prs }}
+          AVEC_FILE: ${{ inputs.avec_file }}
+          TOUT_LABO: ${{ inputs.tout_labo }}
+        run: |
+          set -euo pipefail
+          git config user.name "portier"
+          git config user.email "portier@users.noreply.github.com"
+          opts=()
+          [ "$AVEC_FILE" = "true" ] && opts+=(--file)
+          [ "$TOUT_LABO" = "true" ] && opts+=(--tout-labo)
+          # shellcheck disable=SC2086  # PRS validée plus haut : chiffres séparés par des espaces
+          scripts/ci/portier.sh "${opts[@]}" $PRS

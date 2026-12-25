@@ -125,7 +125,7 @@
   --c-tertiaire: #B5AFA2;
   --c-ligne: #33363C;
   --c-ligne-forte: #4A4D54;
-  --c-bord-champ: #4A4D54;
+  --c-bord-champ: #868A94;  /* ≥ 3:1 sur #1E2024 */
   --c-acc: #8FA6E8;
   --c-acc-fort: #B3C3F2;
   --c-acc-doux: rgba(143, 166, 232, 0.14);
@@ -158,6 +158,9 @@ h2 { font-family: var(--font-titre); font-size: var(--taille-titre); line-height
 h3 { font-size: var(--taille-m); margin: 0; font-weight: var(--graisse-forte); }
 p { margin: 0; }
 a { color: var(--c-acc); text-decoration: none; }
+/* RGAA 10.6 : un lien dans un texte courant se distingue autrement que par la couleur. */
+p a, .ui-alerte__corps a, .ui-champ__aide a { text-decoration: underline; text-underline-offset: 3px; }
+.ui-btn, a.ui-btn, .ui-coquille__lien, .ui-tuile__entete a { text-decoration: none; }
 a:hover { color: var(--c-encre); text-decoration: underline; text-decoration-color: var(--c-or); text-decoration-thickness: 2px; text-underline-offset: 6px; }
 :focus-visible { outline: 2px solid transparent; box-shadow: var(--focus); border-radius: var(--rayon-pastille); }
 input, select, textarea, button { font: inherit; color: inherit; }
@@ -342,7 +345,7 @@ textarea.ui-champ__controle { min-height: 96px; resize: vertical; padding: var(-
 .ui-avatar--accent { background: var(--c-acc-doux); color: var(--c-acc); }
 
 /* Contrôle segmenté (boutons radio natifs) */
-.ui-segmente { display: inline-flex; padding: 3px; gap: 2px; border: 0; margin: 0; border-radius: var(--rayon-petit); background: var(--c-remplissage); min-width: 0; }
+.ui-segmente { display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: 3px; gap: 2px; border: 0; margin: 0; border-radius: var(--rayon-petit); background: var(--c-remplissage); min-width: 0; }
 .ui-segmente legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .ui-segmente__option { position: relative; display: inline-flex; }
 .ui-segmente__option input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }

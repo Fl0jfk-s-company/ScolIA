@@ -400,9 +400,9 @@ impl PgEnt {
             Some(Role::Parent) => {
                 let eleve = eleve_id.ok_or_else(|| invalide("indiquez l'élève"))?;
                 let (ok,): (bool,) = sqlx::query_as(
-                    "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_communicant l
+                    "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_rubrique l
                         JOIN ent_membership m ON m.user_id = l.user_id AND m.etablissement_id = l.etablissement_id
-                       WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3 AND m.role = 'parent'
+                       WHERE l.rubrique = 'cahier' AND l.etablissement_id = $1 AND l.user_id = $2 AND l.eleve_id = $3 AND m.role = 'parent'
                          AND l.autorite_parentale)
                      AND NOT ent_cdt_eleve_majeur($1, $3)",
                 )
@@ -796,6 +796,8 @@ impl PgEnt {
         .ok_or_else(introuvable)?;
         let (role,): (String,) = sqlx::query_as(
             "SELECT role FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2
+                AND etat = 'ouvert' AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1))
+                AND NOT ent_agent_acces_suspendu(user_id, etablissement_id)
               ORDER BY (role = 'parent') DESC, role LIMIT 1",
         )
         .bind(etab)

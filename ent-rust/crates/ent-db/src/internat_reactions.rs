@@ -42,6 +42,8 @@ const TYPES_ALERTES: &[&str] = &[
     types::INTERNAT_ALERTE,
     types::INTERNAT_RETOUR_DEMANDE,
     types::INTERNAT_EXERCICE_A_FAIRE,
+    types::INTERNAT_APPEL_EN_RETARD,
+    types::INTERNAT_APPEL_CORRIGE,
 ];
 
 /// Un événement plus ancien que cette limite n'est plus signalé : au premier passage du consommateur, l'historique encore
@@ -92,7 +94,29 @@ fn avis_pour(type_name: &str) -> Option<(&'static str, &'static str, &'static st
             "Exercice de nuit à prévoir",
             "Un exercice d'évacuation de nuit reste à faire dans un bâtiment de l'internat : ouvrez les exercices de sécurité.",
         )),
+        t if t == types::INTERNAT_APPEL_EN_RETARD => Some((
+            "internat_appel_en_retard",
+            "Appel de l'internat non terminé",
+            "L'appel du soir de l'internat n'est pas terminé : des élèves attendus ne sont pas encore couverts par un appel validé.",
+        )),
+        t if t == types::INTERNAT_APPEL_CORRIGE => Some((
+            "internat_appel_corrige",
+            "Appel de l'internat corrigé après validation",
+            "Un appel de nuit déjà validé a été corrigé : ouvrez l'appel et son historique.",
+        )),
         _ => None,
+    }
+}
+
+/// Qui doit recevoir l'avis. Le rappel d'appel non terminé va d'abord à ceux qui pointent, puis,
+/// au second niveau, à ceux qui valident ; une correction d'appel validé va à ceux qui valident.
+fn action_destinataire(type_name: &str, niveau: Option<&str>) -> Action {
+    if type_name == types::INTERNAT_APPEL_EN_RETARD && niveau != Some("cpe") {
+        Action::InternatAppel
+    } else if type_name == types::INTERNAT_APPEL_EN_RETARD || type_name == types::INTERNAT_APPEL_CORRIGE {
+        Action::InternatAppelValider
+    } else {
+        Action::InternatGerer
     }
 }
 
@@ -114,7 +138,8 @@ async fn traiter_alertes(tx: &mut PgConnection, evt: &EvenementDistribue) -> Res
         .execute(&mut *tx)
         .await
         .map_err(|x| x.to_string())?;
-    let roles: Vec<String> = crate::voyages_reactions::roles_avec_action(Action::InternatGerer)
+    let action = action_destinataire(&e.type_name, e.payload.get("niveau").and_then(|v| v.as_str()));
+    let roles: Vec<String> = crate::voyages_reactions::roles_avec_action(action)
         .into_iter()
         .map(String::from)
         .collect();
@@ -131,7 +156,7 @@ async fn traiter_alertes(tx: &mut PgConnection, evt: &EvenementDistribue) -> Res
     )
     .bind(etab)
     .bind(&roles)
-    .bind(Action::InternatGerer.code())
+    .bind(action.code())
     .fetch_all(&mut *tx)
     .await
     .map_err(|x| x.to_string())?;
@@ -179,7 +204,8 @@ async fn traiter_alertes(tx: &mut PgConnection, evt: &EvenementDistribue) -> Res
     // Un rappel d'exercice (I5) ne concerne aucun élève : un avis par bâtiment et par motif, jamais regroupé.
     let regroupe = e.type_name != types::INTERNAT_ALERTE
         && e.type_name != types::INTERNAT_RETOUR_DEMANDE
-        && e.type_name != types::INTERNAT_EXERCICE_A_FAIRE;
+        && e.type_name != types::INTERNAT_EXERCICE_A_FAIRE
+        && e.type_name != types::INTERNAT_APPEL_EN_RETARD;
     let minute = e.created_at.timestamp().div_euclid(60);
     let debut_minute = DateTime::<Utc>::from_timestamp(minute * 60, 0).unwrap_or(e.created_at);
     let mut corps_avis = corps_base.clone();
@@ -372,5 +398,15 @@ mod tests_unitaires {
     fn la_cle_de_regroupement_est_stable_et_distincte_d_une_minute_a_l_autre() {
         assert_eq!(uuid_de_cle("i4:x:n:1"), uuid_de_cle("i4:x:n:1"));
         assert_ne!(uuid_de_cle("i4:x:n:1"), uuid_de_cle("i4:x:n:2"));
+    }
+
+    #[test]
+    fn rappel_et_correction_visent_ceux_qui_peuvent_agir() {
+        let retard = types::INTERNAT_APPEL_EN_RETARD;
+        assert_eq!(action_destinataire(retard, Some("surveillant")), Action::InternatAppel);
+        assert_eq!(action_destinataire(retard, Some("cpe")), Action::InternatAppelValider);
+        assert_eq!(action_destinataire(types::INTERNAT_APPEL_CORRIGE, None), Action::InternatAppelValider);
+        assert_eq!(action_destinataire(types::INTERNAT_ALERTE, None), Action::InternatGerer);
+        assert!(avis_pour(retard).is_some() && avis_pour(types::INTERNAT_APPEL_CORRIGE).is_some());
     }
 }

@@ -35,6 +35,16 @@ fn distributeur(ent: &PgEnt, etab: Uuid) -> Distributeur {
     })
 }
 
+/// Jour de confirmation d'une relance de palier 2 ou plus : le jour courant, ou le premier jour suivant où la règle S-176
+/// (ni vendredi, ni veille d'un jour non ouvré) l'autorise. Sans cela, le test échouait les vendredis et samedis.
+pub(crate) fn jour_de_relance() -> NaiveDate {
+    let mut jour = crate::finances::aujourd_hui();
+    while !crate::paiements_recouvrement::jour_relance_autorise(2, jour) {
+        jour += Duration::days(1);
+    }
+    jour
+}
+
 fn d(a: i32, m: u32, j: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(a, m, j).unwrap()
 }
@@ -733,6 +743,10 @@ async fn avoirs_regime_sortie_absence() {
         .await
         .unwrap();
     assert_eq!(fa_det.facture.regle_centimes, 108_000);
+    // La pièce imprimée dit à qui elle s'adresse et déduit l'avoir du reste à payer.
+    let m = ent.mentions_facture(etab, factures[0]).await.unwrap();
+    assert_eq!((m.avoir, m.avoirs_imputes_centimes), (false, 108_000));
+    assert!(!m.destinataire.is_empty(), "{m:?}");
     assert_eq!(
         fa_det.facture.reste_centimes,
         fa_det.facture.total_centimes - 108_000
@@ -1039,6 +1053,18 @@ async fn sepa_rejets_reglements_relances_export() {
     assert_eq!(rej.suite, "representation");
     assert_eq!(rej.frais_centimes, 0);
     assert!(rej.facture_frais_id.is_none(), "FD-13 : facture de frais émise");
+    // La famille voit le rejet sur l'échéance rouverte, tant que rien ne l'a remplacé.
+    let rejetees = || async {
+        ent.espace_finances_famille(etab, c.parent_lea.user_id)
+            .await
+            .unwrap()
+            .comptes
+            .iter()
+            .flat_map(|x| &x.echeances)
+            .filter_map(|e| e.echeance.rejet_suite.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rejetees().await, ["representation"], "sera présenté à nouveau, rien à payer");
     assert!(matches!(
         ent.traiter_rejet_for_actor(
             etab,
@@ -1087,6 +1113,7 @@ async fn sepa_rejets_reglements_relances_export() {
         .await
         .unwrap();
     assert!(prevs2.iter().any(|p| p.presentation == 2));
+    assert!(rejetees().await.is_empty(), "un nouveau prélèvement est en cours");
     ent.exporter_prelevements_for_actor(
         etab,
         u,
@@ -1113,6 +1140,7 @@ async fn sepa_rejets_reglements_relances_export() {
         .await
         .unwrap();
     assert_eq!(rej2.suite, "manuel");
+    assert_eq!(rejetees().await, ["manuel"], "second rejet : à régler");
     let compte_a = ent.compte_foyer_for_actor(etab, u, r, fa).await.unwrap();
     assert_eq!(compte_a.mode_paiement, "manuel");
     let rap3 = ent
@@ -1130,7 +1158,31 @@ async fn sepa_rejets_reglements_relances_export() {
     assert!(rap3
         .ecartes
         .iter()
-        .any(|e| e.foyer_id == fa && e.motif == "paiement manuel"));
+        .any(|e| e.foyer_id == fa && e.motif == "paiement manuel" && !e.retour_propose));
+    // Nouveau compte bancaire : le retour au prélèvement est proposé, pas fait d'office.
+    exec(&ent, "UPDATE ent_fac_sepa_mandat SET statut = 'revoke' WHERE etablissement_id = $1", &[etab]).await;
+    ent.creer_mandat_sepa_for_actor(
+        Role::Compta.as_str(),
+        u,
+        CreerMandatSepa {
+            etablissement_id: etab,
+            foyer_id: fa,
+            rum: format!("RUM-{}", &Uuid::new_v4().simple().to_string()[..10]),
+            iban: "FR7630006000011234567890189".into(),
+            bic: None,
+            titulaire: "Parent A".into(),
+            signe_at: Utc::now(),
+            actor_user_id: u,
+        },
+    )
+    .await
+    .unwrap();
+    let rap4 = ent
+        .preparer_prelevements_for_actor(etab, u, r, &PreparationBody { date_execution: d(2030, 10, 30) })
+        .await
+        .unwrap();
+    assert_eq!(rap4.prelevements_crees, 0);
+    assert!(rap4.ecartes.iter().any(|e| e.foyer_id == fa && e.retour_propose));
 
     // Règlement manuel de B (chèque) : facture soldée, lettrée ; trop-perçu au crédit.
     let fb_total = ent
@@ -1179,7 +1231,7 @@ async fn sepa_rejets_reglements_relances_export() {
     let avant = compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.relance'", c.parent_lea.user_id).await;
     assert_eq!(avant, 0);
     let conf = ent
-        .decider_relance_for_actor(etab, u, r, rel.proposees[0].id, true)
+        .decider_relance_au(etab, u, r, rel.proposees[0].id, true, crate::tests_finances::jour_de_relance())
         .await
         .unwrap();
     assert_eq!(conf.statut, "envoyee");
@@ -1642,7 +1694,7 @@ async fn faits_finances_comptabilises_une_fois() {
     assert!(tiers.starts_with('C') && tiers.len() == 7, "numéro lisible, sans nom : {tiers}");
 
     // Règlement par chèque : une écriture de plus ; la facture n'est pas recomptabilisée.
-    ent.enregistrer_reglement_for_actor(
+    let reg = ent.enregistrer_reglement_for_actor(
         etab,
         u,
         rl,
@@ -1658,6 +1710,23 @@ async fn faits_finances_comptabilises_une_fois() {
     // Rejouer ne recrée rien de ce qui est déjà comptabilisé (d'autres tests peuvent seulement en ajouter).
     assert!(ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap().len() >= avant);
     assert_eq!(r3.factures + r3.avoirs + r3.encaissements + r3.rejets, (ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap().len() - avant) as i64);
+    // Règlement annulé : l'écriture inverse (tiers au débit, chèques à encaisser au crédit), une seule fois.
+    ent.annuler_reglement_for_actor(etab, u, rl, reg.id, &ent_types::paiements_reglement::AnnulerReglementBody { nature: "erreur_saisie".into(), motif: "saisi deux fois".into() })
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        let r4 = ent.cg_comptabiliser_finances_a(etab, sec, SEC, &periode, Utc::now()).await.unwrap();
+        assert!(r4.refuses.is_empty(), "{r4:?}");
+        let ecritures = ent.cg_ecritures_a(etab, sec, SEC, ex.id, None, None).await.unwrap();
+        let sens = |t: &str| {
+            let v: Vec<_> = ecritures.iter().filter(|e| e.origine_type.as_deref() == Some(t) && e.total_centimes == total).collect();
+            assert_eq!(v.len(), 1, "{t}");
+            let l = v[0].lignes.iter().find(|l| l.tiers_numero.is_some()).expect("ligne du tiers");
+            (l.debit_centimes, l.credit_centimes)
+        };
+        assert_eq!(sens("encaissement_cheque"), (0, total));
+        assert_eq!(sens("annulation_encaissement_cheque"), (total, 0));
+    }
     // Droit : la lecture seule ne comptabilise pas.
     assert!(ent.cg_comptabiliser_finances_a(etab, c.prof.user_id, "prof", &periode, Utc::now()).await.is_err());
 }
@@ -1745,4 +1814,757 @@ async fn b3_accord_du_dossier_deduit_de_la_facture_sans_double_source() {
     };
     assert_eq!(bourse_de(deduit), -120_000, "l'accord du dossier (1 200 €) fait seul foi, pas le barème de l'ancienne source (4 000 €)");
     assert_eq!(bourse_de(famille), 0, "mode famille : rien n'est déduit de la facture (versement : lot B4)");
+}
+
+/// Socle 26, BA0 (BD-01) : la section « bourses » du dossier exige `bourses.gerer`, jamais le secrétariat seul.
+#[test]
+fn ba0_bd01_role_bourses_discret() {
+    assert!(PgEnt::role_can_manage_bourses("direction"));
+    assert!(!PgEnt::role_can_manage_bourses("parent"));
+    assert!(!PgEnt::role_can_manage_bourses("eleve"));
+}
+
+/// Socle 26, BA0 (BD-04) : deux foyers payeurs → aucune ligne de bourse répartie, une tâche à la comptabilité.
+#[tokio::test]
+async fn ba0_bd04_bourse_deux_foyers_payeurs() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let _g = grille(&ent, &c).await;
+    let bt = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_bourse_type (id, etablissement_id, code, libelle) VALUES ($1, $2, 'NAT', 'Bourse nationale')")
+        .bind(bt)
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_fin_bourse_bareme (id, etablissement_id, annee_scolaire, bourse_type_id, echelon, montant_annuel_centimes)
+         VALUES ($1, $2, $3, $4, '3', 120000)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(ANNEE)
+    .bind(bt)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let f1 = foyer(&ent, etab, "Foyer A bourse").await;
+    let f2 = foyer(&ent, etab, "Foyer B bourse").await;
+    let el = eleve(&ent, etab, "DeuxFoyers", d(2016, 1, 1), "demi_pension").await;
+    payeur_personne(&ent, etab, el, "ParentA", f1, 50).await;
+    payeur_personne(&ent, etab, el, "ParentB", f2, 50).await;
+    sqlx::query(
+        "INSERT INTO ent_eleve_bourse (id, etablissement_id, eleve_id, bourse_type_id, echelon, avec_procuration, status, date_debut)
+         VALUES ($1, $2, $3, $4, '3', true, 'acceptee', '2030-09-01')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(el)
+    .bind(bt)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let mut tx = ent.pool_verif().begin().await.unwrap();
+    crate::finances::facturer_annee_eleve(&mut tx, etab, ANNEE, el, None, None, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+    for f in [f1, f2] {
+        let l = lignes_foyer(&ent, etab, f).await;
+        assert!(!l.iter().any(|x| x.0.contains(":bourse:")), "aucune bourse répartie entre deux foyers");
+    }
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_fin_tache WHERE etablissement_id = $1 AND eleve_id = $2 AND nature = 'part_non_couverte' AND categorie = 'bourse'",
+    )
+    .bind(etab)
+    .bind(el)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(n, 1, "une tâche « bénéficiaire à désigner » ouverte");
+}
+
+/// Notifications des modules récents : un règlement enregistré prévient le payeur (reçu) dans l'ENT **et** par les canaux externes
+/// (e-mail, push), en enveloppe neutre (aucun montant sur un écran verrouillé), une seule fois même si la requête est rejouée.
+#[tokio::test]
+async fn un_reglement_enregistre_envoie_un_recu_au_payeur_par_tous_les_canaux() {
+    let Some((ent, cast)) = labo().await else { return };
+    let c = &cast;
+    let etab = c.etablissement_id;
+    let (u, r) = compta(c);
+    let eleve = eleve(&ent, etab, "Rita", d(2017, 2, 2), "externe").await;
+    let f = foyer(&ent, etab, "Foyer reçu").await;
+    payeur_compte(&ent, etab, eleve, c.parent_lea.user_id, f, 100).await;
+    let corps = ReglementBody { foyer_id: f, montant_centimes: 5_000, moyen: "especes".into(), reference: None, recu_le: None };
+    ent.enregistrer_reglement_for_actor(etab, u, r, &corps).await.unwrap();
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.recu'", c.parent_lea.user_id).await,
+        1,
+        "reçu dans l'ENT"
+    );
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_notification_envoi WHERE destinataire_user_id = $1 AND kind = 'fin.recu' AND canal = 'email'", c.parent_lea.user_id).await,
+        1,
+        "reçu par e-mail"
+    );
+    // Aucun montant dans le texte stocké ni dans l'enveloppe externe.
+    let (titre, texte): (String, String) = sqlx::query_as("SELECT titre, corps FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.recu'")
+        .bind(c.parent_lea.user_id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!titre.contains('€') && !texte.contains('€') && !texte.contains("50"));
+    assert!(crate::notifications::canal_externe_neutre("fin.recu"));
+    assert!(crate::notifications::canal_externe_neutre("fin.rejet"));
+    assert!(crate::notifications::canal_externe_neutre("paiements.mandat_invitation"));
+    assert!(!crate::notifications::canal_externe_neutre("compta.bap_a_donner"));
+    // Un second règlement est un autre fait : un second reçu.
+    ent.enregistrer_reglement_for_actor(etab, u, r, &corps).await.unwrap();
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.recu'", c.parent_lea.user_id).await,
+        2
+    );
+}
+
+/// Une relance confirmée après un paiement ne part pas avec le montant figé à la proposition : montant recalculé, et
+/// relance annulée (ni message ni frais) si plus rien n'est en retard.
+#[tokio::test]
+async fn relance_recalculee_au_moment_de_l_envoi() {
+    let Some((ent, c)) = labo().await else {
+        return;
+    };
+    let _g = grille(&ent, &c).await;
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let eleve = eleve(&ent, etab, "Lea", d(2018, 3, 1), "externe").await;
+    let fa = foyer(&ent, etab, "Foyer A").await;
+    payeur_compte(&ent, etab, eleve, c.parent_lea.user_id, fa, 100).await;
+    inscription_validee(&ent, etab, eleve).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let facture = brouillons(&ent, etab, fa, "facture").await[0];
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    exec_corrige(&ent, "UPDATE ent_fac_echeance SET date_echeance = (now() - interval '40 days')::date WHERE facture_id = $1 AND rang = 1", &[facture]).await;
+    let rel = ent.proposer_relances_for_actor(etab, u, r).await.unwrap();
+    assert_eq!(rel.proposees.len(), 1);
+    let (id, du) = (rel.proposees[0].id, rel.proposees[0].montant_du_centimes);
+
+    let regler = |montant: i64| ReglementBody {
+        foyer_id: fa,
+        montant_centimes: montant,
+        moyen: "cheque".into(),
+        reference: Some("CHQ 1".into()),
+        recu_le: None,
+    };
+    // Tout le retard est réglé après la proposition : rien ne part.
+    ent.enregistrer_reglement_for_actor(etab, u, r, &regler(du)).await.unwrap();
+    let conf = ent.decider_relance_au(etab, u, r, id, true, jour_de_relance()).await.unwrap();
+    assert_eq!(conf.statut, "annulee");
+    assert_eq!(
+        compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.relance'", c.parent_lea.user_id).await,
+        0
+    );
+}
+
+/// La sortie saisie au dossier élève (scolarité) crédite la facture comme celle saisie en finances : les deux chemins
+/// publient `eleve.sortie` avec des clés différentes (`date_sortie`, `date`).
+#[tokio::test]
+async fn sortie_saisie_au_dossier_prise_en_compte_par_la_facture() {
+    let Some((ent, c)) = labo().await else {
+        return;
+    };
+    let _g = grille(&ent, &c).await;
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let eleve = eleve(&ent, etab, "Noa", d(2018, 3, 1), "externe").await;
+    let fa = foyer(&ent, etab, "Foyer A").await;
+    payeur_compte(&ent, etab, eleve, c.parent_lea.user_id, fa, 100).await;
+    inscription_validee(&ent, etab, eleve).await;
+    let dist = distributeur(&ent, etab);
+    dist.distribuer_tout().await.unwrap();
+    let facture = brouillons(&ent, etab, fa, "facture").await[0];
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![facture] })
+        .await
+        .unwrap();
+    // Sortie aujourd'hui, avant le début de l'année facturée : toute la scolarité est à créditer.
+    ent.cloturer_scolarisation(
+        Role::Administratif.as_str(),
+        crate::scolarite::ClotureScolarisation {
+            etablissement_id: etab,
+            eleve_id: eleve,
+            date_sortie: domain_eleve::horloge::jour_paris(),
+            motif: domain_eleve::MotifSortie::Demenagement,
+            motif_libre: None,
+            destination: Default::default(),
+            exeat_document_id: None,
+            acteur: Some(c.administratif.user_id),
+        },
+    )
+    .await
+    .unwrap();
+    dist.distribuer_tout().await.unwrap();
+    assert_eq!(brouillons(&ent, etab, fa, "avoir").await.len(), 1, "avoir de sortie");
+}
+
+/// Gestes, brouillons à jour, avoir après émission, contrôles et crédits (points EQ009, 032, 033, 042, 045).
+#[tokio::test]
+async fn automatismes_gestes_brouillons_controles_credits() {
+    use ent_types::finances_auto::*;
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let _g = grille(&ent, &c).await;
+    let f = foyer(&ent, etab, "Foyer gestes").await;
+    let e = eleve(&ent, etab, "Geste", d(2015, 1, 1), "externe").await;
+    payeur_personne(&ent, etab, e, "Martin", f, 100).await;
+    inscription_validee(&ent, etab, e).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let total = |f: Uuid| {
+        let ent = &ent;
+        async move {
+            lignes_foyer(ent, etab, f).await.iter().map(|l| l.1).sum::<i64>()
+        }
+    };
+    let plein = total(f).await;
+    assert!(plein > 0, "{plein}");
+
+    // Geste de 100 € : sous le seuil, actif tout de suite ; le brouillon baisse d'autant, sans doublon à la passe suivante.
+    let geste = |m: i64| ExceptionBody {
+        annee_scolaire: ANNEE.into(),
+        eleve_id: Some(e),
+        foyer_id: None,
+        categorie: "scolarite".into(),
+        montant_centimes: Some(m),
+        taux_bps: None,
+        du: None,
+        au: None,
+        motif: "Accord du chef d'établissement".into(),
+    };
+    let x = ent.creer_exception_for_actor(etab, u, r, &geste(10_000)).await.unwrap();
+    assert_eq!(x.statut, "active");
+    assert_eq!(total(f).await, plein - 10_000);
+    ent.finances_passe(etab, true).await.unwrap();
+    ent.finances_passe(etab, true).await.unwrap();
+    assert_eq!(total(f).await, plein - 10_000);
+    // Au-dessus du seuil : à valider par la direction, sans effet avant.
+    let gros = ent.creer_exception_for_actor(etab, u, r, &geste(50_000)).await.unwrap();
+    assert_eq!(gros.statut, "a_valider");
+    assert_eq!(total(f).await, plein - 10_000);
+    let (du, dr) = direction(&c);
+    // Les boutons de décision ne sont proposés qu'à qui peut décider.
+    for (qui, role, attendu) in [(u, r, false), (du, dr, true)] {
+        let l = ent.exceptions_facturation_for_actor(etab, qui, role, None).await.unwrap();
+        assert_eq!(l.iter().find(|x| x.id == gros.id).unwrap().decidable, attendu, "{role}");
+    }
+    ent.decider_exception_for_actor(etab, du, dr, gros.id, "refuser").await.unwrap();
+    ent.decider_exception_for_actor(etab, u, r, x.id, "arreter").await.unwrap();
+    assert_eq!(total(f).await, plein);
+
+    // Geste après émission : un avoir en brouillon, jamais une facture négative.
+    let pieces = brouillons(&ent, etab, f, "facture").await;
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: pieces }).await.unwrap();
+    ent.creer_exception_for_actor(etab, u, r, &geste(12_000)).await.unwrap();
+    assert!(brouillons(&ent, etab, f, "facture").await.is_empty());
+    let avoirs = brouillons(&ent, etab, f, "avoir").await;
+    assert_eq!(avoirs.len(), 1);
+    ent.finances_passe(etab, true).await.unwrap();
+    assert_eq!(brouillons(&ent, etab, f, "avoir").await.len(), 1);
+
+    // Contrôles : l'élève facturé n'est pas signalé ; un présent sans facture l'est, puis déclaré normal.
+    let oublie = eleve(&ent, etab, "Oublie", d(2014, 1, 1), "externe").await;
+    let lire = || ent.controles_facturation_for_actor(etab, u, r, Some(ANNEE.into()));
+    let signales = lire().await.unwrap();
+    assert!(signales.iter().any(|s| s.eleve_id == oublie && s.code == "sans_facture"), "{signales:?}");
+    assert!(!signales.iter().any(|s| s.eleve_id == e && s.code == "sans_facture"));
+    ent.declarer_controle_normal_for_actor(
+        etab,
+        u,
+        r,
+        &ControleNormalBody { annee_scolaire: ANNEE.into(), eleve_id: oublie, code: "sans_facture".into(), motif: "Invité".into() },
+    )
+    .await
+    .unwrap();
+    assert!(!lire().await.unwrap().iter().any(|s| s.eleve_id == oublie && s.code == "sans_facture"));
+
+    // Crédit : le trop-perçu d'un foyer est proposé sur sa facture suivante et déduit une fois validé.
+    let tri = ent.tri_brouillons_for_actor(etab, u, r).await.unwrap();
+    assert!(tri.iter().any(|t| t.foyer_id == f && t.type_piece == "avoir"), "{tri:?}");
+    let avoir = avoirs[0];
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: vec![avoir] }).await.unwrap();
+    assert!(ent.credits_deductibles_for_actor(etab, u, r).await.unwrap().is_empty());
+}
+
+/// La passe de nuit garde un brouillon mis de côté, ne touche pas une ligne qu'un avoir de départ porte déjà, et les petits
+/// gestes cumulés passent par la direction.
+#[tokio::test]
+async fn passe_de_facturation_cas_limites() {
+    use ent_types::finances_auto::*;
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let _g = grille(&ent, &c).await;
+    let mut dossiers = Vec::new();
+    for nom in ["Reste", "Part"] {
+        let f = foyer(&ent, etab, &format!("Foyer {nom}")).await;
+        let e = eleve(&ent, etab, nom, d(2015, 1, 1), "externe").await;
+        payeur_personne(&ent, etab, e, nom, f, 100).await;
+        inscription_validee(&ent, etab, e).await;
+        dossiers.push((e, f));
+    }
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let (reste, part) = (dossiers[0], dossiers[1]);
+    let avant = lignes_foyer(&ent, etab, reste.1).await.iter().map(|l| l.1).sum::<i64>();
+    let piece = brouillons(&ent, etab, reste.1, "facture").await[0];
+    ent.mettre_de_cote_for_actor(etab, u, r, piece, true).await.unwrap();
+    exec_corrige(&ent, "UPDATE ent_eleve_scolarisation SET date_sortie = '2031-01-15' WHERE eleve_id = $1 AND date_sortie IS NULL", &[part.0]).await;
+    {
+        let mut tx = ent.fin_tx(etab).await.unwrap();
+        crate::finances::facturer_sortie(&mut tx, etab, part.0, d(2031, 1, 15), Uuid::new_v4(), None, crate::outbox::Causalite::default())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    assert_eq!(brouillons(&ent, etab, part.1, "avoir").await.len(), 1);
+    // Les deux brouillons ne correspondent plus au tarif.
+    for (e, _) in &dossiers {
+        exec_corrige(&ent, "UPDATE ent_fac_ligne SET montant_unitaire_centimes = montant_unitaire_centimes + 100 WHERE eleve_id = $1 AND source_cle LIKE 'annuel:%'", &[*e]).await;
+    }
+    ent.finances_passe(etab, true).await.unwrap();
+    // Recalculé dans le même brouillon, toujours de côté.
+    assert_eq!(lignes_foyer(&ent, etab, reste.1).await.iter().map(|l| l.1).sum::<i64>(), avant);
+    let tri = ent.tri_brouillons_for_actor(etab, u, r).await.unwrap();
+    assert!(tri.iter().any(|t| t.id == piece && t.mise_de_cote), "{tri:?}");
+    // L'élève parti garde sa facture et son avoir.
+    assert_eq!(brouillons(&ent, etab, part.1, "avoir").await.len(), 1);
+    assert_eq!(brouillons(&ent, etab, part.1, "facture").await.len(), 1);
+
+    let geste = ExceptionBody {
+        annee_scolaire: ANNEE.into(),
+        eleve_id: Some(reste.0),
+        foyer_id: None,
+        categorie: "scolarite".into(),
+        montant_centimes: Some(10_000),
+        taux_bps: None,
+        du: None,
+        au: None,
+        motif: "Geste commercial".into(),
+    };
+    assert_eq!(ent.creer_exception_for_actor(etab, u, r, &geste).await.unwrap().statut, "active");
+    assert_eq!(ent.creer_exception_for_actor(etab, u, r, &geste).await.unwrap().statut, "a_valider");
+
+    let une = DeductionChoisie { piece: "avoir".into(), piece_id: piece, facture_id: piece };
+    let double = DeductionsBody { deductions: vec![une.clone(), une] };
+    assert!(ent.deduire_credits_for_actor(etab, u, r, &double).await.is_err());
+}
+
+/// Une relance proposée disparaît, avec sa raison, dès que la somme est réglée (EQ004), et un foyer en pause n'est plus
+/// proposé (EQ014).
+#[tokio::test]
+async fn relance_reglee_annulee_et_pause() {
+    use ent_types::finances_auto::PauseRelanceBody;
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let _g = grille(&ent, &c).await;
+    let f = foyer(&ent, etab, "Foyer relance").await;
+    let e = eleve(&ent, etab, "Retard", d(2015, 1, 1), "externe").await;
+    payeur_personne(&ent, etab, e, "Petit", f, 100).await;
+    inscription_validee(&ent, etab, e).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let pieces = brouillons(&ent, etab, f, "facture").await;
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: pieces.clone() }).await.unwrap();
+    // Toutes les échéances sont passées.
+    exec_corrige(&ent, "UPDATE ent_fac_echeance SET date_echeance = (now() - interval '60 days')::date WHERE facture_id = $1", &[pieces[0]]).await;
+    let pause = PauseRelanceBody { foyer_id: f, jusqu_au: d(2099, 1, 1), motif: "Arrangement en cours".into() };
+    ent.mettre_en_pause_for_actor(etab, u, r, &pause).await.unwrap();
+    let rien = ent.proposer_relances_for_actor(etab, u, r).await.unwrap();
+    assert!(!rien.proposees.iter().any(|p| p.foyer_id == f), "{rien:?}");
+    let pauses = ent.pauses_relances_for_actor(etab, u, r).await.unwrap();
+    ent.lever_pause_for_actor(etab, u, r, pauses[0].id).await.unwrap();
+    let proposees = ent.proposer_relances_for_actor(etab, u, r).await.unwrap().proposees;
+    let relance = proposees.iter().find(|p| p.foyer_id == f).expect("relance proposée");
+    ent.enregistrer_reglement_for_actor(
+        etab,
+        u,
+        r,
+        &ReglementBody {
+            foyer_id: f,
+            montant_centimes: relance.montant_du_centimes + 5_000,
+            moyen: "virement".into(),
+            reference: None,
+            recu_le: None,
+        },
+    )
+    .await
+    .unwrap();
+    let apres = ent.relances_for_actor(etab, u, r, None).await.unwrap();
+    assert_eq!(apres.iter().find(|p| p.id == relance.id).unwrap().statut, "annulee");
+}
+
+/// Tarif corrigé à la main (raison affichée, retour à la grille), écart après émission préparé en brouillon, et accord du
+/// foyer avant de déduire une avance.
+#[tokio::test]
+async fn forcage_ecart_apres_emission_et_accord_credit() {
+    use ent_types::finances_auto::*;
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let _g = grille(&ent, &c).await;
+    let f = foyer(&ent, etab, "Foyer force").await;
+    let e = eleve(&ent, etab, "Forcee", d(2015, 1, 1), "externe").await;
+    payeur_personne(&ent, etab, e, "Petit", f, 100).await;
+    inscription_validee(&ent, etab, e).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let pieces = brouillons(&ent, etab, f, "facture").await;
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: pieces.clone() }).await.unwrap();
+
+    let avant = ent.tarifs_retenus_for_actor(etab, u, r, ANNEE, e).await.unwrap();
+    let t = avant.iter().find(|t| t.montant_annuel_centimes.is_some()).expect("un tarif retenu").clone();
+    assert!(t.forcage_id.is_none() && !t.raison.is_empty(), "{t:?}");
+    assert!(ent.ecarts_facturation_for_actor(etab, u, r, ANNEE).await.unwrap().is_empty());
+
+    let moitie = t.montant_annuel_centimes.unwrap() / 2;
+    let body = TarifForceBody {
+        annee_scolaire: ANNEE.into(),
+        eleve_id: e,
+        article_id: t.article_id,
+        montant_annuel_centimes: moitie,
+        motif: "Accord de la direction".into(),
+    };
+    // Une telle baisse dépasse le seuil : la comptabilité seule ne peut pas la saisir, la direction si.
+    assert!(ent.forcer_tarif_for_actor(etab, u, r, &body).await.is_err(), "seuil de direction contourné");
+    let sans = ent.tarifs_retenus_for_actor(etab, u, r, ANNEE, e).await.unwrap();
+    assert!(sans.iter().all(|x| x.forcage_id.is_none()), "rien ne reste d'une correction refusée");
+    let (dir_u, dir_r) = (c.direction.user_id, "direction");
+    ent.forcer_tarif_for_actor(etab, dir_u, dir_r, &body).await.unwrap();
+    // Sous le seuil, la comptabilité corrige elle-même (100 € de moins que la grille).
+    let petit = TarifForceBody { montant_annuel_centimes: t.montant_annuel_centimes.unwrap() - 10_000, ..body.clone() };
+    ent.retirer_forcage_for_actor(
+        etab,
+        u,
+        r,
+        ent.tarifs_retenus_for_actor(etab, u, r, ANNEE, e).await.unwrap().iter().find_map(|x| x.forcage_id).unwrap(),
+    )
+    .await
+    .unwrap();
+    ent.forcer_tarif_for_actor(etab, u, r, &petit).await.unwrap();
+    ent.forcer_tarif_for_actor(etab, dir_u, dir_r, &body).await.unwrap();
+    let apres = ent.tarifs_retenus_for_actor(etab, u, r, ANNEE, e).await.unwrap();
+    let t2 = apres.iter().find(|x| x.article_id == t.article_id).unwrap();
+    assert_eq!(t2.montant_annuel_centimes, Some(moitie));
+    assert!(t2.raison.starts_with("Corrigé à la main"), "{t2:?}");
+
+    let ecarts = ent.ecarts_facturation_for_actor(etab, u, r, ANNEE).await.unwrap();
+    let ecart = ecarts.iter().find(|x| x.eleve_id == e && x.article_id == t.article_id).expect("écart");
+    assert!(ecart.ecart_centimes < 0 && !ecart.a_la_main, "{ecart:?}");
+    let choix = RegularisationsBody {
+        annee_scolaire: ANNEE.into(),
+        ecarts: vec![EcartChoisi { eleve_id: e, article_id: ecart.article_id, foyer_id: ecart.foyer_id }],
+    };
+    assert_eq!(ent.preparer_regularisations_for_actor(etab, u, r, &choix).await.unwrap(), 1);
+    let apres = ent.ecarts_facturation_for_actor(etab, u, r, ANNEE).await.unwrap();
+    assert!(apres.iter().any(|x| x.eleve_id == e && x.prepare), "{apres:?}");
+    // Préparer une seconde fois refait le même brouillon, sans le doubler.
+    assert_eq!(ent.preparer_regularisations_for_actor(etab, u, r, &choix).await.unwrap(), 1);
+    let avoirs = brouillons(&ent, etab, f, "avoir").await;
+    assert_eq!(avoirs.len(), 1, "{avoirs:?}");
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: avoirs }).await.unwrap();
+    assert!(ent.ecarts_facturation_for_actor(etab, u, r, ANNEE).await.unwrap().is_empty());
+
+    // Retour à la grille : un complément est proposé.
+    ent.retirer_forcage_for_actor(etab, u, r, t2.forcage_id.unwrap()).await.unwrap();
+    let retour = ent.ecarts_facturation_for_actor(etab, u, r, ANNEE).await.unwrap();
+    assert!(retour.iter().any(|x| x.eleve_id == e && x.ecart_centimes > 0), "{retour:?}");
+
+    // Accord : demandé par l'établissement, une avance n'est plus déductible sans lui.
+    let mut reglages = ent.reglages_facturation_auto_for_actor(etab, u, r).await.unwrap();
+    assert!(!reglages.accord_payeur_credit);
+    reglages.accord_payeur_credit = true;
+    ent.modifier_reglages_facturation_auto_for_actor(etab, u, r, &reglages).await.unwrap();
+    assert!(ent.accords_credit_for_actor(etab, u, r).await.unwrap().is_empty());
+    ent.noter_accord_credit_for_actor(etab, u, r, &AccordCreditBody { foyer_id: f, donne: true }).await.unwrap();
+    assert_eq!(ent.accords_credit_for_actor(etab, u, r).await.unwrap().len(), 1);
+    ent.noter_accord_credit_for_actor(etab, u, r, &AccordCreditBody { foyer_id: f, donne: false }).await.unwrap();
+    assert!(ent.accords_credit_for_actor(etab, u, r).await.unwrap().is_empty());
+}
+
+/// Repas au réel : brouillons d'une période par foyer, sans doubler le forfait ni une période déjà facturée.
+#[tokio::test]
+async fn repas_au_reel_d_une_periode_par_foyer() {
+    use ent_types::finances_auto::RepasPeriodeBody;
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    // Les repas sont forcément passés : l'année en cours, et non celle du jeu d'essai.
+    const AN: &str = "2026-2027";
+    let _g = grille(&ent, &c).await;
+    let art = ent
+        .enregistrer_article_for_actor(etab, u, r, None, &ArticleBody {
+            code: "REPAS".into(),
+            libelle: "Repas au self".into(),
+            categorie: "restauration".into(),
+            compte_produit: Some("706200".into()),
+            actif: None,
+        })
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_fin_article SET unite = 'repas' WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(art.id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.creer_tarif_for_actor(etab, u, r, &TarifBody {
+        annee_scolaire: AN.into(),
+        article_id: art.id,
+        niveau: None,
+        regime: None,
+        qf_min_centimes: None,
+        qf_max_centimes: None,
+        montant_annuel_centimes: 450,
+    })
+    .await
+    .unwrap();
+    let (dp,): (Uuid,) = sqlx::query_as("SELECT id FROM ent_fin_article WHERE etablissement_id = $1 AND code = 'DP'")
+        .bind(etab)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.creer_tarif_for_actor(etab, u, r, &TarifBody {
+        annee_scolaire: AN.into(),
+        article_id: dp,
+        niveau: None,
+        regime: None,
+        qf_min_centimes: None,
+        qf_max_centimes: None,
+        montant_annuel_centimes: 90_000,
+    })
+    .await
+    .unwrap();
+    let f = foyer(&ent, etab, "Foyer repas").await;
+    let externe = eleve(&ent, etab, "Externe", d(2015, 1, 1), "externe").await;
+    let demi = eleve(&ent, etab, "Forfait", d(2015, 1, 1), "demi_pension").await;
+    for e in [externe, demi] {
+        payeur_personne(&ent, etab, e, "Payeur", f, 100).await;
+    }
+    let midi = ent.list_repas_activites(etab).await.unwrap().into_iter().next().expect("un service").id;
+    for e in [externe, demi] {
+        for jour in [d(2026, 10, 5), d(2026, 10, 6), d(2026, 10, 7)] {
+            sqlx::query(
+                "INSERT INTO ent_repas_passage (id, etablissement_id, eleve_id, activite_id, jour, badge_empreinte, source)
+                 VALUES (gen_random_uuid(), $1, $2, $3, $4, 'h1:' || encode(sha256($5::text::bytea), 'hex'), 'manuel')",
+            )
+            .bind(etab)
+            .bind(e)
+            .bind(midi)
+            .bind(jour)
+            .bind(e)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        }
+    }
+    let mut b = RepasPeriodeBody {
+        annee_scolaire: AN.into(),
+        article_id: art.id,
+        du: d(2026, 10, 1),
+        au: d(2026, 10, 31),
+        exclus: Vec::new(),
+        apercu: true,
+    };
+    let vu = ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap();
+    assert_eq!((vu.total_centimes, vu.posees), (1_350, 0), "{vu:?}");
+    let forfait = vu.lignes.iter().find(|l| l.eleve_id == demi).unwrap();
+    assert!(forfait.ecarte.as_deref().is_some_and(|m| m.starts_with("Au forfait")), "{vu:?}");
+    assert!(brouillons(&ent, etab, f, "facture").await.is_empty(), "l'aperçu n'écrit rien");
+
+    b.apercu = false;
+    assert_eq!(ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap().posees, 1);
+    // Préparer à nouveau la même période refait le brouillon sans le doubler.
+    assert_eq!(ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap().posees, 1);
+    let pieces = brouillons(&ent, etab, f, "facture").await;
+    assert_eq!(pieces.len(), 1, "{pieces:?}");
+    // Une période qui chevauche n'est pas facturée deux fois.
+    b.du = d(2026, 10, 6);
+    let second = ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap();
+    assert_eq!((second.total_centimes, second.posees), (0, 0), "{second:?}");
+}
+
+/// Un chèque arrivé après la préparation réduit puis retire la ligne : rien de déjà réglé ne part à la banque.
+#[tokio::test]
+async fn prelevement_reduit_ou_retire_apres_un_reglement() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let (ud, rd) = direction(&c);
+    grille(&ent, &c).await;
+    let creancier = ParametresFinancesBody {
+        crediteur_nom: Some("Lycée de test".into()),
+        crediteur_iban: Some("FR1420041010050500013M02606".into()),
+        crediteur_ics: Some("FR12ZZZ123456".into()),
+        ..Default::default()
+    };
+    ent.modifier_parametres_finances_for_actor(etab, ud, rd, &creancier).await.unwrap();
+    let e = eleve(&ent, etab, "Ines", d(2017, 3, 3), "externe").await;
+    let f = foyer(&ent, etab, "Foyer prélevé").await;
+    payeur_compte(&ent, etab, e, c.parent_lea.user_id, f, 100).await;
+    exec(&ent, "UPDATE ent_fac_sepa_mandat SET statut = 'revoke' WHERE etablissement_id = $1", &[etab]).await;
+    ent.creer_mandat_sepa_for_actor(
+        Role::Compta.as_str(),
+        u,
+        CreerMandatSepa {
+            etablissement_id: etab,
+            foyer_id: f,
+            rum: format!("RUM-{}", &Uuid::new_v4().simple().to_string()[..10]),
+            iban: "FR7630006000011234567890189".into(),
+            bic: None,
+            titulaire: "Parent".into(),
+            signe_at: Utc::now(),
+            actor_user_id: u,
+        },
+    )
+    .await
+    .unwrap();
+    inscription_validee(&ent, etab, e).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let factures = brouillons(&ent, etab, f, "facture").await;
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures }).await.unwrap();
+    let date = d(2030, 9, 30);
+    ent.preparer_prelevements_for_actor(etab, u, r, &PreparationBody { date_execution: date }).await.unwrap();
+    assert!(ent.controler_lot_for_actor(etab, u, r, date).await.unwrap().is_empty());
+    let prevu = ent.prelevements_for_actor(etab, u, r, None, Some(date)).await.unwrap();
+    let montant: i64 = prevu.iter().filter(|p| p.foyer_id == f).map(|p| p.montant_centimes).sum();
+    assert!(montant > 1_000);
+    let cheque = |m: i64| ReglementBody {
+        foyer_id: f,
+        montant_centimes: m,
+        moyen: "cheque".into(),
+        reference: None,
+        recu_le: None,
+    };
+    ent.enregistrer_reglement_for_actor(etab, u, r, &cheque(1_000)).await.unwrap();
+    let ecarts = ent.controler_lot_for_actor(etab, u, r, date).await.unwrap();
+    assert_eq!(ecarts.iter().map(|x| x.montant_centimes - x.nouveau_centimes).sum::<i64>(), 1_000);
+    ent.enregistrer_reglement_for_actor(etab, u, r, &cheque(montant)).await.unwrap();
+    let ecarts = ent.controler_lot_for_actor(etab, u, r, date).await.unwrap();
+    assert!(ecarts.iter().all(|x| x.nouveau_centimes == 0));
+    let export = ExportPrelevementsBody { date_execution: date, format: Some("csv".into()) };
+    assert!(matches!(
+        ent.exporter_prelevements_for_actor(etab, u, r, &export).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    let apres = ent.prelevements_for_actor(etab, u, r, Some("prevu".into()), Some(date)).await.unwrap();
+    assert!(apres.iter().all(|p| p.foyer_id != f), "ligne retirée du lot");
+}
+
+/// Lot annoncé seul au jour choisi : rien n'est créé ni envoyé aux familles, une seule annonce par mois, et une famille
+/// reportée sort du lot.
+#[tokio::test]
+async fn lot_annonce_sans_rien_creer_et_famille_reportee() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let (ud, rd) = direction(&c);
+    grille(&ent, &c).await;
+    let e = eleve(&ent, etab, "Noa", d(2017, 3, 3), "externe").await;
+    let f = foyer(&ent, etab, "Foyer du lot").await;
+    payeur_compte(&ent, etab, e, c.parent_lea.user_id, f, 100).await;
+    exec(&ent, "UPDATE ent_fac_sepa_mandat SET statut = 'revoke' WHERE etablissement_id = $1", &[etab]).await;
+    ent.creer_mandat_sepa_for_actor(
+        Role::Compta.as_str(),
+        u,
+        CreerMandatSepa {
+            etablissement_id: etab,
+            foyer_id: f,
+            rum: format!("RUM-{}", &Uuid::new_v4().simple().to_string()[..10]),
+            iban: "FR7630006000011234567890189".into(),
+            bic: None,
+            titulaire: "Parent".into(),
+            signe_at: Utc::now(),
+            actor_user_id: u,
+        },
+    )
+    .await
+    .unwrap();
+    inscription_validee(&ent, etab, e).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let factures = brouillons(&ent, etab, f, "facture").await;
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures }).await.unwrap();
+    let mut reglages = ent.reglages_facturation_auto_for_actor(etab, u, r).await.unwrap();
+    assert_eq!(reglages.lot_prelevement_jour, None, "coupé par défaut");
+    let jour = d(2030, 9, 10);
+    assert!(!ent.annoncer_lot_prelevement(etab, jour).await.unwrap());
+    reglages.lot_prelevement_jour = Some(5);
+    ent.modifier_reglages_facturation_auto_for_actor(etab, ud, rd, &reglages).await.unwrap();
+    assert!(!ent.annoncer_lot_prelevement(etab, d(2030, 9, 4)).await.unwrap(), "avant le jour");
+    assert!(ent.annoncer_lot_prelevement(etab, jour).await.unwrap());
+    assert!(!ent.annoncer_lot_prelevement(etab, d(2030, 9, 11)).await.unwrap(), "une fois par mois");
+    assert!(ent.prelevements_for_actor(etab, u, r, None, None).await.unwrap().iter().all(|p| p.foyer_id != f));
+    let avant = compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.prenotification'", c.parent_lea.user_id).await;
+    let date = PreparationBody { date_execution: d(2030, 10, 30) };
+    let apercu = ent.apercu_prelevements_for_actor(etab, u, r, &date).await.unwrap();
+    assert!(apercu.lignes.iter().any(|l| l.foyer_id == f && l.montant_centimes > 0));
+    assert_eq!(avant, compter(&ent, "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'fin.prenotification'", c.parent_lea.user_id).await);
+    let report = ReportLotBody { foyer_id: f, jusqu_au: d(2030, 10, 31), motif: "Chèque annoncé".into() };
+    ent.reporter_du_lot_for_actor(etab, u, r, &report).await.unwrap();
+    let apres = ent.apercu_prelevements_for_actor(etab, u, r, &date).await.unwrap();
+    assert!(apres.lignes.iter().all(|l| l.foyer_id != f));
+    assert!(apres.ecartes.iter().any(|x| x.foyer_id == f && x.motif.contains("Chèque annoncé")));
+}
+
+/// Retirer une famille alors que son prélèvement est déjà créé : refusé, pour ne jamais répondre « retiré » à tort.
+#[tokio::test]
+async fn retrait_refuse_une_fois_le_prelevement_cree() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    grille(&ent, &c).await;
+    let e = eleve(&ent, etab, "Lou", d(2017, 3, 3), "externe").await;
+    let f = foyer(&ent, etab, "Foyer déjà préparé").await;
+    payeur_compte(&ent, etab, e, c.parent_lea.user_id, f, 100).await;
+    exec(&ent, "UPDATE ent_fac_sepa_mandat SET statut = 'revoke' WHERE etablissement_id = $1", &[etab]).await;
+    ent.creer_mandat_sepa_for_actor(
+        Role::Compta.as_str(),
+        u,
+        CreerMandatSepa {
+            etablissement_id: etab,
+            foyer_id: f,
+            rum: format!("RUM-{}", &Uuid::new_v4().simple().to_string()[..10]),
+            iban: "FR7630006000011234567890189".into(),
+            bic: None,
+            titulaire: "Parent".into(),
+            signe_at: Utc::now(),
+            actor_user_id: u,
+        },
+    )
+    .await
+    .unwrap();
+    inscription_validee(&ent, etab, e).await;
+    distributeur(&ent, etab).distribuer_tout().await.unwrap();
+    let factures = brouillons(&ent, etab, f, "facture").await;
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures }).await.unwrap();
+    ent.preparer_prelevements_for_actor(etab, u, r, &PreparationBody { date_execution: d(2030, 9, 30) }).await.unwrap();
+    let report = ReportLotBody { foyer_id: f, jusqu_au: d(2030, 9, 30), motif: "Chèque annoncé".into() };
+    assert!(matches!(ent.reporter_du_lot_for_actor(etab, u, r, &report).await, Err(EntDbError::ConflitDossier(_))));
+    let inconnu = ReportLotBody { foyer_id: Uuid::new_v4(), ..report };
+    assert!(ent.reporter_du_lot_for_actor(etab, u, r, &inconnu).await.is_err(), "foyer d'ailleurs");
+}
+
+/// Parents séparés sur un même compte : la facture ne donne pas à l'un l'adresse de l'autre.
+#[test]
+fn la_facture_ne_porte_qu_une_adresse_commune() {
+    use crate::finances::adresse_commune;
+    let a = Some("1 rue A\n14000 Caen");
+    assert_eq!(adresse_commune([a]).as_deref(), Some("1 rue A 14000 Caen"));
+    assert_eq!(
+        adresse_commune([a, Some("1 RUE A  14000 Caen")]).as_deref(),
+        Some("1 rue A 14000 Caen")
+    );
+    assert_eq!(adresse_commune([a, Some("2 rue B")]), None);
+    // Adresse absente ou protégée chez l'un : rien n'est imprimé.
+    assert_eq!(adresse_commune([a, None]), None);
+    assert_eq!(adresse_commune([None, a]), None);
+    assert_eq!(adresse_commune([]), None);
 }

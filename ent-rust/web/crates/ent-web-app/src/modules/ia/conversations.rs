@@ -29,6 +29,7 @@ const MENTION: &str = "Vous échangez avec un assistant automatique. Vérifiez t
 pub fn PageConversationsIa() -> impl IntoView {
     let version = RwSignal::new(0u32);
     let ouverte = RwSignal::new(None::<Uuid>);
+    let etat = LocalResource::new(|| async { session::client().ia_etat().await });
     let charge = LocalResource::new(move || {
         let _ = version.get();
         async {
@@ -48,6 +49,15 @@ pub fn PageConversationsIa() -> impl IntoView {
         />
         <Alerte niveau=Niveau::Info titre=MENTION.to_string()/>
         {move || match charge.get() {
+            _ if matches!(etat.get(), Some(Ok(ref e)) if !e.actif) => view! {
+                <EtatVide titre="L'assistant n'est pas activé" message="L'administrateur de l'établissement peut l'activer. L'ENT fonctionne normalement sans lui."/>
+            }.into_any(),
+            _ if matches!(etat.get(), Some(Ok(ref e)) if e.formation_a_suivre) => view! {
+                <super::formation::CarteFormation on_suivie=Callback::new(move |_| {
+                    etat.refetch();
+                    version.update(|v| *v += 1);
+                })/>
+            }.into_any(),
             None => view! { <Squelette lignes=4 libelle="Chargement de vos conversations…"/> }.into_any(),
             Some(Err(e)) => view! {
                 <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| charge.refetch())/>

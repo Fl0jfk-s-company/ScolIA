@@ -107,6 +107,8 @@ pub enum Refus {
     DroitAbsent(Action),
     ProfilNonPrevu,
     TacheFermee,
+    /// Formation obligatoire non suivie (AST-226), exigée avant tout usage du modèle.
+    FormationRequise,
     /// Modèle indisponible (plafond, quota ou fournisseur) pour une tâche sans repli.
     ModeleIndisponible,
 }
