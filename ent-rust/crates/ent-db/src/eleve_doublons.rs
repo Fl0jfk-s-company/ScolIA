@@ -271,6 +271,14 @@ impl PgEnt {
         .await?;
         let mut n = 0;
         for (etab,) in etabs {
+            match self.automatisme_actif(etab, "eleve.doublons").await {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(e) => {
+                    tracing::warn!(error = %e, "réglage des doublons illisible : détection non faite");
+                    continue;
+                }
+            }
             match self.detecter_doublons(etab).await {
                 Ok(_) => n += 1,
                 Err(e) => tracing::warn!(error = %e, "détection de doublons d'élèves non faite"),

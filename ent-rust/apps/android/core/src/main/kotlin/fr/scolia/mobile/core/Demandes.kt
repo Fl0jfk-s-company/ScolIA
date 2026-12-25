@@ -24,7 +24,44 @@ data class NatureGuichet(
     val formulaire: String? = null,
     /** Le serveur exige des informations typées pour cette nature : elle se dépose sur le web. */
     @SerialName("champs_obligatoires") val champsObligatoires: Boolean = false,
+    val champs: List<ChampGuichet> = emptyList(),
 )
+
+/** Une information demandée par la démarche (liste fermée, date, oui/non…). */
+@Serializable
+data class ChampGuichet(val code: String, val genre: String, val obligatoire: Boolean = false, val options: List<String> = emptyList())
+
+@Serializable
+data class ValeurDepot(val type: String, val valeur: kotlinx.serialization.json.JsonElement)
+
+@Serializable
+data class ChampDepot(val champ: String, val valeur: ValeurDepot)
+
+@Serializable
+data class MessageDemande(
+    val id: String,
+    val le: String,
+    val auteur: String,
+    val interne: Boolean = false,
+    val texte: String? = null,
+)
+
+@Serializable
+data class DossierDemande(
+    val id: String,
+    val numero: String,
+    val nature: String,
+    val statut: String,
+    val objet: String? = null,
+    val texte: String? = null,
+    val demandeur: String? = null,
+    val messages: List<MessageDemande> = emptyList(),
+    @SerialName("cote_service") val coteService: Boolean = false,
+    @SerialName("peut_repondre") val peutRepondre: Boolean = false,
+)
+
+@Serializable
+data class NouveauMessageBody(val texte: String, val interne: Boolean = false)
 
 @Serializable
 data class RaccourciGuichet(val code: String, val libelle: String, val lien: String)
@@ -72,6 +109,8 @@ data class DepotDemandeBody(
     @SerialName("nature_code") val natureCode: String,
     val objet: String,
     val texte: String? = null,
+    val valeurs: List<ChampDepot> = emptyList(),
+    @SerialName("eleve_id") val eleveId: String? = null,
 )
 
 @Serializable
@@ -190,20 +229,60 @@ object Demandes {
 
     fun annulable(d: DemandeGuichet) = d.statut in listOf("brouillon", "deposee")
 
-    fun nomsDeposables(g: GuichetDemandes) = g.natures.filter { it.formulaire == null && !it.eleveRequis && !it.champsObligatoires }
-    fun surLeWeb(g: GuichetDemandes) = g.natures.filter { it.formulaire != null || it.eleveRequis || it.champsObligatoires }
+    /** Un champ que l'appli ne sait pas saisir n'est jamais obligatoire au guichet : tout le reste se dépose ici. */
+    fun nomsDeposables(g: GuichetDemandes) = g.natures.filter { deposable(it) }
+    fun surLeWeb(g: GuichetDemandes) = g.natures.filter { !deposable(it) }
+
+    private fun deposable(n: NatureGuichet) =
+        n.formulaire == null && !n.eleveRequis && (!n.champsObligatoires || n.champs.any { it.obligatoire })
+
+    fun libelleChamp(code: String) = when (code) {
+        "gravite" -> "Gravité"
+        "date_constat", "constate_le" -> "Constaté le (AAAA-MM-JJ)"
+        "lieu" -> "Lieu"
+        "suggestions" -> "Suggestions"
+        "signe" -> "Je signe cette fiche"
+        "type_demande" -> "Type de demande"
+        "type_attestation" -> "Type d'attestation"
+        else -> enMots(code)
+    }
+
+    fun enMots(code: String) = code.replace('_', ' ').replaceFirstChar { it.uppercase() }
+
+    /** La saisie d'un champ en valeur typée ; `null` si vide ou illisible. */
+    fun valeur(c: ChampGuichet, saisie: String): ValeurDepot? {
+        val t = saisie.trim()
+        if (t.isEmpty()) return null
+        fun chaine(type: String) = ValeurDepot(type, kotlinx.serialization.json.JsonPrimitive(t))
+        return when (c.genre) {
+            "entier" -> t.toLongOrNull()?.let { ValeurDepot("entier", kotlinx.serialization.json.JsonPrimitive(it)) }
+            "date" -> if (Regex("""^\d{4}-\d{2}-\d{2}$""").matches(t)) chaine("date") else null
+            "heure" -> if (Regex("""^\d{2}:\d{2}$""").matches(t)) ValeurDepot("heure", kotlinx.serialization.json.JsonPrimitive("$t:00")) else null
+            "oui_non" -> ValeurDepot("bool", kotlinx.serialization.json.JsonPrimitive(t == "oui"))
+            "liste" -> chaine("code")
+            else -> chaine("texte")
+        }
+    }
 
     fun descriptionNature(n: NatureGuichet): String = buildString {
         n.messageAccueil?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
         if (n.delaiTraitementJours > 0) append("Délai habituel : ${n.delaiTraitementJours} jour(s).")
     }.trim()
 
-    fun corps(nature: NatureGuichet?, objet: String, texte: String): DepotDemandeBody? {
+    fun corps(nature: NatureGuichet?, objet: String, texte: String, saisies: Map<String, String> = emptyMap()): DepotDemandeBody? {
         val o = objet.trim()
         val t = texte.trim()
-        if (nature == null || nature.formulaire != null || nature.eleveRequis || nature.champsObligatoires) return null
+        if (nature == null || !deposable(nature)) return null
         if (o.isEmpty() || o.length > MAX_OBJET || t.length > MAX_TEXTE) return null
-        return DepotDemandeBody(nature.code, o, t.ifEmpty { null })
+        val valeurs = mutableListOf<ChampDepot>()
+        for (c in nature.champs) {
+            val s = saisies[c.code].orEmpty()
+            val v = valeur(c, s)
+            if (v == null) {
+                if (c.obligatoire || s.isNotBlank()) return null
+            } else valeurs.add(ChampDepot(c.code, v))
+        }
+        return DepotDemandeBody(nature.code, o, t.ifEmpty { null }, valeurs)
     }
 
     fun titreFile(d: DemandeFile) = "${d.numero} · ${d.objet ?: "Sans objet"}"
@@ -357,6 +436,17 @@ suspend fun ApiClient.guichetDemandes(): GuichetDemandes = get("/demandes/guiche
 suspend fun ApiClient.mesDemandes(): List<DemandeGuichet> = get("/demandes/mes", ListSerializer(DemandeGuichet.serializer()))
 suspend fun ApiClient.maFileDemandes(): List<DemandeFile> = get("/demandes/file", ListSerializer(DemandeFile.serializer()))
 suspend fun ApiClient.demandeDetail(id: String): DemandeGuichet = get("/demandes/${ApiClient.seg(id)}", DemandeGuichet.serializer())
+
+suspend fun ApiClient.dossierDemande(id: String): DossierDemande = get(cheminDemande(id, "dossier"), DossierDemande.serializer())
+
+suspend fun ApiClient.ecrireDansDemande(id: String, texte: String, cle: String? = null) {
+    post(
+        cheminDemande(id, "messages"),
+        json.encodeToString(NouveauMessageBody.serializer(), NouveauMessageBody(texte.trim())),
+        kotlinx.serialization.json.JsonElement.serializer(),
+        cle = cle,
+    )
+}
 
 suspend fun ApiClient.deposerDemande(corps: DepotDemandeBody, cle: String? = null): EtatDemande =
     post("/demandes", json.encodeToString(DepotDemandeBody.serializer(), corps), EtatDemande.serializer(), cle = cle)

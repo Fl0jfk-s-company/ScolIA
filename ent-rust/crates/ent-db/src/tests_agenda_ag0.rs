@@ -32,7 +32,6 @@ pub(crate) async fn labo() -> Option<(PgEnt, LaboCast)> {
     // Selon `ENT_RLS_MODE`, le code testé tourne sur le rôle applicatif strict (sans BYPASSRLS) :
     // un accès qui oublie le contexte d'établissement voit 0 ligne (RD-06, `ligne_planning`).
     let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
-        e.install_brain_p0();
         e.install_mail_dry_run();
     })
     .await;
@@ -584,6 +583,13 @@ async fn rd05_lien_rompu_annulation_refusee_et_rendez_vous_a_revoir() {
         ),
         "404 : {r:?}"
     );
+    // Le refus abandonne sa transaction sans l'attendre : le verrou du créneau peut encore être tenu, et la réaction
+    // (`SKIP LOCKED`) le sauterait. Cette prise de verrou attend qu'il soit rendu.
+    sqlx::query("SELECT id FROM ent_creneau_rdv WHERE id = $1 FOR UPDATE")
+        .bind(creneaux[0])
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
     // Réaction : rendez-vous « à revoir », une seule fois, enseignant prévenu.
     assert_eq!(
         ent.reviser_rdv_liens_rompus(Utc::now(), Some(etab))

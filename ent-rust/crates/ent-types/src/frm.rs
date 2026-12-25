@@ -17,7 +17,7 @@ pub struct FrmFormulaireDto {
     /// `information`, `collecte` ou `mixte`.
     pub nature: String,
     pub unite: String,
-    /// `nominatif` ou `confidentiel`.
+    /// `nominatif`, `confidentiel` ou `anonyme`.
     pub confidentialite: String,
     /// `brouillon`, `soumis`, `publie`, `clos` ou `archive`.
     pub statut: String,
@@ -236,6 +236,9 @@ pub struct ARepondreFrm {
     pub eleve_id: Uuid,
     pub echeance: Option<DateTime<Utc>>,
     pub deja_repondu: bool,
+    /// Sondage anonyme : se répond sans élève, par `POST /frm/{id}/repondre-anonyme`.
+    #[serde(default)]
+    pub anonyme: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -307,4 +310,123 @@ pub struct DeclarerDesaccordBody {
 pub struct LeverDesaccordBody {
     pub piece_document_id: Uuid,
     pub motif: String,
+}
+
+// ─── Sondages anonymes (FO4) et résultats (FO6) ──────────────────────────────────────────────────────────────
+
+/// Corps de `POST /frm/{id}/repondre-anonyme` : aucune référence à un élève ni à une personne.
+#[derive(Clone, Debug, Serialize)]
+pub struct ReponseAnonymeBody {
+    pub valeurs: Vec<ValeurFrm>,
+}
+
+/// Accusé d'une participation à un sondage anonyme.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RecuAnonymeFrm {
+    pub enregistre: bool,
+    pub notice: String,
+}
+
+/// `GET /frm/{id}/anonymat` : notice, seuil, participation (jamais une réponse).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct EtatAnonymatFrm {
+    pub anonyme: bool,
+    pub texte_libre: bool,
+    pub seuil: i64,
+    pub taille_lot: usize,
+    pub notice: String,
+    pub participants: i64,
+    pub cibles: i64,
+}
+
+/// Une option d'un résultat ; `nombre` vaut `None` quand la cellule est masquée (sondage anonyme).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ResultatOptionFrm {
+    pub option_id: Uuid,
+    pub libelle: String,
+    pub nombre: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ResultatLigneFrm {
+    pub ligne_id: Uuid,
+    pub libelle: String,
+    pub options: Vec<ResultatOptionFrm>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ResultatQuestionFrm {
+    pub question_id: Uuid,
+    pub libelle: String,
+    #[serde(rename = "type")]
+    pub type_question: String,
+    pub nb_reponses: Option<i64>,
+    pub masque: bool,
+    pub options: Vec<ResultatOptionFrm>,
+    pub grille: Vec<ResultatLigneFrm>,
+    pub moyenne: Option<f64>,
+    pub textes: Vec<String>,
+}
+
+/// `GET /frm/{id}/resultats` et `GET /frm/{id}/resultats-publies`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ResultatsFrm {
+    pub formulaire_id: Uuid,
+    pub titre: String,
+    pub confidentialite: String,
+    pub version_numero: i32,
+    pub statut: String,
+    pub cibles: i64,
+    pub repondants: Option<i64>,
+    pub seuil: Option<i64>,
+    pub resultats_publies: bool,
+    pub questions: Vec<ResultatQuestionFrm>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CelluleVentilationFrm {
+    pub groupe: String,
+    pub repondants: i64,
+    pub options: Vec<ResultatOptionFrm>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct VentilationFrm {
+    pub question_id: Uuid,
+    pub par: String,
+    pub cellules: Vec<CelluleVentilationFrm>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LigneSuiviFrm {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub classe: Option<String>,
+    pub a_repondu: bool,
+    pub repondu_le: Option<NaiveDate>,
+    pub canal: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SuiviFrm {
+    pub formulaire_id: Uuid,
+    pub cibles: i64,
+    pub repondus: i64,
+    pub lignes: Vec<LigneSuiviFrm>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ExportFrm {
+    pub nom_fichier: String,
+    pub lignes: i32,
+    pub contenu: String,
+}
+
+/// `GET /frm/resultats-publies`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ResultatALireFrm {
+    pub formulaire_id: Uuid,
+    pub titre: String,
+    pub publie_le: Option<DateTime<Utc>>,
 }

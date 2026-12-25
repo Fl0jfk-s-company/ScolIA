@@ -574,7 +574,7 @@ struct ContactRow {
     personne: Personne,
 }
 
-async fn personne_tx(
+pub(crate) async fn personne_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     id: Uuid,
@@ -663,6 +663,96 @@ async fn verifier_parts_tx(
     .await
     .map_err(db)?;
     assert_parts_paiement(&parts)?;
+    Ok(())
+}
+
+/// Écrit l'identité et les coordonnées d'une fiche dans la transaction de l'appelant, qui a contrôlé les droits et
+/// verrouillé la fiche (`avant`). `s` est une saisie déjà normalisée.
+pub(crate) async fn modifier_personne_tx(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    avant: &Personne,
+    s: &PersonneSaisie,
+) -> Result<(), EntDbError> {
+    let mut champs: Vec<&str> = Vec::new();
+    // L'identité passe par une version (correction) : la projection ne bouge jamais sans trace.
+    let identite = IdentiteSaisie {
+        nom: s.nom.clone(),
+        prenom: s.prenom.clone(),
+        civilite: s.civilite.clone(),
+    };
+    champs.extend(
+        appliquer_identite_tx(
+            &mut *tx,
+            etab,
+            actor,
+            "personnel",
+            avant,
+            &identite,
+            "correction",
+            false,
+            None,
+            "Modification de la fiche de la personne",
+        )
+        .await?,
+    );
+    // Coordonnées : la base ferme et ouvre les lignes datées (jamais d'écrasement) et trace
+    // l'auteur ; les valeurs n'apparaissent ni au journal ni dans l'événement.
+    let mut coord_changees = false;
+    for (nom, a, b) in [
+        ("email", avant.email.clone(), s.email.clone()),
+        ("telephone", avant.telephone.clone(), s.telephone.clone()),
+        ("telephone_2", avant.telephone_2.clone(), s.telephone_2.clone()),
+        ("adresse", avant.adresse.clone(), s.adresse.clone()),
+    ] {
+        if a != b {
+            champs.push(nom);
+            coord_changees = true;
+        }
+    }
+    if coord_changees {
+        attribuer_acteur_tx(&mut *tx, actor, "personnel", "changement_declare").await?;
+        sqlx::query(
+            "UPDATE ent_personne SET email = $3, telephone = $4, telephone_2 = $5, adresse = $6,
+                    updated_at = now()
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(avant.id)
+        .bind(&s.email)
+        .bind(&s.telephone)
+        .bind(&s.telephone_2)
+        .bind(&s.adresse)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    }
+    if coord_changees {
+        // Charge utile minimale : noms des champs, jamais leurs valeurs.
+        journal_tx(
+            &mut *tx,
+            etab,
+            None,
+            "personne_modifiee",
+            "Coordonnées d'une personne modifiées",
+            json!({ "personne_id": avant.id, "champs": champs }),
+            false,
+            actor,
+        )
+        .await?;
+        publier_tx(
+            &mut *tx,
+            etab,
+            types::PERSONNE_COORDONNEES_MODIFIEES,
+            AggregateKind::Personne,
+            avant.id,
+            None,
+            json!({ "personne_id": avant.id, "champs": champs }),
+            actor,
+        )
+        .await?;
+    }
     Ok(())
 }
 
@@ -1244,84 +1334,7 @@ impl PgEnt {
         if avant.fusionnee_dans.is_some() {
             return Err(EntDbError::ConflitDossier("personne fusionnée dans une autre fiche"));
         }
-        let mut champs: Vec<&str> = Vec::new();
-        // L'identité passe par une version (correction) : la projection ne bouge jamais sans trace.
-        let identite = IdentiteSaisie {
-            nom: s.nom.clone(),
-            prenom: s.prenom.clone(),
-            civilite: s.civilite.clone(),
-        };
-        champs.extend(
-            appliquer_identite_tx(
-                &mut tx,
-                etab,
-                actor,
-                "personnel",
-                &avant,
-                &identite,
-                "correction",
-                false,
-                None,
-                "Modification de la fiche de la personne",
-            )
-            .await?,
-        );
-        // Coordonnées : la base ferme et ouvre les lignes datées (jamais d'écrasement) et trace
-        // l'auteur ; les valeurs n'apparaissent ni au journal ni dans l'événement.
-        let mut coord_changees = false;
-        for (nom, a, b) in [
-            ("email", avant.email.clone(), s.email.clone()),
-            ("telephone", avant.telephone.clone(), s.telephone.clone()),
-            ("telephone_2", avant.telephone_2.clone(), s.telephone_2.clone()),
-            ("adresse", avant.adresse.clone(), s.adresse.clone()),
-        ] {
-            if a != b {
-                champs.push(nom);
-                coord_changees = true;
-            }
-        }
-        if coord_changees {
-            attribuer_acteur_tx(&mut tx, actor, "personnel", "changement_declare").await?;
-            sqlx::query(
-                "UPDATE ent_personne SET email = $3, telephone = $4, telephone_2 = $5, adresse = $6,
-                        updated_at = now()
-                  WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(etab)
-            .bind(personne_id)
-            .bind(&s.email)
-            .bind(&s.telephone)
-            .bind(&s.telephone_2)
-            .bind(&s.adresse)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        }
-        if coord_changees {
-            // Charge utile minimale : noms des champs, jamais leurs valeurs.
-            journal_tx(
-                &mut tx,
-                etab,
-                None,
-                "personne_modifiee",
-                "Coordonnées d'une personne modifiées",
-                json!({ "personne_id": personne_id, "champs": champs }),
-                false,
-                actor,
-            )
-            .await?;
-            publier_tx(
-                &mut tx,
-                etab,
-                types::PERSONNE_COORDONNEES_MODIFIEES,
-                AggregateKind::Personne,
-                personne_id,
-                None,
-                json!({ "personne_id": personne_id, "champs": champs }),
-                actor,
-            )
-            .await?;
-        }
+        modifier_personne_tx(&mut tx, etab, actor, &avant, &s).await?;
         let p = personne_tx(&mut tx, etab, personne_id, false)
             .await?
             .ok_or(EntDbError::Domain(DomainError::NotFound))?;
@@ -2256,6 +2269,15 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        // Socle 4, A8 : la fiche de rentrée garde sa personne d'origine, sa tâche suit la personne conservée.
+        crate::fiche_rentree::realigner_apres_fusion_tx(
+            &mut tx,
+            etab,
+            source.id,
+            actor,
+            Utc::now(),
+        )
+        .await?;
         let mut eleves: Vec<Uuid> = liens_supprimes
             .iter()
             .map(|(e,)| *e)
@@ -2406,11 +2428,11 @@ impl PgEnt {
             "UPDATE ent_personne SET fusionnee_dans = NULL, updated_at = now() \
               WHERE id = $1 AND etablissement_id = $2",
         )
-            .bind(source_id)
-            .bind(etab)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+        .bind(source_id)
+        .bind(etab)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         // Socle 6 : l'agent rattaché à la personne conservée à la fusion revient à la source.
         if let Some(a) = agent_deplace {
             sqlx::query(
@@ -2490,6 +2512,15 @@ impl PgEnt {
                 });
             }
         }
+        // Fiche de rentrée : après le retour des liens, que la tâche relit.
+        crate::fiche_rentree::realigner_apres_fusion_tx(
+            &mut tx,
+            etab,
+            source_id,
+            actor,
+            Utc::now(),
+        )
+        .await?;
         sqlx::query(
             "UPDATE ent_eleve_contact_urgence SET personne_id = $3, updated_at = now()
               WHERE etablissement_id = $1 AND personne_id = $2 AND id = ANY($4)",

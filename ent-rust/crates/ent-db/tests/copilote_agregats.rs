@@ -347,6 +347,17 @@ async fn copilote_agrege_l_effectif_par_niveau_cycle_et_etablissement() {
 }
 
 /// Portée : un personnel qui ne lit que la classe 3A voit les chiffres de la 3A, pas ceux de la 3B ni des autres niveaux.
+/// La vie scolaire voit l'annuaire de tous les élèves : elle obtient un effectif, qui n'est qu'un nombre.
+#[tokio::test]
+async fn copilote_donne_l_effectif_a_la_vie_scolaire() {
+    let Some((l, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&l, &cast).await;
+    let cpe = nouvel_utilisateur(&l, m.etab, Role::Cpe.as_str(), "CpeEffectif").await;
+    let rep = demander(&l, &m, cpe, Role::Cpe, "Combien d'élèves en 3e ?").await;
+    assert!(!rep.refusee, "{}", rep.reponse);
+    assert_eq!(rep.donnees["effectif"], 4, "{}", rep.reponse);
+}
+
 #[tokio::test]
 async fn copilote_agrege_dans_la_portee_de_la_personne() {
     let Some((l, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
@@ -573,6 +584,23 @@ async fn copilote_agrege_les_moyennes_et_les_eleves_en_difficulte() {
     // Un professeur non plus, même pour sa classe : la moyenne générale contient les notes non publiées de ses collègues.
     assert!(demander(&l, &m, prof, Role::Prof, "Quelle est la moyenne des 3e ?").await.refusee);
     assert!(demander(&l, &m, prof, Role::Prof, "Quels élèves de 3e sont en difficulté ?").await.refusee);
+    // Sauf le professeur principal, pour sa classe seulement (comme à la préparation du conseil) : ni une autre classe,
+    // ni le niveau, et une classe inconnue se répond comme celle d'autrui.
+    exec(
+        &l,
+        "UPDATE ent_service_enseignement SET professeur_principal = true
+          WHERE etablissement_id = $1 AND prof_user_id = $2 AND classe_id = $3",
+        vec![u(m.etab), u(prof), u(m.classe_3a)],
+    )
+    .await;
+    let rep = demander(&l, &m, prof, Role::Prof, "Quelle est la moyenne de la 3A ?").await;
+    assert!(!rep.refusee, "{}", rep.reponse);
+    assert_eq!(rep.donnees["moyenne"].as_f64(), Some(10.0), "{}", rep.reponse);
+    let rep = demander(&l, &m, prof, Role::Prof, "Quels élèves de la 3A sont en difficulté ?").await;
+    assert_eq!(noms(&rep), ["Tom Garnier"], "{}", rep.reponse);
+    for q in ["Quelle est la moyenne de la 3B ?", "Quelle est la moyenne de la 3Z ?", "Quelle est la moyenne des 3e ?"] {
+        assert!(demander(&l, &m, prof, Role::Prof, q).await.refusee, "{q}");
+    }
     // Une demande nominative n'est pas un agrégat déguisé.
     let rep = demander(&l, &m, dir, Role::Direction, "Donne-moi les notes de Maxime Roussel.").await;
     assert_eq!(rep.intention, "inconnu");

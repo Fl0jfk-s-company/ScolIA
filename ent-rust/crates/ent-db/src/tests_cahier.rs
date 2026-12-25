@@ -174,7 +174,6 @@ async fn fixture() -> Option<Fx> {
     assert_local_postgres_url(&url).expect("ENT_DATABASE_URL doit être locale");
     let mut ent = PgEnt::connect(&url).await.expect("connect");
     ent.migrate().await.expect("migrate");
-    ent.install_brain_p0();
     ent.installer_presigner(Presigner::local(b"cle-de-test-cahier-0123456789abcdef", 60).unwrap());
     let cast = ent.seed_labo_cast().await.expect("seed cast");
     let e = cast.etablissement_id;

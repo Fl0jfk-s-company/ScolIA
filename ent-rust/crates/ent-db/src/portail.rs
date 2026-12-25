@@ -554,6 +554,13 @@ impl PgEnt {
         Ok(Some(t))
     }
 
+    /// Séances **de la personne** dont l'appel du jour est fait.
+    pub async fn mes_appels_faits(&self, e: Uuid, u: Uuid, r: &str, jour: NaiveDate) -> Result<Vec<Uuid>, EntDbError> {
+        let creneaux = self.list_mes_creneaux(e, u, r, jour).await?;
+        let etats = self.etat_appels_du_jour(e, jour).await?;
+        Ok(creneaux.iter().filter(|c| etats.iter().any(|(id, s)| id == &c.id && s == "clos")).map(|c| c.id).collect())
+    }
+
     /// Appels du jour de l'établissement : `(créneau, statut)`. Lecture sous `TenantTx` ; le
     /// professeur ne reçoit que l'état des créneaux de **sa** liste (filtré par l'appelant).
     async fn etat_appels_du_jour(&self, e: Uuid, jour: NaiveDate) -> Result<Vec<(Uuid, String)>, EntDbError> {

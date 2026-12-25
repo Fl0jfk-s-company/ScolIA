@@ -109,6 +109,48 @@ pub fn phrase_banque(b: &BanqueFournisseurDto) -> String {
     s
 }
 
+/// Ce que la personne qui confirme doit voir : les deux fiches, leurs deux IBAN et ce qui changera de bénéficiaire.
+pub fn phrases_fusion(p: &PropositionFusionDto) -> Vec<String> {
+    let iban = |m: &Option<String>| match m {
+        Some(m) => format!("IBAN {m}"),
+        None => "aucun IBAN validé".to_string(),
+    };
+    let factures = match p.factures_a_regler {
+        0 => "Aucune facture en attente de règlement sur la fiche qui disparaît.".to_string(),
+        1 => "1 facture non réglée sera payée sur l'IBAN de la fiche qui reste.".to_string(),
+        n => format!("{n} factures non réglées seront payées sur l'IBAN de la fiche qui reste."),
+    };
+    vec![
+        format!(
+            "Fiche qui disparaît : {} — {} ({})",
+            p.source_numero,
+            p.source_raison_sociale,
+            iban(&p.source_iban_masque)
+        ),
+        format!(
+            "Fiche qui reste : {} — {} ({})",
+            p.cible_numero,
+            p.cible_raison_sociale,
+            iban(&p.cible_iban_masque)
+        ),
+        factures,
+        format!(
+            "Proposée le {} : {}",
+            p.propose_le.format("%d/%m/%Y"),
+            p.motif
+        ),
+    ]
+}
+
+/// Message après une proposition : faite tout de suite, ou en attente d'une autre personne.
+pub fn message_fusion(p: &PropositionFusionDto) -> String {
+    if p.etat == "confirmee" {
+        "Fiches fusionnées.".to_string()
+    } else {
+        "Fusion proposée : une autre personne doit la confirmer.".to_string()
+    }
+}
+
 fn nettoye(s: &str) -> Option<String> {
     let t = s.trim();
     (!t.is_empty()).then(|| t.to_string())
@@ -678,6 +720,38 @@ mod tests {
         assert!(p.contains("aucun paiement avant le 12/01/2027"));
         assert!(p.contains("attend sa décision"));
         assert!(!p.contains("FR76"));
+    }
+
+    #[test]
+    fn la_fusion_montre_les_deux_iban_et_les_factures_qui_changent_de_beneficiaire() {
+        let mut p = PropositionFusionDto {
+            id: Uuid::nil(),
+            source_id: Uuid::nil(),
+            source_numero: "F000013".into(),
+            source_raison_sociale: "Papeterie Martin SARL".into(),
+            source_iban_masque: None,
+            cible_id: Uuid::nil(),
+            cible_numero: "F000012".into(),
+            cible_raison_sociale: "Papeterie Martin".into(),
+            cible_iban_masque: Some("FR•• •••• 0189".into()),
+            factures_a_regler: 2,
+            motif: "Même société".into(),
+            etat: "proposee".into(),
+            propose_par_user_id: Uuid::nil(),
+            propose_le: Default::default(),
+            proposee_par_moi: false,
+            decide_par_user_id: None,
+            decide_le: None,
+            motif_decision: None,
+            bilan: None,
+        };
+        let l = phrases_fusion(&p);
+        assert!(l[0].contains("F000013") && l[0].contains("aucun IBAN validé"));
+        assert!(l[1].contains("F000012") && l[1].contains("FR•• •••• 0189"));
+        assert!(l[2].starts_with("2 factures"));
+        assert!(message_fusion(&p).contains("une autre personne"));
+        p.etat = "confirmee".into();
+        assert_eq!(message_fusion(&p), "Fiches fusionnées.");
     }
 
     #[test]

@@ -17,6 +17,7 @@ use super::portee::{self, Portee};
 use super::reconnexion::{self, BandeauExpiration, ReconnexionRapide};
 use super::session::{self, ContexteSession, SuiteDiffusion};
 use crate::modules::connexion::config_connexion;
+use crate::modules::ia::PanneauAssistant;
 use crate::modules::palette::Palette;
 
 /// Droits de la personne connectée (aucun tant que `/auth/me` n'a pas répondu).
@@ -309,6 +310,7 @@ pub fn AppCoquille() -> impl IntoView {
                         <div id="annonce-page" class="ui-sr" role="status" aria-live="polite" aria-atomic="true"></div>
                         <BandeauExpiration ctx=reco/>
                         <Palette entrees=palette_entrees moteur=moteur/>
+                        <PanneauAssistant moteur=moteur/>
                         // Session « enrôlement » : aucune page métier ne se charge (redirection en cours).
                         {move || {
                             if en_enrolement.get() {

@@ -1,0 +1,16 @@
+[
+  {
+    "au_prevu": "2027-08-31",
+    "clos_le": null,
+    "college_code": "parents",
+    "du": "2026-09-15",
+    "fondement": "election",
+    "id": "00000000-0000-4000-8000-000000000003",
+    "instance_id": "00000000-0000-4000-8000-000000000002",
+    "instance_libelle": "Conseil d'administration",
+    "motif_cloture": null,
+    "qualite": "titulaire",
+    "siege_id": "00000000-0000-4000-8000-000000000005",
+    "voix": "deliberative"
+  }
+]

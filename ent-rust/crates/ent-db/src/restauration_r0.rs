@@ -73,6 +73,10 @@ impl PgEnt {
         self.repas
             .annuler_passage(&annule, Some(actor_user_id))
             .await?;
+        // Socle 25, P9 : le repas n'a pas eu lieu, son débit éventuel est contre-passé (au mieux).
+        if let Err(e) = self.porte_monnaie_rembourser_passage(etablissement_id, passage_id).await {
+            tracing::warn!(error = %e, "contre-passation du porte-monnaie impossible");
+        }
         self.events
             .publish(MetierEventDraft {
                 etablissement_id,

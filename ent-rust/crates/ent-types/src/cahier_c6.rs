@@ -239,3 +239,20 @@ pub struct TravailDeRemplacantDto {
     pub seance: SeanceReportDto,
     pub donne_par: String,
 }
+
+/// EQ104 : absence longue connue, sans continuité ouverte. Jamais de motif.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropositionContinuiteDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeciderContinuiteBody {
+    pub eleve_id: Uuid,
+    pub du: NaiveDate,
+    pub ouvrir: bool,
+}

@@ -10,8 +10,7 @@ use uuid::Uuid;
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
     Some(
-        crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
-            e.install_brain_p0();
+        crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {
         })
         .await,
     )
@@ -287,6 +286,7 @@ async fn g6a_echeances_intermediaire_et_retour() {
         objet_type: "eleve".into(),
         objet_id: objet,
         le: fait,
+        eleve_id: None,
     };
 
     // Sans règle validée (R-RG1) : aucune échéance.
@@ -531,6 +531,7 @@ async fn g6b_faits_en_lot_comptent_les_categories_sans_regle() {
         objet_type: "eleve".into(),
         objet_id: Uuid::new_v4(),
         le: j,
+        eleve_id: None,
     };
     let cr = ent
         .conservation_enregistrer_faits(

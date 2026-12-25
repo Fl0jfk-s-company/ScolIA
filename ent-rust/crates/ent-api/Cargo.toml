@@ -69,7 +69,11 @@ base64 = "0.22"
 ring = "0.17"
 chrono = { workspace = true }
 domain-eleve = { path = "../domain-eleve" }
+ent-ia = { path = "../ent-ia" }
 ent-auth = { path = "../ent-auth" }
+ent-ia-fournisseurs = { path = "../ent-ia-fournisseurs" }
+ent-courriers = { path = "../ent-courriers" }
+ent-pdf = { path = "../ent-pdf" }
 ent-db = { path = "../ent-db" }
 ent-echanges = { path = "../ent-echanges" }
 ent-discipline = { path = "../ent-discipline" }
@@ -77,6 +81,7 @@ ent-visio = { path = "../ent-visio" }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 ent-sms = { path = "../ent-sms" }
 ent-obs = { path = "../ent-obs" }
+ent-tls = { path = "../ent-tls" }
 ent-types = { path = "../ent-types" }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -90,7 +95,6 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 ent-oidc = { path = "../ent-oidc" }
-ent-pdf = { path = "../ent-pdf" }
 http-body-util = "0.1"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres"] }
 tower = { version = "0.5", features = ["util"] }

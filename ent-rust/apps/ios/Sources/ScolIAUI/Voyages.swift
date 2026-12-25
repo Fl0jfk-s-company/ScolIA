@@ -4,7 +4,7 @@ import SwiftUI
 
 // Voyages et sorties (socle 42), miroir de `Voyages.kt`. Lecture seule : l'autorisation parentale, l'argent, la
 // validation et les pièces restent sur le web. Famille : « mon enfant » seulement. Encadrant : les sorties que je porte
-// ou que j'encadre. Rien n'est gardé hors ligne ; un 403 ou un 404 se lit « aucune information ». Photos non rapatriées.
+// ou que j'encadre. Seule la fiche d'appel d'étape se garde hors ligne (AppelsVoyage) ; un 403 ou un 404 se lit « aucune information ». Photos non rapatriées.
 
 private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
 
@@ -106,6 +106,7 @@ private struct VoyagesEncadrant: View {
     let modele: AppModele
 
     var body: some View {
+        AppelsEtapeVoyage(modele: modele)
         Chargeur(modele: modele, cle: "voyages-encadrant", charger: {
             direct(try await ouvertSinon([VoyageResume]()) { try await modele.client!.voyagesAVenir() })
         }) { liste, _ in

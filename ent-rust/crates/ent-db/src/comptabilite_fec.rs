@@ -11,6 +11,7 @@
 //! encodage ISO 8859-15 (S-4834) et passage dans l'outil « Test Compta Demat » de la DGFiP (recette).
 
 use crate::comptabilite::entite_id;
+use crate::comptabilite_cloture::DATE_COMPTABLE;
 use crate::internat_nuit::{db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -63,18 +64,14 @@ pub(crate) struct LigneBrute {
     pub date_validation: NaiveDate,
 }
 
-/// Texte d'un champ : ni tabulation ni saut de ligne (ils casseraient le fichier à plat).
+/// Texte d'un champ : aucun caractère de contrôle (ils casseraient le fichier à plat) ni guillemet initial (un tableur y
+/// verrait un champ délimité courant sur plusieurs lignes).
 fn texte(s: &str) -> String {
     s.chars()
-        .map(|c| {
-            if matches!(c, '\t' | '\n' | '\r') {
-                ' '
-            } else {
-                c
-            }
-        })
+        .map(|c| if c.is_control() { ' ' } else { c })
         .collect::<String>()
-        .trim()
+        .trim_start_matches(|c: char| c == '"' || c.is_whitespace())
+        .trim_end()
         .to_string()
 }
 
@@ -162,7 +159,14 @@ fn date_valide(s: &str) -> bool {
 }
 
 /// Validateur de format des règles A47 A-1 : relit le **fichier**, pas la base. Renvoie les anomalies (vide : conforme).
+#[cfg(test)]
 pub(crate) fn controler(contenu: &str) -> Vec<String> {
+    controler_avec_ouverture(contenu, 0)
+}
+
+/// Comme [`controler`] ; les `ouverture` premières lignes (à-nouveaux et reprise, placés en tête quelle que soit leur date de
+/// validation) n'entrent pas dans le contrôle de l'ordre de validation.
+fn controler_avec_ouverture(contenu: &str, ouverture: usize) -> Vec<String> {
     let mut anomalies = Vec::new();
     let mut lignes = contenu.lines();
     if lignes.next() != Some(CHAMPS_FEC.join("\t").as_str()) {
@@ -226,10 +230,12 @@ pub(crate) fn controler(contenu: &str) -> Vec<String> {
         e.0 += d;
         e.1 += k;
         numeros.entry(c[0].to_string()).or_default().insert(num);
-        if c[15] < derniere_validation.as_str() {
-            ordre_ok = false;
+        if i >= ouverture {
+            if c[15] < derniere_validation.as_str() {
+                ordre_ok = false;
+            }
+            derniere_validation = c[15].to_string();
         }
-        derniere_validation = c[15].to_string();
     }
     if n == 0 {
         anomalies.push("aucune écriture validée dans l'exercice".to_string());
@@ -352,8 +358,20 @@ async fn produire(tx: &mut TenantTx<'_>, etab: Uuid, exercice: Uuid) -> Result<F
     .fetch_one(&mut **tx)
     .await
     .map_err(db)?;
-    let lignes: Vec<LigneBrute> = sqlx::query_as(
-        "SELECT j.code AS journal_code, j.libelle AS journal_libelle, e.numero, e.date_ecriture, \
+    // Les à-nouveaux et la reprise d'ouverture sortent en tête, à la date que lisent la balance et le grand livre.
+    const OUVERTURE: &str = "COALESCE(e.origine_type IN ('cg_a_nouveaux', 'cg_reprise'), false)";
+    let ouverture: i64 = sqlx::query_scalar(&format!(
+        "SELECT count(*) FROM ent_cg_ecriture e \
+           JOIN ent_cg_ecriture_ligne l ON l.etablissement_id = e.etablissement_id AND l.ecriture_id = e.id \
+          WHERE e.etablissement_id = $1 AND e.exercice_id = $2 AND e.etat = 'validee' AND {OUVERTURE}"
+    ))
+    .bind(etab)
+    .bind(exercice)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(db)?;
+    let lignes: Vec<LigneBrute> = sqlx::query_as(&format!(
+        "SELECT j.code AS journal_code, j.libelle AS journal_libelle, e.numero, {DATE_COMPTABLE} AS date_ecriture, \
                 c.numero AS compte_numero, c.libelle AS compte_libelle, t.numero AS tiers_numero, t.type AS tiers_type, \
                 e.piece_ref, e.date_piece, e.libelle, l.debit_centimes, l.credit_centimes, l.lettrage_code, \
                 (l.lettre_le AT TIME ZONE 'Europe/Paris')::DATE AS date_lettrage, \
@@ -364,15 +382,15 @@ async fn produire(tx: &mut TenantTx<'_>, etab: Uuid, exercice: Uuid) -> Result<F
            JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id \
            LEFT JOIN ent_cg_tiers t ON t.etablissement_id = l.etablissement_id AND t.id = l.tiers_id \
           WHERE e.etablissement_id = $1 AND e.exercice_id = $2 AND e.etat = 'validee' \
-          ORDER BY e.valide_le, j.code, e.numero, l.ordre",
-    )
+          ORDER BY {OUVERTURE} DESC, e.valide_le, j.code, e.numero, l.ordre"
+    ))
     .bind(etab)
     .bind(exercice)
     .fetch_all(&mut **tx)
     .await
     .map_err(db)?;
     let contenu = construire(&lignes);
-    let mut controles = controler(&contenu);
+    let mut controles = controler_avec_ouverture(&contenu, usize::try_from(ouverture).unwrap_or(0));
     controles.extend(controler_exercice(&contenu, du, fin));
     if siren.is_none() {
         controles.push("SIREN de l'entité absent : le nom du fichier porte neuf zéros".to_string());

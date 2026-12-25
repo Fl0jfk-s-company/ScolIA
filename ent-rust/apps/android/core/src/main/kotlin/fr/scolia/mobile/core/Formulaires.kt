@@ -22,6 +22,8 @@ data class ARepondre(
     @SerialName("eleve_id") val eleveId: String,
     val echeance: String? = null,
     @SerialName("deja_repondu") val dejaRepondu: Boolean = false,
+    /** Sondage anonyme (FO4) : une participation par personne, aucune correction, réponse non reliée au nom. */
+    val anonyme: Boolean = false,
 )
 
 @Serializable
@@ -96,7 +98,16 @@ data class FrmRecu(
     @SerialName("soumission_id") val soumissionId: String,
     @SerialName("version_numero") val versionNumero: Int = 1,
     @SerialName("remplace_une_reponse") val remplaceUneReponse: Boolean = false,
+    /** Participation à un sondage anonyme (rien n'est renvoyé qui permette de retrouver la réponse). */
+    val anonyme: Boolean = false,
 )
+
+/** Corps de `POST /frm/{id}/repondre-anonyme` : aucune référence à un élève. */
+@Serializable
+data class FrmReponseAnonymeBody(val valeurs: List<FrmValeurBody> = emptyList())
+
+@Serializable
+data class FrmRecuAnonyme(val enregistre: Boolean = false, val notice: String = "")
 
 /** Ce que la personne a saisi pour une question : tout en texte (l'écran n'a pas à connaître les types du serveur). */
 data class FrmSaisie(
@@ -257,10 +268,24 @@ object Formulaires {
         return runCatching { LocalDate.parse(j) }.getOrNull()?.let { "À rendre avant le %02d/%02d/%d".format(it.dayOfMonth, it.monthValue, it.year) }
     }
 
-    fun libelleEtat(a: ARepondre): String = if (a.dejaRepondu) "Déjà répondu : vous pouvez corriger" else "À remplir"
+    fun libelleEtat(a: ARepondre): String = when {
+        a.anonyme && a.dejaRepondu -> "Vous avez participé"
+        a.anonyme -> "Sondage anonyme : à remplir"
+        a.dejaRepondu -> "Déjà répondu : vous pouvez corriger"
+        else -> "À remplir"
+    }
 
-    fun libelleRecu(r: FrmRecu): String =
-        if (r.remplaceUneReponse) "Votre réponse a été remplacée." else "Votre réponse est enregistrée. Merci."
+    fun libelleRecu(r: FrmRecu): String = when {
+        r.anonyme -> "Merci, votre participation est enregistrée. Votre réponse n'est pas reliée à votre nom."
+        r.remplaceUneReponse -> "Votre réponse a été remplacée."
+        else -> "Votre réponse est enregistrée. Merci."
+    }
+
+    const val NOTICE_ANONYME = "Sondage anonyme : l'établissement ne peut pas relier votre réponse à votre nom. " +
+        "Vous ne pouvez participer qu'une fois. Un texte libre peut vous identifier : ne signez pas."
+
+    /** Corps d'une participation anonyme : les mêmes valeurs, sans élève. */
+    fun corpsAnonyme(corps: FrmReponseBody): FrmReponseAnonymeBody = FrmReponseAnonymeBody(corps.valeurs)
 }
 
 // ---------- Appels ----------
@@ -279,3 +304,13 @@ suspend fun ApiClient.repondreFormulaire(formulaireId: String, corps: FrmReponse
         FrmRecu.serializer(),
         cle = cle,
     )
+
+/** Participation à un sondage anonyme : une seule fois, aucune clé d'intention (un second envoi est refusé par le serveur). */
+suspend fun ApiClient.repondreFormulaireAnonyme(formulaireId: String, corps: FrmReponseAnonymeBody): FrmRecu {
+    val r = post(
+        "/frm/${ApiClient.seg(formulaireId)}/repondre-anonyme",
+        json.encodeToString(FrmReponseAnonymeBody.serializer(), corps),
+        FrmRecuAnonyme.serializer(),
+    )
+    return FrmRecu(soumissionId = "", anonyme = r.enregistre)
+}
