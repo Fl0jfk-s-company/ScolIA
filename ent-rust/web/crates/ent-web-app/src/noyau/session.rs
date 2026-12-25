@@ -238,6 +238,12 @@ pub fn client() -> ApiClient {
     ApiClient::relais()
 }
 
+/// Client des pages publiques (lien personnel, sans compte) : routes d'ent-api à la racine, comme la
+/// préinscription. Le relais `/web/api` exige une session et renverrait le signataire à la connexion.
+pub fn client_public() -> ApiClient {
+    ApiClient::new("", None)
+}
+
 /// Adresse complète (chemin + « ? » + paramètres) : `location.search` est rendu sans « ? ».
 pub fn chemin_complet(pathname: &str, search: &str) -> String {
     let recherche = search.trim_start_matches('?');

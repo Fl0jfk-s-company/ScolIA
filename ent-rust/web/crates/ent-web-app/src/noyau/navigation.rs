@@ -151,6 +151,13 @@ pub const MES_PUNITIONS: &str = "/web/discipline/punitions";
 pub const PUNITIONS_A_SUIVRE: &str = "/web/discipline/punitions/a-suivre";
 pub const PLANNING_RETENUES: &str = "/web/discipline/retenues";
 /// Discipline (D3) : procédures.
+/// Discipline (D10) : vigilance (tableau de bord, alertes, élèves suivis, règles).
+pub const VIGILANCE_DISCIPLINE: &str = "/web/discipline/vigilance";
+/// Discipline (D10) : pilotage sans nom (`discipline.pilotage.lire`).
+/// Stages (socle 39, ST1a) : périodes, carnet d'organismes, réglages.
+pub const STAGES: &str = "/web/stages";
+pub const MES_CONVENTIONS_STAGE: &str = "/web/stages/mes-conventions";
+pub const PILOTAGE_DISCIPLINE: &str = "/web/discipline/pilotage";
 pub const PROCEDURES_DISCIPLINE: &str = "/web/discipline/procedures";
 pub const REMISES_DISCIPLINE: &str = "/web/discipline/remises";
 pub const EXECUTION_DISCIPLINE: &str = "/web/discipline/execution";
@@ -608,6 +615,29 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             "Punitions à suivre",
             PUNITIONS_A_SUIVRE,
             NomIcone::Personne,
+        ));
+    }
+    if droits.personnel
+        && (moteur.a("discipline.alertes.lire")
+            || moteur.a("discipline.incidents.traiter")
+            || moteur.a("discipline.observer")
+            || moteur.a("discipline.parametrer"))
+    {
+        v.push(entree("Vigilance", VIGILANCE_DISCIPLINE, NomIcone::Annonce));
+    }
+    if droits.personnel
+        && (moteur.a_etablissement("stages.lire")
+            || moteur.a_etablissement("stages.periodes.gerer")
+            || moteur.a_etablissement("stages.organismes.gerer")
+            || moteur.a_etablissement("stages.parametrer"))
+    {
+        v.push(entree("Stages", STAGES, NomIcone::Ecole));
+    }
+    if droits.personnel && moteur.a("discipline.pilotage.lire") {
+        v.push(entree(
+            "Pilotage discipline",
+            PILOTAGE_DISCIPLINE,
+            NomIcone::Ecole,
         ));
     }
     if droits.personnel
@@ -1198,6 +1228,14 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a_etablissement("periscolaire.gerer") {
         v.push(entree("Partenariats", PARTENARIATS, NomIcone::Annonce));
     }
+    // Élève et responsables : leurs conventions de stage.
+    if droits.portail_famille || droits.mes_absences {
+        v.push(entree(
+            "Conventions de stage",
+            MES_CONVENTIONS_STAGE,
+            NomIcone::Ecole,
+        ));
+    }
     if droits.portail_famille {
         v.push(entree(
             "Offres partenaires",
@@ -1603,6 +1641,7 @@ mod tests {
                 CDI_FAMILLE,
                 MESSAGES,
                 MES_PARTENARIATS,
+                MES_CONVENTIONS_STAGE,
                 REINSCRIPTION,
                 MES_FACTURES,
                 REPARTITION_PAYEURS,
@@ -1683,7 +1722,8 @@ mod tests {
                 INFORMATIONS,
                 VOYAGES,
                 CDI_MES_PRETS,
-                MESSAGES
+                MESSAGES,
+                MES_CONVENTIONS_STAGE
             ]
         );
     }
@@ -2118,6 +2158,7 @@ mod tests {
                 CDI_FAMILLE,
                 MESSAGES,
                 MES_PARTENARIATS,
+                MES_CONVENTIONS_STAGE,
                 REINSCRIPTION,
                 MES_FACTURES,
                 REPARTITION_PAYEURS,
