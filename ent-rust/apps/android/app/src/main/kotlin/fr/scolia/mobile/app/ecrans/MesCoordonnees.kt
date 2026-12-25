@@ -50,17 +50,17 @@ val ecranMesCoordonnees = EcranDeclare(MesCoordonnees.MODULE) { m, _, _ -> Ecran
 // « Mes coordonnées » (socle 4, A2, famille et élève) : lire, ajouter, remplacer, régler les usages et retirer ses coordonnées.
 // Le serveur juge tout (format, normalisation, vérification, droits). Données personnelles : lues à chaque ouverture, jamais en cache.
 
-private sealed interface Geste {
-    data object Ajout : Geste
-    data class Valeur(val c: Coordonnee) : Geste
-    data class Usages(val c: Coordonnee) : Geste
-    data class Retrait(val c: Coordonnee) : Geste
+private sealed interface GesteCoordonnee {
+    data object Ajout : GesteCoordonnee
+    data class Valeur(val c: Coordonnee) : GesteCoordonnee
+    data class Usages(val c: Coordonnee) : GesteCoordonnee
+    data class Retrait(val c: Coordonnee) : GesteCoordonnee
 }
 
 @Composable
 fun EcranMesCoordonnees(modele: AppModele) {
     val portee = rememberCoroutineScope()
-    var geste by remember { mutableStateOf<Geste?>(null) }
+    var geste by remember { mutableStateOf<GesteCoordonnee?>(null) }
     var envoi by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val succes = setOf(MesCoordonnees.AJOUTEE, MesCoordonnees.REMPLACEE, MesCoordonnees.USAGES_ENREGISTRES, MesCoordonnees.RETIREE)
@@ -101,32 +101,32 @@ fun EcranMesCoordonnees(modele: AppModele) {
             v.forEach { c ->
                 Ligne(MesCoordonnees.libelleType(c.type) + (c.libelle?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""), MesCoordonnees.libelleVerification(c), c.valeur)
                 if (c.usages.isNotEmpty()) Text(c.usages.joinToString(" · ") { MesCoordonnees.libelleUsage(it) }, style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(enabled = !envoi, onClick = { geste = Geste.Valeur(c) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coordonnee-modifier-${c.id}")) { Text("Modifier la valeur") }
-                OutlinedButton(enabled = !envoi, onClick = { geste = Geste.Usages(c) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coordonnee-usages-${c.id}")) { Text("Choisir les usages") }
-                OutlinedButton(enabled = !envoi, onClick = { geste = Geste.Retrait(c) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coordonnee-retirer-${c.id}")) { Text("Retirer") }
+                OutlinedButton(enabled = !envoi, onClick = { geste = GesteCoordonnee.Valeur(c) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coordonnee-modifier-${c.id}")) { Text("Modifier la valeur") }
+                OutlinedButton(enabled = !envoi, onClick = { geste = GesteCoordonnee.Usages(c) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coordonnee-usages-${c.id}")) { Text("Choisir les usages") }
+                OutlinedButton(enabled = !envoi, onClick = { geste = GesteCoordonnee.Retrait(c) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coordonnee-retirer-${c.id}")) { Text("Retirer") }
                 HorizontalDivider()
             }
-            Button(enabled = !envoi, onClick = { geste = Geste.Ajout }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coordonnee-ajouter")) { Text("Ajouter une coordonnée") }
+            Button(enabled = !envoi, onClick = { geste = GesteCoordonnee.Ajout }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coordonnee-ajouter")) { Text("Ajouter une coordonnée") }
             Text(MesCoordonnees.MENTION_WEB, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             when (val g = geste) {
                 null -> Unit
-                is Geste.Ajout -> DialogueAjout(envoi, { geste = null }) { saisie ->
+                is GesteCoordonnee.Ajout -> DialogueAjout(envoi, { geste = null }) { saisie ->
                     agir(MesCoordonnees.AJOUTEE) {
                         modele.cles.executer(MesCoordonnees.intention("ajouter", "${saisie.type}:${saisie.valeur}")) { k -> modele.client!!.ajouterCoordonnee(saisie, k) }
                     }
                 }
-                is Geste.Valeur -> DialogueValeur(g.c, envoi, { geste = null }) { corps ->
+                is GesteCoordonnee.Valeur -> DialogueValeur(g.c, envoi, { geste = null }) { corps ->
                     agir(MesCoordonnees.REMPLACEE) {
                         modele.cles.executer(MesCoordonnees.intention("remplacer", "${g.c.id}:${corps.valeur}")) { k -> modele.client!!.remplacerCoordonnee(g.c.id, corps, k) }
                     }
                 }
-                is Geste.Usages -> DialogueUsages(g.c, envoi, { geste = null }) { corps ->
+                is GesteCoordonnee.Usages -> DialogueUsages(g.c, envoi, { geste = null }) { corps ->
                     agir(MesCoordonnees.USAGES_ENREGISTRES) {
                         modele.cles.executer(MesCoordonnees.intention("usages", g.c.id), "mes-coordonnees-usages:${g.c.id}") { k -> modele.client!!.usagesCoordonnee(g.c.id, corps, k) }
                     }
                 }
-                is Geste.Retrait -> AlertDialog(
+                is GesteCoordonnee.Retrait -> AlertDialog(
                     properties = DIALOGUE_SECURISE,
                     onDismissRequest = { if (!envoi) geste = null },
                     title = { Text("Retirer cette coordonnée ?") },
