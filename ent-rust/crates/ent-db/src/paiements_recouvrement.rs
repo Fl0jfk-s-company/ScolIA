@@ -1388,8 +1388,12 @@ impl PgEnt {
         let Some(suite) = statut_apres_validation(regard.is_some(), &statut) else {
             return Err(conflit("ce remboursement n'attend plus de validation"));
         };
-        if demande_par == actor {
+        // « Une autre personne » au sens de l'individu : un second compte (parent et comptable, par exemple) n'en fait pas une autre.
+        if crate::individu::meme_individu(&mut tx, etab, demande_par, actor).await? {
             return Err(conflit("le demandeur ne valide pas sa propre demande"));
+        }
+        if crate::paiements_virements::est_beneficiaire(&mut tx, etab, id, actor).await? {
+            return Err(conflit("personne ne valide un remboursement vers son propre compte bancaire"));
         }
         // Séparation des rôles : un crédit saisi à la main (excédent, caution, départ) ne se valide pas par celui qui l'a créé,
         // même quand c'est la famille qui demande le remboursement.
@@ -1403,7 +1407,9 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        if cree_par == Some(actor) && ORIGINES_MANUELLES.contains(&origine.as_str()) {
+        if ORIGINES_MANUELLES.contains(&origine.as_str())
+            && crate::individu::meme_individu_opt(&mut tx, etab, cree_par, actor).await?
+        {
             return Err(conflit(
                 "le créateur du crédit ne valide pas son remboursement : une autre personne le valide",
             ));
@@ -1411,7 +1417,7 @@ impl PgEnt {
         // L'IBAN validé est celui du mandat à cet instant : il est figé, et revérifié à la seconde validation et à la remise.
         figer_ou_verifier_mandat(&mut tx, etab, id, true).await?;
         if statut == "attente_seconde_validation" {
-            if v1 == Some(actor) {
+            if crate::individu::meme_individu_opt(&mut tx, etab, v1, actor).await? {
                 return Err(conflit(
                     "la seconde validation doit venir d'une autre personne",
                 ));

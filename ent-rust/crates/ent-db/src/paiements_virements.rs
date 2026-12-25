@@ -602,6 +602,26 @@ pub(crate) async fn exiger_payeur_iban_actuel(
     Ok(())
 }
 
+/// Le compte de destination saisi est-il celui de cette personne (à quelque compte ENT que ce soit) ? Pour **refuser** seulement.
+pub(crate) async fn est_beneficiaire(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    remboursement: Uuid,
+    actor: Uuid,
+) -> Result<bool, EntDbError> {
+    let payeur: Option<Uuid> = sqlx::query_scalar(
+        "SELECT s.payeur_user_id FROM ent_pay_remboursement r
+           JOIN ent_pay_iban_saisi s ON s.etablissement_id = r.etablissement_id AND s.id = r.iban_saisi_id
+          WHERE r.etablissement_id = $1 AND r.id = $2",
+    )
+    .bind(etab)
+    .bind(remboursement)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    crate::individu::meme_individu_opt(conn, etab, payeur, actor).await
+}
+
 /// R-P28 : un compte bancaire récent attend 48 h après la première validation, au lot comme à la remise seule.
 pub(crate) async fn exiger_delai_iban_recent(
     conn: &mut PgConnection,
@@ -970,6 +990,14 @@ impl PgEnt {
         }
         controle_validateur(actor, l.prepare_par_user_id, l.valide_1_par_user_id)
             .map_err(conflit)?;
+        // Même règle entre deux comptes d'une même personne.
+        if crate::individu::meme_individu(&mut tx, etab, l.prepare_par_user_id, actor).await?
+            || crate::individu::meme_individu_opt(&mut tx, etab, l.valide_1_par_user_id, actor).await?
+        {
+            return Err(conflit(
+                "le lot est validé par une autre personne que celles qui l'ont préparé ou déjà validé",
+            ));
+        }
         // Rien n'a changé depuis la préparation : chaque remboursement est toujours au lot, validé, et son compte utilisable.
         let ids: Vec<(Uuid, String)> = sqlx::query_as("SELECT id, statut FROM ent_pay_remboursement WHERE etablissement_id = $1 AND lot_id = $2")
             .bind(etab)

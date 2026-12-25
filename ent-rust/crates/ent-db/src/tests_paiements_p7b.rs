@@ -377,6 +377,25 @@ async fn iban_saisi_recent_deux_personnes_48_heures_puis_retrait() {
         .await
         .unwrap();
     assert_eq!((v.statut.as_str(), v.remise_possible_le), ("valide", None));
+
+    // Le valideur est ce payeur, sous un second compte relié : il ne valide pas un virement vers son propre compte.
+    let dem = ent
+        .demander_remboursement_iban_famille(etab, lea, PARENT, credit, &corps(ancien.id))
+        .await
+        .expect("demande");
+    let (sec, _) = crate::tests_individu::compte(&ent, etab, "administratif").await;
+    let fiche_payeur = crate::tests_individu::fiche_du_compte(&ent, etab, lea).await;
+    let fiche_valideur = crate::tests_individu::fiche_du_compte(&ent, etab, gv[0].0).await;
+    ent.individu_relier_for_actor(etab, sec, "administratif", fiche_payeur, fiche_valideur, "deux_comptes", false)
+        .await
+        .expect("relier");
+    assert!(matches!(
+        ent.valider_remboursement_for_actor(etab, gv[0].0, gv[0].1, dem.id).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    ent.valider_remboursement_for_actor(etab, gv[1].0, gv[1].1, dem.id)
+        .await
+        .expect("une autre personne valide");
 }
 
 #[tokio::test]
