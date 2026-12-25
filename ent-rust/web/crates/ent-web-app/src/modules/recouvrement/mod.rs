@@ -19,6 +19,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use crate::modules::finances_comptes::SelectionFoyer;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -210,7 +211,7 @@ fn FormulaireSituation(ecriture: Ecriture) -> impl IntoView {
     let invalide = RwSignal::new(None::<String>);
     let poser = move || {
         let Ok(f) = Uuid::parse_str(foyer.get_untracked().trim()) else {
-            invalide.set(Some("Indiquez l'identifiant du foyer.".into()));
+            invalide.set(Some("Choisissez le foyer.".into()));
             return;
         };
         let (c, m) = (code.get_untracked(), motif.get_untracked());
@@ -231,7 +232,7 @@ fn FormulaireSituation(ecriture: Ecriture) -> impl IntoView {
         <section class="pile carte" aria-labelledby="rec-situation-form">
             <h2 id="rec-situation-form" class="vs-section-titre">"Poser une situation sur un foyer"</h2>
             <p>"La situation est choisie par la comptabilité, jamais déduite. Hors « oubli », elle suspend les relances du foyer jusqu'à sa clôture."</p>
-            <ChampTexte id="rec-foyer".to_string() libelle="Identifiant du foyer".to_string() valeur=foyer requis=true/>
+            <SelectionFoyer id="rec-foyer" valeur=foyer/>
             <Selection id="rec-code".to_string() libelle="Situation".to_string() valeur=code
                 options=SITUATIONS.iter().map(|(v, l)| (v.to_string(), l.to_string())).collect()/>
             <ChampTexte id="rec-motif".to_string() libelle="Motif".to_string() valeur=motif requis=true/>
@@ -289,7 +290,7 @@ fn FormulaireCredit(ecriture: Ecriture) -> impl IntoView {
     let invalide = RwSignal::new(None::<String>);
     let creer = move || {
         let Ok(f) = Uuid::parse_str(foyer.get_untracked().trim()) else {
-            invalide.set(Some("Indiquez l'identifiant du foyer.".into()));
+            invalide.set(Some("Choisissez le foyer.".into()));
             return;
         };
         let m = match montant_en_centimes(&montant.get_untracked()) {
@@ -328,7 +329,7 @@ fn FormulaireCredit(ecriture: Ecriture) -> impl IntoView {
             <h2 id="rec-credit-form" class="vs-section-titre">"Crédits à restituer"</h2>
             <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
                 on_click=Callback::new(move |_| reprendre())>"Reprendre les trop-perçus et les avoirs non imputés"</Bouton>
-            <ChampTexte id="cred-foyer".to_string() libelle="Identifiant du foyer".to_string() valeur=foyer requis=true/>
+            <SelectionFoyer id="cred-foyer" valeur=foyer/>
             <Selection id="cred-origine".to_string() libelle="Origine".to_string() valeur=origine
                 options=ORIGINES.iter().map(|(v, l)| (v.to_string(), l.to_string())).collect()/>
             <ChampTexte id="cred-montant".to_string() libelle="Montant en euros".to_string() valeur=montant requis=true/>

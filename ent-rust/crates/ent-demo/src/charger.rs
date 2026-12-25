@@ -152,6 +152,46 @@ pub async fn charger_socle(
     }
 
     // Une salle doit être liée à un site existant (garde SQL) : un site unique pour l'établissement fictif.
+    // Identité de l'établissement : documents et bulletins la lisent dans le profil. Jamais réécrite si elle existe.
+    let acteur_profil = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
+    if ent.structure_profil(&acteur_profil).await.map_err(etape("profil de l'établissement"))?.is_none() {
+        let val = |c: &str| {
+            etab_t
+                .colonnes
+                .iter()
+                .position(|x| x == c)
+                .map(|i| ligne[i].clone())
+                .filter(|v| !v.is_empty())
+        };
+        ent.structure_profil_definir(
+            &acteur_profil,
+            ent_db::structure_etab::ProfilSaisie {
+                nom_officiel: nom.to_string(),
+                nom_usage: None,
+                logo_document_id: None,
+                uai: val("uai_fictif"),
+                secteur: "prive_sous_contrat".into(),
+                contrat_type: Some("association".into()),
+                degres: vec!["second".into()],
+                types: vec!["college".into(), "lycee".into()],
+                academie_code: None,
+                departement_code: None,
+                zone_calendrier: None,
+                regime_local: None,
+                tutelle_libelle: val("organisme_gestion"),
+                adresse: val("adresse").map(|a| {
+                    format!("{a}, {} {}", val("code_postal").unwrap_or_default(), val("commune").unwrap_or_default())
+                }),
+                telephone: val("telephone"),
+                courriel_contact: val("courriel"),
+                jours_ouvres: None,
+                version_attendue: None,
+            },
+        )
+        .await
+        .map_err(etape("profil de l'établissement"))?;
+    }
+
     const SITE: &str = "principal";
     if !ent
         .ref_sites(&acteur)
@@ -2731,7 +2771,7 @@ async fn charger_paie_mois(
 /// validation par la comptable (une autre personne), compte émetteur, factures déposées par l'administrateur,
 /// rapprochées, puis bon à payer par la comptable (et par la direction au-delà du seuil). Le fournisseur
 /// « iban_modifie_a_valider » garde sa proposition en attente (scénario du changement d'IBAN bloqué). Les factures
-/// « payées » du jeu restent à « bon à payer » : le paiement exige un lot, après la carence de l'IBAN (R-CG26).
+/// « payées » du jeu restent à « bon à payer » : le paiement exige un lot, après la carence de l'IBAN (R-CG26), déjà passée.
 /// Rejouable (des factures existent : rien). Retourne le nombre de factures déposées et les refus rencontrés.
 pub async fn charger_achats_fournisseurs(
     ent: &PgEnt,
@@ -2821,6 +2861,8 @@ pub async fn charger_achats_fournisseurs(
             .find(|f| f.raison_sociale == fnom[i])
             .map(|f| f.id)
     };
+    // IBAN saisis et validés il y a un mois : le délai de carence est passé, la comptable peut préparer un lot.
+    let iban_le = now - chrono::Duration::days(30);
     for i in 0..fnom.len() {
         let Some(id) = existants
             .iter()
@@ -2844,7 +2886,7 @@ pub async fn charger_achats_fournisseurs(
                     telephone: Some(tel.clone()),
                     principal: true,
                 },
-                now - chrono::Duration::days(2),
+                iban_le - chrono::Duration::days(2),
             )
             .await
         {
@@ -2863,7 +2905,7 @@ pub async fn charger_achats_fournisseurs(
                     titulaire: fnom[i].to_string(),
                     rib_reference: Some(format!("RIB-DEMO-{:02}", i + 1)),
                 },
-                now,
+                iban_le,
             )
             .await;
         let banque = match prop {
@@ -2887,17 +2929,14 @@ pub async fn charger_achats_fournisseurs(
                     numero: tel.clone(),
                     note: "Contre-appel au numéro connu du fournisseur (démo)".into(),
                 },
-                now,
+                iban_le,
             )
             .await;
         if let Err(e) = contre {
             refus_vus.push(format!("contre-appel {} : {e}", fnom[i]));
             continue;
         }
-        if let Err(e) = ent
-            .cg_valider_iban_a(etab, compta.user_id, &compta.role, banque, now)
-            .await
-        {
+        if let Err(e) = ent.cg_valider_iban_a(etab, compta.user_id, &compta.role, banque, iban_le).await {
             refus_vus.push(format!("validation de l'IBAN {} : {e}", fnom[i]));
         }
     }

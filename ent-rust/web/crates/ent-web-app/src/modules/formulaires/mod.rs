@@ -181,8 +181,8 @@ fn GestionFormulaires() -> impl IntoView {
                     ]
                 />
                 {move || (type_f.get() != "sondage").then(|| view! {
-                    <ChampTexte id="form-objet" libelle="Objet (identifiant stable)" valeur=objet
-                        aide="Ex. droit_image : un refus masque la photo dans le trombinoscope.".to_string()/>
+                    <ChampTexte id="form-objet" libelle="Nom court de l'objet (sans espace)" valeur=objet
+                        aide="Le même d'une version à l'autre. Par exemple droit_image : un refus masque la photo dans le trombinoscope.".to_string()/>
                 })}
                 <ChampTexte id="form-titre" libelle="Titre" valeur=titre requis=true/>
                 <ZoneTexte id="form-texte" libelle="Texte soumis aux familles" valeur=texte requis=true/>

@@ -13,6 +13,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use crate::modules::finances_comptes::SelectionFoyer;
 use crate::modules::pilotage_paiements::euros;
 use crate::modules::surendettement::{centimes_saisis, jour_valide};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -147,7 +148,7 @@ fn SectionTransmissions(version: RwSignal<u32>, ecriture: Ecriture) -> impl Into
     let invalide = RwSignal::new(None::<String>);
     let proposer = move || {
         let Ok(f) = Uuid::parse_str(foyer.get_untracked().trim()) else {
-            invalide.set(Some("Indiquez l'identifiant du foyer.".into()));
+            invalide.set(Some("Choisissez le foyer.".into()));
             return;
         };
         invalide.set(None);
@@ -164,7 +165,7 @@ fn SectionTransmissions(version: RwSignal<u32>, ecriture: Ecriture) -> impl Into
         <section class="pile carte" aria-labelledby="trans-titre">
             <h2 id="trans-titre" class="vs-section-titre">"Impayés transmis à l'agent comptable"</h2>
             <p>"L'ordonnateur autorise la poursuite ; à défaut, la non-valeur est proposée au conseil d'administration."</p>
-            <ChampTexte id="trans-foyer".to_string() libelle="Identifiant du foyer".to_string() valeur=foyer requis=true/>
+            <SelectionFoyer id="trans-foyer" valeur=foyer/>
             {move || invalide.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
                 on_click=Callback::new(move |_| proposer())>"Proposer la transmission"</Bouton>

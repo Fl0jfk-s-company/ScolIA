@@ -2507,6 +2507,8 @@ pub struct MeDto {
     /// Présent si le compte est une face élève liée.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub eleve_id: Option<Uuid>,
+    /// L'élève lié est majeur (le serveur revérifie à chaque action).
+    pub eleve_majeur: bool,
     /// Nombre de passkeys enrôlées : > 0 ⇒ le 2ᵉ facteur est actif.
     pub passkey_count: i64,
     /// `complete` ou `enrolement` (passkey obligatoire à enrôler avant tout).
@@ -3401,6 +3403,14 @@ async fn me(
     } else {
         None
     };
+    let eleve_majeur = match eleve_id {
+        Some(id) => state
+            .ent
+            .actor_can_justifier_absence(session.etablissement_id, session.user_id, &session.role, id)
+            .await
+            .map_err(map_db)?,
+        None => false,
+    };
     let passkey_count = state
         .ent
         .count_passkeys_for_user(session.user_id)
@@ -3417,6 +3427,7 @@ async fn me(
         etablissement_id: session.etablissement_id,
         role: session.role,
         eleve_id,
+        eleve_majeur,
         passkey_count,
         portee: session.portee.as_str(),
         casquette: session.casquette.clone(),

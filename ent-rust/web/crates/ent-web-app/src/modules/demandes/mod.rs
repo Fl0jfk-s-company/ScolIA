@@ -686,7 +686,7 @@ pub fn PageCopies() -> impl IntoView {
         <Title text="Copies"/>
         <EnTetePage titre="Copies (reprographie)".to_string() sous_titre="Vos demandes de copies et la file d'impression de votre site.".to_string()/>
         <RetourEcriture ecriture=ecriture/>
-        <Alerte niveau=Niveau::Info titre="Le dépôt de fichiers à imprimer arrive avec le coffre de documents : en attendant, déposez votre demande au secrétariat."/>
+        <Alerte niveau=Niveau::Info titre="Le fichier à imprimer ne se joint pas encore ici : remettez vos originaux au secrétariat."/>
         <section aria-labelledby="copies-mes-titre" class="classe-section">
             <h2 id="copies-mes-titre">"Mes copies"</h2>
             {move || match mes.get() {

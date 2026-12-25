@@ -220,8 +220,8 @@ fn TableEpisodes(
                         </th>
                         <th scope="col">"Élève"</th>
                         <th scope="col">"Période"</th>
-                        <th scope="col">"Séances"</th>
-                        <th scope="col">"État"</th>
+                        <th scope="col">"Séances et origine"</th>
+                        <th scope="col">"Signaux"</th>
                         <th scope="col"><span class="ui-sr">"Action"</span></th>
                     </tr>
                 </thead>
@@ -255,11 +255,13 @@ fn TableEpisodes(
                                     </td>
                                     <th scope="row">{nom}</th>
                                     <td>{periode}</td>
-                                    <td>{format!("{nb} · {}", libelle_source(&e.source))}</td>
+                                    <td>{format!("{nb} séance{} · {}", if nb > 1 { "s" } else { "" }, libelle_source(&e.source))}</td>
                                     <td>
                                         {e.prevenue.then(|| view! { <Badge libelle="Prévenue" ton=TonEtat::Info/> })}
                                         {(e.justificatifs > 0).then(|| view! { <Badge libelle=format!("{} justificatif(s)", e.justificatifs) ton=TonEtat::Avertissement/> })}
                                         {(e.propositions_en_attente > 0).then(|| view! { <Badge libelle="Proposition d'un AED"/> })}
+                                        {(!e.prevenue && e.justificatifs == 0 && e.propositions_en_attente == 0)
+                                            .then(|| view! { <span class="texte-attenue">"Aucun"</span> })}
                                     </td>
                                     <td>
                                         <Bouton
