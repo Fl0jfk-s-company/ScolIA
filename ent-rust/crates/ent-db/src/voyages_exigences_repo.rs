@@ -820,6 +820,23 @@ impl PgEnt {
         let personne = crate::voyages_repo::personne_de(&mut t, a).await?.ok_or_else(introuvable)?;
         // Mon invitation pour cet enfant : sinon « introuvable » (jamais l'enfant d'un autre).
         let v = crate::voyages_engagement::engagement_de(&mut t, a, id, participant).await?;
+        // D-342 : rubrique « activités » rouverte sous interdiction, il lit la sortie ; il ne signe ni ne s'oppose.
+        let agit: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_sortie_participant sp
+                              JOIN ent_eleve_lien_activites k ON k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id
+                             WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.id = $3
+                               AND k.personne_id = $4 AND k.autorite_parentale AND NOT k.restreint)",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .bind(participant)
+        .bind(personne)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
+        if !agit {
+            return Err(refus(RefusMetier::Conflit, MESSAGE_OPPOSITION_IMPOSSIBLE));
+        }
         if v.decision.is_some() {
             return Err(refus(RefusMetier::Conflit, "Vous avez déjà répondu pour cette sortie."));
         }
