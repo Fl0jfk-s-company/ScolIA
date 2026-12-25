@@ -1,0 +1,9 @@
+# Réservation de salles (socle 19, lot AG3), pour le personnel : voir le planning d'une salle, réserver (une date ou une
+# série), pour soi ou un collègue, déplacer et annuler. Règles des salles et validation restent sur le web (D-003).
+GET /agenda/lieux
+GET /agenda/lieux/contexte
+GET /agenda/lieux/{id}/planning
+GET /agenda/reservations
+POST /agenda/reservations
+POST /agenda/reservations/{id}/modifier
+POST /agenda/reservations/{id}/annuler

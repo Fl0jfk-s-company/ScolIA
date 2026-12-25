@@ -1,0 +1,2 @@
+### Socle 25, corrections de la contre-revue de sécurité de la PR 643 (2026-12-24)
+**5517** `paiements_remboursement_securite` : deux colonnes facultatives sur `ent_pay_remboursement`, `mandat_version` (INT) et `mandat_empreinte` (TEXT, empreinte de l'IBAN). Posées à la première validation d'un virement, comparées à la seconde validation et à la remise : un IBAN modifié depuis la validation bloque l'opération (409, refaire la demande). Aucune colonne JSON, aucune donnée existante modifiée ; les chèques et les remboursements déjà passés ne sont pas concernés.

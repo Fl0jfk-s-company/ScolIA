@@ -126,6 +126,12 @@ async fn s7_trousses_fiches_hors_ligne_et_cloture() {
     assert!(fh.fiches.iter().all(|x| x.niveau == "minimale" && x.contexte == "sortie"));
     assert!(fh.note_pays.is_some() && fh.efface_apres > chrono::Utc::now());
     assert!(interdit(ent.sante_sortie_fiches_hors_ligne_for_actor(etab, inf, INF, sortie).await));
+    // Contacts seuls : mêmes élèves, mêmes droits, aucune donnée de santé dans la réponse.
+    let c = ent.sante_sortie_contacts_for_actor(etab, prof, "prof", sortie).await.unwrap();
+    assert_eq!(c.fiches.len(), 2);
+    let brut = serde_json::to_string(&c).unwrap();
+    assert!(!brut.contains("consignes") && !brut.contains("trousse"), "{brut}");
+    assert!(interdit(ent.sante_sortie_contacts_for_actor(etab, inf, INF, sortie).await));
 
     // Le participant rentre : sa trousse emportée reste visible au récapitulatif tant qu'elle n'est pas rendue.
     sqlx::query("UPDATE ent_sortie_participant SET etat = 'rentre' WHERE etablissement_id = $1 AND sortie_id = $2 AND eleve_id = $3")

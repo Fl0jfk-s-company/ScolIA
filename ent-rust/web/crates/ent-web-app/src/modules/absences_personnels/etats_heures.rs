@@ -77,13 +77,23 @@ fn Contenu() -> impl IntoView {
     let noms = charger_noms();
     let mois_actuel =
         move || NaiveDate::parse_from_str(&mois_choisi.get(), "%Y-%m-%d").unwrap_or(auj);
+    // La comptabilité prépare la paie sans lire les heures constatées : on ne les demande pas pour elle.
+    let moteur_page = use_droits_moteur();
+    let peut_lire = move || moteur_page.get().a("personnels.heures.lire");
     let heures = LocalResource::new(move || {
         let _ = version.get();
+        let lire = peut_lire();
         let filtre = FiltreHeures {
             mois: Some(mois_actuel()),
             ..Default::default()
         };
-        async move { session::client().absp_heures(&filtre).await }
+        async move {
+            if lire {
+                session::client().absp_heures(&filtre).await
+            } else {
+                Ok(Vec::new())
+            }
+        }
     });
 
     let options_employeur: Vec<(String, String)> = offerts
@@ -98,14 +108,14 @@ fn Contenu() -> impl IntoView {
     // Un onglet propre à l'OGEC n'existe plus si l'on change d'employeur : retour aux heures.
     Effect::new(move |_| {
         let _ = employeur.get();
-        section.set("heures".to_string());
+        section.set(if peut_lire() { "heures" } else { "paie" }.to_string());
     });
-    let moteur_page = use_droits_moteur();
     let options_section = move || {
-        let mut o = vec![
-            OptionSegment::new("heures", "Heures du mois"),
-            OptionSegment::new("etat", "État mensuel"),
-        ];
+        let mut o = Vec::new();
+        if peut_lire() {
+            o.push(OptionSegment::new("heures", "Heures du mois"));
+            o.push(OptionSegment::new("etat", "État mensuel"));
+        }
         if ogec() && moteur_page.get().a("personnels.paie.absences") {
             o.push(OptionSegment::new("paie", "Paie de l'OGEC"));
             o.push(OptionSegment::new("dsn", "DSN"));
@@ -137,6 +147,7 @@ fn Contenu() -> impl IntoView {
                     "etat" => view! { <SectionEtat heures=heures employeur=employeur mois=Signal::derive(mois_actuel) noms=noms ecriture=ecriture auj=auj/> }.into_any(),
                     "paie" if ogec() && moteur_page.get().a("personnels.paie.absences") => view! { <SectionPaie mois=Signal::derive(mois_actuel) noms=noms ecriture=ecriture/> }.into_any(),
                     "dsn" if ogec() && moteur_page.get().a("personnels.paie.absences") => view! { <SectionDsn noms=noms ecriture=ecriture auj=auj/> }.into_any(),
+                    _ if !peut_lire() => ().into_any(),
                     _ => view! { <SectionHeures heures=heures employeur=employeur recherche=recherche mois=Signal::derive(mois_actuel) noms=noms ecriture=ecriture/> }.into_any(),
                 }}
             }

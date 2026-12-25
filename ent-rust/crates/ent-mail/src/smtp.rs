@@ -9,8 +9,9 @@ use crate::{MailError, OutgoingMail, SmtpConfig};
 pub async fn send_smtp(
     cfg: &SmtpConfig,
     mail: &OutgoingMail,
+    reply_to: Option<&str>,
 ) -> Result<Option<String>, MailError> {
-    let builder = Message::builder()
+    let mut builder = Message::builder()
         .from(
             cfg.from
                 .parse()
@@ -21,6 +22,12 @@ pub async fn send_smtp(
             .parse()
             .map_err(|e| MailError::Smtp(format!("To invalide: {e}")))?)
         .subject(mail.subject.clone());
+    if let Some(r) = reply_to {
+        builder = builder.reply_to(
+            r.parse()
+                .map_err(|e| MailError::Smtp(format!("Reply-To invalide: {e}")))?,
+        );
+    }
 
     let email = if mail.attachments.is_empty() {
         builder

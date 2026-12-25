@@ -111,10 +111,10 @@ pub struct BilanPassagesQuotidiens {
     pub pilotage_calculs: usize,
     /// Envois (e-mail, push) de relance de prêts du CDI en retard (socle 45, R-CDI4 : à l'emprunteur lui-même).
     pub cdi_relances: usize,
-    /// Rappels de l'organisateur constatés (socle 42 : J-14, J-7, J-4, clôture des inscriptions avec signatures en attente).
-    pub rappels_voyages: usize,
     /// Relances de justificatifs de régie d'avances en retard (socle 48, CG4b ; CGA-187).
     pub regie_relances: usize,
+    /// Rappels à l'organisateur et relances d'autorisation aux familles des sorties (socle 42).
+    pub voyages_rappels_relances: usize,
     /// Étapes en échec (journalisées ; l'étape suivante et l'établissement suivant sont traités).
     pub erreurs: usize,
 }
@@ -134,8 +134,8 @@ impl BilanPassagesQuotidiens {
         self.pai_a_renouveler += autre.pai_a_renouveler;
         self.pilotage_calculs += autre.pilotage_calculs;
         self.cdi_relances += autre.cdi_relances;
-        self.rappels_voyages += autre.rappels_voyages;
         self.regie_relances += autre.regie_relances;
+        self.voyages_rappels_relances += autre.voyages_rappels_relances;
         self.erreurs += autre.erreurs;
     }
 }
@@ -241,15 +241,6 @@ impl PgEnt {
                 tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : alertes d'acomptes en échec");
             }
         }
-        // Rappels de l'organisateur des sorties (idempotent : un rappel par sortie et par code) : sans ce passage, ils ne partaient
-        // que par le déclenchement manuel de la direction.
-        match self.voyages_rappels_traiter(etab, maintenant.unwrap_or_else(Utc::now)).await {
-            Ok(n) => b.rappels_voyages += n,
-            Err(e) => {
-                b.erreurs += 1;
-                tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : rappels des sorties en échec");
-            }
-        }
         match self.voyages_argent_exports_purger_au(etab, jour).await {
             Ok(n) => b.exports_purges += n,
             Err(e) => {
@@ -263,6 +254,25 @@ impl PgEnt {
             Err(e) => {
                 b.erreurs += 1;
                 tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : purge du journal de voyage en échec");
+            }
+        }
+        // Socle 42 : rappels de l'organisateur et relances J-21, J-10, J-5 (jamais de rattrapage en masse).
+        let instant = match (maintenant, jour) {
+            (Some(m), _) => Ok(m),
+            (None, None) => Ok(Utc::now()),
+            (None, Some(j)) => self.fin_du_jour_etablissement(etab, j).await,
+        };
+        match instant {
+            Ok(m) => match self.voyages_rappels_et_relances_planifies(etab, m).await {
+                Ok(n) => b.voyages_rappels_relances += n,
+                Err(e) => {
+                    b.erreurs += 1;
+                    tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : rappels et relances des sorties en échec");
+                }
+            },
+            Err(e) => {
+                b.erreurs += 1;
+                tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : fin du jour de l'établissement illisible");
             }
         }
         // Arrêt automatique des notes à la date d'arrêt (réglage `arret_auto`), au jour de l'établissement.

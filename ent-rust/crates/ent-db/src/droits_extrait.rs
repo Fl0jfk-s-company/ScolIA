@@ -21,6 +21,11 @@
 //!   **auteur ou destinataire**, M-2711) et les documents (7). Tout autre domaine donne une section **non
 //!   couverte** : l'extrait est alors incomplet, jamais présenté comme complet.
 //!
+//! # Complet, ou non
+//! Un extrait n'est dit **complet** que si chaque section est assemblée **et** si aucune ne laisse quoi que ce soit de
+//! côté. Ce qui manque est **nommé** dans la section : tables sans rattachement automatique, domaines remis au guichet
+//! ([`non_remis_du_domaine`]), santé, foyer payeur. Ces mentions ne disent jamais si la personne est concernée.
+//!
 //! # Ce qui n'apparaît jamais, et qu'on ne dit pas
 //! Les protections (adresse à protéger, « ne pas solliciter », confidentialité renforcée) ne sont **ni rendues ni
 //! mentionnées** (R-RG38, R-RG46, CL27-02) : leurs tables et leurs colonnes ne sont jamais lues, et aucune
@@ -35,10 +40,11 @@
 //!   sensible **tracée avant d'être servie** (R-RG8) : l'échec de la trace refuse la lecture ;
 //! * aucun établissement ne fuit vers un autre : tout passe par `TenantTx` et refuse en 404 neutre.
 
+use crate::acces_controle::lire_reglage_acces;
 use crate::champs_chiffres::{ChampsSensibles, CHAMPS_CHIFFRES};
 use crate::conservation::{categorie, categorie_de_table};
 use crate::droits_demandes::{
-    db, etat_courant, exiger_ouverte, identite_etablie, invalide, journal, qualite_a_la_date,
+    db, etat_courant, exiger_ouverte, identite_etablie, identite_etablie_par_lui_seul, invalide, journal, qualite_a_la_date,
     qualite_de_soi, texte,
 };
 use crate::extrait_personne::{fournisseurs_de, hors_extrait, Fournisseur, FOURNISSEURS};
@@ -368,8 +374,8 @@ fn regle_cols(table: &'static str, condition: &str, colonnes: &'static [&'static
 
 /// Rattachements **indirects** à un élève (la table n'a pas de colonne `eleve_id`) : condition SQL, alias `x`,
 /// paramètres de `p` (`p.etab`, `p.sujet`). Toute autre table exportable sans `eleve_id` est comptée dans
-/// `tables_sans_rattachement` de sa section : aucune colonne ne la rattache à l'élève (elle relève d'une autre
-/// personne : agent, famille payeuse…). Voir le test `chaque_table_exportable_est_rattachee_ou_declaree`.
+/// `tables_sans_rattachement` de sa section et **nommée** dans ses exclusions dès que l'établissement l'utilise : aucune
+/// colonne ne la rattache à l'élève. Voir le test `chaque_table_exportable_est_rattachee_ou_declaree`.
 pub fn rattachements_indirects() -> Vec<(&'static str, &'static str)> {
     const DOSSIER: &str = "x.dossier_id IN (SELECT d.id FROM public.ent_inscription_dossier d \
         WHERE d.etablissement_id = p.etab AND d.eleve_id = p.sujet)";
@@ -456,6 +462,7 @@ fn est_table_de_foyer_payeur(nom: &str) -> bool {
             | "ent_fac_sepa_mandat"
             | "ent_fin_compte"
             | "ent_fin_compte_payeur"
+            | "ent_fin_tranche_imposee"
             | "ent_fin_reglement"
             | "ent_fin_rejet"
             | "ent_foyer_quotient"
@@ -464,10 +471,56 @@ fn est_table_de_foyer_payeur(nom: &str) -> bool {
             | "ent_fin_designation"
             | "ent_fin_prise_en_charge"
             | "ent_fin_journal"
+            | "ent_fin_credit_accord"
+            | "ent_fin_relance_pause"
+            | "ent_fin_lot_report"
             | "brs_quotient"
             | "brs_dossier"
+            // Les suites d'un dossier de bourse suivent la règle du dossier.
+            | "brs_dossier_historique"
+            | "brs_fonds_historique"
+            | "brs_echeance"
+            | "brs_piece"
+            | "brs_prime"
+            | "brs_recours"
+            | "brs_relance"
             | "brs_fonds_demande"
     )
+}
+
+#[cfg(all(test, feature = "labo"))]
+pub(crate) fn reservee_au_payeur(table: &str) -> bool {
+    est_table_de_foyer_payeur(table) || condition_payeur(table).is_some()
+}
+
+/// Tables de finances portées par l'élève mais qui décrivent **qui paie et à quelles conditions** (montants, motifs) :
+/// une ligne ne sort, dans l'extrait de l'élève, que si le demandeur est payeur — et du compte de la ligne quand elle en
+/// a un. Un parent non payeur, ou l'élève lui-même, n'en reçoit rien.
+fn condition_payeur(table: &str) -> Option<String> {
+    const DEBITEUR: &str = "public.ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id)";
+    // La ligne désigne un compte : il doit être celui que paie le demandeur.
+    let du_compte = format!(
+        "AND (x.compte_id IS NULL OR EXISTS (SELECT 1 FROM public.ent_fin_compte c \
+             WHERE c.etablissement_id = x.etablissement_id AND c.id = x.compte_id AND c.foyer_id = {DEBITEUR}))"
+    );
+    let compte = match table {
+        "ent_fin_exception" => format!("AND (x.foyer_id IS NULL OR {DEBITEUR} = x.foyer_id)"),
+        "ent_fac_ligne" => format!(
+            "AND {DEBITEUR} = (SELECT f.foyer_id FROM public.ent_fac_facture f \
+                  WHERE f.etablissement_id = x.etablissement_id AND f.id = x.facture_id)"
+        ),
+        "ent_fin_consequence" | "ent_fin_tache" => du_compte,
+        "ent_fin_tarif_force" | "ent_fin_controle_normal" | "ent_fin_reduction_eleve" | "ent_per_a_facturer"
+        // Échelon et montant d'une aide disent les revenus du foyer.
+        | "brs_aide_attribution" | "ent_eleve_bourse" => String::new(),
+        _ => return None,
+    };
+    Some(format!(
+        "x.eleve_id = p.sujet AND EXISTS (SELECT 1 FROM public.ent_eleve_lien l WHERE l.etablissement_id = p.etab \
+             AND l.eleve_id = p.sujet AND l.personne_id = p.dem_personne AND l.est_payeur AND l.suspendu_le IS NULL \
+             AND (l.date_debut IS NULL OR l.date_debut <= public.ent_aujourdhui_etab(l.etablissement_id)) \
+             AND (l.date_fin IS NULL OR l.date_fin >= public.ent_aujourdhui_etab(l.etablissement_id)) {compte})"
+    ))
 }
 
 /// R-S50 : un passage confidentiel à l'infirmerie, et ce qui s'y rattache, ne sort que pour l'élève lui-même.
@@ -1008,6 +1061,90 @@ fn tables_du_fournisseur(f: &Fournisseur) -> Vec<&'static ClasseTable> {
         .collect()
 }
 
+/// Données d'un domaine que le registre ne déclare **pas exportables** : l'extrait les nomme toujours, dans les mêmes
+/// mots pour tout le monde, donc sans dire si la personne est concernée. `None` : rien de tel dans ce domaine.
+fn non_remis_du_domaine(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "eleve" => {
+            "invitations, anomalies de fiche à corriger, historique des modifications, crédits et notes des formations \
+             après le baccalauréat"
+        }
+        "inscriptions" => "échanges de travail, envois et réservations de places liés aux demandes d'inscription",
+        "administratif" => "décisions internes et rapprochements de fiches",
+        "personnels" => "données de travail sur les personnels",
+        "assiduite" => "relances, compteurs et suivis internes de l'assiduité",
+        "vie_scolaire" => "discipline et suivis : incidents, punitions, sanctions, procédures, signalements, observations",
+        "cahier_de_textes" => "relances, résumés et aménagements de travail simulés",
+        "messagerie" => "réglages, signalements et données techniques de la messagerie",
+        "evaluations" => "avis préparatoires des conseils de classe et données de travail des examens",
+        "finances" => "attestations, porte-monnaie, journaux et opérations bancaires",
+        "emploi_du_temps" => "demandes de rendez-vous, listes d'attente et tâches à faire",
+        "communication" => "envois de courriels, de SMS et de notifications",
+        "demandes" => "données de travail sur les demandes",
+        "sorties_voyages" => "données de travail des sorties et voyages",
+        "stages" => "données de travail des stages",
+        "vie_pratique" => "matériel prêté, sorties, nuits et suivis de l'internat, passages à la cantine",
+        "sante" => "dossier et suivi de santé, d'action sociale et de protection",
+        "comptes" => "sécurité du compte : connexions, clés d'accès, droits accordés",
+        "documents" => "données de travail sur les documents",
+        "espaces" => "données de travail des espaces partagés",
+        "conformite" => "demandes de droits, conservation et accès au dossier",
+        _ => return None,
+    })
+}
+
+const A_DEMANDER_AU_GUICHET: &str =
+    "non remis automatiquement ; si ces données vous concernent, elles se demandent au guichet";
+
+/// Mention des données du domaine que l'extrait automatique ne remet pas (texte fixe, voir [`non_remis_du_domaine`]).
+fn exclusion_du_domaine(f: &Fournisseur) -> Option<Exclusion> {
+    non_remis_du_domaine(f.code).map(|quoi| Exclusion {
+        table: "autres données du domaine".into(),
+        motif: format!("{quoi} : {A_DEMANDER_AU_GUICHET}"),
+    })
+}
+
+/// Parmi des tables que rien ne rattache au sujet, celles que l'établissement utilise : l'extrait les **nomme**, sinon il
+/// tairait une partie manquante. La mention vaut pour tout l'établissement : elle ne révèle rien sur la personne.
+async fn exclusion_sans_rattachement(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    tables: &[&'static str],
+    colonnes: &Colonnes,
+) -> Result<Option<Exclusion>, EntDbError> {
+    let requete = tables
+        .iter()
+        .filter(|t| identifiant_sur(t) && colonnes.contains_key(**t))
+        .map(|t| {
+            let ici = if colonnes[*t].iter().any(|(n, _)| n == "etablissement_id") {
+                "x.etablissement_id = $1"
+            } else {
+                "$1::uuid IS NOT NULL"
+            };
+            format!("SELECT '{t}'::text AS nom WHERE EXISTS (SELECT 1 FROM public.{t} x WHERE {ici})")
+        })
+        .collect::<Vec<_>>()
+        .join(" UNION ALL ");
+    if requete.is_empty() {
+        return Ok(None);
+    }
+    let mut sp = conn.begin().await.map_err(db)?;
+    let mut noms: Vec<String> = sqlx::query_scalar(&requete)
+        .bind(etab)
+        .fetch_all(&mut *sp)
+        .await
+        .map_err(db)?;
+    sp.commit().await.map_err(db)?;
+    if noms.is_empty() {
+        return Ok(None);
+    }
+    noms.sort();
+    Ok(Some(Exclusion {
+        table: "données sans rattachement automatique".into(),
+        motif: format!("{} : {A_DEMANDER_AU_GUICHET}", noms.join(", ")),
+    }))
+}
+
 /// Assemble la section d'un fournisseur pour un sujet **élève** (moteur générique du registre).
 async fn section_eleve(
     conn: &mut PgConnection,
@@ -1021,7 +1158,7 @@ async fn section_eleve(
     let toutes_colonnes = colonnes_des_tables(conn, &noms).await?;
     let mut contenu: Vec<TableContenu> = Vec::new();
     let mut exclusions: Vec<Exclusion> = Vec::new();
-    let mut sans_rattachement = 0usize;
+    let mut sans_rattachement: Vec<&'static str> = Vec::new();
     let messagerie = regles_messagerie(true);
     // La messagerie passe par ses règles propres, avant tout rattachement par `eleve_id` (M-2711).
     let mut a_traiter: Vec<(Regle, Option<&'static ClasseTable>)> = Vec::new();
@@ -1060,14 +1197,23 @@ async fn section_eleve(
             }
             continue;
         }
+        if let Some(cond) = condition_payeur(t.nom) {
+            a_traiter.push((regle(t.nom, &cond), Some(*t)));
+            exclusions.push(Exclusion {
+                table: t.nom.to_string(),
+                motif: "lignes d'un compte dont le demandeur n'est pas payeur : elles relèvent de l'extrait de la personne payeuse".into(),
+            });
+            continue;
+        }
         if let Some(cond) = indirects.get(t.nom) {
             a_traiter.push((regle(t.nom, cond), Some(*t)));
         } else if cols.iter().any(|(n, ty)| n == "eleve_id" && ty == "uuid") {
             a_traiter.push((regle(t.nom, "x.eleve_id = p.sujet"), Some(*t)));
         } else {
-            sans_rattachement += 1;
+            sans_rattachement.push(t.nom);
         }
     }
+    exclusions.extend(exclusion_sans_rattachement(conn, ctx.etab, &sans_rattachement, &toutes_colonnes).await?);
     if f.code == "messagerie" {
         for r in messagerie {
             a_traiter.push((r, None));
@@ -1111,11 +1257,12 @@ async fn section_eleve(
     contenu.sort_by(|a, b| a.nom.cmp(&b.nom));
     let exclue_entierement =
         f.code == "sante" && !ctx.module_sante && !exclusions.is_empty() && contenu.is_empty();
+    exclusions.extend(exclusion_du_domaine(f));
     Ok(finir_section(
         f,
         contenu,
         exclusions,
-        sans_rattachement,
+        sans_rattachement.len(),
         lignes,
         exclue_entierement,
     ))
@@ -1214,20 +1361,22 @@ async fn section_personne(
     f: &Fournisseur,
 ) -> Result<SectionContenu, EntDbError> {
     if f.code == "sante" && !ctx.module_sante {
-        let exclusions = tables_du_fournisseur(f)
+        let mut exclusions: Vec<Exclusion> = tables_du_fournisseur(f)
             .into_iter()
             .map(|t| Exclusion {
                 table: t.nom.into(),
                 motif: motif_exclusion_sante(),
             })
             .collect();
+        exclusions.extend(exclusion_du_domaine(f));
         return Ok(finir_section(f, vec![], exclusions, 0, 0, true));
     }
     if f.code == "conformite" {
         // Pour une personne, la conformité ne fournit que les consultations de son dossier (lot G4, RGP-199).
         let mut contenu = Vec::new();
         let lignes = ajouter_consultations(conn, ctx, &mut contenu).await?;
-        return Ok(finir_section(f, contenu, vec![], 0, lignes, false));
+        let exclusions = exclusion_du_domaine(f).into_iter().collect();
+        return Ok(finir_section(f, contenu, exclusions, 0, lignes, false));
     }
     if !f.personne {
         return Ok(section_sans_contenu(
@@ -1247,13 +1396,18 @@ async fn section_personne(
         .chain(regles.iter().map(|r| r.table))
         .collect();
     let toutes_colonnes = colonnes_des_tables(conn, &noms).await?;
-    let mut sans_rattachement = 0usize;
+    let mut sans_rattachement: Vec<&'static str> = Vec::new();
+    let mut exclusions: Vec<Exclusion> = Vec::new();
     let mut generiques: Vec<Regle> = Vec::new();
     for t in &tables {
         if deja.contains(t.nom) || TABLES_MESSAGERIE.contains(&t.nom) {
             continue;
         }
         if t.sante && !ctx.module_sante {
+            exclusions.push(Exclusion {
+                table: t.nom.into(),
+                motif: motif_exclusion_sante(),
+            });
             continue;
         }
         let cols = toutes_colonnes.get(t.nom).cloned().unwrap_or_default();
@@ -1263,9 +1417,10 @@ async fn section_personne(
         } else if f.code == "administratif" && cle("personne_id") {
             generiques.push(regle(t.nom, "x.personne_id = p.personne"));
         } else {
-            sans_rattachement += 1;
+            sans_rattachement.push(t.nom);
         }
     }
+    exclusions.extend(exclusion_sans_rattachement(conn, ctx.etab, &sans_rattachement, &toutes_colonnes).await?);
     regles.extend(generiques);
     let mut contenu = Vec::new();
     let mut lignes = 0usize;
@@ -1289,16 +1444,21 @@ async fn section_personne(
         }
     }
     contenu.sort_by(|a, b| a.nom.cmp(&b.nom));
-    let exclusions = if f.code == "messagerie" {
-        exclusions_messagerie()
-    } else {
-        vec![]
-    };
+    if f.code == "messagerie" {
+        exclusions.extend(exclusions_messagerie());
+    }
+    if f.code == "personnels" && ctx.agent.is_some() {
+        exclusions.push(Exclusion {
+            table: "dossier de paie et de personnel".into(),
+            motif: "remis par un geste dédié du service du personnel, jamais par l'extrait automatique".into(),
+        });
+    }
+    exclusions.extend(exclusion_du_domaine(f));
     Ok(finir_section(
         f,
         contenu,
         exclusions,
-        sans_rattachement,
+        sans_rattachement.len(),
         lignes,
         false,
     ))
@@ -1332,7 +1492,9 @@ impl PgEnt {
                 }
             });
         }
-        let complet = sections.iter().all(|s| !s.statut.incomplete());
+        let complet = sections
+            .iter()
+            .all(|s| !s.statut.incomplete() && s.statut != StatutSection::Exclue && s.exclusions.is_empty());
         let empreinte = empreinte_globale(&sections);
         let nb_lignes = sections.iter().map(|s| s.lignes).sum();
         let meta = meta_extrait(conn, ctx, &sections).await?;
@@ -1755,6 +1917,10 @@ impl PgEnt {
         if !matches!(sujet_type, "eleve" | "personne" | "agent") {
             return Err(invalide("personne concernée incohérente"));
         }
+        let peut_arbitrer = self
+            .a_action_etablissement(etab, acteur, role, Action::DroitsArbitrer)
+            .await?;
+        let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let etat = etat_courant(&mut tx, etab, demande).await?;
         exiger_ouverte(&etat)?;
@@ -1784,6 +1950,7 @@ impl PgEnt {
             info.recue_le,
         )
         .await?;
+        crate::droits_demandes::exiger_majorite_au_guichet(&mut tx, etab, &info.qualite, sujet_type, Some(sujet_id), info.recue_le, q).await?;
         let n = sqlx::query(
             "INSERT INTO rgp_demande_sujet (id, etablissement_id, demande_id, sujet_type, sujet_id, principal,
                                             qualite_constatee, ajoute_par_compte_id)
@@ -1802,9 +1969,58 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected();
         if n == 0 {
-            return Err(EntDbError::ConflitDossier(
-                "cette personne est déjà un sujet de la demande",
-            ));
+            // Déjà là : si la situation du demandeur a changé depuis, la direction la constate de nouveau, ce qui rouvre
+            // l'assemblage et la remise pour ce frère ou cette sœur.
+            if crate::droits_demandes::qualite_du_sujet_toujours_valable(&mut tx, etab, demande, sujet_type, sujet_id, jour).await? {
+                return Err(EntDbError::ConflitDossier(
+                    "cette personne est déjà un sujet de la demande",
+                ));
+            }
+            if !peut_arbitrer {
+                return Err(EntDbError::ConflitDossier(
+                    "la qualité du demandeur a changé pour cette personne : la direction doit l'arbitrer de nouveau",
+                ));
+            }
+            let q = qualite_a_la_date(
+                &mut tx,
+                etab,
+                info.demandeur_compte,
+                info.demandeur_personne,
+                &info.qualite,
+                sujet_type,
+                Some(sujet_id),
+                jour,
+            )
+            .await?;
+            if q == crate::droits_demandes::QualiteConstatee::Absente {
+                return Err(EntDbError::ConflitDossier(
+                    "le demandeur n'a plus de lien avec cette personne : aucun extrait",
+                ));
+            }
+            sqlx::query(
+                "UPDATE rgp_demande_sujet SET qualite_constatee = $5
+                  WHERE etablissement_id = $1 AND demande_id = $2 AND sujet_type = $3 AND sujet_id = $4 AND NOT principal",
+            )
+            .bind(etab)
+            .bind(demande)
+            .bind(sujet_type)
+            .bind(sujet_id)
+            .bind(q.code())
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            journal(
+                &mut tx,
+                etab,
+                demande,
+                "sujet_ajoute",
+                Some(&format!("qualité arbitrée de nouveau par la direction : « {} »", q.code())),
+                Some(acteur),
+                Some(role),
+            )
+            .await?;
+            tx.commit().await?;
+            return Ok(());
         }
         journal(
             &mut tx,
@@ -1877,6 +2093,14 @@ impl PgEnt {
                 "identité et qualité du demandeur à établir avant d'assembler l'extrait",
             ));
         }
+        // Une seule personne ne peut pas se déclarer convaincue de l'identité d'une famille puis sortir le dossier (réglage 6463).
+        if lire_reglage_acces(&mut tx, etab).await?.extrait_deux_personnes == 1
+            && identite_etablie_par_lui_seul(&mut tx, etab, demande, acteur).await?
+        {
+            return Err(EntDbError::ConflitDossier(
+                "l'extrait s'assemble par une autre personne que celle qui a vérifié l'identité du demandeur",
+            ));
+        }
         let info = info_demande(&mut tx, etab, demande).await?;
         let tous = sujets_de(&mut tx, etab, demande, &info).await?;
         if tous.is_empty() {
@@ -1894,8 +2118,17 @@ impl PgEnt {
             }
             None => tous.iter().collect(),
         };
+        let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
         let mut vues = Vec::new();
         for (st, sid, qualite) in choisis {
+            // Frère ou sœur ajouté : le lien a pu se fermer depuis. La personne concernée principale garde son parcours : la
+            // direction prépare l'extrait, et la remise exige l'arbitrage.
+            let principal = *st == info.sujet_type && Some(*sid) == info.sujet_id;
+            if !principal && !crate::droits_demandes::qualite_du_sujet_toujours_valable(&mut tx, etab, demande, st, *sid, jour).await? {
+                return Err(EntDbError::ConflitDossier(
+                    "la qualité du demandeur doit être arbitrée de nouveau",
+                ));
+            }
             // Qualité du demandeur POUR CE SUJET (RGP-302) : aucune pour `absente` ; l'arbitrage de la direction
             // pour une qualité restreinte, sans autorité ou non vérifiable (CL27-02, CL27-03, D-069).
             match qualite.as_str() {
@@ -2777,6 +3010,24 @@ mod tests {
                 "documents"
             ]
         );
+    }
+
+    /// Un domaine qui a des données personnelles non exportables le dit toujours (l'extrait ne tait rien).
+    #[test]
+    fn chaque_domaine_nomme_ce_qu_il_ne_remet_pas() {
+        for f in FOURNISSEURS {
+            let tait = REGISTRE.iter().any(|t| {
+                t.donnees_personnelles
+                    && !t.export_portabilite
+                    && hors_extrait(t).is_none()
+                    && fournisseurs_de(t).any(|x| x.code == f.code)
+            });
+            assert!(
+                !tait || non_remis_du_domaine(f.code).is_some(),
+                "{} : données non exportables non annoncées dans l'extrait",
+                f.code
+            );
+        }
     }
 
     #[test]

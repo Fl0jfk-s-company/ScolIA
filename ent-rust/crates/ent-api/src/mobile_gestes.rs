@@ -34,6 +34,9 @@ pub const GESTES_SENSIBLES: &[&str] = &[
     "/comptabilite/ecritures/valider",
     "/comptabilite/fournisseurs/iban/**",
     "/comptabilite/fournisseurs/*/iban",
+    // Une fusion confirmée peut reprendre le compte bancaire du doublon ; elle se fait en une fois si le réglage est décoché.
+    "/comptabilite/fournisseurs/fusions/**",
+    "/comptabilite/fournisseurs/*/fusionner",
     "/comptabilite/achats/factures/*/bon-a-payer",
     "/comptabilite/notes-frais/*/valider",
     "/comptabilite/notes-frais/*/comptabiliser",
@@ -45,13 +48,21 @@ pub const GESTES_SENSIBLES: &[&str] = &[
     "/comptabilite/regies/*/restitution",
     "/comptabilite/pieces/*/valider",
     "/comptabilite/exercices/*/cloturer",
+    "/comptabilite/exercices/*/sceller",
     "/finances/factures/*/avoir",
     "/rh/salaries/*/iban",
     "/rh/iban-demandes",
     "/rh/iban-demandes/*/decision",
     "/paiements/mandats/**",
+    // P7b : IBAN de remboursement déclaré, virement demandé sur un IBAN saisi, lots de virements sortants (préparer, soumettre,
+    // valider, remettre, annuler).
+    "/paiements/mes-ibans",
+    "/paiements/mes-credits/*/remboursement-iban",
+    "/paiements/lots-remboursement",
+    "/paiements/lots-remboursement/**",
     "/finances/foyers/*/mode-paiement",
     "/finances/paiement-en-ligne",
+    "/rgpd/demandes/*/effacement/validation",
     "/assiduite/mois/*/arreter",
     "/eva/v8/periodes/*/arreter",
     "/inscriptions/dossiers/*/valider",
@@ -280,6 +291,11 @@ mod tests {
             "/rh/salaries/s1/iban",
             "/rh/iban-demandes",
             "/rh/iban-demandes/d1/decision",
+            "/paiements/mes-ibans",
+            "/paiements/mes-credits/c1/remboursement-iban",
+            "/paiements/lots-remboursement",
+            "/paiements/lots-remboursement/l1/validation",
+            "/paiements/lots-remboursement/l1/annulation",
         ] {
             assert!(est_geste_sensible(&Method::POST, c), "{c}");
         }

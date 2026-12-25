@@ -99,6 +99,9 @@ fn Mois(periode: PeriodeDto) -> impl IntoView {
             return;
         };
         if !motif_valide(&m) {
+            ecriture
+                .erreur
+                .set(Some("Indiquez un motif de 3 à 300 caractères.".into()));
             return;
         }
         contestee.set(None);

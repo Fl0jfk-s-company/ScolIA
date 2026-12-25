@@ -7,6 +7,7 @@
 //!   `ent-ia`. L'assistant n'a jamais plus de droits que la personne. Aucune tâche n'appelle de modèle avant le lot CH8 : seuls les
 //!   plafonds et quotas (CH11) restent à brancher, ils valent « non atteints ».
 
+use crate::ia_journal::{ia_journal_ecrire, DecisionJournal, EntreeJournal};
 use crate::internat_nuit::{db, refus};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -16,9 +17,84 @@ use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-/// Les compteurs de consommation (plafond, quotas) arrivent avec le lot CH11. Tant qu'ils ne sont pas branchés, toute tâche **avec modèle**
-/// est tenue pour « plafond atteint » : on échoue fermé, jamais ouvert.
-const COMPTEURS_BRANCHES: bool = false;
+/// Mesure d'une demande avec modèle (jetons annoncés par le fournisseur, durée). Aucune mesure pour une demande sans modèle.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MesureIa {
+    pub jetons_entree: Option<i32>,
+    pub jetons_sortie: Option<i32>,
+    pub duree_ms: Option<i32>,
+}
+
+/// Consommation de la personne aujourd'hui et de l'établissement ce mois-ci (heure de Paris), avec modèle seulement (CH11).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ConsommationIa {
+    pub appels_aujourdhui: i64,
+    pub jetons_entree_mois: i64,
+    pub jetons_sortie_mois: i64,
+    pub cout_estime_mois_centimes: u64,
+}
+
+const JOUR_PARIS: &str = "(now() AT TIME ZONE 'Europe/Paris')::date";
+const DEBUT_MOIS_PARIS: &str = "date_trunc('month', now() AT TIME ZONE 'Europe/Paris')::date";
+
+/// Lit la consommation (appels du jour de `acteur`, jetons du mois de l'établissement).
+async fn lire_consommation(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    acteur: Uuid,
+) -> Result<ConsommationIa, EntDbError> {
+    let appels: i64 = sqlx::query_scalar(&format!(
+        "SELECT COALESCE(SUM(nb_avec_modele), 0)::bigint FROM ent_ia_consommation WHERE etablissement_id = $1 AND user_id = $2 AND jour = {JOUR_PARIS}"
+    ))
+    .bind(etab)
+    .bind(acteur)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let (ent, sor): (i64, i64) = sqlx::query_as(&format!(
+        "SELECT COALESCE(SUM(jetons_entree), 0)::bigint, COALESCE(SUM(jetons_sortie), 0)::bigint FROM ent_ia_consommation \
+         WHERE etablissement_id = $1 AND jour >= {DEBUT_MOIS_PARIS}"
+    ))
+    .bind(etab)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(ConsommationIa {
+        appels_aujourdhui: appels,
+        jetons_entree_mois: ent,
+        jetons_sortie_mois: sor,
+        cout_estime_mois_centimes: ent_ia::politique::cout_estime_centimes(
+            ent.max(0) as u64,
+            sor.max(0) as u64,
+        ),
+    })
+}
+
+/// Incrémente **atomiquement** le compteur du jour (une ligne par jour × personne × tâche), dans la transaction de la demande.
+async fn compter_appel(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    acteur: Uuid,
+    tache: &str,
+    m: &MesureIa,
+) -> Result<(), EntDbError> {
+    sqlx::query(&format!(
+        "INSERT INTO ent_ia_consommation (etablissement_id, jour, user_id, tache_code, nb_demandes, nb_avec_modele, jetons_entree, jetons_sortie) \
+         VALUES ($1, {JOUR_PARIS}, $2, $3, 1, 1, $4, $5) \
+         ON CONFLICT (etablissement_id, jour, user_id, tache_code) DO UPDATE SET nb_demandes = ent_ia_consommation.nb_demandes + 1, \
+         nb_avec_modele = ent_ia_consommation.nb_avec_modele + 1, updated_at = now(), \
+         jetons_entree = ent_ia_consommation.jetons_entree + EXCLUDED.jetons_entree, jetons_sortie = ent_ia_consommation.jetons_sortie + EXCLUDED.jetons_sortie"
+    ))
+    .bind(etab)
+    .bind(acteur)
+    .bind(tache)
+    .bind(i64::from(m.jetons_entree.unwrap_or(0).max(0)))
+    .bind(i64::from(m.jetons_sortie.unwrap_or(0).max(0)))
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
 
 /// Domaine du journal métier pour les changements de réglage de l'IA.
 pub const DOMAINE_JOURNAL_IA: &str = "ia";
@@ -274,6 +350,240 @@ impl PgEnt {
         Ok(apres)
     }
 
+    /// Fournisseur de la classe « standard » (décision de Florian : Mistral, sans choix de l'établissement). `ia.parametrer`.
+    /// `actif = true` pose la ligne en vigueur (modèle donné par l'exploitation), `false` la clôt. Journalisé, sans clé ni contenu.
+    pub async fn ia_fournisseur_regler(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        actif: bool,
+        modele: &str,
+    ) -> Result<bool, EntDbError> {
+        self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+            .await?;
+        if !ent_ia::fournisseur_autorise("mistral") {
+            return Err(refus("fournisseur non autorisé"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query("UPDATE ent_ia_fournisseur_autorise SET actif_au = now() + interval '1 millisecond' WHERE etablissement_id = $1 AND classe = 'standard' AND actif_au IS NULL")
+            .bind(etab)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        if actif {
+            sqlx::query(
+                "INSERT INTO ent_ia_fournisseur_autorise (id, etablissement_id, classe, fournisseur_code, modele_code, actif_du) \
+                 VALUES ($1,$2,'standard','mistral',$3, now() + interval '2 milliseconds')",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(modele)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        let (action, libelle) = if actif {
+            (
+                "ia.fournisseur_actif",
+                "Fournisseur de modèle de l'assistant activé",
+            )
+        } else {
+            (
+                "ia.fournisseur_coupe",
+                "Fournisseur de modèle de l'assistant coupé",
+            )
+        };
+        journaliser(
+            &mut tx,
+            etab,
+            action,
+            libelle,
+            acteur,
+            serde_json::json!({}),
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(actif)
+    }
+
+    /// Un fournisseur est-il en vigueur pour la classe « standard » ? (lecture pour l'écran des réglages).
+    pub async fn ia_fournisseur_en_vigueur(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Option<String>, EntDbError> {
+        self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let m: Option<String> = sqlx::query_scalar(
+            "SELECT modele_code FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $1 AND classe = 'standard' \
+             AND actif_du <= now() AND (actif_au IS NULL OR actif_au > now()) LIMIT 1",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(m)
+    }
+
+    /// Tâches ouvertes à ce profil et ce qu'elles font (lecture pour le panneau et l'écran des réglages).
+    pub async fn ia_taches_etat(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        profil: Profil,
+    ) -> Result<Vec<(&'static str, bool, bool)>, EntDbError> {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::IaUtiliser)
+            .await?
+        {
+            self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+                .await?;
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ouvertures = Self::ia_ouvertures(&mut tx, etab).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(ent_ia::TACHES
+            .iter()
+            .filter(|t| t.profils.contains(&profil) && !ent_ia::TACHES_A_VENIR.contains(&t.code))
+            .map(|t| {
+                let ligne = ouvertures
+                    .iter()
+                    .find(|o| o.tache_code == t.code && o.profil == profil);
+                let ouverte =
+                    ligne.map_or(!t.avec_modele && profil == Profil::Personnel, |o| o.ouverte);
+                (t.code, t.avec_modele, ouverte)
+            })
+            .collect())
+    }
+
+    /// Trace d'une demande sans détail de capacités (indisponibilité, tâche sans lecture). Voir [`PgEnt::ia_tracer_entree`].
+    pub async fn ia_tracer_demande(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        tache_code: &str,
+        avec_modele: bool,
+        succes: bool,
+        mesure: MesureIa,
+    ) -> Result<(), EntDbError> {
+        let tache = ent_ia::tache(tache_code).ok_or_else(|| refus("tâche inconnue"))?;
+        let mut e = EntreeJournal::simple(
+            acteur,
+            Profil::Personnel,
+            tache.code,
+            if succes {
+                DecisionJournal::Autorise
+            } else {
+                DecisionJournal::Indisponible
+            },
+        );
+        e.avec_modele = avec_modele;
+        e.fournisseur_code = avec_modele.then_some("mistral");
+        e.appliquer_mesure(&mesure);
+        self.ia_tracer_entree(etab, &e).await
+    }
+
+    /// Trace d'une demande : une ligne du journal de l'IA (2601), la trace métier et, si un modèle a été appelé, le compteur du jour, dans
+    /// la même transaction. Jamais le texte de la question ni de la réponse (R-CH14). Les capacités et les classes sont celles réellement
+    /// lues, fournies par l'appelant.
+    pub async fn ia_tracer_entree(&self, etab: Uuid, e: &EntreeJournal) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let libelle = format!(
+            "Demande à l'assistant : {} ({}, {})",
+            e.tache_code,
+            if e.avec_modele {
+                "avec modèle"
+            } else {
+                "sans modèle"
+            },
+            if matches!(
+                e.decision,
+                DecisionJournal::Autorise | DecisionJournal::Partielle
+            ) {
+                "réponse"
+            } else {
+                "sans réponse"
+            }
+        );
+        journaliser(
+            &mut tx,
+            etab,
+            "ia.demande",
+            &libelle,
+            e.user_id,
+            serde_json::json!({}),
+        )
+        .await?;
+        ia_journal_ecrire(&mut tx, etab, e).await?;
+        // Seul un appel réellement parti chez le fournisseur consomme le quota (un refus avant envoi ne coûte rien).
+        if e.avec_modele && e.fournisseur_code.is_some() {
+            let m = MesureIa {
+                jetons_entree: i32::try_from(e.jetons_entree).ok(),
+                jetons_sortie: i32::try_from(e.jetons_sortie).ok(),
+                duree_ms: i32::try_from(e.duree_ms).ok(),
+            };
+            compter_appel(&mut tx, etab, e.user_id, e.tache_code, &m).await?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// Ma consommation du jour et celle de l'établissement ce mois-ci (`ia.utiliser` ou `ia.parametrer`). Compteurs seulement, aucun contenu.
+    pub async fn ia_consommation(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<ConsommationIa, EntDbError> {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::IaUtiliser)
+            .await?
+        {
+            self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+                .await?;
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let c = lire_consommation(&mut tx, etab, acteur).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(c)
+    }
+
+    /// Reconstruit les compteurs depuis le journal de l'IA (`ia.parametrer`), après perte ou suppression volontaire de la table. Les demandes
+    /// avec modèle du journal redonnent exactement les compteurs (une ligne de journal = un appel). Renvoie le nombre de lignes reconstruites.
+    pub async fn ia_consommation_reconstruire(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<u64, EntDbError> {
+        self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query("DELETE FROM ent_ia_consommation WHERE etablissement_id = $1")
+            .bind(etab)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        let n = sqlx::query(
+            "INSERT INTO ent_ia_consommation (etablissement_id, jour, user_id, tache_code, nb_demandes, nb_avec_modele, jetons_entree, jetons_sortie) \
+             SELECT etablissement_id, (created_at AT TIME ZONE 'Europe/Paris')::date, user_id, tache_code, count(*)::int, count(*)::int, \
+             COALESCE(SUM(jetons_entree), 0), COALESCE(SUM(jetons_sortie), 0) FROM ent_ia_journal \
+             WHERE etablissement_id = $1 AND avec_modele AND fournisseur_code IS NOT NULL GROUP BY 1, 2, 3, 4",
+        )
+        .bind(etab)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        tx.commit().await.map_err(db)?;
+        Ok(n)
+    }
+
     /// Coupe-circuit (AST-221) : coupe l'assistant tout de suite, sans rien effacer. Redemander est sans effet.
     pub async fn ia_desactiver(
         &self,
@@ -311,6 +621,9 @@ impl PgEnt {
         // L'ouverture aux familles et aux élèves dépend de `ent_ia_ouverture` (conditions §15.1) : lots CH12 et CH13.
         if !tache.profils.contains(&profil) || profil != Profil::Personnel {
             return Err(refus("cette tâche n'existe pas pour ce profil"));
+        }
+        if ent_ia::TACHES_A_VENIR.contains(&tache.code) {
+            return Err(refus("cette fonction n'est pas encore disponible"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
@@ -395,6 +708,21 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let reglage = lire_reglage(&mut tx, etab, false).await?;
+        // AST-226 : la formation est exigée avant tout usage du modèle, quelle que soit la route.
+        if tache.avec_modele && reglage.actif && reglage.formation_obligatoire {
+            let formee: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_ia_formation WHERE etablissement_id = $1 AND user_id = $2 AND version_support >= $3)",
+            )
+            .bind(etab)
+            .bind(acteur)
+            .bind(crate::ia_conversations::VERSION_SUPPORT_FORMATION)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if !formee {
+                return Ok(Err(Refus::FormationRequise));
+            }
+        }
         let ouvertures = Self::ia_ouvertures(&mut tx, etab).await?;
         let fournisseur_disponible: bool = if tache.avec_modele {
             sqlx::query_scalar(
@@ -409,12 +737,22 @@ impl PgEnt {
         } else {
             true
         };
+        let conso = if tache.avec_modele {
+            lire_consommation(&mut tx, etab, acteur).await?
+        } else {
+            ConsommationIa::default()
+        };
         tx.commit().await.map_err(db)?;
+        // Dépassement : arrêt propre du **modèle** seulement ; le déterministe continue (R-CH25).
+        let plafond_atteint = tache.avec_modele
+            && conso.cout_estime_mois_centimes >= u64::from(reglage.plafond_mensuel_centimes);
+        let quota_atteint =
+            tache.avec_modele && conso.appels_aujourdhui >= i64::from(reglage.quota_jour(profil));
         let etat = Etat {
             reglage: &reglage,
             ouvertures: &ouvertures,
-            plafond_atteint: tache.avec_modele && !COMPTEURS_BRANCHES,
-            quota_atteint: tache.avec_modele && !COMPTEURS_BRANCHES,
+            plafond_atteint,
+            quota_atteint,
             fournisseur_disponible,
         };
         Ok(decider(
@@ -425,5 +763,99 @@ impl PgEnt {
             },
             tache,
         ))
+    }
+}
+
+/// Une tâche telle qu'ouverte (ou fermée) par l'établissement pour un profil.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TacheOuverteVue {
+    pub tache_code: String,
+    pub profil: String,
+    pub ouverte: bool,
+    pub niveau_minimal: Option<String>,
+}
+
+/// Un fournisseur autorisé (liste blanche du code) et sa période. Aucune clé : les clés sont des secrets d'exploitation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FournisseurAutoriseVue {
+    pub classe: String,
+    pub fournisseur_code: String,
+    pub modele_code: String,
+    pub actif_du: chrono::DateTime<chrono::Utc>,
+    pub actif_au: Option<chrono::DateTime<chrono::Utc>>,
+    pub reference_contrat: Option<String>,
+    /// Le code figure encore dans la liste blanche du code (sinon la ligne est tenue pour inerte).
+    pub dans_liste_blanche: bool,
+}
+
+impl PgEnt {
+    /// Tâches ouvertes ou fermées par l'établissement (`ia.parametrer`). Une tâche inconnue du registre compilé est ignorée.
+    pub async fn ia_taches_ouvertes(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<TacheOuverteVue>, EntDbError> {
+        self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes: Vec<(String, String, bool, Option<String>)> = sqlx::query_as(
+            "SELECT tache_code, profil, ouverte, niveau_minimal FROM ent_ia_tache_ouverte WHERE etablissement_id = $1 ORDER BY tache_code, profil",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .filter(|(code, ..)| ent_ia::tache(code).is_some())
+            .map(
+                |(tache_code, profil, ouverte, niveau_minimal)| TacheOuverteVue {
+                    tache_code,
+                    profil,
+                    ouverte,
+                    niveau_minimal,
+                },
+            )
+            .collect())
+    }
+
+    /// Fournisseurs autorisés pour l'établissement (`ia.parametrer`). Vide tant que le lot CH8 n'a pas branché d'adaptateur.
+    pub async fn ia_fournisseurs_autorises(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<FournisseurAutoriseVue>, EntDbError> {
+        self.ia_exiger(etab, acteur, role, Action::IaParametrer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lignes: Vec<(String, String, String, chrono::DateTime<chrono::Utc>, Option<chrono::DateTime<chrono::Utc>>, Option<String>)> =
+            sqlx::query_as(
+                "SELECT classe, fournisseur_code, modele_code, actif_du, actif_au, reference_contrat
+                   FROM ent_ia_fournisseur_autorise WHERE etablissement_id = $1 ORDER BY classe, actif_du DESC",
+            )
+            .bind(etab)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .map(
+                |(classe, fournisseur_code, modele_code, actif_du, actif_au, reference_contrat)| {
+                    FournisseurAutoriseVue {
+                        dans_liste_blanche: ent_ia::fournisseur_autorise(&fournisseur_code),
+                        classe,
+                        fournisseur_code,
+                        modele_code,
+                        actif_du,
+                        actif_au,
+                        reference_contrat,
+                    }
+                },
+            )
+            .collect())
     }
 }

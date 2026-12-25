@@ -3,3 +3,4 @@
 GET /inscriptions/famille/reinscriptions
 POST /inscriptions/famille/reinscriptions/{id}/confirmer
 POST /inscriptions/famille/reinscriptions/{id}/depart
+POST /inscriptions/famille/reinscriptions/{id}/depart/annuler

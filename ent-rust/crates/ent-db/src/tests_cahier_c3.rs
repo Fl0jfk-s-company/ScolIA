@@ -662,6 +662,18 @@ async fn c3_abonnement_calendrier_jeton_hache_revocable_et_droits_relus() {
     let cp = fx.ent.cdt_abonnement_creer(&fx.parent(&fx.x), Some(fx.x.id)).await.unwrap();
     let jp = cp.chemin.strip_prefix("/cahier/c3/calendrier/").unwrap().to_string();
     assert!(fx.ent.cdt_calendrier_par_jeton(&jp).await.is_ok());
+    // Un accès fermé fait taire l'adresse d'agenda, comme il ferme la connexion.
+    let compte = fx.parent(&fx.x).user_id;
+    for (etat, lisible) in [("suspendu", false), ("ferme", false), ("ouvert", true)] {
+        sqlx::query("UPDATE ent_membership SET etat = $3 WHERE etablissement_id = $1 AND user_id = $2")
+            .bind(e)
+            .bind(compte)
+            .bind(etat)
+            .execute(fx.ent.pool())
+            .await
+            .unwrap();
+        assert_eq!(fx.ent.cdt_calendrier_par_jeton(&jp).await.is_ok(), lisible, "accès {etat}");
+    }
     sql(&fx, "UPDATE ent_eleve_lien SET suspendu_le = now(), suspension_motif = 'suspension de test' WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3", fx.x.id, fx.parent(&fx.x).user_id).await;
     assert!(est_introuvable(&fx.ent.cdt_calendrier_par_jeton(&jp).await.unwrap_err()));
     // Révocation : le flux cesse aussitôt.

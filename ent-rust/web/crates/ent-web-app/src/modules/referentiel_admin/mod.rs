@@ -8,6 +8,7 @@
 //! ici : `modele.rs` guide la saisie, le serveur reste l'autorité.
 
 pub mod modele;
+mod montee;
 
 mod annees;
 mod calendrier;

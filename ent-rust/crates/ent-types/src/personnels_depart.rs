@@ -31,6 +31,24 @@ pub struct RecapDepartDto {
     pub services_sans_successeur: i64,
     /// Éléments qui COMMENCENT après la date de départ : à corriger avant l'exécution.
     pub commencent_apres_depart: i64,
+    /// Contrats de paie encore ouverts après la date de départ : à terminer aux mêmes date et motif.
+    #[serde(default)]
+    pub contrats_paie: i64,
+    /// Matériel et ouvrages prêtés à l'agent, pas encore rendus.
+    #[serde(default)]
+    pub prets_a_rendre: i64,
+    /// Parmi les conversations, celles avec des familles ou des élèves : elles recevront un message.
+    #[serde(default)]
+    pub conversations_familles: i64,
+    /// Un autre engagement est en cours aujourd'hui (réembauche) : rien ne se confie.
+    #[serde(default)]
+    pub reengage: bool,
+    /// Conversations de messagerie à confier à un collègue (ou à clore, pour les fils internes).
+    #[serde(default)]
+    pub conversations: i64,
+    /// Compte de l'agent, pour confier ses conversations.
+    #[serde(default)]
+    pub compte_user_id: Option<Uuid>,
     /// État de l'accès au compte : `ouvert`, `suspendu`, `ferme` ou `sans_compte`.
     pub acces: String,
 }

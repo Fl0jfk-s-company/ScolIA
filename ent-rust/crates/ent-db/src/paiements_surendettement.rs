@@ -83,7 +83,7 @@ fn dto(l: Ligne) -> SurendettementDto {
 }
 
 /// Ce qui reste dû, à la date de recevabilité, sur les échéances du foyer antérieures ou égales à cette date.
-async fn etat_de_creance(
+pub(crate) async fn etat_de_creance(
     conn: &mut sqlx::PgConnection,
     etab: Uuid,
     foyer: Uuid,
@@ -255,6 +255,8 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
         let mut tx = self.fin_tx(etab).await?;
         let l = Self::une(&mut tx, etab, id).await?;
+        verrou_foyer(&mut tx, etab, l.foyer_id).await?;
+        let l = Self::une(&mut tx, etab, id).await?;
         if !matches!(l.statut.as_str(), "ouvert" | "plan" | "mesures") {
             return Err(conflit("la procédure est terminée"));
         }
@@ -305,6 +307,8 @@ impl PgEnt {
         let mut tx = self.fin_tx(etab).await?;
         let l = Self::une(&mut tx, etab, id).await?;
         verrou_foyer(&mut tx, etab, l.foyer_id).await?;
+        // Relue après le verrou : une autre décision a pu passer entre-temps.
+        let l = Self::une(&mut tx, etab, id).await?;
         let permis = match l.statut.as_str() {
             "ouvert" => true,
             "plan" | "mesures" => matches!(decision, "efface" | "retabli"),

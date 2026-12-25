@@ -492,4 +492,13 @@ async fn la_famille_ne_voit_aucun_titre() {
         .cdi_prets_enfant_for_user(etab, cast.parent_tom.user_id, cast.eleve_lea_id)
         .await
         .is_err());
+
+    // « Mes prêts » de l'élève lui-même : il est reconnu par son compte d'élève, sa fiche ne portant pas de user_id.
+    let compte = ent
+        .register_login(&format!("cdi-{}@ent.lab", Uuid::new_v4().simple()), ent_auth::Role::Eleve, "Léa", etab)
+        .await
+        .unwrap();
+    ent.link_eleve_compte(etab, cast.eleve_lea_id, compte.user_id).await.unwrap();
+    let siens = ent.cdi_mes_prets_for_user(etab, compte.user_id).await.unwrap();
+    assert_eq!(siens.prets.len(), 1);
 }

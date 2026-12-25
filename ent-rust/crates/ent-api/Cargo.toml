@@ -58,6 +58,16 @@ required-features = ["labo"]
 name = "audit_correctifs_1"
 required-features = ["labo"]
 
+# Test d'or des routes historiques : pose un créancier validé par une aide du labo.
+[[test]]
+name = "or_facturation_historique"
+required-features = ["labo"]
+
+# Recette finances F0 : même aide de labo (créancier validé).
+[[test]]
+name = "recette_finances_f0"
+required-features = ["labo"]
+
 [features]
 # Labo (L4) : /labo/bootstrap, /auth/register libre, aide labo de /login,
 # mot de passe public. DÉSACTIVÉE par défaut, jamais dans l'image de production.
@@ -69,7 +79,11 @@ base64 = "0.22"
 ring = "0.17"
 chrono = { workspace = true }
 domain-eleve = { path = "../domain-eleve" }
+ent-ia = { path = "../ent-ia" }
 ent-auth = { path = "../ent-auth" }
+ent-ia-fournisseurs = { path = "../ent-ia-fournisseurs" }
+ent-courriers = { path = "../ent-courriers" }
+ent-pdf = { path = "../ent-pdf" }
 ent-db = { path = "../ent-db" }
 ent-echanges = { path = "../ent-echanges" }
 ent-discipline = { path = "../ent-discipline" }
@@ -91,7 +105,6 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 ent-oidc = { path = "../ent-oidc" }
-ent-pdf = { path = "../ent-pdf" }
 http-body-util = "0.1"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres"] }
 tower = { version = "0.5", features = ["util"] }

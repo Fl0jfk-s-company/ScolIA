@@ -191,6 +191,9 @@ async fn i2_campagne_etats() {
                             + etats.iter().position(|x| *x == vers).unwrap();
                         format!("{n}-{}", n + 1)
                     },
+                    // Une campagne ne se programme qu'avec une date d'ouverture à venir.
+                    date_ouverture: Some(domain_eleve::horloge::jour_paris() + chrono::Duration::days(30)),
+                    date_cloture: None,
                     ..campagne("admission", None)
                 })
                 .await
@@ -1015,7 +1018,8 @@ async fn i2_ne_pas_solliciter_apres_le_depot() {
     assert!(ent.ne_pas_solliciter_for_actor(etab, d, dr, dossier, &NePasSolliciterBody { rang: 5, motif: motif.into() }).await.is_err());
     assert!(ent.ne_pas_solliciter_for_actor(etab, d, dr, dossier, &NePasSolliciterBody { rang: 2, motif: "x".into() }).await.is_err());
     let r = ent.ne_pas_solliciter_for_actor(etab, d, dr, dossier, &NePasSolliciterBody { rang: 2, motif: motif.into() }).await.unwrap();
-    assert_eq!(r.envois_annules, 1, "le message déjà programmé est annulé");
+    // La copie posée ici et l'avis de décision, envoyé par défaut aux deux parents.
+    assert_eq!(r.envois_annules, 2, "les messages déjà programmés sont annulés");
     // Marque portée par la ligne du dossier ET par la déclaration ; motif scellé, jamais renvoyé.
     let (flag, sceau): (bool, Option<String>) = sqlx::query_as(
         "SELECT ne_pas_solliciter, ne_pas_solliciter_ref FROM ent_inscription_responsable WHERE dossier_id = $1 AND rang = 2",

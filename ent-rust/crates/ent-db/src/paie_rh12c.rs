@@ -8,7 +8,10 @@
 //!   sont coupées en tranches par semaine (8 premières heures, puis le reste), les heures complémentaires par rapport aux heures du
 //!   contrat (fonctions pures de `ent-paie::majorations`). Une valeur non validée au référentiel **refuse le calcul** et la liste.
 //! * **Liaison des natures d'absence** : une absence n'entre au calcul que si sa nature codée du socle 15 est liée à un traitement
-//!   (`non_remuneree`, `arret`, `conge`) ; sinon le calcul est refusé et liste les natures à lier. Aucune devinette ([NV], Q-RH5).
+//!   (`non_remuneree`, `arret`, `sans_retenue`) ; sinon le calcul est refusé et liste les natures à lier. Aucune devinette ([NV], Q-RH5).
+//! * **Absence négative** (régularisation) sans maintien : rappel soumis, valorisé au salaire et à l'horaire du mois d'origine,
+//!   seulement à hauteur de ce qui a été retenu. Avec maintien : bloquée, à régulariser à la main.
+//! * **Primes** de même code : additionnées.
 //! * Refusés explicitement, jamais ignorés : absence en jours (méthode de retenue à fixer, RH13a), heures négatives, rubrique sans
 //!   traitement de paie connu (mission, avantage en nature, entrée/sortie, variable manuelle).
 
@@ -26,7 +29,9 @@ use ent_types::paie_rh12c::*;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
-const TRAITEMENTS: [&str; 3] = ["non_remuneree", "arret", "conge"];
+/// `sans_retenue` : congé payé ou absence sans incidence, salaire maintenu (rien n'entre au bulletin). L'ancien traitement
+/// `conge` retenait le salaire sans indemnité : il n'est plus proposé et bloque le calcul s'il est encore en base.
+const TRAITEMENTS: [&str; 3] = ["non_remuneree", "arret", "sans_retenue"];
 
 fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::NotFound)
@@ -97,13 +102,36 @@ struct Cumul {
     /// (traitement de paie, méthode, heures en centièmes, jours en millièmes)
     absences: Vec<(String, paie::absences::MethodeRetenue, i64, i64)>,
     primes: Vec<PrimeVariable>,
+    /// Retenues d'absence à rendre : (nature, mois d'origine, méthode, heures, jours), quantités en valeur absolue.
+    rappels: Vec<(String, NaiveDate, paie::absences::MethodeRetenue, i64, i64)>,
     acomptes: i64,
     transport: i64,
     /// Une absence d'une nature à maintien légal : le maintien du mois se calcule d'après les arrêts déclarés.
     maintien: BTreeSet<String>,
 }
 
-type LigneVariable = (Uuid, String, String, String, i64, String, Option<Uuid>);
+type LigneVariable = (
+    Uuid,
+    String,
+    String,
+    String,
+    i64,
+    String,
+    Option<Uuid>,
+    NaiveDate,
+);
+
+/// Ajoute une prime ; deux primes du même code sont additionnées (le moteur refuse un code en double).
+fn ajouter_prime(primes: &mut Vec<PrimeVariable>, code: &str, montant_centimes: i64) {
+    match primes.iter_mut().find(|p| p.code == code) {
+        Some(p) => p.montant_centimes += montant_centimes,
+        None => primes.push(PrimeVariable {
+            code: code.to_string(),
+            montant_centimes,
+            soumise: true,
+        }),
+    }
+}
 
 impl PgEnt {
     /// Les liaisons natures d'absence → traitement de paie (`paie.bulletins.lire`).
@@ -148,7 +176,9 @@ impl PgEnt {
             return Err(refus("nature d'absence invalide"));
         }
         if !TRAITEMENTS.contains(&s.traitement.as_str()) {
-            return Err(refus("traitement : non_remuneree, arret ou conge"));
+            return Err(refus(
+                "traitement : non_remuneree, arret ou sans_retenue (congé payé, absence sans incidence sur la paie)",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ancien: Option<String> = sqlx::query_scalar(
@@ -309,7 +339,7 @@ impl PgEnt {
         }
         let (debut, fin) = bornes_mois(mois.year(), mois.month())?;
         let variables: Vec<LigneVariable> = sqlx::query_as(
-            "SELECT v.salarie_id, r.code, r.origine, r.unite, v.quantite, v.source_type, v.source_id \
+            "SELECT v.salarie_id, r.code, r.origine, r.unite, v.quantite, v.source_type, v.source_id, v.mois_fait \
                FROM ent_rh_variable v \
                JOIN ent_rh_rubrique r ON r.etablissement_id = v.etablissement_id AND r.id = v.rubrique_id \
               WHERE v.etablissement_id = $1 AND v.periode_id = $2 AND v.etat = 'validee' \
@@ -363,10 +393,32 @@ impl PgEnt {
         .into_iter()
         .collect();
 
+        // Ce qui reste retenu par (salarié, rubrique, mois d'origine) jusqu'à cette période : jamais négatif, sinon on rendrait une
+        // somme qui n'a pas été retenue ici.
+        let sur_rendus: BTreeSet<(Uuid, String, NaiveDate)> = sqlx::query_as::<_, (Uuid, String, NaiveDate)>(
+            "SELECT v.salarie_id, r.code, v.mois_fait FROM ent_rh_variable v \
+               JOIN ent_rh_rubrique r ON r.etablissement_id = v.etablissement_id AND r.id = v.rubrique_id \
+               JOIN ent_rh_periode p ON p.etablissement_id = v.etablissement_id AND p.id = v.periode_id \
+              WHERE v.etablissement_id = $1 AND p.employeur_id = $2 AND p.mois <= $3 AND v.etat = 'validee' \
+                AND r.origine = 'absence' \
+              GROUP BY v.salarie_id, r.code, v.mois_fait HAVING sum(v.quantite) < 0",
+        )
+        .bind(etab)
+        .bind(employeur)
+        .bind(mois)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
+        .into_iter()
+        .collect();
+
         let mut blocages: Vec<String> = Vec::new();
+        let mut a_retraiter: BTreeSet<String> = BTreeSet::new();
         let mut par_salarie: BTreeMap<Uuid, Cumul> = BTreeMap::new();
         let mut a_lier: BTreeSet<String> = BTreeSet::new();
-        for (salarie, code, origine, unite, quantite, source_type, source_id) in &variables {
+        for (salarie, code, origine, unite, quantite, source_type, source_id, mois_fait) in
+            &variables
+        {
             if !salaries.contains_key(salarie) {
                 return Err(refus("variable d'un salarié hors de l'employeur"));
             }
@@ -398,16 +450,39 @@ impl PgEnt {
                         .strip_prefix("absp_")
                         .and_then(|x| x.strip_suffix("_h").or_else(|| x.strip_suffix("_j")))
                         .unwrap_or(code);
-                    let regle = regles.get(nature);
-                    if let Some(r) = regle.filter(|r| r.1 != "aucun") {
-                        c.maintien.insert(r.1.clone());
-                    }
                     let Some(traitement) = liaisons.get(nature) else {
                         a_lier.insert(nature.to_string());
                         continue;
                     };
-                    if *quantite <= 0 || quantite % 10 != 0 {
-                        return Err(refus("absence négative ou non entière au centième"));
+                    match traitement.as_str() {
+                        // Salaire maintenu : ni retenue, ni rappel, ni complément (qui paierait deux fois).
+                        "sans_retenue" => continue,
+                        "conge" => {
+                            a_retraiter.insert(nature.to_string());
+                            continue;
+                        }
+                        _ => {}
+                    }
+                    if *quantite == 0 || quantite % 10 != 0 {
+                        return Err(refus("absence nulle ou non entière au centième"));
+                    }
+                    let regle = regles.get(nature);
+                    if let Some(r) = regle.filter(|r| r.1 != "aucun") {
+                        if *quantite < 0 {
+                            blocages.push(format!(
+                                "salarié {} : régularisation négative de l'absence « {nature} » ({mois_fait}) à maintien de salaire : le complément déjà versé se corrige à la main (expert paie)",
+                                salaries.get(salarie).map_or("", String::as_str)
+                            ));
+                            continue;
+                        }
+                        c.maintien.insert(r.1.clone());
+                    }
+                    if *quantite < 0 && sur_rendus.contains(&(*salarie, code.clone(), *mois_fait)) {
+                        blocages.push(format!(
+                            "salarié {} : régularisation négative de l'absence « {nature} » ({mois_fait}) supérieure à ce qui a été retenu : à vérifier",
+                            salaries.get(salarie).map_or("", String::as_str)
+                        ));
+                        continue;
                     }
                     let methode = match regle
                         .and_then(|r| paie::absences::MethodeRetenue::depuis_code(&r.0))
@@ -422,22 +497,27 @@ impl PgEnt {
                         }
                     };
                     let (h, j) = if unite == "heure" {
-                        (quantite / 10, 0)
+                        (quantite.abs() / 10, 0)
                     } else {
-                        (0, *quantite)
+                        (0, quantite.abs())
                     };
-                    c.absences.push((traitement.clone(), methode, h, j));
+                    if *quantite < 0 {
+                        c.rappels
+                            .push((nature.to_string(), *mois_fait, methode, h, j));
+                    } else {
+                        c.absences.push((traitement.clone(), methode, h, j));
+                    }
                 }
                 "prime" => {
-                    c.primes.push(PrimeVariable {
-                        code: if code == "indemnite" {
-                            "prime_indemnite".into()
+                    ajouter_prime(
+                        &mut c.primes,
+                        if code == "indemnite" {
+                            "prime_indemnite"
                         } else {
-                            "prime_direction".into()
+                            "prime_direction"
                         },
-                        montant_centimes: *quantite,
-                        soumise: true,
-                    });
+                        *quantite,
+                    );
                 }
                 "retenue" => c.acomptes -= *quantite,
                 "transport" => c.transport += *quantite,
@@ -451,6 +531,11 @@ impl PgEnt {
         for n in a_lier {
             blocages.push(format!(
                 "nature d'absence à lier à un traitement de paie : {n}"
+            ));
+        }
+        for n in a_retraiter {
+            blocages.push(format!(
+                "nature d'absence liée à « congé », qui retiendrait le salaire sans verser d'indemnité : la relier à « sans_retenue » (congé payé) ou « non_remuneree » : {n}"
             ));
         }
         let a_des_heures = par_salarie
@@ -467,6 +552,11 @@ impl PgEnt {
         } else {
             None
         };
+
+        // Un salarié à deux contrats est écarté du calcul (RH12) : ses variables ne doivent pas bloquer les autres.
+        for id in crate::paie_rh12::salaries_a_deux_contrats(&mut tx, etab, employeur, debut, fin).await? {
+            par_salarie.remove(&id);
+        }
 
         let mut corps = Vec::new();
         for (salarie, c) in par_salarie {
@@ -497,11 +587,9 @@ impl PgEnt {
                             };
                             match res? {
                                 Ok(0) => {}
-                                Ok(montant) => v.primes.push(PrimeVariable {
-                                    code: "maintien_legal".into(),
-                                    montant_centimes: montant,
-                                    soumise: true,
-                                }),
+                                Ok(montant) => {
+                                    ajouter_prime(&mut v.primes, "maintien_legal", montant)
+                                }
                                 Err(motif) => {
                                     blocages.push(motif);
                                     continue;
@@ -534,6 +622,42 @@ impl PgEnt {
                         ),
                     });
                 }
+            }
+            // Rappels : la retenue du mois d'origine est rendue, avec son salaire et son horaire (même formule que le moteur).
+            for (nature, origine, methode, h, j) in &c.rappels {
+                let matricule = salaries.get(&salarie).cloned().unwrap_or_default();
+                let (d, f) = bornes_mois(origine.year(), origine.month())?;
+                let entrees = match charger(&mut tx, etab, salarie, &matricule, d, f).await? {
+                    Ok(Some(ch)) => ch.entrees,
+                    Ok(None) => {
+                        blocages.push(format!(
+                            "salarié {matricule} : régularisation négative « {nature} » sans contrat au mois d'origine ({origine})"
+                        ));
+                        continue;
+                    }
+                    Err(motif) => {
+                        blocages.push(motif);
+                        continue;
+                    }
+                };
+                let (ouvres, calendaires) =
+                    paie::absences::jours_du_mois(origine.year(), origine.month())
+                        .unwrap_or((1, 30));
+                let moisp = paie::absences::MoisPaie {
+                    contrat_heures_centiemes: entrees.contrat_heures_centiemes,
+                    jours_ouvres: ouvres,
+                    jours_calendaires: calendaires,
+                };
+                let heures = paie::absences::heures_equivalentes(*methode, *h, *j, &moisp);
+                ajouter_prime(
+                    &mut v.primes,
+                    "rappel_absence",
+                    paie::montant::rapport(
+                        entrees.salaire_base_centimes,
+                        heures,
+                        entrees.contrat_heures_centiemes,
+                    ),
+                );
             }
             if let Some(m) = &maj {
                 let semaines: Vec<i64> = c.hs_par_semaine.values().copied().collect();

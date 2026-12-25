@@ -39,6 +39,23 @@ impl FoyersPayeurs {
     }
 }
 
+/// Liste « Foyer » des formulaires de la comptabilité (recouvrement, plans, dossiers) : on choisit un nom, jamais un identifiant.
+#[component]
+pub fn SelectionFoyer(#[prop(into)] id: String, valeur: RwSignal<String>) -> impl IntoView {
+    let id = StoredValue::new(id);
+    let comptes = LocalResource::new(|| async { session::client().finances_comptes().await });
+    view! {
+        {move || match comptes.get() {
+            None => view! { <Squelette lignes=1 libelle="Chargement des foyers…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| comptes.refetch())/> }.into_any(),
+            Some(Ok(l)) => {
+                let c = FoyersPayeurs { foyers: foyers_des_comptes(l), guichet: false };
+                view! { <Selection id=id.get_value() libelle="Foyer".to_string() valeur=valeur options=c.options() requis=true/> }.into_any()
+            }
+        }}
+    }
+}
+
 #[component]
 pub fn ComptesPayeurs(rendu: Callback<FoyersPayeurs, AnyView>) -> impl IntoView {
     let comptes = LocalResource::new(|| async { session::client().finances_comptes().await });

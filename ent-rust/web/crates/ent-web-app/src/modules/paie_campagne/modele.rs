@@ -3,6 +3,8 @@
 use chrono::NaiveDate;
 use ent_web_ui::TonEtat;
 
+use crate::noyau::temps::a_paris;
+
 pub fn libelle_etape(code: &str) -> &'static str {
     match code {
         "parametres_nationaux" => "Paramètres nationaux du 1er janvier",
@@ -61,7 +63,7 @@ pub fn phrase_manquants(n: usize, annee: i32) -> Option<String> {
 /// « Signée le … » ou « À signer par une autre personne que le rédacteur ».
 pub fn phrase_signature(signe_le: Option<chrono::DateTime<chrono::Utc>>) -> String {
     match signe_le {
-        Some(d) => format!("Signée le {}", d.format("%d/%m/%Y")),
+        Some(d) => format!("Signée le {}", a_paris(d).format("%d/%m/%Y")),
         None => "À signer par une autre personne que le rédacteur".to_string(),
     }
 }
@@ -91,5 +93,8 @@ mod tests {
         assert_eq!(libelle_niveau("depassee"), "Dépassée");
         assert_eq!(libelle_etape("inconnue"), "Étape");
         assert!(phrase_signature(None).contains("autre personne"));
+        // 23 h 30 UTC un 31 décembre : déjà le 1er janvier à Paris.
+        let tard = d(2026, 12, 31).and_hms_opt(23, 30, 0).unwrap().and_utc();
+        assert_eq!(phrase_signature(Some(tard)), "Signée le 01/01/2027");
     }
 }

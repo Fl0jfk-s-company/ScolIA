@@ -9,6 +9,7 @@
 //!
 //! Faits couverts : facture et avoir aux familles (`facture_famille`, `avoir_famille`), règlement (`encaissement_especes`,
 //! `encaissement_cheque`, `encaissement_banque`) et son annulation (`annulation_encaissement_*`, écriture inverse), rejet d'un prélèvement déjà encaissé (`rejet_prelevement`).
+//! L'imputation d'un crédit n'écrit en trésorerie que pour le trop-perçu d'un règlement (seul excédent jamais comptabilisé).
 //! Non couverts, à valider avec l'expert-comptable : bourses et aides affectées (compte 441, §9.2), remise de chèques en banque,
 //! remboursements, frais bancaires de rejet.
 
@@ -243,14 +244,21 @@ impl PgEnt {
         .map_err(db)?;
         // Une contre-passation de règlement annulé (P1d) et la reprise d'un crédit déjà sorti (P7) donnent l'écriture inverse ; la
         // contre-passation d'une R-transaction (P4, `contrepasse_encaissement_id`) reste portée par son rejet.
-        // (id, numéro de la facture, compte payeur, montant, date, moyen, annulation)
-        let encaissements: Vec<(Uuid, String, Option<Uuid>, i64, NaiveDate, String, bool)> = sqlx::query_as(
+        // L'imputation d'un crédit (et sa reprise) n'est un mouvement de trésorerie que pour le trop-perçu d'un règlement, dont
+        // l'excédent n'a jamais été comptabilisé. Avoir (déjà au crédit du 411) et prélèvement en trop (déjà passé en entier en
+        // banque) : aucune écriture. Crédits saisis à la main (bourse, voyage, caution, départ) : listés, à passer à la main.
+        // (id, numéro de la facture, compte payeur, montant, date, moyen, annulation, origine du crédit saisi à la main)
+        let encaissements: Vec<(Uuid, String, Option<Uuid>, i64, NaiveDate, String, bool, Option<String>)> = sqlx::query_as(
             "SELECT e.id, f.numero, f.compte_id, abs(e.montant_centimes), (e.encaisse_at AT TIME ZONE $4)::DATE, e.moyen, \
-                    e.montant_centimes < 0 \
+                    e.montant_centimes < 0, k.origine \
                FROM ent_fac_encaissement e \
+               LEFT JOIN ent_pay_credit_mouvement m ON m.etablissement_id = e.etablissement_id AND m.encaissement_id = e.id \
+                    AND m.type IN ('imputation', 'reprise') \
+               LEFT JOIN ent_pay_credit k ON k.etablissement_id = m.etablissement_id AND k.id = m.credit_id \
                JOIN ent_fac_facture f ON f.id = e.facture_id AND f.etablissement_id = e.etablissement_id \
               WHERE e.etablissement_id = $1 AND (e.montant_centimes > 0 OR e.contrepasse_encaissement_id IS NULL) \
                 AND (e.encaisse_at AT TIME ZONE $4)::DATE BETWEEN $2 AND $3 \
+                AND (k.origine IS NULL OR k.origine NOT IN ('avoir', 'trop_percu_prelevement')) \
                 AND NOT EXISTS (SELECT 1 FROM ent_cg_ecriture x WHERE x.etablissement_id = e.etablissement_id \
                                 AND (x.origine_type LIKE 'encaissement\\_%' OR x.origine_type LIKE 'annulation\\_encaissement\\_%') AND x.origine_id = e.id) \
               ORDER BY e.encaisse_at, e.id LIMIT $5",
@@ -348,12 +356,20 @@ impl PgEnt {
             }
         }
 
-        for (id, numero, compte, montant, jour, moyen, annulation) in encaissements {
+        for (id, numero, compte, montant, jour, moyen, annulation, origine) in encaissements {
             let type_fait = if annulation {
                 type_annulation(&moyen)
             } else {
                 type_encaissement(&moyen)
             };
+            if origine.is_some_and(|o| o != "trop_percu") {
+                echecs.push((
+                    type_fait,
+                    numero,
+                    "imputation d'un crédit saisi à la main : aucun mouvement de trésorerie, à passer en opération diverse".into(),
+                ));
+                continue;
+            }
             let r = async {
                 let mut sp = sqlx::Connection::begin(&mut *tx).await.map_err(db)?;
                 let resultat = async {

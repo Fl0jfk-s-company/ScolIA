@@ -169,10 +169,12 @@ async fn activites(State(state): State<AppState>, session: EntSession) -> Res<Js
 struct ActiviteBody {
     type_activite: String,
     active: bool,
+    #[serde(default)]
+    reserve_vie_scolaire: Option<bool>,
 }
 
 async fn definir_activite(State(state): State<AppState>, session: EntSession, Json(b): Json<ActiviteBody>) -> Res<StatusCode> {
-    state.ent.definir_activite_appelee_for_actor(session.etablissement_id, session.user_id, &session.role, &b.type_activite, b.active).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
+    state.ent.regler_activite_appelee_for_actor(session.etablissement_id, session.user_id, &session.role, &b.type_activite, b.active, b.reserve_vie_scolaire).await.map(|_| StatusCode::NO_CONTENT).map_err(map_db)
 }
 
 // ─── AS2 : appel v2 ──────────────────────────────────────────────────────────

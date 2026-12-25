@@ -518,6 +518,14 @@ fn aucun_reseau_dans_le_crate() {
         include_str!("registre.rs"),
         include_str!("tache.rs"),
         include_str!("politique.rs"),
+        include_str!("fournisseur.rs"),
+        include_str!("orchestrateur.rs"),
+        include_str!("comprehension.rs"),
+        include_str!("contexte.rs"),
+        include_str!("encadrement.rs"),
+        include_str!("identifiants.rs"),
+        include_str!("pseudonymisation.rs"),
+        include_str!("validation_sortie.rs"),
     ];
     for s in sources {
         for interdit in [
@@ -534,4 +542,103 @@ fn aucun_reseau_dans_le_crate() {
             );
         }
     }
+}
+
+// ───────────────────────── CH6a : capacités des socles, P12 : paiements ─────────────────────────
+
+#[test]
+fn chaque_commande_des_socles_exige_une_simulation_et_n3_pour_tout_envoi() {
+    for id in ["messagerie.reponse.preparer", "paiements.preparer_relance"] {
+        let c = capacite(id).unwrap();
+        assert_eq!(c.confirmation, Some(NiveauConfirmation::N3), "{id}");
+        assert_eq!(c.reversibilite, Some(Reversibilite::Irreversible), "{id}");
+        assert!(c.simulation);
+    }
+}
+
+#[test]
+fn p12_aucun_geste_interdit() {
+    // Valider un lot, imputer, rembourser, envoyer une relance, choisir une situation, noter un risque : jamais au registre.
+    for c in REGISTRE.iter().filter(|c| c.socle == 25) {
+        for interdit in [
+            "valider",
+            "imputer",
+            "rembourser",
+            "envoyer",
+            "situation",
+            "risque",
+            "iban",
+        ] {
+            assert!(!c.id.contains(interdit), "{} : geste interdit à l'IA", c.id);
+        }
+        assert!(c.sensibilite <= Sensibilite::C2, "{} : jamais de C3", c.id);
+        if c.genre == Genre::Commande {
+            assert!(c.ouverte_ia);
+            assert!(c.simulation, "{}", c.id);
+        }
+        let d = c.description_modele.to_lowercase();
+        assert!(!d.contains("lire un iban"), "{}", c.id);
+    }
+    let ids: Vec<_> = REGISTRE
+        .iter()
+        .filter(|c| c.socle == 25)
+        .map(|c| c.id)
+        .collect();
+    assert_eq!(ids.len(), 5, "{ids:?}");
+}
+
+/// Les lectures P12 portent les droits `paiements.*` de la conception §14, pas ceux de la facturation.
+#[test]
+fn p12_les_lectures_portent_les_droits_des_paiements() {
+    for (id, droit) in [
+        (
+            "paiements.suggerer_identification",
+            Action::PaiementsEncaisser,
+        ),
+        ("paiements.resume_file", Action::PaiementsLire),
+    ] {
+        let c = capacite(id).unwrap();
+        assert_eq!(c.droits, &[Action::IaUtiliser, droit], "{id}");
+    }
+}
+
+#[test]
+fn p12_les_taches_paiements_sont_a_modele_avec_repli_ou_brouillon() {
+    for code in [
+        "paiements.expliquer_rejet",
+        "paiements.suggerer_identification",
+        "paiements.resume_file",
+    ] {
+        let t = tache(code).unwrap();
+        assert!(t.avec_modele && t.degradable, "{code}");
+    }
+    // Les brouillons n'ont pas de repli : sans modèle, pas de texte rédigé.
+    for code in ["paiements.preparer_relance", "paiements.preparer_plan"] {
+        let t = tache(code).unwrap();
+        assert!(t.avec_modele && !t.degradable, "{code}");
+    }
+    // Le plan d'apurement est demandé par le payeur ; la relance est écrite par la comptabilité seulement.
+    assert_eq!(
+        tache("paiements.preparer_plan").unwrap().profils,
+        &[Profil::Responsable]
+    );
+    assert_eq!(
+        tache("paiements.preparer_relance").unwrap().profils,
+        &[Profil::Personnel]
+    );
+}
+
+#[test]
+fn les_taches_a_venir_sont_declarees() {
+    for code in TACHES_A_VENIR {
+        assert!(tache(code).is_some(), "{code}");
+    }
+    assert!(!TACHES_A_VENIR.contains(&"classes.lister"));
+}
+
+#[test]
+fn les_taches_de_comprehension_sans_modele_sont_locales() {
+    let t = tache("liste.filtrer").unwrap();
+    assert!(!t.avec_modele);
+    assert_eq!(t.classe, ClasseTraitement::Local);
 }

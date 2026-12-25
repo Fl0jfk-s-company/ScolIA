@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/ent-types",
     "crates/ent-pdf",
+    "crates/ent-courriers",
     "crates/ent-paie",
     "crates/ent-dsn",
     "crates/ent-rh-echeances",
@@ -14,6 +15,7 @@ members = [
     "crates/ent-tls",
     "crates/ent-mail",
     "crates/ent-sms",
+    "crates/ent-ia-fournisseurs",
     "crates/ent-demo",
     "crates/ent-push",
     "crates/ent-bank",
@@ -32,6 +34,7 @@ members = [
 default-members = [
     "crates/ent-types",
     "crates/ent-pdf",
+    "crates/ent-courriers",
     "crates/ent-paie",
     "crates/ent-dsn",
     "crates/ent-rh-echeances",
@@ -43,6 +46,7 @@ default-members = [
     "crates/ent-tls",
     "crates/ent-mail",
     "crates/ent-sms",
+    "crates/ent-ia-fournisseurs",
     "crates/ent-demo",
     "crates/ent-push",
     "crates/ent-bank",

@@ -17,6 +17,7 @@ use super::portee::{self, Portee};
 use super::reconnexion::{self, BandeauExpiration, ReconnexionRapide};
 use super::session::{self, ContexteSession, SuiteDiffusion};
 use crate::modules::connexion::config_connexion;
+use crate::modules::ia::PanneauAssistant;
 use crate::modules::palette::Palette;
 
 /// Droits de la personne connectée (aucun tant que `/auth/me` n'a pas répondu).
@@ -245,11 +246,47 @@ pub fn AppCoquille() -> impl IntoView {
         total: total_non_lus,
         rafraichir: Callback::new(move |_| version_non_lus.update(|v| *v += 1)),
     });
+    // Enseignant : les écrans du premier degré ne sont proposés que si l'une de ses classes en relève.
+    let classes_prof = LocalResource::new(move || {
+        let prof = droits.get().mes_classes;
+        async move {
+            if prof {
+                session::client()
+                    .mes_classes(crate::noyau::temps::aujourdhui())
+                    .await
+                    .ok()
+            } else {
+                None
+            }
+        }
+    });
+    let ecole = Signal::derive(move || {
+        !droits.get().mes_classes
+            || classes_prof.get().flatten().is_some_and(|l| {
+                l.iter()
+                    .any(|c| navigation::niveau_premier_degre(c.niveau.as_deref()))
+            })
+    });
+    // Étudiant de BTS (ou titulaire d'un étudiant mineur) : « Mon BTS » n'est proposé que s'il y a un dossier.
+    let dossiers_bts = LocalResource::new(move || {
+        let concerne = droits.get().mes_absences || droits.get().portail_famille;
+        async move {
+            concerne
+                && session::client()
+                    .bts_moi()
+                    .await
+                    .is_ok_and(|l| !l.is_empty())
+        }
+    });
     let entrees = Signal::derive(move || {
+        let mut base = navigation::entrees_avec_moteur(droits.get(), &moteur.get());
+        if !ecole.get() {
+            base = navigation::sans_premier_degre(base);
+        }
         navigation::avec_compteur_messages(
-            navigation::avec_inclusion(
-                navigation::entrees_avec_moteur(droits.get(), &moteur.get()),
-                &acces_inclusion.get(),
+            navigation::avec_mon_bts(
+                navigation::avec_inclusion(base, &acces_inclusion.get()),
+                dossiers_bts.get() == Some(true),
             ),
             total_non_lus.get(),
         )
@@ -309,6 +346,7 @@ pub fn AppCoquille() -> impl IntoView {
                         <div id="annonce-page" class="ui-sr" role="status" aria-live="polite" aria-atomic="true"></div>
                         <BandeauExpiration ctx=reco/>
                         <Palette entrees=palette_entrees moteur=moteur/>
+                        <PanneauAssistant moteur=moteur/>
                         // Session « enrôlement » : aucune page métier ne se charge (redirection en cours).
                         {move || {
                             if en_enrolement.get() {

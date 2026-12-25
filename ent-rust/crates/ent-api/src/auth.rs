@@ -240,7 +240,16 @@ impl FromRequestParts<AppState> for EntSession {
                 })?;
             // MB4c : la session n'a pas été résolue en amont (panne passagère), la couche de signature n'a donc rien
             // vérifié : une session liée est refusée plutôt qu'admise sans preuve.
-            if info.appareil_id.is_some() && parts.uri.path() != "/auth/logout" {
+            // De même pour un geste sensible d'une appli mobile, dont la signature n'a pas été contrôlée non plus.
+            let geste_non_controle = info.client == ent_db::ClientSession::Mobile
+                && crate::mobile_gestes::est_geste_sensible(&parts.method, parts.uri.path())
+                && crate::mobile_gestes::garde_active(
+                    std::env::var("ENT_ENV").ok().as_deref(),
+                    std::env::var("ENT_MOBILE_SIGNATURE").ok().as_deref(),
+                );
+            if geste_non_controle
+                || (info.appareil_id.is_some() && parts.uri.path() != "/auth/logout")
+            {
                 return Err((
                     StatusCode::SERVICE_UNAVAILABLE,
                     "Service momentanément indisponible.".into(),

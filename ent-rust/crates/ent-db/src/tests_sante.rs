@@ -522,6 +522,20 @@ async fn contraintes_publiees_par_audience_et_droits() {
     let toutes = ent.contraintes_eleve_for_actor(etab, i, ri, lea, None).await.unwrap();
     assert!(toutes.len() >= 3 && toutes.iter().any(|c| c.source.as_deref() == Some("pai")));
 
+    // Lecture à l'écran : chaque lecture servie laisse une trace, un refus n'en laisse pas.
+    let traces = |u: Uuid| {
+        let pool = ent.pool_verif().clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_san_acces WHERE etablissement_id = $1 AND lecteur_id = $2 AND categorie = 'consignes'")
+                .bind(etab).bind(u).fetch_one(&pool).await.unwrap()
+        }
+    };
+    let avant = traces(pr).await;
+    ent.consulter_contraintes_eleve_for_actor(etab, pr, rp, lea, Some(Audience::Enseignants)).await.unwrap();
+    ent.consulter_contraintes_liste_for_actor(etab, pr, rp, Audience::Enseignants).await.unwrap();
+    assert!(ent.consulter_contraintes_eleve_for_actor(etab, pr, rp, draco, Some(Audience::Enseignants)).await.is_err());
+    assert_eq!(traces(pr).await, avant + 2);
+
     // Retrait : disparaît des listes ; PAI désactivé retire ce qu'il a dérivé.
     let arachide = toutes.iter().find(|c| c.code == "repas_sans_arachide").unwrap().id;
     ent.retirer_contrainte_for_actor(etab, i, ri, arachide).await.unwrap();

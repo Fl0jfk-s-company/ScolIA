@@ -34,6 +34,7 @@ pub fn routes() -> Router<AppState> {
         .route("/cahier/c6/reports/lot", post(reports_lot))
         .route("/cahier/c6/reports/{id}/decision", post(report_decision))
         .route("/cahier/c6/continuites", get(continuites).post(continuite_ouvrir))
+        .route("/cahier/c6/continuites/propositions", get(continuite_propositions).post(continuite_decider))
         .route("/cahier/c6/continuites/{id}/cloture", post(continuite_clore))
         .route("/cahier/c6/cours/{id}/bandeau", get(bandeau))
         .route("/cahier/c6/cours/{id}/suppleance", get(suppleance))
@@ -59,6 +60,15 @@ async fn report_decision(State(s): State<AppState>, session: EntSession, Path(id
 
 async fn continuites(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<ContinuiteDto>>> {
     Ok(Json(s.ent.cdt_continuites_lister(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn continuite_propositions(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<PropositionContinuiteDto>>> {
+    Ok(Json(s.ent.cdt_continuite_propositions(&acteur(&session)).await.map_err(map_db)?))
+}
+
+async fn continuite_decider(State(s): State<AppState>, session: EntSession, Json(b): Json<DeciderContinuiteBody>) -> Res<StatusCode> {
+    s.ent.cdt_continuite_proposition_decider(&acteur(&session), b.eleve_id, b.du, b.ouvrir).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn continuite_ouvrir(State(s): State<AppState>, session: EntSession, Json(b): Json<ContinuiteBody>) -> Res<(StatusCode, Json<ContinuiteDto>)> {

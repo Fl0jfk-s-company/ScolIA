@@ -1,0 +1,14 @@
+# Assistant IA (socle 30, CH9b) : l'assistant du personnel sur mobile. Personnel seulement (droit `ia.utiliser`), jamais d'identifiant
+# de personne dans un chemin. Le réglage (`ia.parametrer`), le journal, les incidents et la gestion des documents restent sur le web (D-003).
+GET /ia/etat
+GET /ia/consommation
+POST /ia/taches/{id}
+POST /ia/documents/question
+POST /ia/messages/preparer
+GET /ia/conversations
+GET /ia/conversations/{id}
+DELETE /ia/conversations/{id}
+GET /ia/brouillons/{id}
+POST /ia/brouillons/{id}/confirmer
+POST /ia/brouillons/{id}/abandonner
+POST /ia/brouillons/{id}/elements/{id}/retenir

@@ -917,6 +917,9 @@ impl PgEnt {
             Some(agent) => Some(nom_agent(tx, a.etablissement_id, agent).await?),
             None => None,
         };
+        // Le style propre à la nature, s'il y en a un, l'emporte sur celui de l'établissement.
+        let mut habillage = self.habillage_documents(a.etablissement_id).await?;
+        habillage.style = ent_pdf::Style::depuis_code(&style);
         let mut sorties = Vec::new();
         // rang 0 = version de base (sans destinataire) ; rangs 1.. = exemplaires nominatifs.
         let cibles: Vec<Option<&DestinataireDoc>> = std::iter::once(None)
@@ -943,6 +946,7 @@ impl PgEnt {
                 // D7 : SON adresse seulement ; la version de base n'en porte aucune.
                 destinataire_adresse: dest.and_then(|x| x.adresse.as_deref()),
                 langue,
+                habillage: Some(&habillage),
             };
             let rendu = moteur.rendu.rendre(&demande).map_err(|e| match e {
                 ErreurRendu::Indisponible => refus(
@@ -1432,6 +1436,11 @@ impl PgEnt {
         if doc.sensibilite == "C4" {
             return Err(interdit());
         }
+        // Le bulletin de paie porte le taux d'imposition (R-RH58) : seul son titulaire le lit, par le coffre ci-dessus ; aucun
+        // droit du personnel, même `documents.personnels.lire`, ne l'ouvre.
+        if doc.nature_code == crate::documents::PAIE_BULLETIN.code {
+            return Err(interdit());
+        }
         // 2. Personnel : le droit du domaine, sur le sujet.
         let domaine = Domaine::parse(&doc.domaine).ok_or_else(interdit)?;
         if !self
@@ -1546,7 +1555,8 @@ impl PgEnt {
                 (None, _) => true,
                 (Some(ens), Some(e)) => ens.contains(&e),
                 (Some(_), None) => false,
-            } && doc.sensibilite != "C4";
+            } && doc.sensibilite != "C4"
+                && doc.nature_code != crate::documents::PAIE_BULLETIN.code;
             sortie.push(LigneRegistre {
                 document_id: doc.id,
                 numero_affiche: doc.numero_affiche(),
@@ -1607,10 +1617,10 @@ async fn lire_identite(
         ),
         None => (
             IdentiteDocuments {
-                style_code: "classique".into(),
+                style_code: "contemporaine".into(),
                 couleur_principale: None,
                 mentions_pied: None,
-                fenetre_enveloppe: "gauche".into(),
+                fenetre_enveloppe: "droite".into(),
             },
             1,
         ),

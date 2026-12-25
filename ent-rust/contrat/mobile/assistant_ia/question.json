@@ -1,0 +1,15 @@
+{
+  "corps": {
+    "mention": "Produit par une IA.",
+    "reponse": "Le règlement prévoit un retard toléré de dix minutes.",
+    "sources": [
+      {
+        "extrait": "…retard toléré de dix minutes…",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "titre": "Règlement intérieur"
+      }
+    ]
+  },
+  "route": "POST /ia/documents/question",
+  "statut": 200
+}

@@ -1064,6 +1064,10 @@ impl PgEnt {
         let sante = self
             .est_personnel_sante(etab, acteur, role, Action::SanteLire, eleve_id)
             .await?;
+        // Élève protégé : absent pour un tiers hors personnel de santé (la santé garde l'accès, sécurité).
+        if !sante {
+            self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
+        }
         let filtre: Option<Audience> = if sante {
             audience
         } else {
@@ -1097,6 +1101,34 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(rows.into_iter().map(|r| r.vue(sante)).collect())
+    }
+
+    /// Contraintes d'un élève lues à l'écran : la trace est écrite avant de servir (R-S8). Le passage au self, qui a son
+    /// propre journal, appelle directement la lecture.
+    pub async fn consulter_contraintes_eleve_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+        audience: Option<Audience>,
+    ) -> Result<Vec<ContraintePubliee>, EntDbError> {
+        let v = self.contraintes_eleve_for_actor(etab, acteur, role, eleve_id, audience).await?;
+        self.tracer_acces_sante(etab, acteur, role, Some(eleve_id), "consignes").await?;
+        Ok(v)
+    }
+
+    /// Même trace pour la liste d'une audience.
+    pub async fn consulter_contraintes_liste_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        audience: Audience,
+    ) -> Result<Vec<ContraintesEleve>, EntDbError> {
+        let v = self.contraintes_liste_for_actor(etab, acteur, role, audience).await?;
+        self.tracer_acces_sante(etab, acteur, role, None, "consignes").await?;
+        Ok(v)
     }
 
     /// Liste des élèves ayant une contrainte pour l'audience (cantine, sorties,
@@ -1168,6 +1200,7 @@ impl PgEnt {
                 .vue(false),
             );
         }
+        // Liste de sécurité (allergies, dispenses) : un élève protégé y reste, l'écarter en silence le mettrait en danger.
         Ok(par_eleve.into_values().collect())
     }
 

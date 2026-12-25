@@ -59,7 +59,10 @@ fn entrees_invalides_refusees() {
         nature: NatureAbsence::Arret,
         heures_centiemes: 20_000,
     });
-    assert!(valider(&e).is_err(), "absences au-delà du contrat");
+    assert!(
+        valider(&e).is_ok(),
+        "un mois entier de plus de 151,67 h reste valide"
+    );
     let mut e = base();
     e.primes.push(Prime {
         code: "PRIME".to_string(),
@@ -349,4 +352,109 @@ fn stagiaire_apprenti_cdd_exceptions() {
     let grand = calculer(&e, &referentiel(50), &Cumuls::vides(2026)).unwrap();
     assert_eq!(fnal(&petit), 400_500, "< 50 : plafonné");
     assert_eq!(fnal(&grand), 800_000, "≥ 50 : déplafonné");
+}
+
+#[test]
+fn taux_uniques_maladie_et_allocations_depuis_2026() {
+    let ligne = |b: &Bulletin, c: &str| {
+        b.lignes
+            .iter()
+            .find(|l| l.rubrique == c)
+            .unwrap()
+            .taux_pat_pm
+    };
+    let b = calc(&Entrees::simple("s", p(), Population::NonCadre, 182_304));
+    assert_eq!(
+        ligne(&b, "maladie_maternite_invalidite_deces"),
+        Some(130_000)
+    );
+    assert_eq!(ligne(&b, "allocations_familiales"), Some(52_500));
+    // Une paie de 2025 rejouée garde les taux réduits.
+    let mut e = Entrees::simple("s", p(), Population::NonCadre, 182_304);
+    e.periode.annee = 2025;
+    let b = calculer(&e, &referentiel(30), &Cumuls::vides(2025)).unwrap();
+    assert_eq!(
+        ligne(&b, "maladie_maternite_invalidite_deces"),
+        Some(70_000)
+    );
+    assert_eq!(ligne(&b, "allocations_familiales"), Some(34_500));
+}
+
+#[test]
+fn reduction_generale_smic_gele_majorations_et_at_mp() {
+    let mut r = referentiel(30);
+    // Le SMIC en vigueur monte en cours d'année : la réduction générale garde celui du 1er janvier.
+    let e = Entrees::simple("s", p(), Population::NonCadre, 250_000);
+    let coef = |r: &Referentiel, e: &Entrees| {
+        calculer(e, r, &Cumuls::vides(2026))
+            .unwrap()
+            .lignes
+            .into_iter()
+            .find(|l| l.rubrique == "reduction_generale")
+            .unwrap()
+    };
+    let avant = coef(&r, &e);
+    r.inserer("smic_horaire", "", 1_251, "v-dec");
+    assert_eq!(coef(&r, &e), avant);
+    // La rémunération comprend toute la majoration des heures supplémentaires.
+    let mut hs = e.clone();
+    hs.heures_supplementaires.push(HeuresMajorees {
+        heures_centiemes: 1_000,
+        majoration_pm: 250_000,
+    });
+    let brut = calculer(&hs, &r, &Cumuls::vides(2026))
+        .unwrap()
+        .brut_centimes;
+    assert_eq!(coef(&r, &hs).base_centimes, brut);
+    // AT/MP : au SMIC la réduction (39,81 %) dépasse les cotisations couvertes, le plafond inclut 0,49 % d'AT/MP.
+    let e = Entrees::simple("s", p(), Population::NonCadre, 182_304);
+    let mut sans = referentiel(30);
+    sans.inserer("rgdu_at_mp_max", "", 0, "v-0");
+    let mut tres_haut = referentiel(30);
+    for rr in [&mut sans, &mut tres_haut] {
+        rr.inserer("rgdu_tdelta_moins_50", "", 500_000, "v-t");
+    }
+    let ecart = coef(&sans, &e).montant_pat_centimes - coef(&tres_haut, &e).montant_pat_centimes;
+    assert_eq!(
+        ecart, 893,
+        "0,49 % de 1 823,04 euros, et non le taux AT/MP de 1,10 %"
+    );
+}
+
+#[test]
+fn absence_d_un_mois_entier_au_dela_de_151_67_heures() {
+    let mut e = Entrees::simple("s", p(), Population::NonCadre, 250_000);
+    for nature in [NatureAbsence::Arret, NatureAbsence::Conge] {
+        e.absences.push(Absence {
+            nature,
+            heures_centiemes: 9_000,
+        });
+    }
+    let b = calc(&e);
+    assert_eq!(b.brut_centimes, 0, "la retenue s'arrête au salaire");
+    assert_eq!(b.heures_remunerees_centiemes, 0);
+    assert_eq!(b.net_a_payer_centimes, 0);
+}
+
+#[test]
+fn net_imposable_heures_sup_exonerees_pour_leur_montant_net() {
+    let mut e = Entrees::simple("s", p(), Population::NonCadre, 250_000);
+    e.heures_supplementaires.push(HeuresMajorees {
+        heures_centiemes: 1_000,
+        majoration_pm: 250_000,
+    });
+    let b = calc(&e);
+    let hs = b
+        .lignes
+        .iter()
+        .find(|l| l.rubrique == "heures_supplementaires")
+        .unwrap()
+        .montant_sal_centimes;
+    let exo = b.cumuls.get("exoneration_ir_hs");
+    assert!(exo < hs, "{exo} < {hs}");
+    // Au moins la CSG déductible (6,8 % de 98,25 %) est retirée du brut des heures.
+    assert!(
+        exo <= hs - (hs * 668 / 10_000) && exo > hs * 80 / 100,
+        "{exo} pour {hs}"
+    );
 }

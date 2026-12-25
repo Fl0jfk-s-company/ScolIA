@@ -46,6 +46,16 @@ pub fn periode(debut: NaiveDate, fin: NaiveDate) -> String {
     }
 }
 
+/// Réponse habituelle à « l'élève reste-t-il en cours ? » : oui, sauf dispense d'au moins `seuil` jours
+/// (0 : toujours oui).
+pub fn presence_proposee(debut: &str, fin: &str, seuil: i64) -> bool {
+    let jour = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok();
+    match (jour(debut), jour(fin)) {
+        (Some(d), Some(f)) if seuil > 0 => (f - d).num_days() + 1 < seuil,
+        _ => true,
+    }
+}
+
 pub fn libelle_etat(etat: &str) -> (&'static str, TonEtat) {
     match etat {
         "active" => ("En cours", TonEtat::Ok),
@@ -196,7 +206,19 @@ fn FormulairePose(ecriture: Ecriture) -> impl IntoView {
     let cible = RwSignal::new(String::new());
     let debut = RwSignal::new(String::new());
     let fin = RwSignal::new(String::new());
-    let requise = RwSignal::new(false);
+    let requise = RwSignal::new(true);
+    // La réponse habituelle de l'établissement remplit la case tant que la personne n'y a pas touché.
+    let habitude =
+        LocalResource::new(|| async { crate::noyau::session::client().dispense_habitude().await });
+    let proposee = StoredValue::new(true);
+    Effect::new(move |_| {
+        let seuil = habitude.get().and_then(Result::ok).unwrap_or(0);
+        let proposition = presence_proposee(&debut.get(), &fin.get(), seuil);
+        if requise.get_untracked() == proposee.get_value() {
+            requise.set(proposition);
+        }
+        proposee.set_value(proposition);
+    });
     let intitule = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let choisir = Callback::new(move |e: (Uuid, String)| {
@@ -290,5 +312,18 @@ mod tests {
     #[test]
     fn chaque_refus_a_un_code_de_refus() {
         assert!(REFUS.iter().all(|(c, _)| c.starts_with("refusee_")));
+    }
+}
+
+#[cfg(test)]
+mod tests_habitude {
+    use super::*;
+
+    #[test]
+    fn la_presence_est_proposee_sauf_longue_dispense() {
+        assert!(presence_proposee("2026-09-01", "2026-09-30", 0));
+        assert!(presence_proposee("2026-09-01", "2026-09-13", 14));
+        assert!(!presence_proposee("2026-09-01", "2026-09-14", 14));
+        assert!(presence_proposee("", "2026-09-14", 14));
     }
 }

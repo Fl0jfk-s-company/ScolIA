@@ -45,6 +45,8 @@ final class ReinscriptionTests: XCTestCase {
         XCTAssertTrue(Reinscription.peutAnnoncerDepart(dossier()))
         XCTAssertFalse(Reinscription.peutConfirmer(dossier("validee", actions: [])))
         XCTAssertFalse(Reinscription.peutAnnoncerDepart(dossier("validee", actions: [])))
+        XCTAssertTrue(Reinscription.peutAnnulerDepart(dossier("non_reinscription_famille", actions: ["annuler_depart"])))
+        XCTAssertFalse(Reinscription.peutAnnulerDepart(dossier()))
         XCTAssertEqual(Reinscription.confirmation(dossier(), regime: "interne"), "Confirmer la réinscription de Hermione Granger en régime « Interne » ? L'établissement en sera informé.")
         XCTAssertEqual(Reinscription.confirmation(dossier(), regime: nil), "Confirmer la réinscription de Hermione Granger ? L'établissement en sera informé.")
         XCTAssertEqual(Reinscription.intentionConfirmer("d1", regime: nil), "reinscription-confirmer:d1:-")

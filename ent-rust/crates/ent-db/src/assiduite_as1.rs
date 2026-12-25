@@ -68,6 +68,9 @@ pub struct MotifAsd {
     pub libelle_famille: Option<String>,
     pub visible_famille: bool,
     pub actif: bool,
+    /// EQ093 : une pièce est demandée à la famille au-delà de `sans_piece_jours` jours d'absence.
+    pub piece_demandee: bool,
+    pub sans_piece_jours: i16,
 }
 
 /// Création ou modification d'un motif d'établissement.
@@ -79,6 +82,10 @@ pub struct SaisieMotif {
     pub libelle_famille: Option<String>,
     pub visible_famille: bool,
     pub actif: bool,
+    #[serde(default)]
+    pub piece_demandee: bool,
+    #[serde(default)]
+    pub sans_piece_jours: i16,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -177,6 +184,8 @@ impl SaisieRegle {
 pub struct ActiviteAppelee {
     pub type_activite: String,
     pub active: bool,
+    /// Un professeur n'y ouvre un appel qu'avec ses propres élèves (sans effet sur l'accompagnement).
+    pub reserve_vie_scolaire: bool,
 }
 
 pub const TYPES_ACTIVITE_APPELEE: [&str; 5] =
@@ -314,7 +323,8 @@ impl PgEnt {
     pub async fn motifs_famille(&self, etablissement_id: Uuid) -> Result<Vec<MotifAsd>, EntDbError> {
         self.amorcer_motifs(etablissement_id).await?;
         sqlx::query_as::<_, MotifAsd>(
-            "SELECT id, code, nature_code, libelle, libelle_famille, visible_famille, actif
+            "SELECT id, code, nature_code, libelle, libelle_famille, visible_famille, actif,
+                    piece_demandee, sans_piece_jours
                FROM ent_asd_motif
               WHERE etablissement_id = $1 AND actif AND visible_famille AND code <> $2
               ORDER BY libelle, code",
@@ -336,7 +346,8 @@ impl PgEnt {
         self.exiger_lecture_assiduite(etablissement_id, acteur, role).await?;
         self.amorcer_motifs(etablissement_id).await?;
         sqlx::query_as::<_, MotifAsd>(
-            "SELECT id, code, nature_code, libelle, libelle_famille, visible_famille, actif
+            "SELECT id, code, nature_code, libelle, libelle_famille, visible_famille, actif,
+                    piece_demandee, sans_piece_jours
                FROM ent_asd_motif WHERE etablissement_id = $1 ORDER BY libelle, code",
         )
         .bind(etablissement_id)
@@ -368,8 +379,9 @@ impl PgEnt {
         }
         let id = Uuid::new_v4();
         let r = sqlx::query(
-            "INSERT INTO ent_asd_motif (id, etablissement_id, code, nature_code, libelle, libelle_famille, visible_famille, actif)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (etablissement_id, code) DO NOTHING",
+            "INSERT INTO ent_asd_motif (id, etablissement_id, code, nature_code, libelle, libelle_famille, visible_famille, actif,
+                    piece_demandee, sans_piece_jours)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (etablissement_id, code) DO NOTHING",
         )
         .bind(id)
         .bind(etablissement_id)
@@ -379,6 +391,8 @@ impl PgEnt {
         .bind(s.libelle_famille.as_deref().map(str::trim))
         .bind(s.visible_famille)
         .bind(s.actif)
+        .bind(s.piece_demandee)
+        .bind(s.sans_piece_jours)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -407,6 +421,8 @@ impl PgEnt {
             libelle_famille: s.libelle_famille.map(|l| l.trim().to_string()),
             visible_famille: s.visible_famille,
             actif: s.actif,
+            piece_demandee: s.piece_demandee,
+            sans_piece_jours: s.sans_piece_jours,
         })
     }
 
@@ -437,7 +453,7 @@ impl PgEnt {
         };
         sqlx::query(
             "UPDATE ent_asd_motif SET libelle = $3, libelle_famille = $4, visible_famille = $5, actif = $6,
-                    modifie_le = now()
+                    piece_demandee = $7, sans_piece_jours = $8, modifie_le = now()
               WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etablissement_id)
@@ -446,6 +462,8 @@ impl PgEnt {
         .bind(s.libelle_famille.as_deref().map(str::trim))
         .bind(s.visible_famille)
         .bind(s.actif)
+        .bind(s.piece_demandee)
+        .bind(s.sans_piece_jours)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -471,6 +489,8 @@ impl PgEnt {
             libelle_famille: s.libelle_famille.map(|l| l.trim().to_string()),
             visible_famille: s.visible_famille,
             actif: s.actif,
+            piece_demandee: s.piece_demandee,
+            sans_piece_jours: s.sans_piece_jours,
         })
     }
 
@@ -500,6 +520,7 @@ impl PgEnt {
             && s.libelle_famille
                 .as_deref()
                 .is_none_or(|l| (1..=200).contains(&l.trim().chars().count()))
+            && (0..=60).contains(&s.sans_piece_jours)
             && (!avec_code || (code_valide(&s.code) && s.code != MOTIF_TECHNIQUE_APPEL));
         if ok {
             Ok(())
@@ -745,7 +766,7 @@ impl PgEnt {
         let mut v = self.activites_appelees(etablissement_id).await?;
         for t in TYPES_ACTIVITE_APPELEE {
             if !v.iter().any(|a| a.type_activite == t) {
-                v.push(ActiviteAppelee { type_activite: t.to_string(), active: false });
+                v.push(ActiviteAppelee { type_activite: t.to_string(), active: false, reserve_vie_scolaire: true });
             }
         }
         v.sort_by(|a, b| a.type_activite.cmp(&b.type_activite));
@@ -756,13 +777,21 @@ impl PgEnt {
         &self,
         etablissement_id: Uuid,
     ) -> Result<Vec<ActiviteAppelee>, EntDbError> {
-        sqlx::query_as::<_, ActiviteAppelee>(
-            "SELECT type_activite, active FROM ent_asd_activite_appelee WHERE etablissement_id = $1",
+        let mut v = sqlx::query_as::<_, ActiviteAppelee>(
+            "SELECT type_activite, active, reserve_vie_scolaire FROM ent_asd_activite_appelee WHERE etablissement_id = $1",
         )
         .bind(etablissement_id)
         .fetch_all(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
         .await
-        .map_err(db)
+        .map_err(db)?;
+        // Sans choix de la direction, la permanence et l'étude sont appelées (R131-5) : un établissement
+        // créé après la reprise n'a aucune ligne.
+        for t in ["permanence", "etude"] {
+            if !v.iter().any(|a| a.type_activite == t) {
+                v.push(ActiviteAppelee { type_activite: t.to_string(), active: true, reserve_vie_scolaire: true });
+            }
+        }
+        Ok(v)
     }
 
     /// Active ou désactive l'appel d'une activité (action `assiduite.regle_gerer`).
@@ -774,6 +803,20 @@ impl PgEnt {
         type_activite: &str,
         active: bool,
     ) -> Result<(), EntDbError> {
+        self.regler_activite_appelee_for_actor(etablissement_id, acteur, role, type_activite, active, None)
+            .await
+    }
+
+    /// Même réglage, avec la case « réservé à la vie scolaire » (inchangée si absente).
+    pub async fn regler_activite_appelee_for_actor(
+        &self,
+        etablissement_id: Uuid,
+        acteur: Uuid,
+        role: &str,
+        type_activite: &str,
+        active: bool,
+        reserve_vie_scolaire: Option<bool>,
+    ) -> Result<(), EntDbError> {
         self.exiger_action_etab(etablissement_id, acteur, role, Action::AssiduiteRegleGerer)
             .await?;
         if !TYPES_ACTIVITE_APPELEE.contains(&type_activite) {
@@ -781,13 +824,16 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         sqlx::query(
-            "INSERT INTO ent_asd_activite_appelee (etablissement_id, type_activite, active)
-             VALUES ($1,$2,$3)
-             ON CONFLICT (etablissement_id, type_activite) DO UPDATE SET active = EXCLUDED.active, modifie_le = now()",
+            "INSERT INTO ent_asd_activite_appelee (etablissement_id, type_activite, active, reserve_vie_scolaire)
+             VALUES ($1,$2,$3,COALESCE($4, true))
+             ON CONFLICT (etablissement_id, type_activite) DO UPDATE
+                SET active = EXCLUDED.active, modifie_le = now(),
+                    reserve_vie_scolaire = COALESCE($4, ent_asd_activite_appelee.reserve_vie_scolaire)",
         )
         .bind(etablissement_id)
         .bind(type_activite)
         .bind(active)
+        .bind(reserve_vie_scolaire)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -798,7 +844,7 @@ impl PgEnt {
                 aggregate: AggregateKind::ParamEtab,
                 aggregate_id: Uuid::new_v4(),
                 eleve_id: None,
-                payload: json!({ "type": type_activite, "active": active }),
+                payload: json!({ "type": type_activite, "active": active, "reserve_vie_scolaire": reserve_vie_scolaire }),
                 actor_user_id: Some(acteur.to_string()),
             })
             .await?;

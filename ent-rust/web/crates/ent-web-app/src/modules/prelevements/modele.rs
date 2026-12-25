@@ -96,6 +96,7 @@ pub fn libelle_ecart(code: &str) -> &'static str {
         "prenotification_inadaptee" => "Pré-notification à refaire (montant ou date)",
         "deja_presentee" => "Déjà présenté",
         "date_trop_proche" => "Échéance trop proche",
+        "reporte_comptabilite" => "Retiré par la comptabilité",
         "prelevement_historique" => "Prélèvement historique en cours",
         _ => "Écarté",
     }
@@ -244,6 +245,7 @@ mod tests {
             "deja_presentee",
             "date_trop_proche",
             "prelevement_historique",
+            "reporte_comptabilite",
         ] {
             assert_ne!(libelle_ecart(c), "Écarté", "{c}");
         }

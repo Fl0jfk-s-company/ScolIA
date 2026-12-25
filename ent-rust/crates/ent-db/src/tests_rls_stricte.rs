@@ -23,8 +23,12 @@ pub(crate) fn mode_strict_demande() -> bool {
 
 /// Rôle applicatif strict (idempotent, sérialisé : plusieurs processus de test partagent la base).
 pub(crate) async fn assurer_role_strict(proprietaire: &sqlx::PgPool) {
-    let mut c = proprietaire.acquire().await.unwrap();
-    sqlx::query("SELECT pg_advisory_lock(7770042)").execute(&mut *c).await.unwrap();
+    // Connexion détachée : l'attente du verrou (tenu pendant un rejeu complet des migrations) n'est pas l'objet du test et
+    // dépassait sous charge le délai d'instruction du pool (57014).
+    let mut c = proprietaire.acquire().await.unwrap().detach();
+    sqlx::query("SET statement_timeout = '10min'").execute(&mut c).await.unwrap();
+    sqlx::query("SET lock_timeout = 0").execute(&mut c).await.unwrap();
+    sqlx::query("SELECT pg_advisory_lock(7770042)").execute(&mut c).await.unwrap();
     for sql in [
         format!(
             "DO $$ BEGIN CREATE ROLE {ROLE_STRICT} LOGIN PASSWORD 'rls' NOSUPERUSER NOBYPASSRLS NOCREATEDB \
@@ -43,9 +47,9 @@ pub(crate) async fn assurer_role_strict(proprietaire: &sqlx::PgPool) {
         ),
         format!("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO {ROLE_STRICT}"),
     ] {
-        sqlx::query(&sql).execute(&mut *c).await.unwrap();
+        sqlx::query(&sql).execute(&mut c).await.unwrap();
     }
-    sqlx::query("SELECT pg_advisory_unlock(7770042)").execute(&mut *c).await.unwrap();
+    sqlx::query("SELECT pg_advisory_unlock(7770042)").execute(&mut c).await.unwrap();
 }
 
 /// Base prête pour une suite : migrée, jeu de labo semé. En mode strict, le `PgEnt` rendu est celui du
@@ -154,6 +158,53 @@ async fn compte_et_session(proprietaire: &PgEnt, etab: uuid::Uuid) -> (uuid::Uui
         autre => panic!("session attendue : {autre:?}"),
     };
     (u.id, s)
+}
+
+/// Un agent suspendu est refusé sous rôle strict : les fonctions de suspension lisent des tables sous RLS, les
+/// lectures d'authentification doivent donc poser l'établissement. Un collègue non suspendu reste admis.
+#[tokio::test]
+async fn agent_suspendu_refuse_a_l_authentification_en_rls_stricte() {
+    let Some(url) = crate::url_guard::url_labo_ou_echec() else {
+        return;
+    };
+    let (proprietaire, strict) = proprietaire_et_strict(&url).await;
+    let etab = uuid::Uuid::new_v4();
+    let garde = crate::migrate::garde_rejeu_partagee(proprietaire.pool()).await;
+    let (suspendu, s) = compte_et_session(&proprietaire, etab).await;
+    let (actif, t) = compte_et_session(&proprietaire, etab).await;
+    garde.liberer().await;
+    let bearer = format!("Bearer {}", s.token);
+    strict.resolve_session(&bearer).await.expect("accès ouvert avant la suspension");
+
+    let n = sqlx::query(
+        "INSERT INTO ent_agent_engagement_suspension (id, etablissement_id, engagement_id, du, motif_code)
+         SELECT gen_random_uuid(), e.etablissement_id, e.id, ent_aujourdhui_etab(e.etablissement_id), 'disponibilite'
+           FROM ent_agent_engagement e
+           JOIN ent_agent a ON a.etablissement_id = e.etablissement_id AND a.id = e.agent_id
+           JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+          WHERE p.etablissement_id = $1 AND p.user_id = $2 AND e.annule_le IS NULL",
+    )
+    .bind(etab)
+    .bind(suspendu)
+    .execute(proprietaire.pool())
+    .await
+    .unwrap()
+    .rows_affected();
+    assert!(n >= 1, "un engagement à suspendre");
+
+    let auth = strict.repo_auth();
+    assert!(strict.resolve_session(&bearer).await.is_err(), "session ouverte avant : refusée");
+    assert!(auth.verify_credentials(&s.email, MDP_MB0, etab, None).await.is_err());
+    assert!(!auth.acces_ouvert(etab, suspendu).await.unwrap());
+    assert!(!auth.is_member(etab, suspendu).await.unwrap());
+    let annuaire = auth.search_staff(etab, "", 100).await.unwrap();
+    assert!(annuaire.iter().all(|m| m.user_id != suspendu));
+
+    strict.resolve_session(&format!("Bearer {}", t.token)).await.expect("collègue admis");
+    assert!(auth.verify_credentials(&t.email, MDP_MB0, etab, None).await.is_ok());
+    assert!(auth.acces_ouvert(etab, actif).await.unwrap());
+    assert!(auth.is_member(etab, actif).await.unwrap());
+    assert!(annuaire.iter().any(|m| m.user_id == actif));
 }
 
 /// F-6 : la règle 2 (un jeton, un titulaire, tous établissements) sous RLS stricte : le rôle applicatif ne

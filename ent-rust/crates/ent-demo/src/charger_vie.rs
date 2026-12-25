@@ -9,9 +9,10 @@
 #![allow(clippy::needless_range_loop, clippy::map_entry)]
 
 use crate::{ErreurDemo, Jeu};
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use ent_db::AppelStatut;
 use ent_db::PgEnt;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 pub(crate) fn etape<E: std::fmt::Display>(nom: &'static str) -> impl FnOnce(E) -> ErreurDemo {
@@ -404,10 +405,14 @@ async fn instruire_absences(
             )
             .await
             .map_err(etape("épisodes à qualifier"))?;
+        // Des appels peuvent avoir découpé la journée en plusieurs épisodes : ils sont tous qualifiés, sinon l'absence
+        // resterait « à traiter ».
+        let mut traites: BTreeSet<NaiveDate> = BTreeSet::new();
         for ep in episodes {
-            let Some(justifiee) = jours.remove(&ep.jour_debut) else {
+            let Some(&justifiee) = jours.get(&ep.jour_debut) else {
                 continue;
             };
+            traites.insert(ep.jour_debut);
             v.ent
                 .qualifier_episode_for_actor(
                     v.etab,
@@ -439,6 +444,7 @@ async fn instruire_absences(
                 .await
                 .map_err(etape("qualification d'absence"))?;
         }
+        jours.retain(|jour, _| !traites.contains(jour));
         if !jours.is_empty() {
             return Err(ErreurDemo::Ecriture(format!(
                 "{} absence(s) sans épisode à qualifier",
@@ -449,9 +455,163 @@ async fn instruire_absences(
     Ok(())
 }
 
+/// Rang (dans la journée, séances triées par heure) des séances laissées sans appel : le dernier jour de cours, puis le
+/// précédent. La vie scolaire a ainsi quelques « appels non faits » à relancer, sans que toute l'année soit en alerte.
+const SANS_APPEL: [&[usize]; 2] = [&[4, 57, 101], &[12, 80]];
+
+/// Une absence du jeu couvre la séance si celle-ci commence dans sa plage horaire.
+fn couvre(plage: &(NaiveTime, NaiveTime), debut_seance: NaiveTime) -> bool {
+    plage.0 <= debut_seance && debut_seance < plage.1
+}
+
+fn heure(v: &str) -> Result<NaiveTime, ErreurDemo> {
+    NaiveTime::parse_from_str(v, "%H:%M").map_err(|_| ErreurDemo::Lecture(format!("heure « {v} »")))
+}
+
+/// Appels des séances passées, faits par le professeur de chaque séance depuis la rentrée jusqu'à la veille : les absents
+/// du fichier 19 aux séances de leur plage, les retards sans motif du fichier 20 à la séance d'arrivée (ceux qui ont un
+/// motif restent saisis par la vie scolaire), présents les autres. Aucun appel les jours sans cours. Rejouable : un appel
+/// déjà fait est laissé tel quel. Retourne le nombre d'appels faits.
+async fn charger_appels(v: &Vie<'_>) -> Result<usize, ErreurDemo> {
+    use ent_db::{SaisieLigne, ValidationAppel};
+
+    let mut absents: BTreeMap<(NaiveDate, Uuid), (NaiveTime, NaiveTime)> = BTreeMap::new();
+    let abs = v
+        .jeu
+        .tables
+        .get("19_absences")
+        .ok_or(ErreurDemo::Lecture("19_absences".into()))?;
+    let (eleve, jour, debut, fin) = (
+        abs.colonne("eleve_id"),
+        abs.colonne("date"),
+        abs.colonne("debut"),
+        abs.colonne("fin"),
+    );
+    for i in 0..eleve.len() {
+        if let Some(e) = v.eleve(eleve[i]) {
+            absents.insert((date(jour[i])?, e), (heure(debut[i])?, heure(fin[i])?));
+        }
+    }
+    let mut retards: BTreeMap<(NaiveDate, Uuid), (NaiveTime, i32)> = BTreeMap::new();
+    let ret = v
+        .jeu
+        .tables
+        .get("20_retards")
+        .ok_or(ErreurDemo::Lecture("20_retards".into()))?;
+    let (eleve, jour, h, minutes, motif) = (
+        ret.colonne("eleve_id"),
+        ret.colonne("date"),
+        ret.colonne("heure"),
+        ret.colonne("minutes"),
+        ret.colonne("motif"),
+    );
+    for i in 0..eleve.len() {
+        let (Some(e), Ok(m)) = (v.eleve(eleve[i]), minutes[i].parse()) else {
+            continue;
+        };
+        if motif[i].is_empty() {
+            retards.insert((date(jour[i])?, e), (heure(h[i])?, m));
+        }
+    }
+
+    let rentree = v
+        .jeu
+        .tables
+        .get("02_annees_periodes")
+        .and_then(|t| t.colonne("debut").first().copied())
+        .ok_or(ErreurDemo::Lecture("02_annees_periodes".into()))
+        .and_then(date)?;
+    let aujourdhui = v
+        .ent
+        .aujourdhui_etablissement(v.etab)
+        .await
+        .map_err(etape("jour de l'établissement"))?;
+
+    // Jours de cours passés, du plus récent au plus ancien : les deux premiers gardent des séances sans appel.
+    let mut jours_de_cours = 0;
+    let mut faits = 0;
+    let mut jr = aujourdhui;
+    while let Some(veille) = jr.pred_opt().filter(|j| *j >= rentree) {
+        jr = veille;
+        let mut seances = v
+            .ent
+            .seances_du_jour(v.etab, jr)
+            .await
+            .map_err(etape("séances du jour"))?;
+        if seances.is_empty() {
+            continue;
+        }
+        seances.sort_by(|a, b| {
+            (a.heure_debut, &a.classe, a.seance_ref).cmp(&(b.heure_debut, &b.classe, b.seance_ref))
+        });
+        let sans: &[usize] = SANS_APPEL.get(jours_de_cours).copied().unwrap_or(&[]);
+        jours_de_cours += 1;
+        for (rang, s) in seances.iter().enumerate() {
+            if sans.contains(&rang) {
+                continue;
+            }
+            let (appel, lignes) = v
+                .ent
+                .ouvrir_appel(v.etab, s.seance_ref, jr, s.prof_user_id, "prof")
+                .await
+                .map_err(etape("ouverture d'appel"))?;
+            if appel.statut != AppelStatut::Ouvert {
+                continue;
+            }
+            for l in &lignes {
+                let cle = (jr, l.eleve_id);
+                let saisie = if absents.get(&cle).is_some_and(|p| couvre(p, s.heure_debut)) {
+                    Some(("absent", None))
+                } else if retards.get(&cle).is_some_and(|(h, _)| *h == s.heure_debut) {
+                    retards.get(&cle).map(|(_, m)| ("retard", Some(*m)))
+                } else {
+                    None
+                };
+                let Some((etat, minutes)) = saisie else {
+                    continue;
+                };
+                v.ent
+                    .pointer_ligne_v2(
+                        v.etab,
+                        appel.id,
+                        l.eleve_id,
+                        s.prof_user_id,
+                        "prof",
+                        SaisieLigne {
+                            etat: etat.into(),
+                            minutes,
+                            lieu_code: None,
+                        },
+                        "web",
+                    )
+                    .await
+                    .map_err(etape("pointage"))?;
+            }
+            v.ent
+                .valider_appel_v2(
+                    v.etab,
+                    appel.id,
+                    s.prof_user_id,
+                    "prof",
+                    ValidationAppel {
+                        confirme_non_pointes: true,
+                        canal: None,
+                    },
+                )
+                .await
+                .map_err(etape("validation d'appel"))?;
+            faits += 1;
+        }
+    }
+    Ok(faits)
+}
+
 /// Absences (fichier 19) et retards (fichier 20), saisis par la vie scolaire (CPE) : une absence par élève et par jour,
-/// justifiée, refusée ou laissée à traiter selon le jeu ; retards avec leur durée. Retourne (absences, retards) créés.
-pub async fn charger_absences_retards(v: &mut Vie<'_>) -> Result<(usize, usize), ErreurDemo> {
+/// justifiée, refusée ou laissée à traiter selon le jeu ; retards avec leur durée. Les appels des séances passées sont
+/// faits au passage (voir [`charger_appels`]). Retourne (absences, retards, appels) créés.
+pub async fn charger_absences_retards(
+    v: &mut Vie<'_>,
+) -> Result<(usize, usize, usize), ErreurDemo> {
     let cpe = v
         .personnel_par_fonction("CPE collège")
         .ok_or(ErreurDemo::Ecriture("pas de CPE dans le jeu".into()))?;
@@ -514,6 +674,9 @@ pub async fn charger_absences_retards(v: &mut Vie<'_>) -> Result<(usize, usize),
             crees_a += 1;
         }
     }
+    // Les appels se font entre la déclaration et l'instruction : l'absent d'une séance est rattaché à l'absence encore
+    // à traiter du jour, sans doublon.
+    let crees_appels = charger_appels(v).await?;
     instruire_absences(v, &cpe, a_instruire).await?;
 
     let mut crees_r = 0;
@@ -568,7 +731,7 @@ pub async fn charger_absences_retards(v: &mut Vie<'_>) -> Result<(usize, usize),
             crees_r += 1;
         }
     }
-    Ok((crees_a, crees_r))
+    Ok((crees_a, crees_r, crees_appels))
 }
 
 /// Trimestre 1 déjà clôturé par un chargement précédent (un conseil du T1 est « tenu ») : appréciations et décisions sont
@@ -815,9 +978,10 @@ pub async fn charger_conseils_t1(v: &mut Vie<'_>) -> Result<(usize, usize), Erre
                                 || chrono::NaiveTime::from_hms_opt(17, 0, 0).unwrap_or_default(),
                                 |s| s.1,
                             ),
-                            lieu: seance_de
-                                .get(cl)
-                                .map_or_else(|| "Salle des professeurs".into(), |s| format!("Salle {}", s.2)),
+                            lieu: seance_de.get(cl).map_or_else(
+                                || "Salle des professeurs".into(),
+                                |s| format!("Salle {}", s.2),
+                            ),
                         },
                     )
                     .await
@@ -951,6 +1115,108 @@ pub async fn charger_cloture_t1(v: &mut Vie<'_>) -> Result<(usize, usize), Erreu
         publies += r.bulletins.len();
     }
     Ok((tenus, publies))
+}
+
+impl Vie<'_> {
+    /// Comptes connectés d'un profil du jeu (`prof`, `famille`…), `n` au plus.
+    pub async fn comptes_du_profil(&mut self, profil: &str, n: usize) -> Result<Vec<Compte>, ErreurDemo> {
+        let t = self.jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+        let (pro, mel, mdp) = (t.colonne("profil"), t.colonne("courriel"), t.colonne("mot_de_passe_demo"));
+        let choisis: Vec<(String, String)> =
+            (0..pro.len()).filter(|i| pro[*i] == profil).take(n).map(|i| (mel[i].to_string(), mdp[i].to_string())).collect();
+        let mut v = Vec::new();
+        for (m, p) in choisis {
+            let s = self.ent.login(&m, &p, self.etab).await.map_err(etape("connexion"))?;
+            v.push(Compte { user: s.user_id, role: s.role });
+        }
+        Ok(v)
+    }
+}
+
+/// Demandes de démonstration : ouvre les démarches par défaut, puis dépose des demandes du personnel et des
+/// familles, une fiche santé et sécurité, et une réponse. Rejouable : un demandeur déjà servi n'est pas resservi.
+pub async fn charger_demandes(v: &mut Vie<'_>) -> Result<usize, ErreurDemo> {
+    use ent_db::demandes::{DepotDemande, Geste, Valeur, ValeurSaisie};
+    v.ent.ouvrir_demandes_defaut(v.etab).await.map_err(etape("ouverture des démarches"))?;
+    let profs = v.comptes_du_profil("prof", 3).await?;
+    let familles = v.comptes_du_profil("famille", 2).await?;
+    let secretariat = v.comptes_du_profil("administratif", 5).await?;
+    let champ = |code: &str, valeur: Valeur| ValeurSaisie { champ: code.into(), rang: 0, valeur };
+    let depot = |nature: &str, objet: &str, texte: &str, valeurs: Vec<ValeurSaisie>| DepotDemande {
+        nature_code: nature.into(),
+        objet: objet.into(),
+        texte: Some(texte.into()),
+        valeurs,
+        urgence: None,
+        eleve_id: None,
+        pour_le_compte_de: None,
+        canal: None,
+        volet: None,
+    };
+    let mut a_deposer = Vec::new();
+    if let Some(p) = profs.first() {
+        a_deposer.push((p.clone(), depot(
+            "maintenance.intervention",
+            "Vidéoprojecteur de la salle 12 en panne",
+            "L'image s'éteint après quelques minutes.",
+            vec![champ("gravite", Valeur::Code("gene".into()))],
+        )));
+    }
+    if let Some(p) = profs.get(1) {
+        a_deposer.push((p.clone(), depot(
+            "securite.signalement_rsst",
+            "Sol glissant devant le gymnase",
+            "Une dalle reste mouillée après la pluie ; un élève a failli tomber.",
+            vec![
+                champ("date_constat", Valeur::Date(v.jour)),
+                champ("lieu", Valeur::Texte("Entrée du gymnase".into())),
+                champ("suggestions", Valeur::Texte("Poser un revêtement antidérapant.".into())),
+                champ("signe", Valeur::Bool(true)),
+            ],
+        )));
+    }
+    if let Some(f) = familles.first() {
+        a_deposer.push((f.clone(), depot(
+            "secretariat.demande_famille",
+            "Changement d'adresse à prendre en compte",
+            "Nous déménageons à la fin du mois.",
+            vec![],
+        )));
+    }
+    let mut n = 0;
+    let mut premiere = None;
+    for (compte, d) in a_deposer {
+        if !v.ent.mes_demandes_for_actor(v.etab, compte.user).await.map_err(etape("mes demandes"))?.is_empty() {
+            continue;
+        }
+        let src = v
+            .ent
+            .sources_demandes_for_actor(v.etab, compte.user, &compte.role, Some(&d))
+            .await
+            .map_err(etape("routage"))?;
+        match v.ent.deposer_demande_for_actor(v.etab, compte.user, &compte.role, &src, d).await {
+            Ok(e) => {
+                n += 1;
+                premiere.get_or_insert(e);
+            }
+            // Un compte sans fiche de personne ou sans droit ne doit pas arrêter le chargement de la démo.
+            Err(e) => eprintln!("  demande de démonstration non déposée : {e}"),
+        }
+    }
+    // Le secrétariat ou la maintenance répond à la première : la démo montre un échange.
+    if let Some(d) = premiere {
+        for s in secretariat {
+            let src = v.ent.sources_demandes_for_actor(v.etab, s.user, &s.role, None).await.map_err(etape("files"))?;
+            if v.ent.agir_sur_demande_for_actor(v.etab, s.user, &s.role, &src, d.id, d.version, Geste::Prendre).await.is_ok() {
+                v.ent
+                    .repondre_demande_for_actor(v.etab, s.user, &s.role, &src, d.id, "Bien reçu, un technicien passe jeudi matin.", false, vec![])
+                    .await
+                    .map_err(etape("réponse"))?;
+                break;
+            }
+        }
+    }
+    Ok(n)
 }
 
 #[cfg(test)]

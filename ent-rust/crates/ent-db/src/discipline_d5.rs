@@ -107,9 +107,10 @@ pub(crate) async fn profil_conseil(conn: &mut PgConnection, etab: Uuid) -> Resul
         "SELECT cadre, delai_convocation_jours, jours_mode, recours_interne FROM ent_dis_profil WHERE etablissement_id = $1",
     )
     .bind(etab)
-    .fetch_optional(conn)
+    .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
+    let cadre_fiche = crate::discipline_d1::cadre_de_la_fiche(conn, etab).await?;
     Ok(match p {
         Some((c, d, j, r)) => ProfilConseil {
             cadre: CadreProcedure::parse(&c).unwrap_or(CadreProcedure::Eple),
@@ -118,7 +119,7 @@ pub(crate) async fn profil_conseil(conn: &mut PgConnection, etab: Uuid) -> Resul
             recours_interne: r,
         },
         None => ProfilConseil {
-            cadre: CadreProcedure::Eple,
+            cadre: CadreProcedure::parse(&cadre_fiche).unwrap_or(CadreProcedure::Eple),
             delai: rc::CONVOCATION_JOURS,
             jours_mode: "ouvrables".into(),
             recours_interne: false,

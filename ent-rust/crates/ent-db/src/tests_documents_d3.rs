@@ -322,7 +322,7 @@ async fn t_certificat_pour_les_titulaires() {
             !format!("{:?}", v.donnees).contains("ULIS"),
             "la division n'est jamais transmise au moteur"
         );
-        assert_eq!(v.style, "classique");
+        assert_eq!(v.style, "contemporaine", "style de départ");
         assert!(
             v.code.as_deref().is_some_and(|c| c.len() == 14),
             "code lisible ABCD-EFGH-JKLM : {:?}",
