@@ -240,7 +240,7 @@ async fn ve_a4_cloture_des_inscriptions_alerte_liste_officielle_et_messages_lus(
     // Clôture anticipée (idempotente) : l'acceptation est refusée à la famille, le refus reste possible.
     assert!(c.ent.voyage_inscriptions_cloturer(&prof, s.id).await.unwrap().anticipee);
     assert!(c.ent.voyage_inscriptions_cloturer(&prof, s.id).await.unwrap().closes);
-    assert!(est_refus(&c.ent.voyage_engagement_signer(&parent, s.id, p0, "accepte").await.unwrap_err()));
+    assert!(est_refus(&c.ent.voyage_engagement_signer(&parent, s.id, p0, "accepte", prix_vu(&c, &parent, s.id, p0).await).await.unwrap_err()));
     // Alerte : signatures encore bloquantes, une seule fois, pour l'organisateur.
     let maintenant = chrono::Utc::now();
     sqlx::query("UPDATE ent_sortie SET debut = now() + interval '10 days', fin = now() + interval '11 days' WHERE id = $1")
@@ -297,7 +297,7 @@ async fn ve_a5_une_sortie_annulee_n_est_plus_a_signer_ni_signable() {
     assert!(!c.ent.voyages_engagements_famille(&parent).await.unwrap().is_empty());
     sqlx::query("UPDATE ent_sortie SET etat = 'annulee' WHERE id = $1").bind(s.id).execute(c.ent.pool()).await.unwrap();
     assert!(c.ent.voyages_engagements_famille(&parent).await.unwrap().is_empty(), "plus proposée");
-    assert!(c.ent.voyage_engagement_signer(&parent, s.id, p0, "accepte").await.is_err(), "plus signable");
+    assert!(c.ent.voyage_engagement_signer(&parent, s.id, p0, "accepte", prix_vu(&c, &parent, s.id, p0).await).await.is_err(), "plus signable");
 }
 
 #[tokio::test]
@@ -330,7 +330,7 @@ async fn ve_a6_un_eleve_majeur_est_invite_et_repond_avec_son_compte() {
     assert!(mes.iter().any(|e| e.participant_id == p0 && e.signable));
     assert!(c.ent.voyages_engagements_famille(&parent_a(&c)).await.unwrap().iter().all(|e| e.participant_id != p0));
     c.ent.voyage_engagement_lire(&eleve, s.id, p0).await.unwrap();
-    assert_eq!(c.ent.voyage_engagement_signer(&eleve, s.id, p0, "accepte").await.unwrap(), "remplie");
+    assert_eq!(c.ent.voyage_engagement_signer(&eleve, s.id, p0, "accepte", prix_vu(&c, &eleve, s.id, p0).await).await.unwrap(), "remplie");
     assert_eq!(c.etat_participant(s.id, c.eleves[0]).await, "pret");
 }
 
