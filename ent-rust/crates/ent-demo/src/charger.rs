@@ -1269,6 +1269,8 @@ pub async fn charger_edt(
             .map_err(etape("placement d'EDT"))?;
         poses += 1;
     }
+    let codes: Vec<String> = grille.iter().map(|g| g.code.clone()).collect();
+    poses += crate::charger_edt_postbac::placer(ent, jeu, &acteur, annee.id, version.id, &codes).await?;
     publier_edt(ent, &acteur, version.id, annee.date_debut).await?;
     Ok((poses, groupes))
 }
