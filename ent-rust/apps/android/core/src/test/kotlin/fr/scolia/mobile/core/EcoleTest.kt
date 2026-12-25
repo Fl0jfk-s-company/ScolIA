@@ -50,6 +50,10 @@ class EcoleTest {
     fun les_eleves_sont_tries_par_nom_puis_prenom_et_limites_aux_attendus() {
         assertEquals(listOf("e3", "e1", "e2"), Ecole.elevesTries(eleves).map { it.id })
         assertEquals(listOf("e1", "e2"), Ecole.elevesTries(eleves, listOf("e2", "e1")).map { it.id })
+        // Un attendu absent de la liste de la classe reste affiché.
+        val avecInconnu = Ecole.elevesTries(eleves, listOf("e1", "x"))
+        assertEquals(listOf("x", "e1"), avecInconnu.map { it.id })
+        assertEquals("Élève", avecInconnu.first().prenom)
         assertEquals("Zoé Martin", Ecole.nomEleve(eleves, "e2"))
         assertEquals("Élève", Ecole.nomEleve(eleves, "inconnu"))
     }
@@ -144,6 +148,12 @@ class EcoleTest {
         val gsCp = l.copy(domainesAttendus = c1 + listOf("francais", "langues_vivantes", "emc", "sciences", "histoire_geographie", "numerique"))
         assertTrue(Ecole.pretAViser(gsCp, c1.associateWith { "atteints" }, "Bien"))
         assertFalse(Ecole.pretAViser(gsCp, mapOf("langage" to "atteints"), "Bien"))
+        val lu = l.copy(positions = listOf(PositionLivret("francais", "atteints"), PositionLivret("mathematiques", "atteints")), appreciation = "Bien")
+        val choixLus = Ecole.choixDepuis(lu)
+        assertTrue(Ecole.visaPossible(lu, choixLus, "Bien "))
+        assertFalse(Ecole.visaPossible(lu, choixLus + ("francais" to "depasses"), "Bien"))
+        assertFalse(Ecole.visaPossible(lu, choixLus, "Autre"))
+        assertEquals(mapOf("francais" to "depasses"), Ecole.choixModifies(lu, choixLus + ("francais" to "depasses")))
         assertFalse(Ecole.pretAViser(l.copy(vise = true), mapOf("francais" to "atteints", "mathematiques" to "depasses"), "Bien"))
         assertEquals(
             listOf(PositionLivret("francais", "atteints")),

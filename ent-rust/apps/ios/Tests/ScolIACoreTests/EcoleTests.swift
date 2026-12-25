@@ -48,6 +48,8 @@ final class EcoleTests: XCTestCase {
     func testLesElevesSontTriesEtLimitesAuxAttendus() {
         XCTAssertEqual(Ecole.elevesTries(eleves).map(\.id), ["e3", "e1", "e2"])
         XCTAssertEqual(Ecole.elevesTries(eleves, attendus: ["e2", "e1"]).map(\.id), ["e1", "e2"])
+        // Un attendu absent de la liste de la classe reste affiché.
+        XCTAssertEqual(Ecole.elevesTries(eleves, attendus: ["e1", "x"]).map(\.id), ["x", "e1"])
         XCTAssertEqual(Ecole.nomEleve(eleves, "e2"), "Zoé Martin")
         XCTAssertEqual(Ecole.nomEleve(eleves, "inconnu"), "Élève")
     }

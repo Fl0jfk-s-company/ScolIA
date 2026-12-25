@@ -32,3 +32,15 @@ Mot aux familles et photo de classe (E50-8, conception), déclaration d'absence 
 La réouverture d'un appel propose les quatre motifs codés du serveur et n'est montrée qu'au personnel non
 professeur. Le visa du livret suit le serveur : un cycle complet suffit pour une classe à deux cycles. Le module
 « École » passe à l'ordre d'affichage 212 (191 est pris par « Mon colloscope »).
+
+## Corrections après relecture (2026-12-25)
+
+- **Élève sorti** : l'appel ne l'attend plus (même règle que la liste de la classe) ; côté applis, un attendu sans nom
+  garde sa ligne.
+- **Visa du livret** : « Viser » n'envoie que le visa et demande d'abord d'enregistrer les changements en cours ;
+  « Enregistrer » n'envoie que ce qui a changé.
+- **Coupure réseau** : le message dit de réessayer sans quitter l'écran.
+- Le niveau TPS compte comme premier degré.
+
+Restent ouverts : « École » est proposé à un professeur du second degré ; les boutons « Viser » et « Rouvrir » sont
+montrés aux professeurs (refusés par le serveur) ; la saisie d'appel non envoyée reste en mémoire seulement.

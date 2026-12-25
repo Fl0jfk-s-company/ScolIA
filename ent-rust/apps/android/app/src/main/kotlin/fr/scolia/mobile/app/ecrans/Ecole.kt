@@ -552,18 +552,18 @@ private fun LivretFiche(modele: AppModele, annee: String, livret: LivretPeriode,
     )
     MessageErreur(erreur)
 
-    fun enregistrer(apres: (() -> Unit)? = null) {
+    fun enregistrer() {
         if (erreurAppreciation != null) { erreur = erreurAppreciation; return }
         envoi = true
         portee.launch {
-            val positions = Ecole.positionsAEnvoyer(livret.domainesAttendus, choix)
+            val positions = Ecole.positionsAEnvoyer(livret.domainesAttendus, Ecole.choixModifies(livret, choix))
             val ok = garde(modele, { erreur = it }) {
                 if (positions.isNotEmpty()) {
                     modele.cles.executer("livret-positions:${livret.eleveId}:${livret.periode}:${positions.hashCode()}") { k ->
                         client.positionnerLivretEcole(annee, livret.eleveId, livret.periode, positions, k)
                     }
                 }
-                if (appreciation.isNotBlank()) {
+                if (appreciation.isNotBlank() && Ecole.appreciationModifiee(livret, appreciation)) {
                     modele.cles.executer("livret-appreciation:${livret.eleveId}:${livret.periode}:${appreciation.hashCode()}") { k ->
                         client.apprecierLivretEcole(annee, livret.eleveId, livret.periode, appreciation.trim(), k)
                     }
@@ -571,9 +571,7 @@ private fun LivretFiche(modele: AppModele, annee: String, livret: LivretPeriode,
                 true
             }
             envoi = false
-            if (ok == true) {
-                if (apres != null) apres() else recharger()
-            }
+            if (ok == true) recharger()
         }
     }
 
@@ -585,30 +583,29 @@ private fun LivretFiche(modele: AppModele, annee: String, livret: LivretPeriode,
         ) { Text("Enregistrer") }
         OutlinedButton(
             onClick = { confirmerVisa = true },
-            enabled = !envoi && Ecole.pretAViser(livret, choix, appreciation),
+            enabled = !envoi && Ecole.visaPossible(livret, choix, appreciation),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("livret-viser"),
         ) { Text("Viser le livret (direction)") }
+        if (Ecole.aDesChangements(livret, choix, appreciation)) Text("Enregistrez vos changements avant de viser.")
     }
     if (confirmerVisa) {
         AlertDialog(
             properties = DIALOGUE_SECURISE,
             onDismissRequest = { if (!envoi) confirmerVisa = false },
             title = { Text("Viser ce livret ?") },
-            text = { Text("Vos changements sont enregistrés puis le livret est visé : il ne peut plus être modifié sans être rouvert sur le web.") },
+            text = { Text("Le livret enregistré est visé : il ne peut plus être modifié sans être rouvert sur le web.") },
             confirmButton = {
                 TextButton(
                     enabled = !envoi,
                     onClick = {
-                        enregistrer {
-                            envoi = true
-                            portee.launch {
-                                val r = garde(modele, { erreur = it }) {
-                                    modele.cles.executer("livret-viser:${livret.eleveId}:${livret.periode}") { k -> client.viserLivretEcole(annee, livret.eleveId, livret.periode, k) }
-                                }
-                                envoi = false
-                                confirmerVisa = false
-                                if (r != null) recharger()
+                        envoi = true
+                        portee.launch {
+                            val r = garde(modele, { erreur = it }) {
+                                modele.cles.executer("livret-viser:${livret.eleveId}:${livret.periode}") { k -> client.viserLivretEcole(annee, livret.eleveId, livret.periode, k) }
                             }
+                            envoi = false
+                            confirmerVisa = false
+                            if (r != null) recharger()
                         }
                     },
                 ) { Text("Viser") }

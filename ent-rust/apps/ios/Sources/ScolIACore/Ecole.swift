@@ -218,11 +218,11 @@ public enum Ecole {
         c.profil == .personnel && (c.enseigne || c.a("appel.faire_tout") || c.a("cahier.viser"))
     }
 
-    public static let messageCoupure = "La connexion a échoué : l'enregistrement est peut-être passé. Rouvrez l'écran pour relire l'état réel avant de recommencer."
+    public static let messageCoupure = "La connexion a échoué. Réessayez sans quitter l'écran : rien ne sera enregistré deux fois, et quitter l'écran effacerait la saisie non envoyée."
 
     // MARK: Classes
 
-    private static let niveaux: Set<String> = ["PS", "MS", "GS", "CP", "CE1", "CE2", "CM1", "CM2"]
+    private static let niveaux: Set<String> = ["TPS", "PS", "MS", "GS", "CP", "CE1", "CE2", "CM1", "CM2"]
 
     /// Le niveau (« CE1 », « CE1-CE2 », « CM2 ») est un niveau du premier degré ; `nil` si inconnu (le serveur tranchera).
     public static func niveauPremierDegre(_ niveau: String?) -> Bool? {
@@ -247,9 +247,13 @@ public enum Ecole {
         return "\(e.prenom) \(e.nom)".trimmingCharacters(in: .whitespaces)
     }
 
-    /// Les élèves attendus (tous si `attendus` est nil), dans l'ordre alphabétique du nom puis du prénom.
+    /// Les élèves dans l'ordre alphabétique du nom puis du prénom. Avec `attendus`, la liste est celle de l'appel : un
+    /// attendu dont le nom manque garde sa ligne (« Élève »), pour ne jamais être pointé sans être vu.
     public static func elevesTries(_ eleves: [EleveClasseEcole], attendus: [String]? = nil) -> [EleveClasseEcole] {
-        eleves.filter { attendus == nil || attendus!.contains($0.id) }
+        let liste = attendus.map { ids in
+            ids.map { id in eleves.first { $0.id == id } ?? EleveClasseEcole(id: id, nom: "", prenom: "Élève") }
+        } ?? eleves
+        return liste
             .sorted { a, b in
                 let (na, nb) = (a.nom.lowercased(), b.nom.lowercased())
                 return na != nb ? na < nb : a.prenom.lowercased() < b.prenom.lowercased()
@@ -491,6 +495,25 @@ public enum Ecole {
         if livret.estVise || attendus.isEmpty || appreciation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
         return attendus.allSatisfy { choix[$0] != nil }
             || domainesParCycle.contains { c in c.allSatisfy { attendus.contains($0) && choix[$0] != nil } }
+    }
+
+    /// Seules les positions qui diffèrent de ce qui a été lu : ne pas reprendre à son compte la saisie d'un autre.
+    public static func choixModifies(_ livret: LivretPeriode, _ choix: [String: String]) -> [String: String] {
+        let lus = choixDepuis(livret)
+        return choix.filter { lus[$0.key] != $0.value }
+    }
+
+    public static func appreciationModifiee(_ livret: LivretPeriode, _ appreciation: String) -> Bool {
+        appreciation.trimmingCharacters(in: .whitespacesAndNewlines) != (livret.appreciation ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public static func aDesChangements(_ livret: LivretPeriode, _ choix: [String: String], _ appreciation: String) -> Bool {
+        !choixModifies(livret, choix).isEmpty || appreciationModifiee(livret, appreciation)
+    }
+
+    /// Le visa ne porte que sur ce qui est enregistré : rien ne doit rester à envoyer.
+    public static func visaPossible(_ livret: LivretPeriode, _ choix: [String: String], _ appreciation: String) -> Bool {
+        !aDesChangements(livret, choix, appreciation) && pretAViser(livret, choix, appreciation)
     }
 
     public static func resumeLivret(_ livret: LivretPeriode, _ choix: [String: String]) -> String {

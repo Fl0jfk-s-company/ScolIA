@@ -165,11 +165,11 @@ object Ecole {
         c.profil == PERSONNEL && (c.enseigne || c.a("appel.faire_tout") || c.a("cahier.viser"))
     }
 
-    const val MESSAGE_COUPURE = "La connexion a échoué : l'enregistrement est peut-être passé. Rouvrez l'écran pour relire l'état réel avant de recommencer."
+    const val MESSAGE_COUPURE = "La connexion a échoué. Réessayez sans quitter l'écran : rien ne sera enregistré deux fois, et quitter l'écran effacerait la saisie non envoyée."
 
     // ---------- Classes ----------
 
-    private val NIVEAUX = setOf("PS", "MS", "GS", "CP", "CE1", "CE2", "CM1", "CM2")
+    private val NIVEAUX = setOf("TPS", "PS", "MS", "GS", "CP", "CE1", "CE2", "CM1", "CM2")
 
     /** Le niveau (« CE1 », « CE1-CE2 », « CM2 ») est un niveau du premier degré ; inconnu : le serveur tranchera. */
     fun niveauPremierDegre(niveau: String?): Boolean? {
@@ -189,9 +189,12 @@ object Ecole {
     fun nomEleve(eleves: List<EleveClasseEcole>, id: String): String =
         eleves.firstOrNull { it.id == id }?.let { "${it.prenom} ${it.nom}".trim() } ?: "Élève"
 
-    /** Les élèves attendus d'abord, dans l'ordre alphabétique du nom ; ceux que l'appel ne cite pas sont écartés. */
+    /**
+     * Les élèves dans l'ordre alphabétique du nom. Avec `attendus`, la liste est celle de l'appel : un attendu dont le
+     * nom manque garde sa ligne (« Élève »), pour ne jamais être pointé sans être vu.
+     */
     fun elevesTries(eleves: List<EleveClasseEcole>, attendus: List<String>? = null): List<EleveClasseEcole> =
-        eleves.filter { attendus == null || it.id in attendus }
+        (attendus?.map { id -> eleves.firstOrNull { it.id == id } ?: EleveClasseEcole(id, "", "Élève") } ?: eleves)
             .sortedWith(compareBy({ it.nom.lowercase() }, { it.prenom.lowercase() }))
 
     // ---------- Appel ----------
@@ -399,6 +402,22 @@ object Ecole {
         return attendus.all { choix[it] != null } ||
             DOMAINES_PAR_CYCLE.any { c -> attendus.containsAll(c) && c.all { choix[it] != null } }
     }
+
+    /** Seules les positions qui diffèrent de ce qui a été lu : ne pas reprendre à son compte la saisie d'un autre. */
+    fun choixModifies(livret: LivretPeriode, choix: Map<String, String>): Map<String, String> {
+        val lus = choixDepuis(livret)
+        return choix.filter { (d, m) -> lus[d] != m }
+    }
+
+    fun appreciationModifiee(livret: LivretPeriode, appreciation: String) =
+        appreciation.trim() != livret.appreciation.orEmpty().trim()
+
+    fun aDesChangements(livret: LivretPeriode, choix: Map<String, String>, appreciation: String) =
+        choixModifies(livret, choix).isNotEmpty() || appreciationModifiee(livret, appreciation)
+
+    /** Le visa ne porte que sur ce qui est enregistré : rien ne doit rester à envoyer. */
+    fun visaPossible(livret: LivretPeriode, choix: Map<String, String>, appreciation: String) =
+        !aDesChangements(livret, choix, appreciation) && pretAViser(livret, choix, appreciation)
 
     fun resumeLivret(livret: LivretPeriode, choix: Map<String, String>): String {
         val faits = livret.domainesAttendus.count { choix[it] != null }

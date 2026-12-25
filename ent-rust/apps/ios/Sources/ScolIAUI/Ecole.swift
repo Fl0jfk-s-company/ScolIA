@@ -442,28 +442,38 @@ private struct LivretFicheEcole: View {
         Binding(get: { choix[d] ?? "" }, set: { choix[d] = $0.isEmpty ? nil : $0 })
     }
 
-    /// Enregistre positions et appréciation, puis enchaîne `suite` (visa) ou recharge.
-    private func enregistrer(visa: Bool) {
-        if let refus = Ecole.erreurAppreciation(appreciation) { erreur = refus; return }
+    /// Vise ce qui est enregistré, sans rien réécrire.
+    private func viser() {
         envoi = true
-        let positions = Ecole.positionsAEnvoyer(livret.domaines, choix)
-        let texte = appreciation.trimmingCharacters(in: .whitespacesAndNewlines)
         Task { @MainActor in
             defer { envoi = false; confirmerVisa = false }
+            let ok: Bool? = await garde(modele, $erreur) {
+                _ = try await modele.cles.executer("livret-viser:\(livret.eleveId):\(livret.periode)") { (k: String) async throws -> LivretPeriode in
+                    try await modele.client!.viserLivretEcole(annee: annee, eleve: livret.eleveId, periode: livret.periode, cle: k)
+                }
+                return true
+            }
+            if ok == true { recharger() }
+        }
+    }
+
+    /// Enregistre seulement les positions et l'appréciation modifiées.
+    private func enregistrer() {
+        if let refus = Ecole.erreurAppreciation(appreciation) { erreur = refus; return }
+        envoi = true
+        let positions = Ecole.positionsAEnvoyer(livret.domaines, Ecole.choixModifies(livret, choix))
+        let texte = appreciation.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task { @MainActor in
+            defer { envoi = false }
             let ok: Bool? = await garde(modele, $erreur) {
                 if !positions.isEmpty {
                     _ = try await modele.cles.executer("livret-positions:\(livret.eleveId):\(livret.periode):\(positions.map { "\($0.domaine)=\($0.maitrise)" }.joined(separator: ","))") { (k: String) async throws -> LivretPeriode in
                         try await modele.client!.positionnerLivretEcole(annee: annee, eleve: livret.eleveId, periode: livret.periode, positions: positions, cle: k)
                     }
                 }
-                if !texte.isEmpty {
+                if !texte.isEmpty && Ecole.appreciationModifiee(livret, texte) {
                     _ = try await modele.cles.executer("livret-appreciation:\(livret.eleveId):\(livret.periode):\(texte.hashValue)") { (k: String) async throws -> LivretPeriode in
                         try await modele.client!.apprecierLivretEcole(annee: annee, eleve: livret.eleveId, periode: livret.periode, appreciation: texte, cle: k)
-                    }
-                }
-                if visa {
-                    _ = try await modele.cles.executer("livret-viser:\(livret.eleveId):\(livret.periode)") { (k: String) async throws -> LivretPeriode in
-                        try await modele.client!.viserLivretEcole(annee: annee, eleve: livret.eleveId, periode: livret.periode, cle: k)
                     }
                 }
                 return true
@@ -497,16 +507,19 @@ private struct LivretFicheEcole: View {
             if let e = erreur { Section { MessageErreur(texte: e) } }
             if !livret.estVise {
                 Section {
-                    Button("Enregistrer") { enregistrer(visa: false) }.disabled(envoi)
+                    Button("Enregistrer") { enregistrer() }.disabled(envoi)
                     Button("Viser le livret (direction)") { confirmerVisa = true }
-                        .disabled(envoi || !Ecole.pretAViser(livret, choix, appreciation))
+                        .disabled(envoi || !Ecole.visaPossible(livret, choix, appreciation))
+                    if Ecole.aDesChangements(livret, choix, appreciation) {
+                        Text("Enregistrez vos changements avant de viser.").font(.footnote)
+                    }
                 }
             }
         }
         .confirmationDialog("Viser ce livret ?", isPresented: $confirmerVisa, titleVisibility: .visible) {
-            Button("Viser") { enregistrer(visa: true) }
+            Button("Viser") { viser() }
         } message: {
-            Text("Vos changements sont enregistrés puis le livret est visé : il ne peut plus être modifié sans être rouvert sur le web.")
+            Text("Le livret enregistré est visé : il ne peut plus être modifié sans être rouvert sur le web.")
         }
     }
 }
