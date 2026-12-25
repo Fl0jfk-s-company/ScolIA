@@ -47,7 +47,7 @@ public struct VoeuxFamilleSaisie: Encodable, Equatable, Sendable {
 }
 
 public extension Module {
-    static let internatVoeux = Module(id: "internatVoeux", titre: "Internat : vœux de cohabitation", ordre: 176, symbole: "person.2")
+    static let internatVoeux = Module(id: "internatVoeux", titre: "Internat : vœux de cohabitation", ordre: 175, symbole: "person.2")
 }
 
 public extension ApiClient {

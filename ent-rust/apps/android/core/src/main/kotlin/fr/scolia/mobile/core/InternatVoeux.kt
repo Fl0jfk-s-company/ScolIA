@@ -48,7 +48,7 @@ data class VoeuxFamilleSaisie(
 
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide. */
 object InternatVoeux {
-    val MODULE = Module("INTERNAT_VOEUX", "Internat : vœux de cohabitation", 176, "liste")
+    val MODULE = Module("INTERNAT_VOEUX", "Internat : vœux de cohabitation", 175, "liste")
 
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.FAMILLE }
 
