@@ -97,6 +97,7 @@ object RegistreEcrans {
         EcranDeclare(Instances.MODULE) { m, _, _ -> EcranInstances(m) },
         ecranRevisionsNotes,
         ecranMesCoordonnees,
+        ecranPlansPaiement,
     )
 
     fun pour(module: Module): EcranDeclare? = declares.firstOrNull { it.module == module }

@@ -93,6 +93,7 @@ enum RegistreEcrans {
             EcranDeclare(.instances) { EcranInstances(modele: $0.modele) },
             ecranRevisionsNotes,
             ecranMesCoordonnees,
+            ecranPlansPaiement,
         ]
 
     static func pour(_ module: Module) -> EcranDeclare? {
