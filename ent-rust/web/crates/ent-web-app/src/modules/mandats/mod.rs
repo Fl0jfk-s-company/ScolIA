@@ -8,7 +8,7 @@ mod modele;
 use ent_types::paiements_mandats::MandatDto;
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette, Variante,
+    Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -37,6 +37,22 @@ pub fn PageMandatsFamille() -> impl IntoView {
         async { session::client().mandats().await }
     });
     let foyer = RwSignal::new(String::new());
+    // Les foyers de facturation de la personne connectée : jamais un identifiant à saisir.
+    let famille = LocalResource::new(|| async { session::client().finances_famille().await });
+    let foyers = move || {
+        famille.get().map(|r| {
+            r.map(|e| {
+                modele::foyers_proposes(e.comptes.iter().map(|c| (c.foyer_id, c.foyer.clone())))
+            })
+        })
+    };
+    Effect::new(move |_| {
+        if let Some(Ok(l)) = foyers() {
+            if let [(id, _)] = l.as_slice() {
+                foyer.set(id.clone());
+            }
+        }
+    });
     let iban = RwSignal::new(String::new());
     let titulaire = RwSignal::new(String::new());
     let invalide = RwSignal::new(None::<String>);
@@ -78,7 +94,19 @@ pub fn PageMandatsFamille() -> impl IntoView {
         <section class="pile carte" aria-labelledby="mandat-nouveau">
             <h2 id="mandat-nouveau" class="vs-section-titre">"Nouveau mandat"</h2>
             <p>"Votre IBAN est chiffré et ne s'affiche plus jamais en entier. La signature se fait avec votre passkey."</p>
-            <ChampTexte id="mandat-foyer".to_string() libelle="Identifiant du foyer".to_string() valeur=foyer requis=true/>
+            {move || match foyers() {
+                None => view! { <Squelette lignes=1 libelle="Chargement de votre foyer…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| famille.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! {
+                    <Alerte niveau=Niveau::Info titre="Aucun compte de facturation n'est à votre nom : adressez-vous à la comptabilité.".to_string()/>
+                }.into_any(),
+                Some(Ok(l)) if l.len() == 1 => view! { <p>"Foyer : "<strong>{l[0].1.clone()}</strong></p> }.into_any(),
+                Some(Ok(l)) => {
+                    let mut options = vec![(String::new(), "Choisissez le foyer".to_string())];
+                    options.extend(l);
+                    view! { <Selection id="mandat-foyer" libelle="Foyer" valeur=foyer options=options requis=true/> }.into_any()
+                }
+            }}
             <ChampTexte id="mandat-iban".to_string() libelle="IBAN".to_string() valeur=iban requis=true/>
             <ChampTexte id="mandat-titulaire".to_string() libelle="Titulaire du compte".to_string() valeur=titulaire requis=true/>
             {move || invalide.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}

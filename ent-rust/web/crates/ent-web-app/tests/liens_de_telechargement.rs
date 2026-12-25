@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 /// Expressions `href` admises sur un lien `download`, avec la raison : chacune donne une adresse sous `/web/api`
 /// (le contrôle 2 et les tests unitaires le vérifient) ou une adresse `data:` fabriquée dans le navigateur.
 const ADRESSES_VERIFIEES: &[&str] = &[
+    // `data:` fabriquée sur place par `courriers/serie.rs::pdf`.
+    "pdf(g)",
+    "pdf(&d.pdf_base64)",
     "lien",                       // `data:` (FEC, grilles, virement) ou `lien_pdf_mon_bulletin`
     "href",                       // `data:` (exports de la facturation)
     "export",                     // `lien_export_coffre`
@@ -169,6 +172,28 @@ fn aucune_adresse_de_fichier_en_dur_hors_du_relais() {
     assert!(
         refus.is_empty(),
         "adresse(s) de fichier sans /web/api :\n{}",
+        refus.join("\n")
+    );
+}
+
+/// Une adresse rendue par le serveur (lien signé court) est relative à `ent-api` : sans `adresse_signee`, elle part sans
+/// le préfixe `/web/api`, donc sans session (401). Les deux contrôles ci-dessus ne voyaient pas ces adresses, qui ne sont
+/// ni des `<a download>` ni des chaînes écrites en dur.
+#[test]
+fn aucune_adresse_rendue_par_le_serveur_ouverte_sans_le_relais() {
+    let mut refus = Vec::new();
+    for f in toutes_les_sources() {
+        let source = std::fs::read_to_string(&f).expect("source lisible");
+        for (n, ligne) in source.lines().enumerate() {
+            let ouvre = ligne.contains("ouvrir_adresse(") || ligne.contains("lien.set(Some(");
+            if ouvre && ligne.contains(".url)") && !ligne.contains("adresse_signee") {
+                refus.push(format!("{}:{} : {}", f.display(), n + 1, ligne.trim()));
+            }
+        }
+    }
+    assert!(
+        refus.is_empty(),
+        "adresse(s) du serveur ouverte(s) sans `adresse_signee` :\n{}",
         refus.join("\n")
     );
 }

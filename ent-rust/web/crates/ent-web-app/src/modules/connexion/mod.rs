@@ -509,6 +509,10 @@ pub fn PageConnexion() -> impl IntoView {
                         "Continuer"
                     </Bouton>
                 </form>
+                <p class="connexion__aide">
+                    "Nouvelle famille ? "
+                    <a href=crate::noyau::navigation::PREINSCRIPTION>"Faire une préinscription"</a>
+                </p>
             </div>
             <p class="connexion__pied">
                 <a href="/mot-de-passe-oublie">"Mot de passe oublié ?"</a>

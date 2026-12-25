@@ -33,7 +33,7 @@ use crate::noyau::session;
 use modele::{
     controler_hse, filtrer_natures, heures_vers_quarts, libelle_champ, libelle_decision,
     libelle_etat_copies, libelle_motif_hse, libelle_option, libelle_statut, lire_champ,
-    peut_annuler, quarts_vers_texte, MOTIFS_DECISION, MOTIFS_HSE,
+    peut_annuler, quarts_vers_texte, sujet_demande, MOTIFS_DECISION, MOTIFS_HSE,
 };
 
 // ───────────────────────── Faire une demande (porte unique) ─────────────────────────
@@ -179,8 +179,15 @@ fn FormulaireDepot(
     let envoyee = RwSignal::new(None::<EtatDemandeDto>);
     let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
     let eleve_requis = nature.eleve_requis;
+    // Un élève est lui-même le sujet de sa demande : rien à lui demander (et la liste des enfants lui est refusée).
+    let eleve_soi = session::use_session()
+        .moi
+        .get_untracked()
+        .and_then(Result::ok)
+        .and_then(|m| m.eleve_id);
+    let choisir_enfant = eleve_requis && eleve_soi.is_none();
     let enfants = LocalResource::new(move || async move {
-        if eleve_requis {
+        if choisir_enfant {
             session::client().enfants_famille().await
         } else {
             Ok(Vec::new())
@@ -206,7 +213,7 @@ fn FormulaireDepot(
                 <Alerte niveau=Niveau::Succes titre=format!("Demande {} envoyée. Vous la retrouvez dans « Mes demandes ».", e.numero)/>
             })}
             {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
-            {eleve_requis.then(|| view! {
+            {choisir_enfant.then(|| view! {
                 {move || match enfants.get() {
                     Some(Ok(l)) => {
                         let mut options = vec![(String::new(), "Choisissez l'enfant".to_string())];
@@ -224,10 +231,13 @@ fn FormulaireDepot(
                     erreur.set(Some("L'objet de la demande est obligatoire.".into()));
                     return;
                 }
-                if eleve_requis && eleve.get_untracked().is_empty() {
-                    erreur.set(Some("Choisissez l'enfant concerné.".into()));
-                    return;
-                }
+                let sujet = match sujet_demande(eleve_requis, eleve_soi, &eleve.get_untracked()) {
+                    Ok(s) => s,
+                    Err(m) => {
+                        erreur.set(Some(m.to_string()));
+                        return;
+                    }
+                };
                 let mut valeurs = Vec::new();
                 for (c, v) in saisies.get_value() {
                     match lire_champ(&c, &v.get_untracked()) {
@@ -245,7 +255,7 @@ fn FormulaireDepot(
                     objet: objet.get_untracked(),
                     texte: Some(texte.get_untracked()).filter(|t| !t.trim().is_empty()),
                     valeurs,
-                    eleve_id: eleve.get_untracked().parse::<Uuid>().ok(),
+                    eleve_id: sujet,
                 };
                 ecriture.lancer(async move {
                     let e = session::client().demandes_deposer(&depot).await?;

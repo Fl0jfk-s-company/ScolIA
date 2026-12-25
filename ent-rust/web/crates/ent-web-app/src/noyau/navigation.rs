@@ -1118,7 +1118,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Rendez-vous", RENDEZ_VOUS, NomIcone::Agenda));
     }
     if droits.portail_famille || droits.mes_absences || moteur.peut_gerer_formulaires() {
-        v.push(entree("Formulaires", FORMULAIRES, NomIcone::Annonce));
+        v.push(entree(
+            "Autorisations et consentements",
+            FORMULAIRES,
+            NomIcone::Annonce,
+        ));
     }
     // Socle 18 : créer et suivre des formulaires (le serveur borne l'audience selon la portée) ; la famille et l'élève
     // répondent depuis « Formulaires à remplir ».
@@ -1468,6 +1472,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Rôles et droits", ROLES, NomIcone::Passkey));
     }
     v
+}
+
+/// Entrées qui restent dans la barre du téléphone quand le profil les a ; les autres s'ouvrent par « Plus ».
+pub fn entrees_epinglees() -> Vec<String> {
+    [ACCUEIL, A_FAIRE, EMPLOI_DU_TEMPS, APPEL, MESSAGES]
+        .map(String::from)
+        .to_vec()
 }
 
 /// Liens du pied de navigation, communs à tous les profils : le compte de la personne.
@@ -2266,6 +2277,40 @@ mod tests {
         // La gestion des rencontres exige la portée établissement.
         let r = DroitsMoteur::new(vec![droit("rencontres.gerer", "mes_classes")]);
         assert!(!adresses(droits_du_role("prof"), &r).contains(&RENCONTRES.to_string()));
+    }
+
+    #[test]
+    fn les_deux_entrees_de_formulaires_ont_des_libelles_distincts() {
+        for role in ["parent", "eleve"] {
+            let v = entrees(droits_du_role(role));
+            let libelle = |h: &str| v.iter().find(|e| e.href == h).map(|e| e.libelle.clone());
+            assert_eq!(
+                libelle(FORMULAIRES).as_deref(),
+                Some("Autorisations et consentements"),
+                "{role}"
+            );
+            assert_eq!(
+                libelle(FORMULAIRES_A_REPONDRE).as_deref(),
+                Some("Formulaires à remplir"),
+                "{role}"
+            );
+        }
+    }
+
+    #[test]
+    fn accueil_et_messages_restent_dans_la_barre_du_telephone() {
+        let epingles = entrees_epinglees();
+        for role in ["parent", "eleve"] {
+            let barre: Vec<String> = entrees(droits_du_role(role))
+                .into_iter()
+                .map(|e| e.href)
+                .filter(|h| epingles.contains(h))
+                .collect();
+            assert!(barre.contains(&ACCUEIL.to_string()), "{role}");
+            assert!(barre.contains(&MESSAGES.to_string()), "{role}");
+            // Quatre onglets au plus, à côté de « Plus », sur 390 px.
+            assert!(barre.len() <= 4, "{role} : {barre:?}");
+        }
     }
 
     #[test]

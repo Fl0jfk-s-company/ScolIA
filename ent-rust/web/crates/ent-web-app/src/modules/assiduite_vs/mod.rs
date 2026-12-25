@@ -569,7 +569,7 @@ fn LigneJustificatif(episode: Uuid, j: JustificatifDto) -> impl IntoView {
         erreur.set(None);
         spawn_local(async move {
             match session::client().lien_justificatif(episode, jid).await {
-                Ok(l) => lien.set(Some(l.url)),
+                Ok(l) => lien.set(Some(session::client().adresse_signee(&l.url))),
                 Err(e) => erreur.set(Some(message_echec(e))),
             }
         });

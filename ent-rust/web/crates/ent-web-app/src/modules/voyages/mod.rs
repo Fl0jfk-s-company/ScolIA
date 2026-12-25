@@ -223,6 +223,7 @@ fn CarteSortie(s: SortieResumeDto) -> impl IntoView {
 
 #[component]
 fn VueFamille() -> impl IntoView {
+    let droits = use_droits();
     let l = LocalResource::new(|| async { session::client().voyages_famille().await });
     view! {
         <engagement::SortiesASigner/>
@@ -231,7 +232,11 @@ fn VueFamille() -> impl IntoView {
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet écran est réservé aux familles et au personnel."/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| l.refetch())/> }.into_any(),
             Some(Ok(v)) if v.is_empty() => view! {
-                <EtatVide titre="Aucune sortie" message="Aucune sortie ouverte n'est prévue pour votre enfant."/>
+                <EtatVide titre="Aucune sortie" message=if droits.get_untracked().mes_absences {
+                    "Aucune sortie ouverte n'est prévue pour vous."
+                } else {
+                    "Aucune sortie ouverte n'est prévue pour votre enfant."
+                }/>
             }
             .into_any(),
             Some(Ok(v)) => view! { <ul class="voy-liste">{v.into_iter().map(|f| view! { <CarteFamille f=f/> }).collect_view()}</ul> }.into_any(),

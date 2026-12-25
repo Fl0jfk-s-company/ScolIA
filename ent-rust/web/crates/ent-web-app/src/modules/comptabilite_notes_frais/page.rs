@@ -375,7 +375,7 @@ fn DetailNote(
                                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
                                     ecriture.lancer(async move {
                                         let lien = session::client().cg_lien_justificatif(id, ligne).await?;
-                                        ouvrir_adresse(&lien.url).map_err(ApiError::Invalide)?;
+                                        ouvrir_adresse(&session::client().adresse_signee(&lien.url)).map_err(ApiError::Invalide)?;
                                         Ok("Justificatif ouvert : le lien expire dans quelques minutes.".to_string())
                                     });
                                 })>"Voir le justificatif"</Bouton>

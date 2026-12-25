@@ -16,6 +16,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -26,13 +27,20 @@ use modele::{
 
 #[component]
 pub fn PageAFaire() -> impl IntoView {
+    let droits = use_droits();
     let liste = LocalResource::new(|| async { session::client().a_faire().await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
     view! {
         <Title text="À faire"/>
         <EnTetePage
             titre="À faire".to_string()
-            sous_titre="Ce qui vous attend, enfant par enfant.".to_string()
+            sous_titre=Signal::derive(move || {
+                if droits.get().portail_famille {
+                    "Ce qui vous attend, enfant par enfant.".to_string()
+                } else {
+                    "Ce qui vous attend.".to_string()
+                }
+            })
         />
         <RetourEcriture ecriture=ecriture/>
         {move || match liste.get() {

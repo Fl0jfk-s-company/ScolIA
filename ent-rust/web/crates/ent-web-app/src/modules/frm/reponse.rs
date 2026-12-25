@@ -20,6 +20,7 @@ use super::modele::{
     date_affichee, libelle_type_question, questions_visibles, type_numerique, valeur_depuis_saisie,
     SaisieReponse,
 };
+use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
@@ -29,13 +30,21 @@ type Etat = RwSignal<HashMap<Uuid, SaisieReponse>>;
 
 #[component]
 pub fn PageFrmARepondre() -> impl IntoView {
+    let droits = use_droits();
     let liste = LocalResource::new(|| async { session::client().frm_a_repondre().await });
     view! {
         <Title text="Formulaires à traiter"/>
         <EnTetePage
             surtitre="Communication".to_string()
             titre="Formulaires à traiter".to_string()
-            sous_titre="Répondez pour chacun de vos enfants. Vous pouvez modifier une réponse tant que le formulaire est ouvert.".to_string()
+            sous_titre=Signal::derive(move || {
+                let suite = "Vous pouvez modifier une réponse tant que le formulaire est ouvert.";
+                if droits.get().portail_famille {
+                    format!("Répondez pour chacun de vos enfants. {suite}")
+                } else {
+                    suite.to_string()
+                }
+            })
         />
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des formulaires…"/> }.into_any(),

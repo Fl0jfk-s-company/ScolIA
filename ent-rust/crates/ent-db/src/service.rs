@@ -7577,7 +7577,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await
     }
 
-    /// EDT classe de l'élève au jour J — staff ou parent lié.
+    /// EDT de l'élève au jour J (classe entière et ses groupes) — staff, parent lié ou élève.
+    /// Jour fermé (vacances, férié, fermeture) : aucun cours, comme dans la vue semaine.
     pub async fn list_edt_eleve_jour_for_actor(
         &self,
         etablissement_id: Uuid,
@@ -7622,11 +7623,37 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?
             .ok_or(DomainError::NotFound)?;
         let classe = eleve.classe.ok_or(DomainError::NotFound)?;
+        if self
+            .calendrier_plage(etablissement_id, jour, jour)
+            .await?
+            .iter()
+            .any(|j| j.site_id.is_none())
+        {
+            return Ok(Vec::new());
+        }
+        // Un créneau de groupe (spécialité, LV2…) suit l'appartenance au groupe, qui peut réunir
+        // plusieurs classes ; un créneau sans groupe suit la classe.
+        let (_, groupes) = self.edt_cibles_eleve(etablissement_id, eleve_id, jour).await?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        let groupes_creneaux: std::collections::HashMap<Uuid, Uuid> =
+            sqlx::query_as::<_, (Uuid, Uuid)>(
+                "SELECT id, groupe_id FROM ent_edt_creneau
+                  WHERE etablissement_id = $1 AND groupe_id IS NOT NULL",
+            )
+            .bind(etablissement_id)
+            .fetch_all(&mut *tx)
+            .await?
+            .into_iter()
+            .collect();
+        tx.commit().await?;
         let list = self
             .list_edt_creneaux_jour(etablissement_id, jour)
             .await?
             .into_iter()
-            .filter(|c| c.classe.eq_ignore_ascii_case(&classe))
+            .filter(|c| match groupes_creneaux.get(&c.id) {
+                Some(g) => groupes.contains(g),
+                None => c.classe.eq_ignore_ascii_case(&classe),
+            })
             .collect();
         Ok(list)
     }

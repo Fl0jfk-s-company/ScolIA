@@ -185,6 +185,9 @@ pub struct ResultatAction {
 
 /// Message unique pour toute démarche déjà traitée (R-PO7, R-PO38).
 pub const MESSAGE_DEJA_TRAITEE: &str = "Cette démarche est déjà traitée.";
+/// Mention d'une absence à justifier encore masquée par la plage calme (R-PO31).
+pub const MENTION_ABSENCES_EN_ATTENTE: &str =
+    "Des absences attendent un motif : vous pouvez les justifier depuis « Absences ».";
 /// Mention affichée à un responsable sans exercice de l'autorité parentale (R-PO8).
 pub const MENTION_SANS_AUTORITE: &str =
     "Les décisions sont prises par le ou les titulaires de l'autorité parentale.";

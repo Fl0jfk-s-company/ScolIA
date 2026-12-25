@@ -19,6 +19,25 @@ pub fn euros(centimes: i64) -> String {
     format!("{},{:02}\u{a0}€", centimes / 100, centimes % 100)
 }
 
+/// Foyers (identifiant, libellé) pour lesquels une demande reste possible : aucun plan demandé, proposé ou en cours.
+pub fn foyers_sans_plan(
+    foyers: Vec<(String, String)>,
+    plans: &[ent_types::paiements_plans::PlanDto],
+) -> Vec<(String, String)> {
+    foyers
+        .into_iter()
+        .filter(|(id, _)| {
+            !plans.iter().any(|p| {
+                p.foyer_id.to_string() == *id
+                    && matches!(
+                        p.statut.as_str(),
+                        "demande" | "propose" | "actif" | "revocation_proposee"
+                    )
+            })
+        })
+        .collect()
+}
+
 pub fn libelle_plan(s: &str) -> &'static str {
     match s {
         "demande" => "Demandé par la famille",
