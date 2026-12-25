@@ -382,6 +382,7 @@ impl PgEnt {
         {
             return Err(refus("tranche, composition ou avis inconnu"));
         }
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM ent_fs_demande WHERE etablissement_id = $1 AND id = $2", demande).await?;
         let mut tx = self
             .psy_ouvrir(etab, acteur, role, Action::SuiviFondsInstruire)
             .await?;
@@ -566,6 +567,7 @@ impl PgEnt {
         if !NATURES_AIDE.contains(&nature) || !(0..=MONTANT_MAX).contains(&montant_centimes) {
             return Err(refus("nature ou montant invalide"));
         }
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM ent_fs_demande WHERE etablissement_id = $1 AND id = $2", demande).await?;
         let mut tx = self
             .psy_ouvrir(etab, acteur, role, Action::SuiviFondsDecider)
             .await?;
@@ -620,6 +622,7 @@ impl PgEnt {
         if !NATURES_AIDE.contains(&nature) || !(0..=MONTANT_MAX).contains(&montant_centimes) {
             return Err(refus("nature ou montant invalide"));
         }
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM ent_fs_demande WHERE etablissement_id = $1 AND id = $2", demande).await?;
         let mut tx = self
             .psy_ouvrir(etab, acteur, role, Action::SuiviFondsDecider)
             .await?;
@@ -662,11 +665,27 @@ impl PgEnt {
         role: &str,
         decision: Uuid,
     ) -> Result<(), EntDbError> {
+        self.b0_sans_conflit(etab, acteur, role, "SELECT d.eleve_id FROM ent_fs_decision c JOIN ent_fs_demande d ON d.etablissement_id = c.etablissement_id AND d.id = c.demande_id WHERE c.etablissement_id = $1 AND c.id = $2", decision).await?;
         let mut tx = self
             .psy_ouvrir(etab, acteur, role, Action::SuiviFondsDecider)
             .await?;
         if !Self::fs_commissaire(&mut tx, etab, acteur).await? {
             return Err(EntDbError::Forbidden);
+        }
+        // La ratification est le regard d'une autre personne (comptes du même individu compris), relu sous verrou.
+        let meme: Option<bool> = sqlx::query_scalar::<_, Option<bool>>(
+            "SELECT decide_par = ANY (public.ent_individu_comptes($1, $3)) FROM ent_fs_decision
+              WHERE etablissement_id = $1 AND id = $2 AND urgence AND ratifiee_le IS NULL FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(decision)
+        .bind(acteur)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .flatten();
+        if meme == Some(true) {
+            return Err(conflit("la ratification revient à une autre personne que celle qui a décidé"));
         }
         let r = sqlx::query("UPDATE ent_fs_decision SET ratifiee_le = now() WHERE etablissement_id = $1 AND id = $2 AND urgence AND ratifiee_le IS NULL")
             .bind(etab).bind(decision)
@@ -747,6 +766,7 @@ impl PgEnt {
         decision: Uuid,
         facture_ref: Option<Uuid>,
     ) -> Result<(), EntDbError> {
+        self.b0_sans_conflit(etab, acteur, role, "SELECT d.eleve_id FROM ent_fs_decision c JOIN ent_fs_demande d ON d.etablissement_id = c.etablissement_id AND d.id = c.demande_id WHERE c.etablissement_id = $1 AND c.id = $2", decision).await?;
         let mut tx = self
             .psy_ouvrir(etab, acteur, role, Action::SuiviFondsAppliquer)
             .await?;

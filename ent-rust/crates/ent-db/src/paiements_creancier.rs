@@ -331,6 +331,63 @@ pub(crate) async fn creancier_actif(
         .transpose()
 }
 
+/// Ancien chemin d'export : rien ne part tant qu'un créancier n'a pas été validé à deux, et l'IBAN d'un fichier
+/// bancaire (`iban`, absent pour un CSV) doit être le sien, pas seulement celui des paramètres (réglable par un seul).
+pub(crate) async fn exiger_creancier_valide(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    iban: Option<&str>,
+) -> Result<(), EntDbError> {
+    let actifs: Vec<LigneCreancier> = sqlx::query_as(&format!(
+        "SELECT {COLS_CREANCIER} FROM ent_pay_creancier
+          WHERE etablissement_id = $1 AND etat = 'actif' AND utilisable_des <= now()"
+    ))
+    .bind(etab)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    if actifs.is_empty() {
+        return Err(conflit(
+            "aucun créancier validé : faites-le proposer puis valider dans Prélèvements avant d'exporter",
+        ));
+    }
+    let Some(iban) = iban else { return Ok(()) };
+    let champs = ChampsSensibles::depuis_env();
+    let attendu = domain_eleve::normalize_iban(iban).ok();
+    for l in &actifs {
+        if domain_eleve::normalize_iban(&l.complet(&champs)?.iban).ok() == attendu {
+            return Ok(());
+        }
+    }
+    Err(conflit(
+        "l'IBAN des paramètres n'est pas celui du créancier validé : exportez avec le créancier validé (lots de paiement)",
+    ))
+}
+
+#[cfg(any(test, feature = "labo"))]
+impl PgEnt {
+    /// Essais : un créancier déjà validé à deux et utilisable.
+    pub async fn labo_creancier_valide(&self, etab: Uuid, iban: &str) -> Result<(), EntDbError> {
+        let id = Uuid::new_v4();
+        let scelle = ChampsSensibles::depuis_env().sceller(T_CREANCIER, "iban", id, iban)?;
+        let mut tx = crate::TenantTx::begin(self.pool(), etab).await?;
+        sqlx::query(
+            "INSERT INTO ent_pay_creancier (id, etablissement_id, version, nom, ics, iban, iban_empreinte, adresse_rue,
+                    adresse_code_postal, adresse_ville, etat, propose_par, valide_par, valide_le, actif_le, utilisable_des)
+             VALUES ($1, $2, 1, 'Créancier de test', 'FR12ZZZ123456', $3, 'labo', 'rue', '14000', 'Caen', 'actif',
+                     gen_random_uuid(), gen_random_uuid(), now(), now(), now() - interval '1 hour') ON CONFLICT DO NOTHING",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(scelle)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+}
+
 pub(crate) async fn creancier_par_id(
     conn: &mut PgConnection,
     etab: Uuid,

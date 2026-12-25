@@ -43,6 +43,7 @@ object RegistreEcrans {
         ecranDisciplineFamille,
         ecranBourses,
         ecranBulletins,
+        ecranConventionsStage,
         ecranAFaire,
         ecranDocuments,
         ecranEcrireFamille,

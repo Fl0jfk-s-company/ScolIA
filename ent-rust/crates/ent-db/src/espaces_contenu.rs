@@ -1082,7 +1082,7 @@ impl PgEnt {
     /// Efface physiquement un objet jamais enregistré (envoi rejeté, annulé ou expiré) : au mieux, l'échec est journalisé.
     pub(crate) async fn effacer_objet_sans_registre(&self, cle: &str) {
         if let Err(e) = self.objet_supprimer(cle).await {
-            tracing::warn!(erreur = %e, "espaces : effacement d'un objet d'envoi rejeté impossible (à rattraper par la réconciliation)");
+            tracing::warn!(erreur = %e, "espaces : effacement d'un objet d'envoi impossible (à rattraper par la réconciliation)");
         }
     }
 
@@ -1164,7 +1164,6 @@ impl PgEnt {
             self.rejeter_depot(etab, reservation_id, &cle, espace_id, moi.personne, "taille_differente", "depot.taille_differente", maintenant).await?;
             return Err(conflit("La taille reçue ne correspond pas à celle annoncée : envoi rejeté."));
         }
-        let sha256 = ent_object::sha256_hex(&octets);
         let forme = PolitiqueFichiers::nouvelle(TaillesMax { espace: self.politique_fichiers().taille_max(UsageFichier::Espace), ..TaillesMax::default() });
         let valide = match forme.valider(UsageFichier::Espace, &nom, mime_declare.as_deref(), &octets) {
             Ok(v) => v,
@@ -1192,7 +1191,10 @@ impl PgEnt {
             }
         }
         // 4. Écriture : registre d'objets, quota, élément et version, dans une seule transaction.
-        let info = ObjectInfo { key: cle.clone(), taille: tete.taille, sha256 };
+        // En S3, l'URL d'envoi reste valable 15 minutes : les octets contrôlés sont recopiés sous une clé neuve, jamais
+        // donnée au client, qui devient la clé définitive.
+        let cle_finale = ObjectStore::key_for(etab, "espaces", Uuid::new_v4(), "bin");
+        let info: ObjectInfo = self.objet_put(&cle_finale, &octets).await?;
         let resultat = {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             let r = self
@@ -1210,8 +1212,13 @@ impl PgEnt {
             }
         };
         match resultat {
-            Ok(r) => Ok(r),
+            Ok(r) => {
+                // L'objet d'envoi ne sert plus (au mieux : un échec est seulement journalisé).
+                self.effacer_objet_sans_registre(&cle).await;
+                Ok(r)
+            }
             Err(e) => {
+                self.effacer_objet_sans_registre(&cle_finale).await;
                 // Échec métier (nom pris entre-temps, droit retiré, quota…) : l'envoi est rejeté proprement.
                 self.rejeter_depot(etab, reservation_id, &cle, espace_id, moi.personne, "refusee", "depot.refuse", maintenant).await?;
                 Err(e)

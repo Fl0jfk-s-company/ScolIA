@@ -53,27 +53,43 @@ pub struct ParametresStageDto {
 /// explicite = effacer. `version` : celle lue (omise à la première écriture).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ModifierParametresStageBody {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<i32>,
-    #[serde(default, deserialize_with = "double_option")]
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub assurance: Option<Option<AssuranceBody>>,
-    #[serde(default, deserialize_with = "double_option")]
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub deliberation: Option<Option<DeliberationBody>>,
-    #[serde(default, deserialize_with = "double_option")]
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub max_stagiaires_referent: Option<Option<i16>>,
-    #[serde(default, deserialize_with = "double_option")]
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub max_stagiaires_organisme: Option<Option<i16>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relance_ouverture_j: Option<i16>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relance_sans_lieu_j: Option<i16>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conservation_contacts_annees: Option<i16>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub etablissement_signe_en_dernier: Option<bool>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accord_titulaires: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage_famille: Option<String>,
 }
 
@@ -123,17 +139,29 @@ pub struct OrganismeStageDto {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ModifierOrganismeBody {
     pub version: i32,
-    #[serde(default, rename = "type")]
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
     pub type_organisme: Option<String>,
-    #[serde(default, deserialize_with = "double_option")]
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub enseigne: Option<Option<String>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adresse: Option<String>,
-    #[serde(default, deserialize_with = "double_option")]
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub code_postal: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub commune: Option<Option<String>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pays: Option<String>,
 }
 
@@ -286,6 +314,471 @@ pub struct FiltrePeriodesStage {
     pub annee_id: Option<Uuid>,
     #[serde(default)]
     pub etat: Option<String>,
+}
+
+/// Ligne du carnet d'organismes (`GET /entreprises`, route historique) : de quoi choisir un organisme.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrganismeListeDto {
+    pub id: Uuid,
+    pub raison_sociale: String,
+    #[serde(default)]
+    pub siret: Option<String>,
+    #[serde(default)]
+    pub adresse: String,
+}
+
+/// `POST /entreprises` (route historique) : ajouter un organisme au carnet.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreerOrganismeBody {
+    pub raison_sociale: String,
+    pub siret: Option<String>,
+    pub adresse: Option<String>,
+}
+
+// ── Listes fermées (code, libellé), copiées d'`domain-eleve::stage_param` et gardées par un test d'`ent-api` ───
+
+pub const TYPES_ORGANISME: [(&str, &str); 8] = [
+    ("entreprise", "Entreprise"),
+    ("association", "Association"),
+    ("administration", "Administration"),
+    ("collectivite", "Collectivité"),
+    ("etablissement_scolaire", "Établissement scolaire"),
+    ("sante", "Santé"),
+    ("etranger", "Étranger"),
+    ("autre", "Autre"),
+];
+
+pub const ETATS_ORGANISME: [(&str, &str); 5] = [
+    ("actif", "Actif"),
+    ("a_verifier", "À vérifier"),
+    ("ferme", "Fermé"),
+    ("deconseille", "Déconseillé"),
+    ("interdit", "Interdit"),
+];
+
+pub const MOTIFS_ETAT_ORGANISME: [(&str, &str); 5] = [
+    ("securite", "Sécurité"),
+    ("encadrement_insuffisant", "Encadrement insuffisant"),
+    (
+        "refus_discriminatoire_signale",
+        "Refus discriminatoire signalé",
+    ),
+    ("non_respect_horaires", "Horaires non respectés"),
+    ("autre", "Autre"),
+];
+
+pub const ACCORDS_TITULAIRES: [(&str, &str); 2] = [
+    ("un", "L'accord d'un seul titulaire suffit"),
+    ("tous", "L'accord de tous les titulaires est exigé"),
+];
+
+pub const STAGES_FAMILLE: [(&str, &str); 2] = [
+    ("autorise_avec_alerte", "Autorisé, avec une alerte"),
+    ("interdit", "Interdit"),
+];
+
+// ───────────────────────── Dossier de stage (lot ST1 (b)) ─────────────────────────
+
+/// États du dossier gérés à ce stade : le libellé accompagne le code (liste fermée, alignée serveur).
+pub const ETATS_STAGE: [(&str, &str); 14] = [
+    ("recherche", "En recherche"),
+    ("trouve", "Lieu trouvé"),
+    ("en_preparation", "En préparation"),
+    ("a_valider", "À valider"),
+    ("a_corriger", "À corriger"),
+    ("a_signer", "À signer"),
+    ("signe", "Signé"),
+    ("en_cours", "En cours"),
+    ("interrompu", "Interrompu"),
+    ("rompu", "Rompu"),
+    ("termine", "Terminé"),
+    ("evalue", "Évalué"),
+    ("clos", "Clos"),
+    ("annule", "Annulé"),
+];
+
+/// Transitions commandées à la main (`POST /stages/dossiers/{id}/transitions`).
+pub const TRANSITIONS_STAGE: [(&str, &str); 4] = [
+    ("en_preparation", "Commencer la préparation"),
+    ("a_valider", "Soumettre pour validation"),
+    ("a_corriger", "Renvoyer pour correction"),
+    ("annule", "Annuler le stage"),
+];
+
+pub const MODES_SUIVI: [(&str, &str); 3] = [
+    ("sur_site", "Sur site"),
+    ("distance", "À distance"),
+    ("mixte", "Mixte"),
+];
+
+pub const JOURS_SEMAINE: [(u8, &str); 7] = [
+    (1, "Lundi"),
+    (2, "Mardi"),
+    (3, "Mercredi"),
+    (4, "Jeudi"),
+    (5, "Vendredi"),
+    (6, "Samedi"),
+    (7, "Dimanche"),
+];
+
+/// Plage d'un jour, en minutes depuis minuit (`0 <= debut_min < fin_min <= 1440`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlageStageDto {
+    pub debut_min: u16,
+    pub fin_min: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JourTypeDto {
+    /// 1 = lundi … 7 = dimanche.
+    pub jour_semaine: u8,
+    pub plages: Vec<PlageStageDto>,
+}
+
+/// Exception datée : remplace la semaine type ; sans plage, le jour n'est pas travaillé.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExceptionHoraireDto {
+    pub jour: NaiveDate,
+    pub plages: Vec<PlageStageDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HorairesStageDto {
+    pub semaine_type: Vec<JourTypeDto>,
+    pub exceptions: Vec<ExceptionHoraireDto>,
+}
+
+/// Exigence calculée par le serveur (§12.4). `statut` : `attendue`, `remplie`, `bloquante`, `sans_objet`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExigenceStageDto {
+    pub code: String,
+    pub statut: String,
+    pub legale: bool,
+}
+
+/// Contrôle réglementaire en défaut (§12.3). `niveau` : `bloquant` ou `alerte`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControleStageDto {
+    pub code: String,
+    pub niveau: String,
+    pub premier_jour: Option<NaiveDate>,
+    pub nb_jours: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FaitStageDto {
+    pub a: chrono::DateTime<chrono::Utc>,
+    pub type_fait: String,
+    pub etat_avant: Option<String>,
+    pub etat_apres: Option<String>,
+    pub motif: Option<String>,
+}
+
+/// Ligne de la liste des dossiers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageListeDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub eleve_prenom: String,
+    pub classe: Option<String>,
+    pub dispositif_code: String,
+    pub periode_id: Option<Uuid>,
+    pub organisme: Option<String>,
+    pub du: Option<NaiveDate>,
+    pub au: Option<NaiveDate>,
+    pub etat: String,
+    pub version: i32,
+}
+
+/// Le dossier complet : fiche, horaires, activités, exigences et contrôles calculés, journal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageDto {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub eleve_prenom: String,
+    pub classe: Option<String>,
+    pub dispositif_code: String,
+    pub periode_id: Option<Uuid>,
+    pub periode_libelle: Option<String>,
+    pub entreprise_id: Option<Uuid>,
+    pub organisme: Option<String>,
+    pub site_id: Option<Uuid>,
+    pub tuteur_contact_id: Option<Uuid>,
+    pub signataire_contact_id: Option<Uuid>,
+    pub referent_personne_id: Option<Uuid>,
+    pub du: Option<NaiveDate>,
+    pub au: Option<NaiveDate>,
+    pub etat: String,
+    pub travaux_reglementes: bool,
+    pub suivi_mode: Option<String>,
+    pub horaires: HorairesStageDto,
+    pub activites: Vec<String>,
+    pub exigences: Vec<ExigenceStageDto>,
+    pub controles: Vec<ControleStageDto>,
+    pub soumission_possible: bool,
+    pub journal: Vec<FaitStageDto>,
+    pub version: i32,
+}
+
+/// `POST /stages/dossiers`. Le dispositif se déduit de la période quand elle est donnée.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreerStageBody {
+    pub eleve_id: Uuid,
+    #[serde(default)]
+    pub periode_id: Option<Uuid>,
+    #[serde(default)]
+    pub dispositif_code: Option<String>,
+    #[serde(default)]
+    pub entreprise_id: Option<Uuid>,
+    #[serde(default)]
+    pub site_id: Option<Uuid>,
+    #[serde(default)]
+    pub tuteur_contact_id: Option<Uuid>,
+    #[serde(default)]
+    pub signataire_contact_id: Option<Uuid>,
+    #[serde(default)]
+    pub referent_personne_id: Option<Uuid>,
+    #[serde(default)]
+    pub du: Option<NaiveDate>,
+    #[serde(default)]
+    pub au: Option<NaiveDate>,
+    #[serde(default)]
+    pub suivi_mode: Option<String>,
+    #[serde(default)]
+    pub travaux_reglementes: bool,
+}
+
+/// `PUT /stages/dossiers/{id}` : **remplace** la fiche (le champ `None` efface), sous verrou optimiste.
+/// L'élève et le dispositif ne changent pas : il faut annuler et recréer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModifierStageBody {
+    pub version: i32,
+    pub periode_id: Option<Uuid>,
+    pub entreprise_id: Option<Uuid>,
+    pub site_id: Option<Uuid>,
+    pub tuteur_contact_id: Option<Uuid>,
+    pub signataire_contact_id: Option<Uuid>,
+    pub referent_personne_id: Option<Uuid>,
+    pub du: Option<NaiveDate>,
+    pub au: Option<NaiveDate>,
+    pub suivi_mode: Option<String>,
+    pub travaux_reglementes: bool,
+}
+
+/// `PUT /stages/dossiers/{id}/horaires` : remplace la semaine type et les exceptions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DefinirHorairesBody {
+    pub version: i32,
+    pub semaine_type: Vec<JourTypeDto>,
+    pub exceptions: Vec<ExceptionHoraireDto>,
+}
+
+/// `PUT /stages/dossiers/{id}/activites` : remplace la liste (ordre conservé).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DefinirActivitesBody {
+    pub version: i32,
+    pub activites: Vec<String>,
+}
+
+/// `POST /stages/dossiers/{id}/transitions`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransitionStageBody {
+    pub version: i32,
+    pub vers: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motif: Option<String>,
+}
+
+/// Personnel qui peut être désigné référent d'un stage (`GET /stages/referents`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReferentStageDto {
+    pub id: Uuid,
+    pub nom: String,
+    pub prenom: Option<String>,
+    pub role: String,
+}
+
+/// Filtre de `GET /stages/dossiers`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FiltreStagesDossiers {
+    #[serde(default)]
+    pub periode_id: Option<Uuid>,
+    #[serde(default)]
+    pub eleve_id: Option<Uuid>,
+    #[serde(default)]
+    pub etat: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Un champ absent n'est pas envoyé : le serveur lit `null` comme « effacer » (double option).
+    #[test]
+    fn un_champ_absent_n_est_pas_envoye() {
+        let vide = serde_json::to_value(ModifierParametresStageBody::default()).unwrap();
+        assert_eq!(vide, serde_json::json!({}));
+        let efface = ModifierParametresStageBody {
+            assurance: Some(None),
+            max_stagiaires_referent: Some(Some(8)),
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_value(efface).unwrap(),
+            serde_json::json!({ "assurance": null, "max_stagiaires_referent": 8 })
+        );
+        let org = ModifierOrganismeBody {
+            version: 3,
+            commune: Some(None),
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_value(org).unwrap(),
+            serde_json::json!({ "version": 3, "commune": null })
+        );
+    }
+}
+
+// ───────────────────────── Convention et signatures (lot ST1 (c)) ─────────────────────────
+
+/// `POST /stages/dossiers/{id}/validation` : valide la préconvention, émet la convention et lance les signatures.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValiderStageBody {
+    pub version: i32,
+    /// Chef d'établissement (ou délégataire) qui signe ; absent = premier compte de direction.
+    #[serde(default)]
+    pub signataire_agent_id: Option<Uuid>,
+}
+
+/// Qui peut signer pour l'établissement (`GET /stages/signataires-etablissement`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignataireEtablissementDto {
+    pub agent_id: Uuid,
+    pub nom: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignataireConventionDto {
+    pub id: Uuid,
+    /// `eleve`, `titulaire`, `externe`, `agent`, `etablissement`.
+    pub role: String,
+    pub libelle: String,
+    pub nom: String,
+    /// `attendu`, `invite`, `papier_depose`, `signe`, `retire`, `refuse`, `expire`.
+    pub etat: String,
+    /// Faux quand la signature n'est pas nécessaire (l'accord d'un autre responsable suffit).
+    pub requis: bool,
+    /// Adresse ou mobile masqué ; `None` = aucun moyen de joindre la personne : signature sur papier.
+    #[serde(default)]
+    pub contact: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConventionStageSuiviDto {
+    /// `aucune`, `a_signer`, `signee`.
+    pub etat: String,
+    #[serde(default)]
+    pub numero: Option<String>,
+    pub signataires: Vec<SignataireConventionDto>,
+    /// Vrai si la signature de l'établissement est attendue du compte connecté (passkey).
+    #[serde(default)]
+    pub je_signe: bool,
+}
+
+/// Défi à signer avec la passkey (`POST /stages/dossiers/{id}/convention/signature/defi`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DefiSignatureStageDto {
+    pub defi_id: Uuid,
+    /// Phrase de l'intention signée, affichée avant la passkey.
+    pub intention: String,
+    /// `RequestChallengeResponse` WebAuthn.
+    pub options: serde_json::Value,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SignerEtablissementBody {
+    pub defi_id: Uuid,
+    pub credential: serde_json::Value,
+}
+
+/// `POST /stages/dossiers/{id}/convention/relances` : un signataire précis, ou tous ceux qui n'ont pas signé.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelanceConventionBody {
+    #[serde(default)]
+    pub signataire_id: Option<Uuid>,
+}
+
+/// Compte rendu d'un envoi : combien de courriels sont partis, qui n'a pas d'adresse.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnvoisConventionDto {
+    pub envoyes: u32,
+    pub sans_adresse: Vec<String>,
+}
+
+/// `POST /stages/dossiers/{id}/convention/papier` : un scan signé vaut pour les signataires cochés.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PapierConventionBody {
+    pub signataires: Vec<Uuid>,
+    /// PDF, JPEG ou PNG en base64 (15 Mio au plus).
+    pub fichier_base64: String,
+}
+
+/// Contrôle d'un scan déposé par un signataire : accepté, ou refusé avec son motif.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControlePapierBody {
+    pub accepte: bool,
+    /// Exigé au refus (3 à 500 caractères).
+    #[serde(default)]
+    pub motif: Option<String>,
+}
+
+/// Une convention qui concerne le compte connecté (élève ou responsable).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MaConventionDto {
+    pub stage_id: Uuid,
+    pub eleve: String,
+    pub organisme: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    /// `a_signer`, `signee`.
+    pub etat: String,
+    /// Vrai si la signature de ce compte est encore attendue.
+    pub a_signer: bool,
+}
+
+/// Page publique d'un lien personnel de signature (`GET /signature-stage/{jeton}`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LienSignatureDto {
+    pub etablissement: String,
+    pub eleve: String,
+    pub organisme: String,
+    pub du: NaiveDate,
+    pub au: NaiveDate,
+    pub signataire: String,
+    pub role: String,
+    /// `a_signer`, `apres_les_autres`, `signe`, `papier_recu`, `clos`.
+    pub etat: String,
+    #[serde(default)]
+    pub contact: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CodeEnvoyeDto {
+    pub defi_id: Uuid,
+    pub contact: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignerLienBody {
+    pub defi_id: Uuid,
+    pub code: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PapierLienBody {
+    pub fichier_base64: String,
 }
 
 #[cfg(test)]

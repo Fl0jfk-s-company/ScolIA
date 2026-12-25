@@ -24,7 +24,7 @@ pub(super) const MODELES: &[Modele] = &[
         tables: &[tab("absences", &["Date", "Créneau", "Cours"])],
         corps: "Madame, Monsieur,
 
-{eleve}, élève de {classe}, a été noté absent aux cours suivants, sans que nous ayons reçu de motif :
+{eleve}, élève de {classe}, n'était pas aux cours suivants, et nous n'avons pas reçu de motif :
 
 @table absences
 

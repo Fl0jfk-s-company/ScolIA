@@ -1260,3 +1260,49 @@ async fn seconde_validation_au_dela_du_seuil() {
         .await
         .unwrap();
 }
+
+/// Ancien chemin d'export : un IBAN de paramètres différent du créancier validé est refusé ; le même passe la garde.
+#[tokio::test]
+async fn ancien_export_refuse_un_iban_different_du_creancier_valide() {
+    let Some((ent, c)) = labo().await else {
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let (ud, rd) = direction(&c);
+    let poser = |iban: &'static str| {
+        let ent = &ent;
+        async move {
+            ent.modifier_parametres_finances_for_actor(
+                etab,
+                ud,
+                rd,
+                &ent_types::finances::ParametresFinancesBody {
+                    crediteur_nom: Some("Lycée de test".into()),
+                    crediteur_iban: Some(iban.into()),
+                    crediteur_bic: Some("PSSTFRPPXXX".into()),
+                    crediteur_ics: Some("FR12ZZZ123456".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        }
+    };
+    let export = ent_types::finances::ExportPrelevementsBody {
+        date_execution: d(annee_alea(), 3, 5),
+        format: Some("pain008".into()),
+    };
+    creancier_pret(&ent, &c, IBAN_CRED_A).await;
+    let refus_creancier = |e: &EntDbError| format!("{e:?}").contains("créancier validé");
+    poser(IBAN_CRED_B).await;
+    let e = ent.exporter_prelevements_for_actor(etab, u, r, &export).await.unwrap_err();
+    assert!(refus_creancier(&e), "{e:?}");
+    let jour = d(2027, 1, 1);
+    let e = ent.export_sepa_for_actor(etab, r, jour, jour, u, "pain008").await.unwrap_err();
+    assert!(refus_creancier(&e), "{e:?}");
+    // Même IBAN que le créancier validé : la garde passe (il n'y a ensuite rien à exporter).
+    poser(IBAN_CRED_A).await;
+    let e = ent.exporter_prelevements_for_actor(etab, u, r, &export).await.unwrap_err();
+    assert!(!refus_creancier(&e), "{e:?}");
+}

@@ -167,6 +167,8 @@ pub mod documents_repo;
 pub mod documents_signature;
 pub mod documents_signature_repo;
 pub mod documents_signature_signer;
+pub mod stages_convention;
+mod stages_convention_pdf;
 #[cfg(all(test, feature = "labo"))]
 mod tests_mobile_mb0;
 mod evaluations_conseil;
@@ -795,6 +797,12 @@ pub mod structure_lieux;
 pub mod structure_offre;
 pub mod structure_periodes;
 mod referentiel_annee;
+mod bascule_regime;
+mod bascule_annee;
+mod classes_rentree;
+mod contacts_ouverts;
+pub use contacts_ouverts::ContactOuvert;
+mod departs;
 mod referentiel_seances;
 pub mod edt_admin;
 pub mod edt_remplacement;
@@ -909,6 +917,9 @@ pub mod inscriptions_pieces;
 pub mod documents_pieces_dossier;
 pub mod inscriptions_accords;
 pub mod inscriptions_reactions;
+mod inscriptions_reprise;
+mod suivi_inscriptions;
+mod options_reconduites;
 pub mod imports;
 pub mod imports_sts;
 // Finances reliées (socle 2, lot S2-9).
@@ -989,6 +1000,7 @@ pub mod absences_rh;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::stage_repo;
 mod stages_st1;
+mod stages_st1b;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::edt_contrainte_repo;
 #[cfg(feature = "labo")]
@@ -1314,7 +1326,13 @@ mod tests_stages_st0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_imports_sts;
 #[cfg(all(test, feature = "labo"))]
+mod tests_imports_epreuves_csv;
+#[cfg(all(test, feature = "labo"))]
 mod tests_stages_st1a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_st1b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_stages_convention;
 #[cfg(all(test, feature = "labo"))]
 mod tests_discipline_d1;
 #[cfg(all(test, feature = "labo"))]
@@ -1512,6 +1530,12 @@ mod tests_partenariats;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions;
 #[cfg(all(test, feature = "labo"))]
+mod tests_imports_epreuves_familles;
+#[cfg(all(test, feature = "labo"))]
+mod tests_imports_epreuves_reprise;
+#[cfg(all(test, feature = "labo"))]
+mod tests_imports_rentree;
+#[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions_i2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions_i3_i4;
@@ -1531,6 +1555,8 @@ mod tests_inscriptions_i5_suites6;
 mod tests_inscriptions_i5_suites7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cahier;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bascule;
 #[cfg(all(test, feature = "labo"))]
 mod tests_finances;
 #[cfg(all(test, feature = "labo"))]

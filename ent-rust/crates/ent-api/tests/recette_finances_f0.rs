@@ -360,6 +360,15 @@ fn f0_fd04_prelevement_historique_refuse_sur_facture_a_echeances() {
     });
 }
 
+/// Rien ne part de l'ancien export sans créancier validé.
+async fn creancier_valide(m: &Monde) {
+    let url = std::env::var("ENT_DATABASE_URL").expect("base de test");
+    let ent = ent_db::PgEnt::connect(&url).await.expect("connexion");
+    ent.labo_creancier_valide(m.a.objets.etab, "FR7630006000011234567890189")
+        .await
+        .expect("créancier de test");
+}
+
 /// L'export historique n'emporte que ses propres prélèvements (sans échéance) : celui
 /// d'une échéance (chemin par échéance) reste pour `/finances/prelevements/export`.
 #[test]
@@ -375,6 +384,7 @@ fn f0_fd04_export_historique_limite_a_ses_prelevements() {
         let prev_id = uuid_de(&prev.json["id"]);
         let p = pool().await;
         let jour = dans_20_jours();
+        creancier_valide(m).await;
         let r = m
             .appel(
                 "POST",

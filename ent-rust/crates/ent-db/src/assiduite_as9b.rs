@@ -275,7 +275,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await?;
-        Ok(rows
+        let mut alertes: Vec<AlerteSuiviVue> = rows
             .iter()
             .map(|r| {
                 let nature: String = r.get("nature");
@@ -294,7 +294,9 @@ impl PgEnt {
                     issue_code: issue,
                 }
             })
-            .collect())
+            .collect();
+        self.retirer_eleves_caches(etab, acteur, role, &mut alertes, |x| x.eleve_id).await?;
+        Ok(alertes)
     }
 
     /// Traite une alerte ouverte avec une issue de la liste fermée (une seule fois). Droit `assiduite.suivre`.

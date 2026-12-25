@@ -36,9 +36,14 @@ pub(crate) fn recus_vers(c: &Cadre, adr: &str) -> usize {
 }
 
 pub(crate) fn png() -> Vec<u8> {
-    let mut v = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-    v.extend((0..200u8).map(|i| i.wrapping_mul(7)));
-    v
+    // Vrai PNG 2×2 sans métadonnées : le journal réécrit les photos, un faux en-tête serait refusé.
+    vec![
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00,
+        0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x02, 0x00, 0x00, 0x00, 0xFD, 0xD4, 0x9A, 0x73, 0x00, 0x00, 0x00,
+        0x12, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x60, 0xB0, 0xA9, 0x38, 0xA1, 0x11, 0xC5, 0xC0, 0x05, 0xA6,
+        0x00, 0x1A, 0x58, 0x04, 0x07, 0x9D, 0xF4, 0xE0, 0xE3, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+        0x42, 0x60, 0x82,
+    ]
 }
 
 impl Cadre {
@@ -446,6 +451,32 @@ async fn vd_11_12_journal_photos_filtrees_par_le_droit_a_l_image_et_audience_rec
     c.ent.voyage_journal_fermer(&prof, s.id).await.unwrap();
     assert!(c.ent.voyages_journal_famille(&c.a(autre, Role::Parent)).await.unwrap().is_empty());
     assert!(c.ent.voyage_journal_publier(&prof, s.id, message("Trop tard", vec![], false)).await.is_err());
+}
+
+#[tokio::test]
+async fn journal_photo_stockee_sans_metadonnees() {
+    let Some(c) = cadre().await else { return };
+    let s = c.ouverte_avec_eleves("Voyage").await;
+    let prof = c.prof_a();
+    c.ent.voyage_journal_activer(&prof, s.id).await.unwrap();
+    // Refusé : en-tête PNG correct mais fichier illisible, rien n'est publié.
+    let mut tronquee = photo(vec![]);
+    tronquee.contenu = png()[..16].to_vec();
+    assert!(est_refus(&c.ent.voyage_journal_publier(&prof, s.id, message("X", vec![tronquee], true)).await.unwrap_err()));
+    // Permis : un bloc texte (position) inséré après IHDR disparaît de la photo servie.
+    let base = png();
+    let texte = b"GPS 48.8566";
+    let mut contenu = base[..33].to_vec();
+    contenu.extend_from_slice(&(texte.len() as u32).to_be_bytes());
+    contenu.extend_from_slice(b"tEXt");
+    contenu.extend_from_slice(texte);
+    contenu.extend_from_slice(&[0, 0, 0, 0]);
+    contenu.extend_from_slice(&base[33..]);
+    let mut avec_gps = photo(vec![]);
+    avec_gps.contenu = contenu;
+    let p = c.ent.voyage_journal_publier(&prof, s.id, message("Le lac", vec![avec_gps], true)).await.unwrap();
+    let (_, octets) = c.ent.voyage_journal_photo(&c.a(c.parent, Role::Parent), s.id, p.photos[0].id).await.unwrap();
+    assert_eq!(octets, base);
 }
 
 #[tokio::test]

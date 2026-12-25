@@ -148,7 +148,7 @@ impl PgEnt {
         self.dossier_exiger_action(etab, actor, role, Action::PayeursDefinir)
             .await?;
         self.exiger_pas_de_conflit(etab, actor, role, eleve_id).await?;
-        self.dossier_exiger_eleve(etab, eleve_id).await?;
+        self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
         // RP2-05 : un élève a toujours au moins un payeur ; un changement remplace la liste.
         if payeurs.is_empty() {
             return Err(invalide("au moins un payeur est requis (un changement remplace la liste)"));

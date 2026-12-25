@@ -38,6 +38,7 @@ public enum RegistreModules {
             .disciplineFamille,
             .bourses,
             .bulletins,
+            .conventionsStage,
             .aFaire,
             .documents,
             .ecrireFamille,
