@@ -147,6 +147,22 @@ fn message_pour(evt: &EvenementDistribue, prenom: &str) -> Option<Message> {
     }
 }
 
+/// Retard plus court que le seuil réglé par l'établissement (`retards.avis_minutes_min`) : la famille n'est pas
+/// prévenue. Sans durée connue, l'avis part comme avant.
+pub(crate) async fn retard_sous_seuil(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    charge: &serde_json::Value,
+) -> Result<bool, String> {
+    let Some(minutes) = charge.get("minutes").and_then(|v| v.as_i64()) else {
+        return Ok(false);
+    };
+    let seuil = crate::structure_etab::structure::entier(conn, etab, "retards.avis_minutes_min")
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(minutes < seuil)
+}
+
 async fn notifier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), String> {
     let etab = evt.etablissement_id();
     let Some(eleve_id) = evt.event().eleve_id else {
@@ -167,6 +183,9 @@ async fn notifier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(),
     let Some(m) = message_pour(evt, &prenom) else {
         return Ok(());
     };
+    if m.kind == "retard" && retard_sous_seuil(tx, etab, &evt.event().payload).await? {
+        return Ok(());
+    }
     // Socle 8 N1 : quand la brique de notifications sert cette nature pour l'établissement, l'ancien chemin
     // se tait (jamais les deux). Bascule par établissement : `ent_ntf_nature_etab.via_brique`.
     if let Some(nature) = crate::ntf::catalogue::nature_de_kind_ancien(m.kind) {
@@ -702,6 +721,12 @@ async fn notifier_evaluations(tx: &mut PgConnection, evt: &EvenementDistribue) -
         // `evaluations.publiee` : publication V3 (charge neutre, agrégat = évaluation) ; `evaluation.publiee` : ancien
         // événement. Les deux se lisent par les vues de compatibilité (`ent_devoir`, `ent_note` : lecture seule sur `eva_*`).
         "evaluation.publiee" | "evaluations.publiee" => {
+            if !crate::structure_etab::structure::booleen(&mut *tx, etab, "evaluations.avis_note")
+                .await
+                .map_err(|e| e.to_string())?
+            {
+                return Ok(());
+            }
             let row: Option<(String, String)> = sqlx::query_as(
                 r#"
                 SELECT d.titre, m.libelle

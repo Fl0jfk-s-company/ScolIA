@@ -298,6 +298,12 @@ impl ApiClient {
         self.appel(Methode::Get, "/assiduite/motifs", None).await
     }
 
+    /// `POST /assiduite/motifs` : nouveau motif de l'établissement (l'identifiant est ignoré par le serveur).
+    pub async fn creer_motif(&self, motif: &MotifAsdDto) -> Result<MotifAsdDto, ApiError> {
+        self.appel(Methode::Post, "/assiduite/motifs", Some(corps(motif)?))
+            .await
+    }
+
     /// `PUT /assiduite/motifs/{id}`.
     pub async fn modifier_motif(&self, motif: &MotifAsdDto) -> Result<MotifAsdDto, ApiError> {
         let corps = serde_json::to_value(motif).unwrap_or_default();

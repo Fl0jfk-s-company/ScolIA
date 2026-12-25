@@ -825,6 +825,27 @@ pub fn registre() -> Vec<DefinitionParam> {
         entier("dossier.echange_garde_jours_max", "Durée maximale (jours) d'un échange ponctuel de résidence", 1, 62, 14, 2),
         entier("personnels.invitation_jours", "Durée de validité (jours) du lien d'invitation d'un personnel envoyé par courriel", 1, 30, 7, 6),
         entier("rendezvous.annulation_famille_heures", "Heures avant un rendez-vous en deçà desquelles une famille ne peut plus l'annuler en ligne", 0, 72, 2, 19),
+        entier("rendezvous.rappel_heures", "Rappel envoyé avant un rendez-vous, en heures (0 : aucun rappel)", 0, 72, 24, 19),
+        entier("rendezvous.choix_heures", "Heures avant un créneau proposé en deçà desquelles il ne peut plus être choisi", 0, 72, 1, 19),
+        entier("rendezvous.demandes_par_personne", "Demandes de rendez-vous en attente qu'une famille peut avoir auprès d'une même personne (trois fois plus au total)", 1, 10, 2, 19),
+        entier("rencontres.reservation_heures", "Rencontres : heures avant un créneau en deçà desquelles une famille ne peut plus le réserver", 0, 72, 12, 19),
+        entier("retards.avis_minutes_min", "Ne prévenir la famille d'un retard qu'à partir de ce nombre de minutes (0 : tous les retards)", 0, 60, 0, 12),
+        booleen("evaluations.avis_note", "Prévenir les familles et les élèves à chaque évaluation publiée", true, 15),
+        booleen("evaluations.demandes_revision", "Les familles et les élèves peuvent demander en ligne la révision d'une note", true, 15),
+        booleen("evaluations.demandes_explication", "Les familles et les élèves peuvent demander en ligne une explication sur un bulletin", true, 15),
+        booleen("edt.rappel_matin", "Rappeler le matin même un changement de cours annoncé la veille au soir", true, 10),
+        DefinitionParam {
+            cle: "edt.heure_rappel_matin",
+            libelle: "Heure de ce rappel du matin (entre 05:00 et 09:00)",
+            type_param: TypeParam::Heure,
+            min: None,
+            max: None,
+            defaut: json!("06:30"),
+            socle_proprietaire: 10,
+        },
+        entier("afaire.justifier_absence_jours", "Jours laissés aux familles pour justifier une absence", 1, 30, 3, 9),
+        entier("afaire.signer_carnet_jours", "Jours laissés aux familles pour signer un mot du carnet", 1, 30, 7, 9),
+        entier("formulaires.seuil_validation", "Formulaires : nombre d'élèves au-delà duquel la publication attend une seconde personne", 1, 5000, 200, 18),
     ]
 }
 

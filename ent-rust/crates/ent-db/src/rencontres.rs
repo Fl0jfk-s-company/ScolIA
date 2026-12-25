@@ -41,8 +41,6 @@ fn introuvable() -> EntDbError {
     EntDbError::Domain(domain_eleve::DomainError::NotFound)
 }
 
-/// RD-02 : on ne réserve pas un créneau qui commence dans moins de 12 h (ni un créneau passé).
-pub const DELAI_RESERVATION_MIN_HEURES: i64 = 12;
 /// RD-02 : une famille n'annule plus à moins de 2 h du rendez-vous (l'organisateur garde la main).
 pub const DELAI_ANNULATION_FAMILLE_HEURES: i64 = 2;
 /// RD-09 : longueur maximale du motif public d'une annulation.
@@ -787,7 +785,11 @@ impl PgEnt {
             return Err(EntDbError::ConflitDossier("la prise de rendez-vous n'est pas ouverte"));
         }
         // RD-02 : un créneau passé ou trop proche ne se réserve plus.
-        if debut <= Utc::now() + Duration::hours(DELAI_RESERVATION_MIN_HEURES) {
+        let delai = {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            crate::structure_etab::structure::entier(&mut tx, etab, "rencontres.reservation_heures").await?
+        };
+        if debut <= Utc::now() + Duration::hours(delai) {
             return Err(EntDbError::ConflitDossier(
                 "ce créneau est trop proche ou déjà passé : la réservation n'est plus possible",
             ));
@@ -1260,6 +1262,30 @@ impl PgEnt {
         let mut total = 0;
         for etab in etabs {
             total += self.emettre_rappels_rdv_etab(maintenant, horizon, etab).await?;
+        }
+        Ok(total)
+    }
+
+    /// Rappels planifiés : chaque établissement avec son délai (`rendezvous.rappel_heures`, 0 : aucun rappel).
+    pub async fn emettre_rappels_rdv_regles(
+        &self,
+        maintenant: DateTime<Utc>,
+    ) -> Result<usize, EntDbError> {
+        let etabs = crate::tenant_tx::etablissements_systeme(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("rappels_rdv"),
+        )
+        .await
+        .map_err(db)?;
+        let mut total = 0;
+        for etab in etabs {
+            let heures = {
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                crate::structure_etab::structure::entier(&mut tx, etab, "rendezvous.rappel_heures").await?
+            };
+            if heures > 0 {
+                total += self.emettre_rappels_rdv(maintenant, Duration::hours(heures), Some(etab)).await?;
+            }
         }
         Ok(total)
     }

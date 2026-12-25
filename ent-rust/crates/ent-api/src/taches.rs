@@ -416,11 +416,7 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                 loop {
                     if let Some(Err(e)) = ent
                         .tache_de_fond_valeur("rdv.rappels", &instance_id(), || {
-                            ent.emettre_rappels_rdv(
-                                chrono::Utc::now(),
-                                chrono::Duration::hours(24),
-                                None,
-                            )
+                            ent.emettre_rappels_rdv_regles(chrono::Utc::now())
                         })
                         .await
                         .transpose()

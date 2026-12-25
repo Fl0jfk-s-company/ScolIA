@@ -1649,6 +1649,14 @@ impl PgEnt {
         if bulletin.statut != "publie" {
             return Err(introuvable());
         }
+        {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            if !crate::structure_etab::structure::booleen(&mut tx, etab, "evaluations.demandes_explication").await? {
+                return Err(refus(
+                    "l'établissement ne reçoit pas les demandes d'explication en ligne : adressez-vous au professeur principal",
+                ));
+            }
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let (ouvertes,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_bul_demande \
