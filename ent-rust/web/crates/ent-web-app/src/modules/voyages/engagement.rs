@@ -36,6 +36,13 @@ pub fn SortiesASigner() -> impl IntoView {
                         <ul class="voy-liste">
                             {v.into_iter().map(|e| view! { <CarteEngagement e=e ecriture=ecriture relire=Callback::new(move |_| l.refetch())/> }).collect_view()}
                         </ul>
+                        <div class="voy-actions">
+                            <Bouton variante=Variante::Discret en_cours=ecriture.en_cours
+                                on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                    let r = session::client().voyages_messages_marquer_lus().await?;
+                                    Ok(format!("{} message(s) de séjour marqué(s) comme lu(s).", r.marques))
+                                }))>"Tout marquer comme lu"</Bouton>
+                        </div>
                     </section>
                 }.into_any()
             }
@@ -64,6 +71,7 @@ fn CarteEngagement(
         })
     };
     let ics_erreur = RwSignal::new(None::<String>);
+    let opposition = RwSignal::new(false);
     let ton = match e.decision.as_deref() {
         Some("accepte") => TonEtat::Ok,
         Some("refuse") => TonEtat::Mal,
@@ -106,6 +114,34 @@ fn CarteEngagement(
                     })>"Ajouter à mon agenda"</Bouton>
             </div>
             {move || ics_erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+            {signable.then(|| view! {
+                <div class="voy-opposition">
+                    {move || if opposition.get() {
+                        view! {
+                            <p class="voy-note">"Votre opposition bloque l'inscription de votre enfant jusqu'à la décision de la direction. L'autre responsable n'est pas prévenu de votre position."</p>
+                            <div class="voy-actions">
+                                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                                    libelle_accessible=format!("Confirmer mon opposition pour {}", e.enfant_prenom)
+                                    on_click=Callback::new(move |_| {
+                                        opposition.set(false);
+                                        ecriture.lancer(async move {
+                                            session::client().voyage_engagement_opposer(sid, pid).await?;
+                                            Ok("Votre opposition est transmise à la direction.".to_string())
+                                        })
+                                    })>"Confirmer mon opposition"</Bouton>
+                                <Bouton variante=Variante::Discret
+                                    on_click=Callback::new(move |_| opposition.set(false))>"Annuler"</Bouton>
+                            </div>
+                        }.into_any()
+                    } else {
+                        view! {
+                            <Bouton variante=Variante::Discret
+                                libelle_accessible=format!("Je m'oppose à cette sortie pour {}", e.enfant_prenom)
+                                on_click=Callback::new(move |_| opposition.set(true))>"Je m'oppose à cette sortie"</Bouton>
+                        }.into_any()
+                    }}
+                </div>
+            })}
         </li>
     }
 }
@@ -142,6 +178,21 @@ pub fn PanneauEngagement(id: Uuid) -> impl IntoView {
                                 let r = session::client().voyage_engagement_envoyer(id, true).await?;
                                 Ok(format!("{} invitation(s) envoyée(s).", r.a_emettre))
                             }))>"Envoyer les invitations"</Bouton>
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                            on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                if session::client().voyage_inscriptions_etat(id).await?.closes {
+                                    session::client().voyage_inscriptions_rouvrir(id).await?;
+                                    Ok("Inscriptions rouvertes.".to_string())
+                                } else {
+                                    session::client().voyage_inscriptions_cloturer(id).await?;
+                                    Ok("Inscriptions closes.".to_string())
+                                }
+                            }))>{if a.inscriptions_closes { "Rouvrir les inscriptions" } else { "Clôturer les inscriptions" }}</Bouton>
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                            on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                session::client().voyage_liste_officielle_pdf(id).await?;
+                                Ok("Liste officielle rendue en PDF (voir les documents de la sortie).".to_string())
+                            }))>"Rendre la liste officielle en PDF"</Bouton>
                         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
                             on_click=Callback::new(move |_| ecriture.lancer(async move {
                                 let r = session::client().voyage_engagement_revoquer(id, None).await?;

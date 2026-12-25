@@ -203,3 +203,45 @@ impl PgEnt {
         Ok(dto)
     }
 }
+
+/// Motif des fermetures posées par l'import : elles ne sont pas une décision de l'établissement et
+/// n'empêchent ni de retirer le lien ni de fusionner la fiche. Un réglage humain le remplace.
+pub const MOTIF_DROITS_FERMES_IMPORT: &str = "contact non légal repris par import";
+
+/// Ferme à un lien les rubriques ouvertes par défaut (les notes et la vie scolaire sont portées
+/// par les colonnes du lien). Sans effet sur un réglage déjà posé.
+pub(crate) async fn fermer_rubriques_tx(
+    conn: &mut sqlx::PgConnection,
+    etab: uuid::Uuid,
+    lien_id: uuid::Uuid,
+    motif: &str,
+    decide_par: uuid::Uuid,
+) -> Result<(), crate::service::EntDbError> {
+    for code in [
+        "emploi_du_temps",
+        "cahier",
+        "messagerie",
+        "annonces",
+        "rendez_vous",
+        "documents",
+        "activites",
+    ] {
+        sqlx::query(
+            "INSERT INTO ent_eleve_lien_droit (id, etablissement_id, lien_id, droit_code, accorde, motif, decide_par)
+             VALUES ($1,$2,$3,$4,false,$5,$6) ON CONFLICT (etablissement_id, lien_id, droit_code) DO NOTHING",
+        )
+        .bind(uuid::Uuid::new_v4())
+        .bind(etab)
+        .bind(lien_id)
+        .bind(code)
+        .bind(motif)
+        .bind(decide_par)
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| {
+            crate::service::EntDbError::Domain(crate::pg_err::map_sqlx("droits_parents", e))
+        })?;
+    }
+    Ok(())
+}
+

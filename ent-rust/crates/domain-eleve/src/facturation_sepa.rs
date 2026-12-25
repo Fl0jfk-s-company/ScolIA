@@ -1,6 +1,7 @@
 //! Prélèvement SEPA foyer — mandat + planification + export CSV / pain.008 + exécution / rejet.
 //! Pas de connecteur banque live : fichiers traçables pour remise PSP.
 
+use crate::csv_travail::cellule_csv;
 use crate::facturation::{Facture, FactureStatut, MoyenPaiement};
 use crate::DomainError;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -545,14 +546,6 @@ pub fn render_sepa_pain008(
     Ok(xml.into_bytes())
 }
 
-fn csv_escape(s: &str) -> String {
-    if s.contains(';') || s.contains('"') || s.contains('\n') || s.contains('\r') {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s.to_string()
-    }
-}
-
 fn euros_fr(centimes: i64) -> String {
     let abs = centimes.unsigned_abs();
     format!("{},{:02}", abs / 100, abs % 100)
@@ -580,13 +573,13 @@ pub fn render_sepa_csv(lignes: &[SepaLigneExport]) -> Vec<u8> {
         out.push_str(&format!(
             "{};{};{};{};{};{};{};{};{}\n",
             p.date_execution,
-            csv_escape(&l.rum),
-            csv_escape(&l.iban),
-            csv_escape(l.bic.as_deref().unwrap_or("")),
-            csv_escape(&l.titulaire),
-            csv_escape(&p.end_to_end_id),
+            cellule_csv(&l.rum),
+            cellule_csv(&l.iban),
+            cellule_csv(l.bic.as_deref().unwrap_or("")),
+            cellule_csv(&l.titulaire),
+            cellule_csv(&p.end_to_end_id),
             euros_fr(p.montant_centimes),
-            csv_escape(&l.facture_numero),
+            cellule_csv(&l.facture_numero),
             p.foyer_id,
         ));
     }
@@ -742,6 +735,39 @@ mod tests {
         let rej = plan_rejeter_prelevement(&p, "AC04").unwrap();
         assert_eq!(rej.statut, PrelevementStatut::Rejete);
         assert_eq!(rej.motif_rejet.as_deref(), Some("AC04"));
+    }
+
+    /// Un titulaire ou une référence saisis ne deviennent jamais une formule de tableur.
+    #[test]
+    fn csv_sepa_neutralise_les_formules() {
+        let p = PrelevementSepa {
+            id: Uuid::new_v4(),
+            etablissement_id: Uuid::new_v4(),
+            mandat_id: Uuid::new_v4(),
+            facture_id: Uuid::new_v4(),
+            foyer_id: Uuid::nil(),
+            montant_centimes: 100,
+            date_execution: NaiveDate::from_ymd_opt(2026, 10, 15).unwrap(),
+            end_to_end_id: "SEPA-F1".into(),
+            statut: PrelevementStatut::Prevu,
+            encaissement_id: None,
+            motif_rejet: None,
+            rejete_at: None,
+            created_by_user_id: None,
+            created_at: Utc.with_ymd_and_hms(2026, 10, 1, 0, 0, 0).unwrap(),
+        };
+        let ligne = SepaLigneExport {
+            prelevement: p,
+            rum: "RUM-X".into(),
+            iban: "FR7630006000011234567890189".into(),
+            bic: None,
+            titulaire: "=HYPERLINK(A1)".into(),
+            mandat_signe_at: Utc.with_ymd_and_hms(2026, 1, 15, 0, 0, 0).unwrap(),
+            facture_numero: "F-1".into(),
+        };
+        let csv = String::from_utf8(render_sepa_csv(&[ligne])).unwrap();
+        assert!(csv.contains(";'=HYPERLINK(A1);"), "{csv}");
+        assert!(csv.contains(";RUM-X;"), "valeur ordinaire inchangée");
     }
 
     /// F0 : la clé IBAN (modulo 97) est contrôlée.

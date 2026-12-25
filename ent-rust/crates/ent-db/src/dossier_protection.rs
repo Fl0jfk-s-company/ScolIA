@@ -423,7 +423,7 @@ impl PgEnt {
     ) -> Result<Vec<LienEnAttenteEleve>, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
-        self.dossier_exiger_eleve(etab, eleve_id).await?;
+        self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
         let rows: Vec<(Uuid, Uuid, String, Option<String>, bool, String, String, DateTime<Utc>)> =
             sqlx::query_as(
                 "SELECT a.id, p.id, p.nom, p.prenom, (p.user_id IS NOT NULL), a.lien, a.source, a.created_at

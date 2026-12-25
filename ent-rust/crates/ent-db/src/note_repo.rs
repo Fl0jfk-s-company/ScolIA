@@ -2,9 +2,40 @@ use chrono::NaiveDate;
 use domain_eleve::{
     Appreciation, Devoir, DomainError, NotePeriode, NotePeriodeStatut,
 };
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 use crate::tenant_tx::TenantTx;
+
+/// La fenêtre des appréciations de la classe de l'élève est-elle fermée ? Le statut de la période de notes est le minimum
+/// de toutes les classes : il faut relire l'état de CETTE classe, verrouillé jusqu'à la fin de la transaction. Mêmes seuils
+/// que la saisie V6 (matière : « appreciations_closes » ; générale : « conseil_tenu »). Sans ligne d'état : pas de refus.
+pub async fn fenetre_appreciation_fermee_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    periode_note: Uuid,
+    eleve: Uuid,
+    par_matiere: bool,
+) -> Result<bool, sqlx::Error> {
+    let etat: Option<String> = sqlx::query_scalar(
+        "SELECT e.etat FROM ent_note_periode np
+           JOIN eva_periode_etat e
+             ON e.etablissement_id = np.etablissement_id
+            AND e.classe_id = eva_classe_rattachement(np.etablissement_id, $3, np.date_debut, np.date_fin)
+            AND e.periode_id = ent_periode_de_note_pour_classe(np.etablissement_id, np.id, e.classe_id)
+          WHERE np.etablissement_id = $1 AND np.id = $2
+          FOR SHARE OF e",
+    )
+    .bind(etab)
+    .bind(periode_note)
+    .bind(eleve)
+    .fetch_optional(conn)
+    .await?;
+    Ok(match etat.as_deref() {
+        Some("appreciations_closes") => par_matiere,
+        Some("conseil_tenu" | "close") => true,
+        _ => false,
+    })
+}
 
 #[derive(Debug, Clone)]
 pub struct Note {
@@ -284,6 +315,12 @@ impl PgNoteRepo {
         a: &Appreciation,
     ) -> Result<Appreciation, DomainError> {
         let mut tx = TenantTx::begin(&self.pool, a.etablissement_id).await.map_err(map_sqlx)?;
+        if fenetre_appreciation_fermee_tx(&mut tx, a.etablissement_id, a.periode_id, a.eleve_id, a.matiere_id.is_some())
+            .await
+            .map_err(map_sqlx)?
+        {
+            return Err(DomainError::NoteAppreciationPeriodeFermee);
+        }
         let updated = if let Some(matiere_id) = a.matiere_id {
             sqlx::query_as::<_, AppreciationRow>(
                 r#"

@@ -212,7 +212,7 @@ async fn preparer(
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(Prepare {
+    let p = Prepare {
         circuit,
         role: s.get("role"),
         libelle_role: s.get("libelle_role"),
@@ -221,7 +221,44 @@ async fn preparer(
         avertissement,
         eleve_id: eleve_sujet,
         personne_id: s.get("personne_id"),
-    })
+    };
+    // Toute nouvelle signature (ou dépôt de scan) relit le droit ; le refus d'un scan reste possible.
+    if etat_attendu == "invite" {
+        exiger_titulaire_en_droit(conn, a.etablissement_id, &p).await?;
+    }
+    Ok(p)
+}
+
+/// Convention de stage : l'élève majeur est partie seul, ses responsables ne le sont plus.
+pub(crate) async fn responsables_sortis(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    jour: chrono::NaiveDate,
+    nature: &str,
+) -> Result<bool, EntDbError> {
+    if nature != CONVENTION_STAGE.code {
+        return Ok(false);
+    }
+    let n: Option<(Option<chrono::NaiveDate>,)> =
+        sqlx::query_as("SELECT date_naissance FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_optional(conn)
+            .await
+            .map_err(db)?;
+    Ok(n.and_then(|x| x.0).is_some_and(|n| crate::documents_natures::est_majeur(n, jour)))
+}
+
+async fn exiger_titulaire_en_droit(conn: &mut PgConnection, etab: Uuid, p: &Prepare) -> Result<(), EntDbError> {
+    if p.role != "titulaire" {
+        return Ok(());
+    }
+    let jour = jour_etab(conn, etab).await?;
+    match (p.personne_id, p.eleve_id) {
+        (Some(pe), Some(el)) if titulaire_en_droit(conn, etab, pe, el, jour, &p.circuit.nature_code).await? => Ok(()),
+        _ => Err(refus(RefusMetier::Conflit, "le lien de ce responsable avec l'élève ne permet plus de signer")),
+    }
 }
 
 /// Le signataire est-il bien la personne connectée, et son droit tient-il toujours aujourd'hui ?
@@ -386,7 +423,7 @@ async fn ecrire_signature(
         .await?,
     ];
     // Le circuit est-il complet ?
-    let complet = circuit_complet(conn, etab, circuit_id, &p.circuit.regle).await?;
+    let complet = circuit_complet(conn, etab, circuit_id, &p.circuit.regle, &p.circuit.nature_code).await?;
     if complet {
         evts.push(pg.finaliser_circuit(conn, a, ctx, &p.circuit).await?);
     } else {
@@ -413,6 +450,7 @@ async fn circuit_complet(
     etab: Uuid,
     circuit_id: Uuid,
     regle: &str,
+    nature: &str,
 ) -> Result<bool, EntDbError> {
     let jour = jour_etab(conn, etab).await?;
     // M1 : un élève mineur au circuit exige au moins un titulaire **signé**, quelle que soit la règle.
@@ -450,7 +488,11 @@ async fn circuit_complet(
     let signes_t: i64 = r.get("tit_signes");
     let total_t: i64 = r.get("tit_total");
     let signes: i64 = r.get("signes");
-    let tit_ok = if total_t == 0 {
+    // Convention de stage : élève devenu majeur en cours de route, il signe lui-même et ses responsables ne sont
+    // plus attendus.
+    let tit_ok = if nature == CONVENTION_STAGE.code && !naissances.is_empty() && !mineur {
+        true
+    } else if total_t == 0 {
         // E2 : un circuit sans titulaire (élève majeur seul, agents, externes) n'attend aucun titulaire.
         !mineur
     } else {
@@ -508,7 +550,10 @@ impl PgEnt {
             EntDbError::Domain(domain_eleve::DomainError::Infrastructure)
         })?;
         if passkeys.is_empty() {
-            return Err(refus(RefusMetier::Conflit, "aucune passkey enregistrée : choisissez le code par SMS"));
+            return Err(refus(
+                RefusMetier::Conflit,
+                "aucune passkey enregistrée sur ce compte : ajoutez-en une, ou signez sur papier",
+            ));
         }
         let (rcr, etat) = self.passkey_engine()?.start_authentication(&passkeys)?;
         let options = serde_json::to_value(&rcr).map_err(|_| invalide())?;
@@ -664,11 +709,19 @@ impl PgEnt {
         if recents >= CODES_PAR_HEURE {
             return Err(refus(RefusMetier::Conflit, "trop de codes demandés : réessayez plus tard"));
         }
-        let telephone = telephone_du_signataire(&mut tx, a.etablissement_id, signataire_id).await?;
+        let telephone = if p.nature.lien_personnel {
+            contact_du_signataire(&mut tx, a.etablissement_id, signataire_id).await?
+        } else {
+            telephone_du_signataire(&mut tx, a.etablissement_id, signataire_id).await?
+        };
         let code = generer_code_numerique();
         let defi_id = Uuid::new_v4();
         let intention = intention_texte(p.nature.libelle, &p.libelle_role);
-        let canal = masquer_telephone(&telephone);
+        let canal = if telephone.contains('@') {
+            masquer_adresse(&telephone)
+        } else {
+            masquer_telephone(&telephone)
+        };
         sqlx::query(
             "INSERT INTO ent_doc_defi
                 (id, etablissement_id, circuit_id, signataire_id, version_id, methode, empreinte_signee, intention_texte,
@@ -867,9 +920,11 @@ impl PgEnt {
             return Err(introuvable());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let r: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
-            "SELECT id, circuit_id, (lien_expire_le > now()) FROM ent_doc_signataire
-              WHERE etablissement_id = $1 AND lien_jeton_sha256 = $2 AND role = 'externe'",
+        let r: Option<(Uuid, Uuid, bool, String, String)> = sqlx::query_as(
+            "SELECT s.id, s.circuit_id, (s.lien_expire_le > now()), s.role, c.nature_code
+               FROM ent_doc_signataire s
+               JOIN ent_doc_circuit c ON c.etablissement_id = s.etablissement_id AND c.id = s.circuit_id
+              WHERE s.etablissement_id = $1 AND s.lien_jeton_sha256 = $2",
         )
         .bind(etab)
         .bind(sha256_hex(jeton.as_bytes()))
@@ -878,7 +933,14 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         match r {
-            Some((s, c, true)) => Ok((s, c)),
+            // Un lien ne vaut que pour un externe, ou pour une nature qui donne un lien à chacun.
+            Some((s, c, true, role, nature))
+                if role == "externe"
+                    || (role != "etablissement"
+                        && nature_signature(&nature).is_some_and(|n| n.lien_personnel)) =>
+            {
+                Ok((s, c))
+            }
             // Lien inconnu ou expiré : même réponse.
             _ => Err(introuvable()),
         }
@@ -907,6 +969,14 @@ impl PgEnt {
         let a = Acteur { etablissement_id: etab, user_id: Uuid::nil(), role: "externe" };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let p = preparer(&mut tx, &a, sid, ModeSignature::CodeSms, "invite").await?;
+        if p.role == "titulaire" {
+            // Le lien ne survit pas à la perte du droit : titularité relue au jour de la signature.
+            let jour = jour_etab(&mut tx, etab).await?;
+            let (Some(pe), Some(el)) = (p.personne_id, p.eleve_id) else { return Err(interdit()) };
+            if !titulaire_en_droit(&mut tx, etab, pe, el, jour, &p.circuit.nature_code).await? {
+                return Err(refus(RefusMetier::Conflit, "votre lien avec l'élève ne vous permet plus de signer"));
+            }
+        }
         let mut alertes = Vec::new();
         let Some((canal, lien)) = Self::verifier_code_tx(&mut tx, &a, defi_id, sid, code, Some(a.user_id), &mut alertes).await? else {
             tx.commit().await.map_err(db)?;
@@ -1078,6 +1148,26 @@ impl PgEnt {
         if self.exiger_sur_signataire(a, Action::DocumentsSignaturesGerer, signataire_id).await.is_err() {
             self.exiger_sur_signataire(a, Action::DocumentsSignaturesConstater, signataire_id).await?;
         }
+        self.deposer_papier_interne(a, signataire_id, octets).await
+    }
+
+    /// Dépôt par le porteur d'un **lien personnel** (le lien a été résolu par l'appelant) : le contrôle humain suit.
+    pub(crate) async fn deposer_papier_du_lien(
+        &self,
+        etab: Uuid,
+        signataire_id: Uuid,
+        octets: &[u8],
+    ) -> Result<(), EntDbError> {
+        let a = Acteur { etablissement_id: etab, user_id: Uuid::nil(), role: "externe" };
+        self.deposer_papier_interne(&a, signataire_id, octets).await
+    }
+
+    async fn deposer_papier_interne(
+        &self,
+        a: &Acteur<'_>,
+        signataire_id: Uuid,
+        octets: &[u8],
+    ) -> Result<(), EntDbError> {
         if octets.is_empty() || octets.len() > PAPIER_MAX_OCTETS {
             return Err(refus(RefusMetier::Invalide, "scan vide ou trop volumineux (15 Mio au plus)"));
         }
@@ -1192,6 +1282,8 @@ impl PgEnt {
                 Ok(None)
             }
             DecisionPapier::Valider => {
+                // Le droit a pu tomber entre le dépôt du scan et son contrôle.
+                exiger_titulaire_en_droit(&mut tx, a.etablissement_id, &p).await?;
                 let (sha,): (String,) =
                     sqlx::query_as("SELECT sha256 FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2")
                         .bind(a.etablissement_id)
@@ -1508,7 +1600,7 @@ impl PgEnt {
                 ligne.push_str(&format!(" — clé d'accès {}", p.chars().take(16).collect::<String>()));
             }
             if let Some(c) = l.get::<Option<String>, _>("code_canal_masque") {
-                ligne.push_str(&format!(" — code envoyé au {c}"));
+                ligne.push_str(&format!(" — code envoyé au {}", canal_sans_domaine(&c)));
             }
             if let Some(i) = l.get::<Option<String>, _>("identite_vue") {
                 ligne.push_str(&format!(" — identité vue : {i} ; confirmation : {}", l.get::<Option<String>, _>("confirmation").unwrap_or_default()));
@@ -1851,6 +1943,79 @@ impl PgEnt {
     }
 }
 
+/// Destinataire du code d'une nature à **lien personnel** : l'adresse e-mail d'abord (celle saisie pour l'externe,
+/// sinon celle de la fiche de la personne, de l'agent ou de l'élève), le mobile à défaut.
+pub(crate) async fn contact_du_signataire(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    signataire_id: Uuid,
+) -> Result<String, EntDbError> {
+    let r: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "WITH s AS (
+             SELECT x.externe_contact_scelle,
+                    COALESCE(x.personne_id,
+                             (SELECT ag.personne_id FROM ent_agent ag
+                               WHERE ag.etablissement_id = x.etablissement_id AND ag.id = x.agent_id),
+                             (SELECT p.id FROM ent_eleve_compte ec
+                                JOIN ent_personne p ON p.etablissement_id = ec.etablissement_id AND p.user_id = ec.user_id
+                               WHERE ec.etablissement_id = x.etablissement_id AND ec.eleve_id = x.eleve_id
+                               LIMIT 1)) AS personne,
+                    (SELECT ec.user_id FROM ent_eleve_compte ec
+                      WHERE ec.etablissement_id = x.etablissement_id AND ec.eleve_id = x.eleve_id LIMIT 1) AS compte_eleve
+               FROM ent_doc_signataire x
+              WHERE x.etablissement_id = $1 AND x.id = $2)
+         SELECT s.externe_contact_scelle,
+                COALESCE(
+                  (SELECT c.valeur FROM ent_personne_coordonnee c
+                    WHERE c.etablissement_id = $1 AND c.personne_id = s.personne AND c.au IS NULL
+                      AND c.type IN ('email', 'professionnel') AND c.valeur LIKE '%@%'
+                    ORDER BY c.principal DESC, c.du DESC LIMIT 1),
+                  (SELECT u.email FROM ent_user u
+                    WHERE u.id = COALESCE(s.compte_eleve,
+                                          (SELECT p.user_id FROM ent_personne p
+                                            WHERE p.etablissement_id = $1 AND p.id = s.personne))),
+                  (SELECT c.valeur FROM ent_personne_coordonnee c
+                    WHERE c.etablissement_id = $1 AND c.personne_id = s.personne AND c.au IS NULL AND c.type = 'mobile'
+                    ORDER BY c.principal DESC, c.du DESC LIMIT 1))
+           FROM s",
+    )
+    .bind(etab)
+    .bind(signataire_id)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    let (scelle, fiche) = r.ok_or_else(introuvable)?;
+    let contact = match scelle {
+        Some(s) => Some(
+            ChampsSensibles::depuis_env()
+                .ouvrir("ent_doc_signataire", "externe_contact_scelle", signataire_id, &s)
+                .map_err(EntDbError::Domain)?,
+        ),
+        None => fiche,
+    };
+    contact
+        .map(|c| c.trim().to_string())
+        .filter(|c| adresse_plausible(c) || c.chars().filter(char::is_ascii_digit).count() >= 8)
+        .ok_or_else(|| {
+            refus(RefusMetier::Conflit, "aucune adresse ni aucun mobile pour ce signataire : signature sur papier")
+        })
+}
+
+/// Le PDF signé circule entre toutes les parties : le domaine d'une adresse (employeur, par exemple) n'y figure pas.
+fn canal_sans_domaine(canal: &str) -> String {
+    match canal.split_once('@') {
+        Some((debut, _)) => format!("{debut}@•••"),
+        None => canal.to_string(),
+    }
+}
+
+/// `marie.durand@exemple.fr` → `m•••@exemple.fr`.
+pub(crate) fn masquer_adresse(a: &str) -> String {
+    let (local, domaine) = a.split_once('@').unwrap_or((a, ""));
+    let debut: String = local.chars().take(1).collect();
+    format!("{debut}•••@{domaine}").chars().take(60).collect()
+}
+
 async fn telephone_du_signataire(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -1885,5 +2050,16 @@ async fn telephone_du_signataire(
     match tel.map(|t| t.trim().to_string()).filter(|t| t.chars().filter(char::is_ascii_digit).count() >= 8) {
         Some(t) => Ok(t),
         None => Err(refus(RefusMetier::Conflit, "aucun téléphone enregistré pour ce signataire : choisissez un autre mode")),
+    }
+}
+
+#[cfg(test)]
+mod tests_canal {
+    use super::canal_sans_domaine;
+
+    #[test]
+    fn le_domaine_n_est_pas_imprime_sur_le_pdf_signe() {
+        assert_eq!(canal_sans_domaine("m•••@employeur.example"), "m•••@•••");
+        assert_eq!(canal_sans_domaine("•••• 12"), "•••• 12");
     }
 }

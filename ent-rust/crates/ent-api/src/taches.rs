@@ -416,11 +416,7 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                 loop {
                     if let Some(Err(e)) = ent
                         .tache_de_fond_valeur("rdv.rappels", &instance_id(), || {
-                            ent.emettre_rappels_rdv(
-                                chrono::Utc::now(),
-                                chrono::Duration::hours(24),
-                                None,
-                            )
+                            ent.emettre_rappels_rdv_regles(chrono::Utc::now())
                         })
                         .await
                         .transpose()
@@ -663,6 +659,15 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                             Err(e) => tracing::warn!("recalcul des impacts d'absences : {e}"),
                         }
                     }
+                    if let Some(Err(e)) = ent
+                        .tache_de_fond_valeur("remplacements.purge", &instance_id(), || {
+                            ent.purger_remplacements_echus()
+                        })
+                        .await
+                        .transpose()
+                    {
+                        tracing::warn!("purge des demandes de remplacement : {e}");
+                    }
                     if let Some(r) = ent
                         .tache_de_fond_valeur("absences.purge_pieces", &instance_id(), || {
                             ent.purger_echeances(None)
@@ -865,6 +870,22 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
         });
     }
 
+    // EQ100 : campagnes d'inscription programmées, ouvertes et fermées à leurs dates. Toutes les heures ; idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(r) = ent.tache_de_fond_valeur("inscriptions.campagnes_programmees", &instance_id(), || ent.campagnes_programmees_tache(domain_eleve::horloge::jour_paris())).await.transpose() {
+                    match r {
+                        Ok(n) if n > 0 => tracing::info!(campagnes = n, "campagnes programmées"),
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!("campagnes programmées : {e}"),
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Socle 27 (G12) : gels des demandes de droit, retours et sorties d'élèves, reprise des effacements validés. Toutes
     // les heures, idempotent. Désactivable (`ENT_TACHE_CONFORMITE=0`).
     let _conformite = (!valeur_desactivante(&std::env::var("ENT_TACHE_CONFORMITE").unwrap_or_default())).then(|| {
@@ -1021,6 +1042,12 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                     Ok(n) if n > 0 => tracing::info!(n, "conversations de l'assistant effacées"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("effacement des conversations de l'assistant : {e}"),
+                }
+                // Socle 30 (CH3) : contenu des actions proposées et jamais confirmées, effacé après leur délai.
+                match ent.brouillon_purger_tous().await {
+                    Ok(n) if n > 0 => tracing::info!(n, "contenus de brouillons de l'assistant effacés"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("effacement des brouillons de l'assistant : {e}"),
                 }
                 // Socle 27 (G4) : partitions mensuelles des traces d'accès créées à l'avance (mois courant et deux suivants).
                 if let Err(e) = ent.acces_partitions_assurer().await {

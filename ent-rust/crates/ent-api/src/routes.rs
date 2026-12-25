@@ -1122,6 +1122,8 @@ pub fn router() -> Router<AppState> {
     // Départ guidé d'un agent (socle 6, lot P7 : `personnels_depart.rs`).
     let r = r.merge(crate::personnels_depart::routes());
     let r = r.merge(crate::remplacements_surveillants::routes());
+    let r = r.merge(crate::annuaire_telephones::routes());
+    let r = r.merge(crate::personnels_suivi::routes());
     // Automatismes (socle 31, lot AU2 : `automatismes.rs`).
     let r = r.merge(crate::automatismes::routes());
     let r = r.merge(crate::transversaux::routes()).merge(crate::specialites::routes()).merge(crate::repartition::routes());
@@ -1160,8 +1162,12 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paiements_recouvrement::routes());
     // Plans d'apurement, dossiers de recouvrement, tableau des impayés (socle 25, lots P6b et P6c : `paiements_plans.rs`).
     let r = r.merge(crate::paiements_plans::routes());
+    // IBAN de remboursement saisi et lots de virements sortants (socle 25, lot P7b : `paiements_virements.rs`).
+    let r = r.merge(crate::paiements_virements::routes());
     // Stages (socle 39, lot ST1 (a) : `stages.rs`).
     let r = r.merge(crate::stages::routes());
+    // Stages, lot ST1 (c) : convention et signatures (dont les routes publiques du lien personnel).
+    let r = r.merge(crate::stages_convention::routes());
     // Socle 7, lot D3 : vérification publique des documents (routes SANS session, liste fermée de la matrice).
     let r = r.merge(crate::documents_verif::routes());
     // Socle 7, lot D12 (courrier) : registre du courrier.
@@ -1840,6 +1846,7 @@ async fn list_invitations_compte(
         .list_invitations_compte_for_actor(session.etablissement_id, &session.role)
         .await
         .map_err(map_db)?;
+    let list = sans_proteges_caches(&state, &session, list, |x| x.eleve_id).await?;
     Ok(Json(
         enrich_invitations(
             &state,
@@ -2509,6 +2516,8 @@ pub struct MeDto {
     /// Présent si le compte est une face élève liée.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub eleve_id: Option<Uuid>,
+    /// L'élève lié est majeur (le serveur revérifie à chaque action).
+    pub eleve_majeur: bool,
     /// Nombre de passkeys enrôlées : > 0 ⇒ le 2ᵉ facteur est actif.
     pub passkey_count: i64,
     /// `complete` ou `enrolement` (passkey obligatoire à enrôler avant tout).
@@ -3403,6 +3412,14 @@ async fn me(
     } else {
         None
     };
+    let eleve_majeur = match eleve_id {
+        Some(id) => state
+            .ent
+            .actor_can_justifier_absence(session.etablissement_id, session.user_id, &session.role, id)
+            .await
+            .map_err(map_db)?,
+        None => false,
+    };
     let passkey_count = state
         .ent
         .count_passkeys_for_user(session.user_id)
@@ -3419,6 +3436,7 @@ async fn me(
         etablissement_id: session.etablissement_id,
         role: session.role,
         eleve_id,
+        eleve_majeur,
         passkey_count,
         portee: session.portee.as_str(),
         casquette: session.casquette.clone(),
@@ -4588,7 +4606,40 @@ async fn list_absences(
         .list_absences_eleve(session.etablissement_id, id)
         .await
         .map_err(map_db)?;
-    Ok(Json(list.iter().map(AbsenceDto::from).collect()))
+    let personnel = session.role_parsed().is_some_and(ent_auth::Role::is_staff);
+    Ok(Json(
+        list.iter()
+            .map(|a| {
+                let mut d = AbsenceDto::from(a);
+                if !personnel {
+                    d.motif_justif =
+                        motif_pour_famille(d.motif_justif, a.justifie_par_user_id, session.user_id);
+                }
+                d
+            })
+            .collect(),
+    ))
+}
+
+/// R-AS22 : le texte libre d'une justification n'est relu que par son auteur ; l'autre responsable sait
+/// seulement qu'un motif a été transmis.
+fn motif_pour_famille(motif: Option<String>, auteur: Option<Uuid>, lecteur: Uuid) -> Option<String> {
+    motif.map(|m| {
+        if auteur == Some(lecteur) {
+            m
+        } else {
+            "Motif transmis".to_string()
+        }
+    })
+}
+
+#[test]
+fn le_motif_d_une_famille_n_est_relu_que_par_son_auteur() {
+    let (moi, autre) = (Uuid::new_v4(), Uuid::new_v4());
+    let texte = || Some("secret".to_string());
+    assert_eq!(motif_pour_famille(texte(), Some(moi), moi).as_deref(), Some("secret"));
+    assert_eq!(motif_pour_famille(texte(), Some(autre), moi).as_deref(), Some("Motif transmis"));
+    assert_eq!(motif_pour_famille(None, None, moi), None);
 }
 
 async fn declare_absence(
@@ -5502,6 +5553,7 @@ async fn list_docs_a_signer_etab(
         .list_docs_a_signer_etab_for_actor(session.etablissement_id, &session.role)
         .await
         .map_err(map_db)?;
+    let list = sans_proteges_caches(&state, &session, list, |x| x.eleve_id).await?;
     Ok(Json(
         enrich_docs_a_signer(
             &state,
@@ -6616,6 +6668,12 @@ async fn update_lien_eleve(
     Path((eleve_id, lien_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateLienBody>,
 ) -> Result<Json<EleveLienDto>, (StatusCode, String)> {
+    // Vérifié avant toute écriture : un lien d'un autre élève répond 404, sans événement.
+    state
+        .ent
+        .exiger_lien_de_eleve(&session.role, session.etablissement_id, eleve_id, lien_id)
+        .await
+        .map_err(map_db)?;
     let updated = state
         .ent
         .update_lien_for_actor(
@@ -6635,9 +6693,6 @@ async fn update_lien_eleve(
         )
         .await
         .map_err(map_db)?;
-    if updated.eleve_id != eleve_id {
-        return Err((StatusCode::BAD_REQUEST, "lien hors élève".into()));
-    }
     Ok(Json(EleveLienDto {
         id: updated.id,
         eleve_id: updated.eleve_id,
@@ -7281,6 +7336,7 @@ async fn list_inscriptions_par_etape(
         )
         .await
         .map_err(map_db)?;
+    let list = sans_proteges_caches(&state, &session, list, |x| x.eleve_id).await?;
     Ok(Json(
         enrich_inscriptions_suivi(
             &state,
@@ -11537,6 +11593,7 @@ pub(crate) fn attachment_response_dyn(
         HeaderValue::from_static("application/octet-stream")
     });
     headers.insert(header::CONTENT_TYPE, ct);
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     headers.insert(
         header::CONTENT_DISPOSITION,
         HeaderValue::from_str(&disp).map_err(|_| {
@@ -12812,6 +12869,23 @@ async fn enrich_voeux(
     Ok(list)
 }
 
+/// Retire d'une liste d'établissement les élèves protégés que ce personnel n'a pas à voir.
+async fn sans_proteges_caches<T>(
+    state: &AppState,
+    session: &EntSession,
+    mut list: Vec<T>,
+    eleve: impl Fn(&T) -> Uuid,
+) -> Result<Vec<T>, (StatusCode, String)> {
+    let ids: Vec<Uuid> = list.iter().map(&eleve).collect();
+    let caches = state
+        .ent
+        .eleves_caches_au_tiers(session.etablissement_id, session.user_id, &session.role, &ids)
+        .await
+        .map_err(map_db)?;
+    list.retain(|x| !caches.contains(&eleve(x)));
+    Ok(list)
+}
+
 async fn enrich_invitations(
     state: &AppState,
     etablissement_id: Uuid,
@@ -13326,6 +13400,10 @@ fn statut_internat(e: &domain_eleve::DomainError) -> Option<StatusCode> {
 pub(crate) fn map_db(err: ent_db::EntDbError) -> (StatusCode, String) {
     if let Some(r) = erreur_infra(&err) {
         return r;
+    }
+    // Mot de passe de re-vérification faux (validation d'un lot de paiement…) : refus 403 et non panne 500.
+    if matches!(err, ent_db::EntDbError::MotDePasseActuelInvalide) {
+        return (StatusCode::FORBIDDEN, err.to_string());
     }
     // Classement par VARIANTE avant toute heuristique de texte : une erreur de
     // validation métier reste un 4xx, seules les vraies pannes sont des 500.

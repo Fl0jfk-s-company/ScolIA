@@ -421,9 +421,15 @@ async fn d3_mesure_conservatoire_et_fins_sans_sanction() {
         .await
         .expect("classement");
     assert_eq!(etat, "classee");
-    ent.discipline_emettre_piece_for_actor(etab, dir.0, dir.1, p.id, piece(NaturePieceProcedure::Classement, ModeRemise::RemiseMainPropre))
+    let classement = ent.discipline_emettre_piece_for_actor(etab, dir.0, dir.1, p.id, piece(NaturePieceProcedure::Classement, ModeRemise::RemiseMainPropre))
         .await
         .expect("pièce de classement");
+    // Le témoin d'un refus de signer est un membre du personnel : un parent est écarté, le CPE est admis.
+    let (ex, adm) = (classement.exemplaires[0].id, cast.administratif.user_id);
+    let avec_temoin = |u| Remise { temoin_user_id: Some(u), ..remise(EtatRemise::Refusee) };
+    let r = ent.discipline_enregistrer_remise_for_actor(etab, adm, "administratif", ex, avec_temoin(cast.parent_lea.user_id)).await;
+    assert!(matches!(r, Err(EntDbError::Refus(_, m)) if m.contains("membre du personnel")), "{r:?}");
+    ent.discipline_enregistrer_remise_for_actor(etab, adm, "administratif", ex, avec_temoin(cast.cpe.user_id)).await.expect("témoin du personnel");
     let fam = ent.discipline_procedure_famille_for_actor(etab, cast.parent_tom.user_id, "parent", p.id).await.unwrap();
     assert!(fam.pieces.iter().any(|x| x.nature == "classement"));
     assert!(!fam.peut_deposer);

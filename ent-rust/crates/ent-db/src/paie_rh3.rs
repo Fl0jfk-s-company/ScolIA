@@ -362,6 +362,10 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(|| refus("le régime de temps se définit sur un contrat signé"))?;
+        // Personne n'agit sur son propre temps de travail ni sur ses compteurs (R-RH41).
+        if crate::paie_rh3b::est_soi_meme(&mut tx, etab, salarie, actor).await? {
+            return Err(EntDbError::Forbidden);
+        }
         if s.du < du || fin.is_some_and(|f| s.du > f) {
             return Err(refus("le régime doit commencer pendant le contrat"));
         }

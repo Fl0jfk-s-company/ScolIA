@@ -7,6 +7,7 @@
 //! | avenant sur contrat signé, quotité effective à la date, après signature seulement | `avenant_et_quotite_effective` |
 //! | rémunération : contrat signé, centimes, périodes sans chevauchement, lecture journalisée et restreinte | `remuneration_restreinte_et_periodes` |
 //! | §22.2 « mon contrat » sans identifiant ; le dossier tire son type du contrat | `mon_contrat_et_type_du_dossier` |
+//! | R-RH41 : on ne signe pas son contrat ni son avenant ; on ne fixe pas son essai ni sa fin | `jamais_sur_son_propre_contrat` |
 
 use super::*;
 use crate::tests_agenda_ag0::labo;
@@ -1073,5 +1074,103 @@ async fn avenant_de_duree_differe_a_la_date_d_effet() {
             .await
             .unwrap(),
         (0, 0)
+    );
+}
+
+#[tokio::test]
+async fn jamais_sur_son_propre_contrat() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    droits_contrat(&ent, &cast).await;
+    donner(&ent, c.etab, cast.direction.user_id, &["rh.contrat.signer"]).await;
+    // La signataire habituelle et le gestionnaire des dossiers sont eux-mêmes salariés.
+    let signataire = salarie(&ent, &c, agent_de(&ent, c.etab, c.valid).await).await;
+    let gestionnaire = salarie(&ent, &c, agent_de(&ent, c.etab, c.gest).await).await;
+    let k = ent
+        .rh_preparer_contrat_a(c.etab, c.gest, SEC, signataire.id, &cdi(jour(9, 1)), t(7, 9))
+        .await
+        .unwrap();
+    interdit(
+        ent.rh_signer_contrat_a(c.etab, c.valid, COMPTA, k.id, &signature(), t(7, 10), jour(12, 7))
+            .await,
+    );
+    ent.rh_signer_contrat_a(
+        c.etab,
+        cast.direction.user_id,
+        "direction",
+        k.id,
+        &signature(),
+        t(7, 10),
+        jour(12, 7),
+    )
+    .await
+    .unwrap();
+    let av = ent
+        .rh_preparer_avenant_a(
+            c.etab,
+            c.gest,
+            SEC,
+            k.id,
+            &PreparerAvenantBody {
+                effet_le: jour(11, 1),
+                objet: "quotite".into(),
+                nouvelle_quotite_bps: Some(8_000),
+                nouveau_terme: None,
+                document_id: None,
+            },
+            t(7, 11),
+        )
+        .await
+        .unwrap();
+    interdit(
+        ent.rh_signer_avenant_a(c.etab, c.valid, COMPTA, av.id, jour(10, 20), t(7, 12), jour(12, 7))
+            .await,
+    );
+    let mien = ent
+        .rh_preparer_contrat_a(
+            c.etab,
+            c.gest,
+            SEC,
+            gestionnaire.id,
+            &PreparerContratBody {
+                essai_fin: Some(jour(10, 31)),
+                ..cdi(jour(9, 1))
+            },
+            t(7, 9),
+        )
+        .await
+        .unwrap();
+    ent.rh_signer_contrat_a(c.etab, c.valid, COMPTA, mien.id, &signature(), t(7, 10), jour(12, 7))
+        .await
+        .unwrap();
+    interdit(
+        ent.rh_renouveler_essai_a(
+            c.etab,
+            c.gest,
+            SEC,
+            mien.id,
+            &RenouvelerEssaiBody {
+                nouvelle_fin: jour(11, 30),
+            },
+            t(7, 11),
+        )
+        .await,
+    );
+    interdit(
+        ent.rh_terminer_contrat_a(
+            c.etab,
+            c.gest,
+            SEC,
+            mien.id,
+            &TerminerContratBody {
+                fin_le: jour(12, 31),
+                motif: "demission".into(),
+            },
+            t(7, 11),
+            jour(12, 7),
+        )
+        .await,
     );
 }

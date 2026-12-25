@@ -188,7 +188,8 @@ pub fn libelle_sources_indisponibles(s: &[SourceIndisponible]) -> Option<String>
             format!(
                 "{} ({})",
                 libelle_source(&x.source).to_lowercase(),
-                x.raison
+                // Le détail technique entre parenthèses ne s'adresse pas à l'utilisateur.
+                x.raison.split(" (").next().unwrap_or_default()
             )
         })
         .collect();

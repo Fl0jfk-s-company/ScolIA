@@ -48,7 +48,7 @@ fn erreur_de_saisie() -> AnnulerReglementBody {
     }
 }
 
-fn est_conflit<T>(r: Result<T, EntDbError>) -> bool {
+pub(crate) fn est_conflit<T>(r: Result<T, EntDbError>) -> bool {
     matches!(
         r,
         Err(EntDbError::ConflitDossier(_) | EntDbError::ConflitDossierDetail(_))
@@ -1073,7 +1073,7 @@ async fn le_guichet_ne_lit_que_le_compte_ouvert() {
 
 /// Facture de 100 €, fichier de prélèvement déposé, chèque de 100 € saisi et remis en banque, prélèvement passé quand même : le
 /// foyer a un crédit de 100 €. Rend la famille, le règlement en chèque et le crédit.
-async fn cheque_et_prelevement(ent: &PgEnt, c: &LaboCast) -> (Famille, Uuid, CreditDto) {
+pub(crate) async fn cheque_et_prelevement(ent: &PgEnt, c: &LaboCast) -> (Famille, Uuid, CreditDto) {
     let etab = c.etablissement_id;
     creancier_pret(ent, c, "FR14 2004 1010 0505 0001 3M02 606").await;
     let (_, (vu, vr)) = couple_n3(ent, c).await;
@@ -1153,7 +1153,7 @@ async fn rembourser(ent: &PgEnt, c: &LaboCast, credit: Uuid) {
     .unwrap();
 }
 
-fn cheque_impaye() -> AnnulerReglementBody {
+pub(crate) fn cheque_impaye() -> AnnulerReglementBody {
     AnnulerReglementBody {
         nature: "cheque_impaye".into(),
         motif: "sans provision".into(),
@@ -1577,7 +1577,7 @@ async fn la_ligne_d_un_prelevement_ne_devient_pas_un_reglement() {
     )
     .await;
     let e2e = format!("SDD-{}", &Uuid::new_v4().simple().to_string()[..20]);
-    sqlx::query("INSERT INTO ent_fac_sepa_prelevement (id, etablissement_id, mandat_id, facture_id, foyer_id, montant_centimes, date_execution, end_to_end_id, statut) VALUES ($1, $2, $3, $4, $5, 10000, '2031-03-10', $6, 'exporte')")
+    sqlx::query("INSERT INTO ent_fac_sepa_prelevement (id, etablissement_id, mandat_id, facture_id, foyer_id, montant_centimes, date_execution, end_to_end_id, statut) VALUES ($1, $2, $3, $4, $5, 10000, '2026-03-10', $6, 'exporte')")
         .bind(Uuid::new_v4()).bind(etab).bind(f.mandat).bind(f.facture).bind(f.foyer).bind(&e2e)
         .execute(ent.pool_verif()).await.unwrap();
     // La pièce ne doit plus que 50 € : exception « trop perçu », la pièce est ouverte et le chèque a le montant de la ligne.
@@ -1602,6 +1602,7 @@ async fn la_ligne_d_un_prelevement_ne_devient_pas_un_reglement() {
                     1_750,
                 ),
                 profil_id: None,
+                compte_confirme: false,
             },
         )
         .await

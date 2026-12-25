@@ -23,7 +23,7 @@ fn situation(foyer: Uuid, code: &str) -> OuvrirSituationBody {
     }
 }
 
-async fn exporteurs(ent: &PgEnt, c: &LaboCast) -> Vec<(Uuid, &'static str)> {
+pub(crate) async fn exporteurs(ent: &PgEnt, c: &LaboCast) -> Vec<(Uuid, &'static str)> {
     let mut v = Vec::new();
     for p in [compta(c), direction(c)] {
         if ent
@@ -226,7 +226,7 @@ async fn palier_trois_exige_le_n3_et_la_prescription_alerte() {
 }
 
 /// Foyer, facture à venir et un trop-perçu : retourne (famille, id du crédit).
-async fn credit_prepare(
+pub(crate) async fn credit_prepare(
     ent: &PgEnt,
     c: &LaboCast,
     trop: i64,

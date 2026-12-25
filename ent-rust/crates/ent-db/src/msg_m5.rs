@@ -21,7 +21,9 @@ use domain_eleve::{DomainError, MsgPiece};
 use ent_auth::Role;
 use ent_events::{types, AggregateKind, MetierEventDraft};
 use ent_object::presign::Disposition;
-use ent_object::upload::{AnalyseurAntivirus, ContexteAnalyse, TypeFichier, UsageFichier, VerdictAnalyse};
+use ent_object::upload::{
+    AnalyseurAntivirus, AucuneAnalyse, ContexteAnalyse, TypeFichier, UsageFichier, VerdictAnalyse,
+};
 use ent_object::ObjectStore;
 use serde::Serialize;
 use serde_json::json;
@@ -489,17 +491,16 @@ impl PgEnt {
         }
         // 2. Forme : la validation du dépôt est relue sur l'original (une pièce reprise de l'historique n'a pas
         //    forcément passé la politique actuelle : macros, SVG actif, type annoncé).
-        let valide = match self
-            .uploads
-            .valider(UsageFichier::PieceMessage, &l.nom, Some(&l.mime_type), &original)
-        {
+        // Forme seule : l'antivirus vient de répondre ; un second appel en panne classerait la pièce « rejetée ».
+        let forme = self.uploads.clone().avec_analyseur(Arc::new(AucuneAnalyse));
+        let valide = match forme.valider(UsageFichier::PieceMessage, &l.nom, Some(&l.mime_type), &original) {
             Ok(v) => v,
             Err(e) => {
                 let motif: String = e.to_string().chars().take(200).collect();
                 return self.conclure_piece(etab, piece_id, "rejetee", &motif).await;
             }
         };
-        // 3. Normalisation (D-005) : PDF désarmé, JPEG sans EXIF/GPS, PNG sans blocs annexes ; le reste est servi tel
+        // 3. Normalisation (D-005) : PDF désarmé, JPEG et WebP sans EXIF/GPS, PNG sans blocs annexes ; le reste est servi tel
         //    quel (texte, bureautique ouverte sans macro), toujours en téléchargement (`attachment`).
         let (servi, mime, ext): (Vec<u8>, &'static str, &'static str) = match valide.type_fichier {
             TypeFichier::Pdf => match ent_pdf::piece::desarmer_pdf(&original) {
@@ -517,6 +518,10 @@ impl PgEnt {
             },
             TypeFichier::Png => match png_nettoye(&original) {
                 Ok(o) => (o, valide.mime, valide.extension),
+                Err(m) => return self.conclure_piece(etab, piece_id, "rejetee", m).await,
+            },
+            TypeFichier::Webp => match crate::photo_nettoyage::sans_metadonnees("image/webp", &original) {
+                Ok(w) => (w, valide.mime, valide.extension),
                 Err(m) => return self.conclure_piece(etab, piece_id, "rejetee", m).await,
             },
             _ => (original.clone(), valide.mime, valide.extension),
@@ -846,8 +851,8 @@ impl PgEnt {
             return Ok(Some(ligne.titre));
         }
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
-        let doc: Option<(String, Option<Uuid>, String, String, String)> = sqlx::query_as(
-            "SELECT domaine, eleve_id, sensibilite, etat, titre FROM ent_doc_document
+        let doc: Option<(String, Option<Uuid>, String, String, String, String)> = sqlx::query_as(
+            "SELECT domaine, eleve_id, sensibilite, etat, titre, nature_code FROM ent_doc_document
               WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(a.etablissement_id)
@@ -856,10 +861,14 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let Some((domaine, eleve, sensibilite, etat, titre)) = doc else {
+        let Some((domaine, eleve, sensibilite, etat, titre, nature)) = doc else {
             return Ok(None);
         };
-        if sensibilite == "C4" || matches!(etat.as_str(), "brouillon" | "annule" | "elimine") {
+        // Un bulletin de paie ne se lit que dans le coffre de son salarié (même règle que la lecture du socle 7).
+        if sensibilite == "C4"
+            || nature == crate::documents::PAIE_BULLETIN.code
+            || matches!(etat.as_str(), "brouillon" | "annule" | "elimine")
+        {
             return Ok(None);
         }
         let Some(domaine) = Domaine::parse(&domaine) else {

@@ -67,6 +67,9 @@ pub struct MembreFoyerDto {
     pub nom: String,
     pub prenom: Option<String>,
     pub du: NaiveDate,
+    /// Une adresse de courrier à soi, différente de celle du foyer : non cochée par défaut.
+    #[serde(default)]
+    pub adresse_differente: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,6 +132,10 @@ pub struct AdresseFoyerBody {
     /// Déménagement : date d'effet (défaut : aujourd'hui). Ignorée pour une correction.
     #[serde(default)]
     pub date_effet: Option<NaiveDate>,
+    /// Déménagement : membres dont l'adresse de courrier suit. Absent : ceux qui n'ont pas
+    /// d'adresse à eux (vide, ou celle que le foyer quitte).
+    #[serde(default)]
+    pub personnes: Option<Vec<Uuid>>,
 }
 
 /// Effet d'un déménagement ou d'une correction : ce qu'il touche, sans montrer l'adresse.
@@ -140,6 +147,9 @@ pub struct EffetAdresseDto {
     pub eleves_residents: i64,
     /// La commune a changé (les consommateurs — transport, tarif, secteur — sont prévenus).
     pub commune_changee: bool,
+    /// Fiches de membres dont l'adresse de courrier a suivi le déménagement.
+    #[serde(default)]
+    pub fiches_mises_a_jour: i64,
 }
 
 /// Rythme d'une résidence alternée.

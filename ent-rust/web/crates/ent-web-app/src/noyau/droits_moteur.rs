@@ -131,6 +131,31 @@ impl DroitsMoteur {
         self.a("rh.dossier.gerer")
     }
 
+    /// Lire les salariés et leurs contrats, sans la rémunération (`rh.dossier.lire`, socle 49).
+    pub fn peut_lire_salaries_rh(&self) -> bool {
+        self.a("rh.dossier.lire")
+    }
+
+    /// Préparer un contrat, sans le signer (`rh.contrat.preparer`, socle 49).
+    pub fn peut_preparer_contrats(&self) -> bool {
+        self.a("rh.contrat.preparer")
+    }
+
+    /// Attester la signature d'un contrat, au nom de la direction (`rh.contrat.signer`, socle 49).
+    pub fn peut_signer_contrats(&self) -> bool {
+        self.a("rh.contrat.signer")
+    }
+
+    /// Lire la rémunération de référence, avec journalisation (`paie.lire_remunerations`, socle 49).
+    pub fn peut_lire_remunerations(&self) -> bool {
+        self.a("paie.lire_remunerations")
+    }
+
+    /// Fixer la rémunération de référence (`paie.remunerations.gerer`, socle 49).
+    pub fn peut_fixer_remunerations(&self) -> bool {
+        self.a("paie.remunerations.gerer")
+    }
+
     /// Gérer les postes à pourvoir, les candidatures et le registre unique (`rh.recruter`, socle 49, RH2c).
     pub fn peut_recruter_rh(&self) -> bool {
         self.a("rh.recruter")
@@ -273,6 +298,15 @@ impl DroitsMoteur {
     /// Créer et modifier les agents et leurs engagements, dont le départ guidé (`personnels.gerer`).
     pub fn peut_gerer_personnels(&self) -> bool {
         self.a("personnels.gerer")
+    }
+
+    /// Voir qui est de service (`planning.lire`) ou tenir le planning (`planning.gerer`).
+    pub fn peut_lire_planning(&self) -> bool {
+        self.a("planning.lire") || self.peut_gerer_planning()
+    }
+
+    pub fn peut_gerer_planning(&self) -> bool {
+        self.a("planning.gerer")
     }
 
     /// Revue des accès du personnel et tableau de qualité (`acces.revue`, administration et direction).

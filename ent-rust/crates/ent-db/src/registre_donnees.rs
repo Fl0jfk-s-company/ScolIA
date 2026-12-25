@@ -568,6 +568,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_amenagement", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_annee_scolaire", "etablissement", Portee::Etablissement),
     t("ent_annonce", "dossier_eleve", Portee::Etablissement).perso().export(),
+    t("ent_annuaire_tel", "personnels", Portee::Etablissement).perso().export(),
     t("ent_appel", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_appel_delegation", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_appel_ligne", "assiduite", Portee::Etablissement).perso().export(),
@@ -593,6 +594,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_apprentissage_reprise_ligne", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_apprentissage_reprise_lot", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_apprentissage_visite", "dossier_eleve", Portee::Etablissement).perso().export(),
+    t("ent_arrivee_fait", "personnels", Portee::Etablissement).perso().export(),
+    t("ent_arrivee_point", "personnels", Portee::Etablissement),
     t("ent_asd_absence", "assiduite", Portee::Etablissement).perso().sante().export(),
     t("ent_asd_absence_declaration", "assiduite", Portee::Etablissement).perso(),
     t("ent_asd_absence_etat", "assiduite", Portee::Etablissement).perso().sante(),
@@ -622,7 +625,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_asd_rectification", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_asd_regle", "assiduite", Portee::Etablissement),
     t("ent_asd_relance", "assiduite", Portee::Etablissement).perso().export(),
-    t("ent_asd_relance_pause", "assiduite", Portee::Etablissement).perso().export(),
+    t("ent_asd_relance_pause", "assiduite", Portee::Etablissement).perso().export()
+        // Note interne sur la famille.
+        .hors_export(&["motif"]),
     t("ent_asd_retard", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_asd_retard_lot", "assiduite", Portee::Etablissement),
     t("ent_asd_signalement_transmission", "assiduite", Portee::Etablissement).perso().export(),
@@ -670,7 +675,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_bul_reglage", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_bul_reglage_classe", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_bul_reglage_matiere", "evaluations_pedagogie", Portee::Etablissement),
-    t("ent_bulletin", "evaluations_pedagogie", Portee::Etablissement).perso().fichiers(Fichiers::Objet).export(),
+    t("ent_bulletin", "evaluations_pedagogie", Portee::Etablissement).perso().fichiers(Fichiers::Objet).export()
+        // Un bulletin jamais publié n'a pas été remis à la famille (un bulletin remplacé après publication, si).
+        .export_si("x.publie_le IS NOT NULL"),
     t("ent_cahier_texte", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_calendrier_cible", "emploi_du_temps_structure", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (calendrier ↔ cible), datée par le calendrier"),
     t("ent_calendrier_evenement", "emploi_du_temps_structure", Portee::Etablissement),
@@ -875,8 +882,12 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_competence_item", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_conflit_interet", "identite_acces", Portee::Etablissement).perso().export(),
     t("ent_conseil_classe", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
-    t("ent_conseil_classe_dossier", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
-    t("ent_conseil_classe_dossier_journal", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_conseil_classe_dossier", "evaluations_pedagogie", Portee::Etablissement).perso().export()
+        // Comme le bulletin : rien du conseil avant sa publication à la famille.
+        .export_si("(x.visible_famille AND x.decided_at IS NOT NULL) OR EXISTS (SELECT 1 FROM ent_conseil_classe c JOIN ent_bulletin b ON b.etablissement_id = c.etablissement_id AND b.periode_id = c.periode_id WHERE c.etablissement_id = x.etablissement_id AND c.id = x.conseil_id AND c.statut = 'tenu' AND b.eleve_id = x.eleve_id AND b.publie_le IS NOT NULL)"),
+    t("ent_conseil_classe_dossier_journal", "evaluations_pedagogie", Portee::Etablissement).perso().export()
+        // Comme le bulletin : rien du conseil avant sa publication à la famille.
+        .export_si("EXISTS (SELECT 1 FROM ent_conseil_classe c JOIN ent_bulletin b ON b.etablissement_id = c.etablissement_id AND b.periode_id = c.periode_id WHERE c.etablissement_id = x.etablissement_id AND c.id = x.conseil_id AND c.statut = 'tenu' AND b.eleve_id = x.eleve_id AND b.publie_le IS NOT NULL)"),
     t("ent_contrainte_publiee", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_convention_stage", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_coord_reprise_marque", "dossier_personnes", Portee::Technique),
@@ -948,6 +959,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_dem_sst_fiche", "demandes", Portee::Etablissement).perso().export(),
     t("ent_dem_sst_reglage", "demandes", Portee::Etablissement),
     t("ent_dem_valeur", "demandes", Portee::Etablissement).perso().export(),
+    t("ent_depart", "dossier_eleve", Portee::Etablissement).perso().export().hors_export(&["motif", "ecarte_motif", "motif_annonce", "motif_sans_accord", "cree_par", "traite_par"]),
+    t("ent_depart_ligne", "dossier_eleve", Portee::Etablissement).perso().export().hors_export(&["motif", "maj_par"]),
     // Contre-revue du pilote (passe 6, M-B) : archive des devoirs de l'ancienne grille (classe, titre, date, auteur) : SANS
     // `eleve_id`, elle couvre tous les devoirs de l'établissement, publiés ou non. L'exporter livrerait à un élève les devoirs
     // des autres classes et des devoirs jamais publiés : hors export. Le devoir d'une note publiée est déjà rendu par
@@ -1898,9 +1911,14 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_pay_credit", "finances", Portee::Etablissement).perso().export(),
     t("ent_pay_credit_mouvement", "finances", Portee::Etablissement).perso().export(),
     t("ent_pay_dossier", "finances", Portee::Etablissement).perso().export(),
+    t("ent_pay_iban_saisi", "finances", Portee::Etablissement).perso().export(),
     t("ent_pay_lot", "finances", Portee::Etablissement).neutralise(N_LOT),
     t("ent_pay_lot_ecarte", "finances", Portee::Etablissement).perso().export(),
     t("ent_pay_lot_ligne", "finances", Portee::Etablissement).perso().export(),
+    t("ent_pay_lot_remboursement", "finances", Portee::Etablissement).export().neutralise(Neutralisation::Verification {
+        ou: "etat IN ('valide', 'genere', 'remis')",
+        pourquoi: "lots de virements sortants (remboursements) : après une restauration, un lot « genere » ou « remis » a pu être déposé à la banque avant la sauvegarde ; vérifier le portail bancaire, puis annuler le lot ou constater l'exécution, jamais le remettre une seconde fois (double virement)",
+    }),
     t("ent_pay_organisme_attente", "finances", Portee::Etablissement).export(),
     t("ent_pay_plan", "finances", Portee::Etablissement).perso().export(),
     t("ent_pay_plan_echeance", "finances", Portee::Etablissement).perso().export().exc(Exception::SansHorodatage, "échéance d'un plan d'apurement, datée par la proposition et la signature du plan"),
@@ -1913,6 +1931,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_pay_remise", "finances", Portee::Etablissement),
     t("ent_pay_rtr_enquete", "finances", Portee::Etablissement).perso().export(),
     t("ent_pay_rtransaction", "finances", Portee::Etablissement).perso().export(),
+    t("ent_pay_signature_defi", "finances", Portee::Etablissement).perso(),
+    t("ent_pay_signature_preuve", "finances", Portee::Etablissement).perso().export(),
     t("ent_pay_situation", "finances", Portee::Etablissement).perso().export(),
     t("ent_pay_surendettement", "finances", Portee::Etablissement).perso().export(),
     t("ent_pay_transmission_comptable", "finances", Portee::Etablissement).perso().export(),
@@ -2095,6 +2115,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_rsv_creneau", "personnels_absences", Portee::Etablissement).perso().export().exc(Exception::SansHorodatage, "ligne d'une demande de remplacement, datée par ent_rsv_demande.cree_le"),
     t("ent_rsv_demande", "personnels_absences", Portee::Etablissement).perso().export(),
     t("ent_rsv_invitation", "personnels_absences", Portee::Etablissement).perso().export().neutralise(Neutralisation::JournalSeul("liste des personnes invitées à une réunion, sans jeton ni file d'envoi : rien à suspendre")).exc(Exception::SansHorodatage, "ligne d'une demande de remplacement, datée par ent_rsv_demande.cree_le"),
+    t("ent_rsv_reglage", "personnels_absences", Portee::Etablissement),
     t("ent_rsv_reponse", "personnels_absences", Portee::Etablissement).perso().export(),
     t("ent_salle", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_salle_indisponibilite", "emploi_du_temps_structure", Portee::Etablissement),
@@ -2187,7 +2208,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_sortie_argent_reglage", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_ariane", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_autorisation", "assiduite", Portee::Etablissement).perso().export(),
-    t("ent_sortie_autorisation_detail", "assiduite", Portee::Etablissement).perso().export(),
+    t("ent_sortie_autorisation_detail", "assiduite", Portee::Etablissement).perso().export()
+        // Note interne sur la famille.
+        .hors_export(&["ecart_motif"]),
     t("ent_sortie_avenant", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_avoir_propose", "sorties_voyages", Portee::Etablissement).perso(),
     t("ent_sortie_bilan", "sorties_voyages", Portee::Etablissement).perso(),
@@ -2226,8 +2249,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_sortie_nominatif_ouverture", "sorties_voyages", Portee::Etablissement).perso(),
     t("ent_sortie_param", "assiduite", Portee::Etablissement),
     t("ent_sortie_part", "sorties_voyages", Portee::Etablissement).perso(),
-    t("ent_sortie_participant", "sorties_voyages", Portee::Etablissement).perso().export(),
-    t("ent_sortie_participant_fait", "sorties_voyages", Portee::Etablissement).perso().export(),
+    // « bloqué » ou « prêt » dirait à un parent ce que l'autre a répondu : l'état ne sort pas de l'extrait.
+    t("ent_sortie_participant", "sorties_voyages", Portee::Etablissement).perso().export().hors_export(&["etat"]),
+    t("ent_sortie_participant_fait", "sorties_voyages", Portee::Etablissement).perso().export().hors_export(&["etat_avant", "etat_apres"]),
     t("ent_sortie_piece_demandee", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_piece_depot", "sorties_voyages", Portee::Etablissement).perso().fichiers(Fichiers::Objet),
     t("ent_sortie_piece_jointe", "sorties_voyages", Portee::Etablissement).perso().fichiers(Fichiers::Objet),
@@ -2272,7 +2296,13 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_spe_classe", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_spe_creneau", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_spe_validation", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_stage", "stages", Portee::Etablissement).perso(),
+    t("ent_stage_activite", "stages", Portee::Etablissement).exc(Exception::SansHorodatage, "détail d'un stage, daté par ent_stage"),
+    t("ent_stage_convention", "stages", Portee::Etablissement).perso(),
     t("ent_stage_dispositif_etab", "stages", Portee::Etablissement),
+    t("ent_stage_fait", "stages", Portee::Etablissement).perso(),
+    t("ent_stage_horaire_exception", "stages", Portee::Etablissement).exc(Exception::SansHorodatage, "détail d'un stage, daté par ent_stage"),
+    t("ent_stage_horaire_type", "stages", Portee::Etablissement).exc(Exception::SansHorodatage, "détail d'un stage, daté par ent_stage"),
     t("ent_stage_parametre", "stages", Portee::Etablissement),
     t("ent_stage_periode", "stages", Portee::Etablissement),
     t("ent_stage_periode_public", "stages", Portee::Etablissement).perso(),

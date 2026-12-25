@@ -178,7 +178,7 @@ pub(crate) async fn famille(
     let mandat = Uuid::new_v4();
     let champs = ChampsSensibles::depuis_env();
     let iban = domain_eleve::normalize_iban(IBAN_DEBITEUR).unwrap();
-    sqlx::query("INSERT INTO ent_fac_sepa_mandat (id, etablissement_id, foyer_id, rum, iban, bic, titulaire, statut, signe_at) VALUES ($1,$2,$3,$4,$5,$6,$7,'actif', now() - interval '60 days')")
+    sqlx::query("INSERT INTO ent_fac_sepa_mandat (id, etablissement_id, foyer_id, rum, iban, bic, titulaire, statut, signe_at, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,'actif', now() - interval '60 days', now() - interval '60 days')")
         .bind(mandat)
         .bind(etab)
         .bind(foyer)
@@ -1259,4 +1259,50 @@ async fn seconde_validation_au_dela_du_seuil() {
     ent.annuler_lot_for_actor(etab, vu, vr, lot.lot.id, "fin de test")
         .await
         .unwrap();
+}
+
+/// Ancien chemin d'export : un IBAN de paramètres différent du créancier validé est refusé ; le même passe la garde.
+#[tokio::test]
+async fn ancien_export_refuse_un_iban_different_du_creancier_valide() {
+    let Some((ent, c)) = labo().await else {
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let (ud, rd) = direction(&c);
+    let poser = |iban: &'static str| {
+        let ent = &ent;
+        async move {
+            ent.modifier_parametres_finances_for_actor(
+                etab,
+                ud,
+                rd,
+                &ent_types::finances::ParametresFinancesBody {
+                    crediteur_nom: Some("Lycée de test".into()),
+                    crediteur_iban: Some(iban.into()),
+                    crediteur_bic: Some("PSSTFRPPXXX".into()),
+                    crediteur_ics: Some("FR12ZZZ123456".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        }
+    };
+    let export = ent_types::finances::ExportPrelevementsBody {
+        date_execution: d(annee_alea(), 3, 5),
+        format: Some("pain008".into()),
+    };
+    creancier_pret(&ent, &c, IBAN_CRED_A).await;
+    let refus_creancier = |e: &EntDbError| format!("{e:?}").contains("créancier validé");
+    poser(IBAN_CRED_B).await;
+    let e = ent.exporter_prelevements_for_actor(etab, u, r, &export).await.unwrap_err();
+    assert!(refus_creancier(&e), "{e:?}");
+    let jour = d(2027, 1, 1);
+    let e = ent.export_sepa_for_actor(etab, r, jour, jour, u, "pain008").await.unwrap_err();
+    assert!(refus_creancier(&e), "{e:?}");
+    // Même IBAN que le créancier validé : la garde passe (il n'y a ensuite rien à exporter).
+    poser(IBAN_CRED_A).await;
+    let e = ent.exporter_prelevements_for_actor(etab, u, r, &export).await.unwrap_err();
+    assert!(!refus_creancier(&e), "{e:?}");
 }

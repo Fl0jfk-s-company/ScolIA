@@ -16,6 +16,18 @@ impl ApiClient {
         self.appel(Methode::Get, "/ia/etat", None).await
     }
 
+    /// `POST /copilote/ask` : question chiffrée sur l'établissement. Un refus de droit revient en 403 avec la même forme :
+    /// il est rendu comme une réponse, pour que la phrase du serveur s'affiche.
+    pub async fn copilote_demander(&self, question: &str) -> Result<ReponseCopiloteDto, ApiError> {
+        let b = corps(&serde_json::json!({ "question": question }))?;
+        match self.appel(Methode::Post, "/copilote/ask", b).await {
+            Err(ApiError::Interdit(c)) => {
+                serde_json::from_str(&c).map_err(|_| ApiError::Interdit(c))
+            }
+            r => r,
+        }
+    }
+
     /// `GET /ia/journal` : journal de l'IA de l'établissement (`ia.journal.lire`), jamais de contenu.
     pub async fn ia_journal(
         &self,

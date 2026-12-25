@@ -298,6 +298,12 @@ impl ApiClient {
         self.appel(Methode::Get, "/assiduite/motifs", None).await
     }
 
+    /// `POST /assiduite/motifs` : nouveau motif de l'établissement (l'identifiant est ignoré par le serveur).
+    pub async fn creer_motif(&self, motif: &MotifAsdDto) -> Result<MotifAsdDto, ApiError> {
+        self.appel(Methode::Post, "/assiduite/motifs", Some(corps(motif)?))
+            .await
+    }
+
     /// `PUT /assiduite/motifs/{id}`.
     pub async fn modifier_motif(&self, motif: &MotifAsdDto) -> Result<MotifAsdDto, ApiError> {
         let corps = serde_json::to_value(motif).unwrap_or_default();
@@ -339,6 +345,24 @@ impl ApiClient {
     /// `GET /assiduite/relances/sans-reponse` : file « sans réponse » (J+5) et propositions (J+8).
     pub async fn sans_reponse(&self) -> Result<Vec<EpisodeSansReponseDto>, ApiError> {
         self.appel(Methode::Get, "/assiduite/relances/sans-reponse", None)
+            .await
+    }
+
+    /// `GET /assiduite/activites-appelees` : les activités hors cours, leur appel et qui peut l'ouvrir.
+    pub async fn activites_appelees(
+        &self,
+    ) -> Result<Vec<ent_types::assiduite::ActiviteAppeleeDto>, ApiError> {
+        self.appel(Methode::Get, "/assiduite/activites-appelees", None)
+            .await
+    }
+
+    /// `PUT /assiduite/activites-appelees` (`assiduite.regle_gerer`) : règle une activité.
+    pub async fn regler_activite_appelee(
+        &self,
+        activite: &ent_types::assiduite::ActiviteAppeleeDto,
+    ) -> Result<(), ApiError> {
+        let c = serde_json::to_value(activite).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Put, "/assiduite/activites-appelees", Some(c))
             .await
     }
 

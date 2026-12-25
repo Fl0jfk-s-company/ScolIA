@@ -591,6 +591,74 @@ async fn parcours_famille_de_bout_en_bout() {
         .iter()
         .any(|(to, s, _)| to == &inconnu && s.contains("Bienvenue")));
 
+    // EQ055 : une invitation qui finit demain est proposée au renvoi ; corriger l'adresse tue l'ancien lien.
+    let finir = || async {
+        sqlx::query(
+            "UPDATE ent_inscription_invitation SET expire_le = now() + interval '1 day'
+              WHERE dossier_id = $1 AND email = $2",
+        )
+        .bind(dossier.id)
+        .bind(&second_email)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap()
+    };
+    let (d_inv, r_inv) = dir(&c);
+    assert!(ent.invitations_a_renvoyer_for_actor(etab, d_inv, r_inv).await.unwrap().is_empty());
+    finir().await;
+    // Lien suspendu sur cet élève : le parent n'est plus proposé.
+    let suspendre = |oui: bool| {
+        sqlx::query(
+            "UPDATE ent_eleve_lien l SET suspendu_le = CASE WHEN $3 THEN now() END,
+                    suspension_motif = CASE WHEN $3 THEN 'Décision du juge' END
+               FROM ent_inscription_invitation i JOIN ent_inscription_dossier d ON d.id = i.dossier_id
+              WHERE i.dossier_id = $1 AND i.email = $2
+                AND l.eleve_id = d.eleve_id AND l.personne_id = i.personne_id",
+        )
+        .bind(dossier.id)
+        .bind(&second_email)
+        .bind(oui)
+        .execute(ent.pool_verif())
+    };
+    assert_eq!(suspendre(true).await.unwrap().rows_affected(), 1);
+    assert!(ent.invitations_a_renvoyer_for_actor(etab, d_inv, r_inv).await.unwrap().is_empty());
+    suspendre(false).await.unwrap();
+    let liste = ent.invitations_a_renvoyer_for_actor(etab, d_inv, r_inv).await.unwrap();
+    assert_eq!(liste.len(), 1, "{liste:?}");
+    let avant = jeton_invitation_recu(&ent, &second_email);
+    ent.renvoyer_invitation_for_actor(etab, d_inv, r_inv, liste[0].id, &Default::default())
+        .await
+        .unwrap();
+    assert!(ent.invitations_a_renvoyer_for_actor(etab, d_inv, r_inv).await.unwrap().is_empty());
+    ent.expedier_envois_inscriptions(100).await.unwrap();
+    assert_eq!(jeton_invitation_recu(&ent, &second_email), avant, "même adresse : même lien");
+    finir().await;
+    ent.renvoyer_invitation_for_actor(
+        etab,
+        d_inv,
+        r_inv,
+        liste[0].id,
+        &RenvoiInvitationBody { email: Some("faute@exemple.test".into()) },
+    )
+    .await
+    .unwrap();
+    assert!(ent.accepter_invitation(etab, &avant).await.is_err(), "ancien lien mort");
+    sqlx::query("UPDATE ent_inscription_invitation SET expire_le = now() WHERE email = 'faute@exemple.test'")
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let corrige = ent.invitations_a_renvoyer_for_actor(etab, d_inv, r_inv).await.unwrap().remove(0);
+    ent.renvoyer_invitation_for_actor(
+        etab,
+        d_inv,
+        r_inv,
+        corrige.id,
+        &RenvoiInvitationBody { email: Some(second_email.clone()) },
+    )
+    .await
+    .unwrap();
+    ent.expedier_envois_inscriptions(100).await.unwrap();
+
     // Le second parent accepte : compte créé, rattaché, accès à l'enfant.
     let jeton_inv = jeton_invitation_recu(&ent, &second_email);
     let acc = ent.accepter_invitation(etab, &jeton_inv).await.unwrap();
@@ -2510,6 +2578,89 @@ async fn relance_refusee_vers_une_personne_ne_pas_solliciter() {
         .await,
         0
     );
+}
+
+/// Élève connu : aucune relance vers un responsable au lien suspendu ; sans lien, rien n'est bloqué.
+#[tokio::test]
+async fn relance_refusee_vers_un_responsable_au_lien_suspendu() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (a, ar) = adm(&c);
+    let camp = campagne_ouverte(&ent, &c, "admission", None).await;
+    let u = Uuid::new_v4().simple().to_string();
+    let mail = format!("suspendu-{u}@exemple.test");
+    let jeton = verifier(&ent, etab, &mail).await;
+    let d = ent
+        .deposer_preinscription(etab, &jeton, &formulaire(camp, "Seamus", None))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_inscription_dossier SET eleve_id = $2 WHERE id = $1")
+        .bind(d.id)
+        .bind(c.eleve_lea_id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    // La personne de cette adresse : un parent de Léa dont le lien est suspendu.
+    let parent = c.parent_tom.user_id;
+    sqlx::query("UPDATE ent_personne SET email = $3 WHERE etablissement_id = $1 AND user_id = $2")
+        .bind(etab)
+        .bind(parent)
+        .bind(&mail)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, autorite_parentale, suspendu_le, suspendu_par, suspension_motif)
+         VALUES ($1, $2, $3, $4, true, now(), $5, 'test')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(c.eleve_lea_id)
+    .bind(parent)
+    .bind(a)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let r = ent.relancer_for_actor(etab, a, ar, d.id).await;
+    assert!(matches!(r, Err(EntDbError::ConflitDossier(_))), "{r:?}");
+    // Lien rétabli : la relance part.
+    sqlx::query("UPDATE ent_eleve_lien SET suspendu_le = NULL, suspendu_par = NULL, suspension_motif = NULL WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3")
+        .bind(etab)
+        .bind(c.eleve_lea_id)
+        .bind(parent)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(ent.relancer_for_actor(etab, a, ar, d.id).await.unwrap(), 1);
+    // Interdit de remise, il garde son autorité parentale et répond encore ; interdit de communication, non.
+    let interdiction = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+         SELECT $1, $2, $3, id, ARRAY['remise'], 'decision_justice', 'Appeler la direction', ent_aujourdhui_etab($2) - 1, $5
+           FROM ent_personne WHERE etablissement_id = $2 AND user_id = $4",
+    )
+    .bind(interdiction)
+    .bind(etab)
+    .bind(c.eleve_lea_id)
+    .bind(parent)
+    .bind(a)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let ferme = || async {
+        let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool_verif(), etab).await.unwrap();
+        crate::inscriptions_accords::lien_ferme_tx(&mut tx, etab, Some(c.eleve_lea_id), &mail).await.unwrap()
+    };
+    assert!(!ferme().await, "interdiction de remise : la réponse reste ouverte");
+    sqlx::query("UPDATE ent_eleve_interdiction SET objet = ARRAY['communication'] WHERE id = $1")
+        .bind(interdiction)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(ferme().await, "interdiction de communication : la réponse est fermée");
 }
 
 /// A0-d — le second parent qui a déjà un compte confirme « Vous êtes déclaré responsable de X »

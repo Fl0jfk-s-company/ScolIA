@@ -64,18 +64,7 @@ pub(crate) async fn est_moi(
     actor: Uuid,
     salarie: Uuid,
 ) -> Result<bool, EntDbError> {
-    sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM ent_rh_salarie s \
-           JOIN ent_agent a ON a.etablissement_id = s.etablissement_id AND a.id = s.agent_id \
-           JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
-          WHERE s.etablissement_id = $1 AND s.id = $2 AND p.user_id = $3)",
-    )
-    .bind(etab)
-    .bind(salarie)
-    .bind(actor)
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(db)
+    crate::paie_rh3b::est_soi_meme(conn, etab, salarie, actor).await
 }
 
 type LigneIjss = (
@@ -347,7 +336,7 @@ impl PgEnt {
         if l.6.is_some() {
             return Err(conflit("ces IJSS sont déjà rapprochées"));
         }
-        if s.le < l.2 || s.le > maintenant.date_naive() {
+        if s.le < l.2 || s.le > crate::paie_rh3b::jour_etab(&mut tx, etab, maintenant).await? {
             return Err(refus("date de réception invalide"));
         }
         sqlx::query(
@@ -405,10 +394,8 @@ impl PgEnt {
         let charge = match charger(&mut tx, etab, s.salarie_id, &matricule, debut, fin).await? {
             Ok(Some(c)) => c,
             Ok(None) => return Err(refus("aucun contrat ce mois-là")),
-            Err(_) => {
-                return Err(conflit(
-                    "dossier incomplet : profil de cotisation ou rémunération manquant",
-                ))
+            Err(m) => {
+                return Err(EntDbError::ConflitDossierDetail(format!("dossier incomplet : {m}")))
             }
         };
         let r = referentiel_a(&mut tx, etab, employeur, fin).await?;

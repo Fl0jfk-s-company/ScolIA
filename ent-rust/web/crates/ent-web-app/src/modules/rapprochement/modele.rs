@@ -1,5 +1,8 @@
 //! Logique pure de l'écran des relevés et du rapprochement (aucune dépendance au navigateur).
 
+use ent_types::paiements_banque::COMPTE_RELEVE_INCONNU;
+use ent_web_api::ApiError;
+
 /// `123456` → `1 234,56 €` ; le signe est conservé (débit).
 pub fn euros(centimes: i64) -> String {
     let signe = if centimes < 0 { "-" } else { "" };
@@ -67,6 +70,27 @@ pub fn format_depuis_nom(nom: &str) -> &'static str {
     }
 }
 
+/// Le serveur refuse le relevé parce que son compte n'est pas connu : la phrase à afficher avant de confirmer.
+pub fn compte_a_confirmer(e: &ApiError) -> Option<String> {
+    match e {
+        ApiError::Conflit(m) => {
+            // Le serveur fait précéder ses refus de « opération en conflit : ».
+            let (_, suite) = m.split_once(COMPTE_RELEVE_INCONNU)?;
+            // Entre parenthèses : le ou les comptes, masqués.
+            let comptes = suite
+                .split_once('(')
+                .and_then(|(_, r)| r.split_once(')'))
+                .map(|(c, _)| c.trim())
+                .filter(|c| !c.is_empty());
+            Some(match comptes {
+                Some(c) => format!("Ce relevé vient d'un compte que l'établissement n'a pas encore enregistré : {c}."),
+                None => "Ce relevé vient d'un compte que l'établissement n'a pas encore enregistré.".to_string(),
+            })
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,8 +127,148 @@ mod tests {
     }
 
     #[test]
+    fn seul_le_compte_inconnu_se_confirme() {
+        let refus = ApiError::Conflit(format!(
+            "opération en conflit : {COMPTE_RELEVE_INCONNU} (DE•• •••• 3000) : vérifier le fichier, puis confirmer le compte"
+        ));
+        assert!(compte_a_confirmer(&refus)
+            .unwrap()
+            .ends_with("DE•• •••• 3000."));
+        let nu = ApiError::Conflit(COMPTE_RELEVE_INCONNU.to_string());
+        assert!(compte_a_confirmer(&nu).is_some());
+        for autre in [
+            ApiError::Conflit("un relevé de même numéro existe déjà".into()),
+            ApiError::Invalide(COMPTE_RELEVE_INCONNU.to_string()),
+            ApiError::NonConnecte,
+        ] {
+            assert_eq!(compte_a_confirmer(&autre), None);
+        }
+    }
+
+    #[test]
     fn resume_clair_sans_ligne() {
         assert!(resume_resultat(0, 0, 0, 0).contains("Rien à rapprocher"));
         assert!(resume_resultat(10, 9, 1, 90).contains("90 %"));
+    }
+}
+
+/// Une colonne saisie « à partir de 1 » devient l'indice 0 du serveur ; vide : absente.
+fn colonne(texte: &str, nom: &str, requise: bool) -> Result<Option<i32>, String> {
+    let t = texte.trim();
+    if t.is_empty() {
+        return if requise {
+            Err(format!("Colonne « {nom} » obligatoire."))
+        } else {
+            Ok(None)
+        };
+    }
+    match t.parse::<i32>() {
+        Ok(n) if (1..=61).contains(&n) => Ok(Some(n - 1)),
+        _ => Err(format!("Colonne « {nom} » : un numéro de 1 à 61.")),
+    }
+}
+
+/// Saisie du formulaire de profil d'import CSV (colonnes numérotées à partir de 1 pour l'utilisateur).
+pub struct SaisieProfil<'a> {
+    pub nom: &'a str,
+    pub separateur: &'a str,
+    pub entete: bool,
+    pub format_date: &'a str,
+    pub decimal: &'a str,
+    pub date: &'a str,
+    pub libelle: &'a str,
+    pub montant: &'a str,
+    pub debit: &'a str,
+    pub credit: &'a str,
+    pub reference: &'a str,
+}
+
+/// Corps de `POST /paiements/banque/profils` : montant signé, ou bien débit et crédit (jamais les deux).
+pub fn composer_profil(s: &SaisieProfil) -> Result<serde_json::Value, String> {
+    let nom = s.nom.trim();
+    if nom.is_empty() || nom.chars().count() > 80 {
+        return Err("Nom du profil : 1 à 80 caractères.".into());
+    }
+    let col_date = colonne(s.date, "date", true)?;
+    let col_libelle = colonne(s.libelle, "libellé", true)?;
+    let col_montant = colonne(s.montant, "montant", false)?;
+    let col_debit = colonne(s.debit, "débit", false)?;
+    let col_credit = colonne(s.credit, "crédit", false)?;
+    match (col_montant, col_debit, col_credit) {
+        (Some(_), None, None) | (None, Some(_), Some(_)) => {}
+        (None, None, None) => {
+            return Err("Indiquez la colonne du montant, ou celles du débit et du crédit.".into())
+        }
+        _ => {
+            return Err("Montant signé, ou bien débit et crédit ensemble : pas un mélange.".into())
+        }
+    }
+    Ok(serde_json::json!({
+        "nom": nom,
+        "separateur": s.separateur,
+        "entete": s.entete,
+        "format_date": s.format_date,
+        "decimal": s.decimal,
+        "col_date": col_date,
+        "col_libelle": col_libelle,
+        "col_montant": col_montant,
+        "col_debit": col_debit,
+        "col_credit": col_credit,
+        "col_reference": colonne(s.reference, "référence", false)?,
+    }))
+}
+
+#[cfg(test)]
+mod tests_profil {
+    use super::*;
+
+    fn base<'a>() -> SaisieProfil<'a> {
+        SaisieProfil {
+            nom: "Banque",
+            separateur: ";",
+            entete: true,
+            format_date: "jj/mm/aaaa",
+            decimal: ",",
+            date: "1",
+            libelle: "3",
+            montant: "4",
+            debit: "",
+            credit: "",
+            reference: "",
+        }
+    }
+
+    #[test]
+    fn les_colonnes_partent_de_zero() {
+        let v = composer_profil(&base()).unwrap();
+        assert_eq!(v["col_date"], 0);
+        assert_eq!(v["col_libelle"], 2);
+        assert_eq!(v["col_montant"], 3);
+        assert!(v["col_debit"].is_null());
+    }
+
+    #[test]
+    fn debit_et_credit_vont_ensemble_et_excluent_le_montant() {
+        let mut s = base();
+        s.montant = "";
+        s.debit = "4";
+        assert!(composer_profil(&s).is_err());
+        s.credit = "5";
+        assert!(composer_profil(&s).is_ok());
+        s.montant = "4";
+        assert!(composer_profil(&s).is_err());
+    }
+
+    #[test]
+    fn nom_et_colonnes_obligatoires() {
+        let mut s = base();
+        s.nom = " ";
+        assert!(composer_profil(&s).is_err());
+        let mut s = base();
+        s.date = "0";
+        assert!(composer_profil(&s).is_err());
+        let mut s = base();
+        s.libelle = "";
+        assert!(composer_profil(&s).is_err());
     }
 }

@@ -281,6 +281,9 @@ impl PgEnt {
             return Err(refus(RefusMetier::Invalide, "La session ne peut pas finir avant de commencer."));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if let Some(u) = n.responsable_user_id {
+            crate::examens_ex4::personnel(&mut tx, etab, u).await?;
+        }
         let annee: (Uuid, NaiveDate, NaiveDate) = match n.annee_id {
             Some(a) => sqlx::query_as("SELECT id, date_debut, date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(a),
             None => sqlx::query_as("SELECT id, date_debut, date_fin FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante").bind(etab),

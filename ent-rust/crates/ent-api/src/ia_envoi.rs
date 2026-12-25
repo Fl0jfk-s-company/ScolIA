@@ -1,6 +1,6 @@
 //! **Seul** endroit de l'API qui parle à un fournisseur de modèle. Les routes de l'assistant passent par [`envoyer_au_modele`] : garde des
 //! besoins particuliers, masquage des identifiants et des noms, élèves « hors IA », encadrement, validation de la sortie (dans
-//! `ent_ia::envoi`), puis journal et quota écrits **dès la réponse**, avant tout autre traitement.
+//! `ent_ia::envoi`). Quota et trace réservés **avant** l'envoi, journal écrit et quota régularisé dès la réponse.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -126,6 +126,21 @@ pub(crate) async fn envoyer_au_modele(
         .await
         .map_err(map_db)?;
     let nonce = uuid::Uuid::new_v4().simple().to_string();
+    // Quota et trace réservés avant l'envoi, régularisés après.
+    let Some(jour) = s
+        .ent
+        .ia_envoi_reserver(se.etablissement_id, se.user_id, Profil::Personnel, t.code)
+        .await
+        .map_err(map_db)?
+    else {
+        entree.avec_modele = false;
+        entree.decision = DecisionJournal::Coupe;
+        entree.alertes = vec![AlerteIa::BudgetDepasse];
+        tracer(entree).await?;
+        return Ok(Issue::Refus(
+            "Votre nombre de demandes du jour est atteint : rien n'a été envoyé.",
+        ));
+    };
     let debut = std::time::Instant::now();
     let sortie = ent_ia::envoyer(
         &ent_ia::DemandeEnvoi {
@@ -192,7 +207,10 @@ pub(crate) async fn envoyer_au_modele(
             Issue::Indisponible
         }
     };
-    tracer(entree).await?;
+    s.ent
+        .ia_tracer_envoi_reserve(se.etablissement_id, &entree, jour)
+        .await
+        .map_err(map_db)?;
     Ok(issue)
 }
 

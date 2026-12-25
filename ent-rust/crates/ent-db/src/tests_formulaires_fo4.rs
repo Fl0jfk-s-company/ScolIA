@@ -399,6 +399,26 @@ async fn fo6_resultats_suivi_export_et_publication() {
         Err(EntDbError::SaisieInvalide(_))
     ));
 
+    // Un co-auteur sans droit sur tout l'établissement ne lit que les lignes de ses propres élèves ; les totaux restent entiers.
+    let prof = cast.prof.user_id;
+    sqlx::query("INSERT INTO ent_frm_auteur (etablissement_id, formulaire_id, user_id, ajoute_par) VALUES ($1, $2, $3, $4)")
+        .bind(etab).bind(id).bind(prof).bind(dir).execute(ent.pool_verif()).await.unwrap();
+    let siens = ent.eleves_autorises(etab, prof, "prof", ent_auth::Action::FormulairesCreer).await.unwrap().expect("portée limitée");
+    let sp = ent.frm_suivi(etab, prof, "prof", id).await.unwrap();
+    assert_eq!((sp.cibles, sp.repondus), (s.cibles, 1));
+    assert!(sp.lignes.iter().all(|l| siens.contains(&l.eleve_id)));
+    assert_eq!(sp.lignes.len(), s.lignes.iter().filter(|l| siens.contains(&l.eleve_id)).count());
+    // Une cible hors de sa portée : elle disparaît de ses lignes, pas de celles de l'auteur.
+    let hors = cast.eleves.iter().map(|e| e.id).find(|e| !siens.contains(e)).expect("un élève d'une autre classe");
+    sqlx::query("INSERT INTO ent_frm_cible SELECT (jsonb_populate_record(c, jsonb_build_object('id', gen_random_uuid(), 'eleve_id', $3::uuid))).*
+                   FROM ent_frm_cible c WHERE etablissement_id = $1 AND formulaire_id = $2 AND eleve_id = $4 LIMIT 1")
+        .bind(etab).bind(id).bind(hors).bind(harry).execute(ent.pool_verif()).await.unwrap();
+    assert!(ent.frm_suivi(etab, dir, DIR, id).await.unwrap().lignes.iter().any(|l| l.eleve_id == hors));
+    assert!(ent.frm_suivi(etab, prof, "prof", id).await.unwrap().lignes.iter().all(|l| l.eleve_id != hors));
+    // Cible ajoutée pour cet essai seulement : retirée avant la suite.
+    sqlx::query("UPDATE ent_frm_cible SET retire_le = now() WHERE etablissement_id = $1 AND formulaire_id = $2 AND eleve_id = $3")
+        .bind(etab).bind(id).bind(hors).execute(ent.pool_verif()).await.unwrap();
+
     // Export : une ligne par réponse, journalisé, aucune valeur dans le journal.
     let csv = ent.frm_exporter(etab, dir, DIR, id).await.unwrap();
     assert_eq!(csv.lignes, 1);

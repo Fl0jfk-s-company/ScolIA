@@ -162,8 +162,12 @@ fn est_ecriture(m: &Method) -> bool {
 }
 
 /// Contre-revue du pilote (MB1, M3) : l'authentification (mots de passe, jetons) n'entre **jamais** au registre.
+/// La réponse à un sondage anonyme non plus : un condensé du corps lié à la session romprait l'anonymat. La double
+/// réponse est déjà refusée par la participation unique en base.
 fn hors_registre(chemin: &str) -> bool {
-    chemin.starts_with("/auth")
+    let p = chemin.split('?').next().unwrap_or(chemin);
+    let segments: Vec<&str> = p.split('/').filter(|s| !s.is_empty()).collect();
+    p.starts_with("/auth") || matches!(segments.as_slice(), ["frm", _, "repondre-anonyme"])
 }
 
 /// Contre-revue du pilote (MB1, M1, M3) : routes dont la réponse porte des données sensibles (santé, psy, finances,
@@ -182,6 +186,8 @@ fn reponse_sensible(chemin: &str) -> bool {
         "/fin/",
         // Socle 35 (IN10a) : mesures d'aménagement et notes d'accompagnement = santé indirecte.
         "/inclusion/",
+        // Réponses de l'assistant : jamais conservées en clair au registre.
+        "/ia/",
     ]
     .iter()
     .any(|m| p.contains(m))
@@ -497,11 +503,29 @@ mod tests_pilote {
             "/familles/1/iban?x=1",
             "/inclusion/mesures/lecture",
             "/inclusion/accompagnements/1/notes",
+            "/ia/plans",
         ] {
             assert!(reponse_sensible(p), "{p}");
         }
         assert!(!reponse_sensible("/mobile/labo/ecrire"));
         assert!(!reponse_sensible("/messages/lien-utile/envoi"));
+    }
+
+    /// Anonymat : la réponse anonyme n'est jamais au registre (identifiant encodé ou barre finale compris) ; la
+    /// réponse nominative et les autres écritures de formulaires y restent.
+    #[test]
+    fn reponse_anonyme_hors_registre() {
+        for p in [
+            "/frm/3f0c2a10-0000-4000-8000-000000000001/repondre-anonyme",
+            "/frm/3f0c2a10-0000-4000-8000-000000000001/repondre-anonyme/",
+            "/frm/3f0c2a10%2D0000%2D4000%2D8000%2D000000000001/repondre-anonyme",
+            "/frm/abc/repondre-anonyme?x=1",
+        ] {
+            assert!(hors_registre(p), "{p}");
+        }
+        assert!(!hors_registre("/frm/abc/repondre"));
+        assert!(!hors_registre("/frm/abc/publier"));
+        assert!(!hors_registre("/autre/abc/repondre-anonyme"));
     }
 
     /// F3 (palier des faibles n° 2) : au plus `ATTENTES_MAX_PAR_SESSION` places d'attente par session, rendues à la

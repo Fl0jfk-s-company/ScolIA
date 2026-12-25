@@ -10,7 +10,7 @@
 
 use chrono::NaiveDate;
 
-pub const STATUTS_SOURCE: [&str; 13] = [
+pub const STATUTS_SOURCE: [&str; 14] = [
     "BROUILLON",
     "EN_ATTENTE_VALIDATION",
     "EN_ATTENTE_DIR_INITIAL",
@@ -19,6 +19,7 @@ pub const STATUTS_SOURCE: [&str; 13] = [
     "EN_ATTENTE_COMPTA",
     "EN_ATTENTE_DIR_FINAL",
     "FINALISE_DIR_ATTENTE_ELEVES",
+    "INSCRIPTIONS_OUVERTES",
     "VALIDE",
     "BESOIN_MODIFICATION",
     "REJETE",
@@ -45,6 +46,8 @@ pub fn etat_cible(
         "EN_ATTENTE_COMPTA" => ("budget_a_valider", None, None),
         "EN_ATTENTE_DIR_FINAL" => ("a_autoriser", None, None),
         "FINALISE_DIR_ATTENTE_ELEVES" => ("ouverte", None, None),
+        // Circuit v2 de Next.js : inscriptions ouvertes aux familles = sortie autorisée et ouverte.
+        "INSCRIPTIONS_OUVERTES" => (if fin < jour { "close" } else { "ouverte" }, None, None),
         "VALIDE" => (if fin < jour { "close" } else { "ouverte" }, None, None),
         "BESOIN_MODIFICATION" => ("a_completer", Some(etape_de_retour(precedent)), None),
         "REJETE" => ("refusee", None, None),
@@ -192,6 +195,12 @@ mod tests {
 
     fn d(m: u32, j: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(2027, m, j).unwrap()
+    }
+
+    #[test]
+    fn inscriptions_ouvertes_du_circuit_v2_est_reprise_en_ouverte() {
+        assert_eq!(etat_cible("INSCRIPTIONS_OUVERTES", None, d(6, 1), d(4, 1)).map(|r| r.0), Some("ouverte"));
+        assert_eq!(etat_cible("INSCRIPTIONS_OUVERTES", None, d(3, 1), d(4, 1)).map(|r| r.0), Some("close"));
     }
 
     #[test]

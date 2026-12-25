@@ -369,3 +369,32 @@ async fn s2a_contre_revue_confidentiel_peremption_correction() {
         Issue { issue_le: Some(corrigee + Duration::minutes(10)), ..issue("retour_classe") }).await.unwrap();
     assert_eq!(fin.issue.as_deref(), Some("retour_classe"));
 }
+
+/// « Présents » à l'infirmerie : un protégé disparaît pour la vie scolaire sans santé ni G6.
+#[tokio::test]
+async fn presents_sans_protege_cache() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let (cpe, dir, prof) = ((cast.cpe.user_id, "cpe"), (cast.direction.user_id, "direction"), (cast.prof.user_id, "prof"));
+    let lea = cast.eleve_lea_id;
+    let inf = n1_avec_infirmiere(&ent, &cast).await;
+    ent.sante_envoyer_for_actor(etab, prof.0, prof.1, Envoyer { eleve_id: lea, urgent: false }).await.unwrap();
+    ent.sante_arrivee_for_actor(etab, inf, INF, arrivee(lea)).await.unwrap();
+    let vs = ent.sante_vie_scolaire_for_actor(etab, cpe.0, cpe.1).await.unwrap();
+    assert!(vs.presents.iter().any(|x| x.eleve_id == lea), "élève ordinaire visible");
+    sqlx::query(
+        "INSERT INTO ent_eleve_confidentialite (id, etablissement_id, eleve_id, motif_scelle, du)
+         VALUES ($1, $2, $3, 'enc:v1:x', '2026-01-01')",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(etab)
+    .bind(lea)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+
+    let vs = ent.sante_vie_scolaire_for_actor(etab, cpe.0, cpe.1).await.unwrap();
+    assert!(vs.presents.iter().all(|x| x.eleve_id != lea));
+    let vs = ent.sante_vie_scolaire_for_actor(etab, dir.0, dir.1).await.unwrap();
+    assert!(vs.presents.iter().any(|x| x.eleve_id == lea));
+}

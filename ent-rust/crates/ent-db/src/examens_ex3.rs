@@ -137,6 +137,9 @@ impl PgEnt {
         self.exa_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (_, debut, duree) = epreuve_prevue(&mut tx, etab, epreuve).await?;
+        if let Some(u) = n.responsable_user_id {
+            crate::examens_ex4::personnel(&mut tx, etab, u).await?;
+        }
         let cap: Option<Option<i32>> = sqlx::query_scalar("SELECT capacite FROM ent_salle WHERE etablissement_id = $1 AND id = $2 AND actif")
             .bind(etab).bind(n.salle_id).fetch_optional(&mut *tx).await.map_err(db)?;
         let cap = cap.ok_or_else(introuvable)?;
@@ -172,6 +175,9 @@ impl PgEnt {
         let fin = m.fin_prevue.unwrap_or(debut + chrono::Duration::minutes(duree as i64));
         if fin < debut + chrono::Duration::minutes(duree as i64) {
             return Err(refus(RefusMetier::Invalide, "La salle ne peut pas fermer avant la fin de l'épreuve."));
+        }
+        if let Some(u) = m.responsable_user_id {
+            crate::examens_ex4::personnel(&mut tx, etab, u).await?;
         }
         sqlx::query("UPDATE ent_exa_salle SET capacite_utile = $3, responsable_user_id = $4, fin_prevue = $5 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).bind(m.capacite_utile).bind(m.responsable_user_id).bind(fin).execute(&mut *tx).await.map_err(erreur_garde)?;

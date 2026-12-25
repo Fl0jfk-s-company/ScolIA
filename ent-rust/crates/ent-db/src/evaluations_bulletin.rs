@@ -45,6 +45,16 @@ use crate::outbox::Publier;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
+/// Vide la rubrique « accompagnements » de l'instantané ; `true` s'il y avait quelque chose à retirer.
+fn retirer_accompagnements(contenu: &mut serde_json::Value) -> bool {
+    contenu
+        .get_mut("rubriques")
+        .and_then(|r| r.as_object_mut())
+        .and_then(|r| r.remove("accompagnements"))
+        .and_then(|v| v.as_array().map(|a| !a.is_empty()))
+        .unwrap_or(false)
+}
+
 fn empreinte(octets: &[u8]) -> String {
     let h = Sha256::digest(octets);
     h.iter().map(|b| format!("{b:02x}")).collect()
@@ -1156,6 +1166,9 @@ impl PgEnt {
             .into_iter()
             .map(|e| e.0)
             .collect();
+        // Élèves protégés : leurs bulletins sont retirés de la liste d'un tiers.
+        let caches = self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?;
+        let ids: Vec<Uuid> = ids.into_iter().filter(|id| !caches.contains(id)).collect();
         let rows: Vec<BulletinTuple> = sqlx::query_as(&format!(
             "{SELECT_BULLETIN} AND b.periode_id = $2 AND b.eleve_id = ANY($3)
               ORDER BY e.nom, e.prenom, b.version DESC"
@@ -1180,6 +1193,8 @@ impl PgEnt {
         if !self.actor_can_read_notes(etab, acteur, role, eleve_id).await? {
             return Err(EntDbError::Forbidden);
         }
+        // Élève protégé : « introuvable » pour un tiers du personnel (sans effet sur la famille).
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
         // V15 : un responsable sous restriction (interdiction de communication, ordonnance de protection, gel) ne lit
         // plus aucun bulletin, même si son lien ouvre encore les notes ; un ancien élève lit les siens un an (Q-EV22).
         if let Some(r @ (Role::Parent | Role::Eleve)) = Role::parse(role) {
@@ -1218,7 +1233,7 @@ impl PgEnt {
         acteur: Uuid,
         role: &str,
         bulletin_id: Uuid,
-    ) -> Result<(BulletinDto, serde_json::Value, String), EntDbError> {
+    ) -> Result<(BulletinDto, serde_json::Value, String, bool), EntDbError> {
         let row: Option<(Uuid, String, serde_json::Value, String)> = sqlx::query_as(
             "SELECT eleve_id, statut, contenu, storage_key FROM ent_bulletin
               WHERE etablissement_id = $1 AND id = $2",
@@ -1228,7 +1243,7 @@ impl PgEnt {
         .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await
         .map_err(db)?;
-        let (eleve_id, statut, contenu, key) = row.ok_or_else(introuvable)?;
+        let (eleve_id, statut, mut contenu, key) = row.ok_or_else(introuvable)?;
         let staff = match self.eva_acces_bulletins(etab, acteur, role, eleve_id).await {
             Ok(s) => s,
             // Une famille sans droit ne doit pas apprendre l'existence du bulletin.
@@ -1245,7 +1260,11 @@ impl PgEnt {
             .await?
             .pop()
             .ok_or_else(introuvable)?;
-        Ok((dto, contenu, key))
+        // « Accompagnements » (PAP, PPS…) : exemplaire de la famille (élève compris) seulement (R-V37) ; parmi le personnel, la
+        // nature d'un dispositif n'est servie qu'à la direction et à l'infirmerie (DINC-04).
+        let voit = matches!(Role::parse(role), Some(Role::Parent | Role::Eleve | Role::Direction | Role::Infirmerie));
+        let masque = !voit && retirer_accompagnements(&mut contenu);
+        Ok((dto, contenu, key, masque))
     }
 
     pub async fn bulletin_detail_for_actor(
@@ -1255,7 +1274,7 @@ impl PgEnt {
         role: &str,
         bulletin_id: Uuid,
     ) -> Result<BulletinDetailDto, EntDbError> {
-        let (bulletin, contenu, _) = self.eva_bulletin_accessible(etab, acteur, role, bulletin_id).await?;
+        let (bulletin, contenu, _, _) = self.eva_bulletin_accessible(etab, acteur, role, bulletin_id).await?;
         let contenu: BulletinContenuDto =
             serde_json::from_value(contenu).map_err(|_| refus("bulletin illisible"))?;
         Ok(BulletinDetailDto { bulletin, contenu })
@@ -1269,8 +1288,14 @@ impl PgEnt {
         role: &str,
         bulletin_id: Uuid,
     ) -> Result<(String, Vec<u8>), EntDbError> {
-        let (b, _, key) = self.eva_bulletin_accessible(etab, acteur, role, bulletin_id).await?;
-        let octets = self.lire_objet(etab, &key).await?;
+        let (b, contenu, key, masque) = self.eva_bulletin_accessible(etab, acteur, role, bulletin_id).await?;
+        // Le PDF archivé est l'exemplaire famille : on le recompose sans la rubrique pour les autres lecteurs.
+        let octets = if masque {
+            let c: BulletinContenuDto = serde_json::from_value(contenu).map_err(|_| refus("bulletin illisible"))?;
+            rendre_bulletin_pdf(&c, Some(&self.habillage_documents(etab).await?))
+        } else {
+            self.lire_objet(etab, &key).await?
+        };
         let nom = format!(
             "bulletin-{}-{}-v{}.pdf",
             nettoyer_nom(&b.eleve_nom),
@@ -1640,9 +1665,17 @@ impl PgEnt {
             Some(m) => Some(texte_borne(m, 120)?),
         };
         // Même contrôle d'accès que la lecture : une famille sans droit n'apprend pas l'existence du bulletin.
-        let (bulletin, _, _) = self.eva_bulletin_accessible(etab, acteur, role, bulletin_id).await?;
+        let (bulletin, _, _, _) = self.eva_bulletin_accessible(etab, acteur, role, bulletin_id).await?;
         if bulletin.statut != "publie" {
             return Err(introuvable());
+        }
+        {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            if !crate::structure_etab::structure::booleen(&mut tx, etab, "evaluations.demandes_explication").await? {
+                return Err(refus(
+                    "l'établissement ne reçoit pas les demandes d'explication en ligne : adressez-vous au professeur principal",
+                ));
+            }
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let (ouvertes,): (i64,) = sqlx::query_as(
@@ -1687,7 +1720,7 @@ impl PgEnt {
         role: &str,
         bulletin_id: Uuid,
     ) -> Result<Vec<DemandeExplicationDto>, EntDbError> {
-        let (bulletin, _, _) = self.eva_bulletin_accessible(etab, acteur, role, bulletin_id).await?;
+        let (bulletin, _, _, _) = self.eva_bulletin_accessible(etab, acteur, role, bulletin_id).await?;
         let staff = Role::parse(role).is_some_and(|r| r.is_staff());
         let lignes: Vec<LigneDemande> = sqlx::query_as(&format!(
             "{SELECT_DEMANDE} WHERE etablissement_id = $1 AND bulletin_id = $2 AND ($3 OR demandeur_user_id = $4) \

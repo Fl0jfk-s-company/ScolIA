@@ -532,7 +532,10 @@ impl PgEnt {
                 .politique_fichiers()
                 .valider(UsageFichier::Photo, &p.nom, p.mime.as_deref(), &p.contenu)
                 .map_err(|_| refus(RefusMetier::Invalide, "Photo refusée (type, taille ou contenu)."))?;
-            valides.push((v.extension, v.mime, ligne_propre(&v.nom, 200), marques, p.contenu.clone()));
+            // Ni GPS ni EXIF montrés aux familles : seuls les octets nettoyés sont écrits.
+            let propre = crate::photo_nettoyage::sans_metadonnees(v.mime, &p.contenu)
+                .map_err(|_| refus(RefusMetier::Invalide, "Photo refusée (type, taille ou contenu)."))?;
+            valides.push((v.extension, v.mime, ligne_propre(&v.nom, 200), marques, propre));
         }
         let pid = Uuid::new_v4();
         sqlx::query(

@@ -1026,6 +1026,37 @@ async fn f1_alias_de_lecture_fac_vers_facturation() {
 
 /// Droits fins : émettre exige `facturation.emettre`, les avoirs `facturation.avoirs`, le créancier et les
 /// paramètres `facturation.parametrer` ; `gerer` seul ne suffit plus (R-F23).
+/// Les formulaires de la comptabilité font choisir le foyer dans une liste : au-delà de 500 comptes, aucun ne manque.
+#[tokio::test]
+async fn f2_la_liste_de_choix_des_foyers_n_est_pas_coupee() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (cu, cr) = compta(&c);
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let crees: i64 = sqlx::query_scalar(
+        "WITH f AS (INSERT INTO ent_foyer (id, etablissement_id, libelle)
+                    SELECT gen_random_uuid(), $1, 'Foyer ' || lpad(n::text, 4, '0') FROM generate_series(1, 510) n
+                    RETURNING id, libelle),
+              k AS (INSERT INTO ent_fin_compte (id, etablissement_id, entite_facturation_id, type_debiteur, foyer_id,
+                                                libelle_facturation, origine)
+                    SELECT gen_random_uuid(), $1, ent_fin_entite_par_defaut($1), 'foyer', id, libelle, 'manuel' FROM f
+                    RETURNING 1)
+         SELECT count(*) FROM k",
+    )
+    .bind(etab)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(crees, 510);
+    let lire = ent.comptes_for_actor(etab, cu, cr, &ComptesFiltre::default()).await.unwrap();
+    assert_eq!(lire.len(), 500);
+    let choix = ComptesFiltre { pour_choix: true, ..Default::default() };
+    let choix = ent.comptes_for_actor(etab, cu, cr, &choix).await.unwrap();
+    assert!(choix.len() >= 510);
+    assert!(choix.iter().any(|k| k.libelle_facturation == "Foyer 0510"));
+}
+
 #[tokio::test]
 async fn f1_droits_fins_sur_les_commandes() {
     let Some((ent, c)) = labo().await else { return };
@@ -2406,4 +2437,28 @@ async fn deux_mandats_actifs_exigent_une_designation() {
     let autre = foyer(&ent, etab, "Autre compte").await;
     let ailleurs = mandat_actif(&ent, etab, autre, c.parent_tom.user_id).await;
     assert!(ent.designer_mandat_for_actor(etab, u, r, f, ailleurs).await.is_err(), "mandat d'un autre compte");
+}
+
+/// Deux payeurs sur un même compte : chacun ne lit que le mandat dont il est payeur (ni IBAN ni titulaire de l'autre).
+#[tokio::test]
+async fn compte_commun_chacun_ne_lit_que_son_mandat() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    grille(&ent, &c).await;
+    let el = eleve(&ent, etab, "Commun", d(2018, 3, 1), "externe").await;
+    let f = foyer(&ent, etab, "Foyer commun").await;
+    let (mere, pere) = (c.parent_lea.user_id, c.parent_tom.user_id);
+    payeur_compte(&ent, etab, el, mere, f, 70).await;
+    payeur_compte(&ent, etab, el, pere, f, 30).await;
+    facturer(&ent, etab, el).await.unwrap();
+    emettre(&ent, etab, f).await;
+    let _ = mandat_actif(&ent, etab, f, mere).await;
+    let lire = |p: Uuid| {
+        let ent = &ent;
+        async move {
+            let e = ent.espace_finances_famille(etab, p).await.unwrap();
+            e.comptes.into_iter().find(|x| x.foyer_id == f).unwrap().mandats.len()
+        }
+    };
+    assert_eq!((lire(mere).await, lire(pere).await), (1, 0));
 }

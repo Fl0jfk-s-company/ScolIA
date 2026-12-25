@@ -6,22 +6,23 @@ use ent_types::paie_rh16::CalculPaieResumeDto;
 use ent_types::paie_rh22::{ComparaisonDto, EcartDto, ReprendreCumulsBody};
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    AccesRefuse, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, TonEtat,
-    Variante, ZoneTexte,
+    AccesRefuse, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection,
+    Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::modele::{
-    libelle_critere, libelle_etat_comparaison, lire_cumuls, lire_fichier, peut_clore, phrase_ecart,
-    ratio, ton_comparaison,
+    explication_valide, libelle_critere, libelle_etat_comparaison, lire_cumuls, lire_fichier,
+    peut_clore, phrase_ecart, ratio, ton_comparaison,
 };
 use crate::modules::paie_variables::modele::{euros, libelle_mois_annee};
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::a_paris;
 
 #[component]
 pub fn PageRecettePaie() -> impl IntoView {
@@ -91,12 +92,24 @@ fn Recette() -> impl IntoView {
             let d = session::client()
                 .paie_importer_officiel(id, s.trim(), bulletins)
                 .await?;
-            choisie.set(Some(d.comparaison.id));
+            // Le calcul a pu changer pendant l'envoi : ne pas afficher la comparaison d'un autre.
+            if calcul.get_untracked() == c {
+                choisie.set(Some(d.comparaison.id));
+            }
             Ok(format!(
                 "Comparaison faite : {} écart(s) à examiner.",
                 d.comparaison.ecarts_ouverts
             ))
         });
+    });
+
+    // Changer de calcul vide la comparaison affichée : elle appartient à l'ancien.
+    Effect::new(move |avant: Option<String>| {
+        let c = calcul.get();
+        if avant.is_some_and(|a| a != c) {
+            choisie.set(None);
+        }
+        c
     });
 
     view! {
@@ -193,8 +206,10 @@ fn Detail(id: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView
         let (Some(e), t) = (ecart.get_untracked(), texte.get_untracked()) else {
             return;
         };
-        let n = t.trim().chars().count();
-        if !(10..=500).contains(&n) {
+        if !explication_valide(&t) {
+            ecriture.erreur.set(Some(
+                "Indiquez une explication de 10 à 500 caractères.".into(),
+            ));
             return;
         }
         ecart.set(None);
@@ -204,6 +219,7 @@ fn Detail(id: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView
             Ok("Écart expliqué.".to_string())
         });
     });
+    let confirmer_cloture = RwSignal::new(false);
     let clore = Callback::new(move |_| {
         ecriture.lancer(async move {
             session::client().paie_clore_comparaison(id).await?;
@@ -211,6 +227,14 @@ fn Detail(id: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView
         });
     });
     view! {
+        <Confirmation
+            ouvert=confirmer_cloture
+            id="rec-confirmer-cloture"
+            titre="Clore la comparaison ?"
+            message="La clôture est définitive : les explications ne pourront plus être complétées."
+            libelle_confirmer="Clore"
+            on_confirmer=clore
+        />
         <section class="rh-section" aria-labelledby="rec-detail">
             <h2 id="rec-detail" class="vs-section-titre">"Tableau de conformité"</h2>
             {move || match detail.get() {
@@ -230,7 +254,7 @@ fn Detail(id: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView
                         </ul>
                         {peut.then(|| view! {
                             <div class="rh-actions">
-                                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=clore>"Clore la comparaison"</Bouton>
+                                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| confirmer_cloture.set(true))>"Clore la comparaison"</Bouton>
                             </div>
                         })}
                         {(ouverte && c.ecarts_ouverts > 0).then(|| view! { <p class="texte-attenue">"La clôture n'est possible qu'une fois chaque écart expliqué."</p> })}
@@ -288,7 +312,7 @@ fn Detail(id: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView
 
 #[component]
 fn Reprise(ecriture: Ecriture) -> impl IntoView {
-    let annee = RwSignal::new(chrono::Utc::now().year().to_string());
+    let annee = RwSignal::new(a_paris(chrono::Utc::now()).year().to_string());
     let fichier = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let reprendre = Callback::new(move |_| {
@@ -314,14 +338,31 @@ fn Reprise(ecriture: Ecriture) -> impl IntoView {
             Ok(format!("{} cumul(s) repris pour {}.", r.reprises, r.annee))
         });
     });
+    let confirmer_reprise = RwSignal::new(false);
+    // Le fichier est contrôlé avant de demander confirmation.
+    let demander = Callback::new(move |_| match lire_cumuls(&fichier.get_untracked()) {
+        Ok(_) => {
+            erreur.set(None);
+            confirmer_reprise.set(true);
+        }
+        Err(e) => erreur.set(Some(e)),
+    });
     view! {
+        <Confirmation
+            ouvert=confirmer_reprise
+            id="rec-confirmer-reprise"
+            titre="Reprendre ces cumuls ?"
+            message="Les cumuls sont écrits sur les salariés pour l'année indiquée et serviront aux prochains bulletins. Vérifiez l'année et le fichier."
+            libelle_confirmer="Reprendre les cumuls"
+            on_confirmer=reprendre
+        />
         <section class="rh-section" aria-labelledby="rec-cumuls">
             <h2 id="rec-cumuls" class="vs-section-titre">"Reprendre les cumuls de l'année"</h2>
             <p class="texte-attenue">"Pour un démarrage en cours d'année : une ligne par cumul, matricule;code;montant en euros. Refusé pour un salarié dont un bulletin de l'année est déjà validé."</p>
             <ChampTexte id="rec-annee" libelle="Année" valeur=annee genre="number" requis=true/>
             <ZoneTexte id="rec-cumuls-fichier" libelle="Cumuls à reprendre" valeur=fichier erreur=erreur requis=true/>
             <div class="rh-actions">
-                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=reprendre>"Reprendre les cumuls"</Bouton>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=demander>"Reprendre les cumuls"</Bouton>
             </div>
         </section>
     }

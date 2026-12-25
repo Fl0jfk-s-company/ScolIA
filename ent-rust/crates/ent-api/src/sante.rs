@@ -594,7 +594,7 @@ async fn contraintes_liste(
     let a = audience(q.audience.as_deref().unwrap_or(""))?;
     state
         .ent
-        .contraintes_liste_for_actor(session.etablissement_id, session.user_id, &session.role, a)
+        .consulter_contraintes_liste_for_actor(session.etablissement_id, session.user_id, &session.role, a)
         .await
         .map(Json)
         .map_err(map_db)
@@ -609,7 +609,7 @@ async fn contraintes_eleve(
     let a = q.audience.as_deref().map(audience).transpose()?;
     state
         .ent
-        .contraintes_eleve_for_actor(session.etablissement_id, session.user_id, &session.role, id, a)
+        .consulter_contraintes_eleve_for_actor(session.etablissement_id, session.user_id, &session.role, id, a)
         .await
         .map(Json)
         .map_err(map_db)

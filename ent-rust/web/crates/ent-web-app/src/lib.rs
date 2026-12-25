@@ -74,6 +74,8 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/invitation-personnel") view=modules::invitation_personnel::PageInvitationPersonnel/>
                 <Route path=path!("/web/_composants") view=composants::PageComposants/>
                 // Parcours famille sans compte (S2-3) : publics, hors coquille.
+                // Stages, lot ST1 (c) : signature d'une convention par lien personnel, sans compte.
+                <Route path=path!("/web/signature-stage/:jeton") view=modules::stages::PageSignatureLien/>
                 <Route path=path!("/web/preinscription") view=modules::inscriptions::PagePreinscription/>
                 <Route path=path!("/web/invitation") view=modules::inscriptions::PageInvitation/>
                 <Route path=path!("/web/rendez-vous-inscription") view=modules::accueil_public::PageRendezVousInscription/>
@@ -132,6 +134,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("suivi/veille") view=modules::suivi_protection::PageVeille/>
                         <Route path=path!("suivi/psy") view=modules::suivi_protection::PagePsychologue/>
                         <Route path=path!("suivi/communications") view=modules::suivi_protection::PageCommunications/>
+                        <Route path=path!("rh/salaries") view=modules::paie_contrats::PageSalaries/>
                         <Route path=path!("rh/echeances") view=modules::paie_echeances::PageEcheances/>
                         <Route path=path!("rh/sante-securite") view=modules::paie_sante_securite::PageSanteSecurite/>
                         <Route path=path!("rh/mon-espace") view=modules::paie_mon_espace::PageMonEspaceSalarie/>
@@ -502,6 +505,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("prelevements") view=modules::prelevements::PagePrelevementsPersonnel/>
                         <Route path=path!("incidents-prelevement") view=modules::incidents_prelevement::PageIncidentsPrelevement/>
                         <Route path=path!("recouvrement") view=modules::recouvrement::PageRecouvrement/>
+                        <Route path=path!("mes-ibans") view=modules::virements::PageMesIbans/>
+                        <Route path=path!("lots-remboursement") view=modules::virements::PageLotsRemboursement/>
                         <Route path=path!("plans-apurement") view=modules::plans_apurement::PagePlansApurement/>
                         <Route path=path!("pilotage-paiements") view=modules::pilotage_paiements::PagePilotagePaiements/>
                         <Route path=path!("surendettement") view=modules::surendettement::PageSurendettement/>
@@ -533,10 +538,23 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("personnel/greves") view=modules::absences_personnels::PageGreves/>
                         <Route path=path!("personnels/arrivee") view=modules::personnels_arrivee::PageArriveeAgent/>
                         <Route path=path!("personnels/import") view=modules::personnels_import::PageImportPersonnel/>
+                        <Route path=path!("personnels/telephones") view=modules::qui_appeler::PageQuiAppeler/>
+                        <Route path=path!("personnels/planning") view=modules::planning_service::PagePlanningService/>
+                        <Route path=path!("personnels/suivi") view=modules::personnels_suivi::PageSuiviPersonnels/>
+                        <Route path=path!("personnels/organigramme") view=modules::organigramme::PageOrganigramme/>
                         <Route path=path!("personnels/remplacements-surveillants") view=modules::remplacements_surveillants::PageRemplacementsSurveillants/>
                         <Route path=path!("mes-notifications") view=modules::centre_notifications::PageCentreNotifications/>
                         <Route path=path!("mes-coordonnees") view=modules::mes_coordonnees::PageMesCoordonnees/>
                         <Route path=path!("mes-informations") view=modules::eleves_famille::PageInformationsEnfant/>
+                    </ParentRoute>
+                    <ParentRoute path=path!("") view=GroupeRoutes>
+                        <Route path=path!("stages") view=modules::stages::PageStages/>
+                        <Route path=path!("stages/mes-conventions") view=modules::stages::PageMesConventions/>
+                        <Route path=path!("stages/organismes/:id") view=modules::stages::PageOrganisme/>
+                        <Route path=path!("stages/dossiers/:id") view=modules::stages::PageDossier/>
+                        <Route path=path!("discipline/vigilance") view=modules::discipline::PageVigilance/>
+                        <Route path=path!("discipline/pilotage") view=modules::discipline::PagePilotage/>
+                        <Route path=path!("discipline/eleves/:id/synthese") view=modules::discipline::PageSyntheseConseil/>
                     </ParentRoute>
                 </ParentRoute>
             </Routes>

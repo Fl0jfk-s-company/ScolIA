@@ -386,3 +386,67 @@ fn documents_groupes_pagines_separement() {
     );
     assert!(String::from_utf8_lossy(&pdf).contains("/Count 2 >>"));
 }
+
+/// Un nom long, une longue adresse et un logo large : rien ne sort de la page ni ne disparaît, dans les trois styles.
+#[test]
+fn en_tete_long_tient_dans_la_page() {
+    let h = Habillage {
+        etablissement: "Ensemble scolaire privé Notre-Dame de la Providence et Saint-Joseph des Trois Vallées — collège et lycée".into(),
+        coordonnees: vec![
+            "Bâtiment Sainte-Thérèse, 148 bis avenue du Maréchal de Lattre de Tassigny, Zone d'activité des Grands Champs, BP 40012, 73000 Chambéry Cedex 9".into(),
+            "04 79 00 00 00 — secretariat.direction.generale@ensemble-notre-dame-de-la-providence.example.fr".into(),
+        ],
+        logo: Some(crate::jpeg::jpeg_de_test(900, 90, 3)),
+        ..Habillage::default()
+    };
+    for style in [Style::Contemporain, Style::Classique, Style::Epure] {
+        let h = Habillage { style, ..h.clone() };
+        let mut d = Document::habille(meta(), &h);
+        let haut = d.position();
+        let pose = d.pose.as_ref().unwrap();
+        let (nom, coords) = (pose.nom.clone(), pose.coords.clone());
+        // Tout le texte est là, coupé entre les mots ou, à défaut, dans un mot trop long.
+        let sans_espaces = |v: &str| v.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+        assert_eq!(
+            sans_espaces(&nom.concat()),
+            sans_espaces(&h.etablissement),
+            "{style:?}"
+        );
+        assert_eq!(
+            sans_espaces(&coords.concat()),
+            sans_espaces(&h.coordonnees.concat()),
+            "{style:?}"
+        );
+        let (p_nom, t_nom, p, t) = match style {
+            Style::Contemporain => (Police::HelveticaGras, 15.0, Police::Helvetica, 8.5),
+            Style::Classique => (Police::TimesGras, 14.0, Police::Times, 8.5),
+            Style::Epure => (Police::HelveticaGras, 11.0, Police::Helvetica, 8.0),
+        };
+        // Le logo large prend au plus 144 points à gauche.
+        let dispo = crate::doc::MARGE_D
+            - crate::doc::MARGE_G
+            - if style == Style::Classique {
+                0.0
+            } else {
+                144.0
+            };
+        for (lignes, police, taille) in [(&nom, p_nom, t_nom), (&coords, p, t)] {
+            for l in lignes.iter() {
+                let c = d.moteur.preparer(l);
+                assert!(
+                    d.moteur.largeur(police, &c, taille) <= dispo + 0.5,
+                    "{style:?} : {l}"
+                );
+            }
+        }
+        d.paragraphe("Corps du document");
+        // Le corps commence sous l'en-tête.
+        let dernier = haut + 24.0;
+        if style == Style::Contemporain {
+            assert!(dernier <= crate::doc::HAUTEUR - 92.0 + 0.5);
+        }
+        let pdf = d.octets();
+        verifier_structure(&pdf);
+        assert!(texte(&pdf).contains("Chambéry Cedex 9"), "{style:?}");
+    }
+}

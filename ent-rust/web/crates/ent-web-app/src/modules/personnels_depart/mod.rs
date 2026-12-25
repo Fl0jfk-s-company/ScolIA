@@ -131,7 +131,7 @@ fn Depart(depart: DepartDto, ecriture: Ecriture) -> impl IntoView {
             </ul>
             {blocage.map(|b| view! { <Alerte niveau=Niveau::Avertissement titre=b/> })}
             {depart.recap.compte_user_id
-                .filter(|_| depart.recap.conversations > 0 && depart.statut != "annule" && depart.date_depart <= aujourdhui())
+                .filter(|_| depart.recap.conversations > 0 && !depart.recap.reengage && depart.statut != "annule" && depart.date_depart <= aujourdhui())
                 .map(|partant| view! {
                     <ReprendreConversations partant=partant familles=depart.recap.conversations_familles ecriture=ecriture/>
                 })}

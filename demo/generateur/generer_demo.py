@@ -236,7 +236,9 @@ def main():
              ("apprenti", "Jade", "Colas", "F", "Apprentie administration", "administratif", "organisme_gestion", "apprenti"),
              ("remplacant", "Hervé", "Loiseau", "M", "Surveillant remplaçant (CDD)", "vie_scolaire", "organisme_gestion", "salarie_organisme"),
              ("admin", "Technique", "Administrateur ScolIA", "M", "Administrateur de la plateforme", "admin", "organisme_gestion", "salarie_organisme"),
-             ("dpo", "Isabelle", "Rochefort", "F", "Déléguée à la protection des données (externe)", "direction", "organisme_gestion", "vacataire")]
+             ("dpo", "Isabelle", "Rochefort", "F", "Déléguée à la protection des données (externe)", "direction", "organisme_gestion", "vacataire"),
+             # Jamais salarié (absent du fichier 50) : c'est lui qui valide la paie, où figurent les autres directeurs.
+             ("president", "Antoine", "Delmas", "M", "Président de l'OGEC (bénévole)", "direction", "organisme_gestion", "benevole")]
     for k, p, n, sx, f, pr, em, nat in fixes: add_pers(k, p, n, sx, f, pr, em, nat, 100, "")
     for p in profs:
         pid = add_pers("prof/" + p["id"], p["prenom"], p["nom"], p["sexe"], "Professeur · " + MAT.get(p["matiere"].replace("_SPE", ""), p["matiere"]), "prof", "etat", "enseignant_contractuel", 100, p["matiere"]); p["pers_id"] = pid

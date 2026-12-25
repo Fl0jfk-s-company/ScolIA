@@ -186,6 +186,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "inscriptions.campagnes_programmees",
+        3,
+        "Ouverture et fermeture programmées des campagnes",
+        3600,
+        true,
+    ),
+    t(
         "inscriptions.decisions_echues",
         3,
         "Publication des décisions d'inscription programmées",
@@ -263,6 +270,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t("rdv.rappels", 19, "Rappels de rendez-vous", 300, true),
+    t(
+        "remplacements.purge",
+        15,
+        "Effacement des demandes de remplacement échues",
+        3600,
+        false,
+    ),
     t(
         "rgpd.conformite",
         27,

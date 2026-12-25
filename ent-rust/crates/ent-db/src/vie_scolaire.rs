@@ -1104,7 +1104,10 @@ impl PgEnt {
     ) -> Result<VerificationAppels, EntDbError> {
         self.exiger_action_etab(etablissement_id, acteur, role, Action::AppelVerifier)
             .await?;
-        self.verifier_appels(etablissement_id, jour, maintenant).await
+        let mut v = self.verifier_appels(etablissement_id, jour, maintenant).await?;
+        self.retirer_eleves_caches(etablissement_id, acteur, role, &mut v.incoherences, |x| x.eleve_id)
+            .await?;
+        Ok(v)
     }
 
     pub(crate) async fn verifier_appels(
@@ -1409,7 +1412,7 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        let retards: Vec<(Uuid, String, String, Option<i32>)> = sqlx::query_as(
+        let mut retards: Vec<(Uuid, String, String, Option<i32>)> = sqlx::query_as(
             "SELECT r.eleve_id, e.nom, e.prenom, r.minutes
                FROM ent_retard r
                JOIN ent_eleve e ON e.id = r.eleve_id AND e.etablissement_id = r.etablissement_id
@@ -1443,7 +1446,7 @@ impl PgEnt {
         .map_err(db)?;
         let noms: HashMap<Uuid, (String, String)> =
             noms.into_iter().map(|(i, n, p)| (i, (n, p))).collect();
-        let declarations = decls
+        let mut declarations: Vec<DeclarationDuJour> = decls
             .into_iter()
             .map(|d| {
                 let (nom, prenom) = noms.get(&d.eleve_id).cloned().unwrap_or_default();
@@ -1454,7 +1457,25 @@ impl PgEnt {
                 }
             })
             .collect();
-        let verification = self.verifier_appels(etablissement_id, jour, maintenant).await?;
+        drop(tx);
+        let mut verification = self.verifier_appels(etablissement_id, jour, maintenant).await?;
+        // Élèves protégés : retirés de toutes les listes de la journée pour un tiers.
+        let ids: Vec<Uuid> = absents
+            .iter()
+            .map(|x| x.eleve_id)
+            .chain(retards.iter().map(|x| x.0))
+            .chain(declarations.iter().map(|x: &DeclarationDuJour| x.declaration.eleve_id))
+            .chain(verification.incoherences.iter().map(|x| x.eleve_id))
+            .collect();
+        let caches = self
+            .eleves_caches_au_tiers(etablissement_id, acteur, role, &ids)
+            .await?;
+        absents.retain(|x| !caches.contains(&x.eleve_id));
+        retards.retain(|x| !caches.contains(&x.0));
+        declarations.retain(|x| !caches.contains(&x.declaration.eleve_id));
+        verification
+            .incoherences
+            .retain(|x| !caches.contains(&x.eleve_id));
         Ok(TableauJour {
             jour,
             absents,
@@ -1476,6 +1497,23 @@ impl PgEnt {
     /// Heure locale de l'établissement (Paris) à l'instant présent.
     pub fn maintenant_local() -> NaiveDateTime {
         heure_paris(Utc::now())
+    }
+}
+
+impl PgEnt {
+    /// Retire d'une liste les élèves protégés cachés à cet acteur. À appeler hors transaction (F7).
+    pub(crate) async fn retirer_eleves_caches<T: Send>(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        liste: &mut Vec<T>,
+        eleve: impl Fn(&T) -> Uuid + Send,
+    ) -> Result<(), EntDbError> {
+        let ids: Vec<Uuid> = liste.iter().map(&eleve).collect();
+        let caches = self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?;
+        liste.retain(|x| !caches.contains(&eleve(x)));
+        Ok(())
     }
 }
 

@@ -1039,6 +1039,7 @@ impl PgEnt {
         } else {
             None
         };
+        crate::paiements_creancier::exiger_creancier_valide(&mut tx, etab, crediteur.as_ref().map(|c| c.iban.as_str())).await?;
         // Recontrôle juste avant le fichier : rien de déjà réglé ne part à la banque.
         let ecarts = ecarts_du_lot(&mut tx, etab, b.date_execution).await?;
         for e in &ecarts {
@@ -1078,6 +1079,20 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Échéance ou facture réglée autrement depuis la planification (guichet) : la ligne ne part pas.
+        let mut dues = Vec::with_capacity(rows.len());
+        for r in rows {
+            let f = facture_row(&mut tx, etab, r.facture_id).await?;
+            let reste_echeance = echeances_couvertes(&mut tx, etab, &f)
+                .await?
+                .into_iter()
+                .find(|(e, _)| Some(e.id) == r.echeance_id)
+                .map_or(0, |(e, couvert)| e.montant_centimes - couvert);
+            if f.reste() >= r.montant_centimes && reste_echeance >= r.montant_centimes {
+                dues.push(r);
+            }
+        }
+        let rows = dues;
         if rows.is_empty() {
             // Les retraits restent acquis même quand il ne reste rien à envoyer.
             tx.commit().await.map_err(db)?;
@@ -2320,6 +2335,8 @@ pub(crate) async fn imputer_credit_tx(
         let r: Option<(String, Option<String>, NaiveDate)> = sqlx::query_as(
             "UPDATE ent_fin_reglement SET non_impute_centimes = non_impute_centimes - $3
               WHERE etablissement_id = $1 AND id = $2 AND non_impute_centimes >= $3
+                AND NOT EXISTS (SELECT 1 FROM ent_fin_reglement_annulation a
+                     WHERE a.etablissement_id = $1 AND a.reglement_id = $2)
               RETURNING moyen, reference, recu_le",
         )
         .bind(etab)
