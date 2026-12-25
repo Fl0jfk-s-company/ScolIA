@@ -2593,3 +2593,20 @@ async fn prelevement_a_la_piece_jamais_en_double() {
     assert_eq!(a.is_ok() as u8 + b.is_ok() as u8, 1, "{:?} / {:?}", a.err(), b.err());
     assert_eq!(compter(&ent, "SELECT count(*) FROM ent_fac_sepa_prelevement WHERE facture_id = $1", facture).await, 1);
 }
+
+/// Parents séparés sur un même compte : la facture ne donne pas à l'un l'adresse de l'autre.
+#[test]
+fn la_facture_ne_porte_qu_une_adresse_commune() {
+    use crate::finances::adresse_commune;
+    let a = Some("1 rue A\n14000 Caen");
+    assert_eq!(adresse_commune([a]).as_deref(), Some("1 rue A 14000 Caen"));
+    assert_eq!(
+        adresse_commune([a, Some("1 RUE A  14000 Caen")]).as_deref(),
+        Some("1 rue A 14000 Caen")
+    );
+    assert_eq!(adresse_commune([a, Some("2 rue B")]), None);
+    // Adresse absente ou protégée chez l'un : rien n'est imprimé.
+    assert_eq!(adresse_commune([a, None]), None);
+    assert_eq!(adresse_commune([None, a]), None);
+    assert_eq!(adresse_commune([]), None);
+}
