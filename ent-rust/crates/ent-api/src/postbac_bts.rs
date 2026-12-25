@@ -6,14 +6,15 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use axum::response::Response;
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use chrono::NaiveDate;
-use ent_db::postbac_bts_credits::{AttestationVue, CreditsEleveVue, DecisionCredit, MonBtsVue, PonderationVue, StageControleVue, TuileBts};
 use ent_db::postbac_bts::{
     BeneficeVue, CandidatBtsVue, ClasseBtsVue, DecisionMode, HabilitationVue, ModeApercu, ModeVue, NouveauBenefice,
     NouveauCandidatBts, NouveauReferentiel, NouvelleClasseBts, NouvelleEpreuveBts, NouvelleExigenceStage,
-    NouvelleHabilitationBts, PublicationVue, ReferentielDetail, ReferentielVue, SessionPrepareeVue, SynchroCcfVue,
+    NouvelleHabilitationBts, PublicationVue, ReferentielDetail, ReferentielVue, SessionPrepareeVue, SynchroCcfVue, AttestationVue, CreditPropose, DecisionCredits, DepotPiece, DiplomeObtenu, MonBts, NouvelleAttestationBts,
+    PonderationVue, StageControleLigne, TableauBts,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -48,8 +49,7 @@ pub fn routes() -> Router<AppState> {
         .route("/postbac/bts/benefices/{id}/renoncer", post(benefice_renoncer))
         .route("/postbac/bts/sessions/preparer", post(session_preparer))
         .route("/postbac/bts/sessions/synchroniser", post(session_synchroniser))
-        // PBA3-b : crédits, attestation, stages, pondération, tableau, « Mon BTS ».
-        .route("/postbac/bts/eleves/{id}/credits", get(credits).post(credits_decider))
+        .route("/postbac/bts/eleves/{id}/credits", get(credits_proposition).post(credits_decider))
         .route("/postbac/bts/eleves/{id}/credits/diplome", post(credits_diplome))
         .route("/postbac/bts/eleves/{id}/attestations", get(attestations).post(attestation_delivrer))
         .route("/postbac/bts/attestations/{id}/pdf", get(attestation_pdf))
@@ -57,7 +57,9 @@ pub fn routes() -> Router<AppState> {
         .route("/postbac/bts/stages/controle", get(stages_controle))
         .route("/postbac/bts/ponderation", get(ponderation))
         .route("/postbac/bts/tableau", get(tableau))
+        .route("/postbac/bts/reglages/alerte-habilitation", put(alerte_regler))
         .route("/postbac/bts/moi", get(moi))
+        .route("/postbac/bts/pieces", post(piece_deposer).layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)))
 }
 
 fn jour_defaut(j: Option<NaiveDate>) -> NaiveDate {
@@ -106,8 +108,14 @@ async fn referentiel_publier(State(st): State<AppState>, s: EntSession, Path(id)
     Ok(Json(st.ent.bts_referentiel_publier(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
 }
 
-async fn referentiel_version(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<(StatusCode, Json<Uuid>)> {
-    let n = st.ent.bts_referentiel_nouvelle_version(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+#[derive(Deserialize)]
+struct VersionBody {
+    #[serde(default)]
+    premiere_session: Option<i16>,
+}
+
+async fn referentiel_version(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<VersionBody>) -> Res<(StatusCode, Json<Uuid>)> {
+    let n = st.ent.bts_referentiel_nouvelle_version(s.etablissement_id, s.user_id, &s.role, id, b.premiere_session).await.map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(n)))
 }
 
@@ -264,75 +272,50 @@ async fn session_synchroniser(State(st): State<AppState>, s: EntSession, Json(b)
     Ok(Json(st.ent.bts_candidats_ccf_synchroniser(s.etablissement_id, s.user_id, &s.role, b.referentiel_id, b.session).await.map_err(map_db)?))
 }
 
-// ───────────────────────────── PBA3-b ─────────────────────────────
-
 #[derive(Deserialize)]
 struct ReferentielQuery {
     referentiel_id: Uuid,
 }
 
-async fn credits(State(st): State<AppState>, s: EntSession, Path(eleve): Path<Uuid>, Query(q): Query<ReferentielQuery>) -> Res<Json<CreditsEleveVue>> {
-    Ok(Json(st.ent.bts_credits(s.etablissement_id, s.user_id, &s.role, eleve, q.referentiel_id).await.map_err(map_db)?))
+async fn credits_proposition(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Query(q): Query<ReferentielQuery>) -> Res<Json<Vec<CreditPropose>>> {
+    Ok(Json(st.ent.bts_credits_proposition(s.etablissement_id, s.user_id, &s.role, id, q.referentiel_id).await.map_err(map_db)?))
 }
 
-#[derive(Deserialize)]
-struct DecisionsBody {
-    referentiel_id: Uuid,
-    decisions: Vec<DecisionCredit>,
+async fn credits_decider(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<DecisionCredits>) -> Res<Json<usize>> {
+    Ok(Json(st.ent.bts_credits_decider(s.etablissement_id, s.user_id, &s.role, id, &b).await.map_err(map_db)?))
 }
 
-async fn credits_decider(State(st): State<AppState>, s: EntSession, Path(eleve): Path<Uuid>, Json(b): Json<DecisionsBody>) -> Res<Json<usize>> {
-    Ok(Json(st.ent.bts_credits_decider(s.etablissement_id, s.user_id, &s.role, eleve, b.referentiel_id, &b.decisions).await.map_err(map_db)?))
+async fn credits_diplome(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<DiplomeObtenu>) -> Res<Json<usize>> {
+    Ok(Json(st.ent.bts_credits_diplome(s.etablissement_id, s.user_id, &s.role, id, &b).await.map_err(map_db)?))
 }
 
-#[derive(Deserialize)]
-struct DiplomeBody {
-    referentiel_id: Uuid,
-    preuve_objet_id: Uuid,
+async fn attestations(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<AttestationVue>>> {
+    Ok(Json(st.ent.bts_attestations(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?))
 }
 
-async fn credits_diplome(State(st): State<AppState>, s: EntSession, Path(eleve): Path<Uuid>, Json(b): Json<DiplomeBody>) -> Res<Json<i32>> {
-    Ok(Json(st.ent.bts_credits_diplome(s.etablissement_id, s.user_id, &s.role, eleve, b.referentiel_id, b.preuve_objet_id).await.map_err(map_db)?))
+async fn attestation_delivrer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<NouvelleAttestationBts>) -> Res<(StatusCode, Json<Uuid>)> {
+    let a = st.ent.bts_attestation_delivrer(s.etablissement_id, s.user_id, &s.role, id, &b, domain_eleve::horloge::jour_paris()).await.map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(a)))
 }
 
-async fn attestations(State(st): State<AppState>, s: EntSession, Path(eleve): Path<Uuid>) -> Res<Json<Vec<AttestationVue>>> {
-    Ok(Json(st.ent.bts_attestations(s.etablissement_id, s.user_id, &s.role, eleve, jour_defaut(None)).await.map_err(map_db)?))
+async fn attestation_pdf(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Response> {
+    let octets = st.ent.bts_attestation_pdf(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
+    crate::routes::attachment_response(octets, "attestation-bts.pdf", "application/pdf")
 }
 
-#[derive(Deserialize)]
-struct AttestationBody {
-    referentiel_id: Uuid,
-    conseil_consulte_le: NaiveDate,
-    conseil_classe_id: Option<Uuid>,
-}
-
-async fn attestation_delivrer(State(st): State<AppState>, s: EntSession, Path(eleve): Path<Uuid>, Json(b): Json<AttestationBody>) -> Res<(StatusCode, Json<AttestationVue>)> {
-    let v = st
-        .ent
-        .bts_attestation_delivrer(s.etablissement_id, s.user_id, &s.role, eleve, b.referentiel_id, b.conseil_consulte_le, b.conseil_classe_id, jour_defaut(None))
-        .await
-        .map_err(map_db)?;
-    Ok((StatusCode::CREATED, Json(v)))
-}
-
-async fn attestation_pdf(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<axum::response::Response> {
-    let (nom, octets) = st.ent.bts_attestation_pdf(s.etablissement_id, s.user_id, &s.role, id, jour_defaut(None)).await.map_err(map_db)?;
-    crate::routes::attachment_response(octets, &nom, "application/pdf")
-}
-
-async fn releve_notes_pdf(State(st): State<AppState>, s: EntSession, Path((eleve, periode)): Path<(Uuid, Uuid)>) -> Res<axum::response::Response> {
-    let (nom, octets) = st.ent.postbac_releve_pdf(s.etablissement_id, s.user_id, &s.role, eleve, periode, jour_defaut(None)).await.map_err(map_db)?;
+async fn releve_notes_pdf(State(st): State<AppState>, s: EntSession, Path((eleve, periode)): Path<(Uuid, Uuid)>) -> Res<Response> {
+    let (nom, octets) = st.ent.postbac_releve_pdf(s.etablissement_id, s.user_id, &s.role, eleve, periode).await.map_err(map_db)?;
     crate::routes::attachment_response(octets, &nom, "application/pdf")
 }
 
 #[derive(Deserialize)]
 struct StagesQuery {
-    classe_bts_id: Uuid,
+    classe_id: Uuid,
     jour: Option<NaiveDate>,
 }
 
-async fn stages_controle(State(st): State<AppState>, s: EntSession, Query(q): Query<StagesQuery>) -> Res<Json<Vec<StageControleVue>>> {
-    Ok(Json(st.ent.bts_stages_controle(s.etablissement_id, s.user_id, &s.role, q.classe_bts_id, jour_defaut(q.jour)).await.map_err(map_db)?))
+async fn stages_controle(State(st): State<AppState>, s: EntSession, Query(q): Query<StagesQuery>) -> Res<Json<Vec<StageControleLigne>>> {
+    Ok(Json(st.ent.bts_stages_controle(s.etablissement_id, s.user_id, &s.role, q.classe_id, jour_defaut(q.jour)).await.map_err(map_db)?))
 }
 
 #[derive(Deserialize)]
@@ -345,15 +328,30 @@ async fn ponderation(State(st): State<AppState>, s: EntSession, Query(q): Query<
     Ok(Json(st.ent.bts_ponderation(s.etablissement_id, s.user_id, &s.role, q.annee_id, jour_defaut(q.jour)).await.map_err(map_db)?))
 }
 
-async fn tableau(State(st): State<AppState>, s: EntSession, Query(q): Query<JourQuery>) -> Res<Json<Vec<TuileBts>>> {
-    // Seuil d'alerte d'échéance d'habilitation : 6 mois (réglage S-5119 à créer, défaut 180 jours).
-    Ok(Json(st.ent.bts_tableau(s.etablissement_id, s.user_id, &s.role, jour_defaut(q.jour), 180).await.map_err(map_db)?))
+async fn tableau(State(st): State<AppState>, s: EntSession, Query(q): Query<JourQuery>) -> Res<Json<TableauBts>> {
+    Ok(Json(st.ent.bts_tableau(s.etablissement_id, s.user_id, &s.role, jour_defaut(q.jour)).await.map_err(map_db)?))
 }
 
-/// « Mon BTS » : la page de l'étudiant connecté. 404 quand le compte n'est pas celui d'un étudiant de BTS (rien à révéler).
-async fn moi(State(st): State<AppState>, s: EntSession) -> Res<Json<MonBtsVue>> {
-    match st.ent.bts_moi(s.etablissement_id, s.user_id, chrono::Utc::now()).await.map_err(map_db)? {
-        Some(v) => Ok(Json(v)),
-        None => Err((StatusCode::NOT_FOUND, "introuvable".into())),
-    }
+#[derive(Deserialize)]
+struct AlerteBody {
+    jours: i64,
+}
+
+async fn alerte_regler(State(st): State<AppState>, s: EntSession, Json(b): Json<AlerteBody>) -> Res<StatusCode> {
+    st.ent.bts_alerte_habilitation_regler(s.etablissement_id, s.user_id, &s.role, b.jours).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn moi(State(st): State<AppState>, s: EntSession, Query(q): Query<EleveQuery>) -> Res<Json<Vec<MonBts>>> {
+    Ok(Json(st.ent.bts_moi(s.etablissement_id, s.user_id, &s.role, q.eleve_id, domain_eleve::horloge::jour_paris()).await.map_err(map_db)?))
+}
+
+#[derive(Serialize)]
+struct PieceDeposee {
+    objet_id: Uuid,
+}
+
+async fn piece_deposer(State(st): State<AppState>, s: EntSession, Json(b): Json<DepotPiece>) -> Res<(StatusCode, Json<PieceDeposee>)> {
+    let objet_id = st.ent.bts_piece_deposer(s.etablissement_id, s.user_id, &s.role, &b).await.map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(PieceDeposee { objet_id })))
 }

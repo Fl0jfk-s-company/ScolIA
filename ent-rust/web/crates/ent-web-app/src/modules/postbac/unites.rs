@@ -244,7 +244,7 @@ fn Detail(
 ) -> impl IntoView {
     let id = unite.id;
     let est_cpge = unite.nature == "cpge";
-    let est_bts = unite.nature == "section_bts";
+    let est_bts = matches!(unite.nature.as_str(), "section_bts" | "ufa");
     let cfa_nom = unite.cfa_partenaire_id.and_then(|c| {
         cfa.iter()
             .find(|x| x.id == c)

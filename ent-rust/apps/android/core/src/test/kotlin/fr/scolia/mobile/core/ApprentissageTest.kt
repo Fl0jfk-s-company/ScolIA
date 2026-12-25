@@ -55,6 +55,17 @@ class ApprentissageTest {
     }
 
     @Test
+    fun statut_de_l_apprenti_decode_et_se_libelle() = runTest {
+        val s = FauxServeur(mapOf("GET /postbac/mon-statut" to ReponseHttp(200, fixture("mon_statut"))))
+        val periodes = client(s).monStatutApprenant()
+        assertEquals(2, periodes.size)
+        assertEquals("Élève", Apprentissage.libelleStatut(periodes[0].statut))
+        assertEquals("Apprenti", Apprentissage.libelleStatut(periodes[1].statut))
+        assertEquals("du 2026-09-01 au 2026-11-02 (exclu)", Apprentissage.libellePeriode(periodes[0].du, periodes[0].au))
+        assertEquals("depuis le 2026-11-02", Apprentissage.libellePeriode(periodes[1].du, periodes[1].au))
+    }
+
+    @Test
     fun visible_de_l_apprenti_et_du_personnel_qui_suit() {
         val d = Apprentissage.DECLARATION
         fun ctx(p: Profil, vararg actions: String) =

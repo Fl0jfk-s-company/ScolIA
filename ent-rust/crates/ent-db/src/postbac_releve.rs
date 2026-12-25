@@ -4,7 +4,8 @@
 //! CCF des BTS compris) et, pour les CPGE, les notes de colle de la période (dernière version de chaque note, colles `faite`, absences
 //! comptées à part et jamais dans la moyenne). Rien n'est stocké : le rendu est déterministe et relu à chaque demande. Ce n'est ni un
 //! diplôme, ni une attestation descriptive (PBA3-b), ni un relevé officiel de jury.
-//! Droit : celui de lire les attestations de l'étudiant (`postbac.credits`, l'étudiant, le responsable d'un mineur).
+//! Droit : `postbac.credits`, l'étudiant lui-même, ou le titulaire d'un étudiant mineur à qui la rubrique « notes » est ouverte
+//! (D-342, même règle que les attestations de BTS).
 
 use crate::internat_nuit::db;
 use crate::service::{EntDbError, PgEnt};
@@ -12,6 +13,7 @@ use crate::tenant_tx::TenantTx;
 use crate::voyages_pdf::{rendre, Bloc};
 use chrono::NaiveDate;
 use domain_eleve::DomainError;
+use ent_auth::Action;
 use ent_types::evaluations::ReleveEleveDto;
 use sqlx::Row;
 use uuid::Uuid;
@@ -131,13 +133,14 @@ impl PgEnt {
         role: &str,
         eleve: Uuid,
         periode_id: Uuid,
-        jour: NaiveDate,
     ) -> Result<(String, Vec<u8>), EntDbError> {
         if !self
-            .bts_lecture_autorisee(etab, acteur, role, eleve, jour)
+            .a_action_etablissement(etab, acteur, role, Action::PostbacCredits)
             .await?
         {
-            return Err(EntDbError::Domain(DomainError::NotFound));
+            self.bts_eleve_lisible(etab, acteur, role, Some(eleve))
+                .await
+                .map_err(|_| EntDbError::Domain(DomainError::NotFound))?;
         }
         let releve = self
             .releve_eleve_for_actor(etab, acteur, role, eleve, periode_id)

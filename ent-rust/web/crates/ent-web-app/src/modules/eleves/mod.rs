@@ -11,6 +11,7 @@
 mod fiche;
 mod liste;
 pub mod modele;
+mod scolarite;
 
 pub use fiche::PageFicheHub;
 pub use liste::PageListeEleves;

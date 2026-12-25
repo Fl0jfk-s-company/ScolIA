@@ -139,3 +139,23 @@ Tests : `ent-db/src/tests_evaluations_v6.rs`.
 | F1 — la direction créait une appréciation de cours pour un élève hors du cours | Corrigé. Test `f1_la_direction_n_ecrit_pas_de_cours_pour_un_eleve_hors_du_cours` |
 | F2 — l'auteur relisait l'historique d'un élève devenu protégé | Corrigé. Test `f2_l_auteur_ne_relit_plus_l_historique_d_un_eleve_devenu_protege` |
 | Autres faibles | Non traités |
+
+## 7. Écrans web (fil 40, 2026-12-06)
+
+Écrans Leptos sur les routes `/eva/v6/*` existantes (aucune route ni migration ajoutée), module
+`ent-web-app/src/modules/evaluations_appreciations/` et client `ent-web-api/src/evaluations_v6.rs` :
+
+- `/web/evaluations/appreciations` : saisie en série d'un cours (EVA-195) : un champ par élève avec la moyenne du cours
+  à côté, compteur de caractères, brouillon, validation, jet du brouillon, historique des versions, banque de phrases,
+  avertissements de cohérence tels que le serveur les donne (non bloquants), motif de correction après la fenêtre.
+  Une ligne n'est envoyée que si elle a changé ; la version lue est renvoyée (un conflit est dit, jamais écrasé).
+- `/web/evaluations/relecture-appreciations` : appréciations validées d'un élève dans l'ordre du bulletin et remarque à
+  l'auteur (EVA-204), jamais montrée à la famille.
+- `/web/evaluations/remarques-appreciations` : remarques reçues et faites, « marquer comme traitée ».
+- `/web/evaluations/banque-phrases` : ma banque de phrases (R-V35) et la liste des mots à éviter (réglage réservé à
+  `bulletins.publier` ou `notes.corriger`).
+
+Modèle d'écran testé en natif (9 tests). **Niveau : implémenté ; non parcouru dans un navigateur, non testé contre le
+backend en local : CI de la PR.** Limites connues : la saisie en série est une ligne à la fois (pas d'enregistrement
+groupé) ; les remarques n'affichent pas le nom de l'élève (le DTO ne le porte pas) ; seul le type « appréciation de
+cours » se saisit à l'écran (générale, vie scolaire et dispositif viennent avec les écrans du conseil, socle 23).

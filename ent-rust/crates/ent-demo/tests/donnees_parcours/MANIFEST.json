@@ -1,0 +1,219 @@
+{
+ "01_etablissement": {
+  "colonnes": [
+   "id",
+   "nom",
+   "type",
+   "statut",
+   "contrat",
+   "uai_fictif",
+   "adresse",
+   "code_postal",
+   "commune",
+   "telephone",
+   "courriel",
+   "organisme_gestion",
+   "convention_collective",
+   "site_web"
+  ],
+  "lignes": 1,
+  "doc": "Un seul établissement fictif ; l'UAI et le code postal sont volontairement invalides."
+ },
+ "02_annees_periodes": {
+  "colonnes": [
+   "id",
+   "annee",
+   "code",
+   "libelle",
+   "debut",
+   "fin",
+   "conseil_de_classe_le",
+   "etat"
+  ],
+  "lignes": 3,
+  "doc": "Trimestres ; T1 est clos et son conseil de classe tenu à la date de référence par défaut."
+ },
+ "02b_calendrier": {
+  "colonnes": [
+   "jour",
+   "ouvre",
+   "periode"
+  ],
+  "lignes": 306,
+  "doc": "Jours ouvrés, vacances, fériés."
+ },
+ "03_classes": {
+  "colonnes": [
+   "id",
+   "code",
+   "niveau",
+   "cycle",
+   "annee",
+   "effectif_cible"
+  ],
+  "lignes": 26,
+  "doc": "26 classes, 6e à terminale générale."
+ },
+ "04_salles": {
+  "colonnes": [
+   "id",
+   "code",
+   "libelle",
+   "type"
+  ],
+  "lignes": 39,
+  "doc": ""
+ },
+ "05_matieres": {
+  "colonnes": [
+   "code",
+   "libelle"
+  ],
+  "lignes": 17,
+  "doc": ""
+ },
+ "06_edt_creneaux": {
+  "colonnes": [
+   "id",
+   "classe",
+   "groupe",
+   "matiere",
+   "enseignant_id",
+   "salle",
+   "jour",
+   "creneau",
+   "debut",
+   "fin"
+  ],
+  "lignes": 708,
+  "doc": "Emploi du temps hebdomadaire type, sans conflit de professeur, de classe ni de salle (vérifié par verifier_demo.py)."
+ },
+ "07_personnels": {
+  "colonnes": [
+   "id",
+   "prenom",
+   "nom",
+   "sexe",
+   "fonction",
+   "profil",
+   "employeur",
+   "nature_engagement",
+   "quotite_pct",
+   "matiere"
+  ],
+  "lignes": 82,
+  "doc": "Tous les personnels. Enseignants : employeur 'etat' (payés par l'État, jamais dans la paie ScolIA). Les autres sont salariés de l'OGEC."
+ },
+ "08_enseignements": {
+  "colonnes": [
+   "classe",
+   "matiere",
+   "enseignant_id",
+   "heures_hebdo",
+   "professeur_principal"
+  ],
+  "lignes": 248,
+  "doc": "Qui enseigne quoi à quelle classe."
+ },
+ "08b_groupes_specialites": {
+  "colonnes": [
+   "id",
+   "niveau",
+   "code",
+   "libelle",
+   "enseignant_id",
+   "heures_hebdo",
+   "bloc"
+  ],
+  "lignes": 18,
+  "doc": "Spécialités de première et terminale (3 blocs horaires transversaux)."
+ },
+ "09_foyers": {
+  "colonnes": [
+   "id",
+   "nom",
+   "adresse",
+   "code_postal",
+   "commune",
+   "situation",
+   "telephone"
+  ],
+  "lignes": 64,
+  "doc": "Foyers (unité de facturation). 'separes' = parents séparés, adresses distinctes."
+ },
+ "10_responsables": {
+  "colonnes": [
+   "id",
+   "foyer_id",
+   "prenom",
+   "nom",
+   "sexe",
+   "rang",
+   "courriel",
+   "telephone",
+   "adresse",
+   "profession"
+  ],
+  "lignes": 122,
+  "doc": "Responsables légaux (courriels @demo.scolia.invalid)."
+ },
+ "11_eleves": {
+  "colonnes": [
+   "id",
+   "prenom",
+   "nom",
+   "sexe",
+   "date_naissance",
+   "classe",
+   "niveau",
+   "regime",
+   "foyer_id",
+   "date_entree",
+   "date_sortie",
+   "etiquettes_demo",
+   "numero_interne"
+  ],
+  "lignes": 67,
+  "doc": "Élèves ; 'etiquettes_demo' repère les personas des scénarios."
+ },
+ "12_liens_responsables": {
+  "colonnes": [
+   "id",
+   "responsable_id",
+   "eleve_id",
+   "lien",
+   "autorite_parentale",
+   "responsable_legal",
+   "payeur",
+   "residence",
+   "contact_urgence",
+   "peut_recevoir_bulletin"
+  ],
+  "lignes": 128,
+  "doc": "Lien légal (socle élève). Pour les parents séparés, résidence alternée ; la facture se partage selon la décision du foyer."
+ },
+ "13_eleves_specialites": {
+  "colonnes": [
+   "id",
+   "eleve_id",
+   "niveau",
+   "groupe_code"
+  ],
+  "lignes": 37,
+  "doc": "Choix de spécialités (1 par bloc ; 3 en première, 2 en terminale)."
+ },
+ "14_comptes": {
+  "colonnes": [
+   "id",
+   "courriel",
+   "profil",
+   "type_sujet",
+   "sujet_id",
+   "mot_de_passe_demo",
+   "totp_requis"
+  ],
+  "lignes": 269,
+  "doc": "Comptes de démo ; mot de passe unique fictif ; le chargeur doit le hacher (Argon2id)."
+ },
+ "_doc": "Jeu réduit pour la CI : voir scripts/extraire_jeu_ci.py (ne pas modifier à la main)."
+}

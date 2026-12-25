@@ -114,7 +114,7 @@ async fn journaliser(
 }
 
 /// Statut au jour `jour` (R-PBA3 : les règles se déduisent du statut À LA DATE DU FAIT).
-pub(crate) async fn statut_au(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Result<Option<String>, EntDbError> {
+async fn statut_au(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, jour: NaiveDate) -> Result<Option<String>, EntDbError> {
     let r: Option<(String,)> = sqlx::query_as(
         "SELECT statut FROM ent_eleve_statut WHERE etablissement_id = $1 AND eleve_id = $2 \
            AND du <= $3 AND (au IS NULL OR au > $3)",
@@ -349,6 +349,16 @@ impl PgEnt {
         let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let sql = format!("SELECT {COL_PERIODE} FROM ent_eleve_statut WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY du");
         sqlx::query_as(&sql).bind(etab).bind(eleve).fetch_all(&mut *conn).await.map_err(db)
+    }
+
+    /// Libre-service : les périodes de statut de l'apprenant connecté (son propre compte élève, sans droit de catalogue).
+    pub async fn mon_statut_apprenant(&self, etab: Uuid, user: Uuid) -> Result<Vec<PeriodeStatut>, EntDbError> {
+        let mut conn = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let sql = format!(
+            "SELECT {COL_PERIODE} FROM ent_eleve_statut WHERE etablissement_id = $1 \
+               AND eleve_id IN (SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2) ORDER BY du"
+        );
+        sqlx::query_as(&sql).bind(etab).bind(user).fetch_all(&mut *conn).await.map_err(db)
     }
 
     /// Statut d'un élève à un jour (usage interne : assiduité, avis, facturation déduisent leurs règles de lui, R-PBA3).

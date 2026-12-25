@@ -1,0 +1,3 @@
+id;prenom;nom;sexe;date_naissance;classe;niveau;regime;foyer_id;date_entree;date_sortie;etiquettes_demo;numero_interne
+e1;Léa;Martin;F;2015-03-14;6A;6e;externe;f1;2026-09-01;;;DEMO00001
+e2;Tom;Durand;M;2015-05-02;6A;6e;externe;f2;2026-09-01;;;DEMO00002

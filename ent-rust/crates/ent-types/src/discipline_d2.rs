@@ -149,3 +149,207 @@ pub struct BilanReportDto {
     #[serde(default)]
     pub a_replanifier: Vec<Uuid>,
 }
+
+/// Un élève exclu de cours (`GET /discipline/exclusions`) : le motif n'est jamais servi, seulement le travail à faire.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExclusionVueDto {
+    pub punition_id: Uuid,
+    pub numero: String,
+    pub appel_id: Uuid,
+    pub eleve_id: Uuid,
+    pub eleve_nom: String,
+    pub classe: Option<String>,
+    pub exclu_par: Uuid,
+    pub exclu_le: DateTime<Utc>,
+    pub accompagne_par: String,
+    pub arrivee_le: Option<DateTime<Utc>>,
+    pub rapport_rendu: bool,
+    pub travail: Option<String>,
+}
+
+#[cfg(test)]
+mod tests_contrat_mobile {
+    use super::*;
+    use chrono::TimeZone;
+    use std::path::PathBuf;
+
+    /// Les fixtures lues par les applis (Kotlin et Swift) sont exactement ce que ces types sérialisent.
+    /// `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(module: &str, nom: &str, route: &str, corps: serde_json::Value) {
+        verifier_statut(module, nom, route, 200, corps);
+    }
+
+    fn verifier_statut(
+        module: &str,
+        nom: &str,
+        route: &str,
+        statut: u16,
+        corps: serde_json::Value,
+    ) {
+        let attendu = serde_json::json!({ "route": route, "statut": statut, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/{module}/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {module}/{nom}");
+    }
+
+    fn seance() -> SeanceRetenueDto {
+        SeanceRetenueDto {
+            id: Uuid::from_u128(1),
+            gabarit_id: Some(Uuid::from_u128(2)),
+            debut: Utc.with_ymd_and_hms(2027, 3, 8, 16, 30, 0).unwrap(),
+            fin: Utc.with_ymd_and_hms(2027, 3, 8, 17, 30, 0).unwrap(),
+            jour: NaiveDate::from_ymd_opt(2027, 3, 8).unwrap(),
+            heure_debut: NaiveTime::from_hms_opt(17, 30, 0).unwrap(),
+            heure_fin: NaiveTime::from_hms_opt(18, 30, 0).unwrap(),
+            salle_id: None,
+            lieu: Some("Salle 12".into()),
+            surveillant_user_id: Some(Uuid::from_u128(3)),
+            capacite: 12,
+            affectes: 2,
+            etat: "planifiee".into(),
+        }
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        verifier(
+            "retenues_aed",
+            "seances",
+            "GET /discipline/retenues/seances",
+            serde_json::to_value(vec![seance()]).unwrap(),
+        );
+        let liste = ListeRetenueDto {
+            seance: seance(),
+            lignes: vec![
+                LigneListeRetenueDto {
+                    affectation_id: Uuid::from_u128(10),
+                    punition_id: Uuid::from_u128(11),
+                    eleve_id: Uuid::from_u128(12),
+                    eleve_nom: "Martin Léa".into(),
+                    classe: Some("4A".into()),
+                    travail: Some("Recopier la leçon 3".into()),
+                    duree_minutes: Some(60),
+                    presence: None,
+                    travail_rendu: None,
+                },
+                LigneListeRetenueDto {
+                    affectation_id: Uuid::from_u128(20),
+                    punition_id: Uuid::from_u128(21),
+                    eleve_id: Uuid::from_u128(22),
+                    eleve_nom: "Durand Tom".into(),
+                    classe: None,
+                    travail: None,
+                    duree_minutes: None,
+                    presence: Some("present".into()),
+                    travail_rendu: Some(true),
+                },
+            ],
+        };
+        verifier(
+            "retenues_aed",
+            "liste",
+            "GET /discipline/retenues/seances/{id}",
+            serde_json::to_value(liste).unwrap(),
+        );
+        let exclusions = vec![
+            ExclusionVueDto {
+                punition_id: Uuid::from_u128(31),
+                numero: "PUN-2027-0042".into(),
+                appel_id: Uuid::from_u128(32),
+                eleve_id: Uuid::from_u128(33),
+                eleve_nom: "Martin Léa".into(),
+                classe: Some("4A".into()),
+                exclu_par: Uuid::from_u128(34),
+                exclu_le: Utc.with_ymd_and_hms(2027, 3, 8, 9, 12, 0).unwrap(),
+                accompagne_par: "delegue".into(),
+                arrivee_le: None,
+                rapport_rendu: false,
+                travail: Some("Exercices 4 à 6".into()),
+            },
+            ExclusionVueDto {
+                punition_id: Uuid::from_u128(41),
+                numero: "PUN-2027-0043".into(),
+                appel_id: Uuid::from_u128(42),
+                eleve_id: Uuid::from_u128(43),
+                eleve_nom: "Durand Tom".into(),
+                classe: None,
+                exclu_par: Uuid::from_u128(34),
+                exclu_le: Utc.with_ymd_and_hms(2027, 3, 8, 8, 5, 0).unwrap(),
+                accompagne_par: "seul".into(),
+                arrivee_le: Some(Utc.with_ymd_and_hms(2027, 3, 8, 8, 9, 0).unwrap()),
+                rapport_rendu: true,
+                travail: None,
+            },
+        ];
+        verifier(
+            "exclusions_cours",
+            "exclusions",
+            "GET /discipline/exclusions",
+            serde_json::to_value(exclusions).unwrap(),
+        );
+    }
+
+    #[test]
+    fn fixtures_sanctions_depuis_l_appel() {
+        let types = vec![TypePunitionDto {
+            id: Uuid::from_u128(1),
+            nature: "retenue".into(),
+            libelle: "Retenue".into(),
+            duree_defaut_minutes: Some(60),
+            actif: true,
+            ordre: 1,
+        }];
+        verifier(
+            "sanctions_appel",
+            "types",
+            "GET /discipline/punitions/types",
+            serde_json::to_value(types).unwrap(),
+        );
+        let donnee = PunitionDonneeDto {
+            id: Uuid::from_u128(2),
+            numero: "PUN-2027-0044".into(),
+            eleve_id: Uuid::from_u128(3),
+            fait_constate: false,
+            etat: "donnee".into(),
+            alertes_motif_interne: vec![],
+        };
+        verifier_statut(
+            "sanctions_appel",
+            "exclure",
+            "POST /appels/{id}/discipline/exclusion",
+            201,
+            serde_json::to_value(&donnee).unwrap(),
+        );
+        verifier_statut(
+            "sanctions_appel",
+            "punir",
+            "POST /discipline/punitions",
+            201,
+            serde_json::to_value(vec![donnee]).unwrap(),
+        );
+        let incident = crate::discipline_d1::IncidentDeclareDto {
+            id: Uuid::from_u128(4),
+            numero: "INC-2027-0008".into(),
+            etat: "declare".into(),
+            gravite: "ordinaire".into(),
+            fait_constate: true,
+            engagement_obligatoire: false,
+            alertes_texte_interne: vec![],
+        };
+        verifier_statut(
+            "sanctions_appel",
+            "incident",
+            "POST /discipline/incidents",
+            201,
+            serde_json::to_value(incident).unwrap(),
+        );
+    }
+}

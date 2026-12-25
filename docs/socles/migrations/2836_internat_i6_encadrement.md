@@ -1,0 +1,1 @@
+**2836** `internat_i6_encadrement` (socle 41, lot I6 : besoins d'encadrement, astreinte à deux niveaux, planning de nuit avec prise, fin et transmission ; gardes SQL, RLS). Fin de tableau (règle 38), numéro sous 6429 : `MIGRATION_TAG` inchangé.

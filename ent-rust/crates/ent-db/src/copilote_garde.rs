@@ -85,34 +85,6 @@ impl PgEnt {
         })
     }
 
-    /// DI-02 : élèves présents dans la classe `classe_id` au `jour` (par identifiant de classe).
-    pub(crate) async fn copilote_eleves_de_classe(
-        &self,
-        etablissement_id: Uuid,
-        classe_id: Uuid,
-        jour: NaiveDate,
-    ) -> Result<Vec<Uuid>, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
-        let rows: Vec<(Uuid,)> = sqlx::query_as(
-            "SELECT DISTINCT e.id
-               FROM ent_eleve e
-               JOIN ent_eleve_periode p ON p.etablissement_id = e.etablissement_id AND p.eleve_id = e.id
-              WHERE e.etablissement_id = $1
-                AND p.kind = 'classe' AND p.classe_id = $2
-                AND p.date_debut <= $3 AND (p.date_fin IS NULL OR p.date_fin >= $3)
-                AND (e.date_entree IS NULL OR e.date_entree <= $3)
-                AND (e.date_sortie IS NULL OR e.date_sortie > $3)",
-        )
-        .bind(etablissement_id)
-        .bind(classe_id)
-        .bind(jour)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
-        tx.commit().await.map_err(db)?;
-        Ok(rows.into_iter().map(|(id,)| id).collect())
-    }
-
     /// DI-03 : trace d'une question posée au copilote. Intention, volume et refus seulement : ni la
     /// question, ni la réponse, ni un nom ne sont écrits. Un échec d'écriture ne bloque pas la réponse
     /// (la lecture est déjà faite) mais est consigné.

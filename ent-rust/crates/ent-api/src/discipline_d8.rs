@@ -449,3 +449,244 @@ async fn cas_eleve(State(st): State<AppState>, s: EntSession, Path(id): Path<Uui
     json(st.ent.discipline_cas_commission_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn aller_retour<S: Serialize, T: serde::de::DeserializeOwned>(v: &S) -> T {
+        serde_json::from_value(serde_json::to_value(v).unwrap()).unwrap()
+    }
+
+    /// Les vues serveur se relisent dans les types d'`ent-types` que l'écran web utilise : une dérive de champ casse ici.
+    #[test]
+    fn les_vues_serveur_se_relisent_dans_les_types_partages() {
+        use ent_types::discipline_d8 as t;
+        let id = Uuid::nil();
+        let jour = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let instant = DateTime::<Utc>::from_timestamp(1_790_000_000, 0).unwrap();
+        let suivi = SuiviVue {
+            id,
+            numero: "SE-2026-001".into(),
+            eleve_id: id,
+            motif: "decrochage".into(),
+            objectifs: "Retrouver de la régularité".into(),
+            referent_user_id: id,
+            referent_nom: Some("Claire Durand".into()),
+            bilan_prevu_le: jour,
+            etat: "ouvert".into(),
+            clos_le: None,
+            bilan: None,
+            cree_le: instant,
+        };
+        let lu: t::SuiviDto = aller_retour(&suivi);
+        assert_eq!((lu.numero.as_str(), lu.motif.as_str()), ("SE-2026-001", "decrochage"));
+        let mesure = MesureVue {
+            id,
+            eleve_id: id,
+            type_id: id,
+            type_libelle: "Tutorat".into(),
+            nature: "accompagnement".into(),
+            origine_type: "suivi".into(),
+            origine_id: id,
+            precision_texte: None,
+            responsable_user_id: id,
+            debut: jour,
+            echeance_bilan: jour,
+            etat: "prevue".into(),
+            fin: None,
+            bilan: None,
+        };
+        let lu: t::MesureDto = aller_retour(&mesure);
+        assert_eq!(lu.type_libelle, "Tutorat");
+        let entree = EntreeVue {
+            id,
+            nature: "engagement".into(),
+            tenue_le: jour,
+            auteur_user_id: id,
+            visibilite: "famille".into(),
+            texte: "Ponctualité".into(),
+            presents: None,
+            signe_eleve_le: Some(jour),
+            signe_representant_le: None,
+            retire_le: None,
+            cree_le: instant,
+        };
+        let lu: t::EntreeDto = aller_retour(&entree);
+        assert_eq!((lu.visibilite.as_str(), lu.signe_eleve_le), ("famille", Some(jour)));
+        let detail = SuiviDetail {
+            suivi: suivi.clone(),
+            equipe: vec![MembreSuiviVue { id, user_id: id, nom: Some("Paul Roux".into()), debut: instant, fin: None }],
+            entrees: vec![entree],
+            entrees_non_lues: 2,
+            mesures: vec![mesure.clone()],
+        };
+        let lu: t::SuiviDetailDto = aller_retour(&detail);
+        assert_eq!((lu.equipe.len(), lu.entrees.len(), lu.entrees_non_lues, lu.mesures.len()), (1, 1, 2, 1));
+        let lu: t::PastilleSuiviDto = aller_retour(&PastilleSuivi { en_cours: true, referent_nom: None });
+        assert!(lu.en_cours);
+        let famille = SuiviFamille {
+            numero: "SE-2026-001".into(),
+            motif: "travail".into(),
+            ouvert_le: instant,
+            en_cours: true,
+            referent_nom: None,
+            entrees: vec![ent_db::discipline_d8::EntreeFamille {
+                nature: "entretien".into(),
+                tenue_le: jour,
+                texte: "Échange".into(),
+                signe_eleve_le: None,
+                signe_representant_le: None,
+            }],
+        };
+        let lu: t::SuiviFamilleDto = aller_retour(&famille);
+        assert_eq!(lu.entrees.len(), 1);
+        let lu: t::MesureTypeDto = aller_retour(&MesureTypeVue {
+            id,
+            nature: "prevention".into(),
+            libelle: "Médiation".into(),
+            actif: true,
+            ordre: 1,
+        });
+        assert_eq!(lu.libelle, "Médiation");
+        let cas = CasVue {
+            id,
+            eleve_id: id,
+            motif: "absenteisme".into(),
+            expose: "Absences répétées".into(),
+            propose_par: id,
+            etat: "inscrit".into(),
+            saisi_le: Some(instant),
+            seance_id: Some(id),
+            horaire: Some(instant),
+            invitation_le: None,
+            presents: None,
+            propositions: None,
+            compte_rendu: None,
+            examine_le: None,
+            etat_motif: None,
+        };
+        let lu: t::CasDto = aller_retour(&cas);
+        assert_eq!((lu.etat.as_str(), lu.seance_id), ("inscrit", Some(id)));
+        let seance = SeanceCommissionVue {
+            id,
+            numero: "CE-2026-001".into(),
+            debut: instant,
+            lieu: "Salle des professeurs".into(),
+            president_user_id: id,
+            etat: "planifiee".into(),
+            etat_motif: None,
+            reprise: false,
+        };
+        let lu: t::SeanceCommissionDetailDto =
+            aller_retour(&SeanceCommissionDetail { seance: seance.clone(), cas: vec![cas.clone()] });
+        assert_eq!((lu.seance.numero.as_str(), lu.cas.len()), ("CE-2026-001", 1));
+        let lu: t::InscriptionDto = aller_retour(&Inscription { cas: cas.clone(), invitation: "Vous êtes invités…".into() });
+        assert_eq!(lu.invitation, "Vous êtes invités…");
+        let lu: t::CasExamineDto = aller_retour(&CasExamine { cas: cas.clone(), mesures: vec![mesure.clone()] });
+        assert_eq!(lu.mesures.len(), 1);
+        let lu: t::MembreCommissionDto = aller_retour(&MembreCommissionVue {
+            id,
+            user_id: id,
+            nom: None,
+            qualite: "cpe".into(),
+            debut: jour,
+            fin: None,
+        });
+        assert_eq!(lu.qualite, "cpe");
+        let ech = EcheancesEducatives {
+            bilans_suivis: vec![suivi],
+            bilans_mesures: vec![mesure],
+            cas_a_saisir: vec![cas.clone()],
+            cas_a_inscrire: vec![cas],
+        };
+        let lu: t::EcheancesEducativesDto = aller_retour(&ech);
+        assert_eq!(
+            (lu.bilans_suivis.len(), lu.bilans_mesures.len(), lu.cas_a_saisir.len(), lu.cas_a_inscrire.len()),
+            (1, 1, 1, 1)
+        );
+    }
+
+    /// Les corps que l'écran envoie se relisent dans les entrées du serveur : une dérive de champ casse ici.
+    #[test]
+    fn les_corps_de_l_ecran_se_relisent_dans_les_entrees_du_serveur() {
+        use ent_types::discipline_d8 as t;
+        let id = Uuid::nil();
+        let jour = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let instant = DateTime::<Utc>::from_timestamp(1_790_000_000, 0).unwrap();
+        let e: OuvrirEntree = aller_retour(&t::OuvrirSuiviBody {
+            eleve_id: id,
+            motif: "travail".into(),
+            objectifs: "x".into(),
+            referent_user_id: id,
+            bilan_prevu_le: jour,
+            equipe: vec![id],
+        });
+        assert_eq!((e.motif.as_str(), e.equipe.len()), ("travail", 1));
+        let e: EntreeEntree = aller_retour(&t::EntreeBody {
+            nature: "entretien".into(),
+            tenue_le: jour,
+            visibilite: "equipe".into(),
+            texte: "x".into(),
+            presents: Some("y".into()),
+        });
+        assert_eq!(e.presents.as_deref(), Some("y"));
+        let e: SignatureEntree = aller_retour(&t::SignatureBody { signataire: "eleve".into(), le: jour });
+        assert_eq!(e.signataire, "eleve");
+        let e: MesureEntree = aller_retour(&t::MesureBody {
+            eleve_id: id,
+            type_id: id,
+            origine: "suivi".into(),
+            origine_id: id,
+            precision: None,
+            responsable_user_id: id,
+            debut: jour,
+            echeance_bilan: jour,
+        });
+        assert_eq!(e.origine, "suivi");
+        let e: GesteEntree = aller_retour(&t::GesteMesureBody { geste: "realiser".into(), texte: Some("Bilan".into()) });
+        assert_eq!(e.texte.as_deref(), Some("Bilan"));
+        let e: TypeEntree = aller_retour(&t::MesureTypeBody { nature: "prevention".into(), libelle: "x".into(), ordre: 2 });
+        assert_eq!(e.ordre, 2);
+        let e: ActifEntree = aller_retour(&t::ActifBody { actif: false });
+        assert!(!e.actif);
+        let e: MembreCommissionEntree =
+            aller_retour(&t::MembreCommissionBody { user_id: id, qualite: "cpe".into(), debut: None });
+        assert_eq!(e.qualite, "cpe");
+        let e: FinEntree = aller_retour(&t::FinMembreBody { fin: jour, motif: "Départ".into() });
+        assert_eq!(e.motif, "Départ");
+        let e: CasEntree = aller_retour(&t::CasBody { eleve_id: id, motif: "absenteisme".into(), expose: "x".into() });
+        assert_eq!(e.motif, "absenteisme");
+        let e: SaisineEntree = aller_retour(&t::SaisineBody { accepter: false, motif: Some("Hors champ".into()) });
+        assert!(!e.accepter);
+        let e: ExamenEntree = aller_retour(&t::ExamenBody {
+            presents: None,
+            propositions: None,
+            compte_rendu: "CR".into(),
+            mesures: vec![t::MesureProposeeBody {
+                type_id: id,
+                responsable_user_id: id,
+                debut: jour,
+                echeance_bilan: jour,
+                precision: None,
+            }],
+        });
+        assert_eq!(e.mesures.len(), 1);
+        let e: SeanceEntree = aller_retour(&t::SeanceCommissionBody { debut: instant, lieu: "Salle".into(), president_user_id: id });
+        assert_eq!(e.lieu, "Salle");
+        let e: InscriptionEntree = aller_retour(&t::InscriptionBody { cas_id: id, horaire: instant });
+        assert_eq!(e.horaire, instant);
+        let e: MotifEntree = aller_retour(&t::MotifBody { motif: "m".into() });
+        assert_eq!(e.motif, "m");
+        let e: BilanEntree = aller_retour(&t::BilanBody { bilan: "b".into() });
+        assert_eq!(e.bilan, "b");
+        let e: MembreEntree = aller_retour(&t::MembreBody { user_id: id });
+        assert_eq!(e.user_id, id);
+    }
+
+    #[test]
+    fn un_code_inconnu_est_un_422() {
+        assert_eq!(lire("motif", "libre", MotifSuivi::parse).unwrap_err().0, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(lire("motif", "travail", MotifSuivi::parse).is_ok());
+    }
+}

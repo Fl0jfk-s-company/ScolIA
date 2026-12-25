@@ -8,10 +8,6 @@ use chrono::NaiveDate;
 use ent_auth::Action;
 use uuid::Uuid;
 
-/// Pondération horaire des services en section de technicien supérieur : 1,25 (décret n° 2014-940 du 20 août 2014, art. 7). Constante
-/// datée du 2026-12-17 ; affichage seulement, aucun lien avec la paie (BTS-R13).
-pub const PONDERATION_STS_SOURCE: &str = "décret n° 2014-940 du 20 août 2014, article 7 (vérifié le 2026-12-17)";
-
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct Choix {
     pub id: Uuid,
@@ -29,7 +25,7 @@ pub struct ReferencesPostbac {
 
 impl PgEnt {
     async fn postbac_lecteur(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        for a in [Action::PostbacUnites, Action::PostbacCpge, Action::PostbacColles, Action::PostbacBts, Action::PostbacCredits] {
+        for a in [Action::PostbacUnites, Action::PostbacCpge, Action::PostbacColles, Action::PostbacBts] {
             if self.a_action_etablissement(etab, acteur, role, a).await? {
                 return Ok(());
             }
@@ -110,3 +106,7 @@ impl PgEnt {
         Ok(v)
     }
 }
+
+/// Pondération des heures assurées en section de technicien supérieur (1,25 = 125 centièmes). Décret n° 2014-940 du 20 août 2014, art. 7.
+pub const PONDERATION_STS_CENTIEMES: i64 = 125;
+pub const PONDERATION_STS_SOURCE: &str = "Décret n° 2014-940 du 20 août 2014, article 7";

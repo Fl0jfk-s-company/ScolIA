@@ -48,6 +48,15 @@ pub struct ReglerCategorie {
     pub version: i32,
 }
 
+/// Une personne à qui émettre une carte : identité minimale et présence d'une carte active. Rien d'autre.
+#[derive(Debug, Clone, Serialize)]
+pub struct PersonneCarteVue {
+    pub personne_id: Uuid,
+    pub nom: String,
+    pub prenom: Option<String>,
+    pub a_carte: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct CarteEmise {
     pub carte_id: Uuid,
@@ -245,6 +254,39 @@ impl PgEnt {
     // ── CDI-150 : cartes ──
 
     /// Émet la carte d'une personne (révoque l'éventuelle carte active). Le jeton n'est rendu qu'ici.
+    /// Recherche d'une personne pour lui émettre une carte (2 caractères au moins, 20 résultats au plus).
+    pub async fn cdi_personnes_chercher_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, q: &str) -> Result<Vec<PersonneCarteVue>, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
+        let t = q.trim();
+        if t.chars().count() < 2 {
+            return Err(invalide("recherche : 2 caractères au moins"));
+        }
+        if t.chars().count() > 60 {
+            return Err(invalide("recherche : 60 caractères au plus"));
+        }
+        let motif = format!("%{}%", t.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let rows = sqlx::query(
+            "SELECT p.id, p.nom, p.prenom,
+                    EXISTS (SELECT 1 FROM ent_pret_carte k WHERE k.etablissement_id = p.etablissement_id AND k.personne_id = p.id AND k.revoquee_le IS NULL) AS a_carte
+               FROM ent_personne p
+              WHERE p.etablissement_id = $1 AND p.fusionnee_dans IS NULL
+                AND (p.nom || ' ' || COALESCE(p.prenom, '') ILIKE $2 OR COALESCE(p.prenom, '') || ' ' || p.nom ILIKE $2)
+              ORDER BY p.nom, p.prenom
+              LIMIT 20",
+        )
+        .bind(etab)
+        .bind(motif)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(rows
+            .iter()
+            .map(|r| PersonneCarteVue { personne_id: r.get("id"), nom: r.get("nom"), prenom: r.get("prenom"), a_carte: r.get("a_carte") })
+            .collect())
+    }
+
     pub async fn cdi_carte_emettre_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, personne_id: Uuid, categorie: &str) -> Result<CarteEmise, EntDbError> {
         self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let cat = CategorieEmprunteur::parse(categorie).ok_or_else(|| invalide("catégorie d'emprunteur inconnue"))?;

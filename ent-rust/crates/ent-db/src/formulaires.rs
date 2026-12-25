@@ -399,6 +399,8 @@ struct Enfant {
     qualite: &'static str,
     /// Le lien porte le droit `autoriser_sorties` (toujours vrai pour l'élève lui-même).
     peut_sorties: bool,
+    /// Visé par une interdiction en cours : il ne garde que le refus et le retrait d'un accord déjà donné (D-342).
+    restreint: bool,
 }
 
 impl Enfant {
@@ -706,7 +708,7 @@ impl PgEnt {
         if f.type_formulaire == "autorisation" {
             // Une autorisation ne se demande qu'aux titulaires qui ont le droit `autoriser_sorties` (FD-10).
             let ayants: Vec<(Uuid,)> = sqlx::query_as(
-                "SELECT DISTINCT k.user_id FROM ent_eleve_lien_communicant k
+                "SELECT DISTINCT k.user_id FROM ent_eleve_lien_famille k
                   WHERE k.etablissement_id = $1 AND k.eleve_id = ANY($2)
                     AND k.autorite_parentale AND k.peut_autoriser_sorties AND k.user_id IS NOT NULL",
             )
@@ -915,22 +917,24 @@ impl PgEnt {
 
     /// Enfants pour lesquels `user_id` peut décider : (élève, prénom, qualité, droit de sortie).
     ///
-    /// * titulaire : lien **communicant** (FD-02), autorité parentale, élève qui ne décide pas seul ;
+    /// * titulaire : lien **communicant** (FD-02), autorité parentale, élève qui ne décide pas seul ; `restreint` s'il est
+    ///   visé par une autre interdiction (absent de `ent_eleve_lien_famille`) ;
     /// * élève : son compte, s'il décide seul (majeur à date certaine, émancipé : FD-04, FD-05).
     async fn signables(
         &self,
         etab: Uuid,
         user_id: Uuid,
     ) -> Result<Vec<Enfant>, EntDbError> {
-        let rows: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
-            "SELECT e.id, e.prenom, 'responsable' AS qualite, bool_or(l.peut_autoriser_sorties)
+        let rows: Vec<(Uuid, String, String, bool, bool)> = sqlx::query_as(
+            "SELECT e.id, e.prenom, 'responsable' AS qualite, bool_or(l.peut_autoriser_sorties),
+                    NOT bool_or(EXISTS (SELECT 1 FROM ent_eleve_lien_famille f WHERE f.id = l.id))
                FROM ent_eleve_lien_communicant l
                JOIN ent_eleve e ON e.id = l.eleve_id AND e.etablissement_id = l.etablissement_id
               WHERE l.etablissement_id = $1 AND l.user_id = $2 AND l.autorite_parentale
                 AND NOT ent_eleve_decide_seul($1, e.id)
               GROUP BY e.id, e.prenom
              UNION ALL
-             SELECT e.id, e.prenom, 'eleve_majeur', true
+             SELECT e.id, e.prenom, 'eleve_majeur', true, false
                FROM ent_eleve_compte c
                JOIN ent_eleve e ON e.id = c.eleve_id AND e.etablissement_id = c.etablissement_id
               WHERE c.etablissement_id = $1 AND c.user_id = $2
@@ -943,11 +947,12 @@ impl PgEnt {
         .map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(|(id, prenom, q, peut_sorties)| Enfant {
+            .map(|(id, prenom, q, peut_sorties, restreint)| Enfant {
                 id,
                 prenom,
                 qualite: if q == "eleve_majeur" { "eleve_majeur" } else { "responsable" },
                 peut_sorties,
+                restreint,
             })
             .collect())
     }
@@ -1006,10 +1011,13 @@ impl PgEnt {
                             None => m.2 == f.id,
                         }
                 });
+                if enfant.restreint && (f.type_formulaire == "sondage" || ma.is_none_or(|m| m.3 != "accepte")) {
+                    continue;
+                }
                 // Un accord donné avant une version de fond doit être renouvelé ; un refus reste protecteur.
                 let a_repondre = match ma {
                     None => true,
-                    Some(m) => m.3 == "accepte" && m.4 < seuil,
+                    Some(m) => !enfant.restreint && m.3 == "accepte" && m.4 < seuil,
                 };
                 sortie.push(FormulaireFamille {
                     formulaire_id: f.id,
@@ -1064,6 +1072,9 @@ impl PgEnt {
         else {
             return Err(introuvable());
         };
+        if enfant.restreint && (r.decision == "accepte" || f.type_formulaire == "sondage") {
+            return Err(introuvable());
+        }
         let qualite = enfant.qualite;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let cibles = eleves_de_audience(

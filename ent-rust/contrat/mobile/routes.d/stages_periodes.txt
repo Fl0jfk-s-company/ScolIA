@@ -1,0 +1,3 @@
+# Stages (socle 39, ST1) sur mobile : les périodes de stage de l'établissement, en lecture pour qui a `stages.lire`.
+# Création des périodes, carnet d'organismes, contacts, assurance : web.
+GET /stages/periodes

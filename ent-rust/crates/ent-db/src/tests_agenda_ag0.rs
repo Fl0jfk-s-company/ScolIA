@@ -32,7 +32,6 @@ pub(crate) async fn labo() -> Option<(PgEnt, LaboCast)> {
     // Selon `ENT_RLS_MODE`, le code testé tourne sur le rôle applicatif strict (sans BYPASSRLS) :
     // un accès qui oublie le contexte d'établissement voit 0 ligne (RD-06, `ligne_planning`).
     let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
-        e.install_brain_p0();
         e.install_mail_dry_run();
     })
     .await;
@@ -421,8 +420,8 @@ async fn rd03_interdiction_ou_adresse_protegee_ne_revele_rien_au_second_parent()
     let lea = cast.parent_lea.user_id;
     let second = second_parent_de_lea(&ent, &cast).await;
     let (renc, creneaux) = rencontre_ouverte(&ent, &cast, dans_trois_jours_9h(), 2).await;
-    // Interdiction de visite visant le premier parent (il reste sollicitable : seule la
-    // « communication » le retire).
+    // Une interdiction vise l'enfant : ici un proche, sur simple nom, posée après les deux liens. Le premier parent réserve
+    // toujours ; le second n'apprend rien. (Un parent lui-même visé ne réserve plus : D-342, vérifié plus bas.)
     let (personne,): (Uuid,) = sqlx::query_as(
         "SELECT personne_id FROM ent_eleve_lien WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3",
     )
@@ -433,13 +432,12 @@ async fn rd03_interdiction_ou_adresse_protegee_ne_revele_rien_au_second_parent()
     .await
     .unwrap();
     sqlx::query(
-        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
-         VALUES ($1,$2,$3,$4,ARRAY['visite'],'decision_justice','ag0-test', ent_aujourdhui() - 1, $5)",
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_libelle, objet, fondement, consigne, du, decide_par)
+         VALUES ($1,$2,$3,'Oncle Bob',ARRAY['visite'],'decision_justice','ag0-test', ent_aujourdhui() - 1, $4)",
     )
     .bind(Uuid::new_v4())
     .bind(etab)
     .bind(cast.eleve_lea_id)
-    .bind(personne)
     .bind(cast.direction.user_id)
     .execute(ent.pool_verif())
     .await
@@ -462,6 +460,15 @@ async fn rd03_interdiction_ou_adresse_protegee_ne_revele_rien_au_second_parent()
         etat, "indisponible",
         "sous interdiction : aucune information"
     );
+    // Le parent visé en personne ne réserve plus.
+    sqlx::query("UPDATE ent_eleve_interdiction SET personne_id = $3, personne_libelle = NULL WHERE etablissement_id = $1 AND eleve_id = $2 AND consigne = 'ag0-test'")
+        .bind(etab)
+        .bind(cast.eleve_lea_id)
+        .bind(personne)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(ent.reserver_creneau(etab, lea, creneaux[1], cast.eleve_lea_id).await.is_err(), "parent visé");
     assert!(
         corps_notifications(&ent, etab, second, "rdv_pris")
             .await

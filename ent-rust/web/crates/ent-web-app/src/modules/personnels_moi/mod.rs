@@ -50,10 +50,21 @@ pub fn PageMonEspace() -> impl IntoView {
 fn MonAgent(user: Uuid) -> impl IntoView {
     // Mon agent : l'entrée de l'annuaire rattachée à mon compte.
     let agent = LocalResource::new(move || async move {
-        let l = session::client()
+        // L'annuaire des seuls agents en poste est ouvert à tout le personnel ; les états « suspendu » et « prévu »
+        // exigent la lecture de l'organisation (direction, RH). On essaie donc d'abord le cas courant, puis on
+        // élargit sans jamais transformer un refus en « Accès refusé » pour un professeur ordinaire.
+        let l = session::client().annuaire_personnel("", "actif").await?;
+        if let Some(id) = mon_agent(&l, user) {
+            return Ok(Some(id));
+        }
+        match session::client()
             .annuaire_personnel("", "actif,suspendu,prevu")
-            .await?;
-        Ok::<_, ent_web_api::ApiError>(mon_agent(&l, user))
+            .await
+        {
+            Ok(l) => Ok::<_, ent_web_api::ApiError>(mon_agent(&l, user)),
+            Err(ent_web_api::ApiError::Interdit(_)) => Ok(None),
+            Err(e) => Err(e),
+        }
     });
     view! {
         {move || match agent.get() {

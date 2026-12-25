@@ -200,11 +200,19 @@ pub struct HabilitationBts {
 pub struct CandidatBts {
     pub id: Uuid,
     pub eleve_id: Uuid,
+    pub eleve_nom: String,
     pub referentiel_id: Uuid,
     pub session: i16,
     pub voie: String,
     pub forme: String,
     pub etat: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct CandidatProposeBts {
+    pub eleve_id: Uuid,
+    pub voie: String,
+    pub deja_candidat: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -220,6 +228,7 @@ pub struct ModeApercuBts {
 pub struct BeneficeBts {
     pub id: Uuid,
     pub eleve_id: Uuid,
+    pub eleve_nom: String,
     pub specialite_code: String,
     pub epreuve_code: String,
     pub note_centiemes: i32,
@@ -644,11 +653,15 @@ impl ApiClient {
         .await
     }
 
-    pub async fn bts_nouvelle_version(&self, id: Uuid) -> Result<Uuid, ApiError> {
+    pub async fn bts_nouvelle_version(
+        &self,
+        id: Uuid,
+        premiere_session: Option<i16>,
+    ) -> Result<Uuid, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/postbac/bts/referentiels/{id}/nouvelle-version"),
-            Some(serde_json::json!({})),
+            Some(serde_json::json!({ "premiere_session": premiere_session })),
         )
         .await
     }
@@ -671,6 +684,7 @@ impl ApiClient {
         .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn bts_declarer_habilitation(
         &self,
         unite: Uuid,
@@ -679,9 +693,10 @@ impl ApiClient {
         fondement: &str,
         du: NaiveDate,
         au: Option<NaiveDate>,
+        arrete: Option<Uuid>,
     ) -> Result<Uuid, ApiError> {
         let corps = serde_json::json!({
-            "unite_id": unite, "specialite_code": specialite, "voie": voie, "fondement": fondement, "du": du, "au": au,
+            "unite_id": unite, "specialite_code": specialite, "voie": voie, "fondement": fondement, "du": du, "au": au, "arrete_objet_id": arrete,
         });
         self.appel(Methode::Post, "/postbac/bts/habilitations", Some(corps))
             .await
@@ -723,6 +738,39 @@ impl ApiClient {
         .await
     }
 
+    /// Tous les candidats de l'établissement (tous référentiels).
+    pub async fn bts_candidats_tous(&self) -> Result<Vec<CandidatBts>, ApiError> {
+        self.appel(Methode::Get, "/postbac/bts/candidats", None)
+            .await
+    }
+
+    pub async fn bts_rattacher_classe(
+        &self,
+        unite: Uuid,
+        annee: Uuid,
+        classe: Uuid,
+        annee_formation: i16,
+        referentiel: Uuid,
+    ) -> Result<Uuid, ApiError> {
+        let corps = serde_json::json!({
+            "unite_id": unite, "annee_id": annee, "classe_id": classe, "annee_formation": annee_formation, "referentiel_id": referentiel,
+        });
+        self.appel(Methode::Post, "/postbac/bts/classes", Some(corps))
+            .await
+    }
+
+    /// Candidats d'une classe entière : `appliquer = false` pour l'aperçu.
+    pub async fn bts_candidats_classe(
+        &self,
+        classe_bts: Uuid,
+        session: i16,
+        appliquer: bool,
+    ) -> Result<Vec<CandidatProposeBts>, ApiError> {
+        let corps = serde_json::json!({ "classe_bts_id": classe_bts, "session": session, "appliquer": appliquer });
+        self.appel(Methode::Post, "/postbac/bts/candidats/classe", Some(corps))
+            .await
+    }
+
     pub async fn bts_benefices(&self) -> Result<Vec<BeneficeBts>, ApiError> {
         self.appel(Methode::Get, "/postbac/bts/benefices", None)
             .await
@@ -735,241 +783,6 @@ impl ApiClient {
             Some(serde_json::json!({ "definitif": true })),
         )
         .await
-    }
-}
-
-// ───────────────────────────── PBA3-b : crédits, attestation, stages, pondération, « Mon BTS » ─────────────────────────────
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct CreditBts {
-    pub epreuve_id: Uuid,
-    pub code: String,
-    pub unite_code: String,
-    pub libelle: String,
-    pub coefficient_centiemes: i32,
-    pub credits: i16,
-    pub facultative: bool,
-    pub acquis: Option<bool>,
-    pub fondement: Option<String>,
-    pub version: Option<i32>,
-    pub motif: Option<String>,
-    pub propose: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct CreditsEleveBts {
-    pub eleve_id: Uuid,
-    pub referentiel_id: Uuid,
-    pub lignes: Vec<CreditBts>,
-    pub total_acquis: i32,
-    pub total_possible: i32,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct AttestationBts {
-    pub id: Uuid,
-    pub eleve_id: Uuid,
-    pub referentiel_id: Uuid,
-    pub total_credits: i16,
-    pub conseil_consulte_le: NaiveDate,
-    pub delivree_le: DateTime<Utc>,
-    pub remplace_id: Option<Uuid>,
-    pub remplacee: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct StageControleBts {
-    pub eleve_id: Uuid,
-    pub nom: String,
-    pub prenom: String,
-    pub voie: String,
-    pub statut: Option<String>,
-    pub jours_planifies: i32,
-    pub jours_min: i32,
-    pub semaines_min: i32,
-    pub plus_longue_periode_jours: i32,
-    pub alertes: Vec<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct PonderationLigneBts {
-    pub agent_id: Uuid,
-    pub nom: String,
-    pub prenom: Option<String>,
-    pub heures_dixiemes: i64,
-    pub ponderees_dixiemes: i64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct PonderationBts {
-    pub annee_id: Uuid,
-    pub coefficient_centiemes: i64,
-    pub source: String,
-    pub lignes: Vec<PonderationLigneBts>,
-    pub total_dixiemes: i64,
-    pub total_ponderees_dixiemes: i64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct TuileBts {
-    pub code: String,
-    pub libelle: String,
-    pub nombre: i64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct ModeMonBts {
-    pub epreuve_code: String,
-    pub mode: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct CcfMonBts {
-    pub epreuve_code: String,
-    pub libelle: String,
-    pub prevue_le: DateTime<Utc>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct CandidatureMonBts {
-    pub specialite_code: String,
-    pub libelle: String,
-    pub session: i16,
-    pub voie: String,
-    pub forme: String,
-    pub modes: Vec<ModeMonBts>,
-    pub ccf_a_venir: Vec<CcfMonBts>,
-    pub credits: Vec<CreditBts>,
-    pub total_credits: i32,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct BeneficeMonBts {
-    pub epreuve_code: String,
-    pub valable_jusqu_session: i16,
-    pub renonce: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct StageMonBts {
-    pub libelle: String,
-    pub du: NaiveDate,
-    pub au: NaiveDate,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct MonBts {
-    pub eleve_id: Uuid,
-    pub candidatures: Vec<CandidatureMonBts>,
-    pub benefices: Vec<BeneficeMonBts>,
-    pub attestations: Vec<AttestationBts>,
-    pub stages: Vec<StageMonBts>,
-}
-
-/// Adresse du PDF d'une attestation (ouverture dans le navigateur : le serveur juge le droit de lecture).
-pub fn lien_attestation_bts(id: Uuid) -> String {
-    format!(
-        "{}/postbac/bts/attestations/{id}/pdf",
-        crate::PREFIXE_RELAIS
-    )
-}
-
-/// Adresse du PDF du relevé de notes post-bac d'un étudiant pour une période de notes (le serveur juge le droit de lecture).
-pub fn lien_releve_notes_postbac(eleve: Uuid, periode: Uuid) -> String {
-    format!(
-        "{}/postbac/eleves/{eleve}/releve-notes/{periode}/pdf",
-        crate::PREFIXE_RELAIS
-    )
-}
-
-impl ApiClient {
-    pub async fn bts_credits(
-        &self,
-        eleve: Uuid,
-        referentiel: Uuid,
-    ) -> Result<CreditsEleveBts, ApiError> {
-        self.appel(
-            Methode::Get,
-            &format!("/postbac/bts/eleves/{eleve}/credits?referentiel_id={referentiel}"),
-            None,
-        )
-        .await
-    }
-
-    /// Un retrait de crédits (motif obligatoire) ou l'attribution d'un crédit proposé par un bénéfice valide.
-    pub async fn bts_decider_credit(
-        &self,
-        eleve: Uuid,
-        referentiel: Uuid,
-        epreuve: Uuid,
-        acquis: bool,
-        motif: &str,
-    ) -> Result<usize, ApiError> {
-        let fondement = if acquis { "benefice" } else { "retrait" };
-        let corps = serde_json::json!({
-            "referentiel_id": referentiel,
-            "decisions": [{ "epreuve_id": epreuve, "acquis": acquis, "fondement": fondement, "motif": non_vide(motif) }],
-        });
-        self.appel(
-            Methode::Post,
-            &format!("/postbac/bts/eleves/{eleve}/credits"),
-            Some(corps),
-        )
-        .await
-    }
-
-    pub async fn bts_attestations(&self, eleve: Uuid) -> Result<Vec<AttestationBts>, ApiError> {
-        self.appel(
-            Methode::Get,
-            &format!("/postbac/bts/eleves/{eleve}/attestations"),
-            None,
-        )
-        .await
-    }
-
-    pub async fn bts_delivrer_attestation(
-        &self,
-        eleve: Uuid,
-        referentiel: Uuid,
-        conseil: NaiveDate,
-    ) -> Result<AttestationBts, ApiError> {
-        let corps =
-            serde_json::json!({ "referentiel_id": referentiel, "conseil_consulte_le": conseil });
-        self.appel(
-            Methode::Post,
-            &format!("/postbac/bts/eleves/{eleve}/attestations"),
-            Some(corps),
-        )
-        .await
-    }
-
-    pub async fn bts_stages_controle(
-        &self,
-        classe_bts: Uuid,
-    ) -> Result<Vec<StageControleBts>, ApiError> {
-        self.appel(
-            Methode::Get,
-            &format!("/postbac/bts/stages/controle?classe_bts_id={classe_bts}"),
-            None,
-        )
-        .await
-    }
-
-    pub async fn bts_ponderation(&self, annee: Uuid) -> Result<PonderationBts, ApiError> {
-        self.appel(
-            Methode::Get,
-            &format!("/postbac/bts/ponderation?annee_id={annee}"),
-            None,
-        )
-        .await
-    }
-
-    pub async fn bts_tableau(&self) -> Result<Vec<TuileBts>, ApiError> {
-        self.appel(Methode::Get, "/postbac/bts/tableau", None).await
-    }
-
-    pub async fn bts_moi(&self) -> Result<MonBts, ApiError> {
-        self.appel(Methode::Get, "/postbac/bts/moi", None).await
     }
 }
 
@@ -986,5 +799,277 @@ mod tests {
     fn chaine_vide_devient_absente() {
         assert_eq!(non_vide("  "), None);
         assert_eq!(non_vide(" a "), Some("a"));
+    }
+}
+
+// ── Lots PBA1 et PBA5 : statut d'apprenant daté et boursiers CROUS ──
+
+/// Une période de statut d'apprenant (`[du, au)`, jamais réécrite).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PeriodeStatutApi {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub statut: String,
+    pub du: NaiveDate,
+    pub au: Option<NaiveDate>,
+    pub source: String,
+    pub source_ref: Option<Uuid>,
+}
+
+/// Proposition de reprise : `statut_propose` est vide pour « autre », que la direction doit choisir.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PropositionRepriseApi {
+    pub eleve_id: Uuid,
+    pub inscription_id: Uuid,
+    pub statut_colonne: String,
+    pub statut_propose: Option<String>,
+    pub du: NaiveDate,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DemandeJustificatifApi {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub echeance: NaiveDate,
+    pub issue: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AnneeCrousApi {
+    pub id: Option<Uuid>,
+    pub libelle: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DemandeSuivieApi {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub echeance: NaiveDate,
+    pub repondue: bool,
+    pub echue: bool,
+    pub issue: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LigneCrousApi {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub nature: String,
+    pub date_fait: NaiveDate,
+    pub demande_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ListeCrousApi {
+    pub id: Uuid,
+    pub annee_id: Uuid,
+    pub signee: bool,
+    pub transmise: bool,
+    pub lignes: Vec<LigneCrousApi>,
+}
+
+impl ApiClient {
+    pub async fn postbac_statut_historique(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<PeriodeStatutApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/postbac/eleves/{eleve}/statut"),
+            None,
+        )
+        .await
+    }
+
+    /// `changer` : ferme la période ouverte à la date du fait ; sinon ouvre la première période.
+    pub async fn postbac_statut_poser(
+        &self,
+        eleve: Uuid,
+        changer: bool,
+        statut: &str,
+        date_effet: NaiveDate,
+        source: &str,
+        motif: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "statut": statut, "date_effet": date_effet, "source": source, "source_ref": null, "motif": motif });
+        let chemin = if changer {
+            format!("/postbac/eleves/{eleve}/statut/changer")
+        } else {
+            format!("/postbac/eleves/{eleve}/statut")
+        };
+        self.appel(Methode::Post, &chemin, Some(corps)).await
+    }
+
+    pub async fn postbac_statut_annuler(
+        &self,
+        eleve: Uuid,
+        statut: Uuid,
+        motif: Option<&str>,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/eleves/{eleve}/statut/{statut}/annuler"),
+            Some(serde_json::json!({ "motif": motif })),
+        )
+        .await
+    }
+
+    pub async fn postbac_statut_reprise(&self) -> Result<Vec<PropositionRepriseApi>, ApiError> {
+        self.appel(Methode::Get, "/postbac/statut/reprise", None)
+            .await
+    }
+
+    pub async fn postbac_statut_reprendre(
+        &self,
+        inscription: Uuid,
+        statut: Option<&str>,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            "/postbac/statut/reprise",
+            Some(serde_json::json!({ "inscription_id": inscription, "statut": statut, "motif": null })),
+        )
+        .await
+    }
+
+    pub async fn postbac_boursier(
+        &self,
+        eleve: Uuid,
+        annee: Uuid,
+        declarer: bool,
+    ) -> Result<(), ApiError> {
+        let chemin = if declarer {
+            "/postbac/crous/boursiers"
+        } else {
+            "/postbac/crous/boursiers/retirer"
+        };
+        self.appel(Methode::Post, chemin, Some(serde_json::json!({ "eleve_id": eleve, "annee_id": annee, "source": "secretariat" })))
+            .await
+    }
+
+    pub async fn postbac_dispense(
+        &self,
+        eleve: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+        motif: &str,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "eleve_id": eleve, "du": du, "au": au, "motif_code": motif, "objet_id": null });
+        self.appel(Methode::Post, "/postbac/crous/dispenses", Some(corps))
+            .await
+    }
+
+    pub async fn postbac_justificatif_demander(
+        &self,
+        eleve: Uuid,
+        annee: Uuid,
+        delai: Option<i64>,
+    ) -> Result<DemandeJustificatifApi, ApiError> {
+        let corps =
+            serde_json::json!({ "eleve_id": eleve, "annee_id": annee, "delai_jours": delai });
+        self.appel(Methode::Post, "/postbac/crous/justificatifs", Some(corps))
+            .await
+    }
+
+    pub async fn postbac_crous_annee(&self) -> Result<AnneeCrousApi, ApiError> {
+        self.appel(Methode::Get, "/postbac/crous/annee", None).await
+    }
+
+    pub async fn postbac_justificatifs(
+        &self,
+        annee: Uuid,
+    ) -> Result<Vec<DemandeSuivieApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/postbac/crous/justificatifs?annee_id={annee}"),
+            None,
+        )
+        .await
+    }
+
+    /// Note qu'une réponse de l'étudiant a été reçue (ne conclut pas).
+    pub async fn postbac_justificatif_reponse(&self, demande: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/crous/justificatifs/{demande}/reponse"),
+            Some(serde_json::json!({ "objet_id": null })),
+        )
+        .await
+    }
+
+    pub async fn postbac_justificatif_conclure(
+        &self,
+        demande: Uuid,
+        issue: &str,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/crous/justificatifs/{demande}/conclure"),
+            Some(serde_json::json!({ "issue": issue })),
+        )
+        .await
+    }
+
+    pub async fn postbac_liste_preparer(&self, annee: Uuid) -> Result<Uuid, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/postbac/crous/listes",
+            Some(serde_json::json!({ "annee_id": annee })),
+        )
+        .await
+    }
+
+    pub async fn postbac_liste(&self, liste: Uuid) -> Result<ListeCrousApi, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/postbac/crous/listes/{liste}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn postbac_liste_ajouter(
+        &self,
+        liste: Uuid,
+        eleve: Uuid,
+        nature: &str,
+        date_fait: NaiveDate,
+        demande: Option<Uuid>,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "eleve_id": eleve, "nature": nature, "date_fait": date_fait, "demande_id": demande });
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/crous/listes/{liste}/lignes"),
+            Some(corps),
+        )
+        .await
+    }
+
+    pub async fn postbac_liste_retirer(&self, ligne: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/crous/lignes/{ligne}/retirer"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// `signer` (direction) ou `transmettre` (constat de transmission).
+    pub async fn postbac_liste_etape(
+        &self,
+        liste: Uuid,
+        transmettre: bool,
+    ) -> Result<(), ApiError> {
+        let fin = if transmettre { "transmettre" } else { "signer" };
+        self.appel(
+            Methode::Post,
+            &format!("/postbac/crous/listes/{liste}/{fin}"),
+            Some(serde_json::json!({ "objet_id": null })),
+        )
+        .await
     }
 }

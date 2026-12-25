@@ -98,3 +98,21 @@ bloque rien, et un enseignement listé à tort se voit, alors qu'un enseignement
 ## 6. Lien avec les PR ouvertes
 
 Indépendant des lots V3f, V4b, V6, V7, V8, V10, V11 et V14 (PR 175 à 182) : aucune de leurs tables n'est touchée. Les seuls fichiers communs sont les registres (`migrate.rs`, `lib.rs`, `registre_donnees.rs`, `tests_rls.rs`, `routes_src.rs`, `MIGRATIONS.md`), en fin de liste.
+
+## 7. Écrans web (fil 40, 2026-12-06)
+
+Écrans Leptos sur les routes `/eva/v16/*` existantes (aucune route ni migration ajoutée), module
+`ent-web-app/src/modules/evaluations_externes/` et client `ent-web-api/src/evaluations_v16.rs` :
+
+- `/web/evaluations/externes` : moyennes externes attendues d'une classe et d'une période (état, « à relancer » dès J-15,
+  « en retard », dernière relance), relance de l'organisme (message préparé à relire, **rien n'est envoyé par ScolIA**,
+  canal puis trace de la relance), historique des relances, et pour la direction : clôture, organisme, référent, journal.
+- `/web/evaluations/controle-bac` : contrôle des moyennes annuelles de première et de terminale, regroupé par élève,
+  avec l'évaluation de remplacement convoquée ou « à proposer » (R-29). Une lecture : rien n'est bloqué. Les noms viennent
+  de la classe ; un élève absent de la liste est dit « Élève non listé », jamais par son identifiant.
+
+Modèle d'écran testé en natif (8 tests : bornes du message et du motif, liste fermée des canaux, regroupement, phrases).
+Clippy SSR et wasm32 `-D warnings` et `cargo test` verts en local. **Niveau : implémenté ; non parcouru dans un
+navigateur (clavier, 375 px, axe-core), non testé contre le backend en local (pas de PostgreSQL ici) : CI de la PR.**
+Le serveur reste juge des droits (403 affiché par `ErreurChargement`) ; les entrées de menu suivent `periodes.verrouiller`
+(contrôle du bac, modification) et `livrets.exporter` (moyennes attendues).

@@ -1,0 +1,28 @@
+{
+  "corps": [
+    {
+      "categories": [
+        "Violence verbale"
+      ],
+      "etat": "En cours de traitement",
+      "incident_id": "00000000-0000-0000-0000-000000000014",
+      "lieu": "Cour",
+      "place": "mis en cause",
+      "suite": "Entretien avec la vie scolaire",
+      "survenu_le": "2027-03-08T10:15:00Z",
+      "texte": "Une altercation a eu lieu pendant la récréation."
+    },
+    {
+      "categories": [],
+      "etat": "Traité",
+      "incident_id": "00000000-0000-0000-0000-000000000015",
+      "lieu": "Salle de cours",
+      "place": "victime",
+      "suite": null,
+      "survenu_le": "2027-02-02T14:00:00Z",
+      "texte": null
+    }
+  ],
+  "route": "GET /eleves/{id}/discipline/faits",
+  "statut": 200
+}

@@ -522,7 +522,7 @@ impl PgEnt {
         })
     }
 
-    /// Les comparaisons d'un calcul, la plus récente d'abord (`paie.bulletins.lire`).
+    /// Les comparaisons d'un calcul, la plus récente d'abord (`paie.calculer` ou `paie.valider`).
     pub async fn paie_comparaisons_a(
         &self,
         etab: Uuid,
@@ -530,8 +530,7 @@ impl PgEnt {
         role: &str,
         calcul: Uuid,
     ) -> Result<Vec<ComparaisonDto>, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::PaieBulletinsLire)
-            .await?;
+        self.paie_exiger_montants(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ids: Vec<Uuid> = sqlx::query_scalar(
             "SELECT id FROM ent_paie_comparaison WHERE etablissement_id = $1 AND calcul_id = $2 ORDER BY importe_le DESC, id",
@@ -549,7 +548,7 @@ impl PgEnt {
         Ok(r)
     }
 
-    /// Une comparaison et tous ses écarts (`paie.bulletins.lire`).
+    /// Une comparaison et tous ses écarts (`paie.calculer` ou `paie.valider`).
     pub async fn paie_comparaison_a(
         &self,
         etab: Uuid,
@@ -557,8 +556,7 @@ impl PgEnt {
         role: &str,
         comparaison: Uuid,
     ) -> Result<ComparaisonDetailDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::PaieBulletinsLire)
-            .await?;
+        self.paie_exiger_montants(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let c = lire_comparaison(&mut tx, etab, comparaison).await?;
         let ecarts = lire_ecarts(&mut tx, etab, comparaison).await?;
