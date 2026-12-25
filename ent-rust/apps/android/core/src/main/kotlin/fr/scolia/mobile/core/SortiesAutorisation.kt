@@ -29,11 +29,19 @@ data class EngagementSortie(
     val decision: String? = null,
     /** Une décision est possible (campagne ouverte, rien de signé par ce titulaire). */
     val signable: Boolean = false,
+    @SerialName("destination_libelle") val destinationLibelle: String? = null,
+    /** Participation demandée par élève, en centimes ; absente si aucun prix n'est annoncé. */
+    @SerialName("prix_centimes") val prixCentimes: Long? = null,
+    @SerialName("paiement_modalites") val paiementModalites: String? = null,
 )
 
 /** Corps de `POST …/signer`. */
 @Serializable
-data class DecisionEngagementBody(val decision: String)
+data class DecisionEngagementBody(
+    val decision: String,
+    /** Prix affiché à la famille : le serveur refuse l'accord si le prix a changé depuis. */
+    @SerialName("prix_centimes") val prixCentimes: Long? = null,
+)
 
 /** Réponse de `POST …/signer` : l'état de l'exigence côté serveur. */
 @Serializable
@@ -90,22 +98,34 @@ object SortiesAutorisation {
     /** Titre de carte : « Sortie au musée — Léa ». */
     fun titre(e: EngagementSortie) = "${e.titre} — ${e.enfantPrenom}"
 
-    /** Période et rendez-vous en lignes courtes. */
+    /** « Participation : 120,00 € par élève », ou rien si aucun prix n'est annoncé. */
+    fun prix(e: EngagementSortie): String? = e.prixCentimes?.let { "Participation : ${FacturesFamille.euros(it)} par élève" }
+
+    /** Période, destination, rendez-vous, prix et paiement en lignes courtes. */
     fun lignes(e: EngagementSortie): List<String> = buildList {
         add(Sorties.periode(e.debut, e.fin))
+        e.destinationLibelle?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
         e.pointRendezVous?.trim()?.takeIf { it.isNotEmpty() }?.let { add("Rendez-vous : $it") }
+        prix(e)?.let { add(it) }
+        e.paiementModalites?.trim()?.takeIf { it.isNotEmpty() }?.let { add("Paiement : $it") }
     }
 
     /** Question posée avant de signer ; le geste vaut signature. */
     fun questionSignature(e: EngagementSortie, decision: String): String {
         val verbe = if (decision == ACCEPTER) "autorisez" else "refusez"
         return "Vous $verbe ${e.enfantPrenom} à participer à « ${e.titre} » (${Sorties.periode(e.debut, e.fin)}). " +
+            (if (decision == ACCEPTER) prix(e)?.let { "$it. " }.orEmpty() else "") +
             "La décision est définitive : elle ne peut plus être modifiée depuis l'appli."
     }
 
     fun messageSucces(decision: String) = if (decision == ACCEPTER) ACCEPTE else REFUSE
 
-    fun intention(verbe: String, e: EngagementSortie) = "sortie-autorisation-$verbe:${e.sortieId}:${e.participantId}"
+    /** Un accord porte sur un prix : si le prix change, c'est une autre intention (autre clé). */
+    fun intention(verbe: String, e: EngagementSortie) =
+        "sortie-autorisation-$verbe:${e.sortieId}:${e.participantId}" +
+            (if (verbe == ACCEPTER) e.prixCentimes?.let { ":$it" }.orEmpty() else "")
+
+    fun corps(e: EngagementSortie, decision: String) = DecisionEngagementBody(decision, if (decision == ACCEPTER) e.prixCentimes else null)
 }
 
 // ---------- Appels ----------
@@ -122,7 +142,7 @@ suspend fun ApiClient.lireEngagementSortie(e: EngagementSortie): EngagementSorti
 suspend fun ApiClient.signerEngagementSortie(e: EngagementSortie, decision: String, cle: String? = null): EtatEngagement =
     post(
         SortiesAutorisation.cheminSigner(e),
-        json.encodeToString(DecisionEngagementBody.serializer(), DecisionEngagementBody(decision)),
+        json.encodeToString(DecisionEngagementBody.serializer(), SortiesAutorisation.corps(e, decision)),
         EtatEngagement.serializer(),
         cle = cle,
     )

@@ -60,6 +60,22 @@ class SortiesAutorisationTest {
     }
 
     @Test
+    fun le_prix_affiche_accompagne_l_accord() = runTest {
+        val s = FauxServeur(mapOf("POST /voyages/s1/engagement/p1/signer" to ReponseHttp(200, """{"etat":"remplie"}""")))
+        val e = eng("s1", "p1", "2026-10-15T07:30:00Z").copy(destinationLibelle = "Paris", prixCentimes = 12_000, paiementModalites = "En trois fois")
+        assertEquals("Participation : ${FacturesFamille.euros(12_000)} par élève", SortiesAutorisation.prix(e))
+        assertEquals(5, SortiesAutorisation.lignes(e).size)
+        assertTrue(SortiesAutorisation.questionSignature(e, SortiesAutorisation.ACCEPTER).contains("Participation"))
+        assertFalse(SortiesAutorisation.questionSignature(e, SortiesAutorisation.REFUSER).contains("Participation"))
+        client(s).signerEngagementSortie(e, SortiesAutorisation.ACCEPTER)
+        assertEquals("""{"decision":"accepte","prix_centimes":12000}""", s.recues.last().corps)
+        client(s).signerEngagementSortie(e, SortiesAutorisation.REFUSER)
+        assertEquals("""{"decision":"refuse"}""", s.recues.last().corps)
+        assertEquals("sortie-autorisation-accepte:s1:p1:12000", SortiesAutorisation.intention("accepte", e))
+        assertEquals("sortie-autorisation-refuse:s1:p1", SortiesAutorisation.intention("refuse", e))
+    }
+
+    @Test
     fun le_module_se_montre_aux_familles_seulement() {
         assertTrue(Capacites.espacePour(me("parent"), emptyList()).contient(SortiesAutorisation.MODULE))
         assertFalse(Capacites.espacePour(me("eleve", "el1"), emptyList()).contient(SortiesAutorisation.MODULE))

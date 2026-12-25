@@ -8,7 +8,10 @@
     "point_rendez_vous": "Cour du collège",
     "enfant_prenom": "Léa",
     "decision": null,
-    "signable": true
+    "signable": true,
+    "destination_libelle": "Paris",
+    "prix_centimes": 12000,
+    "paiement_modalites": "En trois fois"
   },
   "route": "GET /voyages/{id}/engagement/{participant}",
   "statut": 200

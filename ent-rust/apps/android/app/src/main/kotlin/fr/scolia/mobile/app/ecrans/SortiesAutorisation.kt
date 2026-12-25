@@ -116,7 +116,7 @@ private fun CarteAutorisation(modele: AppModele, e: EngagementSortie, recharger:
         OutlinedButton(
             enabled = !envoi, onClick = { geste = GesteSortie.OPPOSER },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("autorisation-opposer-$cle"),
-        ) { Text("Je ne suis pas d'accord avec l'autre responsable") }
+        ) { Text("Je m'oppose à cette sortie") }
     }
     HorizontalDivider()
 
@@ -159,6 +159,8 @@ private fun CarteAutorisation(modele: AppModele, e: EngagementSortie, recharger:
                             throw x
                         } catch (x: Exception) {
                             erreur = if (g == GesteSortie.OPPOSER) SortiesAutorisation.ECHEC_OPPOSITION else x.message ?: "L'opération n'a pas abouti."
+                            // Le prix ou la campagne a pu changer : la carte se relit, le message dit pourquoi.
+                            if (g != GesteSortie.OPPOSER) recharger()
                         } finally {
                             envoi = false
                             geste = null

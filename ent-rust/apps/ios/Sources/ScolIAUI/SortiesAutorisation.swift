@@ -58,7 +58,7 @@ private struct CarteAutorisation: View {
             if SortiesAutorisation.aSigner(e) && !opposee {
                 Button("J'accepte") { geste = .accepter }.buttonStyle(.borderedProminent).disabled(envoi)
                 Button("Je refuse") { geste = .refuser }.disabled(envoi)
-                Button("Je ne suis pas d'accord avec l'autre responsable", role: .destructive) { geste = .opposer }.disabled(envoi)
+                Button("Je m'oppose à cette sortie", role: .destructive) { geste = .opposer }.disabled(envoi)
             }
         }
         .confirmationDialog(titreDialogue, isPresented: Binding(get: { geste != nil }, set: { if !$0 { geste = nil } }), titleVisibility: .visible) {
@@ -127,6 +127,8 @@ private struct CarteAutorisation: View {
             modele.miseAJourRequise = m
         } catch {
             erreur = g == .opposer ? SortiesAutorisation.echecOpposition : error.localizedDescription
+            // Le prix ou la campagne a pu changer : la carte se relit, le message dit pourquoi.
+            if g != .opposer { recharger() }
         }
     }
 }

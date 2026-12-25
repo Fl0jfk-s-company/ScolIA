@@ -23,14 +23,23 @@ public struct EngagementSortie: Decodable, Equatable, Sendable, Identifiable {
     public let decision: String?
     /// Une décision est possible (campagne ouverte, rien de signé par ce titulaire).
     public let signable: Bool?
+    public let destinationLibelle: String?
+    /// Participation demandée par élève, en centimes ; absente si aucun prix n'est annoncé.
+    public let prixCentimes: Int64?
+    public let paiementModalites: String?
     public var id: String { "\(sortieId)|\(participantId)" }
-    public init(sortieId: String, participantId: String, titre: String, debut: String, fin: String, pointRendezVous: String? = nil, enfantPrenom: String, decision: String? = nil, signable: Bool? = false) {
+    public init(sortieId: String, participantId: String, titre: String, debut: String, fin: String, pointRendezVous: String? = nil, enfantPrenom: String, decision: String? = nil, signable: Bool? = false, destinationLibelle: String? = nil, prixCentimes: Int64? = nil, paiementModalites: String? = nil) {
         self.sortieId = sortieId; self.participantId = participantId; self.titre = titre; self.debut = debut; self.fin = fin
         self.pointRendezVous = pointRendezVous; self.enfantPrenom = enfantPrenom; self.decision = decision; self.signable = signable
+        self.destinationLibelle = destinationLibelle; self.prixCentimes = prixCentimes; self.paiementModalites = paiementModalites
     }
 }
 
-struct DecisionEngagementBody: Encodable { let decision: String }
+struct DecisionEngagementBody: Encodable {
+    let decision: String
+    /// Prix affiché à la famille : le serveur refuse l'accord si le prix a changé depuis.
+    let prixCentimes: Int64?
+}
 
 public struct EtatEngagement: Decodable, Equatable, Sendable {
     public let etat: String?
@@ -50,7 +59,7 @@ public extension ApiClient {
 
     /// Signe `accepte` ou `refuse` pour l'enfant ; une seule décision par titulaire (le serveur refuse la seconde).
     func signerEngagementSortie(_ e: EngagementSortie, decision: String, cle: String? = nil) async throws -> EtatEngagement {
-        try decoder(try await envoyer("POST", SortiesAutorisation.cheminSigner(e), corps: try Self.encodeur.encode(DecisionEngagementBody(decision: decision)), cle: cle))
+        try decoder(try await envoyer("POST", SortiesAutorisation.cheminSigner(e), corps: try Self.encodeur.encode(DecisionEngagementBody(decision: decision, prixCentimes: decision == SortiesAutorisation.accepter ? e.prixCentimes : nil)), cle: cle))
     }
 
     /// S'oppose à l'inscription (désaccord avec l'autre responsable) : la direction tranche. Réponse vide (204).
@@ -111,20 +120,33 @@ public enum SortiesAutorisation {
     /// « Musée — Léa ».
     public static func titre(_ e: EngagementSortie) -> String { "\(e.titre) — \(e.enfantPrenom)" }
 
-    /// Période et rendez-vous en lignes courtes.
+    /// « Participation : 120,00 € par élève », ou rien si aucun prix n'est annoncé.
+    public static func prix(_ e: EngagementSortie) -> String? {
+        e.prixCentimes.map { "Participation : \(FacturesFamille.euros($0)) par élève" }
+    }
+
+    /// Période, destination, rendez-vous, prix et paiement en lignes courtes.
     public static func lignes(_ e: EngagementSortie) -> [String] {
         var l = [Sorties.periode(e.debut, e.fin)]
+        if let d = e.destinationLibelle?.trimmingCharacters(in: .whitespacesAndNewlines), !d.isEmpty { l.append(d) }
         if let r = e.pointRendezVous?.trimmingCharacters(in: .whitespacesAndNewlines), !r.isEmpty { l.append("Rendez-vous : \(r)") }
+        if let p = prix(e) { l.append(p) }
+        if let m = e.paiementModalites?.trimmingCharacters(in: .whitespacesAndNewlines), !m.isEmpty { l.append("Paiement : \(m)") }
         return l
     }
 
     /// Question posée avant de signer ; le geste vaut signature.
     public static func questionSignature(_ e: EngagementSortie, decision: String) -> String {
         let verbe = decision == accepter ? "autorisez" : "refusez"
-        return "Vous \(verbe) \(e.enfantPrenom) à participer à « \(e.titre) » (\(Sorties.periode(e.debut, e.fin))). La décision est définitive : elle ne peut plus être modifiée depuis l'appli."
+        let montant = decision == accepter ? prix(e).map { "\($0). " } ?? "" : ""
+        return "Vous \(verbe) \(e.enfantPrenom) à participer à « \(e.titre) » (\(Sorties.periode(e.debut, e.fin))). \(montant)La décision est définitive : elle ne peut plus être modifiée depuis l'appli."
     }
 
     public static func messageSucces(_ decision: String) -> String { decision == accepter ? accepte : refuse }
 
-    public static func intention(_ verbe: String, _ e: EngagementSortie) -> String { "sortie-autorisation-\(verbe):\(e.sortieId):\(e.participantId)" }
+    /// Un accord porte sur un prix : si le prix change, c'est une autre intention (autre clé).
+    public static func intention(_ verbe: String, _ e: EngagementSortie) -> String {
+        let montant = verbe == accepter ? e.prixCentimes.map { ":\($0)" } ?? "" : ""
+        return "sortie-autorisation-\(verbe):\(e.sortieId):\(e.participantId)\(montant)"
+    }
 }

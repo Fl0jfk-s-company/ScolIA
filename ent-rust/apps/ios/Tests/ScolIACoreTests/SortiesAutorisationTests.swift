@@ -58,6 +58,25 @@ final class SortiesAutorisationTests: XCTestCase {
         XCTAssertFalse(SortiesAutorisation.noteOpposition.contains("a refusé"))
     }
 
+    func testLePrixAfficheAccompagneLAccord() async throws {
+        let s = FauxServeur(["POST /voyages/s1/engagement/p1/signer": (200, #"{"etat":"remplie"}"#)])
+        let e = EngagementSortie(sortieId: "s1", participantId: "p1", titre: "Musée", debut: "2026-10-15T07:30:00Z", fin: "2026-10-15T15:00:00Z",
+                                 pointRendezVous: "Cour", enfantPrenom: "Léa", signable: true,
+                                 destinationLibelle: "Paris", prixCentimes: 12_000, paiementModalites: "En trois fois")
+        XCTAssertEqual(SortiesAutorisation.prix(e), "Participation : \(FacturesFamille.euros(12_000)) par élève")
+        XCTAssertEqual(SortiesAutorisation.lignes(e).count, 5)
+        XCTAssertTrue(SortiesAutorisation.questionSignature(e, decision: SortiesAutorisation.accepter).contains("Participation"))
+        XCTAssertFalse(SortiesAutorisation.questionSignature(e, decision: SortiesAutorisation.refuser).contains("Participation"))
+        _ = try await client(s).signerEngagementSortie(e, decision: SortiesAutorisation.accepter)
+        let accord = String(data: s.recues.last?.corps ?? Data(), encoding: .utf8) ?? ""
+        XCTAssertTrue(accord.contains(#""prix_centimes":12000"#), accord)
+        _ = try await client(s).signerEngagementSortie(e, decision: SortiesAutorisation.refuser)
+        let refus = String(data: s.recues.last?.corps ?? Data(), encoding: .utf8) ?? ""
+        XCTAssertFalse(refus.contains("prix_centimes"), refus)
+        XCTAssertEqual(SortiesAutorisation.intention("accepte", e), "sortie-autorisation-accepte:s1:p1:12000")
+        XCTAssertEqual(SortiesAutorisation.intention("refuse", e), "sortie-autorisation-refuse:s1:p1")
+    }
+
     func testLeModuleSeMontreAuxFamillesSeulement() {
         XCTAssertTrue(Capacites.espace(me: me("parent"), droits: []).contient(.sortiesAutorisation))
         XCTAssertFalse(Capacites.espace(me: me("eleve", eleve: "el1"), droits: []).contient(.sortiesAutorisation))
