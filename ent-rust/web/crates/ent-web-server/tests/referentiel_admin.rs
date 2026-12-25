@@ -449,6 +449,7 @@ async fn droits_du_moteur_navigation_et_refus() {
             navigation::INTERNAT_FAMILLE,
             navigation::CDI_FAMILLE,
             navigation::MESSAGES,
+            navigation::MES_PARTENARIATS,
             navigation::REINSCRIPTION,
             navigation::MES_FACTURES,
             navigation::REPARTITION_PAYEURS,
