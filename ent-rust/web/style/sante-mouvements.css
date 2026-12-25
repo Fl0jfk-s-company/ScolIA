@@ -1,0 +1,11 @@
+/* Mouvements de l'infirmerie (socle 34, SW1). Classes préfixées `smv-`. */
+.smv-section { margin-block: 1.5rem; }
+.smv-titre { margin-block: 1rem 0.5rem; font-size: 1rem; }
+.smv-liste { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.75rem; }
+.smv-ligne { padding: 0.75rem; border: 1px solid var(--couleur-bordure, #ddd); border-radius: 0.5rem; display: grid; gap: 0.5rem; }
+.smv-ligne__tete { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.smv-formulaire { display: grid; gap: 0.5rem; max-width: 32rem; }
+.smv-choix { display: grid; gap: 0.5rem; max-width: 32rem; margin-block-start: 0.75rem; }
+.smv-actions { display: flex; gap: 0.5rem; }
+.smv-etat { display: grid; gap: 0.5rem; }
+.smv-erreur { color: var(--couleur-danger, #b00020); margin: 0; }

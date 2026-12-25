@@ -246,7 +246,8 @@ async fn m7_ecriture_droits_et_validation() {
         .expect_err("parent");
     assert!(matches!(e, EntDbError::Forbidden), "{e:?}");
     // Observation sans catégorie : refus avant toute écriture.
-    let avant: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_msg_mot")
+    let avant: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_msg_mot WHERE etablissement_id = $1")
+        .bind(etab)
         .fetch_one(ent.pool())
         .await
         .unwrap();
@@ -259,7 +260,8 @@ async fn m7_ecriture_droits_et_validation() {
     o.categorie = Some("comportement".into());
     o.responsables_seulement = true;
     assert!(ent.ecrire_mot_for_actor(role(Role::Cpe), o).await.is_ok());
-    let apres: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_msg_mot")
+    let apres: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_msg_mot WHERE etablissement_id = $1")
+        .bind(etab)
         .fetch_one(ent.pool())
         .await
         .unwrap();

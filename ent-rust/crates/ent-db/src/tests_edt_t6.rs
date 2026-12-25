@@ -439,7 +439,8 @@ async fn t7_diagnostic_nomme_les_impossibilites_sans_rien_ecrire() {
         .execute(ent.pool())
         .await
         .unwrap();
-    let avant: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM ent_edt_piece) + (SELECT count(*) FROM ent_edt_placement)")
+    let avant: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM ent_edt_piece WHERE etablissement_id = $1) + (SELECT count(*) FROM ent_edt_placement WHERE etablissement_id = $1)")
+        .bind(e)
         .fetch_one(ent.pool())
         .await
         .unwrap();
@@ -463,7 +464,8 @@ async fn t7_diagnostic_nomme_les_impossibilites_sans_rien_ecrire() {
     assert!(!serde_json::to_string(&r2).unwrap().contains("decharge"));
     let _ = v;
     // Aucune écriture, droits et séparation.
-    let apres: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM ent_edt_piece) + (SELECT count(*) FROM ent_edt_placement)")
+    let apres: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM ent_edt_piece WHERE etablissement_id = $1) + (SELECT count(*) FROM ent_edt_placement WHERE etablissement_id = $1)")
+        .bind(e)
         .fetch_one(ent.pool())
         .await
         .unwrap();
