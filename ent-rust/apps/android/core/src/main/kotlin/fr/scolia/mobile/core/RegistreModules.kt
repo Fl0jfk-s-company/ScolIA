@@ -29,6 +29,7 @@ object RegistreModules {
         PhotoFacture.DECLARATION,
         Annuaire.DECLARATION_SERVICE,
         CourrierPersonnel.DECLARATION,
+        AssistantIa.DECLARATION,
         Cdi.DECLARATION,
         Collegues.DECLARATION,
         ComptoirCdi.DECLARATION,

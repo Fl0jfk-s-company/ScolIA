@@ -1,0 +1,10 @@
+{
+  "corps": {
+    "mention": "Produit par une IA. Vérifiez avant d'utiliser.",
+    "mode": "avec_modele",
+    "tache": "texte.reformuler",
+    "texte": "Bonjour, la réunion est reportée à jeudi."
+  },
+  "route": "POST /ia/taches/texte.reformuler",
+  "statut": 200
+}

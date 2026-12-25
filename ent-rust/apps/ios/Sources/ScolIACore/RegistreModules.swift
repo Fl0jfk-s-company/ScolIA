@@ -27,6 +27,7 @@ public enum RegistreModules {
             PhotoFacture.declaration,
             Annuaire.declarationService,
             CourrierPersonnel.declaration,
+            AssistantIa.declaration,
             Cdi.declaration,
             ComptoirCdi.declaration,
             Collegues.declaration,
