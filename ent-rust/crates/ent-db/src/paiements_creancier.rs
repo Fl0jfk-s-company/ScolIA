@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 use crate::champs_chiffres::ChampsSensibles;
 use crate::facturation_service::{journaliser_tx, Acte, Chemin};
+use crate::facturation_comptes_eleve::mandat_a_prelever;
 use crate::finances::{
     aujourd_hui, comptes_payeurs, conflit, db, echeances_couvertes, euros, introuvable, invalide,
     mode_paiement, notifier_payeurs, params_tx, publier, verrou_foyer, FactureRow, SELECT_FACTURE,
@@ -330,34 +331,61 @@ pub(crate) async fn creancier_actif(
         .transpose()
 }
 
-/// Ancien chemin d'export : quand un créancier a été validé (deux personnes), l'IBAN des paramètres (modifiable
-/// par une seule) doit être le sien. Sans créancier validé, rien ne change.
-pub(crate) async fn exiger_iban_du_creancier_valide(
+/// Ancien chemin d'export : rien ne part tant qu'un créancier n'a pas été validé à deux, et l'IBAN d'un fichier
+/// bancaire (`iban`, absent pour un CSV) doit être le sien, pas seulement celui des paramètres (réglable par un seul).
+pub(crate) async fn exiger_creancier_valide(
     conn: &mut PgConnection,
     etab: Uuid,
-    iban_parametres: &str,
+    iban: Option<&str>,
 ) -> Result<(), EntDbError> {
     let actifs: Vec<LigneCreancier> = sqlx::query_as(&format!(
-        "SELECT {COLS_CREANCIER} FROM ent_pay_creancier WHERE etablissement_id = $1 AND etat = 'actif'"
+        "SELECT {COLS_CREANCIER} FROM ent_pay_creancier
+          WHERE etablissement_id = $1 AND etat = 'actif' AND utilisable_des <= now()"
     ))
     .bind(etab)
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
     if actifs.is_empty() {
-        return Ok(());
+        return Err(conflit(
+            "aucun créancier validé : faites-le proposer puis valider dans Prélèvements avant d'exporter",
+        ));
     }
+    let Some(iban) = iban else { return Ok(()) };
     let champs = ChampsSensibles::depuis_env();
-    let attendu = domain_eleve::normalize_iban(iban_parametres).ok();
+    let attendu = domain_eleve::normalize_iban(iban).ok();
     for l in &actifs {
-        let c = l.complet(&champs)?;
-        if l.utilisable_des.is_some_and(|d| d <= Utc::now()) && domain_eleve::normalize_iban(&c.iban).ok() == attendu {
+        if domain_eleve::normalize_iban(&l.complet(&champs)?.iban).ok() == attendu {
             return Ok(());
         }
     }
     Err(conflit(
         "l'IBAN des paramètres n'est pas celui du créancier validé : exportez avec le créancier validé (lots de paiement)",
     ))
+}
+
+#[cfg(any(test, feature = "labo"))]
+impl PgEnt {
+    /// Essais : un créancier déjà validé à deux et utilisable.
+    pub async fn labo_creancier_valide(&self, etab: Uuid, iban: &str) -> Result<(), EntDbError> {
+        let id = Uuid::new_v4();
+        let scelle = ChampsSensibles::depuis_env().sceller(T_CREANCIER, "iban", id, iban)?;
+        let mut tx = crate::TenantTx::begin(self.pool(), etab).await?;
+        sqlx::query(
+            "INSERT INTO ent_pay_creancier (id, etablissement_id, version, nom, ics, iban, iban_empreinte, adresse_rue,
+                    adresse_code_postal, adresse_ville, etat, propose_par, valide_par, valide_le, actif_le, utilisable_des)
+             VALUES ($1, $2, 1, 'Créancier de test', 'FR12ZZZ123456', $3, 'labo', 'rue', '14000', 'Caen', 'actif',
+                     gen_random_uuid(), gen_random_uuid(), now(), now(), now() - interval '1 hour') ON CONFLICT DO NOTHING",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(scelle)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
 }
 
 pub(crate) async fn creancier_par_id(
@@ -963,18 +991,12 @@ impl PgEnt {
                 ecarter(&mut rapport, "paiement manuel".into());
                 continue;
             }
-            let mandat: Option<(Uuid, String)> = sqlx::query_as(
-                "SELECT id, rum FROM ent_fac_sepa_mandat WHERE etablissement_id = $1 AND foyer_id = $2 AND statut = 'actif'
-                    AND ent_fin_mandat_utilisable(etablissement_id, id) ORDER BY created_at DESC LIMIT 1",
-            )
-            .bind(etab)
-            .bind(foyer_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
-            let Some((mandat_id, rum)) = mandat else {
-                ecarter(&mut rapport, "aucun mandat actif utilisable".into());
-                continue;
+            let (mandat_id, rum) = match mandat_a_prelever(&mut tx, etab, foyer_id).await? {
+                Ok(m) => m,
+                Err(motif) => {
+                    ecarter(&mut rapport, motif.into());
+                    continue;
+                }
             };
             if comptes_payeurs(&mut tx, etab, foyer_id).await?.is_empty() {
                 ecarter(
@@ -992,6 +1014,7 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
+            let report = crate::finances_sepa::reporte_jusqu_au(&mut tx, etab, foyer_id).await?;
             let mut candidates: Vec<Candidate> = Vec::new();
             for f in factures {
                 for (e, couvert) in echeances_couvertes(&mut tx, etab, &f).await? {
@@ -1000,6 +1023,11 @@ impl PgEnt {
                         continue;
                     }
                     let date_prevue = jour_ouvre_suivant_ou_egal(e.date_echeance);
+                    // Famille retirée par la comptabilité : rien ne lui est annoncé.
+                    if report.is_some_and(|j| date_prevue <= j) {
+                        ecarter(&mut rapport, format!("facture {} : retirée du prélèvement par la comptabilité", f.numero));
+                        continue;
+                    }
                     let derniere: Option<(i64, NaiveDate)> = sqlx::query_as(
                         "SELECT l.montant_centimes, l.date_prevue FROM ent_pay_prenotification_echeance l
                            JOIN ent_pay_prenotification p ON p.etablissement_id = l.etablissement_id AND p.id = l.prenotification_id

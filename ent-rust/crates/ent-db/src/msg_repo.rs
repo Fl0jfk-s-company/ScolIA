@@ -267,6 +267,16 @@ pub struct FilNonTraite {
     pub en_attente_depuis: DateTime<Utc>,
 }
 
+/// Fil candidat à l'e-mail de secours (identifiants seulement).
+#[derive(Debug, sqlx::FromRow)]
+pub struct CandidatCourriel {
+    pub fil_id: Uuid,
+    pub eleve_id: Uuid,
+    pub cree_par_user_id: Uuid,
+    pub auteur_user_id: Uuid,
+    pub auteur_famille: bool,
+}
+
 pub struct PgMsgRepo {
     pool: PgPool,
 }
@@ -1667,6 +1677,63 @@ impl PgMsgRepo {
                 }
             }
         }
+    }
+
+    /// Fils avec une famille dont le dernier message remis (ni annulé ni retiré) est plus ancien que `echeance`
+    /// et récent de moins de deux jours. Aucun contenu lu.
+    pub async fn candidats_courriel_secours(
+        &self,
+        etablissement_id: Uuid,
+        echeance: DateTime<Utc>,
+    ) -> Result<Vec<CandidatCourriel>, sqlx::Error> {
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+        sqlx::query_as::<_, CandidatCourriel>(
+            "SELECT * FROM (
+                SELECT DISTINCT ON (f.id) f.id AS fil_id, f.eleve_id, f.created_by_user_id AS cree_par_user_id,
+                       m.auteur_user_id, ms.role IN ('parent', 'eleve') AS auteur_famille,
+                       coalesce(m.remise_prevue_le, m.created_at) AS remis_le
+                  FROM ent_msg m
+                  JOIN ent_msg_fil f ON f.etablissement_id = m.etablissement_id AND f.id = m.fil_id
+                  JOIN ent_membership ms ON ms.etablissement_id = m.etablissement_id AND ms.user_id = m.auteur_user_id
+                 WHERE m.etablissement_id = $1 AND f.nature = 'famille' AND f.eleve_id IS NOT NULL
+                   AND m.retire_le IS NULL AND coalesce(m.remise_prevue_le, m.created_at) <= now()
+                   AND coalesce(m.remise_prevue_le, m.created_at) > $2 - interval '2 days'
+                 ORDER BY f.id, coalesce(m.remise_prevue_le, m.created_at) DESC) d
+              WHERE d.remis_le <= $2",
+        )
+        .bind(etablissement_id)
+        .bind(echeance)
+        .fetch_all(&mut *tx)
+        .await
+    }
+
+    /// Reste-t-il, pour ce compte, un message remis et non lu d'une autre personne ? Si oui, le repère de sa dernière
+    /// lecture (dédoublonnage : un e-mail par série de non lus). Aucun contenu lu.
+    pub async fn courriel_secours_utile(
+        &self,
+        etablissement_id: Uuid,
+        fil_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Option<i64>, sqlx::Error> {
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+        let l: Option<(i64,)> = sqlx::query_as(
+            "WITH lu AS (
+                SELECT max(l.lu_jusqua_message_le) AS le
+                  FROM ent_msg_mes_participations($1, $3, $2) p
+                  JOIN ent_msg_lecture l ON l.fil_id = $2 AND l.participant_id = p.participant_id)
+             SELECT coalesce((extract(epoch FROM lu.le) * 1000000)::bigint, 0)
+               FROM lu
+              WHERE EXISTS (SELECT 1 FROM ent_msg x
+                             WHERE x.etablissement_id = $1 AND x.fil_id = $2 AND x.auteur_user_id <> $3
+                               AND x.retire_le IS NULL AND coalesce(x.remise_prevue_le, x.created_at) <= now()
+                               AND (lu.le IS NULL OR x.created_at > lu.le))",
+        )
+        .bind(etablissement_id)
+        .bind(fil_id)
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        Ok(l.map(|(x,)| x))
     }
 
     /// Le message existe-t-il encore ? Lu `FOR KEY SHARE` : une annulation en cours (`FOR UPDATE` du message) est

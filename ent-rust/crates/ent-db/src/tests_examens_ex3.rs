@@ -89,6 +89,19 @@ async fn ex3_salles_placement_controle() {
     let a2 = ent.examens_placement_appliquer_for_actor(etab, adm, "administratif", ep).await.unwrap();
     assert_eq!(a2.places.len(), a1.places.len(), "rejouable");
 
+    // EQ011 : appliquer un plan ne prévient personne ; l'envoi est un geste, puis rien ne part en double.
+    let envois = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'examens.convocation'")
+            .bind(etab).fetch_one(pool).await.unwrap()
+    };
+    assert_eq!(envois().await, 0);
+    assert!(interdit(ent.examens_convocations_envoyer_for_actor(etab, dir, "parent", ep).await));
+    assert_eq!(ent.examens_convocations_envoyer_for_actor(etab, adm, "administratif", ep).await.unwrap(), cands.len());
+    let partis = envois().await;
+    assert!(partis > 0);
+    ent.examens_convocations_envoyer_for_actor(etab, adm, "administratif", ep).await.unwrap();
+    assert_eq!(envois().await, partis);
+
     // Contrôle : la salle 2 n'a pas de responsable.
     let c1 = ent.examens_controle_for_actor(etab, dir, "direction", ep).await.unwrap();
     assert!(!c1.pret);

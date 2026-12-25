@@ -559,6 +559,20 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+            // Les messages d'inscription déjà en file pour cette personne ne partent pas.
+            sqlx::query(
+                "UPDATE ent_inscription_envoi SET statut = 'annule', derniere_erreur = 'annulé : à ne pas solliciter'
+                  WHERE etablissement_id = $1 AND statut = 'a_envoyer' AND lower(destinataire) IN (
+                        SELECT lower(email) FROM ent_personne WHERE etablissement_id = $1 AND id = $2 AND email IS NOT NULL
+                        UNION
+                        SELECT lower(email) FROM ent_inscription_responsable
+                         WHERE etablissement_id = $1 AND personne_id = $2 AND email IS NOT NULL)",
+            )
+            .bind(etab)
+            .bind(personne_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         } else {
             sqlx::query(
                 "UPDATE ent_personne_reserve

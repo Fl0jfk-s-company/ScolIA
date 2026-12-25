@@ -5,8 +5,10 @@
 //! Montants en centimes entiers, taux en points de base, jamais de flottant.
 
 use chrono::NaiveDate;
+use ent_types::finances_auto::{ChoixDto, ChoixTarifsDto};
 use ent_types::finances_grilles::{GrilleVersionDto, TarifGrilleDto};
 use ent_web_ui::TonEtat;
+use uuid::Uuid;
 
 /// Ce qu'on peut tenter sur une version selon son statut.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -198,11 +200,46 @@ pub fn portee_tarif(t: &TarifGrilleDto) -> String {
         (None, Some(b)) => p.push(format!("QF jusqu'à {}", euros(b))),
         (None, None) => {}
     }
+    match t.statut_apprenant.as_deref() {
+        Some("apprenti") => p.push("apprentis".to_string()),
+        Some("scolaire") => p.push("sous statut scolaire".to_string()),
+        _ => {}
+    }
     if p.is_empty() {
         "Tous élèves".to_string()
     } else {
         p.join(", ")
     }
+}
+
+/// Portée d'un tarif, avec le nom de la classe, de la formation et du site quand il en vise un.
+pub fn portee_avec_noms(t: &TarifGrilleDto, choix: Option<&ChoixTarifsDto>) -> String {
+    let nom = |id: Option<Uuid>, liste: fn(&ChoixTarifsDto) -> &Vec<ChoixDto>, quoi: &str| {
+        id.map(|id| {
+            choix
+                .and_then(|c| liste(c).iter().find(|x| x.id == id))
+                .map_or_else(
+                    || format!("{quoi} désigné(e)"),
+                    |x| format!("{quoi} {}", x.libelle),
+                )
+        })
+    };
+    let mut p: Vec<String> = [
+        nom(t.classe_id, |c| &c.classes, "classe"),
+        nom(t.mef_id, |c| &c.formations, "formation"),
+        nom(t.site_id, |c| &c.sites, "site"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let reste = portee_tarif(t);
+    if p.is_empty() {
+        return reste;
+    }
+    if reste != "Tous élèves" {
+        p.push(reste);
+    }
+    p.join(", ")
 }
 
 /// Tarifs regroupés par article (ordre d'apparition), pour un tableau lisible.
@@ -248,6 +285,10 @@ mod tests {
             categorie: "scolarite".into(),
             niveau: niveau.map(Into::into),
             regime: None,
+            classe_id: None,
+            mef_id: None,
+            site_id: None,
+            statut_apprenant: None,
             qf_min_centimes: None,
             qf_max_centimes: None,
             montant_annuel_centimes: montant,

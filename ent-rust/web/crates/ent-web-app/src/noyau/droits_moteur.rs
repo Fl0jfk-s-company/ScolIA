@@ -131,6 +131,26 @@ impl DroitsMoteur {
         self.a("rh.dossier.gerer")
     }
 
+    /// Gérer les postes à pourvoir, les candidatures et le registre unique (`rh.recruter`, socle 49, RH2c).
+    pub fn peut_recruter_rh(&self) -> bool {
+        self.a("rh.recruter")
+    }
+
+    /// Conduire les entretiens professionnels (`rh.entretiens.gerer`, socle 49, RH8).
+    pub fn peut_gerer_entretiens_rh(&self) -> bool {
+        self.a("rh.entretiens.gerer")
+    }
+
+    /// Générer et déposer les déclarations sociales nominatives (`paie.dsn.generer`, socle 49, RH17).
+    pub fn peut_generer_dsn(&self) -> bool {
+        self.a("paie.dsn.generer")
+    }
+
+    /// Déposer une DSN (dépôt manuel) (`paie.dsn.deposer`, socle 49, RH17).
+    pub fn peut_deposer_dsn(&self) -> bool {
+        self.a("paie.dsn.deposer")
+    }
+
     /// Paramétrer la paie : campagne de fin d'année, notes de version (`rh.parametrer`, socle 49).
     pub fn peut_parametrer_paie(&self) -> bool {
         self.a("rh.parametrer")
@@ -201,9 +221,48 @@ impl DroitsMoteur {
         self.a("equipes.gerer")
     }
 
+    /// Certificats de parcours : tout membre du personnel qui trouve un élève (`eleves.annuaire`).
+    pub fn peut_tenir_parcours(&self) -> bool {
+        self.a("eleves.annuaire") || self.a("documents.emettre")
+    }
+
+    /// Trombinoscope et fiches d'urgence imprimés (le serveur revérifie élève par élève).
+    pub fn peut_imprimer_trombinoscope(&self) -> bool {
+        ["eleves.annuaire", "sante.urgence_lire"]
+            .iter()
+            .any(|a| self.a(a))
+    }
+
+    /// Cartes d'élève : réservées à qui gère la scolarité.
+    pub fn peut_imprimer_cartes(&self) -> bool {
+        self.a("eleves.scolarite.gerer")
+    }
+
+    /// Au moins un des courriers ou listes à produire (le serveur décide document par document).
+    pub fn peut_produire_courriers(&self) -> bool {
+        [
+            "absences.justifier",
+            "discipline.incidents.traiter",
+            "conseils.planifier",
+            "eleves.scolarite.gerer",
+            "sorties.gerer",
+            "documents.personnels.lire",
+            "documents.emettre",
+            "facturation.lire",
+            "inscriptions.gerer",
+        ]
+        .iter()
+        .any(|a| self.a(a))
+    }
+
     /// Tenir le registre du courrier : enregistrer, affecter, classer, rechercher (`documents.courrier.gerer`).
     pub fn peut_gerer_courrier(&self) -> bool {
         self.a("documents.courrier.gerer")
+    }
+
+    /// Régler l'allure des documents : style, couleur, logo (`documents.modeles.parametrer`).
+    pub fn peut_parametrer_documents(&self) -> bool {
+        self.a("documents.modeles.parametrer")
     }
 
     /// Mettre un document émis à disposition d'une famille ou d'un élève (`documents.emettre`).
@@ -284,6 +343,31 @@ impl DroitsMoteur {
     /// Infirmerie : lire les passages, le PAI et la fiche d'urgence complète (S2-11).
     pub fn peut_lire_sante(&self) -> bool {
         self.a("sante.lire")
+    }
+
+    /// Envoyer un élève à l'infirmerie et suivre son billet de retour (`sante.envoyer`, socle 34).
+    pub fn peut_envoyer_sante(&self) -> bool {
+        self.a("sante.envoyer")
+    }
+
+    /// Tenir le registre des mouvements : arrivée, repos, issue (`sante.registre.saisir`, cercle de soins).
+    pub fn peut_saisir_registre_sante(&self) -> bool {
+        self.a("sante.registre.saisir")
+    }
+
+    /// Voir qui est à l'infirmerie, en route ou à rechercher (`sante.mouvements.lire`, vie scolaire).
+    pub fn peut_lire_mouvements_sante(&self) -> bool {
+        self.a("sante.mouvements.lire")
+    }
+
+    /// Lire le registre des mouvements de l'infirmerie (`sante.registre.lire`, cercle de soins).
+    pub fn peut_lire_registre_sante(&self) -> bool {
+        self.a("sante.registre.lire")
+    }
+
+    /// Déclarer ou rouvrir une fermeture de l'infirmerie (cercle de soins ou direction).
+    pub fn peut_fermer_infirmerie(&self) -> bool {
+        self.a("sante.registre.saisir") || self.a("sante.cercle.gerer")
     }
 
     /// Infirmerie : saisir passages, PAI, contraintes publiées, protocoles.

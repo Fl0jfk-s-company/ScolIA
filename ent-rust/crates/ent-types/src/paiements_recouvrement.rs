@@ -133,6 +133,9 @@ pub struct RemboursementDto {
     pub statut: String,
     /// IBAN du mandat, **masqué**.
     pub iban_masque: Option<String>,
+    /// Titulaire du compte du mandat : celui qui valide voit à qui part le virement.
+    #[serde(default)]
+    pub titulaire_mandat: Option<String>,
     pub seconde_validation_requise: bool,
     pub demande_le: DateTime<Utc>,
     pub valide_1_le: Option<DateTime<Utc>>,

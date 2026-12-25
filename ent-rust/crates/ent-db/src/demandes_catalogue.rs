@@ -332,6 +332,27 @@ pub const NATURES_BASCULE: &[NatureDecl] = &[
         conservation: Conservation::Reprographie,
         file_defaut: "reprographie",
     },
+    NatureDecl {
+        code: "securite.signalement_rsst",
+        version: 1,
+        libelle: "Fiche santé et sécurité au travail (registre)",
+        mots_cles: &["sécurité", "santé", "registre", "RSST", "danger", "risque", "accident", "chute", "signalement"],
+        publics: PERS,
+        confidentialite: Confidentialite::C1,
+        champs: &[
+            champ("date_constat", ChampType::Date, true),
+            champ("lieu", ChampType::Texte { max: 120 }, true),
+            champ("suggestions", ChampType::Texte { max: 1000 }, false),
+            // La signature de l'agent : case cochée, datée du dépôt et attachée à son compte.
+            champ("signe", ChampType::Bool, true),
+        ],
+        texte_max: Some(2000),
+        eleve_requis: false,
+        delai_prise_jours: 2,
+        delai_traitement_jours: 15,
+        conservation: Conservation::InterneCourante,
+        file_defaut: "direction",
+    },
 ];
 
 /// Raccourcis : la démarche a un circuit chez une brique ; le guichet y mène, il ne crée rien (R-DM1).
@@ -463,6 +484,7 @@ pub const METAS: &[NatureMeta] = &[
     meta!("rh.hse", "n1", Some("motif"), false),
     // Le socle 44 reprendra la déclaration (même code, mêmes tables, R-DM45).
     meta!("reprographie.tirage", "n1", Some("format"), false),
+    meta!("securite.signalement_rsst", "n1", None, false),
 ];
 
 /// Toutes les natures N1 (cœur et bascule), dans un ordre stable.

@@ -63,6 +63,35 @@ async fn m9_depart_redistribue_les_fils_et_reste_neutre() {
         .redistribuer_fils_depart_for_actor(etab, dir, role(Role::Direction), cpe, cpe)
         .await
         .is_err());
+    // Personne n'a quitté l'établissement : ni sans départ, ni avec un départ encore à venir.
+    assert!(ent
+        .redistribuer_fils_depart_for_actor(etab, dir, role(Role::Direction), cpe, adm)
+        .await
+        .is_err(), "sans départ");
+    // La distribution de test a déjà fait de la CPE un agent engagé.
+    let (agent, engagement): (uuid::Uuid, uuid::Uuid) = sqlx::query_as(
+        "SELECT a.id, e.id FROM ent_agent a
+           JOIN ent_agent_engagement e ON e.etablissement_id = a.etablissement_id AND e.agent_id = a.id
+          WHERE a.etablissement_id = $1 AND a.personne_id = ent_msg_personne_du_compte($1, $2) LIMIT 1",
+    )
+    .bind(etab)
+    .bind(cpe)
+    .fetch_one(ent.pool())
+    .await
+    .expect("agent engagé de la CPE");
+    let depart = "INSERT INTO ent_agent_depart (id, etablissement_id, agent_id, engagement_id, date_depart, motif_fin, planifie_par)
+                  VALUES ($1,$2,$3,$4, ent_jour_etablissement($2) + $5::int, 'mutation', $6)";
+    let futur = uuid::Uuid::new_v4();
+    sqlx::query(depart).bind(futur).bind(etab).bind(agent).bind(engagement).bind(10).bind(dir)
+        .execute(ent.pool()).await.unwrap();
+    assert!(ent
+        .redistribuer_fils_depart_for_actor(etab, dir, role(Role::Direction), cpe, adm)
+        .await
+        .is_err(), "départ à venir");
+    sqlx::query("UPDATE ent_agent_depart SET statut = 'annule', annule_le = now(), annule_par = $2 WHERE id = $1")
+        .bind(futur).bind(dir).execute(ent.pool()).await.unwrap();
+    sqlx::query(depart).bind(uuid::Uuid::new_v4()).bind(etab).bind(agent).bind(engagement).bind(0).bind(dir)
+        .execute(ent.pool()).await.unwrap();
     let b = ent
         .redistribuer_fils_depart_for_actor(etab, dir, role(Role::Direction), cpe, adm)
         .await

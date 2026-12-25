@@ -36,6 +36,10 @@ pub fn routes() -> Router<AppState> {
         .route("/inscriptions/dossiers/{id}/decisions/revoir", post(revoir))
         .route("/inscriptions/decisions/{id}/courrier", get(courrier))
         .route(
+            "/inscriptions/decisions/{id}/courrier.pdf",
+            get(courrier_pdf),
+        )
+        .route(
             "/inscriptions/decisions/{id}/publier",
             post(publier_decision),
         )
@@ -113,6 +117,8 @@ pub fn routes() -> Router<AppState> {
             "/inscriptions/propositions/{id}/accepter-au-guichet",
             post(accepter_au_guichet),
         )
+        .route("/inscriptions/propositions/{id}/rappeler", post(rappeler_proposition))
+        .route("/inscriptions/propositions/{id}/prolonger", post(prolonger_proposition))
         .route(
             "/inscriptions/propositions/{id}/constater-expiration",
             post(constater_expiration),
@@ -204,6 +210,29 @@ async fn courrier(
             .await
             .map_err(map)?,
     ))
+}
+
+async fn courrier_pdf(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<axum::response::Response> {
+    let pdf = state
+        .ent
+        .courrier_decision_pdf_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map_err(map)?;
+    Ok(axum::response::IntoResponse::into_response((
+        [
+            (axum::http::header::CONTENT_TYPE, "application/pdf"),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                "attachment; filename=\"courrier-decision.pdf\"",
+            ),
+            (axum::http::header::CACHE_CONTROL, "no-store"),
+        ],
+        pdf,
+    )))
 }
 
 async fn publier_decision(
@@ -488,7 +517,15 @@ async fn remplir_condition(
     Ok(Json(
         state
             .ent
-            .remplir_condition_for_actor(s.etablissement_id, s.user_id, &s.role, id, &code, &b, Utc::now())
+            .remplir_condition_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                &code,
+                &b,
+                Utc::now(),
+            )
             .await
             .map_err(map)?,
     ))
@@ -504,7 +541,15 @@ async fn lever_condition(
     Ok(Json(
         state
             .ent
-            .lever_condition_for_actor(s.etablissement_id, s.user_id, &s.role, id, &code, &b, Utc::now())
+            .lever_condition_for_actor(
+                s.etablissement_id,
+                s.user_id,
+                &s.role,
+                id,
+                &code,
+                &b,
+                Utc::now(),
+            )
             .await
             .map_err(map)?,
     ))
@@ -639,6 +684,36 @@ async fn constater_expiration(
         state
             .ent
             .constater_expiration_for_actor(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn rappeler_proposition(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<PropositionDto>> {
+    Ok(Json(
+        state
+            .ent
+            .rappeler_proposition_for_actor(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+            .await
+            .map_err(map)?,
+    ))
+}
+
+async fn prolonger_proposition(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    b: Result<Json<ProlongerPropositionBody>, JsonRejection>,
+) -> Res<Json<PropositionDto>> {
+    let b = corps(b)?;
+    Ok(Json(
+        state
+            .ent
+            .prolonger_proposition_for_actor(s.etablissement_id, s.user_id, &s.role, id, b.jusquau, Utc::now())
             .await
             .map_err(map)?,
     ))

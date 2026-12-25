@@ -574,7 +574,7 @@ struct ContactRow {
     personne: Personne,
 }
 
-async fn personne_tx(
+pub(crate) async fn personne_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     id: Uuid,
@@ -594,7 +594,7 @@ async fn personne_tx(
 
 /// Écrit une entrée de journal dans la transaction (domaine « dossier »).
 #[allow(clippy::too_many_arguments)]
-async fn journal_tx(
+pub(crate) async fn journal_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     eleve_id: Option<Uuid>,
@@ -666,6 +666,96 @@ async fn verifier_parts_tx(
     Ok(())
 }
 
+/// Écrit l'identité et les coordonnées d'une fiche dans la transaction de l'appelant, qui a contrôlé les droits et
+/// verrouillé la fiche (`avant`). `s` est une saisie déjà normalisée.
+pub(crate) async fn modifier_personne_tx(
+    tx: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    avant: &Personne,
+    s: &PersonneSaisie,
+) -> Result<(), EntDbError> {
+    let mut champs: Vec<&str> = Vec::new();
+    // L'identité passe par une version (correction) : la projection ne bouge jamais sans trace.
+    let identite = IdentiteSaisie {
+        nom: s.nom.clone(),
+        prenom: s.prenom.clone(),
+        civilite: s.civilite.clone(),
+    };
+    champs.extend(
+        appliquer_identite_tx(
+            &mut *tx,
+            etab,
+            actor,
+            "personnel",
+            avant,
+            &identite,
+            "correction",
+            false,
+            None,
+            "Modification de la fiche de la personne",
+        )
+        .await?,
+    );
+    // Coordonnées : la base ferme et ouvre les lignes datées (jamais d'écrasement) et trace
+    // l'auteur ; les valeurs n'apparaissent ni au journal ni dans l'événement.
+    let mut coord_changees = false;
+    for (nom, a, b) in [
+        ("email", avant.email.clone(), s.email.clone()),
+        ("telephone", avant.telephone.clone(), s.telephone.clone()),
+        ("telephone_2", avant.telephone_2.clone(), s.telephone_2.clone()),
+        ("adresse", avant.adresse.clone(), s.adresse.clone()),
+    ] {
+        if a != b {
+            champs.push(nom);
+            coord_changees = true;
+        }
+    }
+    if coord_changees {
+        attribuer_acteur_tx(&mut *tx, actor, "personnel", "changement_declare").await?;
+        sqlx::query(
+            "UPDATE ent_personne SET email = $3, telephone = $4, telephone_2 = $5, adresse = $6,
+                    updated_at = now()
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(avant.id)
+        .bind(&s.email)
+        .bind(&s.telephone)
+        .bind(&s.telephone_2)
+        .bind(&s.adresse)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    }
+    if coord_changees {
+        // Charge utile minimale : noms des champs, jamais leurs valeurs.
+        journal_tx(
+            &mut *tx,
+            etab,
+            None,
+            "personne_modifiee",
+            "Coordonnées d'une personne modifiées",
+            json!({ "personne_id": avant.id, "champs": champs }),
+            false,
+            actor,
+        )
+        .await?;
+        publier_tx(
+            &mut *tx,
+            etab,
+            types::PERSONNE_COORDONNEES_MODIFIEES,
+            AggregateKind::Personne,
+            avant.id,
+            None,
+            json!({ "personne_id": avant.id, "champs": champs }),
+            actor,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 async fn commit(tx: impl crate::tenant_tx::Validable) -> Result<(), EntDbError> {
     tx.valider().await.map_err(db)
 }
@@ -705,6 +795,7 @@ pub(crate) use payeurs::separer_nouveaux_payeurs_tx;
 #[path = "dossier_droits_parents.rs"]
 mod droits_parents;
 pub use droits_parents::RUBRIQUES as RUBRIQUES_PARENT;
+pub(crate) use droits_parents::{fermer_rubriques_tx, MOTIF_DROITS_FERMES_IMPORT};
 pub use contact::*;
 
 // ---------------------------------------------------------------------------
@@ -1252,84 +1343,7 @@ impl PgEnt {
         if avant.fusionnee_dans.is_some() {
             return Err(EntDbError::ConflitDossier("personne fusionnée dans une autre fiche"));
         }
-        let mut champs: Vec<&str> = Vec::new();
-        // L'identité passe par une version (correction) : la projection ne bouge jamais sans trace.
-        let identite = IdentiteSaisie {
-            nom: s.nom.clone(),
-            prenom: s.prenom.clone(),
-            civilite: s.civilite.clone(),
-        };
-        champs.extend(
-            appliquer_identite_tx(
-                &mut tx,
-                etab,
-                actor,
-                "personnel",
-                &avant,
-                &identite,
-                "correction",
-                false,
-                None,
-                "Modification de la fiche de la personne",
-            )
-            .await?,
-        );
-        // Coordonnées : la base ferme et ouvre les lignes datées (jamais d'écrasement) et trace
-        // l'auteur ; les valeurs n'apparaissent ni au journal ni dans l'événement.
-        let mut coord_changees = false;
-        for (nom, a, b) in [
-            ("email", avant.email.clone(), s.email.clone()),
-            ("telephone", avant.telephone.clone(), s.telephone.clone()),
-            ("telephone_2", avant.telephone_2.clone(), s.telephone_2.clone()),
-            ("adresse", avant.adresse.clone(), s.adresse.clone()),
-        ] {
-            if a != b {
-                champs.push(nom);
-                coord_changees = true;
-            }
-        }
-        if coord_changees {
-            attribuer_acteur_tx(&mut tx, actor, "personnel", "changement_declare").await?;
-            sqlx::query(
-                "UPDATE ent_personne SET email = $3, telephone = $4, telephone_2 = $5, adresse = $6,
-                        updated_at = now()
-                  WHERE etablissement_id = $1 AND id = $2",
-            )
-            .bind(etab)
-            .bind(personne_id)
-            .bind(&s.email)
-            .bind(&s.telephone)
-            .bind(&s.telephone_2)
-            .bind(&s.adresse)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        }
-        if coord_changees {
-            // Charge utile minimale : noms des champs, jamais leurs valeurs.
-            journal_tx(
-                &mut tx,
-                etab,
-                None,
-                "personne_modifiee",
-                "Coordonnées d'une personne modifiées",
-                json!({ "personne_id": personne_id, "champs": champs }),
-                false,
-                actor,
-            )
-            .await?;
-            publier_tx(
-                &mut tx,
-                etab,
-                types::PERSONNE_COORDONNEES_MODIFIEES,
-                AggregateKind::Personne,
-                personne_id,
-                None,
-                json!({ "personne_id": personne_id, "champs": champs }),
-                actor,
-            )
-            .await?;
-        }
+        modifier_personne_tx(&mut tx, etab, actor, &avant, &s).await?;
         let p = personne_tx(&mut tx, etab, personne_id, false)
             .await?
             .ok_or(EntDbError::Domain(DomainError::NotFound))?;
@@ -2163,7 +2177,8 @@ impl PgEnt {
                               JOIN ent_eleve_lien_droit d ON d.etablissement_id = l.etablissement_id AND d.lien_id = l.id
                               JOIN ent_eleve_lien c ON c.etablissement_id = l.etablissement_id AND c.eleve_id = l.eleve_id
                                                    AND c.personne_id = $3
-                             WHERE l.etablissement_id = $1 AND l.personne_id = $2 AND NOT d.accorde)
+                             WHERE l.etablissement_id = $1 AND l.personne_id = $2 AND NOT d.accorde
+                               AND d.motif <> $4)
                  OR EXISTS (SELECT 1 FROM ent_eleve_lien l
                               JOIN ent_eleve_lien_finance fi ON fi.etablissement_id = l.etablissement_id AND fi.lien_id = l.id
                              WHERE l.etablissement_id = $1 AND l.personne_id = $2)",
@@ -2171,6 +2186,7 @@ impl PgEnt {
         .bind(etab)
         .bind(source.id)
         .bind(cible.id)
+        .bind(MOTIF_DROITS_FERMES_IMPORT)
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;

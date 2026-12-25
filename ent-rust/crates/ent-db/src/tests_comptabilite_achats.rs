@@ -1579,7 +1579,9 @@ async fn cg7a_lot_validation_fichier_et_remise() {
     let encore = ent.cg_fichier_lot_a(c.etab, c.compta, COMPTA, lot.lot.id, t(18, 9)).await.unwrap();
     assert_eq!((encore.contenu.as_str(), encore.sha256.as_str()), (fi.contenu.as_str(), fi.sha256.as_str()));
     let brut: String = sqlx::query_scalar("SELECT fichier_chiffre FROM ent_cg_lot_paiement WHERE id = $1").bind(lot.lot.id).fetch_one(ent.pool_verif()).await.unwrap();
-    assert!(!brut.contains("pain.001") && !brut.contains("FR76"), "fichier scellé en base");
+    // Le chiffré est du base64 tiré au hasard : « FR76 » seul y apparaît parfois par coïncidence. On cherche ce que seul
+    // un fichier en clair porte (l'IBAN entier, le balisage, le type de message).
+    assert!(!brut.contains("pain.001") && !brut.contains("FR7630006000011234567890189") && !brut.contains('<'), "fichier scellé en base");
     // Remise à la banque : paiements, écritures de règlement validées, factures payées ; irréversible.
     let re = ent.cg_remettre_lot_a(c.etab, c.compta, COMPTA, lot.lot.id, &RemettreLotBody { reference: Some("Remise 17/12".into()) }, t(17, 9)).await.unwrap();
     assert_eq!((re.lot.etat.as_str(), re.nb_paiements_comptabilises), ("remis", 2));

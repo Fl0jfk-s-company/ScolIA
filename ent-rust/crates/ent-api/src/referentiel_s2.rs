@@ -7,6 +7,7 @@
 //! répond 404. Les réponses sont les types de `ent-db` (sérialisables) ; ils passeront en
 //! DTO partagés (`ent-types`) quand les écrans Leptos s'y brancheront.
 
+use ent_types::referentiel_admin::{ChoixMonteeDto, ControleOuvertureDto, LigneMonteeDto};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
@@ -36,6 +37,9 @@ pub fn routes() -> Router<AppState> {
         .route("/referentiel/annees/{id}/reconduire", post(reconduire))
         .route("/referentiel/annees/{id}/affectations-lot", post(affectations_lot))
         .route("/referentiel/annees/{id}/monter", post(monter))
+        .route("/referentiel/annees/{id}/montee/eleves", post(apercu_montee))
+        .route("/referentiel/annees/{id}/montee/annuler", post(annuler_montee))
+        .route("/referentiel/annees/{id}/controle-ouverture", get(controle_ouverture))
         .route("/referentiel/annees/{id}/periodes", get(periodes).put(definir_periodes))
         .route("/referentiel/annees/{id}/seances", post(generer_seances))
         .route("/referentiel/groupes-admin", get(groupes_admin))
@@ -195,6 +199,9 @@ struct Correspondance {
 struct MonterBody {
     source_id: Uuid,
     correspondances: Vec<Correspondance>,
+    /// Choix faits à la main, élève par élève ; ils l'emportent sur la proposition.
+    #[serde(default)]
+    choix: Vec<ChoixMonteeDto>,
     #[serde(default = "vrai")]
     apercu: bool,
 }
@@ -208,7 +215,48 @@ async fn monter(
     let c: Vec<(Uuid, Uuid)> = body.correspondances.iter().map(|c| (c.source, c.cible)).collect();
     Ok(Json(
         s.ent
-            .ref_monter(&acteur(&session), body.source_id, cible_id, &c, body.apercu)
+            .ref_monter_avec_choix(&acteur(&session), body.source_id, cible_id, &c, &body.choix, body.apercu)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn apercu_montee(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(cible_id): Path<Uuid>,
+    Json(body): Json<MonterBody>,
+) -> Res<Json<Vec<LigneMonteeDto>>> {
+    let c: Vec<(Uuid, Uuid)> = body.correspondances.iter().map(|c| (c.source, c.cible)).collect();
+    Ok(Json(
+        s.ent
+            .ref_apercu_montee(&acteur(&session), body.source_id, cible_id, &c)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn annuler_montee(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(cible_id): Path<Uuid>,
+) -> Res<Json<serde_json::Value>> {
+    let retirees = s
+        .ent
+        .ref_annuler_montee(&acteur(&session), cible_id)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "retirees": retirees })))
+}
+
+async fn controle_ouverture(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<ControleOuvertureDto>> {
+    Ok(Json(
+        s.ent
+            .ref_controle_ouverture(&acteur(&session), id)
             .await
             .map_err(map_db)?,
     ))

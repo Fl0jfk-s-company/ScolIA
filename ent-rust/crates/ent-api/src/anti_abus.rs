@@ -104,6 +104,16 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             Some(Quota::new(10, 900)),
             Some("token"),
         ),
+        // Lien personnel de signature d'une convention de stage : jeton de 256 bits, seau par IP ; le code est en
+        // plus plafonné en base (envois par heure, essais par code).
+        "/signature-stage/{jeton}" | "/signature-stage/{jeton}/pdf" => {
+            r("STAGE_LIEN_LIRE", Some(Quota::new(60, 300)), None, None)
+        }
+        "/signature-stage/{jeton}/code" => r("STAGE_LIEN_CODE", Some(Quota::new(10, 900)), None, None),
+        "/signature-stage/{jeton}/signature" => {
+            r("STAGE_LIEN_SIGNER", Some(Quota::new(30, 900)), None, None)
+        }
+        "/signature-stage/{jeton}/papier" => r("STAGE_LIEN_PAPIER", Some(Quota::new(10, 900)), None, None),
         "/auth/passkey/login/start" => {
             r("PASSKEY_LOGIN_START", Some(Quota::new(30, 300)), None, None)
         }
@@ -162,6 +172,54 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             Some(Quota::new(120, 900)),
             None,
             None,
+        ),
+        // Rendez-vous d'inscription et portes ouvertes : lectures publiques larges ; la prise d'un créneau envoie
+        // un courriel (seau par IP, et par adresse quand elle est saisie) ; les liens portent 256 bits.
+        "/rdv-inscription/directions" | "/rdv-inscription/directions/{code}/creneaux" | "/portes-ouvertes" => r(
+            "ACCUEIL_PUBLIC_LECTURE",
+            Some(Quota::new(240, 900)),
+            None,
+            None,
+        ),
+        // Invitations à un événement : page sans compte. La réponse identifie un invité (prénom et nom) et
+        // envoie un courriel : seau strict par IP et par adresse.
+        "/invitation-evenement/{slug}" => r(
+            "ACCUEIL_PUBLIC_LECTURE",
+            Some(Quota::new(240, 900)),
+            None,
+            None,
+        ),
+        "/invitation-evenement/{slug}/reponses" => r(
+            "INVITATION_EVENEMENT",
+            Some(Quota::new(20, 900)),
+            Some(Quota::new(5, 3600)),
+            Some("email"),
+        ),
+        "/offres-partenaires" | "/offres-partenaires/{slug}" => r(
+            "ACCUEIL_PUBLIC_LECTURE",
+            Some(Quota::new(240, 900)),
+            None,
+            None,
+        ),
+        "/preinscription/rendez-vous" => r("RDV_INSCRIPTION", Some(Quota::new(60, 900)), None, None),
+        "/portes-ouvertes/inscriptions" => r(
+            "PORTES_OUVERTES",
+            Some(Quota::new(20, 900)),
+            Some(Quota::new(3, 3600)),
+            Some("email"),
+        ),
+        "/rdv-inscription/lien/consulter"
+        | "/rdv-inscription/lien/annuler"
+        | "/rdv-inscription/lien/deplacer"
+        | "/rdv-inscription/lien/reconfirmer"
+        | "/portes-ouvertes/lien/consulter"
+        | "/portes-ouvertes/lien/annuler"
+        | "/portes-ouvertes/lien/changer"
+        | "/portes-ouvertes/lien/avis" => r(
+            "ACCUEIL_PUBLIC_LIEN",
+            Some(Quota::new(60, 900)),
+            Some(Quota::new(20, 900)),
+            Some("jeton"),
         ),
         "/inscriptions/invitations/refuser" => r(
             "INVITATION_REFUSER",

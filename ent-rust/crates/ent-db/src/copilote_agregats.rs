@@ -433,8 +433,12 @@ impl PgEnt {
         perimetre: &Perimetre,
         par: Option<Regroupement>,
     ) -> Result<(ReponseCopilote, i64), EntDbError> {
-        // DI-01 : moteur D-017. Sans aucun droit `eleves.lire` (ou sur une portée vide) : refus.
-        let portee = self.eleves_autorises(etablissement_id, acteur, role, Action::ElevesLire).await?;
+        // DI-01 : moteur D-017. Un effectif est un nombre : l'annuaire (nom et classe, ouvert à la vie scolaire) suffit ;
+        // qui n'a que `eleves.lire` par un rôle paramétré garde sa portée. Aucun des deux : refus.
+        let mut portee = self.eleves_autorises(etablissement_id, acteur, role, Action::ElevesAnnuaire).await?;
+        if matches!(&portee, Some(ids) if ids.is_empty()) {
+            portee = self.eleves_autorises(etablissement_id, acteur, role, Action::ElevesLire).await?;
+        }
         if matches!(&portee, Some(ids) if ids.is_empty()) {
             return Ok((ReponseCopilote::refus("effectif", question), 0));
         }
@@ -790,13 +794,42 @@ impl PgEnt {
         let intention = if difficulte.is_some() { "eleves_en_difficulte" } else { "moyennes" };
         // Même droit que les moyennes du personnel (`eva_v1_moyennes_personnel_for_actor`) : le calcul comprend les notes non
         // publiées de toutes les matières, qu'un professeur ne voit pas chez ses collègues (D-069).
-        if !self.a_action_etablissement(etablissement_id, acteur, role, Action::NotesLire).await? {
-            return Ok((ReponseCopilote::refus(intention, question), 0));
+        // Seule autre porte : le professeur principal, pour **sa** classe et elle seule, comme à la préparation du conseil.
+        let tout = self.a_action_etablissement(etablissement_id, acteur, role, Action::NotesLire).await?;
+        if !tout {
+            if !self.a_action_etablissement(etablissement_id, acteur, role, Action::ConseilsGerer).await? {
+                return Ok((ReponseCopilote::refus(intention, question), 0));
+            }
+            // Un professeur principal qui n'a pas nommé de classe : on la lui demande, au lieu d'un refus qu'il ne
+            // comprendrait pas. Aucune donnée n'est lue ici.
+            if !matches!(perimetre, Perimetre::Classe(_)) {
+                return Ok((
+                    ReponseCopilote::new(
+                        "precision",
+                        question,
+                        "Précisez la classe dont vous êtes professeur principal, par exemple : « élèves en difficulté en 3B »."
+                            .to_string(),
+                        json!({}),
+                    ),
+                    0,
+                ));
+            }
         }
         let ens = match self.copilote_ensemble(etablissement_id, question, perimetre, jour, &None, false).await? {
             Ok(e) => e,
+            // Sans le droit général, une classe inconnue et une classe d'autrui se répondent pareil.
+            Err(_) if !tout => return Ok((ReponseCopilote::refus(intention, question), 0)),
             Err(r) => return Ok((r, 0)),
         };
+        if !tout {
+            let sienne = match ens.classes.as_slice() {
+                [c] if ens.genre == Genre::Classe => self.eva_est_pp(etablissement_id, acteur, c.id).await?,
+                _ => false,
+            };
+            if !sienne {
+                return Ok((ReponseCopilote::refus(intention, question), 0));
+            }
+        }
         // Les élèves du périmètre : classes résolues, ou — pour l'établissement entier — les élèves inscrits dans une classe.
         let eleves: Vec<Uuid> = match &ens.eleves {
             Some(v) => v.clone(),

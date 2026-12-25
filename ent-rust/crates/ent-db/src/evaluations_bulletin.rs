@@ -29,11 +29,15 @@ use ent_pdf::{Align, Colonne, Document, Ligne, Meta, Tableau};
 use ent_types::evaluations::{
     BulletinConseilDto, BulletinContenuDto, BulletinDetailDto, BulletinDto, BulletinLigneDto,
     DemandeATraiterDto, DemandeExplicationDto, DemandeExplicationSaisieDto, ExportLivretDto, ReponseDemandeDto, GenererBulletinsBody, PublierBulletinsBody, RapportBulletinsDto,
+    BilanCycleBulletinDto, ProjetBulletinDto, RubriquesBulletinDto, StageBulletinDto,
 };
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use ent_types::bulletin_reglages::PresentationBulletinDto;
+
+use crate::bulletin_reglages::{libelle_decision, libelle_mention};
 use crate::evaluations::{
     conflit, db, introuvable, refus, statut_periode_tx, texte_borne, types_eva, CalculClasse,
 };
@@ -50,38 +54,26 @@ fn moy(x: Option<f64>) -> String {
     x.map(format_fr).unwrap_or_else(|| "—".into())
 }
 
-fn libelle_mention(m: &str) -> &'static str {
-    match m {
-        "felicitations" => "Félicitations",
-        "complement" => "Compliments",
-        "encouragements" => "Encouragements",
-        // Les anciens codes « avertissement_* » des bulletins déjà générés (immuables) sont
-        // relus comme des mises en garde (R. 511-13 : l'avertissement est une sanction).
-        "mise_en_garde_travail" | "avertissement_travail" => "Mise en garde (travail)",
-        "mise_en_garde_conduite" | "avertissement_conduite" => "Mise en garde (conduite)",
-        _ => "",
-    }
-}
-
-fn libelle_decision(d: &str) -> &'static str {
-    match d {
-        "passage" => "Passage",
-        "redoublement" => "Redoublement",
-        "orientation" => "Orientation",
-        "reserve" => "Décision réservée",
-        _ => "",
-    }
-}
-
 /// PDF du bulletin (le PDF ne contient que l'instantané), mis en page par la brique `ent-pdf` :
 /// accents lisibles, tableau des moyennes à en-tête répété sur chaque page.
-pub(crate) fn rendre_bulletin_pdf(c: &BulletinContenuDto) -> Vec<u8> {
-    rendre_bulletin_pdf_mention(c, None)
+pub(crate) fn rendre_bulletin_pdf(c: &BulletinContenuDto, habillage: Option<&ent_pdf::Habillage>) -> Vec<u8> {
+    rendre_bulletin_pdf_mention(c, None, habillage)
 }
 
 /// Même PDF, avec une mention en tête (lot V15 : « Duplicata délivré le … », « Bulletin rectifié »). Le fond reste
 /// l'instantané immuable : seule la mention s'ajoute.
-pub(crate) fn rendre_bulletin_pdf_mention(c: &BulletinContenuDto, mention: Option<&str>) -> Vec<u8> {
+pub(crate) fn rendre_bulletin_pdf_mention(
+    c: &BulletinContenuDto,
+    mention: Option<&str>,
+    habillage: Option<&ent_pdf::Habillage>,
+) -> Vec<u8> {
+    // Présentation réglable : la trame. Sinon (bulletin antérieur), l'ancienne mise en page ci-dessous, qui sert
+    // aussi de repli si la trame refusait le modèle (contrôlé à la génération).
+    if c.presentation.is_some() {
+        if let Ok(pdf) = crate::bulletin_reglages::rendre(c, domain_eleve::bulletin_trame::Exemplaire::Famille, mention, habillage) {
+            return pdf;
+        }
+    }
     let mut d = Document::new(Meta {
         titre: format!("Bulletin — {} {} — {}", c.eleve_prenom, c.eleve_nom, c.periode_libelle),
         auteur: c.etablissement.clone(),
@@ -202,6 +194,46 @@ fn bulletin_de(t: BulletinTuple) -> BulletinDto {
     }
 }
 
+struct Complements {
+    professeurs: HashMap<(Uuid, Uuid), String>,
+    professeur_principal: Option<String>,
+    precedents: HashMap<Uuid, BulletinContenuDto>,
+    derniere_periode: bool,
+}
+
+/// Ce que les autres domaines savent de la période, avant le tri par les cases du réglage.
+#[derive(Default)]
+struct Rubriques {
+    /// Éléments travaillés, par matière.
+    elements: HashMap<Uuid, String>,
+    par_eleve: HashMap<Uuid, RubriquesBulletinDto>,
+}
+
+fn genre_projet(nature: &str) -> &'static str {
+    match nature {
+        "epi" => "EPI",
+        "ap" => "Accompagnement personnalisé",
+        "parcours_avenir" => "Parcours avenir",
+        "parcours_citoyen" => "Parcours citoyen",
+        "peac" => "Parcours d'éducation artistique et culturelle",
+        "parcours_sante" => "Parcours éducatif de santé",
+        _ => "Projet",
+    }
+}
+
+fn libelle_accompagnement(kind: &str) -> &'static str {
+    match kind {
+        "pap" => "Plan d'accompagnement personnalisé (PAP)",
+        "pps" => "Projet personnalisé de scolarisation (PPS)",
+        "ppre" => "Programme personnalisé de réussite éducative (PPRE)",
+        _ => "Unité localisée pour l'inclusion scolaire (ULIS)",
+    }
+}
+
+fn arrondi_ecart(x: f64) -> f64 {
+    (x * 10.0).round() / 10.0
+}
+
 /// Compteurs de vie scolaire sur la période : (absences, dont non justifiées, retards).
 type Compteurs = HashMap<Uuid, (i64, i64, i64)>;
 
@@ -213,22 +245,9 @@ impl PgEnt {
         debut: NaiveDate,
         fin: NaiveDate,
     ) -> Result<Compteurs, EntDbError> {
+        // Une seule règle de décompte partout : les demi-journées de la vie scolaire.
+        let demi_journees = self.calculer_demi_journees(etab, None, debut, fin).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let absences: Vec<(Uuid, i64, i64)> = sqlx::query_as(
-            "SELECT eleve_id, count(*)::bigint,
-                    count(*) FILTER (WHERE statut <> 'justifiee')::bigint
-               FROM ent_absence
-              WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND debut <= $4 AND fin >= $3
-                AND statut <> 'annulee_present'
-              GROUP BY eleve_id",
-        )
-        .bind(etab)
-        .bind(eleves)
-        .bind(debut)
-        .bind(fin)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
         let retards: Vec<(Uuid, i64)> = sqlx::query_as(
             "SELECT eleve_id, count(*)::bigint FROM ent_retard
               WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND jour BETWEEN $3 AND $4
@@ -242,9 +261,15 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let mut out: Compteurs = HashMap::new();
-        for (e, n, nj) in absences {
-            out.entry(e).or_default().0 = n;
-            out.entry(e).or_default().1 = nj;
+        for d in demi_journees {
+            if !d.compte || !eleves.contains(&d.eleve_id) {
+                continue;
+            }
+            let x = out.entry(d.eleve_id).or_default();
+            x.0 += 1;
+            if d.non_justifiee {
+                x.1 += 1;
+            }
         }
         for (e, r) in retards {
             out.entry(e).or_default().2 = r;
@@ -259,6 +284,265 @@ impl PgEnt {
             .await
             .map_err(db)?;
         Ok(row.map(|(n,)| n).unwrap_or_else(|| "Établissement".into()))
+    }
+
+    /// Professeurs, professeur principal, bulletin précédent et rang de la période dans l'année.
+    async fn eva_complements_bulletin(
+        &self,
+        etab: Uuid,
+        calc: &CalculClasse,
+        eleves: &[Uuid],
+    ) -> Result<Complements, EntDbError> {
+        let (debut, fin) = (calc.periode.date_debut, calc.periode.date_fin);
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let profs: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
+            "SELECT a.eleve_id, s.matiere_id, string_agg(DISTINCT u.display_name, ', ' ORDER BY u.display_name)
+               FROM ent_service_enseignement s
+               JOIN ent_user u ON u.id = s.prof_user_id
+               JOIN ent_annee_scolaire y ON y.id = s.annee_id AND y.etablissement_id = s.etablissement_id
+               JOIN ent_affectation a ON a.etablissement_id = s.etablissement_id
+                    AND (a.classe_id = s.classe_id OR a.groupe_id = s.groupe_id)
+                    AND a.date_debut <= $4 AND (a.date_fin IS NULL OR a.date_fin >= $3)
+              WHERE s.etablissement_id = $1 AND a.eleve_id = ANY($2) AND s.matiere_id IS NOT NULL
+                AND u.display_name IS NOT NULL AND y.date_debut <= $4 AND y.date_fin >= $3
+              GROUP BY a.eleve_id, s.matiere_id",
+        )
+        .bind(etab)
+        .bind(eleves)
+        .bind(debut)
+        .bind(fin)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let pp: Option<String> = sqlx::query_scalar(
+            "SELECT string_agg(DISTINCT u.display_name, ', ' ORDER BY u.display_name)
+               FROM ent_service_enseignement s
+               JOIN ent_user u ON u.id = s.prof_user_id
+               JOIN ent_annee_scolaire y ON y.id = s.annee_id AND y.etablissement_id = s.etablissement_id
+              WHERE s.etablissement_id = $1 AND s.classe_id = $2 AND s.professeur_principal
+                AND y.date_debut <= $4 AND y.date_fin >= $3",
+        )
+        .bind(etab)
+        .bind(calc.classe_id)
+        .bind(debut)
+        .bind(fin)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        // Périodes de la même année scolaire : la précédente publiée sert à l'évolution.
+        let annee: Option<(NaiveDate, NaiveDate)> = sqlx::query_as(
+            "SELECT date_debut, date_fin FROM ent_annee_scolaire
+              WHERE etablissement_id = $1 AND date_debut <= $2 AND date_fin >= $2
+              ORDER BY date_debut DESC LIMIT 1",
+        )
+        .bind(etab)
+        .bind(debut)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (mut precedents, mut derniere_periode) = (HashMap::new(), false);
+        if let Some((ad, af)) = annee {
+            derniere_periode = !sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM ent_note_periode
+                                 WHERE etablissement_id = $1 AND date_debut > $2 AND date_debut <= $3)",
+            )
+            .bind(etab)
+            .bind(fin)
+            .bind(af)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            let anciens: Vec<(Uuid, serde_json::Value)> = sqlx::query_as(
+                "SELECT DISTINCT ON (b.eleve_id) b.eleve_id, b.contenu
+                   FROM ent_bulletin b JOIN ent_note_periode p ON p.id = b.periode_id AND p.etablissement_id = b.etablissement_id
+                  WHERE b.etablissement_id = $1 AND b.eleve_id = ANY($2) AND b.statut = 'publie'
+                    AND p.date_debut >= $3 AND p.date_debut < $4
+                  ORDER BY b.eleve_id, p.date_debut DESC, b.version DESC",
+            )
+            .bind(etab)
+            .bind(eleves)
+            .bind(ad)
+            .bind(debut)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            precedents = anciens
+                .into_iter()
+                .filter_map(|(e, v)| serde_json::from_value::<BulletinContenuDto>(v).ok().map(|c| (e, c)))
+                .collect();
+        }
+        Ok(Complements {
+            professeurs: profs.into_iter().map(|(e, m, n)| ((e, m), n)).collect(),
+            professeur_principal: pp,
+            precedents,
+            derniere_periode,
+        })
+    }
+
+    /// Rubriques hors notes de la période : éléments travaillés, projets, stages, attestations, accompagnements et bilan
+    /// de fin de cycle. Tout est lu ; les cases du réglage décident ensuite de ce qui est figé dans le bulletin.
+    async fn eva_rubriques_bulletin(
+        &self,
+        etab: Uuid,
+        calc: &CalculClasse,
+        eleves: &[Uuid],
+        derniere_periode: bool,
+    ) -> Result<Rubriques, EntDbError> {
+        let (debut, fin) = (calc.periode.date_debut, calc.periode.date_fin);
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let mut out = Rubriques::default();
+        let elements: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT matiere_id, texte FROM cmp_elements_travailles
+              WHERE etablissement_id = $1 AND classe_id = $2 AND periode_id = $3",
+        )
+        .bind(etab)
+        .bind(calc.classe_id)
+        .bind(calc.periode.id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        out.elements = elements
+            .into_iter()
+            .map(|(m, t)| {
+                let t: Vec<&str> = t.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+                (m, t.join(" ; "))
+            })
+            .collect();
+        let projets: Vec<(Uuid, String, String)> = sqlx::query_as(
+            "SELECT DISTINCT r.eleve_id, p.nature, p.intitule
+               FROM cmp_projet_eleve r
+               JOIN cmp_projet p ON p.id = r.projet_id AND p.etablissement_id = r.etablissement_id
+              WHERE r.etablissement_id = $1 AND r.eleve_id = ANY($2)
+                AND r.du <= $4 AND (r.au IS NULL OR r.au >= $3)
+                AND p.du <= $4 AND (p.au IS NULL OR p.au >= $3)
+              ORDER BY r.eleve_id, p.nature, p.intitule",
+        )
+        .bind(etab)
+        .bind(eleves)
+        .bind(debut)
+        .bind(fin)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (e, nature, intitule) in projets {
+            let genre = genre_projet(&nature).to_string();
+            out.par_eleve
+                .entry(e)
+                .or_default()
+                .projets
+                .push(ProjetBulletinDto { genre, intitule });
+        }
+        let stages: Vec<(Uuid, NaiveDate, NaiveDate, String)> = sqlx::query_as(
+            "SELECT c.eleve_id, c.debut, c.fin, e.raison_sociale
+               FROM ent_convention_stage c
+               JOIN ent_entreprise e ON e.id = c.entreprise_id AND e.etablissement_id = c.etablissement_id
+              WHERE c.etablissement_id = $1 AND c.eleve_id = ANY($2) AND c.statut <> 'annulee'
+                AND c.debut <= $4 AND c.fin >= $3
+              ORDER BY c.eleve_id, c.debut",
+        )
+        .bind(etab)
+        .bind(eleves)
+        .bind(debut)
+        .bind(fin)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (e, du, au, lieu) in stages {
+            out.par_eleve
+                .entry(e)
+                .or_default()
+                .stages
+                .push(StageBulletinDto { du, au, lieu });
+        }
+        let attestations: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
+            "SELECT a.eleve_id, c.libelle, a.niveau
+               FROM ent_exa_certification_passage a
+               JOIN ent_exa_certification_ref c ON c.id = a.certification_id AND c.etablissement_id = a.etablissement_id
+              WHERE a.etablissement_id = $1 AND a.eleve_id = ANY($2) AND a.resultat = 'reussi' AND a.annule_le IS NULL
+                AND a.passe_le BETWEEN $3 AND $4
+              ORDER BY a.eleve_id, a.passe_le, c.libelle",
+        )
+        .bind(etab)
+        .bind(eleves)
+        .bind(debut)
+        .bind(fin)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (e, libelle, niveau) in attestations {
+            out.par_eleve
+                .entry(e)
+                .or_default()
+                .attestations
+                .push(niveau.map_or(libelle.clone(), |n| format!("{libelle} ({n})")));
+        }
+        // Plans pédagogiques seulement (dossiers d'inclusion en vigueur et anciennes déclarations) : ni PAI, protocole
+        // de santé, ni demande MDPH en cours.
+        let dispositifs: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT eleve_id, kind FROM ent_eleve_dispositif
+              WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND kind IN ('pap', 'pps', 'ppre', 'ulis')
+                AND date_debut <= $4 AND (date_fin IS NULL OR date_fin >= $3)
+              UNION
+             SELECT eleve_id, piste FROM ent_inc_dossier
+              WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND piste IN ('pap', 'ppre')
+                AND etape IN ('en_vigueur', 'revision') AND ouvert_le::date <= $4
+              ORDER BY 1, 2",
+        )
+        .bind(etab)
+        .bind(eleves)
+        .bind(debut)
+        .bind(fin)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (e, kind) in dispositifs {
+            out.par_eleve
+                .entry(e)
+                .or_default()
+                .accompagnements
+                .push(libelle_accompagnement(&kind).to_string());
+        }
+        if derniere_periode {
+            let bilans: Vec<(Uuid, i16, String, i16)> = sqlx::query_as(
+                "SELECT b.eleve_id, b.cycle, c.composante, c.niveau
+                   FROM ent_bilan_cycle b
+                   JOIN ent_bilan_cycle_composante c ON c.bilan_id = b.id AND c.etablissement_id = b.etablissement_id
+                   JOIN ent_annee_scolaire y ON y.id = b.annee_id AND y.etablissement_id = b.etablissement_id
+                  WHERE b.etablissement_id = $1 AND b.eleve_id = ANY($2) AND b.statut = 'valide'
+                    AND y.date_debut <= $3 AND y.date_fin >= $3
+                  ORDER BY b.eleve_id, b.cycle DESC, c.composante",
+            )
+            .bind(etab)
+            .bind(eleves)
+            .bind(debut)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            for (e, cycle, composante, niveau) in bilans {
+                let cycle = format!("cycle {cycle}");
+                let domaine = domain_eleve::evaluation::COMPOSANTES_SOCLE
+                    .iter()
+                    .find(|(c, _)| *c == composante)
+                    .map_or(composante.clone(), |(_, l)| (*l).to_string());
+                let bilan = out
+                    .par_eleve
+                    .entry(e)
+                    .or_default()
+                    .bilan_cycle
+                    .get_or_insert_with(|| BilanCycleBulletinDto {
+                        cycle: cycle.clone(),
+                        domaines: vec![],
+                    });
+                if bilan.cycle == cycle {
+                    bilan.domaines.push((
+                        domaine,
+                        domain_eleve::evaluation::libelle_niveau_maitrise(niveau).to_string(),
+                    ));
+                }
+            }
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(out)
     }
 
     /// Contenus (version 0, sans motif) de tous les élèves de la classe.
@@ -302,35 +586,113 @@ impl PgEnt {
             .eva_compteurs_vs(etab, &ids, calc.periode.date_debut, calc.periode.date_fin)
             .await?;
         let nom_etab = self.eva_nom_etablissement(etab).await?;
+        let type_classe = self.bul_type_classe(etab, calc.classe_id).await?;
+        let r = self.bul_reglage(etab, &type_classe).await?;
+        let choix = self.bul_matieres(etab, &type_classe).await?;
+        let complements = self.eva_complements_bulletin(etab, calc, &ids).await?;
+        let rubriques = self
+            .eva_rubriques_bulletin(etab, calc, &ids, complements.derniere_periode)
+            .await?;
+        let chiffres = !r.sans_note;
+        let avis_visible = r.avis_orientation == "toutes"
+            || (r.avis_orientation == "derniere" && complements.derniere_periode);
+        // Rang : celui de la moyenne générale parmi les élèves classés (ex æquo au même rang).
+        let classees: Vec<f64> = calc.generales.values().map(|g| g.valeur()).collect();
         let mut out = Vec::new();
         for (id, nom, prenom) in &calc.eleves {
-            let lignes = calc
-                .matieres
-                .iter()
-                .map(|(m, lib, _, coef)| {
-                    let st = calc.stats_matiere_montrables(m);
+            let avant = complements.precedents.get(id);
+            let mut lignes: Vec<(Option<i32>, BulletinLigneDto)> = Vec::new();
+            for (m, lib, _, coef) in &calc.matieres {
+                let choisi = choix.iter().find(|c| c.matiere_id == *m);
+                if choisi.is_some_and(|c| c.affichage == "masquee") {
+                    continue;
+                }
+                let montre = chiffres && choisi.is_none_or(|c| c.affichage == "moyenne");
+                let st = calc.stats_matiere_montrables(m).filter(|_| montre);
+                let moyenne = calc.moyennes.get(&(*id, *m)).map(|x| x.valeur()).filter(|_| montre);
+                let ancienne = avant.and_then(|a| a.lignes.iter().find(|l| l.matiere == *lib)).and_then(|l| l.moyenne);
+                lignes.push((
+                    choisi.and_then(|c| c.ordre),
                     BulletinLigneDto {
                         matiere: lib.clone(),
                         coef: *coef,
-                        moyenne: calc.moyennes.get(&(*id, *m)).map(|x| x.valeur()),
-                        moyenne_classe: st.map(|s| s.moyenne.valeur()),
-                        min: st.map(|s| s.min.valeur()),
-                        max: st.map(|s| s.max.valeur()),
+                        moyenne,
+                        moyenne_classe: st.filter(|_| r.moyenne_classe).map(|s| s.moyenne.valeur()),
+                        min: st.filter(|_| r.min_max).map(|s| s.min.valeur()),
+                        max: st.filter(|_| r.min_max).map(|s| s.max.valeur()),
                         appreciation: apprs
                             .iter()
                             .find(|(e, mm, _)| e == id && *mm == Some(*m))
                             .map(|(_, _, t)| t.clone()),
-                    }
-                })
-                .collect();
+                        professeur: complements
+                            .professeurs
+                            .get(&(*id, *m))
+                            .filter(|_| r.nom_professeur)
+                            .cloned(),
+                        elements: rubriques
+                            .elements
+                            .get(m)
+                            .filter(|_| r.competences)
+                            .cloned()
+                            .into_iter()
+                            .collect(),
+                        regroupement: Some(crate::bulletin_reglages::groupe_de(
+                            r.regrouper_par_pole,
+                            &choisi.and_then(|c| c.pole.clone()),
+                        )),
+                        evolution: moyenne
+                            .zip(ancienne)
+                            .filter(|_| r.evolution)
+                            .map(|(a, b)| arrondi_ecart(a - b)),
+                    },
+                ));
+            }
+            crate::bulletin_reglages::ordonner(&mut lignes, r.regrouper_par_pole);
+            let lignes: Vec<BulletinLigneDto> = lignes.into_iter().map(|(_, l)| l).collect();
+            let generale = calc
+                .generales
+                .get(id)
+                .map(|g| g.valeur())
+                .filter(|_| chiffres && r.moyenne_generale);
+            let rang = calc.generales.get(id).filter(|_| chiffres && r.rang).map(|g| {
+                let v = g.valeur();
+                1 + classees.iter().filter(|x| **x > v).count() as u32
+            });
+            let presentation = PresentationBulletinDto {
+                type_classe: type_classe.clone(),
+                sans_note: r.sans_note,
+                coefficients: chiffres && r.coefficients,
+                moyenne_classe: chiffres && r.moyenne_classe,
+                min_max: chiffres && r.min_max,
+                moyenne_generale: chiffres && r.moyenne_generale,
+                evolution: chiffres && r.evolution,
+                absences: r.absences,
+                retards: r.retards,
+                appreciation_generale: r.appreciation_generale,
+                rang,
+                effectif_classe: rang.map(|_| classees.len() as u32),
+                evolution_generale: generale
+                    .zip(avant.and_then(|a| a.moyenne_generale))
+                    .filter(|_| r.evolution)
+                    .map(|(a, b)| arrondi_ecart(a - b)),
+                professeur_principal: complements.professeur_principal.clone().filter(|_| r.professeur_principal),
+                signataire: Some(r.signataire.clone()).filter(|s| !s.is_empty()),
+                phrase_pied: Some(r.phrase_pied.clone()).filter(|s| !s.is_empty()),
+            };
             let conseil = decisions
                 .iter()
                 .find(|d| d.0 == *id)
                 .map(|(_, appreciation, mention, decision_code, avis)| BulletinConseilDto {
-                    appreciation: appreciation.clone(),
-                    mention: mention.clone().filter(|m| m != "aucune"),
-                    decision_code: decision_code.clone().filter(|d| d != "aucune"),
-                    avis_orientation: avis.clone(),
+                    appreciation: if r.appreciation_generale { appreciation.clone() } else { String::new() },
+                    mention: mention.clone().filter(|m| m != "aucune").filter(|m| {
+                        if m.starts_with("mise_en_garde") || m.starts_with("avertissement") {
+                            r.mises_en_garde
+                        } else {
+                            r.mentions
+                        }
+                    }),
+                    decision_code: decision_code.clone().filter(|d| d != "aucune" && avis_visible),
+                    avis_orientation: avis.clone().filter(|_| avis_visible),
                 });
             let (abs, abs_nj, ret) = compteurs.get(id).copied().unwrap_or_default();
             out.push((
@@ -346,18 +708,43 @@ impl PgEnt {
                     date_fin: calc.periode.date_fin,
                     arrondi: a.to_string(),
                     lignes,
-                    moyenne_generale: calc.generales.get(id).map(|g| g.valeur()),
-                    moyenne_generale_classe: calc.stats_generale_montrables().map(|s| s.moyenne.valeur()),
+                    moyenne_generale: generale,
+                    moyenne_generale_classe: calc
+                        .stats_generale_montrables()
+                        .filter(|_| chiffres && r.moyenne_generale && r.moyenne_classe)
+                        .map(|s| s.moyenne.valeur()),
                     appreciation_generale: apprs
                         .iter()
                         .find(|(e, m, _)| e == id && m.is_none())
+                        .filter(|_| r.appreciation_generale)
                         .map(|(_, _, t)| t.clone()),
                     conseil,
-                    absences: abs,
-                    absences_non_justifiees: abs_nj,
-                    retards: ret,
+                    absences: if r.absences { abs } else { 0 },
+                    absences_non_justifiees: if r.absences { abs_nj } else { 0 },
+                    retards: if r.retards { ret } else { 0 },
                     version: 0,
                     motif: None,
+                    presentation: Some(presentation),
+                    rubriques: {
+                        let mut x = rubriques.par_eleve.get(id).cloned().unwrap_or_default();
+                        // Chaque rubrique suit la case du type de classe ; le bilan de cycle suit « compétences ».
+                        if !r.projets {
+                            x.projets.clear();
+                        }
+                        if !r.stages {
+                            x.stages.clear();
+                        }
+                        if !r.attestations {
+                            x.attestations.clear();
+                        }
+                        if !r.accompagnements {
+                            x.accompagnements.clear();
+                        }
+                        if !r.competences || !complements.derniere_periode {
+                            x.bilan_cycle = None;
+                        }
+                        x
+                    },
                 },
             ));
         }
@@ -370,25 +757,29 @@ impl PgEnt {
     async fn eva_alertes_jamais_publiees(
         &self,
         etab: Uuid,
-        classe_id: Uuid,
+        eleves: &[(Uuid, String, String)],
         du: NaiveDate,
         au: NaiveDate,
     ) -> Result<Vec<String>, EntDbError> {
+        let ids: Vec<Uuid> = eleves.iter().map(|e| e.0).collect();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let lignes: Vec<(String, NaiveDate)> = sqlx::query_as(
-            "SELECT e.titre, e.date_eval
+        // Toutes les évaluations des élèves de la classe, cours de groupe (langue, option, spécialité) compris.
+        let lignes: Vec<(String, NaiveDate, Option<String>)> = sqlx::query_as(
+            "SELECT e.titre, e.date_eval,
+                    (SELECT string_agg(DISTINCT u.display_name, ', ')
+                       FROM ent_service_enseignement s JOIN ent_user u ON u.id = s.prof_user_id
+                      WHERE s.etablissement_id = e.etablissement_id AND s.cours_id = e.cours_id)
                FROM eva_evaluation e
-               JOIN ent_cours c ON c.id = e.cours_id AND c.etablissement_id = e.etablissement_id
-              WHERE e.etablissement_id = $1 AND c.classe_id = $2 AND e.date_eval BETWEEN $3 AND $4
+              WHERE e.etablissement_id = $1 AND e.date_eval BETWEEN $3 AND $4
                 AND e.mode = 'note' AND e.etat = 'ouverte'
                 AND e.publiee_le IS NULL AND e.premiere_publiee_le IS NULL
                 AND EXISTS (SELECT 1 FROM eva_resultat r
                              WHERE r.etablissement_id = e.etablissement_id AND r.evaluation_id = e.id
-                               AND r.statut = 'note')
+                               AND r.statut = 'note' AND r.eleve_id = ANY($2))
               ORDER BY e.date_eval, e.titre, e.id",
         )
         .bind(etab)
-        .bind(classe_id)
+        .bind(&ids)
         .bind(du)
         .bind(au)
         .fetch_all(&mut *tx)
@@ -396,7 +787,10 @@ impl PgEnt {
         .map_err(db)?;
         Ok(lignes
             .into_iter()
-            .map(|(titre, jour)| format!("« {titre} » du {jour} : jamais publiée, ses notes ne sont pas dans les moyennes du bulletin"))
+            .map(|(titre, jour, prof)| {
+                let prof = prof.map(|p| format!(" ({p})")).unwrap_or_default();
+                format!("« {titre} » du {jour}{prof} : jamais publiée, ses notes ne sont pas dans les moyennes du bulletin")
+            })
             .collect())
     }
 
@@ -410,6 +804,28 @@ impl PgEnt {
         } else {
             Err(EntDbError::Forbidden)
         }
+    }
+
+    /// Après une publication ou un retrait postérieur à l'arrêt : nouvelle version des bulletins déjà produits des
+    /// classes dont l'instantané a changé (seuls les bulletins dont le fond change sont réécrits).
+    pub(crate) async fn eva_refaire_bulletins(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        classes: &[(Uuid, Uuid)],
+        motif: &str,
+    ) -> Result<(), EntDbError> {
+        for (classe, periode) in classes {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let periodes: Vec<Uuid> = bulletins_de_classe_tx(&mut tx, etab, *classe, *periode).await?.into_iter().map(|(p, _)| p).collect();
+            tx.rollback().await.map_err(db)?;
+            for p in periodes {
+                let body = GenererBulletinsBody { classe_id: *classe, periode_id: p, motif: Some(motif.chars().take(500).collect()) };
+                self.generer_bulletins_for_actor(etab, acteur, role, &body).await?;
+            }
+        }
+        Ok(())
     }
 
     /// EVA-10 / EVA-14 : génère les bulletins d'une classe (nouvelle version si le fond a changé).
@@ -436,6 +852,13 @@ impl PgEnt {
             .eva_calculer_classe(etab, body.classe_id, body.periode_id, true)
             .await?;
         let contenus = self.eva_contenus_bulletins(etab, &calc).await?;
+        for (_, c) in &contenus {
+            if let Err(erreurs) = crate::bulletin_reglages::rendre(c, domain_eleve::bulletin_trame::Exemplaire::Famille, None, None)
+            {
+                tracing::warn!("bulletin refusé par la trame : {}", erreurs.iter().map(ToString::to_string).collect::<Vec<_>>().join(" ; "));
+                return Err(refus("bulletin impossible : au moins une matière doit rester affichée, et aucune appréciation ne doit dépasser sa longueur"));
+            }
+        }
         // Première passe : ce qui change, sans rien écrire.
         let mut a_creer = Vec::new();
         let mut inchanges = 0u32;
@@ -465,6 +888,7 @@ impl PgEnt {
                 None => a_creer.push((eleve, contenu, emp, 1)),
             }
         }
+        let habillage = self.habillage_documents(etab).await?;
         let mut crees = Vec::new();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if statut_periode_tx(&mut tx, etab, body.periode_id).await? != NotePeriodeStatut::Fermee {
@@ -474,7 +898,7 @@ impl PgEnt {
             contenu.version = version;
             contenu.motif = if version > 1 { motif.clone() } else { None };
             let id = Uuid::new_v4();
-            let pdf = rendre_bulletin_pdf(&contenu);
+            let pdf = rendre_bulletin_pdf(&contenu, Some(&habillage));
             let key = ObjectStore::key_for(etab, "bulletins", id, "pdf");
             let info = self.objet_put(&key, &pdf).await?;
             crate::objets::enregistrer_objet(&mut *tx, etab, &info, Some("application/pdf")).await?;
@@ -520,10 +944,29 @@ impl PgEnt {
             .await?;
             crees.push(id);
         }
+        // La génération vaut pour la tâche « bulletins à générer de nouveau » de la classe.
+        let maintenant = Utc::now();
+        let periode_annee = self.eva_periode_pour_classe(etab, body.periode_id, body.classe_id).await?;
+        if let Some(periode_annee) = periode_annee {
+        crate::afaire::fermer_tache(
+            &mut tx,
+            &crate::afaire::FermetureTache {
+                etablissement_id: etab,
+                nature: NATURE_A_REFAIRE,
+                objet_id: objet_a_refaire(body.classe_id, periode_annee),
+                destinataire: None,
+                motif: crate::afaire::MotifClotureAfaire::Faite,
+                par_compte_id: Some(acteur),
+                version_source: maintenant.timestamp_micros(),
+                maintenant,
+            },
+        )
+        .await?;
+        }
         tx.commit().await.map_err(db)?;
         let bulletins = self.eva_bulletins_par_ids(etab, &crees).await?;
         let alertes = self
-            .eva_alertes_jamais_publiees(etab, body.classe_id, periode.date_debut, periode.date_fin)
+            .eva_alertes_jamais_publiees(etab, &calc.eleves, periode.date_debut, periode.date_fin)
             .await?;
         let (conseil_tenu,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_conseil_classe
@@ -1055,6 +1498,77 @@ impl PgEnt {
 const AVERTISSEMENT_NON_PUBLIE: &str = "Les notes non publiées ne sont pas comptées dans cet export.";
 
 /// Nom de fichier sûr : lettres ASCII, chiffres et tirets.
+pub(crate) const NATURE_A_REFAIRE: &str = "evaluations.bulletins_a_refaire";
+
+/// Objet de la tâche « à générer de nouveau » : une classe sur une période (générer une autre période ne la ferme pas).
+fn objet_a_refaire(classe: Uuid, periode: Uuid) -> Uuid {
+    Uuid::from_u128(classe.as_u128() ^ periode.as_u128().rotate_left(1))
+}
+
+/// Périodes de notes pour lesquelles des élèves d'une classe ont déjà un bulletin sur cette période de l'année, avec
+/// « l'un d'eux est publié aux familles ».
+pub(crate) async fn bulletins_de_classe_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    classe: Uuid,
+    periode: Uuid,
+) -> Result<Vec<(Uuid, bool)>, EntDbError> {
+    sqlx::query_as(
+        "SELECT b.periode_id, bool_or(b.statut = 'publie') FROM ent_bulletin b
+          WHERE b.etablissement_id = $1 AND ent_periode_de_note_pour_classe($1, b.periode_id, $2) = $3
+            AND b.statut IN ('genere', 'publie')
+            AND b.eleve_id IN (SELECT a.eleve_id FROM ent_affectation a, ent_periode p
+                                WHERE a.etablissement_id = $1 AND a.classe_id = $2 AND p.etablissement_id = $1
+                                  AND p.id = $3 AND a.date_debut <= p.date_fin
+                                  AND (a.date_fin IS NULL OR a.date_fin >= p.date_debut))
+          GROUP BY b.periode_id",
+    )
+    .bind(etab)
+    .bind(classe)
+    .bind(periode)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)
+}
+
+/// Tâche de la direction « bulletins à générer de nouveau » pour une classe dont les moyennes ont changé après coup.
+pub(crate) async fn signaler_bulletins_a_refaire_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    classe: Uuid,
+    periode: Uuid,
+    par: Option<Uuid>,
+    maintenant: DateTime<Utc>,
+) -> Result<(), EntDbError> {
+    let code: String = sqlx::query_scalar(
+        "SELECT c.code || ', ' || p.libelle FROM ent_classe c, ent_periode p
+          WHERE c.etablissement_id = $1 AND c.id = $2 AND p.etablissement_id = $1 AND p.id = $3",
+    )
+        .bind(etab)
+        .bind(classe)
+        .bind(periode)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(db)?;
+    crate::afaire::ouvrir_tache(
+        tx,
+        &crate::afaire::OuvertureTache {
+            etablissement_id: etab,
+            nature: NATURE_A_REFAIRE,
+            objet_id: objet_a_refaire(classe, periode),
+            eleve_id: None,
+            valeurs: vec![(crate::afaire::Var::Libelle, code)],
+            destinataires: vec![],
+            echeance_le: None,
+            version_source: maintenant.timestamp_micros(),
+            par_compte_id: par,
+            maintenant,
+        },
+    )
+    .await?;
+    Ok(())
+}
+
 fn nettoyer_nom(s: &str) -> String {
     let n: String = s
         .chars()
@@ -1298,6 +1812,10 @@ mod tests {
             arrondi: "centième".into(),
             lignes: (0..n)
                 .map(|i| BulletinLigneDto {
+                    professeur: None,
+                    elements: vec![],
+                    regroupement: None,
+                    evolution: None,
                     matiere: format!("Matière {i:02} — Français œuvres"),
                     coef: 1.5,
                     moyenne: Some(12.5),
@@ -1325,13 +1843,15 @@ mod tests {
             retards: 2,
             version: 2,
             motif: Some("Correction d'une note saisie à tort".into()),
+            presentation: None,
+            rubriques: Default::default(),
         }
     }
 
     #[test]
     fn bulletin_pdf_accents_lisibles_et_tableau_sur_trois_pages() {
         use ent_pdf::releve::{texte, texte_des_pages, verifier_structure};
-        let pdf = rendre_bulletin_pdf(&contenu_test(40));
+        let pdf = rendre_bulletin_pdf(&contenu_test(40), None);
         verifier_structure(&pdf);
         let t = texte(&pdf).replace('\n', " ");
         assert!(t.contains("Collège Saint-Étienne — Bulletin scolaire"), "{t}");
@@ -1344,6 +1864,6 @@ mod tests {
             assert!(p.contains("Matière\nCoef."), "en-tête du tableau répété");
         }
         // Rendu déterministe : l'empreinte d'un même instantané ne bouge pas.
-        assert_eq!(pdf, rendre_bulletin_pdf(&contenu_test(40)));
+        assert_eq!(pdf, rendre_bulletin_pdf(&contenu_test(40), None));
     }
 }

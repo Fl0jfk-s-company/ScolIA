@@ -37,30 +37,25 @@ fn signer(etab: Uuid, exercice: Uuid, numero: i32, nb: i64, empreinte: &str) -> 
         .map_err(|_| conflit("signature du sceau impossible"))
 }
 
-/// Têtes courantes (journal, dernier numéro, empreinte) des écritures validées d'un exercice.
+/// Têtes courantes (journal, dernier numéro, empreinte) des écritures validées d'un exercice, et leur nombre. Une **seule**
+/// requête : une validation concurrente ne peut pas rendre le nombre incohérent avec les têtes.
 async fn tetes(conn: &mut sqlx::PgConnection, etab: Uuid, exercice: Uuid) -> Result<(Vec<(String, i64, String)>, i64), EntDbError> {
-    let t: Vec<(String, i64, String)> = sqlx::query_as(
-        "SELECT j.code, e.numero, e.empreinte FROM ent_cg_ecriture e \
+    let t: Vec<(String, i64, String, i64)> = sqlx::query_as(
+        "SELECT j.code, e.numero, e.empreinte, e.nb FROM ( \
+             SELECT DISTINCT ON (journal_id) etablissement_id, journal_id, numero, empreinte, \
+                    count(*) OVER (PARTITION BY journal_id) AS nb \
+               FROM ent_cg_ecriture WHERE etablissement_id = $1 AND exercice_id = $2 AND etat = 'validee' \
+              ORDER BY journal_id, numero DESC) e \
            JOIN ent_cg_journal j ON j.etablissement_id = e.etablissement_id AND j.id = e.journal_id \
-          WHERE e.etablissement_id = $1 AND e.exercice_id = $2 AND e.etat = 'validee' \
-            AND e.numero = (SELECT max(x.numero) FROM ent_cg_ecriture x WHERE x.etablissement_id = e.etablissement_id \
-                              AND x.exercice_id = e.exercice_id AND x.journal_id = e.journal_id AND x.etat = 'validee') \
           ORDER BY j.code",
     )
     .bind(etab)
     .bind(exercice)
-    .fetch_all(&mut *conn)
+    .fetch_all(conn)
     .await
     .map_err(db)?;
-    let nb: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM ent_cg_ecriture WHERE etablissement_id = $1 AND exercice_id = $2 AND etat = 'validee'",
-    )
-    .bind(etab)
-    .bind(exercice)
-    .fetch_one(conn)
-    .await
-    .map_err(db)?;
-    Ok((t, nb))
+    let nb: i64 = t.iter().map(|x| x.3).sum();
+    Ok((t.into_iter().map(|(j, n, e, _)| (j, n, e)).collect(), nb))
 }
 
 impl PgEnt {

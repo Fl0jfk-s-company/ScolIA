@@ -143,6 +143,9 @@ pub struct FileDuMatin {
     pub entrees: Vec<EntreeFile>,
     /// Nombre d'entrées par catégorie (onglets de l'écran).
     pub compteurs: BTreeMap<String, i64>,
+    /// Classes (code et libellé) dont l'appelant est CPE référent ce jour-là, pour ouvrir la file sur les siennes
+    /// (EQ021). Vide : aucun CPE référent désigné pour lui, il voit tout.
+    pub mes_classes: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1165,6 +1168,29 @@ impl PgEnt {
         .into_iter()
         .collect();
 
+        let mes_classes: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT v.nom
+               FROM ent_mission m
+               JOIN ent_mission_type t ON t.id = m.type_id AND t.code = 'cpe_referent'
+               JOIN ent_agent a ON a.etablissement_id = m.etablissement_id AND a.id = m.agent_id
+               JOIN ent_personne pe ON pe.etablissement_id = a.etablissement_id AND pe.id = a.personne_id
+               JOIN ent_mission_perimetre p ON p.etablissement_id = m.etablissement_id AND p.mission_id = m.id
+               JOIN ent_classe c ON c.etablissement_id = m.etablissement_id
+                    AND ((p.nature = 'classe' AND p.cible_id = c.id) OR (p.nature = 'niveau' AND p.cible_id = c.niveau_id))
+               JOIN ent_annee_scolaire y ON y.etablissement_id = c.etablissement_id AND y.id = c.annee_id
+                    AND y.date_debut <= $3 AND y.date_fin >= $3
+               CROSS JOIN LATERAL (VALUES (c.code), (c.libelle)) v(nom)
+              WHERE m.etablissement_id = $1 AND pe.user_id = $2 AND m.annule_le IS NULL
+                AND m.du <= $3 AND (m.au IS NULL OR m.au >= $3)
+              ORDER BY v.nom",
+        )
+        .bind(etab)
+        .bind(acteur)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+
         let mut candidats: Vec<EntreeFile> = Vec::new();
 
         // 1. Prévenir maintenant sans contact joint depuis.
@@ -1431,6 +1457,7 @@ impl PgEnt {
             jour,
             heure_locale: heure,
             entrees,
+            mes_classes,
             compteurs,
         })
     }

@@ -265,8 +265,8 @@ fn migrations_des_espaces_sans_json_ni_tableau_ni_bytea_et_avec_rls() {
 ///    laisse l'établissement sans aucun espace de cours.
 #[test]
 fn les_taches_de_fond_des_espaces_sont_branchees() {
-    let main = std::fs::read_to_string(src_dir().join("../../ent-api/src/main.rs")).expect("main.rs d'ent-api");
-    let prod = production(&main);
+    let taches = std::fs::read_to_string(src_dir().join("../../ent-api/src/taches.rs")).expect("taches.rs d'ent-api");
+    let prod = production(&taches);
     for f in ["espaces_tache_tous_etablissements(", "espaces_proposer_cours_tous_etablissements("] {
         assert!(prod.contains(f), "{f} n'est appelée par aucune tâche du serveur");
     }

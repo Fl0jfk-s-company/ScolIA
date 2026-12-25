@@ -1,0 +1,303 @@
+nav:absences	emmène-moi aux absences
+nav:absences	je voudrais voir les absences
+nav:absences	ouvre l'appel
+nav:absences	va à l'appel du jour
+nav:absences	affiche les absences
+nav:absences	montre-moi les absences de la semaine
+nav:absences	peux-tu ouvrir les absences ?
+nav:absences	aller aux absences
+nav:absences	je veux aller à l'appel
+nav:absences	ouvre-moi la page des absences
+nav:absences	affiche l'appel
+nav:absences	va sur les absences
+nav:absences	montre l'appel
+nav:absences	ouvre les absences s'il te plaît
+nav:absences	amène-moi à l'appel
+nav:absences	affiche-moi les absences
+nav:absences	je dois faire l'appel : ouvre-le
+nav:absences	ouvre l'appel de ce matin
+nav:absences	va voir les absences
+nav:absences	montre-moi l'appel
+nav:notes	va aux notes
+nav:notes	ouvre les notes
+nav:notes	affiche les évaluations
+nav:notes	montre-moi les notes
+nav:notes	je veux voir les évaluations
+nav:notes	ouvre la page des notes
+nav:notes	emmène-moi aux notes
+nav:notes	aller aux évaluations
+nav:notes	affiche les notes de la classe
+nav:notes	ouvre-moi les évaluations
+nav:notes	va sur les notes
+nav:notes	montre les évaluations
+nav:notes	peux-tu afficher les notes ?
+nav:notes	ouvre les notes s'il te plaît
+nav:notes	affiche-moi les notes
+nav:notes	aller aux notes
+nav:notes	va voir les évaluations
+nav:notes	je voudrais ouvrir les notes
+nav:notes	montre-moi les évaluations du trimestre
+nav:notes	ouvre les évaluations
+nav:messagerie	ouvre la messagerie
+nav:messagerie	va à la messagerie
+nav:messagerie	affiche mes messages
+nav:messagerie	montre-moi la messagerie
+nav:messagerie	emmène-moi à la messagerie
+nav:messagerie	aller aux messages
+nav:messagerie	ouvre mes messages
+nav:messagerie	je veux voir mes messages
+nav:messagerie	affiche la messagerie
+nav:messagerie	va sur la messagerie
+nav:messagerie	peux-tu ouvrir la messagerie ?
+nav:messagerie	ouvre-moi les messages
+nav:messagerie	montre mes messages
+nav:messagerie	va voir mes messages
+nav:messagerie	aller à la messagerie
+nav:messagerie	ouvre la messagerie s'il te plaît
+nav:messagerie	affiche-moi mes messages
+nav:messagerie	montre-moi mes messages
+nav:messagerie	je voudrais ouvrir la messagerie
+nav:messagerie	ouvre la boîte de messagerie
+nav:agenda	ouvre l'agenda
+nav:agenda	va à l'agenda
+nav:agenda	affiche le calendrier
+nav:agenda	montre-moi l'agenda
+nav:agenda	emmène-moi à l'agenda
+nav:agenda	aller au calendrier
+nav:agenda	ouvre le calendrier
+nav:agenda	je veux voir l'agenda
+nav:agenda	affiche l'agenda
+nav:agenda	va sur le calendrier
+nav:agenda	peux-tu ouvrir l'agenda ?
+nav:agenda	ouvre-moi l'agenda
+nav:agenda	montre le calendrier
+nav:agenda	va voir l'agenda
+nav:agenda	aller à l'agenda
+nav:agenda	ouvre l'agenda s'il te plaît
+nav:agenda	affiche-moi le calendrier
+nav:agenda	montre-moi le calendrier
+nav:agenda	je voudrais ouvrir l'agenda
+nav:agenda	ouvre mon agenda
+nav:emploi_du_temps	ouvre l'emploi du temps
+nav:emploi_du_temps	va à l'emploi du temps
+nav:emploi_du_temps	affiche l'edt
+nav:emploi_du_temps	montre-moi l'emploi du temps
+nav:emploi_du_temps	emmène-moi à l'edt
+nav:emploi_du_temps	aller à l'emploi du temps
+nav:emploi_du_temps	ouvre l'edt
+nav:emploi_du_temps	je veux voir l'emploi du temps
+nav:emploi_du_temps	affiche l'emploi du temps
+nav:emploi_du_temps	va sur l'edt
+nav:emploi_du_temps	peux-tu ouvrir l'emploi du temps ?
+nav:emploi_du_temps	ouvre-moi l'emploi du temps
+nav:emploi_du_temps	montre l'edt
+nav:emploi_du_temps	va voir l'emploi du temps
+nav:emploi_du_temps	ouvre l'emploi du temps s'il te plaît
+nav:emploi_du_temps	affiche-moi l'edt
+nav:emploi_du_temps	montre-moi l'edt
+nav:emploi_du_temps	je voudrais ouvrir l'emploi du temps
+nav:emploi_du_temps	ouvre mon emploi du temps
+nav:emploi_du_temps	aller à l'edt
+nav:facturation	ouvre la facturation
+nav:facturation	va à la facturation
+nav:facturation	affiche les factures
+nav:facturation	montre-moi les factures
+nav:facturation	emmène-moi à la facturation
+nav:facturation	aller aux factures
+nav:facturation	ouvre les factures
+nav:facturation	je veux voir la facturation
+nav:facturation	affiche la facturation
+nav:facturation	va sur les factures
+nav:facturation	peux-tu ouvrir la facturation ?
+nav:facturation	ouvre-moi les factures
+nav:facturation	montre la facturation
+nav:facturation	va voir les factures
+nav:facturation	ouvre la facturation s'il te plaît
+nav:facturation	affiche-moi les factures
+nav:facturation	montre-moi la facturation
+nav:facturation	je voudrais ouvrir les factures
+nav:facturation	aller à la facturation
+nav:facturation	ouvre la page des factures
+nav:eleves	ouvre l'annuaire
+nav:eleves	va à l'annuaire
+nav:eleves	affiche les élèves
+nav:eleves	montre-moi l'annuaire
+nav:eleves	emmène-moi à l'annuaire
+nav:eleves	aller aux élèves
+nav:eleves	ouvre la liste des élèves
+nav:eleves	je veux voir l'annuaire
+nav:eleves	affiche l'annuaire
+nav:eleves	va sur les élèves
+nav:eleves	peux-tu ouvrir l'annuaire ?
+nav:eleves	ouvre-moi l'annuaire
+nav:eleves	montre l'annuaire
+nav:eleves	va voir les élèves
+nav:eleves	ouvre l'annuaire s'il te plaît
+nav:eleves	affiche-moi l'annuaire
+nav:eleves	montre-moi les élèves
+nav:eleves	je voudrais ouvrir l'annuaire
+nav:eleves	aller à l'annuaire
+nav:eleves	ouvre les élèves
+nav:assistant_reglages	ouvre l'assistant
+nav:assistant_reglages	va à l'assistant
+nav:assistant_reglages	affiche l'assistant
+nav:assistant_reglages	montre-moi l'assistant
+nav:assistant_reglages	emmène-moi à l'assistant
+nav:assistant_reglages	aller à l'assistant
+nav:assistant_reglages	je veux ouvrir l'assistant
+nav:assistant_reglages	va sur l'assistant
+nav:assistant_reglages	peux-tu ouvrir l'assistant ?
+nav:assistant_reglages	ouvre-moi l'assistant
+faq:assistant.etat	l'assistant est-il actif ?
+faq:assistant.etat	quel est l'état de l'assistant ?
+faq:assistant.etat	l'assistant est disponible ?
+faq:assistant.etat	quelles tâches sont ouvertes ?
+faq:assistant.etat	quelles tâches puis-je lancer ?
+faq:assistant.etat	dis-moi l'état de l'assistant
+faq:assistant.etat	est-ce que l'assistant est actif aujourd'hui ?
+faq:assistant.etat	l'assistant est-il disponible pour moi ?
+faq:assistant.etat	quelles tâches sont ouvertes pour mon profil ?
+faq:assistant.etat	donne-moi l'état de l'assistant
+faq:assistant.etat	l'assistant fonctionne-t-il, est-il actif ?
+faq:assistant.etat	je voudrais connaître l'état de l'assistant
+faq:assistant.etat	l'assistant est actif en ce moment ?
+faq:assistant.etat	quelles tâches l'assistant peut-il faire ?
+faq:assistant.etat	vérifie si l'assistant est disponible
+faq:assistant.journal	combien de demandes à l'assistant cette semaine ?
+faq:assistant.journal	résume le journal de l'assistant
+faq:assistant.journal	usage de l'assistant ce mois-ci
+faq:assistant.journal	journal de l'assistant du mois
+faq:assistant.journal	combien de demandes ce mois ?
+faq:assistant.journal	montre le journal de l'ia
+faq:assistant.journal	donne-moi l'usage de l'assistant
+faq:assistant.journal	quel est l'usage de l'assistant cette semaine ?
+faq:assistant.journal	combien de demandes ont été faites ?
+faq:assistant.journal	résumé du journal ia
+faq:assistant.journal	je veux le journal de l'assistant
+faq:assistant.journal	affiche le journal ia
+faq:assistant.journal	combien de demandes hier ?
+faq:assistant.journal	usage assistant par tâche
+faq:assistant.journal	résume l'usage de l'assistant
+ecran:assistant.desactiver	désactive l'assistant
+ecran:assistant.desactiver	coupe l'assistant maintenant
+ecran:assistant.desactiver	arrête l'assistant
+ecran:assistant.desactiver	je veux désactiver l'assistant
+ecran:assistant.desactiver	peux-tu couper l'assistant ?
+ecran:assistant.desactiver	il faut désactiver l'assistant
+ecran:assistant.desactiver	désactiver l'assistant s'il te plaît
+ecran:assistant.desactiver	coupe l'assistant tout de suite
+ecran:assistant.desactiver	arrête l'assistant dans l'établissement
+ecran:assistant.desactiver	désactive l'assistant pour tout le monde
+filtre:6A:absents_aujourdhui	montre-moi les élèves absents aujourd'hui de la 6e A
+filtre:5B:absents_aujourdhui	montre-moi les élèves absents aujourd'hui de la 5e B
+filtre:4C:absents_aujourdhui	montre-moi les élèves absents aujourd'hui de la 4e C
+filtre:5B:absents_aujourdhui	montre-moi la liste des élèves absents aujourd'hui de la 5e B
+filtre:4C:absents_aujourdhui	montre-moi la liste des élèves absents aujourd'hui de la 4e C
+filtre:3D:absents_aujourdhui	montre-moi la liste des élèves absents aujourd'hui de la 3e D
+filtre:4C:absents_aujourdhui	montre-moi tous les élèves absents aujourd'hui de la 4e C
+filtre:3D:absents_aujourdhui	montre-moi tous les élèves absents aujourd'hui de la 3e D
+filtre:6B:absents_aujourdhui	montre-moi tous les élèves absents aujourd'hui de la 6e B
+filtre:3D:absences_non_justifiees	montre-moi les élèves avec des absences non justifiées de la 3e D
+filtre:6B:absences_non_justifiees	montre-moi les élèves avec des absences non justifiées de la 6e B
+filtre:5A:absences_non_justifiees	montre-moi les élèves avec des absences non justifiées de la 5e A
+filtre:6B:absences_non_justifiees	montre-moi les élèves ayant des absences à justifier de la 6e B
+filtre:5A:absences_non_justifiees	montre-moi les élèves ayant des absences à justifier de la 5e A
+filtre:4A:absences_non_justifiees	montre-moi les élèves ayant des absences à justifier de la 4e A
+filtre:5A:absences_non_justifiees	montre-moi la liste des élèves avec absences non justifiées de la 5e A
+filtre:4A:absences_non_justifiees	montre-moi la liste des élèves avec absences non justifiées de la 4e A
+filtre:3B:absences_non_justifiees	montre-moi la liste des élèves avec absences non justifiées de la 3e B
+filtre:4A:retards	montre-moi les élèves en retard de la 4e A
+filtre:3B:retards	montre-moi les élèves en retard de la 3e B
+filtre:6C:retards	montre-moi les élèves en retard de la 6e C
+filtre:3B:retards	montre-moi la liste des élèves en retard de la 3e B
+filtre:6C:retards	montre-moi la liste des élèves en retard de la 6e C
+filtre:5C:retards	montre-moi la liste des élèves en retard de la 5e C
+filtre:6C:retards	montre-moi les élèves avec des retards de la 6e C
+filtre:5C:retards	montre-moi les élèves avec des retards de la 5e C
+filtre:5C:sans_compte	montre-moi les élèves sans compte de la 5e C
+filtre:6A:sans_compte	montre-moi la liste des élèves sans compte de la 6e A
+filtre:5B:sans_compte	montre-moi la liste des élèves sans compte de la 5e B
+filtre:4C:sans_compte	montre-moi la liste des élèves sans compte de la 4e C
+filtre:5B:sans_compte	montre-moi les élèves jamais connectés de la 5e B
+filtre:4C:sans_compte	montre-moi les élèves jamais connectés de la 4e C
+filtre:3D:sans_compte	montre-moi les élèves jamais connectés de la 3e D
+filtre:4C:impayes	montre-moi les élèves avec des factures impayées de la 4e C
+filtre:3D:impayes	montre-moi les élèves avec des factures impayées de la 3e D
+filtre:6B:impayes	montre-moi les élèves avec des factures impayées de la 6e B
+filtre:3D:impayes	montre-moi la liste des élèves avec impayés de la 3e D
+filtre:6B:impayes	montre-moi la liste des élèves avec impayés de la 6e B
+filtre:5A:impayes	montre-moi la liste des élèves avec impayés de la 5e A
+filtre:6B:impayes	montre-moi les élèves dont la famille a des impayés de la 6e B
+filtre:5A:impayes	montre-moi les élèves dont la famille a des impayés de la 5e A
+filtre:4A:impayes	montre-moi les élèves dont la famille a des impayés de la 4e A
+filtre:-:absents_aujourdhui	les élèves absents aujourd'hui
+filtre:-:absences_non_justifiees	les élèves avec des absences non justifiées
+filtre:-:retards	les élèves en retard
+filtre:-:sans_compte	les élèves sans compte
+filtre:-:impayes	les élèves avec des factures impayées
+modele	écris un poème sur la rentrée
+modele	explique-moi la photosynthèse
+modele	quelle heure est-il ?
+modele	traduis bonjour en anglais
+modele	raconte-moi une blague
+modele	donne une idée de sortie pour la classe de CM2
+modele	rédige un mot pour les parents sur la kermesse
+modele	quelle est la capitale de la Pologne ?
+modele	aide-moi à préparer un cours sur la Révolution
+modele	propose un titre pour la lettre de rentrée
+modele	comment motiver une classe de 4e ?
+modele	c'est quoi le théorème de Pythagore ?
+modele	résume ce texte pour moi
+modele	peux-tu corriger mon orthographe ?
+modele	que penses-tu de la réforme ?
+modele	donne-moi trois exercices de grammaire
+modele	bonjour
+modele	merci beaucoup
+modele	qui es-tu ?
+modele	que sais-tu faire ?
+nav:absences	OUVRE L'APPEL
+nav:absences	va aux absences stp
+nav:absences	Affiche les absences
+nav:notes	vA aux NOTES
+nav:notes	montre les notes stp
+nav:messagerie	Ouvre la messagerie
+nav:messagerie	affiche la messagerie stp
+nav:agenda	OUVRE L'AGENDA
+nav:agenda	va à l'agenda stp
+nav:emploi_du_temps	VA À L'EDT
+nav:facturation	Ouvre la facturation
+nav:facturation	affiche les factures stp
+nav:eleves	OUVRE L'ANNUAIRE
+nav:eleves	va à l'annuaire stp
+nav:assistant_reglages	OUVRE L'ASSISTANT
+faq:assistant.etat	L'ASSISTANT EST-IL ACTIF ?
+faq:assistant.etat	l'assistant est-il actif stp
+faq:assistant.journal	RÉSUME LE JOURNAL DE L'ASSISTANT
+faq:assistant.journal	usage de l'assistant stp
+ecran:assistant.desactiver	DÉSACTIVE L'ASSISTANT
+ecran:assistant.desactiver	coupe l'assistant stp
+filtre:6A:retards	donne-moi les élèves en retard de la 6e A
+filtre:5B:retards	liste les élèves en retard de la 5e B
+filtre:4C:sans_compte	liste les élèves sans compte de la 4e C
+filtre:3D:impayes	donne-moi les élèves avec des factures impayées de la 3e D
+filtre:6B:absents_aujourdhui	liste les élèves absents aujourd'hui de la 6e B
+filtre:5A:absences_non_justifiees	donne-moi les élèves avec des absences non justifiées de la 5e A
+filtre:4A:retards	montre-moi les élèves en retard de la 4e A
+filtre:3B:sans_compte	montre-moi les élèves sans compte de la 3e B
+filtre:6C:impayes	liste les élèves avec des factures impayées de la 6e C
+filtre:5C:absents_aujourdhui	donne-moi les élèves absents aujourd'hui de la 5e C
+modele	fais-moi un résumé de la réunion
+modele	comment écrire à un parent mécontent ?
+modele	propose un plan de séance sur les fractions
+modele	traduis ce mot en espagnol
+modele	quel temps fera-t-il demain ?
+modele	idée de jeu pour la récréation
+modele	corrige cette phrase : il sont partis
+modele	donne un exemple de dictée
+modele	tu peux m'aider ?
+modele	bonne journée
+modele	donne-moi une citation sur l'école
+modele	pourquoi le ciel est bleu ?
+modele	peux-tu reformuler mon mail ?
+modele	compose une chanson de rentrée
+modele	trouve un nom pour le club théâtre

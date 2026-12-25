@@ -1407,7 +1407,8 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let mention = format!("Duplicata délivré le {}", jour.format("%d/%m/%Y"));
-        let pdf = rendre_bulletin_pdf_mention(&c, Some(&mention));
+        let habillage = self.habillage_documents(etab).await?;
+        let pdf = rendre_bulletin_pdf_mention(&c, Some(&mention), Some(&habillage));
         sqlx::query(
             "INSERT INTO eva_v15_duplicata (id, etablissement_id, bulletin_id, eleve_id, demandeur_qualite,
                                             demandeur_personne_id, empreinte, delivre_par, delivre_le)

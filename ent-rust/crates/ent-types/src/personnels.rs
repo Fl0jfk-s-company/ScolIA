@@ -669,3 +669,40 @@ pub struct ResultatImportStsDto {
     pub nb_a_trancher: i32,
     pub nb_echecs: i32,
 }
+
+/// Import de la liste du personnel : tableau collé, avec sa ligne de titres.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportPersonnelBody {
+    pub contenu: String,
+    /// `false` : aperçu seul, rien n'est écrit.
+    #[serde(default)]
+    pub appliquer: bool,
+    /// Engagement commun à tous les agents créés (facultatif).
+    #[serde(default)]
+    pub du: Option<NaiveDate>,
+    #[serde(default)]
+    pub nature: Option<String>,
+    #[serde(default)]
+    pub employeur_type: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneImportDto {
+    pub ligne: u32,
+    pub nom: String,
+    pub prenom: String,
+    pub email: String,
+    /// `a_creer`, `cree`, `deja_present`, `a_verifier` ou `erreur`.
+    pub statut: String,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResultatImportPersonnelDto {
+    pub applique: bool,
+    pub crees: u32,
+    pub deja_presents: u32,
+    pub a_verifier: u32,
+    pub erreurs: u32,
+    pub lignes: Vec<LigneImportDto>,
+}

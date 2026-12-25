@@ -407,8 +407,13 @@ async fn g4_reprise_des_anciennes_traces_par_copie_nombre_egal_sans_doublon_et_j
             .unwrap();
     // La migration se rejoue (idempotente) : la reprise copie les nouvelles lignes, deux fois de suite sans doublon.
     for _ in 0..2 {
-        sqlx::raw_sql(include_str!(
-            "../../../migrations/2546_rgpd_g4_traces_acces.sql"
+        // Avec 6871 et 6872, qui la suivent : sans elles, le rejeu laisserait les règles d'origine aux tests voisins.
+        sqlx::raw_sql(concat!(
+            include_str!("../../../migrations/2546_rgpd_g4_traces_acces.sql"),
+            "\n",
+            include_str!("../../../migrations/6871_acc_trace_duree_par_etablissement.sql"),
+            "\n",
+            include_str!("../../../migrations/6872_acc_trace_purge_horloge_base.sql")
         ))
         .execute(p)
         .await

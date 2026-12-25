@@ -271,7 +271,7 @@ async fn est_visee(conn: &mut PgConnection, etab: Uuid, demande: Uuid, personne:
     Ok(v)
 }
 
-async fn vises_de(conn: &mut PgConnection, etab: Uuid, demande: Uuid) -> Result<Vec<Uuid>, RefusDemande> {
+pub(crate) async fn vises_de(conn: &mut PgConnection, etab: Uuid, demande: Uuid) -> Result<Vec<Uuid>, RefusDemande> {
     let l: Vec<(Uuid,)> = sqlx::query_as(
         "SELECT personne_id FROM ent_dem_personne_visee WHERE etablissement_id = $1 AND demande_id = $2 ORDER BY cree_le",
     )
@@ -1224,6 +1224,9 @@ impl PgEnt {
             return Err(RefusDemande::Interdit);
         }
         let decl = nature(nouvelle_nature).ok_or(RefusDemande::Invalide("Cette démarche n'existe pas."))?;
+        if a.ligne.nature_code == crate::demandes_service::NATURE_RSST || decl.code == crate::demandes_service::NATURE_RSST {
+            return Err(RefusDemande::Invalide("Une fiche du registre santé et sécurité ne se requalifie pas."));
+        }
         if decl.code == a.ligne.nature_code {
             return Err(RefusDemande::Invalide("La demande est déjà de cette nature."));
         }

@@ -87,18 +87,21 @@ public struct FileDuMatin: Codable, Equatable, Sendable {
     public let jour: String
     public let heureLocale: String
     public let entrees: [EntreeFile]
+    /// Classes dont la personne est CPE référent ce jour-là ; vide : elle voit tout.
+    public let mesClasses: [String]
 
-    enum CodingKeys: String, CodingKey { case jour, heureLocale, entrees }
+    enum CodingKeys: String, CodingKey { case jour, heureLocale, entrees, mesClasses }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         jour = try c.decode(String.self, forKey: .jour)
         heureLocale = try c.decode(String.self, forKey: .heureLocale)
         entrees = try c.decodeIfPresent([EntreeFile].self, forKey: .entrees) ?? []
+        mesClasses = try c.decodeIfPresent([String].self, forKey: .mesClasses) ?? []
     }
 
-    public init(jour: String, heureLocale: String, entrees: [EntreeFile]) {
-        self.jour = jour; self.heureLocale = heureLocale; self.entrees = entrees
+    public init(jour: String, heureLocale: String, entrees: [EntreeFile], mesClasses: [String] = []) {
+        self.jour = jour; self.heureLocale = heureLocale; self.entrees = entrees; self.mesClasses = mesClasses
     }
 }
 
@@ -234,6 +237,18 @@ public enum VieScolaireJour {
     public static let messageCoupure = "La connexion a échoué : le geste n'est peut-être pas passé. Actualisez la liste pour le vérifier, puis recommencez si besoin (il ne sera pas fait deux fois)."
 
     /// La file dans l'ordre du serveur (rang, puis niveau) ; `categorie` nil garde tout.
+    /// File bornée aux classes du CPE référent : l'urgent et les lignes sans classe restent toujours visibles.
+    public static func perimetre(_ f: FileDuMatin, toutEtablissement: Bool) -> FileDuMatin {
+        if toutEtablissement || f.mesClasses.isEmpty { return f }
+        let urgentes: Set<String> = ["urgence", "non_arrivee", "apres_presence"]
+        let entrees = f.entrees.filter { e in
+            if urgentes.contains(e.categorie) { return true }
+            guard let c = e.classe ?? e.classeSeance else { return true }
+            return f.mesClasses.contains(c)
+        }
+        return FileDuMatin(jour: f.jour, heureLocale: f.heureLocale, entrees: entrees, mesClasses: f.mesClasses)
+    }
+
     public static func file(_ f: FileDuMatin, categorie: String? = nil) -> [EntreeFile] {
         f.entrees.filter { categorie == nil || $0.categorie == categorie }.sorted {
             if $0.rang != $1.rang { return $0.rang < $1.rang }

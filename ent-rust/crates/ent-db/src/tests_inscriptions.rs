@@ -591,6 +591,74 @@ async fn parcours_famille_de_bout_en_bout() {
         .iter()
         .any(|(to, s, _)| to == &inconnu && s.contains("Bienvenue")));
 
+    // EQ055 : une invitation qui finit demain est proposée au renvoi ; corriger l'adresse tue l'ancien lien.
+    let finir = || async {
+        sqlx::query(
+            "UPDATE ent_inscription_invitation SET expire_le = now() + interval '1 day'
+              WHERE dossier_id = $1 AND email = $2",
+        )
+        .bind(dossier.id)
+        .bind(&second_email)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap()
+    };
+    let (d_inv, r_inv) = dir(&c);
+    assert!(ent.invitations_a_renvoyer_for_actor(etab, d_inv, r_inv).await.unwrap().is_empty());
+    finir().await;
+    // Lien suspendu sur cet élève : le parent n'est plus proposé.
+    let suspendre = |oui: bool| {
+        sqlx::query(
+            "UPDATE ent_eleve_lien l SET suspendu_le = CASE WHEN $3 THEN now() END,
+                    suspension_motif = CASE WHEN $3 THEN 'Décision du juge' END
+               FROM ent_inscription_invitation i JOIN ent_inscription_dossier d ON d.id = i.dossier_id
+              WHERE i.dossier_id = $1 AND i.email = $2
+                AND l.eleve_id = d.eleve_id AND l.personne_id = i.personne_id",
+        )
+        .bind(dossier.id)
+        .bind(&second_email)
+        .bind(oui)
+        .execute(ent.pool_verif())
+    };
+    assert_eq!(suspendre(true).await.unwrap().rows_affected(), 1);
+    assert!(ent.invitations_a_renvoyer_for_actor(etab, d_inv, r_inv).await.unwrap().is_empty());
+    suspendre(false).await.unwrap();
+    let liste = ent.invitations_a_renvoyer_for_actor(etab, d_inv, r_inv).await.unwrap();
+    assert_eq!(liste.len(), 1, "{liste:?}");
+    let avant = jeton_invitation_recu(&ent, &second_email);
+    ent.renvoyer_invitation_for_actor(etab, d_inv, r_inv, liste[0].id, &Default::default())
+        .await
+        .unwrap();
+    assert!(ent.invitations_a_renvoyer_for_actor(etab, d_inv, r_inv).await.unwrap().is_empty());
+    ent.expedier_envois_inscriptions(100).await.unwrap();
+    assert_eq!(jeton_invitation_recu(&ent, &second_email), avant, "même adresse : même lien");
+    finir().await;
+    ent.renvoyer_invitation_for_actor(
+        etab,
+        d_inv,
+        r_inv,
+        liste[0].id,
+        &RenvoiInvitationBody { email: Some("faute@exemple.test".into()) },
+    )
+    .await
+    .unwrap();
+    assert!(ent.accepter_invitation(etab, &avant).await.is_err(), "ancien lien mort");
+    sqlx::query("UPDATE ent_inscription_invitation SET expire_le = now() WHERE email = 'faute@exemple.test'")
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let corrige = ent.invitations_a_renvoyer_for_actor(etab, d_inv, r_inv).await.unwrap().remove(0);
+    ent.renvoyer_invitation_for_actor(
+        etab,
+        d_inv,
+        r_inv,
+        corrige.id,
+        &RenvoiInvitationBody { email: Some(second_email.clone()) },
+    )
+    .await
+    .unwrap();
+    ent.expedier_envois_inscriptions(100).await.unwrap();
+
     // Le second parent accepte : compte créé, rattaché, accès à l'enfant.
     let jeton_inv = jeton_invitation_recu(&ent, &second_email);
     let acc = ent.accepter_invitation(etab, &jeton_inv).await.unwrap();
@@ -782,6 +850,56 @@ async fn iban_masque_et_nouveau_mandat() {
         !format!("{cb:?}").contains("30006000011234567890"),
         "IBAN jamais en clair"
     );
+    // Un payeur est désigné pour l'enfant et ce n'est pas le déposant : il ne signe pas de mandat.
+    let demande = || MandatBody {
+        proposition_id: Some(cb.propositions[0].proposition_id),
+        ..Default::default()
+    };
+    let remis: Vec<(Uuid, bool)> = sqlx::query_as(
+        "SELECT l.id, l.est_payeur FROM ent_eleve_lien l
+           JOIN ent_inscription_responsable r ON r.etablissement_id = l.etablissement_id AND r.personne_id = l.personne_id
+          WHERE r.etablissement_id = $1 AND r.dossier_id = $2",
+    )
+    .bind(b.etablissement_id)
+    .bind(dossier.id)
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    let autre = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, user_id, foyer_id, lien, est_payeur, part_paiement)
+         SELECT $1, l.etablissement_id, l.eleve_id, $3, l.foyer_id, 'autre', true, 100 FROM ent_eleve_lien l WHERE l.id = $2",
+    )
+    .bind(autre)
+    .bind(remis[0].0)
+    .bind(b.direction.user_id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    for (lien, _) in &remis {
+        sqlx::query("UPDATE ent_eleve_lien SET est_payeur = false, part_paiement = NULL WHERE id = $1")
+            .bind(lien)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+    }
+    assert!(ent
+        .demander_mandat_famille(b.etablissement_id, &jeton, dossier.id, &demande())
+        .await
+        .is_err());
+    sqlx::query("DELETE FROM ent_eleve_lien WHERE id = $1")
+        .bind(autre)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    for (lien, payeur) in &remis {
+        sqlx::query("UPDATE ent_eleve_lien SET est_payeur = $2 WHERE id = $1")
+            .bind(lien)
+            .bind(payeur)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+    }
     let m = ent
         .demander_mandat_famille(
             b.etablissement_id,
@@ -2408,7 +2526,7 @@ async fn ne_pas_solliciter_pose_avant_l_envoi_bloque_l_invitation() {
     assert_eq!(
         compter(
             &ent,
-            "SELECT count(*) FROM ent_inscription_envoi WHERE dossier_id = $1 AND destinataire LIKE 'pere2-%'",
+            "SELECT count(*) FROM ent_inscription_envoi WHERE dossier_id = $1 AND destinataire LIKE 'pere2-%' AND (kind = 'invitation' OR statut = 'a_envoyer')",
             dossier
         )
         .await,

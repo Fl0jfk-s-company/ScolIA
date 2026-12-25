@@ -111,21 +111,23 @@ async fn prouver(proprietaire: &PgPool, p: Preuve<'_>) {
     crate::migrate::remettre_search_path(proprietaire)
         .await
         .expect("690");
+    // Le pool applicatif d'abord : sa préparation prend le verrou des rôles (7770042), qu'un rejeu tient en attendant le
+    // verrou exclusif. Le demander en tenant le verrou partagé bloquait les deux (interblocage invisible de PostgreSQL).
+    let app = pool_applicatif(proprietaire).await;
     // Verrou partagé des rejeux tenu jusqu'à la fin de la preuve : aucun test voisin ne rejoue une migration (et n'efface
     // les clauses `search_path`) pendant les trois temps. Libéré à la fin ; sur panique, la connexion détachée est fermée
     // à la destruction et le verrou de session tombe avec elle.
     let verrou = crate::migrate::garde_rejeu_partagee(proprietaire).await;
-    prouver_sous_verrou(proprietaire, p).await;
+    prouver_sous_verrou(proprietaire, &app, p).await;
     verrou.liberer().await;
 }
 
-async fn prouver_sous_verrou(proprietaire: &PgPool, p: Preuve<'_>) {
-    let app = pool_applicatif(proprietaire).await;
+async fn prouver_sous_verrou(proprietaire: &PgPool, app: &PgPool, p: Preuve<'_>) {
     let nom = p.nom;
     // Le rôle applicatif de test n'est ni superutilisateur ni `BYPASSRLS` (sinon la RLS et les privilèges ne l'éprouvent pas).
     let (superutilisateur, contourne_rls): (bool, bool) =
         sqlx::query_as("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")
-            .fetch_one(&app)
+            .fetch_one(app)
             .await
             .unwrap();
     assert!(
@@ -136,7 +138,7 @@ async fn prouver_sous_verrou(proprietaire: &PgPool, p: Preuve<'_>) {
     // (docs/RLS_ISOLATION.md §3.1). Échec franc, pas d'avertissement.
     let (peut_creer,): (bool,) =
         sqlx::query_as("SELECT has_schema_privilege(current_user, 'public', 'CREATE')")
-            .fetch_one(&app)
+            .fetch_one(app)
             .await
             .unwrap();
     assert!(
@@ -147,13 +149,13 @@ async fn prouver_sous_verrou(proprietaire: &PgPool, p: Preuve<'_>) {
     // Précondition : le rôle applicatif a bien le privilège TEMP (le défaut de PostgreSQL) — sinon la preuve serait vide.
     let (temp,): (bool,) =
         sqlx::query_as("SELECT has_database_privilege(current_user, current_database(), 'TEMP')")
-            .fetch_one(&app)
+            .fetch_one(app)
             .await
             .unwrap();
     assert!(temp, "{nom} : le rôle applicatif de test doit pouvoir créer des tables temporaires (sinon rien n'est prouvé)");
 
     // 1. Sans masque : la garde refuse, message exact.
-    let r = tenter(&app, p.etab, &[], &p.ecriture).await;
+    let r = tenter(app, p.etab, &[], &p.ecriture).await;
     assert_eq!(
         r.as_ref().map_err(|e| (e.0.as_str(), e.1.as_str())),
         Err((p.code, p.message)),
@@ -161,7 +163,7 @@ async fn prouver_sous_verrou(proprietaire: &PgPool, p: Preuve<'_>) {
     );
 
     // 2. Avec masque, sous le rôle applicatif : le même refus, mot pour mot.
-    let r = tenter(&app, p.etab, &p.masque, &p.ecriture).await;
+    let r = tenter(app, p.etab, &p.masque, &p.ecriture).await;
     assert_eq!(
         r.as_ref().map_err(|e| (e.0.as_str(), e.1.as_str())),
         Err((p.code, p.message)),

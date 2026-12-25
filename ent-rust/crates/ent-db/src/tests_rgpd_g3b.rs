@@ -901,6 +901,16 @@ async fn g3b_finances_de_l_eleve_reservees_au_payeur() {
     .execute(p)
     .await
     .expect("tâche de facturation");
+    sqlx::query(
+        "INSERT INTO ent_fin_controle_normal (etablissement_id, annee_scolaire, eleve_id, code, motif, decide_par)
+         VALUES ($1, '2026-2027', $2, 'sans_cantine', 'motif confidentiel du foyer', $3)",
+    )
+    .bind(etab)
+    .bind(lea)
+    .bind(dir)
+    .execute(p)
+    .await
+    .expect("contrôle marqué normal");
     let facture = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO ent_fac_facture (id, etablissement_id, foyer_id, numero, libelle, statut, total_centimes, created_at)
@@ -948,9 +958,7 @@ async fn g3b_finances_de_l_eleve_reservees_au_payeur() {
             )
             .await
             .expect("saisie");
-        let (mandat, _, _) = crate::tests_rgpd_g3a_correctifs::piece_identite(&ent, &cast).await;
-        let adm = cast.administratif.user_id;
-        ent.droits_verifier_identite(etab, adm, "administratif", d.id, "mandat", true, Some("mandat vu au guichet"), Some(mandat))
+        ent.droits_verifier_identite(etab, cast.administratif.user_id, "administratif", d.id, "code_courriel", true, None, None)
             .await
             .expect("identité");
         ent.droits_arbitrer_identite(etab, dir, DIR, d.id, true, "livret de famille vu au guichet")
@@ -958,7 +966,7 @@ async fn g3b_finances_de_l_eleve_reservees_au_payeur() {
             .expect("arbitrage");
         let e = ent.droits_extrait_assembler(etab, dir, DIR, d.id, None).await.expect("assemblage");
         let contenu = ent.droits_extrait_lire(etab, dir, DIR, d.id, e[0].id).await.expect("lecture");
-        for table in ["ent_fac_ligne", "ent_fin_tache"] {
+        for table in ["ent_fac_ligne", "ent_fin_tache", "ent_fin_controle_normal"] {
             let recu = contenu
                 .sections
                 .iter()
@@ -967,4 +975,27 @@ async fn g3b_finances_de_l_eleve_reservees_au_payeur() {
             assert_eq!(recu, attendu, "{table}, payeur : {attendu}");
         }
     }
+}
+
+/// Toute table de finances exportable qui porte `eleve_id` est classée : réservée au payeur, ou au foyer payeur.
+/// Une table ajoutée sans ce classement sortirait dans l'extrait demandé par n'importe quel parent.
+#[tokio::test]
+async fn g3b_finances_par_eleve_toutes_classees() {
+    let Some((ent, _)) = labo().await else {
+        return;
+    };
+    let avec_eleve: Vec<String> = sqlx::query_scalar(
+        "SELECT table_name::text FROM information_schema.columns
+          WHERE table_schema = 'public' AND column_name = 'eleve_id'",
+    )
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    let oublis: Vec<&str> = crate::registre_donnees::REGISTRE
+        .iter()
+        .filter(|t| t.domaine == "finances" && t.export_portabilite && avec_eleve.iter().any(|n| n == t.nom))
+        .map(|t| t.nom)
+        .filter(|n| !crate::droits_extrait::reservee_au_payeur(n))
+        .collect();
+    assert!(oublis.is_empty(), "à réserver au payeur (droits_extrait.rs) : {oublis:?}");
 }

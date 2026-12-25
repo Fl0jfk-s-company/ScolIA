@@ -8,18 +8,22 @@
 //! * Socle 7 absent : le dépôt de copies n'a pas de route (aucun port de documents réel) ; socle 15 absent : les heures
 //!   vont à l'export de secours.
 
-use axum::extract::{Path, State};
+use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use ent_db::demandes::{
     DemandeDemandeur, DemandeTraitant, DepotDemande, EtatDemande, Geste, RefusDemande, Valeur, ValeurSaisie,
 };
 use ent_db::demandes_hse::{DecisionHse, DepotHse, HeuresAbsentes, LigneHse, OptionsDecision, SeanceSaisie};
 use ent_db::demandes_repro::LigneImpression;
+use ent_db::demandes::{ChampType, Issue, RefDemande};
+use ent_db::demandes_service::{FichierJoint, FichierVu};
 use ent_types::demandes::{
-    ChampDepot, DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto, EnveloppeHseDto, EtatDemandeDto, GesteDto,
-    Guichet, LigneCopiesDto, LigneHseDto, MaDemande, NatureGuichet, PreteDto, RaccourciGuichet, ResultatDecisionHseDto,
+    AgentChoixDto, AjoutMembreDto, ChampGuichet, ClotureDto, CreationServiceDto, DossierDto, EffetConservationDto, EtapeDto, FichierDto,
+    FichierEnvoiDto, InfoDto, LienDto, LigneRegistreDto, MessageDto, NatureReglageDto, NouveauMessageDto, RegleDto,
+    ReglageNatureDto, ReglagesDemandesDto, ServiceDto, ChampDepot, DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto, EnveloppeHseDto, EtatDemandeDto, GesteDto,
+    Guichet, LigneCopiesDto, LigneHseDto, MaDemande, MesuresDto, NatureGuichet, PreteDto, RaccourciGuichet, ResultatDecisionHseDto, ReglageRegistreDto,
     ValeurDepot, ValidationCopiesDto,
 };
 use uuid::Uuid;
@@ -45,7 +49,21 @@ pub fn routes() -> Router<AppState> {
         .route("/demandes/copies/{id}/valider", post(valider_copies))
         .route("/demandes/copies/{id}/impression", post(impression_copies))
         .route("/demandes/copies/{id}/prete", post(prete_copies))
+        .route("/demandes/registre-sst", get(registre_sst))
+        .route("/demandes/reglages", get(reglages))
+        .route("/demandes/reglages/registre", put(regler_registre))
+        .route("/demandes/reglages/registre/effet/{mois}", get(effet_conservation))
+        .route("/demandes/{id}/mesures", put(noter_mesures))
+        .route("/demandes/reglages/natures/{code}", put(regler_nature))
+        .route("/demandes/reglages/services", post(creer_service))
+        .route("/demandes/reglages/services/{id}/membres", post(ajouter_membre))
+        .route("/demandes/reglages/regles/{id}/retirer", post(retirer_regle))
         .route("/demandes/{id}", get(detail))
+        .route("/demandes/{id}/dossier", get(dossier))
+        .route("/demandes/{id}/messages", post(ecrire).layer(DefaultBodyLimit::max(CORPS_MAX)))
+        .route("/demandes/{id}/cloturer", post(cloturer).layer(DefaultBodyLimit::max(CORPS_MAX)))
+        .route("/demandes/{id}/relacher", post(relacher))
+        .route("/demandes/{id}/fichiers/{fichier}/lien", get(lien_fichier))
         .route("/demandes/{id}/prendre", post(prendre))
         .route("/demandes/{id}/annuler", post(annuler))
 }
@@ -129,9 +147,12 @@ async fn guichet(State(s): State<AppState>, session: EntSession) -> Result<Json<
                 mots_cles: n.mots_cles.iter().map(|m| (*m).to_string()).collect(),
                 eleve_requis: n.eleve_requis,
                 role_traitant: n.role_traitant,
-                message_accueil: n.message_accueil,
+                message_accueil: n.message_accueil.or_else(|| {
+                    (n.code == ent_db::demandes_service::NATURE_RSST).then(|| AVERTISSEMENT_REGISTRE.to_string())
+                }),
                 delai_traitement_jours: n.delai_traitement_jours,
                 champs_obligatoires: n.champs_obligatoires,
+                champs: champs_de(n.code),
             })
             .collect(),
         raccourcis: c
@@ -264,7 +285,7 @@ async fn deposer_hse(
         periode_du: d.periode_du,
         periode_au: d.periode_au,
         lieu: d.lieu,
-        classes: vec![],
+        classes: d.classes,
         groupes: vec![],
         seances: d
             .seances
@@ -454,4 +475,463 @@ async fn prete_copies(
         .await
         .map_err(echec)?;
     Ok(Json(etat(e)))
+}
+
+// ───────────────────────── Détail, réponses, réglages, registre ─────────────────────────
+
+/// Quatre fichiers de 5 Mo, encodés.
+const CORPS_MAX: usize = 28 * 1024 * 1024;
+
+fn champs_de(code: &str) -> Vec<ChampGuichet> {
+    let Some(n) = ent_db::demandes_catalogue::nature_declaree(code) else { return vec![] };
+    n.champs
+        .iter()
+        .filter_map(|c| {
+            let (genre, options) = match c.type_ {
+                ChampType::Texte { .. } => ("texte", vec![]),
+                ChampType::Entier { .. } => ("entier", vec![]),
+                ChampType::Date => ("date", vec![]),
+                ChampType::Heure => ("heure", vec![]),
+                ChampType::Bool => ("oui_non", vec![]),
+                ChampType::Liste(l) => ("liste", l.iter().map(|o| (*o).to_string()).collect()),
+                // Références à un autre objet et montants : saisis par le service, jamais au guichet.
+                ChampType::Ref | ChampType::Decimal => return None,
+            };
+            Some(ChampGuichet { code: c.code.to_string(), genre: genre.to_string(), obligatoire: c.obligatoire, options })
+        })
+        .collect()
+}
+
+async fn sources(s: &AppState, session: &EntSession) -> Result<ent_db::demandes_routage::SourcesFiles, Echec> {
+    s.ent
+        .sources_demandes_for_actor(session.etablissement_id, session.user_id, &session.role, None)
+        .await
+        .map_err(echec)
+}
+
+fn joints(f: Vec<FichierEnvoiDto>) -> Result<Vec<FichierJoint>, Echec> {
+    use base64::Engine;
+    f.into_iter()
+        .map(|f| {
+            let contenu = base64::engine::general_purpose::STANDARD
+                .decode(f.contenu_base64.as_bytes())
+                .map_err(|_| echec(RefusDemande::Invalide("Le fichier n'a pas pu être lu.")))?;
+            Ok(FichierJoint { nom: f.nom, mime: f.mime, contenu })
+        })
+        .collect()
+}
+
+fn fichier_dto(f: &FichierVu) -> FichierDto {
+    FichierDto { id: f.id, mime: f.mime.clone(), taille: f.taille, le: f.le, interne: f.interne }
+}
+
+fn texte_valeur(v: &Valeur) -> String {
+    match v {
+        Valeur::Texte(t) | Valeur::Code(t) | Valeur::Decimal(t) => t.clone(),
+        Valeur::Entier(n) => n.to_string(),
+        Valeur::Date(d) => d.format("%d/%m/%Y").to_string(),
+        Valeur::Heure(h) => h.format("%H:%M").to_string(),
+        Valeur::Bool(b) => (if *b { "Oui" } else { "Non" }).to_string(),
+        Valeur::Ref(r) => r.to_string(),
+    }
+}
+
+async fn dossier(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Result<Json<DossierDto>, Echec> {
+    let (etab, user, role) = (session.etablissement_id, session.user_id, session.role.clone());
+    let src = sources(&s, &session).await?;
+    let lien = s.ent.lien_demande_for_actor(etab, user, &role, &src, id).await.map_err(echec)?;
+    let service = lien == "traitant";
+    struct Base {
+        numero: String,
+        nature_code: String,
+        statut: String,
+        issue: Option<String>,
+        version: i32,
+        objet: Option<String>,
+        texte: Option<String>,
+        depose_le: Option<chrono::DateTime<chrono::Utc>>,
+        clos_le: Option<chrono::DateTime<chrono::Utc>>,
+    }
+    let mut demandeur = None;
+    let mut attribuee = None;
+    let base = if service {
+        let d = s
+            .ent
+            .demande_traitant_for_actor(etab, user, &role, &src, RefDemande::Id(id))
+            .await
+            .map_err(echec)?;
+        attribuee = d.attribuee_a_agent_id;
+        if let Some(p) = d.demandeur_personne_id {
+            demandeur = s.ent.noms_personnes(etab, &[p]).await.map_err(echec)?.remove(&p);
+        }
+        Base {
+            numero: d.numero,
+            nature_code: d.nature_code,
+            statut: d.statut,
+            issue: None,
+            version: d.version,
+            objet: d.objet,
+            texte: d.texte,
+            depose_le: d.depose_le,
+            clos_le: d.clos_le,
+        }
+    } else {
+        let d = s.ent.demande_demandeur_for_actor(etab, user, id).await.map_err(echec)?;
+        Base {
+            numero: d.numero,
+            nature_code: d.nature_code,
+            statut: d.statut,
+            issue: d.issue,
+            version: d.version,
+            objet: d.objet,
+            texte: d.texte,
+            depose_le: d.depose_le,
+            clos_le: d.clos_le,
+        }
+    };
+    let decl = ent_db::demandes_catalogue::nature_declaree(&base.nature_code);
+    let infos = s
+        .ent
+        .valeurs_demande_for_actor(etab, user, &role, &src, id)
+        .await
+        .map_err(echec)?
+        .into_iter()
+        .map(|v| InfoDto { valeur: texte_valeur(&v.valeur), champ: v.champ })
+        .collect();
+    let fichiers = s.ent.fichiers_demande_for_actor(etab, user, &role, &src, id).await.map_err(echec)?;
+    let messages = s
+        .ent
+        .messages_for_actor(etab, user, &role, &src, id)
+        .await
+        .map_err(echec)?
+        .into_iter()
+        .map(|m| MessageDto {
+            fichiers: fichiers.iter().filter(|f| f.message_id == Some(m.id)).map(fichier_dto).collect(),
+            id: m.id,
+            le: m.le,
+            auteur: m.auteur,
+            du_service: m.du_service,
+            interne: m.fil != "demandeur",
+            texte: m.texte,
+        })
+        .collect();
+    let etapes = s
+        .ent
+        .etapes_demande_for_actor(etab, user, &role, &src, id)
+        .await
+        .map_err(echec)?
+        .into_iter()
+        .map(|(etape, le)| EtapeDto { etape, le })
+        .collect();
+    let registre = base.nature_code == ent_db::demandes_service::NATURE_RSST;
+    let mesures_registre = if registre {
+        s.ent.mesures_registre_for_actor(etab, user, &role, &src, id).await.map_err(echec)?
+    } else {
+        None
+    };
+    let finie = ent_db::demandes_service::est_terminee(&base.statut);
+    let demandeur_seul = !service;
+    // Une demande prise se relâche et se clôt par son porteur seul : l'écran ne propose pas un geste refusé.
+    let tient = service && s.ent.tient_demande_for_actor(etab, user, attribuee).await.map_err(echec)?;
+    Ok(Json(DossierDto {
+        id,
+        nature: decl.map_or_else(|| base.nature_code.clone(), |n| n.libelle.to_string()),
+        numero: base.numero,
+        nature_code: base.nature_code,
+        peut_prendre: service && !finie && attribuee.is_none(),
+        peut_relacher: tient && !finie && attribuee.is_some(),
+        peut_cloturer: tient && !finie,
+        peut_annuler: demandeur_seul && base.statut == "deposee",
+        peut_repondre: !finie,
+        statut: base.statut,
+        issue: base.issue,
+        version: base.version,
+        objet: base.objet,
+        texte: base.texte,
+        depose_le: base.depose_le,
+        clos_le: base.clos_le,
+        demandeur,
+        infos,
+        messages,
+        fichiers: fichiers.iter().filter(|f| f.message_id.is_none()).map(fichier_dto).collect(),
+        etapes,
+        cote_service: service,
+        mesures_registre,
+        peut_noter_mesures: registre && service,
+    }))
+}
+
+async fn ecrire(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(m): Json<NouveauMessageDto>,
+) -> Result<(StatusCode, Json<serde_json::Value>), Echec> {
+    let src = sources(&s, &session).await?;
+    let fichiers = joints(m.fichiers)?;
+    let mid = s
+        .ent
+        .repondre_demande_for_actor(session.etablissement_id, session.user_id, &session.role, &src, id, &m.texte, m.interne, fichiers)
+        .await
+        .map_err(echec)?;
+    Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": mid }))))
+}
+
+async fn cloturer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(c): Json<ClotureDto>,
+) -> Result<Json<EtatDemandeDto>, Echec> {
+    let issue = Issue::parse(&c.issue).ok_or_else(|| echec(RefusDemande::Invalide("Choisissez l'issue de la demande.")))?;
+    let src = sources(&s, &session).await?;
+    let fichiers = joints(c.fichiers)?;
+    let e = s
+        .ent
+        .cloturer_demande_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            &src,
+            id,
+            c.version,
+            issue,
+            c.message,
+            fichiers,
+        )
+        .await
+        .map_err(echec)?;
+    Ok(Json(etat(e)))
+}
+
+async fn relacher(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(g): Json<GesteDto>,
+) -> Result<Json<EtatDemandeDto>, Echec> {
+    geste(&s, &session, id, g.version, Geste::Relacher).await
+}
+
+async fn lien_fichier(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path((id, fichier)): Path<(Uuid, Uuid)>,
+) -> Result<Json<LienDto>, Echec> {
+    let src = sources(&s, &session).await?;
+    let url = s
+        .ent
+        .lien_fichier_demande_for_actor(session.etablissement_id, session.user_id, &session.role, &src, id, fichier)
+        .await
+        .map_err(echec)?;
+    Ok(Json(LienDto { url }))
+}
+
+async fn registre_sst(State(s): State<AppState>, session: EntSession) -> Result<Json<Vec<LigneRegistreDto>>, Echec> {
+    let l = s.ent.registre_sst_for_actor(session.etablissement_id, session.user_id, &session.role).await.map_err(echec)?;
+    Ok(Json(
+        l.into_iter()
+            .map(|l| LigneRegistreDto {
+                id: l.id,
+                numero: l.numero,
+                statut: l.statut,
+                agent: l.agent,
+                depose_le: l.depose_le,
+                date_constat: l.date_constat,
+                lieu: l.lieu,
+                observations: l.observations,
+                suggestions: l.suggestions,
+                mesures: l.mesures,
+                clos_le: l.clos_le,
+            })
+            .collect(),
+    ))
+}
+
+/// Une règle de membres en clair.
+fn libelle_regle(source: &str, code: Option<&str>, personne: Option<&str>) -> String {
+    if let Some(p) = personne {
+        return p.to_string();
+    }
+    let code = code.unwrap_or_default().replace('_', " ");
+    match source {
+        "mission" => format!("Mission « {code} »"),
+        _ => format!("Fonction « {code} »"),
+    }
+}
+
+async fn reglages(State(s): State<AppState>, session: EntSession) -> Result<Json<ReglagesDemandesDto>, Echec> {
+    let r = s
+        .ent
+        .reglages_demandes_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(echec)?;
+    let (nom_visible, conservation_mois) = s
+        .ent
+        .reglage_registre_for_actor(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(echec)?;
+    let registre = ReglageRegistreDto { nom_visible, conservation_mois, effacement_confirme: false };
+    Ok(Json(ReglagesDemandesDto {
+        natures: r
+            .natures
+            .into_iter()
+            .map(|n| NatureReglageDto {
+                code: n.code.to_string(),
+                libelle: n.libelle.to_string(),
+                publics_possibles: n.publics_possibles.iter().map(|p| (*p).to_string()).collect(),
+                actif: n.actif,
+                publics: n.publics,
+                file_code: n.file_code,
+            })
+            .collect(),
+        services: r
+            .services
+            .into_iter()
+            .map(|f| ServiceDto {
+                id: f.id,
+                code: f.code,
+                libelle: f.libelle,
+                membres: f.membres,
+                regles: f
+                    .regles
+                    .into_iter()
+                    .map(|x| RegleDto {
+                        libelle: libelle_regle(&x.source, x.code.as_deref(), x.personne.as_deref()),
+                        id: x.id,
+                        responsable: x.responsable,
+                    })
+                    .collect(),
+            })
+            .collect(),
+        agents: r.agents.into_iter().map(|(id, nom)| AgentChoixDto { id, nom }).collect(),
+        registre,
+    }))
+}
+
+async fn regler_nature(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(code): Path<String>,
+    Json(r): Json<ReglageNatureDto>,
+) -> Result<StatusCode, Echec> {
+    let publics = r
+        .publics
+        .iter()
+        .map(|p| ent_db::demandes_routage::parse_public(p).ok_or_else(|| echec(RefusDemande::Invalide("Ce public n'existe pas."))))
+        .collect::<Result<Vec<_>, _>>()?;
+    // Les délais et le texte d'aide ne sont pas sur cet écran : ils restent tels que réglés.
+    let (delai_prise_jours, delai_traitement_jours, texte_aide) = s
+        .ent
+        .precisions_nature_for_actor(session.etablissement_id, session.user_id, &session.role, &code)
+        .await
+        .map_err(echec)?;
+    let reglage = ent_db::demandes_routage::ReglageNature {
+        actif: r.actif,
+        publics,
+        delai_prise_jours,
+        delai_traitement_jours,
+        file_defaut_code: Some(r.file_code).filter(|f| !f.is_empty()),
+        texte_aide,
+    };
+    s.ent
+        .regler_nature_for_actor(session.etablissement_id, session.user_id, &session.role, &code, reglage)
+        .await
+        .map_err(echec)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn creer_service(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(c): Json<CreationServiceDto>,
+) -> Result<StatusCode, Echec> {
+    let (etab, user) = (session.etablissement_id, session.user_id);
+    let files = s.ent.files_for_actor(etab, user, &session.role).await.map_err(echec)?;
+    let repli = files.iter().find(|f| f.code == "tri").map(|f| f.id);
+    // Code technique dérivé d'un identifiant : le libellé peut contenir des accents et des espaces.
+    let code = format!("service_{}", &Uuid::new_v4().simple().to_string()[..12]);
+    let n = ent_db::demandes_files::NouvelleFile {
+        code,
+        libelle: c.libelle,
+        role_traitant: None,
+        type_: ent_db::demandes_files::TypeFile::Service,
+        site_id: None,
+        service_calendrier: None,
+        delai_vise_jours: None,
+        message_accueil: None,
+        repli_id: repli,
+    };
+    s.ent.creer_file_for_actor(etab, user, &session.role, n).await.map_err(echec)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn ajouter_membre(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(m): Json<AjoutMembreDto>,
+) -> Result<StatusCode, Echec> {
+    let saisie = ent_db::demandes_files::RegleMembreSaisie {
+        source: ent_db::demandes_files::SourceMembre::Agent { agent_id: m.agent_id },
+        responsable: m.responsable,
+        rang: 1,
+        du: None,
+        au: None,
+    };
+    s.ent
+        .ajouter_regle_membre_for_actor(session.etablissement_id, session.user_id, &session.role, id, saisie, false)
+        .await
+        .map_err(echec)?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn retirer_regle(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Result<StatusCode, Echec> {
+    s.ent
+        .retirer_regle_membre_for_actor(session.etablissement_id, session.user_id, &session.role, id)
+        .await
+        .map_err(echec)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Affiché avant le dépôt d'une fiche : elle est lue par tout le personnel.
+const AVERTISSEMENT_REGISTRE: &str = "La fiche est lue par tout le personnel : n'y écrivez aucune information médicale ni le nom d'un élève ou d'un collègue.";
+
+async fn noter_mesures(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(c): Json<MesuresDto>,
+) -> Result<StatusCode, Echec> {
+    let src = sources(&s, &session).await?;
+    s.ent
+        .noter_mesures_registre_for_actor(session.etablissement_id, session.user_id, &session.role, &src, id, &c.texte)
+        .await
+        .map_err(echec)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn regler_registre(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(c): Json<ReglageRegistreDto>,
+) -> Result<StatusCode, Echec> {
+    s.ent
+        .regler_registre_for_actor(session.etablissement_id, session.user_id, &session.role, c.nom_visible, c.conservation_mois, c.effacement_confirme)
+        .await
+        .map_err(echec)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn effet_conservation(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(mois): Path<u32>,
+) -> Result<Json<EffetConservationDto>, Echec> {
+    let fiches = s
+        .ent
+        .effet_conservation_registre_for_actor(session.etablissement_id, session.user_id, &session.role, mois)
+        .await
+        .map_err(echec)?;
+    Ok(Json(EffetConservationDto { fiches }))
 }
