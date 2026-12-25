@@ -1241,19 +1241,28 @@ jobs:
     if: needs.portee.outputs.mobile == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Image officielle Swift (miroir ECR Public, Docker Hub refuse les pulls anonymes) : même chaîne qu'en local (Swift 6.1, Ubuntu 24.04).
-    container: public.ecr.aws/docker/library/swift:6.1-noble
-    defaults:
-      run:
-        # bash explicite : `-eo pipefail` (un `swift test` en échec derrière `tee` fait échouer le job).
-        shell: bash
-        working-directory: ent-rust/apps/ios
+    # Image officielle Swift : même chaîne qu'en local (Swift 6.1, Ubuntu 24.04). Elle est tirée par une étape et non
+    # par `container:` : le runner n'y essaie que trois fois de suite, et un refus passager du miroir rejetait la file.
     steps:
       - uses: actions/checkout@v7
-      - name: swift test (ScolIACore ; ScolIAUI est réservé à iOS)
+      - name: Image Swift (miroir ECR Public, sinon Docker Hub, avec reprises)
         run: |
-          swift --version
-          swift test 2>&1 | tee "$RUNNER_TEMP/swift-test.log"
+          for essai in 1 2 3 4 5 6; do
+            for image in public.ecr.aws/docker/library/swift:6.1-noble docker.io/library/swift:6.1-noble; do
+              if docker pull -q "$image"; then
+                docker tag "$image" ent-swift
+                exit 0
+              fi
+            done
+            sleep $((essai * 30))
+          done
+          echo "::error::image Swift introuvable après 6 essais"
+          exit 1
+      - name: swift test (ScolIACore ; ScolIAUI est réservé à iOS)
+        shell: bash
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src/ent-rust/apps/ios ent-swift \
+            bash -c 'swift --version && swift test' 2>&1 | tee "$RUNNER_TEMP/swift-test.log"
           grep -E "Executed [0-9]+ tests" "$RUNNER_TEMP/swift-test.log" | tail -n 1 >> "$GITHUB_STEP_SUMMARY" || true
 
   # ---------------------------------------------------------------------------------------------
