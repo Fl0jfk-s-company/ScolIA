@@ -20,6 +20,7 @@
 //! sexuelle, CD-58) par ses référents et le profil direction seulement. Chaque lecture du détail est journalisée.
 //! Tout accès passe par `TenantTx` ; journal du socle et événements dans la transaction du fait.
 
+use crate::notif_modules::{notifier_comptes, Avis};
 use crate::discipline_d0::exiger_profil_direction;
 use crate::discipline_d1::{annee_scolaire, journaliser, publier};
 use crate::discipline_d5::{aujourdhui, refus};
@@ -678,6 +679,21 @@ impl PgEnt {
         // Sans nom ni récit : les référents sont avertis qu'un signalement attend (le matin pour l'internat, DIS-294).
         publier(&mut tx, etab, ev::SITUATION_SIGNALEE, id, None,
                 json!({ "signalement_id": id, "cadre": cmd.cadre.code(), "nature": cmd.nature.code() }), acteur).await?;
+        // DI24 : les référents sont prévenus tout de suite, sans nom ni récit ; jamais l'auteur du signalement.
+        let mut referents = self
+            .porteurs_du_droit_conn(&mut tx, etab, Action::DisciplineHarcelementGerer)
+            .await?;
+        referents.retain(|u| *u != acteur);
+        let avis = Avis {
+            etablissement_id: etab,
+            kind: "discipline.signalement_recu",
+            titre: "Un signalement attend d'être examiné",
+            corps: "Ouvrez les signalements dans ScolIA pour le prendre en charge.",
+            eleve_id: None,
+            objet_id: id,
+            cle: format!("discipline:signalement:{id}"),
+        };
+        notifier_comptes(&mut tx, &avis, &referents).await?;
         tx.commit().await.map_err(db)?;
         Ok(AccuseSignalement { texte: rh::texte_accuse(&numero), numero, recu_le })
     }

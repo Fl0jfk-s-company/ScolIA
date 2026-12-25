@@ -154,7 +154,7 @@ pub(crate) async fn retirer_des_lots_ouverts(
     categorie: Option<&str>,
     objet_type: &str,
     objet_id: Uuid,
-    par: (Uuid, &str),
+    par: Option<(Uuid, &str)>,
     motif: &str,
 ) -> Result<(), EntDbError> {
     let lots: Vec<Uuid> = sqlx::query_scalar(
@@ -170,12 +170,12 @@ pub(crate) async fn retirer_des_lots_ouverts(
     .bind(objet_id)
     .bind(categorie)
     .bind(motif.trim())
-    .bind(par.0)
+    .bind(par.map(|p| p.0))
     .fetch_all(&mut *c)
     .await
     .map_err(db)?;
     for lot in lots {
-        journaliser(c, etab, lot, "objet_retire", Some(par)).await?;
+        journaliser(c, etab, lot, "objet_retire", par).await?;
     }
     Ok(())
 }

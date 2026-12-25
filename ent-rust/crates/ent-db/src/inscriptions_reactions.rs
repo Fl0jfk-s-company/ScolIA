@@ -315,7 +315,7 @@ pub async fn expedier_envois(
     Ok(traites)
 }
 
-fn base_publique() -> String {
+pub(crate) fn base_publique() -> String {
     std::env::var("ENT_PUBLIC_BASE_URL")
         .ok()
         .filter(|v| !v.trim().is_empty())
@@ -406,6 +406,10 @@ async fn inviter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
     .fetch_all(&mut *tx)
     .await
     .map_err(sql)?;
+    let validite =
+        crate::structure_etab::structure::entier(&mut *tx, etab, "inscriptions.invitation_jours")
+            .await
+            .map_err(|e| e.to_string())?;
     for (resp_id, personne_id, email, prenom, nom, rang, confirmation) in cibles {
         let id = Uuid::new_v4();
         let hashed = hash_token(&jeton_invitation(id)?);
@@ -423,7 +427,7 @@ async fn inviter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
         .bind(personne_id)
         .bind(&email)
         .bind(&hashed)
-        .bind(Utc::now() + Duration::days(crate::inscriptions::INVITATION_TTL_JOURS))
+        .bind(Utc::now() + Duration::days(validite))
         .bind(evt.event().id)
         .execute(&mut *tx)
         .await
@@ -438,14 +442,14 @@ async fn inviter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
 responsable. Aucun accès n'est ouvert tant que vous n'avez pas confirmé. Si vous êtes bien responsable de cet \
 enfant, confirmez ici :\n{{LIEN}}\n\nSi ce n'est pas le cas, ignorez ce message ou refusez depuis la même page.\n\
 Ce lien est personnel et valable {} jours.\n",
-                crate::inscriptions::INVITATION_TTL_JOURS
+                validite
             )
         } else {
             format!(
                 "Bonjour,\n\nL'inscription de {prenom} {nom} est validée. Vous êtes invité(e) à confirmer \
 {qui} adresse et à créer votre compte (ou à rattacher votre compte existant) :\n{{LIEN}}\n\n\
 Ce lien est personnel et valable {} jours.\n",
-                crate::inscriptions::INVITATION_TTL_JOURS
+                validite
             )
         };
         sqlx::query(

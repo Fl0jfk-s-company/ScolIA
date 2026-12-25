@@ -161,8 +161,8 @@ pub const FILES: &[FileDeclaree] = &[
     },
     FileDeclaree {
         code: FILE_FACTURATION,
-        libelle: "Facturation : paiements à régulariser",
-        lien: Some("/web/comptabilite"),
+        libelle: "Facturation",
+        lien: Some("/web/comptabilite/suivi"),
         service: "secretariat",
         decider: DroitFile::Action(Action::FacturationGerer),
         preparer: None,

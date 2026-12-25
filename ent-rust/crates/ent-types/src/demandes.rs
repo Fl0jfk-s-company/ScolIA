@@ -23,6 +23,21 @@ pub struct NatureGuichet {
     /// La nature exige des informations typées (zone, urgence…) : un dépôt sans elles est refusé ; le mobile la renvoie au web.
     #[serde(default)]
     pub champs_obligatoires: bool,
+    /// Informations à saisir avec la demande (formulaire construit par l'écran).
+    #[serde(default)]
+    pub champs: Vec<ChampGuichet>,
+}
+
+/// Une information demandée par une démarche.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChampGuichet {
+    pub code: String,
+    /// `texte`, `entier`, `date`, `heure`, `oui_non` ou `liste`.
+    pub genre: String,
+    pub obligatoire: bool,
+    /// Valeurs d'une liste fermée.
+    #[serde(default)]
+    pub options: Vec<String>,
 }
 
 /// Une démarche qui se fait chez une autre brique (lien profond interne, jamais une demande).
@@ -301,6 +316,7 @@ mod tests_contrat_mobile {
                     delai_traitement_jours: 2,
                     formulaire: None,
                     champs_obligatoires: false,
+                    champs: vec![],
                 },
                 NatureGuichet {
                     code: "rh.hse".into(),
@@ -312,6 +328,7 @@ mod tests_contrat_mobile {
                     delai_traitement_jours: 5,
                     formulaire: Some("/web/demandes/hse".into()),
                     champs_obligatoires: true,
+                    champs: vec![],
                 },
             ],
             raccourcis: vec![RaccourciGuichet {
@@ -459,4 +476,204 @@ mod tests_contrat_mobile {
             .unwrap(),
         );
     }
+}
+
+// ───────────────────────── Détail, réponses, réglages, registre ─────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FichierDto {
+    pub id: Uuid,
+    pub mime: String,
+    pub taille: i64,
+    pub le: DateTime<Utc>,
+    pub interne: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MessageDto {
+    pub id: Uuid,
+    pub le: DateTime<Utc>,
+    pub auteur: String,
+    pub du_service: bool,
+    /// Note réservée au service.
+    pub interne: bool,
+    pub texte: Option<String>,
+    #[serde(default)]
+    pub fichiers: Vec<FichierDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EtapeDto {
+    pub etape: String,
+    pub le: DateTime<Utc>,
+}
+
+/// Une information saisie, déjà lisible.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InfoDto {
+    pub champ: String,
+    pub valeur: String,
+}
+
+/// La page d'une demande, selon ce que la personne a le droit d'y voir et d'y faire.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DossierDto {
+    pub id: Uuid,
+    pub numero: String,
+    pub nature_code: String,
+    pub nature: String,
+    pub statut: String,
+    pub issue: Option<String>,
+    pub version: i32,
+    pub objet: Option<String>,
+    pub texte: Option<String>,
+    pub depose_le: Option<DateTime<Utc>>,
+    pub clos_le: Option<DateTime<Utc>>,
+    /// Nom du demandeur (service seulement).
+    pub demandeur: Option<String>,
+    pub infos: Vec<InfoDto>,
+    pub messages: Vec<MessageDto>,
+    /// Fichiers joints sans message.
+    pub fichiers: Vec<FichierDto>,
+    pub etapes: Vec<EtapeDto>,
+    /// La personne traite cette demande (membre du service).
+    pub cote_service: bool,
+    pub peut_prendre: bool,
+    pub peut_relacher: bool,
+    pub peut_cloturer: bool,
+    pub peut_annuler: bool,
+    pub peut_repondre: bool,
+    /// Fiche santé et sécurité : mesures portées au registre.
+    #[serde(default)]
+    pub mesures_registre: Option<String>,
+    #[serde(default)]
+    pub peut_noter_mesures: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MesuresDto {
+    pub texte: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglageRegistreDto {
+    pub nom_visible: bool,
+    pub conservation_mois: u32,
+    /// À l'écriture : la personne a confirmé l'effacement des fiches devenues trop anciennes.
+    #[serde(default)]
+    pub effacement_confirme: bool,
+}
+
+/// Effet d'une durée de conservation envisagée.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EffetConservationDto {
+    pub fiches: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FichierEnvoiDto {
+    pub nom: String,
+    pub mime: String,
+    pub contenu_base64: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NouveauMessageDto {
+    #[serde(default)]
+    pub texte: String,
+    #[serde(default)]
+    pub interne: bool,
+    #[serde(default)]
+    pub fichiers: Vec<FichierEnvoiDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClotureDto {
+    pub version: i32,
+    /// `traitee`, `accordee`, `refusee`, `sans_objet`, `doublon`.
+    pub issue: String,
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub fichiers: Vec<FichierEnvoiDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LienDto {
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneRegistreDto {
+    pub id: Uuid,
+    pub numero: String,
+    pub statut: String,
+    pub agent: String,
+    pub depose_le: Option<DateTime<Utc>>,
+    pub date_constat: Option<NaiveDate>,
+    pub lieu: Option<String>,
+    pub observations: Option<String>,
+    pub suggestions: Option<String>,
+    pub mesures: Option<String>,
+    pub clos_le: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NatureReglageDto {
+    pub code: String,
+    pub libelle: String,
+    pub publics_possibles: Vec<String>,
+    pub actif: bool,
+    pub publics: Vec<String>,
+    pub file_code: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegleDto {
+    pub id: Uuid,
+    /// Qui cette règle fait membre, en clair.
+    pub libelle: String,
+    pub responsable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceDto {
+    pub id: Uuid,
+    pub code: String,
+    pub libelle: String,
+    pub membres: Vec<String>,
+    pub regles: Vec<RegleDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentChoixDto {
+    pub id: Uuid,
+    pub nom: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglagesDemandesDto {
+    pub natures: Vec<NatureReglageDto>,
+    pub services: Vec<ServiceDto>,
+    pub agents: Vec<AgentChoixDto>,
+    pub registre: ReglageRegistreDto,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglageNatureDto {
+    pub actif: bool,
+    pub publics: Vec<String>,
+    pub file_code: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AjoutMembreDto {
+    pub agent_id: Uuid,
+    #[serde(default)]
+    pub responsable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreationServiceDto {
+    pub libelle: String,
 }

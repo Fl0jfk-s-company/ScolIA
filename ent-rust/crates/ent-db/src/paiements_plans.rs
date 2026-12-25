@@ -636,8 +636,8 @@ impl PgEnt {
         }
         let foyers = self.foyer_ids_payeur(etab, actor).await?;
         let mut tx = self.fin_tx(etab).await?;
-        let (statut, foyer, sha, propose_le): (String, Uuid, String, DateTime<Utc>) =
-            sqlx::query_as("SELECT statut, foyer_id, texte_sha256, cree_le FROM ent_pay_plan WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+        let (statut, foyer, sha, propose_le, total): (String, Uuid, String, DateTime<Utc>, i64) =
+            sqlx::query_as("SELECT statut, foyer_id, texte_sha256, cree_le, total_centimes FROM ent_pay_plan WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
                 .bind(etab)
                 .bind(id)
                 .fetch_optional(&mut *tx)
@@ -657,6 +657,13 @@ impl PgEnt {
         }
         verrou_foyer(&mut tx, etab, foyer).await?;
         refuser_si_surendettement(&mut tx, etab, foyer, Some(propose_le)).await?;
+        // La dette est recalculée à la signature : une famille qui a payé depuis la proposition ne signe pas une reconnaissance
+        // de dette trop élevée.
+        if du_exigible(&mut tx, etab, foyer).await? < total {
+            return Err(conflit(
+                "la dette a baissé depuis la proposition (paiement reçu) : demander un nouveau plan sur le montant actuel",
+            ));
+        }
         // Le plan ouvre la situation « plan » du foyer : les relances sont suspendues tant qu'il vit.
         let sit = Uuid::new_v4();
         let numero = prochain_numero(&mut tx, etab, "pay_situation").await?;
@@ -787,8 +794,8 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::FacturationGerer)
             .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let plans: Vec<(Uuid, Uuid, DateTime<Utc>, i64, Option<DateTime<Utc>>)> = sqlx::query_as(
-            "SELECT id, foyer_id, signe_le, total_centimes, maintenu_le FROM ent_pay_plan WHERE etablissement_id = $1 AND statut = 'actif' ORDER BY numero FOR UPDATE",
+        let plans: Vec<(Uuid, Uuid, DateTime<Utc>, i64, Option<DateTime<Utc>>, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT id, foyer_id, signe_le, total_centimes, maintenu_le, cree_le FROM ent_pay_plan WHERE etablissement_id = $1 AND statut = 'actif' ORDER BY numero FOR UPDATE",
         )
         .bind(etab)
         .fetch_all(&mut *tx)
@@ -799,14 +806,18 @@ impl PgEnt {
             revocations_proposees: Vec::new(),
             termines: Vec::new(),
         };
-        for (id, foyer, signe_le, total, maintenu) in plans {
+        for (id, foyer, signe_le, total, maintenu, propose_le) in plans {
+            // Seuls comptent les paiements de factures émises avant la proposition : ce sont elles que le plan couvre. Régler une
+            // facture postérieure n'apure pas la dette du plan.
             let (paye,): (i64,) = sqlx::query_as(
                 "SELECT coalesce(sum(e.montant_centimes), 0)::BIGINT FROM ent_fac_encaissement e JOIN ent_fac_facture f ON f.id = e.facture_id
-                  WHERE e.etablissement_id = $1 AND f.foyer_id = $2 AND (e.encaisse_at AT TIME ZONE 'Europe/Paris')::date >= ($3::timestamptz AT TIME ZONE 'Europe/Paris')::date",
+                  WHERE e.etablissement_id = $1 AND f.foyer_id = $2 AND (e.encaisse_at AT TIME ZONE 'Europe/Paris')::date >= ($3::timestamptz AT TIME ZONE 'Europe/Paris')::date
+                    AND f.emise_at <= $4",
             )
             .bind(etab)
             .bind(foyer)
             .bind(signe_le)
+            .bind(propose_le)
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;

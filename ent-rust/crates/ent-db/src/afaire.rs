@@ -414,6 +414,22 @@ pub const NATURES: &[NatureDeclaree] = &[
         ..BASE
     },
     NatureDeclaree {
+        code: "evaluations.bulletins_a_refaire",
+        socle: 22,
+        objet_type: "classe",
+        gabarit: "Bulletins à générer de nouveau : {libelle}",
+        variables: &[Var::Libelle],
+        destinataires: "direction (file de décision)",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::Due,
+        action: Some(ActionDeclaree::Lien { libelle: "Générer les bulletins", lien: "/web/evaluations/bulletins" }),
+        file_repli: FILE_DECISIONS,
+        // Ouverte par la publication qui change la moyenne, close par la génération : pas de source à rapprocher.
+        derivee: false,
+        ..BASE
+    },
+    NatureDeclaree {
         code: "regles.tache",
         socle: 31,
         objet_type: "regle",
@@ -479,6 +495,51 @@ pub const NATURES: &[NatureDeclaree] = &[
         action: Some(ActionDeclaree::Lien { libelle: "Voir mes factures", lien: "/web/mes-factures" }),
         file_repli: FILE_FACTURATION,
         public_famille: true,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "fin.tache_facturation",
+        socle: 25,
+        objet_type: "tache_facturation",
+        gabarit: "Facturation : un dossier à compléter",
+        variables: &[],
+        destinataires: "les personnes qui gèrent la facturation (file de la facturation)",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: None,
+        action: Some(ActionDeclaree::Lien { libelle: "Traiter", lien: "/web/comptabilite/suivi" }),
+        file_repli: FILE_FACTURATION,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "fin.relances_a_valider",
+        socle: 25,
+        objet_type: "facturation",
+        gabarit: "Relances de paiement à valider",
+        variables: &[],
+        destinataires: "les personnes qui gèrent la facturation (file de la facturation)",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: None,
+        action: Some(ActionDeclaree::Lien { libelle: "Relire les relances", lien: "/web/comptabilite/suivi" }),
+        file_repli: FILE_FACTURATION,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "fin.brouillons_a_emettre",
+        socle: 25,
+        objet_type: "facturation",
+        gabarit: "Factures en brouillon à émettre",
+        variables: &[],
+        destinataires: "les personnes qui gèrent la facturation (file de la facturation)",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: None,
+        action: Some(ActionDeclaree::Lien { libelle: "Relire les brouillons", lien: "/web/comptabilite/suivi" }),
+        file_repli: FILE_FACTURATION,
         ..BASE
     },
     NatureDeclaree {

@@ -98,6 +98,8 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
             let (Some(eleve), Some(d)) = (e.eleve_id, date(evt, "date_sortie").or_else(|| date(evt, "date"))) else {
                 return Ok(());
             };
+            // Une date corrigée remplace l'avoir encore en brouillon : jamais deux avoirs pour un même départ.
+            crate::finances_auto::retirer_avoirs_sortie_brouillon(tx, etab, eleve).await.map_err(err)?;
             finances::facturer_sortie(tx, etab, eleve, d, e.id, None, causalite)
                 .await
                 .map_err(err)?;

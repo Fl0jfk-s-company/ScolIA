@@ -14,6 +14,13 @@ import fr.scolia.mobile.app.securite.MemoirePushPrefs
 import fr.scolia.mobile.app.securite.PasskeyAndroid
 import fr.scolia.mobile.app.securite.SignataireKeystore
 import fr.scolia.mobile.core.ApiClient
+import fr.scolia.mobile.core.AppelsVoyage
+import fr.scolia.mobile.core.DureeCache
+import fr.scolia.mobile.core.EnvoiAppels
+import fr.scolia.mobile.core.envoyerAppelsEtape
+import fr.scolia.mobile.core.envoyerEnAttente
+import fr.scolia.mobile.core.FicheAppelVoyage
+import fr.scolia.mobile.core.JournalAppelsVoyage
 import fr.scolia.mobile.core.ClesIntention
 import fr.scolia.mobile.core.EntreeCache
 import fr.scolia.mobile.core.JournalAppelHorsLigne
@@ -141,6 +148,105 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     private fun effacerJournalAppel() {
         journalAppel.toutEffacer()
         cache.effacer(CLE_JOURNAL_APPEL)
+        effacerVoyages()
+    }
+
+    /**
+     * Voyages (VOY-203, CV-41) : appels d'étape pris sans réseau et fiches d'appel, gardés chiffrés jusqu'à 14 jours (un séjour
+     * sans réseau), effacés à la fin de la session.
+     */
+    val journalAppelsVoyage = JournalAppelsVoyage()
+
+    fun enregistrerJournalAppelsVoyage() {
+        if (journalAppelsVoyage.estVide()) {
+            cache.effacer(AppelsVoyage.CLE_JOURNAL)
+            return
+        }
+        val maintenant = System.currentTimeMillis()
+        cache.ecrire(
+            AppelsVoyage.CLE_JOURNAL,
+            EntreeCache(journalAppelsVoyage.exporter(), maintenant, maintenant + DureeCache.PLAFOND_VOYAGE_MS, DureeCache.PLAFOND_VOYAGE_MS),
+        )
+    }
+
+    private fun relireJournalAppelsVoyage() {
+        val e = cache.lire(AppelsVoyage.CLE_JOURNAL) ?: return
+        if (e.echue(System.currentTimeMillis())) {
+            cache.effacer(AppelsVoyage.CLE_JOURNAL)
+            return
+        }
+        try {
+            journalAppelsVoyage.importer(e.json)
+        } catch (x: Exception) {
+            cache.effacer(AppelsVoyage.CLE_JOURNAL)
+        }
+    }
+
+    /**
+     * Envoie les appels en attente de **toutes** les sorties, même terminées. Appelé à l'ouverture, au retour au premier plan
+     * et par l'écran Voyages ; sur erreur, rien ne quitte le téléphone.
+     */
+    suspend fun envoyerAppelsVoyage(): EnvoiAppels {
+        val c = client ?: return EnvoiAppels()
+        if (etat !is EtatConnexion.Connecte || journalAppelsVoyage.nbEnAttente() == 0) return EnvoiAppels()
+        val e = journalAppelsVoyage.envoyerEnAttente({ sortie, lot -> c.envoyerAppelsEtape(sortie, lot) }, ::enregistrerJournalAppelsVoyage)
+        when (val x = e.erreur) {
+            is ErreurApi.NonAuthentifie -> sessionPerdue()
+            is ErreurApi.AppliTropAncienne -> fr.scolia.mobile.app.ui.MiseAJour.exiger(x.message)
+            else -> {}
+        }
+        return e
+    }
+
+    private fun envoyerAppelsVoyageEnFond() {
+        viewModelScope.launch {
+            try {
+                envoyerAppelsVoyage()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Envoi de fond : les appels restent sur le téléphone, l'écran Voyages dira l'erreur.
+            }
+        }
+    }
+
+    /** Fiche d'appel en cache (hors ligne), `null` si absente ou échue. */
+    fun ficheAppelEnCache(sortieId: String): Pair<FicheAppelVoyage, Long>? {
+        val e = cache.lire(AppelsVoyage.cleFiche(sortieId)) ?: return null
+        if (e.echue(System.currentTimeMillis())) {
+            cache.effacer(AppelsVoyage.cleFiche(sortieId))
+            return null
+        }
+        return try {
+            kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString(FicheAppelVoyage.serializer(), e.json) to e.horodatageMs
+        } catch (x: Exception) {
+            cache.effacer(AppelsVoyage.cleFiche(sortieId))
+            null
+        }
+    }
+
+    fun garderFicheAppel(f: FicheAppelVoyage, brut: String) {
+        val maintenant = System.currentTimeMillis()
+        cache.ecrire(AppelsVoyage.cleFiche(f.sortieId), AppelsVoyage.entreeFiche(f, brut, maintenant))
+        // Index des sorties dont la fiche est sur le téléphone : l'écran hors ligne n'a pas la liste du serveur.
+        val index = (fichesAppelEnCache().filter { it.first != f.sortieId } + (f.sortieId to f.titre)).takeLast(20)
+        cache.ecrire(
+            AppelsVoyage.CLE_INDEX,
+            EntreeCache(AppelsVoyage.encoderIndex(index), maintenant, maintenant + DureeCache.PLAFOND_VOYAGE_MS, DureeCache.PLAFOND_VOYAGE_MS),
+        )
+    }
+
+    /** Sorties dont la fiche d'appel est encore valide sur le téléphone : (identifiant, titre). */
+    fun fichesAppelEnCache(): List<Pair<String, String>> {
+        val e = cache.lire(AppelsVoyage.CLE_INDEX) ?: return emptyList()
+        if (e.echue(System.currentTimeMillis())) return emptyList()
+        return AppelsVoyage.decoderIndex(e.json).filter { ficheAppelEnCache(it.first) != null }
+    }
+
+    private fun effacerVoyages() {
+        journalAppelsVoyage.toutEffacer()
+        cache.effacer(AppelsVoyage.CLE_JOURNAL)
+        cache.effacer(AppelsVoyage.CLE_INDEX)
     }
     var lecteur: LecteurHorsLigne? = null
         private set
@@ -159,6 +265,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         // DA1 : aucune lecture échue ne survit au démarrage.
         cache.purgerEchues(System.currentTimeMillis())
         relireJournalAppel()
+        relireJournalAppelsVoyage()
         // Session mobile existante (jeton au coffre) : reprise directe, verrou biométrique ensuite.
         actif?.let {
             configurer(it)
@@ -289,6 +396,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
             try {
                 val e = s?.reprendre() ?: EtatConnexion.Deconnecte
                 if (actif?.baseUrl == cible) etat = e
+                envoyerAppelsVoyageEnFond()
             } catch (e: ErreurApi.HorsLigne) {
                 erreur = "Pas de connexion au serveur. Réessayez quand le réseau revient."
             } catch (e: ErreurApi.AppliTropAncienne) {
@@ -302,6 +410,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     /** Retour au premier plan : purge des lectures échues (DA1 : minuit passé pendant l'arrière-plan). */
     fun auPremierPlan() {
         cache.purgerEchues(System.currentTimeMillis())
+        envoyerAppelsVoyageEnFond()
     }
 
     /** Horodatage de mise en arrière-plan (survit aux recréations de l'activité). */

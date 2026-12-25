@@ -78,7 +78,7 @@ pub struct AbsenceSeances {
 pub struct Candidat {
     pub user_id: Uuid,
     pub nom: Option<String>,
-    /// Enseigne déjà cette matière dans l'établissement.
+    /// Enseigne déjà cette matière, ou l'a comme discipline sur sa fiche.
     pub competent: bool,
     /// Séances déjà assurées ce jour-là (charge).
     pub seances_ce_jour: usize,
@@ -767,12 +767,24 @@ impl PgEnt {
             .cloned()
             .ok_or_else(introuvable)?;
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await?;
+        // Compétent : enseigne déjà la matière, ou la porte comme discipline sur sa fiche à la date
+        // visée (un nouvel arrivant ou un professeur sans cours cette année reste proposé).
         let competents: HashSet<Uuid> = sqlx::query_scalar(
-            "SELECT DISTINCT prof_user_id FROM ent_edt_creneau
-              WHERE etablissement_id = $1 AND lower(btrim(matiere_libelle)) = lower(btrim($2))",
+            "SELECT prof_user_id FROM ent_edt_creneau
+              WHERE etablissement_id = $1 AND lower(btrim(matiere_libelle)) = lower(btrim($2))
+             UNION
+             SELECT p.user_id
+               FROM ent_agent_discipline d
+               JOIN ent_matiere m ON m.etablissement_id = d.etablissement_id AND m.id = d.matiere_id
+               JOIN ent_agent a ON a.etablissement_id = d.etablissement_id AND a.id = d.agent_id
+               JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+              WHERE d.etablissement_id = $1 AND d.annule_le IS NULL AND d.du <= $3
+                AND (d.au IS NULL OR d.au >= $3) AND p.user_id IS NOT NULL
+                AND lower(btrim(m.libelle)) = lower(btrim($2))",
         )
         .bind(etab)
         .bind(&plan.plan.matiere_libelle)
+        .bind(jour)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?

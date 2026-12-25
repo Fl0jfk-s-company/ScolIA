@@ -214,13 +214,19 @@ pub(crate) async fn blocage_sort_final(
     let (gele, demande): (bool, bool) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM cons_gel WHERE etablissement_id = $1 AND objet_type = $2
                          AND objet_id = $3 AND leve_le IS NULL)
-                OR ($2 = 'eleve' AND public.ent_dis_eleve_gele($1, $3)),
+                OR ($2 = 'eleve' AND public.ent_dis_eleve_gele($1, $3))
+                OR EXISTS (SELECT 1 FROM cons_echeance e WHERE e.etablissement_id = $1 AND e.objet_type = $2
+                            AND e.objet_id = $3 AND $2 <> 'eleve' AND e.eleve_id IS NOT NULL
+                            AND public.ent_dis_eleve_gele($1, e.eleve_id)),
                 EXISTS (SELECT 1 FROM rgp_demande d WHERE d.etablissement_id = $1
                          AND d.etat NOT IN ('close', 'refusee')
                          AND ((d.sujet_type = $2 AND d.sujet_id = $3)
                               OR EXISTS (SELECT 1 FROM rgp_demande_sujet s
                                           WHERE s.etablissement_id = d.etablissement_id AND s.demande_id = d.id
-                                            AND s.sujet_type = $2 AND s.sujet_id = $3)))",
+                                            AND s.sujet_type = $2 AND s.sujet_id = $3)
+                              OR EXISTS (SELECT 1 FROM cons_echeance e
+                                          WHERE e.etablissement_id = $1 AND e.objet_type = $2 AND e.objet_id = $3
+                                            AND d.sujet_type = 'eleve' AND d.sujet_id = e.eleve_id)))",
     )
     .bind(etab)
     .bind(objet_type)
@@ -720,6 +726,9 @@ pub struct FaitGenerateur {
     pub objet_type: String,
     pub objet_id: Uuid,
     pub le: NaiveDate,
+    /// Élève auquel l'objet se rattache (dossier, facture…) : son gel protège l'objet, son retour le rend à l'utilité
+    /// courante. Déduit pour un objet `eleve`.
+    pub eleve_id: Option<Uuid>,
 }
 
 impl PgEnt {
@@ -742,6 +751,7 @@ impl PgEnt {
         if !type_objet_valide(&fait.objet_type) {
             return Err(invalide("type d'objet invalide"));
         }
+        let eleve = if fait.objet_type == "eleve" { Some(fait.objet_id) } else { fait.eleve_id };
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let Some((version, utilite, inter)) = regle_validee(&mut tx, etab, &fait.categorie).await?
         else {
@@ -770,7 +780,7 @@ impl PgEnt {
             // repart de ce fait, avec la règle validée aujourd'hui.
             let r = sqlx::query(&format!(
                 "UPDATE cons_echeance SET fait_generateur_le = $5, intermediaire_le = $6, sort_le = $7,
-                        regle_version = $8, etat = 'actif', calcule_le = now(), modifie_le = now()
+                        regle_version = $8, etat = 'actif', eleve_id = $9, calcule_le = now(), modifie_le = now()
                   WHERE etablissement_id = $1 AND categorie_code = $2 AND objet_type = $3 AND objet_id = $4
                   RETURNING {COL_ECH}"
             ))
@@ -782,6 +792,7 @@ impl PgEnt {
             .bind(e.intermediaire_le)
             .bind(e.sort_le)
             .bind(version)
+            .bind(eleve)
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
@@ -791,8 +802,8 @@ impl PgEnt {
         }
         let r = sqlx::query(&format!(
             "INSERT INTO cons_echeance (id, etablissement_id, categorie_code, objet_type, objet_id,
-                                        fait_generateur_le, intermediaire_le, sort_le, regle_version, etat)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'actif')
+                                        fait_generateur_le, intermediaire_le, sort_le, regle_version, eleve_id, etat)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'actif')
              RETURNING {COL_ECH}"
         ))
         .bind(Uuid::new_v4())
@@ -804,6 +815,7 @@ impl PgEnt {
         .bind(e.intermediaire_le)
         .bind(e.sort_le)
         .bind(version)
+        .bind(eleve)
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
@@ -1158,7 +1170,7 @@ impl PgEnt {
             Some(categorie_code),
             objet_type,
             objet_id,
-            (acteur, role),
+            Some((acteur, role)),
             motif,
         )
         .await?;

@@ -4,6 +4,7 @@
 //! applique les préférences, les plafonds et les droits au moment de l'envoi.
 
 pub mod modele;
+mod reglages_fins;
 
 use ent_web_ui::{Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Squelette, Variante};
 use leptos::prelude::*;
@@ -41,6 +42,7 @@ pub fn PagePreferencesNotification() -> impl IntoView {
             Some(Ok(p)) => view! { <FormulairePreferences initial=SaisiePreferences::depuis(&p) envois=envois/> }
                 .into_any(),
         }}
+        <reglages_fins::ReglagesFins/>
         <section class="ra-section" aria-labelledby="notif-envois">
             <h2 id="notif-envois" class="vs-section-titre">"Derniers envois"</h2>
             {move || match envois.get() {

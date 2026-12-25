@@ -6,9 +6,10 @@
 
 use chrono::NaiveDate;
 use ent_types::finances_comptes::{
-    CompteDto, ConsequenceDto, DesignationAAccepterDto, GuichetCompteDto, GuichetPayeurDto,
-    JournalLigneDto, PayeursDto, PriseEnChargeDto, RapportAlertesDto, ResultatConsequencesDto,
-    ResultatDesignationDto, TacheDto,
+    CompteDto, CompteEnfantDto, CompteIncompletDto, ConsequenceDto, DesignationAAccepterDto,
+    DesignationMandatBody, GuichetCompteDto, GuichetPayeurDto, JournalLigneDto, PayeursDto,
+    PriseEnChargeDto, RapportAlertesDto, RegleFratrieDto, ResultatConsequencesDto,
+    ResultatDesignationDto, TacheDto, TrancheImposeeBody,
 };
 use serde::Serialize;
 use uuid::Uuid;
@@ -102,6 +103,116 @@ impl ApiClient {
     /// `GET /finances/comptes` : les comptes débiteurs (`facturation.lire`).
     pub async fn finances_comptes(&self) -> Result<Vec<CompteDto>, ApiError> {
         self.appel(Methode::Get, "/finances/comptes", None).await
+    }
+
+    /// `GET /finances/eleves/{id}/comptes-payeurs` : les comptes qui paient pour l'enfant et ce qui leur manque.
+    pub async fn finances_comptes_de_l_eleve(
+        &self,
+        eleve: Uuid,
+        annee: &str,
+    ) -> Result<Vec<CompteEnfantDto>, ApiError> {
+        let chemin = format!(
+            "/finances/eleves/{eleve}/comptes-payeurs?annee_scolaire={}",
+            crate::communication::encoder_requete(annee)
+        );
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `GET /finances/comptes-incomplets` : ce qui manque avant l'émission.
+    pub async fn finances_comptes_incomplets(
+        &self,
+        annee: &str,
+    ) -> Result<Vec<CompteIncompletDto>, ApiError> {
+        let chemin = format!(
+            "/finances/comptes-incomplets?annee_scolaire={}",
+            crate::communication::encoder_requete(annee)
+        );
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `PUT /finances/comptes-debiteurs/{id}/tranche` : quotient retenu par l'établissement.
+    pub async fn finances_imposer_tranche(
+        &self,
+        foyer: Uuid,
+        corps: &TrancheImposeeBody,
+    ) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Put,
+                &format!("/finances/comptes-debiteurs/{foyer}/tranche"),
+                Some(serde_json::to_value(corps).map_err(|e| ApiError::Decodage(e.to_string()))?),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `DELETE /finances/comptes-debiteurs/{id}/tranche`.
+    pub async fn finances_retirer_tranche(&self, foyer: Uuid, annee: &str) -> Result<(), ApiError> {
+        let chemin = format!(
+            "/finances/comptes-debiteurs/{foyer}/tranche?annee_scolaire={}",
+            crate::communication::encoder_requete(annee)
+        );
+        let _: serde_json::Value = self.appel(Methode::Delete, &chemin, None).await?;
+        Ok(())
+    }
+
+    /// `PUT /foyers/{id}/quotient` : quotient familial saisi pour l'année.
+    pub async fn finances_saisir_quotient(
+        &self,
+        foyer: Uuid,
+        annee: &str,
+        quotient_centimes: i64,
+        parts_x100: i32,
+    ) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Put,
+                &format!("/foyers/{foyer}/quotient"),
+                Some(serde_json::json!({
+                    "foyer_id": foyer,
+                    "annee_scolaire": annee,
+                    "quotient_centimes": quotient_centimes,
+                    "parts_x100": parts_x100,
+                })),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `PUT /finances/comptes-debiteurs/{id}/mandat` : le mandat à prélever.
+    pub async fn finances_designer_mandat(
+        &self,
+        foyer: Uuid,
+        mandat_id: Uuid,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::to_value(DesignationMandatBody { mandat_id })
+            .map_err(|e| ApiError::Decodage(e.to_string()))?;
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Put,
+                &format!("/finances/comptes-debiteurs/{foyer}/mandat"),
+                Some(corps),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `GET /finances/regle-fratrie`.
+    pub async fn finances_regle_fratrie(&self) -> Result<RegleFratrieDto, ApiError> {
+        self.appel(Methode::Get, "/finances/regle-fratrie", None)
+            .await
+    }
+
+    /// `PUT /finances/regle-fratrie`.
+    pub async fn finances_regler_fratrie(&self, par_foyer_de_vie: bool) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Put,
+                "/finances/regle-fratrie",
+                Some(serde_json::json!({ "par_foyer_de_vie": par_foyer_de_vie })),
+            )
+            .await?;
+        Ok(())
     }
 
     /// `GET /finances/eleves/{id}/payeurs?categorie=&date=` : la répartition en vigueur à une date.

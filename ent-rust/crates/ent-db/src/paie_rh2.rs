@@ -791,6 +791,9 @@ impl PgEnt {
         .map_err(|e| {
             if exclusion(&e) {
                 conflit("une rémunération couvre déjà cette période")
+            } else if matches!(&e, sqlx::Error::Database(d) if d.code().as_deref() == Some("23514") && d.message().contains("R-RH81")) {
+                // Garde de schéma du lot RH23 : aucun montant pour un engagement dont le régime n'est pas la paie.
+                refus("aucune rémunération pour un engagement dont le régime n'est pas la paie (R-RH81)")
             } else {
                 db(e)
             }

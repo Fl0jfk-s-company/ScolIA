@@ -48,7 +48,7 @@ pub fn composer(s: &SaisieCampagne) -> Result<NouvelleCampagneBody, String> {
         return Err("Choisissez au moins un canal d'envoi.".into());
     }
     let cible_ids = match s.audience.as_str() {
-        "etablissement" => Vec::new(),
+        "etablissement" | "demi_pensionnaires" | "internes" | "externes" => Vec::new(),
         "classe" => vec![Uuid::parse_str(s.classe_id.trim())
             .map_err(|_| "Choisissez une classe.".to_string())?],
         _ => return Err("Audience inconnue.".into()),
@@ -92,6 +92,9 @@ pub fn libelle_audience(a: &str) -> &'static str {
         "niveau" => "Niveaux",
         "classe" => "Classes",
         "groupe" => "Groupes",
+        "demi_pensionnaires" => "Les demi-pensionnaires",
+        "internes" => "Les internes",
+        "externes" => "Les externes",
         _ => "Audience",
     }
 }

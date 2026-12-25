@@ -35,7 +35,7 @@ pub(crate) fn cdi(du: NaiveDate) -> PreparerContratBody {
     }
 }
 
-fn cdd(motif: &str, du: NaiveDate, au: Option<NaiveDate>) -> PreparerContratBody {
+pub(crate) fn cdd(motif: &str, du: NaiveDate, au: Option<NaiveDate>) -> PreparerContratBody {
     PreparerContratBody {
         type_contrat: "cdd".into(),
         motif_cdd: Some(motif.into()),

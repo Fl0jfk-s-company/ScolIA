@@ -67,6 +67,30 @@ pub(crate) async fn especes_du_jour(conn: &mut PgConnection, etab: Uuid, foyer: 
     Ok(deja)
 }
 
+/// Espèces **saisies aujourd'hui** pour le foyer, quelle que soit la date de réception déclarée : règlements et recharges de
+/// porte-monnaie, sans ce qui a été annulé. Le plafond du jour (R-P18) porte aussi sur ce total : sans lui, un gros versement se
+/// répartirait sur plusieurs dates passées déclarées. À appeler sous le verrou du foyer.
+pub(crate) async fn especes_saisies_aujourd_hui(conn: &mut PgConnection, etab: Uuid, foyer: Uuid) -> Result<i64, EntDbError> {
+    let (deja,): (i64,) = sqlx::query_as(
+        "SELECT (COALESCE((SELECT sum(r.montant_centimes) FROM ent_fin_reglement r
+                WHERE r.etablissement_id = $1 AND r.foyer_id = $2 AND r.moyen = 'especes'
+                  AND (r.created_at AT TIME ZONE 'Europe/Paris')::date = $3
+                  AND NOT EXISTS (SELECT 1 FROM ent_fin_reglement_annulation a WHERE a.etablissement_id = r.etablissement_id AND a.reglement_id = r.id)), 0)
+              + COALESCE((SELECT sum(m.montant_centimes) FROM ent_fin_porte_monnaie_mouvement m
+                  JOIN ent_fin_porte_monnaie p ON p.etablissement_id = m.etablissement_id AND p.id = m.porte_monnaie_id
+                WHERE m.etablissement_id = $1 AND p.foyer_id = $2 AND m.nature = 'recharge' AND m.moyen = 'especes'
+                  AND (m.cree_le AT TIME ZONE 'Europe/Paris')::date = $3
+                  AND NOT EXISTS (SELECT 1 FROM ent_fin_porte_monnaie_mouvement c WHERE c.etablissement_id = m.etablissement_id AND c.contre_passe_id = m.id)), 0))::bigint",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .bind(crate::finances::aujourd_hui())
+    .fetch_one(conn)
+    .await
+    .map_err(db)?;
+    Ok(deja)
+}
+
 /// Total d'un comptage ; `None` si une coupure est inconnue, doublonnée ou une quantité négative.
 fn total_comptage(l: &[LigneComptage]) -> Option<i64> {
     let mut vues = std::collections::BTreeSet::new();
