@@ -186,4 +186,5 @@ pub mod suivi_protection;
 pub mod surendettement;
 pub mod transversaux;
 pub mod vie_scolaire;
+pub mod virements;
 pub mod voyages;

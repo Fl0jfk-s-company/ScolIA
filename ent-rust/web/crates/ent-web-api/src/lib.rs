@@ -137,6 +137,7 @@ mod paiements_recouvrement;
 mod paiements_reglement;
 mod paiements_rtransactions;
 mod paiements_surendettement;
+mod paiements_virements;
 mod parcours;
 mod partenariats;
 mod personnels_annuaire;

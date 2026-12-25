@@ -23,7 +23,7 @@ fn situation(foyer: Uuid, code: &str) -> OuvrirSituationBody {
     }
 }
 
-async fn exporteurs(ent: &PgEnt, c: &LaboCast) -> Vec<(Uuid, &'static str)> {
+pub(crate) async fn exporteurs(ent: &PgEnt, c: &LaboCast) -> Vec<(Uuid, &'static str)> {
     let mut v = Vec::new();
     for p in [compta(c), direction(c)] {
         if ent

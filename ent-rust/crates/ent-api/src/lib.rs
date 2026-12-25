@@ -41,6 +41,7 @@ mod paiements_mandats;
 mod paiements_prelevements;
 mod paiements_plans;
 mod paiements_recouvrement;
+mod paiements_virements;
 mod paiements_rtransactions;
 mod personnels_repartition;
 mod personnels_revue;
