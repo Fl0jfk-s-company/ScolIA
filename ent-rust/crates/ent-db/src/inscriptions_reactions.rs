@@ -315,7 +315,7 @@ pub async fn expedier_envois(
     Ok(traites)
 }
 
-fn base_publique() -> String {
+pub(crate) fn base_publique() -> String {
     std::env::var("ENT_PUBLIC_BASE_URL")
         .ok()
         .filter(|v| !v.trim().is_empty())

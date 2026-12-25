@@ -43,6 +43,9 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                         Err(e) => tracing::warn!("publication des décisions d'inscription : {e}"),
                     }
                 }
+                if let Err(e) = ent.expedier_envois_accueil_public(50).await {
+                    tracing::warn!("expédition des envois d'accueil : {e}");
+                }
                 if let Some(Err(e)) = ent
                     .tache_de_fond_valeur("inscriptions.envois", &instance_id(), || {
                         ent.expedier_envois_inscriptions(50)
@@ -75,6 +78,56 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                 }
                 if let Err(e) = ent.purger_passages_taches().await {
                     tracing::warn!("purge du journal des passages : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+            }
+        });
+    }
+    // Rendez-vous d'inscription et portes ouvertes : reconfirmation avant le jour (une fois par rendez-vous) et purge.
+    if distributeur_actif() {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                match ent.demander_reconfirmations_rdv_insc().await {
+                    Ok(n) if n > 0 => tracing::info!(n, "reconfirmations de rendez-vous demandées"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("reconfirmation des rendez-vous : {e}"),
+                }
+                if let Err(e) = ent.purger_accueil_public().await {
+                    tracing::warn!("purge des rendez-vous et visiteurs : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+    // Demandes (N1) : un établissement neuf reçoit les services et les démarches par défaut, sans geste de sa part.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                let r = ent
+                    .tache_de_fond("demandes.ouverture", &instance_id(), || async {
+                        let n = ent.ouvrir_demandes_partout().await?;
+                        if n > 0 {
+                            tracing::info!(demarches = n, "démarches ouvertes par défaut");
+                        }
+                        Ok(n as i64)
+                    })
+                    .await;
+                if let Err(e) = r {
+                    tracing::warn!("ouverture des démarches : {e}");
+                }
+                let r = ent
+                    .tache_de_fond("demandes.purge", &instance_id(), || async {
+                        let n = ent.purger_demandes_partout().await?;
+                        if n > 0 {
+                            tracing::info!(demandes = n, "demandes échues purgées");
+                        }
+                        Ok(i64::from(n))
+                    })
+                    .await;
+                if let Err(e) = r {
+                    tracing::warn!("purge des demandes : {e}");
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(600)).await;
             }

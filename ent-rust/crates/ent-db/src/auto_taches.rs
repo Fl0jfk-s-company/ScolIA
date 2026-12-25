@@ -114,6 +114,21 @@ pub const TACHES: &[TacheDeclaree] = &[
         600,
         false,
     ),
+    // Le socle N1 (demandes) n'a pas de numéro : rattaché au 29 (à-faire), comme dans SOCLES.md.
+    t(
+        "demandes.ouverture",
+        29,
+        "Ouverture des démarches par défaut",
+        600,
+        false,
+    ),
+    t(
+        "demandes.purge",
+        29,
+        "Effacement des demandes en fin de conservation",
+        600,
+        false,
+    ),
     t(
         "discipline.effacement_sanctions",
         13,

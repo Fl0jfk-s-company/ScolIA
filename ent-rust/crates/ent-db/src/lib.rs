@@ -32,6 +32,11 @@ mod espaces_service;
 pub mod espaces_taches;
 mod assiduite_as14;
 mod assiduite_as6;
+pub mod accueil_public;
+pub mod invitations;
+pub mod partenariats;
+pub mod portes_ouvertes;
+pub mod rdv_inscription;
 pub mod assiduite_as7;
 pub mod assiduite_as8;
 pub mod assiduite_as9;
@@ -133,6 +138,7 @@ pub mod demandes_reprise;
 /// Lot N1-2 : prise en charge, délégation, réaffectation, consultation, désignation, requalification, preuves.
 pub mod demandes_prise;
 pub mod demandes_routage;
+pub mod demandes_service;
 /// Socle 7 (documents, pièces et signatures), lots D2 et D3 : types, natures et ports de la brique.
 pub mod documents;
 /// Socle 7 : service de la brique (émission, réémission, annulation, lecture, registre, paramétrage).
@@ -1498,6 +1504,12 @@ mod tests_securite_attributions;
 #[cfg(all(test, feature = "labo"))]
 mod tests_securite_lectures;
 #[cfg(all(test, feature = "labo"))]
+mod tests_accueil_public;
+#[cfg(all(test, feature = "labo"))]
+mod tests_invitations;
+#[cfg(all(test, feature = "labo"))]
+mod tests_partenariats;
+#[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inscriptions_i2;
@@ -1657,6 +1669,8 @@ mod tests_eleve_jour_etablissement;
 mod tests_eleve_scolarite;
 #[cfg(all(test, feature = "labo"))]
 mod tests_demandes;
+#[cfg(all(test, feature = "labo"))]
+mod tests_demandes_service;
 #[cfg(all(test, feature = "labo"))]
 mod tests_demandes_n1_1;
 #[cfg(all(test, feature = "labo"))]

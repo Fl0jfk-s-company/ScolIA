@@ -76,6 +76,11 @@ pub fn App() -> impl IntoView {
                 // Parcours famille sans compte (S2-3) : publics, hors coquille.
                 <Route path=path!("/web/preinscription") view=modules::inscriptions::PagePreinscription/>
                 <Route path=path!("/web/invitation") view=modules::inscriptions::PageInvitation/>
+                <Route path=path!("/web/rendez-vous-inscription") view=modules::accueil_public::PageRendezVousInscription/>
+                <Route path=path!("/web/portes-ouvertes") view=modules::accueil_public::PagePortesOuvertes/>
+                <Route path=path!("/web/evenement/:slug") view=modules::invitations::PageInvitationPublique/>
+                <Route path=path!("/web/offres-partenaires") view=modules::partenariats::PageOffresPubliques/>
+                <Route path=path!("/web/offres-partenaires/:slug") view=modules::partenariats::PageOffrePublique/>
                 // Socle 27, lot G3a (F7) : dépôt d'une demande de droits sans compte, public, hors coquille.
                 <Route path=path!("/web/demande-droits") view=modules::rgpd_droits::PageDemandeDroitsPublique/>
                 <ParentRoute path=path!("/web") view=noyau::coquille::AppCoquille>
@@ -94,6 +99,9 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("demandes/file") view=modules::demandes::PageMaFile/>
                         <Route path=path!("demandes/hse") view=modules::demandes::PageHse/>
                         <Route path=path!("demandes/copies") view=modules::demandes::PageCopies/>
+                        <Route path=path!("demandes/reglages") view=modules::demandes::PageReglagesDemandes/>
+                        <Route path=path!("demandes/registre-sst") view=modules::demandes::PageRegistreSst/>
+                        <Route path=path!("demandes/:id") view=modules::demandes::PageDossier/>
                         <Route path=path!("mes-liens") view=modules::liens_en_attente::PageMesLiens/>
                         <Route path=path!("emploi-du-temps") view=modules::edt::PageEmploiDuTemps/>
                         <Route path=path!("edt/semaine") view=modules::edt_semaine::PageSemaineEdt/>
@@ -223,6 +231,11 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("fiches/doublons") view=modules::eleves_qualite::PageDoublonsEleves/>
                     <Route path=path!("inscriptions") view=modules::inscriptions::PageInscriptions/>
                     <Route path=path!("reinscription") view=modules::inscriptions::PageReinscription/>
+                    <Route path=path!("inscriptions/rendez-vous") view=modules::accueil_public::PageEquipeRendezVous/>
+                    <Route path=path!("partenariats") view=modules::partenariats::PageEquipePartenariats/>
+                    <Route path=path!("mes-partenariats") view=modules::partenariats::PageMesPartenariats/>
+                    <Route path=path!("invitations-evenements") view=modules::invitations::PageEquipeInvitations/>
+                    <Route path=path!("portes-ouvertes-equipe") view=modules::accueil_public::PageEquipePortesOuvertes/>
                     <Route path=path!("cahier") view=modules::cahier::PageCahier/>
                     <Route path=path!("cahier/travaux/:id") view=modules::cahier::PageCopies/>
                     <Route path=path!("cahier/cours") view=modules::cahier::PageCahierCours/>

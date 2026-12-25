@@ -63,6 +63,7 @@ object RegistreModules {
         DECLARATION_COLLES,
         MonColloscope.DECLARATION,
         MonBts.DECLARATION,
+        AccueilVisites.DECLARATION,
         DECLARATION_VERIFICATION_APPELS,
         DECLARATION_RELANCES_FAMILLES,
         Visiteurs.DECLARATION,
@@ -90,6 +91,8 @@ object RegistreModules {
         DemandesAValider.DECLARATION,
         PeriodesStage.DECLARATION,
         Instances.DECLARATION,
+        Invitations.DECLARATION,
+        Partenariats.DECLARATION,
     )
 
     fun priorite(m: Module): Int? = declarations.firstOrNull { it.module == m }?.priorite

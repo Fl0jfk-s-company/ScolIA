@@ -268,6 +268,9 @@ pub const MA_FILE: &str = "/web/demandes/file";
 pub const DEMANDES_HSE: &str = "/web/demandes/hse";
 pub const DEMANDES_COPIES: &str = "/web/demandes/copies";
 pub const REMPLACEMENTS_SURVEILLANTS: &str = "/web/personnels/remplacements-surveillants";
+/// Registre de santé et de sécurité au travail (personnel) et réglage des demandes (`demandes.parametrer`).
+pub const REGISTRE_SST: &str = "/web/demandes/registre-sst";
+pub const REGLAGES_DEMANDES: &str = "/web/demandes/reglages";
 /// Protections (adresses à protéger, « ne pas solliciter ») : direction, le serveur reste juge.
 pub const PROTECTIONS: &str = "/web/direction/protections";
 /// Fiches reliées (transverse « individu ») : `personnes.individu.relier` ; « Mes autres comptes » sous le compte.
@@ -280,6 +283,12 @@ pub const ROLES_GROUPES: &str = "/web/direction/roles/groupes";
 pub const INSCRIPTIONS: &str = "/web/inscriptions";
 pub const REINSCRIPTION: &str = "/web/reinscription";
 pub const PREINSCRIPTION: &str = "/web/preinscription";
+/// Rendez-vous d'inscription et portes ouvertes, côté équipe.
+pub const RENDEZ_VOUS_INSCRIPTION: &str = "/web/inscriptions/rendez-vous";
+pub const PORTES_OUVERTES: &str = "/web/portes-ouvertes-equipe";
+pub const INVITATIONS_EVENEMENTS: &str = "/web/invitations-evenements";
+pub const PARTENARIATS: &str = "/web/partenariats";
+pub const MES_PARTENARIATS: &str = "/web/mes-partenariats";
 pub const NOTIFICATIONS: &str = "/web/notifications";
 pub const CAMPAGNES: &str = "/web/campagnes";
 /// Publications de l'établissement (socle 17, AN1b) : l'auteur compose, le destinataire lit le fil.
@@ -446,6 +455,18 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             "Remplacements de surveillants",
             REMPLACEMENTS_SURVEILLANTS,
             NomIcone::Personne,
+        ));
+        v.push(entree(
+            "Santé et sécurité au travail",
+            REGISTRE_SST,
+            NomIcone::Personne,
+        ));
+    }
+    if moteur.a("demandes.parametrer") {
+        v.push(entree(
+            "Réglage des demandes",
+            REGLAGES_DEMANDES,
+            NomIcone::Messages,
         ));
     }
     if droits.personnel || droits.portail_famille || droits.mes_absences {
@@ -1153,8 +1174,36 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // d'`inscriptions.gerer`), ou rôle paramétré qui l'accorde ; le serveur reste juge.
     if droits.gerer_classes || moteur.a_etablissement("inscriptions.gerer") {
         v.push(entree("Inscriptions", INSCRIPTIONS, NomIcone::Ecole));
+        v.push(entree(
+            "Rendez-vous d'inscription",
+            RENDEZ_VOUS_INSCRIPTION,
+            NomIcone::Ecole,
+        ));
+    }
+    if droits.gerer_classes
+        || moteur.a_etablissement("inscriptions.gerer")
+        || moteur.a_etablissement("accueil.visiteurs")
+    {
+        v.push(entree("Portes ouvertes", PORTES_OUVERTES, NomIcone::Ecole));
+    }
+    if moteur.a_etablissement("agenda.evenements.publier")
+        || moteur.a_etablissement("inscriptions.gerer")
+    {
+        v.push(entree(
+            "Invitations",
+            INVITATIONS_EVENEMENTS,
+            NomIcone::Annonce,
+        ));
+    }
+    if moteur.a_etablissement("periscolaire.gerer") {
+        v.push(entree("Partenariats", PARTENARIATS, NomIcone::Annonce));
     }
     if droits.portail_famille {
+        v.push(entree(
+            "Offres partenaires",
+            MES_PARTENARIATS,
+            NomIcone::Annonce,
+        ));
         v.push(entree("Réinscription", REINSCRIPTION, NomIcone::Ecole));
         v.push(entree("Factures", MES_FACTURES, NomIcone::Annonce));
         v.push(entree(
@@ -1401,6 +1450,7 @@ mod tests {
                 DEMANDES_HSE,
                 DEMANDES_COPIES,
                 REMPLACEMENTS_SURVEILLANTS,
+                REGISTRE_SST,
                 MON_AGENDA,
                 EMPLOI_DU_TEMPS,
                 EDT_SEMAINE,
@@ -1449,6 +1499,7 @@ mod tests {
                 DEMANDES_HSE,
                 DEMANDES_COPIES,
                 REMPLACEMENTS_SURVEILLANTS,
+                REGISTRE_SST,
                 MON_AGENDA,
                 EMPLOI_DU_TEMPS,
                 EDT_SEMAINE,
@@ -1475,7 +1526,9 @@ mod tests {
                 EXAMENS_MES_SURVEILLANCES,
                 MESSAGES_COLLEGUES,
                 MESSAGES,
-                INSCRIPTIONS
+                INSCRIPTIONS,
+                RENDEZ_VOUS_INSCRIPTION,
+                PORTES_OUVERTES
             ]
         );
         let compta: Vec<String> = entrees(droits_du_role("compta"))
@@ -1492,6 +1545,7 @@ mod tests {
                 DEMANDES_HSE,
                 DEMANDES_COPIES,
                 REMPLACEMENTS_SURVEILLANTS,
+                REGISTRE_SST,
                 MON_AGENDA,
                 EDT_SEMAINE,
                 CLASSES,
@@ -1548,6 +1602,7 @@ mod tests {
                 INTERNAT_FAMILLE,
                 CDI_FAMILLE,
                 MESSAGES,
+                MES_PARTENARIATS,
                 REINSCRIPTION,
                 MES_FACTURES,
                 REPARTITION_PAYEURS,
@@ -1570,6 +1625,7 @@ mod tests {
                 DEMANDES_HSE,
                 DEMANDES_COPIES,
                 REMPLACEMENTS_SURVEILLANTS,
+                REGISTRE_SST,
                 MON_AGENDA,
                 EMPLOI_DU_TEMPS,
                 EDT_SEMAINE,
@@ -2061,6 +2117,7 @@ mod tests {
                 INTERNAT_FAMILLE,
                 CDI_FAMILLE,
                 MESSAGES,
+                MES_PARTENARIATS,
                 REINSCRIPTION,
                 MES_FACTURES,
                 REPARTITION_PAYEURS,

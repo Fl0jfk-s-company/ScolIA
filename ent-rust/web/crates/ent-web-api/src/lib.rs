@@ -21,6 +21,7 @@ mod absences_personnels_hrcd;
 mod absences_personnels_rattrapages;
 mod acces_traces;
 mod accords_renouvellement;
+mod accueil_public;
 mod afaire;
 mod agenda;
 mod appel;
@@ -113,6 +114,7 @@ mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
 mod instances;
+mod invitations;
 mod journee_vs;
 mod materiel;
 mod orientation;
@@ -134,6 +136,7 @@ mod paiements_reglement;
 mod paiements_rtransactions;
 mod paiements_surendettement;
 mod parcours;
+mod partenariats;
 mod personnels_annuaire;
 mod personnels_arrivee;
 mod personnels_delegations;
@@ -348,6 +351,9 @@ pub use vie_scolaire::DecisionApi;
 
 // Types partagés avec ent-api : crate `ent-types` (lot 1). Les noms historiques
 // du prototype sont conservés comme alias.
+pub use accueil_public::{
+    adresse_export_portes_ouvertes, adresse_planning_portes_ouvertes, ClientAccueilPublic,
+};
 pub use apprentissage_calendrier::{CalendrierAlternanceApi, JourAlternanceApi};
 pub use apprentissage_imports::{EcartImportApi, LigneImportApi, LigneImportEnvoi};
 pub use apprentissage_qualite::{
@@ -368,6 +374,7 @@ pub use bourses::{
     QuotientBourse, RecoursBourse, ReglageMontantsBourse,
 };
 pub use ent_types::acces_traces as acces_traces_types;
+pub use ent_types::accueil_public as types_accueil_public;
 pub use ent_types::appel::{AppelDto as AppelApi, AppelLigneDto as LigneAppelApi};
 pub use ent_types::auth::{
     AuthSessionDto as Session, LoginResponseDto, MeDto as Moi, PasskeyChallengeDto,
@@ -417,6 +424,8 @@ pub use ent_types::ia as ia_types;
 pub use ent_types::inscriptions as types_inscriptions;
 pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
 pub use ent_types::inscriptions_pieces as types_inscriptions_pieces;
+pub use ent_types::invitations as types_invitations;
+pub use ent_types::partenariats as types_partenariats;
 pub use ent_types::portail as types_portail;
 pub use ent_types::referentiel::{
     ClasseDetailDto as ClasseDetailApi, ClasseDto as ClasseApi, EleveClasseDto as EleveClasseApi,
@@ -450,6 +459,8 @@ pub use instances::{
     LigneComposition, MandatApi, RegleInstance, ResultatApi, SaisieApi, ScrutinApi,
     ScrutinDetailApi, SiegeInstance, TypeInstance,
 };
+pub use invitations::adresse_export_invitation;
+pub use partenariats::adresse_export_partenariat;
 pub use postbac::{
     AnneeCrousApi, BeneficeBts, CandidatBts, CandidatProposeBts, CfaPartenaire, Choix, ClasseBts,
     Colle, Colloscope, ConventionCpge, DemandeJustificatifApi, DemandeSuivieApi,
