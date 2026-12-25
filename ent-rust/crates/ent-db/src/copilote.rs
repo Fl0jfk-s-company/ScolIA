@@ -365,7 +365,8 @@ pub fn analyser(question: &str) -> Intention {
         || ((q.contains(" notes") || q.starts_with("notes") || q.contains(" note "))
             && perimetre != Perimetre::Etablissement)
     {
-        return Intention::Moyennes { perimetre, par };
+        // « les notes de Lucas en 4e » : un nom ou un critère inconnu ne doit pas recevoir la moyenne de toute la 4e.
+        return if que_des_mots_de_comptage(&q) { Intention::Moyennes { perimetre, par } } else { Intention::Inconnu };
     }
 
     // Retards (de présence) : « retard », « en retard », « retardataire ».
@@ -393,7 +394,8 @@ pub fn analyser(question: &str) -> Intention {
 
     // Effectif : « combien … eleve » ou « effectif ».
     if q.contains("effectif") || (q.contains("combien") && q.contains("eleve")) {
-        return Intention::Effectif { perimetre, par };
+        // « combien d'élèves internes » : un critère non compris ne doit pas recevoir l'effectif total.
+        return if que_des_mots_de_comptage(&q) { Intention::Effectif { perimetre, par } } else { Intention::Inconnu };
     }
 
     Intention::Inconnu
@@ -552,6 +554,28 @@ pub fn ressemble_a_un_niveau(code: &str) -> bool {
         up.as_str(),
         "6E" | "5E" | "4E" | "3E" | "6EME" | "5EME" | "4EME" | "3EME"
     )
+}
+
+/// Vrai si la question (effectif, moyenne) ne contient que des mots compris. Tout autre mot (prénom, « internes »,
+/// « boursiers », une matière) restreindrait la réponse attendue : mieux vaut dire qu'on ne comprend pas.
+fn que_des_mots_de_comptage(q_normalisee: &str) -> bool {
+    const MOTS: &[&str] = &[
+        "a", "actuellement", "actifs", "ai", "annee", "au", "aux", "avez", "avons", "avoir", "ce", "cette", "classe", "classes",
+        "college", "combien", "cycle", "d", "dans", "de", "des", "donne", "du", "ecole", "effectif", "effectifs", "eleve",
+        "eleves", "elementaire", "en", "est", "et", "etablissement", "generale", "generales", "il", "inscrit", "inscrits", "l",
+        "la", "le", "les", "leur", "lycee", "maternelle", "moi", "moyenne", "moyennes", "niveau", "niveaux", "nombre", "nos",
+        "note", "notes", "notre", "nous", "on", "ont", "par", "pour", "primaire", "quel", "quelle", "quelles", "quels", "s",
+        "sont", "sur", "t", "total", "tout", "toute", "tous", "trimestre", "semestre", "un", "une", "y",
+        "sixieme", "sixiemes", "cinquieme", "cinquiemes", "quatrieme", "quatriemes", "troisieme", "troisiemes", "seconde",
+        "secondes", "premiere", "premieres", "terminale", "terminales", "cp", "ce1", "ce2", "cm1", "cm2", "cap", "bts",
+        // Politesses et remplissage : ils ne restreignent rien.
+        "bonjour", "merci", "stp", "svp", "compris", "papiers", "actuel", "actuelle",
+    ];
+    q_normalisee
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|m| !m.is_empty())
+        // Un chiffre : code de classe ou niveau (« 4B », « 3e », « 2nde »). Une lettre seule : « la seconde A ».
+        .all(|m| m.len() == 1 || m.chars().any(|c| c.is_ascii_digit()) || MOTS.contains(&m))
 }
 
 /// Détecte une heure écrite « 14h », « 14 h 30 », « 14:30 » ; rend des minutes depuis minuit.
@@ -722,6 +746,9 @@ mod tests {
             assert_eq!(analyser(q), Intention::Inconnu, "{q}");
         }
         assert_eq!(analyser("bonjour"), Intention::Inconnu);
+        for q in ["Combien d'élèves internes ?", "Les notes de Lucas en 4e", "Quelle est la moyenne de maths des 3e ?", "Combien d'élèves boursiers en 3e ?"] {
+            assert_eq!(analyser(q), Intention::Inconnu, "{q}");
+        }
     }
 
     #[test]

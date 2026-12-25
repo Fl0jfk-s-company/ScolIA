@@ -6,7 +6,7 @@ use ent_web_api::ia_types::ReponseCopiloteDto;
 use ent_web_ui::{Alerte, Bouton, ChampTexte, Niveau, Variante};
 use leptos::prelude::*;
 
-use super::modele::{eleves_de_la_reponse, suggestions, Portee};
+use super::modele::{eleves_de_la_reponse, exemples_de_la_reponse, suggestions, Portee};
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::message_echec;
 use crate::noyau::session;
@@ -79,6 +79,7 @@ pub fn QuestionEtablissement() -> impl IntoView {
 fn Reponse(reponse: ReponseCopiloteDto) -> impl IntoView {
     let copie = RwSignal::new(false);
     let eleves = eleves_de_la_reponse(&reponse.donnees);
+    let capacites = exemples_de_la_reponse(&reponse.donnees);
     let texte = reponse.reponse.clone();
     let copier = move |_| {
         #[cfg(target_arch = "wasm32")]
@@ -91,6 +92,9 @@ fn Reponse(reponse: ReponseCopiloteDto) -> impl IntoView {
     };
     view! {
         <p class="ia-reponse">{reponse.reponse.clone()}</p>
+        {(!capacites.is_empty()).then(|| view! {
+            <ul>{capacites.into_iter().map(|c| view! { <li>{c}</li> }).collect_view()}</ul>
+        })}
         {(!eleves.is_empty()).then(|| view! {
             <ul class="ui-liste">
                 {eleves.into_iter().map(|(lien, nom)| view! {

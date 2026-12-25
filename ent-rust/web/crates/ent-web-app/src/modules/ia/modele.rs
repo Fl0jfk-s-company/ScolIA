@@ -273,8 +273,16 @@ const SUGGESTIONS: &[(Portee, &[&str], &str)] = {
         (E, &["eleves.gerer"], "Combien d'élèves sans compte ?"),
         (E, &["discipline.alertes.lire"], "Alertes CPE ouvertes ?"),
         (E, &["ia.utiliser"], "Mes cours aujourd'hui ?"),
-        (E, &["agenda.lieux.lire"], "Quelles salles sont libres à 14h ?"),
-        (E, &["ia.utiliser"], "Qu'est-ce qu'on mange à la cantine demain ?"),
+        (
+            E,
+            &["agenda.lieux.lire"],
+            "Quelles salles sont libres à 14h ?",
+        ),
+        (
+            E,
+            &["ia.utiliser"],
+            "Qu'est-ce qu'on mange à la cantine demain ?",
+        ),
         (E, &["ia.utiliser"], "Quel est le programme de la semaine ?"),
     ]
 };
@@ -285,6 +293,28 @@ pub fn suggestions(a: impl Fn(&str, Portee) -> bool) -> Vec<&'static str> {
         .filter(|(portee, droits, _)| droits.iter().any(|d| a(d, *portee)))
         .map(|(_, _, q)| *q)
         .collect()
+}
+
+/// Exemples que le serveur joint à « je ne comprends pas » et à « aide ».
+pub fn exemples_de_la_reponse(donnees: &serde_json::Value) -> Vec<String> {
+    donnees["capacites"]
+        .as_array()
+        .map(|v| {
+            v.iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Le serveur explique pourquoi l'assistant ne répond pas (503) : on garde son message au lieu de l'erreur générique.
+pub fn erreur_assistant(e: ent_web_api::ApiError) -> ent_web_api::ApiError {
+    match e {
+        ent_web_api::ApiError::Serveur(503, message) if !message.trim().is_empty() => {
+            ent_web_api::ApiError::Conflit(message)
+        }
+        autre => autre,
+    }
 }
 
 /// Élèves nommés par une réponse : (lien vers leur page, libellé). Seuls les liens internes à l'ENT web sont suivis.

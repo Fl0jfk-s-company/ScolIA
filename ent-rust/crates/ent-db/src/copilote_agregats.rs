@@ -505,11 +505,12 @@ impl PgEnt {
         if ens.genre == Genre::Etablissement && par.is_none() {
             let n = self.copilote_compter_actifs(etablissement_id, jour, ens.eleves.as_deref()).await?;
             let portee_txt = if ens.portee_limitee { " dans votre périmètre" } else { "" };
+            let le = jour.format("%d/%m/%Y");
             return Ok((
                 ReponseCopilote::new(
                     "effectif",
                     question,
-                    format!("Effectif total : {n} élève(s) actif(s) au {jour}{portee_txt}."),
+                    format!("Effectif total : {n} élève(s) actif(s) au {le}{portee_txt}."),
                     json!({ "effectif": n, "au": jour.to_string() }),
                 ),
                 1,
@@ -528,6 +529,7 @@ impl PgEnt {
         let tous: HashSet<Uuid> = par_classe.values().flatten().copied().collect();
         let n = tous.len();
         let au = jour.to_string();
+        let le = jour.format("%d/%m/%Y");
 
         // Une seule classe : réponse historique (classe, identifiant, effectif).
         if ens.genre == Genre::Classe && par.is_none() {
@@ -536,7 +538,7 @@ impl PgEnt {
                 ReponseCopilote::new(
                     "effectif",
                     question,
-                    format!("Effectif {} : {n} élève(s) au {jour}{}.", c.code, if ens.portee_limitee { ", dans votre périmètre" } else { "" }),
+                    format!("Effectif {} : {n} élève(s) au {le}{}.", c.code, if ens.portee_limitee { ", dans votre périmètre" } else { "" }),
                     json!({ "classe": c.code, "classe_id": c.id, "effectif": n, "au": au }),
                 ),
                 1,
@@ -547,8 +549,8 @@ impl PgEnt {
         let groupes = groupes_effectif(&ens.classes, &par_classe, regroupement);
         let portee_txt = if ens.portee_limitee { ", dans votre périmètre" } else { "" };
         let mut texte = match ens.genre {
-            Genre::Etablissement => format!("Effectif des classes de l'établissement : {n} élève(s) au {jour}{portee_txt}"),
-            _ => format!("Effectif ({}) : {n} élève(s) au {jour}{portee_txt}", ens.libelle),
+            Genre::Etablissement => format!("Effectif des classes de l'établissement : {n} élève(s) au {le}{portee_txt}"),
+            _ => format!("Effectif ({}) : {n} élève(s) au {le}{portee_txt}", ens.libelle),
         };
         texte.push_str(&phrase_groupes(&groupes, |g| format!("{} {}", g.libelle, g.eleves)));
         texte.push('.');
@@ -680,6 +682,7 @@ impl PgEnt {
             Err(r) => return Ok((r, 0)),
         };
         let depuis = jour - chrono::Duration::days(i64::from(jours));
+        let depuis_lisible = depuis.format("%d/%m/%Y");
         let mut rows = self
             .copilote_compter_par_eleve(etablissement_id, mesure, depuis, jour, ens.eleves.as_deref())
             .await?;
@@ -735,10 +738,10 @@ impl PgEnt {
         let portee_txt = if ens.portee_limitee { ", dans votre périmètre" } else { "" };
         let mut msg = match mesure {
             Mesure::Absences => format!(
-                "Absences à traiter, comptées par séance ({contexte}{jours} derniers jours, depuis {depuis}{seuil}{portee_txt}) : {total} au total chez {nb_eleves} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal."
+                "Absences à traiter, comptées par séance ({contexte}{jours} derniers jours, depuis le {depuis_lisible}{seuil}{portee_txt}) : {total} au total chez {nb_eleves} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal."
             ),
             Mesure::Retards => format!(
-                "Retards comptés ({contexte}{jours} derniers jours, depuis {depuis}{seuil}{portee_txt}) : {total} au total chez {nb_eleves} élève(s)."
+                "Retards comptés ({contexte}{jours} derniers jours, depuis le {depuis_lisible}{seuil}{portee_txt}) : {total} au total chez {nb_eleves} élève(s)."
             ),
         };
         if !detail.is_empty() {
