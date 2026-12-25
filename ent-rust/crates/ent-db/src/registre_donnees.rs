@@ -622,7 +622,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_asd_rectification", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_asd_regle", "assiduite", Portee::Etablissement),
     t("ent_asd_relance", "assiduite", Portee::Etablissement).perso().export(),
-    t("ent_asd_relance_pause", "assiduite", Portee::Etablissement).perso().export(),
+    t("ent_asd_relance_pause", "assiduite", Portee::Etablissement).perso().export()
+        // Note interne sur la famille.
+        .hors_export(&["motif"]),
     t("ent_asd_retard", "assiduite", Portee::Etablissement).perso().export(),
     t("ent_asd_retard_lot", "assiduite", Portee::Etablissement),
     t("ent_asd_signalement_transmission", "assiduite", Portee::Etablissement).perso().export(),
@@ -670,7 +672,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_bul_reglage", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_bul_reglage_classe", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_bul_reglage_matiere", "evaluations_pedagogie", Portee::Etablissement),
-    t("ent_bulletin", "evaluations_pedagogie", Portee::Etablissement).perso().fichiers(Fichiers::Objet).export(),
+    t("ent_bulletin", "evaluations_pedagogie", Portee::Etablissement).perso().fichiers(Fichiers::Objet).export()
+        // Un bulletin jamais publié n'a pas été remis à la famille (un bulletin remplacé après publication, si).
+        .export_si("x.publie_le IS NOT NULL"),
     t("ent_cahier_texte", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("ent_calendrier_cible", "emploi_du_temps_structure", Portee::Etablissement).exc(Exception::SansHorodatage, "table de liaison (calendrier ↔ cible), datée par le calendrier"),
     t("ent_calendrier_evenement", "emploi_du_temps_structure", Portee::Etablissement),
@@ -875,8 +879,12 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_competence_item", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_conflit_interet", "identite_acces", Portee::Etablissement).perso().export(),
     t("ent_conseil_classe", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
-    t("ent_conseil_classe_dossier", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
-    t("ent_conseil_classe_dossier_journal", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_conseil_classe_dossier", "evaluations_pedagogie", Portee::Etablissement).perso().export()
+        // Comme le bulletin : rien du conseil avant sa publication à la famille.
+        .export_si("(x.visible_famille AND x.decided_at IS NOT NULL) OR EXISTS (SELECT 1 FROM ent_conseil_classe c JOIN ent_bulletin b ON b.etablissement_id = c.etablissement_id AND b.periode_id = c.periode_id WHERE c.etablissement_id = x.etablissement_id AND c.id = x.conseil_id AND c.statut = 'tenu' AND b.eleve_id = x.eleve_id AND b.publie_le IS NOT NULL)"),
+    t("ent_conseil_classe_dossier_journal", "evaluations_pedagogie", Portee::Etablissement).perso().export()
+        // Comme le bulletin : rien du conseil avant sa publication à la famille.
+        .export_si("EXISTS (SELECT 1 FROM ent_conseil_classe c JOIN ent_bulletin b ON b.etablissement_id = c.etablissement_id AND b.periode_id = c.periode_id WHERE c.etablissement_id = x.etablissement_id AND c.id = x.conseil_id AND c.statut = 'tenu' AND b.eleve_id = x.eleve_id AND b.publie_le IS NOT NULL)"),
     t("ent_contrainte_publiee", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_convention_stage", "dossier_eleve", Portee::Etablissement).perso().export(),
     t("ent_coord_reprise_marque", "dossier_personnes", Portee::Technique),
@@ -2196,7 +2204,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_sortie_argent_reglage", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_ariane", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_autorisation", "assiduite", Portee::Etablissement).perso().export(),
-    t("ent_sortie_autorisation_detail", "assiduite", Portee::Etablissement).perso().export(),
+    t("ent_sortie_autorisation_detail", "assiduite", Portee::Etablissement).perso().export()
+        // Note interne sur la famille.
+        .hors_export(&["ecart_motif"]),
     t("ent_sortie_avenant", "sorties_voyages", Portee::Etablissement),
     t("ent_sortie_avoir_propose", "sorties_voyages", Portee::Etablissement).perso(),
     t("ent_sortie_bilan", "sorties_voyages", Portee::Etablissement).perso(),

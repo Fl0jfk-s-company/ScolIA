@@ -44,8 +44,23 @@ fn situer(
 }
 
 impl PgEnt {
-    /// Aperçu de la montée, élève par élève. Ne modifie rien.
+    /// Aperçu servi à l'écran : les élèves protégés cachés à ce lecteur n'y sont pas nommés.
     pub async fn ref_apercu_montee(
+        &self,
+        a: &Acteur<'_>,
+        source_id: Uuid,
+        cible_id: Uuid,
+        correspondances: &[(Uuid, Uuid)],
+    ) -> Result<Vec<LigneMonteeDto>, EntDbError> {
+        let mut lignes = self.lignes_montee(a, source_id, cible_id, correspondances).await?;
+        self.retirer_eleves_caches(a.etablissement_id, a.user_id, a.role, &mut lignes, |l| l.eleve_id)
+            .await?;
+        Ok(lignes)
+    }
+
+    /// Aperçu de la montée, élève par élève. Ne modifie rien. Liste complète : un élève protégé
+    /// doit monter avec sa classe même si le lecteur ne le voit pas.
+    async fn lignes_montee(
         &self,
         a: &Acteur<'_>,
         source_id: Uuid,
@@ -198,7 +213,7 @@ impl PgEnt {
         apercu: bool,
     ) -> Result<RapportLot, EntDbError> {
         let lignes = self
-            .ref_apercu_montee(a, source_id, cible_id, correspondances)
+            .lignes_montee(a, source_id, cible_id, correspondances)
             .await?;
         let choisis: HashMap<Uuid, Option<Uuid>> =
             choix.iter().map(|c| (c.eleve_id, c.classe_id)).collect();
@@ -376,11 +391,11 @@ impl PgEnt {
             ),
         ];
         for (code, texte, lien, suite) in controles {
-            let lignes: Vec<(String, i64)> = sqlx::query_as(&format!(
-                "SELECT DISTINCT_NOMS.nom, count(*) OVER () FROM (
+            let lignes: Vec<(String, i64, Uuid)> = sqlx::query_as(&format!(
+                "SELECT DISTINCT_NOMS.nom, count(*) OVER (), DISTINCT_NOMS.id FROM (
                     SELECT DISTINCT el.id, btrim(el.nom || ' ' || el.prenom) AS nom {suite}
                       AND ($3::date IS NOT NULL)
-                 ) AS DISTINCT_NOMS ORDER BY 1 LIMIT 20"
+                 ) AS DISTINCT_NOMS ORDER BY 1"
             ))
             .bind(e)
             .bind(&libelle)
@@ -388,12 +403,22 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-            if let Some((_, nombre)) = lignes.first() {
+            if let Some(&(_, nombre, _)) = lignes.first() {
+                // Le nombre reste complet ; seuls les noms des élèves protégés sont tus.
+                let ids: Vec<Uuid> = lignes.iter().map(|l| l.2).collect();
+                let caches = self
+                    .eleves_caches_au_tiers_conn(&mut tx, e, a.user_id, a.role, &ids)
+                    .await?;
                 points.push(PointControleDto {
                     code: code.into(),
                     libelle: texte.into(),
-                    nombre: *nombre,
-                    exemples: lignes.iter().map(|l| l.0.clone()).collect(),
+                    nombre,
+                    exemples: lignes
+                        .iter()
+                        .filter(|l| !caches.contains(&l.2))
+                        .take(20)
+                        .map(|l| l.0.clone())
+                        .collect(),
                     lien: lien.into(),
                     bloquant: false,
                 });

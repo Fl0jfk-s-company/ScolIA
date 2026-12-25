@@ -52,8 +52,30 @@ pub(crate) async fn jour_etab(
         .map_err(db)
 }
 
-/// Le salarié est-il l'acteur lui-même (R-RH22 : personne ne décide sur sa propre paie) ?
+/// Le salarié est-il l'acteur (R-RH22 : personne ne décide sur sa propre paie) ? Au sens de l'**individu** : un second
+/// compte ou une fiche reliée ne fait pas une autre personne. Pour **refuser** seulement.
 pub(crate) async fn est_soi_meme(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    salarie: Uuid,
+    actor: Uuid,
+) -> Result<bool, EntDbError> {
+    let agent: Option<Uuid> = sqlx::query_scalar(
+        "SELECT agent_id FROM ent_rh_salarie WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(salarie)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    match agent {
+        Some(a) => crate::individu::compte_est_agent(conn, etab, actor, a).await,
+        None => Ok(false),
+    }
+}
+
+/// Le salarié est-il la fiche de **ce compte** ? Pour **accorder** (« ma propre fiche ») : l'individu n'accorde rien.
+pub(crate) async fn est_ma_fiche(
     conn: &mut sqlx::PgConnection,
     etab: Uuid,
     salarie: Uuid,
@@ -400,6 +422,10 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
+        // Personne n'agit sur son propre temps de travail ni sur ses compteurs (R-RH41).
+        if est_soi_meme(&mut tx, etab, salarie, actor).await? {
+            return Err(EntDbError::Forbidden);
+        }
         // L'intervalle est [début, fin[ : la dernière journée absente est celle de l'instant précédant la fin, jours pris dans le
         // fuseau de l'établissement.
         let (du, dernier, etat): (NaiveDate, NaiveDate, String) = sqlx::query_as(
@@ -510,6 +536,10 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
+        // Personne n'agit sur son propre temps de travail ni sur ses compteurs (R-RH41).
+        if est_soi_meme(&mut tx, etab, salarie, actor).await? {
+            return Err(EntDbError::Forbidden);
+        }
         let etat: String = sqlx::query_scalar(
             "SELECT a.etat FROM ent_absp_absence a \
                JOIN ent_rh_salarie s ON s.etablissement_id = a.etablissement_id AND s.agent_id = a.agent_id \
@@ -769,6 +799,10 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
+        // Personne n'agit sur son propre temps de travail ni sur ses compteurs (R-RH41).
+        if est_soi_meme(&mut tx, etab, salarie, actor).await? {
+            return Err(EntDbError::Forbidden);
+        }
         if !["demandee", "validee"].contains(&etat.as_str()) {
             return Err(conflit("cette heure ne s'annule plus"));
         }

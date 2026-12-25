@@ -1,0 +1,239 @@
+//! Passe de sécurité du 25 décembre 2026, argent : crédit d'un règlement annulé, repas au réel, seuil des gestes.
+//! Contre PostgreSQL (feature `labo`).
+
+use super::*;
+use crate::tests_finances_f2::{compte_du_foyer, document_de, foyer, lien_non_payeur, piece_accord};
+use chrono::NaiveDate;
+use ent_auth::Role;
+use ent_types::finances::*;
+use ent_types::finances_auto::*;
+use ent_types::finances_comptes::*;
+use ent_types::paiements_reglement::{AnnulerReglementBody, EncaisserBody};
+use uuid::Uuid;
+
+async fn labo() -> Option<(PgEnt, LaboCast)> {
+    let url = crate::url_guard::url_labo_ou_echec()?;
+    Some(crate::tests_rls_stricte::labo_selon_mode(&url, |e| { e.install_mail_dry_run(); }).await)
+}
+
+fn d(a: i32, m: u32, j: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(a, m, j).unwrap()
+}
+
+async fn eleve(ent: &PgEnt, etab: Uuid, prenom: &str) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, regime, date_naissance)
+         VALUES ($1, $2, 'Passe', $3, 'actif', 'externe', '2015-01-01')",
+    )
+    .bind(id)
+    .bind(etab)
+    .bind(prenom)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    id
+}
+
+async fn article(ent: &PgEnt, c: &LaboCast, code: &str, categorie: &str) -> Uuid {
+    ent.enregistrer_article_for_actor(c.etablissement_id, c.compta.user_id, Role::Compta.as_str(), None, &ArticleBody {
+        code: code.into(),
+        libelle: format!("Article {code}"),
+        categorie: categorie.into(),
+        compte_produit: Some("706200".into()),
+        actif: None,
+    })
+    .await
+    .unwrap()
+    .id
+}
+
+#[tokio::test]
+async fn le_trop_percu_d_un_reglement_annule_n_est_plus_deductible() {
+    let Some((ent, c)) = labo().await else { return };
+    let (etab, u, r) = (c.etablissement_id, c.compta.user_id, Role::Compta.as_str());
+    let f = foyer(&ent, etab, "Foyer annulé").await;
+    let reglement = ent
+        .encaisser_for_actor(etab, u, r, &EncaisserBody {
+            foyer_id: f,
+            moyen: "cheque".into(),
+            montant_centimes: 5_000,
+            recu_le: None,
+            reference: None,
+            payeur_libelle: None,
+            imputations: None,
+            cle_idempotence: None,
+        })
+        .await
+        .unwrap()
+        .reglement_id;
+    let facture = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_fac_facture (id, etablissement_id, foyer_id, numero, libelle, statut, total_centimes, emise_at)
+         VALUES ($1, $2, $3, $4, 'Pièce de test', 'emise', 7000, now())",
+    )
+    .bind(facture)
+    .bind(etab)
+    .bind(f)
+    .bind(format!("T{}", &facture.simple().to_string()[..10]))
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let propose = ent.credits_deductibles_for_actor(etab, u, r).await.unwrap();
+    assert!(propose.iter().any(|x| x.piece_id == reglement), "{propose:?}");
+    ent.annuler_reglement_for_actor(etab, u, r, reglement, &AnnulerReglementBody { nature: "erreur_saisie".into(), motif: "saisi deux fois".into() })
+        .await
+        .unwrap();
+    let apres = ent.credits_deductibles_for_actor(etab, u, r).await.unwrap();
+    assert!(!apres.iter().any(|x| x.piece_id == reglement), "{apres:?}");
+    let mut tx = ent.fin_tx(etab).await.unwrap();
+    let direct = crate::finances_sepa::imputer_credit_tx(&mut tx, etab, facture, "reglement", reglement, 1_000, u).await;
+    assert!(direct.is_err(), "{direct:?}");
+}
+
+#[tokio::test]
+async fn les_repas_vont_au_seul_payeur_de_rang_1_et_une_seule_fois() {
+    let Some((ent, c)) = labo().await else { return };
+    let (etab, u, r) = (c.etablissement_id, c.compta.user_id, Role::Compta.as_str());
+    let (su, sr) = (c.administratif.user_id, Role::Administratif.as_str());
+    crate::tests_finances_f3::etablissement_anterieur(&ent, etab).await;
+    // Les repas sont forcément passés : l'année en cours.
+    const AN: &str = "2026-2027";
+    let repas = article(&ent, &c, "REPAS", "restauration").await;
+    let autre = article(&ent, &c, "REPAS2", "restauration").await;
+    let forfait = article(&ent, &c, "DP", "restauration").await;
+    for (a, montant) in [(repas, 450), (autre, 500), (forfait, 90_000)] {
+        if a != forfait {
+            sqlx::query("UPDATE ent_fin_article SET unite = 'repas' WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(a)
+                .execute(ent.pool_verif())
+                .await
+                .unwrap();
+        }
+        ent.creer_tarif_for_actor(etab, u, r, &TarifBody {
+            annee_scolaire: AN.into(),
+            article_id: a,
+            niveau: None,
+            regime: None,
+            qf_min_centimes: None,
+            qf_max_centimes: None,
+            montant_annuel_centimes: montant,
+        })
+        .await
+        .unwrap();
+    }
+    let (fa, fb) = (foyer(&ent, etab, "Foyer A").await, foyer(&ent, etab, "Foyer B").await);
+    let (ca, cb) = (compte_du_foyer(&ent, etab, fa).await, compte_du_foyer(&ent, etab, fb).await);
+    let organisme = ent
+        .creer_compte_organisme_for_actor(etab, u, r, &CreerCompteOrganismeBody {
+            libelle: "Employeur SA".into(), siret: None, reference_client: None, organisme_public: false, chorus_pro: false })
+        .await
+        .unwrap()
+        .id;
+    let (suivi, pris_en_charge, change) =
+        (eleve(&ent, etab, "Suivant").await, eleve(&ent, etab, "Organisme").await, eleve(&ent, etab, "Change").await);
+    for e in [suivi, pris_en_charge, change] {
+        lien_non_payeur(&ent, etab, e, fa).await;
+    }
+    let doc = document_de(&ent, etab, suivi).await;
+    ent.designer_payeurs_for_actor(etab, su, sr, suivi, &DesignerPayeursBody {
+        categorie: "restauration".into(),
+        parts: vec![
+            PartBody { compte_id: ca, part_bps: 10_000, rang: Some(1) },
+            PartBody { compte_id: cb, part_bps: 10_000, rang: Some(2) },
+        ],
+        date_effet: d(2026, 9, 1),
+        piece: Some(PieceBody { nature: "convention_homologuee".into(), reference: "Convention".into(), document_id: Some(doc) }),
+        motif: None,
+    })
+    .await
+    .unwrap();
+    piece_accord(&ent, &c, pris_en_charge, "restauration", vec![(organisme, 10_000)], d(2026, 9, 1)).await;
+    piece_accord(&ent, &c, change, "restauration", vec![(ca, 10_000)], d(2026, 9, 1)).await;
+    piece_accord(&ent, &c, change, "restauration", vec![(cb, 10_000)], d(2026, 10, 6)).await;
+    let midi = ent.list_repas_activites(etab).await.unwrap().into_iter().next().expect("un service").id;
+    for e in [suivi, pris_en_charge, change] {
+        sqlx::query(
+            "INSERT INTO ent_repas_passage (id, etablissement_id, eleve_id, activite_id, jour, badge_empreinte, source)
+             VALUES (gen_random_uuid(), $1, $2, $3, '2026-10-05', 'h1:' || encode(sha256($4::text::bytea), 'hex'), 'manuel')",
+        )
+        .bind(etab)
+        .bind(e)
+        .bind(midi)
+        .bind(e)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
+    let mut b = RepasPeriodeBody {
+        annee_scolaire: AN.into(),
+        article_id: repas,
+        du: d(2026, 10, 1),
+        au: d(2026, 10, 31),
+        exclus: Vec::new(),
+        apercu: false,
+    };
+    let fait = ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap();
+    assert_eq!((fait.total_centimes, fait.posees), (450, 1), "rang 1 seul : {fait:?}");
+    let motif = |e: Uuid| fait.lignes.iter().find(|l| l.eleve_id == e).unwrap().ecarte.clone().unwrap_or_default();
+    assert!(motif(pris_en_charge).starts_with("Payeur organisme"), "{fait:?}");
+    assert!(motif(change).starts_with("Le payeur change"), "{fait:?}");
+    // Un second article « repas » ne refacture pas le même passage.
+    b.article_id = autre;
+    b.apercu = true;
+    let second = ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap();
+    let ligne = second.lignes.iter().find(|l| l.eleve_id == suivi).unwrap();
+    assert!(ligne.ecarte.as_deref().is_some_and(|m| m.starts_with("Repas déjà facturés")), "{second:?}");
+}
+
+#[tokio::test]
+async fn le_seuil_des_gestes_ne_se_contourne_pas() {
+    let Some((ent, c)) = labo().await else { return };
+    let (etab, u, r) = (c.etablissement_id, c.compta.user_id, Role::Compta.as_str());
+    crate::tests_finances_f3::etablissement_anterieur(&ent, etab).await;
+    // Relever le seuil est réservé à qui valide ; le reste des réglages ne change pas de main.
+    let mut reglages = ent.reglages_facturation_auto_for_actor(etab, u, r).await.unwrap();
+    ent.modifier_reglages_facturation_auto_for_actor(etab, u, r, &reglages).await.unwrap();
+    reglages.exception_seuil_direction_centimes = 9_000_000;
+    let refus = ent.modifier_reglages_facturation_auto_for_actor(etab, u, r, &reglages).await;
+    assert!(matches!(refus, Err(EntDbError::Forbidden)), "{refus:?}");
+    ent.modifier_reglages_facturation_auto_for_actor(etab, c.direction.user_id, Role::Direction.as_str(), &reglages).await.unwrap();
+    reglages.exception_seuil_direction_centimes = 15_000;
+    ent.modifier_reglages_facturation_auto_for_actor(etab, c.direction.user_id, Role::Direction.as_str(), &reglages).await.unwrap();
+
+    // Début d'année : seuls 10 € sont facturés ; 100 % sur la scolarité ne pèse pas 10 €.
+    let article = article(&ent, &c, "SCOL", "scolarite").await;
+    let f = foyer(&ent, etab, "Foyer taux").await;
+    let compte = compte_du_foyer(&ent, etab, f).await;
+    let e = eleve(&ent, etab, "Taux").await;
+    lien_non_payeur(&ent, etab, e, f).await;
+    piece_accord(&ent, &c, e, "scolarite", vec![(compte, 10_000)], d(2030, 9, 1)).await;
+    ent.facturer_consommation_for_actor(etab, u, r, &ConsommationBody {
+        source: "passe-taux".into(),
+        eleve_id: e,
+        article_id: article,
+        libelle: "Frais".into(),
+        quantite: 1,
+        montant_unitaire_centimes: 1_000,
+        periode_debut: Some(d(2030, 10, 1)),
+        periode_fin: Some(d(2030, 10, 1)),
+    })
+    .await
+    .unwrap();
+    let geste = ent
+        .creer_exception_for_actor(etab, u, r, &ExceptionBody {
+            annee_scolaire: "2030-2031".into(),
+            eleve_id: Some(e),
+            foyer_id: None,
+            categorie: "scolarite".into(),
+            montant_centimes: None,
+            taux_bps: Some(10_000),
+            du: None,
+            au: None,
+            motif: "Geste commercial".into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(geste.statut, "a_valider");
+}
