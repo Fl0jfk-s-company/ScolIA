@@ -12,7 +12,7 @@ use crate::{ErreurDemo, Jeu};
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use ent_db::AppelStatut;
 use ent_db::PgEnt;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 pub(crate) fn etape<E: std::fmt::Display>(nom: &'static str) -> impl FnOnce(E) -> ErreurDemo {
@@ -405,10 +405,14 @@ async fn instruire_absences(
             )
             .await
             .map_err(etape("épisodes à qualifier"))?;
+        // Des appels peuvent avoir découpé la journée en plusieurs épisodes : ils sont tous qualifiés, sinon l'absence
+        // resterait « à traiter ».
+        let mut traites: BTreeSet<NaiveDate> = BTreeSet::new();
         for ep in episodes {
-            let Some(justifiee) = jours.remove(&ep.jour_debut) else {
+            let Some(&justifiee) = jours.get(&ep.jour_debut) else {
                 continue;
             };
+            traites.insert(ep.jour_debut);
             v.ent
                 .qualifier_episode_for_actor(
                     v.etab,
@@ -440,6 +444,7 @@ async fn instruire_absences(
                 .await
                 .map_err(etape("qualification d'absence"))?;
         }
+        jours.retain(|jour, _| !traites.contains(jour));
         if !jours.is_empty() {
             return Err(ErreurDemo::Ecriture(format!(
                 "{} absence(s) sans épisode à qualifier",
@@ -562,7 +567,9 @@ async fn charger_appels(v: &Vie<'_>) -> Result<usize, ErreurDemo> {
                 } else {
                     None
                 };
-                let Some((etat, minutes)) = saisie else { continue };
+                let Some((etat, minutes)) = saisie else {
+                    continue;
+                };
                 v.ent
                     .pointer_ligne_v2(
                         v.etab,
@@ -602,14 +609,16 @@ async fn charger_appels(v: &Vie<'_>) -> Result<usize, ErreurDemo> {
 /// Absences (fichier 19) et retards (fichier 20), saisis par la vie scolaire (CPE) : une absence par élève et par jour,
 /// justifiée, refusée ou laissée à traiter selon le jeu ; retards avec leur durée. Les appels des séances passées sont
 /// faits au passage (voir [`charger_appels`]). Retourne (absences, retards, appels) créés.
-pub async fn charger_absences_retards(v: &mut Vie<'_>) -> Result<(usize, usize, usize), ErreurDemo> {
+pub async fn charger_absences_retards(
+    v: &mut Vie<'_>,
+) -> Result<(usize, usize, usize), ErreurDemo> {
     let cpe = v
         .personnel_par_fonction("CPE collège")
         .ok_or(ErreurDemo::Ecriture("pas de CPE dans le jeu".into()))?;
     let cpe = v.personnel(&cpe).await?;
 
     let mut crees_a = 0;
-        let abs = v
+    let abs = v
         .jeu
         .tables
         .get("19_absences")
@@ -969,9 +978,10 @@ pub async fn charger_conseils_t1(v: &mut Vie<'_>) -> Result<(usize, usize), Erre
                                 || chrono::NaiveTime::from_hms_opt(17, 0, 0).unwrap_or_default(),
                                 |s| s.1,
                             ),
-                            lieu: seance_de
-                                .get(cl)
-                                .map_or_else(|| "Salle des professeurs".into(), |s| format!("Salle {}", s.2)),
+                            lieu: seance_de.get(cl).map_or_else(
+                                || "Salle des professeurs".into(),
+                                |s| format!("Salle {}", s.2),
+                            ),
                         },
                     )
                     .await

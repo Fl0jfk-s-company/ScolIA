@@ -2358,7 +2358,7 @@ async fn charger_paie_mois(
 /// validation par la comptable (une autre personne), compte émetteur, factures déposées par l'administrateur,
 /// rapprochées, puis bon à payer par la comptable (et par la direction au-delà du seuil). Le fournisseur
 /// « iban_modifie_a_valider » garde sa proposition en attente (scénario du changement d'IBAN bloqué). Les factures
-/// « payées » du jeu restent à « bon à payer » : le paiement exige un lot, après la carence de l'IBAN (R-CG26).
+/// « payées » du jeu restent à « bon à payer » : le paiement exige un lot, après la carence de l'IBAN (R-CG26), déjà passée.
 /// Rejouable (des factures existent : rien). Retourne le nombre de factures déposées et les refus rencontrés.
 pub async fn charger_achats_fournisseurs(
     ent: &PgEnt,
@@ -2430,6 +2430,8 @@ pub async fn charger_achats_fournisseurs(
         let i = fid_jeu.iter().position(|x| *x == jeu_id)?;
         existants.iter().find(|f| f.raison_sociale == fnom[i]).map(|f| f.id)
     };
+    // IBAN saisis et validés il y a un mois : le délai de carence est passé, la comptable peut préparer un lot.
+    let iban_le = now - chrono::Duration::days(30);
     for i in 0..fnom.len() {
         let Some(id) = existants.iter().find(|f| f.raison_sociale == fnom[i]).map(|f| f.id) else {
             continue;
@@ -2449,7 +2451,7 @@ pub async fn charger_achats_fournisseurs(
                     telephone: Some(tel.clone()),
                     principal: true,
                 },
-                now - chrono::Duration::days(2),
+                iban_le - chrono::Duration::days(2),
             )
             .await
         {
@@ -2468,7 +2470,7 @@ pub async fn charger_achats_fournisseurs(
                     titulaire: fnom[i].to_string(),
                     rib_reference: Some(format!("RIB-DEMO-{:02}", i + 1)),
                 },
-                now,
+                iban_le,
             )
             .await;
         let banque = match prop {
@@ -2492,14 +2494,14 @@ pub async fn charger_achats_fournisseurs(
                     numero: tel.clone(),
                     note: "Contre-appel au numéro connu du fournisseur (démo)".into(),
                 },
-                now,
+                iban_le,
             )
             .await;
         if let Err(e) = contre {
             refus_vus.push(format!("contre-appel {} : {e}", fnom[i]));
             continue;
         }
-        if let Err(e) = ent.cg_valider_iban_a(etab, compta.user_id, &compta.role, banque, now).await {
+        if let Err(e) = ent.cg_valider_iban_a(etab, compta.user_id, &compta.role, banque, iban_le).await {
             refus_vus.push(format!("validation de l'IBAN {} : {e}", fnom[i]));
         }
     }

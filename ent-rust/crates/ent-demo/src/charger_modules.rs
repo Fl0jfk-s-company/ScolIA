@@ -917,7 +917,12 @@ pub async fn charger_cpge(
         etab,
         admin,
         "Post-bac (démo)",
-        vec![Action::PostbacUnites, Action::PostbacCpge],
+        vec![
+            Action::PostbacUnites,
+            Action::PostbacCpge,
+            Action::PostbacCrous,
+            Action::PostbacCrousSigner,
+        ],
     )
     .await?;
     let ctx = contexte(ent, jeu, etab).await?;
@@ -1116,6 +1121,42 @@ pub async fn charger_cpge(
         comptes.colonne("courriel"),
         comptes.colonne("mot_de_passe_demo"),
     );
+    role_demo(
+        ent,
+        etab,
+        admin,
+        "Colleur CPGE (démo)",
+        vec![Action::PostbacColles],
+    )
+    .await?;
+    let role_colleur = ent
+        .list_roles_for_actor(etab, admin, "admin")
+        .await
+        .map_err(etape("rôles"))?
+        .into_iter()
+        .find(|r| r.nom == "Colleur CPGE (démo)")
+        .ok_or(ErreurDemo::Manifeste)?
+        .id;
+    // La cheffe d'établissement aussi : sans ce rôle, la page des boursiers et de la liste CROUS n'est ouverte à personne
+    // d'autre que l'administrateur.
+    if let Some(j) = cm.iter().position(|m| m.starts_with("helene.vasseur@")) {
+        let chef = ent
+            .login(cm[j], cw[j], etab)
+            .await
+            .map_err(etape("connexion direction"))?
+            .user_id;
+        let postbac = ent
+            .list_roles_for_actor(etab, admin, "admin")
+            .await
+            .map_err(etape("rôles"))?
+            .into_iter()
+            .find(|r| r.nom == "Post-bac (démo)")
+            .ok_or(ErreurDemo::Manifeste)?
+            .id;
+        let _ = ent
+            .attribuer_role_for_actor(etab, admin, "admin", postbac, chef, None)
+            .await;
+    }
     let mut agents: BTreeMap<&str, Uuid> = BTreeMap::new();
     let jour_ref = chrono::Utc::now().date_naive();
     for c in c_colleur.iter() {
@@ -1137,6 +1178,10 @@ pub async fn charger_cpge(
         {
             agents.insert(c, a.agent_id);
         }
+        // Le colleur voit « Mes colles » et y saisit ses notes (ses colles seulement).
+        let _ = ent
+            .attribuer_role_for_actor(etab, admin, "admin", role_colleur, u, None)
+            .await;
     }
     let mut nouvelles = Vec::new();
     let mut cle_vers_csv: BTreeMap<(Uuid, Uuid, chrono::DateTime<chrono::Utc>), usize> =
