@@ -88,6 +88,12 @@ struct CompteRow {
     origine: String,
 }
 
+/// Comptes rendus par la liste à lire de la comptabilité.
+const LIMITE_COMPTES_LISTE: i64 = 500;
+/// Comptes rendus pour choisir un foyer dans un formulaire : au-delà de tout établissement réel, car un foyer
+/// absent de la liste ne pourrait plus être choisi du tout.
+const LIMITE_COMPTES_CHOIX: i64 = 20_000;
+
 const SELECT_COMPTE: &str = "SELECT id, foyer_id, type_debiteur, personne_id, libelle_facturation, siret,
         reference_client, organisme_public, chorus_pro, etat, a_verifier, a_verifier_motif,
         entite_facturation_id, origine FROM ent_fin_compte WHERE etablissement_id = $1";
@@ -497,11 +503,12 @@ impl PgEnt {
         let rows: Vec<CompteRow> = sqlx::query_as(&format!(
             "{SELECT_COMPTE} AND ($2::boolean IS NULL OR a_verifier = $2)
                 AND ($3::text IS NULL OR type_debiteur = $3)
-              ORDER BY libelle_facturation, id LIMIT 500"
+              ORDER BY libelle_facturation, id LIMIT $4"
         ))
         .bind(etab)
         .bind(filtre.a_verifier)
         .bind(&filtre.type_debiteur)
+        .bind(if filtre.pour_choix { LIMITE_COMPTES_CHOIX } else { LIMITE_COMPTES_LISTE })
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;

@@ -1248,7 +1248,7 @@ pub fn liens_compte() -> Vec<EntreeNav> {
 
 /// Niveau du premier degré (maternelle, élémentaire) ; un niveau absent reste admis (classe multiniveaux).
 pub fn niveau_premier_degre(niveau: Option<&str>) -> bool {
-    niveau.map_or(true, |n| {
+    niveau.is_none_or(|n| {
         let c: String = n
             .chars()
             .filter(|c| c.is_alphanumeric())
