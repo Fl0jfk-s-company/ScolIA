@@ -203,7 +203,7 @@ pub fn PageMotDeClasse() -> impl IntoView {
                     on:change=move |ev| responsables.set(event_target_checked(&ev))/>
                 " Pour les responsables seulement (l'élève ne le voit pas)"
             </label>
-            <button type="submit" class="ui-bouton ui-bouton--primaire" disabled=move || en_envoi.get()>
+            <button type="submit" class="ui-btn ui-btn--primaire" disabled=move || en_envoi.get()>
                 "Relire avant d'envoyer"
             </button>
         </form>
