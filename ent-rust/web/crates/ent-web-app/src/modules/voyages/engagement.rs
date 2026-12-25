@@ -136,7 +136,7 @@ fn CarteEngagement(
                     } else {
                         view! {
                             <Bouton variante=Variante::Discret
-                                libelle_accessible=format!("Je ne suis pas d'accord avec l'autre responsable pour {}", e.enfant_prenom)
+                                libelle_accessible=format!("Je m'oppose à cette sortie pour {}", e.enfant_prenom)
                                 on_click=Callback::new(move |_| opposition.set(true))>"Je m'oppose à cette sortie"</Bouton>
                         }.into_any()
                     }}

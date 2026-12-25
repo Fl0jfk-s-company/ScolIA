@@ -260,7 +260,7 @@ async fn ve_a4_cloture_des_inscriptions_alerte_liste_officielle_et_messages_lus(
         .fetch_one(c.ent.pool())
         .await
         .unwrap();
-    assert!(alertes <= 1, "jamais en double");
+    assert_eq!(alertes, 1, "une alerte, jamais en double");
     // Réouverture possible tant que la date limite n'est pas dépassée ; dépassée, il faut la modifier d'abord.
     assert!(!c.ent.voyage_inscriptions_rouvrir(&prof, s.id).await.unwrap().closes);
     sqlx::query("UPDATE ent_sortie SET inscription_limite = (now() - interval '2 days')::date WHERE id = $1")

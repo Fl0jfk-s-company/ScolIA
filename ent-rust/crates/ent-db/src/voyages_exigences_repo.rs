@@ -926,6 +926,9 @@ impl PgEnt {
         if v.decision.is_some() {
             return Err(refus(RefusMetier::Conflit, "Vous avez déjà répondu pour cette sortie."));
         }
+        if !v.signable {
+            return Err(refus(RefusMetier::Conflit, "Les signatures ne sont pas ouvertes pour cette sortie."));
+        }
         let s: SortieLigne = sqlx::query_as("SELECT * FROM ent_sortie WHERE id = $1 AND etablissement_id = $2 FOR UPDATE")
             .bind(id)
             .bind(a.etablissement_id)
