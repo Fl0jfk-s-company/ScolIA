@@ -146,7 +146,7 @@ pub fn PagePilotage() -> impl IntoView {
         {move || match (code.get(), periode.get(), catalogue.get()) {
             (Some(c), Some((p, _)), Some(Ok(cat))) => {
                 let unite = unite_de(&cat, &c).to_string();
-                let libelle = cat.iter().find(|i| i.code == c).map(|i| i.libelle.clone()).unwrap_or_else(|| c.clone());
+                let libelle = cat.iter().find(|i| i.code == c).map(|i| libelle_affiche(&i.libelle)).unwrap_or_else(|| c.clone());
                 let peut_recalculer = moteur.get().a_etablissement("pilotage.parametrer") && est_calcule(&c);
                 Some(view! { <Valeurs code=c periode=p unite=unite libelle=libelle peut_recalculer=peut_recalculer/> }.into_any())
             }
@@ -170,7 +170,7 @@ fn Catalogue(indicateurs: Vec<IndicateurDto>, code: RwSignal<Option<String>>) ->
                         let c = i.code.clone();
                         view! {
                             <li class="pil-indicateur">
-                                <span>{i.libelle.clone()}</span>
+                                <span>{libelle_affiche(&i.libelle)}</span>
                                 {if calcule {
                                     view! { <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| code.set(Some(c.clone())))>"Voir les valeurs"</Bouton> }.into_any()
                                 } else {

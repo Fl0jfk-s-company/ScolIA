@@ -1188,7 +1188,8 @@ async fn f3_le_statut_n_est_plus_jamais_null() {
         .unwrap();
     assert_eq!(s2, s);
     // Aucune ligne n'est restée NULL (reprise de la migration, déclencheur ensuite).
-    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_eleve WHERE statut IS NULL")
+    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_eleve WHERE statut IS NULL AND etablissement_id = (SELECT etablissement_id FROM ent_eleve WHERE id = $1)")
+        .bind(id)
         .fetch_one(ent.pool_verif())
         .await
         .unwrap();

@@ -40,12 +40,16 @@ pub const MOTIFS_URGENCE: [&str; 6] = ["malaise", "blessure", "crise", "evacuati
 /// Fonctions du cercle de soins.
 pub const FONCTIONS_CERCLE: [&str; 4] = ["infirmier", "medecin", "remplacant", "referent_pai"];
 /// Catégories du journal des accès (aussi en base).
-pub const CATEGORIES_ACCES: [&str; 18] = ["fiche", "fiche_pdf", "pai", "pai_piece", "pai_organisation", "pai_a_reviser",
+pub const CATEGORIES_ACCES: [&str; 22] = ["fiche", "fiche_pdf", "pai", "pai_piece", "pai_organisation", "pai_a_reviser",
     "passages", "fiche_urgence", "fiche_urgence_complete", "journal", "configuration", "dossier_dpo",
     // Lot S2a (6410) : registre des mouvements, son export, « qui est à l'infirmerie ».
     "registre", "registre_export", "mouvements",
     // Lot S2c (6412) : consignes d'un élève ou du jour, export de la restauration, trousses.
-    "consignes", "consignes_export", "trousses"];
+    "consignes", "consignes_export", "trousses",
+    // Lot S8 (6440) : situations sanitaires, évictions, exports de contacts pour l'ARS.
+    "crise", "evictions", "crise_contacts",
+    // Lot S6 (6441) : statut vaccinal d'admission.
+    "vaccination"];
 
 pub(crate) fn refus(nature: RefusMetier, m: &'static str) -> EntDbError {
     EntDbError::Refus(nature, m)
@@ -1104,17 +1108,17 @@ mod tests {
         assert!(!de("direction").contains(&"sante.journal.lire"));
         assert!(de("infirmerie").contains(&"sante.journal.lire"));
         assert!(m.iter().all(|x| !x.droits.contains(&"sante.module.attester")));
-        assert_eq!(CATEGORIES_ACCES.len(), 18);
+        assert_eq!(CATEGORIES_ACCES.len(), 22);
     }
 
     /// R-S32 : un seul service santé. Aucun module hors de ceux du service n'écrit dans une table de santé ; un
     /// nouveau chemin (route Leptos, mobile, IA, labo) passe par les mêmes commandes. Les tests sont exclus.
     #[test]
     fn un_seul_service_ecrit_la_sante() {
-        const PERMIS: [&str; 10] = ["ent-db/src/infirmerie_repo.rs", "ent-db/src/sante_acc.rs", "ent-db/src/sante_s1.rs",
+        const PERMIS: [&str; 13] = ["ent-db/src/infirmerie_repo.rs", "ent-db/src/sante_acc.rs", "ent-db/src/sante_s1.rs",
                                   "ent-db/src/sante_s2.rs", "ent-db/src/sante_s2b.rs", "ent-db/src/sante_s2c.rs",
                                   "ent-db/src/sante_s3.rs", "ent-db/src/sante_s3/renouvellement.rs",
-                                  "ent-db/src/sante_s3/inaptitudes.rs", "ent-db/src/sante_s7.rs"];
+                                  "ent-db/src/sante_s3/inaptitudes.rs", "ent-db/src/sante_s7.rs", "ent-db/src/sante_s8.rs", "ent-db/src/sante_s6.rs", "ent-db/src/sante_s10.rs"];
         const TABLES: [&str; 6] = ["ent_san_", "ent_pai_", "ent_fiche_sante", "ent_infirmerie_passage", "ent_sante_",
                                    "ent_contrainte_publiee"];
         let racine = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
