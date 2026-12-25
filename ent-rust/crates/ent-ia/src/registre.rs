@@ -285,7 +285,8 @@ pub const REGISTRE: &[Capacite] = &[
     },
     // ───────── Socle 25, lot P12 : paiements (conception §14). Le contexte n'a que des IBAN masqués ; aucun motif social ; aucun risque noté. ─────────
     // L'IA ne valide jamais un lot, n'impute pas, ne rembourse pas, n'envoie aucune relance, ne choisit aucune situation de dossier :
-    // aucune de ces commandes n'existe ici (test `p12_aucun_geste_interdit`). Les droits `paiements.*` (P1d) remplaceront `facturation.*`.
+    // aucune de ces commandes n'existe ici (test `p12_aucun_geste_interdit`). Droits `paiements.*` de la conception §14 ; la relance garde
+    // `facturation.gerer` tant que `paiements.relancer` n'existe pas au catalogue (c'est le droit de l'écran de relance).
     Capacite {
         id: "paiements.expliquer_rejet",
         genre: Genre::Lecture,
@@ -305,7 +306,7 @@ pub const REGISTRE: &[Capacite] = &[
         id: "paiements.suggerer_identification",
         genre: Genre::Lecture,
         socle: 25,
-        droits: &[Action::IaUtiliser, Action::FacturationGuichet],
+        droits: &[Action::IaUtiliser, Action::PaiementsEncaisser],
         portee: PorteeCible::Etablissement,
         sensibilite: Sensibilite::C2,
         donnees_non_fiables: false,
@@ -320,7 +321,7 @@ pub const REGISTRE: &[Capacite] = &[
         id: "paiements.resume_file",
         genre: Genre::Lecture,
         socle: 25,
-        droits: &[Action::IaUtiliser, Action::FacturationLire],
+        droits: &[Action::IaUtiliser, Action::PaiementsLire],
         portee: PorteeCible::Etablissement,
         sensibilite: Sensibilite::C2,
         donnees_non_fiables: false,

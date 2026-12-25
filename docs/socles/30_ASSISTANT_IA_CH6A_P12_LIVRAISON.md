@@ -25,5 +25,5 @@ Aucun geste interdit n'existe au registre : valider un lot, imputer, rembourser,
 
 ## Reste à faire (hors de cette PR)
 - Branchement des autres capacités : elles exigent une **cible** (élève, classe, filtre) que l'exécuteur actuel (`POST /ia/taches/{tache}`, sans corps) ne porte pas, ou n'ont pas encore de service de route (`notifications.a_faire.lire`). Elles suivent l'exécuteur paramétré (CH4/CH5). Chaque lecture appelle le **même service que la route** du socle (l'exécuteur `ia_taches.rs` refuse tout identifiant non servi : refus par défaut, rien n'est exposé tant qu'il n'est pas branché).
-- Les droits `paiements.*` (PR 643) remplaceront `facturation.*` dans les capacités 25 ; `paiements.expliquer_rejet` et `preparer_plan` ne portent que `ia.utiliser` car le droit réel (payeur du dossier) est jugé par le serveur.
+- Droits des capacités 25 : `paiements.encaisser` (identification) et `paiements.lire` (résumé de file) ; la relance garde `facturation.gerer` tant que `paiements.relancer` n'est pas au catalogue (droit de l'écran de relance). `paiements.expliquer_rejet` et `preparer_plan` ne portent que `ia.utiliser` car le droit réel (payeur du dossier) est jugé par le serveur.
 - Jeux d'évaluation par lecture (≥ 10 questions) et équivalence écran/IA : avec le branchement.

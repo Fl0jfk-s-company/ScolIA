@@ -587,6 +587,21 @@ fn p12_aucun_geste_interdit() {
     assert_eq!(ids.len(), 5, "{ids:?}");
 }
 
+/// Les lectures P12 portent les droits `paiements.*` de la conception §14, pas ceux de la facturation.
+#[test]
+fn p12_les_lectures_portent_les_droits_des_paiements() {
+    for (id, droit) in [
+        (
+            "paiements.suggerer_identification",
+            Action::PaiementsEncaisser,
+        ),
+        ("paiements.resume_file", Action::PaiementsLire),
+    ] {
+        let c = capacite(id).unwrap();
+        assert_eq!(c.droits, &[Action::IaUtiliser, droit], "{id}");
+    }
+}
+
 #[test]
 fn p12_les_taches_paiements_sont_a_modele_avec_repli_ou_brouillon() {
     for code in [
