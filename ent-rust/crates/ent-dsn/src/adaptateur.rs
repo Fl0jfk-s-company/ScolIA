@@ -76,6 +76,7 @@ fn taux_dsn(pm: Option<i64>) -> Option<i64> {
 
 /// Adapte un bulletin du mois `(annee, mois)` payé le `date_paiement` pour le contrat `contrat`. `type_taux_pas` dit d'où vient
 /// le taux du prélèvement à la source (`S21.G00.50.007`, table de la norme [NV]) : le bulletin ne le porte pas.
+#[allow(clippy::too_many_arguments)] // données du mois et paramétrage de l'établissement, sans état commun
 pub fn adapter_bulletin(
     b: &Bulletin,
     contrat: &str,
