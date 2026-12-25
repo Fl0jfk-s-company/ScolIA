@@ -315,7 +315,11 @@ fn Demandes(id: Uuid, achats: AchatsDto, ecriture: Ecriture) -> impl IntoView {
             Ok(if partis == v.len() {
                 format!("{} demande(s) envoyée(s).", v.len())
             } else {
-                format!("{} demande(s) enregistrée(s), {} en attente d'envoi.", v.len(), v.len() - partis)
+                format!(
+                    "{} demande(s) enregistrée(s), {} en attente d'envoi.",
+                    v.len(),
+                    v.len() - partis
+                )
             })
         });
     };
