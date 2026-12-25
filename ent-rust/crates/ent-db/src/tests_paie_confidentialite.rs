@@ -4,7 +4,7 @@
 //! |---|---|
 //! | R-RH58 : sans `paie.calculer`, ni taux ni montant d'impôt, à la lecture comme à la validation ; lecture journalisée | `la_direction_ne_voit_pas_l_impot` |
 //! | personne ne fixe son propre profil de cotisation ; l'affectation est journalisée | `pas_son_propre_profil` |
-//! | deux contrats sur le mois : calcul refusé, jamais un seul des deux payé en silence | `deux_contrats_dans_le_mois` |
+//! | deux contrats sur le mois : ce salarié seul est écarté et nommé, les autres sont calculés | `deux_contrats_dans_le_mois` |
 //! | la direction transmet l'écriture entière à la comptabilité sans voir ni net ni impôt | `ecriture_transmise_par_la_direction` |
 //! | le bulletin au coffre n'est lu que par son titulaire, même avec `documents.personnels.lire` | `bulletin_au_coffre_pour_son_seul_titulaire` |
 
@@ -203,6 +203,13 @@ async fn deux_contrats_dans_le_mois() {
         .await
         .unwrap();
     }
+    // Un second salarié, sous un seul contrat : lui doit être payé.
+    let autre = agent_de(&ent, c.etab, cast.cpe.user_id).await;
+    let s2 = salarie(&ent, &c, autre).await;
+    let k2 = contrat_signe(&ent, &c, s2.id, jour(9, 1), 250_000).await;
+    ent.paie_profil_affecter_a(c.etab, c.gest, SEC, k2, &profil("non_cadre", Some("a1"), jour(9, 1)), t(7, 12))
+        .await
+        .unwrap();
     referentiel_employeur(&ent, &c, EMP).await;
     let p = ent
         .paie_precontrole_a(c.etab, c.gest, SEC, c.employeur, 2026, 10)
@@ -212,11 +219,18 @@ async fn deux_contrats_dans_le_mois() {
         p.manques.iter().any(|m| m.contains("deux contrats")),
         "{p:?}"
     );
-    en_conflit(
-        ent.paie_calculer_a(c.etab, c.gest, SEC, &octobre(&c), t(10, 9))
-            .await,
-    );
-    // Novembre n'a qu'un contrat : il se calcule.
+    let o = ent
+        .paie_calculer_a(c.etab, c.gest, SEC, &octobre(&c), t(10, 9))
+        .await
+        .unwrap();
+    assert_eq!(o.bulletins.len(), 1, "seul le salarié à un contrat a un bulletin");
+    assert_eq!(o.bulletins[0].salarie_id, s2.id);
+    assert_eq!(o.sans_bulletin.len(), 1, "{:?}", o.sans_bulletin);
+    assert!(o.sans_bulletin[0].contains("hors de ScolIA"));
+    let relu = ent.paie_calcul_a(c.etab, c.gest, SEC, o.id).await.unwrap();
+    assert_eq!(relu.sans_bulletin, o.sans_bulletin);
+    // Le mois d'octobre validé ou non, novembre n'a qu'un contrat par salarié.
+    ent.paie_annuler_a(c.etab, c.gest, SEC, o.id, "essai terminé", t(10, 10)).await.unwrap();
     let nov = CalculerPaieBody {
         mois: 11,
         ..octobre(&c)
@@ -225,7 +239,8 @@ async fn deux_contrats_dans_le_mois() {
         .paie_calculer_a(c.etab, c.gest, SEC, &nov, t(11, 9))
         .await
         .unwrap();
-    assert_eq!(k.bulletins.len(), 1);
+    assert_eq!(k.bulletins.len(), 2);
+    assert!(k.sans_bulletin.is_empty());
 }
 
 struct CachetDepot;

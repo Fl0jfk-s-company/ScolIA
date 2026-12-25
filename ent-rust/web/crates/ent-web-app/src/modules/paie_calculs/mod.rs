@@ -21,7 +21,7 @@ use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 use modele::{
     euros, libelle_etat, motif_valide, periode, peut_annuler, peut_valider, phrase_autre_compte,
-    phrase_depot, phrase_totaux, titre_validation, ton_etat,
+    phrase_depot, phrase_lancement, phrase_totaux, titre_validation, ton_etat,
 };
 
 #[component]
@@ -95,11 +95,7 @@ fn Calculs() -> impl IntoView {
                 .parse()
                 .map_err(|_| ApiError::Invalide("Mois invalide.".into()))?;
             let c = session::client().paie_calculer(e, a, m).await?;
-            Ok(format!(
-                "Calcul de {} lancé : {} bulletin(s) à contrôler.",
-                periode(c.annee, c.mois as i32),
-                c.bulletins.len()
-            ))
+            Ok(phrase_lancement(&c))
         });
     });
     let confirmer = Callback::new(move |_| match geste.get_untracked() {
@@ -196,6 +192,14 @@ fn Calculs() -> impl IntoView {
                     None | Some(None) => view! { <Squelette lignes=3 libelle="Chargement des bulletins…"/> }.into_any(),
                     Some(Some(Err(e))) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| detail.refetch())/> }.into_any(),
                     Some(Some(Ok(d))) => view! {
+                        {(!d.sans_bulletin.is_empty()).then(|| view! {
+                            <div role="alert">
+                                <p><strong>"Sans bulletin dans ce calcul"</strong></p>
+                                <ul class="rhe-liste">
+                                    {d.sans_bulletin.iter().map(|s| view! { <li class="rhe-ligne">{s.clone()}</li> }).collect_view()}
+                                </ul>
+                            </div>
+                        })}
                         <ul class="rhe-liste">
                             {d.bulletins.into_iter().map(|b| {
                                 let bloquantes = b.anomalies.iter().filter(|a| a.gravite == "bloquante").count();
@@ -246,7 +250,13 @@ fn ligne(
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(Some(id)))>"Voir les bulletins"</Bouton>
             })}
             {valide.then(|| view! {
-                <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| geste.set(Some(Geste::Valider(id, titre.clone()))))>"Valider"</Bouton>
+                <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| {
+                    // Les bulletins s'ouvrent avec la confirmation : on y lit aussi qui n'en a pas.
+                    if lire {
+                        ouvert.set(Some(id));
+                    }
+                    geste.set(Some(Geste::Valider(id, titre.clone())));
+                })>"Valider"</Bouton>
             })}
             {annule.then(|| view! {
                 <Bouton variante=Variante::Discret on_click=Callback::new(move |_| geste.set(Some(Geste::Annuler(id))))>"Annuler le calcul"</Bouton>

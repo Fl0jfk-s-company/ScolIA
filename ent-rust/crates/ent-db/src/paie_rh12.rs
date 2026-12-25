@@ -42,8 +42,76 @@ fn unicite(e: &sqlx::Error) -> bool {
 
 const UN: i64 = 1_000_000;
 
-/// Deux contrats couvrent le mois : le moteur ne paie qu'un contrat par bulletin, le calcul est refusé (jamais la moitié en silence).
-const DEUX_CONTRATS: &str = "deux contrats couvrent ce mois : un bulletin ne porte qu'un contrat, le calcul est refusé";
+/// Deux contrats couvrent le mois : le moteur ne paie qu'un contrat par bulletin. Ce salarié seul est écarté du calcul (jamais payé
+/// à moitié en silence) ; les autres sont calculés.
+const DEUX_CONTRATS: &str = "deux contrats couvrent ce mois et un bulletin n'en porte qu'un. Une simple prolongation s'enregistre \
+    en avenant de durée du premier contrat, sans second contrat ; si le second est déjà signé ou s'il y a bien deux contrats, faire et \
+    payer son bulletin hors de ScolIA ce mois-là";
+
+/// Salariés de l'employeur sous contrat ce mois-là, avec leur nombre de contrats et leur nom.
+async fn sous_contrat_sans_bulletin(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    employeur: Uuid,
+    calcul: Uuid,
+    debut: NaiveDate,
+    fin: NaiveDate,
+) -> Result<Vec<String>, EntDbError> {
+    let l: Vec<(String, Option<String>, i64)> = sqlx::query_as(concat!(
+        "SELECT s.matricule, ",
+        crate::paie_rh1::sql_nom_salarie!(),
+        ", (SELECT count(*) FROM ent_rh_contrat k WHERE k.etablissement_id = s.etablissement_id AND k.salarie_id = s.id \
+              AND k.etat IN ('signe', 'en_cours', 'rompu', 'termine') \
+              AND k.du <= $5 AND COALESCE(LEAST(k.au, k.fin_le), k.au, k.fin_le, $5) >= $4) \
+           FROM ent_rh_salarie s WHERE s.etablissement_id = $1 AND s.employeur_id = $2 \
+            AND NOT EXISTS (SELECT 1 FROM ent_paie_bulletin b WHERE b.etablissement_id = s.etablissement_id \
+              AND b.calcul_id = $3 AND b.salarie_id = s.id) \
+          ORDER BY s.matricule"
+    ))
+    .bind(etab)
+    .bind(employeur)
+    .bind(calcul)
+    .bind(debut)
+    .bind(fin)
+    .fetch_all(conn)
+    .await
+    .map_err(db)?;
+    Ok(l.into_iter()
+        .filter(|(_, _, n)| *n > 0)
+        .map(|(matricule, nom, n)| {
+            let qui = nom.map_or_else(|| matricule.clone(), |x| format!("{x} ({matricule})"));
+            if n > 1 {
+                format!("{qui} : {DEUX_CONTRATS}")
+            } else {
+                format!("{qui} : contrat ajouté après le calcul, annuler et recalculer (avant validation)")
+            }
+        })
+        .collect())
+}
+
+/// Salariés de l'employeur que deux contrats écartent du calcul de ce mois.
+pub(crate) async fn salaries_a_deux_contrats(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    employeur: Uuid,
+    debut: NaiveDate,
+    fin: NaiveDate,
+) -> Result<Vec<Uuid>, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT k.salarie_id FROM ent_rh_contrat k JOIN ent_rh_salarie s \
+           ON s.etablissement_id = k.etablissement_id AND s.id = k.salarie_id \
+          WHERE k.etablissement_id = $1 AND s.employeur_id = $2 AND k.etat IN ('signe', 'en_cours', 'rompu', 'termine') \
+            AND k.du <= $4 AND COALESCE(LEAST(k.au, k.fin_le), k.au, k.fin_le, $4) >= $3 \
+          GROUP BY k.salarie_id HAVING count(*) > 1",
+    )
+    .bind(etab)
+    .bind(employeur)
+    .bind(debut)
+    .bind(fin)
+    .fetch_all(conn)
+    .await
+    .map_err(db)
+}
 
 /// R-RH58 : retire d'un calcul tout ce qui dit l'impôt du foyer, pour qui n'établit pas la paie. L'empreinte est calculée sur le
 /// taux et le montant : elle permettrait de les retrouver par essais, elle part aussi.
@@ -435,7 +503,7 @@ fn appliquer_variables(e: &mut paie::Entrees, v: &VariablesSalarie) -> Result<()
 fn erreur_calcul(e: paie::ErreurCalcul) -> EntDbError {
     match e {
         paie::ErreurCalcul::ParametresAbsents(_) => {
-            conflit("référentiel incomplet à cette date : voir le pré-contrôle de la paie")
+            conflit("référentiel incomplet à cette date : des paramètres de paie restent à saisir ou à valider")
         }
         paie::ErreurCalcul::EntreeInvalide(_) => {
             refus("entrée du calcul invalide : voir la simulation")
@@ -611,12 +679,7 @@ impl PgEnt {
         {
             Ok(Some(c)) => c,
             Ok(None) => return Err(refus("aucun contrat ce mois-là")),
-            Err(m) if m.ends_with(DEUX_CONTRATS) => return Err(conflit(DEUX_CONTRATS)),
-            Err(_) => {
-                return Err(conflit(
-                    "profil de cotisation ou rémunération manquant : voir le pré-contrôle",
-                ))
-            }
+            Err(m) => return Err(EntDbError::ConflitDossierDetail(m)),
         };
         let mut e = charge.entrees.clone();
         appliquer_variables(&mut e, &s.variables)?;
@@ -743,23 +806,33 @@ impl PgEnt {
         .map_err(db)?;
         let mut charges = Vec::new();
         let mut manques = Vec::new();
+        let mut ecartes = Vec::new();
+        let mut motifs_ecartes = Vec::new();
         for (id, matricule) in &salaries {
             match charger(&mut tx, etab, *id, matricule, debut, fin).await? {
                 Ok(Some(c)) => charges.push(c),
                 Ok(None) => {}
+                Err(m) if m.ends_with(DEUX_CONTRATS) => {
+                    ecartes.push(*id);
+                    motifs_ecartes.push(m);
+                }
                 Err(m) => manques.push(m),
             }
         }
-        if manques.iter().any(|m| m.ends_with(DEUX_CONTRATS)) {
-            return Err(conflit(DEUX_CONTRATS));
-        }
         if !manques.is_empty() {
-            return Err(conflit("calcul impossible : profil de cotisation ou rémunération manquant (voir le pré-contrôle)"));
+            return Err(EntDbError::ConflitDossierDetail(format!(
+                "calcul impossible : {}",
+                manques.join(" ; ")
+            )));
         }
         if charges.is_empty() {
-            return Err(refus("aucun salarié sous contrat ce mois-là"));
+            return Err(if ecartes.is_empty() {
+                refus("aucun salarié sous contrat ce mois-là")
+            } else {
+                EntDbError::ConflitDossierDetail(motifs_ecartes.join(" ; "))
+            });
         }
-        for v in &s.variables {
+        for v in s.variables.iter().filter(|v| !ecartes.contains(&v.salarie_id)) {
             if !charges.iter().any(|c| c.salarie == v.salarie_id) {
                 return Err(refus(
                     "variables fournies pour un salarié sans contrat ce mois-là",
@@ -864,8 +937,11 @@ impl PgEnt {
                 &c.anomalies,
             ));
         }
+        let sans_bulletin =
+            sous_contrat_sans_bulletin(&mut tx, etab, s.employeur_id, calcul_id, debut, fin).await?;
         tx.commit().await.map_err(db)?;
         Ok(CalculPaieDto {
+            sans_bulletin,
             id: calcul_id,
             employeur_id: s.employeur_id,
             annee: s.annee,
@@ -1462,7 +1538,11 @@ async fn lire_calcul(
             ..bulletin_dto(Some(bid), rb.salarie, &num, &rb.bulletin, &anomalies)
         });
     }
+    let (debut, fin) = bornes_mois(annee, mois as u32)?;
+    let sans_bulletin =
+        sous_contrat_sans_bulletin(conn, etab, employeur_id, id, debut, fin).await?;
     Ok(CalculPaieDto {
+        sans_bulletin,
         id,
         employeur_id,
         annee,

@@ -553,6 +553,11 @@ impl PgEnt {
             None
         };
 
+        // Un salarié à deux contrats est écarté du calcul (RH12) : ses variables ne doivent pas bloquer les autres.
+        for id in crate::paie_rh12::salaries_a_deux_contrats(&mut tx, etab, employeur, debut, fin).await? {
+            par_salarie.remove(&id);
+        }
+
         let mut corps = Vec::new();
         for (salarie, c) in par_salarie {
             let mut v = VariablesSalarie {

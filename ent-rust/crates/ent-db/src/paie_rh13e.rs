@@ -302,10 +302,8 @@ impl PgEnt {
         let charge = match charger(&mut tx, etab, a.1, &matricule, debut, fin).await? {
             Ok(Some(c)) => c,
             Ok(None) => return Err(conflit("aucun contrat à la fin de la période")),
-            Err(_) => {
-                return Err(conflit(
-                    "dossier incomplet : profil de cotisation ou rémunération manquant",
-                ))
+            Err(m) => {
+                return Err(EntDbError::ConflitDossierDetail(format!("dossier incomplet : {m}")))
             }
         };
         let r = referentiel_a(&mut tx, etab, employeur, a.3).await?;

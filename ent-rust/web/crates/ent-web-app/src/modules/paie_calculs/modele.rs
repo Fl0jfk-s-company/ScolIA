@@ -1,6 +1,7 @@
 //! Logique d'écran pure des calculs de paie (socle 49, lot RH12b) : libellés, montants et règles d'affichage des gestes.
 //! Le serveur reste l'autorité (droits, séparation du lanceur et du validateur, un calcul vivant par mois).
 
+use ent_types::paie_rh::CalculPaieDto;
 use ent_types::paie_rh16::{CalculPaieResumeDto, DepotBulletinsDto};
 use ent_web_ui::TonEtat;
 
@@ -23,6 +24,20 @@ pub fn libelle_mois(mois: i32) -> &'static str {
     MOIS.get((mois as usize).wrapping_sub(1))
         .copied()
         .unwrap_or("mois inconnu")
+}
+
+/// Message après le lancement : il nomme ceux qui n'ont pas de bulletin, pour qu'aucun salaire ne soit oublié.
+pub fn phrase_lancement(c: &CalculPaieDto) -> String {
+    let base = format!(
+        "Calcul de {} lancé : {} bulletin(s) à contrôler.",
+        periode(c.annee, c.mois as i32),
+        c.bulletins.len()
+    );
+    if c.sans_bulletin.is_empty() {
+        base
+    } else {
+        format!("{base} Sans bulletin : {}.", c.sans_bulletin.join(" ; "))
+    }
 }
 
 pub fn periode(annee: i32, mois: i32) -> String {
@@ -164,6 +179,22 @@ mod tests {
         assert!(phrase_autre_compte(&calcul("calcule", false), true).is_none());
         assert!(peut_annuler(&calcul("calcule", true), true));
         assert!(!peut_annuler(&calcul("valide", true), true));
+    }
+
+    #[test]
+    fn le_lancement_nomme_qui_n_a_pas_de_bulletin() {
+        let mut c = CalculPaieDto {
+            id: Default::default(),
+            employeur_id: Default::default(),
+            annee: 2026,
+            mois: 10,
+            etat: "calcule".into(),
+            bulletins: vec![],
+            sans_bulletin: vec![],
+        };
+        assert!(!phrase_lancement(&c).contains("Sans bulletin"));
+        c.sans_bulletin = vec!["M1 : deux contrats".into()];
+        assert!(phrase_lancement(&c).ends_with("Sans bulletin : M1 : deux contrats."));
     }
 
     #[test]
