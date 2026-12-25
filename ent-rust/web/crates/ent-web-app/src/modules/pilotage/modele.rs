@@ -180,6 +180,13 @@ pub const CALCULES: [&str; 8] = [
     "assiduite.eleves_seuil_r131_7",
 ];
 
+/// Libellé du catalogue tel qu'il se lit à l'écran : sans les marques de mise en forme ni les codes internes de réglage.
+pub fn libelle_affiche(libelle: &str) -> String {
+    libelle
+        .replace("**", "")
+        .replace(", réglable S-4704", ", réglable")
+}
+
 pub fn est_calcule(code: &str) -> bool {
     CALCULES.contains(&code)
 }
@@ -320,5 +327,13 @@ mod tests {
             vec!["a.z", "b.x"]
         );
         assert!(est_calcule("effectifs.au_jour") && !est_calcule("finances.facture"));
+    }
+
+    #[test]
+    fn le_libelle_se_lit_sans_balise_ni_code_interne() {
+        assert_eq!(
+            libelle_affiche("élèves (définition d'usage, réglable S-4704) — **compte**, pas liste"),
+            "élèves (définition d'usage, réglable) — compte, pas liste"
+        );
     }
 }

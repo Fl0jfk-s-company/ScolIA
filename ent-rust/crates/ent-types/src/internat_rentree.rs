@@ -143,12 +143,26 @@ pub struct CamaradeVoeuDto {
     pub nom: String,
 }
 
+/// Année scolaire proposée pour les vœux de cohabitation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnneeVoeuxDto {
+    pub id: Uuid,
+    pub libelle: String,
+    pub courante: bool,
+}
+
 /// Ce que voit la famille pour les vœux de son enfant : les camarades de classe internes, et ses choix actuels.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct VoeuxFamilleDto {
     pub camarades: Vec<CamaradeVoeuDto>,
     /// Élèves déjà choisis, du préféré au moins souhaité.
     pub choisis: Vec<Uuid>,
+    /// Année à laquelle se rapportent les choix (celle demandée, sinon l'année courante).
+    #[serde(default)]
+    pub annee_id: Option<Uuid>,
+    /// Années proposées : une famille n'a pas accès au référentiel des années.
+    #[serde(default)]
+    pub annees: Vec<AnneeVoeuxDto>,
 }
 
 /// Séparation demandée pour la répartition d'une année (code seulement, jamais de motif).

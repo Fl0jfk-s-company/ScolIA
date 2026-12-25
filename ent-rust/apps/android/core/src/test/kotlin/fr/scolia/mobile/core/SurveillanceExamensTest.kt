@@ -75,4 +75,25 @@ class SurveillanceExamensTest {
         assertTrue(s.recues[1].corps!!.contains("\"copie_rendue\":true"))
         assertTrue(s.recues[2].corps!!.contains("\"salle_epreuve_id\":\"se1\""))
     }
+
+    private val errata = """[
+      {"id":"r1","epreuve_id":"e1","libelle_epreuve":"Français","numero":1,"texte":"Question 3 : lire 12 et non 21.","publie_le":"2027-06-01T08:10:00Z","lu":true},
+      {"id":"r3","epreuve_id":"e2","libelle_epreuve":"Maths","numero":1,"texte":"Exercice 2 : figure jointe.","publie_le":"2027-06-02T07:30:00Z","lu":false},
+      {"id":"r2","epreuve_id":"e1","libelle_epreuve":"Français","numero":2,"texte":"Question 5 : ignorer la dernière phrase.","publie_le":"2027-06-01T08:40:00Z"}]"""
+
+    @Test
+    fun errata_recus_en_salle_les_non_lus_d_abord() = runTest {
+        val s = FauxServeur(mapOf("GET /examens/mes-errata" to ReponseHttp(200, errata), "POST /examens/errata/r2/lu" to ReponseHttp(204, "")))
+        val c = client(s)
+        val tous = c.erratasExamen()
+        assertEquals(listOf("r2", "r1"), SurveillanceExamens.erratasEpreuve(tous, "e1").map { it.id }, "non lu d'abord, puis le plus récent")
+        assertEquals(2, SurveillanceExamens.nbNonLus(tous))
+        assertEquals(1, SurveillanceExamens.nbNonLus(tous, "e1"))
+        assertEquals("", SurveillanceExamens.libelleNonLus(0))
+        assertEquals("1 erratum à lire", SurveillanceExamens.libelleNonLus(1))
+        assertEquals("2 errata à lire", SurveillanceExamens.libelleNonLus(2))
+        assertEquals("Erratum n° 2 · Français", SurveillanceExamens.titreErratum(tous.first { it.id == "r2" }))
+        c.accuserErratum("r2", SurveillanceExamens.intentionErratumLu("r2"))
+        assertEquals("exa-erratum-lu:r2", s.recues.last().entetes["Idempotency-Key"])
+    }
 }

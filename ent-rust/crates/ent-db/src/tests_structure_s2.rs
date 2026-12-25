@@ -41,12 +41,18 @@ fn est_domaine<T>(r: &Result<T, EntDbError>, d: DomainError) -> bool {
     matches!(r, Err(EntDbError::Domain(e)) if *e == d)
 }
 
+/// UAI fictif **unique par appel** (un UAI ne désigne qu'un établissement : index unique de la migration 2561, et les
+/// scénarios partagent la même base).
+fn uai_unique() -> String {
+    format!("{:07}Z", Uuid::new_v4().as_u128() % 10_000_000)
+}
+
 fn profil_saisie(nom: &str) -> ProfilSaisie {
     ProfilSaisie {
         nom_officiel: nom.into(),
         nom_usage: None,
         logo_document_id: None,
-        uai: Some("0751234A".into()),
+        uai: Some(uai_unique()),
         secteur: "public".into(),
         contrat_type: None,
         degres: vec!["second".into()],

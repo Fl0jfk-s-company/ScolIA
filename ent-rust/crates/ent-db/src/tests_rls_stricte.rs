@@ -23,8 +23,12 @@ pub(crate) fn mode_strict_demande() -> bool {
 
 /// Rôle applicatif strict (idempotent, sérialisé : plusieurs processus de test partagent la base).
 pub(crate) async fn assurer_role_strict(proprietaire: &sqlx::PgPool) {
-    let mut c = proprietaire.acquire().await.unwrap();
-    sqlx::query("SELECT pg_advisory_lock(7770042)").execute(&mut *c).await.unwrap();
+    // Connexion détachée : l'attente du verrou (tenu pendant un rejeu complet des migrations) n'est pas l'objet du test et
+    // dépassait sous charge le délai d'instruction du pool (57014).
+    let mut c = proprietaire.acquire().await.unwrap().detach();
+    sqlx::query("SET statement_timeout = '10min'").execute(&mut c).await.unwrap();
+    sqlx::query("SET lock_timeout = 0").execute(&mut c).await.unwrap();
+    sqlx::query("SELECT pg_advisory_lock(7770042)").execute(&mut c).await.unwrap();
     for sql in [
         format!(
             "DO $$ BEGIN CREATE ROLE {ROLE_STRICT} LOGIN PASSWORD 'rls' NOSUPERUSER NOBYPASSRLS NOCREATEDB \
@@ -43,9 +47,9 @@ pub(crate) async fn assurer_role_strict(proprietaire: &sqlx::PgPool) {
         ),
         format!("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO {ROLE_STRICT}"),
     ] {
-        sqlx::query(&sql).execute(&mut *c).await.unwrap();
+        sqlx::query(&sql).execute(&mut c).await.unwrap();
     }
-    sqlx::query("SELECT pg_advisory_unlock(7770042)").execute(&mut *c).await.unwrap();
+    sqlx::query("SELECT pg_advisory_unlock(7770042)").execute(&mut c).await.unwrap();
 }
 
 /// Base prête pour une suite : migrée, jeu de labo semé. En mode strict, le `PgEnt` rendu est celui du
