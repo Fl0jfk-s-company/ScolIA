@@ -19,6 +19,15 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /paiements/banque/profils` : corps de `ProfilImportBody` (colonnes numérotées à partir de 0).
+    pub async fn profil_import_creer(
+        &self,
+        corps: serde_json::Value,
+    ) -> Result<ProfilImportDto, ApiError> {
+        self.appel(Methode::Post, "/paiements/banque/profils", Some(corps))
+            .await
+    }
+
     /// `POST /paiements/banque/releves` : le contenu du fichier (XML camt ou CSV) en texte.
     pub async fn releve_importer(
         &self,

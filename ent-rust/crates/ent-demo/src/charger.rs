@@ -673,7 +673,8 @@ pub async fn charger_compta(
     if entite.is_err() {
         let b = ent_types::comptabilite::CreerEntiteBody {
             raison_sociale: "OGEC Sainte-Aurore (fictif)".into(),
-            siren: None,
+            // SIREN fictif de clé valide : sans lui, le FEC reste provisoire (anomalie de format).
+            siren: Some("123456782".into()),
             regime: None,
             seuil_double_validation_centimes: None,
         };

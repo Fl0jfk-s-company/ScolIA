@@ -7,8 +7,8 @@ mod modele;
 use ent_types::paiements_banque::{ExceptionDto, ReleveDto};
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, TonEtat,
-    Variante,
+    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
+    TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -20,7 +20,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
 use modele::{
-    euros, format_depuis_nom, libelle_format, libelle_raison, libelle_regle, resume_resultat,
+    composer_profil, euros, format_depuis_nom, libelle_format, libelle_raison, libelle_regle,
+    resume_resultat, SaisieProfil,
 };
 
 pub const ADRESSE_RAPPROCHEMENT: &str = "/web/rapprochement";
@@ -170,6 +171,7 @@ pub fn PageRapprochement() -> impl IntoView {
             <Bouton variante=Variante::Primaire desactive=Signal::derive(move || ecriture.en_cours.get())
                 on_click=Callback::new(move |_| importer())>"Importer le relevé"</Bouton>
         </section>
+        {move || (format.get() == "csv").then(|| view! { <NouveauProfil ecriture=ecriture/> })}
         <section class="pile carte" aria-labelledby="rel-rapproche">
             <h2 id="rel-rapproche" class="vs-section-titre">"Rapprochement"</h2>
             <p>"Prélèvements (identifiant de bout en bout), virements qui citent une pièce pour son montant exact, règlements saisis, frais bancaires. Rien n'est imputé sans certitude."</p>
@@ -276,5 +278,66 @@ fn LigneException(exception: ExceptionDto, ecriture: Ecriture) -> impl IntoView 
             </div>
             <p class="texte-attenue">{format!("Règle : {}", libelle_regle("manuel"))}</p>
         </article>
+    }
+}
+
+/// Création d'un profil d'import CSV : l'établissement décrit une fois les colonnes du fichier de sa banque.
+#[component]
+fn NouveauProfil(ecriture: Ecriture) -> impl IntoView {
+    let nom = RwSignal::new(String::new());
+    let separateur = RwSignal::new(";".to_string());
+    let entete = RwSignal::new(true);
+    let format_date = RwSignal::new("jj/mm/aaaa".to_string());
+    let decimal = RwSignal::new(",".to_string());
+    let date = RwSignal::new("1".to_string());
+    let libelle = RwSignal::new("2".to_string());
+    let montant = RwSignal::new("3".to_string());
+    let debit = RwSignal::new(String::new());
+    let credit = RwSignal::new(String::new());
+    let reference = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    view! {
+        <details class="carte pile">
+            <summary>"Décrire le CSV de ma banque (nouveau profil d'import)"</summary>
+            <p class="texte-attenue">"Numérotez les colonnes à partir de 1. Le montant est soit une colonne signée, soit deux colonnes débit et crédit."</p>
+            <ChampTexte id="rel-p-nom" libelle="Nom du profil" valeur=nom requis=true/>
+            <Selection id="rel-p-sep" libelle="Séparateur" valeur=separateur
+                options=vec![(";".to_string(), "Point-virgule".to_string()), (",".to_string(), "Virgule".to_string()),
+                    ("\t".to_string(), "Tabulation".to_string()), ("|".to_string(), "Barre verticale".to_string())]/>
+            <Case id="rel-p-entete" libelle="La première ligne contient les titres de colonnes" coche=entete/>
+            <Selection id="rel-p-fdate" libelle="Format des dates" valeur=format_date
+                options=vec![("jj/mm/aaaa".to_string(), "jj/mm/aaaa".to_string()), ("aaaa-mm-jj".to_string(), "aaaa-mm-jj".to_string()),
+                    ("jj/mm/aa".to_string(), "jj/mm/aa".to_string())]/>
+            <Selection id="rel-p-dec" libelle="Séparateur décimal" valeur=decimal
+                options=vec![(",".to_string(), "Virgule (12,50)".to_string()), (".".to_string(), "Point (12.50)".to_string())]/>
+            <ChampTexte id="rel-p-date" libelle="Colonne de la date" valeur=date inputmode="numeric"/>
+            <ChampTexte id="rel-p-lib" libelle="Colonne du libellé" valeur=libelle inputmode="numeric"/>
+            <ChampTexte id="rel-p-mt" libelle="Colonne du montant signé" valeur=montant inputmode="numeric"
+                aide="Laissez vide si la banque donne deux colonnes débit et crédit."/>
+            <ChampTexte id="rel-p-deb" libelle="Colonne du débit" valeur=debit inputmode="numeric"/>
+            <ChampTexte id="rel-p-cre" libelle="Colonne du crédit" valeur=credit inputmode="numeric"/>
+            <ChampTexte id="rel-p-ref" libelle="Colonne de la référence (facultatif)" valeur=reference inputmode="numeric"/>
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let sep = separateur.get_untracked();
+                let corps = composer_profil(&SaisieProfil {
+                    nom: &nom.get_untracked(), separateur: &sep, entete: entete.get_untracked(),
+                    format_date: &format_date.get_untracked(), decimal: &decimal.get_untracked(),
+                    date: &date.get_untracked(), libelle: &libelle.get_untracked(),
+                    montant: &montant.get_untracked(), debit: &debit.get_untracked(),
+                    credit: &credit.get_untracked(), reference: &reference.get_untracked(),
+                });
+                match corps {
+                    Err(m) => erreur.set(Some(m)),
+                    Ok(c) => {
+                        erreur.set(None);
+                        ecriture.lancer(async move {
+                            let p = session::client().profil_import_creer(c).await?;
+                            Ok(format!("Profil « {} » créé : choisissez-le ci-dessus.", p.nom))
+                        });
+                    }
+                }
+            })>"Enregistrer le profil"</Bouton>
+        </details>
     }
 }

@@ -323,20 +323,37 @@ pub fn Immobilisations(
     ecriture: Ecriture,
 ) -> impl IntoView {
     let moteur = use_droits_moteur();
+    // Sans le droit de lecture, on n'appelle pas le serveur (trois refus 403 inutiles à chaque affichage).
     let biens = LocalResource::new(move || {
-        let _ = rev.get();
-        async { session::client().cg_immobilisations().await }
+        let (_, lire) = (rev.get(), moteur.get_untracked().a("immobilisations.lire"));
+        async move {
+            if lire {
+                session::client().cg_immobilisations().await
+            } else {
+                Ok(Vec::new())
+            }
+        }
     });
     let subventions = LocalResource::new(move || {
-        let _ = rev.get();
-        async { session::client().cg_subventions().await }
+        let (_, lire) = (rev.get(), moteur.get_untracked().a("immobilisations.lire"));
+        async move {
+            if lire {
+                session::client().cg_subventions().await
+            } else {
+                Ok(Vec::new())
+            }
+        }
     });
     let fonds = LocalResource::new(move || {
-        let (ex, _) = (exercice.get(), rev.get());
+        let (ex, _, lire) = (
+            exercice.get(),
+            rev.get(),
+            moteur.get_untracked().a("immobilisations.lire"),
+        );
         async move {
             match Uuid::parse_str(&ex) {
-                Ok(id) => session::client().cg_fonds_dedies(id).await,
-                Err(_) => Ok(Vec::new()),
+                Ok(id) if lire => session::client().cg_fonds_dedies(id).await,
+                _ => Ok(Vec::new()),
             }
         }
     });
