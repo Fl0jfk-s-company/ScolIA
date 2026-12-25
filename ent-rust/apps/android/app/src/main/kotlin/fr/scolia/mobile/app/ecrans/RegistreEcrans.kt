@@ -57,6 +57,8 @@ object RegistreEcrans {
         ecranInternatFamille,
         ecranInternatNuit,
         ecranInternatInstallation,
+        ecranInternatVoeux,
+        ecranSortiesAutorisation,
         ecranParler,
         ecranMiseEnSurete,
         ecranRemiseEleve,

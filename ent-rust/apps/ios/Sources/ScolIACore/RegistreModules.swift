@@ -52,6 +52,8 @@ public enum RegistreModules {
             .internatFamille,
             .internatNuit,
             InternatInstallation.declaration,
+            InternatVoeux.declaration,
+            SortiesAutorisation.declaration,
             .parler,
             MiseEnSurete.declaration,
             RemiseEleve.declaration,
