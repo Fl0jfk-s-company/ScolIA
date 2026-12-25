@@ -70,7 +70,7 @@ async fn arrivees_tx(conn: &mut PgConnection, etab: Uuid) -> Result<ArriveesDto,
         .await
         .map_err(db)?;
     let lignes: Vec<(Uuid, String, NaiveDate, Vec<Uuid>)> = sqlx::query_as(&format!(
-        "WITH eng AS (SELECT agent_id, du, au FROM ent_agent_engagement WHERE etablissement_id = $1),
+        "WITH eng AS (SELECT agent_id, du, au FROM ent_agent_engagement WHERE etablissement_id = $1 AND annule_le IS NULL),
               present AS (SELECT agent_id, min(du) AS du FROM eng WHERE au IS NULL OR au >= $3 GROUP BY agent_id),
               arrivee AS (
                   SELECT v.agent_id,
@@ -116,9 +116,7 @@ impl PgEnt {
                JOIN ent_agent a ON a.etablissement_id = q.etablissement_id AND a.id = q.agent_id
                JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
               WHERE q.etablissement_id = $1 AND q.annule_le IS NULL
-                AND EXISTS (SELECT 1 FROM ent_agent_engagement e
-                             WHERE e.etablissement_id = a.etablissement_id AND e.agent_id = a.id
-                               AND (e.au IS NULL OR e.au >= ent_jour_etablissement($1)))
+                AND ent_agent_etat(a.etablissement_id, a.id, ent_jour_etablissement($1)) <> 'parti'
               ORDER BY q.valable_jusqu_au NULLS LAST, 3
               LIMIT 2000"
         ))

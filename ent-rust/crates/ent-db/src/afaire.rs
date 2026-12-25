@@ -1084,7 +1084,17 @@ pub async fn ouvrir_tache(
     } else {
         o.maintenant
     };
-    let echeance = match (o.echeance_le, n.echeance_jours) {
+    // Délais laissés aux familles : réglables par établissement, la nature donne la valeur de départ.
+    let cle_delai = match n.code {
+        "vs.justifier_absence" => Some("afaire.justifier_absence_jours"),
+        "vs.signer_carnet" => Some("afaire.signer_carnet_jours"),
+        _ => None,
+    };
+    let jours = match cle_delai {
+        Some(cle) => Some(crate::structure_etab::structure::entier(&mut *conn, etab, cle).await?),
+        None => n.echeance_jours,
+    };
+    let echeance = match (o.echeance_le, jours) {
         (Some(e), _) => Some(e),
         (None, Some(j)) => Some(o.maintenant + Duration::days(j)),
         _ => None,

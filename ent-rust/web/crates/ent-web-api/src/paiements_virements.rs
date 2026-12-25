@@ -56,6 +56,16 @@ impl ApiClient {
         .await
     }
 
+    /// `POST …/mes-ibans/{id}/retrait` : le payeur retire un compte, définitivement.
+    pub async fn iban_retirer(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/paiements/mes-ibans/{id}/retrait"),
+            None,
+        )
+        .await
+    }
+
     /// `POST …/mes-credits/{id}/remboursement-iban` : virement sur un compte signé.
     pub async fn mon_credit_rembourser_iban(
         &self,

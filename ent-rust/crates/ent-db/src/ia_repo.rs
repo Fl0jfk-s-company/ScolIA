@@ -492,6 +492,65 @@ impl PgEnt {
     /// la même transaction. Jamais le texte de la question ni de la réponse (R-CH14). Les capacités et les classes sont celles réellement
     /// lues, fournies par l'appelant.
     pub async fn ia_tracer_entree(&self, etab: Uuid, e: &EntreeJournal) -> Result<(), EntDbError> {
+        self.ia_tracer_avec_reserve(etab, e, None).await
+    }
+
+    /// Réserve une demande au quota du jour **avant** l'envoi au fournisseur, avec sa trace métier : deux demandes simultanées
+    /// ne dépassent pas le quota et un envoi ne reste jamais sans trace. `None` : quota atteint. Régulariser ensuite avec
+    /// [`PgEnt::ia_tracer_envoi_reserve`].
+    pub async fn ia_envoi_reserver(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        profil: Profil,
+        tache_code: &str,
+    ) -> Result<Option<chrono::NaiveDate>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Une réservation à la fois par personne : le total du jour est relu puis incrémenté sans concurrence.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 30))")
+            .bind(format!("ia.quota:{etab}:{acteur}"))
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        let reglage = lire_reglage(&mut tx, etab, false).await?;
+        let appels = lire_consommation(&mut tx, etab, acteur).await?.appels_aujourdhui;
+        if appels >= i64::from(reglage.quota_jour(profil)) {
+            return Ok(None);
+        }
+        compter_appel(&mut tx, etab, acteur, tache_code, &MesureIa::default()).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            "ia.envoi_reserve",
+            &format!("Envoi à l'assistant : {tache_code}"),
+            acteur,
+            json!({ "tache_code": tache_code }),
+        )
+        .await?;
+        let jour: chrono::NaiveDate = sqlx::query_scalar(&format!("SELECT {JOUR_PARIS}"))
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(Some(jour))
+    }
+
+    /// Trace la demande réservée et régularise : jetons ajoutés si le texte est parti, réservation rendue sinon.
+    pub async fn ia_tracer_envoi_reserve(
+        &self,
+        etab: Uuid,
+        e: &EntreeJournal,
+        jour: chrono::NaiveDate,
+    ) -> Result<(), EntDbError> {
+        self.ia_tracer_avec_reserve(etab, e, Some(jour)).await
+    }
+
+    async fn ia_tracer_avec_reserve(
+        &self,
+        etab: Uuid,
+        e: &EntreeJournal,
+        reserve: Option<chrono::NaiveDate>,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let libelle = format!(
             "Demande à l'assistant : {} ({}, {})",
@@ -521,7 +580,29 @@ impl PgEnt {
         .await?;
         ia_journal_ecrire(&mut tx, etab, e).await?;
         // Seul un appel réellement parti chez le fournisseur consomme le quota (un refus avant envoi ne coûte rien).
-        if e.avec_modele && e.fournisseur_code.is_some() {
+        let parti = e.avec_modele && e.fournisseur_code.is_some();
+        if let Some(jour) = reserve {
+            let (rendu, entree, sortie) = if parti {
+                (0_i32, i64::from(e.jetons_entree), i64::from(e.jetons_sortie))
+            } else {
+                (1, 0, 0)
+            };
+            sqlx::query(
+                "UPDATE ent_ia_consommation SET nb_demandes = nb_demandes - $5, nb_avec_modele = nb_avec_modele - $5, \
+                    jetons_entree = jetons_entree + $6, jetons_sortie = jetons_sortie + $7, updated_at = now() \
+                  WHERE etablissement_id = $1 AND jour = $2 AND user_id = $3 AND tache_code = $4 AND nb_avec_modele >= $5",
+            )
+            .bind(etab)
+            .bind(jour)
+            .bind(e.user_id)
+            .bind(e.tache_code)
+            .bind(rendu)
+            .bind(entree)
+            .bind(sortie)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        } else if parti {
             let m = MesureIa {
                 jetons_entree: i32::try_from(e.jetons_entree).ok(),
                 jetons_sortie: i32::try_from(e.jetons_sortie).ok(),
@@ -702,7 +783,18 @@ impl PgEnt {
         }
         let mut droits = Vec::new();
         for a in std::iter::once(Action::IaUtiliser).chain(tache.droits_requis()) {
-            if !droits.contains(&a) && self.a_action_etablissement(etab, acteur, role, a).await? {
+            if droits.contains(&a) {
+                continue;
+            }
+            let mut tenu = self.a_action_etablissement(etab, acteur, role, a).await?;
+            // Lecture filtrée au périmètre : un droit limité (« mes classes ») suffit, s'il désigne au moins un élève.
+            if !tenu && ent_ia::TACHES_PORTEE_FILTREE.contains(&tache.code) {
+                tenu = self
+                    .eleves_autorises(etab, acteur, role, a)
+                    .await?
+                    .is_none_or(|e| !e.is_empty());
+            }
+            if tenu {
                 droits.push(a);
             }
         }

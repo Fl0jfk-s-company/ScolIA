@@ -416,11 +416,7 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                 loop {
                     if let Some(Err(e)) = ent
                         .tache_de_fond_valeur("rdv.rappels", &instance_id(), || {
-                            ent.emettre_rappels_rdv(
-                                chrono::Utc::now(),
-                                chrono::Duration::hours(24),
-                                None,
-                            )
+                            ent.emettre_rappels_rdv_regles(chrono::Utc::now())
                         })
                         .await
                         .transpose()
@@ -1046,6 +1042,12 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                     Ok(n) if n > 0 => tracing::info!(n, "conversations de l'assistant effacées"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!("effacement des conversations de l'assistant : {e}"),
+                }
+                // Socle 30 (CH3) : contenu des actions proposées et jamais confirmées, effacé après leur délai.
+                match ent.brouillon_purger_tous().await {
+                    Ok(n) if n > 0 => tracing::info!(n, "contenus de brouillons de l'assistant effacés"),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("effacement des brouillons de l'assistant : {e}"),
                 }
                 // Socle 27 (G4) : partitions mensuelles des traces d'accès créées à l'avance (mois courant et deux suivants).
                 if let Err(e) = ent.acces_partitions_assurer().await {

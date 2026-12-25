@@ -304,6 +304,20 @@ pub fn libelle_action(a: &str) -> &'static str {
     }
 }
 
+/// Phrase de confirmation après l'action (« Note validée. »).
+pub fn confirmation_action(a: &str) -> &'static str {
+    match a {
+        "soumettre" => "Note soumise à validation.",
+        "valider" => "Note validée.",
+        "renvoyer" => "Note renvoyée à son auteur pour complément.",
+        "refuser" => "Note refusée.",
+        "annuler" => "Note annulée.",
+        "comptabiliser" => "Note comptabilisée.",
+        "regler" => "Remboursement constaté.",
+        _ => "Action enregistrée.",
+    }
+}
+
 /// Le motif est obligatoire pour refuser, renvoyer et annuler.
 pub fn motif_requis(a: &str) -> bool {
     matches!(a, "refuser" | "renvoyer" | "annuler")
@@ -338,6 +352,22 @@ mod tests {
             tiers_numero: None,
             comptabilisee_le: None,
             cree_le: Utc.with_ymd_and_hms(2026, 3, 1, 9, 0, 0).unwrap(),
+        }
+    }
+
+    #[test]
+    fn chaque_action_a_une_confirmation_lisible() {
+        for a in [
+            "soumettre",
+            "valider",
+            "renvoyer",
+            "refuser",
+            "annuler",
+            "comptabiliser",
+            "regler",
+        ] {
+            assert!(confirmation_action(a).ends_with('.'));
+            assert_ne!(confirmation_action(a), "Action enregistrée.");
         }
     }
 
