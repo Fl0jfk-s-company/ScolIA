@@ -1,7 +1,7 @@
 //! Socle 27, palier G6b : sortie d'un élève, ports des socles propriétaires (doubles de test).
 
 use super::*;
-use crate::conservation_sortie::{PortFuture, PortsSortie};
+use crate::conservation_sortie::{DatesFermeture, PortFuture, PortsSortie};
 use chrono::{Days, NaiveDate};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -10,8 +10,7 @@ use uuid::Uuid;
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
     Some(
-        crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
-            e.install_brain_p0();
+        crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {
         })
         .await,
     )
@@ -48,7 +47,7 @@ impl Double {
 }
 
 impl PortsSortie for Double {
-    fn prevenir_famille(&self, _: Uuid, _: Uuid, _: NaiveDate) -> PortFuture<'_> {
+    fn prevenir_famille(&self, _: Uuid, _: Uuid, _: DatesFermeture) -> PortFuture<'_> {
         self.note("famille", false)
     }
     fn couper_diffusions(&self, _: Uuid, _: Uuid) -> PortFuture<'_> {
@@ -59,6 +58,9 @@ impl PortsSortie for Double {
             "desactiver",
             self.desactiver_en_panne.load(Ordering::SeqCst),
         )
+    }
+    fn fermer_famille(&self, _: Uuid, _: Uuid) -> PortFuture<'_> {
+        self.note("fermer_famille", false)
     }
     fn reactiver_compte(&self, _: Uuid, _: Uuid) -> PortFuture<'_> {
         self.note("reactiver", self.reactiver_en_panne.load(Ordering::SeqCst))

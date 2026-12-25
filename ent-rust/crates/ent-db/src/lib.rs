@@ -23,6 +23,7 @@ mod assiduite_as5;
 // Socle 32 (espaces de travail), lots ET0 et ET1.
 pub mod espaces;
 mod espaces_contenu;
+pub mod espaces_cours;
 mod espaces_partages;
 mod espaces_quota;
 mod espaces_service;
@@ -190,6 +191,8 @@ pub mod bourses_b6;
 pub mod brouillons;
 pub mod bourses_b4;
 pub mod competences_c3;
+pub mod competences_c3b;
+pub mod competences_c3c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_evaluations;
 #[cfg(all(test, feature = "labo"))]
@@ -284,6 +287,10 @@ mod tests_restauration_r2;
 mod tests_restauration_r5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5_menus;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c3b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c3c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_bulletins_b0;
 #[cfg(all(test, feature = "labo"))]
@@ -452,6 +459,8 @@ mod tests_rgpd_g7;
 mod tests_rgpd_g10;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g11;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g12;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g3a_correctifs;
 #[cfg(all(test, feature = "labo"))]
@@ -623,6 +632,7 @@ mod comptabilite_notes_frais;
 mod comptabilite_justificatifs;
 mod comptabilite_recurrences;
 mod comptabilite_fournisseurs;
+mod comptabilite_fusions;
 mod comptabilite_lecture;
 mod comptabilite_pieces;
 mod comptabilite_plan;
@@ -689,6 +699,9 @@ pub mod structure_lieux;
 pub mod structure_offre;
 pub mod structure_periodes;
 mod referentiel_annee;
+mod bascule_regime;
+mod bascule_annee;
+mod departs;
 mod referentiel_seances;
 pub mod edt_admin;
 pub mod edt_remplacement;
@@ -730,6 +743,10 @@ pub mod personnels_acces;
 mod personnels_fiche;
 pub mod personnels_delegations;
 pub mod personnels_depart;
+pub mod auto_taches;
+pub mod automatismes;
+pub mod regles_auto;
+pub mod regles_auto_db;
 pub mod periscolaire;
 pub mod periscolaire_suites;
 pub mod personnels_planning;
@@ -774,6 +791,9 @@ pub mod inscriptions_pieces;
 pub mod documents_pieces_dossier;
 pub mod inscriptions_accords;
 pub mod inscriptions_reactions;
+mod inscriptions_reprise;
+mod suivi_inscriptions;
+mod options_reconduites;
 pub mod imports;
 pub mod imports_sts;
 // Finances reliées (socle 2, lot S2-9).
@@ -798,8 +818,10 @@ pub mod conservation;
 pub mod conservation_regles;
 pub mod conservation_moteur;
 pub mod conservation_sortie;
+pub mod conservation_taches;
 pub mod conservation_ports_ent;
 pub mod conservation_effacement;
+pub mod conservation_effacement_ent;
 pub mod conservation_lots;
 pub mod conservation_execution;
 pub mod conservation_fin;
@@ -1285,6 +1307,8 @@ mod tests_assiduite_as5;
 mod tests_espaces_et0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_espaces_et1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_espaces_et2;
 #[cfg(test)]
 mod garde_espaces;
 #[cfg(test)]
@@ -1335,6 +1359,8 @@ mod tests_inscriptions_i5_suites6;
 mod tests_inscriptions_i5_suites7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cahier;
+#[cfg(all(test, feature = "labo"))]
+mod tests_bascule;
 #[cfg(all(test, feature = "labo"))]
 mod tests_finances;
 #[cfg(all(test, feature = "labo"))]
@@ -1660,6 +1686,8 @@ mod tests_eleve_revue_securite;
 mod tests_eleve_e9;
 #[cfg(test)]
 mod tests_voyages_v0a;
+#[cfg(test)]
+mod tests_automatismes;
 #[cfg(all(test, feature = "labo"))]
 mod tests_portail_p1;
 #[cfg(all(test, feature = "labo"))]
@@ -1755,9 +1783,8 @@ mod integration_tests {
         if assert_local_postgres_url(&url).is_err() {
             panic!("ENT_DATABASE_URL must be local — refus de lancer L1 sur un hôte distant");
         }
-        let mut ent = PgEnt::connect(&url).await.expect("connect local");
+        let ent = PgEnt::connect(&url).await.expect("connect local");
         ent.migrate().await.expect("migrate");
-        ent.install_brain_p0();
         Some(ent)
     }
 
@@ -1831,11 +1858,9 @@ mod integration_tests {
             .expect("old");
         assert!(!in_6a.iter().any(|e| e.id == eleve.id));
 
-        let brain = ent.brain().expect("brain installed");
-        assert!(brain
-            .journal
-            .types()
-            .contains(&"scolarite.classe_changed".to_string()));
+        let evenements: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_metier_event WHERE etablissement_id = $1 AND type = 'scolarite.classe_changed'")
+            .bind(etab).fetch_one(ent.pool_verif()).await.expect("outbox");
+        assert!(evenements >= 1);
 
         let other = Uuid::new_v4();
         assert!(ent.get_eleve(other, eleve.id).await.expect("x").is_none());

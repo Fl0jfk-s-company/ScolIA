@@ -10,8 +10,7 @@ use uuid::Uuid;
 async fn labo() -> Option<(PgEnt, LaboCast)> {
     let url = crate::url_guard::url_labo_ou_echec()?;
     Some(
-        crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
-            e.install_brain_p0();
+        crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {
         })
         .await,
     )
@@ -73,6 +72,7 @@ pub(crate) async fn objet_echu(ent: &PgEnt, etab: Uuid, cat: &str, ot: &str, j: 
             objet_type: ot.into(),
             objet_id: id,
             le: fait,
+            eleve_id: None,
         },
     )
     .await
@@ -710,7 +710,7 @@ impl crate::conservation_sortie::PortsSortie for SansEffet {
         &self,
         _: Uuid,
         _: Uuid,
-        _: NaiveDate,
+        _: crate::conservation_sortie::DatesFermeture,
     ) -> crate::conservation_sortie::PortFuture<'_> {
         Box::pin(async { Ok(()) })
     }
@@ -718,6 +718,9 @@ impl crate::conservation_sortie::PortsSortie for SansEffet {
         Box::pin(async { Ok(()) })
     }
     fn desactiver_compte(&self, _: Uuid, _: Uuid) -> crate::conservation_sortie::PortFuture<'_> {
+        Box::pin(async { Ok(()) })
+    }
+    fn fermer_famille(&self, _: Uuid, _: Uuid) -> crate::conservation_sortie::PortFuture<'_> {
         Box::pin(async { Ok(()) })
     }
     fn reactiver_compte(&self, _: Uuid, _: Uuid) -> crate::conservation_sortie::PortFuture<'_> {
@@ -827,6 +830,7 @@ async fn g8_un_retour_apres_validation_protege_le_dossier() {
             objet_type: "eleve".into(),
             objet_id: ferme,
             le: j,
+            eleve_id: None,
         },
     )
     .await
@@ -853,6 +857,7 @@ async fn g7_g8_une_demande_ouverte_bloque_sans_synchronisation() {
                 objet_type: "eleve".into(),
                 objet_id: eleve,
                 le: j.checked_sub_months(Months::new(140)).unwrap(),
+                eleve_id: None,
             },
         )
         .await

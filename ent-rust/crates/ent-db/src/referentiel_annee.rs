@@ -37,6 +37,9 @@ pub struct RapportReconduction {
     pub groupes_crees: i64,
     pub periodes_creees: i64,
     pub services_crees: i64,
+    /// Règles de calcul, coefficients et réglages du cahier de textes repris (EQ030).
+    #[serde(default)]
+    pub reglages_crees: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,6 +67,91 @@ fn decaler(d: NaiveDate, annees: i32) -> NaiveDate {
     d.with_year(d.year() + annees)
         .or_else(|| NaiveDate::from_ymd_opt(d.year() + annees, d.month(), 28))
         .unwrap_or(d)
+}
+
+/// EQ030 : reprend les réglages pédagogiques de l'année précédente. Chaque famille n'est copiée
+/// que si l'année cible n'en a encore aucun : un réglage déjà retouché n'est jamais écrasé. Les
+/// colonnes sont recopiées telles quelles (`jsonb_populate_record`), y compris celles ajoutées
+/// plus tard ; seuls l'identifiant, l'année et les traces repartent à neuf.
+async fn reconduire_reglages_tx(
+    tx: &mut sqlx::PgConnection,
+    etab: Uuid,
+    source_id: Uuid,
+    cible_id: Uuid,
+    source_fin: NaiveDate,
+    cible_debut: NaiveDate,
+) -> Result<i64, EntDbError> {
+    // Règles de calcul des moyennes (un jeu par année), non figées.
+    let regles = "INSERT INTO eva_reglage
+         SELECT (jsonb_populate_record(s, to_jsonb(s) || jsonb_build_object(
+                    'id', gen_random_uuid(), 'annee_id', $3::uuid, 'fige_le', NULL, 'version', 1,
+                    'modifie_par', NULL, 'cree_le', now(), 'modifie_le', now()))).*
+           FROM eva_reglage s
+          WHERE s.etablissement_id = $1 AND s.annee_id = $2 AND $4::date IS NOT NULL AND $5::date IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM eva_reglage x WHERE x.etablissement_id = $1 AND x.annee_id = $3)";
+    // Coefficients en vigueur à la fin de l'année ; une classe est retrouvée par son code.
+    let coefficients = "INSERT INTO eva_coefficient_matiere
+         SELECT (jsonb_populate_record(s, to_jsonb(s) || jsonb_build_object(
+                    'id', gen_random_uuid(), 'annee_id', $3::uuid, 'classe_id', cc.id,
+                    'valable_du', $5::date, 'valable_au', NULL, 'cree_le', now()))).*
+           FROM eva_coefficient_matiere s
+           LEFT JOIN ent_classe cs ON cs.id = s.classe_id AND cs.etablissement_id = $1
+           LEFT JOIN ent_classe cc ON cc.etablissement_id = $1 AND cc.annee_id = $3 AND cc.code = cs.code
+          WHERE s.etablissement_id = $1 AND s.annee_id = $2
+            AND (s.valable_au IS NULL OR s.valable_au >= $4)
+            AND (s.classe_id IS NULL OR cc.id IS NOT NULL)
+            AND NOT EXISTS (SELECT 1 FROM eva_coefficient_matiere x
+                             WHERE x.etablissement_id = $1 AND x.annee_id = $3)";
+    let sous_matieres = "INSERT INTO eva_coefficient_sous_matiere
+         SELECT (jsonb_populate_record(s, to_jsonb(s) || jsonb_build_object(
+                    'id', gen_random_uuid(), 'annee_id', $3::uuid,
+                    'valable_du', $5::date, 'valable_au', NULL, 'cree_le', now()))).*
+           FROM eva_coefficient_sous_matiere s
+          WHERE s.etablissement_id = $1 AND s.annee_id = $2
+            AND (s.valable_au IS NULL OR s.valable_au >= $4)
+            AND NOT EXISTS (SELECT 1 FROM eva_coefficient_sous_matiere x
+                             WHERE x.etablissement_id = $1 AND x.annee_id = $3)";
+    // Cahier de textes, avec ses formats de rendu.
+    let cahier = "WITH neuf AS (
+         INSERT INTO ent_cdt_reglage
+         SELECT (jsonb_populate_record(s, to_jsonb(s) || jsonb_build_object(
+                    'id', gen_random_uuid(), 'annee_id', $3::uuid, 'lecture_annee_close_jusqu_au', NULL,
+                    'version', 1, 'modifie_par_user_id', NULL, 'cree_le', now(), 'modifie_le', now()))).*
+           FROM ent_cdt_reglage s
+          WHERE s.etablissement_id = $1 AND s.annee_id = $2 AND $4::date IS NOT NULL AND $5::date IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM ent_cdt_reglage x WHERE x.etablissement_id = $1 AND x.annee_id = $3)
+         RETURNING id),
+       formats AS (
+       INSERT INTO ent_cdt_reglage_format (etablissement_id, reglage_id, format_code)
+       SELECT $1, neuf.id, f.format_code FROM neuf, ent_cdt_reglage_format f
+         JOIN ent_cdt_reglage s ON s.id = f.reglage_id AND s.etablissement_id = f.etablissement_id
+        WHERE s.etablissement_id = $1 AND s.annee_id = $2)
+       SELECT count(*) FROM neuf";
+    let mut total = 0;
+    for sql in [regles, coefficients, sous_matieres] {
+        total += sqlx::query(sql)
+            .bind(etab)
+            .bind(source_id)
+            .bind(cible_id)
+            .bind(source_fin)
+            .bind(cible_debut)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?
+            .rows_affected() as i64;
+    }
+    let reprises = crate::finances::reconduire_reductions_tx(tx, etab, source_id, cible_id).await?;
+    // Compte le réglage créé, pas ses formats.
+    let cahiers: i64 = sqlx::query_scalar(cahier)
+        .bind(etab)
+        .bind(source_id)
+        .bind(cible_id)
+        .bind(source_fin)
+        .bind(cible_debut)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+    Ok(total + cahiers + reprises)
 }
 
 impl PgEnt {
@@ -265,7 +353,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if ouvertes > 0 && !forcer {
-            return Err(conflit());
+            return Err(EntDbError::ConflitDossier(
+                "des périodes de notes de l'année en cours sont encore ouvertes : fermez-les, \
+                 ou utilisez « Forcer la clôture » sur l'année en cours",
+            ));
         }
         // Clôturée d'abord (index unique « une seule courante »).
         let ancienne: Option<Uuid> = sqlx::query_scalar(
@@ -299,6 +390,15 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        let debut: NaiveDate = sqlx::query_scalar(
+            "SELECT date_debut FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(e)
+        .bind(annee_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        crate::bascule_regime::appliquer_a_l_ouverture_tx(&mut tx, e, debut).await?;
         let mut events = Vec::new();
         if let Some(old) = ancienne {
             events.push(
@@ -361,7 +461,10 @@ impl PgEnt {
         .await
         .map_err(db)?;
         if ouvertes > 0 && !forcer {
-            return Err(conflit());
+            return Err(EntDbError::ConflitDossier(
+                "des périodes de notes de l'année en cours sont encore ouvertes : fermez-les, \
+                 ou utilisez « Forcer la clôture » sur l'année en cours",
+            ));
         }
         // Fermer l'année courante sans successeur laisserait l'établissement sans année
         // courante (socle 5 S0, défaut n° 5) : refusé sauf `forcer`.
@@ -539,13 +642,16 @@ impl PgEnt {
             .map_err(db)?
             .rows_affected() as i64;
         }
+        r.reglages_crees =
+            reconduire_reglages_tx(&mut tx, e, source_id, cible_id, source.date_fin, cible.date_debut).await?;
         let ev = publier_ref(
             &mut tx,
             a,
             "referentiel.structures_reconduites",
             cible_id,
             json!({ "source": source_id, "classes": r.classes_creees, "groupes": r.groupes_crees,
-                    "periodes": r.periodes_creees, "services": r.services_crees }),
+                    "periodes": r.periodes_creees, "services": r.services_crees,
+                    "reglages": r.reglages_crees }),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -675,6 +781,21 @@ impl PgEnt {
                         .execute(&mut *tx)
                         .await
                         .map_err(db)?;
+                        // Montée : les options de l'année suivent, à valider (EQ071).
+                        if source == "montee" {
+                            let niveau: Option<Uuid> = sqlx::query_scalar(
+                                "SELECT niveau_id FROM ent_classe WHERE etablissement_id = $1 AND id = $2",
+                            )
+                            .bind(e)
+                            .bind(classe_id)
+                            .fetch_one(&mut *tx)
+                            .await
+                            .map_err(db)?;
+                            crate::options_reconduites::reconduire_enseignements_tx(
+                                &mut tx, e, eleve_id, annee_id, niveau, Some(a.user_id),
+                            )
+                            .await?;
+                        }
                     }
                 }
             }
@@ -696,51 +817,6 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         self.diffuser_apres_commit(&events);
         Ok(rapport)
-    }
-
-    /// Montée : pour chaque correspondance (classe de l'année source → classe de l'année
-    /// cible), affecte les élèves actuellement dans la classe source à la classe cible.
-    pub async fn ref_monter(
-        &self,
-        a: &Acteur<'_>,
-        source_id: Uuid,
-        cible_id: Uuid,
-        correspondances: &[(Uuid, Uuid)],
-        apercu: bool,
-    ) -> Result<RapportLot, EntDbError> {
-        self.exiger_referentiel(a, Action::ReferentielGerer).await?;
-        let e = a.etablissement_id;
-        self.annee_detail(e, source_id).await?;
-        self.annee_detail(e, cible_id).await?;
-        let mut items: Vec<(Uuid, Uuid)> = Vec::new();
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await?;
-        for &(src, dst) in correspondances {
-            let ok: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM ent_classe WHERE etablissement_id = $1 AND id = $2 AND annee_id = $3",
-            )
-            .bind(e)
-            .bind(src)
-            .bind(source_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-            if ok == 0 {
-                return Err(introuvable());
-            }
-            let eleves: Vec<(Uuid,)> = sqlx::query_as(
-                "SELECT DISTINCT eleve_id FROM ent_affectation
-                  WHERE etablissement_id = $1 AND annee_id = $2 AND classe_id = $3
-                    AND date_fin IS NULL",
-            )
-            .bind(e)
-            .bind(source_id)
-            .bind(src)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(db)?;
-            items.extend(eleves.into_iter().map(|(id,)| (id, dst)));
-        }
-        self.ref_affecter_lot(a, cible_id, &items, apercu, "montee").await
     }
 }
 

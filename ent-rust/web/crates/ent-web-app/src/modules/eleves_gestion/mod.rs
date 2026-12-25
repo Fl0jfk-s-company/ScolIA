@@ -374,6 +374,10 @@ fn Sortie(eleve: Uuid, recharger: Callback<()>) -> impl IntoView {
         <section class="classe-section" aria-labelledby="g-sortie">
             <h2 id="g-sortie">"Sortie de l'établissement"</h2>
             <p class="texte-attenue">"La cantine, l'internat, les accès et les documents suivent la date de sortie."</p>
+            <p>
+                <a href="/web/inscriptions#ins-departs">"Ce qui reste à faire pour les départs"</a>" · "
+                <a href="/web/conservation/sorties">"Fermeture des accès"</a>
+            </p>
             <RetourEcriture ecriture=ecriture/>
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             <form class="pile" on:submit=demander novalidate>

@@ -12,6 +12,7 @@
 //!   la famille (A7), vacances dans le rythme (R-A3).
 
 use super::*;
+use super::contact::attribuer_acteur_tx;
 use crate::service::RefusMetier;
 use crate::tenant_tx::TenantTx;
 use domain_eleve::residence::{
@@ -232,6 +233,116 @@ async fn adresse_ecrivable_tx(
     Ok(())
 }
 
+/// Une adresse de foyer en une ligne, telle qu'elle s'imprime sur un courrier.
+fn ligne_courrier(
+    champs: [Option<&str>; 7],
+    lignes_libres: Option<&[String]>,
+) -> String {
+    let [numero, indice, voie, c1, c2, code, commune] = champs;
+    if let Some(l) = lignes_libres {
+        return l.join(", ");
+    }
+    let rue = [numero, indice, voie].into_iter().flatten().collect::<Vec<_>>().join(" ");
+    let ville = [code, commune].into_iter().flatten().collect::<Vec<_>>().join(" ");
+    [Some(rue.as_str()), c1, c2, Some(ville.as_str())]
+        .into_iter()
+        .flatten()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Comparaison tolérante à la casse, aux espaces et à la ponctuation.
+fn meme_adresse(a: &str, b: &str) -> bool {
+    let n = |s: &str| {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    n(a) == n(b)
+}
+
+/// L'adresse ouverte d'un foyer pour un usage, en une ligne.
+async fn adresse_courante_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    foyer: Uuid,
+) -> Result<Option<String>, EntDbError> {
+    use sqlx::Row;
+    let r = sqlx::query(
+        "SELECT a.numero, a.indice_repetition, a.voie, a.complement_1, a.complement_2, a.code_postal,
+                a.commune_libelle, a.lignes_libres
+           FROM ent_foyer_adresse fa JOIN ent_adresse a ON a.etablissement_id = fa.etablissement_id AND a.id = fa.adresse_id
+          WHERE fa.etablissement_id = $1 AND fa.foyer_id = $2 AND fa.au IS NULL
+          ORDER BY (fa.usage = 'domiciliation') DESC LIMIT 1",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    Ok(r.map(|r| {
+        let c: Vec<Option<String>> = (0..7).map(|i| r.get::<Option<String>, _>(i)).collect();
+        let libres: Option<Vec<String>> = r.get(7);
+        ligne_courrier(
+            std::array::from_fn(|i| c[i].as_deref()),
+            libres.as_deref(),
+        )
+    }))
+}
+
+/// Reporte la nouvelle adresse sur la fiche des membres choisis (celle que lisent les courriers et
+/// les factures). Une adresse protégée ne passe jamais par ici (le déménagement est alors refusé).
+async fn reporter_sur_les_fiches_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    foyer: Uuid,
+    ancienne: Option<&str>,
+    choisies: Option<&[Uuid]>,
+) -> Result<i64, EntDbError> {
+    let Some(nouvelle) = adresse_courante_tx(&mut *conn, etab, foyer).await? else {
+        return Ok(0);
+    };
+    let membres: Vec<(Uuid, Option<String>)> = sqlx::query_as(
+        "SELECT p.id, p.adresse FROM ent_foyer_membre m
+           JOIN ent_personne p ON p.etablissement_id = m.etablissement_id AND p.id = m.personne_id AND p.fusionnee_dans IS NULL
+          WHERE m.etablissement_id = $1 AND m.foyer_id = $2 AND m.au IS NULL
+            AND NOT EXISTS (SELECT 1 FROM ent_adresse_protegee a
+                             WHERE a.etablissement_id = p.etablissement_id AND a.personne_id = p.id)",
+    )
+    .bind(etab)
+    .bind(foyer)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    attribuer_acteur_tx(&mut *conn, actor, "personnel", "changement_declare").await?;
+    let mut n = 0;
+    for (id, actuelle) in membres {
+        let suit = match choisies {
+            Some(l) => l.contains(&id),
+            None => actuelle.as_deref().is_none_or(|a| {
+                a.trim().is_empty() || ancienne.is_some_and(|x| meme_adresse(a, x))
+            }),
+        };
+        if !suit {
+            continue;
+        }
+        sqlx::query(
+            "UPDATE ent_personne SET adresse = $3, updated_at = now() WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(&nouvelle)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+        n += 1;
+    }
+    Ok(n)
+}
+
 async fn tracer_tx(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -296,8 +407,9 @@ async fn foyer_dto_tx(
     .await
     .map_err(db)?;
     let (libelle, nature, ferme_le) = f.ok_or(EntDbError::Domain(DomainError::NotFound))?;
-    let membres: Vec<(Uuid, String, Option<String>, NaiveDate)> = sqlx::query_as(
-        "SELECT p.id, p.nom, p.prenom, m.du FROM ent_foyer_membre m
+    let du_foyer = adresse_courante_tx(&mut *conn, etab, foyer).await?;
+    let membres: Vec<(Uuid, String, Option<String>, NaiveDate, Option<String>)> = sqlx::query_as(
+        "SELECT p.id, p.nom, p.prenom, m.du, p.adresse FROM ent_foyer_membre m
            JOIN ent_personne p ON p.etablissement_id = m.etablissement_id AND p.id = m.personne_id AND p.fusionnee_dans IS NULL
           WHERE m.etablissement_id = $1 AND m.foyer_id = $2 AND m.au IS NULL ORDER BY m.du, p.nom, p.id",
     )
@@ -350,11 +462,16 @@ async fn foyer_dto_tx(
         ferme_le,
         membres: membres
             .into_iter()
-            .map(|(personne_id, nom, prenom, du)| MembreFoyerDto {
+            .map(|(personne_id, nom, prenom, du, adresse)| MembreFoyerDto {
                 personne_id,
                 nom,
                 prenom,
                 du,
+                // Rien n'est comparé pour qui ne voit pas les adresses.
+                adresse_differente: adresses_visibles
+                    && adresse.filter(|a| !a.trim().is_empty()).is_some_and(|a| {
+                        du_foyer.as_deref().is_none_or(|f| !meme_adresse(&a, f))
+                    }),
             })
             .collect(),
         adresses,
@@ -926,6 +1043,7 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
+        let ancienne = adresse_courante_tx(&mut tx, etab, foyer).await?;
         let aid = adresse_inserer_tx(&mut tx, etab, &n, actor).await?;
         let mut commune_changee = false;
         let nature = if let Some((fa_id, du, cog, lib)) = courante {
@@ -967,7 +1085,19 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(|e| db_excl(e, "une adresse est déjà enregistrée pour cette période"))?;
-        let effets = effet_tx(&mut tx, etab, foyer, commune_changee).await?;
+        let mut effets = effet_tx(&mut tx, etab, foyer, commune_changee).await?;
+        // Une date d'effet à venir ne change pas encore les courriers d'aujourd'hui.
+        if effet <= super::ports::aujourdhui_tx(&mut tx, etab).await? {
+            effets.fiches_mises_a_jour = reporter_sur_les_fiches_tx(
+                &mut tx,
+                etab,
+                actor,
+                foyer,
+                ancienne.as_deref(),
+                b.personnes.as_deref(),
+            )
+            .await?;
+        }
         // Événement : commune avant/après seulement dans l'indicateur « changée » ; jamais l'adresse.
         tracer_tx(
             &mut tx,
@@ -1517,5 +1647,6 @@ async fn effet_tx(
         membres,
         eleves_residents: eleves,
         commune_changee,
+        fiches_mises_a_jour: 0,
     })
 }

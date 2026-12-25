@@ -13,6 +13,7 @@ mod auth;
 pub mod client_ip;
 pub mod flux_limite;
 mod dossier;
+mod automatismes;
 mod periscolaire;
 mod personnels;
 mod personnels_delegations;
@@ -198,6 +199,7 @@ mod accords_s18;
 mod formulaires_s18;
 // Socle 27, lot G3a : guichet des demandes de droits (`/rgpd/demandes`).
 mod rgpd_droits;
+mod rgpd_effacement;
 mod acces_traces;
 mod rgpd_extrait;
 // Socle 27, palier G5 : registre des violations de données (`/rgpd/violations`).
@@ -236,6 +238,8 @@ mod competences_c1;
 mod competences_c2;
 mod competences_c7;
 mod competences_c3;
+mod competences_c3b;
+mod competences_c3c;
 mod bourses_b0;
 mod pilotage;
 mod postbac;
@@ -494,11 +498,10 @@ pub fn app(state: AppState) -> Router {
 pub async fn boot_from_env() -> Result<(AppState, String), String> {
     let url = std::env::var("ENT_DATABASE_URL")
         .map_err(|_| "ENT_DATABASE_URL requis (postgres://…@127.0.0.1/…)".to_string())?;
-    let mut ent = PgEnt::connect(&url)
+    let ent = PgEnt::connect(&url)
         .await
         .map_err(|e| format!("connect: {e}"))?;
     ent.migrate().await.map_err(|e| format!("migrate: {e}"))?;
-    ent.install_brain_p0();
     // E1 (contre-revue, Moyen A) : alerte si le rôle applicatif n'a pas le droit d'exécuter le jeton d'annulation.
     let _ = ent.controler_droit_annulation_messagerie().await;
     if let Ok(purged) = ent.purge_expired_sessions().await {
@@ -658,6 +661,8 @@ mod tests_acces_g4_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g5_http;
 #[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_g12_http;
+#[cfg(all(test, feature = "labo"))]
 mod tests_structure_s5;
 #[cfg(all(test, feature = "labo"))]
 mod tests {
@@ -679,7 +684,6 @@ mod tests {
         let url = local_url()?;
         let mut ent = PgEnt::connect(&url).await.ok()?;
         ent.migrate().await.ok()?;
-        ent.install_brain_p0();
         // Messagerie en dry-run : les invitations / liens envoyés sont consultables.
         ent.install_mail_dry_run();
         Some(AppState::nouveau(ent))
@@ -3931,9 +3935,8 @@ mod sans_labo {
         let url = std::env::var("ENT_DATABASE_URL")
             .ok()
             .filter(|u| !u.trim().is_empty())?;
-        let mut ent = PgEnt::connect(&url).await.ok()?;
+        let ent = PgEnt::connect(&url).await.ok()?;
         ent.migrate().await.ok()?;
-        ent.install_brain_p0();
         Some(AppState::nouveau(ent))
     }
 

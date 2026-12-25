@@ -32,7 +32,6 @@ pub(crate) async fn labo() -> Option<(PgEnt, LaboCast)> {
     // Selon `ENT_RLS_MODE`, le code testé tourne sur le rôle applicatif strict (sans BYPASSRLS) :
     // un accès qui oublie le contexte d'établissement voit 0 ligne (RD-06, `ligne_planning`).
     let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |e| {
-        e.install_brain_p0();
         e.install_mail_dry_run();
     })
     .await;

@@ -34,9 +34,8 @@ async fn labo() -> Option<(PgEnt, LaboCast)> {
     if assert_local_postgres_url(&url).is_err() {
         panic!("ENT_DATABASE_URL must be local");
     }
-    let mut ent = PgEnt::connect(&url).await.expect("connect");
+    let ent = PgEnt::connect(&url).await.expect("connect");
     ent.migrate().await.expect("migrate");
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.expect("seed cast");
     Some((ent, cast))
 }
@@ -691,8 +690,9 @@ async fn appel_cloture_remonte_dans_ent_absence() {
         .await
         .expect("tom présent"));
 
-    let brain = ent.brain().expect("brain");
-    assert!(brain.journal.types().contains(&"appel.closed".to_string()));
+    let clos: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_metier_event WHERE etablissement_id = $1 AND type = 'appel.closed'")
+        .bind(cast.etablissement_id).fetch_one(ent.pool_verif()).await.expect("outbox");
+    assert!(clos >= 1);
 }
 
 /// Continuité N-1/N/N+1 + montée rapide sans passage juridique.
@@ -1369,6 +1369,54 @@ async fn sortie_eleve_revoque_compte_et_grille() {
         .await
         .expect("publication doc à signer");
 
+    // G12 : l'établissement ferme les accès le jour même de la sortie (réglage à 0 mois).
+    ent.sortie_regler(
+        cast.etablissement_id,
+        cast.direction.user_id,
+        Role::Direction.as_str(),
+        crate::conservation_sortie::ReglageSortie {
+            compte_eleve_mois: 0,
+            acces_famille_mois: 0,
+            prevenir_famille: true,
+        },
+    )
+    .await
+    .expect("réglage de sortie");
+    // Une année tapée de travers est refusée, sur la fiche comme par la facturation : rien ne bouge.
+    let affectations = || async {
+        sqlx::query_as::<_, (Uuid, Option<chrono::NaiveDate>)>(
+            "SELECT id, date_fin FROM ent_affectation WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY id",
+        )
+        .bind(cast.etablissement_id)
+        .bind(eleve.id)
+        .fetch_all(ent.pool_verif())
+        .await
+        .unwrap()
+    };
+    let avant = affectations().await;
+    assert!(!avant.is_empty());
+    let trop_tot = chrono::NaiveDate::from_ymd_opt(2000, 1, 1).unwrap();
+    assert!(ent
+        .sortir(SortirEleve {
+            etablissement_id: cast.etablissement_id,
+            eleve_id: eleve.id,
+            date_sortie: trop_tot,
+            motif_sortie: None,
+            actor_user_id: Some(cast.administratif.user_id.to_string()),
+        })
+        .await
+        .is_err());
+    let refus = ent
+        .enregistrer_sortie_for_actor(
+            cast.etablissement_id,
+            cast.direction.user_id,
+            Role::Direction.as_str(),
+            eleve.id,
+            &ent_types::finances::SortieBody { date_sortie: trop_tot, motif: None },
+        )
+        .await;
+    assert!(matches!(refus, Err(crate::EntDbError::SaisieInvalide(_))), "{refus:?}");
+    assert_eq!(affectations().await, avant);
     let sorti = ent
         .sortir(SortirEleve {
             etablissement_id: cast.etablissement_id,
@@ -1381,6 +1429,18 @@ async fn sortie_eleve_revoque_compte_et_grille() {
         .expect("sortie");
     assert_eq!(sorti.status, EleveStatus::Sorti);
     assert_eq!(sorti.date_sortie, Some(jour));
+    // Plus aucune affectation ouverte : classe et groupes s'arrêtent avec la sortie.
+    let ouvertes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_affectation
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND (date_fin IS NULL OR date_fin >= $3)",
+    )
+    .bind(cast.etablissement_id)
+    .bind(eleve.id)
+    .bind(jour)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(ouvertes, 0);
 
     // Effectif daté : présent la veille, absent le jour de sortie.
     assert!(!ent
@@ -1577,6 +1637,19 @@ async fn bascule_statut_sorti_declenche_la_cascade_transverse() {
         .await
         .expect("doc à signer");
 
+    // G12 : l'établissement ferme les accès le jour même de la sortie (réglage à 0 mois).
+    ent.sortie_regler(
+        etab,
+        cast.direction.user_id,
+        Role::Direction.as_str(),
+        crate::conservation_sortie::ReglageSortie {
+            compte_eleve_mois: 0,
+            acces_famille_mois: 0,
+            prevenir_famille: true,
+        },
+    )
+    .await
+    .expect("réglage de sortie");
     // Bascule directe de statut → Sorti (sans passer par `sortir`).
     let sorti = ent
         .change_status(ChangeStatus {
@@ -2466,6 +2539,7 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
     let provider = ent
         .upsert_oidc_provider_for_actor(
             etab,
+            cast.direction.user_id,
             Role::Direction.as_str(),
             OidcProviderParams {
                 slug: "idp-test".into(),
@@ -2480,6 +2554,14 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
         .await
         .expect("configuration SSO");
     assert_eq!(provider.token_endpoint, idp.token_endpoint());
+    // Le journal dit QUI a configuré la connexion (audit du 2026-12-22), pas seulement avec quel rôle.
+    let auteurs: Vec<Option<Uuid>> =
+        sqlx::query_scalar("SELECT actor_user_id FROM ent_journal_modif WHERE etablissement_id = $1 AND action = 'oidc_provider_config'")
+            .bind(etab)
+            .fetch_all(ent.pool_verif())
+            .await
+            .unwrap();
+    assert!(auteurs.contains(&Some(cast.direction.user_id)) && !auteurs.contains(&None), "{auteurs:?}");
     // `redirect_uri` par défaut : dérivé de l'URL publique de l'ENT.
     assert!(
         provider.redirect_uri.ends_with("/auth/oidc/callback"),
@@ -2492,6 +2574,7 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
     let provider = ent
         .upsert_oidc_provider_for_actor(
             etab,
+            cast.direction.user_id,
             Role::Direction.as_str(),
             OidcProviderParams {
                 slug: "idp-test".into(),
@@ -2517,6 +2600,7 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
     assert!(
         ent.upsert_oidc_provider_for_actor(
             etab,
+            cast.direction.user_id,
             Role::Direction.as_str(),
             OidcProviderParams {
                 slug: "casse".into(),
@@ -2537,6 +2621,7 @@ async fn sso_oidc_rattachement_et_refus_des_inconnus() {
     assert!(
         ent.upsert_oidc_provider_for_actor(
             etab,
+            cast.direction.user_id,
             Role::Prof.as_str(),
             OidcProviderParams {
                 slug: "idp-test".into(),

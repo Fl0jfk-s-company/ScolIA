@@ -129,6 +129,7 @@ pub use personnels_invitation::SaisieAcceptation;
 mod absences_boursiers;
 mod alertes_suivi;
 mod appel_hors_ligne;
+mod automatismes;
 mod dispenses_presence;
 mod dossier_annuel;
 pub mod internat;
@@ -169,6 +170,7 @@ mod registre_statistiques;
 pub mod restauration;
 mod retards;
 mod rgpd_droits;
+mod rgpd_effacement;
 mod rgpd_extrait;
 mod rgpd_violations;
 mod roles;
@@ -335,8 +337,10 @@ pub use ent_types::referentiel::{
     ServiceDto as ServiceApi,
 };
 pub use ent_types::rgpd_droits as rgpd_droits_types;
+pub use ent_types::rgpd_effacement as rgpd_effacement_types;
 pub use ent_types::rgpd_extrait as rgpd_extrait_types;
 pub use ent_types::rgpd_violations as rgpd_violations_types;
+pub use ent_types::sortie_acces as sortie_acces_types;
 pub use ent_types::vie_scolaire::{
     AbsenceDto as Absence, AbsenceMotifDto as MotifAbsence, EleveFicheDto as FicheEleve,
     EnfantFamilleDto as Enfant, FamilleResumeDto as ResumeFamille, RetardDto as Retard,

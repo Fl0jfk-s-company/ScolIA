@@ -216,8 +216,25 @@ async fn cloisonnement_et_tache_quotidienne() {
     let b = eleve(&ent, etab, "Perrin", "Mila", jour(2012, 3, 4), None).await;
     // Même identité dans un autre établissement : jamais rapprochée (D-013).
     let c = eleve(&ent, autre, "Perrin", "Mila", jour(2012, 3, 4), Some("XX11223344")).await;
+    // Automatisme coupé : la tâche ne passe pas sur cet établissement.
+    ent.regler_automatisme_for_actor(etab, cast.direction.user_id, "direction", "eleve.doublons", &ent_types::automatismes::ReglerAutomatismeBody { actif: Some(false), params: vec![] }).await.unwrap();
+    ent.tache_doublons_eleves().await.unwrap();
+    let passages: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_eleve_doublon_passage WHERE etablissement_id = $1")
+        .bind(etab)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(passages, 0, "coupé : aucun passage");
+    let passages_autre: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_eleve_doublon_passage WHERE etablissement_id = $1")
+        .bind(autre)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(passages_autre, 1, "le voisin, lui, est traité");
+    ent.regler_automatisme_for_actor(etab, cast.direction.user_id, "direction", "eleve.doublons", &ent_types::automatismes::ReglerAutomatismeBody { actif: Some(true), params: vec![] }).await.unwrap();
     let n = ent.tache_doublons_eleves().await.unwrap();
-    assert!(n >= 2, "les deux établissements ont été traités ({n})");
+    // Le voisin a déjà eu son passage du jour : seul l'établissement réactivé reste à traiter.
+    assert!(n >= 1, "l'établissement réactivé est traité ({n})");
     let l = liste(&ent, &cast, Role::Administratif, etab).await.unwrap();
     assert!(paire(&l, a.id, b.id).is_some());
     assert!(l.iter().all(|d| d.a.eleve.id != c.id && d.b.eleve.id != c.id));

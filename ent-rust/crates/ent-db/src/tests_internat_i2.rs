@@ -1006,6 +1006,9 @@ async fn rappels_une_fois_par_niveau_calendrier_reel_et_nuit_a_cheval_sur_minuit
     let avant = utc(2026, 3, 28, 20, 29);
     assert!(b.ent.emettre_rappels_appels_a(b.etab, avant).await.unwrap().surveillant.is_empty(), "avant l'heure limite : rien");
     let limite = utc(2026, 3, 28, 20, 30);
+    b.ent.regler_automatisme_for_actor(b.etab, b.dir, "direction", "internat.rappel_appel", &ent_types::automatismes::ReglerAutomatismeBody { actif: Some(false), params: vec![] }).await.unwrap();
+    assert!(b.ent.emettre_rappels_appels_a(b.etab, limite).await.unwrap().surveillant.is_empty(), "automatisme coupé : aucun rappel");
+    b.ent.regler_automatisme_for_actor(b.etab, b.dir, "direction", "internat.rappel_appel", &ent_types::automatismes::ReglerAutomatismeBody { actif: Some(true), params: vec![] }).await.unwrap();
     let r = b.ent.emettre_rappels_appels_a(b.etab, limite).await.unwrap();
     assert_eq!((r.surveillant.len(), r.cpe.len()), (1, 0), "avis au surveillant d'abord");
     assert!(b.ent.emettre_rappels_appels_a(b.etab, limite + chrono::Duration::minutes(5)).await.unwrap().surveillant.is_empty(), "une seule fois par niveau");

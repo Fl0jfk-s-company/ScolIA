@@ -164,7 +164,6 @@ use ent_auth::{
     Passkey, PasskeyAuthentication, PasskeyEngine, PasskeyError, PasskeyRegistration,
     PublicKeyCredential, RegisterPublicKeyCredential, Role, SecretBox, SecretBoxError,
 };
-use ent_brain::BrainP0;
 use crate::outbox::{Causalite, ConfigDistribution, Distributeur, Publier};
 use crate::reactions::{consommateurs_standard, NotificationInterne};
 use ent_events::{types, AggregateKind, EventHandler, MetierEvent, MetierEventDraft};
@@ -730,17 +729,6 @@ impl PgEnt {
         Ok(sondes)
     }
 
-    pub fn install_brain_p0(&mut self) -> &BrainP0 {
-        let brain = BrainP0::install();
-        self.events.register_handler(brain.runtime.clone());
-        self.brain = Some(brain);
-        self.brain.as_ref().expect("brain just installed")
-    }
-
-    pub fn brain(&self) -> Option<&BrainP0> {
-        self.brain.as_ref()
-    }
-
     /// Distributeur de l'outbox (socle 2, S2-0) avec les consommateurs standard
     /// (réactions entre domaines). Le lancer avec `Arc::new(d).lancer()`.
     pub fn distributeur(&self, config: ConfigDistribution) -> Distributeur {
@@ -879,6 +867,13 @@ impl PgEnt {
         .await
     }
 
+    async fn diffusion_coupee(&self, etab: Uuid, eleve: Uuid, kind: &str, compte: Option<Uuid>) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let r = crate::conservation_ports_ent::diffusion_coupee(&mut tx, etab, eleve, kind, compte).await?;
+        tx.commit().await?;
+        Ok(r)
+    }
+
     /// Corps commun : envoie à tous les responsables liés à l'élève et journalise.
     #[allow(clippy::too_many_arguments)]
     async fn envoyer_mail_parents(
@@ -896,6 +891,8 @@ impl PgEnt {
     ) -> Result<usize, EntDbError> {
         let emails = match destinataires {
             Some(d) => d,
+            // Élève sorti : l'établissement n'écrit plus de lui-même sur la vie quotidienne.
+            None if self.diffusion_coupee(etablissement_id, eleve_id, kind, None).await? => Vec::new(),
             None => {
                 self.foyers
                     .emails_parents_eleve_avec_droit(
@@ -1331,6 +1328,9 @@ impl PgEnt {
         for device in devices {
             // Ne pas notifier l'auteur du geste (ex. parent qui ouvre un fil).
             if actor_user_id == Some(device.user_id) {
+                continue;
+            }
+            if self.diffusion_coupee(etablissement_id, eleve_id, kind, Some(device.user_id)).await? {
                 continue;
             }
             // Règle 1/3 : le jeton est relu sur la ligne active au moment de l'envoi ; révoquée entre-temps : rien.
@@ -2776,6 +2776,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
     pub async fn upsert_oidc_provider_for_actor(
         &self,
         etablissement_id: Uuid,
+        actor_user_id: Uuid,
         actor_role: &str,
         params: OidcProviderParams,
     ) -> Result<OidcProviderRow, EntDbError> {
@@ -2841,7 +2842,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .await?;
         self.audit_acces(
             etablissement_id,
-            None,
+            Some(actor_user_id),
             "",
             actor_role,
             "oidc_provider_config",
@@ -4594,6 +4595,17 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .get(cmd.etablissement_id, cmd.eleve_id)
             .await?
             .ok_or(DomainError::NotFound)?;
+        if cmd.kind == AttributKind::Regime {
+            let mut tx = TenantTx::begin(&self.pool, cmd.etablissement_id).await?;
+            crate::bascule_regime::abandonner_apres_tx(
+                &mut tx,
+                cmd.etablissement_id,
+                cmd.eleve_id,
+                cmd.date_effet,
+            )
+            .await?;
+            tx.commit().await?;
+        }
         let open = self
             .periodes
             .open(cmd.etablissement_id, cmd.eleve_id, cmd.kind)
@@ -4686,12 +4698,22 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         let etab = planned.eleve.etablissement_id;
         let eleve_id = planned.eleve.id;
         let actor_user_id = cmd.actor_user_id.clone();
+        if let Some(date_sortie) = planned.eleve.date_sortie {
+            let mut tx = self.ouvrir_tx_eleve(etab, eleve_id).await?;
+            Self::refuser_sortie_avant_entree(&mut tx, etab, eleve_id, date_sortie).await?;
+        }
         if let Some(fin) = planned.close_periodes_au {
             self.periodes
                 .close_open_periodes(planned.eleve.etablissement_id, planned.eleve.id, fin)
                 .await?;
         }
         self.eleves.upsert(&planned.eleve).await?;
+        if let Some(date_sortie) = planned.eleve.date_sortie {
+            let par = actor_user_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
+            let mut tx = self.ouvrir_tx_eleve(etab, eleve_id).await?;
+            Self::fermer_scolarite_sortie(&mut tx, etab, eleve_id, date_sortie, par).await?;
+            tx.commit().await?;
+        }
         self.events.publish(planned.event).await?;
 
         // Sortie effective : répercussions transverses (cantine, internat, accès, docs).
@@ -4730,7 +4752,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
     /// ou bascule de statut) :
     /// - cantine : grille repas fermée la veille de la sortie ;
     /// - internat : affectation de chambre close la veille de la sortie ;
-    /// - accès : compte élève délié + sessions applicatives révoquées ;
+    /// - accès : fermeture du compte de l'élève et de l'espace famille au terme du délai réglé, avis à la famille ;
     /// - documents à signer en attente annulés.
     ///
     /// Chaque étape est idempotente (les dépôts renvoient `0` / `None` quand il n'y
@@ -4801,24 +4823,9 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         // Séjours d'hébergement : fin datée à la sortie (R-IT3, jamais de suppression).
         self.clore_sejours_internat_depart(etab, eleve_id, veille).await?;
 
-        // Accès applicatif élève : délien + sessions révoquées.
-        if let Some(user_id) = self.eleve_comptes.unlink_eleve(etab, eleve_id).await? {
-            let sessions = self.auth.revoke_all_for_user(user_id).await.unwrap_or(0);
-            self.events
-                .publish(MetierEventDraft {
-                    etablissement_id: etab,
-                    type_name: types::ELEVE_COMPTE_REVOQUE.to_string(),
-                    aggregate: AggregateKind::Eleve,
-                    aggregate_id: eleve_id,
-                    eleve_id: Some(eleve_id),
-                    payload: json!({
-                        "user_id": user_id.to_string(),
-                        "sessions_revoquees": sessions,
-                    }),
-                    actor_user_id: None,
-                })
-                .await?;
-        }
+        // Accès de l'élève et de sa famille (socle 27) : fermés au terme du délai réglé, avis à la famille, diffusions
+        // quotidiennes arrêtées. Un retour les rouvre.
+        self.sortie_declarer_acces(etab, eleve_id, date_sortie).await?;
 
         // Documents à signer en attente : plus de sens une fois l'élève parti.
         let docs_annules = self.docs_signer.annuler_pending_eleve(etab, eleve_id).await?;

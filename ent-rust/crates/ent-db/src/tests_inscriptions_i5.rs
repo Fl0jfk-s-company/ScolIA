@@ -578,6 +578,28 @@ async fn i5_place_liberee_suivant_designe_envoi_sur_confirmation() {
         mails_b + 1,
         "message à la famille après la décision"
     );
+    // EQ060 : le rappel part une fois, sur un clic ; le délai se prolonge, jamais ne se raccourcit.
+    let limite = envoyee.repondre_avant.unwrap();
+    let rappelee = ent
+        .rappeler_proposition_for_actor(etab, u, r, p.0, maintenant())
+        .await
+        .unwrap();
+    assert!(rappelee.rappel_le.is_some() && !rappelee.a_rappeler);
+    assert_eq!(courriels_vers(&ent, &b.email), mails_b + 2);
+    assert!(ent
+        .rappeler_proposition_for_actor(etab, u, r, p.0, maintenant())
+        .await
+        .is_err());
+    assert!(ent
+        .prolonger_proposition_for_actor(etab, u, r, p.0, limite, maintenant())
+        .await
+        .is_err());
+    let plus = ent
+        .prolonger_proposition_for_actor(etab, u, r, p.0, limite + chrono::Duration::days(1), maintenant())
+        .await
+        .unwrap();
+    assert_eq!(plus.repondre_avant, Some(limite + chrono::Duration::days(1)));
+    assert!(plus.rappel_le.is_none());
     // La famille répond : elle voit sa place, pas celle des autres.
     let vue = ent.decision_famille(etab, &b.jeton, b.id).await.unwrap();
     assert_eq!(vue.sens.as_deref(), Some("admis"));

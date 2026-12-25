@@ -106,6 +106,79 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /comptabilite/fournisseurs/{id}/fusionner` : propose de fusionner cette fiche dans une autre.
+    pub async fn cg_proposer_fusion(
+        &self,
+        id: Uuid,
+        b: &FusionnerFournisseursBody,
+    ) -> Result<PropositionFusionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/fournisseurs/{id}/fusionner"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/fournisseurs/fusions` : fusions qui attendent leur décision.
+    pub async fn cg_fusions(&self) -> Result<Vec<PropositionFusionDto>, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/fournisseurs/fusions", None)
+            .await
+    }
+
+    /// `POST /comptabilite/fournisseurs/fusions/{id}/confirmer` (une autre personne que celle qui propose).
+    pub async fn cg_confirmer_fusion(&self, id: Uuid) -> Result<PropositionFusionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/fournisseurs/fusions/{id}/confirmer"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/fournisseurs/fusions/{id}/refuser` (motif obligatoire).
+    pub async fn cg_refuser_fusion(
+        &self,
+        id: Uuid,
+        motif: &str,
+    ) -> Result<PropositionFusionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/fournisseurs/fusions/{id}/refuser"),
+            Some(json!({ "motif": motif })),
+        )
+        .await
+    }
+
+    /// `POST /comptabilite/fournisseurs/fusions/{id}/annuler`.
+    pub async fn cg_annuler_fusion(&self, id: Uuid) -> Result<PropositionFusionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/comptabilite/fournisseurs/fusions/{id}/annuler"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /comptabilite/achats/parametres`.
+    pub async fn cg_achat_parametres(&self) -> Result<AchatParametreDto, ApiError> {
+        self.appel(Methode::Get, "/comptabilite/achats/parametres", None)
+            .await
+    }
+
+    /// `PUT /comptabilite/achats/parametres` : seuls les champs présents changent.
+    pub async fn cg_modifier_achat_parametres(
+        &self,
+        b: &ModifierAchatParametreBody,
+    ) -> Result<AchatParametreDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            "/comptabilite/achats/parametres",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
     /// `POST /comptabilite/fournisseurs/{id}/contacts`.
     pub async fn cg_ajouter_contact_fournisseur(
         &self,

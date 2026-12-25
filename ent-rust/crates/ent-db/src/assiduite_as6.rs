@@ -455,14 +455,15 @@ impl PgEnt {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             jour_de_cours(&mut tx, etab, jour).await?
         };
+        let relance_active = self.automatisme_actif(etab, "assiduite.relance_appel").await?;
         if ouvert {
             let (attendues, non_assurees) = self.seances_sans_appel_valide(etab, jour).await?;
             bilan.non_assurees = non_assurees;
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             let delai = delai_verification(&mut tx, etab, jour).await?;
             for a in attendues {
-                // Relance éteinte : appel repris par la vie scolaire, ou déjà relancé (une seule fois).
-                if a.substitution || a.relancee {
+                // Relance éteinte : coupée par l'établissement, appel repris par la vie scolaire, ou déjà relancé.
+                if !relance_active || a.substitution || a.relancee {
                     continue;
                 }
                 let debut = instant_local(&mut tx, etab, jour, a.seance.heure_debut).await?;
@@ -865,6 +866,9 @@ impl PgEnt {
             Ok(c) => c,
             Err(RefusAvis::SujetGele) => {
                 return Err(EntDbError::ConflitDossier("élève décédé : aucun avis n'est émis"))
+            }
+            Err(RefusAvis::DiffusionCoupee) => {
+                return Err(EntDbError::ConflitDossier("élève sorti : les avis à sa famille sont arrêtés"))
             }
             Err(RefusAvis::NatureDesactivee) => {
                 return Err(EntDbError::ConflitDossier("l'établissement a désactivé cette alerte"))

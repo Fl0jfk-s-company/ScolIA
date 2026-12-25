@@ -191,6 +191,9 @@ async fn i2_campagne_etats() {
                             + etats.iter().position(|x| *x == vers).unwrap();
                         format!("{n}-{}", n + 1)
                     },
+                    // Une campagne ne se programme qu'avec une date d'ouverture à venir.
+                    date_ouverture: Some(domain_eleve::horloge::jour_paris() + chrono::Duration::days(30)),
+                    date_cloture: None,
                     ..campagne("admission", None)
                 })
                 .await

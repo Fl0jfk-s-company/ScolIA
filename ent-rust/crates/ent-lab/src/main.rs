@@ -94,9 +94,8 @@ async fn run_personas() -> Result<(), String> {
         .map_err(|_| "ENT_DATABASE_URL requis (127.0.0.1 uniquement)".to_string())?;
     assert_local_postgres_url(&url).map_err(|e| e.to_string())?;
 
-    let mut ent = PgEnt::connect(&url).await.map_err(|e| e.to_string())?;
+    let ent = PgEnt::connect(&url).await.map_err(|e| e.to_string())?;
     ent.migrate().await.map_err(|e| e.to_string())?;
-    ent.install_brain_p0();
     let cast = ent.seed_labo_cast().await.map_err(|e| e.to_string())?;
 
     let mut out = String::new();
@@ -177,7 +176,6 @@ async fn run() -> Result<(), String> {
     );
     let mut ent = PgEnt::connect(&url).await.map_err(|e| e.to_string())?;
     ent.migrate().await.map_err(|e| e.to_string())?;
-    ent.install_brain_p0();
     ent.install_mail_dry_run();
     let cast = ent.seed_labo_cast().await.map_err(|e| e.to_string())?;
     // Device push Lily (app native simulée) — pour messagerie / carnet / seuil.
@@ -9090,6 +9088,20 @@ async fn explorer_vie_croisee_sortie_eleve(
         .await
         .map_err(|e| e.to_string())?;
 
+    // L'établissement ferme les accès le jour même de la sortie (réglage à 0 mois ; 3 mois par défaut).
+    ent.sortie_regler(
+        cast.etablissement_id,
+        cast.direction.user_id,
+        Role::Direction.as_str(),
+        ent_db::conservation_sortie::ReglageSortie {
+            compte_eleve_mois: 0,
+            acces_famille_mois: 0,
+            prevenir_famille: true,
+        },
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
     let sorti = ent
         .sortir(SortirEleve {
             etablissement_id: cast.etablissement_id,
@@ -10189,6 +10201,7 @@ async fn explorer_sso_oidc(
     let provider = ent
         .upsert_oidc_provider_for_actor(
             etab,
+            user.id,
             Role::Direction.as_str(),
             ent_db::OidcProviderParams {
                 slug: "annuaire".into(),
