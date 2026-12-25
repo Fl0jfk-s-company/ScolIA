@@ -180,6 +180,7 @@ pub mod securite;
 pub mod semaines_structure;
 pub mod sorties_acces;
 pub mod specialites;
+pub mod stages;
 pub mod structure_lieux;
 pub mod suivi_protection;
 pub mod surendettement;

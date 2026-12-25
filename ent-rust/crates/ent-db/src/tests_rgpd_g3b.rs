@@ -176,8 +176,53 @@ async fn g3b_extrait_eleve_sections_et_lecture() {
     assert_eq!(lus, 1);
 }
 
-/// Une table de santé, tant que le module est inactif, est **exclue et listée** ; elle ne rend pas l'extrait
-/// incomplet et son contenu n'est jamais lu.
+/// L'extrait ne se dit jamais complet quand une partie manque, et il **nomme** ce qui manque.
+#[tokio::test]
+async fn g3b_l_extrait_nomme_ce_qui_manque_et_ne_se_dit_pas_complet() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    sqlx::query("INSERT INTO ent_foyer (id, etablissement_id, libelle) VALUES (gen_random_uuid(), $1, 'Foyer essai')")
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let demande = demande_prete(&ent, &cast).await;
+    let v = ent.droits_extrait_assembler(etab, dir, DIR, demande, None).await.unwrap();
+    assert!(!v[0].complet);
+    // Une fois les marquages décidés, ce qui manque étant dit, la remise reste possible.
+    for m in ent.droits_masquages(etab, dir, DIR, demande, v[0].id).await.unwrap() {
+        if m.decision == "a_decider" {
+            ent.droits_masquage_decider(etab, dir, DIR, demande, m.id, "masque", None).await.unwrap();
+        }
+    }
+    let e = ent.droits_extraits(etab, dir, DIR, demande).await.unwrap().remove(0);
+    assert!(!e.complet && e.remissible_en_l_etat);
+    let c = ent.droits_extrait_lire(etab, dir, DIR, demande, v[0].id).await.unwrap();
+    assert!(!c.complet);
+    let dit = |section: &str, mot: &str| {
+        c.sections
+            .iter()
+            .find(|s| s.fournisseur == section)
+            .unwrap()
+            .exclusions
+            .iter()
+            .any(|x| x.motif.contains(mot))
+    };
+    assert!(dit("vie_scolaire", "sanctions"), "la discipline est nommée");
+    assert!(dit("vie_pratique", "matériel prêté"), "les prêts sont nommés");
+    assert!(dit("finances", "porte-monnaie"), "le porte-monnaie est nommé");
+    assert!(dit("administratif", "ent_foyer"), "une table sans rattachement est nommée");
+    let pdf = crate::droits_remise::lignes_pdf(&c, "RGPD-1", 1).join("\n");
+    assert!(pdf.contains("n'est pas complet") && pdf.contains("Non remis — autres données du domaine : discipline"));
+    // Aucune protection n'est nommée (R-RG46).
+    for interdit in ["ent_adresse_protegee", "ent_personne_reserve", "ent_eleve_interdiction", "ent_eleve_confidentialite"] {
+        assert!(!pdf.contains(interdit), "{interdit}");
+    }
+}
+
+/// Une table de santé, tant que le module est inactif, est **exclue et listée**, et son contenu n'est jamais lu.
 #[tokio::test]
 async fn g3b_sante_exclue_et_listee_module_inactif() {
     let Some((ent, cast)) = labo().await else {

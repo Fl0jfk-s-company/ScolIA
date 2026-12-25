@@ -41,23 +41,23 @@ const EV_PERIODE_MODIFIEE: &str = "stages.periode_modifiee";
 const EV_PERIODE_PUBLIEE: &str = "stages.periode_publiee";
 const EV_PERIODE_CLOSE: &str = "stages.periode_close";
 
-fn introuvable() -> EntDbError {
+pub(crate) fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::NotFound)
 }
 
-async fn tenant(pool: &sqlx::PgPool, etab: Uuid) -> R<TenantTx<'static>> {
+pub(crate) async fn tenant(pool: &sqlx::PgPool, etab: Uuid) -> R<TenantTx<'static>> {
     TenantTx::begin(pool, etab)
         .await
         .map_err(|e| EntDbError::Domain(crate::pg_err::map_sqlx("stage", e)))
 }
 
-async fn fin(tx: TenantTx<'static>) -> R<()> {
+pub(crate) async fn fin(tx: TenantTx<'static>) -> R<()> {
     tx.commit()
         .await
         .map_err(|e| EntDbError::Domain(crate::pg_err::map_sqlx("stage", e)))
 }
 
-async fn personne_de(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> R<Option<Uuid>> {
+pub(crate) async fn personne_de(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> R<Option<Uuid>> {
     let r: Option<(Uuid,)> = sqlx::query_as(
         "SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $2 LIMIT 1",
     )
@@ -69,7 +69,7 @@ async fn personne_de(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> R<Optio
     Ok(r.map(|(i,)| i))
 }
 
-async fn evenement(
+pub(crate) async fn evenement(
     conn: &mut PgConnection,
     etab: Uuid,
     type_name: &str,
@@ -100,7 +100,7 @@ fn echec_maj(existe: bool) -> EntDbError {
 }
 
 impl PgEnt {
-    async fn exiger_stage(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> R<()> {
+    pub(crate) async fn exiger_stage(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> R<()> {
         if self.a_action_etablissement(etab, acteur, role, action).await? {
             Ok(())
         } else {
@@ -109,7 +109,7 @@ impl PgEnt {
     }
 
     /// Lecture « établissement » : `stages.lire` à l'établissement ou une action de gestion des stages.
-    async fn peut_lire_stages_etablissement(&self, etab: Uuid, acteur: Uuid, role: &str) -> R<bool> {
+    pub(crate) async fn peut_lire_stages_etablissement(&self, etab: Uuid, acteur: Uuid, role: &str) -> R<bool> {
         for a in [
             Action::StagesLire,
             Action::StagesParametrer,

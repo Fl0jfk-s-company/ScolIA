@@ -369,6 +369,8 @@ async fn d4_responsabilisation_conditions_heures_attestation() {
         fin: aujourdhui + Duration::days(30),
     };
     assert!(refuse(ent.discipline_prevoir_responsabilisation_for_actor(etab, cpe.0, cpe.1, s, prevoir(12)).await), "au plus les heures décidées");
+    let referent_parent = PrevoirResponsabilisation { referent_user_id: Some(cast.parent_lea.user_id), ..prevoir(10) };
+    assert!(refuse(ent.discipline_prevoir_responsabilisation_for_actor(etab, cpe.0, cpe.1, s, referent_parent).await), "référent hors personnel");
     assert!(interdit(ent.discipline_prevoir_responsabilisation_for_actor(etab, cast.prof.user_id, "prof", s, prevoir(10)).await));
     let r = ent.discipline_prevoir_responsabilisation_for_actor(etab, cpe.0, cpe.1, s, prevoir(10)).await.expect("prévue");
     assert!(r.accord_requis);

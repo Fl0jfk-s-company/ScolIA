@@ -127,6 +127,9 @@ pub struct AccordDto {
     /// Une demande est en cours (lien envoyé, non expiré).
     pub demande_en_cours: bool,
     pub a_piece: bool,
+    /// Père ou mère que le déposant déclare sans autorité parentale : à confirmer avec une pièce, ou son accord écrit.
+    #[serde(default)]
+    pub sans_autorite: bool,
 }
 
 /// État des accords d'un dossier pour son objet.

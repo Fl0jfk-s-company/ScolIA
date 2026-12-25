@@ -370,10 +370,24 @@ impl PgEnt {
                 .replace('%', "\\%")
                 .replace('_', "\\_")
         );
+        // Élèves protégés cachés à cet acteur : écartés avant la limite de 20.
+        let proteges: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT e.id FROM ent_eleve e WHERE e.etablissement_id = $1 AND ent_eleve_confidentiel($1, e.id)",
+        )
+        .bind(a.etablissement_id)
+        .fetch_all(&mut *tx(self, a).await?)
+        .await
+        .map_err(db)?;
+        let caches: Vec<Uuid> = self
+            .eleves_caches_au_tiers(a.etablissement_id, a.user_id, a.role, &proteges)
+            .await?
+            .into_iter()
+            .collect();
         let mut t = tx(self, a).await?;
         let l = sqlx::query_as::<_, EmprunteurVue>(
             "(SELECT 'eleve' AS genre, e.id, e.nom, e.prenom FROM ent_eleve e
-               WHERE e.etablissement_id = $1 AND e.status = 'actif' AND (e.nom || ' ' || COALESCE(e.prenom, '')) ILIKE $2)
+               WHERE e.etablissement_id = $1 AND e.status = 'actif' AND (e.nom || ' ' || COALESCE(e.prenom, '')) ILIKE $2
+                 AND NOT (e.id = ANY($3)))
              UNION ALL
              (SELECT 'agent' AS genre, p.user_id AS id, p.nom, p.prenom FROM ent_agent ag
                 JOIN ent_personne p ON p.etablissement_id = ag.etablissement_id AND p.id = ag.personne_id
@@ -383,6 +397,7 @@ impl PgEnt {
         )
         .bind(a.etablissement_id)
         .bind(&motif)
+        .bind(&caches)
         .fetch_all(&mut *t)
         .await
         .map_err(db)?;
@@ -437,6 +452,8 @@ impl PgEnt {
             if !existe {
                 return Err(introuvable());
             }
+            self.exiger_eleve_visible_conn(&mut t, a.etablissement_id, a.user_id, a.role, e)
+                .await?;
         }
         if let Some(c) = s.classe_id {
             let existe: bool = sqlx::query_scalar(

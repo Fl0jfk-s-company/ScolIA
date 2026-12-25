@@ -1551,3 +1551,177 @@ async fn g3c_suites_m2_masquage_manuel_par_rang_relu_au_reassemblage() {
         "relecture forcée : le rang peut désigner une autre ligne"
     );
 }
+
+/// La qualité est revérifiée à la remise et au téléchargement : lien fermé après la vérification, plus rien ne sort.
+#[tokio::test]
+async fn g3c_remise_et_telechargement_refuses_si_la_qualite_est_perdue() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir, parent) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+    );
+    let d = demande(&ent, &cast, "titulaire_autorite", Some(parent)).await;
+    let extrait = extrait_pret(&ent, &cast, d.id).await;
+    let mut cle = enroler(&ent, etab, dir).await;
+    let _cle_parent = enroler(&ent, etab, parent).await;
+    let fin = |f: &'static str| {
+        let sql = format!(
+            "UPDATE ent_eleve_lien SET date_fin = {f} WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3"
+        );
+        let (pool, eleve) = (ent.pool_verif().clone(), cast.eleve_lea_id);
+        async move {
+            sqlx::query(&sql)
+                .bind(etab)
+                .bind(eleve)
+                .bind(parent)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    fin("ent_aujourdhui() - 2").await;
+    let r = ent
+        .droits_remise_defi_a(etab, dir, DIR, d.id, extrait, t0())
+        .await
+        .unwrap_err();
+    assert!(est_conflit(&r), "{r:?}");
+    fin("NULL").await;
+    let defi = ent
+        .droits_remise_defi_a(etab, dir, DIR, d.id, extrait, t0())
+        .await
+        .expect("qualité rétablie");
+    let cred = assertion(&mut cle, &defi.options);
+    ent.droits_remettre_a(
+        etab,
+        dir,
+        DIR,
+        d.id,
+        extrait,
+        ModeRemise::EnLigne,
+        defi.defi_id,
+        &cred,
+        None,
+        t0(),
+    )
+    .await
+    .expect("remise");
+    ent.droits_telechargement_defi(etab, parent, extrait, t0())
+        .await
+        .expect("téléchargement permis");
+    fin("ent_aujourdhui() - 2").await;
+    let r = ent
+        .droits_telechargement_defi(etab, parent, extrait, t0())
+        .await
+        .unwrap_err();
+    assert!(est_introuvable(&r), "{r:?}");
+}
+
+/// Une qualité restreinte déjà arbitrée en faveur du demandeur reste valable à la remise.
+#[tokio::test]
+async fn g3c_qualite_restreinte_arbitree_reste_remissible() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir, parent) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.parent_lea.user_id,
+    );
+    let moi = personne_de(&ent, etab, parent).await;
+    sqlx::query(
+        "INSERT INTO ent_adresse_protegee (id, etablissement_id, personne_id, adresse, origine)
+         VALUES ($1, $2, $3, 'enc:v1:fictif', 'saisie')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(moi)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let d = demande(&ent, &cast, "titulaire_autorite", Some(parent)).await;
+    ent.droits_arbitrer_identite(etab, dir, DIR, d.id, true, "pièces vues par la direction")
+        .await
+        .expect("arbitrage favorable");
+    let extrait = extrait_pret(&ent, &cast, d.id).await;
+    let _cle = enroler(&ent, etab, dir).await;
+    ent.droits_remise_defi_a(etab, dir, DIR, d.id, extrait, t0())
+        .await
+        .expect("arbitrage toujours valable");
+}
+
+/// Au guichet : « soi-même » exige le compte de la personne concernée ; un parent ne demande pas pour un majeur.
+#[tokio::test]
+async fn g3c_guichet_compte_du_sujet_et_eleve_majeur() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let saisir = |qualite: &'static str, compte: Uuid, eleve: Uuid| {
+        ent.droits_saisir_au_guichet(
+            etab,
+            dir,
+            DIR,
+            crate::droits_demandes::SaisieDemande {
+                canal: "courrier",
+                recue_le: jour,
+                demandeur_compte_id: Some(compte),
+                demandeur_personne_id: None,
+                demandeur_nom_saisi: Some("Demandeur fictif"),
+                demandeur_contact: Some("courrier postal"),
+                qualite,
+                sujet_type: "eleve",
+                sujet_id: Some(eleve),
+                sujet_nom_saisi: None,
+                droits: &["acces"],
+                perimetre_texte: None,
+                perimetre_du: None,
+                perimetre_au: None,
+            },
+        )
+    };
+    let eleve = cast
+        .eleves
+        .iter()
+        .find(|e| e.compte.is_some())
+        .expect("un élève avec un compte");
+    let compte = eleve.compte.as_ref().unwrap().user_id;
+    // Compte d'un parent, sujet élève, « soi-même » : refusé.
+    let v = saisir("soi_meme", cast.parent_lea.user_id, cast.eleve_lea_id)
+        .await
+        .unwrap();
+    let r = ent
+        .droits_verifier_identite(etab, dir, DIR, v.id, "code_courriel", true, None, None)
+        .await
+        .unwrap_err();
+    assert!(matches!(r, EntDbError::SaisieInvalide(_)), "{r:?}");
+    // L'élève avec son propre compte : permis.
+    let v = saisir("soi_meme", compte, eleve.id).await.unwrap();
+    ent.droits_verifier_identite(etab, dir, DIR, v.id, "code_courriel", true, None, None)
+        .await
+        .expect("soi-même");
+    // Élève devenu majeur : le parent n'est plus recevable.
+    let v = saisir("titulaire_autorite", cast.parent_lea.user_id, cast.eleve_lea_id)
+        .await
+        .unwrap();
+    let mut tx = ent.pool_verif().begin().await.unwrap();
+    sqlx::query("SELECT set_config('ent.identite_projection', 'on', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_eleve SET date_naissance = DATE '2000-01-01' WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(cast.eleve_lea_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let r = ent
+        .droits_verifier_identite(etab, dir, DIR, v.id, "code_courriel", true, None, None)
+        .await
+        .unwrap_err();
+    assert!(est_conflit(&r), "{r:?}");
+}

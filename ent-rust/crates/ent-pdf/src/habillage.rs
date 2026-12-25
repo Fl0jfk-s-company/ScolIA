@@ -145,12 +145,18 @@ impl Habillage {
 pub(crate) struct Pose {
     pub h: Habillage,
     pub logo: Option<usize>,
+    /// Nom et coordonnées coupés à la largeur disponible dans l'en-tête de ce style.
+    pub nom: Vec<String>,
+    pub coords: Vec<String>,
 }
 
 const GRIS_TEXTE: Couleur = Couleur::gris(0.38);
 const BANDEAU: f32 = 92.0;
 const LOGO_MAX_H: f32 = 46.0;
 const LOGO_MAX_L: f32 = 130.0;
+/// Au-delà, l'en-tête mangerait la page : le reste n'est pas un nom ni une adresse.
+const NOM_LIGNES_MAX: usize = 3;
+const COORD_LIGNES_MAX: usize = 5;
 
 impl Pose {
     /// Taille du logo dans un cadre `max_l` × `max_h`, proportions gardées.
@@ -160,23 +166,36 @@ impl Pose {
         (l * k, h * k)
     }
 
+    /// Hauteur du nom et des coordonnées en style contemporain (15 et 8,5 points).
+    fn bloc_contemporain(&self) -> f32 {
+        16.0 + (self.nom.len().max(1) - 1) as f32 * 17.0 + self.coords.len() as f32 * 11.0
+    }
+
+    /// Le bandeau s'agrandit quand le nom ou l'adresse tiennent sur plusieurs lignes.
+    pub fn bandeau(&self) -> f32 {
+        BANDEAU.max(self.bloc_contemporain() + 14.0)
+    }
+
     /// Ordonnée de départ du contenu (première page ou suivantes).
     pub fn haut(&self, premiere: bool) -> f32 {
         if !premiere {
             return 778.0;
         }
-        let lignes = self.h.coordonnees.len().min(3) as f32;
+        let lignes = self.coords.len() as f32;
+        let noms = (self.nom.len().max(1) - 1) as f32;
         match self.h.style {
-            Style::Contemporain => HAUTEUR - BANDEAU - 24.0,
+            Style::Contemporain => HAUTEUR - self.bandeau() - 24.0,
             Style::Classique => {
                 let logo = if self.logo.is_some() {
                     LOGO_MAX_H + 6.0
                 } else {
                     0.0
                 };
-                HAUTEUR - 34.0 - logo - 16.0 - lignes * 11.0 - 26.0
+                HAUTEUR - 34.0 - logo - 16.0 - noms * 16.0 - lignes * 11.0 - 26.0
             }
-            Style::Epure => HAUTEUR - 36.0 - (16.0 + lignes * 10.0).max(LOGO_MAX_H) - 24.0,
+            Style::Epure => {
+                HAUTEUR - 36.0 - (16.0 + noms * 13.0 + lignes * 10.0).max(LOGO_MAX_H) - 24.0
+            }
         }
     }
 }
@@ -189,11 +208,70 @@ impl Document {
             d.images.push(j);
             d.images.len() - 1
         });
-        let pose = Pose { h: h.clone(), logo };
+        // Largeur laissée au texte à droite du logo (le style classique le met au-dessus).
+        let taille = |max_l, max_h| logo.map(|l| Pose::taille_logo(&d.images, l, max_l, max_h).0);
+        let largeur = match h.style {
+            Style::Contemporain => {
+                MARGE_D
+                    - MARGE_G
+                    - taille(LOGO_MAX_L - 12.0, BANDEAU - 40.0).map_or(0.0, |w| w + 26.0)
+            }
+            Style::Classique => MARGE_D - MARGE_G,
+            Style::Epure => {
+                MARGE_D - MARGE_G - taille(LOGO_MAX_L, LOGO_MAX_H).map_or(0.0, |w| w + 14.0)
+            }
+        };
+        let (nom_police, nom_taille, police, corps) = match h.style {
+            Style::Contemporain => (Police::HelveticaGras, 15.0, Police::Helvetica, 8.5),
+            Style::Classique => (Police::TimesGras, 14.0, Police::Times, 8.5),
+            Style::Epure => (Police::HelveticaGras, 11.0, Police::Helvetica, 8.0),
+        };
+        let nom = d.lignes_entete(
+            [h.etablissement.as_str()],
+            nom_police,
+            nom_taille,
+            largeur,
+            NOM_LIGNES_MAX,
+        );
+        let coords = d.lignes_entete(
+            h.coordonnees.iter().map(String::as_str),
+            police,
+            corps,
+            largeur,
+            COORD_LIGNES_MAX,
+        );
+        let pose = Pose {
+            h: h.clone(),
+            logo,
+            nom,
+            coords,
+        };
         d.y = pose.haut(true);
         d.pied = h.mentions_pied.clone();
         d.pose = Some(pose);
         d
+    }
+
+    fn lignes_entete<'a>(
+        &mut self,
+        textes: impl IntoIterator<Item = &'a str>,
+        police: Police,
+        taille: f32,
+        largeur: f32,
+        max: usize,
+    ) -> Vec<String> {
+        let mut lignes = Vec::new();
+        for texte in textes {
+            let t = self.moteur.preparer(texte);
+            lignes.extend(
+                self.couper_txt(police, taille, &t, largeur)
+                    .into_iter()
+                    .map(|l| l.into_iter().collect::<String>())
+                    .filter(|l| !l.is_empty()),
+            );
+        }
+        lignes.truncate(max);
+        lignes
     }
 
     /// Couleur d'accent du document (noir sans habillage).
@@ -405,23 +483,27 @@ impl Document {
         if i == debut {
             match h.style {
                 Style::Contemporain => {
-                    self.fond(0.0, HAUTEUR - BANDEAU, LARGEUR, BANDEAU, accent);
+                    let bandeau = pose.bandeau();
+                    self.fond(0.0, HAUTEUR - bandeau, LARGEUR, bandeau, accent);
                     let mut x = MARGE_G;
                     if let Some(l) = pose.logo {
                         let (w, hl) =
                             Pose::taille_logo(&self.images, l, LOGO_MAX_L - 12.0, BANDEAU - 40.0);
-                        let bas = HAUTEUR - BANDEAU / 2.0 - hl / 2.0;
+                        let bas = HAUTEUR - bandeau / 2.0 - hl / 2.0;
                         self.fond(x, bas - 6.0, w + 12.0, hl + 12.0, Couleur::BLANC);
                         self.poser_image_page(courante, l, x + 6.0, bas, w, hl);
                         x += w + 26.0;
                     }
-                    let lignes = h.coordonnees.iter().take(3).count() as f32;
-                    let mut y = HAUTEUR - BANDEAU / 2.0 + (16.0 + lignes * 11.0) / 2.0 - 13.0;
-                    let nom = &h.etablissement;
-                    let t = Police::HelveticaGras;
-                    self.texte_a(nom, x, MARGE_D, y, t, 15.0, Align::Gauche, Couleur::BLANC);
+                    let mut y = HAUTEUR - bandeau / 2.0 + pose.bloc_contemporain() / 2.0 - 13.0;
+                    for (k, nom) in pose.nom.iter().enumerate() {
+                        if k > 0 {
+                            y -= 17.0;
+                        }
+                        let t = Police::HelveticaGras;
+                        self.texte_a(nom, x, MARGE_D, y, t, 15.0, Align::Gauche, Couleur::BLANC);
+                    }
                     y -= 14.0;
-                    for l in h.coordonnees.iter().take(3) {
+                    for l in &pose.coords {
                         self.texte_a(
                             l,
                             x,
@@ -443,17 +525,22 @@ impl Document {
                         y -= LOGO_MAX_H + 6.0;
                     }
                     y -= 14.0;
-                    self.texte_a(
-                        &h.etablissement,
-                        MARGE_G,
-                        MARGE_D,
-                        y,
-                        Police::TimesGras,
-                        14.0,
-                        Align::Centre,
-                        accent,
-                    );
-                    for l in h.coordonnees.iter().take(3) {
+                    for (k, nom) in pose.nom.iter().enumerate() {
+                        if k > 0 {
+                            y -= 16.0;
+                        }
+                        self.texte_a(
+                            nom,
+                            MARGE_G,
+                            MARGE_D,
+                            y,
+                            Police::TimesGras,
+                            14.0,
+                            Align::Centre,
+                            accent,
+                        );
+                    }
+                    for l in &pose.coords {
                         y -= 11.0;
                         self.texte_a(
                             l,
@@ -478,18 +565,24 @@ impl Document {
                         self.poser_image_page(courante, l, x, haut - hl, w, hl);
                         x += w + 14.0;
                     }
-                    self.texte_a(
-                        &h.etablissement,
-                        x,
-                        MARGE_D,
-                        haut - 12.0,
-                        Police::HelveticaGras,
-                        11.0,
-                        Align::Gauche,
-                        Couleur::NOIR,
-                    );
-                    let mut y = haut - 25.0;
-                    for l in h.coordonnees.iter().take(3) {
+                    let mut y = haut - 12.0;
+                    for (k, nom) in pose.nom.iter().enumerate() {
+                        if k > 0 {
+                            y -= 13.0;
+                        }
+                        self.texte_a(
+                            nom,
+                            x,
+                            MARGE_D,
+                            y,
+                            Police::HelveticaGras,
+                            11.0,
+                            Align::Gauche,
+                            Couleur::NOIR,
+                        );
+                    }
+                    y -= 13.0;
+                    for l in &pose.coords {
                         self.texte_a(
                             l,
                             x,
@@ -502,8 +595,9 @@ impl Document {
                         );
                         y -= 10.0;
                     }
-                    let lignes = h.coordonnees.len().min(3) as f32;
-                    let bas = haut - (16.0 + lignes * 10.0).max(LOGO_MAX_H) - 6.0;
+                    let noms = (pose.nom.len().max(1) - 1) as f32;
+                    let lignes = pose.coords.len() as f32;
+                    let bas = haut - (16.0 + noms * 13.0 + lignes * 10.0).max(LOGO_MAX_H) - 6.0;
                     self.trait_libre(MARGE_G, bas, MARGE_D, bas, 0.5, Couleur::NOIR, false);
                 }
             }

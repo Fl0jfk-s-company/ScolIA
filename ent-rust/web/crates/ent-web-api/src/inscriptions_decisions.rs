@@ -322,6 +322,31 @@ impl ApiClient {
         .await
     }
 
+    pub async fn inscription_rappeler_proposition(
+        &self,
+        id: Uuid,
+    ) -> Result<PropositionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/propositions/{id}/rappeler"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn inscription_prolonger_proposition(
+        &self,
+        id: Uuid,
+        body: &ProlongerPropositionBody,
+    ) -> Result<PropositionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/propositions/{id}/prolonger"),
+            corps(body)?,
+        )
+        .await
+    }
+
     /// `POST /inscriptions/propositions/{id}/constater-expiration`.
     pub async fn inscription_constater_expiration(
         &self,

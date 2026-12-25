@@ -1137,8 +1137,9 @@ impl PgEnt {
     ) -> Result<CampagneDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
         let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (de,): (String,) = sqlx::query_as(
-            "SELECT statut FROM ent_inscription_campagne WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE",
+        let (de, ouverture): (String, Option<chrono::NaiveDate>) = sqlx::query_as(
+            "SELECT statut, date_ouverture FROM ent_inscription_campagne
+              WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE",
         )
         .bind(etab)
         .bind(id)
@@ -1148,6 +1149,13 @@ impl PgEnt {
         .ok_or_else(introuvable)?;
         if !transition_campagne_admise(&de, vers) {
             return Err(conflit("changement d'état de campagne impossible depuis l'état actuel"));
+        }
+        if vers == "planifiee"
+            && ouverture.is_none_or(|d| d < domain_eleve::horloge::jour_paris())
+        {
+            return Err(conflit(
+                "pour programmer l'ouverture, indiquez une date d'ouverture à venir",
+            ));
         }
         let r = sqlx::query(
             "UPDATE ent_inscription_campagne SET statut = $3, updated_at = now()

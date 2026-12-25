@@ -25,10 +25,13 @@ struct EcranReinscription: View {
     @State private var version = 0
     @State private var geste: Geste?
     @State private var resultat: String?
+    @State private var retour: DossierReinscription?
+    @State private var erreurRetour: String?
 
     var body: some View {
         List {
             if let r = resultat { Section { Text(r).accessibilityIdentifier("reinscription-resultat") } }
+            if let e = erreurRetour { Section { MessageErreur(texte: e) } }
             Chargeur(modele: modele, cle: "reinscription-\(version)", charger: { direct(try await modele.client!.reinscriptions()) }) { liste, _ in
                 if liste.isEmpty { Section { Text("Aucune réinscription à faire pour le moment.") } }
                 ForEach(liste) { d in
@@ -50,6 +53,10 @@ struct EcranReinscription: View {
                             Button("Annoncer un départ", role: .destructive) { geste = .depart(d) }
                                 .accessibilityIdentifier("reinscription-depart-\(d.id)")
                         }
+                        if Reinscription.peutAnnulerDepart(d) {
+                            Button("Finalement, mon enfant reste") { erreurRetour = nil; retour = d }
+                                .accessibilityIdentifier("reinscription-retour-\(d.id)")
+                        }
                     }
                     .accessibilityIdentifier("reinscription-\(d.id)")
                 }
@@ -57,11 +64,41 @@ struct EcranReinscription: View {
         }
         .navigationTitle("Réinscription")
         .masqueSiCapture()
+        .confirmationDialog(
+            "Annuler l'annonce de départ ?",
+            isPresented: Binding(get: { retour != nil }, set: { if !$0 { retour = nil } }),
+            titleVisibility: .visible,
+            presenting: retour
+        ) { d in
+            Button("Annuler l'annonce") { Task { await annulerDepart(d) } }
+            Button("Retour", role: .cancel) {}
+        } message: { d in
+            Text(Reinscription.confirmationRetour(d))
+        }
         .sheet(item: $geste) { g in
             FormulaireReinscription(modele: modele, geste: g) { message in
                 geste = nil
                 if let message { resultat = message; version += 1 }
             }
+        }
+    }
+
+    @MainActor
+    private func annulerDepart(_ d: DossierReinscription) async {
+        do {
+            try await modele.cles.executer("reinscription-retour:\(d.id)") { (k: String) async throws -> Void in
+                try await modele.client!.annulerDepart(d.id, cle: k)
+            }
+            resultat = Reinscription.resultatRetour(d)
+            version += 1
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let m) {
+            modele.miseAJourRequise = m
+        } catch ErreurApi.horsLigne {
+            erreurRetour = Reinscription.messageCoupure
+        } catch {
+            erreurRetour = error.localizedDescription
         }
     }
 }

@@ -50,6 +50,7 @@ pub mod conseils;
 pub mod demandes;
 pub mod discipline;
 pub mod discipline_d1;
+pub mod discipline_d10;
 pub mod discipline_d2;
 pub mod discipline_d3;
 pub mod discipline_d4;
