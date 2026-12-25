@@ -933,14 +933,28 @@ async fn compte_etudiant(
     else {
         return Ok(());
     };
-    if courriel.is_empty() || ent.login(courriel, mdp, etab).await.is_ok() {
+    if courriel.is_empty() {
         return Ok(());
     }
-    let u = ent
-        .register_user(courriel, mdp, Some(nom), etab, "eleve")
+    let compte = match ent.login(courriel, mdp, etab).await {
+        Ok(session) => session.user_id,
+        Err(_) => {
+            ent.register_user(courriel, mdp, Some(nom), etab, "eleve")
+                .await
+                .map_err(etape("compte étudiant"))?
+                .id
+        }
+    };
+    // Un chargement interrompu entre la création du compte et son rattachement se répare au passage suivant.
+    if ent
+        .eleve_id_for_compte(etab, compte)
         .await
-        .map_err(etape("compte étudiant"))?;
-    ent.link_eleve_compte(etab, eleve, u.id)
+        .map_err(etape("compte étudiant"))?
+        .is_some()
+    {
+        return Ok(());
+    }
+    ent.link_eleve_compte(etab, eleve, compte)
         .await
         .map_err(etape("rattachement du compte étudiant"))?;
     Ok(())
