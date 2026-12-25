@@ -475,7 +475,8 @@ async fn nom_etablissement_tx(conn: &mut PgConnection, etab: Uuid) -> Result<Str
 }
 
 /// Ouvre une demande d'accord (la précédente, si elle existe, est annulée) et met le message en file.
-/// Jamais vers une personne à ne pas solliciter, jamais vers une adresse absente.
+/// Jamais vers une personne à ne pas solliciter, jamais vers une adresse absente, ni vers celle d'un autre responsable
+/// de la démarche (il répondrait à sa place) : l'accord se reçoit alors sur papier.
 async fn creer_demande_tx(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -487,6 +488,21 @@ async fn creer_demande_tx(
     let Some(email) = t.email.as_deref().filter(|e| !e.trim().is_empty()) else {
         return Ok(None);
     };
+    let partagee: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_inscription_declaration_responsable
+                         WHERE etablissement_id = $1 AND demarche_id = $2 AND id <> $3
+                           AND lower(btrim(email)) = lower(btrim($4)))",
+    )
+    .bind(etab)
+    .bind(d.demarche_id)
+    .bind(t.id)
+    .bind(email)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    if partagee {
+        return Ok(None);
+    }
     if protege_tx(&mut *conn, etab, t).await? || lien_ferme_tx(&mut *conn, etab, d.eleve_id, email).await? {
         return Ok(None);
     }
@@ -707,6 +723,7 @@ pub(crate) async fn accords_dossier_tx(
                 repondu_le: a.5,
                 demande_en_cours: en_cours.contains(&a.0),
                 a_piece: a.6.is_some(),
+                sans_autorite: declare_sans_autorite(t),
             })
         })
         .collect();

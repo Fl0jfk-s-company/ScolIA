@@ -1138,7 +1138,8 @@ async fn i4_parent_declare_sans_autorite_a_confirmer_sur_piece() {
     assert_eq!(courriels_vers(&ent, &pere), 0, "aucun message au parent déclaré sans autorité");
     let ac = accords(&ent, &c, dossier).await;
     assert!(!ac.complet, "la seule déclaration du déposant ne suffit pas");
-    assert_eq!(ac.accords.iter().find(|x| x.rang == 2).unwrap().reponse, "attendu");
+    let x = ac.accords.iter().find(|x| x.rang == 2).unwrap();
+    assert!(x.reponse == "attendu" && x.sans_autorite);
     ent.changer_statut_for_actor(etab, a, ar, dossier, &mise_en_en_instruction(dossier)).await.unwrap();
     let admis = DecisionBody { decision: "admis".into(), motif: None };
     let e = ent.decider_for_actor(etab, d, dr, dossier, &admis).await.unwrap_err().to_string();
@@ -1169,6 +1170,33 @@ async fn i4_parent_declare_sans_autorite_a_confirmer_sur_piece() {
     .unwrap();
     assert_eq!(traces, 1, "l'agent et la pièce sont au journal");
     ent.decider_for_actor(etab, d, dr, dossier, &admis).await.unwrap();
+}
+
+/// L'adresse du second parent est devenue celle du déposant : aucun lien ne part, l'accord se reçoit sur papier.
+#[tokio::test]
+async fn i4_adresse_partagee_aucun_lien_envoye() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let (a, ar) = adm(&c);
+    let camp = campagne_avec(&ent, &c, "tous_les_titulaires", &[]).await;
+    let (mere, pere) = (email("mere"), email("pere"));
+    let jeton = verifier(&ent, etab, &mere).await;
+    let dossier = deposer(&ent, etab, &jeton, camp, "Partagee", Some(second_parent(&pere))).await;
+    let modifiees = sqlx::query("UPDATE ent_inscription_declaration_responsable SET email = upper($3) WHERE etablissement_id = $1 AND email = $2")
+        .bind(etab)
+        .bind(&pere)
+        .bind(&mere)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap()
+        .rows_affected();
+    assert_eq!(modifiees, 1);
+    let n = ent.demander_accords_for_actor(etab, a, ar, dossier, &DemanderAccordsBody::default()).await.unwrap();
+    assert_eq!(n, 0, "la réponse viendrait du déposant");
+    assert!(!accords(&ent, &c, dossier).await.complet);
 }
 
 /// Parent sans adresse : accord sur papier, scanné et déposé au guichet, saisi par le secrétariat avec son nom ;

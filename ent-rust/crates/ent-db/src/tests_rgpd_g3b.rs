@@ -191,7 +191,14 @@ async fn g3b_l_extrait_nomme_ce_qui_manque_et_ne_se_dit_pas_complet() {
     let demande = demande_prete(&ent, &cast).await;
     let v = ent.droits_extrait_assembler(etab, dir, DIR, demande, None).await.unwrap();
     assert!(!v[0].complet);
-    assert!(v[0].remissible_en_l_etat, "ce qui manque est dit : la remise reste possible");
+    // Une fois les marquages décidés, ce qui manque étant dit, la remise reste possible.
+    for m in ent.droits_masquages(etab, dir, DIR, demande, v[0].id).await.unwrap() {
+        if m.decision == "a_decider" {
+            ent.droits_masquage_decider(etab, dir, DIR, demande, m.id, "masque", None).await.unwrap();
+        }
+    }
+    let e = ent.droits_extraits(etab, dir, DIR, demande).await.unwrap().remove(0);
+    assert!(!e.complet && e.remissible_en_l_etat);
     let c = ent.droits_extrait_lire(etab, dir, DIR, demande, v[0].id).await.unwrap();
     assert!(!c.complet);
     let dit = |section: &str, mot: &str| {
