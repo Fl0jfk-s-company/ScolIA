@@ -127,7 +127,10 @@ mod tests {
             inscriptions_closes: false,
         };
         assert_eq!(phrases_apercu(&b).len(), 1);
-        let c = ApercuEngagementDto { inscriptions_closes: true, ..b };
+        let c = ApercuEngagementDto {
+            inscriptions_closes: true,
+            ..b
+        };
         let p = phrases_apercu(&c);
         assert_eq!(p.len(), 2);
         assert!(p[1].contains("closes"));

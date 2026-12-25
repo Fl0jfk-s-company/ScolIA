@@ -138,27 +138,53 @@ impl ApiClient {
     }
 
     /// `GET /voyages/{id}/inscriptions` : état de la clôture.
-    pub async fn voyage_inscriptions_etat(&self, id: Uuid) -> Result<EtatInscriptionsDto, ApiError> {
-        self.appel(Methode::Get, &format!("/voyages/{id}/inscriptions"), None).await
+    pub async fn voyage_inscriptions_etat(
+        &self,
+        id: Uuid,
+    ) -> Result<EtatInscriptionsDto, ApiError> {
+        self.appel(Methode::Get, &format!("/voyages/{id}/inscriptions"), None)
+            .await
     }
 
     /// `POST /voyages/{id}/inscriptions/cloture` : clôture anticipée.
-    pub async fn voyage_inscriptions_cloturer(&self, id: Uuid) -> Result<EtatInscriptionsDto, ApiError> {
-        self.appel(Methode::Post, &format!("/voyages/{id}/inscriptions/cloture"), Some(json!({}))).await
+    pub async fn voyage_inscriptions_cloturer(
+        &self,
+        id: Uuid,
+    ) -> Result<EtatInscriptionsDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/inscriptions/cloture"),
+            Some(json!({})),
+        )
+        .await
     }
 
     /// `POST /voyages/{id}/inscriptions/reouverture`.
-    pub async fn voyage_inscriptions_rouvrir(&self, id: Uuid) -> Result<EtatInscriptionsDto, ApiError> {
-        self.appel(Methode::Post, &format!("/voyages/{id}/inscriptions/reouverture"), Some(json!({}))).await
+    pub async fn voyage_inscriptions_rouvrir(
+        &self,
+        id: Uuid,
+    ) -> Result<EtatInscriptionsDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/inscriptions/reouverture"),
+            Some(json!({})),
+        )
+        .await
     }
 
     /// `POST /voyages/{id}/liste-officielle/pdf` : liste officielle rendue en PDF par le serveur.
     pub async fn voyage_liste_officielle_pdf(&self, id: Uuid) -> Result<DocumentDto, ApiError> {
-        self.appel(Methode::Post, &format!("/voyages/{id}/liste-officielle/pdf"), Some(json!({}))).await
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/liste-officielle/pdf"),
+            Some(json!({})),
+        )
+        .await
     }
 
     /// `POST /voyages-messages/lus` : « tout marquer comme lu » pour les messages de séjour.
     pub async fn voyages_messages_marquer_lus(&self) -> Result<MessagesLusDto, ApiError> {
-        self.appel(Methode::Post, "/voyages-messages/lus", Some(json!({}))).await
+        self.appel(Methode::Post, "/voyages-messages/lus", Some(json!({})))
+            .await
     }
 }
