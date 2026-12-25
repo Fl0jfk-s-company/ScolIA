@@ -549,7 +549,8 @@ impl PgEnt {
         let groupes = groupes_effectif(&ens.classes, &par_classe, regroupement);
         let portee_txt = if ens.portee_limitee { ", dans votre périmètre" } else { "" };
         let mut texte = match ens.genre {
-            Genre::Etablissement => format!("Effectif des classes de l'établissement : {n} élève(s) au {le}{portee_txt}"),
+            Genre::Etablissement if ens.portee_limitee => format!("Effectif de vos classes : {n} élève(s) au {le}"),
+            Genre::Etablissement => format!("Effectif des classes de l'établissement : {n} élève(s) au {le}"),
             _ => format!("Effectif ({}) : {n} élève(s) au {le}{portee_txt}", ens.libelle),
         };
         texte.push_str(&phrase_groupes(&groupes, |g| format!("{} {}", g.libelle, g.eleves)));
@@ -615,6 +616,7 @@ impl PgEnt {
         depuis: NaiveDate,
         jour: NaiveDate,
         eleves: Option<&[Uuid]>,
+        registre: bool,
     ) -> Result<Vec<(Uuid, i64)>, EntDbError> {
         let sql = match mesure {
             Mesure::Absences => {
@@ -626,6 +628,7 @@ impl PgEnt {
                     AND a.statut = 'a_traiter'
                     AND (e.date_sortie IS NULL OR e.date_sortie > $3)
                     AND ($4::uuid[] IS NULL OR e.id = ANY($4))
+                  AND $5::boolean IS NOT NULL
                   GROUP BY e.id
                   ORDER BY total DESC, e.id
                   LIMIT 5000"
@@ -639,7 +642,7 @@ impl PgEnt {
                           GROUP BY eleve_id
                          UNION ALL
                          SELECT eleve_id, COUNT(*) AS n FROM ent_asd_retard
-                          WHERE etablissement_id = $1 AND compte AND annule_le IS NULL AND jour >= $2 AND jour <= $3
+                          WHERE etablissement_id = $1 AND $5 AND compte AND annule_le IS NULL AND jour >= $2 AND jour <= $3
                           GROUP BY eleve_id
                         ) t
                    JOIN ent_eleve e ON e.etablissement_id = $1 AND e.id = t.eleve_id
@@ -656,6 +659,7 @@ impl PgEnt {
             .bind(depuis)
             .bind(jour)
             .bind(eleves)
+            .bind(registre)
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
@@ -693,8 +697,10 @@ impl PgEnt {
         };
         let depuis = jour - chrono::Duration::days(i64::from(jours));
         let depuis_lisible = depuis.format("%d/%m/%Y");
+        // Le registre d'assiduité (AS7) n'est lisible à l'écran qu'avec la vérification des appels : la réponse aussi.
+        let registre = self.a_action_etablissement(etablissement_id, acteur, role, Action::AppelVerifier).await?;
         let mut rows = self
-            .copilote_compter_par_eleve(etablissement_id, mesure, depuis, jour, ens.eleves.as_deref())
+            .copilote_compter_par_eleve(etablissement_id, mesure, depuis, jour, ens.eleves.as_deref(), registre)
             .await?;
         // Élèves protégés : jamais cités à un tiers (socle 2).
         let ids: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
@@ -761,7 +767,7 @@ impl PgEnt {
             msg.push_str(&format!(" Et {autres} autre(s) élève(s) : ouvrez la liste complète."));
         }
         if groupes.len() > 1 {
-            msg.push_str(" Répartition :");
+            msg.push_str(" Répartition");
             msg.push_str(&phrase_groupes(&groupes, |g| format!("{} {}", g.libelle, g.total)));
             msg.push('.');
         }
@@ -1048,7 +1054,7 @@ impl PgEnt {
             format_moyenne(max),
         );
         if groupes.len() > 1 {
-            msg.push_str(" Par groupe :");
+            msg.push_str(" Par groupe");
             msg.push_str(&phrase_groupes(&groupes, |g| format!("{} {}", g.libelle, format_moyenne(g.total))));
             msg.push('.');
         }
