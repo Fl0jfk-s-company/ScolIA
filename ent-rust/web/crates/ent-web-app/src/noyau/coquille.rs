@@ -245,12 +245,34 @@ pub fn AppCoquille() -> impl IntoView {
         total: total_non_lus,
         rafraichir: Callback::new(move |_| version_non_lus.update(|v| *v += 1)),
     });
+    // Enseignant : les écrans du premier degré ne sont proposés que si l'une de ses classes en relève.
+    let classes_prof = LocalResource::new(move || {
+        let prof = droits.get().mes_classes;
+        async move {
+            if prof {
+                session::client()
+                    .mes_classes(crate::noyau::temps::aujourdhui())
+                    .await
+                    .ok()
+            } else {
+                None
+            }
+        }
+    });
+    let ecole = Signal::derive(move || {
+        !droits.get().mes_classes
+            || classes_prof.get().flatten().is_some_and(|l| {
+                l.iter()
+                    .any(|c| navigation::niveau_premier_degre(c.niveau.as_deref()))
+            })
+    });
     let entrees = Signal::derive(move || {
+        let mut base = navigation::entrees_avec_moteur(droits.get(), &moteur.get());
+        if !ecole.get() {
+            base = navigation::sans_premier_degre(base);
+        }
         navigation::avec_compteur_messages(
-            navigation::avec_inclusion(
-                navigation::entrees_avec_moteur(droits.get(), &moteur.get()),
-                &acces_inclusion.get(),
-            ),
+            navigation::avec_inclusion(base, &acces_inclusion.get()),
             total_non_lus.get(),
         )
     });

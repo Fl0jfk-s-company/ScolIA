@@ -422,7 +422,8 @@ pub const RACCOURCIS: &[RaccourciDecl] = &[
         mots_cles: &["rendez-vous", "rencontrer", "entretien"],
         socle: "19",
         lien: "/agenda/rendez-vous",
-        publics: FAMILLE_ELEVE,
+        // La page web ouverte (`/web/rendez-vous`) réserve les rencontres parents-professeurs : responsables seuls.
+        publics: FAMILLE,
     },
 ];
 

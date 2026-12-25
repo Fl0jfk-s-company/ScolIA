@@ -113,14 +113,9 @@ pub fn libelle_motif(motif: Option<&str>) -> Option<&'static str> {
     })
 }
 
-/// Résumé d'un envoi : « E-mail — Retard de Harry — Envoyé ».
+/// Résumé d'un envoi : « E-mail — Retard de Harry » (le statut est porté par le badge voisin).
 pub fn ligne_envoi(e: &EnvoiDto) -> String {
-    format!(
-        "{} — {} — {}",
-        libelle_canal(&e.canal),
-        e.titre,
-        libelle_statut_envoi(&e.statut)
-    )
+    format!("{} — {}", libelle_canal(&e.canal), e.titre)
 }
 
 #[cfg(test)]
