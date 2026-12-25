@@ -324,7 +324,7 @@ pub use periode::{
     PeriodeRepository, PlannedCutover,
 };
 pub use repas::{
-    agreger_volumes_repas, bourse_deductible_facture, compter_jours_facturables, dispense_couvre,
+    agreger_volumes_repas, agreger_volumes_repas_hors, bourse_deductible_facture, compter_jours_facturables, dispense_couvre,
     grille_couvre_jour, inscrit_activite_kind_au_jour,
     inscrit_activite_kind_au_jour_avec_dispenses, plan_affecter_bourse,
     plan_annuler_dispense_repas, plan_creer_bourse_type, plan_creer_repas_activite,

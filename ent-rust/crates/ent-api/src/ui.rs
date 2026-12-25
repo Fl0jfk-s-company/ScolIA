@@ -121,6 +121,14 @@ function anneeScolaireCibleN1() {
   return (nStart + 1) + '-' + (nStart + 2);
 }
 
+function precisionsAccordSortie(r) {
+  if (!r.autorisation) return '';
+  if (r.a_reconfirmer) return '<p class="bad">Accord à reconfirmer pour cette année : aucune sortie n’est permise d’ici là.</p>';
+  const noms = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi'];
+  const oui = noms.filter((_, i) => (r.jours ?? 127) & (1 << i));
+  return oui.length < 5 ? `<p>Jours retenus : ${oui.join(', ') || 'aucun'}.</p>` : '';
+}
+
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
@@ -25899,7 +25907,7 @@ async function bindEleveSorties() {
     const recap = await api('/eleves/' + eid + '/sorties');
     const a = recap.autorisation;
     let html = a
-      ? `<p>Permanent — matin ${a.matin ? 'oui' : 'non'} · midi ${a.midi ? 'oui' : 'non'} · soir ${a.soir ? 'oui' : 'non'}${a.interdit_etablissement ? ' · <span class="bad">interdit</span>' : ''}</p>`
+      ? `<p>Permanent — matin ${a.matin ? 'oui' : 'non'} · midi ${a.midi ? 'oui' : 'non'} · soir ${a.soir ? 'oui' : 'non'}${a.interdit_etablissement ? ' · <span class="bad">interdit</span>' : ''}</p>${precisionsAccordSortie(recap)}`
       : '<p class="empty">Pas d’autorisation permanente (réglée par la famille).</p>';
     if (!a || !a.interdit_etablissement) {
       html += `<div class="row">
@@ -31158,7 +31166,7 @@ async function bindFamilleEnfant(id) {
         }
       }
       let sHtml = a
-        ? `<p>Permanent — matin ${a.matin ? 'oui' : 'non'} · midi ${a.midi ? 'oui' : 'non'} · soir ${a.soir ? 'oui' : 'non'}${a.interdit_etablissement ? ' · <span class="bad">interdit</span>' : ''}</p>`
+        ? `<p>Permanent — matin ${a.matin ? 'oui' : 'non'} · midi ${a.midi ? 'oui' : 'non'} · soir ${a.soir ? 'oui' : 'non'}${a.interdit_etablissement ? ' · <span class="bad">interdit</span>' : ''}</p>${precisionsAccordSortie(recap)}`
         : famSortiesAutorEmptyHtml(canSorties);
       if (canSorties && (!a || !a.interdit_etablissement)) {
         sHtml += `<div class="row">
@@ -51178,7 +51186,7 @@ async function bindFamilleSorties() {
         });
       }
       let sHtml = a
-        ? `<p>Permanent — matin ${a.matin ? 'oui' : 'non'} · midi ${a.midi ? 'oui' : 'non'} · soir ${a.soir ? 'oui' : 'non'}${a.interdit_etablissement ? ' · <span class="bad">interdit</span>' : ''}</p>`
+        ? `<p>Permanent — matin ${a.matin ? 'oui' : 'non'} · midi ${a.midi ? 'oui' : 'non'} · soir ${a.soir ? 'oui' : 'non'}${a.interdit_etablissement ? ' · <span class="bad">interdit</span>' : ''}</p>${precisionsAccordSortie(recap)}`
         : famSortiesAutorEmptyHtml(can);
       if (can && (!a || !a.interdit_etablissement)) {
         sHtml += `<div class="row">

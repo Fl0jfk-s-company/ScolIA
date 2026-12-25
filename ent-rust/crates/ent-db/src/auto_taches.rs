@@ -94,6 +94,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "assiduite.signalements",
+        12,
+        "Propositions de signalement d'absentéisme",
+        21600,
+        false,
+    ),
+    t(
         "assiduite.verification",
         12,
         "Vérification de l'assiduité",

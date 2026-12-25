@@ -163,6 +163,7 @@ pub mod rgpd_violations;
 pub mod sante;
 pub mod scolarite;
 pub mod sortie_acces;
+pub mod sorties;
 pub mod specialites;
 pub mod stages;
 pub mod structure;

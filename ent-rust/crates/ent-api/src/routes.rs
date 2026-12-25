@@ -589,6 +589,7 @@ pub fn router() -> Router<AppState> {
         .route("/eleves/{id}/edt", get(list_edt_eleve))
         .route("/eleves/{id}/edt.ics", get(export_edt_eleve_ics))
         .route("/edt/mes-creneaux", get(list_mes_creneaux))
+        .route("/edt/mes-creneaux/appels-faits", get(list_mes_appels_faits))
         .route("/edt/mes-creneaux.ics", get(export_mes_creneaux_ics))
         .route(
             "/edt/calendrier-ab",
@@ -688,6 +689,7 @@ pub fn router() -> Router<AppState> {
         .route("/messages/fils/{id}/lu", post(marquer_fil_lu))
         // M7a : mots du carnet et prise de connaissance signée (§18).
         .route("/messages/mots", post(ecrire_mot))
+        .route("/messages/mots/classe", post(ecrire_mot_classe))
         // M9a : départ d'un personnel, redistribution de ses fils (MSG-182, direction).
         .route("/messagerie/departs/{user_id}/fils", get(proposer_redistribution_depart))
         .route("/messagerie/departs/{user_id}/redistribuer", post(redistribuer_fils_depart))
@@ -803,6 +805,8 @@ pub fn router() -> Router<AppState> {
         .route("/repas/formules", get(list_formules_repas).post(poser_formule_repas))
         .route("/repas/non-repas", post(poser_non_repas))
         .route("/repas/non-repas/{id}/annuler", post(annuler_non_repas))
+        .route("/repas/retablir", post(retablir_repas))
+        .route("/repas/regime", get(ecarts_regime_repas).post(appliquer_regime_repas))
         .route(
             "/facturation/cantine/badge",
             get(apercu_cantine_badge).post(creer_facture_cantine_badge),
@@ -896,6 +900,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::vie_scolaire::routes());
     let r = r.merge(crate::assiduite::routes());
     let r = r.merge(crate::assiduite_familles::routes());
+    let r = r.merge(crate::sortie_autorisations::routes());
     // Socle 13, lot D1 : brique discipline (incidents à plusieurs personnes, file, retour au déclarant).
     let r = r.merge(crate::discipline::routes());
     // Socle 13, lot D2 : punitions, retenues, exclusions ponctuelles de cours, confiscations, contestations.
@@ -2315,6 +2320,7 @@ fn appel_dto(appel: &Appel, lignes: &[AppelLigne]) -> AppelDto {
         statut: appel.statut.as_str().to_string(),
         creneau_id: appel.creneau_id,
         matiere_libelle: appel.matiere_libelle.clone(),
+        cours_a_venir: None,
         lignes: lignes
             .iter()
             .map(|l| AppelLigneDto {
@@ -2339,6 +2345,10 @@ async fn enrich_appel(
         .map_err(map_db)?;
     for l in &mut dto.lignes {
         l.eleve_label = labels.get(&l.eleve_id).cloned();
+    }
+    if !dto.est_clos() {
+        dto.cours_a_venir =
+            state.ent.cours_a_venir_appel(etablissement_id, dto.id).await.map_err(map_db)?;
     }
     Ok(dto)
 }
@@ -7610,9 +7620,14 @@ async fn get_recap_sortie(
         )
         .await
         .map_err(map_db)?;
+    let mut dto = RecapSortieDto::from(&recap);
+    (dto.a_reconfirmer, dto.jours) = state
+        .ent
+        .precisions_accord(session.etablissement_id, id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(
-        enrich_recap_sortie(&state, session.etablissement_id, RecapSortieDto::from(&recap))
-            .await?,
+        enrich_recap_sortie(&state, session.etablissement_id, dto).await?,
     ))
 }
 
@@ -8643,6 +8658,24 @@ async fn list_mes_creneaux(
     Ok(Json(
         enrich_edt_creneaux(&state, session.etablissement_id, list.iter().map(VersDto::vers_dto).collect()).await?,
     ))
+}
+
+async fn list_mes_appels_faits(
+    State(state): State<AppState>,
+    session: EntSession,
+    Query(q): Query<VsAbsencesQuery>,
+) -> Result<Json<Vec<Uuid>>, (StatusCode, String)> {
+    session.require_faire_appel()?;
+    let jour = match q.jour {
+        Some(j) => j,
+        None => state.ent.aujourdhui_etablissement(session.etablissement_id).await.map_err(map_db)?,
+    };
+    state
+        .ent
+        .mes_appels_faits(session.etablissement_id, session.user_id, &session.role, jour)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn list_edt_exceptions(
@@ -10481,6 +10514,49 @@ struct EcrireMotBody {
     responsables_seulement: bool,
 }
 
+#[derive(Deserialize)]
+struct EcrireMotClasseBody {
+    eleve_ids: Vec<Uuid>,
+    #[serde(rename = "type")]
+    type_mot: String,
+    categorie: Option<String>,
+    corps: String,
+    #[serde(default)]
+    signature_requise: bool,
+    #[serde(default)]
+    signature_des_deux: bool,
+    #[serde(default)]
+    responsables_seulement: bool,
+}
+
+/// EQ097 : le même mot pour une classe ou un groupe, un mot par élève.
+async fn ecrire_mot_classe(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<EcrireMotClasseBody>,
+) -> Result<(StatusCode, Json<ent_db::MotDeClasse>), (StatusCode, String)> {
+    let bilan = state
+        .ent
+        .ecrire_mot_classe_for_actor(
+            &session.role,
+            ent_db::EcrireMot {
+                etablissement_id: session.etablissement_id,
+                eleve_id: Uuid::nil(),
+                actor_user_id: session.user_id,
+                type_mot: b.type_mot,
+                categorie: b.categorie,
+                corps: b.corps,
+                signature_requise: b.signature_requise,
+                signature_des_deux: b.signature_des_deux,
+                responsables_seulement: b.responsables_seulement,
+            },
+            &b.eleve_ids,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(bilan)))
+}
+
 /// MSG-241 : écrire un mot au carnet (un par foyer de l'élève). Droit « suivi.eleve » sur l'élève relu côté service.
 async fn ecrire_mot(
     State(state): State<AppState>,
@@ -11877,6 +11953,68 @@ async fn poser_non_repas(
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct RetablirRepasBody {
+    eleve_id: Uuid,
+    activite_id: Uuid,
+    jour: chrono::NaiveDate,
+}
+
+/// EQ035 : le secrétariat rétablit un repas retiré ; ce jour n'est plus jamais retiré tout seul.
+async fn retablir_repas(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<RetablirRepasBody>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .repas_retablir_for_actor(
+            session.etablissement_id, &session.role, session.user_id, b.eleve_id, b.activite_id, b.jour, Utc::now(),
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct DateRegimeQuery {
+    date: Option<chrono::NaiveDate>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct AppliquerRegimeBody {
+    eleve_ids: Vec<Uuid>,
+    date: chrono::NaiveDate,
+}
+
+/// EQ007 : élèves dont les jours de repas ne vont pas avec leur régime.
+async fn ecarts_regime_repas(
+    State(state): State<AppState>,
+    session: EntSession,
+    Query(q): Query<DateRegimeQuery>,
+) -> Result<Json<Vec<ent_db::EcartRegimeRepas>>, (StatusCode, String)> {
+    let date = q.date.unwrap_or_else(|| Utc::now().date_naive());
+    let v = state
+        .ent
+        .repas_ecarts_regime_for_actor(session.etablissement_id, &session.role, date)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+async fn appliquer_regime_repas(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<AppliquerRegimeBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let n = state
+        .ent
+        .repas_appliquer_regime_for_actor(session.etablissement_id, &session.role, session.user_id, b.eleve_ids, b.date)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "eleves": n })))
 }
 
 async fn annuler_non_repas(

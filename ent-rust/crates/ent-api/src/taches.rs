@@ -798,6 +798,19 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
         });
     }
 
+    // Audit EQ081 : propositions de signalement d'absentéisme préparées sans attendre qu'on les demande.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("assiduite.signalements", &instance_id(), || ent.assiduite_signalements_tache()).await.transpose() {
+                    tracing::warn!("préparation des signalements d'assiduité : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(6 * 3600)).await;
+            }
+        });
+    }
+
     // Socle 27 (G12) : gels des demandes de droit, retours et sorties d'élèves, reprise des effacements validés. Toutes
     // les heures, idempotent. Désactivable (`ENT_TACHE_CONFORMITE=0`).
     let _conformite = (!valeur_desactivante(&std::env::var("ENT_TACHE_CONFORMITE").unwrap_or_default())).then(|| {

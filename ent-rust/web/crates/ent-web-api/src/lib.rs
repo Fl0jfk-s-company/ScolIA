@@ -180,6 +180,7 @@ mod internat_sorties;
 pub mod internat_temps;
 mod internat_vie;
 mod internat_vigilances;
+mod mot_classe;
 mod paie_rh;
 mod paie_rh12;
 mod paie_rh12c;
@@ -309,6 +310,7 @@ pub use examens_speciales::{
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
 pub use imprimes::Imprime;
+pub use mot_classe::{BilanMotDeClasse, MotDeClasseBody};
 pub use paie_rh16::lien_pdf_mon_bulletin;
 pub use parcours::{
     BilanParcours, CertificatParcours, LigneParcours, LigneSaisie, ListeParcours, Parcours,

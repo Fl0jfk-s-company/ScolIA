@@ -20,6 +20,8 @@ mod assiduite_as2;
 mod assiduite_as3;
 mod assiduite_as4;
 mod assiduite_as5;
+mod permanence_attendus;
+mod sortie_autorisations;
 // Socle 32 (espaces de travail), lots ET0 et ET1.
 pub mod espaces;
 mod espaces_contenu;
@@ -37,6 +39,8 @@ pub mod assiduite_as10;
 pub mod assiduite_as11;
 pub mod assiduite_as11b;
 pub mod assiduite_as9b;
+mod assiduite_attendus;
+mod notification_reglages;
 mod assiduite_tableau;
 pub mod sante_acc;
 pub mod accompagnement;
@@ -450,7 +454,7 @@ pub use msg_m10c::{SignalementOuvert, SignalementPose};
 mod msg_m11;
 pub use msg_m11::{ExportMessagerie, FilExporte, LotElimination, MessageExporte};
 pub use msg_m8::{detecter_donnees_eleve, AlerteRedaction, Encadrement, MENTION_FIL_ENCADRE, NATURES_SORTIE_ELEVE};
-pub use msg_m7::{valider_mot, EcrireMot, MotASigner, MotEcrit, MotVue, SignatureMot, SignatureVue, TYPES_MOT_PERSONNEL};
+pub use msg_m7::{valider_mot, EcrireMot, MotDeClasse, MotASigner, MotEcrit, MotVue, SignatureMot, SignatureVue, TYPES_MOT_PERSONNEL};
 pub use msg_m6::{
     disponibilite_a, libelle_ouverture, Disponibilite, DisponibiliteVue, LectureMessage, LectureParticipant,
     PlageOuverture, PriseEnCharge, VueLecture, NON_LU_APRES_JOURS,
@@ -1028,7 +1032,7 @@ pub use assiduite_as4::{
 };
 pub use assiduite_as5::{
     delais_rythme, periode_de, AvisDemiJourneeAsd, BilanRelance, CommunicationFamille, ConsommateurFamilles, ContactAsd,
-    CourrierAsd, EpisodeSansReponse, ParamFamille, PreparerCourrier, RelanceAsd, TracerContact, ABANDONS_COURRIER,
+    CourrierAsd, EpisodeSansReponse, ParamFamille, PauseRelance, PreparerCourrier, RelanceAsd, TracerContact, ABANDONS_COURRIER,
     CANAUX_CONTACT, CONSOMMATEUR_FAMILLES, ETAPES, ISSUES_CONTACT, NATURES_COURRIER, RYTHMES,
 };
 pub use assiduite_as14::{synthese_accueil, SituationAccueil, SITUATION_ACCUEIL_LUE};
@@ -1197,7 +1201,7 @@ pub use restauration_r0::{ConsigneAlimentaire, ConsignesPassage};
 pub use restauration_r2::{AppareilVue, BadgeEmis, BadgeVue};
 pub use restauration_r5::{PlatSaisi, PlatVue};
 pub use restauration_r5_menus::{LigneMenuSaisie, LigneMenuVue, MenuVue, PublicationMenu, VersionMenuVue};
-pub use restauration_r1::{FormuleRepas, FormuleSaisie, LigneDroit, NonRepasSaisi, PointService};
+pub use restauration_r1::{jours_proposes, EcartRegimeRepas, FormuleRepas, FormuleSaisie, LigneDroit, NonRepasSaisi, PointService};
 pub use migrate::{apply_socle_migrations, MigrateError, MIGRATION_TAG};
 /// Corps de modification des paramètres financiers (réexporté pour le labo : F0, FD-11).
 pub use ent_types::finances::ParametresFinancesBody;
@@ -1284,6 +1288,8 @@ mod tests_reprise_bytea;
 #[cfg(test)]
 mod tests_reprise_r2;
 // Socle 28, R3 : rapprochement, file « à décider », décisions (PgEnt : droits côté serveur).
+#[cfg(all(test, feature = "labo"))]
+mod tests_assiduite_attendus;
 #[cfg(test)]
 mod tests_reprise_r3;
 

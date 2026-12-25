@@ -8,7 +8,7 @@ use ent_types::communication::{
     EnseignantClasseDto, EnseignantCreneauxDto, EnvoiDto, EtatConsentementDto, FormulaireDto,
     FormulaireFamilleDto, LigneBilanDto, LignePlanningDto, NouveauFormulaireBody,
     NouveauxCreneauxBody, NouvelleCampagneBody, NouvelleRencontreBody, PlafondsDto,
-    PlageRencontreBody, PreferencesDto, RencontreDto, RencontreFamilleDto, ReponseFormulaireBody,
+    PlageRencontreBody, PreferencesDto, ReglagesFinsDto, RencontreDto, RencontreFamilleDto, ReponseFormulaireBody,
     ResultatsFormulaireDto,
 };
 use serde_json::json;
@@ -36,6 +36,25 @@ impl ApiClient {
     ) -> Result<PreferencesDto, ApiError> {
         self.appel(Methode::Put, "/notifications/preferences", Some(corps(p)?))
             .await
+    }
+
+    /// `GET /notifications/reglages-fins` : lignes par sujet et fin de semaine.
+    pub async fn reglages_fins_notification(&self) -> Result<ReglagesFinsDto, ApiError> {
+        self.appel(Methode::Get, "/notifications/reglages-fins", None)
+            .await
+    }
+
+    /// `PUT /notifications/reglages-fins`.
+    pub async fn definir_reglages_fins_notification(
+        &self,
+        r: &ReglagesFinsDto,
+    ) -> Result<ReglagesFinsDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            "/notifications/reglages-fins",
+            Some(corps(r)?),
+        )
+        .await
     }
 
     /// `GET /notifications/envois` : mes derniers envois (traçabilité).

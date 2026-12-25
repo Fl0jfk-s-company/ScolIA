@@ -7,6 +7,7 @@
 //! Ces routes ne font que traduire HTTP ↔ service. Une référence d'un autre
 //! établissement ou d'une autre famille répond 404.
 
+use ent_types::communication::ReglagesFinsDto;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
@@ -39,6 +40,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/notifications/preferences",
             get(lire_preferences).put(definir_preferences),
+        )
+        .route(
+            "/notifications/reglages-fins",
+            get(lire_reglages_fins).put(definir_reglages_fins),
         )
         .route("/notifications/envois", get(mes_envois))
         .route("/notifications/plafonds", get(lire_plafonds).put(definir_plafonds))
@@ -103,6 +108,26 @@ async fn definir_preferences(
 ) -> Res<Json<Preferences>> {
     ent(&s)
         .definir_preferences_notification(se.etablissement_id, se.user_id, p)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn lire_reglages_fins(State(s): State<AppState>, se: EntSession) -> Res<Json<ReglagesFinsDto>> {
+    ent(&s)
+        .mes_reglages_fins_notification(se.etablissement_id, se.user_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn definir_reglages_fins(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(r): Json<ReglagesFinsDto>,
+) -> Res<Json<ReglagesFinsDto>> {
+    ent(&s)
+        .definir_reglages_fins_notification(se.etablissement_id, se.user_id, r)
         .await
         .map(Json)
         .map_err(map_db)
