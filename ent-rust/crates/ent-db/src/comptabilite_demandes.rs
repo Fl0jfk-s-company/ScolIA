@@ -1044,10 +1044,10 @@ impl PgEnt {
         if !self.demande_a_droit(etab, actor, role, droit).await? {
             return Err(EntDbError::Forbidden);
         }
-        if actor == demandeur {
+        if crate::individu::meme_individu(&mut tx, etab, demandeur, actor).await? {
             return Err(conflit("personne ne valide sa propre demande (R-CG23)"));
         }
-        if etape == "direction" && Some(actor) == valide_1 {
+        if etape == "direction" && crate::individu::meme_individu_opt(&mut tx, etab, valide_1, actor).await? {
             return Err(conflit("la direction est une autre personne que le responsable (R-CG23)"));
         }
         let motif = if etape == "direction" && depassement { Some(motif_requis(&b.motif)?) } else { texte(&b.motif, 300, "motif : 300 caractères au plus")? };
@@ -1120,7 +1120,7 @@ impl PgEnt {
         if !self.demande_a_droit(etab, actor, role, droit).await? {
             return Err(EntDbError::Forbidden);
         }
-        if actor == demandeur {
+        if crate::individu::meme_individu(&mut tx, etab, demandeur, actor).await? {
             return Err(conflit("personne ne décide de sa propre demande (R-CG23)"));
         }
         let (nouvel_etat, decision, geste_nom) =

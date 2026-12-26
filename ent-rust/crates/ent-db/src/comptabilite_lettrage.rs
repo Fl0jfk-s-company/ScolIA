@@ -1050,7 +1050,7 @@ impl PgEnt {
         if statut != "prepare" {
             return Err(conflit("compte déjà revu ou non préparé"));
         }
-        if preparateur == Some(actor) {
+        if crate::individu::meme_individu_opt(&mut tx, etab, preparateur, actor).await? {
             return Err(conflit(
                 "la revue est faite par une autre personne que le préparateur (R-CG23)",
             ));

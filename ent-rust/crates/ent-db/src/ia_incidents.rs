@@ -184,7 +184,9 @@ impl PgEnt {
         if etat != "ouvert" {
             return Err(EntDbError::ConflitDossier("incident déjà décidé ou clos"));
         }
-        if acteur == ouvert_par || acteur == proprio {
+        if crate::individu::meme_individu(&mut tx, etab, ouvert_par, acteur).await?
+            || crate::individu::meme_individu(&mut tx, etab, proprio, acteur).await?
+        {
             return Err(EntDbError::Forbidden);
         }
         let sql = if valider {

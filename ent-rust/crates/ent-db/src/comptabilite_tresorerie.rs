@@ -1167,7 +1167,7 @@ impl PgEnt {
         if e.etat == "signe" {
             return Err(conflit("état déjà signé"));
         }
-        if e.prepare_par == actor {
+        if crate::individu::meme_individu(&mut tx, etab, e.prepare_par, actor).await? {
             return Err(refus("qui prépare l'état ne le signe pas"));
         }
         if e.ecart_inexplique_centimes != 0 {
@@ -1604,7 +1604,7 @@ impl PgEnt {
         if c.verifie_par.is_some() {
             return Err(conflit("comptage déjà vérifié"));
         }
-        if c.fait_par == actor {
+        if crate::individu::meme_individu(&mut tx, etab, c.fait_par, actor).await? {
             return Err(refus("qui compte ne vérifie pas"));
         }
         sqlx::query("UPDATE ent_cg_caisse_comptage SET verifie_par_user_id = $3, verifie_le = $4 WHERE etablissement_id = $1 AND id = $2")

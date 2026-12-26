@@ -311,16 +311,21 @@ impl PgEnt {
         if a.attendus.iter().any(|e| !a.lignes.iter().any(|l| l.eleve_id == *e)) {
             return Err(conflit("des élèves attendus n'ont pas de ligne d'appel"));
         }
-        sqlx::query(
+        // Double envoi : la seconde clôture attend la première, puis ne trouve plus d'appel ouvert.
+        let closes = sqlx::query(
             "UPDATE public.ent_ecole_appel SET cloture_le = now(), cloture_par = $3
-              WHERE etablissement_id = $1 AND id = $2",
+              WHERE etablissement_id = $1 AND id = $2 AND cloture_le IS NULL",
         )
         .bind(etablissement_id)
         .bind(appel_id)
         .bind(user_id)
         .execute(&mut *tx)
         .await
-        .map_err(db)?;
+        .map_err(db)?
+        .rows_affected();
+        if closes == 0 {
+            return Err(conflit("appel déjà clôturé"));
+        }
         sqlx::query(
             "INSERT INTO public.ent_ecole_appel_journal (id, etablissement_id, appel_id, action, par_user_id)
              VALUES ($1, $2, $3, 'cloture', $4)",

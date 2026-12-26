@@ -772,7 +772,7 @@ impl PgEnt {
         if l.statut != "en_attente_controle" || l.origine != "papier" {
             return Err(conflit("ce mandat n'attend pas de contrôle"));
         }
-        if l.saisi_par == Some(actor) {
+        if crate::individu::meme_individu_opt(&mut tx, etab, l.saisi_par, actor).await? {
             return Err(conflit("le contrôle est fait par une autre personne que celle qui a saisi le mandat"));
         }
         let (nom, ics) = creancier(&mut tx, etab).await?;
