@@ -3,6 +3,7 @@
 //! fermeture refusée tant qu'une salle ou un créneau d'emploi du temps l'utilise, import CSV rejeté ligne à ligne) ;
 //! l'écran n'applique aucune règle de structure : il dit d'avance ce que le serveur refuserait et affiche sa réponse.
 
+mod indisponibilites;
 pub mod modele;
 
 use ent_types::structure::{BatimentDto, SalleDetailDto, SiteDetailDto};
@@ -125,6 +126,7 @@ fn Contenu() -> impl IntoView {
                 <SectionSalles sites=s filtre_site=filtre_site inclure_fermees=inclure_fermees salles=salles commun=commun/>
             }.into_any(),
         }}
+        {move || salles.get().and_then(Result::ok).map(|l| view! { <indisponibilites::SectionIndisponibilites salles=l commun=commun/> })}
         {move || commun.gerer.get().then(|| view! { <SectionImport commun=commun/> })}
         <BoiteFermeture commun=commun/>
     }

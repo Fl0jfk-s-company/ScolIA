@@ -368,7 +368,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         t.commit().await.map_err(db)?;
-        let mut csv = format!("\u{feff}{entete}\r\n");
+        let mut csv = format!("{entete}\r\n");
         for (x, y, z, w) in lignes {
             let ligne = [x, y, z, w].map(|v| champ_csv(&v)).join(";");
             csv.push_str(&ligne);

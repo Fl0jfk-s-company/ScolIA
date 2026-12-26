@@ -15,7 +15,7 @@ mod desaccords;
 pub mod modele;
 mod renouvellement;
 mod reponse;
-mod resultats;
+pub(crate) mod resultats;
 
 pub use desaccords::PageDesaccords;
 pub use renouvellement::{PageCampagne, PageRenouvellement};

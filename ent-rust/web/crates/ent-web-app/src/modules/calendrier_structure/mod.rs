@@ -5,6 +5,7 @@
 //! chevauchements et messages aux services sont décidés par le serveur. La modification d'un événement et la levée
 //! programmée d'une fermeture conditionnelle restent à écrire (annuler puis recréer suffit en attendant).
 
+mod import_ics;
 pub mod modele;
 
 use ent_types::referentiel_admin::AnneeStatutDto;
@@ -158,6 +159,7 @@ fn CalendrierAnnee(annees: Vec<AnneeStatutDto>) -> impl IntoView {
                 })}
             </div>
         })}
+        {move || gerer.get().then(|| view! { <import_ics::ImportIcs annee=annee ecriture=ecriture/> })}
         {move || match ressource.get().flatten() {
             None => view! { <Squelette lignes=5 libelle="Chargement du calendrier…"/> }.into_any(),
             Some(Err(e)) => view! {

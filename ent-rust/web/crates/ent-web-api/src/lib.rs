@@ -152,6 +152,8 @@ mod postbac;
 mod postbac_bts;
 mod reglages;
 mod structure_lieux;
+mod structure_l4;
+pub use structure_l4::*;
 mod suivi;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,

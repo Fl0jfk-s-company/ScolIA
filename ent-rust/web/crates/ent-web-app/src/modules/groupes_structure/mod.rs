@@ -2,8 +2,9 @@
 //! effectif, composition du jour, cours ouverts, fermeture avec aperçu. Routes `/structure/groupes*` d'`ent-api` : droits
 //! (`referentiel.lire` pour la liste ; `referentiel.gerer` ou `structure.gerer` pour le détail et la fermeture) et effets
 //! sont décidés par le serveur. Ajout et retrait d'élèves depuis la composition ; création,
-//! demi-groupes et dédoublement restent à écrire.
+//! génération, demi-groupes, dédoublement et mise à jour : `creation.rs`.
 
+mod creation;
 pub mod modele;
 
 use ent_types::referentiel_admin::AnneeStatutDto;
@@ -125,6 +126,7 @@ fn GroupesAnnee(annees: Vec<AnneeStatutDto>) -> impl IntoView {
                 }.into_any()
             }
         }}
+        {move || gerer.get().then(|| view! { <creation::SectionCreation annee=annee ecriture=ecriture/> })}
         {move || gerer.get().then(|| view! {
             <DialogueMembres ouvert=detail_ouvert cible=cible/>
             <DialogueFermerGroupe ouvert=fermer_ouvert cible=cible ecriture=ecriture/>

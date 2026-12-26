@@ -2,12 +2,11 @@
 //! validations dans `ent-db`.
 
 use axum::extract::{Path, Query, State};
-use axum::http::{header, StatusCode};
-use axum::response::IntoResponse;
+use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use ent_db::maquette::{DotationSaisie, MaquetteSaisie, TableauHeures};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::auth::EntSession;
@@ -93,25 +92,25 @@ async fn annuler(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Debug, Serialize)]
+struct Export {
+    nom: String,
+    contenu: String,
+}
+
 async fn exporter(
     State(s): State<AppState>,
     session: EntSession,
     Path(quoi): Path<String>,
     Query(q): Query<Annee>,
-) -> Res<impl IntoResponse> {
-    let csv = s
+) -> Res<Json<Export>> {
+    let contenu = s
         .ent
         .structure_export_csv(&acteur(&session), q.annee_id, &quoi)
         .await
         .map_err(map_db)?;
-    Ok((
-        [
-            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
-            (
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"structure-{quoi}.csv\""),
-            ),
-        ],
-        csv,
-    ))
+    Ok(Json(Export {
+        nom: format!("structure-{quoi}.csv"),
+        contenu,
+    }))
 }

@@ -31,7 +31,7 @@ pub(crate) use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture}
 use crate::noyau::navigation;
 
 /// Sections de l'administration : (adresse, libellé).
-pub const SECTIONS: [(&str, &str); 16] = [
+pub const SECTIONS: [(&str, &str); 17] = [
     ("/web/referentiel", "Vue d'ensemble"),
     ("/web/referentiel/annees", "Années et bascule"),
     ("/web/referentiel/structure", "Sites, niveaux et MEF"),
@@ -44,6 +44,7 @@ pub const SECTIONS: [(&str, &str); 16] = [
     ),
     ("/web/referentiel/cours", "Cours d'enseignement"),
     ("/web/referentiel/groupes", "Groupes et activités"),
+    ("/web/referentiel/heures", "Heures et exports"),
     ("/web/referentiel/periodisations", "Périodes d'évaluation"),
     ("/web/referentiel/grilles", "Grilles horaires versionnées"),
     ("/web/referentiel/calendrier-annee", "Calendrier de l'année"),
