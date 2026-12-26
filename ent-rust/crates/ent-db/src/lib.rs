@@ -1236,7 +1236,9 @@ pub use ecole_e1::{AppelEcole, CompteAbsences, LigneAppelEcole, LigneAppelSaisie
 pub use restauration_r0::{ConsigneAlimentaire, ConsignesPassage};
 pub use restauration_r2::{AppareilVue, BadgeEmis, BadgeVue};
 pub use restauration_r5::{PlatSaisi, PlatVue};
-pub use restauration_r5_menus::{LigneMenuSaisie, LigneMenuVue, MenuVue, PublicationMenu, VersionMenuVue};
+pub use restauration_r5_menus::{
+    JourSemaine, LigneMenuSaisie, LigneMenuVue, LigneSemaine, MenuVue, PublicationMenu, VersionMenuVue,
+};
 pub use restauration_r1::{jours_proposes, EcartRegimeRepas, FormuleRepas, FormuleSaisie, LigneDroit, NonRepasSaisi, PointService};
 pub use migrate::{apply_socle_migrations, MigrateError, MIGRATION_TAG};
 /// Corps de modification des paramètres financiers (réexporté pour le labo : F0, FD-11).

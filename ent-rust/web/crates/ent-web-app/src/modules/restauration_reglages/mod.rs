@@ -17,7 +17,7 @@ pub mod modele;
 
 use chrono::NaiveDate;
 use ent_web_api::restauration::{ActiviteRepasDto, FormuleRepasDto, PointServiceDto};
-use ent_web_api::FiltreListeEleves;
+use ent_web_api::{ApiError, FiltreListeEleves};
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, OptionSegment, Segmente,
     Selection, Squelette, Taille, Variante,
@@ -33,11 +33,11 @@ use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_longue};
 
 use modele::{
-    cause_de_ligne, droits_par_jour, fenetre_droits, heure_pour_champ, libelle_formule,
-    libelle_service, libelle_statut_droit, options_causes_non_repas, options_formules,
-    options_services, resume_formule, ton_statut_droit, valider_formule, valider_horaires,
-    valider_libelle_point, valider_non_repas, valider_recherche, ChampsFormule, JOURS_SEMAINE,
-    MAX_RESULTATS_ELEVES,
+    cause_de_ligne, code_service_libre, droits_par_jour, fenetre_droits, heure_pour_champ,
+    libelle_formule, libelle_service, libelle_statut_droit, options_causes_non_repas,
+    options_formules, options_services, resume_formule, ton_statut_droit, valider_formule,
+    valider_horaires, valider_libelle_point, valider_non_repas, valider_recherche, ChampsFormule,
+    JOURS_SEMAINE, MAX_RESULTATS_ELEVES,
 };
 
 /// Page « Réglages de la restauration » : `/web/repas/reglages`.
@@ -87,6 +87,7 @@ fn SectionServices() -> impl IntoView {
     });
     view! {
         <PointsDeService version=version/>
+        <NouveauService version=version activites=activites/>
         {move || match activites.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des services…"/> }.into_any(),
             Some(Err(e)) => view! {
@@ -101,6 +102,58 @@ fn SectionServices() -> impl IntoView {
                 <Formules activites=acts/>
             }.into_any(),
         }}
+    }
+}
+
+/// Création d'un service : sans lui, ni horaires, ni formules, ni menus.
+#[component]
+fn NouveauService(
+    version: RwSignal<u32>,
+    activites: LocalResource<Result<Vec<ActiviteRepasDto>, ApiError>>,
+) -> impl IntoView {
+    let libelle = RwSignal::new(String::new());
+    let kind = RwSignal::new("midi".to_string());
+    let erreur = RwSignal::new(None::<String>);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let ajouter = Callback::new(move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        // Tant que la liste n'est pas connue, on ne choisit pas de code : il pourrait écraser un service.
+        let Some(Ok(existants)) = activites.get_untracked() else {
+            return;
+        };
+        let l = libelle.get_untracked().trim().to_string();
+        if l.is_empty() {
+            erreur.set(Some("Donnez un nom au service.".to_string()));
+            return;
+        }
+        erreur.set(None);
+        let k = kind.get_untracked();
+        let code = code_service_libre(&k, existants.iter().map(|a| a.code.as_str()));
+        ecriture.lancer(async move {
+            session::client()
+                .creer_activite_repas(&code, &l, &k)
+                .await?;
+            libelle.set(String::new());
+            Ok(format!("Service « {l} » créé."))
+        });
+    });
+    view! {
+        <section class="classe-section" aria-labelledby="repas-service-titre">
+            <h2 id="repas-service-titre">"Nouveau service"</h2>
+            <form on:submit=move |ev| ajouter.run(ev) novalidate=true>
+                <Selection id="repas-service-moment" libelle="Moment" valeur=kind
+                    options={[("midi", "Déjeuner"), ("soir", "Dîner"), ("etude", "Étude"),
+                        ("garderie", "Garderie"), ("autre", "Autre")]
+                        .iter().map(|(v, l)| (v.to_string(), l.to_string())).collect::<Vec<_>>()}/>
+                <ChampTexte id="repas-service-libelle" libelle="Nom du service" valeur=libelle
+                    requis=true erreur=Signal::derive(move || erreur.get())/>
+                <Bouton soumettre=true variante=Variante::Primaire
+                    en_cours=Signal::derive(move || ecriture.en_cours.get())>
+                    "Créer le service"
+                </Bouton>
+            </form>
+            <RetourEcriture ecriture=ecriture/>
+        </section>
     }
 }
 

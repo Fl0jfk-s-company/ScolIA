@@ -115,6 +115,10 @@ mod ia;
 mod imports_sts;
 mod imprimes;
 mod inclusion;
+pub use inclusion::{
+    AvisARendreInclusion, BesoinInclusion, DossierInclusion, MesureVersionInclusion,
+    SignatureVersionInclusion, VersionInclusion, VersionResumeInclusion,
+};
 mod individu;
 mod inscriptions;
 mod inscriptions_decisions;
@@ -187,6 +191,7 @@ pub mod internat_exercices;
 pub mod internat_famille;
 pub mod internat_groupes;
 mod internat_hebergement;
+mod internat_organisation;
 pub mod internat_personnes;
 pub mod internat_rentree;
 pub mod internat_saisie;
@@ -225,6 +230,7 @@ mod referentiel_admin;
 mod registre_statistiques;
 mod remplacements_surveillants;
 mod repartition;
+pub mod menus_cantine;
 pub mod restauration;
 mod retards;
 mod rgpd_droits;

@@ -106,6 +106,7 @@ mod documents_verif;
 mod internat;
 mod internat_bilan;
 mod internat_argent;
+mod repas_menus;
 mod internat_nuit;
 mod accueil;
 mod fiche_rentree;

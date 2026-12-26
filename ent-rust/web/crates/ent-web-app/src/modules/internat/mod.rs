@@ -29,6 +29,7 @@ pub mod modele_temps;
 pub mod modele_vie;
 pub mod modele_vigilances;
 pub mod nuit;
+pub mod organisation;
 pub mod personnes;
 pub mod presents;
 pub mod rentree;
@@ -98,6 +99,9 @@ pub fn PageInternat() -> impl IntoView {
                     <LienBouton href="/web/internat/exercices".to_string() variante=Variante::Secondaire>"Exercices de sécurité"</LienBouton>
                     <LienBouton href="/web/internat/personnes".to_string() variante=Variante::Secondaire>"Correspondants et tiers"</LienBouton>
                     <LienBouton href="/web/internat/temps".to_string() variante=Variante::Secondaire>"Études et activités"</LienBouton>
+                    {move || moteur.get().a("internat.gerer").then(|| view! {
+                        <LienBouton href="/web/internat/organisation".to_string() variante=Variante::Secondaire>"Organiser la nuit"</LienBouton>
+                    })}
                 </nav>
                 {move || moteur.get().a("internat.appel").then(|| view! {
                     <SectionOuverture nuit=n version=version/>
@@ -224,6 +228,7 @@ fn SectionCas(nuit: NaiveDate) -> impl IntoView {
                     <ul class="ui-liste">
                         {l.into_iter().map(|c| {
                             let issue = c.issue.clone();
+                            let suivre = format!("/web/internat/cas/{}", c.id);
                             view! {
                                 <li class="ui-liste__element">
                                     <div class="ui-liste__principal">
@@ -236,6 +241,7 @@ fn SectionCas(nuit: NaiveDate) -> impl IntoView {
                                             }}
                                         </span>
                                     </div>
+                                    <LienBouton href=suivre variante=Variante::Secondaire>"Suivre"</LienBouton>
                                 </li>
                             }
                         }).collect_view()}
@@ -278,7 +284,13 @@ pub fn PageAppelInternat() -> impl IntoView {
             Some(Err(e)) => view! {
                 <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| vue.refetch())/>
             }.into_any(),
-            Some(Ok(v)) => view! { <VueAppel vue=v version=version/> }.into_any(),
+            Some(Ok(v)) => {
+                let pdf = format!("/web/api/internat/appels/{}/pdf", v.appel.id);
+                view! {
+                    <VueAppel vue=v version=version/>
+                    <p><a href=pdf download="appel-internat.pdf">"Télécharger la liste en PDF"</a></p>
+                }.into_any()
+            }
         }}
     }
 }
