@@ -71,6 +71,8 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/lieu/responsables", post(declarer_responsable))
         .route("/cdi/lieu/venues", post(ajouter_venues))
         .route("/cdi/lieu/venues/{id}/pointage", post(pointer_venue))
+        .route("/cdi/pertes", get(pertes).post(constater_perte))
+        .route("/cdi/pertes/{id}/issue", post(clore_perte))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -404,4 +406,16 @@ async fn pointer_venue(
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
+}
+
+async fn pertes(State(state): State<AppState>, s: EntSession) -> Res<Json<Vec<PerteCdiDto>>> {
+    json(state.ent.cdi_pertes_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn constater_perte(State(state): State<AppState>, s: EntSession, Json(b): Json<NouvellePerteCdi>) -> Res<(StatusCode, Json<PerteCdiDto>)> {
+    cree(state.ent.cdi_perte_constater_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
+}
+
+async fn clore_perte(State(state): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<IssuePerteCdi>) -> Res<StatusCode> {
+    state.ent.cdi_perte_clore_for_actor(s.etablissement_id, s.user_id, &s.role, id, b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
 }

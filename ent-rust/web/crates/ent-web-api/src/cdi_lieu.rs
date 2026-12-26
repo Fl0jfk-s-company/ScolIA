@@ -72,4 +72,17 @@ impl ApiClient {
         )
         .await
     }
+
+    pub async fn cdi_pertes(&self) -> Result<Vec<PerteCdiDto>, ApiError> {
+        self.appel(Methode::Get, "/cdi/pertes", None).await
+    }
+
+    pub async fn cdi_constater_perte(&self, n: &NouvellePerteCdi) -> Result<PerteCdiDto, ApiError> {
+        self.appel(Methode::Post, "/cdi/pertes", corps(n)?).await
+    }
+
+    pub async fn cdi_clore_perte(&self, id: Uuid, i: &IssuePerteCdi) -> Result<(), ApiError> {
+        self.appel::<()>(Methode::Post, &format!("/cdi/pertes/{id}/issue"), corps(i)?)
+            .await
+    }
 }

@@ -38,6 +38,7 @@ pub fn sections(d: DroitsCdi) -> Vec<(&'static str, &'static str)> {
     if d.preter {
         v.push(("comptoir", "Comptoir"));
         v.push(("series", "Séries de classe"));
+        v.push(("pertes", "Pertes"));
     }
     if d.preter || d.localiser {
         v.push(("lieu", "Présences"));
@@ -60,6 +61,30 @@ pub fn non_arrive(
     maintenant: chrono::NaiveTime,
 ) -> bool {
     statut == "attendu" && jour_courant && maintenant > debut + chrono::Duration::minutes(10)
+}
+
+/// Les issues qu'un constat admet : celles qui effacent la dette sont réservées à qui paramètre le CDI.
+pub fn issues_perte(nature: &str, parametrer: bool) -> Vec<(&'static str, &'static str)> {
+    let mut v = if nature == "perte" {
+        vec![("retrouve", "Retrouvé"), ("remplace", "Remplacé")]
+    } else {
+        vec![("repare", "Réparé"), ("remplace", "Remplacé")]
+    };
+    if parametrer {
+        v.push(("remise", "Remise gracieuse"));
+        v.push(("sans_suite", "Classer sans suite"));
+    }
+    v
+}
+
+pub fn libelle_issue(code: &str) -> &'static str {
+    match code {
+        "retrouve" => "Retrouvé",
+        "remplace" => "Remplacé",
+        "repare" => "Réparé",
+        "remise" => "Remise gracieuse",
+        _ => "Classé sans suite",
+    }
 }
 
 pub const JOURS_SEMAINE: [(&str, &str); 7] = [
@@ -712,6 +737,7 @@ mod tests {
                 "catalogue",
                 "comptoir",
                 "series",
+                "pertes",
                 "lieu",
                 "mes-prets",
                 "reglages"
@@ -1047,5 +1073,18 @@ mod tests {
         assert!(non_arrive("attendu", h(0), true, h(11)));
         assert!(!non_arrive("attendu", h(0), false, h(30)));
         assert!(!non_arrive("present", h(0), true, h(30)));
+    }
+
+    #[test]
+    fn la_remise_est_reservee_a_qui_parametre() {
+        assert!(!issues_perte("perte", false)
+            .iter()
+            .any(|(c, _)| *c == "remise"));
+        assert!(issues_perte("perte", true)
+            .iter()
+            .any(|(c, _)| *c == "remise"));
+        assert!(issues_perte("degradation", false)
+            .iter()
+            .any(|(c, _)| *c == "repare"));
     }
 }

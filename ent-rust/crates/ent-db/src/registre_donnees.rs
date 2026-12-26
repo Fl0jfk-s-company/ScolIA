@@ -695,6 +695,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_cdi_notice_auteur", "vie_pratique", Portee::Etablissement),
     t("ent_cdi_notice_sujet", "vie_pratique", Portee::Etablissement),
     t("ent_cdi_parametres", "vie_pratique", Portee::Etablissement),
+    t("ent_cdi_perte", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_cdi_serie", "vie_pratique", Portee::Etablissement),
     t("ent_cdi_sujet", "vie_pratique", Portee::Etablissement),
     t("ent_cdi_venue", "vie_pratique", Portee::Etablissement).perso(),

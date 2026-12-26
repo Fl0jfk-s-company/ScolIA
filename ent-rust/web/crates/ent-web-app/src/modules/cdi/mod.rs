@@ -15,6 +15,7 @@ mod comptoir;
 mod emprunteur;
 mod lieu;
 mod modele;
+mod pertes;
 mod reglages;
 mod series;
 
@@ -84,6 +85,7 @@ pub fn PageCdi() -> impl IntoView {
                 </div>
                 {move || match section_valide(d, &section.get()) {
                     "comptoir" => view! { <comptoir::Comptoir droits=d/> }.into_any(),
+                    "pertes" => view! { <pertes::Pertes droits=d/> }.into_any(),
                     "lieu" => view! { <lieu::Presences droits=d/> }.into_any(),
                     "series" => view! { <series::SeriesClasse/> }.into_any(),
                     "mes-prets" => view! { <emprunteur::MesPrets/> }.into_any(),

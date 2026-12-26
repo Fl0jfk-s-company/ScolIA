@@ -96,3 +96,35 @@ pub struct ResponsableCdiDto {
     pub debut: NaiveTime,
     pub fin: NaiveTime,
 }
+
+/// Constat de perte ou de dégradation (CDI-174), sans facturation.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NouvellePerteCdi {
+    pub code_barres: String,
+    /// `perte` ou `degradation`.
+    pub nature: String,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct IssuePerteCdi {
+    /// `remplace`, `retrouve`, `remise`, `sans_suite` ou `repare`.
+    pub issue: String,
+    #[serde(default)]
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PerteCdiDto {
+    pub id: Uuid,
+    pub titre: String,
+    pub code_barres: String,
+    pub nature: String,
+    pub note: String,
+    pub constate_le: NaiveDate,
+    /// Nom de l'emprunteur tant que le dossier est ouvert ; délié à la clôture (R-CDI2).
+    pub emprunteur: Option<String>,
+    pub issue: Option<String>,
+    pub issue_motif: Option<String>,
+}

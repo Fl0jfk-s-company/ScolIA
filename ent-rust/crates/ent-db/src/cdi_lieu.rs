@@ -6,6 +6,8 @@
 use chrono::{Datelike, NaiveDate, NaiveTime};
 use domain_eleve::lieu::{verifier_accueil, Creneau, Fermeture};
 use ent_auth::Action;
+use crate::cdi::journaliser_exemplaire;
+use crate::cdi_pret::fait_pret;
 use ent_types::cdi_lieu::*;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -321,6 +323,204 @@ impl PgEnt {
         if n == 0 {
             return Err(conflit("cette venue n'est plus dans l'état attendu : actualisez la page"));
         }
+        Ok(())
+    }
+}
+
+// ── Pertes et dégradations (CDI-174, 177 à 180), sans facturation ──
+
+async fn pertes_tx(c: &mut PgConnection, etab: Uuid, id: Option<Uuid>) -> Result<Vec<PerteCdiDto>, EntDbError> {
+    let l = sqlx::query(
+        "SELECT x.id, n.titre, e.code_barres, x.nature, x.note, (x.constate_le AT TIME ZONE 'Europe/Paris')::date,
+                CASE WHEN x.issue IS NULL THEN trim(concat_ws(' ', p.prenom, p.nom_usage)) END, x.issue, x.issue_motif
+           FROM ent_cdi_perte x
+           JOIN ent_exemplaire e ON e.etablissement_id = x.etablissement_id AND e.id = x.exemplaire_id
+           JOIN ent_cdi_notice n ON n.etablissement_id = e.etablissement_id AND n.id = e.notice_id
+           LEFT JOIN ent_pret pr ON pr.etablissement_id = x.etablissement_id AND pr.id = x.pret_id
+           LEFT JOIN ent_personne p ON p.etablissement_id = pr.etablissement_id AND p.id = pr.emprunteur_personne_id
+          WHERE x.etablissement_id = $1 AND ($2::uuid IS NULL OR x.id = $2)
+          ORDER BY (x.issue IS NOT NULL), x.constate_le DESC LIMIT 200",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_all(c)
+    .await
+    .map_err(db)?;
+    Ok(l.iter()
+        .map(|r| PerteCdiDto {
+            id: r.get(0),
+            titre: r.get(1),
+            code_barres: r.get(2),
+            nature: r.get(3),
+            note: r.get(4),
+            constate_le: r.get(5),
+            emprunteur: r.get::<Option<String>, _>(6).filter(|s| !s.is_empty()),
+            issue: r.get(7),
+            issue_motif: r.get(8),
+        })
+        .collect())
+}
+
+impl PgEnt {
+    pub async fn cdi_pertes_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<PerteCdiDto>, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let v = pertes_tx(&mut tx, etab, None).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
+    /// Perte : le prêt ouvert passe « perdu », l'exemplaire aussi. Dégradation : l'exemplaire est marqué abîmé (et, s'il
+    /// était disponible, part en réparation).
+    pub async fn cdi_perte_constater_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouvellePerteCdi) -> Result<PerteCdiDto, EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
+        let perte = match n.nature.as_str() {
+            "perte" => true,
+            "degradation" => false,
+            _ => return Err(conflit("choisissez perte ou dégradation")),
+        };
+        if n.note.chars().count() > 500 {
+            return Err(conflit("la note est trop longue (500 caractères au plus)"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ex = sqlx::query("SELECT id, statut FROM ent_exemplaire WHERE etablissement_id = $1 AND code_barres = $2 FOR UPDATE")
+            .bind(etab)
+            .bind(n.code_barres.trim())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
+        let exemplaire: Uuid = ex.get(0);
+        let statut: String = ex.get(1);
+        let pret: Option<Uuid> = sqlx::query_scalar("SELECT id FROM ent_pret WHERE etablissement_id = $1 AND exemplaire_id = $2 AND etat = 'ouvert' FOR UPDATE")
+            .bind(etab)
+            .bind(exemplaire)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        if statut == "perdu" || statut == "retire" {
+            return Err(conflit("cet exemplaire est déjà déclaré perdu ou retiré"));
+        }
+        let deja: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_cdi_perte WHERE etablissement_id = $1 AND exemplaire_id = $2 AND issue IS NULL)")
+            .bind(etab)
+            .bind(exemplaire)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if deja {
+            return Err(conflit("un constat est déjà ouvert pour cet exemplaire"));
+        }
+        let (nouveau, etat) = if perte {
+            ("perdu", None)
+        } else {
+            (if statut == "disponible" { "en_reparation" } else { statut.as_str() }, Some("abime"))
+        };
+        if perte {
+            if let Some(p) = pret {
+                sqlx::query("UPDATE ent_pret SET etat = 'perdu', version = version + 1, modifie_le = now() WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(p)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                fait_pret(&mut tx, etab, Some(p), exemplaire, "perte", acteur, None).await?;
+            }
+        }
+        sqlx::query("UPDATE ent_exemplaire SET statut = $3, etat = COALESCE($4, etat), version = version + 1, modifie_le = now(), modifie_par = $5 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(exemplaire)
+            .bind(nouveau)
+            .bind(etat)
+            .bind(acteur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        journaliser_exemplaire(&mut tx, etab, exemplaire, "statut", Some(&statut), Some(nouveau), acteur, None).await?;
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO ent_cdi_perte (id, etablissement_id, exemplaire_id, pret_id, nature, note, constate_par) VALUES ($1,$2,$3,$4,$5,$6,$7)")
+            .bind(id)
+            .bind(etab)
+            .bind(exemplaire)
+            .bind(pret)
+            .bind(&n.nature)
+            .bind(n.note.trim())
+            .bind(acteur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        let v = pertes_tx(&mut tx, etab, Some(id)).await?.pop().ok_or_else(introuvable)?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
+    /// Clôture : remplacé, retrouvé, remise gracieuse (motif, réservée à qui paramètre le CDI), sans suite ou réparé. Le
+    /// lien nominatif du prêt perdu est délié à ce moment (R-CDI2).
+    pub async fn cdi_perte_clore_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, i: IssuePerteCdi) -> Result<(), EntDbError> {
+        let action = if i.issue == "remise" || i.issue == "sans_suite" { Action::CdiParametrer } else { Action::CdiPreter };
+        self.pret_exiger(etab, acteur, role, action).await?;
+        let motif = i.motif.trim();
+        if (i.issue == "remise" || i.issue == "sans_suite") && motif.is_empty() {
+            return Err(conflit("un motif est obligatoire"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let p = sqlx::query("SELECT exemplaire_id, pret_id, nature FROM ent_cdi_perte WHERE etablissement_id = $1 AND id = $2 AND issue IS NULL FOR UPDATE")
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
+        let exemplaire: Uuid = p.get(0);
+        let pret: Option<Uuid> = p.get(1);
+        let nature: String = p.get(2);
+        let valide = match nature.as_str() {
+            "perte" => matches!(i.issue.as_str(), "remplace" | "retrouve" | "remise" | "sans_suite"),
+            _ => matches!(i.issue.as_str(), "repare" | "remplace" | "remise" | "sans_suite"),
+        };
+        if !valide {
+            return Err(conflit("cette issue ne correspond pas au constat"));
+        }
+        sqlx::query("UPDATE ent_cdi_perte SET issue = $3, issue_motif = NULLIF($4, ''), issue_le = now(), issue_par = $5 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .bind(&i.issue)
+            .bind(motif)
+            .bind(acteur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        if nature == "perte" {
+            if let Some(p) = pret {
+                sqlx::query("UPDATE ent_pret SET emprunteur_personne_id = NULL, delie_le = now() WHERE etablissement_id = $1 AND id = $2 AND etat = 'perdu' AND delie_le IS NULL")
+                    .bind(etab)
+                    .bind(p)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+            }
+        }
+        // Retrouvé ou réparé : l'exemplaire revient en circulation.
+        if i.issue == "retrouve" || i.issue == "repare" {
+            let av: String = sqlx::query_scalar("SELECT statut FROM ent_exemplaire WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+                .bind(etab)
+                .bind(exemplaire)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            if av == "perdu" || av == "en_reparation" {
+                sqlx::query("UPDATE ent_exemplaire SET statut = 'disponible', etat = CASE WHEN $3 = 'repare' THEN 'bon' ELSE etat END, version = version + 1, modifie_le = now(), modifie_par = $4 WHERE etablissement_id = $1 AND id = $2")
+                    .bind(etab)
+                    .bind(exemplaire)
+                    .bind(&i.issue)
+                    .bind(acteur)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                journaliser_exemplaire(&mut tx, etab, exemplaire, "statut", Some(&av), Some("disponible"), acteur, None).await?;
+                crate::cdi_reservation::mettre_a_la_file(&mut tx, etab, exemplaire, acteur, chrono::Utc::now()).await?;
+            }
+        }
+        tx.commit().await.map_err(db)?;
         Ok(())
     }
 }
