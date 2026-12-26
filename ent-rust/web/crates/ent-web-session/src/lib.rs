@@ -51,6 +51,22 @@ const ROUTES_EMETTRICES: &[&str] = &[
     "/auth/oidc/",
 ];
 
+/// Routes d'ent-api ouvertes **sans session** (le jeton reçu par e-mail est la preuve, ou la route ne livre rien de
+/// personnel) : les écrans publics du web les appellent par le relais, sans cookie. Liste fermée, comparée au chemin
+/// exact ; les limites de débit et les réponses uniformes restent celles d'ent-api.
+const ROUTES_PUBLIQUES: &[&str] = &[
+    "/auth/forgot-password",
+    "/auth/reset-password",
+    "/auth/passkey/recuperation",
+    "/auth/passkey/recuperation/confirmer",
+    "/auth/passkey/recuperation/annuler",
+    "/auth/passkey/recuperation/finaliser",
+    "/invitations/personnel/consulter",
+    "/invitations/personnel/accepter",
+    "/rgpd/demandes/sans-compte",
+    "/public/mentions",
+];
+
 #[derive(Clone, Debug)]
 pub struct Config {
     /// Origines publiques autorisées (D-012 : une par établissement), ex. `https://lpnb.scolia.fr`.
@@ -428,10 +444,22 @@ async fn relayer(State(etat): State<Etat>, req: Request) -> Response {
         );
     }
     let nom = etat.config.nom_cookie();
-    let Some(jeton) = lire_cookie(req.headers(), nom) else {
-        return texte(StatusCode::UNAUTHORIZED, "non connecté");
-    };
     let sure = methode_sure(req.method());
+    let Some(jeton) = lire_cookie(req.headers(), nom) else {
+        if !ROUTES_PUBLIQUES.contains(&chemin.as_str()) {
+            return texte(StatusCode::UNAUTHORIZED, "non connecté");
+        }
+        if !sure {
+            if let Err(m) = garde_csrf(&etat.config, req.headers()) {
+                return texte(StatusCode::FORBIDDEN, m);
+            }
+        }
+        let cible = match req.uri().query() {
+            Some(q) => format!("{chemin}?{q}"),
+            None => chemin,
+        };
+        return transmettre(&etat, req, &cible, None).await;
+    };
     if !sure {
         if let Err(m) = garde_csrf(&etat.config, req.headers()) {
             return texte(StatusCode::FORBIDDEN, m);

@@ -71,11 +71,54 @@ fn script(corps: &'static str) -> ([(header::HeaderName, &'static str); 1], &'st
 /// cookie `HttpOnly` (A6) : le jeton n'est plus lisible par un script, et cette CSP limite
 /// en plus l'impact d'une injection.
 pub fn politique_csp(nonce: &str) -> String {
+    let stockage = origine_stockage(|k| std::env::var(k).ok())
+        .map(|o| format!(" {o}"))
+        .unwrap_or_default();
     format!(
         "default-src 'self'; script-src 'self' 'nonce-{nonce}' 'wasm-unsafe-eval'; \
-style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; \
+style-src 'self'; img-src 'self' data:; connect-src 'self'{stockage}; object-src 'none'; \
 base-uri 'none'; frame-ancestors 'self'; form-action 'self'"
     )
+}
+
+/// Origine du stockage objet, seule destination extérieure autorisée en `connect-src` : l'envoi d'un fichier va droit au
+/// magasin par une adresse signée. Mêmes variables qu'`ent-object` ; sans seau configuré, rien n'est ajouté.
+fn origine_stockage(get: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let var = |k: &str| {
+        get(k)
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    let seau = var("ENT_OBJECT_S3_BUCKET")?;
+    let region = var("ENT_OBJECT_S3_REGION").unwrap_or_else(|| "fr-par".into());
+    let point =
+        var("ENT_OBJECT_S3_ENDPOINT").unwrap_or_else(|| format!("https://s3.{region}.scw.cloud"));
+    let (schema, hote) = point.trim_end_matches('/').split_once("://")?;
+    let sur = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-.:_".contains(c))
+    };
+    // Rien d'autre qu'un hôte simple n'entre dans l'en-tête.
+    let labo = var("ENT_ENV").is_some_and(|e| {
+        matches!(
+            e.to_ascii_lowercase().as_str(),
+            "lab" | "labo" | "test" | "dev"
+        )
+    });
+    // En clair seulement en labo : jamais de fichier d'élève envoyé sans chiffrement.
+    let schema_admis = schema == "https" || (labo && schema == "http");
+    if !schema_admis || !sur(hote) || !sur(&seau) {
+        return None;
+    }
+    let virtuel = var("ENT_OBJECT_S3_VIRTUAL_HOST")
+        .is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
+    Some(if virtuel {
+        format!("{schema}://{seau}.{hote}")
+    } else {
+        // Style « chemin » : l'hôte sert aussi les seaux des autres, on borne au nôtre.
+        format!("{schema}://{hote}/{seau}/")
+    })
 }
 
 /// Génère un nonce aléatoire par requête (128 bits, `leptos::nonce`), le met à disposition
@@ -362,5 +405,47 @@ mod tests {
             env(&[("ENT_WEB_ORIGINES", " , ")])
         )
         .is_err());
+    }
+}
+
+#[cfg(test)]
+mod tests_stockage {
+    use super::origine_stockage;
+
+    fn avec(v: &[(&str, &str)]) -> Option<String> {
+        origine_stockage(|k| v.iter().find(|(n, _)| *n == k).map(|(_, x)| x.to_string()))
+    }
+
+    #[test]
+    fn seul_un_hote_simple_de_stockage_entre_dans_la_csp() {
+        assert_eq!(avec(&[]), None);
+        assert_eq!(
+            avec(&[("ENT_OBJECT_S3_BUCKET", "b")]).as_deref(),
+            Some("https://s3.fr-par.scw.cloud/b/")
+        );
+        assert_eq!(
+            avec(&[
+                ("ENT_OBJECT_S3_BUCKET", "b"),
+                ("ENT_OBJECT_S3_VIRTUAL_HOST", "true")
+            ])
+            .as_deref(),
+            Some("https://b.s3.fr-par.scw.cloud")
+        );
+        assert_eq!(
+            avec(&[
+                ("ENT_OBJECT_S3_BUCKET", "b"),
+                ("ENT_OBJECT_S3_ENDPOINT", "https://x.fr; script-src *")
+            ]),
+            None
+        );
+        let clair = [
+            ("ENT_OBJECT_S3_BUCKET", "b"),
+            ("ENT_OBJECT_S3_ENDPOINT", "http://127.0.0.1:9000"),
+        ];
+        assert_eq!(avec(&clair), None);
+        assert_eq!(
+            avec(&[clair[0], clair[1], ("ENT_ENV", "lab")]).as_deref(),
+            Some("http://127.0.0.1:9000/b/")
+        );
     }
 }

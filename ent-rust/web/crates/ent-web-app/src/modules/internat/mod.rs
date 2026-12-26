@@ -77,6 +77,7 @@ pub fn PageInternat() -> impl IntoView {
     let nuit = RwSignal::new(None::<NaiveDate>);
     Effect::new(move |_| nuit.set(Some(nuit_en_cours(chrono::Local::now().naive_local()))));
     let version = RwSignal::new(0u32);
+    let moteur = crate::noyau::coquille::use_droits_moteur();
     view! {
         <Title text="Internat"/>
         <EnTetePage
@@ -99,7 +100,9 @@ pub fn PageInternat() -> impl IntoView {
                     <LienBouton href="/web/internat/personnes".to_string() variante=Variante::Secondaire>"Correspondants et tiers"</LienBouton>
                     <LienBouton href="/web/internat/temps".to_string() variante=Variante::Secondaire>"Études et activités"</LienBouton>
                 </nav>
-                <SectionOuverture nuit=n version=version/>
+                {move || moteur.get().a("internat.appel").then(|| view! {
+                    <SectionOuverture nuit=n version=version/>
+                })}
                 <SectionAppels nuit=n version=version/>
                 <SectionCas nuit=n/>
             }.into_any(),

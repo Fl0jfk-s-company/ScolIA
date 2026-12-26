@@ -148,6 +148,11 @@ pub fn libelle_source(source: &str) -> &'static str {
     match source {
         "accueil" => "Accueil",
         "famille" => "Famille",
+        "eleve_majeur" => "Élève majeur",
+        "vie_scolaire" => "Vie scolaire",
+        "professeur" => "Professeur",
+        "messagerie" => "Messagerie",
+        "lien_nominatif" => "Lien envoyé à la famille",
         _ => "Autre",
     }
 }

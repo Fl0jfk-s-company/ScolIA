@@ -7,7 +7,7 @@
 //! millièmes, jamais de flottant. **Le NIR et l'IBAN en clair ne sortent que par `POST …/lecture`** (journalisée côté
 //! base, réponse jamais mise en cache), jamais par une lecture ordinaire.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{header, HeaderName, StatusCode};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
@@ -23,6 +23,9 @@ use crate::AppState;
 type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
+    let up = ent_db::upload::PolitiqueFichiers::depuis_env();
+    let corps_fichier =
+        DefaultBodyLimit::max(up.limite_corps_base64(ent_db::upload::UsageFichier::Document));
     Router::new()
         // RH1a : employeurs, salariés, identifiants scellés, IBAN à deux personnes.
         .route("/rh/employeurs", get(employeurs).post(declarer_employeur))
@@ -39,6 +42,13 @@ pub fn routes() -> Router<AppState> {
             get(pieces_attendues).put(parametrer_pieces),
         )
         .route("/rh/salaries/{id}/pieces", post(deposer_piece))
+        // RH1c : documents RH de l'agent (liste, téléversement).
+        .route(
+            "/rh/salaries/{id}/documents",
+            get(documents_agent)
+                .post(televerser_document)
+                .layer(corps_fichier),
+        )
         .route("/rh/salaries/{id}/pieces/{piece}", delete(retirer_piece))
         .route("/rh/salaries/{id}/dossier", get(dossier))
         .route("/rh/mon-dossier", get(mon_dossier))
@@ -300,6 +310,55 @@ async fn deposer_piece(
     let r = st
         .ent
         .rh_deposer_piece_a(s.etablissement_id, s.user_id, &s.role, id, &b, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(r)))
+}
+
+async fn documents_agent(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<DocumentRhDto>>> {
+    Ok(Json(
+        st.ent
+            .rh_documents_agent_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn televerser_document(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<TeleverserDocumentBody>,
+) -> Res<(StatusCode, Json<DocumentRhDto>)> {
+    use base64::Engine;
+    let contenu = base64::engine::general_purpose::STANDARD
+        .decode(b.fichier.contenu_base64.trim())
+        .map_err(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                "contenu_base64 invalide".to_string(),
+            )
+        })?;
+    let fichier = ent_db::cahier::FichierDepot {
+        nom: b.fichier.nom,
+        mime_type: b.fichier.mime_type,
+        contenu,
+    };
+    let r = st
+        .ent
+        .rh_televerser_document_a(
+            s.etablissement_id,
+            s.user_id,
+            &s.role,
+            id,
+            &b.titre,
+            fichier,
+            Utc::now(),
+        )
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(r)))

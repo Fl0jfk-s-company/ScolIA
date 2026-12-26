@@ -387,7 +387,7 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(|| conflit("seul un contrat préparé peut être signé"))?;
         // On ne signe pas son propre contrat (R-RH41).
-        if cree_par == actor
+        if crate::individu::meme_individu(&mut tx, etab, cree_par, actor).await?
             || crate::paie_rh3b::est_soi_meme(&mut tx, etab, interesse, actor).await?
         {
             return Err(EntDbError::Forbidden);
@@ -677,7 +677,7 @@ impl PgEnt {
             .map_err(db)?
             .ok_or_else(|| conflit("avenant introuvable ou déjà signé"))?;
         // Ni son propre avenant.
-        if cree_par == actor
+        if crate::individu::meme_individu(&mut tx, etab, cree_par, actor).await?
             || crate::paie_rh3b::est_soi_meme(&mut tx, etab, interesse, actor).await?
         {
             return Err(EntDbError::Forbidden);

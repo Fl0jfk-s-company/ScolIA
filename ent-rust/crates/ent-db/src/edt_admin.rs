@@ -1143,10 +1143,11 @@ impl PgEnt {
                 CibleEdt::Personnel(u) => prof == *u || remplacant == Some(*u),
                 CibleEdt::Classe(c) => p.plan.classe_id == *c,
                 CibleEdt::Salle(code) => salle.is_some_and(|s| norm(s) == norm(code)),
-                CibleEdt::Eleve(_) => {
-                    classes_eleve.contains(&p.plan.classe_id)
-                        && p.groupe_id.is_none_or(|g| groupes_eleve.contains(&g))
-                }
+                // Groupe : l'appartenance décide (il peut réunir plusieurs classes) ; sinon la classe.
+                CibleEdt::Eleve(_) => match p.groupe_id {
+                    Some(g) => groupes_eleve.contains(&g),
+                    None => classes_eleve.contains(&p.plan.classe_id),
+                },
             };
         let par_creneau: HashMap<Uuid, &PlanEdt> =
             plans.iter().map(|p| (p.plan.creneau_id, p)).collect();

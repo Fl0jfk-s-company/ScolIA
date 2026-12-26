@@ -220,6 +220,35 @@ async fn invites_lies(
     .map_err(db)
 }
 
+/// Élèves protégés parmi `ids`, lus sur la connexion de l'appelant : pas de seconde connexion sous le verrou.
+async fn eleves_proteges_conn(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    ids: &[Uuid],
+) -> Result<std::collections::HashSet<Uuid>, EntDbError> {
+    let l: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT e.id FROM ent_eleve e
+          WHERE e.etablissement_id = $1 AND e.id = ANY($2) AND ent_eleve_confidentiel($1, e.id)",
+    )
+    .bind(etab)
+    .bind(ids)
+    .fetch_all(conn)
+    .await
+    .map_err(db)?;
+    Ok(l.into_iter().collect())
+}
+
+/// Ce prénom et ce nom sont-ils ceux de l'un de ces invités ?
+fn porte_le_nom(
+    invites: &[(Uuid, String, String, Option<NaiveDate>)],
+    prenom: &str,
+    nom: &str,
+) -> bool {
+    invites
+        .iter()
+        .any(|i| reconnaitre(std::slice::from_ref(i), prenom, nom, None).is_some())
+}
+
 /// Les réponses et la capacité se décident une par une.
 async fn verrouiller(conn: &mut PgConnection, evenement: Uuid) -> Result<(), EntDbError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
@@ -410,12 +439,18 @@ impl PgEnt {
         if !e.ouvert(Utc::now()) {
             return Err(conflit("les réponses sont closes"));
         }
+        // Contrôlé avant la reconnaissance : sinon ce refus dirait, sans rien écrire, qui est sur la liste.
+        if b.presence && !(1..=e.personnes_max).contains(&b.personnes) {
+            return Err(invalide("nombre de personnes non autorisé"));
+        }
         // Un élève protégé n'est pas sur la liste publique : même réponse qu'un inconnu (E7), protection relue ici.
-        let mut invites = invites_tx(&mut tx, etab, e.id).await?;
+        let invites = invites_tx(&mut tx, etab, e.id).await?;
         let lies = invites_lies(&mut tx, etab, e.id).await?;
         let ids: Vec<Uuid> = lies.iter().map(|x| x.1).collect();
-        let proteges = self.eleves_proteges_parmi(etab, &ids).await?;
-        invites.retain(|i| !lies.iter().any(|l| l.0 == i.0 && proteges.contains(&l.1)));
+        let proteges = eleves_proteges_conn(&mut tx, etab, &ids).await?;
+        let (caches, invites): (Vec<_>, Vec<_>) = invites
+            .into_iter()
+            .partition(|i| lies.iter().any(|l| l.0 == i.0 && proteges.contains(&l.1)));
         let invite = reconnaitre(&invites, &prenom, &nom, b.naissance);
         if invite.is_none() && e.liste_obligatoire {
             return Err(invalide(INCONNU));
@@ -481,7 +516,12 @@ impl PgEnt {
                 Message {
                     destinataire: d,
                     sujet: &format!("Réponse à l'invitation : {}", e.titre),
-                    corps: format!("{prenom} {nom} : {reponse}"),
+                    // Le nom d'un élève protégé ne part pas par courriel.
+                    corps: if porte_le_nom(&caches, &prenom, &nom) {
+                        format!("Nouvelle réponse : {reponse}")
+                    } else {
+                        format!("{prenom} {nom} : {reponse}")
+                    },
                     ics: None,
                 },
             )
@@ -735,6 +775,12 @@ impl PgEnt {
         .await
         .map_err(db)?;
         commit(tx).await?;
+        // E7 : une réponse libre au nom d'un élève caché (liste non obligatoire) reste cachée au tiers.
+        let noms_caches: Vec<(Uuid, String, String, Option<NaiveDate>)> = invites
+            .iter()
+            .filter(|x| caches.contains(&x.0))
+            .map(|x| (x.0, x.1.clone(), x.2.clone(), None))
+            .collect();
         Ok(InvDetailDto {
             evenement,
             masques: caches.len() as i64,
@@ -751,7 +797,10 @@ impl PgEnt {
                 .collect(),
             reponses: reponses
                 .into_iter()
-                .filter(|x| !x.1.is_some_and(|i| caches.contains(&i)))
+                .filter(|x| match x.1 {
+                    Some(i) => !caches.contains(&i),
+                    None => !porte_le_nom(&noms_caches, &x.2, &x.3),
+                })
                 .map(|x| InvReponseDto {
                     id: x.0,
                     invite_id: x.1,

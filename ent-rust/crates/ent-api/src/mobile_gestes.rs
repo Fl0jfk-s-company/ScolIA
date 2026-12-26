@@ -54,6 +54,12 @@ pub const GESTES_SENSIBLES: &[&str] = &[
     "/rh/iban-demandes",
     "/rh/iban-demandes/*/decision",
     "/paiements/mandats/**",
+    // P7b : IBAN de remboursement déclaré, virement demandé sur un IBAN saisi, lots de virements sortants (préparer, soumettre,
+    // valider, remettre, annuler).
+    "/paiements/mes-ibans",
+    "/paiements/mes-credits/*/remboursement-iban",
+    "/paiements/lots-remboursement",
+    "/paiements/lots-remboursement/**",
     "/finances/foyers/*/mode-paiement",
     "/finances/paiement-en-ligne",
     "/rgpd/demandes/*/effacement/validation",
@@ -285,6 +291,11 @@ mod tests {
             "/rh/salaries/s1/iban",
             "/rh/iban-demandes",
             "/rh/iban-demandes/d1/decision",
+            "/paiements/mes-ibans",
+            "/paiements/mes-credits/c1/remboursement-iban",
+            "/paiements/lots-remboursement",
+            "/paiements/lots-remboursement/l1/validation",
+            "/paiements/lots-remboursement/l1/annulation",
         ] {
             assert!(est_geste_sensible(&Method::POST, c), "{c}");
         }

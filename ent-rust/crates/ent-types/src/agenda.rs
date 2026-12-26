@@ -350,6 +350,10 @@ pub struct NouvelleReservation {
     pub heure_debut: NaiveTime,
     pub heure_fin: NaiveTime,
     pub intitule: String,
+    #[serde(default)]
+    pub matiere: Option<String>,
+    #[serde(default)]
+    pub classe: Option<String>,
     /// `enseignement`, `reunion`, `evenement` ou `autre` (défaut).
     #[serde(default)]
     pub motif_categorie: Option<String>,
@@ -409,6 +413,19 @@ pub struct ReservationVue {
     pub je_suis_demandeur: bool,
     pub serie_id: Option<Uuid>,
     pub motif_decision: Option<String>,
+    #[serde(default)]
+    pub matiere: Option<String>,
+    #[serde(default)]
+    pub classe: Option<String>,
+    /// Bénéficiaire (collègue), pour préremplir la modification ; lu des parties et du gestionnaire.
+    #[serde(default)]
+    pub pour_user_id: Option<Uuid>,
+    /// Le lecteur peut déplacer, modifier ou annuler cette réservation.
+    #[serde(default)]
+    pub modifiable: bool,
+    /// Le lecteur est le demandeur ou le bénéficiaire ; sinon (gestionnaire), annuler exige un motif.
+    #[serde(default)]
+    pub concerne: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -416,8 +433,20 @@ pub struct CoursSalleVue {
     pub jour: NaiveDate,
     pub heure_debut: NaiveTime,
     pub heure_fin: NaiveTime,
-    /// Classe seulement : ni intervenant, ni motif.
     pub classe: String,
+    #[serde(default)]
+    pub matiere: Option<String>,
+    /// Professeur (ou remplaçant) : selon le réglage `salles.planning_montre_professeur`. Jamais de motif.
+    #[serde(default)]
+    pub professeur: Option<String>,
+}
+
+/// Salle indisponible (travaux, examen, fermeture) sur une plage du planning.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct IndisponibleVue {
+    pub jour: NaiveDate,
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -438,6 +467,93 @@ pub struct PlanningSalle {
     pub reservations: Vec<ReservationVue>,
     pub cours: Vec<CoursSalleVue>,
     pub liberees: Vec<LibereeVue>,
+    #[serde(default)]
+    pub indisponibles: Vec<IndisponibleVue>,
+    /// Lignes de la grille : la grille horaire de l'établissement, sinon des heures pleines à partir
+    /// du réglage `salles.heure_debut_journee` (8 h 30 par défaut).
+    #[serde(default)]
+    pub creneaux: Vec<CreneauGrilleSalle>,
+    /// `A` ou `B` pour la semaine affichée ; absent sans calendrier d'alternance.
+    #[serde(default)]
+    pub semaine_ab: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CreneauGrilleSalle {
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
+}
+
+/// `GET /agenda/lieux` : une salle du référentiel, avec sa règle de réservation.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LieuResume {
+    pub salle_id: Uuid,
+    pub code: String,
+    pub libelle: String,
+    pub capacite: Option<i32>,
+    pub type_salle: String,
+    pub site: Option<String>,
+    /// `toujours`, `sur_validation` ou `jamais` (salle « non réservable » comprise).
+    pub mode: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PersonneResume {
+    pub user_id: Uuid,
+    pub nom: String,
+}
+
+/// `GET /agenda/lieux/contexte` : ce que le lecteur peut faire, et les réglages de l'établissement.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ContexteLieux {
+    pub gestionnaire: bool,
+    pub peut_parametrer: bool,
+    pub peut_reserver_pour_collegue: bool,
+    /// Comptes du personnel, pour réserver à leur place ou désigner un valideur.
+    pub collegues: Vec<PersonneResume>,
+    /// Demandes en attente dont le lecteur est le valideur.
+    pub a_valider: Vec<ReservationVue>,
+    pub reserver_pour_collegue_ouvert: bool,
+    pub confirmation_demandeur: bool,
+    pub planning_montre_professeur: bool,
+    /// Matières du référentiel, proposées à la saisie (le texte reste libre).
+    #[serde(default)]
+    pub matieres: Vec<String>,
+    /// Classes de l'année courante, proposées à la saisie.
+    #[serde(default)]
+    pub classes: Vec<String>,
+    /// Début de journée de la grille (« HH:MM ») quand aucune grille horaire n'est saisie.
+    #[serde(default)]
+    pub heure_debut_journee: String,
+}
+
+/// `POST /agenda/reservations/{id}/modifier` : déplacer (salle, jour, heures) ou corriger. Un champ
+/// absent reste inchangé. Avec `portee = "serie"`, les occurrences à venir changent ensemble (salle,
+/// heures, texte ; jamais le jour).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ModificationReservation {
+    #[serde(default)]
+    pub salle_id: Option<Uuid>,
+    #[serde(default)]
+    pub jour: Option<NaiveDate>,
+    #[serde(default)]
+    pub heure_debut: Option<NaiveTime>,
+    #[serde(default)]
+    pub heure_fin: Option<NaiveTime>,
+    #[serde(default)]
+    pub intitule: Option<String>,
+    /// Texte vide : efface.
+    #[serde(default)]
+    pub matiere: Option<String>,
+    #[serde(default)]
+    pub classe: Option<String>,
+    #[serde(default)]
+    pub commentaire: Option<String>,
+    /// Nouveau bénéficiaire ; l'identifiant nul (ou celui du demandeur) = plus de bénéficiaire.
+    #[serde(default)]
+    pub pour_user_id: Option<Uuid>,
+    #[serde(default)]
+    pub portee: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

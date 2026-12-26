@@ -17,6 +17,7 @@
 
 use crate::champs_chiffres::ChampsSensibles;
 use crate::internat_nuit::{conflit, db, refus};
+use crate::notifications::{notifier_personne, EnvoiAPlanifier};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Utc};
@@ -29,6 +30,55 @@ use uuid::Uuid;
 
 const T_SALARIE: &str = "ent_rh_salarie";
 const T_DEMANDE: &str = "ent_rh_salarie_iban_demande";
+
+/// Le salarié apprend que son IBAN de paie a changé (anti-détournement), sur tous ses comptes ; jamais de chiffre.
+async fn avertir_iban_change(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    salarie: Uuid,
+    demande: Uuid,
+    maintenant: DateTime<Utc>,
+) -> Result<(), EntDbError> {
+    let compte: Option<Option<Uuid>> = sqlx::query_scalar(
+        "SELECT p.user_id FROM ent_rh_salarie s \
+           JOIN ent_agent a ON a.etablissement_id = s.etablissement_id AND a.id = s.agent_id \
+           JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
+          WHERE s.etablissement_id = $1 AND s.id = $2",
+    )
+    .bind(etab)
+    .bind(salarie)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let Some(compte) = compte.flatten() else {
+        return Ok(());
+    };
+    for u in crate::individu::comptes_de(&mut *conn, etab, compte).await? {
+        notifier_personne(
+            &mut *conn,
+            EnvoiAPlanifier {
+                etablissement_id: etab,
+                user_id: u,
+                kind: "rh_iban_change",
+                titre: "Votre IBAN de paie a changé",
+                corps: "L'IBAN sur lequel votre salaire est versé vient d'être modifié. Vous n'avez rien demandé ? \
+                        Prévenez tout de suite la direction.",
+                eleve_id: None,
+                notification_id: None,
+                source_type: "systeme",
+                source_id: demande,
+                cle_dedup: format!("rh_iban_change:{demande}"),
+                droit_requis: None,
+                regroupable: false,
+                canaux_voulus: &["email", "push"],
+            },
+            demande,
+            maintenant,
+        )
+        .await?;
+    }
+    Ok(())
+}
 
 pub const LOGICIELS_PAIE: [&str; 6] = ["silae", "sage", "ebp", "charlemagne", "cabinet", "autre"];
 pub const MOTIFS_REFUS_IBAN: [&str; 4] = [
@@ -669,7 +719,10 @@ impl PgEnt {
         if etat != "en_attente" {
             return Err(conflit("cette demande a déjà été traitée ou remplacée"));
         }
-        if demandeur == actor {
+        // Ni le demandeur ni le salarié lui-même, à quelque compte que ce soit.
+        if crate::individu::meme_individu(&mut tx, etab, demandeur, actor).await?
+            || crate::paie_rh3b::est_soi_meme(&mut tx, etab, salarie, actor).await?
+        {
             return Err(EntDbError::Forbidden);
         }
         if decision.accepter {
@@ -692,6 +745,7 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+            avertir_iban_change(&mut tx, etab, salarie, demande, maintenant).await?;
         }
         let nouvel_etat = if decision.accepter {
             "valide"

@@ -394,6 +394,41 @@ public final class ApiClient: @unchecked Sendable {
         throw Self.erreur(reponse, authentifie: authentifie, chemin: chemin)
     }
 
+    /// Lit un fichier à une adresse signée remise par le serveur. Adresse relative : l'API, avec la session ; adresse
+    /// absolue : le magasin de fichiers, **sans** jeton (la signature de l'adresse est la seule preuve).
+    func octetsSignes(_ adresse: String) async throws -> Data {
+        if adresse.hasPrefix("/") { return try await envoyer("GET", adresse, corps: nil) }
+        guard let url = URL(string: adresse) else { throw ErreurApi.format }
+        return try await executerHorsApi(RequeteHttp(methode: "GET", url: url, entetes: [:], corps: nil))
+    }
+
+    /// Envoie des octets à une adresse signée (`PUT`) avec les en-têtes signés ; même règle d'adresse que `octetsSignes`.
+    func envoyerOctetsSignes(_ adresse: String, entetesSignes: [(String, String)], _ octets: Data) async throws {
+        var entetes: [String: String] = [:]
+        for (nom, valeur) in entetesSignes where nom.lowercased() != "content-length" { entetes[nom] = valeur }
+        var complete = adresse
+        if adresse.hasPrefix("/") {
+            guard let t = jeton() else { throw ErreurApi.nonAuthentifie }
+            entetes["Authorization"] = "Bearer \(t)"
+            complete = baseURL.absoluteString.trimmingSuffix("/") + adresse
+        }
+        guard let url = URL(string: complete) else { throw ErreurApi.format }
+        _ = try await executerHorsApi(RequeteHttp(methode: "PUT", url: url, entetes: entetes, corps: octets))
+    }
+
+    private func executerHorsApi(_ requete: RequeteHttp) async throws -> Data {
+        let reponse: ReponseHttp
+        do {
+            reponse = try await transport.executer(requete)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw ErreurApi.horsLigne
+        }
+        guard (200..<300).contains(reponse.statut) else { throw ErreurApi.format }
+        return reponse.corps
+    }
+
     /// Routes authentifiées où un 401 signifie « mot de passe actuel refusé », jamais « session perdue ».
     public static let refus401Attendu: Set<String> = ["/auth/passkey/register/finish", "/auth/password"]
 

@@ -219,6 +219,10 @@ pub fn libelle_option(code: &str) -> String {
         "assiduite" => "Assiduité",
         "inscription_examen" => "Inscription à un examen",
         "autre" => "Autre",
+        "carte_eleve" => "Carte d'élève",
+        "carnet_correspondance" => "Carnet de correspondance",
+        "casier" => "Casier",
+        "carte_cantine" => "Carte de cantine",
         autre => return en_mots(autre),
     }
     .to_string()
@@ -279,6 +283,39 @@ pub fn libelle_public(code: &str) -> &'static str {
         "eleve_majeur" => "Élèves majeurs",
         "eleve_mineur" => "Élèves mineurs",
         _ => "Autre",
+    }
+}
+
+/// Élève concerné par une demande : aucun si la démarche n'en demande pas ; soi-même pour un élève connecté ; sinon
+/// l'enfant choisi par le responsable.
+pub fn sujet_demande(
+    requis: bool,
+    soi: Option<uuid::Uuid>,
+    choisi: &str,
+) -> Result<Option<uuid::Uuid>, &'static str> {
+    if !requis {
+        return Ok(None);
+    }
+    soi.or_else(|| uuid::Uuid::parse_str(choisi).ok())
+        .map(Some)
+        .ok_or("Choisissez l'enfant concerné.")
+}
+
+#[cfg(test)]
+mod tests_sujet {
+    use super::sujet_demande;
+
+    #[test]
+    fn un_eleve_est_son_propre_sujet() {
+        let moi = uuid::Uuid::from_u128(1);
+        assert_eq!(sujet_demande(true, Some(moi), ""), Ok(Some(moi)));
+        assert!(sujet_demande(true, None, "").is_err());
+        let enfant = uuid::Uuid::from_u128(2);
+        assert_eq!(
+            sujet_demande(true, None, &enfant.to_string()),
+            Ok(Some(enfant))
+        );
+        assert_eq!(sujet_demande(false, Some(moi), ""), Ok(None));
     }
 }
 

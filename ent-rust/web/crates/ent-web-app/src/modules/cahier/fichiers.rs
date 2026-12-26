@@ -78,7 +78,8 @@ pub fn ouvrir_adresse(adresse: &str) -> Result<(), String> {
         .dyn_into()
         .map_err(|_| echec())?;
     lien.set_href(adresse);
-    lien.set_rel("noopener noreferrer");
+    // `external` : sans lui, le routeur prend ce clic pour une page du site et affiche « Page introuvable ».
+    lien.set_rel("external noopener noreferrer");
     let corps = doc.body().ok_or_else(echec)?;
     let _ = corps.append_child(&lien);
     lien.click();

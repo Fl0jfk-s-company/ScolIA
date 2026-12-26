@@ -418,6 +418,9 @@ pub(crate) async fn titulaire_en_droit(
     jour: NaiveDate,
     nature: &str,
 ) -> Result<bool, EntDbError> {
+    if crate::documents_signature_signer::responsables_sortis(&mut *conn, etab, eleve_id, jour, nature).await? {
+        return Ok(false);
+    }
     let vue = vue_titulaires(nature, None);
     let (ok,): (bool,) = sqlx::query_as(&format!(
         "SELECT EXISTS (SELECT 1 FROM {vue} l

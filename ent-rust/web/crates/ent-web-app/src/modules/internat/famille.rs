@@ -8,9 +8,10 @@
 
 use ent_types::internat_sorties::{AccordTitulaireDto, OppositionDto};
 use ent_types::internat_vie::ReponseGroupeDto;
-use ent_web_api::Enfant;
+use ent_web_api::{ApiError, Enfant};
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Variante, ZoneTexte,
+    Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
+    Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -26,8 +27,9 @@ use super::modele_demandes::{
     libelle_statut_absence, libelle_statut_sortie, libelle_type_sortie, quand, ton_statut,
 };
 use super::modele_famille::{
-    composer_absence, composer_sortie, composer_voeux, jours_correspondant,
-    libelle_statut_correspondant, libelle_statut_tiers, resume_tiers, TYPES_SORTIE_FAMILLE,
+    composer_absence, composer_sortie, composer_voeux, est_non_interne, jours_correspondant,
+    libelle_statut_correspondant, libelle_statut_tiers, message_refus_famille,
+    personnes_qui_recuperent, resume_tiers, TYPES_SORTIE_FAMILLE,
 };
 use super::modele_groupes::{
     libelle_etat_participant as libelle_etat_groupe, ton_etat_participant as ton_etat_groupe,
@@ -70,20 +72,66 @@ fn ContenuFamille(enfants: Vec<Enfant>) -> impl IntoView {
     view! {
         {plusieurs.then(|| view! { <Selection id="fa-enfant" libelle="Enfant" valeur=choix options=options/> })}
         {move || match Uuid::parse_str(&choix.get()) {
-            Ok(id) => view! {
-                <Absences eleve=id/>
-                <Sorties eleve=id/>
-                <SortiesGroupe eleve=id/>
-                <Personnes eleve=id/>
-                <Voeux eleve=id/>
-            }.into_any(),
+            Ok(id) => view! { <DossierEnfant eleve=id/> }.into_any(),
             Err(_) => view! { <p class="texte-attenue">"Choisissez un enfant."</p> }.into_any(),
         }}
     }
 }
 
+fn refus_lisible(e: ApiError) -> ApiError {
+    match e {
+        ApiError::Invalide(m) => ApiError::Invalide(message_refus_famille(&m)),
+        ApiError::Conflit(m) => ApiError::Conflit(message_refus_famille(&m)),
+        autre => autre,
+    }
+}
+
+/// La fiche de l'enfant dit son régime (pas de formulaire s'il n'est pas interne) et ses titulaires.
 #[component]
-fn Absences(eleve: Uuid) -> impl IntoView {
+fn DossierEnfant(eleve: Uuid) -> impl IntoView {
+    let fiche =
+        LocalResource::new(move || async move { session::client().fiche_dossier(eleve).await });
+    view! {
+        {move || match fiche.get() {
+            None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
+            Some(r) => {
+                let f = r.ok();
+                let interne = !f.as_ref().is_some_and(|f| est_non_interne(f.regime.as_deref()));
+                let titulaires: Vec<(Uuid, String)> = f
+                    .map(|f| {
+                        f.responsables
+                            .into_iter()
+                            .filter(|r| r.actif && r.autorite_parentale)
+                            .map(|r| (r.personne.id, format!("{} {}", r.personne.prenom.unwrap_or_default(), r.personne.nom)))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                view! {
+                    {(!interne).then(|| view! {
+                        <Alerte niveau=Niveau::Info titre="Votre enfant n'est pas interne : il n'y a pas d'absence ni de sortie d'internat à demander.".to_string()/>
+                    })}
+                    <Absences eleve=eleve interne=interne titulaires=titulaires/>
+                    <Sorties eleve=eleve interne=interne/>
+                    <SortiesGroupe eleve=eleve/>
+                    <Personnes eleve=eleve/>
+                    {interne.then(|| view! { <Voeux eleve=eleve/> })}
+                }.into_any()
+            }
+        }}
+    }
+}
+
+#[component]
+fn Absences(eleve: Uuid, interne: bool, titulaires: Vec<(Uuid, String)>) -> impl IntoView {
+    let titulaires = StoredValue::new(titulaires);
+    let qui = RwSignal::new(String::new());
+    let correspondants = LocalResource::new(move || async move {
+        session::client().internat_correspondants_eleve(eleve).await
+    });
+    let tiers =
+        LocalResource::new(
+            move || async move { session::client().internat_tiers_eleve(eleve).await },
+        );
     let version = RwSignal::new(0u32);
     let liste = LocalResource::new(move || {
         let _ = version.get();
@@ -104,13 +152,17 @@ fn Absences(eleve: Uuid) -> impl IntoView {
             &du.get_untracked(),
             &au.get_untracked(),
             &motif.get_untracked(),
+            &qui.get_untracked(),
             aujourdhui(),
         ) {
             Err(m) => erreur.set(Some(m.to_string())),
             Ok(s) => {
                 erreur.set(None);
                 ecriture.lancer(async move {
-                    let a = session::client().internat_annoncer_absence(&s).await?;
+                    let a = session::client()
+                        .internat_annoncer_absence(&s)
+                        .await
+                        .map_err(refus_lisible)?;
                     Ok(format!(
                         "Absence annoncée : {}.",
                         libelle_statut_absence(&a.statut).to_lowercase()
@@ -122,16 +174,27 @@ fn Absences(eleve: Uuid) -> impl IntoView {
     view! {
         <section class="classe-section" aria-labelledby="fa-abs">
             <h2 id="fa-abs">"Absences d'internat"</h2>
+            {interne.then(|| view! {
             <form on:submit=envoyer novalidate=true>
                 <ChampTexte id="fa-du" libelle="Première nuit sans internat" valeur=du genre="date" requis=true/>
                 <ChampTexte id="fa-au" libelle="Dernière nuit" valeur=au genre="date" requis=true/>
                 <ZoneTexte id="fa-motif" libelle="Motif court (facultatif, exigé pour une nuit passée)" valeur=motif
                     aide="Aucune information de santé."/>
+                {move || {
+                    let options = personnes_qui_recuperent(
+                        &titulaires.get_value(),
+                        &tiers.get().and_then(Result::ok).unwrap_or_default(),
+                        &correspondants.get().and_then(Result::ok).unwrap_or_default(),
+                    );
+                    view! { <Selection id="fa-qui" libelle="Qui vient chercher votre enfant ?" valeur=qui options=options/> }
+                }}
+                <p class="texte-attenue">"À indiquer pour un élève mineur, sauf s'il part seul avec l'autorisation annuelle de la famille."</p>
                 {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
                 <Bouton soumettre=true variante=Variante::Primaire en_cours=Signal::derive(move || ecriture.en_cours.get())>
                     "Annoncer l'absence"
                 </Bouton>
             </form>
+            })}
             <RetourEcriture ecriture=ecriture/>
             {move || match liste.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
@@ -183,7 +246,7 @@ fn Absences(eleve: Uuid) -> impl IntoView {
 }
 
 #[component]
-fn Sorties(eleve: Uuid) -> impl IntoView {
+fn Sorties(eleve: Uuid, interne: bool) -> impl IntoView {
     let version = RwSignal::new(0u32);
     let liste = LocalResource::new(move || {
         let _ = version.get();
@@ -216,7 +279,10 @@ fn Sorties(eleve: Uuid) -> impl IntoView {
             Ok(s) => {
                 erreur.set(None);
                 ecriture.lancer(async move {
-                    session::client().internat_demander_sortie(&s).await?;
+                    session::client()
+                        .internat_demander_sortie(&s)
+                        .await
+                        .map_err(refus_lisible)?;
                     Ok("Sortie demandée : l'établissement répondra.".to_string())
                 });
             }
@@ -225,6 +291,7 @@ fn Sorties(eleve: Uuid) -> impl IntoView {
     view! {
         <section class="classe-section" aria-labelledby="fa-sor">
             <h2 id="fa-sor">"Sorties"</h2>
+            {interne.then(|| view! {
             <p class="texte-attenue">"La demande est pour une sortie seule. Pour une personne qui vient chercher votre enfant, contactez l'établissement."</p>
             <form on:submit=envoyer novalidate=true>
                 <Selection id="fa-type" libelle="Type de sortie" valeur=genre options=types/>
@@ -237,6 +304,7 @@ fn Sorties(eleve: Uuid) -> impl IntoView {
                     "Demander la sortie"
                 </Bouton>
             </form>
+            })}
             <RetourEcriture ecriture=ecriture/>
             {move || match liste.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),

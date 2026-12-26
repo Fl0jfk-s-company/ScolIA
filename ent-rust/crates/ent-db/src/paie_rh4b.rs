@@ -16,7 +16,7 @@
 
 use crate::internat_nuit::{conflit, db, refus};
 use crate::paie_rh1::journaliser_detail;
-use crate::paie_rh3b::est_soi_meme;
+use crate::paie_rh3b::{est_ma_fiche, est_soi_meme};
 use crate::paie_rh4::variables_de;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
@@ -298,7 +298,7 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         // Une variable d'autrui reste introuvable : on ne révèle pas son existence.
-        if !est_soi_meme(&mut tx, etab, salarie, actor).await? {
+        if !est_ma_fiche(&mut tx, etab, salarie, actor).await? {
             return Err(introuvable());
         }
         if per != "ouverte" {

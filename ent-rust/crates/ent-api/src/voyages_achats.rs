@@ -3,8 +3,8 @@
 //!
 //! Aucune règle ici : droits, états, cloisonnement, journal et événements sont dans `ent-db`
 //! (`voyages_prestataires_repo.rs`, `voyages_courrier_repo.rs`). **Aucune route n'accepte une adresse de
-//! destinataire** : les envois visent une adresse de l'annuaire (corrige NJ-11). Le dépôt de courrier
-//! entrant n'est **pas** exposé en HTTP (corrige NJ-28).
+//! destinataire** : les envois visent une adresse de l'annuaire (corrige NJ-11). Le courrier entrant ne se dépose que par une
+//! personne qui tient la file de tri, en fichier `.eml` (corrige NJ-28).
 
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::StatusCode;
@@ -12,11 +12,12 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use base64::Engine;
 use ent_db::upload::{PolitiqueFichiers, UsageFichier};
+use ent_db::voyages_bon_pour_accord::{ImagesSignature, NatureImage, IMAGE_OCTETS_MAX};
 use ent_db::voyages_budget_repo::BudgetVue;
-use ent_db::voyages_courrier_repo::{CourrierVue, PieceCourrierVue};
+use ent_db::voyages_courrier_repo::{CourrierRecu, CourrierVue, PieceCourrierVue, MESSAGE_OCTETS_MAX};
 use ent_db::voyages_prestataires_repo::{
     AchatsVue, AvenantSaisie, CommandeVue, ConfirmationCommande, ContactsTransport, DemandeSaisie, DevisSaisie,
-    DevisVue, EnvoiVue, PieceSaisie, PrestataireChoix, PrestataireSaisie, PrestataireVue,
+    DevisVue, EnvoiVue, PieceSaisie, PrestataireChoix, PrestataireSaisie, PrestataireVue, ReglageSorties,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -35,8 +36,21 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/prestataires/{pid}", put(prestataire_modifier))
         .route("/voyages/prestataires/{pid}/adresses", post(adresse_ajouter))
         .route("/voyages/prestataires/{pid}/adresses/{aid}", delete(adresse_desactiver))
-        .route("/voyages/reglage", put(reglage))
+        .route("/voyages/reglage/relances", put(reglage_relances))
+        .route("/voyages/reglage", get(reglage_lire).put(reglage))
+        .route("/voyages/images-signature", get(images_signature))
+        .route(
+            "/voyages/images-signature/{nature}",
+            get(image_signature_lire)
+                .put(image_signature_deposer)
+                .delete(image_signature_retirer)
+                .layer(DefaultBodyLimit::max(IMAGE_OCTETS_MAX * 2)),
+        )
         .route("/voyages/envois/traiter", post(envois_traiter))
+        .route(
+            "/voyages/courrier/eml",
+            post(courrier_eml).layer(DefaultBodyLimit::max(MESSAGE_OCTETS_MAX / 3 * 4 + 64 * 1024)),
+        )
         .route("/voyages/courrier/tri", get(tri))
         .route("/voyages/courrier/tri/compte", get(tri_compte))
         .route("/voyages/courrier/{cid}/rattacher", post(rattacher))
@@ -109,14 +123,88 @@ struct ReglageBody {
     boite_comptabilite: Option<String>,
     #[serde(default)]
     pied_de_page: Option<String>,
+    #[serde(default)]
+    reponse_email: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RelancesBody {
+    actives: bool,
+}
+
+/// Couper ou rétablir les relances automatiques aux familles (le droit est celui des paramètres d'établissement).
+async fn reglage_relances(State(s): State<AppState>, session: EntSession, Json(b): Json<RelancesBody>) -> Res<StatusCode> {
+    s.ent
+        .structure_parametre_definir(&acteur(&session), "voyages.relances_familles_automatiques", serde_json::json!(b.actives), None)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn reglage_lire(State(s): State<AppState>, session: EntSession) -> Res<Json<ReglageSorties>> {
+    Ok(Json(s.ent.sorties_reglage_lire(&acteur(&session)).await.map_err(map_db)?))
 }
 
 async fn reglage(State(s): State<AppState>, session: EntSession, Json(b): Json<ReglageBody>) -> Res<StatusCode> {
     s.ent
-        .sorties_reglage_ecrire(&acteur(&session), b.boite_comptabilite.as_deref(), b.pied_de_page.as_deref())
+        .sorties_reglage_ecrire(
+            &acteur(&session),
+            b.boite_comptabilite.as_deref(),
+            b.pied_de_page.as_deref(),
+            b.reponse_email.as_deref(),
+        )
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn images_signature(State(s): State<AppState>, session: EntSession) -> Res<Json<ImagesSignature>> {
+    Ok(Json(s.ent.sorties_images_signature(&acteur(&session)).await.map_err(map_db)?))
+}
+
+fn nature_image(code: &str) -> Res<NatureImage> {
+    NatureImage::depuis_code(code).ok_or((StatusCode::NOT_FOUND, "Image inconnue.".to_string()))
+}
+
+#[derive(Deserialize)]
+struct ImageBody {
+    nom: String,
+    contenu_base64: String,
+}
+
+async fn image_signature_deposer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(nature): Path<String>,
+    Json(b): Json<ImageBody>,
+) -> Res<Json<ImagesSignature>> {
+    let nature = nature_image(&nature)?;
+    let octets = base64::engine::general_purpose::STANDARD
+        .decode(b.contenu_base64.trim())
+        .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))?;
+    Ok(Json(
+        s.ent.sorties_image_signature_deposer(&acteur(&session), nature, &b.nom, &octets).await.map_err(map_db)?,
+    ))
+}
+
+async fn image_signature_retirer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(nature): Path<String>,
+) -> Res<Json<ImagesSignature>> {
+    let nature = nature_image(&nature)?;
+    Ok(Json(s.ent.sorties_image_signature_retirer(&acteur(&session), nature).await.map_err(map_db)?))
+}
+
+async fn image_signature_lire(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(nature): Path<String>,
+) -> Res<axum::response::Response> {
+    let nature = nature_image(&nature)?;
+    let (mime, octets) = s.ent.sorties_image_signature_lire(&acteur(&session), nature).await.map_err(map_db)?;
+    let (nom, type_) = if mime == "image/png" { ("image.png", "image/png") } else { ("image.jpg", "image/jpeg") };
+    crate::routes::attachment_response(octets, nom, type_)
 }
 
 #[derive(serde::Serialize)]
@@ -126,6 +214,23 @@ struct Traites {
 
 async fn envois_traiter(State(s): State<AppState>, session: EntSession) -> Res<Json<Traites>> {
     Ok(Json(Traites { partis: s.ent.voyage_envois_file(&acteur(&session)).await.map_err(map_db)? }))
+}
+
+#[derive(Deserialize)]
+struct EmlBody {
+    contenu_base64: String,
+}
+
+async fn courrier_eml(
+    State(s): State<AppState>,
+    session: EntSession,
+    Json(b): Json<EmlBody>,
+) -> Res<(StatusCode, Json<CourrierRecu>)> {
+    let octets = base64::engine::general_purpose::STANDARD
+        .decode(b.contenu_base64.trim())
+        .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))?;
+    let v = s.ent.courrier_eml_deposer(&acteur(&session), &octets).await.map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(v)))
 }
 
 async fn tri(State(s): State<AppState>, session: EntSession) -> Res<Json<Vec<CourrierVue>>> {

@@ -1085,6 +1085,60 @@ async fn p3_plage_calme_visibilite_et_pastille_gelee() {
     assert!(apres.taches[0].titre.starts_with("Document à signer"));
 }
 
+/// Plage calme : l'absence reste masquée et non comptée, mais l'écran ne dit pas « rien à faire ».
+#[tokio::test]
+async fn p3_plage_calme_une_absence_sans_motif_reste_signalee() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let harry = eleve(&c, "Harry").clone();
+    let absence = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_absence (id, etablissement_id, eleve_id, debut, fin, motif)
+         VALUES ($1, $2, $3, '2026-11-12', '2026-11-12', 'Absence')",
+    )
+    .bind(absence)
+    .bind(etab)
+    .bind(harry.id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let soir: DateTime<Utc> = "2026-11-12T20:30:00Z".parse().unwrap();
+    let sources = ent
+        .taches_source(etab, "vs.justifier_absence", Some(&[absence]), soir)
+        .await
+        .unwrap();
+    let mut tx = TenantTx::begin(ent.pool(), etab).await.unwrap();
+    for s in &sources {
+        afaire::ouvrir_tache(
+            &mut tx,
+            &OuvertureTache {
+                etablissement_id: etab,
+                nature: "vs.justifier_absence",
+                objet_id: s.objet_id,
+                eleve_id: s.eleve_id,
+                valeurs: s.valeurs.clone(),
+                destinataires: s.destinataires.clone(),
+                echeance_le: s.echeance_le,
+                version_source: afaire::version_de(soir),
+                par_compte_id: None,
+                maintenant: soir,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let pendant = ent
+        .a_faire_de(etab, harry.parent.user_id, "parent", soir + Duration::minutes(5))
+        .await
+        .unwrap();
+    assert_eq!(pendant.compteur, 0);
+    assert_eq!(
+        pendant.mention.as_deref(),
+        Some(ent_types::afaire::MENTION_ABSENCES_EN_ATTENTE)
+    );
+}
+
 /// §8.8 : à la majorité, la décision bascule vers l'élève, les parents ne reçoivent plus la tâche ;
 /// un élève majeur sans compte envoie la tâche à la file de repli (R-PO9), jamais nulle part.
 #[tokio::test]

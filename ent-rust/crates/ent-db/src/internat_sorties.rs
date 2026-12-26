@@ -42,6 +42,7 @@ use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 mod actes;
+pub(crate) mod avis;
 mod groupes;
 mod tiers;
 mod vie;
@@ -1009,6 +1010,49 @@ fn absence_en_vigueur(statut: &str) -> bool {
 
 // ───────────────────────── Service : acteur, types, absences ─────────────────────────
 
+/// Corps de la règle unique du titulaire (sans état de service : aussi utilisée par les consommateurs d'événements).
+pub(crate) async fn titulaire_libre_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    qui: QuiTitulaire,
+    eleve: Uuid,
+    jour: NaiveDate,
+) -> Result<Option<bool>, EntDbError> {
+    let (user, personne) = match qui {
+        QuiTitulaire::Compte(u) => (Some(u), None),
+        QuiTitulaire::Personne(p) => (None, Some(p)),
+    };
+    let liens: Vec<(bool, Uuid)> = sqlx::query_as(
+        "SELECT l.peut_autoriser_sorties, l.personne_id FROM ent_eleve_lien_communicant l \
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $3 \
+            AND (($2::uuid IS NOT NULL AND l.user_id = $2) OR ($5::uuid IS NOT NULL AND l.personne_id = $5)) \
+            AND l.autorite_parentale AND COALESCE(l.garde, '') <> 'aucune' \
+            AND NOT EXISTS (SELECT 1 FROM ent_eleve_interdiction i \
+                             WHERE i.etablissement_id = l.etablissement_id AND i.eleve_id = l.eleve_id \
+                               AND i.levee_le IS NULL AND i.personne_id IS NULL \
+                               AND i.objet && ARRAY['remise', 'visite', 'contact_eleve']::text[] \
+                               AND (i.au IS NULL OR i.au >= $4) AND l.created_at >= i.created_at \
+                               AND NOT EXISTS (SELECT 1 FROM ent_msg_lien_decision v \
+                                                WHERE v.lien_id = l.id AND v.interdiction_id = i.id \
+                                                  AND v.decision = 'confirme')) \
+          ORDER BY l.id",
+    )
+    .bind(etab)
+    .bind(user)
+    .bind(eleve)
+    .bind(jour)
+    .bind(personne)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    for (peut, personne) in liens {
+        if !personne_interdite_tx(conn, etab, eleve, personne, jour).await? {
+            return Ok(Some(peut));
+        }
+    }
+    Ok(None)
+}
+
 /// Pour qui s'évalue la qualité de titulaire : un compte, ou une personne du socle 4 (accord hors ligne).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum QuiTitulaire {
@@ -1044,39 +1088,7 @@ impl PgEnt {
         eleve: Uuid,
         jour: NaiveDate,
     ) -> Result<Option<bool>, EntDbError> {
-        let (user, personne) = match qui {
-            QuiTitulaire::Compte(u) => (Some(u), None),
-            QuiTitulaire::Personne(p) => (None, Some(p)),
-        };
-        let liens: Vec<(bool, Uuid)> = sqlx::query_as(
-            "SELECT l.peut_autoriser_sorties, l.personne_id FROM ent_eleve_lien_communicant l \
-              WHERE l.etablissement_id = $1 AND l.eleve_id = $3 \
-                AND (($2::uuid IS NOT NULL AND l.user_id = $2) OR ($5::uuid IS NOT NULL AND l.personne_id = $5)) \
-                AND l.autorite_parentale AND COALESCE(l.garde, '') <> 'aucune' \
-                AND NOT EXISTS (SELECT 1 FROM ent_eleve_interdiction i \
-                                 WHERE i.etablissement_id = l.etablissement_id AND i.eleve_id = l.eleve_id \
-                                   AND i.levee_le IS NULL AND i.personne_id IS NULL \
-                                   AND i.objet && ARRAY['remise', 'visite', 'contact_eleve']::text[] \
-                                   AND (i.au IS NULL OR i.au >= $4) AND l.created_at >= i.created_at \
-                                   AND NOT EXISTS (SELECT 1 FROM ent_msg_lien_decision v \
-                                                    WHERE v.lien_id = l.id AND v.interdiction_id = i.id \
-                                                      AND v.decision = 'confirme')) \
-              ORDER BY l.id",
-        )
-        .bind(etab)
-        .bind(user)
-        .bind(eleve)
-        .bind(jour)
-        .bind(personne)
-        .fetch_all(&mut *conn)
-        .await
-        .map_err(db)?;
-        for (peut, personne) in liens {
-            if !personne_interdite_tx(conn, etab, eleve, personne, jour).await? {
-                return Ok(Some(peut));
-            }
-        }
-        Ok(None)
+        titulaire_libre_tx(conn, etab, qui, eleve, jour).await
     }
 
     /// Qualité familiale **d'acteur** du compte pour l'élève : titulaire (lien communicant, autorité parentale,
@@ -1287,6 +1299,24 @@ impl PgEnt {
     /// INT-150, INT-153, INT-165 : annonce d'absence d'internat (une ou plusieurs nuits). Titulaire ou élève
     /// majeur ; le CPE peut régulariser lui-même une nuit passée. Voir l'en-tête du module pour les règles.
     pub async fn annoncer_absence_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &AbsenceAnnonceDto,
+        maintenant: DateTime<Utc>,
+    ) -> Result<AbsenceDto, EntDbError> {
+        // Deux annonces simultanées peuvent se heurter (classe SQLSTATE 40 : interblocage) : le perdant est rejoué une
+        // fois, pour recevoir le refus métier « déjà annoncée » au lieu de « Réessayer ».
+        match self.annoncer_absence_essai(etab, actor, role, b, maintenant).await {
+            Err(EntDbError::Domain(domain_eleve::DomainError::Reessayer)) => {
+                self.annoncer_absence_essai(etab, actor, role, b, maintenant).await
+            }
+            r => r,
+        }
+    }
+
+    async fn annoncer_absence_essai(
         &self,
         etab: Uuid,
         actor: Uuid,
@@ -4729,6 +4759,14 @@ impl PgEnt {
             }
             Err(e) => {
                 tracing::warn!(nature = %nature_erreur(&e), "veille des sorties d'internat non faite pour un établissement");
+                echec = true;
+            }
+        }
+        // Sorties de groupe : rappel aux familles à J-2, point à l'organisateur la veille.
+        match self.sorties_groupe_rappels_a(etab, maintenant()).await {
+            Ok(n) => total += n,
+            Err(e) => {
+                tracing::warn!(nature = %nature_erreur(&e), "rappels des sorties de groupe non faits pour un établissement");
                 echec = true;
             }
         }

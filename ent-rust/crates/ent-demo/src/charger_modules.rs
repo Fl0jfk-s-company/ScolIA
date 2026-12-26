@@ -12,7 +12,9 @@ use ent_auth::{Action, Portee};
 use ent_db::bourses_b0::{
     AccorderDossier, CreerCampagne, InstruireDossier, MotiverDossier, OuvrirDossier,
 };
-use ent_db::cdi::{CreerExemplaires, NoticeSaisie, PoserLocalisationCdi, RechercheNotices};
+use ent_db::cdi::{
+    CreerExemplaires, NoticeSaisie, PoserLocalisationCdi, RechercheNotices, ReglerParametresCdi,
+};
 use ent_db::{Droit, PgEnt, RoleSaisie};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -306,6 +308,27 @@ pub async fn charger_cdi(
         ],
     )
     .await?;
+    // Module ouvert : sinon les élèves voient « le CDI n'est pas ouvert » sur « Mes prêts ».
+    let reglage = ent
+        .cdi_parametres_for_actor(etab, admin, "admin")
+        .await
+        .map_err(etape("paramètres CDI"))?;
+    if !reglage.actif {
+        ent.cdi_parametres_regler_for_actor(
+            etab,
+            admin,
+            "admin",
+            ReglerParametresCdi {
+                actif: true,
+                catalogue_public: reglage.catalogue_public,
+                delai_deliement_jours: reglage.delai_deliement_jours,
+                mode: reglage.mode,
+                version: (reglage.version > 0).then_some(reglage.version),
+            },
+        )
+        .await
+        .map_err(etape("ouverture du CDI"))?;
+    }
     let locs = ent
         .cdi_localisations_for_actor(etab, admin, "admin")
         .await
@@ -893,7 +916,443 @@ pub async fn charger_conseils(
     Ok((n_m, n_c))
 }
 
-/// Palier CPGE : unité, convention universitaire, étudiants (fiches élèves sans classe, badge `CPGE00001`…), inscriptions
+/// Compte de connexion d'un étudiant de BTS ou de CPGE (mot de passe unique de la démo), rattaché à sa fiche. Rejouable :
+/// un compte qui ouvre déjà est laissé tel quel.
+async fn compte_etudiant(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    eleve: Uuid,
+    courriel: &str,
+    nom: &str,
+) -> Result<(), ErreurDemo> {
+    let Some(mdp) = jeu
+        .colonne("14_comptes", "mot_de_passe_demo")
+        .first()
+        .copied()
+    else {
+        return Ok(());
+    };
+    if courriel.is_empty() {
+        return Ok(());
+    }
+    let compte = match ent.login(courriel, mdp, etab).await {
+        Ok(session) => session.user_id,
+        Err(_) => {
+            ent.register_user(courriel, mdp, Some(nom), etab, "eleve")
+                .await
+                .map_err(etape("compte étudiant"))?
+                .id
+        }
+    };
+    // Un chargement interrompu entre la création du compte et son rattachement se répare au passage suivant.
+    if ent
+        .eleve_id_for_compte(etab, compte)
+        .await
+        .map_err(etape("compte étudiant"))?
+        .is_some()
+    {
+        return Ok(());
+    }
+    ent.link_eleve_compte(etab, eleve, compte)
+        .await
+        .map_err(etape("rattachement du compte étudiant"))?;
+    Ok(())
+}
+
+/// BTS (fichiers 70 à 74) : section, référentiel publié et ses épreuves, habilitations, classes, étudiants avec leur compte,
+/// candidats et modes d'épreuve déduits. Rejouable. Retourne `(étudiants, candidats, épreuves)` créés.
+pub async fn charger_bts(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<(usize, usize, usize), ErreurDemo> {
+    use ent_db::postbac_bts::{
+        NouveauCandidatBts, NouveauReferentiel, NouvelleClasseBts, NouvelleEpreuveBts,
+        NouvelleHabilitationBts,
+    };
+    use ent_db::postbac_pba2::NouvelleUnite;
+    let (Some(unites), Some(refs), Some(epr), Some(habs), Some(classes), Some(etuds), Some(cands)) = (
+        jeu.tables.get("70_bts_unite"),
+        jeu.tables.get("70b_bts_referentiel"),
+        jeu.tables.get("70c_bts_epreuves"),
+        jeu.tables.get("70d_bts_habilitations"),
+        jeu.tables.get("71_bts_classes"),
+        jeu.tables.get("72_bts_etudiants"),
+        jeu.tables.get("73_bts_candidats"),
+    ) else {
+        return Ok((0, 0, 0));
+    };
+    const NOM: &str = "BTS (démo)";
+    role_demo(
+        ent,
+        etab,
+        admin,
+        NOM,
+        vec![
+            Action::PostbacUnites,
+            Action::PostbacBts,
+            Action::PostbacCredits,
+        ],
+    )
+    .await?;
+    // La cheffe d'établissement tient aussi les écrans des BTS.
+    let comptes = (
+        jeu.colonne("14_comptes", "courriel"),
+        jeu.colonne("14_comptes", "mot_de_passe_demo"),
+    );
+    if let Some(j) = comptes
+        .0
+        .iter()
+        .position(|m| m.starts_with("helene.vasseur@"))
+    {
+        let chef = ent
+            .login(comptes.0[j], comptes.1[j], etab)
+            .await
+            .map_err(etape("connexion direction"))?
+            .user_id;
+        let role = ent
+            .list_roles_for_actor(etab, admin, "admin")
+            .await
+            .map_err(etape("rôles"))?
+            .into_iter()
+            .find(|r| r.nom == NOM)
+            .ok_or(ErreurDemo::Manifeste)?
+            .id;
+        let _ = ent
+            .attribuer_role_for_actor(etab, admin, "admin", role, chef, None)
+            .await;
+    }
+    // Unité (section de BTS).
+    let code = unites.colonne("code")[0];
+    let existantes = ent
+        .unite_lister(etab, admin, "admin")
+        .await
+        .map_err(etape("unités"))?;
+    let unite = match existantes.iter().find(|u| u.code == code) {
+        Some(u) => u.id,
+        None => ent
+            .unite_creer(
+                etab,
+                admin,
+                "admin",
+                &NouvelleUnite {
+                    nature: unites.colonne("nature")[0].into(),
+                    code: code.into(),
+                    libelle: unites.colonne("libelle")[0].into(),
+                    formation_code: None,
+                    modele: None,
+                    cfa_partenaire_id: None,
+                    numero_declaration_activite: None,
+                    du: date(unites.colonne("debut")[0])?,
+                },
+            )
+            .await
+            .map_err(etape("unité BTS"))?,
+    };
+    // Référentiel : créé en brouillon avec ses épreuves puis publié (il faut 120 crédits).
+    let spec = refs.colonne("specialite_code")[0];
+    let session: i16 = refs.colonne("premiere_session")[0]
+        .parse()
+        .map_err(|_| ErreurDemo::Lecture("70b_bts_referentiel".into()))?;
+    let connus = ent
+        .bts_referentiels(etab, admin, "admin", Some(unite))
+        .await
+        .map_err(etape("référentiels"))?;
+    let mut epreuves = 0;
+    let referentiel = match connus.iter().find(|r| r.specialite_code == spec) {
+        Some(r) => r.id,
+        None => {
+            let id = ent
+                .bts_referentiel_creer(
+                    etab,
+                    admin,
+                    "admin",
+                    &NouveauReferentiel {
+                        unite_id: unite,
+                        specialite_code: spec.into(),
+                        libelle: refs.colonne("libelle")[0].into(),
+                        arrete_reference: "Arrêté fictif (démonstration)".into(),
+                        premiere_session: session,
+                    },
+                )
+                .await
+                .map_err(etape("référentiel BTS"))?;
+            let col = |n: &str| epr.colonne(n);
+            let (c, u, lib, coef, cred, fac, forme, nat, disc) = (
+                col("code"),
+                col("unite_code"),
+                col("libelle"),
+                col("coefficient_centiemes"),
+                col("credits"),
+                col("facultative"),
+                col("forme_voies_ccf"),
+                col("nature"),
+                col("discipline"),
+            );
+            for i in 0..c.len() {
+                let nombre = |v: &str| {
+                    v.parse::<i32>()
+                        .map_err(|_| ErreurDemo::Lecture("70c_bts_epreuves".into()))
+                };
+                ent.bts_epreuve_ajouter(
+                    etab,
+                    admin,
+                    "admin",
+                    id,
+                    &NouvelleEpreuveBts {
+                        code: c[i].into(),
+                        unite_code: u[i].into(),
+                        libelle: lib[i].into(),
+                        coefficient_centiemes: nombre(coef[i])?,
+                        credits: nombre(cred[i])? as i16,
+                        facultative: matches!(fac[i], "1" | "true"),
+                        forme_voies_ccf: forme[i].into(),
+                        nature: nat[i].into(),
+                        discipline: disc[i].into(),
+                        annee_formation: None,
+                        ordre: i as i16,
+                    },
+                )
+                .await
+                .map_err(etape("épreuve BTS"))?;
+                epreuves += 1;
+            }
+            ent.bts_referentiel_publier(etab, admin, "admin", id)
+                .await
+                .map_err(etape("publication du référentiel"))?;
+            id
+        }
+    };
+    // Habilitations au contrôle en cours de formation.
+    let deja = ent
+        .bts_habilitations(etab, admin, "admin", Some(unite))
+        .await
+        .map_err(etape("habilitations"))?;
+    let (voie, fond, du) = (
+        habs.colonne("voie"),
+        habs.colonne("fondement"),
+        habs.colonne("du"),
+    );
+    for i in 0..voie.len() {
+        if deja.iter().any(|h| h.voie == voie[i]) {
+            continue;
+        }
+        ent.bts_habilitation_declarer(
+            etab,
+            admin,
+            "admin",
+            &NouvelleHabilitationBts {
+                unite_id: unite,
+                specialite_code: spec.into(),
+                voie: voie[i].into(),
+                fondement: fond[i].into(),
+                du: date(du[i])?,
+                au: None,
+                arrete_objet_id: None,
+            },
+        )
+        .await
+        .map_err(etape("habilitation"))?;
+    }
+    // Classes de 1re et 2e année, rattachées au référentiel.
+    let libelle_annee = jeu
+        .colonne("02_annees_periodes", "annee")
+        .first()
+        .copied()
+        .unwrap_or("2026-2027");
+    let annee = ent
+        .ref_annees(&ent_db::Acteur {
+            etablissement_id: etab,
+            user_id: admin,
+            role: "admin",
+        })
+        .await
+        .map_err(etape("années"))?
+        .into_iter()
+        .find(|a| a.libelle == libelle_annee)
+        .ok_or(ErreurDemo::Manifeste)?;
+    let rattachees = ent
+        .bts_classes(etab, admin, "admin", Some(unite))
+        .await
+        .map_err(etape("classes de BTS"))?;
+    let (cid, clib, cannee) = (
+        classes.colonne("id"),
+        classes.colonne("libelle"),
+        classes.colonne("annee_formation"),
+    );
+    let mut classe_de: BTreeMap<&str, Uuid> = BTreeMap::new();
+    let mut code_de: BTreeMap<&str, String> = BTreeMap::new();
+    // Les classes existent déjà si l'emploi du temps a été chargé (voir `charger_edt`).
+    let du_referentiel = ent
+        .referentiel_classes(
+            "admin",
+            etab,
+            Some(annee.id),
+            chrono::Utc::now().date_naive(),
+        )
+        .await
+        .map_err(etape("classes"))?;
+    for i in 0..cid.len() {
+        let rang: i16 = cannee[i]
+            .parse()
+            .map_err(|_| ErreurDemo::Lecture("71_bts_classes".into()))?;
+        let code = format!("SIO{rang}");
+        code_de.insert(cid[i], code.clone());
+        if let Some(c) = rattachees.iter().find(|c| c.annee_formation == rang) {
+            classe_de.insert(cid[i], c.classe_id);
+            continue;
+        }
+        let classe_id = match du_referentiel.iter().find(|c| c.code == code) {
+            Some(c) => c.id,
+            None => {
+                ent.referentiel_creer_classe(
+                    "admin",
+                    etab,
+                    Some(annee.id),
+                    &code,
+                    Some(clib[i]),
+                    Some("BTS"),
+                )
+                .await
+                .map_err(etape("classe de BTS"))?
+                .id
+            }
+        };
+        ent.bts_classe_rattacher(
+            etab,
+            admin,
+            "admin",
+            &NouvelleClasseBts {
+                unite_id: unite,
+                annee_id: annee.id,
+                classe_id,
+                annee_formation: rang,
+                referentiel_id: referentiel,
+            },
+        )
+        .await
+        .map_err(etape("rattachement de la classe de BTS"))?;
+        classe_de.insert(cid[i], classe_id);
+    }
+    // Étudiants : fiche (badge BTS00001…), classe, compte.
+    let col = |n: &str| etuds.colonne(n);
+    let (eid, nom, pre, sexe, nais, cla, courriel) = (
+        col("eleve_id"),
+        col("nom"),
+        col("prenom"),
+        col("sexe"),
+        col("naissance"),
+        col("classe_bts_id"),
+        col("courriel"),
+    );
+    let mut reel: BTreeMap<&str, Uuid> = BTreeMap::new();
+    let mut nouveaux = 0;
+    for i in 0..eid.len() {
+        let badge = format!("BTS{:05}", i + 1);
+        let deja = ent
+            .search_eleves(etab, &badge, 5, domain_eleve::NiveauIdentite::Complet)
+            .await
+            .map_err(etape("recherche d'étudiant"))?;
+        let id = match deja
+            .iter()
+            .find(|e| e.numero_badge.as_deref() == Some(badge.as_str()))
+        {
+            Some(e) => e.id,
+            None => {
+                let e = ent
+                    .create_eleve(domain_eleve::CreateEleve {
+                        etablissement_id: etab,
+                        nom: nom[i].into(),
+                        prenom: pre[i].into(),
+                        ine: None,
+                        sexe: Some(sexe[i].to_string()).filter(|x| !x.is_empty()),
+                        date_naissance: Some(date(nais[i])?),
+                        numero_badge: Some(badge),
+                        redoublant: false,
+                        classe: code_de.get(cla[i]).cloned(),
+                        regime: None,
+                        mef: None,
+                        site: None,
+                        date_entree: Some(annee.date_debut),
+                        date_sortie: None,
+                        motif_sortie: None,
+                        actor_user_id: Some(admin.to_string()),
+                    })
+                    .await
+                    .map_err(etape("étudiant de BTS"))?;
+                if let Some(&c) = classe_de.get(cla[i]) {
+                    ent.referentiel_affecter_eleve_classe(
+                        "admin",
+                        etab,
+                        c,
+                        e.id,
+                        Some(annee.date_debut),
+                    )
+                    .await
+                    .map_err(etape("affectation à la classe de BTS"))?;
+                }
+                nouveaux += 1;
+                e.id
+            }
+        };
+        reel.insert(eid[i], id);
+        compte_etudiant(
+            ent,
+            jeu,
+            etab,
+            id,
+            courriel[i],
+            &format!("{} {}", pre[i], nom[i]),
+        )
+        .await?;
+    }
+    // Candidats à la session, puis modes d'épreuve déduits de la voie et de l'habilitation.
+    let inscrits = ent
+        .bts_candidats(etab, admin, "admin", Some(referentiel), Some(session))
+        .await
+        .map_err(etape("candidats"))?;
+    let (ce, cs, cv, cf) = (
+        cands.colonne("eleve_id"),
+        cands.colonne("session"),
+        cands.colonne("voie"),
+        cands.colonne("forme"),
+    );
+    let jour = date(du[0])?.max(chrono::Utc::now().date_naive());
+    let mut candidats = 0;
+    for i in 0..ce.len() {
+        let Some(&e) = reel.get(ce[i]) else { continue };
+        if inscrits.iter().any(|c| c.eleve_id == e) {
+            continue;
+        }
+        let id = ent
+            .bts_candidat_creer(
+                etab,
+                admin,
+                "admin",
+                &NouveauCandidatBts {
+                    eleve_id: e,
+                    referentiel_id: referentiel,
+                    session: cs[i]
+                        .parse()
+                        .map_err(|_| ErreurDemo::Lecture("73_bts_candidats".into()))?,
+                    voie: cv[i].into(),
+                    forme: Some(cf[i].to_string()).filter(|x| !x.is_empty()),
+                    derogation_forme_objet_id: None,
+                },
+            )
+            .await
+            .map_err(etape("candidat BTS"))?;
+        ent.bts_modes_appliquer(etab, admin, "admin", id, jour)
+            .await
+            .map_err(etape("modes d'épreuve"))?;
+        candidats += 1;
+    }
+    Ok((nouveaux, candidats, epreuves))
+}
+
+/// Palier CPGE : unité, convention universitaire, étudiants (fiches élèves, badge `CPGE00001`…), inscriptions
 /// parallèles, trinômes, colloscope publié et notes de colles. Les attestations CVEC (documents) ne sont pas chargées.
 /// Les étudiants déjà présents (badge) ne sont pas recréés ni leurs inscriptions ; trinômes, colloscope et notes ne
 /// sont posés que si l'unité n'a aucun trinôme : le palier est rejouable. Retourne `(étudiants créés, trinômes, colles, notes)`.
@@ -917,7 +1376,12 @@ pub async fn charger_cpge(
         etab,
         admin,
         "Post-bac (démo)",
-        vec![Action::PostbacUnites, Action::PostbacCpge],
+        vec![
+            Action::PostbacUnites,
+            Action::PostbacCpge,
+            Action::PostbacCrous,
+            Action::PostbacCrousSigner,
+        ],
     )
     .await?;
     let ctx = contexte(ent, jeu, etab).await?;
@@ -988,6 +1452,12 @@ pub async fn charger_cpge(
         etuds.colonne("sexe"),
         etuds.colonne("naissance"),
     );
+    let classe_de: BTreeMap<&str, &str> = jeu
+        .colonne("75c_cpge_classes", "id")
+        .into_iter()
+        .zip(jeu.colonne("75c_cpge_classes", "libelle"))
+        .collect();
+    let classe_cpge = etuds.colonne("classe_cpge_id");
     let mut reel: BTreeMap<&str, Uuid> = BTreeMap::new();
     let mut nouveaux: BTreeSet<&str> = BTreeSet::new();
     for i in 0..eid.len() {
@@ -1012,7 +1482,10 @@ pub async fn charger_cpge(
             date_naissance: Some(date(nais[i])?),
             numero_badge: Some(badge),
             redoublant: false,
-            classe: None,
+            classe: classe_cpge
+                .get(i)
+                .and_then(|c| classe_de.get(c))
+                .map(|c| c.to_string()),
             regime: None,
             mef: None,
             site: None,
@@ -1027,6 +1500,20 @@ pub async fn charger_cpge(
             .map_err(etape("étudiant de CPGE"))?;
         reel.insert(eid[i], e.id);
         nouveaux.insert(eid[i]);
+    }
+    let courriels = etuds.colonne("courriel");
+    for i in 0..eid.len() {
+        if let Some(&e) = reel.get(eid[i]) {
+            compte_etudiant(
+                ent,
+                jeu,
+                etab,
+                e,
+                courriels[i],
+                &format!("{} {}", pre[i], nom[i]),
+            )
+            .await?;
+        }
     }
     if let Some(t) = insc {
         let (el, ins, num) = (
@@ -1116,6 +1603,42 @@ pub async fn charger_cpge(
         comptes.colonne("courriel"),
         comptes.colonne("mot_de_passe_demo"),
     );
+    role_demo(
+        ent,
+        etab,
+        admin,
+        "Colleur CPGE (démo)",
+        vec![Action::PostbacColles],
+    )
+    .await?;
+    let role_colleur = ent
+        .list_roles_for_actor(etab, admin, "admin")
+        .await
+        .map_err(etape("rôles"))?
+        .into_iter()
+        .find(|r| r.nom == "Colleur CPGE (démo)")
+        .ok_or(ErreurDemo::Manifeste)?
+        .id;
+    // La cheffe d'établissement aussi : sans ce rôle, la page des boursiers et de la liste CROUS n'est ouverte à personne
+    // d'autre que l'administrateur.
+    if let Some(j) = cm.iter().position(|m| m.starts_with("helene.vasseur@")) {
+        let chef = ent
+            .login(cm[j], cw[j], etab)
+            .await
+            .map_err(etape("connexion direction"))?
+            .user_id;
+        let postbac = ent
+            .list_roles_for_actor(etab, admin, "admin")
+            .await
+            .map_err(etape("rôles"))?
+            .into_iter()
+            .find(|r| r.nom == "Post-bac (démo)")
+            .ok_or(ErreurDemo::Manifeste)?
+            .id;
+        let _ = ent
+            .attribuer_role_for_actor(etab, admin, "admin", postbac, chef, None)
+            .await;
+    }
     let mut agents: BTreeMap<&str, Uuid> = BTreeMap::new();
     let jour_ref = chrono::Utc::now().date_naive();
     for c in c_colleur.iter() {
@@ -1137,6 +1660,10 @@ pub async fn charger_cpge(
         {
             agents.insert(c, a.agent_id);
         }
+        // Le colleur voit « Mes colles » et y saisit ses notes (ses colles seulement).
+        let _ = ent
+            .attribuer_role_for_actor(etab, admin, "admin", role_colleur, u, None)
+            .await;
     }
     let mut nouvelles = Vec::new();
     let mut cle_vers_csv: BTreeMap<(Uuid, Uuid, chrono::DateTime<chrono::Utc>), usize> =

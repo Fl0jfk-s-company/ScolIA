@@ -58,6 +58,11 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
         if !r.via_brique || r.desactivee {
             continue;
         }
+        if a.evenement == ent_events::types::RETARD_DECLARE
+            && crate::reactions::retard_sous_seuil(tx, etab, evt.event()).await?
+        {
+            continue;
+        }
         let Some(eleve_id) = vue.eleve_id() else {
             continue;
         };

@@ -192,6 +192,7 @@ fn ReformulationRapide() -> impl IntoView {
             session::client()
                 .ia_lancer_tache(TACHE_REFORMULER, &b)
                 .await
+                .map_err(super::modele::erreur_assistant)
                 .map(|r| {
                     reponse.set(Some(r));
                     "Texte reformulé.".to_string()

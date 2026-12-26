@@ -1062,6 +1062,19 @@ async fn ag1_journal_en_ajout_seul_et_historique_reserve() {
 // ─── R-AG1 : vue calculée, bornes, sources absentes, minimisation ────────────────────────────
 
 #[tokio::test]
+async fn ag1_la_famille_ne_voit_aucune_mention_de_source_non_reprise() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let p = &cast.parent_lea;
+    let v = ent
+        .agenda_vue(cast.etablissement_id, p.user_id, p.role.as_str(), jour(0), jour(7), &["echeances".into(), "sorties".into()], None)
+        .await
+        .unwrap();
+    assert!(v.sources_indisponibles.is_empty(), "{:?}", v.sources_indisponibles);
+}
+
+#[tokio::test]
 async fn ag1_vue_agenda_bornee_sources_dites_et_partie_publique() {
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");

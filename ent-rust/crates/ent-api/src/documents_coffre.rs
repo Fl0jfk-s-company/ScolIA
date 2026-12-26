@@ -81,7 +81,13 @@ async fn certificat_scolarite(
         .lire_document_for_actor(&a, emis.document_id, None)
         .await
         .map_err(map_db)?;
+    let depose = s
+        .ent
+        .document_dans_un_espace(se.etablissement_id, emis.document_id)
+        .await
+        .map_err(map_db)?;
     Ok(sans_cache(serde_json::json!({
+        "depose": depose,
         "nom": format!("certificat-scolarite-{}.pdf", emis.numero_affiche.replace('/', "-")),
         "pdf_base64": base64::engine::general_purpose::STANDARD.encode(&lu.octets),
     })))

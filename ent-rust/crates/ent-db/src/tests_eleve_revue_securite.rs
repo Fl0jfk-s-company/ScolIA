@@ -74,7 +74,7 @@ fn user(cast: &LaboCast, r: Role) -> (Uuid, &'static str) {
     (p.user_id, r.as_str())
 }
 
-async fn proteger(ent: &PgEnt, cast: &LaboCast, eleve: Uuid, mesures: &[&str]) {
+pub(crate) async fn proteger(ent: &PgEnt, cast: &LaboCast, eleve: Uuid, mesures: &[&str]) {
     let (d, role) = user(cast, Role::Direction);
     ent.poser_confidentialite_a(
         role,
