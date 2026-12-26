@@ -2,7 +2,7 @@
 //! réseau ; testée en natif.
 
 use chrono::{Datelike, NaiveDate};
-use ent_types::pilotage::{ComparaisonDto, IndicateurDto, ValeurDto};
+use ent_types::pilotage::{ComparaisonDto, IndicateurDto, TuileModeleBody, ValeurDto};
 
 /// Natures de période proposées à l'écran (jamais un intervalle libre).
 pub const NATURES: [(&str, &str); 3] = [
@@ -133,6 +133,87 @@ pub fn lignes_comparaison(c: &ComparaisonDto, unite: &str) -> Vec<LigneComparais
             }
         })
         .collect()
+}
+
+pub const PROFILS: [(&str, &str); 6] = [
+    ("direction", "Direction"),
+    ("adjoint", "Adjoint"),
+    ("cpe", "Vie scolaire"),
+    ("secretariat", "Secrétariat"),
+    ("gestion", "Gestion"),
+    ("inclusion", "Inclusion"),
+];
+
+/// Largeurs de tuile admises par le serveur (grille de 12 colonnes).
+pub const LARGEURS: [(&str, &str); 4] = [
+    ("4", "Un tiers"),
+    ("6", "La moitié"),
+    ("8", "Deux tiers"),
+    ("12", "Toute la largeur"),
+];
+
+const TUILES_MAX: usize = 20;
+
+/// Ce que l'écran de composition sait d'un indicateur.
+pub struct ChoixTuile {
+    pub code: String,
+    pub retenu: bool,
+    pub largeur: String,
+}
+
+/// Composition à envoyer : les tuiles déjà là gardent leur place, les nouvelles se rangent à la suite.
+pub fn composer_modele(
+    existant: &[TuileModeleBody],
+    choix: &[ChoixTuile],
+) -> Result<Vec<TuileModeleBody>, String> {
+    let tuile = |c: &ChoixTuile| TuileModeleBody {
+        code: c.code.clone(),
+        largeur: c.largeur.parse().unwrap_or(4),
+    };
+    let mut sortie: Vec<TuileModeleBody> = existant
+        .iter()
+        .filter_map(|t| choix.iter().find(|c| c.retenu && c.code == t.code))
+        .map(tuile)
+        .collect();
+    for c in choix.iter().filter(|c| c.retenu) {
+        if !sortie.iter().any(|t| t.code == c.code) {
+            sortie.push(tuile(c));
+        }
+    }
+    if sortie.len() > TUILES_MAX {
+        return Err(format!("Un tableau compte au plus {TUILES_MAX} tuiles."));
+    }
+    Ok(sortie)
+}
+
+/// Seuil saisi : vide ou égal au départ, on suit la valeur de départ ; plus haut, on le relève ; plus bas, refusé.
+pub fn lire_seuil(saisie: &str, k_defaut: i64) -> Result<Option<i64>, String> {
+    let s = saisie.trim();
+    if s.is_empty() {
+        return Ok(None);
+    }
+    let k: i64 = s
+        .parse()
+        .map_err(|_| "Le seuil est un nombre entier.".to_string())?;
+    if k < k_defaut {
+        Err(format!("Le seuil ne descend pas sous {k_defaut}."))
+    } else if k > 1000 {
+        Err("Le seuil ne dépasse pas 1000.".to_string())
+    } else {
+        Ok((k > k_defaut).then_some(k))
+    }
+}
+
+/// Page où agir sur un indicateur, quand il en existe une.
+pub fn page_du_domaine(code: &str) -> Option<&'static str> {
+    use crate::noyau::navigation as n;
+    match code.split('.').next().unwrap_or_default() {
+        "effectifs" => Some(n::ELEVES),
+        "assiduite" => Some(n::VIE_SCOLAIRE),
+        "inscriptions" => Some(n::INSCRIPTIONS),
+        "finances" => Some(n::COMPTABILITE),
+        _ => None,
+    }
 }
 
 /// Libellé du domaine dans le catalogue.
@@ -335,5 +416,43 @@ mod tests {
             libelle_affiche("élèves (définition d'usage, réglable S-4704) — **compte**, pas liste"),
             "élèves (définition d'usage, réglable) — compte, pas liste"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests_reglages {
+    use super::*;
+
+    fn choix(code: &str, retenu: bool, largeur: &str) -> ChoixTuile {
+        ChoixTuile {
+            code: code.into(),
+            retenu,
+            largeur: largeur.into(),
+        }
+    }
+
+    #[test]
+    fn la_composition_garde_l_ordre_et_range_les_nouvelles_a_la_suite() {
+        let avant = vec![TuileModeleBody {
+            code: "b".into(),
+            largeur: 4,
+        }];
+        let t = composer_modele(&avant, &[choix("a", true, "6"), choix("b", true, "8")]).unwrap();
+        let codes: Vec<_> = t.iter().map(|t| (t.code.as_str(), t.largeur)).collect();
+        assert_eq!(codes, [("b", 8), ("a", 6)]);
+        assert!(composer_modele(&avant, &[choix("b", false, "4")])
+            .unwrap()
+            .is_empty());
+        let trop: Vec<_> = (0..21).map(|i| choix(&i.to_string(), true, "4")).collect();
+        assert!(composer_modele(&[], &trop).is_err());
+    }
+
+    #[test]
+    fn le_seuil_ne_descend_jamais_sous_le_depart() {
+        assert_eq!(lire_seuil("", 5), Ok(None));
+        assert_eq!(lire_seuil("5", 5), Ok(None));
+        assert_eq!(lire_seuil(" 12 ", 5), Ok(Some(12)));
+        assert!(lire_seuil("4", 5).is_err());
+        assert!(lire_seuil("dix", 5).is_err());
     }
 }

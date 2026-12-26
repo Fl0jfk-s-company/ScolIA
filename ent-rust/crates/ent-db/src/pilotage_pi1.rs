@@ -25,6 +25,17 @@ pub struct IndicateurCatalogue {
     pub axes: Vec<String>,
 }
 
+/// Un indicateur tel que celui qui règle le pilotage le voit : masqués compris, avec le seuil de départ et le seuil appliqué.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndicateurReglage {
+    pub code: String,
+    pub domaine: String,
+    pub libelle: String,
+    pub k_defaut: i64,
+    pub k: i64,
+    pub masque: bool,
+}
+
 fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::NotFound)
 }
@@ -111,6 +122,38 @@ impl PgEnt {
                 k,
                 complement: l.complement,
                 axes: Self::pilotage_axes(&mut tx, l.version_id).await?,
+            });
+        }
+        Ok(sortie)
+    }
+
+    /// Réglages des indicateurs (droit `pilotage.parametrer`) : les masqués y restent, pour pouvoir les rétablir. Les indicateurs réservés au
+    /// service n'y figurent pas, ils ne se paramètrent pas.
+    pub async fn pilotage_parametrage(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<IndicateurReglage>, EntDbError> {
+        self.pilotage_exiger(etab, acteur, role, Action::PilotageParametrer).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
+        let lignes: Vec<LigneIndicateur> = sqlx::query_as(&format!("{SELECT_INDICATEUR} ORDER BY i.code"))
+            .bind(etab)
+            .bind(jour)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        let mut sortie = Vec::new();
+        for l in lignes {
+            let Some(sens) = Sensibilite::depuis(&l.sensibilite) else { continue };
+            if sens == Sensibilite::S2 {
+                continue;
+            }
+            let k_defaut = pilotage::k_applique(i64::from(l.k_defaut), sens, None).map_err(erreur)?;
+            let k = pilotage::k_applique(i64::from(l.k_defaut), sens, l.k_etab.map(i64::from)).map_err(erreur)?;
+            sortie.push(IndicateurReglage {
+                code: l.code,
+                domaine: l.domaine_code,
+                libelle: l.libelle,
+                k_defaut,
+                k,
+                masque: l.masque == Some(true),
             });
         }
         Ok(sortie)

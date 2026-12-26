@@ -60,6 +60,36 @@ impl PgEnt {
         Ok(Some(l))
     }
 
+    /// Composition en vigueur d'un profil (celle de l'établissement, sinon celle par défaut), pour la modifier. Droit `pilotage.parametrer`.
+    /// Le second élément dit si l'établissement a la sienne.
+    pub async fn pilotage_modele_composition(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        profil: &str,
+    ) -> Result<(Vec<(String, i16)>, bool), EntDbError> {
+        if !self
+            .a_action_etablissement(etab, acteur, role, Action::PilotageParametrer)
+            .await?
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        if !profil_tableau_valide(profil) {
+            return Err(refus("profil de tableau inconnu"));
+        }
+        Ok(match self.pilotage_modele_lire(etab, profil).await? {
+            Some(t) => (t, true),
+            None => (
+                modele_par_defaut(profil)
+                    .into_iter()
+                    .map(|(c, l)| (c.to_string(), l))
+                    .collect(),
+                false,
+            ),
+        })
+    }
+
     /// Définit (remplace) le modèle de tableau d'un profil pour l'établissement. Droit `pilotage.parametrer`. Chaque tuile doit être un
     /// indicateur visible du catalogue (ni réservé au service, ni masqué) ; largeurs 4, 6, 8 ou 12 ; au plus 20 tuiles.
     pub async fn pilotage_modele_definir(
