@@ -18,7 +18,10 @@ pub fn ImportIdentifiants() -> impl IntoView {
         let texte = contenu.get_untracked();
         apercu.set(None);
         ecriture.lancer(async move {
-            let corps = ImportIdentifiantsBody { contenu: texte.clone(), empreinte: None };
+            let corps = ImportIdentifiantsBody {
+                contenu: texte.clone(),
+                empreinte: None,
+            };
             let a = session::client().apercu_import_identifiants(&corps).await?;
             apercu.set(Some((texte, a)));
             Ok("Aperçu prêt : rien n'est encore écrit.".to_string())
@@ -29,8 +32,13 @@ pub fn ImportIdentifiants() -> impl IntoView {
             return;
         };
         ecriture.lancer(async move {
-            let corps = ImportIdentifiantsBody { contenu: texte, empreinte: Some(a.empreinte) };
-            let r = session::client().appliquer_import_identifiants(&corps).await?;
+            let corps = ImportIdentifiantsBody {
+                contenu: texte,
+                empreinte: Some(a.empreinte),
+            };
+            let r = session::client()
+                .appliquer_import_identifiants(&corps)
+                .await?;
             apercu.set(None);
             Ok(format!(
                 "{} ajouté(s), {} remplacé(s), {} ligne(s) sans effet.",

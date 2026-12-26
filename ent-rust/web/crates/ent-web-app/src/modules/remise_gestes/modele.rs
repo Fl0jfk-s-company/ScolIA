@@ -3,7 +3,12 @@
 use chrono::NaiveDate;
 use ent_types::remise_gestes::{CarteVerifieeDto, ProcurationDemandeDto};
 
-pub const DROITS: [&str; 4] = ["remise", "recevoir_urgences", "justifier_absence", "signer_quotidien"];
+pub const DROITS: [&str; 4] = [
+    "remise",
+    "recevoir_urgences",
+    "justifier_absence",
+    "signer_quotidien",
+];
 
 pub fn libelle_droit(d: &str) -> &'static str {
     match d {

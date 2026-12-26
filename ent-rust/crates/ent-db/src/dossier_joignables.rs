@@ -200,13 +200,13 @@ impl PgEnt {
         };
         let lecture = self.lecture_pour_personnel(etab, actor, role, eleve_id).await?;
         self.tracer_lecture_conflit(etab, actor, role, eleve_id, &lecture.vue).await?;
-        let majeur = self.eleve_est_majeur(etab, eleve_id, today_utc()).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let date: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
             .bind(etab)
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
+        let majeur = self.eleve_est_majeur(etab, eleve_id, date).await?;
         let foyers: Vec<Uuid> = match foyers::foyer_du_jour_tx(&mut tx, etab, eleve_id, date).await? {
             FoyerDuJour::Un(f) => vec![f],
             FoyerDuJour::Plusieurs(v) => v,

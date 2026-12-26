@@ -113,7 +113,7 @@ impl PgEnt {
                 .await?;
         Ok(format!(
             "Document confidentiel - export {export} du {} par {}",
-            Utc::now().format("%d/%m/%Y"),
+            domain_eleve::horloge::jour_paris().format("%d/%m/%Y"),
             auteur.unwrap_or_else(|| acteur.to_string())
         ))
     }
@@ -197,7 +197,7 @@ impl PgEnt {
         let libelle = format!("Export de la liste nominative des élèves ({} lignes, export {export})", rows.len());
         self.tracer_consultation(etab, acteur, role, None, "liste_export_eleves", &libelle, false).await?;
         Ok(ExportCsv {
-            nom: format!("eleves-{}.csv", Utc::now().date_naive()),
+            nom: format!("eleves-{}.csv", domain_eleve::horloge::jour_paris()),
             contenu: assembler(
                 &[
                     "nom", "prenom", "classe", "statut", "numero", "regime", "date_entree", "date_sortie", "sexe",
@@ -351,7 +351,7 @@ impl PgEnt {
         self.tracer_consultation(etab, acteur, role, None, "liste_export_responsables", &libelle, false).await?;
         let prefixe = if etiquettes { "etiquettes" } else { "responsables" };
         Ok(ExportCsv {
-            nom: format!("{prefixe}-{}.csv", Utc::now().date_naive()),
+            nom: format!("{prefixe}-{}.csv", domain_eleve::horloge::jour_paris()),
             contenu: assembler(entetes, &rows),
             lignes: rows.len() as i64,
         })

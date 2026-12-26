@@ -7,9 +7,7 @@ use ent_types::dossier_separation::{
 };
 use uuid::Uuid;
 
-use crate::modules::situation_familiale::modele::{
-    date_obligatoire, residence, SaisieResidence,
-};
+use crate::modules::situation_familiale::modele::{date_obligatoire, residence, SaisieResidence};
 
 /// Foyers neufs proposés (le foyer actuel porte le numéro 0).
 pub const NOUVEAUX: usize = 3;
@@ -68,9 +66,15 @@ fn non_vide(s: &str) -> Option<String> {
 
 /// Adresse en France ; `None` si rien n'est saisi.
 pub fn adresse(s: &SaisieAdresse) -> Result<Option<AdresseSaisie>, String> {
-    if [&s.numero, &s.voie, &s.complement, &s.code_postal, &s.commune]
-        .iter()
-        .all(|c| c.trim().is_empty())
+    if [
+        &s.numero,
+        &s.voie,
+        &s.complement,
+        &s.code_postal,
+        &s.commune,
+    ]
+    .iter()
+    .all(|c| c.trim().is_empty())
     {
         return Ok(None);
     }

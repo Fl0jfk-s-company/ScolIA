@@ -6,20 +6,23 @@ pub mod modele;
 use ent_types::remise_gestes::*;
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Taille, Variante,
+    Alerte, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Taille,
+    Variante,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use crate::composants_metier::confirmation_detaillee::ConfirmationDetaillee;
 use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::aujourdhui;
 use modele::{
-    alertes_statut, chemin_qr, libelle_droit, libelle_statut, periode, saisie_demande, taille_vue,
-    libelle_verdict, Demande, DROITS,
+    alertes_statut, chemin_qr, libelle_droit, libelle_statut, libelle_verdict, periode,
+    saisie_demande, taille_vue, Demande, DROITS,
 };
 
 fn imprimer() {
@@ -74,13 +77,18 @@ fn NouvelleDemande(enfants: Vec<(String, String)>, ecriture: Ecriture) -> impl I
     let v = || RwSignal::new(String::new());
     let enfant = RwSignal::new(enfants.first().map(|e| e.0.clone()).unwrap_or_default());
     let (prenom, nom, tel, relation, du, au) = (v(), v(), v(), v(), v(), v());
-    let coches: Vec<(&'static str, RwSignal<bool>)> =
-        DROITS.iter().map(|d| (*d, RwSignal::new(*d == "remise"))).collect();
+    let coches: Vec<(&'static str, RwSignal<bool>)> = DROITS
+        .iter()
+        .map(|d| (*d, RwSignal::new(*d == "remise")))
+        .collect();
     let choix = StoredValue::new(coches.clone());
     let erreur = RwSignal::new(None::<String>);
     let envoyer = Callback::new(move |_| {
         let droits = choix.with_value(|c| {
-            c.iter().filter(|(_, s)| s.get_untracked()).map(|(d, _)| (*d).to_string()).collect()
+            c.iter()
+                .filter(|(_, s)| s.get_untracked())
+                .map(|(d, _)| (*d).to_string())
+                .collect()
         });
         let saisie = Demande {
             enfant: enfant.get_untracked(),
@@ -133,9 +141,30 @@ fn NouvelleDemande(enfants: Vec<(String, String)>, ecriture: Ecriture) -> impl I
 fn MaProcuration(p: ProcurationDto, ecriture: Ecriture) -> impl IntoView {
     let id = p.id;
     let titre = format!("{} {} — {}", p.prenom, p.nom, p.eleve_nom);
-    let motif = p.refus_motif.clone().map(|m| format!(" · {m}")).unwrap_or_default();
-    let detail = format!("{}{motif} · {}", libelle_statut(&p.statut), periode(p.du, p.au));
+    let motif = p
+        .refus_motif
+        .clone()
+        .map(|m| format!(" · {m}"))
+        .unwrap_or_default();
+    let detail = format!(
+        "{}{motif} · {}",
+        libelle_statut(&p.statut),
+        periode(p.du, p.au)
+    );
     let en_cours = p.statut == "demandee" || p.statut == "active";
+    let question = format!(
+        "Retirer la procuration de {} {} pour {} ? L'effet est immédiat.",
+        p.prenom, p.nom, p.eleve_nom
+    );
+    let ouvert = RwSignal::new(false);
+    let retirer = Callback::new(move |()| {
+        ecriture.lancer(async move {
+            session::client()
+                .retirer_procuration(id)
+                .await
+                .map(|()| "Procuration retirée.".to_string())
+        });
+    });
     view! {
         <li class="ui-liste__element">
             <div class="ui-liste__principal">
@@ -145,11 +174,11 @@ fn MaProcuration(p: ProcurationDto, ecriture: Ecriture) -> impl IntoView {
             {en_cours.then(|| view! {
                 <Bouton variante=Variante::Secondaire taille=Taille::Compacte
                     desactive=Signal::derive(move || ecriture.en_cours.get())
-                    on_click=Callback::new(move |_| ecriture.lancer(async move {
-                        session::client().retirer_procuration(id).await.map(|()| "Procuration retirée.".to_string())
-                    }))>
+                    on_click=Callback::new(move |_| ouvert.set(true))>
                     "Retirer"
                 </Bouton>
+                <ConfirmationDetaillee ouvert=ouvert id=format!("procu-retirer-{id}") titre="Retirer cette procuration"
+                    message=Signal::derive(move || question.clone()) libelle_confirmer="Retirer" danger=true on_confirmer=retirer/>
             })}
         </li>
     }
@@ -183,8 +212,16 @@ pub fn PageProcurations() -> impl IntoView {
 fn ATraiter(p: ProcurationDto, ecriture: Ecriture) -> impl IntoView {
     let id = p.id;
     let titre = format!("{} {} pour {}", p.prenom, p.nom, p.eleve_nom);
-    let droits: Vec<String> = p.droits.iter().map(|d| libelle_droit(d).to_string()).collect();
-    let tel = p.telephone.clone().map(|t| format!(" · {t}")).unwrap_or_default();
+    let droits: Vec<String> = p
+        .droits
+        .iter()
+        .map(|d| libelle_droit(d).to_string())
+        .collect();
+    let tel = p
+        .telephone
+        .clone()
+        .map(|t| format!(" · {t}"))
+        .unwrap_or_default();
     let detail = format!(
         "{} · {}{tel} · {} · {}",
         libelle_statut(&p.statut),
@@ -197,11 +234,12 @@ fn ATraiter(p: ProcurationDto, ecriture: Ecriture) -> impl IntoView {
     let motif = RwSignal::new(String::new());
     let fiche = RwSignal::new(String::new());
     let mut fiches = vec![(String::new(), "Créer une nouvelle fiche".to_string())];
-    fiches.extend(
-        p.fiches_proches
-            .iter()
-            .map(|f| (f.personne_id.to_string(), format!("Rattacher à la fiche {} {}", f.prenom, f.nom))),
-    );
+    fiches.extend(p.fiches_proches.iter().map(|f| {
+        (
+            f.personne_id.to_string(),
+            format!("Rattacher à la fiche {} {}", f.prenom, f.nom),
+        )
+    }));
     let decider = move |accepter: bool| {
         let body = ProcurationDecisionDto {
             accepter,
@@ -209,9 +247,16 @@ fn ATraiter(p: ProcurationDto, ecriture: Ecriture) -> impl IntoView {
             motif: Some(motif.get_untracked()).filter(|m| !m.trim().is_empty()),
         };
         ecriture.lancer(async move {
-            session::client().decider_procuration(id, &body).await.map(|()| {
-                if accepter { "Procuration validée.".to_string() } else { "Demande refusée.".to_string() }
-            })
+            session::client()
+                .decider_procuration(id, &body)
+                .await
+                .map(|()| {
+                    if accepter {
+                        "Procuration validée.".to_string()
+                    } else {
+                        "Demande refusée.".to_string()
+                    }
+                })
         });
     };
     let actions = if demandee {
@@ -227,11 +272,24 @@ fn ATraiter(p: ProcurationDto, ecriture: Ecriture) -> impl IntoView {
         }
         .into_any()
     } else {
+        let question = format!(
+            "Révoquer la procuration de {} {} pour {} ? L'effet est immédiat et les autres titulaires sont prévenus.",
+            p.prenom, p.nom, p.eleve_nom
+        );
+        let ouvert = RwSignal::new(false);
+        let revoquer = Callback::new(move |()| {
+            ecriture.lancer(async move {
+                session::client()
+                    .revoquer_procuration(id)
+                    .await
+                    .map(|()| "Procuration révoquée.".to_string())
+            });
+        });
         view! {
             <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
-                on_click=Callback::new(move |_| ecriture.lancer(async move {
-                    session::client().revoquer_procuration(id).await.map(|()| "Procuration révoquée.".to_string())
-                }))>"Révoquer"</Bouton>
+                on_click=Callback::new(move |_| ouvert.set(true))>"Révoquer"</Bouton>
+            <ConfirmationDetaillee ouvert=ouvert id=format!("procu-revoquer-{id}") titre="Révoquer cette procuration"
+                message=Signal::derive(move || question.clone()) libelle_confirmer="Révoquer" danger=true on_confirmer=revoquer/>
         }
         .into_any()
     };
@@ -306,10 +364,21 @@ fn Verifiee(c: CarteVerifieeDto) -> impl IntoView {
     let ok = c.verdict == "autorisee" && !c.acces_interdit;
     let niveau = if ok { Niveau::Succes } else { Niveau::Erreur };
     let titre = libelle_verdict(&c.verdict).to_string();
-    let classe = c.classe.clone().map(|x| format!(" ({x})")).unwrap_or_default();
-    let relation = c.relation.clone().map(|x| format!(" ({x})")).unwrap_or_default();
+    let classe = c
+        .classe
+        .clone()
+        .map(|x| format!(" ({x})"))
+        .unwrap_or_default();
+    let relation = c
+        .relation
+        .clone()
+        .map(|x| format!(" ({x})"))
+        .unwrap_or_default();
     let eleve = format!("Élève : {} {}{classe}", c.eleve_prenom, c.eleve_nom);
-    let personne = format!("Porteur attendu : {} {}{relation}", c.personne_prenom, c.personne_nom);
+    let personne = format!(
+        "Porteur attendu : {} {}{relation}",
+        c.personne_prenom, c.personne_nom
+    );
     let statut = alertes_statut(&c);
     let dossier = format!("/web/eleves/{}/dossier", c.eleve_id);
     view! {
@@ -325,7 +394,8 @@ fn Verifiee(c: CarteVerifieeDto) -> impl IntoView {
 
 #[component]
 fn Cartes(eleve: Uuid, nom: String) -> impl IntoView {
-    let lu = LocalResource::new(move || async move { session::client().cartes_retrait(eleve).await });
+    let lu =
+        LocalResource::new(move || async move { session::client().cartes_retrait(eleve).await });
     let emise = RwSignal::new(None::<CarteEmiseDto>);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| lu.refetch()));
     view! {
@@ -344,8 +414,19 @@ fn Cartes(eleve: Uuid, nom: String) -> impl IntoView {
 }
 
 #[component]
-fn ListeCartes(d: CartesEleveDto, ecriture: Ecriture, emise: RwSignal<Option<CarteEmiseDto>>) -> impl IntoView {
+fn ListeCartes(
+    d: CartesEleveDto,
+    ecriture: Ecriture,
+    emise: RwSignal<Option<CarteEmiseDto>>,
+) -> impl IntoView {
     let eleve = d.eleve_id;
+    // Émettre remplace la carte en cours de la personne : elle ne servira plus.
+    let en_cours: Vec<Uuid> = d
+        .cartes
+        .iter()
+        .filter(|c| c.revoquee_le.is_none() && c.expire_le >= aujourdhui())
+        .map(|c| c.personne_id)
+        .collect();
     view! {
         <h3>"Personnes autorisées aujourd'hui"</h3>
         {d.eligibles.is_empty().then(|| view! { <p class="texte-attenue">"Aucune personne autorisée."</p> })}
@@ -353,21 +434,33 @@ fn ListeCartes(d: CartesEleveDto, ecriture: Ecriture, emise: RwSignal<Option<Car
             {d.eligibles.into_iter().map(|p| {
                 let personne_id = p.personne_id;
                 let libelle = format!("{} {}", p.prenom, p.nom);
-                let accessible = format!("Émettre une carte pour {libelle}");
+                let remplace = en_cours.contains(&personne_id);
+                let action = if remplace { "Remplacer la carte" } else { "Émettre une carte" };
+                let accessible = format!("{action} : {libelle}");
+                let question = format!("{libelle} a déjà une carte : l'ancienne ne servira plus.");
+                let ouvert = RwSignal::new(false);
+                let emettre = Callback::new(move |()| {
+                    ecriture.lancer(async move {
+                        let c = session::client()
+                            .emettre_carte_retrait(eleve, &CarteEmissionDto { personne_id, expire_le: None })
+                            .await?;
+                        emise.set(Some(c));
+                        Ok::<String, ApiError>("Carte émise : imprimez-la maintenant.".to_string())
+                    });
+                });
                 view! {
                     <li class="ui-liste__element">
                         <span class="ui-liste__principal">{libelle}</span>
                         <Bouton variante=Variante::Secondaire taille=Taille::Compacte libelle_accessible=accessible
                             desactive=Signal::derive(move || ecriture.en_cours.get())
-                            on_click=Callback::new(move |_| ecriture.lancer(async move {
-                                let c = session::client()
-                                    .emettre_carte_retrait(eleve, &CarteEmissionDto { personne_id, expire_le: None })
-                                    .await?;
-                                emise.set(Some(c));
-                                Ok::<String, ApiError>("Carte émise : imprimez-la maintenant.".to_string())
-                            }))>
-                            "Émettre une carte"
+                            on_click=Callback::new(move |_| if remplace { ouvert.set(true) } else { emettre.run(()) })>
+                            {action}
                         </Bouton>
+                        {remplace.then(|| view! {
+                            <ConfirmationDetaillee ouvert=ouvert id=format!("carte-remplacer-{personne_id}")
+                                titre="Remplacer la carte de retrait" message=Signal::derive(move || question.clone())
+                                libelle_confirmer="Remplacer" on_confirmer=emettre/>
+                        })}
                     </li>
                 }
             }).collect_view()}
@@ -377,8 +470,23 @@ fn ListeCartes(d: CartesEleveDto, ecriture: Ecriture, emise: RwSignal<Option<Car
         <ul class="ui-liste">
             {d.cartes.into_iter().map(|c| {
                 let id = c.id;
-                let active = c.revoquee_le.is_none();
-                let etat = if active { "valable jusqu'au" } else { "révoquée, échéance" };
+                let expiree = c.expire_le < aujourdhui();
+                let active = c.revoquee_le.is_none() && !expiree;
+                let etat = if c.revoquee_le.is_some() {
+                    "révoquée, échéance"
+                } else if expiree {
+                    "expirée le"
+                } else {
+                    "valable jusqu'au"
+                };
+                let question = format!("Révoquer la carte de {} {} ? Elle ne servira plus.", c.prenom, c.nom);
+                let ouvert = RwSignal::new(false);
+                let revoquer = Callback::new(move |()| {
+                    emise.set(None);
+                    ecriture.lancer(async move {
+                        session::client().revoquer_carte_retrait(id).await.map(|()| "Carte révoquée.".to_string())
+                    });
+                });
                 let libelle = format!("{} {} · {etat} {}", c.prenom, c.nom, c.expire_le.format("%d/%m/%Y"));
                 view! {
                     <li class="ui-liste__element">
@@ -386,14 +494,12 @@ fn ListeCartes(d: CartesEleveDto, ecriture: Ecriture, emise: RwSignal<Option<Car
                         {active.then(|| view! {
                             <Bouton variante=Variante::Secondaire taille=Taille::Compacte
                                 desactive=Signal::derive(move || ecriture.en_cours.get())
-                                on_click=Callback::new(move |_| {
-                                    emise.set(None);
-                                    ecriture.lancer(async move {
-                                        session::client().revoquer_carte_retrait(id).await.map(|()| "Carte révoquée.".to_string())
-                                    });
-                                })>
+                                on_click=Callback::new(move |_| ouvert.set(true))>
                                 "Révoquer"
                             </Bouton>
+                            <ConfirmationDetaillee ouvert=ouvert id=format!("carte-revoquer-{id}") titre="Révoquer cette carte"
+                                message=Signal::derive(move || question.clone()) libelle_confirmer="Révoquer" danger=true
+                                on_confirmer=revoquer/>
                         })}
                     </li>
                 }

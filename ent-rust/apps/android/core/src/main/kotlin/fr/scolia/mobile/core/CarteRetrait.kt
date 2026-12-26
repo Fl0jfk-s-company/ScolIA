@@ -41,7 +41,8 @@ object CarteRetrait {
         return c.takeIf { it.length == LONGUEUR && it.all { x -> x in ALPHABET } }
     }
 
-    fun autorisee(c: CarteVerifiee) = c.verdict == "autorisee"
+    /** Même règle que le web : une exclusion en cours fait passer par la vie scolaire, jamais de feu vert. */
+    fun autorisee(c: CarteVerifiee) = c.verdict == "autorisee" && !c.accesInterdit
 
     fun libelleVerdict(v: String) = when (v) {
         "autorisee" -> "Personne autorisée aujourd'hui"

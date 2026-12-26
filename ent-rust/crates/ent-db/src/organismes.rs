@@ -371,17 +371,7 @@ impl PgEnt {
         if pris {
             return Err(EntDbError::ConflitDossier("cet organisme a déjà un compte payeur"));
         }
-        let n = sqlx::query(
-            "UPDATE ent_fin_compte SET organisme_id = $3, updated_at = now()
-              WHERE etablissement_id = $1 AND id = $2 AND type_debiteur = 'organisme' AND organisme_id IS NULL",
-        )
-        .bind(etab)
-        .bind(compte)
-        .bind(organisme)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        if n == 0 {
+        if !crate::facturation_comptes::rattacher_organisme_tx(&mut tx, etab, compte, organisme).await? {
             return Err(DomainError::NotFound.into());
         }
         Self::journal_organisme(&mut tx, etab, acteur, role, "organisme_compte_rattache", "Compte payeur rattaché")

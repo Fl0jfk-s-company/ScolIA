@@ -34,7 +34,8 @@ public enum CarteRetrait {
         return c.count == longueur && c.allSatisfy({ alphabet.contains($0) }) ? c : nil
     }
 
-    public static func autorisee(_ c: CarteVerifiee) -> Bool { c.verdict == "autorisee" }
+    /// Même règle que le web : une exclusion en cours fait passer par la vie scolaire, jamais de feu vert.
+    public static func autorisee(_ c: CarteVerifiee) -> Bool { c.verdict == "autorisee" && !c.accesInterdit }
 
     public static func libelleVerdict(_ v: String) -> String {
         switch v {

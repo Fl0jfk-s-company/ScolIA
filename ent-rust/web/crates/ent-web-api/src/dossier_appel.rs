@@ -54,7 +54,11 @@ impl ApiClient {
         &self,
         b: &ImportIdentifiantsBody,
     ) -> Result<ResultatImportIdentifiantsDto, ApiError> {
-        self.appel(Methode::Post, "/dossier/identifiants/import", Some(corps(b)?))
-            .await
+        self.appel(
+            Methode::Post,
+            "/dossier/identifiants/import",
+            Some(corps(b)?),
+        )
+        .await
     }
 }

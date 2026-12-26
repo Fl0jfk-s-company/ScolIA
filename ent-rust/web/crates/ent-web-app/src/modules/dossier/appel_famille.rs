@@ -11,7 +11,10 @@ use crate::noyau::session;
 
 /// Lien d'appel : chiffres et `+` seulement.
 fn lien_tel(numero: &str) -> String {
-    let n: String = numero.chars().filter(|c| c.is_ascii_digit() || *c == '+').collect();
+    let n: String = numero
+        .chars()
+        .filter(|c| c.is_ascii_digit() || *c == '+')
+        .collect();
     format!("tel:{n}")
 }
 
@@ -121,15 +124,24 @@ fn Apercu(eleve_id: Uuid) -> impl IntoView {
         let nature = demande.get();
         async move {
             match nature {
-                Some(n) => session::client().apercu_destinataires(eleve_id, &n).await.map(Some),
+                Some(n) => session::client()
+                    .apercu_destinataires(eleve_id, &n)
+                    .await
+                    .map(Some),
                 None => Ok(None),
             }
         }
     });
     let options = vec![
-        ("information".to_string(), "Information générale".to_string()),
+        (
+            "information".to_string(),
+            "Information générale".to_string(),
+        ),
         ("bulletin".to_string(), "Bulletin ou livret".to_string()),
-        ("vie_scolaire".to_string(), "Absence ou sanction".to_string()),
+        (
+            "vie_scolaire".to_string(),
+            "Absence ou sanction".to_string(),
+        ),
     ];
     view! {
         <details>

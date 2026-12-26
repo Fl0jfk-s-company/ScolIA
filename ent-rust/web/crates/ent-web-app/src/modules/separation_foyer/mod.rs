@@ -17,9 +17,7 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
-use self::modele::{
-    corps, Saisie, SaisieAdresse, SaisieEnfant, SaisiePayeur, NOUVEAUX,
-};
+use self::modele::{corps, Saisie, SaisieAdresse, SaisieEnfant, SaisiePayeur, NOUVEAUX};
 use crate::modules::situation_familiale::foyers_des_responsables;
 use crate::modules::situation_familiale::modele::{options, FONDEMENTS_RESIDENCE};
 use crate::noyau::ecriture::message_echec;
@@ -262,14 +260,8 @@ fn Assistant(eleve: Uuid, d: SeparationPreparationDto) -> impl IntoView {
             date_effet: date_effet.get_untracked(),
             restants: restants.lire(),
             nouveaux: [nouveaux[0].lire(), nouveaux[1].lire(), nouveaux[2].lire()],
-            membres: membres
-                .iter()
-                .map(|m| (m.0, m.1.get_untracked()))
-                .collect(),
-            courriels: membres
-                .iter()
-                .map(|m| (m.0, m.2.get_untracked()))
-                .collect(),
+            membres: membres.iter().map(|m| (m.0, m.1.get_untracked())).collect(),
+            courriels: membres.iter().map(|m| (m.0, m.2.get_untracked())).collect(),
             enfants: enfants
                 .iter()
                 .map(|(c, nom, _)| SaisieEnfant {

@@ -466,21 +466,9 @@ impl PgEnt {
                     }
                 }
                 Some(Ecrit::Personne(personne, systeme)) => {
-                    let n = sqlx::query(
-                        "INSERT INTO ent_personne_identifiant (id, etablissement_id, personne_id, systeme, valeur, cree_par)
-                         VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING",
-                    )
-                    .bind(Uuid::new_v4())
-                    .bind(etab)
-                    .bind(personne)
-                    .bind(systeme)
-                    .bind(&a.vue.valeur)
-                    .bind(actor)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(db)?
-                    .rows_affected();
-                    if n == 0 {
+                    if !identifiants_personnes::inserer_identifiant_tx(&mut tx, etab, *personne, systeme, &a.vue.valeur, actor)
+                        .await?
+                    {
                         return Err(EntDbError::ConflitDossier("les données ont changé depuis l'aperçu : le relire"));
                     }
                     journal_tx(

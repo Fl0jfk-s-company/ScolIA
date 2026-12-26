@@ -20,9 +20,13 @@ pub fn BoutonFicheSecours() -> impl IntoView {
         en_cours.set(true);
         retour.set(None);
         spawn_local(async move {
-            let r = session::client().fiche_secours().await.map_err(message_echec).and_then(|o| {
-                enregistrer_telechargement("fiche-de-secours.pdf", "application/pdf", &o)
-            });
+            let r = session::client()
+                .fiche_secours()
+                .await
+                .map_err(message_echec)
+                .and_then(|o| {
+                    enregistrer_telechargement("fiche-de-secours.pdf", "application/pdf", &o)
+                });
             en_cours.set(false);
             retour.set(Some(r));
         });

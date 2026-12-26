@@ -198,7 +198,9 @@ async fn prevenir_autres_titulaires(
 ) -> Result<(), EntDbError> {
     let comptes: Vec<(Uuid,)> = sqlx::query_as(
         "SELECT DISTINCT user_id FROM ent_eleve_lien \
-          WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id IS NOT NULL AND user_id <> $3 AND autorite_parentale",
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id IS NOT NULL AND user_id <> $3 AND autorite_parentale \
+            AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve r WHERE r.etablissement_id = $1 \
+                               AND r.personne_id = ent_eleve_lien.personne_id AND r.ne_pas_solliciter)",
     )
     .bind(etab)
     .bind(eleve)
@@ -945,12 +947,16 @@ impl PgEnt {
             "SELECT c.eleve_id, c.personne_id, btrim(COALESCE(p.prenom, '') || ' ' || p.nom), c.relation, \
                     concat_ws(' / ', p.telephone, p.telephone_2) \
                FROM ( \
-                 SELECT eleve_id, personne_id, relation, ordre::int AS ordre FROM ent_eleve_contact_urgence \
+                 SELECT id, eleve_id, personne_id, relation, ordre::int AS ordre, created_at AS cree \
+                   FROM ent_eleve_contact_urgence \
                   WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND statut = 'valide' \
-                 UNION ALL SELECT eleve_id, personne_id, 'procuration : ' || relation, 100 FROM ent_procuration \
+                 UNION ALL SELECT id, eleve_id, personne_id, 'procuration : ' || relation, 100, cree_le FROM ent_procuration \
                   WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND statut = 'active' \
                     AND 'recevoir_urgences' = ANY(droits) AND du <= $3 AND au >= $3) c \
-               JOIN ent_personne p ON p.etablissement_id = $1 AND p.id = c.personne_id \
+               JOIN ent_personne p ON p.etablissement_id = $1 AND p.id = c.personne_id AND p.fusionnee_dans IS NULL \
+              WHERE NOT EXISTS (SELECT 1 FROM ent_lien_interdictions($1, c.eleve_id, c.id, c.personne_id, c.cree)) \
+                AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve r WHERE r.etablissement_id = $1 \
+                                   AND r.personne_id = c.personne_id AND r.ne_pas_solliciter) \
               ORDER BY c.ordre, p.nom",
         )
         .bind(etab)
