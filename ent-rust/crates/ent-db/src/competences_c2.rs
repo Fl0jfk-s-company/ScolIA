@@ -316,7 +316,7 @@ impl PgEnt {
                 if annule_le.is_some() {
                     continue;
                 }
-                if publie_le.is_none() && !c2_periode_publiee(&mut tx, etab, eleve_id, fiche, date, publiees).await? {
+                if publie_le.is_none() && !c2_evaluation_publiee(&mut tx, etab, id).await? && !c2_periode_publiee(&mut tx, etab, eleve_id, fiche, date, publiees).await? {
                     continue;
                 }
             }
@@ -400,6 +400,19 @@ async fn c2_classe_et_periode(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, 
     Ok(periode.flatten().map(|p| (classe, p)))
 }
 
+/// Positionnement porté par une évaluation publiée (§4.4, R-C6) : publié avec elle ; un retrait la remasque.
+async fn c2_evaluation_publiee(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<bool, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM cmp_positionnement p JOIN eva_evaluation e ON e.etablissement_id = p.etablissement_id AND e.id = p.evaluation_id
+          WHERE p.etablissement_id = $1 AND p.id = $2 AND e.publiee_le IS NOT NULL AND e.etat = 'ouverte')",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_one(conn)
+    .await
+    .map_err(db)
+}
+
 /// La famille peut-elle lire un positionnement de cette date ? Oui si une période de notes publiée contient la date **et**
 /// désigne, pour la classe, la période de l'écriture. Sans classe ni périodisation : la première période qui contient la date.
 async fn c2_periode_publiee(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, fiche: Uuid, date: NaiveDate, publiees: &std::collections::HashSet<Uuid>) -> Result<bool, EntDbError> {
@@ -427,7 +440,7 @@ async fn c2_periode_publiee(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, fi
 
 /// Une période arrêtée ne se modifie plus par cette voie (la demande de correction viendra avec la suite du lot). La période
 /// est celle de [`c2_classe_et_periode`], et son état est lu verrouillé.
-async fn c2_exiger_periode_ouverte(tx: &mut TenantTx<'_>, etab: Uuid, eleve: Uuid, fiche: Uuid, date: NaiveDate) -> Result<(), EntDbError> {
+pub(crate) async fn c2_exiger_periode_ouverte(tx: &mut TenantTx<'_>, etab: Uuid, eleve: Uuid, fiche: Uuid, date: NaiveDate) -> Result<(), EntDbError> {
     let Some((classe, periode_id)) = c2_classe_et_periode(tx, etab, eleve, fiche, date).await? else { return Ok(()) };
     let p = PeriodeEleve { classe_id: classe, periode_id, etat: "ouverte".into(), date_arret_effective: None };
     if verrouiller_etat_classe_tx(tx, etab, p).await?.etat != "ouverte" {
@@ -490,7 +503,7 @@ async fn c2_echelle_de_l_eleve(conn: &mut PgConnection, etab: Uuid, eleve_id: Uu
     Ok(echelle.map(|(e,)| e).unwrap_or_else(|| "maitrise".into()))
 }
 
-async fn c2_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, eleve: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn c2_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, eleve: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
     conn.publier(MetierEventDraft {
         etablissement_id: etab,
         type_name: type_name.to_string(),
