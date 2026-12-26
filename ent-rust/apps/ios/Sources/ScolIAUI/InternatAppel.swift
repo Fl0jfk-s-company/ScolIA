@@ -2,13 +2,14 @@
 import ScolIACore
 import SwiftUI
 
-let ecranInternatAppel = EcranDeclare(.internatAppel) { EcranInternatAppel(modele: $0.modele) }
+let ecranInternatAppel = EcranDeclare(.internatAppel) { EcranInternatAppel(modele: $0.modele, peutValider: $0.espace.valideInternat) }
 
 // « Internat : appel de nuit » (socle 41, I10), miroir d'`InternatAppel.kt` : liste figée, un geste par élève, clôture et
 // validation. Sans réseau, les gestes sont gardés chiffrés avec leur heure. Le serveur juge tout.
 
 struct EcranInternatAppel: View {
     let modele: AppModele
+    let peutValider: Bool
     @State private var choisi: String?
     @State private var version = 0
     @State private var type = "soir"
@@ -36,7 +37,7 @@ struct EcranInternatAppel: View {
                     }
                     return Lecture(valeur: try await modele.client!.vueAppelNuit(id), horsLigne: false, horodatage: Date())
                 }) { brute, _ in
-                    AppelDeNuit(modele: modele, v: InternatAppel.appliquer(brute, modele.journalNuit.enAttente()), pointer: pointer,
+                    AppelDeNuit(modele: modele, peutValider: peutValider, v: InternatAppel.appliquer(brute, modele.journalNuit.enAttente()), pointer: pointer,
                                 apres: { m in message = m; version += 1 })
                 }
             } else {
@@ -125,6 +126,7 @@ struct EcranInternatAppel: View {
 
 private struct AppelDeNuit: View {
     let modele: AppModele
+    let peutValider: Bool
     let v: VueAppelNuit
     let pointer: (String, String, String) -> Void
     let apres: (String) -> Void
@@ -150,7 +152,7 @@ private struct AppelDeNuit: View {
                 }
             }
         }
-        if clore || v.appel.etat == "clos" {
+        if clore || (v.appel.etat == "clos" && peutValider) {
             Button(clore ? "Clore l'appel" : "Valider l'appel") { confirmer = true }
                 .disabled(envoi || !modele.journalNuit.pour(v.appel.id).isEmpty)
                 .confirmationDialog(clore ? "Clore l'appel ?" : "Valider l'appel ?", isPresented: $confirmer, titleVisibility: .visible) {

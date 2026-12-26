@@ -53,7 +53,7 @@ import java.time.LocalDateTime
 
 /** Déclaration de l'écran « Internat : appel de nuit » (une ligne dans [RegistreEcrans]). */
 val ecranInternatAppel = EcranDeclare(InternatAppel.MODULE) { m, c, _ ->
-    EcranInternatAppel(m, c.droits.any { it.action == "internat.appel.valider" })
+    EcranInternatAppel(m, c.espace.valideInternat)
 }
 
 // Appel de nuit (socle 41, I10) : la liste figée de l'appel, un geste par élève, clôture et validation. Sans réseau, les
