@@ -248,6 +248,10 @@ fn etat_dto(e: EtatBrut) -> EtatRapprochementDto {
 
 type CaisseBrute = (Uuid, String, String, i64, bool, i64);
 
+/// Opération de caisse posée par la vérification d'un écart, et sa pièce (partagée avec l'écriture comptable).
+const LIBELLE_REGULARISATION: &str = "Régularisation de l'écart de comptage";
+const PIECE_ECART: &str = "ECART-CAISSE-";
+
 async fn solde_caisse(c: &mut PgConnection, etab: Uuid, caisse: Uuid) -> Result<i64, EntDbError> {
     sqlx::query_scalar(
         "SELECT COALESCE(sum(CASE sens WHEN 'entree' THEN montant_centimes ELSE -montant_centimes END), 0)::BIGINT \
@@ -1418,15 +1422,22 @@ impl PgEnt {
             .await?;
         let motif = texte_borne(&b.motif, 200, "motif")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let o: Option<(Uuid, String, i64, bool)> = sqlx::query_as(
-            "SELECT caisse_id, sens, montant_centimes, annule_le IS NOT NULL FROM ent_cg_caisse_operation WHERE etablissement_id = $1 AND id = $2",
+        let o: Option<(Uuid, String, i64, bool, bool)> = sqlx::query_as(
+            "SELECT caisse_id, sens, montant_centimes, annule_le IS NOT NULL, libelle = $3 AND COALESCE(piece_ref LIKE $4, false) \
+               FROM ent_cg_caisse_operation WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
         .bind(operation)
+        .bind(LIBELLE_REGULARISATION)
+        .bind(format!("{PIECE_ECART}%"))
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (caisse, sens, montant, annulee) = o.ok_or_else(|| refus("opération inconnue"))?;
+        let (caisse, sens, montant, annulee, regularisation) = o.ok_or_else(|| refus("opération inconnue"))?;
+        // Elle a son écriture en comptabilité : l'annuler seule ferait diverger le livre de caisse et le compte 53.
+        if regularisation {
+            return Err(conflit("la régularisation d'un écart ne s'annule pas : recomptez la caisse"));
+        }
         sqlx::query(
             "SELECT 1 FROM ent_cg_caisse WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
         )
@@ -1575,6 +1586,16 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::TresorerieSigner)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Verrou de la caisse : deux vérifications simultanées ne régularisent pas deux fois.
+        sqlx::query(
+            "SELECT 1 FROM ent_cg_caisse ca WHERE ca.etablissement_id = $1 AND ca.id = (SELECT cm.caisse_id FROM ent_cg_caisse_comptage cm \
+              WHERE cm.etablissement_id = $1 AND cm.id = $2) FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(comptage)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         let c = comptages(&mut tx, etab, None, Some(comptage))
             .await?
             .into_iter()
@@ -1598,20 +1619,35 @@ impl PgEnt {
         // (manque : 658 au débit, 53 au crédit ; excédent : 53 au débit, 758 au crédit), à valider par la comptabilité, et
         // régularisation du livre de caisse pour que le théorique rejoigne le compté.
         if c.ecart_centimes != 0 {
-            let (caisse, numero): (Uuid, String) = sqlx::query_as(
-                "SELECT cm.caisse_id, k.numero FROM ent_cg_caisse_comptage cm \
+            let (caisse, numero, active, depasse): (Uuid, String, bool, bool) = sqlx::query_as(
+                "SELECT cm.caisse_id, k.numero, ca.actif, \
+                        EXISTS (SELECT 1 FROM ent_cg_caisse_operation o \
+                                 WHERE o.etablissement_id = cm.etablissement_id AND o.caisse_id = cm.caisse_id \
+                                   AND (o.cree_le > cm.fait_le OR o.annule_le > cm.fait_le) \
+                                   AND (o.date_operation <= cm.date_comptage OR (o.libelle = $3 AND o.piece_ref LIKE $4))) \
+                   FROM ent_cg_caisse_comptage cm \
                    JOIN ent_cg_caisse ca ON ca.etablissement_id = cm.etablissement_id AND ca.id = cm.caisse_id \
                    JOIN ent_cg_compte k ON k.etablissement_id = ca.etablissement_id AND k.id = ca.compte_id \
                   WHERE cm.etablissement_id = $1 AND cm.id = $2",
             )
             .bind(etab)
             .bind(comptage)
+            .bind(LIBELLE_REGULARISATION)
+            .bind(format!("{PIECE_ECART}%"))
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
+            if !active {
+                return Err(conflit("caisse désactivée"));
+            }
+            // L'écart consigné n'est plus sûr si le livre a changé depuis (opération oubliée saisie après coup, écart d'un autre
+            // comptage déjà régularisé) : le constater le compterait deux fois.
+            if depasse {
+                return Err(conflit("la caisse a été corrigée depuis ce comptage : recomptez-la"));
+            }
             let montant = c.ecart_centimes.abs();
             let manque = c.ecart_centimes < 0;
-            let piece = format!("ECART-CAISSE-{}", c.date_comptage.format("%Y%m%d"));
+            let piece = format!("{PIECE_ECART}{}", c.date_comptage.format("%Y%m%d"));
             let motif = c.motif_ecart.clone().unwrap_or_default();
             let libelle = format!("Écart de caisse {} ({})", if manque { "en moins" } else { "en plus" }, motif.chars().take(120).collect::<String>());
             let ligne = |compte: &str, debit: i64, credit: i64| LigneOdBody {
@@ -1653,7 +1689,7 @@ impl PgEnt {
             .bind(c.date_comptage)
             .bind(if manque { "sortie" } else { "entree" })
             .bind(montant)
-            .bind("Régularisation de l'écart de comptage")
+            .bind(LIBELLE_REGULARISATION)
             .bind(&piece)
             .bind(actor)
             .bind(maintenant)

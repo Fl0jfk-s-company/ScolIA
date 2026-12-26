@@ -16,6 +16,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use crate::modules::internat::confirme::BoutonConfirme;
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -583,12 +584,15 @@ fn Caisse(
             <details>
                 <summary>"Clôturer la caisse"</summary>
                 <p class="texte-attenue">"Le solde doit être nul (versez-le en banque par une sortie) et le dernier comptage vérifié par une autre personne."</p>
-                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                    ecriture.lancer(async move {
-                        session::client().tre_cloturer_caisse(id).await?;
-                        Ok("Caisse clôturée.".to_string())
-                    })
-                })>"Clôturer la caisse"</Bouton>
+                <BoutonConfirme id=format!("tre-clore-{id}") libelle="Clôturer la caisse" titre="Clôturer cette caisse ?"
+                    message="Elle n'acceptera plus aucune opération et ne se rouvre pas. Son historique reste lisible."
+                    desactive=ecriture.en_cours
+                    on_confirmer=Callback::new(move |_| {
+                        ecriture.lancer(async move {
+                            session::client().tre_cloturer_caisse(id).await?;
+                            Ok("Caisse clôturée.".to_string())
+                        })
+                    })/>
             </details>
         })}
         {(!actif).then(|| view! { <p class="texte-attenue">"Caisse clôturée : plus aucune opération."</p> })}

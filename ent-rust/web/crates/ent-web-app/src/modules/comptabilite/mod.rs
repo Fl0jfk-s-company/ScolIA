@@ -20,6 +20,7 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::modules::finances::modele::{euros, lien_telechargement};
+use crate::modules::internat::confirme::BoutonConfirme;
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -292,18 +293,22 @@ fn Ecritures(
                                 })
                             })>"Valider la sélection"</Bouton>
                         })}
-                        {valider.then(|| {
-                            let liste = l_tout.clone();
+                        // Seulement sous le filtre « Brouillard » : sans lui, la liste s'arrête aux écritures les plus récentes.
+                        {(valider && etat.get_untracked() == "brouillard").then(|| {
+                            let ids = plus_anciens_brouillards(&l_tout);
+                            let n = ids.len();
                             view! {
-                                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                                    let ids = plus_anciens_brouillards(&liste);
-                                    if ids.is_empty() { return; }
-                                    ecriture.lancer(async move {
-                                        let n = ids.len();
-                                        session::client().cg_valider(ids).await?;
-                                        Ok(format!("{n} brouillard(s) validé(s), les plus anciens d'abord. Recommencez s'il en reste."))
-                                    })
-                                })>"Valider les 500 plus anciens brouillards"</Bouton>
+                                <BoutonConfirme id="cg-valider-lot" libelle=format!("Valider les {n} plus anciens brouillards")
+                                    titre="Valider ces écritures ?"
+                                    message=format!("{n} écriture(s) seront numérotées et définitives : une erreur ne se corrige plus que par contre-passation.")
+                                    desactive=ecriture.en_cours
+                                    on_confirmer=Callback::new(move |_| {
+                                        let ids = ids.clone();
+                                        ecriture.lancer(async move {
+                                            session::client().cg_valider(ids).await?;
+                                            Ok(format!("{n} brouillard(s) validé(s), les plus anciens d'abord. Recommencez s'il en reste."))
+                                        })
+                                    })/>
                             }
                         })}
                     }.into_any()
