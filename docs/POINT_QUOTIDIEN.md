@@ -6,6 +6,26 @@ Légende des étapes d'un socle (D-021) : C = conception Opus, Pe = passe person
 
 ---
 
+## 2026-12-26 (samedi soir, 18 h 45 Paris) — point du jour
+
+Point court (consigne d'économie du quota). Verdicts relevés sur les seuls runs nommés « ENT Rust ».
+
+**Sur ENT.** ENT = **51ef4b27** (grappe paquet 10, #757 : documents RH, IA, sécurité, comptabilité, vie scolaire, voyages, parcours, mobile ; 6 h 58 UTC). **« ENT Rust » entièrement vert sur cette tête** (run de 9 h 41 UTC). **Les trois têtes depuis hier soir sont vertes** (13d0761e, 1ad68443, 51ef4b27), aucun rouge. Versées depuis hier soir : grappes paquet 8 (#754 : facturation, conventions de stage, imports, documents, sécurité), paie (#755) et paquet 10 (#757).
+
+**Prêt mais pas encore sur ENT.** **16 PR ouvertes vers ENT, dont 14 hors brouillon** (12 et 10 hier). Depuis hier soir : 3 PR de grappe versées et 6 fermées sans versement direct (reprises dans les grappes). Aucun run en cours dans la file de versement.
+
+**En cours** : fils de grappes, de code et de CI qui alimentent la file ; ce fil tient le point.
+
+**Conçu mais pas codé** : la file écrite sur ent-mc0hoe n'a pas été remise à jour depuis le 26 novembre.
+
+**Décisions attendues de Florian** : aucune.
+
+**À fournir par Florian plus tard** : rien de nouveau (F-09 comptes Apple et Google Play avant mars 2027, exports anonymisés Charlemagne ; voir `A_FOURNIR_PAR_FLORIAN.md`).
+
+**Ce qui a coincé** : rien à signaler aujourd'hui.
+
+---
+
 ## 2026-12-25 (vendredi soir, 18 h 45 Paris) — point du jour
 
 Point court (consigne d'économie du quota). Verdicts relevés sur les seuls runs nommés « ENT Rust ».
