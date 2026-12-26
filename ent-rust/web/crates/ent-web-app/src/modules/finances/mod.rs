@@ -12,6 +12,7 @@
 
 mod famille;
 pub mod modele;
+pub mod reductions;
 
 pub use famille::PageFinancesFamille;
 
