@@ -486,6 +486,13 @@ async fn charger_catalogue_tx(
         if existe.is_some() {
             continue;
         }
+        // Traces d'accès : la proposition reprend le réglage en cours, sinon une validation en bloc
+        // raccourcirait la conservation que l'établissement a choisie.
+        let utilite = if cat.code == CATEGORIE_TRACES {
+            Some(crate::acces_controle::lire_reglage_acces(&mut *c, etab).await?.trace_mois.clamp(12, 36))
+        } else {
+            cat.utilite_mois.map(i32::from)
+        };
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO cons_regle (id, etablissement_id, categorie_code, version, utilite_mois, intermediaire_mois,
@@ -495,7 +502,7 @@ async fn charger_catalogue_tx(
         .bind(id)
         .bind(etab)
         .bind(cat.code)
-        .bind(cat.utilite_mois.map(i32::from))
+        .bind(utilite)
         .bind(cat.intermediaire_mois.map(i32::from))
         .bind(cat.sort.code())
         .bind(visa_exige(cat, profil))
@@ -653,6 +660,7 @@ impl PgEnt {
             ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        verrou_regles(&mut tx, etab).await?;
         let (profil, gouv) = lire_gouvernance(&mut tx, etab).await?;
         let b = bornes(code, profil);
         for (v, min, max) in [
@@ -671,7 +679,6 @@ impl PgEnt {
                 }
             }
         }
-        verrou_regles(&mut tx, etab).await?;
         charger_catalogue_tx(&mut tx, etab, profil, acteur, role).await?;
         // Un ajustement part de la règle en vigueur (validée), à défaut de la proposition ouverte.
         let lignes = regles_de(&mut tx, etab).await?;
@@ -765,8 +772,9 @@ impl PgEnt {
             return Err(invalide("liste de catégories invalide"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let (_, gouv) = lire_gouvernance(&mut tx, etab).await?;
+        // Verrou avant la lecture du statut : les bornes se jugent sur le statut en vigueur.
         verrou_regles(&mut tx, etab).await?;
+        let (_, gouv) = lire_gouvernance(&mut tx, etab).await?;
         let mut sortie = Vec::new();
         for (code, lue) in codes {
             let cat = categorie(code).ok_or(invalide("catégorie inconnue"))?;

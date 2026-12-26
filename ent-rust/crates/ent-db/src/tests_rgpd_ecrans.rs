@@ -678,3 +678,22 @@ async fn journal_du_registre_garde_les_textes_remplaces() {
         .unwrap()
         .is_empty());
 }
+
+/// Contre-revue : reprendre le catalogue après un réglage à 36 mois ne propose pas de raccourcir.
+#[tokio::test]
+async fn le_catalogue_repris_garde_la_duree_de_traces_reglee() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    ent.acces_reglage_modifier(etab, dir, DIR, "acces_trace_mois", 36).await.unwrap();
+    ent.charger_catalogue_conservation(etab, dir, DIR).await.unwrap();
+    let mois: Vec<(Option<i32>,)> = sqlx::query_as(
+        "SELECT utilite_mois FROM cons_regle WHERE etablissement_id = $1 AND categorie_code = 'acc.trace' AND etat = 'proposee'",
+    )
+    .bind(etab)
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(mois.iter().all(|(m,)| *m == Some(36)), "{mois:?}");
+}
