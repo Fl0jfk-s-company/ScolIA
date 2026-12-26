@@ -4,7 +4,6 @@
 use super::*;
 use crate::conservation::CATALOGUE;
 use crate::registre_rgpd::{SaisieFiche, TRAITEMENTS_BASE};
-use uuid::Uuid;
 
 const DIR: &str = "direction";
 
