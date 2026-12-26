@@ -154,6 +154,7 @@ mod orientation_devenir;
 mod orientation_fiches;
 mod orientation_param;
 mod orientation_parcoursup;
+mod orientation_suite;
 mod orientation_suivi;
 mod paiements_attestation;
 mod paiements_banque;
@@ -180,6 +181,8 @@ mod prevention;
 mod reglages;
 mod structure_lieux;
 mod suivi;
+pub use orientation_suite::*;
+mod suivi_social;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
     LigneNiveauOri, LigneSuiviOri, ParticipantOri, PlanNiveauOri, RencontreOri, SaisieActiviteOri,
@@ -198,6 +201,7 @@ pub use orientation_parcoursup::{
 };
 pub use orientation_suivi::{ActionSuiviOri, ReorientationOri, SuiviOri};
 pub use personnels_invitation::SaisieAcceptation;
+pub use suivi_social::*;
 mod absences_boursiers;
 mod alertes_suivi;
 mod annuaire_tel;
