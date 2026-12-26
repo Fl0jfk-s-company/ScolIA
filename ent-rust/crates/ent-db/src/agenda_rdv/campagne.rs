@@ -500,6 +500,57 @@ impl PgEnt {
     }
 
     /// Créneaux d'une campagne ouverte, pour un enfant : seuls les hôtes habilités sur lui.
+    /// Campagnes dont la réservation est ouverte aujourd'hui et où au moins un hôte suit cet enfant.
+    pub async fn agenda_campagnes_ouvertes(
+        &self,
+        a: &Acteur<'_>,
+        eleve_id: Uuid,
+    ) -> Result<Vec<CampagneOuverteVue>, EntDbError> {
+        let e = a.etablissement_id;
+        let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
+        self.campagne_initiative(&mut tx, a, eleve_id).await?;
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_agenda_campagne WHERE etablissement_id = $1 AND statut = 'ouverte'
+              ORDER BY created_at DESC, id LIMIT 50",
+        )
+        .bind(e)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut sortie = vec![];
+        for id in ids {
+            let c = charger_campagne(&mut tx, e, id, false).await?;
+            if !fenetre_ouverte(&c, Utc::now()) {
+                continue;
+            }
+            let hotes: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT user_id FROM ent_agenda_campagne_hote WHERE etablissement_id = $1 AND campagne_id = $2",
+            )
+            .bind(e)
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            for user in hotes {
+                let Some(role) = role_de(&mut tx, e, user).await? else { continue };
+                if self
+                    .autoriser_eleve(e, user, &role, Action::AgendaRdvProposer, eleve_id)
+                    .await?
+                {
+                    let v = campagne_vue(&mut tx, e, id).await?;
+                    sortie.push(CampagneOuverteVue {
+                        id,
+                        nom: v.nom,
+                        duree_min: v.duree_min,
+                        fermeture_le: v.fermeture_le,
+                    });
+                    break;
+                }
+            }
+        }
+        Ok(sortie)
+    }
+
     pub async fn agenda_campagne_creneaux(
         &self,
         a: &Acteur<'_>,
@@ -879,7 +930,7 @@ impl PgEnt {
                JOIN ent_user u ON u.id = m.user_id
               WHERE m.etablissement_id = $1 AND m.etat = 'ouvert'
                 AND m.role NOT IN ('parent', 'eleve', 'psy', 'infirmerie')
-              ORDER BY u.display_name, m.user_id LIMIT 300",
+              ORDER BY u.display_name, m.user_id",
         )
         .bind(e)
         .fetch_all(&mut *tx)

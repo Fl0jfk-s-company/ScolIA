@@ -88,6 +88,7 @@ pub fn routes() -> Router<AppState> {
             "/agenda/campagnes",
             get(campagnes_liste).post(campagne_creer),
         )
+        .route("/agenda/campagnes-ouvertes", get(campagnes_ouvertes))
         .route("/agenda/campagnes/{id}", get(campagne_lire))
         .route("/agenda/campagnes/{id}/hotes", post(campagne_hote))
         .route("/agenda/campagnes/{id}/generer", post(campagne_generer))
@@ -775,6 +776,18 @@ struct EleveParam {
 async fn campagnes_liste(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<CampagneVue>>> {
     s.ent
         .agenda_campagnes(&acteur(&se))
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn campagnes_ouvertes(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<EleveParam>,
+) -> Res<Json<Vec<CampagneOuverteVue>>> {
+    s.ent
+        .agenda_campagnes_ouvertes(&acteur(&se), q.eleve_id)
         .await
         .map(Json)
         .map_err(map_db)

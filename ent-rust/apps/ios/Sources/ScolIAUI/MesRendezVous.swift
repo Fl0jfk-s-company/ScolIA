@@ -57,6 +57,7 @@ struct EcranMesRendezVous: View {
                         info = "Demande envoyée."
                         version += 1
                     }
+                    .id(enfant.id)
                 }
                 .navigationTitle("Demander un rendez-vous")
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fermer") { demander = false } } }
@@ -83,6 +84,7 @@ struct EcranMesRendezVous: View {
                 erreur = "Pas de réseau : l'action n'est peut-être pas passée. Actualisez avant de recommencer."
             } catch {
                 erreur = error.localizedDescription
+                version += 1 // refus du serveur (créneau pris, trop tard) : la carte montre l'état réel
             }
         }
     }

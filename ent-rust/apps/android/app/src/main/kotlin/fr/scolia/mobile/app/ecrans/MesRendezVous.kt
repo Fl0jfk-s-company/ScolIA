@@ -92,6 +92,7 @@ fun EcranMesRendezVous(modele: AppModele, famille: Boolean) {
                 erreur = "Pas de réseau : l'action n'est peut-être pas passée. Actualisez avant de recommencer."
             } catch (x: Exception) {
                 erreur = x.message
+                version++ // refus du serveur (créneau pris, trop tard) : la carte montre l'état réel
             } finally {
                 envoi = false
             }
@@ -264,7 +265,8 @@ private fun FormulaireDemandeRdv(
     envoyer: (fr.scolia.mobile.core.DemandeRdv, String) -> Unit,
 ) {
     val client = modele.client!!
-    var hote by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // La personne choisie ne suit pas un changement d'enfant.
+    var hote by remember(enfant.id) { mutableStateOf<Pair<String, String>?>(null) }
     var motif by remember { mutableStateOf("resultats") }
     var detail by remember { mutableStateOf("") }
     var modalite by remember { mutableStateOf("presentiel") }

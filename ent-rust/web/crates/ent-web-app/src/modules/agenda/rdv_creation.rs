@@ -8,7 +8,8 @@ use leptos::prelude::*;
 use uuid::Uuid;
 
 use super::rdv::composer_creneaux;
-use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::coquille::use_droits_moteur;
+use crate::noyau::ecriture::Ecriture;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
@@ -162,6 +163,7 @@ fn Proposition(eleve: Uuid, nom: String, ecriture: Ecriture) -> impl IntoView {
             .collect::<Vec<_>>(),
     );
     let erreur = RwSignal::new(None::<String>);
+    let moteur = use_droits_moteur();
     view! {
         <form class="agd-rdv-propose" on:submit=move |ev| {
             ev.prevent_default();
@@ -184,6 +186,15 @@ fn Proposition(eleve: Uuid, nom: String, ecriture: Ecriture) -> impl IntoView {
                     erreur.set(None);
                     ecriture.lancer(async move {
                         session::client().agenda_rdv_proposer(&p).await?;
+                        // Formulaire vidé : un second clic n'envoie pas la même proposition.
+                        lignes.with_value(|l| {
+                            for (j, d, f) in l {
+                                j.set(String::new());
+                                d.set(String::new());
+                                f.set(String::new());
+                            }
+                        });
+                        detail.set(String::new());
                         Ok(if p.deja_convenu {
                             "Rendez-vous enregistré.".to_string()
                         } else {
@@ -207,13 +218,14 @@ fn Proposition(eleve: Uuid, nom: String, ecriture: Ecriture) -> impl IntoView {
                 <ChampTexte id=format!("rdv-n-f{i}") libelle="À" genre="time" valeur=f/>
             }).collect_view()}
             <Case id="rdv-inviter" libelle="Inviter aussi l'élève" valeur=inviter/>
-            <Case id="rdv-obligatoire" libelle="Convocation obligatoire" valeur=obligatoire/>
+            <Show when=move || moteur.with(|d| d.a("agenda.rdv.convoquer"))>
+                <Case id="rdv-obligatoire" libelle="Convocation obligatoire" valeur=obligatoire/>
+            </Show>
             <Case id="rdv-convenu" libelle="Déjà convenu avec la famille" valeur=convenu/>
             {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
             <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>
                 "Envoyer la proposition"
             </Bouton>
-            <RetourEcriture ecriture=ecriture/>
         </form>
     }
 }
@@ -252,6 +264,11 @@ fn Demande(enfants: Vec<(String, String)>, ecriture: Ecriture) -> impl IntoView 
     let accessibilite = RwSignal::new(false);
     let interprete = RwSignal::new(false);
     let erreur = RwSignal::new(None::<&'static str>);
+    // Changer d'enfant efface la personne choisie, qui n'est peut-être pas la sienne.
+    Effect::new(move |_| {
+        enfant.track();
+        hote.set(String::new());
+    });
     let hotes = LocalResource::new(move || {
         let id = Uuid::parse_str(&enfant.get()).ok();
         async move {
@@ -279,6 +296,8 @@ fn Demande(enfants: Vec<(String, String)>, ecriture: Ecriture) -> impl IntoView 
             };
             ecriture.lancer(async move {
                 session::client().agenda_rdv_demander(&d).await?;
+                hote.set(String::new());
+                detail.set(String::new());
                 Ok("Demande envoyée.".to_string())
             });
         }>
@@ -307,7 +326,6 @@ fn Demande(enfants: Vec<(String, String)>, ecriture: Ecriture) -> impl IntoView 
             <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>
                 "Envoyer la demande"
             </Bouton>
-            <RetourEcriture ecriture=ecriture/>
         </form>
     }
 }

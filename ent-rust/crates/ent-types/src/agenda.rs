@@ -868,6 +868,15 @@ pub struct CampagneVue {
     pub creneaux_bloques: i64,
 }
 
+/// Une campagne ouverte, telle qu'une famille la découvre pour son enfant : ni effectifs ni hôtes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CampagneOuverteVue {
+    pub id: Uuid,
+    pub nom: String,
+    pub duree_min: i16,
+    pub fermeture_le: Option<DateTime<Utc>>,
+}
+
 /// Un créneau tel que la famille le voit : l'hôte, l'heure, le lieu, libre ou non (jamais par qui).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CreneauCampagneVue {
