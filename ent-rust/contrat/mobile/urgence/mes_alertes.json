@@ -1,0 +1,15 @@
+{
+  "corps": [
+    {
+      "accuse_le": null,
+      "declenche_le": "2026-12-26T10:00:00Z",
+      "exercice": false,
+      "modele": "confinement",
+      "statut": "en_cours",
+      "texte": "ALERTE — Confinement en cours à l'établissement.",
+      "urgence_id": "u1"
+    }
+  ],
+  "route": "GET /notifications/urgence/mes-alertes",
+  "statut": 200
+}
