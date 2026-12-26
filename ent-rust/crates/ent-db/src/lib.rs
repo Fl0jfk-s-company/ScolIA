@@ -328,6 +328,8 @@ mod tests_instances_dem0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_elections_dem1;
 #[cfg(all(test, feature = "labo"))]
+mod tests_instances_l28;
+#[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r5_menus;
@@ -641,6 +643,8 @@ mod restauration_r1;
 mod restauration_r2;
 pub mod instances_dem0;
 pub mod elections_dem1;
+pub mod elections_ca;
+pub mod seances_instances;
 mod restauration_r5;
 mod restauration_r5_menus;
 #[allow(unused_imports)]
