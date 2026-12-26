@@ -5,6 +5,8 @@
 use chrono::NaiveDate;
 use ent_types::paie_rh::{ContratDto, DocumentRhDto, PieceAttendueDto};
 use ent_web_ui::TonEtat;
+
+use crate::noyau::temps::a_paris;
 use serde_json::{json, Value};
 
 /// Types de contrat proposés (liste fermée du serveur).
@@ -447,7 +449,7 @@ pub fn phrase_document(d: &DocumentRhDto) -> String {
         "{} ({} le {})",
         d.titre,
         libelle_etat_document(&d.etat).to_lowercase(),
-        phrase_date(d.depose_le.date_naive())
+        phrase_date(a_paris(d.depose_le).date())
     );
     match &d.nature_piece {
         Some(n) => format!("{base}, rattaché : {}", libelle_piece(n)),
@@ -805,6 +807,12 @@ mod tests {
         assert_eq!(o[0].0, "");
         assert!(o[1].1.starts_with("RIB 2026 (déposé le 19/12/2026)"));
         assert!(phrase_document(&docs[1]).ends_with("rattaché : Diplôme"));
+        // La date du dépôt est celle de Paris : 23 h 30 UTC en décembre est déjà le lendemain.
+        let mut nuit = doc("Nuit", None);
+        nuit.depose_le = chrono::DateTime::parse_from_rfc3339("2026-12-19T23:30:00Z")
+            .unwrap()
+            .into();
+        assert!(phrase_document(&nuit).starts_with("Nuit (déposé le 20/12/2026)"));
     }
 
     #[test]
