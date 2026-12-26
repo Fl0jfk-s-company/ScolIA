@@ -1,0 +1,8 @@
+# Demandes d'emploi du temps des professeurs (socle 10, T13), personnel : suivre ses demandes, retirer, répondre à un échange,
+# et pour l'adjoint (`edt.demande_traiter`) accepter ou refuser la file. Le dépôt d'une demande reste sur le web (D-003).
+# Fixtures dans `contrat/mobile/demandes_edt/`, décodées par `DemandesEdtTest` (Kotlin) et `DemandesEdtTests` (Swift).
+GET /edt/demandes
+GET /edt/demandes/file
+POST /edt/demandes/{id}/annuler
+POST /edt/demandes/{id}/echange
+POST /edt/demandes/{id}/decision

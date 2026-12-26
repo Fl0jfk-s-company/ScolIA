@@ -1,0 +1,13 @@
+{
+  "corps": {
+    "code": "effectifs.au_jour",
+    "periode_id": "00000000-0000-4000-8000-000000000032",
+    "actuelle": [
+      { "modalite_id": null, "modalite_libelle": null, "diffusion": "publiable", "numerateur": 412.0, "denominateur": null, "effectif_base": null, "taux": null, "fiabilite_pct": null, "calcule_le": "2026-12-18T22:30:00Z" }
+    ],
+    "periode_precedente_id": null,
+    "precedente": []
+  },
+  "route": "GET /pilotage/comparaison",
+  "statut": 200
+}
