@@ -143,13 +143,13 @@ fn Tableau(t: TableauHeures, gerer: Signal<bool>, ecriture: Ecriture) -> impl In
     );
     view! {
         <Alerte niveau=niveau titre=synthese/>
-        <section class="ra-section" aria-labelledby="hr-maquette">
-            <h2 id="hr-maquette" class="vs-section-titre">"Maquette horaire"</h2>
+        <section class="ra-section" aria-labelledby="hr-t-maquette">
+            <h2 id="hr-t-maquette" class="vs-section-titre">"Maquette horaire"</h2>
             {if t.maquette.is_empty() {
                 view! { <EtatVide titre="Aucune ligne" message="Ajoutez un enseignement et ses heures par élève ci-dessous."/> }.into_any()
             } else {
                 view! {
-                    <table class="ui-tableau">
+                    <div class="ra-tableau-conteneur"><table class="ra-tableau">
                         <thead><tr>
                             <th>"Enseignement"</th><th>"Niveau"</th><th>"Heures par élève"</th>
                             <th>"Dédoublement"</th><th>"Classes ou groupes"</th><th>"Besoin"</th><th>""</th>
@@ -177,12 +177,12 @@ fn Tableau(t: TableauHeures, gerer: Signal<bool>, ecriture: Ecriture) -> impl In
                                 }
                             }).collect_view()}
                         </tbody>
-                    </table>
+                    </table></div>
                 }.into_any()
             }}
         </section>
-        <section class="ra-section" aria-labelledby="hr-dotation">
-            <h2 id="hr-dotation" class="vs-section-titre">"Dotation reçue"</h2>
+        <section class="ra-section" aria-labelledby="hr-t-dotation">
+            <h2 id="hr-t-dotation" class="vs-section-titre">"Dotation reçue"</h2>
             {if t.dotation.is_empty() {
                 view! { <EtatVide titre="Aucune dotation" message="Saisissez les heures notifiées par le rectorat ou l'organisme de gestion."/> }.into_any()
             } else {

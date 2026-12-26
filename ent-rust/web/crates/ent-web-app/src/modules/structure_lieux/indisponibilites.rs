@@ -64,10 +64,11 @@ fn options(l: &[(&str, &str)]) -> Vec<(String, String)> {
 pub(super) fn SectionIndisponibilites(
     salles: Vec<SalleDetailDto>,
     commun: Commun,
+    // Tenu par la page : la liste des salles se recharge après chaque écriture.
+    salle: RwSignal<String>,
 ) -> impl IntoView {
     let mut choix = vec![(String::new(), "Choisir une salle…".to_string())];
     choix.extend(salles.iter().map(|s| (s.id.to_string(), s.code.clone())));
-    let salle = RwSignal::new(String::new());
     let (du_j, du_h, au_j, au_h) = (
         RwSignal::new(String::new()),
         RwSignal::new("08:00".to_string()),
