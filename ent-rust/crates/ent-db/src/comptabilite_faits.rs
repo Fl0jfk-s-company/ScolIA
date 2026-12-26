@@ -339,14 +339,12 @@ impl PgEnt {
                     };
                     let e = self.cg_comptabiliser_conn(&mut sp, etab, actor, &fait, false, maintenant).await?;
                     if !avoir {
-                        // Échéance de la créance : la première échéance de l'échéancier de la facture ou, à défaut, un délai réglable
-                        // par établissement après la date de la facture. Le prévisionnel de trésorerie la lit sur la ligne 411.
+                        // Échéance de la créance : la première de l'échéancier posé à l'émission ; sans échéancier, 30 jours, comme à
+                        // l'émission. Le prévisionnel de trésorerie répartit ensuite la créance sur tout l'échéancier.
                         sqlx::query(
                             "UPDATE ent_cg_ecriture_ligne l SET echeance = COALESCE( \
                                     (SELECT min(x.date_echeance) FROM ent_fac_echeance x \
-                                      WHERE x.etablissement_id = l.etablissement_id AND x.facture_id = $3), \
-                                    $4::DATE + COALESCE((SELECT delai_echeance_famille_jours FROM ent_fin_parametres \
-                                                          WHERE etablissement_id = l.etablissement_id), 30)::INT) \
+                                      WHERE x.etablissement_id = l.etablissement_id AND x.facture_id = $3), $4::DATE + 30) \
                                FROM ent_cg_compte c \
                               WHERE l.etablissement_id = $1 AND l.ecriture_id = $2 AND c.etablissement_id = l.etablissement_id \
                                 AND c.id = l.compte_id AND c.numero LIKE '411%'",

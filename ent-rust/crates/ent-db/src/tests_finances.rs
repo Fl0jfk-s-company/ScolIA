@@ -1702,6 +1702,19 @@ async fn faits_finances_comptabilises_une_fois() {
     assert_eq!((debit, credit), (total, total));
     let tiers = e.lignes.iter().find_map(|l| l.tiers_numero.clone()).expect("tiers famille");
     assert!(tiers.starts_with('C') && tiers.len() == 7, "numéro lisible, sans nom : {tiers}");
+    // L'échéance de la créance est la première de l'échéancier de la facture ; les autres lignes n'en ont pas.
+    let (posee, attendue, autres): (Option<NaiveDate>, Option<NaiveDate>, i64) = sqlx::query_as(
+        "SELECT max(l.echeance), (SELECT min(x.date_echeance) FROM ent_fac_echeance x WHERE x.facture_id = $2), \
+                count(*) FILTER (WHERE l.echeance IS NOT NULL AND l.tiers_id IS NULL) \
+           FROM ent_cg_ecriture_ligne l JOIN ent_cg_ecriture e ON e.id = l.ecriture_id \
+          WHERE l.etablissement_id = $1 AND e.origine_type = 'facture_famille' AND e.origine_id = $2",
+    )
+    .bind(etab)
+    .bind(em.emises[0].id)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    assert!(posee.is_some() && posee == attendue && autres == 0, "{posee:?} {attendue:?} {autres}");
 
     // Règlement par chèque : une écriture de plus ; la facture n'est pas recomptabilisée.
     let reg = ent.enregistrer_reglement_for_actor(
