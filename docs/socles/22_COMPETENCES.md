@@ -844,6 +844,8 @@ cmp_import_ligne              id, etablissement_id, import_id, rang INT, eleve_i
 | **C12** reprise | modèles A et B, vues de compatibilité, rapport d'écarts | C1–C4 | comptes identiques ; écarts listés |
 | **C13** RLS stricte et retraits | RLS stricte, retrait des vues et des tables 088/181 | C12, socle 21 V13 | inventaire RLS ; tests d'isolation |
 
+**État de C2 au 2026-12-26** : l'observation (CMP-125, 128, 129) et la saisie sur une évaluation (CMP-120, CMP-123 ; table `eva_evaluation_element`, migration 2454) sont codées : web (depuis la colonne de la grille), Android et iOS (saisie seule, le choix des éléments reste sur le web). Une évaluation publiée rend ses positionnements lisibles de la famille ; une évaluation annulée les annule. Restent : barème détaillé (CMP-121), proposition depuis les notes (CMP-124), éléments sur une évaluation sans note, saisie au clavier dans la grille des notes elle-même, coordonnateur de dispositif dans cet écran, écriture automatique d'un statut « absent » ou « dispensé » sur les éléments (ces élèves sont seulement signalés).
+
 **Ordre recommandé (appliqué par défaut, D-031)** : **C0** tout de suite (fuite CD2, envois CD3) → C1 → C2 → C3 → C4 → C5 → C6 → C12 ; C7, C9, C10, C11, C8a ensuite ; **C8b après D-2**. **Démo de décembre (D-034)** : le collège n'est pas dans la démo du pilote (lycée) ; C0 suffit pour qu'aucun écran existant ne fuie. **V1 (fin janvier – février 2027)** : C0 à C6 + C8a. **Épaississement (février – août 2027)** : C7, C9 à C12. Le **pilote (lycée)** a surtout besoin de C7 (échelle LSL, CECRL) et C9 s'il ouvre une voie professionnelle.
 
 ### 23.2 Migrations (plage imposée **2440–2459**, registre `MIGRATIONS.md`)

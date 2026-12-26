@@ -1594,6 +1594,26 @@ async fn prise_en_charge_dto(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R
     })
 }
 
+/// Rattache un compte « organisme » encore libre à sa fiche d'organisme ; nombre de comptes modifiés (0 ou 1).
+/// Les droits et la trace sont à la charge de l'appelant (`organismes.rs`), dans la même transaction.
+pub(crate) async fn rattacher_organisme(
+    conn: &mut sqlx::PgConnection,
+    etab: uuid::Uuid,
+    compte: uuid::Uuid,
+    organisme: uuid::Uuid,
+) -> Result<u64, sqlx::Error> {
+    let fait = sqlx::query(
+        "UPDATE ent_fin_compte SET organisme_id = $3, updated_at = now()
+          WHERE etablissement_id = $1 AND id = $2 AND type_debiteur = 'organisme' AND organisme_id IS NULL",
+    )
+    .bind(etab)
+    .bind(compte)
+    .bind(organisme)
+    .execute(conn)
+    .await?;
+    Ok(fait.rows_affected())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1633,24 +1653,4 @@ mod tests {
         assert_eq!(categorie_de_designation("internat"), "internat");
         assert!(NATURES_PIECE.contains(&"jugement"));
     }
-}
-
-/// Rattache un compte « organisme » encore libre à sa fiche d'organisme ; nombre de comptes modifiés (0 ou 1).
-/// Les droits et la trace sont à la charge de l'appelant (`organismes.rs`), dans la même transaction.
-pub(crate) async fn rattacher_organisme(
-    conn: &mut sqlx::PgConnection,
-    etab: uuid::Uuid,
-    compte: uuid::Uuid,
-    organisme: uuid::Uuid,
-) -> Result<u64, sqlx::Error> {
-    let fait = sqlx::query(
-        "UPDATE ent_fin_compte SET organisme_id = $3, updated_at = now()
-          WHERE etablissement_id = $1 AND id = $2 AND type_debiteur = 'organisme' AND organisme_id IS NULL",
-    )
-    .bind(etab)
-    .bind(compte)
-    .bind(organisme)
-    .execute(conn)
-    .await?;
-    Ok(fait.rows_affected())
 }
