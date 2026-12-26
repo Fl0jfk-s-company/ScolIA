@@ -1,11 +1,11 @@
 //! Listes de demandes de copies (les miennes, à valider, la file de mon site) et le détail d'une demande, avec les
 //! gestes que le serveur permet au lecteur.
 
-use ent_types::demandes::{
-    DetailCopiesDto, LigneCopiesDto, OptionsCopiesDto, ValidationCopiesDto,
-};
+use ent_types::demandes::{DetailCopiesDto, LigneCopiesDto, OptionsCopiesDto, ValidationCopiesDto};
 use ent_web_api::ApiError;
-use ent_web_ui::{Bouton, Confirmation, EtatVide, Selection, Squelette, Taille, Variante, ZoneTexte};
+use ent_web_ui::{
+    Bouton, Confirmation, EtatVide, Selection, Squelette, Taille, Variante, ZoneTexte,
+};
 use leptos::prelude::*;
 use uuid::Uuid;
 
@@ -25,7 +25,11 @@ pub fn ListeCopies(
     #[prop(optional)] vide: &'static str,
 ) -> impl IntoView {
     if lignes.is_empty() {
-        let titre = if vide.is_empty() { "Aucune demande de copies" } else { vide };
+        let titre = if vide.is_empty() {
+            "Aucune demande de copies"
+        } else {
+            vide
+        };
         return view! { <EtatVide titre=titre.to_string()/> }.into_any();
     }
     let options = StoredValue::new(options);
@@ -102,29 +106,36 @@ fn Contenu(
     let probleme = RwSignal::new("pdf_illisible".to_string());
     let annulation = RwSignal::new(false);
     let ouvrable = a("ouvrir");
-    let lancer = move |message: &'static str, futur: std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), ApiError>>>>| {
+    let lancer = move |message: &'static str,
+                       futur: std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<(), ApiError>>>,
+    >| {
         ecriture.lancer(async move {
             futur.await?;
             version.update(|v| *v += 1);
             Ok(message.to_string())
         });
     };
-    let lieux: Vec<(String, String)> = std::iter::once((String::new(), "Lieu habituel".to_string()))
-        .chain(
-            options
-                .lieux
-                .iter()
-                .filter(|l| l.site_id == d.site_id)
-                .map(|l| (l.id.to_string(), l.libelle.clone())),
-        )
-        .collect();
+    let lieux: Vec<(String, String)> =
+        std::iter::once((String::new(), "Lieu habituel".to_string()))
+            .chain(
+                options
+                    .lieux
+                    .iter()
+                    .filter(|l| l.site_id == d.site_id)
+                    .map(|l| (l.id.to_string(), l.libelle.clone())),
+            )
+            .collect();
     let autres_sites: Vec<(String, String)> = options
         .sites
         .iter()
         .filter(|s| s.site_id != d.site_id)
         .map(|s| (s.site_id.to_string(), s.libelle.clone()))
         .collect();
-    let premier_autre = autres_sites.first().map(|s| s.0.clone()).unwrap_or_default();
+    let premier_autre = autres_sites
+        .first()
+        .map(|s| s.0.clone())
+        .unwrap_or_default();
     site_cible.set(premier_autre);
     let cibles = d
         .cibles
@@ -136,9 +147,23 @@ fn Contenu(
         "{} exemplaire(s) · {} page(s) · {} copie(s)",
         d.exemplaires_total, d.pages_total, d.copies_total
     );
-    let impression = options_en_clair(d.couleur, &d.format, d.recto_verso, d.agrafage, &d.finitions);
+    let impression = options_en_clair(
+        d.couleur,
+        &d.format,
+        d.recto_verso,
+        d.agrafage,
+        &d.finitions,
+    );
     let gestes_reception = a("impression") || a("prete");
-    let (peut_valider, peut_probleme, peut_transferer, peut_retiree, peut_annuler, peut_imprimer, peut_prete) = (
+    let (
+        peut_valider,
+        peut_probleme,
+        peut_transferer,
+        peut_retiree,
+        peut_annuler,
+        peut_imprimer,
+        peut_prete,
+    ) = (
         a("valider"),
         a("probleme"),
         a("transferer") && !autres_sites.is_empty(),

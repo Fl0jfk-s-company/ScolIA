@@ -858,6 +858,30 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
         });
     }
 
+    // Socle 44 (astreinte) : alertes de sécurité oubliées et sans accusé (relais).
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("materiel.veille", &instance_id(), || ent.materiel_veille_tache()).await.transpose() {
+                    tracing::warn!("veille du matériel : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            }
+        });
+    }
+    // Socle 44 (RM7) : échéances de sécurité des locaux. Idempotent.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("securite_locaux.echeances", &instance_id(), || ent.securite_rappels_tache()).await.transpose() {
+                    tracing::warn!("rappels de sécurité des locaux : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
     // Socle 44 (RM5) : copies prêtes non retirées, fichiers orphelins et fichiers à imprimer échus.
     {
         let ent = state.ent.clone();

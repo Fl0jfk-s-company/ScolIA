@@ -111,6 +111,8 @@ object RegistreModules {
         Instances.DECLARATION,
         Invitations.DECLARATION,
         Partenariats.DECLARATION,
+        MaterielCles.DECLARATION,
+        Astreinte.DECLARATION,
         RevisionsNotes.DECLARATION,
         MesCoordonnees.DECLARATION,
         PlansPaiement.DECLARATION,

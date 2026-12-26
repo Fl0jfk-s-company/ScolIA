@@ -26,7 +26,8 @@ impl ApiClient {
 
     /// `GET /demandes/copies/options` : sites, lieux, classes et effectifs, mes droits.
     pub async fn copies_options(&self) -> Result<OptionsCopiesDto, ApiError> {
-        self.appel(Methode::Get, "/demandes/copies/options", None).await
+        self.appel(Methode::Get, "/demandes/copies/options", None)
+            .await
     }
 
     /// `POST /demandes/copies/fichiers` : dépose un fichier à imprimer.
@@ -39,8 +40,12 @@ impl ApiClient {
     }
 
     pub async fn copies_retirer_fichier(&self, id: Uuid) -> Result<(), ApiError> {
-        self.copies_vide(Methode::Delete, &format!("/demandes/copies/fichiers/{id}"), None)
-            .await
+        self.copies_vide(
+            Methode::Delete,
+            &format!("/demandes/copies/fichiers/{id}"),
+            None,
+        )
+        .await
     }
 
     /// `POST /demandes/copies`.
@@ -68,13 +73,21 @@ impl ApiClient {
     }
 
     pub async fn copies_retiree(&self, id: Uuid) -> Result<(), ApiError> {
-        self.copies_vide(Methode::Post, &format!("/demandes/copies/{id}/retiree"), None)
-            .await
+        self.copies_vide(
+            Methode::Post,
+            &format!("/demandes/copies/{id}/retiree"),
+            None,
+        )
+        .await
     }
 
     pub async fn copies_annuler(&self, id: Uuid) -> Result<(), ApiError> {
-        self.copies_vide(Methode::Post, &format!("/demandes/copies/{id}/annuler"), None)
-            .await
+        self.copies_vide(
+            Methode::Post,
+            &format!("/demandes/copies/{id}/annuler"),
+            None,
+        )
+        .await
     }
 
     pub async fn copies_probleme(&self, id: Uuid, probleme: &str) -> Result<(), ApiError> {
@@ -124,7 +137,8 @@ impl ApiClient {
     }
 
     pub async fn copies_agents(&self) -> Result<Vec<AgentCopiesDto>, ApiError> {
-        self.appel(Methode::Get, "/demandes/copies/agents", None).await
+        self.appel(Methode::Get, "/demandes/copies/agents", None)
+            .await
     }
 
     pub async fn copies_designer(

@@ -58,14 +58,15 @@ impl Annonce {
             self.pages,
             self.exemplaires,
             self.copies,
-            self.validation
-                .clone()
-                .map_or_else(|| "Imprimé sans validation".to_string(), |r| {
+            self.validation.clone().map_or_else(
+                || "Imprimé sans validation".to_string(),
+                |r| {
                     let mut c = r.chars();
                     c.next()
                         .map(|p| p.to_uppercase().collect::<String>() + c.as_str())
                         .unwrap_or_default()
-                })
+                }
+            )
         )
     }
 }
@@ -142,7 +143,10 @@ impl Saisie {
             });
         }
         let exemplaires = if cibles.is_empty() {
-            Some(nombre(&self.exemplaires).ok_or_else(|| "Indiquez le nombre d'exemplaires.".to_string())?)
+            Some(
+                nombre(&self.exemplaires)
+                    .ok_or_else(|| "Indiquez le nombre d'exemplaires.".to_string())?,
+            )
         } else {
             None
         };
@@ -154,7 +158,12 @@ impl Saisie {
                 return Err("Indiquez les pages copiées et le nombre de pages de l'œuvre.".into());
             };
             oeuvres.push(OeuvreCopiesDto {
-                genre: if self.oeuvre_genre == "revue" { "revue" } else { "livre" }.into(),
+                genre: if self.oeuvre_genre == "revue" {
+                    "revue"
+                } else {
+                    "livre"
+                }
+                .into(),
                 titre: self.oeuvre_titre.trim().to_string(),
                 pages_copiees,
                 pages_oeuvre,
@@ -190,7 +199,12 @@ pub fn options_en_clair(
     let mut o = vec![
         format.to_uppercase(),
         if couleur { "couleur" } else { "noir et blanc" }.to_string(),
-        if recto_verso { "recto-verso" } else { "recto seul" }.to_string(),
+        if recto_verso {
+            "recto-verso"
+        } else {
+            "recto seul"
+        }
+        .to_string(),
     ];
     for (oui, nom) in [
         (agrafage, "agrafé"),
@@ -293,6 +307,9 @@ mod tests {
         let j = NaiveDate::from_ymd_opt(2027, 3, 1).unwrap();
         assert_eq!(echeance(j, j.succ_opt().unwrap()), Some("En retard"));
         assert_eq!(echeance(j.succ_opt().unwrap(), j), Some("Pour demain"));
-        assert_eq!(echeance(NaiveDate::from_ymd_opt(2027, 3, 9).unwrap(), j), None);
+        assert_eq!(
+            echeance(NaiveDate::from_ymd_opt(2027, 3, 9).unwrap(), j),
+            None
+        );
     }
 }

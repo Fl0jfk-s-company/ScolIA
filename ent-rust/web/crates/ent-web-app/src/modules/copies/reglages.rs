@@ -55,7 +55,9 @@ fn ReglageSite(
         let (Some(seuil), Some(delai), Some(rappel), Some(conservation)) =
             (n(seuil), n(delai), n(rappel), n(conservation))
         else {
-            ecriture.lancer(async { Err::<String, _>(ApiError::Invalide("saisissez des nombres".into())) });
+            ecriture.lancer(async {
+                Err::<String, _>(ApiError::Invalide("saisissez des nombres".into()))
+            });
             return;
         };
         let petit = |v: i32| i16::try_from(v).unwrap_or(i16::MAX);
@@ -155,15 +157,16 @@ pub fn Compteurs(sites: Vec<SiteCopiesDto>) -> impl IntoView {
             mois.set(format!("{:04}-{:02}", j.year(), j.month()));
         }
     });
-    let lecture: LocalResource<Result<Option<CompteursCopiesDto>, ApiError>> = LocalResource::new(move || {
-        let m = choisi.get();
-        async move {
-            match m {
-                None => Ok(None),
-                Some(m) => session::client().copies_compteurs(m).await.map(Some),
+    let lecture: LocalResource<Result<Option<CompteursCopiesDto>, ApiError>> =
+        LocalResource::new(move || {
+            let m = choisi.get();
+            async move {
+                match m {
+                    None => Ok(None),
+                    Some(m) => session::client().copies_compteurs(m).await.map(Some),
+                }
             }
-        }
-    });
+        });
     let erreur = RwSignal::new(None::<String>);
     let nom_site = StoredValue::new(sites);
     view! {

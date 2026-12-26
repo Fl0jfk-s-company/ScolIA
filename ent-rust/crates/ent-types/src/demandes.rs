@@ -264,7 +264,7 @@ pub struct FichierCopiesDto {
     pub taille: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct FinitionsCopiesDto {
     #[serde(default)]
     pub perforation: bool,
@@ -321,11 +321,6 @@ pub struct DepotCopiesDto {
     pub oeuvres: Vec<OeuvreCopiesDto>,
 }
 
-impl Default for FinitionsCopiesDto {
-    fn default() -> Self {
-        Self { perforation: false, plastification: false, reliure: false }
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DepotCopiesResultatDto {

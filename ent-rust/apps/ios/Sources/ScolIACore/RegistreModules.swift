@@ -109,6 +109,8 @@ public enum RegistreModules {
             Instances.declaration,
             Invitations.declaration,
             Partenariats.declaration,
+            MaterielCles.declaration,
+            Astreinte.declaration,
             RevisionsNotes.declaration,
             MesCoordonnees.declaration,
             PlansPaiement.declaration,

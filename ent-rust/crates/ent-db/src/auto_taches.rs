@@ -241,6 +241,7 @@ pub const TACHES: &[TacheDeclaree] = &[
         60,
         true,
     ),
+    t("materiel.veille", 44, "Alertes d'astreinte et relais", 60, true),
     t(
         "messagerie.courriels_secours",
         16,
@@ -305,6 +306,7 @@ pub const TACHES: &[TacheDeclaree] = &[
         3600,
         true,
     ),
+    t("securite_locaux.echeances", 44, "Rappel des échéances de sécurité des locaux", 3600, true),
     t(
         "structure.fermetures_levees",
         5,

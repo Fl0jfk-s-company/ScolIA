@@ -1,0 +1,4 @@
+# Astreinte technique (socle 44) : l'agent d'astreinte voit ses alertes et accuse réception. Réglages et semaines
+# restent sur le web (D-003).
+GET /materiel/astreintes/appels
+POST /materiel/interventions/{id}/accuser

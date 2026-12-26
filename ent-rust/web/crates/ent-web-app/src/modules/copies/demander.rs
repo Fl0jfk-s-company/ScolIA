@@ -4,7 +4,9 @@
 use ent_types::demandes::{
     FichierCopiesDto, FichierCopiesEnvoiDto, FinitionsCopiesDto, OptionsCopiesDto,
 };
-use ent_web_ui::{Alerte, Bouton, Case, ChampTexte, Niveau, Selection, Taille, Variante, ZoneTexte};
+use ent_web_ui::{
+    Alerte, Bouton, Case, ChampTexte, Niveau, Selection, Taille, Variante, ZoneTexte,
+};
 use leptos::html::Input;
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -56,7 +58,12 @@ pub fn Demander(options: OptionsCopiesDto, ecriture: Ecriture) -> impl IntoView 
 
     let sites = options.sites.clone();
     let lieux = options.lieux.clone();
-    let site = RwSignal::new(sites.first().map(|s| s.site_id.to_string()).unwrap_or_default());
+    let site = RwSignal::new(
+        sites
+            .first()
+            .map(|s| s.site_id.to_string())
+            .unwrap_or_default(),
+    );
     let objet = RwSignal::new(String::new());
     let format = RwSignal::new("a4".to_string());
     let couleur = RwSignal::new(false);
@@ -134,7 +141,10 @@ pub fn Demander(options: OptionsCopiesDto, ecriture: Ecriture) -> impl IntoView 
     let sites_finitions = sites.clone();
     let offert = move || {
         let id = site.get();
-        sites_finitions.iter().find(|s| s.site_id.to_string() == id).cloned()
+        sites_finitions
+            .iter()
+            .find(|s| s.site_id.to_string() == id)
+            .cloned()
     };
     let lieux_du_site = move || {
         let id = site.get();
