@@ -12,6 +12,7 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "pdf(g)",
     "pdf(&d.pdf_base64)",
     "lien",   // `data:` (FEC, grilles, virement) ou `lien_pdf_mon_bulletin`
+    "adresse", // `data:` CSV fabriqué par `espace_elu.rs::adresse_csv`
     "href",   // `data:` (exports de la facturation)
     "export", // `lien_export_coffre`
     "ics",    // littéral `/web/api/agenda/…` (contrôle 2)

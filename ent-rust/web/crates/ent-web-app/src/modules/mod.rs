@@ -112,6 +112,8 @@ pub mod infirmerie;
 pub mod inscriptions;
 pub mod instances;
 pub mod instances_l28;
+pub mod espace_elu;
+pub mod vie_eleves;
 pub mod internat;
 pub mod invitation_personnel;
 pub mod invitations;

@@ -1099,6 +1099,8 @@ pub fn PageMesInstances() -> impl IntoView {
             titre="Mes instances".to_string()
             sous_titre="Les élections où vous votez, les séances où vous siégez et les actes publiés.".to_string()
         />
+        <p><a href=crate::modules::vie_eleves::ADRESSE_MES_PROJETS>"Mes projets (CVL, CVC)"</a></p>
+        <p><a href=crate::modules::espace_elu::ADRESSE_ANNUAIRE>"Annuaire des élus"</a></p>
         <RetourEcriture ecriture=ecr/>
         {move || match donnees.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),

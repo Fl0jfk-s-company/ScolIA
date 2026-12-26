@@ -450,6 +450,11 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("instances/seances/:id") view=modules::instances_l28::PageSeance/>
                         <Route path=path!("instances/actes") view=modules::instances_l28::PageActes/>
                         <Route path=path!("mes-instances") view=modules::instances_l28::PageMesInstances/>
+                        <Route path=path!("instances/vie-eleves") view=modules::vie_eleves::PageVieEleves/>
+                        <Route path=path!("mes-projets") view=modules::vie_eleves::PageMesProjets/>
+                        <Route path=path!("mes-instances/annuaire") view=modules::espace_elu::PageAnnuaireElus/>
+                        <Route path=path!("instances/associations") view=modules::espace_elu::PageAssociationsParents/>
+                        <Route path=path!("instances/conservation") view=modules::espace_elu::PageConservationElections/>
                         <Route path=path!("instances/:id") view=modules::instances::PageInstance/>
                         <Route path=path!("elections/delegues") view=modules::instances::PageCampagneDelegues/>
                         <Route path=path!("elections/delegues/:id") view=modules::instances::PageScrutin/>
