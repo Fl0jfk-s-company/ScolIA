@@ -9863,6 +9863,7 @@ async fn ouvrir_fil(
             )
             .await?,
             remise_prevue_le: premier.remise_prevue_le.map(|d| d.to_rfc3339()),
+            peut_repondre: None,
             autres_fils: ouverts.iter().map(|o| o.fil.id).collect(),
         }),
     ))
@@ -9890,6 +9891,7 @@ async fn ouvrir_fil_depuis_modele(
             fil: MsgFilDto::from(&fil),
             messages: enrich_messages(&state, session.etablissement_id, vec![MessageDto::from(&msg)]).await?,
             remise_prevue_le: None,
+            peut_repondre: None,
             autres_fils: Vec::new(),
         }),
     ))
@@ -9994,10 +9996,16 @@ async fn get_fil(
         )
         .await
         .map_err(map_db)?;
+    let peut_repondre = state
+        .ent
+        .peut_ecrire_fil(session.etablissement_id, session.user_id, &session.role, &fil)
+        .await
+        .map_err(map_db)?;
     Ok(Json(FilDetailDto {
         fil: MsgFilDto::from(&fil),
         messages: enrich_messages(&state, session.etablissement_id, msgs.iter().map(MessageDto::from).collect()).await?,
         remise_prevue_le: None,
+        peut_repondre: Some(peut_repondre),
         autres_fils: Vec::new(),
     }))
 }

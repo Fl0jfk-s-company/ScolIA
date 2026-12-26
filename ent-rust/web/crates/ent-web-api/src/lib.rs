@@ -146,6 +146,7 @@ pub use accords_famille::*;
 pub use accords_reglages::*;
 mod messagerie_boites;
 mod surete;
+mod messagerie_actions;
 pub use espaces::*;
 mod caisse_guichet;
 mod orientation;
@@ -395,6 +396,11 @@ pub use examens_speciales::{
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
 pub use imprimes::Imprime;
+pub use messagerie_actions::{
+    ApercuDestinataires, ApercuLotMessages, BilanRedistribution, Brouillon, ConversationApercu,
+    DestinataireApercu, FilARedistribuer, FluxMessages, LotElimination, MatriceMessagerie,
+    MotASigner, MotCarnet, SignalVigilance, SignalementOuvert, SignalementPose,
+};
 pub use mot_classe::{BilanMotDeClasse, MotDeClasseBody};
 pub use paie_dsn::lien_fichier_dsn;
 pub use paie_rh16::lien_pdf_mon_bulletin;

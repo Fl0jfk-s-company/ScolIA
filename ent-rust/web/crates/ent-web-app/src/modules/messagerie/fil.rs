@@ -13,12 +13,14 @@ use leptos_router::hooks::{use_navigate, use_params_map};
 use uuid::Uuid;
 
 use super::fichiers::{enregistrer_telechargement, lire_fichier_choisi, FichierChoisi, Lecture};
+use super::gestes::{GestesConversation, GestesMessage};
 use super::modele::{
     arret_definitif, auteur_affiche, en_local, libelle_accuses, libelle_date_heure,
     message_apres_envoi, nom_fichier_sur, ordonner_messages, taille_lisible, valider_dossier,
     valider_message, valider_priorite, IssuePiece, MIME_PIECES, PIECE_MAX_OCTETS,
 };
-use super::{focaliser, focaliser_si_perdu, traiter_echec};
+use super::plus_tard::PlusTard;
+use super::{focaliser, focaliser_si_perdu, suivre_le_flux, traiter_echec};
 use crate::noyau::coquille::use_droits;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
@@ -151,6 +153,17 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
     // --- Messages d'erreur d'actions (archivage, classement, téléchargement) -------------
     let erreur_action: RwSignal<Option<String>> = RwSignal::new(None);
     let en_action = RwSignal::new(false);
+
+    let recharger = Callback::new(move |_: ()| {
+        let Some(fid) = fil_id() else { return };
+        spawn_local(async move {
+            if let Ok(d) = session::client().detail_fil(fid).await {
+                detail.set(Some(d));
+            }
+        });
+    });
+
+    suivre_le_flux(recharger);
 
     // --- Téléchargement d'une pièce jointe ------------------------------------------------
     let telechargement: RwSignal<Option<Uuid>> = RwSignal::new(None);
@@ -423,12 +436,19 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
             <ol class="msg-fil">
                 <For
                     each=move || messages.get()
-                    key=|m| (m.id, m.nb_accuses, m.pieces.len())
-                    children=move |m| view! { <LigneMessage message=m mon_id=mon_id telechargement=telechargement telecharger=telecharger/> }
+                    key=|m| (m.id, m.nb_accuses, m.pieces.len(), m.corps.clone())
+                    children=move |m| view! { <LigneMessage message=m mon_id=mon_id telechargement=telechargement telecharger=telecharger recharger=recharger/> }
                 />
             </ol>
+            <GestesConversation fil_id=Signal::derive(fil_id) recharger=recharger/>
         </section>
 
+        <Show
+            when=move || detail.with(|d| d.as_ref().is_none_or(|d| d.peut_repondre != Some(false)))
+            fallback=|| view! {
+                <Alerte niveau=Niveau::Info titre="Cette conversation est fermée aux réponses pour le moment.".to_string()/>
+            }
+        >
         <section aria-labelledby="msg-reponse-titre" class="msg-section">
             <form class="msg-reponse carte" on:submit=envoyer novalidate>
                 <h2 id="msg-reponse-titre" class="msg-reponse__titre">"Répondre"</h2>
@@ -488,8 +508,10 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                 <div class="msg-reponse__actions">
                     <Bouton soumettre=true en_cours=en_envoi>"Envoyer la réponse"</Bouton>
                 </div>
+                <PlusTard fil_id=Signal::derive(fil_id) corps=corps recharger=recharger/>
             </form>
         </section>
+        </Show>
 
         <Confirmation
             ouvert=confirmer_archivage
@@ -535,6 +557,7 @@ fn LigneMessage(
     mon_id: Memo<Option<Uuid>>,
     telechargement: RwSignal<Option<Uuid>>,
     telecharger: Callback<(Uuid, String, String)>,
+    recharger: Callback<()>,
 ) -> impl IntoView {
     let mien = mon_id.get_untracked() == Some(message.auteur_user_id);
     let auteur = auteur_affiche(&message, mon_id.get_untracked());
@@ -583,6 +606,7 @@ fn LigneMessage(
                     </ul>
                 })}
                 {accuse.map(|a| view! { <p class="msg__accuse">{a}</p> })}
+                {(mien && message.corps != "Message retiré par son auteur.").then(|| view! { <GestesMessage message_id=message.id corps=message.corps.clone() recharger=recharger/> })}
             </article>
         </li>
     }
