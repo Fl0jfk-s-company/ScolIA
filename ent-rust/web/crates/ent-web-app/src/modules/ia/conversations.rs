@@ -22,6 +22,7 @@ use super::modele::{
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::telechargement::enregistrer_telechargement;
 
 const MENTION: &str = "Vous échangez avec un assistant automatique. Vérifiez toujours ce qu'il vous répond avant de l'utiliser.";
 
@@ -83,6 +84,30 @@ fn Consommation(u: ConsommationIaDto) -> impl IntoView {
     }
 }
 
+/// Copie personnelle de toutes mes conversations (seule la personne les voit : le fichier part de son navigateur).
+#[component]
+fn Export() -> impl IntoView {
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let exporter = move |_| {
+        ecriture.lancer(async move {
+            let c = session::client();
+            let mut tout = Vec::new();
+            for conv in c.ia_conversations().await? {
+                tout.push(c.ia_conversation(conv.id).await?);
+            }
+            let texte = super::modele::export_conversations(&tout);
+            enregistrer_telechargement("mes-conversations-assistant.txt", "text/plain;charset=utf-8", texte.as_bytes())
+                .map_err(ent_web_api::ApiError::Decodage)?;
+            Ok("Fichier téléchargé. Il contient vos échanges : rangez-le en lieu sûr.".to_string())
+        });
+    };
+    view! {
+        <Bouton variante=Variante::Secondaire en_cours=Signal::derive(move || ecriture.en_cours.get())
+            on_click=Callback::new(exporter)>"Télécharger mes conversations"</Bouton>
+        <RetourEcriture ecriture=ecriture/>
+    }
+}
+
 #[component]
 fn ListeConversations(
     liste: Vec<ConversationIaDto>,
@@ -114,6 +139,7 @@ fn ListeConversations(
         <RetourEcriture ecriture=ecriture/>
         <section class="classe-section ia-section" aria-labelledby="ia-liste">
             <h2 id="ia-liste">"Conversations"</h2>
+            {(!liste.is_empty()).then(|| view! { <Export/> })}
             <ChampTexte id="ia-nouveau-titre".to_string() libelle="Titre (facultatif)".to_string() valeur=titre
                 aide="Pas de nom d'élève dans le titre.".to_string()/>
             <Bouton variante=Variante::Primaire en_cours=Signal::derive(move || ecriture.en_cours.get())

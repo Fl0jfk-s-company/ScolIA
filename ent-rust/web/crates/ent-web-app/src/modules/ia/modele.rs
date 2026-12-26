@@ -1,6 +1,6 @@
 //! Logique pure de l'écran de l'assistant (testée sans navigateur).
 
-use ent_web_api::ia_types::TEXTE_IA_MAX;
+use ent_web_api::ia_types::{ConversationCompleteIaDto, TEXTE_IA_MAX};
 
 pub const TACHE_REFORMULER: &str = "texte.reformuler";
 
@@ -431,6 +431,22 @@ pub fn liens_panneau(
     v
 }
 
+/// Texte du fichier « mes conversations » : une section par conversation, les messages dans l'ordre.
+pub fn export_conversations(conversations: &[ConversationCompleteIaDto]) -> String {
+    let mut texte = String::from("Mes conversations avec l'assistant\n");
+    for c in conversations {
+        texte.push_str(&format!(
+            "\n=== {} (effacée le {}) ===\n",
+            titre_affiche(&c.conversation.titre),
+            c.conversation.effacer_apres.format("%d/%m/%Y")
+        ));
+        for m in &c.messages {
+            texte.push_str(&format!("\n{} :\n{}\n", auteur_lisible(&m.auteur), m.contenu));
+        }
+    }
+    texte
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -572,5 +588,24 @@ mod tests_questions {
         );
         assert_eq!(l[1].0, None);
         assert!(eleves_de_la_reponse(&serde_json::Value::Null).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tests_export {
+    use super::*;
+
+    #[test]
+    fn export_reprend_titre_auteurs_et_messages() {
+        let c: ConversationCompleteIaDto = serde_json::from_value(serde_json::json!({
+            "conversation": { "id": "00000000-0000-0000-0000-000000000001", "titre": "Essai",
+                "eleve_id": null, "cree_le": "2026-12-01T10:00:00Z", "maj_le": "2026-12-01T10:00:00Z", "effacer_apres": "2027-01-01T10:00:00Z" },
+            "messages": [{ "rang": 1, "auteur": "personne", "contenu": "Bonjour", "cree_le": "2026-12-01T10:00:00Z" }],
+            "mention": "m"
+        }))
+        .expect("conversation");
+        let t = export_conversations(&[c]);
+        assert!(t.contains("=== Essai (effacée le 01/01/2027) ==="), "{t}");
+        assert!(t.contains("Bonjour"), "{t}");
     }
 }
