@@ -140,6 +140,72 @@ async fn l_eleve_voit_sa_journee_sans_note() {
     assert!(n.sur_geste && n.lignes.is_empty());
 }
 
+/// Jour fermé : aucun cours, comme dans la vue semaine. Lycée : un créneau de groupe suit
+/// l'appartenance au groupe, même rattaché à une autre classe.
+#[tokio::test]
+async fn jour_ferme_et_groupes_filtrent_la_journee_de_l_eleve() {
+    let Some((ent, c)) = labo().await else { return };
+    let e = c.etablissement_id;
+    let (parent, harry, creneau) = (&c.parent_lea, c.eleve_lea_id, c.creneau_rogue_4b);
+    let annee = ent.referentiel_annee_courante_assuree(e).await.unwrap();
+    let (js,): (i16,) = sqlx::query_as("SELECT jour_semaine FROM ent_edt_creneau WHERE id = $1")
+        .bind(creneau)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let mut jour = annee.date_debut + chrono::Duration::days(14);
+    while chrono::Datelike::weekday(&jour).number_from_monday() != js as u32 {
+        jour += chrono::Duration::days(1);
+    }
+    let voit = || {
+        let (ent, role, user) = (&ent, parent.role.as_str(), parent.user_id);
+        async move {
+            ent.list_edt_eleve_jour_for_actor(e, role, user, harry, jour)
+                .await
+                .unwrap()
+                .iter()
+                .any(|x| x.id == creneau)
+        }
+    };
+    assert!(voit().await, "témoin : le créneau de la classe est visible");
+
+    let groupe = uuid::Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_groupe (id, etablissement_id, annee_id, code, libelle) VALUES ($1,$2,$3,$4,'Spécialité')")
+        .bind(groupe)
+        .bind(e)
+        .bind(annee.id)
+        .bind(format!("SPE{}", &groupe.simple().to_string()[..8]))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ent_edt_creneau SET groupe_id = $2, classe = '5A' WHERE id = $1")
+        .bind(creneau)
+        .bind(groupe)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!voit().await, "hors du groupe : masqué");
+    sqlx::query("INSERT INTO ent_affectation (id, etablissement_id, annee_id, eleve_id, groupe_id, date_debut) VALUES (gen_random_uuid(),$1,$2,$3,$4,$5)")
+        .bind(e)
+        .bind(annee.id)
+        .bind(harry)
+        .bind(groupe)
+        .bind(annee.date_debut)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(voit().await, "membre du groupe : visible même si le créneau porte une autre classe");
+
+    sqlx::query("INSERT INTO ent_periode_vacances (id, etablissement_id, libelle, kind, debut, fin, created_by_user_id) VALUES (gen_random_uuid(),$1,'Férié de test','ferie',$2,$2,$3)")
+        .bind(e)
+        .bind(jour)
+        .bind(c.direction.user_id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!voit().await, "jour férié : aucun cours");
+}
+
 #[tokio::test]
 async fn role_inconnu_refuse() {
     let Some((ent, c)) = labo().await else { return };

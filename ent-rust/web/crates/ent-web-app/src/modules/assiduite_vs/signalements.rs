@@ -202,7 +202,7 @@ fn ContenuMois(mois: NaiveDate) -> impl IntoView {
         </section>
         <section class="ra-section" aria-labelledby="sig-manque">
             <h2 id="sig-manque" class="vs-section-titre">"Ce que ScolIA ne fait pas encore"</h2>
-            <Alerte niveau=Niveau::Info titre="Signalement : fonctions à venir (lot AS9)">
+            <Alerte niveau=Niveau::Info titre="Signalement : fonctions à venir">
                 <p>"ScolIA prépare, la direction décide, une personne transmet : rien n'est envoyé automatiquement. Pas encore disponible :"</p>
                 <ul>{MANQUE_AS9.iter().map(|m| view! { <li>{*m}</li> }).collect_view()}</ul>
             </Alerte>

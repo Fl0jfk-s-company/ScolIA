@@ -63,6 +63,7 @@ fn Conseil(conseil: Uuid) -> impl IntoView {
 fn Preparation(prep: PreparationConseilDto, ecriture: Ecriture) -> impl IntoView {
     let c = prep.conseil.clone();
     let peut = prep.peut_decider;
+    let reglages = StoredValue::new((prep.mentions_ecartees.clone(), prep.decision_reservee));
     let conseil_id = c.id;
     let lien = match (c.classe_id, c.periode_id) {
         (Some(cl), Some(pe)) => Some(lien_classe(cl, pe)),
@@ -138,7 +139,7 @@ fn Preparation(prep: PreparationConseilDto, ecriture: Ecriture) -> impl IntoView
             />
         })}
         <ul class="jvs-liste eva-conseil">
-            {prep.eleves.into_iter().map(|e| view! { <LigneEleve eleve=e conseil=conseil_id statut=statut peut=peut ecriture=ecriture/> }).collect_view()}
+            {prep.eleves.into_iter().map(|e| view! { <LigneEleve eleve=e conseil=conseil_id statut=statut peut=peut reglages=reglages ecriture=ecriture/> }).collect_view()}
         </ul>
     }
 }
@@ -150,6 +151,8 @@ fn LigneEleve(
     /// Statut du conseil : une décision prise d'un conseil tenu n'a plus de formulaire.
     statut: StoredValue<String>,
     peut: bool,
+    /// Mentions décochées et décision réservée à la direction.
+    reglages: StoredValue<(Vec<String>, bool)>,
     ecriture: Ecriture,
 ) -> impl IntoView {
     let d = eleve.decision.clone();
@@ -207,6 +210,14 @@ fn LigneEleve(
             .collect()
     };
     let p = eleve.eleve_id.simple().to_string();
+    // Les mentions décochées par l'établissement disparaissent, sauf celle déjà enregistrée pour l'élève.
+    let (ecartees, decision_reservee) = reglages.get_value();
+    let enregistree = mention.get_untracked();
+    let mentions: Vec<(&str, &str)> = MENTIONS
+        .iter()
+        .copied()
+        .filter(|(k, _)| *k == enregistree || !ecartees.iter().any(|e| e == k))
+        .collect();
     let manquantes = eleve.appreciations_manquantes.clone();
     view! {
         <li class="jvs-ligne jvs-ligne--bloc eva-eleve">
@@ -229,8 +240,9 @@ fn LigneEleve(
                     <summary>{format!("{resume} — {nom}")}</summary>
                     {modifiable.then(|| view! { <div class="eva-formulaire">
                         <ZoneTexte id=format!("ap-{p}") libelle="Appréciation du conseil" valeur=appreciation/>
-                        <Selection id=format!("me-{p}") libelle="Mention" valeur=mention options=opts(&MENTIONS)/>
-                        <Selection id=format!("de-{p}") libelle="Décision" valeur=decision options=opts(&DECISIONS)/>
+                        <Selection id=format!("me-{p}") libelle="Mention" valeur=mention options=opts(&mentions)/>
+                        <Selection id=format!("de-{p}") libelle="Décision" valeur=decision options=opts(&DECISIONS) desactive=decision_reservee
+                            aide=if decision_reservee { "Enregistrée par la direction." } else { "" }/>
                         <ChampTexte id=format!("or-{p}") libelle="Avis d'orientation" valeur=avis/>
                         <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=enregistrer>"Enregistrer"</Bouton>
                     </div> })}

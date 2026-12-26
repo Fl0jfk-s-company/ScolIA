@@ -843,7 +843,7 @@ impl PgEnt {
         if !employeurs_permis(r).contains(&h.employeur.as_str()) {
             return Err(introuvable());
         }
-        if agent_du_user_tx(&mut tx, etab, actor).await? == Some(h.agent_id) {
+        if crate::individu::compte_est_agent(&mut tx, etab, actor, h.agent_id).await? {
             return Err(EntDbError::Refus(crate::service::RefusMetier::Interdit, "Personne ne corrige ses propres heures."));
         }
         if !matches!(h.etat.as_str(), "constatee" | "contestee" | "validee") {
@@ -895,7 +895,7 @@ impl PgEnt {
         if body.le > jour_etab(&mut tx, etab).await? {
             return Err(invalide("Une heure ne se constate pas à l'avance."));
         }
-        if agent_du_user_tx(&mut tx, etab, actor).await? == Some(body.agent_id) {
+        if crate::individu::compte_est_agent(&mut tx, etab, actor, body.agent_id).await? {
             return Err(EntDbError::Refus(crate::service::RefusMetier::Interdit, "Personne ne saisit ses propres heures."));
         }
         let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_agent WHERE etablissement_id = $1 AND id = $2)")
@@ -946,7 +946,6 @@ impl PgEnt {
         let mois = premier_du_mois(body.mois);
         let permis: Vec<String> = employeurs_permis(r).iter().map(|s| (*s).to_string()).collect();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let moi = agent_du_user_tx(&mut tx, etab, actor).await?;
         let ids: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "SELECT id, agent_id FROM ent_absp_heure
               WHERE etablissement_id = $1 AND mois = $2 AND employeur = ANY($3) AND etat = 'constatee'
@@ -963,7 +962,7 @@ impl PgEnt {
         .map_err(db)?;
         let mut bilan = BilanValidationDto::default();
         for (id, agent) in ids {
-            if moi == Some(agent) {
+            if crate::individu::compte_est_agent(&mut tx, etab, actor, agent).await? {
                 bilan.laissees_a_un_autre += 1;
                 continue;
             }
@@ -1326,7 +1325,7 @@ impl PgEnt {
         if !autorise {
             return Err(introuvable());
         }
-        if agent_du_user_tx(&mut tx, etab, actor).await? == Some(h.agent_id) {
+        if crate::individu::compte_est_agent(&mut tx, etab, actor, h.agent_id).await? {
             return Err(EntDbError::Refus(crate::service::RefusMetier::Interdit, "Personne ne régularise ses propres heures."));
         }
         if !matches!(h.etat.as_str(), "figee" | "exportee") {

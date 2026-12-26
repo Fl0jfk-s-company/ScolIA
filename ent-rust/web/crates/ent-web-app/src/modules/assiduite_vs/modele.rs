@@ -62,6 +62,8 @@ pub fn libelle_source(source: &str) -> &'static str {
         "famille" => "Famille",
         "accueil" => "Accueil",
         "declaration" => "Déclaration",
+        "vie_scolaire" => "Vie scolaire",
+        "reprise" => "Reprise",
         _ => "Autre",
     }
 }

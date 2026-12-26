@@ -141,10 +141,12 @@ pub fn reponse(eleve_id: Uuid, decision: &str) -> ReponseFormulaireBody {
 }
 
 /// Information affichée sous un formulaire de famille.
-pub fn rappel_effet(f: &FormulaireFamilleDto) -> Option<&'static str> {
-    (f.objet.as_deref() == Some(OBJET_DROIT_IMAGE)).then_some(
-        "En cas de refus, la photo de votre enfant n'est plus affichée dans le trombinoscope.",
-    )
+pub fn rappel_effet(f: &FormulaireFamilleDto, eleve: bool) -> Option<&'static str> {
+    (f.objet.as_deref() == Some(OBJET_DROIT_IMAGE)).then_some(if eleve {
+        "En cas de refus, votre photo n'est plus affichée dans le trombinoscope."
+    } else {
+        "En cas de refus, la photo de votre enfant n'est plus affichée dans le trombinoscope."
+    })
 }
 
 pub fn a_traiter(l: &[FormulaireFamilleDto]) -> usize {
@@ -225,12 +227,12 @@ mod tests {
 
     #[test]
     fn effet_du_droit_a_l_image_annonce() {
-        assert!(rappel_effet(&fam("consentement", None))
+        assert!(rappel_effet(&fam("consentement", None), false)
             .unwrap()
             .contains("trombinoscope"));
         let mut f = fam("autorisation", None);
         f.objet = Some("sortie".into());
-        assert!(rappel_effet(&f).is_none());
+        assert!(rappel_effet(&f, false).is_none());
     }
 
     #[test]

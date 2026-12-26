@@ -8,7 +8,6 @@ use crate::afm::Police;
 use crate::doc::{Align, Document, Meta, HAUTEUR, LARGEUR, MARGE_D, MARGE_G};
 use crate::ecrit::nb;
 use crate::image::lire_image;
-use crate::jpeg::Jpeg;
 
 /// Les trois styles communs à tous les documents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -160,7 +159,7 @@ const COORD_LIGNES_MAX: usize = 5;
 
 impl Pose {
     /// Taille du logo dans un cadre `max_l` × `max_h`, proportions gardées.
-    fn taille_logo(images: &[Jpeg], idx: usize, max_l: f32, max_h: f32) -> (f32, f32) {
+    fn taille_logo(images: &[crate::image_incorporee::Image], idx: usize, max_l: f32, max_h: f32) -> (f32, f32) {
         let (l, h) = (images[idx].largeur as f32, images[idx].hauteur as f32);
         let k = (max_l / l).min(max_h / h);
         (l * k, h * k)
@@ -205,7 +204,7 @@ impl Document {
     pub fn habille(meta: Meta, h: &Habillage) -> Document {
         let mut d = Document::new(meta);
         let logo = h.logo.as_deref().and_then(|j| lire_image(j).ok()).map(|j| {
-            d.images.push(j);
+            d.images.push(j.into());
             d.images.len() - 1
         });
         // Largeur laissée au texte à droite du logo (le style classique le met au-dessus).

@@ -26,7 +26,8 @@ use ent_auth::{Action, Role};
 use ent_events::types;
 use ent_types::afaire::{
     AFaire, ActionTache, ApercuAction, EtatAfaire, GroupeAfaire, LigneRapprochement,
-    PrioriteAfaire, RapportRapprochement, ResultatAction, TacheAfaire, MENTION_SANS_AUTORITE,
+    PrioriteAfaire, RapportRapprochement, ResultatAction, TacheAfaire, MENTION_ABSENCES_EN_ATTENTE,
+    MENTION_SANS_AUTORITE,
     MESSAGE_DEJA_PRISE, MESSAGE_DEJA_TRAITEE,
 };
 use sqlx::{PgConnection, Row};
@@ -683,11 +684,40 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        let mention = if base == Role::Parent {
+        let mut mention = if base == Role::Parent {
             self.mention_sans_autorite(&mut tx, etab, user).await?
         } else {
             None
         };
+        // Plage calme (R-PO31) : la tâche reste masquée et non comptée, mais l'écran ne doit pas
+        // affirmer « rien à faire » quand une absence, déjà visible dans « Absences », attend un motif.
+        if mention.is_none()
+            && matches!(base, Role::Parent | Role::Eleve)
+            && !taches.iter().any(|t| t.etat.est_ouvert())
+        {
+            let (en_attente,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (
+                    SELECT 1 FROM ent_afaire a
+                      JOIN ent_afaire_destinataire d
+                        ON d.etablissement_id = a.etablissement_id AND d.afaire_id = a.id AND d.retire_le IS NULL
+                      JOIN ent_absence b ON b.etablissement_id = a.etablissement_id AND b.id = a.objet_id
+                     WHERE a.etablissement_id = $1 AND a.nature_code = 'vs.justifier_absence'
+                       AND a.etat IN ('ouverte', 'prise', 'en_attente') AND a.visible_a_partir_de > $2
+                       AND b.statut = 'a_traiter' AND b.motif_justif IS NULL
+                       AND ((d.type = 'personne' AND d.personne_id = ANY($3))
+                         OR (d.type = 'compte' AND d.compte_id = $4)))",
+            )
+            .bind(etab)
+            .bind(maintenant)
+            .bind(personnes.iter().copied().collect::<Vec<Uuid>>())
+            .bind(user)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if en_attente {
+                mention = Some(MENTION_ABSENCES_EN_ATTENTE.to_string());
+            }
+        }
         tx.commit().await.map_err(db)?;
 
         let compteur = taches.iter().filter(|t| t.etat.est_ouvert()).count() as i64;

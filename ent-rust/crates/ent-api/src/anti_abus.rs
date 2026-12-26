@@ -59,6 +59,8 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             Some(Quota::new(3, 3600)),
             Some("email"),
         ),
+        // Page publique des mentions légales : lecture sans donnée personnelle de tiers, plafonnée par IP.
+        "/public/mentions" => r("MENTIONS", Some(Quota::new(120, 60)), None, None),
         "/auth/reset-password" => r(
             "RESET_PASSWORD",
             Some(Quota::new(20, 900)),

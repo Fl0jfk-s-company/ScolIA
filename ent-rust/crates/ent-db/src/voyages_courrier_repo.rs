@@ -3,7 +3,8 @@
 //!
 //! * Le dépôt d'un courrier est une **fonction de service** appelée par le relevé de la boîte de
 //!   l'établissement (le choix de l'outil de relevé, Q-V7, reste ouvert) : elle n'est exposée par
-//!   **aucune route HTTP** (corrige NJ-28 : « n'importe qui peut écrire à la boîte »).
+//!   **aucune route ouverte** (corrige NJ-28 : « n'importe qui peut écrire à la boîte ») ; seule une
+//!   personne qui tient la file de tri peut déposer à la main un message reçu (`.eml`).
 //! * Rattachement **automatique** seulement si la référence **exacte** de la sortie (somme de contrôle
 //!   comprise) **et** un expéditeur de l'annuaire à qui une demande a été envoyée pour **cette** sortie
 //!   sont réunis ; tout le reste va à la file de tri. Jamais de devinette, jamais entre établissements
@@ -34,8 +35,10 @@ use crate::voyages_prestataires::{
     adresse_valide, domaine_voisin, decider_rattachement, ligne_propre, montant_ttc_propose,
     references_candidates, reference_courrier, Rattachement,
 };
-use crate::voyages_prestataires_repo::{PrestataireSaisie, PrestataireVue};
+use crate::voyages_prestataires_repo::{journal_annuaire, PrestataireSaisie, PrestataireVue};
 use crate::voyages_repo::{interdit, journaliser, publier, refus, texte_opt, tx, Fait};
+
+pub use ent_mail::entrant::MESSAGE_OCTETS_MAX;
 
 const PIECES_MAX: usize = 10;
 
@@ -174,7 +177,62 @@ async fn devis_depuis_courrier(
     Ok(id)
 }
 
+/// Lit un message `.eml` en courrier à déposer. Sans `Message-ID` exploitable, l'identifiant est
+/// l'empreinte du fichier : le même message déposé deux fois ne compte qu'une.
+pub fn courrier_depuis_eml(octets: &[u8]) -> Result<CourrierEntrant, EntDbError> {
+    let m = ent_mail::entrant::lire_message(octets).map_err(|e| {
+        refus(
+            RefusMetier::Invalide,
+            match e {
+                ent_mail::entrant::LectureErreur::TropGros => "Message trop volumineux (15 Mo au plus).",
+                ent_mail::entrant::LectureErreur::Illisible => "Ce fichier n'est pas un message e-mail (.eml) : expéditeur introuvable.",
+            },
+        )
+    })?;
+    let message_externe_id = match m.message_id {
+        Some(id) if id.len() <= 250 => id,
+        Some(id) => format!("sha256:{}", ent_object::sha256_hex(id.as_bytes())),
+        None => format!("sha256:{}", ent_object::sha256_hex(octets)),
+    };
+    let maintenant = Utc::now();
+    Ok(CourrierEntrant {
+        message_externe_id,
+        // La date vient de l'expéditeur : absente ou future, on retient l'instant du dépôt.
+        recu_le: m
+            .date
+            .and_then(|s| DateTime::from_timestamp(s, 0))
+            .filter(|d| *d <= maintenant)
+            .unwrap_or(maintenant),
+        expediteur: m.expediteur,
+        objet: m.objet,
+        corps: m.texte,
+        pieces: m
+            .pieces
+            .into_iter()
+            .map(|p| PieceCourrier { nom: p.nom, mime: p.mime, contenu: p.contenu })
+            .collect(),
+    })
+}
+
 impl PgEnt {
+    /// Message brut reçu pour **cet** établissement : point d'entrée commun au dépôt d'un fichier et à un
+    /// futur relevé automatique (aucun protocole ici).
+    pub async fn courrier_eml_recevoir(&self, etab: Uuid, octets: &[u8]) -> Result<CourrierRecu, EntDbError> {
+        self.courrier_entrant_deposer(etab, courrier_depuis_eml(octets)?).await
+    }
+
+    /// Dépôt à la main d'un message reçu : droit d'établissement `voyages.prestataires`, journalisé.
+    pub async fn courrier_eml_deposer(&self, a: &Acteur<'_>, octets: &[u8]) -> Result<CourrierRecu, EntDbError> {
+        self.voyages_exiger(a, Action::VoyagesPrestataires).await?;
+        let recu = self.courrier_eml_recevoir(a.etablissement_id, octets).await?;
+        if !recu.doublon {
+            let mut t = tx(self, a).await?;
+            journal_annuaire(&mut t, a, "courrier_depose", "Message reçu déposé à la main").await?;
+            t.commit().await.map_err(db)?;
+        }
+        Ok(recu)
+    }
+
     /// Dépose un courrier relevé dans la boîte de **cet** établissement. Rattachement automatique
     /// seulement dans le cas certain (référence exacte et expéditeur sollicité) ; sinon file de tri.
     /// Idempotent sur l'identifiant du message.

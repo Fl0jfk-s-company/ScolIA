@@ -245,8 +245,9 @@ fn EcranVieScolaire() -> impl IntoView {
             />
         </section>
         <p class="vs-note">
-            "Les retards sont consultables dans le détail de chaque absence (historique de l'élève) : "
-            "le serveur ne fournit pas encore de liste des retards du jour."
+            "Les retards du jour se suivent sur la page "
+            <a href="/web/assiduite/retards">"Retards et billets d'entrée"</a>
+            "."
         </p>
 
         {move || match absences.get() {

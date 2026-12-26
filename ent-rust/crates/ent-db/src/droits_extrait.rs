@@ -1959,6 +1959,10 @@ impl PgEnt {
         if !matches!(sujet_type, "eleve" | "personne" | "agent") {
             return Err(invalide("personne concernée incohérente"));
         }
+        let peut_arbitrer = self
+            .a_action_etablissement(etab, acteur, role, Action::DroitsArbitrer)
+            .await?;
+        let jour = self.aujourdhui_etablissement(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let etat = etat_courant(&mut tx, etab, demande).await?;
         exiger_ouverte(&etat)?;
@@ -2007,9 +2011,58 @@ impl PgEnt {
         .map_err(db)?
         .rows_affected();
         if n == 0 {
-            return Err(EntDbError::ConflitDossier(
-                "cette personne est déjà un sujet de la demande",
-            ));
+            // Déjà là : si la situation du demandeur a changé depuis, la direction la constate de nouveau, ce qui rouvre
+            // l'assemblage et la remise pour ce frère ou cette sœur.
+            if crate::droits_demandes::qualite_du_sujet_toujours_valable(&mut tx, etab, demande, sujet_type, sujet_id, jour).await? {
+                return Err(EntDbError::ConflitDossier(
+                    "cette personne est déjà un sujet de la demande",
+                ));
+            }
+            if !peut_arbitrer {
+                return Err(EntDbError::ConflitDossier(
+                    "la qualité du demandeur a changé pour cette personne : la direction doit l'arbitrer de nouveau",
+                ));
+            }
+            let q = qualite_a_la_date(
+                &mut tx,
+                etab,
+                info.demandeur_compte,
+                info.demandeur_personne,
+                &info.qualite,
+                sujet_type,
+                Some(sujet_id),
+                jour,
+            )
+            .await?;
+            if q == crate::droits_demandes::QualiteConstatee::Absente {
+                return Err(EntDbError::ConflitDossier(
+                    "le demandeur n'a plus de lien avec cette personne : aucun extrait",
+                ));
+            }
+            sqlx::query(
+                "UPDATE rgp_demande_sujet SET qualite_constatee = $5
+                  WHERE etablissement_id = $1 AND demande_id = $2 AND sujet_type = $3 AND sujet_id = $4 AND NOT principal",
+            )
+            .bind(etab)
+            .bind(demande)
+            .bind(sujet_type)
+            .bind(sujet_id)
+            .bind(q.code())
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            journal(
+                &mut tx,
+                etab,
+                demande,
+                "sujet_ajoute",
+                Some(&format!("qualité arbitrée de nouveau par la direction : « {} »", q.code())),
+                Some(acteur),
+                Some(role),
+            )
+            .await?;
+            tx.commit().await?;
+            return Ok(());
         }
         journal(
             &mut tx,
@@ -2107,8 +2160,17 @@ impl PgEnt {
             }
             None => tous.iter().collect(),
         };
+        let jour = self.aujourdhui_etablissement_conn(&mut tx, etab).await?;
         let mut vues = Vec::new();
         for (st, sid, qualite) in choisis {
+            // Frère ou sœur ajouté : le lien a pu se fermer depuis. La personne concernée principale garde son parcours : la
+            // direction prépare l'extrait, et la remise exige l'arbitrage.
+            let principal = *st == info.sujet_type && Some(*sid) == info.sujet_id;
+            if !principal && !crate::droits_demandes::qualite_du_sujet_toujours_valable(&mut tx, etab, demande, st, *sid, jour).await? {
+                return Err(EntDbError::ConflitDossier(
+                    "la qualité du demandeur doit être arbitrée de nouveau",
+                ));
+            }
             // Qualité du demandeur POUR CE SUJET (RGP-302) : aucune pour `absente` ; l'arbitrage de la direction
             // pour une qualité restreinte, sans autorité ou non vérifiable (CL27-02, CL27-03, D-069).
             match qualite.as_str() {

@@ -115,7 +115,12 @@ impl PgEnt {
                               JOIN ent_agent a ON a.etablissement_id = d.etablissement_id AND a.id = d.agent_id
                               JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
                              WHERE d.etablissement_id = $1 AND p.user_id = $2 AND d.statut <> 'annule'
-                               AND d.date_depart <= ent_jour_etablissement($1))",
+                               AND d.date_depart <= ent_jour_etablissement($1)
+                               -- Réembauchée depuis : elle n'a pas quitté l'établissement.
+                               AND NOT EXISTS (SELECT 1 FROM ent_agent_engagement e
+                                                WHERE e.etablissement_id = d.etablissement_id AND e.agent_id = d.agent_id
+                                                  AND e.id <> d.engagement_id AND e.du <= ent_jour_etablissement($1)
+                                                  AND (e.au IS NULL OR e.au >= ent_jour_etablissement($1))))",
         )
         .bind(etab)
         .bind(partant)

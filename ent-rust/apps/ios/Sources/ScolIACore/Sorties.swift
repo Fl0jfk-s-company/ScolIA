@@ -111,7 +111,7 @@ public struct DetailSortieFamille: Decodable, Equatable, Sendable {
 public enum Sorties {
     public static let prefixeChemins = "/voyages/"
 
-    public static let mentionWeb = "L'inscription, les autorisations signées et les paiements se font sur le web."
+    public static let mentionWeb = "L'inscription et les paiements se font sur le web ; les autorisations se signent dans « Sorties : autorisations »."
 
     private static func instant(_ iso: String) -> Date? {
         let avecFraction = ISO8601DateFormatter()

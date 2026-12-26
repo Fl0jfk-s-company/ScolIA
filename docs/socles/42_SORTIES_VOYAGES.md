@@ -2377,3 +2377,30 @@ VD-16 (contacts de parents et INE envoyés à un prestataire : liste fermée, va
 | VOY-286 départ en cours de préparation : avoir proposé | branché sur le désistement et le retrait | — |
 
 **Droits ajoutés** : `voyages.argent` (comptabilité, direction, administrateur) et `voyages.remise` (secrétariat : reçoit les bordereaux et pointe leurs lignes, sans voir la liste des paiements). `Action::TOUTES` 269 → 271.
+
+## Paniers-repas, annulation, passage planifié et contacts d'urgence au web (2026-12-24)
+
+Implémenté et testé (serveur), non validé à l'écran.
+
+- **Paniers-repas** : écran sur la fiche de la sortie. `POST /voyages/{id}/restauration/calcul` pose un panier par élève partant et par adulte, pour chaque jour ; aperçu puis envoi confirmé. Les régimes sont saisis par le gestionnaire (aucune question repas aux familles à ce jour).
+- **Annulation** : rien ne part à l'annulation ; le porteur est prévenu dans l'ENT. Depuis la fiche, aperçu puis envoi confirmé, une seule fois : familles (ou élève majeur), encadrants, cuisine (si une commande est passée), transporteurs sollicités. Les responsables sans compte sont seulement comptés.
+- **Passage planifié** : rappels à l'organisateur et relances J-21, J-10, J-5 sont lancés par les passages quotidiens. Une échéance dépassée de plus de 2 jours est enregistrée sans envoi (premier démarrage, longue panne).
+- **Contacts d'urgence** : écran pour les encadrants (sortie prête ou en cours), à la demande ; accès journalisé par le serveur avant réponse.
+
+## Bon pour accord : signature et cachet (2026-12-25)
+
+Implémenté et testé (serveur et écrans compilés), non validé à l'écran.
+
+- **Images** : qui peut signer (`voyages.autoriser`) dépose **sa** signature, et le cachet de l'établissement (réglages des sorties). PNG ou JPEG, 1 Mo et 2 millions de points au plus, métadonnées retirées, magasin privé, journal. Personne ne dépose ni ne voit la signature d'un autre. Une image remplacée ou retirée reste au magasin.
+- **Document** : à la signature du devis, un PDF « Bon pour accord » (moteur `ent-pdf`, D-062) est conservé avec la sortie et joint à l'envoi du bon de commande ; le PDF du transporteur n'est pas modifié. Sans image, la mention est écrite en toutes lettres. Il n'est pas refait pour un avenant.
+- **Limite** : niveau S1 inchangé ; l'image n'a aucune valeur de preuve, la preuve reste la signature enregistrée sur l'empreinte du devis.
+
+## Devis reçus par e-mail : dépôt d'un fichier `.eml` (2026-12-25)
+
+Implémenté et testé (serveur et écran compilé), non validé à l'écran. **Le service d'e-mail entrant n'est pas choisi** : aucun relevé, aucun IMAP, aucun webhook, aucun identifiant.
+
+- Sur « Courriers à trier », qui tient la file (`voyages.prestataires`) dépose un message reçu (15 Mo au plus) : `POST /voyages/courrier/eml`, journalisé.
+- Lecture MIME dans `ent-mail::entrant` (caisse `mail-parser` 0.11, Apache-2.0 ou MIT) : expéditeur, objet, texte, pièces (20 au plus, PDF d'abord, un niveau de message transféré), `Message-ID` pour ne compter qu'une fois.
+- Le dépôt existant fait le reste : pièces jugées sur leurs octets (10 au plus, les refusées comptées), rattachement seulement si référence exacte et expéditeur sollicité, sinon file de tri ; montant proposé, jamais retenu.
+- Futur relevé automatique : appeler `PgEnt::courrier_eml_recevoir(établissement, octets)`.
+- **Limite** : un fichier déposé, comme un e-mail, ne prouve pas son expéditeur ; le devis reste à confirmer et la signature à la direction.

@@ -1,10 +1,11 @@
 //! Mise en page : pages A4, en-tête et pied répétés, « Page n sur N », paragraphes,
-//! tableaux à en-tête répété, images JPEG, QR code vectoriel.
+//! tableaux à en-tête répété, images JPEG et PNG, QR code vectoriel.
 
 use crate::afm::{largeur, Police};
 use crate::ecrit::{chaine_texte, nb, Ecrivain};
 use crate::fonte::{Mode, Moteur};
 use crate::habillage::{Couleur, Pose, Style};
+use crate::image_incorporee::Image;
 use crate::jpeg::Jpeg;
 use crate::qr::Qr;
 use crate::PdfErreur;
@@ -110,7 +111,7 @@ pub struct Document {
     logo: Option<usize>,
     pub(crate) pied: String,
     pub(crate) pages: Vec<Page>,
-    pub(crate) images: Vec<Jpeg>,
+    pub(crate) images: Vec<Image>,
     pub(crate) y: f32,
     pub(crate) pose: Option<Pose>,
     /// Première page de chaque document d'un fichier groupé : en-tête complet et pagination propre.
@@ -210,7 +211,7 @@ impl Document {
 
     /// Logo JPEG répété en en-tête (à définir avant le contenu).
     pub fn avec_logo(mut self, jpeg: &[u8]) -> Result<Document, PdfErreur> {
-        self.images.push(Jpeg::lire(jpeg)?);
+        self.images.push(Jpeg::lire(jpeg)?.into());
         self.logo = Some(self.images.len() - 1);
         self.y = HAUT_AVEC_EN_TETE;
         Ok(self)
@@ -432,7 +433,7 @@ impl Document {
     pub fn image(&mut self, jpeg: &[u8], largeur_pt: f32, align: Align) -> Result<(), PdfErreur> {
         let j = Jpeg::lire(jpeg)?;
         let (w, h) = (largeur_pt, largeur_pt * j.hauteur as f32 / j.largeur as f32);
-        self.images.push(j);
+        self.images.push(j.into());
         let idx = self.images.len() - 1;
         self.assurer(h + 6.0);
         let x = match align {
@@ -444,6 +445,28 @@ impl Document {
         self.poser_image(idx, x, y, w, h);
         self.y = y - 6.0;
         Ok(())
+    }
+
+    /// Des images côte à côte, chacune sous sa légende et contenue dans `boite` (largeur, hauteur).
+    pub fn images_legendees(&mut self, images: &[(&str, &Image)], boite: (f32, f32)) {
+        let (l, h) = boite;
+        self.assurer(h + 24.0);
+        let haut = self.y;
+        for (k, (legende, image)) in images.iter().enumerate() {
+            let x = MARGE_G + k as f32 * (l + 24.0);
+            let echelle = (l / image.largeur as f32).min(h / image.hauteur as f32);
+            let (w, hi) = (image.largeur as f32 * echelle, image.hauteur as f32 * echelle);
+            let texte = self.moteur.preparer(legende);
+            let mut c = Vec::new();
+            self.moteur.emettre(&mut c, x, haut - 10.0, Police::Helvetica, 9.0, &texte);
+            if let Some(p) = self.pages.last_mut() {
+                p.contenu.extend_from_slice(&c);
+            }
+            self.images.push((*image).clone());
+            let idx = self.images.len() - 1;
+            self.poser_image(idx, x, haut - 16.0 - hi, w, hi);
+        }
+        self.y = haut - 16.0 - h - 8.0;
     }
 
     /// QR code vectoriel carré de `cote` points (zone de silence de 4 modules comprise).
@@ -795,7 +818,11 @@ impl Document {
             } else {
                 "/DeviceRGB"
             };
-            let filtre = if j.brut { "" } else { " /Filter /DCTDecode" };
+            let filtre = if j.filtre.is_empty() {
+                String::new()
+            } else {
+                format!(" /Filter /{}", j.filtre)
+            };
             e.flux(
                 &format!(
                     "/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace {cs} /BitsPerComponent 8{filtre}",

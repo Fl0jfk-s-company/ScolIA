@@ -136,7 +136,7 @@ let ecransHistoriques: [EcranDeclare] = [
     EcranDeclare(.agenda) { EcranAgenda(modele: $0.modele, me: $0.me, espace: $0.espace) },
     EcranDeclare(.saisieNotes) { EcranSaisieNotes(modele: $0.modele) },
     EcranDeclare(.edt) { EcranEdt(modele: $0.modele, me: $0.me, espace: $0.espace) },
-    EcranDeclare(.messagerie) { EcranMessagerie(modele: $0.modele) },
+    EcranDeclare(.messagerie) { EcranMessagerie(modele: $0.modele, profil: $0.espace.profil, eleveId: $0.me.eleveId) },
     EcranDeclare(.signaler) { EcranSignaler(modele: $0.modele) },
     EcranDeclare(.materiel) { EcranMateriel(modele: $0.modele) },
     EcranDeclare(.invitations) { EcranInvitations(modele: $0.modele) },
@@ -332,6 +332,7 @@ struct EcranAppel: View {
             ForEach(a.lignes) { l in
                 VStack(alignment: .leading) {
                     Text(l.eleveLabel ?? "Élève")
+                    if let c = l.libelleCourt { Text(c.prefix(1).uppercased() + c.dropFirst()).font(.footnote.bold()).foregroundStyle(.blue) }
                     BoutonAmenagements(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève")
                     if observe { BoutonObservation(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève") }
                     if punit || incident { BoutonSanctions(modele: modele, appelId: a.id, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève", punit: punit, incident: incident) }
@@ -674,9 +675,19 @@ struct EcranEdt: View {
 
 struct EcranMessagerie: View {
     let modele: AppModele
+    let profil: Profil
+    let eleveId: String?
+    @State private var envoye: String?
+    @State private var rechargement = 0
     var body: some View {
         List {
-            Chargeur(modele: modele, cle: "fils", charger: { try await modele.lecteur!.lire(Chemins.fils, [MsgFil].self) }) { fils, _ in
+            if let m = envoye { Text(m) }
+            if MessagerieFamille.peutEcrire(profil) {
+                NavigationLink("Nouveau message") {
+                    EcranNouveauMessage(modele: modele, profil: profil, eleveId: eleveId) { envoye = $0; rechargement += 1 }
+                }
+            }
+            Chargeur(modele: modele, cle: "fils#\(rechargement)", charger: { try await modele.lecteur!.lire(Chemins.fils, [MsgFil].self) }) { fils, _ in
                 if fils.isEmpty { Text("Aucun message.") }
                 ForEach(fils.sorted { $0.lastMessageAt > $1.lastMessageAt }) { f in
                     NavigationLink(value: f.id) {
@@ -685,7 +696,9 @@ struct EcranMessagerie: View {
                     }
                 }
             }
-            Text("Pour écrire un nouveau message, utilisez le web (choix des destinataires).").font(.footnote)
+            if !MessagerieFamille.peutEcrire(profil) {
+                Text("Pour écrire à une famille, utilisez « Écrire à une famille » ou le web.").font(.footnote)
+            }
         }
         .navigationDestination(for: String.self) { EcranFil(modele: modele, filId: $0) }
     }
@@ -708,9 +721,10 @@ struct EcranFil: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(m.auteurLabel ?? "—") · \(dateFr(m.createdAt))").font(.caption)
                             Text(m.corps)
-                            if !m.pieces.isEmpty { Text("\(m.pieces.count) pièce(s) jointe(s) : à ouvrir sur le web").font(.footnote) }
+                            ForEach(m.pieces) { p in
+                                NavigationLink("Ouvrir \(PiecesMessage.libelle(p))") { VisionneusePiece(modele: modele, piece: p) }
+                            }
                         }
-                        .accessibilityElement(children: .combine)
                     }
                 }
                 Section("Répondre") {

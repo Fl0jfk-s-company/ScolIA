@@ -37,11 +37,11 @@ use crate::outbox::Causalite;
 use crate::passkey_repo::{CounterOutcome, PgPasskeyRepo};
 use crate::service::{EntDbError, PgEnt};
 
-const T_MANDAT: &str = "ent_fac_sepa_mandat";
+pub(crate) const T_MANDAT: &str = "ent_fac_sepa_mandat";
 const T_VERSION: &str = "ent_fin_mandat_version";
 /// Version du texte d'autorisation (consignée dans la preuve).
 pub const TEXTE_VERSION: &str = "mandat-sepa-v1";
-const USAGE_EMPREINTE: &str = "iban-empreinte:v1";
+pub(crate) const USAGE_EMPREINTE: &str = "iban-empreinte:v1";
 const DEFI_MINUTES: i64 = 5;
 /// Mandat sans collecte : caduc après 36 mois, avec un avis préalable de 30 jours.
 const CADUCITE_MOIS: u32 = 36;
@@ -99,7 +99,7 @@ fn motif_valide(m: &str) -> Result<String, EntDbError> {
     Ok(t.to_string())
 }
 
-fn titulaire_valide(t: &str) -> Result<String, EntDbError> {
+pub(crate) fn titulaire_valide(t: &str) -> Result<String, EntDbError> {
     let t = t.trim();
     if t.is_empty() || t.chars().count() > 140 {
         return Err(invalide("titulaire du compte invalide"));
@@ -107,7 +107,7 @@ fn titulaire_valide(t: &str) -> Result<String, EntDbError> {
     Ok(t.to_string())
 }
 
-fn bic_valide(b: &Option<String>) -> Result<Option<String>, EntDbError> {
+pub(crate) fn bic_valide(b: &Option<String>) -> Result<Option<String>, EntDbError> {
     match b.as_deref().map(|s| s.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_uppercase()) {
         None => Ok(None),
         Some(s) if s.is_empty() => Ok(None),
@@ -117,7 +117,7 @@ fn bic_valide(b: &Option<String>) -> Result<Option<String>, EntDbError> {
 }
 
 /// IBAN normalisé : format puis clé modulo 97 (`normalize_iban` contrôle les deux).
-fn iban_valide(iban: &str) -> Result<String, EntDbError> {
+pub(crate) fn iban_valide(iban: &str) -> Result<String, EntDbError> {
     domain_eleve::normalize_iban(iban).map_err(|_| invalide("IBAN invalide"))
 }
 

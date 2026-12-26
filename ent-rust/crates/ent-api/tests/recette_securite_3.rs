@@ -56,6 +56,8 @@ const PUBLIQUES: &[(&str, &str)] = &[
     // Dépôt d'une demande de droit sans compte (socle 27, G3a, RGP-142) : l'établissement vient de l'adresse, la réponse est
     // invariable (R-RG42), débit limité par IP et par contact.
     ("POST", "/rgpd/demandes/sans-compte"),
+    // Mentions légales et confidentialité : obligation de publication, établissement déduit de l'adresse.
+    ("GET", "/public/mentions"),
     ("GET", "/health"),
     ("GET", "/health/detail"), // supervision : 404 si métriques fermées, 401 sans jeton ; jamais de session
     ("GET", "/ready"),
