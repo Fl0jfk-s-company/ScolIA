@@ -356,6 +356,20 @@ async fn du_professeur_au_visa_puis_a_la_famille() {
         .iter()
         .all(|x| x.eleve_id != c.eleve || x.avis.is_none()));
 
+    // Les notes fermées à un responsable ferment aussi le livret.
+    exec(
+        &ent,
+        "UPDATE ent_eleve_lien SET peut_voir_notes = false WHERE eleve_id = $1 AND user_id = $2",
+        &[c.eleve, parent],
+    )
+    .await;
+    assert!(ent
+        .lsl_moi_for_actor(etab, parent, "parent")
+        .await
+        .unwrap()
+        .iter()
+        .all(|x| x.eleve_id != c.eleve));
+
     // Engagement retiré.
     let id = ent
         .lsl_suivi_for_actor(etab, cpe, CPE, c.classe)

@@ -21,7 +21,7 @@ use crate::noyau::telechargement::enregistrer_telechargement;
 pub const ADRESSE_LIVRET: &str = "/web/livret";
 
 /// Ce qui manque au livret d'un élève, en une phrase ; vide quand tout est prêt.
-pub fn manques(e: &LslEleveDto) -> Vec<String> {
+pub fn manques(e: &LslEleveDto, avis_attendu: bool) -> Vec<String> {
     let mut m = Vec::new();
     if !e.moyennes_manquantes.is_empty() {
         m.push(format!(
@@ -36,7 +36,9 @@ pub fn manques(e: &LslEleveDto) -> Vec<String> {
         ));
     }
     if e.avis.is_none() {
-        m.push("Avis pour l'examen non arrêté par le conseil".to_string());
+        if avis_attendu {
+            m.push("Avis pour l'examen non arrêté par le conseil".to_string());
+        }
     } else if e.a_revoir {
         m.push("L'avis a changé depuis le visa : à viser de nouveau".to_string());
     } else if !e.vise {
@@ -104,7 +106,8 @@ fn Personnel() -> impl IntoView {
 #[component]
 fn Redaction() -> impl IntoView {
     let donnees = LocalResource::new(|| async { session::client().lsl_mes_cours().await });
-    let ecriture = Ecriture::nouveau(Callback::new(move |_| donnees.refetch()));
+    // Pas de rechargement après un enregistrement : il effacerait les textes commencés pour les autres élèves.
+    let ecriture = Ecriture::nouveau(Callback::new(|_| ()));
     view! {
         <RetourEcriture ecriture=ecriture/>
         {move || match donnees.get() {
@@ -124,17 +127,23 @@ fn Redaction() -> impl IntoView {
 #[component]
 fn Appreciation(cours: Uuid, e: LslAppreciationDto, ecriture: Ecriture) -> impl IntoView {
     let texte = RwSignal::new(e.texte.clone().unwrap_or_default());
-    let (eleve, version) = (e.eleve_id, e.version);
+    let eleve = e.eleve_id;
+    let version = RwSignal::new(e.version);
+    let etat = RwSignal::new(e.etat.clone());
     let enregistrer = move |valider: bool| {
         let s = LslAppreciationSaisieDto {
             cours_id: cours,
             eleve_id: eleve,
             texte: texte.get_untracked(),
             valider,
-            version,
+            version: version.get_untracked(),
         };
         ecriture.lancer(async move {
             session::client().lsl_appreciation(&s).await?;
+            // Le serveur numérote les versions une par une.
+            version.try_set(s.version + 1);
+            let code = if s.valider { "validee" } else { "brouillon" };
+            etat.try_set(Some(code.to_string()));
             Ok(if s.valider {
                 "Appréciation validée."
             } else {
@@ -143,14 +152,14 @@ fn Appreciation(cours: Uuid, e: LslAppreciationDto, ecriture: Ecriture) -> impl 
             .to_string())
         });
     };
-    let etat = match e.etat.as_deref() {
+    let badge = move || match etat.get().as_deref() {
         Some("validee") => ("Validée", TonEtat::Ok),
         Some(_) => ("Brouillon", TonEtat::Avertissement),
         None => ("À rédiger", TonEtat::Neutre),
     };
     view! {
         <article class="ui-carte">
-            <p><strong>{format!("{} {}", e.prenom, e.nom)}</strong>" · "{e.classe}" "<Badge libelle=etat.0 ton=etat.1/></p>
+            <p><strong>{format!("{} {}", e.prenom, e.nom)}</strong>" · "{e.classe}" "{move || { let (libelle, ton) = badge(); view! { <Badge libelle=libelle ton=ton/> } }}</p>
             <ZoneTexte id=format!("lsl-{cours}-{eleve}") libelle=format!("Appréciation annuelle de {} {}", e.prenom, e.nom) valeur=texte aide="600 caractères au plus."/>
             <Bouton variante=Variante::Secondaire desactive=ecriture.en_cours on_click=Callback::new(move |_| enregistrer(false))>"Enregistrer le brouillon"</Bouton>
             <Bouton desactive=ecriture.en_cours on_click=Callback::new(move |_| enregistrer(true))>"Valider"</Bouton>
@@ -207,13 +216,14 @@ fn Classe(id: Uuid) -> impl IntoView {
             None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
             Some(Ok(s)) => {
+                let attendu = s.avis_attendu;
                 let (controle, viser, engager, exporter) = (s.controle, s.peut_viser, s.peut_engagements, s.peut_exporter);
-                let prets = s.eleves.iter().filter(|e| manques(e).is_empty()).count();
+                let prets = s.eleves.iter().filter(|e| manques(e, attendu).is_empty()).count();
                 let total = s.eleves.len();
                 view! {
                     {controle.then(|| view! { <p>{format!("Livrets complets : {prets} sur {total}.")}</p> })}
                     {exporter.then(|| view! { <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| telecharger())>"Exporter l'aide à la saisie (tableur)"</Bouton> })}
-                    {s.eleves.into_iter().map(|e| view! { <Eleve e=e controle=controle viser=viser engager=engager ecriture=ecriture/> }).collect_view()}
+                    {s.eleves.into_iter().map(|e| view! { <Eleve e=e attendu=attendu controle=controle viser=viser engager=engager ecriture=ecriture/> }).collect_view()}
                 }.into_any()
             }
         }}
@@ -223,6 +233,7 @@ fn Classe(id: Uuid) -> impl IntoView {
 #[component]
 fn Eleve(
     e: LslEleveDto,
+    attendu: bool,
     controle: bool,
     viser: bool,
     engager: bool,
@@ -231,7 +242,7 @@ fn Eleve(
     let nouveau = RwSignal::new(String::new());
     let eleve = e.eleve_id;
     let nom = format!("{} {}", e.prenom, e.nom);
-    let liste_manques = manques(&e);
+    let liste_manques = manques(&e, attendu);
     let a_viser = e.avis.clone().filter(|_| viser && !e.vise);
     view! {
         <article class="ui-carte">
@@ -380,11 +391,16 @@ mod tests {
 
     #[test]
     fn un_livret_complet_n_a_aucun_manque() {
-        assert!(manques(&eleve()).is_empty());
+        assert!(manques(&eleve(), true).is_empty());
         let mut e = eleve();
         e.vise = false;
         e.a_revoir = true;
         e.appreciations_manquantes = vec!["Philosophie".into()];
-        assert_eq!(manques(&e).len(), 2);
+        assert_eq!(manques(&e, true).len(), 2);
+        // En première, le conseil n'arrête un avis que le cas échéant.
+        let mut p = eleve();
+        (p.avis, p.vise) = (None, false);
+        assert!(manques(&p, false).is_empty());
+        assert_eq!(manques(&p, true).len(), 1);
     }
 }

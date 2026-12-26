@@ -76,6 +76,8 @@ pub struct LslEleveDto {
 pub struct LslSuiviDto {
     pub classe_id: Uuid,
     pub libelle: String,
+    /// En terminale le conseil arrête toujours un avis ; en première, seulement le cas échéant.
+    pub avis_attendu: bool,
     /// Faux pour le CPE : il ne voit que les engagements.
     pub controle: bool,
     pub peut_viser: bool,
