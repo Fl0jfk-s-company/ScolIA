@@ -1934,13 +1934,27 @@ impl PgEnt {
             "SELECT l.echeance, c.numero, (l.debit_centimes - l.credit_centimes)::BIGINT FROM ent_cg_ecriture_ligne l \
                JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id AND e.etat = 'validee' \
                JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id \
-                    AND (c.numero LIKE '411%' OR c.numero LIKE '401%') \
+                    AND c.numero LIKE '401%' \
               WHERE l.etablissement_id = $1 AND l.lettrage_code IS NULL AND l.echeance IS NOT NULL AND l.echeance < $2 \
                 AND NOT EXISTS (SELECT 1 FROM ent_cg_exercice x WHERE x.etablissement_id = e.etablissement_id \
                                    AND x.id = e.exercice_id AND x.etat = 'clos')",
         )
         .bind(etab)
         .bind(fin)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        // Créances des familles : les règlements comptabilisés par la facturation ne sont pas lettrés avec leurs factures ; ils
+        // s'imputent ici, par famille, sur les échéances les plus anciennes. Un crédit daté (avance, à-nouveau) garde sa date.
+        let creances: Vec<(Option<Uuid>, Option<NaiveDate>, i64)> = sqlx::query_as(
+            "SELECT l.tiers_id, l.echeance, (l.debit_centimes - l.credit_centimes)::BIGINT FROM ent_cg_ecriture_ligne l \
+               JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id AND e.etat = 'validee' \
+               JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id AND c.numero LIKE '411%' \
+              WHERE l.etablissement_id = $1 AND l.lettrage_code IS NULL \
+                AND NOT EXISTS (SELECT 1 FROM ent_cg_exercice x WHERE x.etablissement_id = e.etablissement_id \
+                                   AND x.id = e.exercice_id AND x.etat = 'clos')",
+        )
+        .bind(etab)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -1971,6 +1985,30 @@ impl PgEnt {
                 s.encaissements_clients_centimes += m;
             } else {
                 s.decaissements_fournisseurs_centimes += m;
+            }
+        }
+        let mut par_tiers: std::collections::HashMap<Option<Uuid>, (i64, Vec<(NaiveDate, i64)>)> = std::collections::HashMap::new();
+        for (tiers, date, net) in creances {
+            let e = par_tiers.entry(tiers).or_default();
+            match date {
+                None if net < 0 => e.0 += -net,
+                None => {}
+                Some(d) => e.1.push((d, net)),
+            }
+        }
+        for (_, (mut regle, mut lignes)) in par_tiers {
+            lignes.sort();
+            for (d, net) in lignes {
+                let reste = if net > 0 {
+                    let impute = regle.min(net);
+                    regle -= impute;
+                    net - impute
+                } else {
+                    net
+                };
+                if reste != 0 && d < fin {
+                    sem[rang(d)].encaissements_clients_centimes += reste;
+                }
             }
         }
         for (d, m) in manuelles {
