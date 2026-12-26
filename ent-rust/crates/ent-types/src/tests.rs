@@ -305,16 +305,30 @@ fn portail_aller_retour_et_champs_optionnels_omis() {
         bandeaux: vec![],
         bandeaux_replies: vec![],
         alerte: None,
+        raccourcis: vec![],
+        liens: vec![],
+        mode_discret: false,
+        langue: "fr".into(),
+        poste: None,
+        fictif: false,
     };
     let json = serde_json::to_string(&p).unwrap();
     assert!(json.contains("\"vie_scolaire\"") && json.contains("\"ok\""));
     assert!(!json.contains("prenom") && !json.contains("principal") && !json.contains("alerte"));
-    // Une réponse d'avant le lot P7 (sans mode ni bandeaux) se lit encore : mode ordinaire, rien de plus.
-    let ancien = json.replace(
-        ",\"mode\":\"ordinaire\",\"bandeaux\":[],\"bandeaux_replies\":[]",
-        "",
+    // Une réponse d'avant les lots P7 à P10 (sans mode, bandeaux ni réglages) se lit encore : mode ordinaire, rien de plus.
+    let ancien = json
+        .replace(
+            ",\"mode\":\"ordinaire\",\"bandeaux\":[],\"bandeaux_replies\":[]",
+            "",
+        )
+        .replace(
+            ",\"raccourcis\":[],\"liens\":[],\"mode_discret\":false,\"langue\":\"fr\",\"fictif\":false",
+            "",
+        );
+    assert!(
+        !ancien.contains("mode") && !ancien.contains("langue"),
+        "{ancien}"
     );
-    assert!(!ancien.contains("mode"), "{ancien}");
     assert_eq!(
         serde_json::from_str::<PortailAujourdhui>(&ancien).unwrap(),
         p
