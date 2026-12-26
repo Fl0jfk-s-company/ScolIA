@@ -1,0 +1,7 @@
+# Ce que j'ai reçu (socle 8, lots N8 et N14) : mes avis remis, ouvrir, « J'ai pris connaissance », pourquoi, tout marquer lu.
+# Fixtures dans `contrat/mobile/avis_recus/`, décodées par `NotificationsTest` (Kotlin) et `NotificationsTests` (Swift).
+GET /notifications/avis
+POST /notifications/avis/{id}/ouvrir
+POST /notifications/avis/{id}/accuser
+GET /notifications/avis/{id}/pourquoi
+POST /notifications/tout-lu

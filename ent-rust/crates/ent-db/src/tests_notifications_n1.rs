@@ -86,6 +86,21 @@ pub(crate) async fn basculer(ent: &PgEnt, etab: Uuid, nature: &str) {
     .unwrap();
 }
 
+/// Réglage de la direction « revenir à l'ancien chemin » pour ces natures (la vie scolaire passe par la brique par défaut).
+pub(crate) async fn ancien_chemin(ent: &PgEnt, etab: Uuid, natures: &[&str]) {
+    for nature in natures {
+        sqlx::query(
+            "INSERT INTO ent_ntf_nature_etab (etablissement_id, nature, via_brique) VALUES ($1, $2, false)
+             ON CONFLICT (etablissement_id, nature) DO UPDATE SET via_brique = false",
+        )
+        .bind(etab)
+        .bind(nature)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
+}
+
 pub(crate) async fn compter(ent: &PgEnt, sql: &str, etab: Uuid, id: Uuid) -> i64 {
     sqlx::query_scalar(sql).bind(etab).bind(id).fetch_one(ent.pool_verif()).await.unwrap()
 }
@@ -201,13 +216,14 @@ async fn n1_absence_de_bout_en_bout() {
     assert_eq!(notifications_legacy(&ent, etab, parent, "absence_constatee").await, 1);
 }
 
-/// Sans bascule : l'ancien chemin prévient seul, la brique ne crée aucun avis.
+/// Établissement revenu à l'ancien chemin : il prévient seul, la brique ne crée aucun avis.
 #[tokio::test]
 async fn n1_sans_bascule_l_ancien_chemin_seul() {
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let (etab, eleve, parent) = (cast.etablissement_id, cast.eleve_lea_id, cast.parent_lea.user_id);
+    ancien_chemin(&ent, etab, &[ABSENCE_CONSTATEE.code]).await;
     let evt = publier(&ent, absence_appel(etab, eleve)).await;
     distribuer(&ent, etab).await;
     assert_eq!(notifications_legacy(&ent, etab, parent, "absence_constatee").await, 1);

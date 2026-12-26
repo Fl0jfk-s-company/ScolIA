@@ -1148,14 +1148,21 @@ impl PgEnt {
 
     /// Tâche système horaire : relance de chaque établissement au **jour métier** qui lui est propre.
     pub async fn assiduite_relance_tache(&self) -> Result<usize, EntDbError> {
-        // Lecture système (sans contexte d'établissement) des établissements qui ont activé la relance.
-        let etabs: Vec<(Uuid,)> = crate::tenant_tx::lire_par_etablissement(
+        // Lecture système des établissements où la brique sert la relance (par défaut oui, sauf réglage contraire).
+        let mut etabs: Vec<(Uuid,)> = Vec::new();
+        for etab in crate::tenant_tx::etablissements_systeme(
             self.pool(),
             crate::tenant_tx::ContexteSysteme::JobPlanifie("assiduite_relance"),
-            "SELECT etablissement_id FROM ent_ntf_nature_etab
-              WHERE nature = 'vie_scolaire.relance_justificatif' AND via_brique AND NOT desactivee",
         )
-        .await?;
+        .await?
+        {
+            let mut tx = TenantTx::begin(self.pool(), etab).await?;
+            let r = reglage_nature(&mut tx, etab, RELANCE_JUSTIFICATIF.code).await.map_err(db)?;
+            tx.commit().await.map_err(db)?;
+            if r.via_brique && !r.desactivee {
+                etabs.push((etab,));
+            }
+        }
         let mut total = 0;
         for (etab,) in etabs {
             let jour = self.aujourdhui_etablissement(etab).await?;
