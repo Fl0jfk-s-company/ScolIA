@@ -189,7 +189,11 @@ impl PgEnt {
     /// EXA-364 : l'élève ou un de ses titulaires lit les passages non annulés de l'élève (et la dernière attestation).
     pub async fn examens_mes_certifications_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<MonPassage>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        lien_avec_eleve(&mut tx, etab, acteur, role, eleve).await?;
+        let (est_eleve, majeur) = lien_avec_eleve(&mut tx, etab, acteur, role, eleve).await?;
+        // Élève majeur ou émancipé : ses résultats ne se lisent plus par ses responsables (comme en EX13).
+        if !est_eleve && majeur {
+            return Err(introuvable());
+        }
         let l: Vec<(Uuid, String, NaiveDate, String, Option<String>, Option<Uuid>, Option<DateTime<Utc>>)> = sqlx::query_as(
             "SELECT p.id, r.libelle, p.passe_le, p.resultat, p.niveau, a.id, a.generee_le
                FROM ent_exa_certification_passage p

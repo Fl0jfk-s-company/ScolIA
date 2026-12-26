@@ -189,8 +189,8 @@ pub fn apercu_ouverture(courante: Option<&AnneeStatutDto>, cible: &AnneeStatutDt
 
 pub fn resume_reconduction(r: &RapportReconductionDto) -> String {
     format!(
-        "{} classe(s), {} groupe(s), {} période(s) et {} service(s) créés.",
-        r.classes_creees, r.groupes_crees, r.periodes_creees, r.services_crees
+        "{} classe(s), {} groupe(s), {} période(s), {} service(s) et {} réglage(s) repris.",
+        r.classes_creees, r.groupes_crees, r.periodes_creees, r.services_crees, r.reglages_crees
     )
 }
 
@@ -1311,6 +1311,7 @@ mod tests {
             groupes_crees: 4,
             periodes_creees: 3,
             services_crees: 0,
+            reglages_crees: 0,
         };
         assert!(resume_reconduction(&r).starts_with("10 classe(s)"));
         let o = RapportOuvertureDto {

@@ -998,12 +998,17 @@ type LignePropositionBrute = (
     Option<NaiveDate>,
     Option<DateTime<Utc>>,
     Option<String>,
+    Option<DateTime<Utc>>,
 );
 
 /// `voit_motif` : le motif d'une proposition (« Tour passé… », « Place reprise par une admission directe : … ») peut
 /// parler d'un autre candidat : il ne se lit qu'avec `inscriptions.decider`, comme le motif interne des décisions.
 fn proposition_dto(r: LignePropositionBrute, jour: NaiveDate, voit_motif: bool) -> PropositionDto {
     let a_constater = r.7 == "envoyee" && r.11.is_some_and(|j| j < jour);
+    let a_rappeler = r.7 == "envoyee"
+        && !a_constater
+        && r.14.is_none()
+        && r.11.is_some_and(|j| j <= jour + chrono::Duration::days(crate::suivi_inscriptions::PREAVIS_JOURS));
     PropositionDto {
         id: r.0,
         dossier_id: r.1,
@@ -1019,13 +1024,15 @@ fn proposition_dto(r: LignePropositionBrute, jour: NaiveDate, voit_motif: bool) 
         repondre_avant: r.11,
         repondu_le: r.12,
         expiree_a_constater: a_constater,
+        a_rappeler,
+        rappel_le: r.14,
         motif: if voit_motif { r.13 } else { None },
     }
 }
 
 const SELECT_PROPOSITION: &str = "SELECT p.id, p.dossier_id, d.reference, d.eleve_nom, d.eleve_prenom,
         COALESCE(p.offre_id, '00000000-0000-0000-0000-000000000000'::uuid), p.origine, p.statut, p.rang_au_moment,
-        p.designee_le, p.envoyee_le, p.repondre_avant, p.repondu_le, p.motif
+        p.designee_le, p.envoyee_le, p.repondre_avant, p.repondu_le, p.motif, p.rappel_le
    FROM ent_inscription_proposition_place p
    JOIN ent_inscription_dossier d ON d.etablissement_id = p.etablissement_id AND d.id = p.dossier_id";
 
@@ -1696,6 +1703,103 @@ impl PgEnt {
         .await?;
         let dto = proposition_tx(&mut tx, etab, id, jour, voit_motif).await?;
         commit(tx).await?;
+        Ok(dto)
+    }
+
+    /// Envoie à la famille le rappel de la date limite (une personne clique ; la date du rappel est gardée).
+    pub async fn rappeler_proposition_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<PropositionDto, EntDbError> {
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await?;
+        let voit_motif = self.ins_peut(etab, actor, role, Action::InscriptionsDecider).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour = jour_tx(&mut tx, etab, maintenant).await?;
+        let p = verrouiller_proposition_tx(&mut tx, etab, actor, id).await?;
+        let (dossier, statut, avant) = (p.dossier_id, p.statut, p.repondre_avant);
+        let Some(limite) = avant.filter(|j| statut == "envoyee" && *j >= jour) else {
+            return Err(conflit("seule une place en attente de réponse se rappelle"));
+        };
+        // La date est posée avant l'envoi, sous verrou : deux clics n'envoient pas deux rappels.
+        let pose = sqlx::query(
+            "UPDATE ent_inscription_proposition_place SET rappel_le = $3
+              WHERE etablissement_id = $1 AND id = $2
+                AND (rappel_le IS NULL OR rappel_le < $3 - interval '1 day')",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        if pose.rows_affected() == 0 {
+            return Err(conflit("un rappel vient déjà d'être envoyé"));
+        }
+        self.envoyer_rappel_place(etab, dossier, limite).await?;
+        let dto = proposition_tx(&mut tx, etab, id, jour, voit_motif).await?;
+        let eleve = dossier_tx(&mut tx, etab, dossier).await?.eleve_id;
+        commit(tx).await?;
+        self.journal_suivi(
+            etab,
+            actor,
+            eleve,
+            "place_rappelee",
+            "Rappel envoyé pour une place proposée",
+            serde_json::json!({ "proposition_id": id, "dossier_id": dossier }),
+        )
+        .await;
+        Ok(dto)
+    }
+
+    /// Donne plus de temps à une famille : la nouvelle date limite est postérieure à l'ancienne.
+    pub async fn prolonger_proposition_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        jusquau: NaiveDate,
+        maintenant: DateTime<Utc>,
+    ) -> Result<PropositionDto, EntDbError> {
+        self.ins_exiger(etab, actor, role, Action::InscriptionsDecider)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour = jour_tx(&mut tx, etab, maintenant).await?;
+        let p = verrouiller_proposition_tx(&mut tx, etab, actor, id).await?;
+        if p.statut != "envoyee" {
+            return Err(conflit("seule une place en attente de réponse se prolonge"));
+        }
+        if jusquau < jour || p.repondre_avant.is_some_and(|j| jusquau <= j) {
+            return Err(invalide("la nouvelle date doit dépasser l'ancienne"));
+        }
+        sqlx::query(
+            "UPDATE ent_inscription_proposition_place SET repondre_avant = $3, rappel_le = NULL
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(jusquau)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        let dto = proposition_tx(&mut tx, etab, id, jour, true).await?;
+        let dossier = dto.dossier_id;
+        let eleve = dossier_tx(&mut tx, etab, dossier).await?.eleve_id;
+        commit(tx).await?;
+        self.journal_suivi(
+            etab,
+            actor,
+            eleve,
+            "place_prolongee",
+            "Délai de réponse d'une place prolongé",
+            serde_json::json!({ "proposition_id": id, "dossier_id": dossier, "avant": p.repondre_avant, "jusquau": jusquau }),
+        )
+        .await;
         Ok(dto)
     }
 

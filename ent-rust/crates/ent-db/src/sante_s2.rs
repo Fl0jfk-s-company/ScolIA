@@ -1306,8 +1306,13 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let sante = self.s2_a_une_action(&mut tx, etab, acteur, role, &[Action::SanteLire]).await?;
         tx.commit().await.map_err(db)?;
         let mut vue = VueVieScolaire { infirmerie, presents, en_route, a_rechercher };
+        // Élève protégé : retiré des présents d'un tiers sans santé. « À rechercher » reste complet (sécurité).
+        if !sante {
+            self.retirer_eleves_caches(etab, acteur, role, &mut vue.presents, |x| x.eleve_id).await?;
+        }
         if !tout {
             for liste in [&mut vue.presents, &mut vue.en_route, &mut vue.a_rechercher] {
                 let mut gardes = Vec::with_capacity(liste.len());

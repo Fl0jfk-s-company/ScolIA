@@ -346,6 +346,17 @@ async fn parcours() -> Option<(Banc, LaboCast, String)> {
     let state = AppState::nouveau(ent);
     let cast = state.ent.seed_labo_cast().await.expect("cast");
     let state_ent = state.ent.clone();
+    // Le cours d'essai est à 8 h le jour même : entre minuit et 8 h (heure de Paris), l'appel porterait
+    // « cours_a_venir » et le contrat changerait selon l'heure de l'essai. Tolérance au maximum réglable.
+    let gestion = ent_db::Acteur {
+        etablissement_id: cast.etablissement_id,
+        user_id: cast.administratif.user_id,
+        role: "administratif",
+    };
+    state_ent
+        .structure_parametre_definir(&gestion, "appel.confirmation_avance_min", json!(720), None)
+        .await
+        .expect("tolérance d'appel");
     let jour = domain_eleve::horloge::jour_paris().to_string();
     let mut b = Banc {
         ent: state.ent.clone(),

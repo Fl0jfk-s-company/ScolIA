@@ -284,7 +284,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await?;
-        Ok(rows
+        let mut conflits: Vec<ConflitVue> = rows
             .iter()
             .map(|r| {
                 let raison: String = r.get::<Option<String>, _>("raison_code").unwrap_or_default();
@@ -303,7 +303,9 @@ impl PgEnt {
                     recue_le: r.get("recue_le"),
                 }
             })
-            .collect())
+            .collect();
+        self.retirer_eleves_caches(etab, acteur, role, &mut conflits, |x| x.eleve_id).await?;
+        Ok(conflits)
     }
 
     /// Tranche un conflit (AS-134). Droit `appel.corriger`. Une seule décision par conflit ; `appliquer` écrit la ligne

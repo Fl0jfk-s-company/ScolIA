@@ -4282,6 +4282,10 @@ async fn explorer_facturation(
         "prélèvement planifié {} c · e2e {}",
         prev.montant_centimes, prev.end_to_end_id
     ));
+    // L'ancien export n'est permis qu'avec un créancier validé (le même IBAN que les paramètres posés plus bas).
+    ent.labo_creancier_valide(cast.etablissement_id, "FR76 1010 7001 0112 3456 7890 129")
+        .await
+        .map_err(|e| e.to_string())?;
     let (sepa_csv, kind_csv) = ent
         .export_sepa_for_actor(
             cast.etablissement_id,

@@ -951,6 +951,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_dem_sst_fiche", "demandes", Portee::Etablissement).perso().export(),
     t("ent_dem_sst_reglage", "demandes", Portee::Etablissement),
     t("ent_dem_valeur", "demandes", Portee::Etablissement).perso().export(),
+    t("ent_depart", "dossier_eleve", Portee::Etablissement).perso().export().hors_export(&["motif", "ecarte_motif", "motif_annonce", "motif_sans_accord", "cree_par", "traite_par"]),
+    t("ent_depart_ligne", "dossier_eleve", Portee::Etablissement).perso().export().hors_export(&["motif", "maj_par"]),
     // Contre-revue du pilote (passe 6, M-B) : archive des devoirs de l'ancienne grille (classe, titre, date, auteur) : SANS
     // `eleve_id`, elle couvre tous les devoirs de l'établissement, publiés ou non. L'exporter livrerait à un élève les devoirs
     // des autres classes et des devoirs jamais publiés : hors export. Le devoir d'une note publiée est déjà rendu par
@@ -2268,7 +2270,13 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_spe_classe", "evaluations_pedagogie", Portee::Etablissement),
     t("ent_spe_creneau", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("ent_spe_validation", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    t("ent_stage", "stages", Portee::Etablissement).perso(),
+    t("ent_stage_activite", "stages", Portee::Etablissement).exc(Exception::SansHorodatage, "détail d'un stage, daté par ent_stage"),
+    t("ent_stage_convention", "stages", Portee::Etablissement).perso(),
     t("ent_stage_dispositif_etab", "stages", Portee::Etablissement),
+    t("ent_stage_fait", "stages", Portee::Etablissement).perso(),
+    t("ent_stage_horaire_exception", "stages", Portee::Etablissement).exc(Exception::SansHorodatage, "détail d'un stage, daté par ent_stage"),
+    t("ent_stage_horaire_type", "stages", Portee::Etablissement).exc(Exception::SansHorodatage, "détail d'un stage, daté par ent_stage"),
     t("ent_stage_parametre", "stages", Portee::Etablissement),
     t("ent_stage_periode", "stages", Portee::Etablissement),
     t("ent_stage_periode_public", "stages", Portee::Etablissement).perso(),

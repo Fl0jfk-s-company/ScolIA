@@ -1436,6 +1436,11 @@ impl PgEnt {
         if doc.sensibilite == "C4" {
             return Err(interdit());
         }
+        // Le bulletin de paie porte le taux d'imposition (R-RH58) : seul son titulaire le lit, par le coffre ci-dessus ; aucun
+        // droit du personnel, même `documents.personnels.lire`, ne l'ouvre.
+        if doc.nature_code == crate::documents::PAIE_BULLETIN.code {
+            return Err(interdit());
+        }
         // 2. Personnel : le droit du domaine, sur le sujet.
         let domaine = Domaine::parse(&doc.domaine).ok_or_else(interdit)?;
         if !self
@@ -1550,7 +1555,8 @@ impl PgEnt {
                 (None, _) => true,
                 (Some(ens), Some(e)) => ens.contains(&e),
                 (Some(_), None) => false,
-            } && doc.sensibilite != "C4";
+            } && doc.sensibilite != "C4"
+                && doc.nature_code != crate::documents::PAIE_BULLETIN.code;
             sortie.push(LigneRegistre {
                 document_id: doc.id,
                 numero_affiche: doc.numero_affiche(),

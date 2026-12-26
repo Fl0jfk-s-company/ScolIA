@@ -40,7 +40,7 @@ use crate::documents_pieces_dossier::{
     accepter_tx, rattacher_a_eleve_tx, refuser_tx, retirer_si_orphelin_tx,
 };
 use crate::documents_pieces::{
-    decision, fin_de_validite, motif_interdit, preparer_depot, systeme, type_piece, DepotInsere, PieceLue, PortePiece,
+    decision, fin_de_validite_pour_annee, motif_interdit, preparer_depot, systeme, type_piece, DepotInsere, PieceLue, PortePiece,
 };
 use crate::documents_repo::journaliser;
 use crate::inscriptions::{commit, conflit, dossier_tx, introuvable, invalide, publier, suivi_tx, DossierRow};
@@ -1336,7 +1336,19 @@ impl PgEnt {
                     _ => return Err(conflit("le fichier a été refusé à l'analyse : demandez un nouveau dépôt")),
                 }
                 let fin = match type_decl {
-                    Some(t) => fin_de_validite(t, jour, b.valable_jusqu_au)?,
+                    Some(t) => {
+                        let annee: String = sqlx::query_scalar(
+                            "SELECT c.annee_cible FROM ent_inscription_campagne c
+                               JOIN ent_inscription_dossier d ON d.campagne_id = c.id AND d.etablissement_id = c.etablissement_id
+                              WHERE d.etablissement_id = $1 AND d.id = $2",
+                        )
+                        .bind(etab)
+                        .bind(dossier_id)
+                        .fetch_one(&mut *tx)
+                        .await
+                        .map_err(db)?;
+                        fin_de_validite_pour_annee(t, jour, b.valable_jusqu_au, &annee)?
+                    }
                     None => b.valable_jusqu_au,
                 };
                 if etat_doc.as_deref() == Some("recue")

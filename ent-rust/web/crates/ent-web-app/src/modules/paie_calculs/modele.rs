@@ -1,6 +1,7 @@
 //! Logique d'écran pure des calculs de paie (socle 49, lot RH12b) : libellés, montants et règles d'affichage des gestes.
 //! Le serveur reste l'autorité (droits, séparation du lanceur et du validateur, un calcul vivant par mois).
 
+use ent_types::paie_rh::CalculPaieDto;
 use ent_types::paie_rh16::{CalculPaieResumeDto, DepotBulletinsDto};
 use ent_web_ui::TonEtat;
 
@@ -23,6 +24,20 @@ pub fn libelle_mois(mois: i32) -> &'static str {
     MOIS.get((mois as usize).wrapping_sub(1))
         .copied()
         .unwrap_or("mois inconnu")
+}
+
+/// Message après le lancement : il nomme ceux qui n'ont pas de bulletin, pour qu'aucun salaire ne soit oublié.
+pub fn phrase_lancement(c: &CalculPaieDto) -> String {
+    let base = format!(
+        "Calcul de {} lancé : {} bulletin(s) à contrôler.",
+        periode(c.annee, c.mois as i32),
+        c.bulletins.len()
+    );
+    if c.sans_bulletin.is_empty() {
+        base
+    } else {
+        format!("{base} Sans bulletin : {}.", c.sans_bulletin.join(" ; "))
+    }
 }
 
 pub fn periode(annee: i32, mois: i32) -> String {
@@ -61,17 +76,22 @@ pub fn euros(centimes: i64) -> String {
     format!("{signe}{g},{:02} €", a % 100)
 }
 
-pub fn phrase_totaux(c: &CalculPaieResumeDto) -> String {
+/// Le net à payer n'est donné qu'à qui établit la paie (R-RH58) : le serveur le met à zéro pour les autres, on le tait.
+pub fn phrase_totaux(c: &CalculPaieResumeDto, voit_impot: bool) -> String {
     let n = match c.nb_bulletins {
         0 => "Aucun bulletin".to_string(),
         1 => "1 bulletin".to_string(),
         n => format!("{n} bulletins"),
     };
-    format!(
-        "{n} · brut {} · net à payer {}",
-        euros(c.brut_total_centimes),
-        euros(c.net_a_payer_total_centimes)
-    )
+    let brut = format!("{n} · brut {}", euros(c.brut_total_centimes));
+    if voit_impot {
+        format!(
+            "{brut} · net à payer {}",
+            euros(c.net_a_payer_total_centimes)
+        )
+    } else {
+        brut
+    }
 }
 
 /// Qui peut valider ce calcul : à l'état calculé, avec le droit, et **pas** le compte qui l'a lancé.
@@ -83,6 +103,15 @@ pub fn peut_valider(c: &CalculPaieResumeDto, a_le_droit: bool) -> bool {
 pub fn phrase_autre_compte(c: &CalculPaieResumeDto, a_le_droit: bool) -> Option<&'static str> {
     (a_le_droit && c.etat == "calcule" && c.lance_par_moi)
         .then_some("Vous avez lancé ce calcul : un autre compte doit le valider.")
+}
+
+/// Question de confirmation : on valide un mois et un employeur nommés, pas « ce calcul ».
+pub fn titre_validation(c: &CalculPaieResumeDto) -> String {
+    format!(
+        "Valider le calcul de {} pour {} ?",
+        periode(c.annee, c.mois),
+        c.employeur
+    )
 }
 
 pub fn peut_annuler(c: &CalculPaieResumeDto, a_le_droit: bool) -> bool {
@@ -130,8 +159,12 @@ mod tests {
         assert_eq!(euros(123_456), "1 234,56 €");
         assert_eq!(euros(-5), "-0,05 €");
         assert_eq!(
-            phrase_totaux(&calcul("calcule", false)),
+            phrase_totaux(&calcul("calcule", false), true),
             "2 bulletins · brut 4 000,00 € · net à payer 3 040,00 €"
+        );
+        assert_eq!(
+            phrase_totaux(&calcul("calcule", false), false),
+            "2 bulletins · brut 4 000,00 €"
         );
         assert_eq!(libelle_etat("calcule"), "À valider");
     }
@@ -146,6 +179,30 @@ mod tests {
         assert!(phrase_autre_compte(&calcul("calcule", false), true).is_none());
         assert!(peut_annuler(&calcul("calcule", true), true));
         assert!(!peut_annuler(&calcul("valide", true), true));
+    }
+
+    #[test]
+    fn le_lancement_nomme_qui_n_a_pas_de_bulletin() {
+        let mut c = CalculPaieDto {
+            id: Default::default(),
+            employeur_id: Default::default(),
+            annee: 2026,
+            mois: 10,
+            etat: "calcule".into(),
+            bulletins: vec![],
+            sans_bulletin: vec![],
+        };
+        assert!(!phrase_lancement(&c).contains("Sans bulletin"));
+        c.sans_bulletin = vec!["M1 : deux contrats".into()];
+        assert!(phrase_lancement(&c).ends_with("Sans bulletin : M1 : deux contrats."));
+    }
+
+    #[test]
+    fn la_confirmation_nomme_le_mois_et_l_employeur() {
+        assert_eq!(
+            titre_validation(&calcul("calcule", false)),
+            "Valider le calcul de décembre 2026 pour OGEC ?"
+        );
     }
 
     #[test]
