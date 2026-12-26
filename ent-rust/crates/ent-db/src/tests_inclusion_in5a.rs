@@ -87,6 +87,11 @@ async fn in5a_reunions_convocations_releve_compte_rendu_et_diffusion() {
     assert!(refus(ent.inclusion_reunion_convoquer_for_actor(etab, dir, "direction", r.id, conv("cpe", Some(agent_cpe), None, Some("X"))).await), "un seul des trois");
     assert!(refus(ent.inclusion_reunion_convoquer_for_actor(etab, dir, "direction", r.id, conv("cpe", Some(agent_sans_compte), None, None)).await));
     assert!(introuvable(ent.inclusion_reunion_convoquer_for_actor(etab, dir, "direction", r.id, conv("cpe", Some(Uuid::new_v4()), None, None)).await));
+    // Liste des personnes convocables : les titulaires de cet élève, jamais ceux d'un autre ; gestionnaires seulement.
+    assert!(interdit(ent.inclusion_reunion_convocables_for_actor(etab, prof, "prof", r.id).await));
+    let possibles = ent.inclusion_reunion_convocables_for_actor(etab, dir, "direction", r.id).await.unwrap();
+    assert!(possibles.iter().any(|c| c.user_id == par && c.qualite == "famille"));
+    assert!(possibles.iter().all(|c| c.user_id != par_tom));
     ent.inclusion_reunion_convoquer_for_actor(etab, dir, "direction", r.id, famille(par)).await.unwrap();
     assert!(refus(ent.inclusion_reunion_convoquer_for_actor(etab, dir, "direction", r.id, famille(par)).await), "déjà convoquée");
     ent.inclusion_reunion_convoquer_for_actor(etab, dir, "direction", r.id, conv("cpe", Some(agent_cpe), None, None)).await.unwrap();

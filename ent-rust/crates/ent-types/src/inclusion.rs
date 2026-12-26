@@ -18,6 +18,8 @@ pub struct MesAccesInclusionDto {
     pub famille: bool,
     #[serde(default)]
     pub eleve: bool,
+    #[serde(default)]
+    pub invite: bool,
 }
 
 /// Documents pour lesquels un modèle traduit peut être validé (liste fermée, la même que `ent-db::inclusion_in8d::DOCUMENTS` :

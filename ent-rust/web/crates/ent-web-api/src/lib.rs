@@ -120,6 +120,7 @@ pub use inclusion::{
     SignatureVersionInclusion, VersionInclusion, VersionResumeInclusion,
 };
 pub mod inclusion_dispositifs;
+pub mod inclusion_pilotage;
 pub mod inclusion_reunions;
 pub mod inclusion_suivi;
 mod individu;

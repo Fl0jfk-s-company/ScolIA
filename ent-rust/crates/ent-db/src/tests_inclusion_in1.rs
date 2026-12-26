@@ -156,6 +156,7 @@ async fn in1_invite_exterieur_ses_eleves_revocation_et_lecture_massive() {
     assert!(refus(ent.inclusion_invite_creer_for_actor(etab, dir, "direction", nouvelle(el[..2].to_vec(), None, jour + Duration::days(30))).await), "une seule invitation en cours");
     assert_eq!(evenements(&ent, etab, "inclusion.invite_ajoute").await, 1);
 
+    assert!(ent.inclusion_mes_acces_for_actor(etab, invite_user, "personnel").await.unwrap().invite, "la sonde signale l'invitation");
     // L'invité (compte « personnel ») : ses élèves, pas les autres ; la famille et l'élève n'entrent pas.
     let mes = ent.inclusion_invite_mes_eleves_for_actor(etab, invite_user, "personnel").await.unwrap();
     assert_eq!(mes.len(), 2);
@@ -192,6 +193,7 @@ async fn in1_invite_exterieur_ses_eleves_revocation_et_lecture_massive() {
     // Révocation : immédiate, une seule fois ; la ligne reste ; l'invité n'a plus rien.
     assert!(interdit(ent.inclusion_invite_revoquer_for_actor(etab, cast.profs[0].user_id, "prof", v.id).await));
     ent.inclusion_invite_revoquer_for_actor(etab, dir, "direction", v.id).await.unwrap();
+    assert!(!ent.inclusion_mes_acces_for_actor(etab, invite_user, "personnel").await.unwrap().invite);
     assert!(interdit(ent.inclusion_invite_mes_eleves_for_actor(etab, invite_user, "personnel").await));
     assert!(interdit(ent.inclusion_invite_eleve_ouvrir_for_actor(etab, invite_user, "personnel", el[0]).await));
     assert!(ent.inclusion_invite_revoquer_for_actor(etab, dir, "direction", v.id).await.is_err());

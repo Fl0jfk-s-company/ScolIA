@@ -54,6 +54,11 @@ impl AccesInclusion {
             || self.lecture_mesures()
             || self.famille()
             || self.eleve()
+            || self.invite()
+    }
+
+    pub fn invite(&self) -> bool {
+        self.dto.invite
     }
 
     /// Phrases lisibles des capacités, dans un ordre stable (page d'accueil du module).
@@ -78,6 +83,9 @@ impl AccesInclusion {
         }
         if self.eleve() {
             v.push("Vous consultez vos propres aménagements.");
+        }
+        if self.invite() {
+            v.push("Vous êtes invité à consulter des dossiers désignés par l'établissement.");
         }
         v
     }

@@ -3,6 +3,7 @@
 //! se reconnecter. Les écrans (modèles traduits, paramètres, référents, mes élèves…) arrivent par tranches ;
 //! `docs/socles/35_INCLUSION_WEB_CONCEPTION.md`. Aucun lien vers un écran qui n'existe pas encore.
 
+pub mod acces;
 pub mod accompagnants;
 pub mod accompagnes;
 pub mod accompagnes_modele;
@@ -14,6 +15,8 @@ pub mod dispositifs_modele;
 pub mod dossiers;
 pub mod eleves_amenages;
 pub mod eleves_amenages_modele;
+pub mod examens;
+pub mod liaisons;
 pub mod mes_amenagements;
 pub mod mes_amenagements_modele;
 pub mod modele;
@@ -21,21 +24,27 @@ pub mod modeles;
 pub mod modeles_modele;
 pub mod parametres;
 pub mod parametres_modele;
+pub mod pilotage;
+pub mod pilotage_modele;
 pub mod ppre;
 pub mod reunions;
 pub mod reunions_modele;
 pub mod suivi_mesures;
 pub mod suivi_modele;
 
+pub use acces::{PageAccesInclusion, PageElevesConfies};
 pub use accompagnants::PageAccompagnants;
 pub use accompagnes::PageMesAccompagnes;
 pub use convocations::PageMesConvocations;
 pub use dispositifs::PageDispositifs;
 pub use dossiers::{PageASigner, PageAvisInclusion, PageDossiersInclusion};
 pub use eleves_amenages::PageElevesAmenages;
+pub use examens::PageExamensInclusion;
+pub use liaisons::PageLiaisons;
 pub use mes_amenagements::PageMesAmenagements;
 pub use modeles::PageModelesTraduits;
 pub use parametres::PageParametresInclusion;
+pub use pilotage::PagePilotageInclusion;
 pub use ppre::{PageMesTutores, PagePpreTutorat};
 pub use reunions::{PageMesBilans, PageReunions};
 pub use suivi_mesures::PageSuiviMesures;

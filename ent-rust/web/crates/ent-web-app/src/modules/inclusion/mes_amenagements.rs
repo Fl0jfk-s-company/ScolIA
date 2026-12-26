@@ -17,6 +17,7 @@ use super::mes_amenagements_modele::{
     avis_proposes, lecteur, libelle_avis, peut_donner_avis, phrase_avis, Lecteur,
 };
 use super::modeles_modele::resultat_incertain;
+use super::pilotage_modele::{libelle_sens, libelle_statut_demande, libelle_statut_liaison};
 use super::suivi_modele::libelle_reponse;
 use crate::composants_metier::choix_enfant::{enfant_choisi, ChoixEnfant};
 use crate::noyau::acces_inclusion::AccesInclusion;
@@ -107,6 +108,7 @@ fn Mesures(eleve: Uuid, lecteur: Lecteur) -> impl IntoView {
             }}
             <MesSignalements/>
             <MonSuivi eleve=eleve/>
+            <MesReponses eleve=eleve/>
         </section>
     }
 }
@@ -283,6 +285,80 @@ fn MonSuivi(eleve: Uuid) -> impl IntoView {
                                     d.au.map(|a| format!(" jusqu'au {}", date_longue(a))).unwrap_or_default(),
                                     if d.matieres.is_empty() { String::new() } else { format!(". En classe pour : {}", d.matieres.join(", ")) })}
                             </li>
+                        }).collect_view()}
+                    </ul>
+                })}
+            }.into_any(),
+        }}
+    }
+}
+
+/// Ce que la famille (ou l'élève) doit signer ou accepter : aménagements d'examen et transmission à un autre
+/// établissement. Rien n'est affiché quand il n'y a rien.
+#[component]
+fn MesReponses(eleve: Uuid) -> impl IntoView {
+    let liste = LocalResource::new(move || async move {
+        let c = session::client();
+        let examens = c.inclusion_mes_demandes_examen(eleve).await?;
+        let liaisons = c.inclusion_mes_liaisons(eleve).await?;
+        Ok::<_, ent_web_api::ApiError>((examens, liaisons))
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok((examens, liaisons))) => view! {
+                {(!examens.is_empty()).then(|| view! {
+                    <h2 class="vs-section-titre">"Aménagements d'examen"</h2>
+                    <ul class="jvs-liste">
+                        {examens.into_iter().map(|d| {
+                            let (id, empreinte) = (d.id, d.empreinte.clone());
+                            view! {
+                                <li class="jvs-ligne">
+                                    <p>{format!("{} (dépôt avant le {}) : {}", d.libelle, date_longue(d.date_limite),
+                                        d.mesures.iter().map(|m| m.code.replace('_', " ")).collect::<Vec<_>>().join(", "))}</p>
+                                    <p class="texte-attenue">{libelle_statut_demande(&d.statut)}</p>
+                                    {d.a_signer.then(|| view! {
+                                        <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                            let e = empreinte.clone();
+                                            ecriture.lancer(async move {
+                                                session::client().inclusion_demande_signer(id, &e).await?;
+                                                Ok("Demande signée.".to_string())
+                                            });
+                                        })>"Signer la demande"</Bouton>
+                                    })}
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                })}
+                {(!liaisons.is_empty()).then(|| view! {
+                    <h2 class="vs-section-titre">"Transmission à un autre établissement"</h2>
+                    <ul class="jvs-liste">
+                        {liaisons.into_iter().map(|l| {
+                            let id = l.id;
+                            let (a, b) = (l.empreinte.clone(), l.empreinte.clone());
+                            let repondre = move |sens: &'static str, e: String| {
+                                ecriture.lancer(async move {
+                                    session::client().inclusion_liaison_repondre(id, sens, &e).await?;
+                                    Ok("Réponse enregistrée.".to_string())
+                                });
+                            };
+                            view! {
+                                <li class="jvs-ligne">
+                                    <p>{format!("Mesures {} {} : {}", libelle_sens(&l.sens), l.correspondant,
+                                        l.mesures.iter().map(|m| m.replace('_', " ")).collect::<Vec<_>>().join(", "))}</p>
+                                    <p class="texte-attenue">{libelle_statut_liaison(&l.statut)}</p>
+                                    {l.a_repondre.then(|| view! {
+                                        <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours
+                                            on_click=Callback::new(move |_| repondre("accord", a.clone()))>"J'accepte la transmission"</Bouton>
+                                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                                            on_click=Callback::new(move |_| repondre("opposition", b.clone()))>"Je m'y oppose"</Bouton>
+                                    })}
+                                </li>
+                            }
                         }).collect_view()}
                     </ul>
                 })}
