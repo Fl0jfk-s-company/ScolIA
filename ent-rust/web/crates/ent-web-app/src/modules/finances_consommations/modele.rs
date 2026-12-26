@@ -67,6 +67,36 @@ pub fn composer_consommation(
     })
 }
 
+/// Le serveur répond en conflit « doublon probable » quand la même consommation est déjà facturée.
+pub fn est_doublon_probable(message: &str) -> bool {
+    message.contains("doublon probable")
+}
+
+/// « Sortie piscine · 9,00 € · en brouillon · du 01/10/2026 au 01/10/2026 ».
+pub fn phrase_deja(c: &ent_web_api::types_finances::ConsommationDejaDto) -> String {
+    let mut t = format!(
+        "{} · {} · {}",
+        c.libelle,
+        crate::modules::finances::modele::euros(c.total_centimes),
+        match c.statut.as_str() {
+            "brouillon" => "en brouillon",
+            "emise" => "facture émise",
+            "soldee" => "facture soldée",
+            _ => "facturée",
+        }
+    );
+    match (c.periode_debut, c.periode_fin) {
+        (Some(d), Some(f)) => t.push_str(&format!(
+            " · du {} au {}",
+            d.format("%d/%m/%Y"),
+            f.format("%d/%m/%Y")
+        )),
+        (Some(d), None) => t.push_str(&format!(" · le {}", d.format("%d/%m/%Y"))),
+        _ => {}
+    }
+    t
+}
+
 /// « 2 lignes ajoutées sur 1 facture » / « déjà enregistrée ».
 pub fn phrase_resultat(creees: i64, deja: i64) -> String {
     match (creees, deja) {
@@ -122,6 +152,27 @@ mod tests {
         )
         .is_err());
         assert!(c(Some(Uuid::nil()), ART, "x", "1", "1", "hier", "").is_err());
+    }
+
+    #[test]
+    fn doublon_et_deja_facture() {
+        assert!(est_doublon_probable(
+            "doublon probable : la même consommation est déjà facturée"
+        ));
+        assert!(!est_doublon_probable("aucun payeur défini"));
+        let c = ent_web_api::types_finances::ConsommationDejaDto {
+            libelle: "Sortie piscine".into(),
+            periode_debut: "2026-10-01".parse().ok(),
+            periode_fin: None,
+            total_centimes: 900,
+            nb_foyers: 1,
+            statut: "brouillon".into(),
+        };
+        let p = phrase_deja(&c);
+        assert!(
+            p.contains("en brouillon") && p.ends_with("le 01/10/2026"),
+            "{p}"
+        );
     }
 
     #[test]

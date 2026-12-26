@@ -277,12 +277,31 @@ impl ApiClient {
     }
 
     /// `POST /finances/consommations` : une consommation ajoutée à la facturation du foyer payeur (clé de source unique).
+    /// Sans `confirmer_doublon`, une consommation identique déjà facturée répond en conflit « doublon probable ».
     pub async fn facturer_consommation(
         &self,
         b: &ConsommationBody,
+        confirmer_doublon: bool,
     ) -> Result<ResultatSourceDto, ApiError> {
-        self.appel(Methode::Post, "/finances/consommations", Some(corps(b)?))
-            .await
+        let chemin = if confirmer_doublon {
+            "/finances/consommations?confirmer=true"
+        } else {
+            "/finances/consommations"
+        };
+        self.appel(Methode::Post, chemin, Some(corps(b)?)).await
+    }
+
+    /// `GET /finances/consommations?eleve=` : ce qui a déjà été facturé à l'élève.
+    pub async fn consommations_eleve(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<ConsommationDejaDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/consommations?eleve={eleve}"),
+            None,
+        )
+        .await
     }
 
     /// `GET /finances/exports-comptables/{id}/contenu` : le fichier d'un export déjà réalisé (consultation tracée).

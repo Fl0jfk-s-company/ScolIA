@@ -1172,9 +1172,9 @@ fn ActionsExport(
     let motif = RwSignal::new(String::new());
     let confirmer = RwSignal::new(false);
     let ecriture = Ecriture::nouveau(recharger);
-    if let Some(le) = export.annule_le {
-        return view! { <span>{format!("Annulé le {}", le.format("%d/%m/%Y"))}</span> }.into_any();
-    }
+    let annule = export
+        .annule_le
+        .map(|le| format!("Annulé le {}", le.format("%d/%m/%Y")));
     view! {
         <Show when=move || droit.get()>
             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new({
@@ -1190,7 +1190,8 @@ fn ActionsExport(
                     })
                 }
             })>"Télécharger de nouveau"</Bouton>
-            <details>
+            {annule.clone().map(|t| view! { <span>{t}</span> })}
+            {annule.is_none().then(|| view! { <details>
                 <summary>"Annuler"</summary>
                 <ChampTexte id=format!("fin-exp-motif-{id}") libelle="Motif (5 à 500 caractères)" valeur=motif/>
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
@@ -1208,7 +1209,7 @@ fn ActionsExport(
                             Ok("Export annulé : ses pièces redeviennent exportables.".to_string())
                         })
                     })/>
-            </details>
+            </details> })}
             <RetourEcriture ecriture=ecriture/>
         </Show>
     }.into_any()
