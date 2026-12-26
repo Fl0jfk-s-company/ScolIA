@@ -217,6 +217,18 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("inclusion/dossiers") view=modules::inclusion::PageDossiersInclusion/>
                         <Route path=path!("inclusion/a-signer") view=modules::inclusion::PageASigner/>
                         <Route path=path!("inclusion/avis") view=modules::inclusion::PageAvisInclusion/>
+                        <Route path=path!("inclusion/suivi-mesures") view=modules::inclusion::PageSuiviMesures/>
+                        <Route path=path!("inclusion/accompagnants") view=modules::inclusion::PageAccompagnants/>
+                        <Route path=path!("inclusion/reunions") view=modules::inclusion::PageReunions/>
+                        <Route path=path!("inclusion/ppre") view=modules::inclusion::PagePpreTutorat/>
+                        <Route path=path!("inclusion/mes-tutores") view=modules::inclusion::PageMesTutores/>
+                        <Route path=path!("inclusion/dispositifs") view=modules::inclusion::PageDispositifs/>
+                        <Route path=path!("inclusion/acces") view=modules::inclusion::PageAccesInclusion/>
+                        <Route path=path!("inclusion/eleves-confies") view=modules::inclusion::PageElevesConfies/>
+                        <Route path=path!("inclusion/examens") view=modules::inclusion::PageExamensInclusion/>
+                        <Route path=path!("inclusion/liaisons") view=modules::inclusion::PageLiaisons/>
+                        <Route path=path!("inclusion/pilotage") view=modules::inclusion::PagePilotageInclusion/>
+                        <Route path=path!("inclusion/mes-bilans") view=modules::inclusion::PageMesBilans/>
                         <Route path=path!("inclusion/modeles-traduits") view=modules::inclusion::PageModelesTraduits/>
                         <Route path=path!("inclusion/mes-eleves") view=modules::inclusion::PageElevesAmenages/>
                         <Route path=path!("inclusion/mes-accompagnes") view=modules::inclusion::PageMesAccompagnes/>
