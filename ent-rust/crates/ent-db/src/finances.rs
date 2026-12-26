@@ -4956,6 +4956,14 @@ impl PgEnt {
             })
             .collect();
         if !confirmer_doublon {
+            // Le contrôle se fait sous le verrou du foyer (pris dans l'ordre des identifiants) : deux validations simultanées de
+            // la même saisie ne passent plus toutes les deux.
+            let mut foyers: Vec<Uuid> = lignes.iter().map(|l| l.foyer_id).collect();
+            foyers.sort();
+            foyers.dedup();
+            for foyer in foyers {
+                verrou_foyer(&mut tx, etab, foyer).await?;
+            }
             for l in &lignes {
                 let (existe,): (bool,) = sqlx::query_as(
                     "SELECT EXISTS (
