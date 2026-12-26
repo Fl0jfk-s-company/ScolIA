@@ -311,6 +311,8 @@ mod tests_cdi_bib2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cdi_bib3;
 #[cfg(all(test, feature = "labo"))]
+mod tests_cdi_lieu;
+#[cfg(all(test, feature = "labo"))]
 mod tests_cdi_bib4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_restauration_r2;
