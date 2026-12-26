@@ -159,9 +159,13 @@ struct Accueil: View {
     let me: Me
     let espace: Espace
     let ouvrir: (Module) -> Void
+    @State private var alertes: [AlerteRecue] = []
+    @State private var versionAlertes = 0
 
     var body: some View {
         List {
+            // Une alerte en cours passe avant tout.
+            BandeauAlerteEnCours(modele: modele, alertes: alertes) { versionAlertes += 1 }
             Section {
                 ForEach(espace.modules.filter { $0 != .accueil && $0 != .profil }.prefix(4)) { m in
                     Button { ouvrir(m) } label: { Label(m.titre, systemImage: m.symbole) }
@@ -187,6 +191,9 @@ struct Accueil: View {
                     AvecEnfants(modele: modele, rubrique: "annonces") { e in Annonces(modele: modele, cle: "annonces-\(e.id)") { try await modele.client!.annoncesEleve(e.id) } }
                 }
             }
+        }
+        .task(id: versionAlertes) { @MainActor in
+            await BandeauAlerteEnCours.suivreAlertes(modele) { alertes = $0 }
         }
     }
 }

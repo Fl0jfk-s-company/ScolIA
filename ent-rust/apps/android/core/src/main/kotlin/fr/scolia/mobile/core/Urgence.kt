@@ -208,6 +208,12 @@ object Urgence {
     fun trierRecues(l: List<AlerteRecue>): List<AlerteRecue> =
         l.sortedWith(compareByDescending<AlerteRecue> { it.accuseLe == null && it.statut == "en_cours" }.thenByDescending { it.declencheLe ?: "" })
 
+    /** Relecture de l'accueil tant qu'il est ouvert. */
+    const val RELECTURE_ACCUEIL_MS = 60_000L
+
+    /** Alertes en cours seulement (pas les exercices terminés ni les alertes levées) : ce que l'accueil affiche tout de suite. */
+    fun enCours(l: List<AlerteRecue>): List<AlerteRecue> = trierRecues(l.filter { it.statut == "en_cours" })
+
     fun aConfirmer(l: List<AlerteRecue>): Int = l.count { it.accuseLe == null && it.statut == "en_cours" }
 
     /** En exercice, le texte porte déjà « EXERCICE » (posé par le serveur) ; le badge le répète sans rien changer. */

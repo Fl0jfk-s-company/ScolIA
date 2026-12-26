@@ -83,6 +83,8 @@ final class UrgenceTests: XCTestCase {
         ]
         XCTAssertEqual(["neuve", "close", "vieille"], Urgence.trierRecues(l).map(\.urgenceId))
         XCTAssertEqual(1, Urgence.aConfirmer(l))
+        // L'accueil n'affiche que les alertes en cours, celle à confirmer d'abord ; une alerte levée n'y a pas sa place.
+        XCTAssertEqual(["neuve", "vieille"], Urgence.enCours(l).map(\.urgenceId))
     }
 
     func testLeModuleSeMontreSelonLesDroits() {

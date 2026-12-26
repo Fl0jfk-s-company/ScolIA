@@ -142,14 +142,14 @@ pub struct MonAlerte {
 
 // ───────────────────────────── Audience ─────────────────────────────
 
-struct CiblePrete {
-    vague: i16,
-    role: &'static str,
-    compte_id: Option<Uuid>,
-    personne_id: Option<Uuid>,
-    eleve_id: Option<Uuid>,
-    exclusion: Option<String>,
-    canaux: Vec<&'static str>,
+pub(super) struct CiblePrete {
+    pub(super) vague: i16,
+    pub(super) role: &'static str,
+    pub(super) compte_id: Option<Uuid>,
+    pub(super) personne_id: Option<Uuid>,
+    pub(super) eleve_id: Option<Uuid>,
+    pub(super) exclusion: Option<String>,
+    pub(super) canaux: Vec<&'static str>,
 }
 
 impl CiblePrete {
@@ -179,7 +179,7 @@ fn audience_de(cibles: &[CiblePrete]) -> AudienceVue {
 
 /// Personnels de l'établissement (tout profil sauf parent et élève) dont l'accès est ouvert aujourd'hui : un agent parti,
 /// suspendu ou en fin de contrat ne reçoit pas l'alerte.
-async fn personnels(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<CiblePrete>, EntDbError> {
+pub(super) async fn personnels(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<CiblePrete>, EntDbError> {
     let lignes: Vec<(Uuid, Option<String>, Option<String>, bool)> = sqlx::query_as(
         "SELECT m.user_id, u.email, u.telephone,
                 EXISTS (SELECT 1 FROM ent_push_device d
@@ -235,6 +235,16 @@ async fn familles(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
+    familles_de(conn, etab, eleves, maintenant).await
+}
+
+/// Familles d'une liste d'élèves (une classe, par exemple), mêmes règles de protection que l'alerte.
+pub(super) async fn familles_de(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleves: Vec<Uuid>,
+    maintenant: DateTime<Utc>,
+) -> Result<Vec<CiblePrete>, EntDbError> {
     let mut entrees = Vec::new();
     for eleve in eleves {
         // Dossier gelé (décès de l'élève) : sa famille n'est pas jointe pour lui.

@@ -116,6 +116,8 @@ val ecransHistoriques: List<EcranDeclare> = listOf(
 private fun Accueil(modele: AppModele, c: EtatConnexion.Connecte, ouvrir: (Module) -> Unit) {
     val lecteur = modele.lecteur!!
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Une alerte en cours passe avant tout.
+        BandeauAlerteEnCours(modele)
         Titre("Bonjour")
         val raccourcis = c.espace.modules.filter { it != Module.ACCUEIL && it != Module.PROFIL }.take(4)
         raccourcis.chunked(2).forEach { paire ->

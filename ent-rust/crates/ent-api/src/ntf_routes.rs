@@ -10,6 +10,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use ent_db::ntf::acces::{AvisRecuVu, PourquoiVu};
+use ent_db::ntf::diffusion_db::{DemandeDiffusion, DiffusionRecue, DiffusionVue, SuiviDiffusion};
 use ent_db::ntf::preuves::Accuse;
 use ent_db::ntf::reglages_nature::NatureVue;
 use ent_db::ntf::urgence_db::{
@@ -46,6 +47,17 @@ pub fn routes() -> Router<AppState> {
         .route("/notifications/urgence/mes-alertes", get(urgence_mes_alertes))
         .route("/notifications/urgence/{id}/suivi", get(urgence_suivi))
         .route("/notifications/urgence/{id}/accuser", post(urgence_accuser))
+        // Diffusions (N9) : aperçu, confirmation, quatre yeux, annulation, arrêt, suivi, relance ; réception côté destinataire.
+        .route("/notifications/diffusions", get(diffusion_liste))
+        .route("/notifications/diffusions/apercu", post(diffusion_apercu))
+        .route("/notifications/diffusions/recues", get(diffusions_recues))
+        .route("/notifications/diffusions/{id}/confirmer", post(diffusion_confirmer))
+        .route("/notifications/diffusions/{id}/valider", post(diffusion_valider))
+        .route("/notifications/diffusions/{id}/annuler", post(diffusion_annuler))
+        .route("/notifications/diffusions/{id}/arreter", post(diffusion_arreter))
+        .route("/notifications/diffusions/{id}/relancer", post(diffusion_relancer))
+        .route("/notifications/diffusions/{id}/suivi", get(diffusion_suivi))
+        .route("/notifications/diffusions/{id}/lire", post(diffusion_lire))
 }
 
 #[derive(Deserialize)]
@@ -323,5 +335,136 @@ async fn urgence_accuser(
     {
         Some(_) => Ok(StatusCode::NO_CONTENT),
         None => Err((StatusCode::NOT_FOUND, "alerte introuvable".into())),
+    }
+}
+
+// ----- Diffusions (N9) --------------------------------------------------------------------------------------------------
+// Droits : `notifications.diffuser` (composer, confirmer, annuler, arrêter, relancer, suivre : ses diffusions) et
+// `notifications.diffusion.valider` (quatre yeux, voir toutes les diffusions). « Reçues » et « lire » : la session seule.
+
+async fn diffusion_liste(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<DiffusionVue>>> {
+    s.ent
+        .ntf_diffusion_liste_for_actor(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn diffusion_apercu(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<DemandeDiffusion>,
+) -> Res<Json<DiffusionVue>> {
+    s.ent
+        .ntf_diffusion_apercu_for_actor(se.etablissement_id, se.user_id, &se.role, b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct ConfirmerBody {
+    /// Empreinte de l'aperçu vu : la confirmation s'applique à cet état exact.
+    empreinte: String,
+}
+
+async fn diffusion_confirmer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ConfirmerBody>,
+) -> Res<Json<DiffusionVue>> {
+    s.ent
+        .ntf_diffusion_confirmer_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b.empreinte)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn diffusion_valider(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<DiffusionVue>> {
+    s.ent
+        .ntf_diffusion_valider_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn diffusion_annuler(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<DiffusionVue>> {
+    s.ent
+        .ntf_diffusion_annuler_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn diffusion_arreter(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<DiffusionVue>> {
+    s.ent
+        .ntf_diffusion_arreter_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn diffusion_relancer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<DiffusionVue>> {
+    s.ent
+        .ntf_diffusion_relancer_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn diffusion_suivi(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<SuiviDiffusion>> {
+    match s
+        .ent
+        .ntf_diffusion_suivi_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?
+    {
+        Some(v) => Ok(Json(v)),
+        None => Err((StatusCode::NOT_FOUND, "diffusion introuvable".into())),
+    }
+}
+
+async fn diffusions_recues(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<DiffusionRecue>>> {
+    s.ent
+        .ntf_diffusions_recues(se.etablissement_id, se.user_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn diffusion_lire(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    match s
+        .ent
+        .ntf_diffusion_lire(se.etablissement_id, se.user_id, id)
+        .await
+        .map_err(map_db)?
+    {
+        Some(_) => Ok(StatusCode::NO_CONTENT),
+        None => Err((StatusCode::NOT_FOUND, "diffusion introuvable".into())),
     }
 }

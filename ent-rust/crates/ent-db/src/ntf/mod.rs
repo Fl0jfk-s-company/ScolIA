@@ -19,6 +19,8 @@ pub mod consommateur;
 pub mod contrat;
 pub mod courriel;
 pub mod destinataires;
+pub mod diffusion;
+pub mod diffusion_db;
 pub mod expedition;
 pub mod gabarits;
 pub mod liens;
