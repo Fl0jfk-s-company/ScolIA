@@ -509,7 +509,7 @@ fn LigneEnveloppe(e: EnveloppeDto, ecriture: Ecriture) -> impl IntoView {
     view! {
         <li class="voy-ligne">
             <span>{t}</span>
-            {move || saisie.clone().filter(|_| moteur.get().a("paiements.encaisser") || moteur.get().a("facturation.gerer")).map(|h| view! {
+            {move || saisie.clone().filter(|_| moteur.get().a("facturation.gerer")).map(|h| view! {
                 " " <a href=h>"Saisir le règlement"</a>
             })}
             {move || (a_remettre && moteur.get().a("facturation.gerer")).then(|| view! {

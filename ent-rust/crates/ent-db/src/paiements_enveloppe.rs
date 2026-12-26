@@ -61,8 +61,15 @@ impl From<Ligne> for EnveloppeDto {
     }
 }
 
+/// Le lien vers un règlement annulé pour erreur de saisie ne compte plus : l'enveloppe attend de nouveau son règlement.
+/// (Un chèque revenu impayé garde le lien : l'enveloppe, elle, a bien été réglée.)
 const SELECT: &str = "SELECT id, moyen, montant_declare_centimes, numero_recu, compte_id, depose_par, statut, recue_le,
-        montant_compte_centimes, motif_ecart, reglement_id FROM ent_fin_enveloppe";
+        montant_compte_centimes, motif_ecart,
+        CASE WHEN EXISTS (SELECT 1 FROM ent_fin_reglement_annulation a
+                           WHERE a.etablissement_id = ent_fin_enveloppe.etablissement_id
+                             AND a.reglement_id = ent_fin_enveloppe.reglement_id AND a.nature = 'erreur_saisie')
+             THEN NULL ELSE reglement_id END AS reglement_id
+   FROM ent_fin_enveloppe";
 
 fn motif(v: &str) -> Result<String, EntDbError> {
     let t = v.trim();
@@ -233,7 +240,8 @@ impl PgEnt {
 
     /// La comptabilité relie une enveloppe **réceptionnée** au règlement qu'elle vient de saisir (migration 6996) : même moyen
     /// (une enveloppe « autre » accepte tout moyen), même montant que le compté, règlement non annulé, un seul règlement par
-    /// enveloppe et une seule enveloppe par règlement. Redire le même lien est sans effet.
+    /// enveloppe et une seule enveloppe par règlement. Redire le même lien est sans effet ; un règlement annulé pour erreur de
+    /// saisie se remplace par le bon.
     pub async fn rattacher_enveloppe_reglement_for_actor(
         &self,
         etab: Uuid,

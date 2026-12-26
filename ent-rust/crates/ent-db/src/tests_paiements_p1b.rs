@@ -155,6 +155,15 @@ async fn enveloppe_receptionnee_reliee_a_son_reglement() {
     assert!(matches!(lier(e1.id, r2).await, Err(EntDbError::ConflitDossier(_))));
     assert!(matches!(lier(e2.id, r1).await, Err(EntDbError::ConflitDossier(_))));
     assert_eq!(lier(e2.id, r2).await.unwrap().reglement_id, Some(r2));
+    // Règlement annulé (chèque au mauvais nom…) : l'enveloppe attend de nouveau, et le bon règlement remplace l'annulé.
+    ent.annuler_reglement_for_actor(etab, compta, rc, r2, &ent_types::paiements_reglement::AnnulerReglementBody { nature: "erreur_saisie".into(), motif: "mauvais foyer".into() })
+        .await
+        .expect("annulation");
+    let relue = ent.enveloppes_for_actor(etab, compta, rc).await.unwrap().into_iter().find(|e| e.id == e2.id).unwrap();
+    assert_eq!(relue.reglement_id, None);
+    assert!(matches!(lier(e2.id, r2).await, Err(EntDbError::ConflitDossier(_))));
+    let r3 = ent.encaisser_for_actor(etab, compta, rc, &regler("cheque", 31_100)).await.unwrap().reglement_id;
+    assert_eq!(lier(e2.id, r3).await.unwrap().reglement_id, Some(r3));
     // La garde SQL laisse le lien, jamais le reste de la ligne.
     let r = sqlx::query("UPDATE ent_fin_enveloppe SET montant_compte_centimes = 1 WHERE id = $1").bind(e1.id).execute(ent.pool_verif()).await;
     assert!(r.is_err(), "une enveloppe comptée ne se modifie plus");

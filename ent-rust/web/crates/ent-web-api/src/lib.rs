@@ -445,9 +445,9 @@ pub use ent_types::ecole::{
     EntreeCahierJournalSaisieDto as EntreeCahierJournalSaisieApi, ExportOndeDto as ExportOndeApi,
     JoursEcoleDto as JoursEcoleApi, LigneAppelEcoleDto as LigneAppelEcoleApi,
     LigneAppelEcoleSaisieDto as LigneAppelEcoleSaisieApi, ListeCommuneDto as ListeCommuneApi,
-    LivretFamilleDto as LivretFamilleApi, LivretPeriodeDto as LivretPeriodeApi, MembreEquipeClasseDto as MembreEquipeClasseApi,
-    MembreEquipeSaisiDto as MembreEquipeSaisiApi, PageCahierJournalDto as PageCahierJournalApi,
-    PositionLivretDto as PositionLivretApi,
+    LivretFamilleDto as LivretFamilleApi, LivretPeriodeDto as LivretPeriodeApi,
+    MembreEquipeClasseDto as MembreEquipeClasseApi, MembreEquipeSaisiDto as MembreEquipeSaisiApi,
+    PageCahierJournalDto as PageCahierJournalApi, PositionLivretDto as PositionLivretApi,
 };
 pub use ent_types::edt::EdtCreneauDto as Creneau;
 /// Types des finances (S2-9), partagés avec `ent-api`.

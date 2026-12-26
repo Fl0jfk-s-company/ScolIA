@@ -1,8 +1,8 @@
 -- 6996 — Socle 25 (paiements), lot P1b, suite : relier une enveloppe réceptionnée au règlement qui en découle.
 --
 -- La comptabilité compte l'enveloppe (5501), puis saisit le règlement imputé : sans lien, on ne sait plus dire de quelle
--- enveloppe vient un règlement, ni quelles enveloppes comptées attendent encore leur règlement. Le lien se pose une seule fois,
--- sur une enveloppe réceptionnée ; un règlement ne vient que d'une enveloppe. Le reste de la ligne reste figé (garde 6995).
+-- enveloppe vient un règlement, ni quelles enveloppes comptées attendent encore leur règlement. Le lien se pose une seule fois
+-- (sauf règlement annulé depuis : le bon le remplace), sur une enveloppe réceptionnée ; un règlement ne vient que d'une enveloppe. Le reste de la ligne reste figé (garde 6995).
 
 ALTER TABLE public.ent_fin_enveloppe ADD COLUMN IF NOT EXISTS reglement_id UUID;
 ALTER TABLE public.ent_fin_enveloppe ADD COLUMN IF NOT EXISTS reglement_lie_le TIMESTAMPTZ;
@@ -42,8 +42,11 @@ BEGIN
         END IF;
         RETURN NEW;
     END IF;
-    -- Lien au règlement : posé une fois, sur une enveloppe réceptionnée, sans rien changer d'autre.
-    IF OLD.statut = 'receptionnee' AND OLD.reglement_id IS NULL AND NEW.reglement_id IS NOT NULL
+    -- Lien au règlement : posé une fois (ou à la place d'un règlement annulé), sur une enveloppe réceptionnée, sans rien changer d'autre.
+    IF OLD.statut = 'receptionnee' AND NEW.reglement_id IS NOT NULL
+       AND (OLD.reglement_id IS NULL OR EXISTS (
+            SELECT 1 FROM public.ent_fin_reglement_annulation a
+             WHERE a.etablissement_id = OLD.etablissement_id AND a.reglement_id = OLD.reglement_id AND a.nature = 'erreur_saisie'))
        AND NEW.statut = 'receptionnee'
        AND NEW.id IS NOT DISTINCT FROM OLD.id AND NEW.etablissement_id IS NOT DISTINCT FROM OLD.etablissement_id
        AND NEW.compte_id IS NOT DISTINCT FROM OLD.compte_id AND NEW.moyen IS NOT DISTINCT FROM OLD.moyen

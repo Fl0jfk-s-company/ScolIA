@@ -115,6 +115,8 @@ fn FormReglement(
             .get("enveloppe")
             .and_then(|v| Uuid::parse_str(&v).ok())
     });
+    // Enveloppe déjà reliée depuis cette page : le règlement suivant ne lui est pas rattaché.
+    let deja_reliee = RwSignal::new(None::<Uuid>);
     let enveloppe = LocalResource::new(move || {
         let id = enveloppe_id.get();
         async move {
@@ -185,7 +187,8 @@ fn FormReglement(
             .get_untracked()
             .and_then(Result::ok)
             .flatten()
-            .map(|e| e.id);
+            .map(|e| e.id)
+            .filter(|id| deja_reliee.get_untracked() != Some(*id));
         ecriture.lancer(async move {
             let e = session::client().reglement_encaisser(&b).await?;
             if let Some(eid) = a_relier {
@@ -194,6 +197,7 @@ fn FormReglement(
                     .gch_relier_enveloppe(eid, e.reglement_id)
                     .await
                     .map_err(|err| ApiError::Conflit(format!("règlement enregistré, mais non relié à l'enveloppe ({err}) ; renvoyez pour réessayer le lien")))?;
+                deja_reliee.set(Some(eid));
             }
             let mut recus = vec![e.recu.clone()];
             recus.extend(e.quittances.iter().cloned());
@@ -219,6 +223,9 @@ fn FormReglement(
         <section class="pile carte" aria-labelledby="reg-nouveau">
             <h2 id="reg-nouveau" class="vs-section-titre">"Saisir un règlement"</h2>
             {move || match (enveloppe_id.get(), enveloppe.get()) {
+                (Some(id), _) if deja_reliee.get() == Some(id) => view! {
+                    <Alerte niveau=Niveau::Info titre="Enveloppe reliée à son règlement : le prochain règlement saisi ici s'enregistre seul."/>
+                }.into_any(),
                 (Some(_), Some(Ok(Some(e)))) => view! {
                     <Alerte niveau=Niveau::Info titre=format!(
                         "Règlement de l'enveloppe n° {} : {} comptés ; le moyen et le montant sont repris.",
