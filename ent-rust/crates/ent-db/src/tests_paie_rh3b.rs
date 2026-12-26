@@ -739,3 +739,29 @@ async fn conges_ouvrables_ou_ouvres() {
         .unwrap();
     assert_eq!(r.solde_milli, 22_084);
 }
+
+/// Un férié posé au calendrier de l'établissement n'est pas un jour de congé, en plus des fériés légaux.
+#[tokio::test]
+async fn un_ferie_du_calendrier_n_est_pas_decompte() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    preparer(&ent, &c).await;
+    let (s, _) = sous_contrat_cast(&ent, &cast, &c, cast.prof.user_id, jour(9, 1)).await;
+    sqlx::query("INSERT INTO ent_jour_calendrier (id, etablissement_id, jour, kind, libelle) VALUES ($1, $2, $3, 'ferie', 'Férié local')")
+        .bind(Uuid::new_v4())
+        .bind(c.etab)
+        .bind(NaiveDate::from_ymd_opt(2032, 3, 10).unwrap())
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    // Du lundi 8 au vendredi 12 mars 2032 en jours ouvrables : six jours jusqu'à la reprise, moins le férié du mercredi.
+    let (debut, fin) = ("2032-03-08T00:00:00+01:00", "2032-03-13T00:00:00+01:00");
+    let a = absence(&ent, &c, cast.prof.user_id, "validee", debut, fin).await;
+    let r = ent
+        .rh_decompter_conge_a(c.etab, c.gest, SEC, s.id, "cp", a, t(7, 11))
+        .await
+        .unwrap();
+    assert_eq!(r.solde_milli, -5_000);
+}

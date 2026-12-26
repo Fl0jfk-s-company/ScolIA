@@ -3,9 +3,13 @@
 //! Le serveur reste l'autorité : droits, types et motifs, séparation préparation / signature, journalisation des lectures.
 
 mod documents;
+pub mod dossier_paie;
+mod employeur;
 mod fichiers;
 pub mod modele;
 mod pieces_attendues;
+mod profil;
+mod solde;
 
 use ent_types::paie_rh::{ContratDto, SalarieDto};
 use ent_web_api::ApiError;
@@ -48,6 +52,7 @@ pub fn PageSalaries() -> impl IntoView {
             if salaries || pieces {
                 view! {
                     {salaries.then(|| view! { <Salaries/> })}
+                    {pieces.then(|| view! { <employeur::Employeurs/> })}
                     {pieces.then(|| view! { <pieces_attendues::PiecesAttendues/> })}
                 }.into_any()
             } else {
@@ -67,6 +72,8 @@ enum Geste {
     Fin(Uuid),
     Essai(Uuid),
     Annuler(Uuid),
+    Profil(Uuid),
+    Solde(Uuid),
 }
 
 #[component]
@@ -149,6 +156,11 @@ fn Contrats(salarie: SalarieDto, version: RwSignal<u32>, ecriture: Ecriture) -> 
             <h2 id="ctr-titre" class="vs-section-titre">{format!("Contrats du salarié {}", salarie.matricule)}</h2>
             {move || moteur.get().peut_lire_salaries_rh().then(|| view! { <Dossier salarie=sid version=version ecriture=ecriture/> })}
             {move || moteur.get().peut_preparer_contrats().then(|| view! { <Preparation salarie=sid ecriture=ecriture/> })}
+            {move || {
+                let m = moteur.get();
+                let annuler = m.peut_calculer_paie();
+                m.peut_lire_calculs_paie().then(|| view! { <solde::Soldes salarie=sid version=version annuler=annuler ecriture=ecriture/> })
+            }}
             {move || match contrats.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement des contrats…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| contrats.refetch())/> }.into_any(),
@@ -167,6 +179,8 @@ fn Contrats(salarie: SalarieDto, version: RwSignal<u32>, ecriture: Ecriture) -> 
                 Geste::Essai(id) => view! { <Essai contrat=id geste=geste ecriture=ecriture/> }.into_any(),
                 Geste::Annuler(id) => view! { <Annulation contrat=id geste=geste ecriture=ecriture/> }.into_any(),
                 Geste::Fin(id) => view! { <Fin contrat=id geste=geste ecriture=ecriture/> }.into_any(),
+                Geste::Profil(id) => view! { <profil::Profil contrat=id geste=geste version=version ecriture=ecriture/> }.into_any(),
+                Geste::Solde(id) => view! { <solde::Solde contrat=id geste=geste ecriture=ecriture/> }.into_any(),
             })}
         </section>
     }
@@ -188,6 +202,9 @@ fn ligne_contrat(
     let essai = peut_renouveler_essai(&c) && m.peut_gerer_dossiers_rh();
     let annuler = peut_annuler_contrat(&c) && m.peut_preparer_contrats();
     let avenants = c.avenants.clone();
+    let signe = matches!(c.etat.as_str(), "signe" | "en_cours" | "rompu" | "termine");
+    let cotisation = signe && m.peut_calculer_paie();
+    let solde = signe && (c.au.is_some() || c.fin_le.is_some()) && m.peut_calculer_paie();
     let duree = c.duree_hebdo_minutes.map(phrase_duree);
     let signatures = match (c.signe_salarie_le, c.signe_employeur_le) {
         (Some(s), Some(e)) => Some(format!(
@@ -219,6 +236,12 @@ fn ligne_contrat(
             })}
             {remu.then(|| view! {
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| geste.set(Some(Geste::Remuneration(id))))>"Rémunération"</Bouton>
+            })}
+            {cotisation.then(|| view! {
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| geste.set(Some(Geste::Profil(id))))>"Profil de cotisation"</Bouton>
+            })}
+            {solde.then(|| view! {
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| geste.set(Some(Geste::Solde(id))))>"Solde de tout compte"</Bouton>
             })}
             {avenant.then(|| view! {
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| geste.set(Some(Geste::Avenant(id))))>"Préparer un avenant"</Bouton>

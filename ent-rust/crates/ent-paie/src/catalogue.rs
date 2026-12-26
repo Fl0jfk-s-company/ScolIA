@@ -56,6 +56,8 @@ pub const DIALOGUE_SOCIAL: &str = "contribution_dialogue_social";
 pub const CPF_CDD: &str = "cpf_cdd";
 pub const REDUCTION_HS_SAL: &str = "reduction_cotisations_hs";
 pub const RGDU: &str = "reduction_generale";
+/// Part de la réduction générale imputée sur la retraite complémentaire (organisme Agirc-Arrco).
+pub const RGDU_RETRAITE: &str = "reduction_generale_retraite";
 pub const CSG_DEDUCTIBLE: &str = "csg_deductible";
 pub const CSG_NON_DEDUCTIBLE: &str = "csg_non_deductible";
 pub const CRDS: &str = "crds";
@@ -160,6 +162,12 @@ pub const CATALOGUE: &[Rubrique] = &[
         300
     ),
     rub!(RGDU, "Réduction générale dégressive unique", Reduction, 310),
+    rub!(
+        RGDU_RETRAITE,
+        "Réduction générale, part retraite complémentaire",
+        Reduction,
+        311
+    ),
     rub!(CSG_DEDUCTIBLE, "CSG déductible", Cotisation, 400),
     rub!(CSG_NON_DEDUCTIBLE, "CSG non déductible", Cotisation, 401),
     rub!(CRDS, "CRDS", Cotisation, 402),

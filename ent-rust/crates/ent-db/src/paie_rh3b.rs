@@ -162,6 +162,42 @@ pub(crate) async fn feries_travailles(
 
 type LigneHeure = (Uuid, Uuid, NaiveDate, String, i32, String, bool);
 
+/// Jours chômés de `du` à un mois après `au` : fériés légaux du territoire et fériés posés au calendrier, sans ceux que
+/// l'employeur fait travailler.
+async fn jours_chomes(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    employeur: Uuid,
+    du: NaiveDate,
+    au: NaiveDate,
+) -> Result<std::collections::BTreeSet<NaiveDate>, EntDbError> {
+    let travailles = feries_travailles(&mut *conn, etab, employeur).await?;
+    let legaux = feries_etab(&mut *conn, etab, du.year()..=au.year() + 1).await?;
+    let travaille = |c: &str| travailles.iter().any(|t| t == c);
+    let calendrier: Vec<NaiveDate> = sqlx::query_scalar(
+        "SELECT jour FROM ent_jour_calendrier WHERE etablissement_id = $1 AND kind = 'ferie' \
+            AND jour BETWEEN $2 AND $3::date + 31",
+    )
+    .bind(etab)
+    .bind(du)
+    .bind(au)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut chomes: std::collections::BTreeSet<NaiveDate> = legaux
+        .iter()
+        .filter(|(_, c)| !travaille(c))
+        .map(|(d, _)| *d)
+        .collect();
+    // Un férié légal travaillé le reste, même s'il figure aussi au calendrier.
+    chomes.extend(
+        calendrier
+            .into_iter()
+            .filter(|j| !legaux.iter().any(|(d, c)| d == j && travaille(c))),
+    );
+    Ok(chomes)
+}
+
 fn heure_dto(l: LigneHeure) -> HeureDto {
     HeureDto {
         id: l.0,
@@ -559,22 +595,21 @@ impl PgEnt {
         if unite != "jours" {
             return Err(refus("un congé se décompte sur un compteur en jours"));
         }
+        // Un jour férié chômé n'est pas un jour de congé.
+        let (employeur, mode) = mode_conges(&mut tx, etab, salarie).await?;
+        let chomes = jours_chomes(&mut tx, etab, employeur, du, au).await?;
         let quantite = if code == "cp" {
-            let (employeur, mode) = mode_conges(&mut tx, etab, salarie).await?;
-            let travailles = feries_travailles(&mut tx, etab, employeur).await?;
-            let chomes: Vec<NaiveDate> = feries_etab(&mut tx, etab, du.year()..=au.year() + 1)
-                .await?
-                .into_iter()
-                .filter(|(_, c)| !travailles.iter().any(|t| t == c))
-                .map(|(d, _)| d)
-                .collect();
             // Une absence qui s'achève en matinée : reprise le jour même, rien n'est compté après.
             let matinee = fin.date() == au
                 && fin.time() > NaiveTime::from_hms_opt(3, 0, 0).unwrap_or_default()
                 && fin.time() <= NaiveTime::from_hms_opt(13, 0, 0).unwrap_or_default();
             conges_pris_milli(du, au, &mode, matinee, &|j| chomes.contains(&j))
         } else {
-            i64::from(jours_ouvres(du, au)) * 1000
+            du.iter_days()
+                .take_while(|j| *j <= au)
+                .filter(|j| jours_ouvres(*j, *j) == 1 && !chomes.contains(j))
+                .count() as i64
+                * 1000
         };
         if quantite == 0 {
             return Err(refus("aucun jour à décompter"));
