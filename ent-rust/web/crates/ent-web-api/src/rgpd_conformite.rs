@@ -132,6 +132,12 @@ impl ApiClient {
         self.appel(Methode::Post, &uri, corps(b)?).await
     }
 
+    /// `GET /rgpd/registre/historique` : qui a changé quoi.
+    pub async fn registre_historique(&self) -> Result<Vec<ChangementRegistreDto>, ApiError> {
+        self.appel(Methode::Get, "/rgpd/registre/historique", None)
+            .await
+    }
+
     /// `GET /rgpd/durees`.
     pub async fn durees_conservation(&self) -> Result<PolitiqueConservationDto, ApiError> {
         self.appel(Methode::Get, "/rgpd/durees", None).await

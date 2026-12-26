@@ -6,6 +6,8 @@
 use super::*;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use ent_auth::{Action, Portee};
+use ent_db::{Droit, RoleSaisie};
 use ent_types::rgpd_conformite::*;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
@@ -87,6 +89,7 @@ async fn conformite_http_du_premier_affichage_a_la_validation() {
         ),
         ("GET", "/rgpd/registre".into(), None),
         ("GET", "/rgpd/registre/registre.pdf".into(), None),
+        ("GET", "/rgpd/registre/historique".into(), None),
         ("POST", "/rgpd/registre/propositions".into(), None),
         ("POST", "/rgpd/registre/validation".into(), None),
         (
@@ -142,7 +145,7 @@ async fn conformite_http_du_premier_affichage_a_la_validation() {
         (
             "POST",
             "/rgpd/durees/validation".into(),
-            Some(json!({"codes": ["acc.trace"]})),
+            Some(json!({"durees": [{"code": "acc.trace", "version": 1}]})),
         ),
         ("GET", "/rgpd/analyse-impact".into(), None),
         (
@@ -244,7 +247,7 @@ async fn conformite_http_du_premier_affichage_a_la_validation() {
         "POST",
         "/rgpd/durees/validation",
         Some(dir),
-        Some(json!({"codes": ["acc.trace"]})),
+        Some(json!({"durees": [{"code": "acc.trace", "version": 1}]})),
     )
     .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
@@ -307,4 +310,69 @@ async fn conformite_http_du_premier_affichage_a_la_validation() {
         .documents
         .iter()
         .any(|d| d.code == "aipd" && d.etat == "valide"));
+}
+
+/// Un rôle qui peut écrire sans pouvoir lire la page est refusé avant l'écriture : jamais un refus après coup.
+#[tokio::test]
+async fn sans_droit_de_lecture_rien_n_est_ecrit() {
+    let Some(url) = super::tests_l3::url_locale() else {
+        eprintln!("skip conformité HTTP: ENT_DATABASE_URL");
+        return;
+    };
+    let ent = PgEnt::connect(&url).await.unwrap();
+    ent.migrate().await.unwrap();
+    let state = AppState::nouveau(ent);
+    let cast = state.ent.seed_labo_cast().await.expect("cast");
+    let app = app(state.clone());
+    let (etab, admin) = (cast.etablissement_id, cast.admin.user_id);
+    let role = state
+        .ent
+        .creer_role_for_actor(
+            etab,
+            admin,
+            "admin",
+            RoleSaisie {
+                nom: format!("Écriture seule {}", Uuid::new_v4()),
+                description: None,
+                modele: None,
+                droits: vec![Droit {
+                    action: Action::ConformiteGerer,
+                    portee: Portee::Etablissement,
+                    cibles: vec![],
+                }],
+            },
+        )
+        .await
+        .expect("rôle");
+    let compte = cast.administratif.user_id;
+    state
+        .ent
+        .attribuer_role_for_actor(etab, admin, "admin", role.id, compte, None)
+        .await
+        .expect("attribution");
+    let jeton = cast.administratif.token.as_str();
+    for (m, uri, corps) in [
+        (
+            "PUT",
+            "/rgpd/conformite/statut",
+            json!({"profil": "public"}),
+        ),
+        (
+            "POST",
+            "/rgpd/registre/hors-scolia",
+            json!({"libelle": "Cahier", "finalite": "Accueil"}),
+        ),
+        (
+            "POST",
+            "/rgpd/sous-traitants",
+            json!({"nom": "Photographe", "service": "Photos", "region": null, "accord_connu": true}),
+        ),
+    ] {
+        let (st, _) = appel(&app, m, uri, Some(jeton), Some(corps)).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{m} {uri}");
+    }
+    let dir = cast.direction.token.as_str();
+    let h: Vec<ChangementRegistreDto> =
+        ok(&app, "GET", "/rgpd/registre/historique", dir, None).await;
+    assert!(h.is_empty(), "{h:?}");
 }

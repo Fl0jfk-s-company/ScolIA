@@ -156,9 +156,25 @@ async fn traitement_hors_scolia_retire_seulement_avant_validation() {
         .ajouter_traitement_local(etab, dir, DIR, "Registre papier", "Accueil des visiteurs")
         .await
         .unwrap();
-    ent.accepter_propositions_registre(etab, dir, DIR)
-        .await
-        .unwrap();
+    // « Garder les textes proposés » ne choisit pas la base légale d'un traitement que ScolIA ne connaît pas.
+    assert_eq!(
+        ent.accepter_propositions_registre(etab, dir, DIR)
+            .await
+            .unwrap(),
+        0
+    );
+    assert!(ent.valider_registre(etab, dir, DIR).await.is_err());
+    let r = ent.registre_genere(etab, dir, DIR).await.unwrap();
+    assert_eq!(r.traitements_hors_scolia[0].etat, "a_completer");
+    ent.enregistrer_fiche(
+        etab,
+        dir,
+        DIR,
+        &garde,
+        fiche(None, "mission_interet_public"),
+    )
+    .await
+    .unwrap();
     ent.valider_registre(etab, dir, DIR).await.unwrap();
     assert!(matches!(
         ent.retirer_traitement_local(etab, dir, DIR, &garde).await,
@@ -190,7 +206,7 @@ async fn durees_ajustables_sans_chargement_et_proposition_visible_avant_validati
         .unwrap();
     assert_eq!(
         (v.utilite_mois, v.bornes.utilite_min, v.bornes.utilite_max),
-        (Some(12), Some(6), Some(36))
+        (Some(12), Some(12), Some(36))
     );
     let p = ent.politique_conservation(etab, dir, DIR).await.unwrap();
     assert!(p.non_chargees.is_empty());
@@ -336,4 +352,329 @@ fn le_total_utilite_et_archive_respecte_la_loi() {
     assert!(controler_durees("acc.trace", prive, Some(12), None).is_ok());
     assert!(controler_durees("fin.piece", prive, Some(0), Some(108)).is_err());
     assert!(controler_durees("fin.piece", prive, Some(12), Some(120)).is_ok());
+}
+
+/// La durée affichée des traces d'accès est celle que la purge applique, à chaque étape de la vie du réglage.
+#[tokio::test]
+async fn duree_affichee_des_traces_egale_celle_de_la_purge() {
+    use crate::tests_acces_g4b::inserer_trace;
+    use chrono::{Datelike, Months, NaiveDate, Utc};
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    // Une trace de 20 mois : échue à 12 mois, gardée à 36.
+    let quand = Utc::now().checked_sub_months(Months::new(20)).unwrap();
+    let mois = NaiveDate::from_ymd_opt(quand.year(), quand.month(), 1).unwrap();
+    let trace = |e: Uuid| {
+        let ent = &ent;
+        async move {
+            let cible = Some(Uuid::new_v4());
+            inserer_trace(
+                ent, e, quand, dir, DIR, cible, "dossier", false, false, true,
+            )
+            .await;
+        }
+    };
+    let gardees = |e: Uuid| {
+        let ent = &ent;
+        async move {
+            ent.acces_purger_filtre_a(Utc::now(), Some(&[mois]))
+                .await
+                .unwrap();
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM acc_trace WHERE etablissement_id = $1 AND le < now() - interval '19 months'",
+            )
+            .bind(e)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap()
+        }
+    };
+    let vue = || async {
+        let p = ent.politique_conservation(etab, dir, DIR).await.unwrap();
+        let r = p
+            .regles
+            .into_iter()
+            .find(|r| r.categorie == "acc.trace")
+            .unwrap();
+        let purge: i32 = sqlx::query_scalar("SELECT public.acc_trace_mois_retenus($1)")
+            .bind(etab)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+        assert_eq!(r.utilite_mois, Some(purge), "affichée ≠ appliquée");
+        assert!(!r.nettoyages.is_empty());
+        r
+    };
+    // Sans réglage ni règle reprise, puis catalogue repris.
+    assert_eq!(vue().await.utilite_mois, Some(12));
+    ent.charger_catalogue_conservation(etab, dir, DIR)
+        .await
+        .unwrap();
+    assert_eq!(vue().await.utilite_mois, Some(12));
+
+    // Le délégué valide 36 mois : la purge suit la validation, la trace de 20 mois reste.
+    let v = ent
+        .ajuster_regle_conservation(
+            etab,
+            dir,
+            DIR,
+            "acc.trace",
+            Some(36),
+            None,
+            None,
+            "Contrôles",
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        v.utilite_mois,
+        Some(12),
+        "une proposition ne s'applique pas"
+    );
+    let (dpo, role) = crate::tests_rgpd_g1::donner_role_dpo(&ent, &cast).await;
+    ent.valider_regle_conservation(etab, dpo, role, "acc.trace")
+        .await
+        .unwrap();
+    let v = vue().await;
+    assert_eq!((v.utilite_mois, v.a_venir.is_none()), (Some(36), true));
+    trace(etab).await;
+    assert_eq!(gardees(etab).await, 1);
+
+    // Raccourcie par le réglage : 36 mois restent affichés et appliqués 30 jours, et le délégué doit revalider.
+    ent.acces_reglage_modifier(etab, dir, DIR, "acces_trace_mois", 12)
+        .await
+        .unwrap();
+    let v = vue().await;
+    assert_eq!(v.utilite_mois, Some(36));
+    assert_eq!(v.a_venir.as_ref().unwrap().utilite_mois, 12);
+    let jours = (v.a_venir.unwrap().le.unwrap() - Utc::now()).num_days();
+    assert!((29..=30).contains(&jours), "{jours}");
+    assert_ne!(v.etat, crate::conservation_regles::EtatAffichage::Validee);
+    assert_eq!(gardees(etab).await, 1);
+
+    // Réglage ancien de plus de 30 jours : 12 mois affichés, et la purge efface bien la trace de 20 mois.
+    let autre = ent.seed_labo_cast().await.unwrap();
+    let e2 = autre.etablissement_id;
+    sqlx::query(
+        "INSERT INTO rgp_reglage_journal (id, etablissement_id, reglage, ancienne_valeur, nouvelle_valeur, le)
+         VALUES (gen_random_uuid(), $1, 'acces_trace_mois', '36', '12', now() - interval '31 days')",
+    )
+    .bind(e2)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let p = ent
+        .politique_conservation(e2, autre.direction.user_id, DIR)
+        .await
+        .unwrap();
+    let r = p
+        .regles
+        .iter()
+        .find(|r| r.categorie == "acc.trace")
+        .unwrap();
+    assert_eq!((r.utilite_mois, r.a_venir.is_none()), (Some(12), true));
+    trace(e2).await;
+    assert_eq!(gardees(e2).await, 0);
+}
+
+/// Le délégué valide ce qu'il a lu : une proposition remplacée entre l'affichage et le clic est refusée.
+#[tokio::test]
+async fn proposition_remplacee_avant_le_clic_refusee() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    let ajuster = |m: u16| {
+        ent.ajuster_regle_conservation(etab, dir, DIR, "vs.appel", Some(m), None, None, "Choix")
+    };
+    let lue = ajuster(6).await.unwrap().version;
+    let nouvelle = ajuster(8).await.unwrap().version;
+    assert!(nouvelle > lue);
+    let (dpo, role) = crate::tests_rgpd_g1::donner_role_dpo(&ent, &cast).await;
+    // Deux durées demandées, une seule périmée : rien n'est validé.
+    assert!(ent
+        .valider_regles_vues(
+            etab,
+            dpo,
+            role,
+            &[("acc.trace", Some(1)), ("vs.appel", Some(lue))]
+        )
+        .await
+        .is_err());
+    let p = ent.politique_conservation(etab, dir, DIR).await.unwrap();
+    assert!(p.regles.iter().all(|r| r.valide_le.is_none()));
+    ent.valider_regles_vues(etab, dpo, role, &[("vs.appel", Some(nouvelle))])
+        .await
+        .unwrap();
+    let p = ent.politique_conservation(etab, dir, DIR).await.unwrap();
+    let r = p.regles.iter().find(|r| r.categorie == "vs.appel").unwrap();
+    assert_eq!((r.utilite_mois, r.version), (Some(8), nouvelle));
+}
+
+/// Le statut change le visa des archives : gagné tout de suite et journalisé, perdu seulement après le délégué.
+#[tokio::test]
+async fn changement_de_statut_journalise_et_visa_valide_protege() {
+    const AUTRE: &str = "disc.registre";
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    ent.definir_statut_etablissement(etab, dir, DIR, "public")
+        .await
+        .unwrap();
+    ent.charger_catalogue_conservation(etab, dir, DIR)
+        .await
+        .unwrap();
+    let (dpo, role) = crate::tests_rgpd_g1::donner_role_dpo(&ent, &cast).await;
+    let p = ent.politique_conservation(etab, dir, DIR).await.unwrap();
+    let code = p
+        .regles
+        .iter()
+        .find(|r| r.visa_exige && r.categorie != AUTRE)
+        .unwrap()
+        .categorie
+        .clone();
+    ent.valider_regle_conservation(etab, dpo, role, &code)
+        .await
+        .unwrap();
+    let regle = || async {
+        let p = ent.politique_conservation(etab, dir, DIR).await.unwrap();
+        p.regles.into_iter().find(|r| r.categorie == code).unwrap()
+    };
+    // Une proposition dont le visa change prend un nouveau numéro : l'ancienne lecture ne se valide plus.
+    let ouverte = |p: &crate::conservation_regles::Politique| {
+        let r = p.regles.iter().find(|r| r.categorie == AUTRE).unwrap();
+        (r.visa_exige, r.version)
+    };
+    let (visa, version) = ouverte(&p);
+    // Hors contrat : la règle validée garde son visa, une proposition sans visa attend le délégué.
+    for _ in 0..2 {
+        ent.definir_statut_etablissement(etab, dir, DIR, "prive_hors_contrat")
+            .await
+            .unwrap();
+    }
+    let p = ent.politique_conservation(etab, dir, DIR).await.unwrap();
+    let apres = ouverte(&p);
+    assert!(visa && !apres.0 && apres.1 > version, "{apres:?}");
+    assert!(ent
+        .valider_regles_vues(etab, dpo, role, &[(AUTRE, Some(version))])
+        .await
+        .is_err());
+    let r = regle().await;
+    assert!(r.visa_exige && r.proposition_en_cours);
+    ent.valider_regle_conservation(etab, dpo, role, &code)
+        .await
+        .unwrap();
+    assert!(!regle().await.visa_exige);
+    // Retour au public : la loi impose le visa tout de suite, avec une ligne au journal de la règle.
+    ent.definir_statut_etablissement(etab, dir, DIR, "public")
+        .await
+        .unwrap();
+    assert!(regle().await.visa_exige);
+    let traces: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM cons_regle_journal WHERE etablissement_id = $1 AND categorie_code = $2 AND evenement = 'visa_exige'",
+    )
+    .bind(etab)
+    .bind(&code)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(traces, 1);
+    let statuts: Vec<_> = ent
+        .journal_registre(etab, dir, DIR)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|l| l.evenement == "statut_modifie")
+        .map(|l| (l.ancienne.unwrap(), l.nouvelle.unwrap()))
+        .collect();
+    assert_eq!(
+        statuts[..2],
+        [
+            ("prive_hors_contrat".to_string(), "public".to_string()),
+            ("public".to_string(), "prive_hors_contrat".to_string())
+        ],
+        "le même statut enregistré deux fois ne laisse qu'une ligne"
+    );
+}
+
+/// Chaque changement du registre laisse l'ancien texte et le nouveau ; le journal ne se réécrit pas.
+#[tokio::test]
+async fn journal_du_registre_garde_les_textes_remplaces() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
+    for texte in ["Premier texte", "Second texte", "Second texte"] {
+        let f = fiche(Some(texte), "mission_interet_public");
+        ent.enregistrer_fiche(etab, dir, DIR, "documents", f)
+            .await
+            .unwrap();
+    }
+    let local = ent
+        .ajouter_traitement_local(etab, dir, DIR, "Cahier", "Accueil")
+        .await
+        .unwrap();
+    ent.retirer_traitement_local(etab, dir, DIR, &local)
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        ent.declarer_destinataire_externe(
+            etab,
+            dir,
+            DIR,
+            "documents",
+            "Rectorat",
+            "administration",
+        )
+        .await
+        .unwrap();
+    }
+    ent.retirer_destinataire_externe(etab, dir, DIR, "documents", "Rectorat")
+        .await
+        .unwrap();
+    ent.declarer_soustraitant_local(etab, dir, DIR, "Photographe", "Photos", None, false)
+        .await
+        .unwrap();
+    ent.retirer_soustraitant_local(etab, dir, DIR, "Photographe", "Photos")
+        .await
+        .unwrap();
+    let j = ent.journal_registre(etab, dir, DIR).await.unwrap();
+    let evenements: Vec<&str> = j.iter().rev().map(|l| l.evenement.as_str()).collect();
+    assert_eq!(
+        evenements,
+        [
+            "fiche_modifiee",
+            "fiche_modifiee",
+            "traitement_ajoute",
+            "traitement_retire",
+            "destinataire_ajoute",
+            "destinataire_retire",
+            "soustraitant_ajoute",
+            "soustraitant_retire"
+        ]
+    );
+    let remplace = &j[j.len() - 2];
+    assert_eq!(remplace.ancienne.as_deref(), Some("Premier texte"));
+    assert_eq!(remplace.nouvelle.as_deref(), Some("Second texte"));
+    assert!(remplace.par.is_some());
+    for sql in [
+        "UPDATE rgp_registre_journal SET objet = 'x'",
+        "DELETE FROM rgp_registre_journal",
+        "TRUNCATE rgp_registre_journal",
+    ] {
+        assert!(sqlx::query(sql).execute(ent.pool()).await.is_err(), "{sql}");
+    }
+    assert!(matches!(
+        ent.journal_registre(etab, cast.prof.user_id, "prof").await,
+        Err(EntDbError::Forbidden)
+    ));
+    let autre = ent.seed_labo_cast().await.unwrap();
+    assert!(ent
+        .journal_registre(autre.etablissement_id, autre.direction.user_id, DIR)
+        .await
+        .unwrap()
+        .is_empty());
 }

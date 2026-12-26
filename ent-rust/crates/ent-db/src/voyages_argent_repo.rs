@@ -34,6 +34,9 @@ use crate::voyages_argent::{
 };
 use crate::voyages_repo::{charger_avec_acces, interdit, refus, texte, texte_opt, tx, Acces, SortieLigne};
 
+/// Âge auquel un fichier d'export de l'argent est détruit (jours de l'établissement).
+pub(crate) const EXPORT_CONSERVATION_JOURS: i64 = 30;
+
 /// États d'un participant qui doit sa part (liste de participants confirmée ou en cours de séjour).
 pub(crate) const ETATS_PAYANTS: [&str; 8] =
     ["inscrit", "pret", "bloque", "parti", "absent_depart", "rentre", "remis", "parti_seul_autorise"];
@@ -1820,11 +1823,12 @@ impl PgEnt {
         let vieux: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT id, cle_objet FROM ent_sortie_argent_export
               WHERE etablissement_id = $1 AND purge_le IS NULL
-                AND ent_aujourdhui_etab($1, cree_le) + 30 <= COALESCE($2::date, ent_aujourdhui_etab($1, now()))
+                AND ent_aujourdhui_etab($1, cree_le) + $3::int <= COALESCE($2::date, ent_aujourdhui_etab($1, now()))
               ORDER BY cree_le",
         )
         .bind(etab)
         .bind(jour)
+        .bind(EXPORT_CONSERVATION_JOURS as i32)
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;

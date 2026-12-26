@@ -282,11 +282,11 @@ async fn g1_ajustement_dans_les_bornes_avec_motif() {
     let ajuster = |code: &'static str, u: Option<u16>, i: Option<u16>, motif: &'static str| {
         ent.ajuster_regle_conservation(etab, dir, DIR, code, u, i, None, motif)
     };
-    // Bornes légales connues : traces d'accès entre 6 et 36 mois.
+    // Bornes légales connues : traces d'accès entre 12 et 36 mois.
     assert!(ajuster("acc.trace", Some(48), None, "trop long")
         .await
         .is_err());
-    assert!(ajuster("acc.trace", Some(5), None, "trop court")
+    assert!(ajuster("acc.trace", Some(11), None, "trop court")
         .await
         .is_err());
     // Motif obligatoire, catégorie connue, durée absurde refusée.
@@ -309,12 +309,14 @@ async fn g1_ajustement_dans_les_bornes_avec_motif() {
         )
         .await
         .is_err());
-    // Ajustement valide : nouvelle version proposée, l'ancienne proposition est remplacée.
+    // Ajustement valide : nouvelle version proposée, l'ancienne proposition est remplacée. La durée affichée reste celle
+    // que la purge applique (12 mois) ; la proposition se lit à côté.
     let v = ajuster("acc.trace", Some(24), None, "politique de l'établissement")
         .await
         .unwrap();
     assert_eq!(v.version, 2);
-    assert_eq!(v.utilite_mois, Some(24));
+    assert_eq!(v.utilite_mois, Some(12));
+    assert_eq!(v.proposition.unwrap().utilite_mois, Some(24));
     assert_eq!(
         v.motif_ajustement.as_deref(),
         Some("politique de l'établissement")
