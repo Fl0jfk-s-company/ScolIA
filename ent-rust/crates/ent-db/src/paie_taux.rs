@@ -147,7 +147,7 @@ impl PgEnt {
                     source_url: x.source_url,
                     etat: x.etat,
                     saisi_par: nom(x.saisi_par),
-                    valide_par: x.valide_par.map(&nom),
+                    valide_par: x.valide_par.map(nom),
                 })
                 .collect(),
             mes_saisies,

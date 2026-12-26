@@ -318,7 +318,7 @@ mod tests {
         assert_eq!(phrase_quantite("centimes", -3000), "-30,00 €");
         assert_eq!(phrase_quantite("heure", -250), "-0,25 h");
         assert_eq!(euros(5), "0,05 €");
-        assert_eq!(euros(123_456_78), "123\u{202f}456,78 €");
+        assert_eq!(euros(12_345_678), "123\u{202f}456,78 €");
     }
 
     #[test]

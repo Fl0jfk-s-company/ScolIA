@@ -6,7 +6,6 @@
 //! | préparer ≠ valider, jamais son propre virement, jamais deux fois, annulation, cloisonnement | `lot_des_nets` |
 //! | taux : droit, saisie ≠ validation | `taux_nationaux_deux_personnes` |
 
-use super::*;
 use crate::tests_agenda_ag0::labo;
 use crate::tests_paie_rh1::*;
 use crate::tests_paie_rh16::{annee_neuve, banc, bulletin};
