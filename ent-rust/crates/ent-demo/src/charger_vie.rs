@@ -1086,6 +1086,15 @@ pub async fn charger_cloture_t1(v: &mut Vie<'_>) -> Result<(usize, usize), Erreu
     }
     let mut publies = 0;
     for classe in classes {
+        // Rejeu : une classe dont les bulletins sont publiés n'en reçoit pas une seconde version.
+        let deja = v
+            .ent
+            .bulletins_classe_for_actor(v.etab, v.admin, "admin", classe, t1.id)
+            .await
+            .map_err(etape("bulletins de la classe"))?;
+        if deja.iter().any(|b| b.statut == "publie") {
+            continue;
+        }
         v.ent
             .generer_bulletins_for_actor(
                 v.etab,
