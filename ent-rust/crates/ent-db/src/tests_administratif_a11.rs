@@ -90,6 +90,28 @@ async fn ordre_d_appel_apercu_et_interdiction() {
     let a = ent.apercu_responsables_for_actor(etab, d, r, eleve, "information").await.unwrap();
     assert!(a.destinataires.iter().any(|x| x.personne_id == responsables[1] && !x.retenu && x.email.is_none()));
 
+    // Un responsable dont le lien est terminé ne revient pas par la porte du contact d'urgence.
+    sqlx::query("UPDATE ent_eleve_lien SET date_fin = DATE '2020-01-01' WHERE etablissement_id = $1 AND eleve_id = $2 AND personne_id = $3")
+        .bind(etab)
+        .bind(eleve)
+        .bind(responsables[0])
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_eleve_contact_urgence (id, etablissement_id, eleve_id, personne_id, relation, ordre, statut) \
+         VALUES ($1,$2,$3,$4,'père',2,'valide')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(eleve)
+    .bind(responsables[0])
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let j = ent.joignables_for_actor(etab, d, r, eleve, "urgence").await.unwrap();
+    assert_eq!(j.contacts.iter().map(|c| c.personne_id).collect::<Vec<_>>(), [contact]);
+
     let parent = (cast.parent_lea.user_id, Role::Parent.as_str());
     assert!(ent.joignables_for_actor(etab, parent.0, parent.1, eleve, "urgence").await.is_err());
     assert!(ent.apercu_responsables_for_actor(etab, parent.0, parent.1, eleve, "information").await.is_err());

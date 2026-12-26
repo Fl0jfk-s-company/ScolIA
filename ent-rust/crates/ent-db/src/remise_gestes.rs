@@ -239,6 +239,20 @@ async fn prevenir_autres_titulaires(
 }
 
 impl PgEnt {
+    /// Élève d'une procuration ou d'une carte, lu avant de contrôler le droit de l'acteur sur lui.
+    async fn eleve_du_geste(&self, etab: Uuid, table: &'static str, id: Uuid) -> Result<Uuid, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let lu: Option<Uuid> =
+            sqlx::query_scalar(&format!("SELECT eleve_id FROM {table} WHERE etablissement_id = $1 AND id = $2"))
+                .bind(etab)
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        lu.ok_or_else(|| DomainError::NotFound.into())
+    }
+
     /// Élève visible de l'acteur et existant (un protégé caché est introuvable).
     async fn remise_eleve_visible(&self, etab: Uuid, actor: Uuid, role: &str, eleve: Uuid) -> Result<(), EntDbError> {
         let (_, caches) = self.masquer_proteges(etab, actor, role, &[eleve], "accueil.remise").await?;
@@ -449,18 +463,7 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
         self.fin_exiger(etab, actor, role, Action::RemiseGerer).await?;
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let lue: Option<(Uuid,)> =
-            sqlx::query_as("SELECT eleve_id FROM ent_procuration WHERE etablissement_id = $1 AND id = $2")
-                .bind(etab)
-                .bind(id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db)?;
-        tx.commit().await.map_err(db)?;
-        let Some((eleve,)) = lue else {
-            return Err(DomainError::NotFound.into());
-        };
+        let eleve = self.eleve_du_geste(etab, "ent_procuration", id).await?;
         self.remise_eleve_visible(etab, actor, role, eleve).await?;
         self.exiger_pas_de_conflit(etab, actor, role, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -571,6 +574,9 @@ impl PgEnt {
         let famille = Role::parse(role) == Some(Role::Parent);
         if !famille {
             self.fin_exiger(etab, actor, role, Action::RemiseGerer).await?;
+            let eleve = self.eleve_du_geste(etab, "ent_procuration", id).await?;
+            self.remise_eleve_visible(etab, actor, role, eleve).await?;
+            self.exiger_pas_de_conflit(etab, actor, role, eleve).await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lue: Option<(Uuid, Uuid, String)> = sqlx::query_as(
@@ -748,6 +754,9 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<(), EntDbError> {
         self.fin_exiger(etab, actor, role, Action::RemiseGerer).await?;
+        let eleve = self.eleve_du_geste(etab, "ent_carte_retrait", id).await?;
+        self.remise_eleve_visible(etab, actor, role, eleve).await?;
+        self.exiger_pas_de_conflit(etab, actor, role, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let lue: Option<(Uuid,)> = sqlx::query_as(
             "UPDATE ent_carte_retrait SET revoquee_le = $3, revoquee_par = $4 \
@@ -952,9 +961,13 @@ impl PgEnt {
                   WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND statut = 'valide' \
                  UNION ALL SELECT id, eleve_id, personne_id, 'procuration : ' || relation, 100, cree_le FROM ent_procuration \
                   WHERE etablissement_id = $1 AND eleve_id = ANY($2) AND statut = 'active' \
-                    AND 'recevoir_urgences' = ANY(droits) AND du <= $3 AND au >= $3) c \
+                    AND 'recevoir_urgences' = ANY(droits) AND du <= $3 AND au >= $3 \
+                    AND GREATEST(ent_internat_personne_visee($1, eleve_id, demande_par_personne_id, $3), \
+                          ent_internat_perte_droit($1, eleve_id, ARRAY[demande_par_personne_id], NULL, $3, true)) IS NULL) c \
                JOIN ent_personne p ON p.etablissement_id = $1 AND p.id = c.personne_id AND p.fusionnee_dans IS NULL \
               WHERE NOT EXISTS (SELECT 1 FROM ent_lien_interdictions($1, c.eleve_id, c.id, c.personne_id, c.cree)) \
+                AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien l WHERE l.etablissement_id = $1 AND l.eleve_id = c.eleve_id \
+                                   AND l.personne_id = c.personne_id AND (l.suspendu_le IS NOT NULL OR l.date_fin < $3)) \
                 AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve r WHERE r.etablissement_id = $1 \
                                    AND r.personne_id = c.personne_id AND r.ne_pas_solliciter) \
               ORDER BY c.ordre, p.nom",

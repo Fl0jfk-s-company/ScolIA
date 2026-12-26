@@ -3,31 +3,49 @@
 -- les messages. En cas de doute on bloque : le lien sort de tous les envois et figure dans « Liens à vérifier », d'où
 -- la direction le confirme (la personne n'est pas visée) ou le maintient inactif.
 
--- Le libellé peut-il désigner cette personne ? Oui si chaque mot du libellé (civilité écartée) est un de ses prénoms
--- ou noms (« Dupont », « M. Dupont », « Jean »), ou si le libellé contient à la fois son nom et son prénom.
+-- Le libellé peut-il désigner cette personne ? Oui si chacun de ses mots utiles (civilité, particule, lien de parenté et
+-- initiale écartés) est un de ses prénoms ou noms (« Dupont », « M. Dupont, père »), ou s'il contient à la fois son premier
+-- prénom et un mot de son nom, quoi qu'il dise d'autre (« Jean Dupont, né en 1980 »). Une civilité contraire l'écarte :
+-- « M. Dupont » ne coupe pas Mme Dupont.
 CREATE OR REPLACE FUNCTION public.ent_libelle_designe(p_libelle TEXT, p_etab UUID, p_personne UUID)
 RETURNS BOOLEAN
 LANGUAGE sql STABLE
 SET search_path = pg_catalog, public, pg_temp
 AS $$
-    WITH mots AS (
-        SELECT COALESCE(array_agg(m) FILTER (WHERE m <> ALL (ARRAY['m', 'mr', 'mme', 'mlle', 'monsieur', 'madame',
-                                                                     'mademoiselle', 'de', 'du', 'des', 'la', 'le', 'l', 'd'])),
-                        '{}') AS v
+    WITH vides AS (
+        SELECT ARRAY['de', 'du', 'des', 'la', 'le', 'les', 'l', 'd'] AS particules,
+               ARRAY['m', 'mr', 'monsieur'] AS hommes, ARRAY['mme', 'mlle', 'madame', 'mademoiselle'] AS femmes,
+               ARRAY['pere', 'mere', 'papa', 'maman', 'parent', 'beau', 'belle', 'grand', 'oncle', 'tante', 'frere', 'soeur',
+                     'conjoint', 'conjointe', 'ex', 'mari', 'epoux', 'epouse', 'compagnon', 'compagne', 'concubin', 'concubine',
+                     'biologique', 'legal', 'legale', 'son', 'sa', 'et', 'ou'] AS parente
+    ), brut AS (
+        SELECT COALESCE(array_agg(m), '{}') AS v
           FROM regexp_split_to_table(lower(public.ent_unaccent(COALESCE(p_libelle, ''))), '[^a-z0-9]+') AS m
          WHERE m <> ''
+    ), mots AS (
+        SELECT COALESCE((SELECT array_agg(m) FROM unnest(brut.v) m WHERE m <> ALL (hommes || femmes)), '{}') AS tous,
+               COALESCE((SELECT array_agg(m) FROM unnest(brut.v) m
+                          WHERE m <> ALL (hommes || femmes || particules || parente) AND char_length(m) > 1), '{}') AS utiles,
+               brut.v && hommes AND NOT brut.v && femmes AS homme,
+               brut.v && femmes AND NOT brut.v && hommes AS femme
+          FROM brut, vides
     ), personne AS (
         SELECT array_remove(regexp_split_to_array(lower(public.ent_unaccent(COALESCE(p.nom, ''))), '[^a-z0-9]+'), '') AS noms,
-               array_remove(regexp_split_to_array(lower(public.ent_unaccent(COALESCE(p.prenom, ''))), '[^a-z0-9]+'), '') AS prenoms
+               array_remove(regexp_split_to_array(lower(public.ent_unaccent(COALESCE(p.prenom, ''))), '[^a-z0-9]+'), '') AS prenoms,
+               lower(btrim(COALESCE(p.civilite, ''), ' .')) AS civilite
           FROM public.ent_personne p
          WHERE p.etablissement_id = p_etab AND p.id = p_personne
+    ), noms AS (
+        SELECT COALESCE((SELECT array_agg(m) FROM unnest(personne.noms) m WHERE m <> ALL (particules)), personne.noms) AS utiles
+          FROM personne, vides
     )
     SELECT EXISTS (
-        SELECT 1 FROM mots, personne
-         WHERE cardinality(mots.v) > 0
-           AND (mots.v <@ (personne.noms || personne.prenoms)
-                OR (cardinality(personne.noms) > 0 AND cardinality(personne.prenoms) > 0
-                    AND personne.noms <@ mots.v AND personne.prenoms <@ mots.v)))
+        SELECT 1 FROM mots, personne, noms, vides
+         WHERE cardinality(mots.tous) > 0
+           AND NOT (mots.homme AND personne.civilite = ANY (femmes))
+           AND NOT (mots.femme AND personne.civilite = ANY (hommes))
+           AND ((CASE WHEN cardinality(mots.utiles) > 0 THEN mots.utiles ELSE mots.tous END) <@ (personne.noms || personne.prenoms)
+                OR (noms.utiles && mots.tous AND personne.prenoms[1] = ANY (mots.tous))))
 $$;
 
 CREATE OR REPLACE FUNCTION public.ent_lien_interdictions(p_etab UUID, p_eleve UUID, p_lien UUID, p_personne UUID, p_cree TIMESTAMPTZ,

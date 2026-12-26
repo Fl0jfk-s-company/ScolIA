@@ -440,6 +440,54 @@ async fn interdiction_par_nom_coupe_les_factures_du_payeur_deja_rattache() {
     assert_eq!(envois().await, avant, "rouvert après décision");
 }
 
+/// Les façons d'écrire un nom sans fiche : en cas de doute, la personne est désignée ; l'autre parent du même nom ne l'est pas.
+#[tokio::test]
+async fn libelle_d_interdiction_designe_la_personne() {
+    let Some((ent, c)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = c.etablissement_id;
+    let mut ids = Vec::new();
+    for (civilite, prenom, nom) in
+        [(Some("m"), "Jean", "de la Tour"), (Some("mme"), "Marie", "Dupont"), (None, "Paul Henri", "Dupont-Martin"), (None, "Anh", "Le")]
+    {
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO ent_personne (id, etablissement_id, civilite, nom, prenom, source) VALUES ($1,$2,$3,$4,$5,'saisie')")
+            .bind(id)
+            .bind(etab)
+            .bind(civilite)
+            .bind(nom)
+            .bind(prenom)
+            .execute(ent.pool_verif())
+            .await
+            .unwrap();
+        ids.push(id);
+    }
+    for (libelle, rang, attendu) in [
+        ("M. Jean de La Tour (père)", 0, true),
+        ("de la Tour, père biologique", 0, true),
+        ("Mme de la Tour", 0, false),
+        ("M. Dupont", 1, false),
+        ("Dupont", 1, true),
+        ("Paul Dupont, né le 12/03/1980", 2, true),
+        ("P. Dupont", 2, true),
+        ("Marie Dupont", 2, false),
+        ("M. Lê", 3, true),
+        ("le père", 3, false),
+        ("", 0, false),
+    ] {
+        let vu: bool = sqlx::query_scalar("SELECT ent_libelle_designe($1, $2, $3)")
+            .bind(libelle)
+            .bind(etab)
+            .bind(ids[rang])
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap();
+        assert_eq!(vu, attendu, "« {libelle} » et la personne {rang}");
+    }
+}
+
 async fn sante_suivi_avis(ent: &PgEnt, etab: Uuid, user: Uuid, eleve: Uuid) -> [bool; 3] {
     let mut conn = ent.pool_verif().acquire().await.unwrap();
     let (sante, suivi): (bool, bool) =

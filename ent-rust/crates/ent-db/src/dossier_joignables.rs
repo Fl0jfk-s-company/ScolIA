@@ -289,13 +289,18 @@ impl PgEnt {
             candidats = autres;
         }
         if urgence && lecture.vue.r {
-            let contacts: Vec<(Uuid, i16, String, Uuid, String, Option<String>, bool, bool)> = sqlx::query_as(
+            #[allow(clippy::type_complexity)]
+            let contacts: Vec<(Uuid, i16, String, Uuid, String, Option<String>, bool, bool, bool)> = sqlx::query_as(
                 "SELECT c.id, c.ordre, c.relation, p.id, p.nom, p.prenom,
                         EXISTS (SELECT 1 FROM ent_lien_interdictions(c.etablissement_id, c.eleve_id, c.id, p.id,
                                                                      c.created_at)) AS interdit,
                         EXISTS (SELECT 1 FROM ent_personne_reserve r
                                  WHERE r.etablissement_id = c.etablissement_id AND r.personne_id = p.id
-                                   AND r.ne_pas_solliciter) AS ne_pas_solliciter
+                                   AND r.ne_pas_solliciter) AS ne_pas_solliciter,
+                        EXISTS (SELECT 1 FROM ent_eleve_lien l
+                                 WHERE l.etablissement_id = c.etablissement_id AND l.eleve_id = c.eleve_id
+                                   AND l.personne_id = p.id
+                                   AND (l.suspendu_le IS NOT NULL OR l.date_fin < $3)) AS lien_ecarte
                    FROM ent_eleve_contact_urgence c
                    JOIN ent_personne p ON p.id = c.personne_id AND p.etablissement_id = c.etablissement_id
                   WHERE c.etablissement_id = $1 AND c.eleve_id = $2 AND c.statut = 'valide' AND p.fusionnee_dans IS NULL
@@ -303,6 +308,7 @@ impl PgEnt {
             )
             .bind(etab)
             .bind(eleve_id)
+            .bind(date)
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
@@ -313,16 +319,21 @@ impl PgEnt {
                 .filter(|r| etats.get(&r.lien_id).is_some_and(|e| e.interdit || e.ne_pas_solliciter))
                 .map(|r| r.personne.id)
                 .collect();
-            for (_, ordre, relation, personne_id, nom, prenom, interdit, nps) in contacts {
+            for (_, ordre, relation, personne_id, nom, prenom, interdit, nps, lien_ecarte) in contacts {
                 let nom = match prenom.filter(|p| !p.trim().is_empty()) {
                     Some(p) => format!("{p} {nom}"),
                     None => nom,
                 };
-                if interdit || nps || responsables_ecartes.contains(&personne_id) {
+                if interdit || nps || lien_ecarte || responsables_ecartes.contains(&personne_id) {
                     if !ecartes.iter().any(|e: &EcarteDto| e.nom == nom) {
                         ecartes.push(EcarteDto {
                             nom,
-                            raison: if nps && !interdit { "à ne pas solliciter" } else { "interdiction en cours" }.to_string(),
+                            raison: match (interdit, nps, lien_ecarte) {
+                                (false, true, _) => "à ne pas solliciter",
+                                (false, false, true) => "responsable dont le lien est suspendu ou terminé",
+                                _ => "interdiction en cours",
+                            }
+                            .to_string(),
                         });
                     }
                     continue;

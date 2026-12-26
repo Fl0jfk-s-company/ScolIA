@@ -150,7 +150,7 @@ impl PgEnt {
         }
         let trouves: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT id, nom, prenom FROM ent_eleve
-              WHERE etablissement_id = $1
+              WHERE etablissement_id = $1 AND fusionne_dans IS NULL
                 AND ($2::uuid IS NULL OR id = $2)
                 AND ($2::uuid IS NOT NULL OR (lower(btrim(nom)) = lower($3) AND lower(btrim(prenom)) = lower($4)
                                               AND date_naissance = $5))
