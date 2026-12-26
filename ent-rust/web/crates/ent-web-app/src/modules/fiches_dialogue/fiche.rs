@@ -108,7 +108,7 @@ pub(super) fn Calendrier(f: FicheDto) -> impl IntoView {
         <details>
             <summary>"Calendrier de la campagne"</summary>
             <table class="fgc-table">
-                <caption class="ui-sr">"Étapes de la campagne"</caption>
+                <caption class="ui-sr">"Calendrier de la campagne"</caption>
                 <thead><tr><th scope="col">"Étape"</th><th scope="col">"Ouvre"</th><th scope="col">"Ferme"</th></tr></thead>
                 <tbody>
                     {f.etapes.into_iter().map(|e| view! {

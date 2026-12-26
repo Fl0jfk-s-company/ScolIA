@@ -558,7 +558,7 @@ fn Suivi(id: Uuid, actif: bool, gelee: bool) -> impl IntoView {
                         view! {
                             <p role="status">{format!("{total} fiche(s)")}</p>
                             <table class="fgc-table">
-                                <caption class="ui-sr">"Fiches de dialogue des élèves"</caption>
+                                <caption class="ui-sr">"Suivi des fiches de dialogue"</caption>
                                 <thead><tr><th scope="col">"Élève"</th><th scope="col">"Classe"</th><th scope="col">"Vœu n°1"</th><th scope="col">"Où ça en est"</th><th scope="col">"Fiche"</th></tr></thead>
                                 <tbody>
                                     {l.into_iter().map(|x| {
