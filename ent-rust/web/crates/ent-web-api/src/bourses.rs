@@ -502,9 +502,35 @@ pub struct EcheanceBourse {
     pub statut: String,
     pub versee_le: Option<NaiveDate>,
     pub reference_versement: Option<String>,
+    /// Élève du dossier : rempli par la liste de l'établissement (`GET /bourses/echeances`).
+    #[serde(default)]
+    pub eleve_prenom: Option<String>,
+    #[serde(default)]
+    pub eleve_nom: Option<String>,
 }
 
 impl ApiClient {
+    /// `GET /bourses/echeances` : les versements de l'établissement, par état (`prevue`, `versee`, `annulee`) et trimestre.
+    pub async fn bourses_echeances_liste(
+        &self,
+        statut: Option<&str>,
+        trimestre: Option<i16>,
+    ) -> Result<Vec<EcheanceBourse>, ApiError> {
+        let mut q = Vec::new();
+        if let Some(s) = statut {
+            q.push(format!("statut={s}"));
+        }
+        if let Some(t) = trimestre {
+            q.push(format!("trimestre={t}"));
+        }
+        let chemin = if q.is_empty() {
+            "/bourses/echeances".to_string()
+        } else {
+            format!("/bourses/echeances?{}", q.join("&"))
+        };
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
     /// `GET /bourses/dossiers/{id}/echeances` (`bourses.gerer`).
     pub async fn bourses_echeances(&self, dossier: Uuid) -> Result<Vec<EcheanceBourse>, ApiError> {
         self.appel(

@@ -31,6 +31,9 @@ pub struct EcheanceVue {
     pub statut: String,
     pub versee_le: Option<NaiveDate>,
     pub reference_versement: Option<String>,
+    /// Élève du dossier, rempli par la liste de l'établissement seulement (la comptabilité sait qui payer).
+    pub eleve_prenom: Option<String>,
+    pub eleve_nom: Option<String>,
 }
 
 /// Ce que la famille lit d'une échéance : jamais la référence du versement ni l'agent qui l'a posé.
@@ -74,6 +77,8 @@ fn vue(r: &sqlx::postgres::PgRow) -> EcheanceVue {
         statut: r.get("statut"),
         versee_le: r.get("versee_le"),
         reference_versement: r.get("reference_versement"),
+        eleve_prenom: None,
+        eleve_nom: None,
     }
 }
 
@@ -193,10 +198,14 @@ impl PgEnt {
             return Err(refus(RefusMetier::Invalide, "trimestre : 1 à 3"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let rows = sqlx::query(&format!(
-            "{SELECT_ECHEANCE} WHERE etablissement_id = $1 AND ($2::text IS NULL OR statut = $2) AND ($3::smallint IS NULL OR trimestre = $3)
-             ORDER BY cree_le DESC, dossier_id, trimestre LIMIT 500"
-        ))
+        let rows = sqlx::query(
+            "SELECT x.id, x.dossier_id, x.trimestre, x.montant_centimes, x.statut, x.versee_le, x.reference_versement,
+                    e.prenom AS eleve_prenom, e.nom AS eleve_nom
+               FROM brs_echeance x
+               LEFT JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
+              WHERE x.etablissement_id = $1 AND ($2::text IS NULL OR x.statut = $2) AND ($3::smallint IS NULL OR x.trimestre = $3)
+              ORDER BY e.nom, e.prenom, x.dossier_id, x.trimestre LIMIT 500",
+        )
         .bind(etab)
         .bind(&statut)
         .bind(trimestre)
@@ -204,7 +213,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(rows.iter().map(vue).collect())
+        Ok(rows.iter().map(|r| EcheanceVue { eleve_prenom: r.get("eleve_prenom"), eleve_nom: r.get("eleve_nom"), ..vue(r) }).collect())
     }
 
     /// Échéances des enfants dont la personne connectée voit les montants (`ent_brs_montants_visibles`), ou les siennes si élève
