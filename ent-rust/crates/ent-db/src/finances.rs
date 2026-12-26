@@ -214,6 +214,7 @@ pub(crate) struct Params {
     pub frais_rejet_centimes: i64,
     pub rejets_avant_manuel: i16,
     pub seuil_absence_jours: i16,
+    pub delai_echeance_famille_jours: i16,
     pub crediteur_nom: Option<String>,
     pub crediteur_iban: Option<String>,
     pub crediteur_bic: Option<String>,
@@ -238,6 +239,7 @@ impl Default for Params {
             frais_rejet_centimes: 0,
             rejets_avant_manuel: 2,
             seuil_absence_jours: 15,
+            delai_echeance_famille_jours: 30,
             crediteur_nom: None,
             crediteur_iban: None,
             crediteur_bic: None,
@@ -268,6 +270,7 @@ struct ParamsRow {
     frais_rejet_centimes: i64,
     rejets_avant_manuel: i16,
     seuil_absence_jours: i16,
+    delai_echeance_famille_jours: i16,
     crediteur_nom: Option<String>,
     crediteur_iban: Option<String>,
     crediteur_bic: Option<String>,
@@ -285,7 +288,7 @@ const T_PARAMETRES: &str = "ent_fin_parametres";
 pub(crate) async fn params_tx(conn: &mut PgConnection, etab: Uuid) -> Result<Params, EntDbError> {
     let r: Option<ParamsRow> = sqlx::query_as(
         "SELECT id, mois_debut, nb_mois, jour_echeance, jours_prenotification, frais_rejet_centimes,
-                rejets_avant_manuel, seuil_absence_jours, crediteur_nom, crediteur_iban, crediteur_bic,
+                rejets_avant_manuel, seuil_absence_jours, delai_echeance_famille_jours, crediteur_nom, crediteur_iban, crediteur_bic,
                 crediteur_ics, compte_clients, compte_banque, compte_cheques, compte_caisse,
                 journal_ventes, journal_banque
            FROM ent_fin_parametres WHERE etablissement_id = $1",
@@ -310,6 +313,7 @@ pub(crate) async fn params_tx(conn: &mut PgConnection, etab: Uuid) -> Result<Par
             frais_rejet_centimes: r.frais_rejet_centimes,
             rejets_avant_manuel: r.rejets_avant_manuel,
             seuil_absence_jours: r.seuil_absence_jours,
+            delai_echeance_famille_jours: r.delai_echeance_famille_jours,
             crediteur_nom: r.crediteur_nom,
             crediteur_bic: r.crediteur_bic,
             crediteur_ics: r.crediteur_ics,
@@ -3760,6 +3764,7 @@ impl PgEnt {
         maj!(frais_rejet_centimes);
         maj!(rejets_avant_manuel);
         maj!(seuil_absence_jours);
+        maj!(delai_echeance_famille_jours);
         if !(1..=12).contains(&p.mois_debut) || !(1..=12).contains(&p.nb_mois) {
             return Err(invalide("mois de début et nombre de mois entre 1 et 12"));
         }
@@ -3779,6 +3784,9 @@ impl PgEnt {
         if !(1..=10).contains(&p.rejets_avant_manuel) || !(1..=365).contains(&p.seuil_absence_jours)
         {
             return Err(invalide("seuils hors bornes"));
+        }
+        if !(0..=365).contains(&p.delai_echeance_famille_jours) {
+            return Err(invalide("délai d'échéance des familles entre 0 et 365 jours"));
         }
         if b.crediteur_nom.is_some() {
             p.crediteur_nom = opt_texte(&b.crediteur_nom, 70)?;
@@ -3845,13 +3853,13 @@ impl PgEnt {
             "INSERT INTO ent_fin_parametres (etablissement_id, mois_debut, nb_mois, jour_echeance,
                     jours_prenotification, frais_rejet_centimes, rejets_avant_manuel, seuil_absence_jours,
                     crediteur_nom, crediteur_iban, crediteur_bic, crediteur_ics, compte_clients, compte_banque,
-                    journal_ventes, journal_banque, updated_by, updated_at, id)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, now(), $18)
+                    journal_ventes, journal_banque, updated_by, updated_at, id, delai_echeance_famille_jours)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, now(), $18, $19)
              ON CONFLICT (etablissement_id) DO UPDATE SET mois_debut = $2, nb_mois = $3, jour_echeance = $4,
                     jours_prenotification = $5, frais_rejet_centimes = $6, rejets_avant_manuel = $7,
                     seuil_absence_jours = $8, crediteur_nom = $9, crediteur_iban = $10, crediteur_bic = $11,
                     crediteur_ics = $12, compte_clients = $13, compte_banque = $14, journal_ventes = $15,
-                    journal_banque = $16, updated_by = $17, updated_at = now()",
+                    journal_banque = $16, updated_by = $17, updated_at = now(), delai_echeance_famille_jours = $19",
         )
         .bind(etab)
         .bind(p.mois_debut)
@@ -3871,6 +3879,7 @@ impl PgEnt {
         .bind(&p.journal_banque)
         .bind(actor)
         .bind(param_id)
+        .bind(p.delai_echeance_famille_jours)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -5425,6 +5434,7 @@ fn params_dto(p: &Params, paliers: Vec<PalierRelanceDto>) -> ParametresFinancesD
         frais_rejet_centimes: p.frais_rejet_centimes,
         rejets_avant_manuel: p.rejets_avant_manuel,
         seuil_absence_jours: p.seuil_absence_jours,
+        delai_echeance_famille_jours: p.delai_echeance_famille_jours,
         crediteur_nom: p.crediteur_nom.clone(),
         crediteur_iban: p.crediteur_iban.as_deref().map(masquer_iban),
         crediteur_bic: p.crediteur_bic.clone(),
