@@ -925,6 +925,14 @@ mod tests {
         .execute(&pool)
         .await
         .expect("créneau du professeur");
+        // Un élève créé par l'API est inscrit dans la classe du référentiel : le lien du professeur avec lui passe alors
+        // par les services (prof × classe) et les cours, plus par le seul texte du créneau.
+        ent_db::PgEnt::connect(&url)
+            .await
+            .expect("connexion")
+            .amorcer_referentiel(etab)
+            .await
+            .expect("référentiel du professeur");
     }
 
     async fn register_and_login_role(

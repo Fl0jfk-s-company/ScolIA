@@ -928,6 +928,8 @@ mod tests {
         ("ent_structure_journal", "avant", "exception", "journal de structure en ajout seul (valeur avant)"),
         ("ent_structure_journal", "apres", "exception", "journal de structure en ajout seul (valeur après)"),
         ("ent_eleve_fusion", "resume", "exception", "registre de fusion en ajout seul (résumé figé)"),
+        ("ent_dossier_proposition", "champs", "exception", "proposition de la famille en attente de décision (valeurs saisies, jamais relues comme source)"),
+        ("orn_defi", "assertion", "exception", "assertion WebAuthn vérifiée, conservée comme preuve (état opaque webauthn-rs)"),
         ("ent_inscription_campagne", "regle_relance", "dette", "laissée : refonte prévue au socle finances 24-25 (lot F0 en cours)"),
     ];
 
