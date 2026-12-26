@@ -397,6 +397,28 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /voyages/{id}/argent/bordereaux` (201) : l'organisateur saisit les chèques collectés. `total` : texte
+    /// français (`125,50`) ; le serveur vérifie que le nombre et le total correspondent aux lignes.
+    pub async fn voyage_argent_saisir_bordereau(
+        &self,
+        id: Uuid,
+        nb_cheques: i32,
+        total: &str,
+        lignes: &[(Uuid, String, String)],
+    ) -> Result<(), ApiError> {
+        let lignes: Vec<serde_json::Value> = lignes
+            .iter()
+            .map(|(p, n, m)| json!({ "participant_id": p, "numero_cheque": n, "montant": m }))
+            .collect();
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/voyages/{id}/argent/bordereaux"),
+            Some(json!({ "nb_cheques": nb_cheques, "total": total, "lignes": lignes })),
+        )
+        .await
+        .map(|_| ())
+    }
+
     /// `POST /voyages/{id}/argent/bordereaux/{bid}/remise` : les lignes `recues` ; les autres sont « manquantes ».
     pub async fn voyage_argent_remettre_bordereau(
         &self,

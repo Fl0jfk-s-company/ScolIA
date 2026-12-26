@@ -345,6 +345,7 @@ pub fn PanneauBordereaux(
             move || async move { session::client().voyage_argent_bordereaux(id).await },
         );
     view! {
+        <SaisieBordereau id=id ecriture=ecriture/>
         {move || match l.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement des bordereaux…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) | Some(Err(ApiError::Introuvable(_))) => ().into_any(),
@@ -451,6 +452,103 @@ fn CarteBordereau(
     }
 }
 
+/// Texte d'un montant en euros pour le serveur (`125,50`), depuis des centimes.
+pub(crate) fn texte_euros(c: i64) -> String {
+    format!("{},{:02}", c / 100, c % 100)
+}
+
+/// Une ligne de la saisie : (participant, numéro de chèque, montant saisi).
+type LigneSaisie = (RwSignal<String>, RwSignal<String>, RwSignal<String>);
+
+/// Nombre et total des lignes saisies (montants vides ignorés) ; `Err` au premier montant illisible.
+pub(crate) fn totaux_bordereau(montants: &[String]) -> Result<(i32, i64), String> {
+    let mut total = 0_i64;
+    let mut n = 0_i32;
+    for m in montants.iter().filter(|m| !m.trim().is_empty()) {
+        total += crate::modules::finances::modele::centimes_depuis_saisie(m)?;
+        n += 1;
+    }
+    Ok((n, total))
+}
+
+/// Saisie d'un bordereau par l'organisateur : un chèque par ligne (élève, numéro, montant) ; le nombre et le total sont
+/// calculés ici puis revérifiés par le serveur. Masquée quand le réglage « collecte par l'organisateur » est coupé
+/// (si l'organisateur ne peut pas lire le réglage, le serveur reste juge).
+#[component]
+fn SaisieBordereau(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let reglage =
+        LocalResource::new(|| async { session::client().reglages_argent_sorties().await });
+    let participants =
+        LocalResource::new(move || async move { session::client().voyage_participants(id).await });
+    let lignes = RwSignal::new(Vec::<LigneSaisie>::new());
+    let nouvelle = move || {
+        (
+            RwSignal::new(String::new()),
+            RwSignal::new(String::new()),
+            RwSignal::new(String::new()),
+        )
+    };
+    lignes.set(vec![nouvelle()]);
+    view! {
+        {move || {
+            if matches!(reglage.get(), Some(Ok(r)) if !r.collecte_organisateur) {
+                return ().into_any();
+            }
+            let Some(Ok(p)) = participants.get() else { return ().into_any() };
+            let choix: Vec<(String, String)> = p.into_iter().map(|x| (x.id.to_string(), format!("{} {}", x.prenom, x.nom))).collect();
+            view! {
+                <h3 class="vs-section-titre">"Saisir un bordereau de chèques"</h3>
+                <p class="texte-attenue">"Un chèque par ligne : l'élève concerné, le numéro du chèque et son montant. À remettre ensuite à l'établissement."</p>
+                {move || lignes.get().into_iter().enumerate().map(|(i, (p, n, m))| view! {
+                    <div class="voy-actions">
+                        <Selection id=format!("voy-bs-p-{i}") libelle="Élève" valeur=p options=choix.clone()/>
+                        <ChampTexte id=format!("voy-bs-n-{i}") libelle="Numéro du chèque" valeur=n requis=true/>
+                        <ChampTexte id=format!("voy-bs-m-{i}") libelle="Montant en euros" valeur=m requis=true inputmode="decimal"/>
+                    </div>
+                }).collect_view()}
+                <p>{move || {
+                    let montants: Vec<String> = lignes.get().iter().map(|l| l.2.get()).collect();
+                    match totaux_bordereau(&montants) {
+                        Ok((n, t)) => format!("{n} chèque(s), total {}", euros(t)),
+                        Err(m) => m,
+                    }
+                }}</p>
+                <Bouton variante=Variante::Discret taille=Taille::Compacte
+                    on_click=Callback::new(move |_| lignes.update(|v| v.push(nouvelle())))>"Ajouter un chèque"</Bouton>
+                <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours libelle_accessible="Enregistrer le bordereau".to_string()
+                    on_click=Callback::new(move |_| {
+                        let saisies: Vec<(String, String, String)> = lignes.get_untracked().iter()
+                            .map(|l| (l.0.get_untracked(), l.1.get_untracked(), l.2.get_untracked()))
+                            .filter(|l| !(l.1.trim().is_empty() && l.2.trim().is_empty()))
+                            .collect();
+                        let montants: Vec<String> = saisies.iter().map(|l| l.2.clone()).collect();
+                        let (nb, total) = match totaux_bordereau(&montants) {
+                            Ok(t) if t.0 > 0 => t,
+                            Ok(_) => { ecriture.erreur.set(Some("Ajoutez au moins un chèque.".into())); return; }
+                            Err(m) => { ecriture.erreur.set(Some(m)); return; }
+                        };
+                        let mut envoi = Vec::new();
+                        for (p, n, m) in saisies {
+                            let Ok(pid) = p.parse::<Uuid>() else {
+                                ecriture.erreur.set(Some("Choisissez l'élève de chaque chèque.".into()));
+                                return;
+                            };
+                            if n.trim().is_empty() {
+                                ecriture.erreur.set(Some("Indiquez le numéro de chaque chèque.".into()));
+                                return;
+                            }
+                            envoi.push((pid, n.trim().to_string(), m));
+                        }
+                        ecriture.lancer(async move {
+                            session::client().voyage_argent_saisir_bordereau(id, nb, &texte_euros(total), &envoi).await?;
+                            Ok("Bordereau enregistré : il reste à le remettre à l'établissement.".to_string())
+                        });
+                    })>"Enregistrer le bordereau"</Bouton>
+            }.into_any()
+        }}
+    }
+}
+
 /// Payeurs d'un participant : à qui attribuer le chèque reçu.
 pub(crate) fn payeurs_de(parts: &[LignePaiementVoyage], participant: Uuid) -> Vec<(Uuid, String)> {
     parts
@@ -463,6 +561,14 @@ pub(crate) fn payeurs_de(parts: &[LignePaiementVoyage], participant: Uuid) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn le_total_du_bordereau_suit_les_lignes() {
+        let m = vec!["125,50".to_string(), "".to_string(), "74.50".to_string()];
+        assert_eq!(totaux_bordereau(&m), Ok((2, 20_000)));
+        assert!(totaux_bordereau(&["abc".to_string()]).is_err());
+        assert_eq!(texte_euros(20_005), "200,05");
+    }
 
     #[test]
     fn un_avoir_a_revoir_se_decide_encore() {
