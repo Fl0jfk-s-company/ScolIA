@@ -33,11 +33,35 @@ data class MaVisite(
     @SerialName("realisee_le") val realiseeLe: String? = null,
 )
 
+/** Mon IBAN chez un employeur : des masques seulement (`ent-types::paie_virements::MonIbanDto`). */
+@Serializable
+data class MonIban(
+    @SerialName("salarie_id") val salarieId: String,
+    val employeur: String,
+    @SerialName("iban_masque") val ibanMasque: String? = null,
+    @SerialName("en_attente_masque") val enAttenteMasque: String? = null,
+    @SerialName("dernier_refus") val dernierRefus: String? = null,
+)
+
+@Serializable
+private data class DemanderMonIbanBody(val iban: String, @SerialName("mot_de_passe") val motDePasse: String)
+
 // ---------- Appels ----------
 
 object CheminsPaieMoi {
     const val ECHEANCES = "/rh/moi/echeances"
     const val VISITES = "/rh/moi/visites"
+    const val IBAN = "/rh/moi/iban"
+}
+
+suspend fun ApiClient.paieMesIbans(): List<MonIban> = get(CheminsPaieMoi.IBAN, ListSerializer(MonIban.serializer()))
+
+/** Demande un changement d'IBAN, confirmé par le mot de passe ; une autre personne le valide. Aucune valeur gardée. */
+suspend fun ApiClient.paieDemanderMonIban(salarieId: String, iban: String, motDePasse: String) {
+    postSansReponse(
+        "${CheminsPaieMoi.IBAN}/${ApiClient.seg(salarieId)}",
+        json.encodeToString(DemanderMonIbanBody.serializer(), DemanderMonIbanBody(iban.trim(), motDePasse)),
+    )
 }
 
 /** Mes échéances ouvertes. Jamais mises en cache hors ligne : elles sont datées. */
@@ -53,6 +77,7 @@ suspend fun ApiClient.paieMesVisites(): List<MaVisite> =
 object PaieMoi {
     const val AUCUNE_ECHEANCE = "Rien à signaler : aucune échéance ouverte vous concernant."
     const val AUCUNE_VISITE = "Aucune visite enregistrée."
+    const val IBAN_ENVOYE = "Demande envoyée : votre gestionnaire doit la valider."
     const val SANS_DOSSIER = "Votre dossier RH n'est pas encore ouvert. Voyez le secrétariat."
     const val AVIS_CONFIDENTIEL = "L'avis du service de santé au travail ne figure jamais ici."
 

@@ -69,6 +69,7 @@ pub const VARIABLES_PAIE: &str = "/web/paie/variables";
 pub const MES_VARIABLES_PAIE: &str = "/web/rh/mes-variables";
 /// Temps de travail du personnel (socle 49, RH3b) : heures complémentaires et supplémentaires.
 pub const TEMPS_RH: &str = "/web/rh/temps";
+pub const COMPTEURS_RH: &str = "/web/rh/compteurs";
 pub const ECHEANCES_RH: &str = "/web/rh/echeances";
 pub const SALARIES_RH: &str = "/web/rh/salaries";
 /// Recrutement, DPAE et registre unique du personnel (socle 49, RH2c) : `rh.recruter`.
@@ -80,6 +81,16 @@ pub const DSN_PAIE: &str = "/web/paie/dsn";
 /// Santé et sécurité au travail (socle 49, RH-W6) : réservées à `rh.sst.gerer`.
 pub const SANTE_SECURITE_RH: &str = "/web/rh/sante-securite";
 pub const MISSIONS_PERSONNEL: &str = "/web/personnels/missions";
+/// Rapports RH agrégés (socle 49, RH9).
+pub const RAPPORTS_RH: &str = "/web/rh/rapports";
+/// Régimes des engagements (RH23) : `rh.regime.lire` ou `rh.regime.confirmer`.
+pub const REGIMES_RH: &str = "/web/rh/regimes";
+/// Payeurs externes et états mensuels (RH24).
+pub const ETATS_PAYEURS_RH: &str = "/web/rh/etats";
+/// Contrats publics de l'EPLE (RH25) : `rh.public.gerer`.
+pub const SUIVIS_PUBLICS_RH: &str = "/web/rh/suivis-publics";
+/// Agents de la collectivité (RH26) : `rh.collectivite.gerer`.
+pub const COLLECTIVITE_RH: &str = "/web/rh/collectivite";
 /// Types de mission (socle 6, P11h) : réservés à `missions.types.gerer`.
 pub const TYPES_MISSION_PERSONNEL: &str = "/web/personnels/missions/types";
 /// Équipes du personnel (socle 6, P11e) : proposées à qui a `equipes.gerer` ; le serveur filtre la lecture.
@@ -921,10 +932,10 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.personnel && moteur.peut_voir_montants_paie() {
         v.push(entree("Recette de la paie", RECETTE_PAIE, NomIcone::Agenda));
     }
-    if droits.personnel && moteur.peut_recruter_rh() {
+    if droits.personnel && (moteur.peut_recruter_rh() || moteur.peut_gerer_dossiers_rh()) {
         v.push(entree("Recrutement RH", RECRUTEMENT_RH, NomIcone::Personne));
     }
-    if droits.personnel && moteur.peut_gerer_entretiens_rh() {
+    if droits.personnel && (moteur.peut_gerer_entretiens_rh() || moteur.peut_gerer_formation_rh()) {
         v.push(entree("Entretiens RH", ENTRETIENS_RH, NomIcone::Personne));
     }
     if droits.personnel && (moteur.peut_generer_dsn() || moteur.peut_deposer_dsn()) {
@@ -953,6 +964,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel && (moteur.peut_gerer_temps_rh() || moteur.peut_valider_temps_rh()) {
         v.push(entree("Temps de travail RH", TEMPS_RH, NomIcone::Agenda));
+    }
+    if droits.personnel && moteur.peut_gerer_temps_rh() {
+        v.push(entree("Congés et compteurs RH", COMPTEURS_RH, NomIcone::Agenda));
     }
     if droits.personnel && moteur.peut_lire_salaries_rh() {
         v.push(entree(
@@ -984,6 +998,55 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Santé et sécurité",
             SANTE_SECURITE_RH,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel
+        && [
+            "rh.rapports",
+            "paie.lire_agrege",
+            "paie.lire_remunerations",
+            "paie.remunerations.gerer",
+        ]
+        .iter()
+        .any(|a| moteur.a(a))
+    {
+        v.push(entree("Rapports RH", RAPPORTS_RH, NomIcone::Personne));
+    }
+    if droits.personnel && (moteur.a("rh.regime.lire") || moteur.a("rh.regime.confirmer")) {
+        v.push(entree(
+            "Régimes des engagements",
+            REGIMES_RH,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel
+        && [
+            "rh.payeur.parametrer",
+            "rh.etats.exporter",
+            "rh.etat.arreter",
+        ]
+        .iter()
+        .any(|a| moteur.a(a))
+    {
+        v.push(entree(
+            "États aux payeurs",
+            ETATS_PAYEURS_RH,
+            NomIcone::Agenda,
+        ));
+    }
+    // Menu : le seul gestionnaire ; la lecture par `rh.dossier.lire` reste possible par l'adresse.
+    if droits.personnel && moteur.a("rh.public.gerer") {
+        v.push(entree(
+            "Contrats publics",
+            SUIVIS_PUBLICS_RH,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.a("rh.collectivite.gerer") {
+        v.push(entree(
+            "Agents de la collectivité",
+            COLLECTIVITE_RH,
             NomIcone::Personne,
         ));
     }

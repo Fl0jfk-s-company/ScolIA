@@ -932,6 +932,25 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
         })
     });
 
+    // Socle 49 (RH3c) : mois échus acquis, congés validés au socle 15 décomptés, annulés recrédités. Idempotent.
+    // Désactivable avec les autres tâches RH (`ENT_TACHES_RH=0`).
+    let _compteurs_rh = (std::env::var("ENT_TACHES_RH").unwrap_or_default() != "0").then(|| {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(200)).await;
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("rh.compteurs", &instance_id(), || ent.rh_passage_compteurs(chrono::Utc::now()))
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("compteurs de congés : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(900)).await;
+            }
+        })
+    });
+
     // MSE-D01 : purge périodique des sessions et jetons expirés (désactivable : `ENT_PURGE_PERIODE_SECONDES`
     // bornée entre 60 s et 24 h ; une heure par défaut).
     let purge_periodique =

@@ -200,12 +200,15 @@ mod paie_contrats;
 mod paie_dossier;
 mod paie_dsn;
 mod paie_rh;
+mod paie_rh_compteurs;
 mod paie_rh12;
 mod paie_rh12c;
 mod paie_rh13;
 mod paie_rh16;
 mod paie_rh22;
 mod paie_rh6;
+mod paie_rh_statut;
+mod paie_rh_suivi;
 mod paie_rh_suite;
 mod paie_rh_temps;
 mod paie_virements;
@@ -353,7 +356,8 @@ pub use examens_speciales::{
 pub use imprimes::Imprime;
 pub use mot_classe::{BilanMotDeClasse, MotDeClasseBody};
 pub use paie_dsn::lien_fichier_dsn;
-pub use paie_rh16::lien_pdf_mon_bulletin;
+pub use paie_rh16::{lien_archive_mes_bulletins, lien_pdf_mon_bulletin};
+pub use paie_rh_suivi::lien_fichier_duerp;
 pub use parcours::{
     BilanParcours, CertificatParcours, LigneParcours, LigneSaisie, ListeParcours, Parcours,
     SignataireParcours,

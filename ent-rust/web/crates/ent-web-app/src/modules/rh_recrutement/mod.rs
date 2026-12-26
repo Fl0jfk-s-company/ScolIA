@@ -1,7 +1,10 @@
 //! Recrutement, DPAE et registre unique du personnel (socle 49, lot RH2c) : `/web/rh/recrutement`. Les postes à pourvoir,
 //! les contrats dont la DPAE n'est pas attestée et le registre unique, dérivé des contrats. Aucun NIR ni IBAN ici.
-//! Le serveur reste l'autorité (droit `rh.recruter`).
+//! Candidatures, attestation de DPAE, titres de séjour et lien d'embauche. Le serveur reste l'autorité
+//! (droits `rh.recruter` et `rh.dossier.gerer`).
 
+mod candidats;
+mod dossiers;
 pub mod modele;
 
 use ent_web_ui::{AccesRefuse, Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, Variante};
@@ -28,10 +31,17 @@ pub fn PageRecrutement() -> impl IntoView {
             titre="Recrutement et registre du personnel".to_string()
             sous_titre="Postes à pourvoir, déclarations préalables à l'embauche attendues, registre unique du personnel.".to_string()
         />
-        {move || if droits.get().personnel && moteur.get().peut_recruter_rh() {
-            view! { <Contenu/> }.into_any()
-        } else {
-            view! { <AccesRefuse message="Cette page est réservée à qui gère le recrutement."/> }.into_any()
+        {move || {
+            let m = moteur.get();
+            let (recruter, gerer) = (m.peut_recruter_rh(), m.peut_gerer_dossiers_rh());
+            if droits.get().personnel && (recruter || gerer) {
+                view! {
+                    {recruter.then(|| view! { <Contenu/> })}
+                    {gerer.then(|| view! { <dossiers::Dossiers/> })}
+                }.into_any()
+            } else {
+                view! { <AccesRefuse message="Cette page est réservée à qui gère le recrutement ou les dossiers du personnel."/> }.into_any()
+            }
         }}
     }
 }
@@ -43,13 +53,6 @@ fn Contenu() -> impl IntoView {
     let postes = LocalResource::new(move || {
         let _ = version.get();
         async move { session::client().rh_postes().await }
-    });
-    let dpae = LocalResource::new(move || {
-        let _ = version.get();
-        async move { session::client().rh_dpae_manquantes(aujourdhui()).await }
-    });
-    let salaries = LocalResource::new(move || async move {
-        session::client().rh_salaries().await.unwrap_or_default()
     });
     let registre = LocalResource::new(move || {
         let _ = version.get();
@@ -93,31 +96,20 @@ fn Contenu() -> impl IntoView {
                                 <span>{libelle_type_contrat(&p.type_contrat)}</span>
                                 <span>{phrase_quotite(p.quotite_bps)}</span>
                                 <span class="texte-attenue">{phrase_poste(p.ouvert_le, p.ferme_le)}</span>
+                                <details>
+                                    <summary>"Candidatures"</summary>
+                                    <candidats::Candidats poste=p.id ouvert=p.ferme_le.is_none() on_ferme=Callback::new(move |_| version.update(|v| *v += 1))/>
+                                </details>
                             </li>
                         }).collect_view()}
                     </ul>
                 }.into_any(),
             }}
         </section>
-        <section class="rhe-section" aria-labelledby="rr-dpae">
-            <h2 id="rr-dpae" class="vs-section-titre">"DPAE à attester"</h2>
-            {move || match dpae.get() {
-                None => view! { <Squelette lignes=2 libelle="Chargement des DPAE…"/> }.into_any(),
-                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| dpae.refetch())/> }.into_any(),
-                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Tout est attesté" message="Chaque contrat en cours a son accusé de déclaration préalable."/> }.into_any(),
-                Some(Ok(l)) => view! {
-                    <ul class="rhe-liste">
-                        {l.into_iter().map(|d| view! {
-                            <li class="rhe-ligne">
-                                <strong>"Contrat sans accusé"</strong>
-                                <span>{move || salaries.get().and_then(|s| s.iter().find(|x| x.id == d.salarie_id).map(|x| format!("Matricule {}", x.matricule)))}</span>
-                                <span class="texte-attenue">{format!("Début le {}", d.du.format("%d/%m/%Y"))}</span>
-                            </li>
-                        }).collect_view()}
-                    </ul>
-                }.into_any(),
-            }}
-        </section>
+        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ecriture.lancer(async move {
+            let n = session::client().rh_candidats_purger().await?;
+            Ok(format!("{n} candidature(s) échue(s) effacée(s)."))
+        }))>"Effacer les candidatures échues"</Bouton>
         <section class="rhe-section" aria-labelledby="rr-registre">
             <h2 id="rr-registre" class="vs-section-titre">"Registre unique du personnel"</h2>
             {move || match registre.get() {

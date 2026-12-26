@@ -61,6 +61,13 @@ class PaieMoiTest {
     }
 
     @Test
+    fun demande_d_iban_confirmee_par_mot_de_passe() = runTest {
+        val s = FauxServeur(mapOf("POST /rh/moi/iban/s1" to ReponseHttp(201, "")))
+        client(s).paieDemanderMonIban("s1", " FR7630006000011234567890189 ", "secret")
+        assertEquals("POST", s.recues.single().methode)
+    }
+
+    @Test
     fun phrases_limites() {
         assertEquals("Aujourd'hui", PaieMoi.phraseDelai(0))
         assertEquals("Demain", PaieMoi.phraseDelai(1))

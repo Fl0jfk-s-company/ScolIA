@@ -257,3 +257,33 @@ async fn lien_d_embauche_usage_unique() {
         .unwrap();
     assert_eq!(n, 2);
 }
+
+#[tokio::test]
+async fn lien_d_embauche_consulte_puis_consomme() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    droits_contrat(&ent, &cast).await;
+    let agent = agent_de(&ent, c.etab, cast.prof.user_id).await;
+    let s = salarie(&ent, &c, agent).await;
+    let l = ent.rh_creer_lien_embauche_a(c.etab, c.gest, SEC, s.id, 7, t(7, 9)).await.unwrap();
+    invalide(ent.rh_embauche_consulter("faux", t(7, 10)).await);
+    // Consulter ne consomme pas.
+    ent.rh_embauche_consulter(&l.jeton, t(7, 10)).await.unwrap();
+    ent.rh_embauche_consulter(&l.jeton, t(7, 10)).await.unwrap();
+    let reponse = |tel: Option<&str>| EmbaucheReponseBody {
+        jeton: l.jeton.clone(),
+        telephone: tel.map(str::to_string),
+        courriel: None,
+        adresse: None,
+        urgence_nom: None,
+        urgence_telephone: None,
+    };
+    invalide(ent.rh_embauche_repondre(&reponse(None), t(7, 10)).await);
+    ent.rh_embauche_repondre(&reponse(Some("0600000000")), t(7, 10)).await.unwrap();
+    invalide(ent.rh_embauche_repondre(&reponse(Some("0600000000")), t(7, 11)).await);
+    invalide(ent.rh_embauche_consulter(&l.jeton, t(7, 11)).await);
+    let lues = ent.rh_embauche_reponses_a(c.etab, c.gest, SEC, s.id, t(7, 11)).await.unwrap();
+    assert_eq!(lues.len(), 1);
+}

@@ -562,7 +562,26 @@ fn appliquer_variables(e: &mut paie::Entrees, v: &VariablesSalarie) -> Result<()
         e.prorata_plafond_pm = p;
     }
     e.taux_pas_pm = v.taux_pas_pm;
+    plafond_apres_absences(e, v.jours_absence_non_payee);
     paie::valider(e).map_err(|_| refus("variables hors bornes (heures, montants, taux ou primes)"))
+}
+
+/// Réduit le plafond des jours calendaires d'absence non rémunérée (CSS art. R242-2), sur les jours d'emploi du mois.
+fn plafond_apres_absences(e: &mut paie::Entrees, jours_non_payes: u32) {
+    if jours_non_payes == 0 {
+        return;
+    }
+    let (a, m) = (e.periode.annee, e.periode.mois);
+    let Some((_, jours_mois)) = paie::absences::jours_du_mois(a, m) else {
+        return;
+    };
+    let jours_mois = jours_mois as u32;
+    let employes = paie::montant::rapport(e.prorata_plafond_pm, i64::from(jours_mois), UN);
+    e.prorata_plafond_pm = paie::prorata_plafond(
+        jours_mois,
+        u32::try_from(employes).unwrap_or(jours_mois),
+        jours_non_payes,
+    );
 }
 
 fn erreur_calcul(e: paie::ErreurCalcul) -> EntDbError {
@@ -1236,6 +1255,10 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        // Le bulletin complet (R3243-1) se fige à la validation, dans la même transaction.
+        for id in &ids {
+            crate::paie_bulletin_fige::figer(&mut tx, etab, *id, maintenant).await?;
+        }
         let dto = lire_calcul(&mut tx, etab, calcul_id).await?;
         tx.commit().await.map_err(db)?;
         Ok(if voit_impot {
@@ -1809,5 +1832,33 @@ mod tests_salaire_pondere {
         let l = [(d(1), Some(d(15)), 300_000), (d(16), None, 150_000)];
         assert_eq!(salaire_pondere(&l, d(1), d(30)), Some(225_000));
         assert_eq!(salaire_pondere(&l[..1], d(1), d(30)), None);
+    }
+}
+
+#[cfg(test)]
+mod tests_plafond_absences {
+    use super::*;
+
+    fn entrees() -> paie::Entrees {
+        paie::Entrees::simple(
+            "s",
+            paie::Periode { annee: 2026, mois: 4 },
+            paie::Population::NonCadre,
+            200_000,
+        )
+    }
+
+    #[test]
+    fn jours_non_payes_reduisent_le_plafond_en_jours_calendaires() {
+        let mut e = entrees();
+        plafond_apres_absences(&mut e, 0);
+        assert_eq!(e.prorata_plafond_pm, UN);
+        plafond_apres_absences(&mut e, 15);
+        assert_eq!(e.prorata_plafond_pm, 500_000);
+        // Entrée le 16 (15 jours d'emploi sur 30), dont 3 non payés.
+        let mut e = entrees();
+        e.prorata_plafond_pm = 500_000;
+        plafond_apres_absences(&mut e, 3);
+        assert_eq!(e.prorata_plafond_pm, 400_000);
     }
 }

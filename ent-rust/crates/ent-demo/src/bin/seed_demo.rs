@@ -111,6 +111,13 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                     }
                 }
                 if let (Some(etab), Some(admin)) = (r.etablissement, r.admin) {
+                    match ent_demo::charger::charger_noms_personnel(&ent, &jeu, etab, admin).await {
+                        Ok(n) => println!("noms et prénoms du personnel séparés : {n}"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger::charger_eleves(&ent, &jeu, etab, admin).await {
                         Ok(n) => println!("élèves créés et inscrits en classe : {n}"),
                         Err(e) => {

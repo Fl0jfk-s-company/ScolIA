@@ -12,6 +12,28 @@ pub fn libelle_type_contrat(code: &str) -> &'static str {
     }
 }
 
+pub const TYPES_TITRE: [&str; 6] =
+    ["carte_sejour", "carte_resident", "recepisse", "autorisation_travail", "visa_long_sejour", "autre"];
+
+pub fn libelle_titre(code: &str) -> &'static str {
+    match code {
+        "carte_sejour" => "Carte de séjour",
+        "carte_resident" => "Carte de résident",
+        "recepisse" => "Récépissé",
+        "autorisation_travail" => "Autorisation de travail",
+        "visa_long_sejour" => "Visa de long séjour",
+        _ => "Autre titre",
+    }
+}
+
+pub fn libelle_palier(code: &str) -> &'static str {
+    match code {
+        "echu" => "Échu",
+        "j30" => "Expire sous 30 jours",
+        _ => "Expire sous 90 jours",
+    }
+}
+
 /// Quotité en points de base (10 000 = temps plein) : « 80 % ».
 pub fn phrase_quotite(bps: i32) -> String {
     if bps % 100 == 0 {

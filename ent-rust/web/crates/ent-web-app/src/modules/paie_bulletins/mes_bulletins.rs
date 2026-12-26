@@ -4,7 +4,7 @@
 use ent_types::paie_rh16::{
     ConsultationDirectionDto, MaLigneBulletinDto, MonBulletinDto, MonBulletinResumeDto,
 };
-use ent_web_api::{lien_pdf_mon_bulletin, ApiError};
+use ent_web_api::{lien_archive_mes_bulletins, lien_pdf_mon_bulletin, ApiError};
 use ent_web_ui::{
     classes_bouton, AccesRefuse, Bouton, EnTetePage, EtatVide, Squelette, Taille, Variante,
 };
@@ -61,6 +61,7 @@ fn Contenu() -> impl IntoView {
                 {move || choisi.get().map(|id| view! { <DetailMonBulletin id=id/> })}
             }.into_any(),
         }}
+        <Remise/>
         <Consultations/>
     }
 }
@@ -168,6 +169,54 @@ pub fn TableLignes(lignes: Vec<MaLigneBulletinDto>) -> impl IntoView {
                 }).collect_view()}
             </tbody>
         </table>
+    }
+}
+
+/// Mon choix de remise (électronique ou papier) et l'archive de mes bulletins, à emporter à mon départ.
+#[component]
+fn Remise() -> impl IntoView {
+    let choix = LocalResource::new(|| async { session::client().rh_mon_opposition().await });
+    let envoi = RwSignal::new(false);
+    let echec = RwSignal::new(None::<String>);
+    let definir = move |opposition: bool| {
+        if envoi.get_untracked() {
+            return;
+        }
+        envoi.set(true);
+        echec.set(None);
+        leptos::task::spawn_local(async move {
+            match session::client().rh_definir_mon_opposition(opposition).await {
+                Ok(_) => choix.refetch(),
+                Err(e) => echec.set(Some(e.message_utilisateur())),
+            }
+            envoi.set(false);
+        });
+    };
+    view! {
+        <section class="rh-section" aria-labelledby="bul-remise">
+            <h2 id="bul-remise" class="vs-section-titre">"Remise de mes bulletins"</h2>
+            {move || match choix.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement de votre choix…"/> }.into_any(),
+                Some(Err(ApiError::Introuvable(_))) => ().into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| choix.refetch())/> }.into_any(),
+                Some(Ok(o)) => {
+                    let oppose = o.opposition;
+                    let phrase = if oppose {
+                        "Vous vous opposez au bulletin électronique : votre employeur vous remet un bulletin papier. Ceux déjà déposés restent consultables."
+                    } else {
+                        "Vos bulletins sont déposés sous forme électronique dans « Mes documents ». Vous pouvez vous y opposer à tout moment."
+                    };
+                    view! {
+                        <p>{phrase}</p>
+                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| definir(!oppose))>
+                            {if oppose { "Revenir au bulletin électronique" } else { "Demander le bulletin papier" }}
+                        </Bouton>
+                        <p><a class=classes_bouton(Variante::Secondaire, Taille::Normale) href=lien_archive_mes_bulletins() download="bulletins.zip">"Télécharger tous mes bulletins (archive)"</a></p>
+                    }.into_any()
+                }
+            }}
+            <p role="alert">{move || echec.get()}</p>
+        </section>
     }
 }
 

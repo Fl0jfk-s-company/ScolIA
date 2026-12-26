@@ -129,6 +129,7 @@ pub mod paie_rh21;
 pub mod paie_rh22;
 pub mod paie_rh6;
 pub mod paie_rh7;
+pub mod paie_rh_listes;
 pub mod paie_virements;
 pub mod paiements_attestation;
 pub mod paiements_banque;

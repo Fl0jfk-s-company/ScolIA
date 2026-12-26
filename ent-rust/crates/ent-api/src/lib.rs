@@ -307,6 +307,7 @@ mod paie_rh23;
 mod paie_rh24;
 mod paie_rh25;
 mod paie_rh26;
+mod paie_rh_listes;
 mod paie_rh8;
 mod paie_rh9;
 pub mod tenant;

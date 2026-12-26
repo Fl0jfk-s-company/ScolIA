@@ -423,6 +423,93 @@ pub struct AcquisitionMoisDto {
     pub sans_effet: u32,
 }
 
+/// Corps de `POST /rh/compteurs/reglages-defaut` : début de la règle d'acquisition (mois courant à défaut).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReglagesDefautBody {
+    #[serde(default)]
+    pub depuis: Option<NaiveDate>,
+}
+
+/// Résultat d'un passage des compteurs (RH3c).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PassageCompteursDto {
+    pub acquisitions: u32,
+    pub decomptes: u32,
+    pub recredits: u32,
+}
+
+/// Corps de `POST /public/rh/embauche/consulter` (route publique, le jeton fait foi).
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JetonEmbaucheBody {
+    pub jeton: String,
+}
+
+impl std::fmt::Debug for JetonEmbaucheBody {
+    /// Jamais le jeton ni les données d'une personne dans une trace.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("JetonEmbaucheBody")
+    }
+}
+
+/// Ce que voit le porteur d'un lien d'embauche valide : rien d'autre.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EmbaucheAccueilDto {
+    pub etablissement: String,
+    pub prenom: String,
+    pub expire_le: DateTime<Utc>,
+}
+
+impl std::fmt::Debug for EmbaucheAccueilDto {
+    /// Jamais le jeton ni les données d'une personne dans une trace.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("EmbaucheAccueilDto")
+    }
+}
+
+/// Corps de `POST /public/rh/embauche/repondre` : consomme le lien.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmbaucheReponseBody {
+    pub jeton: String,
+    #[serde(default)]
+    pub telephone: Option<String>,
+    #[serde(default)]
+    pub courriel: Option<String>,
+    #[serde(default)]
+    pub adresse: Option<String>,
+    #[serde(default)]
+    pub urgence_nom: Option<String>,
+    #[serde(default)]
+    pub urgence_telephone: Option<String>,
+}
+
+impl std::fmt::Debug for EmbaucheReponseBody {
+    /// Jamais le jeton ni les données d'une personne dans une trace.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("EmbaucheReponseBody")
+    }
+}
+
+/// Réponse reçue par lien, lue par la gestion (`GET /rh/salaries/{id}/embauche-reponses`).
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EmbaucheReponseDto {
+    pub recu_le: DateTime<Utc>,
+    pub telephone: Option<String>,
+    pub courriel: Option<String>,
+    pub adresse: Option<String>,
+    pub urgence_nom: Option<String>,
+    pub urgence_telephone: Option<String>,
+}
+
+impl std::fmt::Debug for EmbaucheReponseDto {
+    /// Jamais le jeton ni les données d'une personne dans une trace.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("EmbaucheReponseDto")
+    }
+}
+
 /// Corps de `POST /rh/salaries/{id}/heures` (`rh.temps.gerer`) : heure complémentaire ou supplémentaire (RHP-145).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1281,6 +1368,54 @@ pub struct PlanFormationDto {
     pub heures_acceptees: i64,
 }
 
+/// Réglages du suivi des salariés d'un établissement (`GET`/`PUT /rh/reglages-suivi`).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ReglagesSuiviDto {
+    /// Périodicité de l'entretien de parcours, en mois (48 au plus ; moins par accord).
+    pub parcours_mois: i32,
+    /// Durée d'absence à partir de laquelle un entretien de retour est proposé, en jours.
+    pub retour_absence_jours: i32,
+    /// Délai pour tenir cet entretien après la reprise, en jours.
+    pub delai_retour_jours: i32,
+    /// Le salarié peut-il demander lui-même une formation ?
+    pub demande_par_salarie: bool,
+}
+
+impl Default for ReglagesSuiviDto {
+    fn default() -> Self {
+        Self {
+            parcours_mois: 48,
+            retour_absence_jours: 180,
+            delai_retour_jours: 30,
+            demande_par_salarie: true,
+        }
+    }
+}
+
+/// Une ligne de la liste des entretiens de l'établissement (`GET /rh/entretiens`), sans le texte des parties.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EntretienListeDto {
+    pub id: Uuid,
+    pub salarie_id: Uuid,
+    pub type_entretien: String,
+    pub prevu_le: NaiveDate,
+    pub tenu_le: Option<NaiveDate>,
+    pub etat: String,
+    pub employeur_signee: bool,
+    pub salarie_signee: bool,
+}
+
+/// « Mon suivi » (`GET /rh/moi/suivi`) : mes entretiens et mes formations, sans identifiant à fournir.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MonSuiviDto {
+    /// Mes dossiers de salarié (un par employeur) ; vide si je ne suis pas salarié.
+    pub salaries: Vec<Uuid>,
+    pub entretiens: Vec<EntretienDto>,
+    pub formations: Vec<FormationDto>,
+    pub demande_ouverte: bool,
+}
+
 // ───────────────────────── Lot RH26 : agents de la collectivité ─────────────────────────
 
 #[derive(Clone, Debug, Deserialize)]
@@ -1438,6 +1573,9 @@ pub struct PrimeVariable {
 #[serde(deny_unknown_fields)]
 pub struct VariablesSalarie {
     pub salarie_id: Uuid,
+    /// Jours calendaires d'absence non rémunérée du mois : ils réduisent le plafond de la sécurité sociale (CSS art. R242-2).
+    #[serde(default)]
+    pub jours_absence_non_payee: u32,
     #[serde(default)]
     pub absences: Vec<AbsenceVariable>,
     #[serde(default)]

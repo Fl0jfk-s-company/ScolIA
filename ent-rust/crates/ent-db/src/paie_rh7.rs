@@ -16,12 +16,15 @@
 //! avec les registres de sécurité du socle 44. [NV] Délais de déclaration d'accident à faire valider par le juriste (Q-RH5).
 
 use crate::internat_nuit::{conflit, db, refus};
+use crate::paie_rh1::{journaliser_detail, sql_nom_salarie};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use domain_eleve::DomainError;
 use ent_auth::Action;
 use ent_dsn::date::{est_ouvre, Date};
+use ent_object::upload::UsageFichier;
+use ent_object::ObjectStore;
 use ent_types::paie_rh7::*;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -258,6 +261,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "sst_visite_creee",
+            Some(s.salarie_id),
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(VisiteDto {
             id,
@@ -325,6 +339,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "sst_visite_demandee",
+            Some(salarie),
+            Some(id),
+            None,
+            Utc::now(),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -370,8 +395,93 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "sst_visite_avis",
+            Some(salarie),
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
+    }
+
+    /// Annule une visite pas encore réalisée (`rh.sst.gerer`) : départ du salarié, doublon.
+    pub async fn rh_annuler_visite_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        self.sst_exiger(etab, actor, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (etat, salarie) = visite_verrouillee(&mut tx, etab, id).await?;
+        if est_soi(&mut tx, etab, salarie, actor).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        if etat != "a_demander" && etat != "demandee" {
+            return Err(conflit("cette visite est réalisée ou déjà annulée"));
+        }
+        // La contrainte de schéma interdit une date de demande sur « à demander » seulement : « annulée » la garde.
+        sqlx::query(
+            "UPDATE ent_rh_visite SET etat = 'annulee' WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "sst_visite_annulee",
+            Some(salarie),
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// Salariés à choisir dans les formulaires de santé et sécurité (`rh.sst.gerer`) : matricule et nom, rien d'autre.
+    pub async fn rh_sst_salaries_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<SalarieChoixDto>, EntDbError> {
+        self.sst_exiger(etab, actor, role).await?;
+        self.rh_salaries_choix(etab).await
+    }
+
+    /// Liste minimale des salariés ; les droits sont contrôlés par l'appelant.
+    pub(crate) async fn rh_salaries_choix(
+        &self,
+        etab: Uuid,
+    ) -> Result<Vec<SalarieChoixDto>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(concat!(
+            "SELECT s.id, s.matricule, ",
+            sql_nom_salarie!(),
+            " AS nom FROM ent_rh_salarie s WHERE s.etablissement_id = $1 ORDER BY s.matricule, s.id"
+        ))
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter()
+            .map(|(id, matricule, nom)| SalarieChoixDto { id, matricule, nom })
+            .collect())
     }
 
     // ───────────────────────── Aménagements de poste ─────────────────────────
@@ -438,6 +548,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "sst_amenagement_decrit",
+            Some(s.salarie_id),
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(AmenagementDto {
             id,
@@ -546,6 +667,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "sst_accident_declare",
+            Some(s.salarie_id),
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(AccidentDto {
             id,
@@ -669,6 +801,21 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            if dsn {
+                "sst_accident_dsn"
+            } else {
+                "sst_accident_caisse"
+            },
+            Some(salarie),
+            Some(id),
+            None,
+            Utc::now(),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -726,6 +873,17 @@ impl PgEnt {
             sqlx::Error::Database(ref d) if d.code().as_deref() == Some("23503") => refus("document inconnu"),
             e => db(e),
         })?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "sst_duerp_version",
+            None,
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(DuerpVersionDto {
             id,
@@ -809,6 +967,17 @@ impl PgEnt {
                 introuvable()
             });
         }
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "sst_duerp_cse",
+            None,
+            Some(id),
+            None,
+            Utc::now(),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -844,6 +1013,17 @@ impl PgEnt {
             sqlx::Error::Database(ref d) if d.code().as_deref() == Some("23503") => introuvable(),
             e => db(e),
         })?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "sst_action_ajoutee",
+            None,
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(ActionPreventionDto {
             id,
@@ -897,6 +1077,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "sst_action_etat",
+            None,
+            Some(id),
+            Some(&s.etat),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -938,6 +1129,150 @@ impl PgEnt {
             .collect())
     }
 
+    /// Nouvelle version du DUERP avec son fichier (`rh.sst.gerer`) : document du socle 7 (domaine « rh », sujet =
+    /// l'établissement), type contrôlé par signature binaire, version numérotée comme `rh_nouvelle_version_duerp_a`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn rh_televerser_duerp_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        date_effet: NaiveDate,
+        fichier: crate::cahier::FichierDepot,
+        maintenant: DateTime<Utc>,
+    ) -> Result<DuerpVersionDto, EntDbError> {
+        self.sst_exiger(etab, actor, role).await?;
+        let valide = self
+            .politique_fichiers()
+            .valider(
+                UsageFichier::Document,
+                &fichier.nom,
+                Some(&fichier.mime_type),
+                &fichier.contenu,
+            )
+            .map_err(EntDbError::Fichier)?;
+        let conserve = vers_date(date_effet)
+            .map(|d| d.ajouter_mois(480))
+            .and_then(vers_chrono)
+            .ok_or_else(|| refus("date invalide"))?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 7))")
+            .bind(format!("{etab}:rh_duerp"))
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        let (numero, derniere): (i32, Option<NaiveDate>) = sqlx::query_as(
+            "SELECT COALESCE(MAX(numero), 0) + 1, MAX(date_effet) FROM ent_rh_duerp_version WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if derniere.is_some_and(|d| date_effet < d) {
+            return Err(refus(
+                "la date d'effet précède celle de la version en vigueur",
+            ));
+        }
+        let entite = crate::documents_repo::assurer_entite_etablissement(&mut tx, etab).await?;
+        let document = Uuid::new_v4();
+        let cle = ObjectStore::key_for(etab, "duerp", document, valide.extension);
+        sqlx::query(
+            "INSERT INTO ent_doc_document (id, etablissement_id, nature_code, entite_id, sujet_type, sujet_id, \
+                    origine, sensibilite, domaine, titre, titre_neutre, etat, verification_publique, version_courante, \
+                    categorie_conservation, cree_le, cree_par, maj_le) \
+             VALUES ($1, $2, 'rh.piece', $3, 'etablissement', $2, 'depose', 'C2', 'rh', $4, 'Document unique', 'depose', \
+                    'aucune', 1, 'dossier_rh', $5, $6, $5)",
+        )
+        .bind(document)
+        .bind(etab)
+        .bind(entite)
+        .bind(format!("Document unique, version {numero}"))
+        .bind(maintenant)
+        .bind(actor)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        let info = self.objet_put(&cle, &fichier.contenu).await?;
+        crate::objets::enregistrer_objet(&mut *tx, etab, &info, Some(valide.mime)).await?;
+        sqlx::query(
+            "INSERT INTO ent_doc_version (id, etablissement_id, document_id, numero_version, cle_objet, empreinte_sha256, \
+                    nb_pages, type_version, emise_par, emise_le) \
+             VALUES ($1, $2, $3, 1, $4, $5, 1, 'importee', $6, $7)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(document)
+        .bind(&cle)
+        .bind(&info.sha256)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ent_rh_duerp_version (id, etablissement_id, numero, date_effet, document_id, conserve_jusqu_au, cree_par_user_id, cree_le) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(numero)
+        .bind(date_effet)
+        .bind(document)
+        .bind(conserve)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "sst_duerp_version",
+            None,
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(DuerpVersionDto {
+            id,
+            numero,
+            date_effet,
+            document_id: document,
+            cse_consulte_le: None,
+            conserve_jusqu_au: conserve,
+        })
+    }
+
+    /// Le fichier d'une version du DUERP (`rh.sst.gerer`) : (extension, octets).
+    pub async fn rh_fichier_duerp_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(String, Vec<u8>), EntDbError> {
+        self.sst_exiger(etab, actor, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let cle: Option<String> = sqlx::query_scalar(
+            "SELECT v.cle_objet FROM ent_rh_duerp_version d \
+               JOIN ent_doc_version v ON v.etablissement_id = d.etablissement_id AND v.document_id = d.document_id \
+              WHERE d.etablissement_id = $1 AND d.id = $2 ORDER BY v.numero_version DESC LIMIT 1",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let cle = cle.ok_or_else(introuvable)?;
+        let extension = cle.rsplit('.').next().unwrap_or("bin").to_string();
+        Ok((extension, self.objet_get(&cle).await?))
+    }
+
     // ───────────────────────── Équipements de protection et affichages ─────────────────────────
 
     /// Trace la remise d'un équipement de protection (`rh.sst.gerer`).
@@ -972,6 +1307,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "sst_epi_remis",
+            Some(s.salarie_id),
+            Some(id),
+            None,
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(EpiDto {
             id,
@@ -1026,6 +1372,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "sst_epi_restitue",
+            Some(salarie),
+            Some(id),
+            None,
+            Utc::now(),
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }
@@ -1105,6 +1462,17 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        journaliser_detail(
+            &mut tx,
+            etab,
+            actor,
+            "sst_affichage_controle",
+            None,
+            None,
+            Some(&s.code),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(())
     }

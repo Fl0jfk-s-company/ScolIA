@@ -285,6 +285,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "rh.compteurs",
+        49,
+        "Compteurs de congés : acquisition mensuelle, décompte et recrédit",
+        900,
+        false,
+    ),
+    t(
         "structure.fermetures_levees",
         5,
         "Levée des fermetures programmées",

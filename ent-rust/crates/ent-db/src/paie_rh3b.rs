@@ -209,6 +209,17 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(|| refus("ce type de compteur n'est pas déclaré"))?;
+        // Une nouvelle règle clôt, la veille, la règle ouverte qui commençait avant elle.
+        sqlx::query(
+            "UPDATE ent_rh_regle_acquisition SET au = $3::date - 1 \
+              WHERE etablissement_id = $1 AND type_id = $2 AND au IS NULL AND du < $3",
+        )
+        .bind(etab)
+        .bind(type_id)
+        .bind(s.du)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_rh_regle_acquisition (id, etablissement_id, type_id, du, au, quantite_mensuelle_milli, \
@@ -320,15 +331,28 @@ impl PgEnt {
     ) -> Result<AcquisitionMoisDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::RhTempsGerer)
             .await?;
+        self.rh_acquerir_mois_interne(etab, Some(actor), mois, maintenant)
+            .await
+    }
+
+    /// Acquisition d'un mois sans contrôle de droit : `actor` absent (tâche planifiée), les mouvements portent le compte qui
+    /// a décidé la règle appliquée.
+    pub(crate) async fn rh_acquerir_mois_interne(
+        &self,
+        etab: Uuid,
+        actor: Option<Uuid>,
+        mois: NaiveDate,
+        maintenant: DateTime<Utc>,
+    ) -> Result<AcquisitionMoisDto, EntDbError> {
         let debut = premier_du_mois(mois);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if debut > jour_etab(&mut tx, etab, maintenant).await? {
             return Err(refus("l'acquisition d'un mois futur est refusée"));
         }
         // Règles en vigueur le premier du mois (une règle qui commence en cours de mois s'applique au mois suivant).
-        let regles: Vec<(Uuid, i64, Option<i64>)> = sqlx::query_as(
-            "SELECT type_id, quantite_mensuelle_milli, plafond_milli FROM ent_rh_regle_acquisition \
-              WHERE etablissement_id = $1 AND du <= $2 AND (au IS NULL OR au >= $2)",
+        let regles: Vec<(Uuid, i64, Option<i64>, Uuid)> = sqlx::query_as(
+            "SELECT type_id, quantite_mensuelle_milli, plafond_milli, decide_par_user_id FROM ent_rh_regle_acquisition \
+              WHERE etablissement_id = $1 AND du <= $2 AND (au IS NULL OR au >= $2) ORDER BY type_id",
         )
         .bind(etab)
         .bind(debut)
@@ -363,10 +387,12 @@ impl PgEnt {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?;
-            for (type_id, mensuel, plafond) in &regles {
+            for (type_id, mensuel, plafond, decideur) in &regles {
                 let deja_fait: bool = sqlx::query_scalar(
                     "SELECT EXISTS (SELECT 1 FROM ent_rh_compteur_mvt WHERE etablissement_id = $1 AND type_id = $2 \
-                        AND origine = 'acquisition' AND source_id = md5($3::uuid::text || $2::uuid::text || $4::date::text)::uuid)",
+                        AND origine = 'acquisition' AND source_id = md5($3::uuid::text || $2::uuid::text || $4::date::text)::uuid) \
+                     OR EXISTS (SELECT 1 FROM ent_rh_acquisition_faite WHERE etablissement_id = $1 AND type_id = $2 \
+                        AND salarie_id = $3 AND mois = $4)",
                 )
                 .bind(etab)
                 .bind(type_id)
@@ -396,6 +422,19 @@ impl PgEnt {
                     courant,
                     *plafond,
                 );
+                sqlx::query(
+                    "INSERT INTO ent_rh_acquisition_faite (id, etablissement_id, salarie_id, type_id, mois, traite_le) \
+                     VALUES ($1, $2, $3, $4, $5, $6)",
+                )
+                .bind(Uuid::new_v4())
+                .bind(etab)
+                .bind(salarie)
+                .bind(type_id)
+                .bind(debut)
+                .bind(maintenant)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
                 if q == 0 {
                     sans_effet += 1;
                     continue;
@@ -411,7 +450,7 @@ impl PgEnt {
                 .bind(type_id)
                 .bind(debut)
                 .bind(q)
-                .bind(actor)
+                .bind(actor.unwrap_or(*decideur))
                 .bind(maintenant)
                 .execute(&mut *tx)
                 .await
@@ -419,17 +458,21 @@ impl PgEnt {
                 creees += 1;
             }
         }
-        journaliser_detail(
-            &mut tx,
-            etab,
-            actor,
-            "acquisition_mensuelle",
-            None,
-            None,
-            Some(&debut.format("%Y-%m").to_string()),
-            maintenant,
-        )
-        .await?;
+        // La tâche planifiée ne journalise que ce qu'elle a réellement crédité.
+        let auteur = actor.or_else(|| (creees > 0).then(|| regles.first().map(|r| r.3)).flatten());
+        if let Some(auteur) = auteur {
+            journaliser_detail(
+                &mut tx,
+                etab,
+                auteur,
+                "acquisition_mensuelle",
+                None,
+                None,
+                Some(&debut.format("%Y-%m").to_string()),
+                maintenant,
+            )
+            .await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(AcquisitionMoisDto {
             mois: debut,
@@ -453,6 +496,22 @@ impl PgEnt {
     ) -> Result<SoldeDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::RhTempsGerer)
             .await?;
+        self.rh_decompter_interne(etab, actor, true, salarie, code, absence, maintenant)
+            .await
+    }
+
+    /// Décompte sans contrôle de droit. `geste` vrai : un compte agit (jamais sur ses propres compteurs) ; faux : tâche
+    /// planifiée, `actor` n'est que le compte porté par le mouvement.
+    pub(crate) async fn rh_decompter_interne(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        geste: bool,
+        salarie: Uuid,
+        code: &str,
+        absence: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<SoldeDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_scalar::<_, bool>(
             "SELECT true FROM ent_rh_salarie WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -464,7 +523,7 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         // Personne n'agit sur son propre temps de travail ni sur ses compteurs (R-RH41).
-        if est_soi_meme(&mut tx, etab, salarie, actor).await? {
+        if geste && est_soi_meme(&mut tx, etab, salarie, actor).await? {
             return Err(EntDbError::Forbidden);
         }
         // L'intervalle est [début, fin[ : la dernière journée absente est celle de l'instant précédant la fin, jours pris dans le
@@ -568,6 +627,21 @@ impl PgEnt {
     ) -> Result<SoldeDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::RhTempsGerer)
             .await?;
+        self.rh_recrediter_interne(etab, actor, true, salarie, code, absence, maintenant)
+            .await
+    }
+
+    /// Recrédit sans contrôle de droit (voir [`Self::rh_decompter_interne`]).
+    pub(crate) async fn rh_recrediter_interne(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        geste: bool,
+        salarie: Uuid,
+        code: &str,
+        absence: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<SoldeDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_scalar::<_, bool>(
             "SELECT true FROM ent_rh_salarie WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -579,7 +653,7 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         // Personne n'agit sur son propre temps de travail ni sur ses compteurs (R-RH41).
-        if est_soi_meme(&mut tx, etab, salarie, actor).await? {
+        if geste && est_soi_meme(&mut tx, etab, salarie, actor).await? {
             return Err(EntDbError::Forbidden);
         }
         let etat: String = sqlx::query_scalar(

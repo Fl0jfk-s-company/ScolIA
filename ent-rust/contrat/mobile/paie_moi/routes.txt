@@ -5,3 +5,6 @@
 
 GET /rh/moi/echeances
 GET /rh/moi/visites
+# IBAN : demander un changement, confirmé par le mot de passe (seule écriture de l'écran).
+GET /rh/moi/iban
+POST /rh/moi/iban/{id}

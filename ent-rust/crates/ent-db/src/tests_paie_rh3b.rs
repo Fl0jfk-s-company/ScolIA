@@ -623,3 +623,32 @@ async fn regularisation_fin_de_periode() {
         .await;
     assert!(r.is_err());
 }
+
+#[tokio::test]
+async fn reglages_par_defaut_et_passage_automatique() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    preparer(&ent, &c).await;
+    let (s, _) = sous_contrat_cast(&ent, &cast, &c, cast.prof.user_id, jour(9, 1)).await;
+    interdit(
+        ent.rh_installer_reglages_conges_a(c.etab, c.valid, COMPTA, Some(jour(9, 1)), t(7, 11))
+            .await,
+    );
+    let regles = ent
+        .rh_installer_reglages_conges_a(c.etab, c.gest, SEC, Some(jour(9, 1)), t(7, 11))
+        .await
+        .unwrap();
+    assert!(regles.iter().any(|r| r.code == "cp"));
+    ent.rh_passer_compteurs_a(c.etab, c.gest, SEC, t(7, 12))
+        .await
+        .unwrap();
+    let apres = solde(&ent.rh_soldes_a(c.etab, c.gest, SEC, s.id).await.unwrap(), "cp");
+    assert!(apres > 0, "les mois échus sont acquis : {apres}");
+    let rejeu = ent
+        .rh_passer_compteurs_a(c.etab, c.gest, SEC, t(7, 13))
+        .await
+        .unwrap();
+    assert_eq!(rejeu.acquisitions, 0);
+}

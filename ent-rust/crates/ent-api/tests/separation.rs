@@ -1578,6 +1578,10 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/rgpd/demandes/sans-compte"),
     // Mentions légales et confidentialité : obligation de publication, établissement déduit de l'adresse.
     ("GET", "/public/mentions"),
+    // Lien d'embauche (socle 49, RH2d) : futur salarié sans compte ; le jeton à usage unique (empreinte seule en base,
+    // expirant, débit limité) fait foi ; même refus pour tout jeton invalide.
+    ("POST", "/public/rh/embauche/consulter"),
+    ("POST", "/public/rh/embauche/repondre"),
     // Vérification publique des documents (socle 7, D3) : le code (60 bits) ou l'empreinte du fichier fait foi ;
     // l'établissement vient de l'adresse, réponses identiques pour inconnu et autre établissement.
     ("GET", "/verifier/{code}"),

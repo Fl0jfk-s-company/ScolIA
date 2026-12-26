@@ -372,6 +372,53 @@ pub async fn charger_comptes_personnel(
     Ok(crees)
 }
 
+/// Les comptes du personnel créent leur fiche avec le nom complet dans `nom` (déclencheur de reprise des comptes) : on sépare
+/// nom et prénom d'après le fichier 07, par le service de séparation (la DSN exige les prénoms). Rejouable : seules les
+/// fiches sans prénom sont proposées. Retourne le nombre de fiches séparées.
+pub async fn charger_noms_personnel(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<usize, ErreurDemo> {
+    let perso = jeu
+        .tables
+        .get("07_personnels")
+        .ok_or(ErreurDemo::Lecture("07_personnels".into()))?;
+    // Nom affiché à la création du compte → (nom, prénom).
+    let connus: std::collections::BTreeMap<String, (&str, &str)> = perso
+        .colonne("prenom")
+        .into_iter()
+        .zip(perso.colonne("nom"))
+        .map(|(p, n)| (format!("{p} {n}").trim().to_string(), (n, p)))
+        .collect();
+    let mut faits = 0;
+    loop {
+        let items: Vec<ent_db::SeparationNom> = ent
+            .propositions_separation_noms_for_actor(etab, admin, "admin", 500)
+            .await
+            .map_err(etape("noms à séparer"))?
+            .into_iter()
+            .filter_map(|p| {
+                let (nom, prenom) = connus.get(p.nom_actuel.trim())?;
+                Some(ent_db::SeparationNom {
+                    personne_id: p.personne_id,
+                    nom: (*nom).to_string(),
+                    prenom: (*prenom).to_string(),
+                })
+            })
+            .take(200)
+            .collect();
+        if items.is_empty() {
+            return Ok(faits);
+        }
+        faits += ent
+            .separer_noms_for_actor(etab, admin, "admin", &items)
+            .await
+            .map_err(etape("séparation du nom et du prénom"))?;
+    }
+}
+
 /// Palier 5 : les élèves (fichier 11), puis **leur inscription dans la classe du référentiel** à la date d'entrée (sans
 /// elle, l'effectif des classes reste à zéro). Le numéro interne du jeu (`DEMO00001`) devient le numéro de badge : il sert
 /// de clé de rejeu (un élève déjà présent n'est pas recréé). Retourne le nombre d'élèves créés.
@@ -1582,6 +1629,8 @@ pub async fn charger_roles_paie(
                 Action::RhContratSigner,
                 Action::RhEcheancesLire,
                 Action::RhRegistreLire,
+                Action::RhRecruter,
+                Action::RhTempsGerer,
                 Action::PaieRemunerationsGerer,
                 Action::PaieIbanValider,
                 Action::PaiePayer,
@@ -2501,6 +2550,14 @@ pub async fn charger_paie_bulletins(
         &mut refus_vus,
     )
     .await?;
+    // RH3c : compteurs de congés réglés depuis septembre et remplis (« Mes compteurs »).
+    let depuis = NaiveDate::from_ymd_opt(2026, 9, 1);
+    let now = chrono::Utc::now();
+    if let Err(e) = ent.rh_installer_reglages_conges_a(etab, gest.user_id, rg, depuis, now).await {
+        refus_vus.push(format!("réglages des compteurs : {e}"));
+    } else if let Err(e) = ent.rh_passer_compteurs_a(etab, gest.user_id, rg, now).await {
+        refus_vus.push(format!("compteurs : {e}"));
+    }
     Ok((valides, refus_vus))
 }
 

@@ -121,7 +121,7 @@ fn avertissements(motif: &str, rupture: i64, soumise: bool) -> Vec<String> {
     if rupture > 0 && !soumise {
         v.push("indemnité traitée comme légale ou conventionnelle (sans cotisations ni impôt) : toute part au-delà se traite hors de ScolIA".into());
     }
-    v.push("certificat de travail, attestation France Travail et reçu pour solde de tout compte : à établir hors de cet écran".into());
+    v.push("attestation France Travail : hors de ScolIA (transmise par la déclaration sociale nominative)".into());
     v
 }
 

@@ -2,17 +2,28 @@
 //! retours d'absence à tenir ou en retard. Aucun nom ni nature d'absence : le serveur ne lit jamais le motif.
 //! Le serveur reste l'autorité (droit `rh.entretiens.gerer`).
 
+mod entretiens;
+mod formation;
 pub mod modele;
+mod mon_suivi;
+mod reglages;
+
+pub use mon_suivi::MonSuivi;
 
 use ent_web_ui::{AccesRefuse, Badge, Bouton, EnTetePage, EtatVide, Squelette, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
+use std::collections::HashMap;
+use uuid::Uuid;
 
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 use modele::{libelle_type, phrase_echeance, ton};
+
+/// Noms des salariés pour les listes (identité minimale rendue par le serveur).
+pub(crate) type Noms = HashMap<Uuid, String>;
 
 #[component]
 pub fn PageEntretiens() -> impl IntoView {
@@ -22,19 +33,48 @@ pub fn PageEntretiens() -> impl IntoView {
         <Title text="Entretiens RH"/>
         <EnTetePage
             surtitre="Ressources humaines".to_string()
-            titre="Entretiens professionnels".to_string()
-            sous_titre="Ce qui doit être tenu : parcours tous les quatre ans, bilan à huit ans, retour d'absence.".to_string()
+            titre="Entretiens et formation".to_string()
+            sous_titre="Entretiens professionnels, demandes de formation, plan et sessions.".to_string()
         />
-        {move || if droits.get().personnel && moteur.get().peut_gerer_entretiens_rh() {
-            view! { <Echeances/> }.into_any()
-        } else {
-            view! { <AccesRefuse message="Cette page est réservée à qui conduit les entretiens professionnels."/> }.into_any()
+        {move || {
+            let m = moteur.get();
+            let (ent, form) = (m.peut_gerer_entretiens_rh(), m.peut_gerer_formation_rh());
+            if droits.get().personnel && (ent || form) {
+                view! { <Gestion entretiens_ouverts=ent formation_ouverte=form parametre=m.peut_parametrer_paie()/> }.into_any()
+            } else {
+                view! { <AccesRefuse message="Cette page est réservée à qui conduit les entretiens ou tient la formation."/> }.into_any()
+            }
         }}
     }
 }
 
 #[component]
-fn Echeances() -> impl IntoView {
+fn Gestion(entretiens_ouverts: bool, formation_ouverte: bool, parametre: bool) -> impl IntoView {
+    let salaries = LocalResource::new(|| async { session::client().rh_suivi_salaries().await });
+    view! {
+        {move || match salaries.get() {
+            None => view! { <Squelette lignes=3 libelle="Chargement des salariés…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| salaries.refetch())/> }.into_any(),
+            Some(Ok(l)) => {
+                let noms: Noms = l.iter().map(|s| (s.id, modele::libelle_salarie(&s.matricule, s.nom.as_deref()))).collect();
+                let options: Vec<(String, String)> = l.iter()
+                    .map(|s| (s.id.to_string(), modele::libelle_salarie(&s.matricule, s.nom.as_deref())))
+                    .collect();
+                view! {
+                    {entretiens_ouverts.then(|| view! {
+                        <Echeances noms=noms.clone()/>
+                        <entretiens::Entretiens noms=noms.clone() options=options.clone()/>
+                    })}
+                    {formation_ouverte.then(|| view! { <formation::Formation noms=noms.clone() options=options.clone()/> })}
+                    <reglages::Reglages modifiable=parametre/>
+                }.into_any()
+            }
+        }}
+    }
+}
+
+#[component]
+fn Echeances(noms: Noms) -> impl IntoView {
     let horizon = RwSignal::new(60u32);
     let liste = LocalResource::new(move || {
         let h = horizon.get();
@@ -44,10 +84,7 @@ fn Echeances() -> impl IntoView {
                 .await
         }
     });
-    // Sans le droit de lire les dossiers, la liste reste vide et les lignes gardent leur libellé.
-    let salaries = LocalResource::new(move || async move {
-        session::client().rh_salaries().await.unwrap_or_default()
-    });
+    let noms = StoredValue::new(noms);
     view! {
         <div class="rhe-actions">
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| horizon.set(30))>"30 jours"</Bouton>
@@ -65,7 +102,7 @@ fn Echeances() -> impl IntoView {
                         {l.into_iter().map(|e| view! {
                             <li class="rhe-ligne">
                                 <strong>{libelle_type(&e.type_entretien)}</strong>
-                                <span>{move || salaries.get().and_then(|s| s.iter().find(|x| x.id == e.salarie_id).map(|x| format!("Matricule {}", x.matricule)))}</span>
+                                <span>{noms.with_value(|n| n.get(&e.salarie_id).cloned())}</span>
                                 <span>{phrase_echeance(e.echeance_le, e.en_retard)}</span>
                                 <Badge libelle=if e.en_retard { "En retard" } else { "À venir" } ton=ton(e.en_retard)/>
                             </li>

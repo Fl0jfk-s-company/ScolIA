@@ -29,11 +29,21 @@ public struct MaVisite: Decodable, Equatable, Sendable {
     }
 }
 
+/// Mon IBAN chez un employeur : des masques seulement.
+public struct MonIban: Decodable, Equatable, Sendable {
+    public let salarieId: String
+    public let employeur: String
+    public let ibanMasque: String?
+    public let enAttenteMasque: String?
+    public let dernierRefus: String?
+}
+
 // MARK: - Appels
 
 public enum CheminsPaieMoi {
     public static let echeances = "/rh/moi/echeances"
     public static let visites = "/rh/moi/visites"
+    public static let iban = "/rh/moi/iban"
 }
 
 public extension ApiClient {
@@ -42,6 +52,14 @@ public extension ApiClient {
 
     /// Mes visites (motif, état, dates), sans l'avis.
     func paieMesVisites() async throws -> [MaVisite] { try await get(CheminsPaieMoi.visites) }
+
+    func paieMesIbans() async throws -> [MonIban] { try await get(CheminsPaieMoi.iban) }
+
+    /// Demande un changement d'IBAN, confirmé par le mot de passe ; une autre personne le valide. Réponse sans corps.
+    func paieDemanderMonIban(salarieId: String, iban: String, motDePasse: String) async throws {
+        let corps = ["iban": iban.trimmingCharacters(in: .whitespacesAndNewlines), "mot_de_passe": motDePasse]
+        _ = try await envoyer("POST", "\(CheminsPaieMoi.iban)/\(seg(salarieId))", corps: try JSONEncoder().encode(corps))
+    }
 }
 
 // MARK: - Logique d'écran (mêmes textes que le web et Android)

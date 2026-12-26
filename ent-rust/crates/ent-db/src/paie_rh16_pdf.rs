@@ -1,13 +1,7 @@
 //! Lot RH16b du socle 49 (paie) : le **bulletin de paie en PDF**, à la demande, pour le salarié.
 //!
-//! Rendu sur le moteur maison `ent-pdf` (D-062), déterministe, sans réseau. Le PDF est produit à chaque demande à partir du
-//! bulletin enregistré par RH12b (jamais stocké) ; la lecture est journalisée comme celle du détail.
-//!
-//! **Limites assumées** : le PDF n'est pas scellé (aucun cachet d'établissement en production à ce jour) et n'est pas
-//! déposé au coffre de documents : l'émission du socle 7 exige un cachet et un moteur composés par l'API, qui n'existent pas
-//! encore. Le jour où ils existent, la nature `paie.bulletin` pourra reprendre ce même rendu. Le bulletin simplifié rendu ici
-//! reprend les rubriques et les totaux du calcul ; il ne remplace pas le bulletin légal tant que les mentions
-//! obligatoires de l'employeur (SIRET, convention, congés, cumuls) ne sont pas portées par le calcul (suite de RH12).
+//! Le salarié reçoit le PDF **figé** à la validation (`paie_bulletin_fige.rs`) ; la lecture est journalisée comme celle du détail.
+//! Le rendu simplifié ci-dessous ne sert plus qu'à relire les documents du coffre déjà émis avec ses données.
 
 use crate::service::{EntDbError, PgEnt};
 use chrono::{DateTime, Utc};
@@ -149,20 +143,14 @@ impl PgEnt {
         id: Uuid,
         maintenant: DateTime<Utc>,
     ) -> Result<(String, Vec<u8>), EntDbError> {
+        // Même droit et même journal que le détail ; le fichier est celui figé à la validation.
         let b = self.rh_mon_bulletin_a(etab, actor, id, maintenant).await?;
         let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab)
             .await
             .map_err(crate::internat_nuit::db)?;
-        let nom: Option<String> =
-            sqlx::query_scalar("SELECT nom FROM ent_etablissement WHERE id = $1")
-                .bind(etab)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(crate::internat_nuit::db)?;
+        let (pdf, _) = crate::paie_bulletin_fige::figer(&mut tx, etab, id, maintenant).await?;
         tx.commit().await.map_err(crate::internat_nuit::db)?;
-        let nom = nom.unwrap_or_else(|| "Établissement".to_string());
-        let fichier = format!("bulletin-{}.pdf", b.resume.numero);
-        Ok((fichier, rendre_bulletin_pdf(&b, &nom)))
+        Ok((format!("bulletin-{}.pdf", b.resume.numero), pdf))
     }
 }
 

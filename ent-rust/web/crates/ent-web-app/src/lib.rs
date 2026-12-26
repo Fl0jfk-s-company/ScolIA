@@ -82,6 +82,7 @@ pub fn App() -> impl IntoView {
                 // Parcours famille sans compte (S2-3) : publics, hors coquille.
                 // Stages, lot ST1 (c) : signature d'une convention par lien personnel, sans compte.
                 <Route path=path!("/web/signature-stage/:jeton") view=modules::stages::PageSignatureLien/>
+                <Route path=path!("/web/embauche") view=modules::rh_embauche::PageEmbauche/>
                 <Route path=path!("/web/preinscription") view=modules::inscriptions::PagePreinscription/>
                 <Route path=path!("/web/invitation") view=modules::inscriptions::PageInvitation/>
                 <Route path=path!("/web/rendez-vous-inscription") view=modules::accueil_public::PageRendezVousInscription/>
@@ -145,12 +146,19 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("rh/salaries") view=modules::paie_contrats::PageSalaries/>
                         <Route path=path!("rh/echeances") view=modules::paie_echeances::PageEcheances/>
                         <Route path=path!("rh/sante-securite") view=modules::paie_sante_securite::PageSanteSecurite/>
+                        <Route path=path!("rh/rapports") view=modules::rh_statut::rapports::PageRapportsRh/>
+                        <Route path=path!("rh/regimes") view=modules::rh_statut::regimes::PageRegimesRh/>
+                        <Route path=path!("rh/mes-engagements") view=modules::rh_statut::engagements::PageMesEngagements/>
+                        <Route path=path!("rh/etats") view=modules::rh_statut::etats::PageEtatsPayeurs/>
+                        <Route path=path!("rh/suivis-publics") view=modules::rh_statut::publics::PageSuivisPublics/>
+                        <Route path=path!("rh/collectivite") view=modules::rh_statut::collectivite::PageCollectivite/>
                         <Route path=path!("rh/mon-espace") view=modules::paie_mon_espace::PageMonEspaceSalarie/>
                         <Route path=path!("paie/recette") view=modules::paie_recette::PageRecettePaie/>
                         <Route path=path!("paie/conges-arrets") view=modules::paie_conges::PageCongesArrets/>
                         <Route path=path!("paie/variables") view=modules::paie_variables::PageVariablesPaie/>
                         <Route path=path!("rh/mes-variables") view=modules::paie_variables::PageMesVariables/>
                         <Route path=path!("rh/temps") view=modules::paie_variables::PageTempsRh/>
+                        <Route path=path!("rh/compteurs") view=modules::rh_compteurs::PageCompteursRh/>
                         <Route path=path!("personnels/missions") view=modules::personnels_missions::PageMissions/>
                         <Route path=path!("personnels/repartition") view=modules::personnels_repartition::PageRepartition/>
                         <Route path=path!("personnels/revue-acces") view=modules::personnels_revue::PageRevueAcces/>

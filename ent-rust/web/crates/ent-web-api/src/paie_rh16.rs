@@ -3,7 +3,7 @@
 
 use ent_types::paie_rh16::{
     BulletinConsulteDto, BulletinReferenceDto, ConsultationDirectionDto, MonBulletinDto,
-    MonBulletinResumeDto,
+    MonBulletinResumeDto, OppositionBulletinDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -28,6 +28,25 @@ impl ApiClient {
     ) -> Result<Vec<ConsultationDirectionDto>, ApiError> {
         self.appel(Methode::Get, "/rh/moi/bulletins/consultations", None)
             .await
+    }
+
+    /// `GET /rh/moi/bulletins/opposition` : mon choix sur le bulletin électronique.
+    pub async fn rh_mon_opposition(&self) -> Result<OppositionBulletinDto, ApiError> {
+        self.appel(Methode::Get, "/rh/moi/bulletins/opposition", None)
+            .await
+    }
+
+    /// `PUT /rh/moi/bulletins/opposition` : poser ou lever mon opposition.
+    pub async fn rh_definir_mon_opposition(
+        &self,
+        opposition: bool,
+    ) -> Result<OppositionBulletinDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            "/rh/moi/bulletins/opposition",
+            Some(json!({ "opposition": opposition })),
+        )
+        .await
     }
 
     /// `GET /paie/salaries/{id}/bulletins` : les bulletins validés d'un salarié, sans montant (`paie.bulletins.lire`).
@@ -61,4 +80,9 @@ impl ApiClient {
 /// Adresse de téléchargement du PDF de mon bulletin (même origine, cookie de session joint par le navigateur).
 pub fn lien_pdf_mon_bulletin(id: Uuid) -> String {
     format!("{PREFIXE_RELAIS}/rh/moi/bulletins/{id}/pdf")
+}
+
+/// Adresse de l'archive de mes bulletins (ZIP).
+pub fn lien_archive_mes_bulletins() -> String {
+    format!("{PREFIXE_RELAIS}/rh/moi/bulletins/archive")
 }

@@ -166,6 +166,11 @@ impl DroitsMoteur {
         self.a("rh.entretiens.gerer")
     }
 
+    /// Décider les demandes et tenir le plan de formation (`rh.formation.gerer`, socle 49, RH8).
+    pub fn peut_gerer_formation_rh(&self) -> bool {
+        self.a("rh.formation.gerer")
+    }
+
     /// Générer et déposer les déclarations sociales nominatives (`paie.dsn.generer`, socle 49, RH17).
     pub fn peut_generer_dsn(&self) -> bool {
         self.a("paie.dsn.generer")

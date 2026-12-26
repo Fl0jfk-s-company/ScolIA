@@ -5,7 +5,7 @@
 mod documents;
 pub mod dossier_paie;
 mod employeur;
-mod fichiers;
+pub(crate) mod fichiers;
 pub mod modele;
 mod pieces_attendues;
 mod profil;

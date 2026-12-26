@@ -60,6 +60,12 @@ final class PaieMoiTests: XCTestCase {
         }
     }
 
+    func testDemandeIbanConfirmeeParMotDePasse() async throws {
+        let s = FauxServeur(["POST /rh/moi/iban/s1": (201, "")])
+        try await client(s).paieDemanderMonIban(salarieId: "s1", iban: " FR7630006000011234567890189 ", motDePasse: "secret")
+        XCTAssertEqual(s.recues.first?.methode, "POST")
+    }
+
     func testPhrasesLimites() {
         XCTAssertEqual(PaieMoi.phraseDelai(0), "Aujourd'hui")
         XCTAssertEqual(PaieMoi.phraseDelai(1), "Demain")

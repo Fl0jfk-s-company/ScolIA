@@ -109,6 +109,8 @@ struct Cumul {
     /// Une absence d'une nature à maintien : (genre, mois du fait). Le maintien se calcule d'après les arrêts déclarés de ce mois,
     /// même quand l'absence est connue après l'arrêté.
     maintien: BTreeSet<(String, NaiveDate)>,
+    /// Jours calendaires du mois d'une absence en jours entiers que l'employeur ne rémunère pas (plafond, CSS art. R242-2).
+    jours_non_payes: BTreeSet<NaiveDate>,
 }
 
 type LigneVariable = (
@@ -363,6 +365,24 @@ impl PgEnt {
             .map_err(db)?
             .into_iter()
             .collect();
+        // Dates des absences en jours entiers à l'origine des variables de la période (élément de paie → [premier, dernier] jour).
+        let dates_absences: BTreeMap<Uuid, (NaiveDate, NaiveDate)> =
+            sqlx::query_as::<_, (Uuid, NaiveDate, NaiveDate)>(
+                "SELECT e.id, (a.debut AT TIME ZONE 'Europe/Paris')::date, \
+                        ((a.fin AT TIME ZONE 'Europe/Paris') - interval '1 second')::date \
+                   FROM ent_absp_element_paie e JOIN ent_absp_absence a \
+                     ON a.etablissement_id = e.etablissement_id AND a.id = e.absence_id \
+                  WHERE e.etablissement_id = $1 AND e.unite = 'jour' AND e.id IN \
+                    (SELECT source_id FROM ent_rh_variable WHERE etablissement_id = $1 AND periode_id = $2 AND source_type = 'absp_element')",
+            )
+            .bind(etab)
+            .bind(periode)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?
+            .into_iter()
+            .map(|(id, du, au)| (id, (du, au)))
+            .collect();
         let liaisons: BTreeMap<String, String> = sqlx::query_as::<_, (String, String)>(
             "SELECT nature_code, traitement FROM ent_paie_absence_liaison WHERE etablissement_id = $1",
         )
@@ -503,6 +523,20 @@ impl PgEnt {
                             continue;
                         }
                     };
+                    // Jours non rémunérés du mois de paie : absence sans retenue maintenue (aucune règle de maintien).
+                    if *quantite > 0
+                        && *mois_fait == mois
+                        && regle.is_none_or(|r| r.1 == "aucun")
+                    {
+                        if let Some((du, au)) = source_id.and_then(|i| dates_absences.get(&i)) {
+                            let mut j = (*du).max(debut);
+                            while j <= (*au).min(fin) {
+                                c.jours_non_payes.insert(j);
+                                let Some(s) = j.succ_opt() else { break };
+                                j = s;
+                            }
+                        }
+                    }
                     let (h, j) = if unite == "heure" {
                         (quantite.abs() / 10, 0)
                     } else {
@@ -619,6 +653,7 @@ impl PgEnt {
             }
             let mut v = VariablesSalarie {
                 salarie_id: salarie,
+                jours_absence_non_payee: c.jours_non_payes.len() as u32,
                 absences: Vec::new(),
                 primes: c.primes,
                 acomptes_centimes: c.acomptes,

@@ -59,6 +59,19 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             Some(Quota::new(3, 3600)),
             Some("email"),
         ),
+        // Lien d'embauche (socle 49) : jeton de 256 bits dans le corps, seau par IP et par jeton.
+        "/public/rh/embauche/consulter" => r(
+            "EMBAUCHE_CONSULTER",
+            Some(Quota::new(20, 900)),
+            Some(Quota::new(10, 900)),
+            Some("jeton"),
+        ),
+        "/public/rh/embauche/repondre" => r(
+            "EMBAUCHE_REPONDRE",
+            Some(Quota::new(10, 900)),
+            Some(Quota::new(5, 900)),
+            Some("jeton"),
+        ),
         // Page publique des mentions légales : lecture sans donnée personnelle de tiers, plafonnée par IP.
         "/public/mentions" => r("MENTIONS", Some(Quota::new(120, 60)), None, None),
         "/auth/reset-password" => r(

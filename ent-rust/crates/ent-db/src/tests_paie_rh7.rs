@@ -924,3 +924,64 @@ async fn schema_sans_colonne_medicale() {
         }
     }
 }
+
+#[tokio::test]
+async fn annulation_choix_journal_et_fichier_du_duerp() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    preparer(&ent, &c).await;
+    let agent = agent_de(&ent, c.etab, cast.prof.user_id).await;
+    let s = salarie(&ent, &c, agent).await;
+    interdit(
+        ent.rh_sst_salaries_a(c.etab, cast.prof.user_id, "enseignant")
+            .await,
+    );
+    let l = ent.rh_sst_salaries_a(c.etab, c.gest, SEC).await.unwrap();
+    assert!(l.iter().any(|x| x.id == s.id));
+    let v = ent
+        .rh_demander_visite_a(c.etab, c.gest, SEC, &visite(s.id, "embauche"), t(9, 9))
+        .await
+        .unwrap();
+    interdit(
+        ent.rh_annuler_visite_a(c.etab, cast.prof.user_id, "enseignant", v.id, t(9, 10))
+            .await,
+    );
+    ent.rh_annuler_visite_a(c.etab, c.gest, SEC, v.id, t(9, 10))
+        .await
+        .unwrap();
+    en_conflit(
+        ent.rh_annuler_visite_a(c.etab, c.gest, SEC, v.id, t(9, 11))
+            .await,
+    );
+    // Le journal ne porte que des codes : une ligne pour la création, une pour l'annulation.
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_rh_journal WHERE etablissement_id = $1 AND objet_id = $2 AND detail IS NULL",
+    )
+    .bind(c.etab)
+    .bind(v.id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(n, 2);
+    let fichier = crate::cahier::FichierDepot {
+        nom: "duerp.pdf".into(),
+        mime_type: "application/pdf".into(),
+        contenu: b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n".to_vec(),
+    };
+    let d = ent
+        .rh_televerser_duerp_a(c.etab, c.gest, SEC, jour(12, 1), fichier.clone(), t(9, 12))
+        .await
+        .unwrap();
+    assert_eq!(d.numero, 1);
+    let (ext, octets) = ent
+        .rh_fichier_duerp_a(c.etab, c.gest, SEC, d.id)
+        .await
+        .unwrap();
+    assert_eq!((ext.as_str(), octets), ("pdf", fichier.contenu));
+    interdit(
+        ent.rh_fichier_duerp_a(c.etab, cast.cpe.user_id, "cpe", d.id)
+            .await,
+    );
+}
