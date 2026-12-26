@@ -22,6 +22,20 @@ pub struct SignalementOuvert {
     pub cree_le: chrono::DateTime<chrono::Utc>,
 }
 
+/// Mot du carnet (`MotVue` du serveur), limité à ce que l'écran utilise.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct MotCarnet {
+    pub message_id: Uuid,
+    pub fil_id: Uuid,
+    pub eleve_id: Uuid,
+    pub type_mot: String,
+    pub corps: String,
+    pub cree_le: chrono::DateTime<chrono::Utc>,
+    pub signature_requise: bool,
+    pub signature_complete: bool,
+    pub signe_par_moi: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct MotASigner {
     pub message_id: Uuid,
@@ -318,6 +332,16 @@ impl ApiClient {
     pub async fn mots_a_signer(&self) -> Result<Vec<MotASigner>, ApiError> {
         self.appel(Methode::Get, "/messages/mots/a-signer", None)
             .await
+    }
+
+    /// `GET /eleves/{id}/carnet-messagerie` : le carnet tel que ce compte le voit.
+    pub async fn carnet_eleve(&self, eleve_id: Uuid) -> Result<Vec<MotCarnet>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/eleves/{eleve_id}/carnet-messagerie"),
+            None,
+        )
+        .await
     }
 
     pub async fn signer_mot(&self, message_id: Uuid) -> Result<(), ApiError> {

@@ -441,6 +441,12 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
             <GestesConversation fil_id=Signal::derive(fil_id) recharger=recharger/>
         </section>
 
+        <Show
+            when=move || detail.with(|d| d.as_ref().is_none_or(|d| d.peut_repondre != Some(false)))
+            fallback=|| view! {
+                <Alerte niveau=Niveau::Info titre="Cette conversation est fermée aux réponses pour le moment.".to_string()/>
+            }
+        >
         <section aria-labelledby="msg-reponse-titre" class="msg-section">
             <form class="msg-reponse carte" on:submit=envoyer novalidate>
                 <h2 id="msg-reponse-titre" class="msg-reponse__titre">"Répondre"</h2>
@@ -503,6 +509,7 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                 <PlusTard fil_id=Signal::derive(fil_id) corps=corps recharger=recharger/>
             </form>
         </section>
+        </Show>
 
         <Confirmation
             ouvert=confirmer_archivage
@@ -597,7 +604,7 @@ fn LigneMessage(
                     </ul>
                 })}
                 {accuse.map(|a| view! { <p class="msg__accuse">{a}</p> })}
-                {mien.then(|| view! { <GestesMessage message_id=message.id corps=message.corps.clone() recharger=recharger/> })}
+                {(mien && message.corps != "Message retiré par son auteur.").then(|| view! { <GestesMessage message_id=message.id corps=message.corps.clone() recharger=recharger/> })}
             </article>
         </li>
     }

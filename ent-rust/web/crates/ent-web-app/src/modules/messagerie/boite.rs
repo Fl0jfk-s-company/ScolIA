@@ -54,6 +54,7 @@ pub fn PageMessages() -> impl IntoView {
         <Show when=move || droits.get().messagerie_personnel>
             <nav class="msg-suivi-liens" aria-label="Suivi de la messagerie">
                 <a href="/web/messages/mot-classe">"Mot à une classe"</a>
+                <a href="/web/messages/a-signer">"Signatures attendues"</a>
                 <a href="/web/messages/signalements">"Signalements"</a>
                 <a href="/web/messages/groupe">"Écrire à plusieurs familles"</a>
                 <a href="/web/messages/protection">"Protection et conservation"</a>

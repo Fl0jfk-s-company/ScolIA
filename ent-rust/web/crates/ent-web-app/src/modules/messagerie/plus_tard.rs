@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::modele::valider_message;
 use crate::modules::postbac::modele::creneau_paris_vers_utc;
+use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::session;
 
@@ -15,6 +16,8 @@ pub fn PlusTard(
     corps: RwSignal<String>,
     recharger: Callback<()>,
 ) -> impl IntoView {
+    // La programmation est réservée au personnel ; chacun peut garder un brouillon.
+    let droits = use_droits();
     let date = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let ecriture = Ecriture::nouveau(recharger);
@@ -59,13 +62,17 @@ pub fn PlusTard(
     });
     view! {
         <details class="msg-plus-tard">
-            <summary>"Envoyer plus tard ou garder en brouillon"</summary>
-            <ChampTexte id="msg-programme-le" libelle="Faire partir le (heure de Paris)" valeur=date genre="datetime-local" desactive=occupe/>
+            <summary>{move || if droits.get().messagerie_personnel { "Envoyer plus tard ou garder en brouillon" } else { "Garder en brouillon" }}</summary>
+            <Show when=move || droits.get().messagerie_personnel>
+                <ChampTexte id="msg-programme-le" libelle="Faire partir le (heure de Paris)" valeur=date genre="datetime-local" desactive=occupe/>
+            </Show>
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             {move || ecriture.erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             <div class="msg-suivi-actions">
                 <Bouton variante=Variante::Secondaire en_cours=occupe on_click=garder>"Garder en brouillon"</Bouton>
-                <Bouton variante=Variante::Secondaire en_cours=occupe on_click=programmer>"Programmer l'envoi"</Bouton>
+                <Show when=move || droits.get().messagerie_personnel>
+                    <Bouton variante=Variante::Secondaire en_cours=occupe on_click=programmer>"Programmer l'envoi"</Bouton>
+                </Show>
             </div>
         </details>
     }
