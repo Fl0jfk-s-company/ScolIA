@@ -28,6 +28,10 @@ pub const DELEGATIONS: &str = "/web/delegations";
 pub const ANNUAIRE_PERSONNEL: &str = "/web/personnels/annuaire";
 /// Anniversaires de la semaine, ouverts à tout le personnel (le serveur filtre les élèves).
 pub const ANNIVERSAIRES: &str = "/web/anniversaires";
+/// Échéances réglementaires du bâtiment (`batiment.lire`).
+pub const BATIMENT: &str = "/web/batiment";
+/// Calendrier de l'année, pour tout le personnel.
+pub const CALENDRIER_ANNEE: &str = "/web/calendrier-annee";
 /// « Qui appeler ? » : numéros de l'établissement, ouverts à tout le personnel.
 pub const QUI_APPELER: &str = "/web/personnels/telephones";
 /// Planning de service des personnels et échanges.
@@ -887,6 +891,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         ));
         v.push(entree("Qui appeler ?", QUI_APPELER, NomIcone::Personne));
         v.push(entree("Anniversaires", ANNIVERSAIRES, NomIcone::Personne));
+        v.push(entree("Calendrier de l'année", CALENDRIER_ANNEE, NomIcone::Salle));
         v.push(entree("Organigramme", ORGANIGRAMME, NomIcone::Personne));
         v.push(entree(
             "Planning de service",
@@ -1375,6 +1380,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Pilotage", PILOTAGE, NomIcone::Salle));
         v.push(entree("Simulateur de moyens", SIMULATEUR, NomIcone::Salle));
     }
+    if moteur.a_etablissement("batiment.lire") {
+        v.push(entree("Bâtiment : échéances", BATIMENT, NomIcone::Salle));
+    }
     if moteur.a_etablissement("orientation.gerer") {
         v.push(entree("Orientation", ORIENTATION, NomIcone::Salle));
     }
@@ -1650,6 +1658,7 @@ mod tests {
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
                 ANNIVERSAIRES,
+                CALENDRIER_ANNEE,
                 ORGANIGRAMME,
                 PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
@@ -1698,6 +1707,7 @@ mod tests {
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
                 ANNIVERSAIRES,
+                CALENDRIER_ANNEE,
                 ORGANIGRAMME,
                 PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
@@ -1744,6 +1754,7 @@ mod tests {
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
                 ANNIVERSAIRES,
+                CALENDRIER_ANNEE,
                 ORGANIGRAMME,
                 PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
@@ -1834,6 +1845,7 @@ mod tests {
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
                 ANNIVERSAIRES,
+                CALENDRIER_ANNEE,
                 ORGANIGRAMME,
                 PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
