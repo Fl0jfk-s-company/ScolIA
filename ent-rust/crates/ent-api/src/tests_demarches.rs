@@ -66,6 +66,38 @@ async fn libre_service_reemission_annulation_et_signature() {
         .await
         .unwrap();
 
+    // Aîné majeur, même mère : elle ne demande rien pour lui (ses documents lui sont adressés).
+    let aine = ent
+        .create_eleve(CreateEleve {
+            etablissement_id: etab,
+            nom: format!("Majeur{}", Uuid::new_v4().simple()),
+            prenom: "Sam".into(),
+            ine: None,
+            sexe: None,
+            date_naissance: Some(jour - chrono::Duration::days(19 * 366)),
+            numero_badge: None,
+            redoublant: false,
+            classe: None,
+            regime: None,
+            mef: None,
+            site: None,
+            date_entree: Some(jour - chrono::Duration::days(100)),
+            date_sortie: None,
+            motif_sortie: None,
+            actor_user_id: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    sqlx::query("INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, personne_id, lien, user_id) VALUES (gen_random_uuid(), $1, $2, $3, 'mere', $4)")
+        .bind(etab)
+        .bind(aine)
+        .bind(personne)
+        .bind(famille.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
     // Sans session : refus.
     let (st, _) = appel(&app, "GET", "/documents/libre-service", None, None).await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
@@ -81,6 +113,7 @@ async fn libre_service_reemission_annulation_et_signature() {
     .await;
     assert_eq!(st, StatusCode::OK, "{b}");
     assert_eq!(b["enfants"][0]["eleve_id"], eleve.to_string());
+    assert_eq!(b["enfants"].as_array().unwrap().len(), 1, "{b}");
     assert_eq!(b["natures"].as_array().unwrap().len(), 2);
     let (_, b) = appel(
         &app,
@@ -92,6 +125,15 @@ async fn libre_service_reemission_annulation_et_signature() {
     .await;
     assert!(b["enfants"].as_array().unwrap().is_empty(), "{b}");
 
+    let (st, _) = appel(
+        &app,
+        "POST",
+        "/documents/libre-service",
+        Some(&famille.jeton),
+        Some(json!({"nature_code": "eleve.certificat_scolarite", "eleve_id": aine})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "enfant majeur");
     let demande = json!({"nature_code": "eleve.certificat_scolarite", "eleve_id": eleve});
     let (st, _) = appel(
         &app,

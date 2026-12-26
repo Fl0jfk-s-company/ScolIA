@@ -340,6 +340,8 @@ fn Gestes(
     let echeance = RwSignal::new(String::new());
     let motif = RwSignal::new(String::new());
     let annuler_ouvert = RwSignal::new(false);
+    // Motif propre à l'annulation d'une demande de signature : celui du dialogue n'est saisi que dialogue ouvert.
+    let motif_demande = RwSignal::new(String::new());
     let lancer = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let d = LancerCircuitDto {
@@ -391,13 +393,14 @@ fn Gestes(
                             {c.pdf_signe.then(|| view! { <a class="ui-btn ui-btn--secondaire" href=lien_piece_circuit(cid, "signe")>"PDF signé"</a> })}
                             {c.preuve.then(|| view! { <a class="ui-btn ui-btn--secondaire" href=lien_piece_circuit(cid, "preuve")>"Dossier de preuve"</a> })}
                             {ouvert.then(|| view! {
+                                <ChampTexte id=format!("sg-mc-{cid}") libelle="Motif de l'annulation de la demande" valeur=motif_demande/>
                                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                                    let m = motif.get_untracked().trim().to_string();
+                                    let m = motif_demande.get_untracked().trim().to_string();
                                     ecriture.lancer(async move {
                                         session::client().circuit_annuler(cid, &m).await?;
                                         Ok("Demande de signature annulée.".to_string())
                                     });
-                                })>"Annuler la demande (motif ci-dessous)"</Bouton>
+                                })>"Annuler la demande de signature"</Bouton>
                             })}
                         </div>
                     }
