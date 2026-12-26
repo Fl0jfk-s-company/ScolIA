@@ -89,6 +89,7 @@ public enum RegistreModules {
             RetardsModule.declaration,
             Apprentissage.declaration,
             Orientation.declaration,
+            ConseilsSeance.declaration,
         Specialites.declaration,
             RegieAvances.declaration,
             Reinscription.declaration,

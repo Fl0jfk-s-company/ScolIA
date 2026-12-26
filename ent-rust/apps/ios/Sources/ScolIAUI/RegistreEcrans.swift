@@ -83,6 +83,7 @@ enum RegistreEcrans {
             ecranActivitesEnfant,
             ecranNotifications,
             ecranOrientation,
+            ecranConseilsSeance,
             ecranPorteMonnaie,
             ecranRecus,
             ecranAttestations,

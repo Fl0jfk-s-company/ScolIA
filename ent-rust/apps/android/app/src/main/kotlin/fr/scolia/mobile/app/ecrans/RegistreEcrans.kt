@@ -96,6 +96,7 @@ object RegistreEcrans {
         ecranPassationsPrevention,
         ecranPrelevements,
         ecranOrientation,
+        ecranConseilsSeance,
         ecranSpecialites,
         ecranRegieAvances,
         ecranDemandesEdt,

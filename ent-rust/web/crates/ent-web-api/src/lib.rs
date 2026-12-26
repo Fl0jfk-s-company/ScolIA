@@ -65,6 +65,7 @@ mod comptabilite_regie;
 mod comptabilite_reglementaire;
 mod comptabilite_tresorerie;
 mod comptes_invitations;
+mod conseils_s23;
 mod courriers;
 mod demandes;
 mod discipline_d1;
