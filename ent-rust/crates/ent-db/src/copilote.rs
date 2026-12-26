@@ -310,7 +310,11 @@ pub fn analyser(question: &str) -> Intention {
     }
 
     // « aide » / capacités : question sur le copilote lui-même.
-    if contient_un(&q, &["aide", "au secours", "que peux", "que sais", "capacite", "capacites"]) {
+    // « aide-moi à écrire un mot » est une demande de rédaction, pas une question sur l'assistant : « aide » ne vaut que seul.
+    let mots_aide: Vec<&str> = q.split(|c: char| !c.is_alphanumeric()).filter(|m| !m.is_empty()).collect();
+    let aide_seule = mots_aide.contains(&"aide")
+        && seulement(&mots_aide, &["aide", "moi", "besoin", "de", "d", "je", "ai", "il", "te", "plait", "bonsoir", "salut", "svp", "stp"]);
+    if aide_seule || contient_un(&q, &["au secours", "que peux", "que sais", "capacite", "capacites"]) {
         return Intention::Capacites;
     }
 
@@ -1300,6 +1304,9 @@ mod tests {
         assert!(matches!(analyser("Absences cette semaine"), Intention::AbsencesNonJustifiees { jours: COPILOTE_CETTE_SEMAINE, .. }));
         assert!(matches!(analyser("retards de la 4B cette semaine"), Intention::Retards { jours: COPILOTE_CETTE_SEMAINE, .. }));
         c4("Absences la semaine dernière", Intention::Inconnu);
+        c4("aide", Intention::Capacites);
+        c4("Besoin d'aide", Intention::Capacites);
+        c4("Bonjour, aide-moi à écrire un mot", Intention::Inconnu);
         assert!(matches!(analyser("absences de mes classes"), Intention::AbsencesNonJustifiees { perimetre: Perimetre::MesClasses, .. }));
         for q in ["Liste des élèves internes de la 4B", "Liste des élèves absents depuis lundi", "Qui est le professeur de maths de la 4B ?", "Impayés de mes classes"] {
             assert_eq!(analyser(q), Intention::Inconnu, "{q}");

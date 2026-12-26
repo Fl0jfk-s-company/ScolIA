@@ -211,7 +211,7 @@ fn CorpsConversation(
                 }).collect_view()}
             </ol>
             <ZoneTexte id="ia-message".to_string() libelle="Votre message".to_string() valeur=texte requis=true
-                aide=format!("{MESSAGE_IA_MAX} caractères au plus. Le message est enregistré dans cette conversation ; les réponses de l'assistant y apparaîtront à mesure que ses fonctions s'ouvrent.")/>
+                aide=format!("{MESSAGE_IA_MAX} caractères au plus. Le message est enregistré dans cette conversation ; l'assistant répond à la suite.")/>
             <Bouton variante=Variante::Primaire en_cours=Signal::derive(move || ecriture.en_cours.get())
                 on_click=Callback::new(envoyer)>"Enregistrer le message"</Bouton>
             <Bouton variante=Variante::Danger on_click=Callback::new(move |_| confirmer.set(true))>"Effacer la conversation"</Bouton>
