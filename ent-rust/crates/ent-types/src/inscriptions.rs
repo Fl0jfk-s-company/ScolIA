@@ -193,7 +193,11 @@ pub struct ParcoursNiveauDto {
 
 impl Default for FormulaireCampagneDto {
     fn default() -> Self {
-        Self { lieu_naissance: true, filiere: true, parcours: Vec::new() }
+        Self {
+            lieu_naissance: true,
+            filiere: true,
+            parcours: Vec::new(),
+        }
     }
 }
 
