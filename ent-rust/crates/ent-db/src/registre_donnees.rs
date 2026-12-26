@@ -693,6 +693,10 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_campagne", "communication_technique", Portee::Etablissement).neutralise(Neutralisation::JournalSeul("une campagne lancée a déjà créé ses envois dans ent_notification_envoi (neutralisés)")),
     t("ent_campagne_destinataire", "communication_technique", Portee::Etablissement).perso().export().exc(Exception::SansHorodatage, "ligne fille : datée par la campagne"),
     t("ent_carnet_entree", "vie_scolaire", Portee::Etablissement).perso().export(),
+    t("ent_carte_retrait", "vie_pratique", Portee::Etablissement)
+        .perso()
+        .export()
+        .hors_export(&["empreinte"]),
     t("ent_catalogue_indicateur", "dossier_eleve", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "catalogue du logiciel (pastilles de l'élève), égal à `domain_eleve::CATALOGUE_INDICATEURS`, évolue par migration, jamais modifié par un établissement"),
     t("ent_cdi_autorite", "vie_pratique", Portee::Etablissement),
     t("ent_cdi_compteur", "vie_pratique", Portee::Etablissement),
@@ -2046,6 +2050,11 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_prev_opposition", "vie_scolaire", Portee::Etablissement).perso(),
     t("ent_prev_reglages", "vie_scolaire", Portee::Etablissement),
     t("ent_prev_seance", "vie_scolaire", Portee::Etablissement).perso(),
+    // La personne mandatée reçoit sa fiche (identité, dates, droits), jamais le titulaire qui l'a demandée.
+    t("ent_procuration", "vie_pratique", Portee::Etablissement)
+        .perso()
+        .export()
+        .hors_export(&["demande_par_personne_id", "demande_par_user_id", "refus_motif"]),
     t("ent_profil_personnel", "identite_acces", Portee::CompteMultiEtablissement).perso().export(),
     // Socle 36, SO0 (DSOC-09) : le suivi psychologique n'entre dans aucun export de portabilité (R-SOC24).
     t("ent_psy_dossier", "sante", Portee::Etablissement).perso().sante(),

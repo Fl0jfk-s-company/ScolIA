@@ -12,6 +12,9 @@ use ent_types::dossier_foyers::{
 use ent_types::dossier_liens_juridiques::{
     CloreLienBody, DecisionAutoriteBody, DecisionAutoriteDto, HistoriqueLienDto,
 };
+use ent_types::dossier_separation::{
+    SeparationBody, SeparationPreparationDto, SeparationResultatDto,
+};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -95,6 +98,33 @@ impl ApiClient {
     pub async fn fam_creer_foyer(&self, body: &CreerFoyerBody) -> Result<FoyerDto, ApiError> {
         self.appel(Methode::Post, "/dossier/foyers", Some(corps(body)?))
             .await
+    }
+
+    /// `GET /dossier/foyers/{id}/separation` : ce que l'assistant de séparation affiche.
+    pub async fn fam_preparer_separation(
+        &self,
+        foyer: Uuid,
+    ) -> Result<SeparationPreparationDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/dossier/foyers/{foyer}/separation"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /dossier/foyers/{id}/separation` (aperçu avec `apercu`).
+    pub async fn fam_separer_foyer(
+        &self,
+        foyer: Uuid,
+        body: &SeparationBody,
+    ) -> Result<SeparationResultatDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/dossier/foyers/{foyer}/separation"),
+            Some(corps(body)?),
+        )
+        .await
     }
 
     /// `POST /dossier/liens/{id}/decision-autorite` (aperçu avec `apercu`).

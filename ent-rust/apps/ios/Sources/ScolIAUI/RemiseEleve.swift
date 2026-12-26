@@ -21,6 +21,9 @@ struct EcranRemiseEleve: View {
         List {
             if let i = info { Section { Text(i).accessibilityAddTraits(.updatesFrequently) } }
             Section {
+                NavigationLink("Vérifier une carte de retrait") { EcranCarteRetrait(modele: modele) }
+            }
+            Section {
                 Text("Cherchez l'élève : le serveur vous dit qui peut le prendre aujourd'hui.").font(.subheadline)
                 TextField("Nom ou prénom", text: $saisie)
                     .textInputAutocapitalization(.words)

@@ -413,6 +413,7 @@ pub(crate) use ent_db_noyau::eleve_repo;
 pub(crate) use ent_db_noyau::event_store;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::foyer_repo;
+pub(crate) use ent_db_noyau::dossier_destinataires;
 mod infirmerie_repo;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::psy_repo;
@@ -798,6 +799,7 @@ mod orientation_redoublement;
 mod accueil_ac1;
 mod accueil_ac2;
 mod accueil_ac4;
+mod remise_gestes;
 mod fiche_rentree;
 mod accueil_ac3;
 mod internat_securite;
@@ -1475,9 +1477,13 @@ mod tests_structure_s7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_dossier_personnes;
 #[cfg(all(test, feature = "labo"))]
+mod tests_separation;
+#[cfg(all(test, feature = "labo"))]
 mod tests_administratif_a0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_administratif_a0bis;
+#[cfg(all(test, feature = "labo"))]
+mod tests_administratif_a11;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p0;
 #[cfg(all(test, feature = "labo"))]
@@ -1876,6 +1882,8 @@ mod tests_accueil_ac2;
 mod tests_accueil_ac3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_accueil_ac4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_remise_gestes;
 #[cfg(all(test, feature = "labo"))]
 mod tests_fiche_rentree;
 #[cfg(all(test, feature = "labo"))]

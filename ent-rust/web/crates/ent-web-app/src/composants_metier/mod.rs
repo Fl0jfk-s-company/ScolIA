@@ -8,6 +8,7 @@ pub mod classes;
 pub mod confirmation_detaillee;
 pub mod contact_personne;
 pub mod declaration;
+pub mod fiche_secours;
 pub mod lien_sorties_internes;
 pub mod nom_eleve;
 pub mod personnes_recuperation;

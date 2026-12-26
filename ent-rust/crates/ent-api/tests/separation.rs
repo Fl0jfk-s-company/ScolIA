@@ -324,6 +324,9 @@ fn specs_domaine_eleve_dossier() -> Vec<Spec> {
                 Some(r#"{"champs":{"nom_naissance":"Separation"},"effet_du":"{jour}","motif":"separation","piece_document_id":"00000000-0000-0000-0000-000000000001"}"#)),
             ecrire_sur_b("identite-usage-sur-B", "POST", "/eleves/{eleve}/identite/usages",
                 Some(r#"{"prenom_usage":"Separation"}"#)),
+            // Socle 4 (A11) : « qui recevra » et « appeler la famille » ne répondent jamais sur un élève de B.
+            ecrire_sur_b("destinataires-sur-B", "GET", "/dossier/eleves/{eleve}/destinataires", None),
+            ecrire_sur_b("joignables-sur-B", "GET", "/dossier/eleves/{eleve}/joignables", None),
             // Socle 2 (E3) : identifiants (G3) réservés à `eleves.identifiants.lire`
             // (Admin, Direction, Administratif) ; jamais la famille ni le professeur.
             lire("identifiants", "/eleves/{eleve}/identifiants",

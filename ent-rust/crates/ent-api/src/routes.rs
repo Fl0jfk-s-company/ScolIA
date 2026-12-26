@@ -872,10 +872,13 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::accueil::routes());
     // Socle 40, lot R5 : catalogue des plats et menus versionnés (`repas_menus.rs`).
     let r = r.merge(crate::repas_menus::routes());
+    let r = r.merge(crate::remise_gestes::routes());
     // Socle 4, lot A8 : fiche de rentrée des familles (`fiche_rentree.rs`).
     let r = r.merge(crate::fiche_rentree::routes());
     // Socle 4, lots A7 et A10 : demandes des familles, assurance, identifiants (`dossier_suivi.rs`).
     let r = r.merge(crate::dossier_suivi::routes());
+    // Socle 4, lots A11 et A10 : « qui recevra », « appeler la famille », import d'identifiants (`dossier_appel.rs`).
+    let r = r.merge(crate::dossier_appel::routes());
     // Socle 33, lot VI1c : visio, salle d'un rendez-vous (`visio.rs`).
     let r = r.merge(crate::visio::routes());
     // Socle 42, lot V0c : prestataires, devis, commandes, avenants, boîte de réception (`voyages_achats.rs`).

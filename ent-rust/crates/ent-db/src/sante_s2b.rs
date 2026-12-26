@@ -287,7 +287,13 @@ async fn a_ne_pas_appeler(conn: &mut PgConnection, etab: Uuid, eleve_id: Uuid, j
                               AND (x.id = i.personne_id OR x.fusionnee_dans = i.personne_id)
           WHERE i.etablissement_id = $1 AND i.eleve_id = $2 AND i.levee_le IS NULL
             AND 'communication' = ANY (i.objet)
-            AND i.du <= $3 AND (i.au IS NULL OR i.au >= $3)",
+            AND i.du <= $3 AND (i.au IS NULL OR i.au >= $3)
+         UNION
+         -- Interdiction posée sur un simple nom, tant que la direction n'a pas confirmé le lien (D25, 7032).
+         SELECT l.personne_id FROM ent_eleve_lien l
+          WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.personne_id IS NOT NULL
+            AND EXISTS (SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id, l.created_at) x
+                         WHERE 'communication' = ANY (x.objet))",
     )
     .bind(etab)
     .bind(eleve_id)
