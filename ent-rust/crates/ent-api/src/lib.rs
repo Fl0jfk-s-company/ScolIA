@@ -38,6 +38,7 @@ mod personnels_suivi;
 mod remplacements_surveillants;
 mod personnels_planning;
 mod personnels_renouvellement;
+mod echanges_ecrans;
 mod personnels_export;
 mod paiements_mandats;
 mod paiements_prelevements;

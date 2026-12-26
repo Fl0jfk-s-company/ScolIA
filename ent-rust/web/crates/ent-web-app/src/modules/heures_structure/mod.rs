@@ -150,9 +150,10 @@ fn Tableau(t: TableauHeures, gerer: Signal<bool>, ecriture: Ecriture) -> impl In
             } else {
                 view! {
                     <div class="ra-tableau-conteneur"><table class="ra-tableau">
+                        <caption class="ui-sr">"Maquette horaire par enseignement"</caption>
                         <thead><tr>
-                            <th>"Enseignement"</th><th>"Niveau"</th><th>"Heures par élève"</th>
-                            <th>"Dédoublement"</th><th>"Classes ou groupes"</th><th>"Besoin"</th><th>""</th>
+                            <th scope="col">"Enseignement"</th><th scope="col">"Niveau"</th><th scope="col">"Heures par élève"</th>
+                            <th scope="col">"Dédoublement"</th><th scope="col">"Classes ou groupes"</th><th scope="col">"Besoin"</th><th scope="col"><span class="ui-sr">"Actions"</span></th>
                         </tr></thead>
                         <tbody>
                             {t.maquette.into_iter().map(|l| {

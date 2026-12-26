@@ -366,6 +366,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("apprentissage/cfa") view=modules::apprentissage_cfa::PageApprentissageCfa/>
                     <Route path=path!("apprentissage/imports") view=modules::apprentissage_imports::PageApprentissageImports/>
                     <Route path=path!("imports/siecle") view=modules::import_siecle::PageImportSiecle/>
+                    <Route path=path!("imports/eleves") view=modules::echanges_ecrans::PageImportEleves/>
+                    <Route path=path!("exports/officiels") view=modules::echanges_ecrans::PageExportsOfficiels/>
                     <Route path=path!("imports/sts") view=modules::import_sts::PageImportSts/>
                     <Route path=path!("imports/sts-agents") view=modules::import_sts_agents::PageImportStsAgents/>
                     <Route path=path!("apprentissage/contrats") view=modules::apprentissage_contrats::PageApprentissageContrats/>

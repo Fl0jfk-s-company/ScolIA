@@ -102,6 +102,7 @@ pub mod groupes_structure;
 pub mod heures_structure;
 pub mod ia;
 pub mod identite_documents;
+pub mod echanges_ecrans;
 pub mod import_siecle;
 pub mod import_sts;
 pub mod import_sts_agents;

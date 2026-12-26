@@ -134,6 +134,7 @@ pub use inclusion::{
     SignatureVersionInclusion, VersionInclusion, VersionResumeInclusion,
 };
 mod individu;
+mod echanges_ecrans;
 mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
@@ -533,6 +534,8 @@ pub use ent_types::vie_scolaire::{
 pub use finances_comptes::{
     SaisieDesignation, SaisieOrganisme, SaisiePart, SaisiePiece, SaisiePriseEnCharge,
 };
+pub use echanges_ecrans::{lien_export_onde, lien_export_oneroster, lien_export_parcoursup, lien_export_periode};
+pub use ent_types::echanges_ecrans as types_echanges;
 pub use inscriptions::ClientPreinscription;
 pub use instances::{
     libelle_etat_scrutin, libelle_fondement, libelle_qualite, AnneeCouranteApi, CandidatApi,
