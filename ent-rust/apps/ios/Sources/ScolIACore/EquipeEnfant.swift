@@ -23,7 +23,7 @@ public struct EquipeCalculee: Codable, Equatable, Sendable {
 }
 
 public extension Module {
-    static let equipeEnfant = Module(id: "equipeEnfant", titre: "Les enseignants", ordre: 211, symbole: "person.3")
+    static let equipeEnfant = Module(id: "equipeEnfant", titre: "Les enseignants", ordre: 146, symbole: "person.3")
 }
 
 public enum EquipeEnfant {
