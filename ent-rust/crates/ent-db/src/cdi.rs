@@ -386,7 +386,7 @@ pub(crate) fn valider_notice(n: &NoticeSaisie) -> Result<NoticeValide, EntDbErro
     })
 }
 
-async fn manuel_non_remis(c: &mut PgConnection, etab: Uuid, exemplaire: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn manuel_non_remis(c: &mut PgConnection, etab: Uuid, exemplaire: Uuid) -> Result<(), EntDbError> {
     let remis: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_manuel_remise WHERE etablissement_id = $1 AND exemplaire_id = $2 AND rendu_le IS NULL)")
         .bind(etab)
         .bind(exemplaire)

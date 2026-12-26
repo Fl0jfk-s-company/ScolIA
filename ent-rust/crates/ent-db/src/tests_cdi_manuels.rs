@@ -19,7 +19,7 @@ async fn manuels_distribution_et_retour() {
     let (classe, eleve) = (Uuid::new_v4(), Uuid::new_v4());
     let pool = ent.pool_verif();
     sqlx::query("INSERT INTO ent_classe (id, etablissement_id, annee_id, code, libelle, niveau)
-                 SELECT $1, $2, id, $3, $3, $4 FROM ent_annee_scolaire WHERE etablissement_id = $2 LIMIT 1")
+                 SELECT $1, $2, id, $3, $3, $4 FROM ent_annee_scolaire WHERE etablissement_id = $2 AND courante")
         .bind(classe).bind(etab).bind(&niveau).bind(&niveau).execute(pool).await.unwrap();
     sqlx::query("INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status) VALUES ($1,$2,$3,'Zoé','actif')")
         .bind(eleve).bind(etab).bind(&marque).execute(pool).await.unwrap();
@@ -54,6 +54,13 @@ async fn manuels_distribution_et_retour() {
     assert!(
         ent.cdi_exemplaire_statut_for_actor(etab, adm, "admin", exemplaire.0, ChangerStatut { statut: "disponible".into(), motif: None, version: exemplaire.1 }).await.is_err(),
         "un manuel remis ne redevient pas disponible sans retour"
+    );
+
+    assert!(
+        ent.cdi_perte_constater_for_actor(etab, adm, "admin", ent_types::cdi_lieu::NouvellePerteCdi { code_barres: codes[0].clone(), nature: "perte".into(), note: String::new() })
+            .await
+            .is_err(),
+        "un manuel remis ne se déclare pas perdu au comptoir"
     );
 
     let rendre = |code: &str, etat: &str| RendreManuel { code_barres: code.to_string(), etat: etat.to_string() };

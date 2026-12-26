@@ -92,6 +92,55 @@ async fn cdi_lieu_http_sans_session_et_sans_droit() {
             format!("/cdi/pertes/{id}/issue"),
             Some(json!({ "issue": "remise", "motif": "geste" })),
         ),
+        ("GET", "/cdi/manuels".into(), None),
+        (
+            "POST",
+            "/cdi/manuels/titres".into(),
+            Some(json!({ "notice_id": id, "niveau": "6e", "offre_id": null })),
+        ),
+        ("POST", format!("/cdi/manuels/titres/{id}/retrait"), None),
+        ("GET", format!("/cdi/manuels/classes/{id}"), None),
+        (
+            "POST",
+            "/cdi/manuels/remises".into(),
+            Some(json!({ "eleve_id": cast.eleve_lea_id, "code_barres": "x" })),
+        ),
+        (
+            "POST",
+            "/cdi/manuels/retours".into(),
+            Some(json!({ "code_barres": "x", "etat": "bon" })),
+        ),
+        ("POST", format!("/cdi/manuels/remises/{id}/non-rendu"), None),
+        (
+            "POST",
+            format!("/cdi/manuels/remises/{id}/classement"),
+            None,
+        ),
+        ("GET", "/cdi/manuels/suites".into(), None),
+        ("GET", "/cdi/recolements".into(), None),
+        (
+            "POST",
+            "/cdi/recolements".into(),
+            Some(json!({ "libelle": "essai" })),
+        ),
+        (
+            "POST",
+            format!("/cdi/recolements/{id}/scans"),
+            Some(json!({ "code_barres": "x" })),
+        ),
+        ("GET", format!("/cdi/recolements/{id}/bilan"), None),
+        (
+            "POST",
+            format!("/cdi/recolements/{id}/cloture"),
+            Some(json!({ "perdus": [] })),
+        ),
+        ("GET", "/cdi/desherbage?annees=5".into(), None),
+        ("GET", "/cdi/inventaire/csv?annee=2026".into(), None),
+        (
+            "POST",
+            "/cdi/import".into(),
+            Some(json!({ "csv": "titre\nx", "localisation_id": id, "apercu": true })),
+        ),
     ];
     for (m, u, c) in &routes {
         assert_eq!(

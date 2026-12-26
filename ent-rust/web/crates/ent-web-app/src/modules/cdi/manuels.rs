@@ -286,6 +286,7 @@ fn Suites(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
                     <ul class="voy-liste voy-liste--simple">
                         {l.into_iter().map(|s| {
                             let id = s.id;
+                            let confirmer = RwSignal::new(false);
                             let dehors = s.suite == "a_rendre";
                             let suite = match s.suite.as_str() {
                                 "non_rendu" => "non rendu",
@@ -296,11 +297,14 @@ fn Suites(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
                                 <li class="voy-ligne">
                                     <span>{format!("{} · {} ({}) · {suite}", s.eleve, s.titre, s.code_barres)}</span>
                                     {if dehors { view! { <NonRendu id=id ecriture=ecriture/> }.into_any() } else { view! {
-                                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
-                                            ecriture.lancer(async move {
-                                                session::client().cdi_classer_manuel(id).await.map(|()| "Dossier classé.".to_string())
-                                            });
-                                        })>"Classer"</Bouton>
+                                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| confirmer.set(true))>"Classer"</Bouton>
+                                        <Confirmation ouvert=confirmer id=format!("cdi-man-classer-{id}") titre="Classer ce dossier ?"
+                                            message="Le nom de l'élève sera détaché de ce manuel, sans retour possible." libelle_confirmer="Classer"
+                                            on_confirmer=Callback::new(move |_| {
+                                                ecriture.lancer(async move {
+                                                    session::client().cdi_classer_manuel(id).await.map(|()| "Dossier classé.".to_string())
+                                                });
+                                            })/>
                                     }.into_any() }}
                                 </li>
                             }
