@@ -12,9 +12,15 @@
 pub mod famille;
 pub mod menus;
 pub mod modele;
+pub mod prevision_r3;
+pub mod self_r2;
+pub mod suivi_r9_r12;
 
 pub use famille::PageRepasFamille;
 pub use menus::{PageMenusCuisine, PageMenusFamille};
+pub use prevision_r3::PagePrevisionRepas;
+pub use self_r2::{PageBadges, PageSelf};
+pub use suivi_r9_r12::{PageComptesRepas, PageGaspillage, PageHygiene};
 
 use chrono::NaiveDate;
 use ent_web_api::restauration::{

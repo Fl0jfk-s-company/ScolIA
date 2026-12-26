@@ -63,7 +63,7 @@ pub fn PageRepasFamille() -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(m) if m.role == "parent" => view! { <Enfants lundi=lundi/> }.into_any(),
             Some(m) => match m.eleve_id {
-                Some(id) => view! { <Calendrier eleve=id lundi=lundi/> }.into_any(),
+                Some(id) => view! { <Calendrier eleve=id lundi=lundi/> <crate::modules::restauration_gestion::PreferencesEtRemises eleve=id/> }.into_any(),
                 None => view! { <EtatVide titre="Rien à afficher" message="Aucun dossier d'élève n'est rattaché à ce compte."/> }.into_any(),
             },
         }}
@@ -82,6 +82,7 @@ fn Enfants(lundi: RwSignal<Option<NaiveDate>>) -> impl IntoView {
                 <section class="fgc-section">
                     <h2 class="vs-section-titre">{format!("{} {}", e.prenom, e.nom)}</h2>
                     <Calendrier eleve=e.id lundi=lundi/>
+                    <crate::modules::restauration_gestion::PreferencesEtRemises eleve=e.id/>
                 </section>
             }).collect_view().into_any(),
         }}

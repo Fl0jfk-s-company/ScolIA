@@ -10877,7 +10877,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let eleve = match self.eleves.resoudre_badge(etablissement_id, badge).await? {
             BadgeResolu::Eleve(e) => *e,
             BadgeResolu::Conteste => return Err(refus_repas(RefusRepas::BadgeConteste)),
-            BadgeResolu::Inconnu => return Err(DomainError::BadgeRepasInconnu.into()),
+            // Socle 40, R2 : la carte de restauration (`ent_repas_badge`), inconnue du dossier.
+            BadgeResolu::Inconnu => match self.badge_resoudre(etablissement_id, badge).await? {
+                Some(id) => self.eleves.get(etablissement_id, id).await?.ok_or(DomainError::NotFound)?,
+                None => return Err(DomainError::BadgeRepasInconnu.into()),
+            },
         };
         let passage = self
             .enregistrer_passage_self(

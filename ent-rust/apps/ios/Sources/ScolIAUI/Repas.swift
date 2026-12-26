@@ -149,6 +149,7 @@ private struct DroitDe: View {
             }
             Text("L'heure limite et les règles sont celles de l'établissement : le serveur confirme chaque demande.").font(.footnote)
         }
+        PreferencesEtRemises(modele: modele, eleveId: eleveId, lundi: lundi)
     }
 }
 

@@ -57,6 +57,7 @@ public enum RegistreModules {
             .internatNuit,
             InternatInstallation.declaration,
             InternatVoeux.declaration,
+            InternatAppel.declaration,
             SortiesAutorisation.declaration,
             .parler,
             MiseEnSurete.declaration,

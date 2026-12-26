@@ -640,11 +640,19 @@ pub(crate) use ent_db_noyau::repas_repo;
 mod restauration_r0;
 mod restauration_r1;
 mod restauration_r2;
+mod restauration_r2_self;
+mod restauration_r3;
+mod restauration_r9;
+mod restauration_r12;
 mod restauration_r4;
 pub mod instances_dem0;
 pub mod elections_dem1;
 mod restauration_r5;
 mod restauration_r5_menus;
+mod restauration_r1e;
+mod restauration_r6;
+mod restauration_r7;
+mod restauration_r8;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::payeurs_tx;
 pub(crate) use ent_db_noyau::tenant_tx;
@@ -657,6 +665,7 @@ mod internat_nuit;
 mod internat_reactions;
 mod internat_bilan;
 mod internat_argent;
+mod internat_pilotage;
 mod internat_rentree;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::internat_repo;
@@ -1261,6 +1270,21 @@ pub use ecole_e2::{EntreeCahierJournal, EntreeCahierSaisie, PageCahierJournal};
 pub use ecole_e1::{AppelEcole, CompteAbsences, LigneAppelEcole, LigneAppelSaisie};
 pub use restauration_r0::{ConsigneAlimentaire, ConsignesPassage};
 pub use restauration_r2::{AppareilVue, BadgeEmis, BadgeVue};
+pub use restauration_r2_self::{AttestationConsignes, CarteSelf, EcartSelf, ReglageRepas};
+pub use restauration_r3::{
+    AssiettesAdaptees, CommandeVue, EffectifJour, Etiquette, InstantaneVue, LigneSecours, PlatPrevu, Prestataire,
+    PrevuServi,
+};
+pub use restauration_r9::{DonVue, EgalimVue, IndicateursRepas, PeseeVue};
+pub use restauration_r12::{droits_constates_csv, DroitConstate, RapprochementVue, TemoinVue, TemperatureVue};
+pub use restauration_r1e::{ElevePropose, InscriptionRepas, LotInscription, NonRepasVue};
+pub use restauration_r6::{DemandeRemise, LigneMois, MoisRestauration, Quantites};
+pub use restauration_r7::{
+    Commensal, CommensalSaisie, MonRepas, PreferenceEleveLigne, PreferencesEleve, PreferencesVue, RepasCommensal,
+};
+pub use restauration_r8::{
+    CommandeGroupe, CommandeGroupeSaisie, CommandeSortieRecue, LigneSortie, PanierAttendu, PaniersDuJour,
+};
 pub use restauration_r4::{JourRepas, ResultatReservation};
 pub use restauration_r5::{PlatSaisi, PlatVue};
 pub use restauration_r5_menus::{

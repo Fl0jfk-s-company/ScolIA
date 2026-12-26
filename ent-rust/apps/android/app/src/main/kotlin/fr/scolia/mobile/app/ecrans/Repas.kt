@@ -168,7 +168,7 @@ private fun DroitDe(modele: AppModele, eleveId: String, lundi: LocalDate) {
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (lignes.isEmpty()) Text("Ni repas compté ni réservation possible cette semaine.")
         lignes.forEach { l ->
-            val jour = LocalDate.parse(jour.take(10))
+            val jour = LocalDate.parse(l.jour.take(10))
             val etat = if (l.reservationId != null) "Réservé" else if (l.statut == "rien") "Non réservé" else Restauration.libelleStatut(l.statut)
             Ligne("${Restauration.libelleJour(jour)} · ${l.service}", l.explication.ifBlank { etat }, etat)
             l.limite?.let { Text(Restauration.libelleLimite(it), style = MaterialTheme.typography.bodySmall) }
@@ -193,12 +193,13 @@ private fun DroitDe(modele: AppModele, eleveId: String, lundi: LocalDate) {
         }
         Text("L'heure limite et les règles sont celles de l'établissement : le serveur confirme chaque demande.", style = MaterialTheme.typography.bodySmall)
     }
+    PreferencesEtRemises(modele, eleveId, lundi)
 }
 
 @Composable
 private fun Reserver(modele: AppModele, eleveId: String, l: JourRepas, termine: (String?) -> Unit) {
     Geste("Réserver", "reserver-${l.jour}-${l.activiteId}", modele, termine) {
-        val corps = ReserverRepasBody(l.activiteId, listOf(jour.take(10)))
+        val corps = ReserverRepasBody(l.activiteId, listOf(l.jour.take(10)))
         Restauration.refusReservation(
             modele.cles.executer(Restauration.intentionReservation(eleveId, corps)) { k -> modele.client!!.reserverRepas(eleveId, corps, k) },
         )

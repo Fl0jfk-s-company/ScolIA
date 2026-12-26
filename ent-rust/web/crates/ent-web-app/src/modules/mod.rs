@@ -189,6 +189,7 @@ pub mod remplacements_surveillants;
 pub mod rendez_vous;
 pub mod repartition;
 pub mod restauration;
+pub mod restauration_gestion;
 pub mod restauration_reglages;
 pub mod rgpd_droits;
 pub mod rgpd_violations;

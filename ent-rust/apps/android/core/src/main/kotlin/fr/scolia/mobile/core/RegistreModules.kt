@@ -59,6 +59,7 @@ object RegistreModules {
         DECLARATION_INTERNAT_NUIT,
         InternatInstallation.DECLARATION,
         InternatVoeux.DECLARATION,
+        InternatAppel.DECLARATION,
         SortiesAutorisation.DECLARATION,
         DECLARATION_PARLER,
         MiseEnSurete.DECLARATION,
