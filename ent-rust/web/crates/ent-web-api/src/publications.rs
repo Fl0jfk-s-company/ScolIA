@@ -300,3 +300,8 @@ impl ApiClient {
             .await
     }
 }
+
+/// Tableur de la preuve de diffusion aux personnels (téléchargement par le navigateur avec le cookie de session).
+pub fn lien_preuve_diffusion(id: uuid::Uuid) -> String {
+    format!("{}/publications/{id}/preuve.csv", crate::PREFIXE_RELAIS)
+}

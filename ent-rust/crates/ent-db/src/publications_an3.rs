@@ -182,6 +182,21 @@ fn sql_lignes(extra: &str) -> String {
     )
 }
 
+/// La liste nominative des personnels n'est ouverte qu'à l'auteur et à la direction (R-PB21).
+fn voit_les_noms(vue: &PublicationVue, user: Uuid, role: &str) -> bool {
+    vue.auteur_user_id == user || matches!(role, "direction" | "admin")
+}
+
+/// Une cellule de tableur, sans formule possible.
+fn cellule(x: &str) -> String {
+    let x = x.replace([';', '\r', '\n'], " ");
+    if x.starts_with(['=', '+', '-', '@', '\t']) {
+        format!("'{x}")
+    } else {
+        x
+    }
+}
+
 /// (nom, prénom, classe courante) des élèves donnés.
 async fn identites_eleves(
     conn: &mut sqlx::PgConnection,
@@ -517,7 +532,7 @@ impl PgEnt {
                         b.prenom.to_lowercase(),
                     ))
             });
-        } else if prise_requise {
+        } else if prise_requise && voit_les_noms(&vue, user, role) {
             // Note de service à prise de connaissance : seul cas nominatif pour les personnels (R-PB21).
             let manquants: Vec<Uuid> = comptes.difference(&pris).copied().collect();
             let rows: Vec<(Uuid, Option<String>)> = sqlx::query_as(
@@ -553,6 +568,62 @@ impl PgEnt {
             vue.nb_relances >= RELANCES_MAX && s.non_touches > 0 && familles;
         tx.commit().await?;
         Ok(s)
+    }
+
+    /// **Preuve de diffusion** d'une consigne aux personnels (ANN-174) : qui l'a reçue, lue, et en a pris connaissance.
+    /// Réservée à l'auteur et à la direction, et journalisée.
+    pub async fn pub_preuve_csv_for_actor(
+        &self,
+        etab: Uuid,
+        user: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<String, EntDbError> {
+        let (vue, _) = self.pub_visible(etab, user, role, id).await?;
+        if vue.public_vise != "personnels" || !voit_les_noms(&vue, user, role) {
+            return Err(introuvable());
+        }
+        if matches!(vue.statut.as_str(), "brouillon" | "renvoyee" | "soumise" | "validee" | "programmee") {
+            return Err(EntDbError::ConflitDossier(
+                "la publication n'est pas encore publiée : pas de preuve de diffusion",
+            ));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let lignes: Vec<(Option<String>, Option<String>, Option<NaiveDate>, Option<DateTime<Utc>>)> = sqlx::query_as(
+            "SELECT u.display_name, m.role, l.lu_le, l.pris_connaissance_le
+               FROM ent_pub_destinataire d
+               JOIN ent_user u ON u.id = d.user_id
+               LEFT JOIN ent_membership m ON m.user_id = d.user_id AND m.etablissement_id = d.etablissement_id
+               LEFT JOIN ent_pub_lecture l ON l.etablissement_id = d.etablissement_id
+                    AND l.publication_id = d.publication_id AND l.user_id = d.user_id
+              WHERE d.etablissement_id = $1 AND d.publication_id = $2
+              ORDER BY u.display_name NULLS LAST, u.id",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
+        journal_pub(&mut tx, etab, id, "preuve_exportee", user, None).await?;
+        tx.commit().await?;
+        let mut csv = format!(
+            "\u{feff}titre;{}\r\npubliee_le;{}\r\nnom;profil;lu_le;pris_connaissance_le_utc\r\n",
+            cellule(&vue.titre),
+            vue.publiee_le
+                .map(|d| d.format("%d/%m/%Y").to_string())
+                .unwrap_or_default()
+        );
+        for (nom, profil, lu, pris) in lignes {
+            csv.push_str(&format!(
+                "{};{};{};{}\r\n",
+                cellule(nom.as_deref().unwrap_or("Compte sans nom")),
+                cellule(profil.as_deref().unwrap_or("parti")),
+                lu.map(|d| d.format("%d/%m/%Y").to_string())
+                    .unwrap_or_default(),
+                pris.map(|d| d.format("%d/%m/%Y %H:%M").to_string())
+                    .unwrap_or_default()
+            ));
+        }
+        Ok(csv)
     }
 
     /// Aperçu de la relance : qui serait relancé, et l'empreinte à confirmer.

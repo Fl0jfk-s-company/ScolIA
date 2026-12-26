@@ -278,7 +278,10 @@ impl PgEnt {
             ));
         }
         let seuil = crate::structure_etab::structure::entier(&mut tx, etab, "publications.seuil_validation").await? as usize;
-        if b.valide_par.is_none() && validation_requise_au_dela(&criteres, nb_users.len(), seuil) {
+        if b.public != domain_eleve::publication::PublicVise::Personnels
+            && b.valide_par.is_none()
+            && validation_requise_au_dela(&criteres, nb_users.len(), seuil)
+        {
             return Err(EntDbError::ConflitDossier(
                 "cette publication touche l'établissement entier ou un large public : la soumettre à validation",
             ));
@@ -472,7 +475,9 @@ impl PgEnt {
             let nb: BTreeSet<Uuid> = a.destinataires.iter().map(|(u, _)| *u).collect();
             !a.destinataires.is_empty()
                 && !domain_eleve::publication::variation_depasse(prevu.unwrap_or(0).max(0) as usize, nb.len())
-                && (b.valide_par.is_some() || !validation_requise_au_dela(criteres, nb.len(), seuil))
+                && (b.public == domain_eleve::publication::PublicVise::Personnels
+                    || b.valide_par.is_some()
+                    || !validation_requise_au_dela(criteres, nb.len(), seuil))
         });
         if !tenir {
             sqlx::query(
@@ -711,7 +716,7 @@ impl PgEnt {
                         source_type: "systeme",
                         source_id: id,
                         cle_dedup: format!("pubcorr:{id}:{numero}"),
-                        droit_requis: if compte_eleve { None } else { Some("lien") },
+                        droit_requis: if compte_eleve || e.is_none() { None } else { Some("lien") },
                         regroupable: false,
                         canaux_voulus: &["email", "push"],
                     },

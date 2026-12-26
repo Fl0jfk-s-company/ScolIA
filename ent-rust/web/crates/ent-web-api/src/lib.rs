@@ -378,6 +378,7 @@ pub use parcours::{
     SignataireParcours,
 };
 pub use personnels_arrivee::{lire_correspondances, ResultatCreationAgent};
+pub use publications::lien_preuve_diffusion;
 pub use registre_statistiques::{
     adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
     StatJourAssiduite, StatNiveauAssiduite, StatistiquesAssiduite,
