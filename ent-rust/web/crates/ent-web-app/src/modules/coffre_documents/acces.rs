@@ -80,7 +80,7 @@ fn LigneAcces(a: AccesTemporaireDto, ecriture: Ecriture) -> impl IntoView {
                 <span class="texte-attenue">{format!("{etat} · {} personne(s), {} consultation(s)", a.nb_beneficiaires, a.nb_consultations)}</span>
                 <ul>
                     {a.documents.iter().map(|d| view! {
-                        <li><a href=lien_document_acces(id, d.document_id) target="_blank" rel="noopener">{d.titre.clone()}</a></li>
+                        <li><a href=lien_document_acces(id, d.document_id) target="_blank" rel="noopener">{format!("{} (nouvel onglet)", d.titre)}</a></li>
                     }).collect_view()}
                 </ul>
             </div>
@@ -99,13 +99,19 @@ fn Ouvrir(ecriture: Ecriture) -> impl IntoView {
     let date = RwSignal::new(String::new());
     let choisis = RwSignal::new(Vec::<Uuid>::new());
     let registre = LocalResource::new(move || async move {
-        session::client().coffre_registre(&FiltreRegistreDto { etat: Some("emis".into()), ..Default::default() }).await
+        session::client()
+            .coffre_registre(&FiltreRegistreDto {
+                etat: Some("emis".into()),
+                ..Default::default()
+            })
+            .await
     });
     let ouvrir = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         ecriture.lancer(async move {
-            let jusqu_au = fin(&date.get_untracked())
-                .ok_or_else(|| ent_web_api::ApiError::Invalide("Indiquez la date de fin (année-mois-jour).".into()))?;
+            let jusqu_au = fin(&date.get_untracked()).ok_or_else(|| {
+                ent_web_api::ApiError::Invalide("Indiquez la date de fin (année-mois-jour).".into())
+            })?;
             session::client()
                 .acces_ouvrir(&DemandeAccesDto {
                     motif: motif.get_untracked(),
@@ -149,7 +155,7 @@ fn Ouvrir(ecriture: Ecriture) -> impl IntoView {
                                         }
                                     });
                                 });
-                                view! { <Case id=format!("acc-{id}") libelle=d.titre valeur=coche/> }
+                                view! { <Case id=format!("acc-{id}") libelle=d.titre coche=coche/> }
                             }).collect_view()}
                         </fieldset>
                     }.into_any(),
@@ -166,8 +172,14 @@ mod tests {
 
     #[test]
     fn adresses_et_date_de_fin() {
-        assert_eq!(adresses("a@x.fr, b@x.fr;  mauvais"), vec!["a@x.fr", "b@x.fr"]);
-        assert_eq!(fin("2027-01-05").map(|d| d.to_rfc3339()), Some("2027-01-05T20:00:00+00:00".to_string()));
+        assert_eq!(
+            adresses("a@x.fr, b@x.fr;  mauvais"),
+            vec!["a@x.fr", "b@x.fr"]
+        );
+        assert_eq!(
+            fin("2027-01-05").map(|d| d.to_rfc3339()),
+            Some("2027-01-05T20:00:00+00:00".to_string())
+        );
         assert!(fin("demain").is_none());
     }
 }

@@ -25,11 +25,13 @@ fn corps<T: serde::Serialize>(v: &T) -> Value {
 
 impl ApiClient {
     pub async fn envoi_apercu(&self, d: &DemandeLotDto) -> Result<ApercuLotDto, ApiError> {
-        self.appel(Methode::Post, "/documents/lots/apercu", Some(corps(d))).await
+        self.appel(Methode::Post, "/documents/lots/apercu", Some(corps(d)))
+            .await
     }
 
     pub async fn envoi_creer(&self, d: &DemandeLotDto) -> Result<CreationLotDto, ApiError> {
-        self.appel(Methode::Post, "/documents/lots", Some(corps(d))).await
+        self.appel(Methode::Post, "/documents/lots", Some(corps(d)))
+            .await
     }
 
     pub async fn envois_documents(&self) -> Result<Vec<LotDto>, ApiError> {
@@ -37,15 +39,27 @@ impl ApiClient {
     }
 
     pub async fn envoi_detail(&self, id: Uuid) -> Result<DetailLotDto, ApiError> {
-        self.appel(Methode::Get, &format!("/documents/lots/{id}"), None).await
+        self.appel(Methode::Get, &format!("/documents/lots/{id}"), None)
+            .await
     }
 
     pub async fn envoi_traiter(&self, id: Uuid) -> Result<TraitementLotDto, ApiError> {
-        self.appel(Methode::Post, &format!("/documents/lots/{id}/traitement"), None).await
+        self.appel(
+            Methode::Post,
+            &format!("/documents/lots/{id}/traitement"),
+            None,
+        )
+        .await
     }
 
     pub async fn envoi_annuler(&self, id: Uuid) -> Result<(), ApiError> {
-        let _: Value = self.appel(Methode::Post, &format!("/documents/lots/{id}/annulation"), None).await?;
+        let _: Value = self
+            .appel(
+                Methode::Post,
+                &format!("/documents/lots/{id}/annulation"),
+                None,
+            )
+            .await?;
         Ok(())
     }
 
@@ -54,11 +68,18 @@ impl ApiClient {
     }
 
     pub async fn acces_ouvrir(&self, d: &DemandeAccesDto) -> Result<CreationLotDto, ApiError> {
-        self.appel(Methode::Post, "/documents/acces", Some(corps(d))).await
+        self.appel(Methode::Post, "/documents/acces", Some(corps(d)))
+            .await
     }
 
     pub async fn acces_clore(&self, id: Uuid) -> Result<(), ApiError> {
-        let _: Value = self.appel(Methode::Post, &format!("/documents/acces/{id}/cloture"), None).await?;
+        let _: Value = self
+            .appel(
+                Methode::Post,
+                &format!("/documents/acces/{id}/cloture"),
+                None,
+            )
+            .await?;
         Ok(())
     }
 }

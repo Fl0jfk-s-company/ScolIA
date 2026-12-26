@@ -22,7 +22,13 @@ pub fn demande(nature: &str, classe: &str, niveau: &str, date: &str) -> Option<D
         .ok()
         .and_then(|d| d.and_hms_opt(7, 0, 0))
         .map(|d| Utc.from_utc_datetime(&d));
-    Some(DemandeLotDto { nature_code: nature.to_string(), classe, niveau, eleve_ids: Vec::new(), programme_le })
+    Some(DemandeLotDto {
+        nature_code: nature.to_string(),
+        classe,
+        niveau,
+        eleve_ids: Vec::new(),
+        programme_le,
+    })
 }
 
 pub fn libelle_etat(l: &LotDto) -> String {
@@ -59,21 +65,34 @@ pub fn Envois() -> impl IntoView {
         apercu.set(None);
     });
     let saisie = move || {
-        demande(&nature.get_untracked(), &classe.get_untracked(), &niveau.get_untracked(), &date.get_untracked())
+        demande(
+            &nature.get_untracked(),
+            &classe.get_untracked(),
+            &niveau.get_untracked(),
+            &date.get_untracked(),
+        )
     };
     let voir = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         ecriture.lancer(async move {
-            let d = saisie().ok_or_else(|| ent_web_api::ApiError::Invalide("Indiquez une classe ou un niveau.".into()))?;
+            let d = saisie().ok_or_else(|| {
+                ent_web_api::ApiError::Invalide("Indiquez une classe ou un niveau.".into())
+            })?;
             let a = session::client().envoi_apercu(&d).await?;
-            let phrase = format!("{} élève(s) recevront le document, {} écarté(s).", a.prets.len(), a.ecartes.len());
+            let phrase = format!(
+                "{} élève(s) recevront le document, {} écarté(s).",
+                a.prets.len(),
+                a.ecartes.len()
+            );
             apercu.set(Some(a));
             Ok(phrase)
         });
     };
     let envoyer = move |_| {
         ecriture.lancer(async move {
-            let d = saisie().ok_or_else(|| ent_web_api::ApiError::Invalide("Indiquez une classe ou un niveau.".into()))?;
+            let d = saisie().ok_or_else(|| {
+                ent_web_api::ApiError::Invalide("Indiquez une classe ou un niveau.".into())
+            })?;
             session::client().envoi_creer(&d).await?;
             apercu.set(None);
             Ok(if d.programme_le.is_some() {
@@ -163,7 +182,13 @@ mod tests {
         assert!(demande("eleve.certificat_scolarite", " ", "", "").is_none());
         let d = demande("eleve.certificat_scolarite", "5eB", "", "2027-09-01").unwrap();
         assert_eq!(d.classe.as_deref(), Some("5eB"));
-        assert_eq!(d.programme_le.map(|x| x.to_rfc3339()), Some("2027-09-01T07:00:00+00:00".to_string()));
-        assert!(demande("x", "", "5e", "demain").unwrap().programme_le.is_none());
+        assert_eq!(
+            d.programme_le.map(|x| x.to_rfc3339()),
+            Some("2027-09-01T07:00:00+00:00".to_string())
+        );
+        assert!(demande("x", "", "5e", "demain")
+            .unwrap()
+            .programme_le
+            .is_none());
     }
 }

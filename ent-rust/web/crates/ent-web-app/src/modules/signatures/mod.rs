@@ -117,10 +117,17 @@ fn ALaSuite(ids: Vec<Uuid>, ecriture: Ecriture) -> impl IntoView {
                 let defi = session::client().signature_defi_passkey(id).await?;
                 let credential = match crate::noyau::webauthn::signer_defi(&defi.options).await {
                     Ok(c) => c,
-                    Err(e) => return Err(ent_web_api::ApiError::Invalide(format!("{e} {faits} document(s) signé(s) avant l'arrêt."))),
+                    Err(e) => {
+                        return Err(ent_web_api::ApiError::Invalide(format!(
+                            "{e} {faits} document(s) signé(s) avant l'arrêt."
+                        )))
+                    }
                 };
                 session::client()
-                    .signature_passkey(&SignerPasskeyDto { defi_id: defi.defi_id, credential })
+                    .signature_passkey(&SignerPasskeyDto {
+                        defi_id: defi.defi_id,
+                        credential,
+                    })
                     .await?;
                 faits += 1;
             }
