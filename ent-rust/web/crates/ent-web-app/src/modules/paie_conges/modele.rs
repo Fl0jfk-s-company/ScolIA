@@ -76,6 +76,38 @@ pub fn phrase_regularisation(r: &RegularisationDto, euros: fn(i64) -> String) ->
     }
 }
 
+/// Jours fériés qu'un employeur peut déclarer travaillés (code du serveur, libellé).
+pub const FERIES_TRAVAILLABLES: &[(&str, &str)] = &[
+    ("jour_an", "Jour de l'an"),
+    ("lundi_paques", "Lundi de Pâques"),
+    ("fete_travail", "1er mai"),
+    ("victoire_1945", "8 mai"),
+    ("ascension", "Ascension"),
+    ("lundi_pentecote", "Lundi de Pentecôte"),
+    ("fete_nationale", "14 juillet"),
+    ("assomption", "15 août"),
+    ("toussaint", "1er novembre"),
+    ("armistice_1918", "11 novembre"),
+    ("noel", "25 décembre"),
+    ("vendredi_saint", "Vendredi saint (Alsace-Moselle)"),
+    ("saint_etienne", "26 décembre (Alsace-Moselle)"),
+];
+
+/// Limite du décompte, à dire là où un congé se saisit.
+pub const AVIS_TEMPS_PARTIEL: &str = "Temps partiel non géré par le décompte des congés : l'ENT ne connaît pas les jours \
+     travaillés. Comme premier jour d'absence, saisissez le premier jour qui aurait dû être travaillé, et faites vérifier \
+     le nombre de jours décomptés par la paie.";
+
+/// La phrase qui dit l'effet du mode de décompte.
+pub fn phrase_decompte(mode: &str) -> &'static str {
+    if mode == "ouvres" {
+        "Jours ouvrés : 25 jours par an (5 par semaine), du lundi au vendredi, fériés chômés non décomptés."
+    } else {
+        "Jours ouvrables : 30 jours par an (6 par semaine), du premier jour d'absence à la veille de la reprise, samedi \
+         compris, fériés chômés non décomptés."
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -9,7 +9,8 @@
 
 use ent_types::absences_personnels::RegleCircuitDto;
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, Dialogue, EtatVide, Selection, Squelette, Taille, TonEtat, Variante,
+    Alerte, Badge, Bouton, ChampTexte, Dialogue, EtatVide, Niveau, Selection, Squelette, Taille,
+    TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -151,39 +152,72 @@ fn SectionEdtReference(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoV
         async { session::client().absp_edt_reference().await }
     });
     let ouvert = RwSignal::new(false);
+    let ouvert_eteindre = RwSignal::new(false);
     view! {
         <section class="absp-section" aria-labelledby="absp-edt-ref">
             <h2 id="absp-edt-ref" class="vs-section-titre">"Emploi du temps de référence"</h2>
             <p class="texte-attenue">
-                "Tant qu'il est éteint, aucune absence ne produit d'effet vers les familles et les élèves, et aucune sortie anticipée n'est proposée : l'emploi du temps officiel peut rester celui d'un autre outil."
+                "Éteint : les familles et les élèves ne reçoivent aucun avis d'emploi du temps (annulation, remplacement, salle, horaire), quelle qu'en soit la cause, et aucune sortie anticipée n'est proposée : l'emploi du temps officiel peut rester celui d'un autre outil. Les professeurs concernés restent prévenus."
             </p>
             {move || match etat.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement du réglage…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| etat.refetch())/> }.into_any(),
                 Some(Ok(e)) => {
                     let actif = e.actif;
+                    let non_decide = !actif && e.pose_le.is_none();
                     let peut = moteur.get().a("personnels.absences.parametrer");
                     view! {
                         <p class="absp-carte__tete">
                             <Badge
-                                libelle=if actif { "ScolIA est l'emploi du temps de référence" } else { "Éteint" }
-                                ton=if actif { TonEtat::Ok } else { TonEtat::Neutre }
+                                libelle=if actif {
+                                    "ScolIA est l'emploi du temps de référence"
+                                } else if non_decide {
+                                    "Choix non fait"
+                                } else {
+                                    "Éteint : familles et élèves non prévenus"
+                                }
+                                ton=if actif { TonEtat::Ok } else if non_decide { TonEtat::Avertissement } else { TonEtat::Neutre }
                             />
                             {e.pose_le.map(|d| view! { <span class="absp-carte__detail">{format!("Posé le {}", date_heure_paris(d))}</span> })}
                         </p>
+                        {non_decide.then(|| view! {
+                            <Alerte
+                                niveau=Niveau::Avertissement
+                                titre="À décider par la direction : les familles et les élèves sont-ils prévenus des changements d'emploi du temps ? En attendant, ils continuent de l'être.".to_string()
+                            />
+                        })}
                         {peut.then(|| view! {
                             <p class="absp-actions">
                                 <Bouton variante=if actif { Variante::Secondaire } else { Variante::Primaire }
                                     on_click=Callback::new(move |_| ouvert.set(true))>
                                     {if actif { "Éteindre" } else { "Allumer" }}
                                 </Bouton>
+                                {non_decide.then(|| view! {
+                                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert_eteindre.set(true))>
+                                        "Ne pas prévenir les familles"
+                                    </Bouton>
+                                })}
                             </p>
+                            <ConfirmationDetaillee
+                                ouvert=ouvert_eteindre
+                                id="absp-dlg-edt-reference-eteindre"
+                                titre="Ne pas prévenir les familles"
+                                message="Les familles et les élèves ne recevront plus aucun avis d'emploi du temps."
+                                rappel=Signal::derive(|| "Les professeurs concernés restent prévenus.".to_string())
+                                libelle_confirmer="Ne pas prévenir"
+                                on_confirmer=Callback::new(move |_| {
+                                    ecriture.lancer(async move {
+                                        session::client().absp_definir_edt_reference(false).await?;
+                                        Ok("Choix enregistré : les familles et les élèves ne sont plus prévenus.".to_string())
+                                    });
+                                })
+                            />
                             <ConfirmationDetaillee
                                 ouvert=ouvert
                                 id="absp-dlg-edt-reference"
                                 titre="Emploi du temps de référence"
                                 message=if actif {
-                                    "Éteindre : les familles et les élèves ne seront plus prévenus des remplacements."
+                                    "Éteindre : les familles et les élèves ne recevront plus aucun avis d'emploi du temps."
                                 } else {
                                     "Allumer : les remplacements et annulations seront communiqués aux familles et aux élèves."
                                 }

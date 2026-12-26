@@ -51,6 +51,7 @@ fn regle() -> DefinirRegleAcquisitionBody {
         plafond_milli: Some(30_000),
         assimile_absences: true,
         source_texte: "Paramètre de test (valeur [NV], à valider par le juriste)".into(),
+        conges_mode: None,
     }
 }
 
@@ -622,4 +623,118 @@ async fn regularisation_fin_de_periode() {
         .execute(ent.pool_verif())
         .await;
     assert!(r.is_err());
+}
+
+/// RH22 : ouvrables par défaut (samedi compris, férié chômé exclu) ; changement de mode avec soldes refusé hors 1er juin,
+/// après une prise de la période ou sans conversion confirmée, puis converti et tracé ; le même mode vaut ensuite pour
+/// l'acquisition et le décompte ; un férié travaillé est décompté.
+#[tokio::test]
+async fn conges_ouvrables_ou_ouvres() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    preparer(&ent, &c).await;
+    donner(&ent, c.etab, c.gest, &["rh.parametrer"]).await;
+    let c2 = cadre(&ent, &cast).await;
+    let (s1, _) = sous_contrat_cast(&ent, &cast, &c, cast.prof.user_id, jour(9, 1)).await;
+    // Contrat de 2019 : l'acquisition de mars 2019 ne touche aucun salarié des autres tests.
+    let le_2019 = NaiveDate::from_ymd_opt(2019, 3, 1).unwrap();
+    let (s2, _) = sous_contrat_cast(&ent, &cast, &c2, cast.compta.user_id, le_2019).await;
+    let emp2 = s2.employeur_id;
+    let regler = |emp: Uuid, mode: &str, du: Option<NaiveDate>, ok: bool, feries: &[&str]| {
+        let corps = DecompteCongesBody {
+            mode: mode.into(),
+            feries_travailles: feries.iter().map(|x| x.to_string()).collect(),
+            a_compter_du: du,
+            confirmer_conversion: ok,
+        };
+        let (ent, etab, gest) = (&ent, c.etab, c.gest);
+        async move {
+            ent.rh_regler_decompte_conges_a(etab, gest, SEC, emp, &corps, t(7, 12))
+                .await
+        }
+    };
+    let employeurs = ent.rh_employeurs_a(c.etab, c.gest, SEC).await.unwrap();
+    let defaut = employeurs.iter().find(|e| e.id == emp2).unwrap();
+    assert_eq!(defaut.conges_mode, "ouvrables");
+    for s in [s1.id, s2.id] {
+        ent.rh_mouvement_compteur_a(
+            c.etab,
+            c.gest,
+            SEC,
+            s,
+            "cp",
+            &MouvementCompteurBody {
+                origine: "reprise".into(),
+                date: jour(5, 1),
+                quantite_milli: 30_000,
+                motif: None,
+            },
+            t(7, 10),
+        )
+        .await
+        .unwrap();
+    }
+    let solde_cp = |s: Uuid| {
+        let (ent, etab, gest) = (&ent, c.etab, c.gest);
+        async move { solde(&ent.rh_soldes_a(etab, gest, SEC, s).await.unwrap(), "cp") }
+    };
+    // Semaine du 10 au 14 novembre 2031, mardi 11 chômé. Ouvrables : lundi, mercredi, jeudi, vendredi, samedi.
+    let (debut, fin) = ("2031-11-10T00:00:00+01:00", "2031-11-15T00:00:00+01:00");
+    let a1 = absence(&ent, &c, cast.prof.user_id, "validee", debut, fin).await;
+    let r = ent
+        .rh_decompter_conge_a(c.etab, c.gest, SEC, s1.id, "cp", a1, t(7, 11))
+        .await
+        .unwrap();
+    assert_eq!(r.solde_milli, 25_000);
+    // Une prise de la période existe déjà : le mode de cet employeur ne change plus avant le 1er juin suivant.
+    en_conflit(regler(s1.employeur_id, "ouvres", Some(jour(6, 1)), true, &[]).await);
+    // Sans prise dans la période : seulement au 1er juin, et conversion confirmée.
+    en_conflit(regler(emp2, "ouvres", None, true, &[]).await);
+    en_conflit(regler(emp2, "ouvres", Some(jour(7, 1)), true, &[]).await);
+    en_conflit(regler(emp2, "ouvres", Some(jour(6, 1)), false, &[]).await);
+    assert_eq!(solde_cp(s2.id).await, 30_000);
+    let lu = regler(emp2, "ouvres", Some(jour(6, 1)), true, &["armistice_1918"])
+        .await
+        .unwrap();
+    assert_eq!(lu.conges_mode, "ouvres");
+    assert_eq!(lu.feries_travailles, vec!["armistice_1918".to_string()]);
+    assert_eq!(solde_cp(s2.id).await, 25_000, "30 ouvrables = 25 ouvrés");
+    let trace: (String, String, i32) = sqlx::query_as(
+        "SELECT ancien, nouveau, soldes_convertis FROM ent_rh_conges_mode \
+          WHERE etablissement_id = $1 AND employeur_id = $2",
+    )
+    .bind(c.etab)
+    .bind(emp2)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(trace, ("ouvrables".into(), "ouvres".into(), 1));
+    // Acquisition dans le mode de l'employeur : une règle écrite en ouvrables (2,5) donne 2,084 jours ouvrés.
+    let regle_2019 = DefinirRegleAcquisitionBody {
+        du: NaiveDate::from_ymd_opt(2019, 1, 1).unwrap(),
+        au: NaiveDate::from_ymd_opt(2019, 12, 31),
+        plafond_milli: None,
+        conges_mode: Some("ouvrables".into()),
+        ..regle()
+    };
+    match ent
+        .rh_definir_regle_acquisition_a(c.etab, c.gest, SEC, "cp", &regle_2019, t(7, 9))
+        .await
+    {
+        Ok(_) | Err(EntDbError::Refus(_, _)) => {}
+        Err(e) => panic!("{e:?}"),
+    }
+    ent.rh_acquerir_mois_a(c.etab, c.gest, SEC, le_2019, t(7, 12))
+        .await
+        .unwrap();
+    assert_eq!(solde_cp(s2.id).await, 27_084);
+    // Ouvrés, 11 novembre travaillé chez cet employeur : cinq jours.
+    let a2 = absence(&ent, &c, cast.compta.user_id, "validee", debut, fin).await;
+    let r = ent
+        .rh_decompter_conge_a(c.etab, c.gest, SEC, s2.id, "cp", a2, t(7, 13))
+        .await
+        .unwrap();
+    assert_eq!(r.solde_milli, 22_084);
 }

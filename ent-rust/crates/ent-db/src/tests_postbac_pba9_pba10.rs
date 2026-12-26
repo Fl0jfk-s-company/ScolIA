@@ -70,7 +70,7 @@ async fn contrat_et_lien(ent: &PgEnt, etab: Uuid, coo: Uuid, eleve: Uuid) -> (Uu
     let c = ent.contrat_enregistrer(etab, coo, "direction", &NouveauContrat {
         eleve_id: eleve, source: "scolia".into(), reference_source: None, employeur_entreprise_id: employeur, siret_execution: siret,
         diplome_code: "BTS-MCO".into(), rncp_code: None, opco_code: None, debut, fin: debut + Duration::days(364),
-        debut_formation: Some(debut), numero_depot: None, etat_initial: "projet".into(),
+        debut_formation: Some(debut), numero_depot: None, etat_initial: "projet".into(), duree_derogatoire: false,
     }).await.unwrap();
     let maitre = personne(ent, etab, "Maitre").await;
     ent.maitre_declarer(etab, coo, "direction", c, maitre, debut).await.unwrap();

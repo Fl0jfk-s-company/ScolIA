@@ -196,13 +196,15 @@ pub fn valider_mot(cmd: &EcrireMot) -> Result<String, DomainError> {
 }
 
 /// Combien de signatures complètent un mot : `$1` = établissement, `$2` = mot. Un titulaire suffit, sauf « les deux » :
-/// tous les titulaires (autorité parentale, lien communicant) participants du fil ; l'élève majeur : lui seul.
+/// tous les titulaires (autorité parentale, lien communicant, messagerie ouverte : les autres ne lisent pas le mot)
+/// participants du fil ; l'élève majeur : lui seul.
 const SQL_ATTENDUES: &str = "CASE WHEN mo.signature_des_deux THEN GREATEST(1, (
         SELECT count(DISTINCT l.user_id) FROM ent_msg_participant p
           JOIN ent_personne pe ON pe.etablissement_id = p.etablissement_id AND pe.id = p.personne_id
           JOIN ent_eleve_lien_communicant l ON l.etablissement_id = p.etablissement_id
                                            AND l.user_id = pe.user_id AND l.eleve_id = mo.eleve_id
                                            AND l.autorite_parentale
+          JOIN ent_eleve_lien_messagerie o ON o.etablissement_id = l.etablissement_id AND o.id = l.id
          WHERE p.etablissement_id = mo.etablissement_id AND p.fil_id = mo.fil_id
            AND p.cote = 'famille' AND p.au IS NULL))
      ELSE 1 END";
@@ -626,6 +628,10 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         };
         if !autorite || !lien.peut_voir_vs {
+            return Err(EntDbError::Forbidden);
+        }
+        // Le carnet est dans la messagerie : fermée, le parent ne lirait ni son mot ni la réponse.
+        if !self.foyers.rubrique_ouverte(etab, user, eleve_id, "messagerie").await? {
             return Err(EntDbError::Forbidden);
         }
         if !["retard", "absence", "demande", "information"].contains(&objet) {

@@ -1051,7 +1051,8 @@ impl PgEnt {
     }
 
     /// Pose ou retire l'interrupteur « EDT de référence » : conditionne tout effet vers les familles et les
-    /// élèves (A4). La direction (droit `parametrer`) ; à la pose, l'emploi du temps doit être « à jour » —
+    /// élèves (A4), avis d'emploi du temps compris une fois l'interrupteur éteint par la direction (RH01 ; tant
+    /// qu'aucun choix n'est posé, ces avis continuent). La direction (droit `parametrer`) ; à la pose, l'emploi du temps doit être « à jour » —
     /// contrôle approché : au moins une séance prévue dans les 14 prochains jours (le contrôle propre du socle
     /// 10 n'existe pas encore). Date et auteur conservés ; journalisé au niveau de l'établissement.
     pub async fn definir_edt_reference_for_actor(

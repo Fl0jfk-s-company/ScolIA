@@ -47,12 +47,31 @@ const RADICAUX_INTERDITS: [&str; 17] = [
     "sanction", "exclu", "punit", "discipl", "absen", "retard", "maladi", "handicap", "médic", "medic", "psycho", "psychiatr", "thérap", "therap", "accompagn", "santé", "sante",
 ];
 
+/// Un mot des radicaux interdits employé dans un sens ordinaire (VO23) : « les disciplines scientifiques », « absence de
+/// difficulté », « a accompagné ses camarades ». Liste étroite : dans le doute, le mot reste signalé.
+fn sens_ordinaire(jeton: &str, suivants: &[&str]) -> bool {
+    match jeton {
+        "disciplines" => true,
+        "absence" => {
+            matches!(suivants.first(), Some(&"de" | &"d"))
+                && suivants.get(1).is_some_and(|m| ["difficult", "lacune", "problème", "doute"].iter().any(|r| m.starts_with(r)))
+        }
+        "accompagne" | "accompagné" | "accompagner" => {
+            matches!(suivants.first(), Some(&"ses" | &"les" | &"des" | &"un" | &"une"))
+                && suivants.get(1).is_some_and(|m| m.starts_with("camarade") || m.starts_with("élève"))
+        }
+        _ => false,
+    }
+}
+
 /// Mots d'une appréciation qui n'ont pas leur place dans une fiche Avenir ; vide si le texte est propre.
 pub fn controle_contenu(texte: &str) -> Vec<String> {
     let bas = texte.to_lowercase();
     let mut trouves: Vec<String> = Vec::new();
-    for jeton in bas.split(|c: char| !c.is_alphabetic()).filter(|j| !j.is_empty()) {
-        let interdit = JETONS_INTERDITS.contains(&jeton) || RADICAUX_INTERDITS.iter().any(|r| jeton.starts_with(r));
+    let jetons: Vec<&str> = bas.split(|c: char| !c.is_alphabetic()).filter(|j| !j.is_empty()).collect();
+    for (i, jeton) in jetons.iter().copied().enumerate() {
+        let interdit = JETONS_INTERDITS.contains(&jeton)
+            || (RADICAUX_INTERDITS.iter().any(|r| jeton.starts_with(r)) && !sens_ordinaire(jeton, &jetons[i + 1..]));
         if interdit && !trouves.iter().any(|t| t == jeton) {
             trouves.push(jeton.to_string());
         }
@@ -551,6 +570,18 @@ mod tests {
         assert_eq!(controle_contenu("Plusieurs absences et un avertissement ce trimestre."), vec!["absences", "avertissement"]);
         assert_eq!(controle_contenu("Suivi par la psychologue, PAI en place, dispositif ULIS."), vec!["psychologue", "pai", "dispositif", "ulis"]);
         assert_eq!(controle_contenu("Handicap moteur ; traitement médical"), vec!["handicap", "médical"]);
+        // VO23 : phrases ordinaires d'une fiche Avenir ; les mêmes mots, dans leur sens de vie scolaire ou de dispositif,
+        // restent signalés.
+        for phrase in [
+            "À l'aise dans les disciplines scientifiques.",
+            "Absence de difficulté à l'oral, absence de lacunes à l'écrit.",
+            "Il a accompagné ses camarades lors du forum.",
+        ] {
+            assert!(controle_contenu(phrase).is_empty(), "{phrase}");
+        }
+        assert_eq!(controle_contenu("Passé en conseil de discipline."), vec!["discipline"]);
+        assert_eq!(controle_contenu("Son absence de trois semaines a pesé."), vec!["absence"]);
+        assert_eq!(controle_contenu("Accompagné par une éducatrice, accompagnement personnalisé."), vec!["accompagné", "accompagnement"]);
         // Les mots courants proches ne sont pas signalés.
         assert!(controle_contenu("Il pratique la natation, le papier recyclé et la patience.").is_empty());
     }

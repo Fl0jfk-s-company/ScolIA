@@ -12,6 +12,7 @@ use crate::paie_rh12::referentiel_a;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, NaiveDate, Utc};
+use domain_eleve::paie_rh::{convertir_conges, CONGES_OUVRABLES};
 use domain_eleve::DomainError;
 use ent_auth::Action;
 use ent_paie as paie;
@@ -163,7 +164,10 @@ impl PgEnt {
                 "valeurs des congés payés non validées au référentiel (cp_taux_dixieme, cp_jours_droit_annuel, cp_diviseur_jour_ouvrable)",
             ));
         };
-        let i = paie::conges::indemnite_conges(brut, taux, droit, s.jours_pris_milli, mensuel, div);
+        // Le référentiel est en jours ouvrables : en décompte ouvré, les jours pris sont ramenés à leur équivalent (6/5).
+        let (_, mode) = crate::paie_rh3b::mode_conges(&mut tx, etab, salarie).await?;
+        let jours_ouvrables = convertir_conges(s.jours_pris_milli, &mode, CONGES_OUVRABLES);
+        let i = paie::conges::indemnite_conges(brut, taux, droit, jours_ouvrables, mensuel, div);
         let base = match i.base {
             paie::conges::BaseIndemnite::Maintien => "maintien",
             paie::conges::BaseIndemnite::Dixieme => "dixieme",
@@ -306,7 +310,9 @@ impl PgEnt {
                     "un salarié avec des congés à solde positif n'a aucun bulletin validé : provision non valorisable",
                 ));
             };
-            let (i, c) = paie::conges::provision(solde, mensuel, div, s.taux_charges_pm);
+            let (_, mode) = crate::paie_rh3b::mode_conges(&mut tx, etab, salarie).await?;
+            let ouvrables = convertir_conges(solde, &mode, CONGES_OUVRABLES);
+            let (i, c) = paie::conges::provision(ouvrables, mensuel, div, s.taux_charges_pm);
             nb += 1;
             jours += solde;
             indemnites += i;

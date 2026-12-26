@@ -23,8 +23,11 @@ use uuid::Uuid;
 pub const ESSAI_JOURS: i64 = 45;
 /// Seuil d'alerte du coordinateur avant la fin de l'essai.
 pub const ESSAI_ALERTE_JOURS: i64 = 10;
-/// Motifs légaux de rupture après l'essai (§12.4 ; les motifs marqués [NV] y figurent sous réserve de validation).
-pub const MOTIFS_RUPTURE: [&str; 7] = ["accord", "force_majeure", "faute_grave", "inaptitude", "deces", "exclusion_cfa", "demission_mediateur"];
+/// Motifs légaux de rupture après l'essai (§12.4 ; les motifs marqués [NV] y figurent sous réserve de validation) ;
+/// `liquidation_judiciaire` : liquidation sans maintien de l'activité (C. trav. L6222-18).
+pub const MOTIFS_RUPTURE: [&str; 8] = [
+    "accord", "force_majeure", "faute_grave", "inaptitude", "deces", "exclusion_cfa", "demission_mediateur", "liquidation_judiciaire",
+];
 
 const ETATS_INITIAUX: [&str; 5] = ["projet", "signe", "transmis_opco", "depose", "en_cours"];
 pub(crate) const ETATS_OUVERTS: [&str; 6] = ["projet", "signe", "transmis_opco", "depose", "refuse_depot", "en_cours"];
@@ -46,6 +49,8 @@ pub struct NouveauContrat {
     pub numero_depot: Option<String>,
     /// État à l'enregistrement (un contrat copié du CFA arrive souvent déjà déposé).
     pub etat_initial: String,
+    /// Durée dérogatoire légale (jusqu'à 4 ans). La raison n'est ni demandée ni enregistrée.
+    pub duree_derogatoire: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
@@ -64,10 +69,11 @@ pub struct Contrat {
     pub debut_formation: Option<NaiveDate>,
     pub numero_depot: Option<String>,
     pub etat: String,
+    pub duree_derogatoire: bool,
 }
 
 const COLS: &str = "id, eleve_id, source, reference_source, employeur_entreprise_id, siret_execution, diplome_code, rncp_code, \
-                    opco_code, debut, fin, debut_formation, numero_depot, etat";
+                    opco_code, debut, fin, debut_formation, numero_depot, etat, duree_derogatoire";
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct FaitContrat {
@@ -127,12 +133,17 @@ fn introuvable() -> EntDbError {
     EntDbError::Domain(DomainError::NotFound)
 }
 
-fn controler_duree(debut: NaiveDate, fin: NaiveDate) -> Result<(), EntDbError> {
+/// Durée légale : 6 mois à 36 mois ; 48 avec la durée dérogatoire légale (service-public.gouv.fr F2918).
+fn controler_duree(debut: NaiveDate, fin: NaiveDate, derogatoire: bool) -> Result<(), EntDbError> {
     let min = debut.checked_add_months(Months::new(6)).map(|d| d - Duration::days(1));
-    let max = debut.checked_add_months(Months::new(36));
+    let max = debut.checked_add_months(Months::new(if derogatoire { 48 } else { 36 }));
     match (min, max) {
         (Some(min), Some(max)) if fin >= min && fin <= max => Ok(()),
-        _ => Err(refus("un contrat d'apprentissage dure de 6 mois à 3 ans")),
+        _ => Err(refus(if derogatoire {
+            "un contrat d'apprentissage en durée dérogatoire dure de 6 mois à 4 ans"
+        } else {
+            "un contrat d'apprentissage dure de 6 mois à 3 ans (4 ans avec la durée dérogatoire légale)"
+        })),
     }
 }
 
@@ -240,7 +251,7 @@ impl PgEnt {
             return Err(refus("SIRET d'exécution invalide (14 chiffres, clé de contrôle)"));
         }
         let diplome = court(&n.diplome_code, 40, "diplôme visé requis (40 caractères au plus)")?;
-        controler_duree(n.debut, n.fin)?;
+        controler_duree(n.debut, n.fin, n.duree_derogatoire)?;
         if let Some(f) = n.debut_formation {
             if f < n.debut - Duration::days(90) || f > n.fin {
                 return Err(refus("début de formation incohérent avec le contrat"));
@@ -284,8 +295,8 @@ impl PgEnt {
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_apprentissage_contrat (id, etablissement_id, eleve_id, source, reference_source, employeur_entreprise_id, \
-                siret_execution, diplome_code, rncp_code, opco_code, debut, fin, debut_formation, numero_depot, etat, cree_par_user_id) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
+                siret_execution, diplome_code, rncp_code, opco_code, debut, fin, debut_formation, numero_depot, etat, cree_par_user_id, duree_derogatoire) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)",
         )
         .bind(id)
         .bind(etab)
@@ -303,6 +314,7 @@ impl PgEnt {
         .bind(numero.as_deref())
         .bind(&n.etat_initial)
         .bind(acteur)
+        .bind(n.duree_derogatoire)
         .execute(&mut *tx)
         .await
         .map_err(|e| match &e {
@@ -366,6 +378,7 @@ impl PgEnt {
     }
 
     /// PBA-194 : avenant (nouvelle date de fin ; un changement de maître se déclare par [`PgEnt::maitre_declarer`]).
+    /// `duree_derogatoire` pose la case « durée dérogatoire légale » (jamais retirée par un avenant).
     pub async fn contrat_avenant(
         &self,
         etab: Uuid,
@@ -376,6 +389,7 @@ impl PgEnt {
         nouvelle_fin: Option<NaiveDate>,
         detail: &str,
         piece: Option<Uuid>,
+        duree_derogatoire: bool,
     ) -> Result<(), EntDbError> {
         self.contrats_exiger(etab, acteur, role).await?;
         let detail = court(detail, 500, "l'objet de l'avenant est requis (500 caractères au plus)")?;
@@ -384,8 +398,17 @@ impl PgEnt {
         if !["depose", "en_cours"].contains(&c.etat.as_str()) {
             return Err(conflit("un avenant ne s'enregistre que sur un contrat déposé ou en cours"));
         }
+        let derogatoire = c.duree_derogatoire || duree_derogatoire;
+        if derogatoire != c.duree_derogatoire {
+            sqlx::query("UPDATE ent_apprentissage_contrat SET duree_derogatoire = true WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(contrat)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+        }
         if let Some(f) = nouvelle_fin {
-            controler_duree(c.debut, f)?;
+            controler_duree(c.debut, f, derogatoire)?;
             sqlx::query("UPDATE ent_apprentissage_contrat SET fin = $3 WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
                 .bind(contrat)
