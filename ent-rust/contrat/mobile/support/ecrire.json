@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "POST /support/{id}/messages",
+  "statut": 204
+}

@@ -45,6 +45,7 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::composants_metier::absences::libelle_periode;
+use crate::composants_metier::avis_non_partis::RappelAvisNonPartis;
 use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::noyau::ecriture::message_echec;
 use crate::noyau::erreurs::ErreurChargement;
@@ -81,6 +82,7 @@ pub fn PageAssiduite() -> impl IntoView {
             titre="Assiduité".to_string()
             sous_titre="Absences à qualifier, justificatifs, relances et avis aux familles.".to_string()
         />
+        <RappelAvisNonPartis/>
         <p>
             <a href="/web/assiduite/alertes">"Alertes de suivi"</a>
             " · " <a href="/web/assiduite/conflits">"Appels hors ligne"</a>

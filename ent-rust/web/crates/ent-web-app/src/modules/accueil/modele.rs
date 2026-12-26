@@ -170,9 +170,15 @@ mod tests {
 
     #[test]
     fn le_pointage_dit_combien_et_qui_manque() {
-        assert_eq!(bouton_securite(24, 0), "Je suis en sécurité avec les 24 élèves");
+        assert_eq!(
+            bouton_securite(24, 0),
+            "Je suis en sécurité avec les 24 élèves"
+        );
         assert!(bouton_securite(24, 2).contains("22 élève(s), il en manque 2"));
-        assert_eq!(bouton_securite(2, 2), "Je n'ai aucun de ces élèves avec moi");
+        assert_eq!(
+            bouton_securite(2, 2),
+            "Je n'ai aucun de ces élèves avec moi"
+        );
         assert!(phrase_en_securite(24, 0).contains("vos 24 élèves"));
     }
 

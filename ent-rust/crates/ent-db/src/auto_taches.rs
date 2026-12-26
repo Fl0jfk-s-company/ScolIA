@@ -108,6 +108,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "comptes.relances_activation",
+        28,
+        "Rappel des comptes invités jamais activés, trois jours puis dix jours après",
+        3600,
+        false,
+    ),
+    t(
         "delegation.balayage",
         1,
         "Expiration des délégations échues",
@@ -115,13 +122,6 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     // Le socle N1 (demandes) n'a pas de numéro : rattaché au 29 (à-faire), comme dans SOCLES.md.
-    t(
-        "comptes.relances_activation",
-        28,
-        "Rappel des comptes invités jamais activés, trois jours puis dix jours après",
-        3600,
-        false,
-    ),
     t(
         "demandes.ouverture",
         29,
@@ -320,17 +320,17 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
-        "support.nettoyage",
-        28,
-        "Effacement des demandes de support closes depuis trois ans et des comparaisons de plus de deux ans",
-        86400,
-        false,
-    ),
-    t(
         "suivi.escalade_preoccupations",
         36,
         "Escalade des préoccupations non prises en charge",
         600,
+        false,
+    ),
+    t(
+        "support.nettoyage",
+        28,
+        "Effacement des demandes de support closes depuis trois ans et des comparaisons de plus de deux ans",
+        86400,
         false,
     ),
     t(

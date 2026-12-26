@@ -3,11 +3,14 @@
 
 mod activation;
 mod contrat;
+mod doublon;
 pub mod modele;
+pub mod modele_doublon;
 mod modules;
 
 pub use activation::PageActivation;
 pub use contrat::PageMonContrat;
+pub use doublon::PageDoublon;
 pub use modules::PageModules;
 
 use ent_types::mise_en_service::*;
@@ -44,6 +47,7 @@ pub fn PageMiseEnService() -> impl IntoView {
         <p class="mac-liens">
             {move || a("modules.activer").then(|| view! { <LienBouton href=navigation::MODULES variante=Variante::Secondaire>"Modules"</LienBouton> })}
             {move || a("comptes.activer_lot").then(|| view! { <LienBouton href=navigation::ACTIVATION variante=Variante::Secondaire>"Comptes à activer"</LienBouton> })}
+            <LienBouton href=navigation::DOUBLON variante=Variante::Secondaire>"Comparer avec l'ancien logiciel"</LienBouton>
             {move || a("contrat.lire").then(|| view! { <LienBouton href=navigation::MON_CONTRAT variante=Variante::Secondaire>"Mon contrat"</LienBouton> })}
         </p>
         {move || match donnees.get() {
@@ -86,25 +90,42 @@ fn Porte(porte: PorteVue, gerer: bool, ouvrir: bool, recharger: Callback<()>) ->
     let titre_ref = titre_id.clone();
     let avancement = modele::avancement(&porte.prerequis);
     let change = porte.change_le.map(|le| {
-        let par = porte.change_par.clone().unwrap_or_else(|| "la plateforme".into());
+        let par = porte
+            .change_par
+            .clone()
+            .unwrap_or_else(|| "la plateforme".into());
         format!("Dernier changement le {} par {par}.", date_heure_paris(le))
     });
-    let motif_affiche = porte.motif.filter(|_| !ouverte).map(|m| format!("Motif : {m}"));
+    let motif_affiche = porte
+        .motif
+        .filter(|_| !ouverte)
+        .map(|m| format!("Motif : {m}"));
     let changer = move |ouvrir: bool| {
         let b = ChangerPorte {
             ouvrir,
             motif: Some(motif.get_untracked()).filter(|m| !m.trim().is_empty()),
         };
         ecriture.lancer(async move {
-            session::client().porte_changer(&code.get_value(), &b).await?;
-            Ok(if ouvrir { "Porte ouverte." } else { "Porte fermée." }.to_string())
+            session::client()
+                .porte_changer(&code.get_value(), &b)
+                .await?;
+            Ok(if ouvrir {
+                "Porte ouverte."
+            } else {
+                "Porte fermée."
+            }
+            .to_string())
         });
     };
     let planifier = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let b = PlanifierPorte { prevue_le: prevue.get_untracked().parse().ok() };
+        let b = PlanifierPorte {
+            prevue_le: prevue.get_untracked().parse().ok(),
+        };
         ecriture.lancer(async move {
-            session::client().porte_planifier(&code.get_value(), &b).await?;
+            session::client()
+                .porte_planifier(&code.get_value(), &b)
+                .await?;
             Ok("Date visée enregistrée.".to_string())
         });
     };
@@ -156,14 +177,31 @@ fn Point(p: PrerequisVue, gerer: bool, ouvrir: bool, recharger: Callback<()>) ->
     let code = StoredValue::new(p.code.clone());
     let reference = RwSignal::new(String::new());
     let envoyer = move |rempli: bool, deroger: bool| {
-        let b = AttesterPrerequis { rempli, deroger, reference: Some(reference.get_untracked()) };
+        let b = AttesterPrerequis {
+            rempli,
+            deroger,
+            reference: Some(reference.get_untracked()),
+        };
         ecriture.lancer(async move {
-            session::client().prerequis_declarer(&code.get_value(), &b).await?;
-            Ok(if rempli { "Noté." } else { "Déclaration retirée." }.to_string())
+            session::client()
+                .prerequis_declarer(&code.get_value(), &b)
+                .await?;
+            Ok(if rempli {
+                "Noté."
+            } else {
+                "Déclaration retirée."
+            }
+            .to_string())
         });
     };
     let champ = format!("mes-ref-{}", p.code);
-    let auteur = p.le.map(|le| format!("{}, le {}", p.par.clone().unwrap_or_default(), date_heure_paris(le)));
+    let auteur = p.le.map(|le| {
+        format!(
+            "{}, le {}",
+            p.par.clone().unwrap_or_default(),
+            date_heure_paris(le)
+        )
+    });
     let plateforme = p.mode == "operateur" && p.etat == "manquant";
     let lien = p.lien.filter(|_| p.etat == "manquant");
     let aide_champ = if g.attester {
@@ -203,14 +241,21 @@ fn Point(p: PrerequisVue, gerer: bool, ouvrir: bool, recharger: Callback<()>) ->
 #[component]
 fn EssaiAvis(dernier: Option<TestAvis>, gerer: bool, recharger: Callback<()>) -> impl IntoView {
     let ecriture = Ecriture::nouveau(recharger);
-    let attente = dernier.as_ref().filter(|t| t.resultat == "envoye").map(|t| t.id);
+    let attente = dernier
+        .as_ref()
+        .filter(|t| t.resultat == "envoye")
+        .map(|t| t.id);
     let phrase = dernier.map(|t| {
         let r = match t.resultat.as_str() {
             "recu" => "reçu",
             "envoye" => "parti, réception à confirmer",
             _ => "non reçu",
         };
-        format!("Dernier essai le {} par {} : {r}.", date_heure_paris(t.envoye_le), t.par)
+        format!(
+            "Dernier essai le {} par {} : {r}.",
+            date_heure_paris(t.envoye_le),
+            t.par
+        )
     });
     let repondre = move |id: uuid::Uuid, recu: bool| {
         ecriture.lancer(async move {
@@ -285,7 +330,11 @@ fn Etapes(etapes: Vec<EtapeVue>, gerer: bool, recharger: Callback<()>) -> impl I
 }
 
 #[component]
-fn Reglage(reglage: ReglageMiseEnService, referents: Vec<PersonneChoix>, recharger: Callback<()>) -> impl IntoView {
+fn Reglage(
+    reglage: ReglageMiseEnService,
+    referents: Vec<PersonneChoix>,
+    recharger: Callback<()>,
+) -> impl IntoView {
     let ecriture = Ecriture::nouveau(recharger);
     let id = |u: Option<uuid::Uuid>| RwSignal::new(u.map(|x| x.to_string()).unwrap_or_default());
     let numerique = id(reglage.referent_numerique);
@@ -298,7 +347,9 @@ fn Reglage(reglage: ReglageMiseEnService, referents: Vec<PersonneChoix>, recharg
     let enregistrer = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let Ok(s) = seuil.get_untracked().trim().parse::<i16>() else {
-            ecriture.erreur.set(Some("La part des comptes est un nombre entre 0 et 100.".into()));
+            ecriture.erreur.set(Some(
+                "La part des comptes est un nombre entre 0 et 100.".into(),
+            ));
             return;
         };
         let b = ReglageMiseEnService {
@@ -334,7 +385,11 @@ fn Journal(version: RwSignal<u32>) -> impl IntoView {
         version.track();
         let o = ouvert.get();
         async move {
-            if o { Some(session::client().mise_en_service_journal().await) } else { None }
+            if o {
+                Some(session::client().mise_en_service_journal().await)
+            } else {
+                None
+            }
         }
     });
     let recharger = Callback::new(move |_| version.update(|v| *v += 1));
@@ -359,18 +414,27 @@ fn Journal(version: RwSignal<u32>) -> impl IntoView {
 
 /// Rappel en tête d'un écran : module en doublon ou en suivi, module fermé, contrat suspendu.
 #[component]
-pub fn BandeauModule(etat: Memo<EtatModules>, #[prop(into)] chemin: Signal<String>) -> impl IntoView {
+pub fn BandeauModule(
+    etat: Memo<EtatModules>,
+    #[prop(into)] chemin: Signal<String>,
+) -> impl IntoView {
     let phrase = Memo::new(move |_| etat.with(|e| modele::bandeau(e, &chemin.get())));
     move || {
-        phrase.get().map(|p| view! {
-            <div class="mes-regime"><Alerte niveau=Niveau::Info titre=p/></div>
+        phrase.get().map(|p| {
+            view! {
+                <div class="mes-regime"><Alerte niveau=Niveau::Info titre=p/></div>
+            }
         })
     }
 }
 
 /// Page montrée à la place de l'ENT quand la porte de la personne est fermée.
 #[component]
-pub fn PorteFermee(#[prop(into)] message: String, prevue_le: Option<chrono::NaiveDate>, on_deconnexion: Callback<()>) -> impl IntoView {
+pub fn PorteFermee(
+    #[prop(into)] message: String,
+    prevue_le: Option<chrono::NaiveDate>,
+    on_deconnexion: Callback<()>,
+) -> impl IntoView {
     view! {
         <Title text="Bientôt ouvert"/>
         <EnTetePage titre="Bientôt ouvert".to_string()/>

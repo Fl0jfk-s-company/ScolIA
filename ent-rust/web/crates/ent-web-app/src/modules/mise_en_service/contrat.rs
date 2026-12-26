@@ -37,10 +37,17 @@ pub fn PageMonContrat() -> impl IntoView {
 
 #[component]
 fn Contrat(c: ContratVue) -> impl IntoView {
-    let jour = |d: Option<chrono::NaiveDate>| d.map_or_else(|| "Non fixée".to_string(), date_longue);
+    let jour =
+        |d: Option<chrono::NaiveDate>| d.map_or_else(|| "Non fixée".to_string(), date_longue);
     let prix = c.prix_centimes.map_or_else(
         || "Non fixé".to_string(),
-        |p| format!("{} hors taxes {}", euros(p), modele::periode_libelle(c.periodicite.as_deref())),
+        |p| {
+            format!(
+                "{} hors taxes {}",
+                euros(p),
+                modele::periode_libelle(c.periodicite.as_deref())
+            )
+        },
     );
     let sortie = c.preavis_le.is_some() || c.etat == "termine";
     let vide = c.factures.is_empty();

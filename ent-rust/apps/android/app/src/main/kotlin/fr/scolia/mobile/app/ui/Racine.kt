@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
@@ -67,7 +68,9 @@ import androidx.compose.ui.unit.dp
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import fr.scolia.mobile.app.AppModele
+import fr.scolia.mobile.app.ecrans.AideDeLEcran
 import fr.scolia.mobile.app.ecrans.EcranModule
+import fr.scolia.mobile.core.Aide
 import fr.scolia.mobile.core.Avertissement
 import fr.scolia.mobile.core.EtatConnexion
 import fr.scolia.mobile.core.Module
@@ -351,6 +354,7 @@ private val ICONES: Map<String, ImageVector> = mapOf(
     "recherche" to Icons.Filled.Search,
     "valide" to Icons.Filled.CheckCircle,
     "alerte" to Icons.Filled.Warning,
+    "aide" to Icons.Filled.Info,
 )
 
 fun icone(m: Module): ImageVector = ICONES[m.icone] ?: Icons.Filled.List
@@ -369,6 +373,8 @@ fun Coquille(modele: AppModele, connecte: EtatConnexion.Connecte) {
     }
     var courant by rememberSaveable(stateSaver = saverModule) { mutableStateOf(espace.modules.first()) }
     var menu by remember { mutableStateOf(false) }
+    var aide by remember { mutableStateOf(false) }
+    if (aide) AideDeLEcran(modele, courant, toutVoir = { aide = false; courant = Aide.MODULE }, fermer = { aide = false })
     BackHandler(enabled = courant != espace.modules.first()) { courant = espace.modules.first() }
     // Toucher d'une notification : on ouvre l'écran visé si la personne y a droit, sinon « Mes notifications ».
     val cibleNotification = modele.cibleNotification
@@ -379,7 +385,14 @@ fun Coquille(modele: AppModele, connecte: EtatConnexion.Connecte) {
         }
     }
     Scaffold(
-        topBar = { TopAppBar(title = { Text(Portail.traduire(modele.dictionnaire, courant.titre)) }) },
+        topBar = {
+            TopAppBar(
+                title = { Text(Portail.traduire(modele.dictionnaire, courant.titre)) },
+                actions = {
+                    TextButton({ aide = true }, Modifier.semantics { contentDescription = "Aide sur cet écran" }.testTag("aide-ouvrir")) { Text("?") }
+                },
+            )
+        },
         bottomBar = {
             NavigationBar {
                 espace.onglets.forEach { m ->
@@ -421,6 +434,12 @@ fun Coquille(modele: AppModele, connecte: EtatConnexion.Connecte) {
                 } else {
                     null
                 })
+            }
+            // Panne ou maintenance annoncée : le détail est dans « Aide ».
+            modele.ouverture?.service?.let { b ->
+                TextButton({ courant = Aide.MODULE }, Modifier.fillMaxWidth().testTag("bandeau-service")) {
+                    Text(b.titre, color = if (b.panne) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                }
             }
             Ouverture.bandeau(courant.name, modele.ouverture)?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))

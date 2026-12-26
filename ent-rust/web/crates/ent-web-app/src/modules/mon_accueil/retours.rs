@@ -4,8 +4,8 @@ use ent_types::portail_perso::{
     EnvoyerRetour, RetourDto, TraiterRetour, ETATS_RETOUR, NATURES_RETOUR,
 };
 use ent_web_ui::{
-    Alerte, Badge, Bouton, EnTetePage, EtatVide, GroupeChoix, Niveau, Selection, Squelette, TonEtat,
-    Variante, ZoneTexte,
+    Alerte, Badge, Bouton, EnTetePage, EtatVide, GroupeChoix, Niveau, Selection, Squelette,
+    TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;

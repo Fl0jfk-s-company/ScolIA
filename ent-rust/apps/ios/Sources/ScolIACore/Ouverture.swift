@@ -1,6 +1,6 @@
 import Foundation
 
-// Ouverture de l'ENT (socle 28, MS2, MS3, MS12), miroir de `Ouverture.kt`. Source : `SessionPortail`
+// Ouverture de l'ENT (socle 28, MS2, MS3, MS9, MS12), miroir de `Ouverture.kt`. Source : `SessionPortail`
 // (`ent-types/src/portail_perso.rs`), route `GET /portail/session`. Une porte fermée remplace l'appli par une page d'information ; un
 // module fermé quitte le menu ; un contrat suspendu met tout en lecture seule. Le serveur refuse de toute façon.
 
@@ -13,31 +13,18 @@ public struct EtatModules: Decodable, Sendable, Equatable {
     public let fermes: [String]?
     public let regimes: [RegimeModule]?
     public let lectureSeule: Bool?
-
-    enum CodingKeys: String, CodingKey {
-        case fermes, regimes
-        case lectureSeule = "lecture_seule"
-    }
 }
 
 public struct PorteFermee: Decodable, Sendable, Equatable {
     public let message: String?
     public let prevueLe: String?
-
-    enum CodingKeys: String, CodingKey {
-        case message
-        case prevueLe = "prevue_le"
-    }
 }
 
 public struct SessionPortail: Decodable, Sendable, Equatable {
     public let modules: EtatModules?
     public let porteFermee: PorteFermee?
-
-    enum CodingKeys: String, CodingKey {
-        case modules
-        case porteFermee = "porte_fermee"
-    }
+    /// Incident en cours ou maintenance proche.
+    public let service: BandeauService?
 }
 
 public enum Ouverture {

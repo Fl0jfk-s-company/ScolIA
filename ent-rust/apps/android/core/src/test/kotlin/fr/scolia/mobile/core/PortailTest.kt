@@ -87,7 +87,7 @@ class PortailTest {
             "portail",
             mapOf(
                 "aujourdhui" to { c -> c.accueilAujourdhui() },
-                "session" to { c -> c.sessionPortail() },
+                "session" to { c -> assertFalse(c.sessionPortail().service!!.panne) },
                 "langue" to { c -> c.dictionnairePortail() },
                 "preferences" to { c -> c.preferencesPortail() },
                 "preferences_enregistrer" to { c -> c.reglerPortail(ReglerPortail(modeDiscret = true)) },

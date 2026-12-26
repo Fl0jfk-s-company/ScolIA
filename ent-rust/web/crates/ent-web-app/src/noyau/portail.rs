@@ -62,6 +62,17 @@ pub fn fournir(connue: Signal<bool>, chemin: Memo<String>) -> Portail {
             p.session.set(Some(s));
         }
     });
+    // Une panne annoncée en cours de journée doit se voir : relu en changeant de page, au plus toutes les cinq minutes.
+    // Jamais sur un minuteur, qui tiendrait la session ouverte sans personne devant l'écran.
+    let lu_le = StoredValue::new(chrono::Utc::now());
+    Effect::new(move |deja: Option<()>| {
+        chemin.track();
+        let maintenant = chrono::Utc::now();
+        if deja.is_some() && (maintenant - lu_le.get_value()).num_minutes() >= 5 {
+            lu_le.set_value(maintenant);
+            p.rafraichir();
+        }
+    });
     let mesure = Memo::new(move |_| p.session.with(|s| s.as_ref().is_some_and(|s| s.mesure)));
     Effect::new(move |_| {
         let c = chemin.get();
@@ -79,8 +90,10 @@ pub fn fournir(connue: Signal<bool>, chemin: Memo<String>) -> Portail {
 /// Poste partagé : sans geste pendant le délai fixé par l'établissement, la session se ferme.
 pub fn surveiller_inactivite(p: Portail, fermer: Callback<()>) {
     let minutes = Memo::new(move |_| {
-        p.session
-            .with(|s| s.as_ref().and_then(|s| s.poste.as_ref().map(|x| x.inactivite_minutes)))
+        p.session.with(|s| {
+            s.as_ref()
+                .and_then(|s| s.poste.as_ref().map(|x| x.inactivite_minutes))
+        })
     });
     Effect::new(move |_| {
         let Some(m) = minutes.get() else { return };
@@ -96,7 +109,9 @@ pub fn surveiller_inactivite(p: Portail, fermer: Callback<()>) {
         let depuis = StoredValue::new(chrono::Utc::now());
         let minuteur = set_interval_with_handle(
             move || {
-                let ecoule = (chrono::Utc::now() - depuis.get_value()).num_seconds().max(0);
+                let ecoule = (chrono::Utc::now() - depuis.get_value())
+                    .num_seconds()
+                    .max(0);
                 depuis.set_value(chrono::Utc::now());
                 let reste = restant.get_value() - ecoule;
                 restant.set_value(reste);

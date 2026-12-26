@@ -1,0 +1,106 @@
+{
+  "corps": {
+    "autorisations": [
+      {
+        "consultations": [],
+        "decidee_le": null,
+        "decidee_par": null,
+        "demande_numero": 12,
+        "demande_objet": "Un élève n'apparaît pas dans sa classe",
+        "demandee_le": "2027-01-11T09:00:00Z",
+        "domaines": [
+          "structure"
+        ],
+        "duree_minutes": 60,
+        "etat": "demandee",
+        "fin_le": null,
+        "id": "00000000-0000-0000-0000-000000000011",
+        "intervenant": "Camille R.",
+        "motif": "Vérifier l'inscription dans la classe",
+        "noms_visibles": true,
+        "sujet": "5e B"
+      },
+      {
+        "consultations": [
+          {
+            "domaine": "structure",
+            "le": "2027-01-11T09:10:00Z",
+            "lignes": 28,
+            "noms_visibles": false
+          }
+        ],
+        "decidee_le": "2027-01-11T09:05:00Z",
+        "decidee_par": "Direction",
+        "demande_numero": 12,
+        "demande_objet": "Un élève n'apparaît pas dans sa classe",
+        "demandee_le": "2027-01-11T09:00:00Z",
+        "domaines": [
+          "structure"
+        ],
+        "duree_minutes": 60,
+        "etat": "accordee",
+        "fin_le": "2027-01-11T10:05:00Z",
+        "id": "00000000-0000-0000-0000-000000000012",
+        "intervenant": "Camille R.",
+        "motif": "Vérifier l'inscription dans la classe",
+        "noms_visibles": false,
+        "sujet": null
+      }
+    ],
+    "demandes": [
+      {
+        "categorie": "donnees",
+        "cree_le": "2027-01-11T08:30:00Z",
+        "echeance_le": "2027-01-12T09:00:00Z",
+        "en_retard": false,
+        "etat": "attente",
+        "gravite": "genant",
+        "id": "00000000-0000-0000-0000-000000000010",
+        "messages": [
+          {
+            "auteur": "Secrétariat",
+            "editeur": false,
+            "le": "2027-01-11T08:30:00Z",
+            "texte": "La 5e B a 27 élèves au lieu de 28."
+          },
+          {
+            "auteur": "Camille R.",
+            "editeur": true,
+            "le": "2027-01-11T09:00:00Z",
+            "texte": "Je regarde. J'ai besoin de votre accord pour lire la classe."
+          }
+        ],
+        "numero": 12,
+        "objet": "Un élève n'apparaît pas dans sa classe",
+        "ouverte_par": "Secrétariat",
+        "prise_par": "Camille R."
+      }
+    ],
+    "intervenants": [
+      {
+        "confidentialite_le": "2026-09-01",
+        "fonction": "support",
+        "nom": "Camille R."
+      }
+    ],
+    "mois": [
+      {
+        "autorisations": 2,
+        "consultations": 1,
+        "demandes": 1,
+        "mois": "2027-01-01",
+        "urgences": 1
+      }
+    ],
+    "peut_autoriser": true,
+    "urgences": [
+      {
+        "intervenant": "Camille R.",
+        "le": "2027-01-08T07:50:00Z",
+        "motif": "Avis d'absence bloqués"
+      }
+    ]
+  },
+  "route": "GET /support",
+  "statut": 200
+}

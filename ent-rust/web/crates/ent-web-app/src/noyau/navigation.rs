@@ -333,6 +333,10 @@ pub const MISE_EN_SERVICE: &str = "/web/direction/mise-en-service";
 pub const MODULES: &str = "/web/direction/modules";
 pub const ACTIVATION: &str = "/web/direction/activation";
 pub const MON_CONTRAT: &str = "/web/direction/contrat";
+pub const DOUBLON: &str = "/web/direction/doublon";
+pub const SUPPORT: &str = "/web/support";
+pub const ETAT_SERVICE: &str = "/web/etat-service";
+pub const AIDE: &str = "/web/aide";
 /// Socle 29 : régler son accueil, ses rappels, signaler un problème ; l'accueil proposé à chaque profil.
 pub const MON_ACCUEIL: &str = "/web/mon-accueil";
 pub const MES_RAPPELS: &str = "/web/mes-rappels";
@@ -715,6 +719,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // Socle 28 : une seule entrée ; modules, comptes et contrat s'ouvrent depuis cet écran.
     if moteur.a_etablissement("mise_en_service.lire") {
         v.push(entree("Mise en service", MISE_EN_SERVICE, NomIcone::Ecole));
+    }
+    if moteur.a_etablissement("support.demander") {
+        v.push(entree("Support ScolIA", SUPPORT, NomIcone::Messages));
     }
     // Socle 29 : accueil proposé à chaque profil, liens, postes partagés ; messages des utilisateurs.
     if moteur.a_etablissement("portail.modeles.gerer")
@@ -1909,6 +1916,7 @@ pub fn liens_compte() -> Vec<EntreeNav> {
         entree("Compte", SECURITE, NomIcone::Passkey),
         entree("Mon accueil", MON_ACCUEIL, NomIcone::Accueil),
         entree("Notifications", NOTIFICATIONS, NomIcone::Annonce),
+        entree("Aide", AIDE, NomIcone::Aide),
     ]
 }
 
@@ -3199,6 +3207,19 @@ mod tests {
         assert!(!adresses(droits_du_role("eleve"), &tout).contains(&ELEVES.to_string()));
     }
 
+    /// Socle 28, MS8 : le support est proposé à qui peut lui écrire, jamais aux familles ni aux professeurs.
+    #[test]
+    fn le_support_selon_le_moteur_de_droits() {
+        let m = DroitsMoteur::new(vec![droit("support.demander", "etablissement")]);
+        let support = SUPPORT.to_string();
+        assert!(adresses(droits_du_role("direction"), &m).contains(&support));
+        assert!(adresses(droits_du_role("administratif"), &m).contains(&support));
+        for role in ["prof", "parent", "eleve"] {
+            let l = adresses(droits_du_role(role), &DroitsMoteur::default());
+            assert!(!l.contains(&support), "{role}");
+        }
+    }
+
     #[test]
     fn module_ferme_quitte_le_menu_et_chaque_module_a_ses_ecrans() {
         use ent_types::mise_en_service::MODULES as CATALOGUE;
@@ -3239,14 +3260,15 @@ mod tests {
     #[test]
     fn le_compte_est_accessible_a_tous_les_profils() {
         let liens = liens_compte();
-        assert_eq!(liens.len(), 3);
+        assert_eq!(liens.len(), 4);
+        assert_eq!(liens[3].href, AIDE, "l'aide est ouverte à tous");
         assert_eq!(liens[0].href, SECURITE);
         assert_eq!(liens[1].href, MON_ACCUEIL, "chacun règle son accueil");
         assert_eq!(
             liens[2].href, NOTIFICATIONS,
             "préférences de notification pour tous"
         );
-        assert_eq!(avec_espaces(liens_compte(), false).len(), 3);
+        assert_eq!(avec_espaces(liens_compte(), false).len(), 4);
         assert_eq!(avec_espaces(liens_compte(), true)[0].href, ESPACES);
         // Le lien « Compte » est actif sur ses sous-pages, pas sur la politique de l'établissement.
         assert!(ent_web_ui::lien_actif(SECURITE, "/web/securite"));

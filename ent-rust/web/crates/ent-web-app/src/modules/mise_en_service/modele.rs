@@ -31,7 +31,9 @@ pub fn gestes(p: &PrerequisVue, peut_gerer: bool, peut_ouvrir: bool) -> Gestes {
     let manque = p.etat == "manquant";
     let declare = p.etat == "atteste" || p.etat == "deroge";
     Gestes {
-        attester: manque && peut_gerer && matches!(p.mode.as_str(), "atteste" | "verifie_ou_atteste"),
+        attester: manque
+            && peut_gerer
+            && matches!(p.mode.as_str(), "atteste" | "verifie_ou_atteste"),
         deroger: manque && peut_ouvrir && !p.legal && p.mode != "operateur",
         retirer: declare && peut_gerer && p.mode != "operateur",
     }
@@ -46,7 +48,10 @@ pub fn part(actives: i64, comptes: i64) -> i64 {
 }
 
 pub fn etat_contrat(code: &str) -> &'static str {
-    ETATS_CONTRAT.iter().find(|(c, _)| *c == code).map_or("Inconnu", |(_, l)| l)
+    ETATS_CONTRAT
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map_or("Inconnu", |(_, l)| l)
 }
 
 pub fn periode_libelle(code: Option<&str>) -> &'static str {
@@ -73,7 +78,10 @@ pub fn bandeau(etat: &EtatModules, chemin: &str) -> Option<String> {
     }
     let m = module_d_ecran(chemin)?;
     if etat.fermes.iter().any(|f| f == m.code) {
-        return Some(format!("Le module « {} » est fermé : lecture seule.", m.titre));
+        return Some(format!(
+            "Le module « {} » est fermé : lecture seule.",
+            m.titre
+        ));
     }
     let r = etat.regimes.iter().find(|r| r.code == m.code)?;
     bandeau_regime(&r.regime).map(Into::into)
@@ -115,16 +123,25 @@ mod tests {
     fn une_obligation_legale_ne_se_contourne_jamais() {
         let g = gestes(&p("manquant", "atteste", true), true, true);
         assert!(g.attester && !g.deroger);
-        assert_eq!(gestes(&p("manquant", "operateur", true), true, true), Gestes::default());
+        assert_eq!(
+            gestes(&p("manquant", "operateur", true), true, true),
+            Gestes::default()
+        );
         assert!(gestes(&p("manquant", "verifie", false), true, true).deroger);
         assert!(!gestes(&p("manquant", "verifie", false), true, false).deroger);
-        assert_eq!(gestes(&p("verifie", "verifie", false), true, true), Gestes::default());
+        assert_eq!(
+            gestes(&p("verifie", "verifie", false), true, true),
+            Gestes::default()
+        );
         assert!(gestes(&p("deroge", "verifie", false), true, true).retirer);
     }
 
     #[test]
     fn avancement_et_part() {
-        let l = [p("verifie", "verifie", false), p("manquant", "verifie", false)];
+        let l = [
+            p("verifie", "verifie", false),
+            p("manquant", "verifie", false),
+        ];
         assert_eq!(avancement(&l), "1 prêt sur 2");
         assert_eq!((part(3, 4), part(0, 0)), (75, 0));
     }
@@ -133,7 +150,10 @@ mod tests {
     fn bandeau_selon_l_ecran() {
         let mut e = EtatModules {
             fermes: vec!["cdi".into()],
-            regimes: vec![RegimeModule { code: "evaluations".into(), regime: "doublon".into() }],
+            regimes: vec![RegimeModule {
+                code: "evaluations".into(),
+                regime: "doublon".into(),
+            }],
             lecture_seule: false,
         };
         assert!(bandeau(&e, "/web/cdi").is_some_and(|b| b.contains("CDI")));

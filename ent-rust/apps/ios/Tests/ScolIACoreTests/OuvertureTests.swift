@@ -3,7 +3,7 @@ import XCTest
 
 /// Socle 28 : modules fermés, régimes, porte fermée (miroir de `OuvertureTest.kt`).
 final class OuvertureTests: XCTestCase {
-    private func s(_ t: String) throws -> SessionPortail { try JSONDecoder().decode(SessionPortail.self, from: Data(t.utf8)) }
+    private func s(_ t: String) throws -> SessionPortail { try ApiClient.decodeur.decode(SessionPortail.self, from: Data(t.utf8)) }
 
     func testModuleServeur() {
         XCTAssertEqual(Ouverture.moduleServeur("cdi"), "cdi")

@@ -168,6 +168,8 @@ pub const CATALOGUE: &[Categorie] = &[
     c("com.envoi", "files d'envoi, notifications, appareils", "envoi", Some(1), Some(12), S::Destruction, SANS_SOURCE, R, false, "8"),
     c("export.archive", "archives d'export", "génération", Some(0), None, S::Destruction, "PORTABILITE_EXPORTS.md §8 : 7 jours", V, false, "28"),
     c("mes.reprise", "file de rapprochement et trace des décisions de la reprise depuis l'ancien outil", "fin de la reprise (zone vidée)", None, Some(12), S::Destruction, SANS_SOURCE, NV, false, "28"),
+    c("mes.doublon", "écarts relevés pendant l'année de double fonctionnement (le tableau déposé n'est jamais gardé)", "dépôt", None, Some(24), S::Destruction, SANS_SOURCE, R, false, "28"),
+    c("sup.demande", "demandes de support, accès accordés à l'éditeur et rapport des interventions", "clôture", None, Some(36), S::Destruction, SANS_SOURCE, R, false, "28"),
     c("ins.mandat", "mandats, candidatures et résultats d'élection des instances (socle 46)", "fin du mandat", None, None, S::Tri, "46_INSTANCES.md §17.3 : durée du mandat puis archives des PV, à valider par le DPO et le service d'archives", NV, false, "46"),
     c("tech.parametrage", "paramétrage et référentiels sans donnée personnelle", "vie de l'établissement", None, None, S::SuitContrat, SANS_SOURCE, R, false, "—"),
 ];
@@ -377,7 +379,11 @@ pub fn categorie_de_table(t: &ClasseTable) -> &'static str {
             }
         }
         "structure_scolaire" if t.donnees_personnelles => "scol.dossier",
+        "mise_en_service" if n.starts_with("rep_doublon_") => "mes.doublon",
         "mise_en_service" if t.donnees_personnelles => "mes.reprise",
+        "plateforme" if n.starts_with("sup_") => "sup.demande",
+        // Suivi personnel (aide lue, alertes, relances d'activation, guichet) : part avec le compte.
+        "plateforme" if t.donnees_personnelles => "cpt.compte",
         // Socle 34 S1 : avis du DPO, cercle de soins et journal de configuration du module santé (sans contenu de
         // santé) relèvent de la gouvernance RGPD, pas du dossier de santé.
         "sante" if t.donnees_personnelles => "rgpd.gouvernance",

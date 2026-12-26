@@ -22,6 +22,8 @@ pub enum NomIcone {
     Salle,
     /// Personne (vie scolaire, absences).
     Personne,
+    /// Aide.
+    Aide,
 }
 
 fn traces(nom: NomIcone) -> &'static str {
@@ -54,6 +56,9 @@ fn traces(nom: NomIcone) -> &'static str {
         NomIcone::Horloge => r#"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>"#,
         NomIcone::Personne => {
             r#"<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>"#
+        }
+        NomIcone::Aide => {
+            r#"<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-.9.7-1.5 1.2-1.5 2.3M12 17h.01"/>"#
         }
         NomIcone::Salle => {
             r#"<path d="M4 21V5a2 2 0 012-2h12a2 2 0 012 2v16"/><path d="M2 21h20M15 12h.01"/>"#

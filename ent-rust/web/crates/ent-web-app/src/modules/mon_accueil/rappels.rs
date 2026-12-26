@@ -1,9 +1,7 @@
 //! `/web/mes-rappels` : des notes à soi, datées ou non, que personne d'autre ne lit (P11).
 
 use ent_types::portail_perso::{EcrireRappel, RappelPersonnel, RAPPEL_MAX};
-use ent_web_ui::{
-    Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, Taille, Variante,
-};
+use ent_web_ui::{Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, Taille, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
 

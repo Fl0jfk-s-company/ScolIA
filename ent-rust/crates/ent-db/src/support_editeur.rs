@@ -585,10 +585,11 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
         let (demande,) = demande.ok_or(DomainError::NotFound)?;
-        if let Some(c) = b.classe {
-            let (existe,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_classe WHERE etablissement_id = $1 AND id = $2)")
+        if let Some(sujet) = b.eleve.or(b.classe) {
+            let table = if b.eleve.is_some() { "ent_eleve" } else { "ent_classe" };
+            let (existe,): (bool,) = sqlx::query_as(&format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE etablissement_id = $1 AND id = $2)"))
                 .bind(etab)
-                .bind(c)
+                .bind(sujet)
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?;
@@ -731,7 +732,7 @@ type Lecture = (VueSupport, BTreeSet<Uuid>);
 /// Restriction commune : un élève, ou les élèves actuels d'une classe, ou tous.
 const SUJET: &str = "($2::uuid IS NULL OR e.id = $2) AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM ent_affectation af
         WHERE af.etablissement_id = e.etablissement_id AND af.eleve_id = e.id AND af.classe_id = $3
-          AND af.date_debut <= current_date AND (af.date_fin IS NULL OR af.date_fin >= current_date)))";
+          AND af.date_debut <= ent_aujourdhui_etab($1) AND (af.date_fin IS NULL OR af.date_fin >= ent_aujourdhui_etab($1))))";
 
 async fn lire_domaine(conn: &mut PgConnection, etab: Uuid, domaine: &str, noms: bool, eleve: Option<Uuid>, classe: Option<Uuid>) -> Result<Lecture, EntDbError> {
     let jour = |d: DateTime<Utc>| d.format("%Y-%m-%d %H:%M").to_string();
@@ -918,7 +919,8 @@ async fn tracer(conn: &mut PgConnection, etab: Uuid, qui: Uuid, domaine: &str, a
     Ok(())
 }
 
-/// Conservation : une demande close depuis trois ans part avec ses messages, ses autorisations et leur rapport.
+/// Conservation : une demande close depuis trois ans part avec ses messages, ses autorisations et leur rapport ; une intervention
+/// d'urgence, trois ans après ; un dépôt de comparaison et ses écarts, deux ans après.
 impl PgEnt {
     pub async fn support_nettoyer(&self, etab: Uuid, jour: NaiveDate) -> Result<u64, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -938,8 +940,15 @@ impl PgEnt {
             .await
             .map_err(db)?
             .rows_affected();
+        let u = sqlx::query("DELETE FROM sup_urgence WHERE etablissement_id = $1 AND le < $2::date - interval '3 years'")
+            .bind(etab)
+            .bind(jour)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?
+            .rows_affected();
         tx.commit().await.map_err(db)?;
-        Ok(n + m)
+        Ok(n + m + u)
     }
 
     pub async fn support_nettoyer_partout(&self) -> Result<i64, EntDbError> {

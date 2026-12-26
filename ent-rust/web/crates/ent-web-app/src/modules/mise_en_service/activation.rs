@@ -1,7 +1,10 @@
 //! `/web/direction/activation` (MS6) : qui a activé son compte, adresses à corriger, et le guichet pour les personnes présentes.
 
 use ent_types::mise_en_service::*;
-use ent_web_ui::{Alerte, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Taille, Variante};
+use ent_web_ui::{
+    Alerte, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Taille,
+    Variante,
+};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
@@ -123,7 +126,10 @@ fn Guichet(recharger: Callback<()>) -> impl IntoView {
             })
         });
     };
-    let pieces: Vec<(String, String)> = PIECES_GUICHET.iter().map(|(c, l)| ((*c).into(), (*l).into())).collect();
+    let pieces: Vec<(String, String)> = PIECES_GUICHET
+        .iter()
+        .map(|(c, l)| ((*c).into(), (*l).into()))
+        .collect();
     let pieces = StoredValue::new(pieces);
     view! {
         <section class="mac-section" aria-labelledby="act-guichet">

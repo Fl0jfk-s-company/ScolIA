@@ -3,7 +3,7 @@ package fr.scolia.mobile.core
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-// ---------- Ouverture de l'ENT (socle 28, MS2, MS3, MS12) ----------
+// ---------- Ouverture de l'ENT (socle 28, MS2, MS3, MS9, MS12) ----------
 // Source : `SessionPortail` (`ent-types/src/portail_perso.rs`), route `GET /portail/session`. Une porte fermée remplace l'appli par une
 // page d'information ; un module fermé quitte le menu ; un contrat suspendu met tout en lecture seule. Le serveur refuse de toute façon.
 
@@ -24,6 +24,7 @@ data class PorteFermee(val message: String = "", @SerialName("prevue_le") val pr
 data class SessionPortail(
     val modules: EtatModules = EtatModules(),
     @SerialName("porte_fermee") val porteFermee: PorteFermee? = null,
+    val service: BandeauService? = null,
 )
 
 object Ouverture {

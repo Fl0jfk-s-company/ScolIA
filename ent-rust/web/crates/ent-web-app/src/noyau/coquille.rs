@@ -17,7 +17,9 @@ use super::portail;
 use super::portee::{self, Portee};
 use super::reconnexion::{self, BandeauExpiration, ReconnexionRapide};
 use super::session::{self, ContexteSession, SuiteDiffusion};
+use crate::modules::aide::AideEcran;
 use crate::modules::connexion::config_connexion;
+use crate::modules::etat_service::BandeauEtatService;
 use crate::modules::ia::PanneauAssistant;
 use crate::modules::mise_en_service::{BandeauModule, PorteFermee};
 use crate::modules::palette::Palette;
@@ -409,6 +411,10 @@ pub fn AppCoquille() -> impl IntoView {
                         <BandeauExpiration ctx=reco/>
                         <Palette entrees=palette_entrees moteur=moteur/>
                         <PanneauAssistant moteur=moteur/>
+                        {move || (!en_enrolement.get()).then(|| view! {
+                            <BandeauEtatService portail=portail chemin=courant/>
+                            <AideEcran chemin=courant/>
+                        })}
                         // Session « enrôlement » : aucune page métier ne se charge (redirection en cours).
                         {move || {
                             if en_enrolement.get() {

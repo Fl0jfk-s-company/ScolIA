@@ -143,7 +143,7 @@ async fn modules_etapes_et_essai_de_l_avis() {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let (etab, dir, sec) = etab_neuf(&ent, &cast).await;
-    let r = |actif, regime: &str| ReglerModule { actif, regime: regime.into(), essai: false };
+    let r = |actif, regime: &str| ReglerModule { actif, regime: regime.into(), essai: false, avise_familles: false };
     assert!(ent.module_regler(etab, dir, "direction", "assiduite", &r(false, "officiel")).await.is_err());
     assert!(ent.module_regler(etab, dir, "direction", "inconnu", &r(true, "officiel")).await.is_err());
     assert!(interdit(&ent.module_regler(etab, sec, "administratif", "cdi", &r(false, "officiel")).await));
@@ -292,6 +292,12 @@ async fn contrat_factures_avoir_suspension_et_fin() {
     assert!(o.personnels_ferme && o.familles_ferme && o.admet(Role::Direction));
 
     // Même organisme : le lien se partage, jamais les données.
+    sqlx::query("INSERT INTO ent_etablissement (id, slug, nom) VALUES ($1, $2, 'Lycée voisin') ON CONFLICT DO NOTHING")
+        .bind(cast.etablissement_id)
+        .bind(format!("ms2v-{}", &cast.etablissement_id.simple().to_string()[..10]))
+        .execute(ent.pool())
+        .await
+        .unwrap();
     let org = ent.plateforme_organisme_lier(etab, cast.etablissement_id).await.unwrap();
     assert_eq!(ent.plateforme_organisme_lier(cast.etablissement_id, etab).await.unwrap(), org);
 }

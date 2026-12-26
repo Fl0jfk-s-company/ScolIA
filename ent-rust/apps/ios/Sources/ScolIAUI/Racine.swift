@@ -275,6 +275,7 @@ struct Coquille: View {
     let me: Me
     let espace: Espace
     @State private var courant: Module = .accueil
+    @State private var aideDe: Module?
 
     var body: some View {
         TabView(selection: $courant) {
@@ -287,17 +288,30 @@ struct Coquille: View {
                                 ForEach(Avertissement.pour(me, appareilSansVerrou: modele.appareilSansVerrou), id: \.self) {
                                     BandeauAvertissement(avertissement: $0)
                                 }
+                                // Panne ou maintenance annoncée : le détail est dans « Aide ».
+                                if let b = modele.ouverture?.service, let titre = b.titre {
+                                    Button { courant = .aide } label: {
+                                        Text(titre).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    .foregroundStyle((b.panne ?? false) ? Color.red : Color.primary)
+                                }
                                 if let b = Ouverture.bandeau(m.id, modele.ouverture) {
                                     Text(b).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }
                             .padding(.horizontal)
                         }
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button { aideDe = m } label: { Image(systemName: "questionmark.circle") }.accessibilityLabel("Aide sur cet écran")
+                            }
+                        }
                 }
                 .tabItem { Label(Portail.traduire(modele.dictionnaire, m.titre), systemImage: m.symbole) }
                 .tag(m)
             }
         }
+        .sheet(item: $aideDe) { m in AideDeLEcran(modele: modele, module: m, toutVoir: { courant = .aide }) }
         // Toucher d'une notification : on ouvre l'écran visé si la personne y a droit, sinon « Mes notifications ».
         .onChange(of: modele.cibleNotification) { _, _ in ouvrirCibleNotification() }
         .onAppear { ouvrirCibleNotification() }

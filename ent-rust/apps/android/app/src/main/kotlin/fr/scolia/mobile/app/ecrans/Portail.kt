@@ -147,7 +147,7 @@ fun EcranMonAccueil(modele: AppModele) {
     }
 }
 
-private fun geste(modele: AppModele, portee: CoroutineScope, envoi: (Boolean) -> Unit, erreur: (String?) -> Unit, bloc: suspend () -> Unit) {
+internal fun geste(modele: AppModele, portee: CoroutineScope, envoi: (Boolean) -> Unit, erreur: (String?) -> Unit, bloc: suspend () -> Unit) {
     envoi(true)
     portee.launch {
         erreur(null)

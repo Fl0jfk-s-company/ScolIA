@@ -192,7 +192,7 @@ impl PgEnt {
     // ── Console de l'opérateur ──────────────────────────────────────────────────────────────────────────────────────
 
     async fn etablissements(&self) -> Result<Vec<Uuid>, EntDbError> {
-        etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("console_etat_service")).await
+        etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("console_etat_service")).await.map_err(db)
     }
 
     /// Courriel aux personnes abonnées, à défaut au référent numérique, à défaut à la direction. Rend le nombre de courriels partis.
@@ -411,7 +411,11 @@ impl PgEnt {
     pub async fn plateforme_surveiller(&self) -> Result<Vec<Surveillance>, EntDbError> {
         let mut out = Vec::new();
         for etab in self.etablissements().await? {
-            let slug = self.slug_etablissement(etab).await?;
+            // Une fiche d'établissement incomplète ne cache pas l'état des autres.
+            let slug = match self.slug_etablissement(etab).await {
+                Err(EntDbError::Domain(DomainError::NotFound)) => etab.to_string(),
+                r => r?,
+            };
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
             let a = avis_non_partis(&mut tx, etab).await?;
             let (retard, echecs): (i64, i64) = sqlx::query_as(

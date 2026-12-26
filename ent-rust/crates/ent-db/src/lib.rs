@@ -2056,6 +2056,14 @@ mod tests_portail_p1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_mise_en_service_ms2;
 #[cfg(all(test, feature = "labo"))]
+mod tests_aide;
+#[cfg(all(test, feature = "labo"))]
+mod tests_doublon;
+#[cfg(all(test, feature = "labo"))]
+mod tests_etat_service;
+#[cfg(all(test, feature = "labo"))]
+mod tests_support_editeur;
+#[cfg(all(test, feature = "labo"))]
 mod tests_portail_p7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_portail_p8;

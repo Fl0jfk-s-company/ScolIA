@@ -21,7 +21,7 @@ pub(crate) async fn avis_familles_confies_ailleurs(conn: &mut PgConnection, etab
     let destinee_aux_familles = nature.starts_with("vie_scolaire.")
         && crate::ntf::catalogue::NATURES
             .iter()
-            .any(|n| n.code == nature && n.sujet == crate::ntf::catalogue::TypeSujet::Eleve);
+            .any(|n| n.code == nature && n.sujet == crate::ntf::contrat::TypeSujet::Eleve);
     if !destinee_aux_familles {
         return Ok(false);
     }
