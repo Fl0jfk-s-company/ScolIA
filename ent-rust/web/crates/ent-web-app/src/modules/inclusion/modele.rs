@@ -28,6 +28,7 @@ pub fn liens(acces: &AccesInclusion) -> Vec<(&'static str, &'static str)> {
         v.push(("PAP, PPS et PPRE", "/web/inclusion/dossiers"));
         v.push(("Suivi des mesures", "/web/inclusion/suivi-mesures"));
         v.push(("Accompagnants", "/web/inclusion/accompagnants"));
+        v.push(("Réunions", "/web/inclusion/reunions"));
     }
     if acces.gere() || acces.famille() || acces.eleve() {
         v.push(("Documents à signer", "/web/inclusion/a-signer"));
@@ -40,6 +41,7 @@ pub fn liens(acces: &AccesInclusion) -> Vec<(&'static str, &'static str)> {
     }
     if acces.lecture_mesures() {
         v.push(("Mes élèves à aménagement", "/web/inclusion/mes-eleves"));
+        v.push(("Mes bilans à rédiger", "/web/inclusion/mes-bilans"));
     }
     if acces.accompagnant() {
         v.push(("Mes accompagnés", "/web/inclusion/mes-accompagnes"));
@@ -87,7 +89,7 @@ mod tests {
         // La gestion ouvre aussi les réglages ; le coordonnateur seul n'a que les modèles.
         assert_eq!(
             liens(&dto(|d| d.gestion = Some("referent".into()))).len(),
-            6
+            7
         );
         assert!(liens(&dto(|d| d.coordonnateur_upe2a = true)).len() == 1);
         // La famille n'a pas les modèles traduits (ses écrans sont « mes aménagements » et « mes convocations »).
@@ -107,7 +109,10 @@ mod tests {
         let l = liens(&dto(|d| d.lecture_mesures = true));
         assert_eq!(
             l,
-            vec![("Mes élèves à aménagement", "/web/inclusion/mes-eleves")]
+            vec![
+                ("Mes élèves à aménagement", "/web/inclusion/mes-eleves"),
+                ("Mes bilans à rédiger", "/web/inclusion/mes-bilans"),
+            ]
         );
         let l = liens(&dto(|d| d.accompagnant = true));
         assert_eq!(

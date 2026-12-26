@@ -8,7 +8,7 @@ use axum::http::{header, StatusCode};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use ent_db::inclusion_in5a::{
-    AjouterConvoque, AnnulerReunion, CompteRenduAjoute, CompteRenduVue, MaConvocation, NouveauCompteRendu, PlanifierReunion,
+    AjouterConvoque, Convocable, AnnulerReunion, CompteRenduAjoute, CompteRenduVue, MaConvocation, NouveauCompteRendu, PlanifierReunion,
     ReporterReunion, ReunionVue, TenirReunion,
 };
 use ent_db::EntDbError;
@@ -27,6 +27,7 @@ pub fn routes() -> Router<AppState> {
         .route("/inclusion/reunions/{id}/report", post(reporter))
         .route("/inclusion/reunions/{id}/annulation", post(annuler))
         .route("/inclusion/reunions/{id}/convoques", post(convoquer))
+        .route("/inclusion/reunions/{id}/convocables", get(convocables))
         .route("/inclusion/reunions/{id}/convoques/{participant}", delete(deconvoquer))
         .route("/inclusion/reunions/{id}/tenue", post(tenir))
         .route("/inclusion/reunions/{id}/comptes-rendus", get(comptes_rendus).post(compte_rendu))
@@ -71,6 +72,10 @@ async fn annuler(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>
 
 async fn convoquer(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(c): Json<AjouterConvoque>) -> Res<Json<ReunionVue>> {
     json(st.ent.inclusion_reunion_convoquer_for_actor(s.etablissement_id, s.user_id, &s.role, id, c).await)
+}
+
+async fn convocables(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<Convocable>>> {
+    json(st.ent.inclusion_reunion_convocables_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
 }
 
 async fn deconvoquer(State(st): State<AppState>, s: EntSession, Path((id, participant)): Path<(Uuid, Uuid)>) -> Res<StatusCode> {

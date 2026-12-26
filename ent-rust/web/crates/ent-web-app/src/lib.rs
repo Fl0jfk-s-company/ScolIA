@@ -210,6 +210,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("inclusion/avis") view=modules::inclusion::PageAvisInclusion/>
                         <Route path=path!("inclusion/suivi-mesures") view=modules::inclusion::PageSuiviMesures/>
                         <Route path=path!("inclusion/accompagnants") view=modules::inclusion::PageAccompagnants/>
+                        <Route path=path!("inclusion/reunions") view=modules::inclusion::PageReunions/>
+                        <Route path=path!("inclusion/mes-bilans") view=modules::inclusion::PageMesBilans/>
                         <Route path=path!("inclusion/modeles-traduits") view=modules::inclusion::PageModelesTraduits/>
                         <Route path=path!("inclusion/mes-eleves") view=modules::inclusion::PageElevesAmenages/>
                         <Route path=path!("inclusion/mes-accompagnes") view=modules::inclusion::PageMesAccompagnes/>

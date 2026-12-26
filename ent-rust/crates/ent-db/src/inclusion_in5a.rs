@@ -112,6 +112,14 @@ pub struct DecisionVue {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct Convocable {
+    pub user_id: Uuid,
+    /// `famille` ou `eleve`.
+    pub qualite: String,
+    pub libelle: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct ConvoqueVue {
     pub id: Uuid,
     pub qualite: String,
@@ -328,6 +336,43 @@ impl PgEnt {
     }
 
     // ── Convoqués (INC-201) ──
+
+    /// Comptes de la famille et de l'élève qu'on peut convoquer : les écrans ne connaissent pas ces identifiants.
+    /// Mêmes règles que la convocation (titulaire de l'autorité parentale d'un élève mineur, ou l'élève).
+    pub async fn inclusion_reunion_convocables_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<Vec<Convocable>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
+        let (eleve, _, _) = verrouiller(&mut tx, etab, id).await?;
+        let l: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
+            "SELECT c.user_id, c.qualite,
+                    (SELECT concat_ws(' ', p.prenom, p.nom) FROM ent_personne p
+                      WHERE p.etablissement_id = $1 AND p.user_id = c.user_id LIMIT 1)
+               FROM (SELECT DISTINCT user_id, 'famille' AS qualite FROM ent_eleve_lien_famille
+                      WHERE etablissement_id = $1 AND eleve_id = $2 AND autorite_parentale
+                     UNION
+                     SELECT user_id, 'eleve' FROM ent_eleve_compte WHERE etablissement_id = $1 AND eleve_id = $2) c
+              ORDER BY c.qualite, 3")
+            .bind(etab).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
+        inc_tracer(&mut tx, etab, acteur, role, Some(eleve), "reunion", "lire").await?;
+        tx.commit().await.map_err(db)?;
+        let mut v = Vec::new();
+        for (user_id, qualite, nom) in l {
+            let permis = if qualite == "famille" {
+                self.parent_titulaire_eleve_mineur(etab, user_id, eleve).await?
+            } else {
+                self.eleve_id_for_compte(etab, user_id).await? == Some(eleve)
+            };
+            if permis {
+                let libelle = match nom.filter(|n| !n.is_empty()) {
+                    Some(n) => n,
+                    None if qualite == "eleve" => "L'élève".to_string(),
+                    None => "Responsable légal".to_string(),
+                };
+                v.push(Convocable { user_id, qualite, libelle });
+            }
+        }
+        Ok(v)
+    }
 
     pub async fn inclusion_reunion_convoquer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, c: AjouterConvoque) -> Result<ReunionVue, EntDbError> {
         if !QUALITES.contains(&c.qualite.as_str()) {

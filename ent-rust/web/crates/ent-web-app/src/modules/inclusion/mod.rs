@@ -19,6 +19,8 @@ pub mod modeles;
 pub mod modeles_modele;
 pub mod parametres;
 pub mod parametres_modele;
+pub mod reunions;
+pub mod reunions_modele;
 pub mod suivi_mesures;
 pub mod suivi_modele;
 
@@ -30,6 +32,7 @@ pub use eleves_amenages::PageElevesAmenages;
 pub use mes_amenagements::PageMesAmenagements;
 pub use modeles::PageModelesTraduits;
 pub use parametres::PageParametresInclusion;
+pub use reunions::{PageMesBilans, PageReunions};
 pub use suivi_mesures::PageSuiviMesures;
 
 use ent_web_ui::{EnTetePage, EtatVide, Squelette};
