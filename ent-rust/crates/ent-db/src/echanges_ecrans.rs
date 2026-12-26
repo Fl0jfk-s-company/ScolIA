@@ -300,8 +300,9 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let nom: String = sqlx::query_scalar("SELECT nom FROM ent_etablissement WHERE id = $1")
             .bind(etab)
-            .fetch_one(&mut *tx)
-            .await?;
+            .fetch_optional(&mut *tx)
+            .await?
+            .unwrap_or_else(|| "Établissement".to_string());
         let classes: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT id, code, libelle FROM ent_classe WHERE etablissement_id = $1 AND annee_id = $2 ORDER BY code",
         )
