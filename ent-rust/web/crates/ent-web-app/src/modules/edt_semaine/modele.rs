@@ -232,7 +232,7 @@ fn present(texte: &Option<String>) -> Option<&str> {
     texte.as_deref().map(str::trim).filter(|t| !t.is_empty())
 }
 
-fn afficher(s: &SeanceSemaineDto, montre_professeur: bool) -> SeanceAffichee {
+fn afficher(s: &SeanceSemaineDto, montre_professeur: bool, moi: Option<Uuid>) -> SeanceAffichee {
     let mut parties = vec![s.classe.trim().to_string()];
     if let Some(salle) = present(&s.salle) {
         parties.push(format!("Salle {salle}"));
@@ -249,8 +249,20 @@ fn afficher(s: &SeanceSemaineDto, montre_professeur: bool) -> SeanceAffichee {
         matiere: s.matiere_libelle.clone(),
         detail: parties.join(" · "),
         statut: StatutSeance::depuis(&s.statut),
-        mention: mention_statut(s),
+        mention: mention_remplacant(s, moi).or_else(|| mention_statut(s)),
     }
+}
+
+/// Pour le remplaçant lui-même, « Remplacé par » se lirait à l'envers.
+fn mention_remplacant(s: &SeanceSemaineDto, moi: Option<Uuid>) -> Option<String> {
+    let remplace = StatutSeance::depuis(&s.statut) == StatutSeance::Remplacee;
+    if !remplace || moi.is_none() || s.remplacant_user_id != moi {
+        return None;
+    }
+    Some(match present(&s.prof_nom) {
+        Some(nom) => format!("Vous remplacez {nom}"),
+        None => "Vous assurez ce remplacement".into(),
+    })
 }
 
 /// Un jour de la semaine.
@@ -277,6 +289,15 @@ impl JourAffiche {
 /// Regroupe la semaine par jour : lundi à vendredi toujours présents, samedi et dimanche
 /// seulement s'ils ont des cours ou une fermeture signalée ; séances triées par heure.
 pub fn regrouper_par_jour(semaine: &SemaineEdtDto, montre_professeur: bool) -> Vec<JourAffiche> {
+    regrouper_par_jour_pour(semaine, montre_professeur, None)
+}
+
+/// Comme [`regrouper_par_jour`], vu par la personne `moi` (ses remplacements sont dits à sa place).
+pub fn regrouper_par_jour_pour(
+    semaine: &SemaineEdtDto,
+    montre_professeur: bool,
+    moi: Option<Uuid>,
+) -> Vec<JourAffiche> {
     let lundi = lundi_de(semaine.lundi);
     let dans_la_semaine = |d: NaiveDate| d >= lundi && d <= lundi + Duration::days(6);
     let mut jours: BTreeSet<NaiveDate> = (0..5).map(|i| lundi + Duration::days(i)).collect();
@@ -319,7 +340,7 @@ pub fn regrouper_par_jour(semaine: &SemaineEdtDto, montre_professeur: bool) -> V
                     .map(|f| f.libelle.trim().to_string()),
                 seances: du_jour
                     .into_iter()
-                    .map(|s| afficher(s, montre_professeur))
+                    .map(|s| afficher(s, montre_professeur, moi))
                     .collect(),
             }
         })
@@ -504,6 +525,14 @@ mod tests {
         );
         s.remplacant_nom = Some("M. Rogue".into());
         assert_eq!(mention_statut(&s).as_deref(), Some("Remplacé par M. Rogue"));
+        let moi = Some(Uuid::from_u128(5));
+        s.remplacant_user_id = moi;
+        s.prof_nom = Some("Mme Chourave".into());
+        assert_eq!(
+            mention_remplacant(&s, moi).as_deref(),
+            Some("Vous remplacez Mme Chourave")
+        );
+        assert_eq!(mention_remplacant(&s, Some(Uuid::from_u128(999))), None);
         s.statut = "deplacee".into();
         s.deplace_vers = Some(d(2026, 11, 12));
         assert_eq!(

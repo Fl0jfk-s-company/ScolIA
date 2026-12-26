@@ -29,6 +29,19 @@ pub struct MentionsFacture {
     pub echeances: Vec<(NaiveDate, i64)>,
     /// Avoirs déjà déduits de cette facture.
     pub avoirs_imputes_centimes: i64,
+    /// Réglages de l'établissement : ordre des chèques et IBAN des virements. Absents : rien n'est écrit.
+    pub ordre_cheque: Option<String>,
+    pub iban: Option<String>,
+    /// Compte prélevé (mandat utilisable) : ni chèque ni virement à envoyer, la facture serait payée deux fois.
+    pub preleve: bool,
+}
+
+fn iban_par_quatre(iban: &str) -> String {
+    let brut: Vec<char> = iban.chars().filter(|c| !c.is_whitespace()).collect();
+    brut.chunks(4)
+        .map(|g| g.iter().collect::<String>())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// PDF facture ou avoir avec lignes et soldes, à l'allure de l'établissement (logo, style, couleur).
@@ -105,6 +118,21 @@ pub fn render_facture_pdf(
             &euros_centimes(reste_a_payer(facture.total_centimes, regle)),
             true,
         );
+        let a_regler = facture.statut == FactureStatut::Emise
+            && reste_a_payer(facture.total_centimes, regle) > 0;
+        if a_regler && mentions.preleve {
+            d.sous_titre("Comment régler");
+            d.paragraphe("Cette facture est réglée par prélèvement sur votre compte bancaire : n'envoyez ni chèque ni virement.");
+        } else if a_regler && (mentions.ordre_cheque.is_some() || mentions.iban.is_some()) {
+            d.sous_titre("Comment régler");
+            if let Some(o) = &mentions.ordre_cheque {
+                d.paragraphe(&format!("Chèque à l'ordre de : {o}"));
+            }
+            if let Some(i) = &mentions.iban {
+                d.paragraphe(&format!("Virement sur l'IBAN : {}", iban_par_quatre(i)));
+                d.paragraphe(&format!("Référence à rappeler : {}", facture.numero));
+            }
+        }
         if !mentions.echeances.is_empty() {
             d.sous_titre("Échéances");
             for (date, montant) in &mentions.echeances {
@@ -184,6 +212,45 @@ mod tests {
         let s = String::from_utf8_lossy(&pdf);
         assert!(s.contains("F-PDF-1"));
         assert!(s.contains("%%EOF"));
+    }
+
+    #[test]
+    fn facture_dit_comment_regler_seulement_si_les_reglages_sont_remplis() {
+        use ent_pdf::releve::texte;
+        let f = Facture {
+            id: Uuid::new_v4(),
+            etablissement_id: Uuid::new_v4(),
+            foyer_id: Uuid::new_v4(),
+            numero: "F-R-1".into(),
+            libelle: "Cantine".into(),
+            statut: FactureStatut::Emise,
+            total_centimes: 9000,
+            nature: None,
+            annee_scolaire: None,
+            created_by_user_id: None,
+            created_at: Utc::now(),
+            emise_at: None,
+            soldee_at: None,
+        };
+        let habillage = Habillage::simple("Collège Test");
+        let pdf = |m: &MentionsFacture| texte(&render_facture_pdf(&habillage, &f, &[], 0, m));
+        let t = pdf(&MentionsFacture::default());
+        assert!(!t.contains("Comment régler") && !t.contains("IBAN"), "{t}");
+        let t = pdf(&MentionsFacture {
+            ordre_cheque: Some("OGEC Test".into()),
+            iban: Some("FR7630006000011234567890189".into()),
+            ..Default::default()
+        });
+        assert!(t.contains("OGEC Test"), "{t}");
+        assert!(t.contains("FR76 3000 6000 0112 3456 7890 189"), "{t}");
+        // Compte prélevé : donner l'IBAN ferait payer deux fois.
+        let t = pdf(&MentionsFacture {
+            ordre_cheque: Some("OGEC Test".into()),
+            iban: Some("FR7630006000011234567890189".into()),
+            preleve: true,
+            ..Default::default()
+        });
+        assert!(t.contains("prélèvement") && !t.contains("OGEC Test") && !t.contains("FR76"), "{t}");
     }
 
     #[test]

@@ -1,0 +1,17 @@
+{
+  "corps": [
+    {
+      "debut": "2027-03-01T06:00:00Z",
+      "decision": null,
+      "enfant_prenom": "Léa",
+      "fin": "2027-03-06T20:00:00Z",
+      "participant_id": "00000000-0000-4000-8000-000000000091",
+      "point_rendez_vous": "Parking du lycée",
+      "signable": true,
+      "sortie_id": "00000000-0000-4000-8000-000000000092",
+      "titre": "Voyage à Rome"
+    }
+  ],
+  "route": "GET /voyages-engagements",
+  "statut": 200
+}

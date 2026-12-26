@@ -72,3 +72,12 @@ Fuseau d'affichage (§15 : heure de Paris) ; annuaire borné à 200 agents (sino
 ## 9. Fusion, CI
 
 Voir le message au pilote (SHA, numéro de run). Clippy backend : `cargo clippy --locked -p ent-db -p ent-api -p ent-types --tests --features ent-db/labo,ent-api/labo`.
+
+## Réglages proposés (22 décembre 2026)
+
+**RH01, interrupteur « emploi du temps de référence » et avis aux familles (proposé).**
+- Règle : interrupteur **éteint par la direction**, aucun avis d'emploi du temps (annulation, remplacement, salle, horaire, lot, rétablissement) aux élèves et aux familles, quelle qu'en soit la cause, dans les deux moteurs d'envoi (`edt_reactions.rs`, `edt_notifications.rs`). Les professeurs concernés et le remplaçant restent prévenus.
+- Exception : le **rétablissement** et toute **correction** d'un changement déjà annoncé partent toujours vers ceux qui avaient été avertis et n'ont pas encore été rétablis, sinon l'élève ne viendrait pas.
+- Trois états (`ent_absp_param`) : allumé ; éteint (`edt_reference_pose_le` renseigné) ; **non décidé** (jamais posé). Défaut : non décidé, **on continue de prévenir** (choix le plus prudent) et l'écran « Réglages des absences » demande le choix (« Allumer » ou « Ne pas prévenir les familles »).
+- Un établissement qui avait déjà éteint l'interrupteur à la main est « éteint » : ses familles ne reçoivent plus ces avis.
+- Non couvert : l'annonce d'une nouvelle version d'emploi du temps diffusée (`edt.version_diffusee`), geste explicite de publication. Aucune migration.

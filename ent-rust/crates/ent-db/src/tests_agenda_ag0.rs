@@ -186,7 +186,7 @@ async fn faits(ent: &PgEnt, cast: &LaboCast, creneau: Uuid) -> Vec<crate::rencon
 }
 
 /// Second responsable (même foyer, autorité parentale) de l'enfant de `parent_lea`.
-async fn second_parent_de_lea(ent: &PgEnt, cast: &LaboCast) -> Uuid {
+pub(crate) async fn second_parent_de_lea(ent: &PgEnt, cast: &LaboCast) -> Uuid {
     let etab = cast.etablissement_id;
     let user = Uuid::new_v4();
     sqlx::query(

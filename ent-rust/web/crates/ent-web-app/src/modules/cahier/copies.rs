@@ -52,7 +52,10 @@ fn SuiviTravail(id: Uuid) -> impl IntoView {
         {move || match suivi.get() {
             None => view! { <Squelette lignes=6 libelle="Chargement des copies…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| suivi.refetch())/> }.into_any(),
-            Some(Ok(s)) => view! { <TableauSuivi suivi=s on_change=Callback::new(move |_| suivi.refetch())/> }.into_any(),
+            Some(Ok(s)) => view! {
+                <TableauSuivi suivi=s on_change=Callback::new(move |_| suivi.refetch())/>
+                <super::banque::ExercicesDuTravail travail=id/>
+            }.into_any(),
         }}
     }
 }

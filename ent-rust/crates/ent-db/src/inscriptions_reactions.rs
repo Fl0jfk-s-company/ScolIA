@@ -538,6 +538,17 @@ Les informations de rentrée vous seront communiquées dans votre espace."
             ),
         )
     };
+    let cle = if nature == "reinscription" {
+        "inscriptions.message_reinscription"
+    } else {
+        "inscriptions.message_bienvenue"
+    };
+    if !crate::structure_etab::structure::booleen(&mut *tx, etab, cle)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        return Ok(());
+    }
     // Responsables déjà titulaires d'un compte (lien actif, profil parent).
     let destinataires: Vec<(Uuid,)> = sqlx::query_as(
         "SELECT DISTINCT l.user_id FROM ent_eleve_lien_famille l

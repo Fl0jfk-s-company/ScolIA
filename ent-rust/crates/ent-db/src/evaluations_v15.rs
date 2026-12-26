@@ -1372,7 +1372,7 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (eleve, statut, contenu, version) = b.ok_or_else(introuvable)?;
+        let (eleve, statut, mut contenu, version) = b.ok_or_else(introuvable)?;
         if self.eleve_cache_au_tiers_conn(&mut tx, etab, acteur, role, eleve).await? {
             return Err(introuvable());
         }
@@ -1399,6 +1399,9 @@ impl PgEnt {
             }
             _ => return Err(refus("qualité du demandeur invalide")),
         };
+        // L'agent qui délivre le duplicata lit le fichier : sans la rubrique s'il n'a pas à la connaître (la famille la garde
+        // sur son exemplaire en ligne).
+        crate::evaluations_bulletin::taire_accompagnements(role, &mut contenu);
         let c: BulletinContenuDto = serde_json::from_value(contenu).map_err(|_| refus("bulletin illisible"))?;
         let (jour,): (NaiveDate,) = sqlx::query_as("SELECT ent_aujourdhui_etab($1, $2)")
             .bind(etab)

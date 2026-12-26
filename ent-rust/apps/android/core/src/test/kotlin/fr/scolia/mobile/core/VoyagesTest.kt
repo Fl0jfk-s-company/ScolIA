@@ -42,7 +42,7 @@ class VoyagesTest {
     }
 
     @Test
-    fun le_journal_de_famille_montre_le_texte_et_compte_les_photos() = runTest {
+    fun le_journal_de_famille_montre_le_texte_et_propose_les_photos() = runTest {
         val s = FauxServeur(mapOf("GET /voyages/journal-famille" to ReponseHttp(200,
             """[{"sortie_id":"s1","titre":"Londres","debut":"2027-03-10T06:00:00Z","fin":"2027-03-14T18:00:00Z","auteur":"L'équipe du voyage",
                "publications":[{"id":"j1","type":"point","nature_point":"arrivee","texte":"Bien arrivés.","publiee_le":"2027-03-10T15:00:00Z",
@@ -50,8 +50,8 @@ class VoyagesTest {
                                {"id":"j2","type":"texte","texte":"Visite du musée.","publiee_le":"2027-03-11T10:00:00Z","photos":[]}]}]""")))
         val j = client(s).journalVoyagesFamille().single()
         assertEquals("L'équipe du voyage", j.auteur)
-        assertEquals("2 photos : à voir sur le web", Voyages.libellePhotos(j.publications[0]))
-        assertNull(Voyages.libellePhotos(j.publications[1]))
+        assertEquals("Voir les 2 photos", Voyages.libelleVoirPhotos(j.publications[0]))
+        assertNull(Voyages.libelleVoirPhotos(j.publications[1]))
     }
 
     @Test

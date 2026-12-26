@@ -34,6 +34,7 @@ pub fn routes() -> Router<AppState> {
         .route("/paiements/remboursements/{id}/remise", post(remettre))
         .route("/paiements/remboursements/{id}/execution", post(executer))
         .route("/paiements/remboursements/{id}/annulation", post(annuler))
+        .route("/paiements/remboursements/{id}/rejet", post(rejeter))
         .route("/paiements/mes-credits", get(mes_credits))
         .route("/paiements/mes-credits/{id}/imputation", post(imputer))
         .route(
@@ -246,6 +247,19 @@ async fn annuler(
 ) -> Res<Json<RemboursementDto>> {
     s.ent
         .annuler_remboursement_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn rejeter(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RejeterRemboursementBody>,
+) -> Res<Json<RemboursementDto>> {
+    s.ent
+        .rejeter_remboursement_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
         .await
         .map(Json)
         .map_err(map_db)

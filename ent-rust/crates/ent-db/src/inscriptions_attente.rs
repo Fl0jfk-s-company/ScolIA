@@ -1210,6 +1210,7 @@ impl PgEnt {
         self.ins_personnel(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = dossier_visible_tx(&mut tx, etab, actor, id).await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id).await?;
         let (mut conditions, _) = evaluer_conditions_tx(&mut tx, etab, &d, false).await?;
         let toutes = conditions.iter().all(|c| c.remplie);
         conditions.sort_by_key(|c| c.remplie);
@@ -1232,6 +1233,7 @@ impl PgEnt {
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         dossier_visible_tx(&mut tx, etab, actor, id).await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id).await?;
         let r = reevaluer_tx(&mut tx, etab, id, Some(actor), false).await?;
         commit(tx).await?;
         Ok(r)
@@ -1268,6 +1270,7 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         dossier_visible_tx(&mut tx, etab, actor, id).await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id).await?;
         let n = sqlx::query(
             "UPDATE ent_inscription_condition
                 SET remplie = true, remplie_le = $7, remplie_par = $4,
@@ -1337,6 +1340,7 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         dossier_visible_tx(&mut tx, etab, actor, id).await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id).await?;
         let n = sqlx::query(
             "UPDATE ent_inscription_condition
                 SET remplie = true, remplie_le = $6, remplie_par = $4, source = 'levee', source_ref = NULL,
@@ -1386,7 +1390,9 @@ impl PgEnt {
     ) -> Result<ListeAttenteDto, EntDbError> {
         self.ins_personnel(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        liste_attente_tx(&mut tx, etab, actor, offre).await
+        let mut r = liste_attente_tx(&mut tx, etab, actor, offre).await?;
+        self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut r.lignes, |l| l.dossier_id).await?;
+        Ok(r)
     }
 
     /// Désigne explicitement les suivants (capacité augmentée, place rendue). Ne décide ni n'envoie rien.
@@ -1403,7 +1409,8 @@ impl PgEnt {
         offre_existe_tx(&mut tx, etab, offre).await?;
         verrouiller_dans_l_ordre_tx(&mut tx, etab, None, &[offre], &[]).await?;
         designer_suivants_tx(&mut tx, etab, offre, &[]).await?;
-        let r = liste_attente_tx(&mut tx, etab, actor, offre).await?;
+        let mut r = liste_attente_tx(&mut tx, etab, actor, offre).await?;
+        self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut r.lignes, |l| l.dossier_id).await?;
         commit(tx).await?;
         Ok(r)
     }
@@ -1443,7 +1450,8 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        let deportes: Vec<Uuid> = ecartes_parmi(&mut tx, etab, actor, &candidats).await?.into_iter().collect();
+        let mut deportes: Vec<Uuid> = ecartes_parmi(&mut tx, etab, actor, &candidats).await?.into_iter().collect();
+        deportes.extend(self.dossiers_caches_tx(&mut tx, etab, actor, role, &candidats).await?);
         let rows = sqlx::query_as::<_, LignePropositionBrute>(&format!(
             "{SELECT_PROPOSITION}
               WHERE p.etablissement_id = $1 AND ($2::uuid IS NULL OR d.campagne_id = $2)
@@ -1623,6 +1631,7 @@ impl PgEnt {
             _ => return Err(conflit("proposition annulée ou écartée : rien à accepter")),
         }
         let d = dossier_visible_tx(&mut tx, etab, actor, p.dossier_id).await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, p.dossier_id).await?;
         if d.etat != "admis" {
             return Err(conflit("le dossier n'est plus à l'état admis : aucune place à accepter"));
         }
@@ -1828,6 +1837,7 @@ impl PgEnt {
             return Err(conflit("le délai de réponse n'est pas dépassé"));
         }
         let d = dossier_visible_tx(&mut tx, etab, actor, dossier).await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, dossier).await?;
         if d.etat != "admis" {
             return Err(conflit(
                 "le dossier n'est plus à l'état admis : l'expiration ne s'applique pas",

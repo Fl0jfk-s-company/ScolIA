@@ -24,6 +24,21 @@ pub const MARQUES: [(&str, &str); 5] = [
     ("parti", "Parti"),
 ];
 
+/// Élève que la liste figée n'attend pas cette nuit (vacances, sortie, retiré) : le serveur n'accepte pour lui que
+/// « présent, non attendu ».
+pub fn non_attendu(statut: &str) -> bool {
+    matches!(statut, "retire" | "non_attendu")
+}
+
+/// Marques proposées pour une ligne, selon qu'elle est attendue ou non.
+pub fn marques_possibles(statut: &str) -> &'static [(&'static str, &'static str)] {
+    if non_attendu(statut) {
+        &[("non_attendu_present", "Présent, non attendu")]
+    } else {
+        &MARQUES
+    }
+}
+
 pub fn libelle_type_appel(code: &str) -> String {
     TYPES_APPEL
         .iter()
@@ -169,6 +184,9 @@ pub fn par_chambre(lignes: &[AppelLigneDto]) -> Vec<(String, Vec<AppelLigneDto>)
 /// Une ligne qui demande l'attention : conflit de pointage, marque contradictoire, élève non encore pointé.
 pub fn alertes_ligne(l: &AppelLigneDto) -> Vec<&'static str> {
     let mut v = Vec::new();
+    if non_attendu(&l.statut) {
+        v.push("Non attendu cette nuit : ne le pointez que s'il est là.");
+    }
     if l.conflit {
         v.push("Deux surveillants ont pointé cet élève en sens contraire : vérifiez.");
     }
@@ -181,7 +199,7 @@ pub fn alertes_ligne(l: &AppelLigneDto) -> Vec<&'static str> {
     v
 }
 
-/// Seul un appel ouvert se pointe depuis cet écran ; une correction d'un appel clos demande un motif et se fait ailleurs.
+/// Seul un appel ouvert se pointe en un geste ; clos ou validé, la ligne propose « Corriger » avec un motif.
 pub fn pointage_possible(etat: &str) -> bool {
     etat == "ouvert"
 }
@@ -351,5 +369,14 @@ mod tests {
         l.conflit = true;
         l.corrige = true;
         assert_eq!(alertes_ligne(&l).len(), 2);
+    }
+
+    #[test]
+    fn un_eleve_non_attendu_n_a_que_la_marque_acceptee_par_le_serveur() {
+        assert_eq!(marques_possibles("attendu").len(), MARQUES.len());
+        for statut in ["retire", "non_attendu"] {
+            assert_eq!(marques_possibles(statut)[0].0, "non_attendu_present");
+            assert_eq!(marques_possibles(statut).len(), 1);
+        }
     }
 }

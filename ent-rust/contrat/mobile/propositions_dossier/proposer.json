@@ -1,0 +1,24 @@
+{
+  "corps": {
+    "champs_identiques": [],
+    "en_attente": {
+      "champs": [
+        {
+          "champ": "nom_usage",
+          "decision": null,
+          "propose": "Martin"
+        }
+      ],
+      "cible": "identite",
+      "commentaire": null,
+      "cree_le": "2026-12-25T10:00:00Z",
+      "eleve_id": "e1",
+      "id": "p2",
+      "source": "famille",
+      "statut": "en_attente"
+    },
+    "raisons_non_auto": []
+  },
+  "route": "POST /eleves/{id}/propositions",
+  "statut": 201
+}

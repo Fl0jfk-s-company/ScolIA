@@ -1,0 +1,4 @@
+# Écrire à un service de l'établissement (famille et élève) : choix du service, puis ouverture du fil.
+# Fixtures dans `contrat/mobile/ecrire_etablissement/`, décodées par `EcrireEtablissementTest` (Kotlin) et `EcrireEtablissementTests` (Swift).
+GET /messagerie/eleves/{eleve_id}/boites
+POST /messagerie/boites/{id}/fils

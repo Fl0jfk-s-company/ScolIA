@@ -238,6 +238,7 @@ pub fn libelle_journal(action: &str) -> &'static str {
         "journal_liens_revoques" => "Liens du journal de voyage révoqués",
         "journal_publication" => "Publication au journal de voyage",
         "journal_publication_retiree" => "Publication retirée du journal de voyage",
+        "compta_prevenue" => "Comptabilité prévenue",
         "liste_nominative_demandee" => "Liste nominative demandée",
         "liste_nominative_refusee" => "Liste nominative refusée",
         "liste_nominative_validee" => "Liste nominative validée",

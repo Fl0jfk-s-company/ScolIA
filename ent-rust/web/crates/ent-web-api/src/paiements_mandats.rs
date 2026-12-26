@@ -42,6 +42,44 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /paiements/mandats/payeurs?foyer_id=` : payeurs du foyer (comptabilité).
+    pub async fn mandat_payeurs(&self, foyer: Uuid) -> Result<Vec<PayeurFoyerDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/paiements/mandats/payeurs?foyer_id={foyer}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /paiements/mandats/scan` : dépose au coffre le mandat signé sur papier.
+    pub async fn mandat_scan_deposer(
+        &self,
+        scan: &ScanMandatBody,
+    ) -> Result<ScanMandatDto, ApiError> {
+        self.appel(Methode::Post, "/paiements/mandats/scan", Some(corps(scan)?))
+            .await
+    }
+
+    /// `POST /paiements/mandats/papier` : la comptabilité saisit un mandat signé sur papier (scan obligatoire).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn mandat_papier(
+        &self,
+        foyer: Uuid,
+        payeur: Uuid,
+        iban: &str,
+        bic: Option<&str>,
+        titulaire: &str,
+        scan: Uuid,
+    ) -> Result<MandatDto, ApiError> {
+        let c = serde_json::json!({
+            "foyer_id": foyer, "payeur_user_id": payeur, "iban": iban, "bic": bic,
+            "titulaire": titulaire, "scan_document_id": scan,
+        });
+        self.appel(Methode::Post, "/paiements/mandats/papier", Some(c))
+            .await
+    }
+
     /// `POST /paiements/mandats/{id}/avenant`.
     pub async fn mandat_avenant(
         &self,

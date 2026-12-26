@@ -248,6 +248,45 @@ pub fn composer_note(
     })
 }
 
+/// Lignes d'une note existante renvoyées au serveur avec le justificatif `objet` posé sur la ligne `ligne` : `PUT` remplace toutes
+/// les lignes, on rend donc les autres telles quelles (un trajet repart avec sa distance et sa puissance, le barème le recalcule).
+pub fn lignes_avec_justificatif(
+    lignes: &[LigneNoteFraisDto],
+    ligne: Uuid,
+    objet: Uuid,
+) -> Vec<LigneNoteFraisBody> {
+    lignes
+        .iter()
+        .map(|l| {
+            let km = l.nature == "kilometrique";
+            LigneNoteFraisBody {
+                date_depense: Some(l.date_depense),
+                nature: l.nature.clone(),
+                libelle: l.libelle.clone(),
+                montant_ttc_centimes: (!km).then_some(l.montant_ttc_centimes),
+                tva_bp: (!km).then_some(l.tva_bp),
+                compte_numero: Some(l.compte_numero.clone()),
+                trajet: l.trajet.clone(),
+                distance_km: l.distance_km,
+                cv_fiscaux: l.cv_fiscaux,
+                justificatif_objet_id: if l.id == ligne {
+                    Some(objet)
+                } else {
+                    l.justificatif_objet_id
+                },
+            }
+        })
+        .collect()
+}
+
+/// Une pièce se joint à une dépense (pas à un trajet) sans justificatif, sur sa propre note encore modifiable.
+pub fn peut_joindre_piece(n: &NoteFraisDto, a_moi: bool, l: &LigneNoteFraisDto) -> bool {
+    a_moi
+        && matches!(n.etat.as_str(), "brouillon" | "a_completer")
+        && l.nature != "kilometrique"
+        && l.justificatif_objet_id.is_none()
+}
+
 /// Droits du moteur utiles à l'écran (le serveur reste seul juge).
 #[derive(Clone, Copy, Default)]
 pub struct DroitsNotes {
@@ -568,5 +607,66 @@ mod tests {
         };
         let p = phrase_bareme(&b);
         assert!(p.contains("5 CV") && p.contains("0,636 €/km") && p.contains("à confirmer"));
+    }
+
+    fn ligne(id: u128, nature: &str, justificatif: Option<Uuid>) -> LigneNoteFraisDto {
+        LigneNoteFraisDto {
+            id: Uuid::from_u128(id),
+            ordre: 1,
+            date_depense: NaiveDate::from_ymd_opt(2026, 3, 12).unwrap(),
+            nature: nature.into(),
+            libelle: "Ligne".into(),
+            montant_ht_centimes: 2_000,
+            tva_bp: 2_000,
+            montant_tva_centimes: 400,
+            montant_ttc_centimes: 2_400,
+            compte_numero: "625600".into(),
+            trajet: (nature == "kilometrique").then(|| "Rouen - Caen".to_string()),
+            distance_km: (nature == "kilometrique").then_some(120),
+            cv_fiscaux: (nature == "kilometrique").then_some(5),
+            cumul_avant_km: None,
+            justificatif_objet_id: justificatif,
+        }
+    }
+
+    #[test]
+    fn la_piece_se_pose_sur_la_bonne_ligne_et_les_autres_restent() {
+        let deja = Uuid::from_u128(90);
+        let neuf = Uuid::from_u128(91);
+        let l = vec![
+            ligne(1, "repas", Some(deja)),
+            ligne(2, "transport", None),
+            ligne(3, "kilometrique", None),
+        ];
+        let r = lignes_avec_justificatif(&l, Uuid::from_u128(2), neuf);
+        assert_eq!(r.len(), 3);
+        assert_eq!(r[0].justificatif_objet_id, Some(deja));
+        assert_eq!(r[1].justificatif_objet_id, Some(neuf));
+        assert_eq!(r[1].montant_ttc_centimes, Some(2_400));
+        assert_eq!(r[1].tva_bp, Some(2_000));
+        // Le trajet repart sans montant : le barème décide.
+        assert_eq!(r[2].montant_ttc_centimes, None);
+        assert_eq!(r[2].distance_km, Some(120));
+        assert_eq!(r[2].cv_fiscaux, Some(5));
+        assert_eq!(r[2].justificatif_objet_id, None);
+    }
+
+    #[test]
+    fn la_piece_se_joint_seulement_a_une_depense_sans_justificatif_de_sa_note_ouverte() {
+        let sans = ligne(1, "repas", None);
+        assert!(peut_joindre_piece(&note("brouillon"), true, &sans));
+        assert!(peut_joindre_piece(&note("a_completer"), true, &sans));
+        assert!(!peut_joindre_piece(&note("soumise"), true, &sans));
+        assert!(!peut_joindre_piece(&note("brouillon"), false, &sans));
+        assert!(!peut_joindre_piece(
+            &note("brouillon"),
+            true,
+            &ligne(2, "kilometrique", None)
+        ));
+        assert!(!peut_joindre_piece(
+            &note("brouillon"),
+            true,
+            &ligne(3, "repas", Some(Uuid::nil()))
+        ));
     }
 }

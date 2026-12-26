@@ -90,7 +90,14 @@ data class VersionDuPai(
     @SerialName("cree_le") val creeLe: String = "",
     val signatures: List<SignatureDuPai> = emptyList(),
     val manquantes: List<String> = emptyList(),
+    /** Ce que la signature engage (catalogue, jamais de contenu médical) ; l'empreinte est celle que le serveur compare. */
+    val sorties: String = "",
+    val empreinte: String = "",
+    val consignes: List<ConsigneDuPai> = emptyList(),
 )
+
+@Serializable
+data class ConsigneDuPai(val code: String = "", val libelle: String = "")
 
 /** `GET /sante/eleves/{id}/pai-v2` : `null` quand l'élève n'a pas de PAI. Aucun contenu médical en N-1. */
 @Serializable

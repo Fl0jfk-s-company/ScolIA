@@ -16,7 +16,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use chrono::{DateTime, Duration, Utc};
-use ent_auth::{Action, PublicKeyCredential};
+use ent_auth::{Action, PublicKeyCredential, Role};
 use ent_events::MetierEvent;
 use serde_json::json;
 use sqlx::{PgConnection, Row};
@@ -443,6 +443,39 @@ async fn ecrire_signature(
         }
     }
     Ok((signature_id, complet, evts))
+}
+
+/// Réglage `signatures.papier_chef_par_secretariat` (ouvert par défaut).
+pub(crate) async fn exiger_papier_du_chef_permis(conn: &mut PgConnection, etab: Uuid) -> Result<(), EntDbError> {
+    if crate::structure_etab::structure::booleen(conn, etab, "signatures.papier_chef_par_secretariat").await? {
+        Ok(())
+    } else {
+        Err(refus(
+            RefusMetier::Conflit,
+            "dans cet établissement, seule la direction enregistre la signature papier du chef d'établissement",
+        ))
+    }
+}
+
+/// Le chef d'établissement apprend qu'un autre a enregistré sa signature papier (le scan et l'auteur sont conservés).
+async fn prevenir_le_chef(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    signataire_id: Uuid,
+    document_id: Uuid,
+) -> Result<(), EntDbError> {
+    let chef = crate::documents_signature_repo::compte_du_signataire(conn, etab, signataire_id).await?;
+    let avis = crate::notif_modules::Avis {
+        etablissement_id: etab,
+        kind: "documents.signature_papier_chef",
+        titre: "Votre signature papier a été enregistrée",
+        corps: "Le secrétariat a enregistré un document signé de votre main, avec son scan. Si vous ne l'avez pas signé, prévenez-le tout de suite.",
+        eleve_id: None,
+        objet_id: document_id,
+        cle: format!("signature_papier_chef:{signataire_id}"),
+    };
+    crate::notif_modules::notifier_comptes(conn, &avis, chef.as_slice()).await?;
+    Ok(())
 }
 
 async fn circuit_complet(
@@ -1246,6 +1279,12 @@ impl PgEnt {
         if signataire_est_l_individu(&mut tx, a.etablissement_id, signataire_id, a.user_id).await? {
             return Err(refus(RefusMetier::Conflit, "on ne contrôle pas son propre papier"));
         }
+        // Signature du chef d'établissement enregistrée par un autre que la direction : l'établissement peut la fermer.
+        let chef_par_tiers =
+            p.role == "etablissement" && Role::parse(a.role) != Some(Role::Direction);
+        if chef_par_tiers && matches!(decision, DecisionPapier::Valider) {
+            exiger_papier_du_chef_permis(&mut tx, a.etablissement_id).await?;
+        }
         let (cle,): (Option<String>,) = sqlx::query_as(
             "SELECT papier_cle_objet FROM ent_doc_signataire WHERE etablissement_id = $1 AND id = $2",
         )
@@ -1309,6 +1348,9 @@ impl PgEnt {
                     pr,
                 )
                 .await?;
+                if chef_par_tiers {
+                    prevenir_le_chef(&mut tx, a.etablissement_id, signataire_id, p.circuit.document_id).await?;
+                }
                 tx.commit().await.map_err(db)?;
                 self.diffuser_apres_commit(&evts);
                 if complet {
@@ -1322,6 +1364,29 @@ impl PgEnt {
                 }))
             }
         }
+    }
+
+    /// Clôt un circuit que plus rien ne retient sans qu'une signature vienne s'ajouter : convention de stage dont l'élève est
+    /// devenu majeur alors qu'il ne manquait que ses responsables. `true` si le circuit vient de se clore.
+    pub(crate) async fn clore_circuit_si_complet(
+        &self,
+        a: &Acteur<'_>,
+        ctx: &ContexteSignature<'_>,
+        circuit_id: Uuid,
+    ) -> Result<bool, EntDbError> {
+        let etab = a.etablissement_id;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let circuit = charger_circuit(&mut tx, etab, circuit_id, true).await?;
+        if circuit.etat != "ouvert"
+            || !circuit_complet(&mut tx, etab, circuit_id, &circuit.regle, &circuit.nature_code).await?
+        {
+            return Ok(false);
+        }
+        let evt = self.finaliser_circuit(&mut tx, a, ctx, &circuit).await?;
+        tx.commit().await.map_err(db)?;
+        self.diffuser_apres_commit(&[evt]);
+        let _ = self.horodater_circuit(etab, circuit_id, ctx.horodatage).await;
+        Ok(true)
     }
 
     // ─────────────── Lecture de ce qu'on signe ───────────────

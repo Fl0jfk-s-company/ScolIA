@@ -306,6 +306,13 @@ fn LigneException(exception: ExceptionDto, ecriture: Ecriture) -> impl IntoView 
                     </div>
                 }
             }).collect_view()}
+            {debit.then(|| view! {
+                <p class="texte-attenue">
+                    "Paiement à un fournisseur ? Il se rapproche du lot de paiement dans la "
+                    <a href=crate::noyau::navigation::TRESORERIE>"Trésorerie"</a>
+                    " (Banque et rapprochement), pas ici."
+                </p>
+            })}
             <ChampTexte id=format!("rel-motif-{id}") libelle="Motif (obligatoire pour « autre »)".to_string() valeur=motif requis=false/>
             <div class="rangee">
                 {debit.then(|| view! {

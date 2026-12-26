@@ -202,6 +202,9 @@ pub enum Action {
     /// Socle 13, lot D9 : ouvrir et conduire les situations de harcèlement (DIS-251 à DIS-258). Les référents
     /// désignés sur une situation y agissent par leur désignation, sans ce droit ; personne d'autre ne la lit (R-DS23).
     DisciplineHarcelementGerer,
+    /// Prévention des atteintes aux élèves (migration 7010) : campagnes annuelles, désignations, registre des faits
+    /// graves. Les personnes désignées agissent sur leur campagne sans ce droit.
+    PreventionGerer,
     /// Socle 13, lot D10 : pilotage de la discipline sans nom (registre anonymisé des sanctions, bilan au conseil
     /// d'administration, indicateurs sous secret statistique, bilan des situations de harcèlement) et signalements
     /// externes tracés (« Faits établissement », RG-17 ; DIS-259, DIS-264, DIS-286). Direction.
@@ -664,6 +667,15 @@ pub enum Action {
     NotificationsAvisVoir,
     /// Socle 8 (N1) : régler les paramètres de l'établissement et la bascule par nature (heures calmes, délais).
     NotificationsParametrer,
+    /// Socle 8 (N10, NTF-87, NTF-139) : déclencher une alerte ou un exercice, publier un point de situation, lever
+    /// l'alerte, suivre les accusés. Action sensible : confirmation en deux gestes, tracée.
+    NotificationsUrgenceDeclencher,
+    /// Socle 8 (N10, NTF-85, NTF-141) : valider à froid les modèles d'urgence de l'établissement (revue annuelle).
+    NotificationsUrgenceModelesGerer,
+    /// Socle 8 (N9, NTF-45 à 57) : composer, prévisualiser, confirmer, annuler, arrêter et relancer une diffusion.
+    NotificationsDiffuser,
+    /// Socle 8 (N9, NTF-50) : valider une diffusion au-dessus du seuil « quatre yeux » (second responsable, jamais l'auteur).
+    NotificationsDiffusionValider,
     /// Ouvrir, réviser et clore les dispositifs d'accompagnement (PAP, PPS, PPRE, ULIS),
     /// définir les aménagements, affecter un AESH, réunir l'équipe (S2-11, ACC-01→05).
     AccompagnementGerer,
@@ -1333,6 +1345,10 @@ impl Action {
         NotificationsGerer,
         NotificationsAvisVoir,
         NotificationsParametrer,
+        NotificationsUrgenceDeclencher,
+        NotificationsUrgenceModelesGerer,
+        NotificationsDiffuser,
+        NotificationsDiffusionValider,
         AccompagnementGerer,
         AmenagementsLire,
         ContraintesLire,
@@ -1695,6 +1711,8 @@ impl Action {
         EdtAbonner,
         CompetencesAttestationsSaisir,
         CompetencesAttestationsCorriger,
+        // Prévention des atteintes aux élèves (migration 7010).
+        PreventionGerer,
         FacturationGuichet,
         FacturationEmettre,
         FacturationAvoirs,
@@ -1867,6 +1885,7 @@ impl Action {
             Self::DisciplineRecoursGerer => "discipline.recours.gerer",
             Self::DisciplineSuiviGerer => "discipline.suivi.gerer",
             Self::DisciplineHarcelementGerer => "discipline.harcelement.gerer",
+            Self::PreventionGerer => "prevention.gerer",
             Self::DisciplinePilotageLire => "discipline.pilotage.lire",
             Self::AuditLire => "audit.lire",
             Self::FacturationGerer => "facturation.gerer",
@@ -2093,6 +2112,10 @@ impl Action {
             Self::NotificationsGerer => "notifications.gerer",
             Self::NotificationsAvisVoir => "notifications.avis_voir",
             Self::NotificationsParametrer => "notifications.parametrer",
+            Self::NotificationsUrgenceDeclencher => "notifications.urgence.declencher",
+            Self::NotificationsUrgenceModelesGerer => "notifications.urgence.modeles.gerer",
+            Self::NotificationsDiffuser => "notifications.diffuser",
+            Self::NotificationsDiffusionValider => "notifications.diffusion.valider",
             Self::AccompagnementGerer => "accompagnement.gerer",
             Self::AmenagementsLire => "amenagements.lire",
             Self::ContraintesLire => "contraintes.lire",
@@ -2387,6 +2410,7 @@ impl Action {
             Self::DisciplineRecoursGerer => "Recours contre une sanction : enregistrement, issue, dossier d'appel",
             Self::DisciplineSuiviGerer => "Suivis éducatifs et mesures éducatives (ouvrir, équipe, entrées, bilan)",
             Self::DisciplineHarcelementGerer => "Situations de harcèlement : ouvrir, référents, étapes, éloignements, transmissions",
+            Self::PreventionGerer => "Prévention : questionnaires annuels, personnes désignées, faits graves à transmettre",
             Self::DisciplinePilotageLire => "Pilotage de la discipline sans nom (registre, bilan au CA, indicateurs) et signalements externes",
             Self::AuditLire => "Consulter le journal d'audit et des consultations sensibles",
             Self::FacturationGerer => "Facturation : créer, émettre, encaisser",
@@ -2613,6 +2637,12 @@ impl Action {
             Self::NotificationsGerer => "Régler les plafonds d'envoi et suivre les envois",
             Self::NotificationsAvisVoir => "Voir un avis, ses destinataires et l'état de ses remises",
             Self::NotificationsParametrer => "Régler les paramètres de notification de l'établissement",
+            Self::NotificationsUrgenceDeclencher => {
+                "Déclencher une alerte ou un exercice, publier un point de situation, lever l'alerte"
+            }
+            Self::NotificationsUrgenceModelesGerer => "Valider les modèles de message d'urgence de l'établissement",
+            Self::NotificationsDiffuser => "Diffuser un message à une audience (aperçu, confirmation, suivi, relance)",
+            Self::NotificationsDiffusionValider => "Valider une diffusion au-dessus du seuil quatre yeux",
             Self::AccompagnementGerer => {
                 "Gérer l'accompagnement : PAP, PPS, aménagements, AESH, équipe éducative"
             }
@@ -2907,6 +2937,7 @@ impl Action {
             | Self::DisciplineRecoursGerer
             | Self::DisciplineSuiviGerer
             | Self::DisciplineHarcelementGerer
+            | Self::PreventionGerer
             | Self::DisciplinePilotageLire => {
                 &[Portee::Etablissement]
             }
@@ -2935,6 +2966,10 @@ impl Action {
             | Self::NotificationsGerer
             | Self::NotificationsAvisVoir
             | Self::NotificationsParametrer
+            | Self::NotificationsUrgenceDeclencher
+            | Self::NotificationsUrgenceModelesGerer
+            | Self::NotificationsDiffuser
+            | Self::NotificationsDiffusionValider
             | Self::MessagerieFilsReserves
             | Self::MessagerieUrgenceHorsPlage
             | Self::VoyagesAnnuaire
@@ -3781,6 +3816,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     // Lot D9 : la direction seule par défaut ; les référents agissent par leur désignation sur la situation (R-DS23).
     if matches!(role, Role::Admin | Role::Direction) {
         d.push(etab(DisciplineHarcelementGerer));
+        d.push(etab(PreventionGerer));
         // Lot D10 : le pilotage sans nom et les signalements externes relèvent de la direction.
         d.push(etab(DisciplinePilotageLire));
     }
@@ -4565,6 +4601,12 @@ fn socle_8_notifications(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if matches!(role, Role::Admin | Role::Direction) {
         d.push(etab(NotificationsParametrer));
+        d.push(etab(NotificationsUrgenceDeclencher));
+        d.push(etab(NotificationsUrgenceModelesGerer));
+        d.push(etab(NotificationsDiffusionValider));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe) {
+        d.push(etab(NotificationsDiffuser));
     }
 }
 

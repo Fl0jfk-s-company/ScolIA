@@ -1547,8 +1547,8 @@ async fn f3_simulation_effectifs_familles_types_comparaison_et_export() {
     // Fratrie : -10 % à partir du 2e enfant sur la scolarité.
     ent.creer_reduction_for_actor(
         etab,
-        u,
-        r,
+        c.direction.user_id,
+        Role::Direction.as_str(),
         &ReductionBody {
             annee_scolaire: ANNEE.into(),
             code: "FRAT2".into(),

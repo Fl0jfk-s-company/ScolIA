@@ -207,6 +207,8 @@ Détail, usage et justification de chaque colonne : `docs/D036_INVENTAIRE_JSON.m
 | `ent_eleve_fusion.resume` | exception | résumé figé (ajout seul) |
 | `ent_structure_journal.avant` / `.apres` | exception | journal en ajout seul |
 | `ent_delegation.droits`, `ent_inscription_dossier.resolutions`, `ent_inscription_dossier.scolarite_actuelle`, `ent_signalement_assiduite.dossier` | normalisée (560–563), en lecture seule | retrait de la colonne : lot ultérieur |
+| `ent_dossier_proposition.champs` | exception | proposition de la famille en attente de décision |
+| `orn_defi.assertion` | exception | assertion WebAuthn vérifiée, conservée comme preuve |
 | `ent_inscription_campagne.regle_relance` | laissée | refonte prévue au socle finances 24–25 (lot F0) |
 | `ent_import_ligne.donnees`, `ent_personne_preference(_version).joignable`, `ent_etablissement_profil.jours_ouvres`, `ent_parametre.valeur`, `ent_eleve_fusion.conflits_resolus` / `.doublons_touches`, `ent_eleve_fusion_ligne.cle`, `ent_personne_fusion.instantane` | à normaliser | lot suivant (dette déclarée) |
 
@@ -1125,6 +1127,11 @@ Migrations 732 à 737 et 739 à 742 reprises telles quelles (la 738, inscription
 
 **3033** `postbac_pba3b_session_annulee` (socle 51, PBA3-b : le lien épreuve de BTS / épreuve d'examen reste en ajout seul, sauf quand la session d'examens est annulée, pour la préparer à nouveau). Aucune table nouvelle.
 
+### Socle 8, lot N10 (urgence et crise, 2026-12-26)
+**3805** `ntf_urgence` (modèles d'urgence par établissement, gestes de préparation à usage unique, alertes et exercices, une ligne de suivi par personne jointe ou exclue ; RLS posée sur les quatre tables, aucune donnée semi-structurée ni tableau, D-036). Plage 3800–3899 : 3804 reste réservée aux diffusions (N9). Numéro de fichier présent dans le répertoire : prise en charge automatique par `build.rs` après les versées. Compteurs (règle 28) : registre des données **+4**, `TABLES_ELEVE` **+1** (`ent_ntf_urgence_cible`, « reste »), `Action::TOUTES` **+2**. Détail : `66_NOTIFICATIONS_URGENCE_LIVRAISON.md`.
+
+### Socle 8, lot N9 (diffusions, 2026-12-26)
+**3804** `ntf_diffusion` (une diffusion : texte, audience type + référence, canaux, aperçu et son empreinte, quatre yeux, délai d'annulation, relance liée ; une ligne de suivi par personne jointe ou exclue, lue ou non ; RLS posée sur les deux tables). Numéro réservé par la conception du socle 8 (§19), posé après 3805 dans l'ordre de dépôt : sans effet, chaque migration est autonome.
 ### Socle 23, lot B8a (2026-12-07)
 **2468** `orientation_b8a_campagnes` (orientation : `orn_destination` (catalogue de l'établissement), `orn_campagne` (une vivante par année et niveau, machine d'états en base : brouillon, active, gelée, close, archivée), `orn_campagne_destination`, `orn_etape` (étapes datées, ordre du circuit du mode), `orn_campagne_transition` (journal en ajout seul) ; déclencheurs `orn_campagne_garde`, `orn_campagne_naissance`, `orn_structure_garde` ; RLS ; additive, rejouable). Fin de tableau de `migrate.rs`, règle 38. **Plage 2460–2479** : 2465 à 2467 restent à B6 et B7.
 

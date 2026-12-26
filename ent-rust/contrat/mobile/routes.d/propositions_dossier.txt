@@ -1,0 +1,6 @@
+# Corriger le dossier de mon enfant (famille, élève majeur) : champs ouverts, mes demandes, proposer, retirer.
+# Fixtures dans `contrat/mobile/propositions_dossier/`, décodées par `PropositionsDossierTest` (Kotlin) et `PropositionsDossierTests` (Swift).
+GET /eleves/{id}/propositions/champs
+GET /eleves/{id}/propositions
+POST /eleves/{id}/propositions
+POST /eleves/propositions/{id}/retrait

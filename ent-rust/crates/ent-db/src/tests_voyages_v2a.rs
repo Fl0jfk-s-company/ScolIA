@@ -1303,12 +1303,16 @@ async fn balayage_des_objets_orphelins_delai_de_grace_et_perimetre_ferme() {
     let historique = format!("{etab}/trombi/{eleve}.jpg");
     let autre_famille = format!("{etab}/documents/{}.pdf", Uuid::new_v4());
     let export_orphelin = ObjectStore::key_for(etab, "voyages-argent", Uuid::new_v4(), "csv");
+    // Copie de bulletin faite pour un lien court : part après le délai de grâce ; celle de la veille reste.
+    let copie = ObjectStore::key_for(etab, "documents-copies", Uuid::new_v4(), "pdf");
+    let copie_recente = ObjectStore::key_for(etab, "documents-copies", Uuid::new_v4(), "pdf");
     let export_reference_id = Uuid::new_v4();
     let export_reference = ObjectStore::key_for(etab, "voyages-argent", export_reference_id, "csv");
     for (cle, quand) in [
         (&orpheline, "2026-02-01T12:00:00Z"), (&reference, "2026-02-01T12:00:00Z"), (&recente, "2026-02-10T12:00:00Z"),
         (&par_la_fiche, "2026-02-01T12:00:00Z"),
         (&historique, "2026-02-01T12:00:00Z"), (&autre_famille, "2026-02-01T12:00:00Z"),
+        (&copie, "2026-02-01T12:00:00Z"), (&copie_recente, "2026-02-10T12:00:00Z"),
         (&export_orphelin, "2026-02-01T12:00:00Z"), (&export_reference, "2026-02-01T12:00:00Z"),
     ] {
         objet_inscrit(&x, cle, quand).await;
@@ -1323,8 +1327,9 @@ async fn balayage_des_objets_orphelins_delai_de_grace_et_perimetre_ferme() {
 
     // Le 11 : l'orpheline et l'export orphelin (10 jours) partent ; la récente (1 jour) reste, dans le délai de grâce.
     let b = x.c.ent.passages_quotidiens_etablissement(etab, Some(jfixe(2026, 2, 11))).await;
-    assert_eq!((b.photos_orphelines, b.exports_orphelins, b.erreurs), (1, 1, 0), "{b:?}");
+    assert_eq!((b.photos_orphelines, b.exports_orphelins, b.copies_documents, b.erreurs), (1, 1, 1, 0), "{b:?}");
     for (cle, parti) in [
+        (&copie, true), (&copie_recente, false),
         (&orpheline, true), (&export_orphelin, true), (&recente, false), (&reference, false), (&export_reference, false),
         (&par_la_fiche, false),
         (&historique, false), (&autre_famille, false),

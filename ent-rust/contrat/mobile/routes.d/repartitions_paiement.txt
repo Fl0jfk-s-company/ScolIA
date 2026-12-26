@@ -1,0 +1,5 @@
+# « Répartition de paiement » (socle 24, famille) : accepter ou refuser un changement de payeur qui attend la réponse du payeur désigné.
+# Fixtures dans `contrat/mobile/repartitions_paiement/`, décodées par `RepartitionsPaiementTest` (Kotlin) et `RepartitionsPaiementTests` (Swift).
+GET /finances/famille/designations-a-accepter
+POST /finances/designations/{groupe}/accepter
+POST /finances/designations/{groupe}/refuser

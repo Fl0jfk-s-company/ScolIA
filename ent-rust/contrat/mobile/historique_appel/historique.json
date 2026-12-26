@@ -1,0 +1,30 @@
+{
+  "corps": [
+    {
+      "canal": "web",
+      "cree_le": "2026-12-10T09:42:00Z",
+      "etat_apres": "absent",
+      "etat_avant": null,
+      "lieu_code": null,
+      "minutes": null,
+      "motif_code": "saisie",
+      "motif_texte": null,
+      "version": 1,
+      "auteur_id": "u1"
+    },
+    {
+      "canal": "mobile",
+      "cree_le": "2026-12-10T10:05:00Z",
+      "etat_apres": "retard",
+      "etat_avant": "absent",
+      "lieu_code": null,
+      "minutes": 12,
+      "motif_code": "erreur_saisie",
+      "motif_texte": "Arrivé par l'accueil",
+      "version": 2,
+      "auteur_id": "u1"
+    }
+  ],
+  "route": "GET /appels/{id}/lignes/{eleve_id}/historique",
+  "statut": 200
+}
