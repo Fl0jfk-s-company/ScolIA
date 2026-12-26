@@ -239,7 +239,7 @@ impl PgEnt {
             )
             .await?;
         if let Some(acces) = secours {
-            session.expires_at = self.securite_comptes.lier_session_secours(session.session_id, acces).await?;
+            session.expires_at = self.securite_comptes.lier_session_secours(session.session_id, session.etablissement_id, acces).await?;
             self.audit_acces(etab, Some(ident.user_id), &ident.email, &ident.role, "connexion_acces_secours", "Connexion par accès de secours")
                 .await;
             self.noter_appareil(ident.user_id, appareil.as_deref(), true).await;
