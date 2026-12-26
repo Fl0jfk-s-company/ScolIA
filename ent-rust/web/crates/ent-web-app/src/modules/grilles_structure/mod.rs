@@ -342,11 +342,15 @@ fn DialogueGrille(
     let prochaine = RwSignal::new(0u32);
     // Durée de séance réglée par l'établissement, pour préremplir un créneau ajouté.
     let duree_seance = LocalResource::new(|| async {
-        session::client().parametres_etablissement().await.ok().and_then(|l| {
-            l.into_iter()
-                .find(|p| p.cle == "structure.duree_seance_defaut_min")
-                .and_then(|p| p.valeur.as_i64())
-        })
+        session::client()
+            .parametres_etablissement()
+            .await
+            .ok()
+            .and_then(|l| {
+                l.into_iter()
+                    .find(|p| p.cle == "structure.duree_seance_defaut_min")
+                    .and_then(|p| p.valeur.as_i64())
+            })
     });
     // Plusieurs cibles à l'origine : l'éditeur n'en gère qu'une, les autres sont conservées telles quelles.
     let cibles_gardees = RwSignal::new(None::<Vec<CibleGrilleDto>>);

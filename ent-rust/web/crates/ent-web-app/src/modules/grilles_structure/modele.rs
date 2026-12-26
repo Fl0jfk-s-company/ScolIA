@@ -144,7 +144,8 @@ impl LigneCreneau {
     pub fn a_la_suite(fin_precedente: &str, duree_min: i64) -> Self {
         let mut ligne = Self::vide();
         if let Some(debut) = lire_heure(fin_precedente) {
-            let (fin, jour_suivant) = debut.overflowing_add_signed(chrono::Duration::minutes(duree_min));
+            let (fin, jour_suivant) =
+                debut.overflowing_add_signed(chrono::Duration::minutes(duree_min));
             if jour_suivant == 0 {
                 ligne.debut = heure_courte(debut);
                 ligne.fin = heure_courte(fin);

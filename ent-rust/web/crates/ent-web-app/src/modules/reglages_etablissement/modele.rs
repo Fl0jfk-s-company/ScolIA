@@ -236,12 +236,49 @@ pub fn texte_valeur(v: &Value) -> String {
     }
 }
 
+/// Les montants sont rangés en centimes mais se lisent et se saisissent en euros.
+fn en_euros(p: &ParametreDto) -> bool {
+    p.cle.ends_with("_centimes")
+}
+
+fn euros(centimes: i64) -> String {
+    match centimes % 100 {
+        0 => (centimes / 100).to_string(),
+        reste => format!("{},{reste:02}", centimes / 100),
+    }
+}
+
+/// « 150 » ou « 149,50 » → centimes.
+fn centimes(texte: &str) -> Option<i64> {
+    let t = texte.trim().replace(',', ".");
+    let (entier, decimales) = t.split_once('.').unwrap_or((&t, ""));
+    if decimales.len() > 2 || !decimales.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let e: i64 = entier.parse().ok().filter(|e| *e >= 0)?;
+    let d: i64 = format!("{decimales:0<2}").parse().ok()?;
+    e.checked_mul(100)?.checked_add(d)
+}
+
+/// Texte d'une valeur de ce paramètre, dans l'unité affichée.
+pub fn texte_de(p: &ParametreDto, v: &Value) -> String {
+    match v.as_i64() {
+        Some(n) if en_euros(p) => euros(n),
+        _ => texte_valeur(v),
+    }
+}
+
 pub fn mention_defaut(p: &ParametreDto) -> String {
     let bornes = match (p.min, p.max) {
+        (Some(a), Some(b)) if en_euros(p) => format!(" De {} à {} €.", euros(a), euros(b)),
         (Some(a), Some(b)) => format!(" De {a} à {b}."),
         _ => String::new(),
     };
-    format!("Valeur de départ : {}.{bornes}", texte_valeur(&p.defaut))
+    let unite = if en_euros(p) { " €" } else { "" };
+    format!(
+        "Valeur de départ : {}{unite}.{bornes}",
+        texte_de(p, &p.defaut)
+    )
 }
 
 /// Valeur JSON à envoyer depuis la saisie (champ texte ou case).
@@ -255,10 +292,15 @@ pub fn valeur_saisie(p: &ParametreDto, texte: &str, coche: bool) -> Result<Value
                 .map_err(|_| format!("{} : indiquez une heure.", p.libelle))
         }
         _ => {
-            let n: i64 = texte
-                .trim()
-                .parse()
-                .map_err(|_| format!("{} : indiquez un nombre entier.", p.libelle))?;
+            let n: i64 = if en_euros(p) {
+                centimes(texte)
+                    .ok_or_else(|| format!("{} : indiquez un montant en euros.", p.libelle))?
+            } else {
+                texte
+                    .trim()
+                    .parse()
+                    .map_err(|_| format!("{} : indiquez un nombre entier.", p.libelle))?
+            };
             if p.min.is_some_and(|m| n < m) || p.max.is_some_and(|m| n > m) {
                 return Err(format!("{} : valeur hors limites.", p.libelle));
             }
@@ -379,5 +421,15 @@ mod tests {
         assert!(valeur_saisie(&param("entier"), "16", false).is_err());
         assert!(valeur_saisie(&param("heure"), "25:00", false).is_err());
         assert_eq!(valeur_saisie(&param("booleen"), "", true), Ok(json!(true)));
+    }
+
+    #[test]
+    fn montants_saisis_en_euros() {
+        assert_eq!(super::centimes("150"), Some(15_000));
+        assert_eq!(super::centimes("149,5"), Some(14_950));
+        assert_eq!(super::centimes("-1"), None);
+        assert_eq!(super::centimes("1,234"), None);
+        assert_eq!(super::euros(14_950), "149,50");
+        assert_eq!(super::euros(15_000), "150");
     }
 }

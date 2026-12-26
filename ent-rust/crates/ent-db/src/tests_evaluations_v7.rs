@@ -271,6 +271,23 @@ async fn releve_publie_explique_statistiques_retrait_et_droits() {
     .unwrap();
     assert_eq!(n, 2);
 
+    // Demandes de révision coupées par l'établissement : le bouton n'est plus proposé.
+    sqlx::query(
+        "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_booleen, version, socle_proprietaire)
+         VALUES ($1, 'evaluations.demandes_revision', 'booleen', false, 1, 15)",
+    )
+    .bind(w.etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let coupe = ent.eva_v7_releve_for_actor(w.etab, parent, "parent", a, w.t1, jour()).await.unwrap();
+    assert!(coupe.matieres.iter().flat_map(|m| &m.resultats).all(|x| !x.revision_possible));
+    sqlx::query("DELETE FROM ent_parametre WHERE etablissement_id = $1 AND cle = 'evaluations.demandes_revision'")
+        .bind(w.etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+
     // Sous le seuil : un groupe de trois n'a pas de statistiques. L'établissement peut aussi les masquer (S-113).
     sqlx::query(
         "INSERT INTO eva_reglage (id, etablissement_id, annee_id, stats_familles) VALUES ($1, $2, $3, false)
