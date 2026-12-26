@@ -781,6 +781,7 @@ pub fn router() -> Router<AppState> {
         .route("/ecoles/classes/{classe}/cahier-journal/{jour}", get(lire_cahier_journal_e2).put(ecrire_cahier_journal_e2))
         .route("/ecoles/cahier-journal/{id}/viser", post(viser_cahier_journal_e2))
         .route("/ecoles/cahier-journal/{id}/rouvrir", post(rouvrir_cahier_journal_e2))
+        .route("/ecoles/famille/livret/{eleve}", get(livret_famille_e3))
         .route("/ecoles/livret/{annee}/{eleve}/{periode}", get(lire_livret_e3))
         .route("/ecoles/livret/{annee}/{eleve}/{periode}/positions", put(positionner_livret_e3))
         .route("/ecoles/livret/{annee}/{eleve}/{periode}/appreciation", put(apprecier_livret_e3))
@@ -14510,6 +14511,14 @@ async fn lire_livret_e3(
     Path((annee, eleve, periode)): Path<(Uuid, Uuid, String)>,
 ) -> Result<Json<ent_db::LivretPeriode>, (StatusCode, String)> {
     Ok(Json(state.ent.ecole_livret_lire(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode).await.map_err(map_db)?))
+}
+
+async fn livret_famille_e3(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(eleve): Path<Uuid>,
+) -> Result<Json<Vec<ent_db::LivretFamille>>, (StatusCode, String)> {
+    Ok(Json(state.ent.ecole_livret_famille_for_actor(session.etablissement_id, session.user_id, &session.role, eleve).await.map_err(map_db)?))
 }
 
 #[derive(Debug, Deserialize)]

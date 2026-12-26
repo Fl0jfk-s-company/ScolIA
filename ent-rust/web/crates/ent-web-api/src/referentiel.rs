@@ -28,6 +28,16 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /referentiel/mes-classes?premier_degre=true` : classes de maternelle et d'élémentaire seulement.
+    pub async fn mes_classes_ecole(&self, jour: NaiveDate) -> Result<Vec<ClasseApi>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/referentiel/mes-classes?jour={jour}&premier_degre=true"),
+            None,
+        )
+        .await
+    }
+
     /// `GET /referentiel/mes-enseignements` : liste unique des enseignements du professeur
     /// (classes entières et groupes, matière, effectif borné à sa portée — D-022).
     pub async fn mes_enseignements(

@@ -1549,7 +1549,7 @@ async fn lire_declaration_tx(
 
 /// Rapproche une absence à la séance des déclarations actives de l'élève qui
 /// couvrent entièrement la séance. Renvoie les déclarations rapprochées.
-async fn rapprocher_seance_tx(
+pub(crate) async fn rapprocher_seance_tx(
     tx: &mut PgConnection,
     etablissement_id: Uuid,
     eleve_id: Uuid,
@@ -1617,10 +1617,13 @@ async fn rapprocher_declaration_tx(
         .await
         .map_err(db)?;
     let seances: Vec<(Uuid, NaiveDate, NaiveTime, NaiveTime)> = sqlx::query_as(
-        "SELECT s.id, s.jour, s.heure_debut, s.heure_fin
+        // L'appel d'école est tenu à la demi-journée, sans horaire : ses bornes nominales servent à la couverture.
+        "SELECT s.id, s.jour,
+                COALESCE(s.heure_debut, CASE s.periode WHEN 'matin' THEN TIME '08:30' ELSE TIME '13:30' END),
+                COALESCE(s.heure_fin, CASE s.periode WHEN 'matin' THEN TIME '12:00' ELSE TIME '17:00' END)
            FROM ent_absence_seance s
            JOIN ent_absence a ON a.id = s.absence_id AND a.etablissement_id = s.etablissement_id
-          WHERE s.etablissement_id = $1 AND s.eleve_id = $2 AND s.kind = 'seance'
+          WHERE s.etablissement_id = $1 AND s.eleve_id = $2 AND (s.kind = 'seance' OR s.appel_id IS NOT NULL)
             AND s.jour BETWEEN $3 AND $4 AND a.statut <> 'annulee_present'",
     )
     .bind(etablissement_id)

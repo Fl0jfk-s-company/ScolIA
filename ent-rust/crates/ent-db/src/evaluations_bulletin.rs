@@ -1194,7 +1194,7 @@ impl PgEnt {
     }
 
     /// `true` : personnel (toutes versions) ; `false` : famille ou élève (publiée seule).
-    async fn eva_acces_bulletins(
+    pub(crate) async fn eva_acces_bulletins(
         &self,
         etab: Uuid,
         acteur: Uuid,

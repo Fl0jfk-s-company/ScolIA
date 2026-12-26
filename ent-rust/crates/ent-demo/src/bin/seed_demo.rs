@@ -42,11 +42,97 @@ fn main() -> ExitCode {
             }
         }
         [o, dossier, b, url] if o == "--charger" && b == "--base" => charger(dossier, url),
+        [o, dossier, b, url] if o == "--services" && b == "--base" => completer(dossier, url),
         _ => {
-            eprintln!("usage : seed_demo --verifier <dossier> | --base <url> | --charger <dossier> --base <url>");
+            eprintln!("usage : seed_demo --verifier <dossier> | --base <url> | --charger <dossier> --base <url> | --services <dossier> --base <url>");
             ExitCode::from(64)
         }
     }
+}
+
+/// Premier compte de direction du jeu : certains droits (autorisations) ne sont pas donnés à l'administrateur.
+async fn compte_de_direction(
+    ent: &ent_db::PgEnt,
+    jeu: &ent_demo::Jeu,
+    etab: uuid::Uuid,
+    mdp: &str,
+) -> Result<uuid::Uuid, String> {
+    let t = jeu.tables.get("14_comptes").ok_or("14_comptes absent")?;
+    let (courriels, profils) = (t.colonne("courriel"), t.colonne("profil"));
+    let courriel = profils
+        .iter()
+        .position(|p| *p == "direction")
+        .map(|i| courriels[i])
+        .ok_or("aucun compte de direction dans le jeu")?;
+    ent.login(courriel, mdp, etab)
+        .await
+        .map(|s| s.user_id)
+        .map_err(|e| format!("connexion de la direction : {e}"))
+}
+
+/// Les services (restauration, internat, périscolaire, transports, matériel), par un compte de direction du jeu.
+async fn services(
+    ent: &ent_db::PgEnt,
+    jeu: &ent_demo::Jeu,
+    etab: uuid::Uuid,
+    mdp: &str,
+) -> Result<(), String> {
+    let direction = compte_de_direction(ent, jeu, etab, mdp).await?;
+    let r = ent_demo::charger_services::charger_services(ent, jeu, etab, direction)
+        .await
+        .map_err(|e| e.to_string())?;
+    println!("services : {r:?}");
+    Ok(())
+}
+
+/// Ajoute les services à une base de démonstration déjà chargée.
+fn completer(dossier: &str, url: &str) -> ExitCode {
+    let (s, e) = (
+        std::env::var("SCOLA_ENV").ok(),
+        std::env::var("ENT_ENV").ok(),
+    );
+    if let Err(err) = ent_demo::exiger_base_locale(url, s.as_deref(), e.as_deref()) {
+        eprintln!("{err}");
+        return ExitCode::from(3);
+    }
+    let lu = ent_demo::Jeu::lire(Path::new(dossier))
+        .map_err(|e| e.to_string())
+        .and_then(|j| {
+            let hooks = std::fs::read_to_string(Path::new(dossier).join("00_hooks_demo.json"))
+                .map_err(|e| e.to_string())?;
+            let v: serde_json::Value = serde_json::from_str(&hooks).map_err(|e| e.to_string())?;
+            let champ = |n: &str| v.get(n).and_then(|x| x.as_str()).map(str::to_string);
+            let etab = champ("etablissement_id").and_then(|s| s.parse().ok());
+            Ok((j, etab, champ("mot_de_passe_unique")))
+        });
+    let (jeu, etab, mdp): (_, uuid::Uuid, _) = match lu {
+        Ok((j, Some(e), Some(m))) => (j, e, m),
+        Ok(_) => {
+            eprintln!("00_hooks_demo.json incomplet");
+            return ExitCode::from(2);
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
+    };
+    let rt = tokio::runtime::Runtime::new().expect("runtime");
+    rt.block_on(async {
+        let ent = match ent_db::PgEnt::connect(url).await {
+            Ok(e) => e,
+            Err(_) => {
+                eprintln!("connexion impossible");
+                return ExitCode::from(2);
+            }
+        };
+        match services(&ent, &jeu, etab, &mdp).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::from(1)
+            }
+        }
+    })
 }
 
 /// Charge le socle en base, après la garde « local ou labo ». Le mot de passe du jeu est lu dans `00_hooks_demo.json`.
@@ -407,7 +493,14 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
-                    match ent_demo::charger_vie_scolaire::charger_accords(&ent, &jeu, etab).await {
+                    let direction = match compte_de_direction(&ent, &jeu, etab, &mdp).await {
+                        Ok(d) => d,
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    };
+                    match ent_demo::charger_vie_scolaire::charger_accords(&ent, etab, direction).await {
                         Ok(true) => println!("autorisations : sortie d'internat publiée"),
                         Ok(false) => println!("autorisations : déjà en place"),
                         Err(e) => {
@@ -434,6 +527,13 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             r.classes, r.eleves, r.comptes_famille, r.appels, r.pages_cahier, r.positionnements
                         ),
                         Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                    match services(&ent, &jeu, etab, &mdp).await {
+                        Ok(()) => {}
                         Err(e) => {
                             eprintln!("{e}");
                             return ExitCode::from(1);
