@@ -91,8 +91,9 @@ fn Mois(mois: NaiveDate) -> impl IntoView {
             (Some(Ok(l)), _) if l.is_empty() => view! { <EtatVide titre="Rien de calculé" message="Aucune quantité pour ce mois."/> }.into_any(),
             (Some(Ok(l)), Some(noms)) => view! {
                 <table class="ui-table">
+                    <caption>"Nuits du mois par interne"</caption>
                     <thead>
-                        <tr><th>"Interne"</th><th>"Dues"</th><th>"Servies"</th><th>"En plus"</th><th>"Non servies"</th><th>"Version"</th></tr>
+                        <tr><th scope="col">"Interne"</th><th scope="col">"Dues"</th><th scope="col">"Servies"</th><th scope="col">"En plus"</th><th scope="col">"Non servies"</th><th scope="col">"Version"</th></tr>
                     </thead>
                     <tbody>
                         {l.into_iter().map(|n| {

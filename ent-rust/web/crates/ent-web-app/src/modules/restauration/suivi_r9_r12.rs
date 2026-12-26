@@ -7,7 +7,6 @@
 //! | Rapprochement prestataire, droits constatés | `/web/repas/comptes` | gestion ou lecture de la facturation |
 
 use chrono::{Datelike, Duration, NaiveDate};
-use ent_web_api::repas_exploitation::adresse_droits_constates_csv;
 use ent_web_ui::{
     Alerte, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Statistique,
     Variante,
@@ -633,7 +632,7 @@ fn DroitsConstates() -> impl IntoView {
             <ChampTexte id="droits-du" libelle="Du" genre="date" valeur=du/>
             <ChampTexte id="droits-au" libelle="Au" genre="date" valeur=au/>
             {move || periode().map(|(d, a)| view! {
-                <a class="ui-btn ui-btn--secondaire" href=adresse_droits_constates_csv(d, a)
+                <a class="ui-btn ui-btn--secondaire" href=format!("/web/api/repas/droits-constates.csv?du={d}&au={a}")
                     download="droits-constates-restauration.csv">"Télécharger le tableur"</a>
             })}
             {move || match lu.get() {

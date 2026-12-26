@@ -117,7 +117,6 @@ fn Registre() -> impl IntoView {
                     <ul class="ui-liste">
                         {l.into_iter().map(|r| {
                             let id = r.id;
-                            let csv = format!("/web/api/internat/registre/{id}/csv");
                             view! {
                                 <li class="ui-liste__element">
                                     <div class="ui-liste__principal">
@@ -127,7 +126,7 @@ fn Registre() -> impl IntoView {
                                     </div>
                                     <div class="ui-liste__actions">
                                         <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.update(|o| *o = if *o == Some(id) { None } else { Some(id) }))>"Consulter"</Bouton>
-                                        <a href=csv download="registre-internes.csv">"Télécharger (CSV)"</a>
+                                        <a href=format!("/web/api/internat/registre/{id}/csv") download="registre-internes.csv">"Télécharger (CSV)"</a>
                                     </div>
                                 </li>
                             }
