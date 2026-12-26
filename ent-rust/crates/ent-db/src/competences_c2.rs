@@ -427,7 +427,7 @@ async fn c2_periode_publiee(conn: &mut PgConnection, etab: Uuid, eleve: Uuid, fi
 
 /// Une période arrêtée ne se modifie plus par cette voie (la demande de correction viendra avec la suite du lot). La période
 /// est celle de [`c2_classe_et_periode`], et son état est lu verrouillé.
-async fn c2_exiger_periode_ouverte(tx: &mut TenantTx<'_>, etab: Uuid, eleve: Uuid, fiche: Uuid, date: NaiveDate) -> Result<(), EntDbError> {
+pub(crate) async fn c2_exiger_periode_ouverte(tx: &mut TenantTx<'_>, etab: Uuid, eleve: Uuid, fiche: Uuid, date: NaiveDate) -> Result<(), EntDbError> {
     let Some((classe, periode_id)) = c2_classe_et_periode(tx, etab, eleve, fiche, date).await? else { return Ok(()) };
     let p = PeriodeEleve { classe_id: classe, periode_id, etat: "ouverte".into(), date_arret_effective: None };
     if verrouiller_etat_classe_tx(tx, etab, p).await?.etat != "ouverte" {
@@ -490,7 +490,7 @@ async fn c2_echelle_de_l_eleve(conn: &mut PgConnection, etab: Uuid, eleve_id: Uu
     Ok(echelle.map(|(e,)| e).unwrap_or_else(|| "maitrise".into()))
 }
 
-async fn c2_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, eleve: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
+pub(crate) async fn c2_evenement(conn: &mut PgConnection, etab: Uuid, type_name: &str, id: Uuid, eleve: Uuid, acteur: Uuid) -> Result<(), EntDbError> {
     conn.publier(MetierEventDraft {
         etablissement_id: etab,
         type_name: type_name.to_string(),

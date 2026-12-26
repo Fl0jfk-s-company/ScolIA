@@ -1017,6 +1017,7 @@ pub mod absences_rh;
 pub(crate) use ent_db_noyau::stage_repo;
 mod stages_st1;
 mod stages_st1b;
+mod stages_suivi;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::edt_contrainte_repo;
 #[cfg(feature = "labo")]
