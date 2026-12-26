@@ -153,7 +153,15 @@ pub fn Selection(
             >
                 {options
                     .into_iter()
-                    .map(|(v, l)| view! { <option value=v>{l}</option> })
+                    .map(|(v, l)| {
+                        // Le `<select>` reçoit sa valeur avant ses options : chacune porte aussi son état.
+                        let cible = v.clone();
+                        view! {
+                            <option value=v prop:selected=move || valeur.with(|x| *x == cible)>
+                                {l}
+                            </option>
+                        }
+                    })
                     .collect_view()}
             </select>
         </Habillage>

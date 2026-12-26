@@ -6,7 +6,7 @@
 pub mod modele;
 
 use ent_types::sante::PaiCompletDto;
-use ent_web_api::Enfant;
+use ent_web_api::{ApiError, Enfant};
 use ent_web_ui::{
     Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, OptionSegment, Segmente, Selection,
     Squelette, TonEtat,
@@ -74,6 +74,11 @@ fn ContenuFamille(enfants: Vec<Enfant>) -> impl IntoView {
     }
 }
 
+/// Le serveur refuse parce que le module est fermé pour l'établissement, pas à cause du profil de la personne.
+fn module_desactive(e: &ApiError) -> bool {
+    matches!(e, ApiError::Interdit(m) if m.contains("désactivé"))
+}
+
 #[component]
 fn FicheEnfant(eleve_id: Uuid) -> impl IntoView {
     let pai =
@@ -85,7 +90,15 @@ fn FicheEnfant(eleve_id: Uuid) -> impl IntoView {
             move || async move { session::client().amenagements_eleve(eleve_id).await },
         );
     let ecriture = Ecriture::nouveau(Callback::new(move |_| pai.refetch()));
+    // Module santé non activé (hébergement certifié requis) : on le dit, au lieu de trois « Accès refusé » qui
+    // feraient croire à la famille qu'on lui retire un droit.
+    let inactif =
+        Memo::new(move |_| matches!(passages.get(), Some(Err(e)) if module_desactive(&e)));
     view! {
+        {move || inactif.get().then(|| view! {
+            <EtatVide titre="Santé en ligne non activée" message="Votre établissement n'a pas encore activé la santé en ligne. Pour un PAI, un passage à l'infirmerie ou un aménagement, contactez-le directement."/>
+        })}
+        <div hidden=move || inactif.get()>
         <RetourEcriture ecriture=ecriture/>
         <section class="ra-section" aria-labelledby="sf-pai">
             <h2 id="sf-pai" class="vs-section-titre">"Projet d'accueil individualisé (PAI)"</h2>
@@ -132,6 +145,7 @@ fn FicheEnfant(eleve_id: Uuid) -> impl IntoView {
                 }.into_any(),
             }}
         </section>
+        </div>
     }
 }
 

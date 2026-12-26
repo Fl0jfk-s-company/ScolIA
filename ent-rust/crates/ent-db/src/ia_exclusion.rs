@@ -246,10 +246,24 @@ impl PgEnt {
         etab: Uuid,
     ) -> Result<(Vec<ent_ia::Personne>, Vec<String>), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Toutes les façons de nommer un élève (nom d'usage ou de naissance, chaque prénom) et les candidats à
+        // l'inscription, qui n'ont pas encore de fiche.
         let lignes: Vec<(String, String, bool)> = sqlx::query_as(
-            "SELECT 'eleve', btrim(e.prenom || ' ' || e.nom),
+            "SELECT DISTINCT 'eleve', btrim(pr || ' ' || n),
                     EXISTS (SELECT 1 FROM ent_ia_exclusion x WHERE x.etablissement_id = e.etablissement_id AND x.eleve_id = e.id AND x.levee_le IS NULL)
-               FROM ent_eleve e WHERE e.etablissement_id = $1
+               FROM ent_eleve e
+              CROSS JOIN LATERAL unnest(ARRAY[e.prenom] || COALESCE(e.prenoms, '{}')) AS pr
+              CROSS JOIN LATERAL unnest(ARRAY[e.nom, e.nom_naissance]) AS n
+              WHERE e.etablissement_id = $1 AND pr IS NOT NULL AND n IS NOT NULL
+             UNION ALL
+             SELECT 'eleve', btrim(pr || ' ' || n), false
+               FROM ent_inscription_dossier d
+              CROSS JOIN LATERAL unnest(ARRAY[d.eleve_prenom] || COALESCE(d.cand_prenoms, '{}')) AS pr
+              CROSS JOIN LATERAL unnest(ARRAY[d.eleve_nom, d.cand_nom_usage]) AS n
+              WHERE d.etablissement_id = $1 AND pr IS NOT NULL AND n IS NOT NULL
+             UNION ALL
+             SELECT 'responsable', btrim(COALESCE(r.prenom, '') || ' ' || r.nom), false
+               FROM ent_inscription_responsable r WHERE r.etablissement_id = $1
              UNION ALL
              SELECT 'responsable', btrim(COALESCE(p.prenom, '') || ' ' || p.nom), false FROM ent_personne p WHERE p.etablissement_id = $1
              UNION ALL

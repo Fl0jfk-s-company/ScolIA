@@ -23,14 +23,16 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
+use crate::modules::consultations_dossier::est_motif_requis;
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::session;
+use crate::noyau::temps::aujourdhui;
 use modele::{
-    champs_identite, date, jours_lisibles, options, SaisieIdentite, DEROGATIONS, MOTIFS_CORRECTION,
-    REGIMES,
+    champs_identite, date, jours_lisibles, libelle_regime, options, SaisieIdentite, DEROGATIONS,
+    MOTIFS_CORRECTION, REGIMES,
 };
 
 /// Droits qui ouvrent au moins une section.
@@ -73,12 +75,30 @@ fn Gestion(eleve: Uuid) -> impl IntoView {
     let sortie = a("eleves.gerer");
     let personnes = a("personnes.gerer");
     let internat = a("internat.gerer");
+    // `None` tant que la fiche n'est pas lue ou si elle est refusée : aucun geste proposé. Un élève
+    // sorti garde les corrections (identité, responsables), sans les gestes de scolarité.
+    let sorti = Memo::new(move |_| match fiche.get() {
+        Some(Ok(f)) => Some(f.status == "sorti"),
+        _ => None,
+    });
     view! {
         {move || match fiche.get() {
             None => view! { <Squelette lignes=6 libelle="Chargement de l'élève…"/> }.into_any(),
+            Some(Err(e)) if est_motif_requis(&e) => view! {
+                <Alerte niveau=Niveau::Info titre="Cet élève n'est pas dans votre périmètre.">
+                    <p>"Ouvrez d'abord sa fiche : elle vous demandera le motif de la consultation."</p>
+                    <p><a href=format!("{}/{eleve}", navigation::ELEVES)>"Ouvrir la fiche"</a></p>
+                </Alerte>
+            }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
             Some(Ok(f)) => {
-                let regime = f.regime.clone().unwrap_or_else(|| "non renseigné".into());
+                let regime = f.regime.as_deref().map_or("non renseigné", libelle_regime).to_lowercase();
+                let depart = (f.status == "sorti").then(|| match f.date_sortie {
+                    Some(d) => format!("Cet élève a quitté l'établissement le {}.", d.format("%d/%m/%Y")),
+                    None => "Cet élève a quitté l'établissement.".to_string(),
+                });
+                let prevu = f.date_sortie.filter(|_| f.status != "sorti")
+                    .map(|d| format!("Départ prévu le {}.", d.format("%d/%m/%Y")));
                 view! {
                     <EnTetePage
                         surtitre="Élève".to_string()
@@ -89,15 +109,23 @@ fn Gestion(eleve: Uuid) -> impl IntoView {
                             "Retour à la fiche"
                         </LienBouton>
                     </EnTetePage>
+                    {depart.map(|t| view! {
+                        <Alerte niveau=Niveau::Info titre=t>
+                            <p>"Seuls l'identité et les responsables restent modifiables."</p>
+                        </Alerte>
+                    })}
+                    {prevu.map(|t| view! { <Alerte niveau=Niveau::Info titre=t/> })}
                 }.into_any()
             }
         }}
-        {move || identite.get().then(|| view! { <Identite eleve=eleve recharger=recharger/> })}
-        {move || scolarite.get().then(|| view! { <Regime eleve=eleve recharger=recharger/> })}
-        {move || repas.get().then(|| view! { <Repas eleve=eleve/> })}
-        {move || internat.get().then(|| view! { <internat::Chambre eleve=eleve/> })}
-        {move || personnes.get().then(|| view! { <responsables::Responsables eleve=eleve/> })}
-        {move || sortie.get().then(|| view! { <Sortie eleve=eleve recharger=recharger/> })}
+        {move || sorti.get().map(|parti| view! {
+            {move || identite.get().then(|| view! { <Identite eleve=eleve recharger=recharger/> })}
+            {move || (!parti && scolarite.get()).then(|| view! { <Regime eleve=eleve recharger=recharger/> })}
+            {move || (!parti && repas.get()).then(|| view! { <Repas eleve=eleve/> })}
+            {move || (!parti && internat.get()).then(|| view! { <internat::Chambre eleve=eleve/> })}
+            {move || personnes.get().then(|| view! { <responsables::Responsables eleve=eleve/> })}
+            {move || (!parti && sortie.get()).then(|| view! { <Sortie eleve=eleve recharger=recharger/> })}
+        })}
     }
 }
 
@@ -158,6 +186,7 @@ fn Identite(eleve: Uuid, recharger: Callback<()>) -> impl IntoView {
             valide_du: None,
             preuve_document_id: None,
         };
+        erreur.set(None);
         ecriture.lancer(async move {
             session::client()
                 .ajouter_identifiant_eleve(eleve, &body)
@@ -200,7 +229,15 @@ fn Regime(eleve: Uuid, recharger: Callback<()>) -> impl IntoView {
     let effet = RwSignal::new(String::new());
     let derogation = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
-    let ecriture = Ecriture::nouveau(recharger);
+    let version = RwSignal::new(0u32);
+    let periodes = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().periodes_eleve(eleve).await }
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
+        version.update(|v| *v += 1);
+        recharger.run(());
+    }));
     let changer = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         erreur.set(None);
@@ -230,6 +267,19 @@ fn Regime(eleve: Uuid, recharger: Callback<()>) -> impl IntoView {
                 "Entrer à l'internat ou en sortir se fait ici. Hors des dates autorisées par l'établissement, indiquez le motif de dérogation."
             </p>
             <RetourEcriture ecriture=ecriture/>
+            {move || {
+                let jour = aujourdhui();
+                periodes.get().and_then(Result::ok).unwrap_or_default().into_iter()
+                    .filter(|p| p.kind == "regime" && p.date_debut > jour)
+                    .map(|p| view! {
+                        <p>{format!(
+                            "Changement prévu : {} à partir du {}.",
+                            libelle_regime(&p.valeur).to_lowercase(),
+                            p.date_debut.format("%d/%m/%Y")
+                        )}</p>
+                    })
+                    .collect_view()
+            }}
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             <form class="pile" on:submit=changer novalidate>
                 <Selection id="rg-valeur" libelle="Nouveau régime" valeur=regime options=options("Choisir…", &REGIMES) requis=true/>
@@ -321,16 +371,25 @@ fn Repas(eleve: Uuid) -> impl IntoView {
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             <form class="pile" on:submit=poser novalidate>
                 {move || {
-                    let liste = activites.get().and_then(Result::ok).unwrap_or_default();
+                    let lues = activites.get().and_then(Result::ok);
+                    let vide = lues.as_ref().is_some_and(|l| !l.iter().any(|a| a.actif));
+                    let liste = lues.unwrap_or_default();
                     let mut o = vec![(String::new(), "Choisir…".to_string())];
                     o.extend(liste.into_iter().filter(|a| a.actif).map(|a| (a.id.to_string(), a.libelle)));
-                    view! { <Selection id="rp-activite" libelle="Repas ou activité" valeur=activite options=o requis=true/> }
+                    view! {
+                        <Selection id="rp-activite" libelle="Repas ou activité" valeur=activite options=o requis=true/>
+                        {vide.then(|| view! {
+                            <p class="texte-attenue">"Aucun repas ni activité n'est encore défini dans l'établissement."</p>
+                        })}
+                    }
                 }}
                 <fieldset>
                     <legend>"Jours inscrits"</legend>
-                    {jours.into_iter().map(|(code, libelle, coche)| view! {
-                        <Case id=format!("rp-{code}") libelle=libelle coche=coche/>
-                    }).collect_view()}
+                    <div class="ui-actions">
+                        {jours.into_iter().map(|(code, libelle, coche)| view! {
+                            <Case id=format!("rp-{code}") libelle=libelle coche=coche/>
+                        }).collect_view()}
+                    </div>
                 </fieldset>
                 <ChampTexte id="rp-debut" libelle="À partir du" valeur=debut genre="date" requis=true/>
                 <Bouton soumettre=true en_cours=Signal::derive(move || ecriture.en_cours.get())>"Enregistrer la grille"</Bouton>

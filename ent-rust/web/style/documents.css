@@ -1,0 +1,11 @@
+.documents__outils { display: flex; flex-wrap: wrap; gap: .75rem; margin: .75rem 0; align-items: center; }
+.documents__fil { margin: .5rem 0; overflow-wrap: anywhere; }
+.documents__espaces { list-style: none; padding: 0; display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+.documents__carte { border: 1px solid rgb(0 0 0 / 12%); border-radius: .5rem; padding: .75rem; }
+.documents__lignes { list-style: none; padding: 0; }
+.documents__lignes li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 0; border-bottom: 1px solid rgb(0 0 0 / 8%); }
+.documents__note { font-size: .875rem; opacity: .75; }
+.documents__actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: .25rem; }
+.documents__lien { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.documents__recherche { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-end; }
+.documents__envoyer:focus-within { outline: 2px solid currentColor; outline-offset: 2px; }

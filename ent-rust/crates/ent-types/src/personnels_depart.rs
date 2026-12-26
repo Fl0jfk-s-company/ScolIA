@@ -40,6 +40,9 @@ pub struct RecapDepartDto {
     /// Parmi les conversations, celles avec des familles ou des élèves : elles recevront un message.
     #[serde(default)]
     pub conversations_familles: i64,
+    /// Un autre engagement est en cours aujourd'hui (réembauche) : rien ne se confie.
+    #[serde(default)]
+    pub reengage: bool,
     /// Conversations de messagerie à confier à un collègue (ou à clore, pour les fils internes).
     #[serde(default)]
     pub conversations: i64,

@@ -178,7 +178,7 @@ pub(crate) async fn famille(
     let mandat = Uuid::new_v4();
     let champs = ChampsSensibles::depuis_env();
     let iban = domain_eleve::normalize_iban(IBAN_DEBITEUR).unwrap();
-    sqlx::query("INSERT INTO ent_fac_sepa_mandat (id, etablissement_id, foyer_id, rum, iban, bic, titulaire, statut, signe_at) VALUES ($1,$2,$3,$4,$5,$6,$7,'actif', now() - interval '60 days')")
+    sqlx::query("INSERT INTO ent_fac_sepa_mandat (id, etablissement_id, foyer_id, rum, iban, bic, titulaire, statut, signe_at, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,'actif', now() - interval '60 days', now() - interval '60 days')")
         .bind(mandat)
         .bind(etab)
         .bind(foyer)

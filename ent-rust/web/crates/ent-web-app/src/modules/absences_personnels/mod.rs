@@ -23,7 +23,7 @@ mod declarer;
 mod etats_heures;
 mod fiche;
 mod fiche_pieces;
-mod fichiers;
+pub(crate) mod fichiers;
 mod files;
 mod greves;
 mod heures;

@@ -673,6 +673,13 @@ impl PgAuthRepo {
         .execute(&self.pool)
         .await
         .map_err(|_| AuthError::InvalidCredentials)?;
+        // Une connexion réussie, quelle qu'en soit la voie (mot de passe, passkey, SSO), active le compte pour de bon :
+        // il ne doit pas revenir « en attente » quand ses sessions sont purgées.
+        sqlx::query("UPDATE ent_user SET activation_attendue = false WHERE id = $1 AND activation_attendue")
+            .bind(user_id)
+            .execute(&self.pool)
+            .await
+            .map_err(|_| AuthError::InvalidCredentials)?;
 
         Ok(SessionInfo {
             session_id,
@@ -925,7 +932,7 @@ impl PgAuthRepo {
         assert_password_policy(new_password)?;
         let hash = hash_password(new_password)?;
         let res =
-            sqlx::query("UPDATE ent_user SET password_hash = $2, updated_at = now() WHERE id = $1")
+            sqlx::query("UPDATE ent_user SET password_hash = $2, activation_attendue = false, updated_at = now() WHERE id = $1")
                 .bind(user_id)
                 .bind(&hash)
                 .execute(&self.pool)
@@ -1261,6 +1268,16 @@ impl PgAuthRepo {
         Ok(r.is_some())
     }
 
+    /// Le compte vient d'être ouvert avec un secret que personne ne connaît : il reste à activer par son titulaire.
+    pub async fn marquer_activation_attendue(&self, user_id: Uuid) -> Result<(), AuthError> {
+        sqlx::query("UPDATE ent_user SET activation_attendue = true WHERE id = $1")
+            .bind(user_id)
+            .execute(&self.pool)
+            .await
+            .map_err(|_| AuthError::InvalidCredentials)?;
+        Ok(())
+    }
+
     pub async fn set_email(&self, user_id: Uuid, email: &str) -> Result<(), AuthError> {
         let email = normalize_email(email)?;
         let updated = sqlx::query(
@@ -1326,7 +1343,7 @@ impl PgAuthRepo {
         }
 
         let new_hash = hash_password(new_password)?;
-        sqlx::query("UPDATE ent_user SET password_hash = $2, updated_at = now() WHERE id = $1")
+        sqlx::query("UPDATE ent_user SET password_hash = $2, activation_attendue = false, updated_at = now() WHERE id = $1")
             .bind(user_id)
             .bind(&new_hash)
             .execute(&self.pool)
@@ -1465,7 +1482,7 @@ impl PgAuthRepo {
         .execute(&mut *tx)
         .await
         .map_err(|_| AuthError::InvalidCredentials)?;
-        sqlx::query("UPDATE ent_user SET password_hash = $2, updated_at = now() WHERE id = $1")
+        sqlx::query("UPDATE ent_user SET password_hash = $2, activation_attendue = false, updated_at = now() WHERE id = $1")
             .bind(user_id)
             .bind(&new_hash)
             .execute(&mut *tx)

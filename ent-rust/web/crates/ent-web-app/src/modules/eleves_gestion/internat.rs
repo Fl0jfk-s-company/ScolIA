@@ -108,7 +108,7 @@ pub fn Chambre(eleve: Uuid) -> impl IntoView {
                     <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| sejours.refetch())/>
                 }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! {
-                    <p class="texte-attenue">"Aucun séjour à l'internat. Pour l'y faire entrer, changez son régime."</p>
+                    <p class="texte-attenue">"Aucun séjour à l'internat enregistré. Pour l'y faire entrer (ou si son régime est déjà « interne »), enregistrez le régime « Interne » à la bonne date."</p>
                 }.into_any(),
                 Some(Ok(l)) => view! {
                     <ul class="ui-liste">
@@ -139,7 +139,13 @@ pub fn Chambre(eleve: Uuid) -> impl IntoView {
                     o.extend(chambres.get().and_then(Result::ok).unwrap_or_default().into_iter()
                         .filter(|c| c.actif)
                         .map(|c| (c.id.to_string(), format!("{} · {} (étage {})", c.code, c.batiment, c.etage))));
-                    view! { <Selection id="ch-chambre" libelle="Nouvelle chambre" valeur=chambre options=o requis=true/> }
+                    let vide = o.len() == 1 && chambres.get().is_some_and(|l| l.is_ok());
+                    view! {
+                        <Selection id="ch-chambre" libelle="Nouvelle chambre" valeur=chambre options=o requis=true/>
+                        {vide.then(|| view! {
+                            <p class="texte-attenue">"Aucune chambre ouverte dans l'établissement."</p>
+                        })}
+                    }
                 }}
                 <ChampTexte id="ch-date" libelle="À partir du" valeur=effet genre="date" requis=true/>
                 <Selection id="ch-motif" libelle="Motif" valeur=motif options=options("Choisir…", &MOTIFS_CHAMBRE)/>

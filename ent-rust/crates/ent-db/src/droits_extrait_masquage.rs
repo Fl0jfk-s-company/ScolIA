@@ -138,6 +138,12 @@ fn colonne_localisation(nom: &str) -> bool {
     ]
     .iter()
     .any(|f| nom.contains(f))
+        // L'établissement d'accueil situe la famille autant qu'une adresse.
+        || matches!(
+            nom,
+            "etablissement_accueil" | "destination_uai" | "destination_libelle" | "destination_type" | "uai"
+        )
+        || nom.ends_with("_uai")
 }
 
 /// Faits, tirés de la base, sur lesquels s'appuie le marquage (aucun contenu n'y figure).
@@ -345,6 +351,22 @@ fn marquer_section(
                 for (c, v) in &l.valeurs {
                     if colonne_responsable_importe(c) && !v.is_empty() {
                         marque(Some(c), "autre_parent");
+                    }
+                }
+            }
+            // Inscription à une offre : la ligne est celle de l'élève, mais l'e-mail, la signature et les réponses sont
+            // ceux du parent qui l'a saisie.
+            if eleve && t.nom == "ent_part_inscription" {
+                let saisie_par = l
+                    .valeurs
+                    .iter()
+                    .find(|(c, _)| c == "cree_par_user_id")
+                    .and_then(|(_, v)| uuid_de(v));
+                if saisie_par.is_none() || saisie_par != f.dem_compte {
+                    for (c, v) in &l.valeurs {
+                        if matches!(c.as_str(), "contact_email" | "signature" | "reponses") && !v.is_empty() && v != "[]" {
+                            marque(Some(c), "autre_parent");
+                        }
                     }
                 }
             }
@@ -1446,6 +1468,61 @@ mod tests {
             elements_reserves_direction: 0,
             instant: chrono::DateTime::<chrono::Utc>::UNIX_EPOCH,
         }
+    }
+
+    /// Avec un parent protégé, l'établissement d'accueil et les UAI situent la famille.
+    #[test]
+    fn l_etablissement_d_accueil_est_un_indice_de_localisation() {
+        let t = TableContenu {
+            nom: "ent_depart".into(),
+            lignes: vec![l(
+                Some(Uuid::from_u128(9)),
+                &[
+                    ("destination_libelle", "Collège voisin"),
+                    ("destination_uai", "0750000A"),
+                    ("etablissement_accueil", "Collège voisin"),
+                    ("statut", "confirme"),
+                ],
+            )],
+        };
+        let f = Faits {
+            proteges: [Uuid::from_u128(7)].into_iter().collect(),
+            ..Faits::default()
+        };
+        let m = marquer(&contenu(vec![t]), &f);
+        let colonnes: Vec<&str> = m.iter().filter_map(|x| x.colonne.as_deref()).collect();
+        assert_eq!(colonnes, ["destination_libelle", "destination_uai", "etablissement_accueil"]);
+    }
+
+    /// L'e-mail, la signature et les réponses saisis par l'autre parent ne partent pas tels quels.
+    #[test]
+    fn inscription_partenaire_saisie_par_l_autre_parent() {
+        let (mere, pere) = (Uuid::from_u128(7), Uuid::from_u128(8));
+        let t = TableContenu {
+            nom: "ent_part_inscription".into(),
+            lignes: vec![l(
+                Some(Uuid::from_u128(9)),
+                &[
+                    ("contact_email", "mere@exemple.fr"),
+                    ("cree_par_user_id", &mere.to_string()),
+                    ("reponses", "[\"oui\"]"),
+                    ("signature", "Jane Granger"),
+                    ("statut", "validee"),
+                ],
+            )],
+        };
+        let f = Faits {
+            dem_compte: Some(pere),
+            autres: [mere].into_iter().collect(),
+            ..Faits::default()
+        };
+        let m = marquer(&contenu(vec![t.clone()]), &f);
+        for colonne in ["contact_email", "reponses", "signature"] {
+            assert!(m.iter().any(|x| x.colonne.as_deref() == Some(colonne)), "{colonne} : {m:?}");
+        }
+        // Celui qui a saisi la demande relit ses propres réponses.
+        let f = Faits { dem_compte: Some(mere), ..Faits::default() };
+        assert!(marquer(&contenu(vec![t]), &f).is_empty());
     }
 
     #[test]

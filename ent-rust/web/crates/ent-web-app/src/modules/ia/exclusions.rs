@@ -137,7 +137,7 @@ fn LigneMarque(marque: ExclusionIaDto, ecriture: Ecriture) -> impl IntoView {
     let detail = format!(
         "{}, le {}",
         demandeur_lisible(&marque.demandee_par),
-        marque.posee_le.format("%d/%m/%Y")
+        crate::noyau::temps::a_paris(marque.posee_le).format("%d/%m/%Y")
     );
     let lever = move |_| {
         if !confirmer.get_untracked() {

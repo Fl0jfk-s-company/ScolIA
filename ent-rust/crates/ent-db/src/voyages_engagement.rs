@@ -66,8 +66,10 @@ pub(crate) fn construire_ics(uid: Uuid, titre: &str, debut: DateTime<Utc>, fin: 
 }
 
 /// Empreinte de ce qui est montré à la famille au moment de la décision.
-pub(crate) fn empreinte_vue(titre: &str, debut: DateTime<Utc>, fin: DateTime<Utc>, rdv: Option<&str>, enfant: &str) -> String {
-    empreinte(&format!("{titre}|{}|{}|{}|{enfant}", debut.timestamp(), fin.timestamp(), rdv.unwrap_or("")))
+pub(crate) fn empreinte_vue(titre: &str, debut: DateTime<Utc>, fin: DateTime<Utc>, rdv: Option<&str>, enfant: &str, prix: Option<i64>) -> String {
+    // Le prix annoncé fait partie de ce que la famille accepte ; sans prix, l'empreinte reste celle d'avant.
+    let prix = prix.map(|p| format!("|{p}")).unwrap_or_default();
+    empreinte(&format!("{titre}|{}|{}|{}|{enfant}{prix}", debut.timestamp(), fin.timestamp(), rdv.unwrap_or("")))
 }
 
 // ───────────────────────── Vues ─────────────────────────
@@ -83,6 +85,8 @@ pub struct ApercuEngagement {
     pub sans_compte: i64,
     /// Participants sans aucun titulaire de l'autorité parentale : à régler avant l'ouverture.
     pub sans_titulaire: i64,
+    /// Inscriptions closes (date limite dépassée ou clôture anticipée) : plus d'acceptation depuis l'espace famille.
+    pub inscriptions_closes: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -110,12 +114,17 @@ pub struct EngagementFamille {
     pub decision: Option<String>,
     /// Une décision est possible (campagne ouverte, rien de signé par ce titulaire).
     pub signable: bool,
+    pub destination_libelle: Option<String>,
+    pub paiement_modalites: Option<String>,
+    /// Dernier prix annoncé aux familles ; absent tant qu'aucun prix n'est figé.
+    pub prix_centimes: Option<i64>,
 }
 
-type LigneFamille = (Uuid, Uuid, String, DateTime<Utc>, DateTime<Utc>, Option<String>, String, Option<String>, Option<String>);
+#[allow(clippy::type_complexity)]
+type LigneFamille = (Uuid, Uuid, String, DateTime<Utc>, DateTime<Utc>, Option<String>, String, Option<String>, Option<String>, Option<String>, Option<String>, Option<i64>);
 
 fn vue_famille(r: LigneFamille) -> EngagementFamille {
-    let (sortie_id, participant_id, titre, debut, fin, point_rendez_vous, enfant_prenom, decision, campagne) = r;
+    let (sortie_id, participant_id, titre, debut, fin, point_rendez_vous, enfant_prenom, decision, campagne, destination_libelle, paiement_modalites, prix_centimes) = r;
     EngagementFamille {
         sortie_id,
         participant_id,
@@ -126,6 +135,9 @@ fn vue_famille(r: LigneFamille) -> EngagementFamille {
         enfant_prenom,
         signable: campagne.as_deref() == Some("ouverte") && decision.is_none(),
         decision,
+        destination_libelle,
+        paiement_modalites,
+        prix_centimes,
     }
 }
 
@@ -134,7 +146,11 @@ fn vue_famille(r: LigneFamille) -> EngagementFamille {
 fn requete_famille(filtre: &str) -> String {
     format!(
         "SELECT s.id, sp.id, s.titre, s.debut, s.fin, s.point_rendez_vous, e.prenom, i.decision,
-                CASE WHEN l.agit THEN (SELECT c.statut FROM ent_sortie_campagne c WHERE c.etablissement_id = s.etablissement_id AND c.sortie_id = s.id) END
+                CASE WHEN l.agit OR COALESCE(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)
+                     THEN (SELECT c.statut FROM ent_sortie_campagne c WHERE c.etablissement_id = s.etablissement_id AND c.sortie_id = s.id) END,
+                s.destination_libelle, s.paiement_modalites,
+                (SELECT x.montant_centimes FROM ent_sortie_prix_fige x
+                  WHERE x.etablissement_id = s.etablissement_id AND x.sortie_id = s.id ORDER BY x.rang DESC LIMIT 1)
            FROM ent_sortie_invitation i
            JOIN ent_sortie s ON s.etablissement_id = i.etablissement_id AND s.id = i.sortie_id
            JOIN ent_sortie_participant sp ON sp.etablissement_id = i.etablissement_id AND sp.id = i.participant_id
@@ -143,7 +159,15 @@ fn requete_famille(filtre: &str) -> String {
                                WHERE k.etablissement_id = i.etablissement_id AND k.eleve_id = sp.eleve_id
                                  AND k.personne_id = i.personne_id AND k.autorite_parentale) l
           WHERE i.etablissement_id = $1 AND i.personne_id = $2 AND i.revoque_le IS NULL
-            AND sp.etat NOT IN {ETATS_ABSENTS} AND l.agit IS NOT NULL
+            AND sp.etat NOT IN {ETATS_ABSENTS}
+            AND s.etat IN ('ouverte', 'prete') AND s.debut > now()
+            AND CASE WHEN COALESCE(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)
+                     -- élève majeur : lui seul signe (comme le moteur d'exigences)
+                     THEN EXISTS (SELECT 1 FROM ent_personne pe
+                                   WHERE pe.etablissement_id = i.etablissement_id AND pe.id = i.personne_id
+                                     AND pe.eleve_id = sp.eleve_id AND pe.fusionnee_dans IS NULL)
+                     ELSE l.agit IS NOT NULL
+                END
             {filtre}
           ORDER BY s.debut, e.prenom"
     )
@@ -155,7 +179,7 @@ impl PgEnt {
     /// Mes engagements : une ligne par (sortie, enfant) pour lesquels j'ai une invitation active.
     pub async fn voyages_engagements_famille(&self, a: &Acteur<'_>) -> Result<Vec<EngagementFamille>, EntDbError> {
         let mut t = tx(self, a).await?;
-        let Some(personne) = personne_de(&mut t, a).await? else {
+        let Some(personne) = signataire_de(&mut t, a).await? else {
             return Ok(vec![]);
         };
         let rows: Vec<LigneFamille> = sqlx::query_as(&requete_famille(""))
@@ -172,14 +196,14 @@ impl PgEnt {
     pub async fn voyage_engagement_lire(&self, a: &Acteur<'_>, sortie: Uuid, participant: Uuid) -> Result<EngagementFamille, EntDbError> {
         let mut t = tx(self, a).await?;
         let v = engagement_de(&mut t, a, sortie, participant).await?;
+        let personne = signataire_de(&mut t, a).await?.ok_or_else(introuvable)?;
         sqlx::query(
             "UPDATE ent_sortie_invitation SET ouverte_le = COALESCE(ouverte_le, now())
-              WHERE etablissement_id = $1 AND participant_id = $2 AND personne_id = (SELECT id FROM ent_personne WHERE etablissement_id = $1 AND user_id = $3 AND fusionnee_dans IS NULL)
-                AND revoque_le IS NULL",
+              WHERE etablissement_id = $1 AND participant_id = $2 AND personne_id = $3 AND revoque_le IS NULL",
         )
         .bind(a.etablissement_id)
         .bind(participant)
-        .bind(a.user_id)
+        .bind(personne)
         .execute(&mut *t)
         .await
         .map_err(db)?;
@@ -197,14 +221,16 @@ impl PgEnt {
 
     /// Signe (`accepte` ou `refuse`) pour mon enfant. La décision est écrite par le moteur d'exigences, qui
     /// revérifie la sortie, la campagne et mon autorité parentale ; la preuve est posée sur l'invitation.
-    /// Retourne l'état de l'exigence.
-    pub async fn voyage_engagement_signer(&self, a: &Acteur<'_>, sortie: Uuid, participant: Uuid, decision: &str) -> Result<String, EntDbError> {
+    /// `prix_vu` : le prix affiché à la famille ; s'il a changé depuis, l'accord est refusé et la carte se relit.
+    /// Retourne seulement ce que ce titulaire a fait : `refusee`, `remplie` (autorisation complète) ou `attendue`
+    /// (en attente) ; jamais la position de l'autre.
+    pub async fn voyage_engagement_signer(&self, a: &Acteur<'_>, sortie: Uuid, participant: Uuid, decision: &str, prix_vu: Option<i64>) -> Result<String, EntDbError> {
         if !matches!(decision, "accepte" | "refuse") {
             return Err(invalide());
         }
         let (personne, sha, jour) = {
             let mut t = tx(self, a).await?;
-            let personne = personne_de(&mut t, a).await?.ok_or_else(introuvable)?;
+            let personne = signataire_de(&mut t, a).await?.ok_or_else(introuvable)?;
             let v = engagement_de(&mut t, a, sortie, participant).await?;
             if v.decision.is_some() {
                 return Err(refus(RefusMetier::Conflit, "Vous avez déjà répondu pour cette sortie."));
@@ -212,8 +238,15 @@ impl PgEnt {
             if !v.signable {
                 return Err(refus(RefusMetier::Conflit, "Les signatures ne sont pas ouvertes pour cette sortie."));
             }
+            // Inscriptions closes : le refus reste possible, l'acceptation non (le guichet du secrétariat reste ouvert).
+            if decision == "accepte" && crate::voyages_cloture::etat_inscriptions(&mut t, a.etablissement_id, sortie).await?.closes {
+                return Err(refus(RefusMetier::Conflit, "Les inscriptions sont closes : adressez-vous au secrétariat."));
+            }
+            if decision == "accepte" && prix_vu != v.prix_centimes {
+                return Err(refus(RefusMetier::Conflit, "Le prix de la sortie a changé : relisez-le avant de donner votre accord."));
+            }
             let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(a.etablissement_id).fetch_one(&mut *t).await.map_err(db)?;
-            let sha = empreinte_vue(&v.titre, v.debut, v.fin, v.point_rendez_vous.as_deref(), &v.enfant_prenom);
+            let sha = empreinte_vue(&v.titre, v.debut, v.fin, v.point_rendez_vous.as_deref(), &v.enfant_prenom, v.prix_centimes);
             t.commit().await.map_err(db)?;
             (personne, sha, jour)
         };
@@ -245,7 +278,11 @@ impl PgEnt {
         .await
         .map_err(db)?;
         t.commit().await.map_err(db)?;
-        Ok(etat)
+        // Un refus ou une autre réserve venus de l'autre titulaire ne se distinguent pas d'une simple attente.
+        Ok(match decision {
+            "accepte" if etat != "remplie" => "attendue".to_string(),
+            _ => etat,
+        })
     }
 
     // ───────────────────────── Gestion (organisateur) ─────────────────────────
@@ -280,7 +317,11 @@ impl PgEnt {
             return Err(refus(RefusMetier::Conflit, "La campagne d'autorisations n'est pas ouverte pour cette sortie."));
         }
         let cibles = cibles_a_inviter(&mut t, a.etablissement_id, id).await?;
-        for (participant, personne, user) in &cibles {
+        for (participant, fiche, user, eleve) in &cibles {
+            let personne = match fiche {
+                Some(p) => *p,
+                None => fiche_de_l_eleve(&mut t, a.etablissement_id, *eleve).await?,
+            };
             let invitation = Uuid::new_v4();
             sqlx::query(
                 "INSERT INTO ent_sortie_invitation (id, etablissement_id, sortie_id, participant_id, personne_id, cree_par_user_id)
@@ -387,8 +428,8 @@ impl PgEnt {
     }
 }
 
-async fn engagement_de(conn: &mut PgConnection, a: &Acteur<'_>, sortie: Uuid, participant: Uuid) -> Result<EngagementFamille, EntDbError> {
-    let personne = personne_de(conn, a).await?.ok_or_else(introuvable)?;
+pub(crate) async fn engagement_de(conn: &mut PgConnection, a: &Acteur<'_>, sortie: Uuid, participant: Uuid) -> Result<EngagementFamille, EntDbError> {
+    let personne = signataire_de(conn, a).await?.ok_or_else(introuvable)?;
     let rows: Vec<LigneFamille> = sqlx::query_as(&requete_famille("AND s.id = $3 AND sp.id = $4"))
         .bind(a.etablissement_id)
         .bind(personne)
@@ -400,7 +441,7 @@ async fn engagement_de(conn: &mut PgConnection, a: &Acteur<'_>, sortie: Uuid, pa
     rows.into_iter().next().map(vue_famille).ok_or_else(introuvable)
 }
 
-fn garde_gestion(acces: &crate::voyages_repo::Acces) -> Result<(), EntDbError> {
+pub(crate) fn garde_gestion(acces: &crate::voyages_repo::Acces) -> Result<(), EntDbError> {
     if acces.gere(Action::VoyagesParticipants) {
         Ok(())
     } else if acces.detail() {
@@ -411,22 +452,75 @@ fn garde_gestion(acces: &crate::voyages_repo::Acces) -> Result<(), EntDbError> {
 }
 
 /// (participant, personne, compte) pour les titulaires **avec compte** sans invitation active.
-async fn cibles_a_inviter(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Vec<(Uuid, Uuid, Uuid)>, EntDbError> {
+/// Personne à inviter : participant, fiche (absente pour un élève majeur qui n'en a pas encore), compte, élève.
+type Cible = (Uuid, Option<Uuid>, Uuid, Uuid);
+
+/// Élève mineur : ses titulaires avec compte. Élève majeur : lui-même, par **son compte élève** (`ent_eleve_compte` ; sa fiche de
+/// personne ne porte aucun compte), comme le moteur d'exigences qui n'accepte que sa signature.
+async fn cibles_a_inviter(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<Vec<Cible>, EntDbError> {
     sqlx::query_as(&format!(
-        "SELECT DISTINCT sp.id, k.personne_id, k.user_id
+        "SELECT DISTINCT sp.id, k.personne_id, k.user_id, sp.eleve_id
            FROM ent_sortie_participant sp
+           JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
            JOIN ent_eleve_lien_activites_sollicitable k ON k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id
           WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.etat NOT IN {ETATS_ABSENTS}
+            AND NOT COALESCE(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)
             AND k.autorite_parentale AND NOT k.restreint AND k.user_id IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM ent_sortie_invitation x
                              WHERE x.etablissement_id = sp.etablissement_id AND x.participant_id = sp.id
-                               AND x.personne_id = k.personne_id AND x.revoque_le IS NULL)"
+                               AND x.personne_id = k.personne_id AND x.revoque_le IS NULL)
+         UNION
+         SELECT sp.id, pe.id, ec.user_id, sp.eleve_id
+           FROM ent_sortie_participant sp
+           JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
+           JOIN ent_eleve_compte ec ON ec.etablissement_id = sp.etablissement_id AND ec.eleve_id = sp.eleve_id
+           LEFT JOIN ent_personne pe ON pe.etablissement_id = sp.etablissement_id AND pe.eleve_id = sp.eleve_id
+                AND pe.fusionnee_dans IS NULL
+          WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.etat NOT IN {ETATS_ABSENTS}
+            AND COALESCE(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)
+            AND NOT EXISTS (SELECT 1 FROM ent_sortie_invitation x
+                             WHERE x.etablissement_id = sp.etablissement_id AND x.participant_id = sp.id
+                               AND x.personne_id = pe.id AND x.revoque_le IS NULL)"
     ))
     .bind(etab)
     .bind(sortie)
     .fetch_all(conn)
     .await
     .map_err(db)
+}
+
+/// Fiche de personne d'un élève majeur (créée si absente, **sans compte** : l'élève agit avec son compte élève).
+async fn fiche_de_l_eleve(conn: &mut PgConnection, etab: Uuid, eleve: Uuid) -> Result<Uuid, EntDbError> {
+    sqlx::query_scalar(
+        "INSERT INTO ent_personne (id, etablissement_id, nom, prenom, eleve_id, source)
+         SELECT gen_random_uuid(), e.etablissement_id, e.nom, e.prenom, e.id, 'saisie'
+           FROM ent_eleve e WHERE e.etablissement_id = $1 AND e.id = $2
+         ON CONFLICT (etablissement_id, eleve_id) WHERE eleve_id IS NOT NULL DO UPDATE SET eleve_id = EXCLUDED.eleve_id
+         RETURNING id",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .fetch_one(conn)
+    .await
+    .map_err(db)
+}
+
+/// Fiche avec laquelle le compte connecté signe : celle de l'élève pour un compte élève, sinon la sienne.
+async fn signataire_de(conn: &mut PgConnection, a: &Acteur<'_>) -> Result<Option<Uuid>, EntDbError> {
+    let eleve: Option<Uuid> = sqlx::query_scalar(
+        "SELECT p.id FROM ent_eleve_compte ec
+           JOIN ent_personne p ON p.etablissement_id = ec.etablissement_id AND p.eleve_id = ec.eleve_id AND p.fusionnee_dans IS NULL
+          WHERE ec.etablissement_id = $1 AND ec.user_id = $2",
+    )
+    .bind(a.etablissement_id)
+    .bind(a.user_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    match eleve {
+        Some(id) => Ok(Some(id)),
+        None => personne_de(conn, a).await,
+    }
 }
 
 async fn apercu_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<ApercuEngagement, EntDbError> {
@@ -448,11 +542,20 @@ async fn apercu_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<
     .await
     .map_err(db)?;
     let sans_compte: i64 = sqlx::query_scalar(&format!(
-        "SELECT COUNT(DISTINCT (sp.id, k.personne_id))
-           FROM ent_sortie_participant sp
-           JOIN ent_eleve_lien_activites_sollicitable k ON k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id
-          WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.etat NOT IN {ETATS_ABSENTS}
-            AND k.autorite_parentale AND NOT k.restreint AND k.user_id IS NULL"
+        "SELECT (SELECT COUNT(DISTINCT (sp.id, k.personne_id))
+                   FROM ent_sortie_participant sp
+                   JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
+                   JOIN ent_eleve_lien_activites_sollicitable k ON k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id
+                  WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.etat NOT IN {ETATS_ABSENTS}
+                    AND NOT COALESCE(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)
+                    AND k.autorite_parentale AND NOT k.restreint AND k.user_id IS NULL)
+              + (SELECT COUNT(*)
+                   FROM ent_sortie_participant sp
+                   JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
+                  WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.etat NOT IN {ETATS_ABSENTS}
+                    AND COALESCE(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)
+                    AND NOT EXISTS (SELECT 1 FROM ent_eleve_compte ec
+                                     WHERE ec.etablissement_id = sp.etablissement_id AND ec.eleve_id = sp.eleve_id))"
     ))
     .bind(etab)
     .bind(sortie)
@@ -461,7 +564,9 @@ async fn apercu_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<
     .map_err(db)?;
     let sans_titulaire: i64 = sqlx::query_scalar(&format!(
         "SELECT COUNT(*) FROM ent_sortie_participant sp
+           JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id
           WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2 AND sp.etat NOT IN {ETATS_ABSENTS}
+            AND NOT COALESCE(ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)
             AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien_activites_sollicitable k
                              WHERE k.etablissement_id = sp.etablissement_id AND k.eleve_id = sp.eleve_id
                                AND k.autorite_parentale AND NOT k.restreint)"
@@ -471,7 +576,8 @@ async fn apercu_de(conn: &mut PgConnection, etab: Uuid, sortie: Uuid) -> Result<
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(ApercuEngagement { participants, a_emettre, deja_actives, sans_compte, sans_titulaire })
+    let inscriptions_closes = crate::voyages_cloture::etat_inscriptions(&mut *conn, etab, sortie).await?.closes;
+    Ok(ApercuEngagement { participants, a_emettre, deja_actives, sans_compte, sans_titulaire, inscriptions_closes })
 }
 
 #[cfg(test)]
@@ -494,10 +600,11 @@ mod tests {
     fn instantane_change_avec_ce_qui_est_montre() {
         let d = Utc::now();
         let f = d + chrono::Duration::days(2);
-        let base = empreinte_vue("Londres", d, f, Some("Cour"), "Léa");
+        let base = empreinte_vue("Londres", d, f, Some("Cour"), "Léa", None);
         assert_eq!(base.len(), 64);
-        assert_eq!(base, empreinte_vue("Londres", d, f, Some("Cour"), "Léa"));
-        assert_ne!(base, empreinte_vue("Londres", d, f, Some("Gare"), "Léa"));
-        assert_ne!(base, empreinte_vue("Londres", d, f, Some("Cour"), "Zoé"));
+        assert_eq!(base, empreinte_vue("Londres", d, f, Some("Cour"), "Léa", None));
+        assert_ne!(base, empreinte_vue("Londres", d, f, Some("Gare"), "Léa", None));
+        assert_ne!(base, empreinte_vue("Londres", d, f, Some("Cour"), "Zoé", None));
+        assert_ne!(base, empreinte_vue("Londres", d, f, Some("Cour"), "Léa", Some(2200)));
     }
 }

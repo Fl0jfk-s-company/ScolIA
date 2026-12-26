@@ -132,7 +132,7 @@ async fn retirer(
 }
 
 async fn fil(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<PublicationFil>>> {
-    ent(&s).pub_fil_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+    ent(&s).pub_fil_complet_for_actor(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
 }
 
 async fn marquer_lue(

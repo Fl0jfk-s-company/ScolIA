@@ -194,7 +194,7 @@ impl PgEnt {
             return Err(conflit("Aucun élève n'est inscrit à cette activité."));
         }
         let v2 = self
-            .ouvrir_appel_activite(
+            .ouvrir_appel_activite_verifiee(
                 etab, actor, role,
                 crate::assiduite_as2::OuvrirActivite {
                     type_activite: type_activite.to_string(),

@@ -100,5 +100,25 @@ async fn or2_plan_activites_participations() {
     // Élèves sans activité : liste réservée aux gestionnaires.
     assert!(interdit(ent.orientation_sans_activite_for_actor(etab, cpe, "cpe", niveau, None).await));
     ent.orientation_sans_activite_for_actor(etab, adm, "administratif", niveau, None).await.unwrap();
+    // Élève protégé : absent pour le secrétariat, présent pour l'encadrant qui en répond ce jour-là.
+    let p = ent.orientation_activite_creer_for_actor(etab, adm, "administratif", nouv(t, "volontaires", Some(5))).await.unwrap();
+    ent.orientation_activite_publier_for_actor(etab, adm, "administratif", p).await.unwrap();
+    for e in [lea, el2] {
+        ent.orientation_inscrire_for_actor(etab, adm, "administratif", p, e).await.unwrap();
+    }
+    ent.orientation_encadrant_ajouter_for_actor(etab, adm, "administratif", p, cpe).await.unwrap();
+    crate::tests_eleve_revue_securite::proteger(&ent, &cast, lea, &[]).await;
+    let vus = |u: Uuid, r: &'static str| {
+        let ent = &ent;
+        async move { ent.orientation_participants_for_actor(etab, u, r, p).await.unwrap().iter().map(|x| x.eleve_id).collect::<Vec<_>>() }
+    };
+    let secretariat = vus(adm, "administratif").await;
+    assert!(!secretariat.contains(&lea) && secretariat.contains(&el2));
+    assert!(vus(cpe, "cpe").await.contains(&lea));
+    if let Some(classe) = classe {
+        let grille = ent.consentements_classe_for_actor(etab, adm, "administratif", crate::formulaires::OBJET_DROIT_IMAGE, classe).await.unwrap();
+        assert!(!grille.is_empty() && grille.iter().all(|g| g.eleve_id != lea));
+        assert!(ent.consentements_classe_for_actor(etab, dir, "direction", crate::formulaires::OBJET_DROIT_IMAGE, classe).await.unwrap().iter().any(|g| g.eleve_id == lea));
+    }
     let _ = ent.orientation_plan_copier_for_actor(etab, adm, "administratif", Uuid::new_v4(), Uuid::new_v4()).await.unwrap_err();
 }

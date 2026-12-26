@@ -206,6 +206,8 @@ pub const FILE_FACTURATION: &str = "fin.facturation";
 pub const FILE_CDI: &str = "cdi.comptoir";
 /// Post-bac (socle 51) : coordination CPGE, file de repli des colles sans colleur joignable.
 pub const FILE_CPGE: &str = "postbac.cpge";
+/// Sorties et voyages (socle 42) : désaccords entre responsables à trancher par la direction.
+pub const FILE_VOYAGES_DIRECTION: &str = "voyages.direction";
 
 /// Absences des personnels (socle 15) : à trancher par les valideurs, cours à couvrir par l'organisation.
 pub const FILE_ABSENCES_PERSONNEL: &str = "dir.absences";
@@ -625,6 +627,23 @@ pub const NATURES: &[NatureDeclaree] = &[
         montee_due_heures: None,
         action: Some(ActionDeclaree::Lien { libelle: "Noter la colle", lien: "/web/postbac/colles" }),
         file_repli: FILE_CPGE,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "voyages.desaccord_a_decider",
+        socle: 42,
+        objet_type: "sortie_participant",
+        gabarit: "Sortie ou voyage : désaccord entre responsables à trancher",
+        variables: &[],
+        destinataires: "porteurs du droit d'autoriser les sorties et voyages (direction) ; la file de la direction sert aussi de repli",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(48),
+        action: Some(ActionDeclaree::Lien { libelle: "Trancher le désaccord", lien: "/web/voyages" }),
+        // Ni élève, ni responsable, ni sortie dans l'index : seul l'objet suit (R-PO5, R-SV18).
+        file_repli: FILE_VOYAGES_DIRECTION,
+        sensibilite: 2,
         ..BASE
     },
 ];
@@ -1065,7 +1084,17 @@ pub async fn ouvrir_tache(
     } else {
         o.maintenant
     };
-    let echeance = match (o.echeance_le, n.echeance_jours) {
+    // Délais laissés aux familles : réglables par établissement, la nature donne la valeur de départ.
+    let cle_delai = match n.code {
+        "vs.justifier_absence" => Some("afaire.justifier_absence_jours"),
+        "vs.signer_carnet" => Some("afaire.signer_carnet_jours"),
+        _ => None,
+    };
+    let jours = match cle_delai {
+        Some(cle) => Some(crate::structure_etab::structure::entier(&mut *conn, etab, cle).await?),
+        None => n.echeance_jours,
+    };
+    let echeance = match (o.echeance_le, jours) {
         (Some(e), _) => Some(e),
         (None, Some(j)) => Some(o.maintenant + Duration::days(j)),
         _ => None,

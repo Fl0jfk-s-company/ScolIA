@@ -57,6 +57,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
@@ -191,6 +192,19 @@ fun EcranConnexion(modele: AppModele) {
             }
         }
         MessageErreur(modele.erreur)
+        modele.actif?.baseUrl?.let { base ->
+            val liens = LocalUriHandler.current
+            // Ces pages s'ouvrent dans le navigateur : la réinitialisation passe par un lien reçu par e-mail.
+            TextButton(onClick = { liens.openUri(base.trimEnd('/') + "/mot-de-passe-oublie") }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Mot de passe oublié ?")
+            }
+            TextButton(onClick = { liens.openUri(base.trimEnd('/') + "/mentions-legales") }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Mentions légales")
+            }
+            TextButton(onClick = { liens.openUri(base.trimEnd('/') + "/confidentialite") }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Confidentialité")
+            }
+        }
         var confirmerOubli by remember { mutableStateOf(false) }
         TextButton(onClick = { confirmerOubli = true }, modifier = Modifier.heightIn(min = 48.dp)) {
             Text("Retirer cet établissement de l'appli")

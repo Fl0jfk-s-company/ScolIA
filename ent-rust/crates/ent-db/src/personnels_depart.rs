@@ -165,6 +165,12 @@ async fn recap_tx(
         ))
         .bind(etab).bind(u).fetch_one(&mut *conn).await.map_err(db)?,
     };
+    let (reengage,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM ent_agent_engagement e
+                         WHERE e.etablissement_id = $1 AND e.agent_id = $2 AND e.du > $3
+                           AND e.du <= $4 AND (e.au IS NULL OR e.au >= $4))",
+    )
+    .bind(etab).bind(agent).bind(date).bind(jour).fetch_one(&mut *conn).await.map_err(db)?;
     let acces = match user {
         None => "sans_compte".to_string(),
         Some(u) => sqlx::query_as::<_, (String,)>(
@@ -185,6 +191,7 @@ async fn recap_tx(
         prets_a_rendre,
         conversations,
         conversations_familles,
+        reengage,
         compte_user_id: user,
         acces,
     })

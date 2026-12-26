@@ -136,6 +136,14 @@ pub struct DepotSerie {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct CertificatEmis {
+    pub nom: String,
+    pub pdf_base64: String,
+    /// Faux : aucun destinataire n'a de compte, le certificat est à imprimer ou à envoyer.
+    pub depose: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct ApercuCourrier {
     pub nom: String,
     pub pdf_base64: String,
@@ -220,7 +228,7 @@ impl ApiClient {
     }
 
     /// `POST /documents/certificats-scolarite/{eleve_id}` : émet le certificat du jour et le rend en PDF.
-    pub async fn certificat_scolarite(&self, eleve_id: Uuid) -> Result<ApercuCourrier, ApiError> {
+    pub async fn certificat_scolarite(&self, eleve_id: Uuid) -> Result<CertificatEmis, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/documents/certificats-scolarite/{eleve_id}"),
