@@ -1773,6 +1773,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_msg_traitement", "messagerie", Portee::Etablissement).perso(),
     t("ent_msg_traitement_etiquette", "messagerie", Portee::Etablissement).exc(Exception::SansHorodatage, "liaison traitement ↔ étiquette : la date est celle du traitement (`maj_le`)"),
     t("ent_msg_transfert", "messagerie", Portee::Etablissement).perso(),
+    t("ent_msg_traduction", "messagerie", Portee::Etablissement).perso(),
+    t("ent_msg_traduction_reglage", "messagerie", Portee::Etablissement),
     t("ent_msg_version", "messagerie", Portee::Etablissement).perso().export(),
     t("ent_niveau", "structure_scolaire", Portee::Etablissement),
     // Suites V5 passe 5 (F4) : table de REPRISE des appréciations (écrite par le conseil de classe et l'ancien module de notes),

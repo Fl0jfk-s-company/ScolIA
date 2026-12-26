@@ -660,6 +660,7 @@ pub fn router() -> Router<AppState> {
         .route("/messages/fils", get(list_fils).post(ouvrir_fil))
         .route("/messages/fils/depuis-modele", post(ouvrir_fil_depuis_modele))
         .route("/messages/fils/{id}", get(get_fil))
+        .merge(crate::traductions::routes())
         .route("/messages/fils/{id}/repondre", post(repondre_fil))
         .route("/messages/fils/{id}/archiver", post(archiver_fil))
         .route("/messages/fils/{id}/desarchiver", post(desarchiver_fil))
@@ -9828,7 +9829,8 @@ async fn ouvrir_fil(
                 vec![MessageDto::from(&premier.message)],
             )
             .await?,
-            remise_prevue_le: premier.remise_prevue_le.map(|d| d.to_rfc3339()),
+            langue_famille: None,
+        remise_prevue_le: premier.remise_prevue_le.map(|d| d.to_rfc3339()),
             autres_fils: ouverts.iter().map(|o| o.fil.id).collect(),
         }),
     ))
@@ -9855,7 +9857,8 @@ async fn ouvrir_fil_depuis_modele(
         Json(FilDetailDto {
             fil: MsgFilDto::from(&fil),
             messages: enrich_messages(&state, session.etablissement_id, vec![MessageDto::from(&msg)]).await?,
-            remise_prevue_le: None,
+            langue_famille: None,
+        remise_prevue_le: None,
             autres_fils: Vec::new(),
         }),
     ))
@@ -9960,9 +9963,32 @@ async fn get_fil(
         )
         .await
         .map_err(map_db)?;
+    let mut messages = enrich_messages(&state, session.etablissement_id, msgs.iter().map(MessageDto::from).collect()).await?;
+    // I-015 : jamais un échec de lecture à cause d'une aide à la lecture.
+    let mut langue_famille = None;
+    match state
+        .ent
+        .msg_traductions_du_fil(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+            crate::ia_envoi::mistral().is_some(),
+        )
+        .await
+    {
+        Ok((mut traductions, famille)) => {
+            langue_famille = famille;
+            for m in &mut messages {
+                m.traduction = traductions.remove(&m.id);
+            }
+        }
+        Err(e) => tracing::warn!(canal = "messagerie", erreur = %e, "traductions non lues"),
+    }
     Ok(Json(FilDetailDto {
         fil: MsgFilDto::from(&fil),
-        messages: enrich_messages(&state, session.etablissement_id, msgs.iter().map(MessageDto::from).collect()).await?,
+        messages,
+        langue_famille,
         remise_prevue_le: None,
         autres_fils: Vec::new(),
     }))

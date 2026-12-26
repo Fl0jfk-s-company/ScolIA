@@ -463,6 +463,8 @@ mod msg_m10b;
 mod msg_m10c;
 pub use msg_m10c::{SignalementOuvert, SignalementPose};
 mod msg_m11;
+mod msg_traductions;
+pub use msg_traductions::TACHE_TRADUCTION;
 pub use msg_m11::{ExportMessagerie, FilExporte, LotElimination, MessageExporte};
 pub use msg_m8::{detecter_donnees_eleve, AlerteRedaction, Encadrement, MENTION_FIL_ENCADRE, NATURES_SORTIE_ELEVE};
 pub use msg_m7::{valider_mot, EcrireMot, MotDeClasse, MotASigner, MotEcrit, MotVue, SignatureMot, SignatureVue, TYPES_MOT_PERSONNEL};
@@ -1487,6 +1489,8 @@ mod tests_personnels_p15;
 mod tests_lot_a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_lot_b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_lot_c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p16;
 #[cfg(all(test, feature = "labo"))]
