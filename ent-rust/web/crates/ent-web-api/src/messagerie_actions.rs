@@ -67,7 +67,108 @@ pub struct Brouillon {
     pub maj_le: chrono::DateTime<chrono::Utc>,
 }
 
+/// Un signal de vigilance : des faits comptés, jamais le contenu d'un message.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SignalVigilance {
+    pub adulte_user_id: Uuid,
+    pub eleve_id: Uuid,
+    pub signaux: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LotElimination {
+    #[serde(default)]
+    pub lot_id: Option<Uuid>,
+    pub nb_fils: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct FilARedistribuer {
+    pub fil_id: Uuid,
+    /// `redistribuer` ou `clore`.
+    pub action: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct BilanRedistribution {
+    pub redistribues: usize,
+    pub clos: usize,
+}
+
 impl ApiClient {
+    pub async fn vigilance_messagerie(&self) -> Result<Vec<SignalVigilance>, ApiError> {
+        self.appel(Methode::Get, "/messagerie/vigilance", None)
+            .await
+    }
+
+    pub async fn designer_referent_vigilance(&self, user_id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/messagerie/vigilance/referents/{user_id}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn retirer_referent_vigilance(&self, user_id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/messagerie/vigilance/referents/{user_id}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn lever_gel_conversation(&self, fil_id: Uuid, motif: &str) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Delete,
+            &format!("/messagerie/fils/{fil_id}/gel"),
+            Some(serde_json::json!({ "motif": motif })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn proposer_elimination(&self) -> Result<LotElimination, ApiError> {
+        self.appel(Methode::Post, "/messagerie/elimination/lots", None)
+            .await
+    }
+
+    pub async fn viser_elimination(
+        &self,
+        lot_id: Uuid,
+        visa: &str,
+    ) -> Result<LotElimination, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/messagerie/elimination/lots/{lot_id}/viser"),
+            Some(serde_json::json!({ "visa_reference": visa })),
+        )
+        .await
+    }
+
+    pub async fn fils_du_depart(&self, partant: Uuid) -> Result<Vec<FilARedistribuer>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/messagerie/departs/{partant}/fils"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn redistribuer_depart(
+        &self,
+        partant: Uuid,
+        successeur: Uuid,
+    ) -> Result<BilanRedistribution, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/messagerie/departs/{partant}/redistribuer"),
+            Some(serde_json::json!({ "successeur_user_id": successeur })),
+        )
+        .await
+    }
+
     pub async fn apercu_lot_messages(
         &self,
         eleves: &[Uuid],

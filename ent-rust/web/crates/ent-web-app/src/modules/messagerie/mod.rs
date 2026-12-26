@@ -16,6 +16,7 @@ mod mot_classe;
 mod mots;
 mod nouveau;
 mod plus_tard;
+mod protection;
 mod signalements;
 
 pub use boite::PageMessages;
@@ -25,6 +26,7 @@ pub use groupe::PageEnvoiGroupe;
 pub use mot_classe::PageMotDeClasse;
 pub use mots::PageMotsASigner;
 pub use nouveau::PageNouveauMessage;
+pub use protection::PageProtection;
 pub use signalements::PageSignalements;
 
 use ent_web_api::ApiError;

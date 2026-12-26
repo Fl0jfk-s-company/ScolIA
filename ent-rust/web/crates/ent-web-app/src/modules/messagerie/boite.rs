@@ -56,6 +56,7 @@ pub fn PageMessages() -> impl IntoView {
                 <a href="/web/messages/mot-classe">"Mot à une classe"</a>
                 <a href="/web/messages/signalements">"Signalements"</a>
                 <a href="/web/messages/groupe">"Écrire à plusieurs familles"</a>
+                <a href="/web/messages/protection">"Protection et conservation"</a>
                 <a href=navigation::MESSAGES_NON_TRAITES>"Messages sans réponse"</a>
                 <Show when=move || moteur.with(|d| d.a("remise.interdire"))>
                     <a href=navigation::MESSAGES_LIENS>"Liens à vérifier"</a>

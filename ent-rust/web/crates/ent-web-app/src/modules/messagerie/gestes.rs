@@ -2,19 +2,24 @@
 //! Les délais (15 et 10 minutes) et les droits sont jugés par le serveur, dont le message est affiché tel quel.
 
 use ent_web_ui::{
-    Alerte, Bouton, Confirmation, Dialogue, Niveau, Selection, Taille, Variante, ZoneTexte,
+    Alerte, Bouton, ChampTexte, Confirmation, Dialogue, Niveau, Selection, Taille, Variante,
+    ZoneTexte,
 };
 use leptos::prelude::*;
 use uuid::Uuid;
 
 use super::modele::{annonce_signalement, valider_message, MOTIFS_SIGNALEMENT};
+use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::session;
 
 /// Barre sous la liste des messages : signaler et couper les avis.
 #[component]
 pub fn GestesConversation(fil_id: Signal<Option<Uuid>>, recharger: Callback<()>) -> impl IntoView {
+    let droits = use_droits();
     let signaler = RwSignal::new(false);
+    let lever = RwSignal::new(false);
+    let motif_levee = RwSignal::new(String::new());
     let motif = RwSignal::new(MOTIFS_SIGNALEMENT[0].0.to_string());
     let rappel = RwSignal::new(None::<String>);
     let ecriture = Ecriture::nouveau(recharger);
@@ -48,6 +53,20 @@ pub fn GestesConversation(fil_id: Signal<Option<Uuid>>, recharger: Callback<()>)
         });
     };
 
+    let lever_gel = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Some(f) = fil_id.get_untracked() else {
+            return;
+        };
+        let m = motif_levee.get_untracked().trim().to_string();
+        ecriture.lancer(async move {
+            session::client().lever_gel_conversation(f, &m).await?;
+            lever.set(false);
+            motif_levee.set(String::new());
+            Ok("Gel levé.".to_string())
+        });
+    };
+
     view! {
         {move || rappel.get().map(|n| view! { <Alerte niveau=Niveau::Info titre=n/> })}
         {move || ecriture.erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
@@ -61,7 +80,23 @@ pub fn GestesConversation(fil_id: Signal<Option<Uuid>>, recharger: Callback<()>)
             <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| signaler.set(true))>
                 "Signaler"
             </Bouton>
+            <Show when=move || droits.get().messagerie_personnel>
+                <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| lever.set(true))>
+                    "Lever le gel"
+                </Bouton>
+            </Show>
         </div>
+        <Dialogue ouvert=lever titre="Lever le gel de la conversation" id="msg-lever-gel">
+            <form on:submit=lever_gel novalidate>
+                <ChampTexte id="msg-lever-motif" libelle="Motif" valeur=motif_levee desactive=occupe/>
+                <div class="ui-dialogue__actions">
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| lever.set(false))>
+                        "Annuler"
+                    </Bouton>
+                    <Bouton soumettre=true en_cours=occupe>"Lever le gel"</Bouton>
+                </div>
+            </form>
+        </Dialogue>
         <Dialogue ouvert=signaler titre="Signaler cette conversation" id="msg-signaler">
             <form on:submit=envoyer novalidate>
                 <p>"La direction est prévenue. En cas de danger immédiat, appelez le 17 ou le 112."</p>

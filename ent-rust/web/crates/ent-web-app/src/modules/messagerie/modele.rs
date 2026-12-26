@@ -432,6 +432,24 @@ pub fn phrase_apercu_lot(a: &ent_web_api::ApercuLotMessages) -> String {
     t
 }
 
+pub fn libelle_signal(code: &str) -> &'static str {
+    match code {
+        "frequence_elevee" => "échanges très fréquents",
+        "hors_plage" => "messages hors des heures ouvrées",
+        "aucun_lien_avec_l_eleve" => "aucun lien d'enseignement ou de mission avec l'élève",
+        "fil_ouvert_par_l_adulte" => "conversation ouverte par l'adulte",
+        _ => "autre signal",
+    }
+}
+
+pub fn phrase_depart(fils: &[ent_web_api::FilARedistribuer]) -> String {
+    let clos = fils.iter().filter(|f| f.action == "clore").count();
+    format!(
+        "{} conversation(s) à reprendre, {clos} échange(s) interne(s) à clore.",
+        fils.len() - clos
+    )
+}
+
 pub fn libelle_type_mot(code: &str) -> &'static str {
     match code {
         "information" => "Information",
