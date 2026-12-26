@@ -12,6 +12,9 @@ use openssl::sign::Signer;
 use crate::web::{b64, jeton_es256};
 use crate::{json_texte, PushError};
 
+/// Canal de notification Android créé par l'appli (même identifiant que `ScolIAApplication`).
+const CANAL_ANDROID: &str = "scolia_general";
+
 fn err(m: impl std::fmt::Display) -> PushError {
     PushError::Provider(m.to_string())
 }
@@ -71,6 +74,7 @@ impl Fcm {
         jeton: &str,
         titre: &str,
         corps: &str,
+        donnees: Option<&str>,
         maintenant: u64,
     ) -> Result<u16, PushError> {
         let r = http
@@ -89,8 +93,9 @@ impl Fcm {
             .nth(1)
             .and_then(|s| s.split('"').nth(1))
             .ok_or_else(|| err("FCM : jeton d'accès refusé"))?;
+        let donnees = donnees.map(|d| format!(",\"data\":{d}")).unwrap_or_default();
         let message = format!(
-            "{{\"message\":{{\"token\":{},\"notification\":{{\"title\":{},\"body\":{}}}}}}}",
+            "{{\"message\":{{\"token\":{},\"notification\":{{\"title\":{},\"body\":{}}},\"android\":{{\"priority\":\"HIGH\",\"notification\":{{\"channel_id\":\"{CANAL_ANDROID}\"}}}}{donnees}}}}}",
             json_texte(jeton),
             json_texte(titre),
             json_texte(corps)
@@ -139,6 +144,7 @@ impl Apns {
         jeton: &str,
         titre: &str,
         corps: &str,
+        donnees: Option<&str>,
         maintenant: u64,
     ) -> Result<u16, PushError> {
         if jeton.is_empty() || !jeton.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -167,9 +173,10 @@ impl Apns {
             .header("apns-push-type", "alert")
             .header("content-type", "application/json")
             .body(format!(
-                "{{\"aps\":{{\"alert\":{{\"title\":{},\"body\":{}}},\"sound\":\"default\"}}}}",
+                "{{\"aps\":{{\"alert\":{{\"title\":{},\"body\":{}}},\"sound\":\"default\"}}{}}}",
                 json_texte(titre),
-                json_texte(corps)
+                json_texte(corps),
+                donnees.map(|d| format!(",\"scolia\":{d}")).unwrap_or_default()
             ))
             .send()
             .await

@@ -846,7 +846,15 @@ pub async fn ce_que_j_ai_recu(
     limite: i64,
 ) -> Result<Vec<Recu>, sqlx::Error> {
     sqlx::query_as::<_, Recu>(
-        "SELECT d.avis_id, a.nature, a.urgence, d.statut, (a.statut = 'annule') AS avis_annule, d.premier_remis_le, d.ouvert_le,
+        "SELECT d.avis_id, a.nature, a.urgence,
+                -- « Tout marquer lu » (ou la lecture dans la liste des notifications) ne touche que l'affichage : l'avis se montre lu,
+                -- l'état du destinataire et une escalade en cours ne changent pas.
+                CASE WHEN d.statut = 'remis' AND EXISTS (
+                         SELECT 1 FROM ent_ntf_remise r JOIN ent_notification n ON n.id = r.notification_id
+                          WHERE r.etablissement_id = d.etablissement_id AND r.destinataire_id = d.id
+                            AND n.destinataire_user_id = d.compte_id AND n.lu_le IS NOT NULL)
+                     THEN 'lu' ELSE d.statut END AS statut,
+                (a.statut = 'annule') AS avis_annule, d.premier_remis_le, d.ouvert_le,
                 COALESCE((SELECT array_agg(r.canal ORDER BY r.canal) FROM ent_ntf_remise r
                            WHERE r.etablissement_id = d.etablissement_id AND r.destinataire_id = d.id
                              AND r.statut IN ('transmise', 'remise')), ARRAY[]::text[]) AS canaux

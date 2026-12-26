@@ -208,7 +208,8 @@ async fn notifier(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(),
     // se tait (jamais les deux). Bascule par établissement : `ent_ntf_nature_etab.via_brique`.
     if let Some(nature) = crate::ntf::catalogue::nature_de_kind_ancien(m.kind) {
         let r = crate::ntf::service::reglage_nature(&mut *tx, etab, nature).await.map_err(|e| e.to_string())?;
-        if r.via_brique {
+        // Une nature tue par la direction ne part par aucun des deux chemins.
+        if r.via_brique || r.desactivee {
             return Ok(());
         }
     }

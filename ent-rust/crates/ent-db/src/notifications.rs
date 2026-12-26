@@ -583,6 +583,12 @@ pub(crate) fn canal_externe_neutre(kind: &str) -> bool {
             "campagne" | "annonce" | "messagerie_famille" | "messagerie_collegue" | "messagerie_courriel" | "formulaire" | "internat_retour_demande" | "inclusion_accueil" | "inclusion_accueil_fin"
         )
 }
+/// Écran que l'appli ouvre au toucher d'un push (`cible`) : la messagerie pour les messages, sinon « Mes notifications ».
+/// Aucune donnée personnelle : seulement un nom d'écran (objet JSON de textes, exigé par FCM).
+pub(crate) fn donnees_ouverture_push(kind: &str) -> String {
+    let cible = if kind.starts_with("messagerie") { "messagerie" } else { "notifications" };
+    format!("{{\"cible\":\"{cible}\"}}")
+}
 const SUJET_NEUTRE_EMAIL: &str = "Message de l'établissement";
 const TEXTE_NEUTRE_EMAIL: &str =
     "Un nouveau message de l'établissement est disponible dans ScolIA. Connectez-vous pour le lire.";
@@ -1650,15 +1656,20 @@ impl Expediteur {
                 let (mut envoye, mut simule, mut derniere) = (None, None, None);
                 // M0a (D4) : un push (Apple, Google, écran verrouillé) ne porte jamais le contenu
                 // d'une communication de masse.
-                let (titre, corps): (&str, &str) = if canal_externe_neutre(&e.kind) {
-                    (TITRE_NEUTRE_PUSH, TEXTE_NEUTRE_PUSH)
-                } else {
-                    (titre, corps)
-                };
                 for (appareil_id, plateforme) in appareils {
                     let Some(pf) = PushPlatform::parse(&plateforme) else {
                         continue;
                     };
+                    // Téléphones (Android, iOS) : texte toujours neutre, quel que soit le type d'avis ; le détail se
+                    // lit dans l'appli, derrière l'authentification. Le navigateur garde la règle ci-dessus.
+                    let mobile = matches!(pf, PushPlatform::Android | PushPlatform::Ios);
+                    let (titre, corps): (&str, &str) = if mobile || canal_externe_neutre(&e.kind) {
+                        (TITRE_NEUTRE_PUSH, TEXTE_NEUTRE_PUSH)
+                    } else {
+                        (titre, corps)
+                    };
+                    // Données d'ouverture au toucher : un écran de l'appli, jamais un contenu.
+                    let data_json = mobile.then(|| donnees_ouverture_push(&e.kind));
                     // Règle 1/3 : jeton relu sur la ligne active à l'envoi ; révoquée entre-temps : rien.
                     let Some(token) = crate::push_repo::PgPushRepo::new(self.pool.clone())
                         .relire_jeton(e.etablissement_id, appareil_id)
@@ -1677,7 +1688,7 @@ impl Expediteur {
                             platform: pf,
                             title: titre.to_string(),
                             body: corps.chars().take(240).collect(),
-                            data_json: None,
+                            data_json,
                             web,
                         })
                         .await;
@@ -1977,5 +1988,17 @@ mod tests {
         let s = sms_texte("Titre", &long);
         assert!(s.chars().count() <= SMS_MAX);
         assert!(s.starts_with("Titre : "));
+    }
+}
+
+#[cfg(test)]
+mod tests_push_mobile {
+    use super::donnees_ouverture_push;
+
+    #[test]
+    fn le_toucher_ouvre_un_ecran_sans_contenu() {
+        assert_eq!(donnees_ouverture_push("messagerie_famille"), r#"{"cible":"messagerie"}"#);
+        assert_eq!(donnees_ouverture_push("absence_constatee"), r#"{"cible":"notifications"}"#);
+        assert_eq!(donnees_ouverture_push("fin.facture"), r#"{"cible":"notifications"}"#);
     }
 }
