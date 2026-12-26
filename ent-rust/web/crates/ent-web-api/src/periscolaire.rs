@@ -4,7 +4,7 @@
 use ent_types::periscolaire::{
     AbonnementDto, ActiviteDto, ActiviteFamilleDto, AvisTransportDto, InscriptionDto,
     LigneAFacturerDto, LigneDto, MonteeDto, PersonneHabiliteeDto, PerturbationDto, RemiseDto,
-    ResultatImportDto, SeanceAppelDto, SeanceDto, SeanceFamilleDto,
+    ResultatFacturationDto, ResultatImportDto, SeanceAppelDto, SeanceDto, SeanceFamilleDto,
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -172,6 +172,19 @@ impl ApiClient {
     pub async fn periscolaire_a_facturer(&self) -> Result<Vec<LigneAFacturerDto>, ApiError> {
         self.appel(Methode::Get, "/periscolaire/a-facturer", None)
             .await
+    }
+
+    /// `POST /periscolaire/facturation` : met en facturation (socle 24) les lignes à facturer, sous l'article choisi.
+    pub async fn periscolaire_facturer(
+        &self,
+        article_id: Uuid,
+    ) -> Result<ResultatFacturationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/periscolaire/facturation",
+            Some(json!({ "article_id": article_id })),
+        )
+        .await
     }
 
     /// `GET /transports/lignes`.

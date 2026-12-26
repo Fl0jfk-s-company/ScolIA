@@ -1097,6 +1097,19 @@ impl PgEnt {
         Ok(n)
     }
 
+    /// Classe saisie à la création d'une fiche : inscrit dès l'entrée, mais jamais dans une année passée (un élève
+    /// entré il y a des années est à inscrire dans l'année en cours, sinon il manque à l'appel).
+    pub async fn inscrire_classe_a_la_creation(
+        &self,
+        etablissement_id: Uuid,
+        eleve_id: Uuid,
+        classe: &str,
+        date_entree: NaiveDate,
+    ) -> Result<(), EntDbError> {
+        let effet = date_entree.max(bornes_annee(today_utc()).0);
+        self.sync_affectation_classe(etablissement_id, eleve_id, classe, effet).await
+    }
+
     /// Reflète dans le référentiel un changement de classe (texte) d'un élève :
     /// appelée par `change_classe`. Une classe vide clôt simplement l'affectation en cours ;
     /// une classe inconnue est créée dans l'année concernée.

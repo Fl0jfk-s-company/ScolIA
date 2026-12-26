@@ -109,6 +109,7 @@ mod documents_verif;
 mod internat;
 mod internat_bilan;
 mod internat_argent;
+mod repas_menus;
 mod internat_nuit;
 mod accueil;
 mod fiche_rentree;
@@ -269,6 +270,7 @@ mod sante_s4;
 mod sante_s7;
 mod sante_s8;
 mod sante_s6;
+mod sante_accidents;
 mod sante_s10;
 mod inclusion_in1;
 mod inclusion_in2;
@@ -896,6 +898,14 @@ mod tests {
         .execute(&pool)
         .await
         .expect("créneau du professeur");
+        // Un élève créé par l'API est inscrit dans la classe du référentiel : le lien du professeur avec lui passe alors
+        // par les services (prof × classe) et les cours, plus par le seul texte du créneau.
+        ent_db::PgEnt::connect(&url)
+            .await
+            .expect("connexion")
+            .amorcer_referentiel(etab)
+            .await
+            .expect("référentiel du professeur");
     }
 
     async fn register_and_login_role(

@@ -57,6 +57,7 @@ fn Eleve(eleve: Uuid) -> impl IntoView {
         }}
         {move || Uuid::parse_str(&choix.get()).ok().map(|p| view! { <Releve eleve=eleve periode=p/> })}
         <Bulletins eleve=eleve/>
+        <Livret eleve=eleve/>
         <Orientation eleve=eleve/>
     }
 }
@@ -154,6 +155,40 @@ fn Bulletins(eleve: Uuid) -> impl IntoView {
                 .into_any(),
             }}
         </section>
+    }
+}
+
+/// Livret du premier degré : rien tant qu'aucune période n'est visée (et rien pour un élève du second degré).
+#[component]
+fn Livret(eleve: Uuid) -> impl IntoView {
+    let livret =
+        LocalResource::new(move || async move { session::client().livret_famille(eleve).await });
+    view! {
+        {move || match livret.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section class="ra-section" aria-labelledby="fam-livret">
+                    <h2 id="fam-livret" class="vs-section-titre">"Livret scolaire"</h2>
+                    {l.into_iter().map(|p| view! {
+                        <div class="eva-cadre">
+                            <table class="ui-tableau">
+                                <caption>{format!("{} · {} (validé le {})", p.periode, p.annee, p.vise_le.format("%d/%m/%Y"))}</caption>
+                                <thead>
+                                    <tr><th scope="col">"Domaine"</th><th scope="col">"Acquis"</th></tr>
+                                </thead>
+                                <tbody>
+                                    {p.domaines.into_iter().map(|d| view! {
+                                        <tr><th scope="row">{d.domaine}</th><td>{d.maitrise}</td></tr>
+                                    }).collect_view()}
+                                </tbody>
+                            </table>
+                        </div>
+                        {p.appreciation.map(|a| view! { <p>{a}</p> })}
+                    }).collect_view()}
+                </section>
+            }
+            .into_any(),
+            _ => ().into_any(),
+        }}
     }
 }
 

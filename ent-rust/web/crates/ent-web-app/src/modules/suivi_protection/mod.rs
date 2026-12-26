@@ -431,6 +431,7 @@ fn ContenuConfiguration() -> impl IntoView {
     });
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <ReglageAvisDemandes ecriture=ecriture version=version/>
         <section aria-labelledby="suivi-niveaux-titre">
             <h2 id="suivi-niveaux-titre">"Niveaux d'activation"</h2>
             {move || match niveaux.get() {
@@ -462,6 +463,28 @@ fn ContenuConfiguration() -> impl IntoView {
                 Some(Ok(l)) => view! { <MembresCellule membres=l ecriture=ecriture/> }.into_any(),
             }}
         </section>
+    }
+}
+
+#[component]
+fn ReglageAvisDemandes(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let reglage = LocalResource::new(move || {
+        version.get();
+        async { session::client().suivi_demandes_reglage().await }
+    });
+    // Sans le droit de paramétrer, le serveur refuse : la section ne s'affiche pas.
+    view! {
+        {move || reglage.get().and_then(|r| r.ok()).map(|actif| view! {
+            <section aria-labelledby="suivi-avis-titre">
+                <h2 id="suivi-avis-titre">"Avis des demandes d'élèves"</h2>
+                <p class="texte-attenue">"Le destinataire d'une nouvelle demande reçoit un message neutre : ni nom d'élève, ni contenu."</p>
+                <Badge libelle=if actif { "Avis activé" } else { "Avis coupé" } ton=if actif { ent_web_ui::TonEtat::Ok } else { ent_web_ui::TonEtat::Neutre }/>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ecriture.lancer(async move {
+                    session::client().suivi_demandes_regler(!actif).await
+                        .map(|_| "Réglage enregistré.".to_string())
+                }))>{if actif { "Couper l'avis" } else { "Activer l'avis" }}</Bouton>
+            </section>
+        })}
     }
 }
 

@@ -65,6 +65,9 @@ struct ClassesQuery {
 #[derive(Debug, Deserialize)]
 struct JourQuery {
     jour: Option<NaiveDate>,
+    /// Écrans de l'école : les seules classes de maternelle et d'élémentaire.
+    #[serde(default)]
+    premier_degre: bool,
 }
 
 fn annee_dto(a: &AnneeScolaire) -> AnneeScolaireDto {
@@ -454,6 +457,11 @@ async fn mes_classes(
             .await
     }
     .map_err(map_db)?;
+    let mut list = list;
+    if q.premier_degre {
+        let ecole = state.ent.ecole_classes_ids(session.etablissement_id).await.map_err(map_db)?;
+        list.retain(|c| ecole.contains(&c.id));
+    }
     let labels = libelles_classes(&state, session.etablissement_id, &list).await?;
     Ok(Json(list.iter().map(|c| classe_dto(c, &labels)).collect()))
 }

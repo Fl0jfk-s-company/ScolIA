@@ -25,10 +25,10 @@ use uuid::Uuid;
 use super::commun::GardePersonnel;
 use super::fiche_pieces::{OngletFil, OngletPieces};
 use super::modele::{
-    actions_agent, actions_fiche, libelle_acteur, libelle_action_etape, libelle_action_journal,
-    libelle_etat, libelle_etat_impact, libelle_periode, libelle_role_circuit, libelle_seance,
-    libelle_source_circuit, libelle_traitement, nom_agent, spec_decision, ton_etat,
-    ton_etat_impact, DECISIONS_EXTERNES, EMPLOYEURS_EXTERNES, TRAITEMENTS,
+    actions_agent, actions_fiche, detail_journal, libelle_acteur, libelle_action_etape,
+    libelle_action_journal, libelle_etat, libelle_etat_impact, libelle_periode,
+    libelle_role_circuit, libelle_seance, libelle_source_circuit, libelle_traitement, nom_agent,
+    spec_decision, ton_etat, ton_etat_impact, DECISIONS_EXTERNES, EMPLOYEURS_EXTERNES, TRAITEMENTS,
 };
 use crate::composants_metier::confirmation_detaillee::ConfirmationDetaillee;
 use crate::noyau::coquille::use_droits_moteur;
@@ -270,7 +270,10 @@ fn OngletDecision(a: AbsenceDto, mienne: Option<bool>, ecriture: Ecriture) -> im
                     <ul class="absp-liste absp-liste--serree">
                         {circuit.iter().map(|c| view! {
                             <li class="absp-ligne">
-                                <span>{libelle_role_circuit(&c.role)}</span>
+                                <span>
+                                    {libelle_role_circuit(&c.role)}
+                                    {c.agent_nom.as_ref().map(|n| format!(" : {n}"))}
+                                </span>
                                 <span class="texte-attenue">{libelle_source_circuit(&c.source)}</span>
                             </li>
                         }).collect_view()}
@@ -457,7 +460,7 @@ fn DialogueFin(
                 )
                 .await?;
             Ok(if reprise {
-                "Reprise anticipée enregistrée : les séances au-delà sont à reprendre.".to_string()
+                "Reprise anticipée enregistrée. Les cours déjà annulés ou confiés au-delà sont signalés dans « Séances touchées ».".to_string()
             } else {
                 "Absence prolongée : les séances touchées sont recalculées.".to_string()
             })
@@ -629,14 +632,27 @@ fn OngletImpact(id: Uuid, mienne: bool, a: AbsenceDto) -> impl IntoView {
         }
     });
     let finie = a.fin < chrono::Utc::now();
+    let moteur = use_droits_moteur();
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| impacts.refetch()));
+    // Rétablir un cours resté annulé ou confié après une reprise : droit d'organiser l'emploi du temps.
+    let retablir = Callback::new(move |(creneau, jour): (Uuid, NaiveDate)| {
+        ecriture.lancer(async move {
+            session::client().lever_exception(creneau, jour).await?;
+            Ok("Cours rétabli. Les élèves et les familles sont prévenus.".to_string())
+        });
+    });
     view! {
         <section class="absp-section" aria-labelledby="absp-impact">
             <h2 id="absp-impact" class="vs-section-titre">"Séances touchées"</h2>
             <p class="texte-attenue">"Vue d'organisation : elle ne dit jamais la nature de l'absence."</p>
+            <RetourEcriture ecriture=ecriture/>
             {move || match impacts.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement des séances…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| impacts.refetch())/> }.into_any(),
-                Some(Ok(v)) => liste_impacts(&v, "Aucune séance n'est touchée par cette absence."),
+                Some(Ok(v)) => {
+                    let action = (!mienne && moteur.get().peut_gerer_edt()).then_some(retablir);
+                    liste_impacts(&v, "Aucune séance n'est touchée par cette absence.", action)
+                }
             }}
         </section>
         <OngletEngagements id=id organisation=!mienne/>
@@ -647,14 +663,18 @@ fn OngletImpact(id: Uuid, mienne: bool, a: AbsenceDto) -> impl IntoView {
                     None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
                     Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| retour.refetch())/> }.into_any(),
                     Some(Ok(None)) => ().into_any(),
-                    Some(Ok(Some(v))) => liste_impacts(&v, "Aucune séance à reprendre."),
+                    Some(Ok(Some(v))) => liste_impacts(&v, "Aucune séance à reprendre.", None),
                 }}
             </section>
         })}
     }
 }
 
-fn liste_impacts(v: &[ImpactDto], vide: &'static str) -> AnyView {
+fn liste_impacts(
+    v: &[ImpactDto],
+    vide: &'static str,
+    retablir: Option<Callback<(Uuid, NaiveDate)>>,
+) -> AnyView {
     if v.is_empty() {
         return view! { <p class="texte-attenue">{vide}</p> }.into_any();
     }
@@ -669,13 +689,36 @@ fn liste_impacts(v: &[ImpactDto], vide: &'static str) -> AnyView {
                             {libelle_seance(i)}
                         </span>
                         <Badge libelle=libelle_etat_impact(&i.etat) ton=ton_etat_impact(&i.etat)/>
-                        {i.a_revoir.then(|| view! { <span class="texte-attenue">"À revoir : l'emploi du temps a changé"</span> })}
+                        {i.a_revoir.then(|| view! { <span class="texte-attenue">{texte_a_revoir(&i.etat)}</span> })}
+                        {i.seance.as_ref()
+                            .filter(|_| i.a_revoir && matches!(i.etat.as_str(), "annule" | "remplace"))
+                            .zip(retablir)
+                            .map(|(s, action)| {
+                                let cible = (s.creneau_id, s.jour);
+                                let nom = format!("Rétablir le cours : {} {}", s.classe, crate::noyau::temps::date_longue(s.jour));
+                                view! {
+                                    <Bouton
+                                        taille=Taille::Compacte
+                                        variante=Variante::Secondaire
+                                        libelle_accessible=nom
+                                        on_click=Callback::new(move |_| action.run(cible))
+                                    >"Rétablir le cours"</Bouton>
+                                }
+                            })}
                     </li>
                 }
             }).collect_view()}
         </ul>
     }
     .into_any()
+}
+
+fn texte_a_revoir(etat: &str) -> &'static str {
+    match etat {
+        "annule" => "Hors de l'absence, mais le cours reste annulé",
+        "remplace" => "Hors de l'absence, mais le cours reste confié à un remplaçant",
+        _ => "À revoir : l'emploi du temps a changé",
+    }
 }
 
 // ───────────────────────────── Hors cours ─────────────────────────────
@@ -824,11 +867,11 @@ fn OngletHistorique(id: Uuid) -> impl IntoView {
 
 #[component]
 fn LigneJournal(f: JournalAbsenceDto) -> impl IntoView {
-    let detail = match (&f.valeur_avant, &f.valeur_apres) {
-        (Some(a), Some(b)) => Some(format!("{a} → {b}")),
-        (None, Some(b)) => Some(b.clone()),
-        _ => None,
-    };
+    let detail = detail_journal(
+        f.colonne.as_deref(),
+        f.valeur_avant.as_deref(),
+        f.valeur_apres.as_deref(),
+    );
     view! {
         <li class="absp-ligne">
             <span>

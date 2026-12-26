@@ -141,7 +141,7 @@ impl PgEnt {
         if etat != "brouillon" {
             return Err(conflit("Seule une version en brouillon se valide."));
         }
-        if redige_par == actor {
+        if crate::individu::meme_individu(&mut tx, etab, redige_par, actor).await? {
             return Err(conflit("La règle doit être validée par une autre personne que son rédacteur."));
         }
         if valider(&regle).is_err() {

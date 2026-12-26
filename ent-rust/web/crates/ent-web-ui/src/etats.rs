@@ -66,15 +66,28 @@ pub fn EtatErreur(
     }
 }
 
+/// Posé dans le contexte tant que les droits de la personne ne sont pas arrivés : un refus
+/// affiché à ce moment-là serait faux.
+#[derive(Clone, Copy)]
+pub struct DroitsEnAttente(pub Signal<bool>);
+
 /// Accès refusé : l'utilisateur est connecté mais n'a pas les droits.
 #[component]
 pub fn AccesRefuse(#[prop(optional, into)] message: Option<String>) -> impl IntoView {
+    let attente = use_context::<DroitsEnAttente>();
+    let message = message.unwrap_or_else(|| {
+        "Vous n'avez pas les droits nécessaires pour afficher cette page.".into()
+    });
     view! {
-        <div class="ui-etat" role="status">
-            <p class="ui-etat__titre">"Accès refusé"</p>
-            <p class="ui-etat__message">
-                {message.unwrap_or_else(|| "Vous n'avez pas les droits nécessaires pour afficher cette page.".into())}
-            </p>
-        </div>
+        {move || if attente.is_some_and(|a| a.0.get()) {
+            view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any()
+        } else {
+            view! {
+                <div class="ui-etat" role="status">
+                    <p class="ui-etat__titre">"Accès refusé"</p>
+                    <p class="ui-etat__message">{message.clone()}</p>
+                </div>
+            }.into_any()
+        }}
     }
 }

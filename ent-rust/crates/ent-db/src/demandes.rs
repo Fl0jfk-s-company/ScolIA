@@ -910,11 +910,25 @@ pub(crate) async fn publier_enveloppe(
 }
 
 /// La personne (non fusionnée) du compte dans l'établissement. Sans fiche de personne : aucun accès.
+/// Un compte **élève** n'est jamais porté par `ent_personne.user_id` : sa fiche se retrouve par `ent_eleve_compte`
+/// (même règle que `espaces_service::personne_du_compte`, qui la crée au premier dépôt).
 pub(crate) async fn personne_du_user(conn: &mut PgConnection, etab: Uuid, user_id: Uuid) -> Result<Uuid, RefusDemande> {
     let r: Option<(Uuid,)> = sqlx::query_as(
         "SELECT id FROM ent_personne
           WHERE etablissement_id = $1 AND user_id = $2 AND fusionnee_dans IS NULL
           ORDER BY created_at LIMIT 1",
+    )
+    .bind(etab)
+    .bind(user_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some((id,)) = r {
+        return Ok(id);
+    }
+    let r: Option<(Uuid,)> = sqlx::query_as(
+        "SELECT p.id FROM ent_eleve_compte c
+           JOIN ent_personne p ON p.etablissement_id = c.etablissement_id AND p.eleve_id = c.eleve_id
+          WHERE c.etablissement_id = $1 AND c.user_id = $2 AND p.fusionnee_dans IS NULL",
     )
     .bind(etab)
     .bind(user_id)
@@ -1064,6 +1078,12 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         // DEM-349 : pendant la bascule ou un incident, le guichet est en lecture seule (phrase claire, rien de créé).
         crate::demandes_reprise::refuser_si_lecture_seule(&mut tx, etab).await?;
+        // Un élève qui dépose pour la première fois n'a pas encore de fiche de personne : elle se crée ici, sans compte.
+        if role == Role::Eleve {
+            crate::espaces_service::personne_du_compte(&mut tx, etab, user_id)
+                .await
+                .map_err(|_| RefusDemande::Interdit)?;
+        }
         let deposant = personne_du_user(&mut tx, etab, user_id).await?;
         // Demandeur : la personne de la session, ou la personne désignée par un déposant habilité (tracé).
         let demandeur = match depot.pour_le_compte_de {
