@@ -1,5 +1,5 @@
 //! Paiements, lot P1b : enveloppes de l'accueil (`25_PAIEMENTS.md` §8, §15.5 ; PAY-156, PAY-157 ; CF-62 ; R-P18 ;
-//! migration 5501).
+//! migrations 5501 et 6995).
 //!
 //! | Commande / lecture                              | Effet                                                              |
 //! |-------------------------------------------------|--------------------------------------------------------------------|
@@ -35,6 +35,7 @@ struct Ligne {
     montant_declare_centimes: i64,
     numero_recu: i32,
     compte_id: Option<Uuid>,
+    depose_par: Option<String>,
     statut: String,
     recue_le: chrono::DateTime<chrono::Utc>,
     montant_compte_centimes: Option<i64>,
@@ -49,6 +50,7 @@ impl From<Ligne> for EnveloppeDto {
             montant_declare_centimes: l.montant_declare_centimes,
             numero_recu: l.numero_recu,
             compte_id: l.compte_id,
+            depose_par: l.depose_par,
             statut: l.statut,
             recue_le: l.recue_le,
             montant_compte_centimes: l.montant_compte_centimes,
@@ -57,7 +59,7 @@ impl From<Ligne> for EnveloppeDto {
     }
 }
 
-const SELECT: &str = "SELECT id, moyen, montant_declare_centimes, numero_recu, compte_id, statut, recue_le,
+const SELECT: &str = "SELECT id, moyen, montant_declare_centimes, numero_recu, compte_id, depose_par, statut, recue_le,
         montant_compte_centimes, motif_ecart FROM ent_fin_enveloppe";
 
 fn motif(v: &str) -> Result<String, EntDbError> {
@@ -88,6 +90,11 @@ impl PgEnt {
         if b.moyen == "especes" && b.montant_declare_centimes > PLAFOND_ESPECES_CENTIMES {
             return Err(invalide("Espèces : 1 000 € au plus par paiement (D. 112-3)."));
         }
+        let depose_par = match b.depose_par.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(t) if (2..=120).contains(&t.chars().count()) => Some(t.to_string()),
+            Some(_) => return Err(invalide("Déposée par : de 2 à 120 caractères.")),
+        };
         let mut tx = self.fin_tx(etab).await?;
         if let Some(c) = b.compte_id {
             let (ok,): (bool,) = sqlx::query_as(
@@ -105,8 +112,8 @@ impl PgEnt {
         let numero = prochain_numero(&mut tx, etab, "recu_accueil").await?;
         let id = Uuid::new_v4();
         sqlx::query(
-            "INSERT INTO ent_fin_enveloppe (id, etablissement_id, compte_id, moyen, montant_declare_centimes, numero_recu, recue_par)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            "INSERT INTO ent_fin_enveloppe (id, etablissement_id, compte_id, moyen, montant_declare_centimes, numero_recu, recue_par, depose_par)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(id)
         .bind(etab)
@@ -115,6 +122,7 @@ impl PgEnt {
         .bind(b.montant_declare_centimes)
         .bind(numero as i32)
         .bind(actor)
+        .bind(&depose_par)
         .execute(&mut *tx)
         .await
         .map_err(db)?;

@@ -60,3 +60,27 @@ async fn remise_de_cheques_total_recalcule_et_chaque_cheque_une_seule_fois() {
         .bind(etab).fetch_one(pool).await.unwrap();
     assert_eq!(n, 0);
 }
+
+/// Un chèque ancien reste proposé à la remise même si 200 règlements plus récents l'ont chassé de la liste générale.
+#[tokio::test]
+async fn un_cheque_ancien_reste_propose_a_la_remise() {
+    let Some((ent, c)) = labo().await else { return };
+    let (etab, u, r) = (c.etablissement_id, c.compta.user_id, Role::Compta.as_str());
+    let (ancien, second) = (reglement(&ent, &c, "cheque", 12_000).await, reglement(&ent, &c, "cheque", 3_000).await);
+    let esp = reglement(&ent, &c, "especes", 500).await;
+    for _ in 0..201 {
+        reglement(&ent, &c, "virement", 100).await;
+    }
+    assert!(!ent.reglements_for_actor(etab, u, r, None).await.unwrap().iter().any(|x| x.id == ancien), "hors de la liste générale");
+    let ids = |l: Vec<ent_types::paiements_reglement::ReglementListeDto>| l.into_iter().map(|x| x.id).collect::<Vec<_>>();
+    assert_eq!(ids(ent.reglements_a_remettre_for_actor(etab, u, r, "cheque").await.unwrap()), vec![ancien, second], "les plus anciens d'abord");
+    assert_eq!(ids(ent.reglements_a_remettre_for_actor(etab, u, r, "especes").await.unwrap()), vec![esp]);
+    // Une fois remis, il n'est plus proposé ; moyen inconnu et professeur refusés.
+    ent.creer_remise_for_actor(etab, u, r, &CreerRemiseBody { reglement_ids: vec![ancien] }).await.unwrap();
+    assert_eq!(ids(ent.reglements_a_remettre_for_actor(etab, u, r, "cheque").await.unwrap()), vec![second]);
+    assert!(matches!(ent.reglements_a_remettre_for_actor(etab, u, r, "virement").await, Err(EntDbError::SaisieInvalide(_))));
+    assert!(matches!(
+        ent.reglements_a_remettre_for_actor(etab, c.prof.user_id, Role::Prof.as_str(), "cheque").await,
+        Err(EntDbError::Forbidden)
+    ));
+}

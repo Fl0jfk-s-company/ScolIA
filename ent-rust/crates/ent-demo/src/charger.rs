@@ -4068,6 +4068,10 @@ pub async fn charger_caisse_guichet(
         .reglements_for_actor(etab, admin, role, None)
         .await
         .map_err(|e| ErreurDemo::Ecriture(e.to_string()))?;
+    let a_remettre = ent
+        .reglements_a_remettre_for_actor(etab, admin, role, "cheque")
+        .await
+        .map_err(|e| ErreurDemo::Ecriture(e.to_string()))?;
     let mut foyers: Vec<Uuid> = Vec::new();
     for r in &existantes {
         if !foyers.contains(&r.foyer_id) {
@@ -4114,6 +4118,7 @@ pub async fn charger_caisse_guichet(
         "apport de monnaie",
     );
     let jour = chrono::Utc::now().date_naive();
+    let mut encaisses = 0;
     for (foyer, montant) in foyers.iter().zip([4_500_i64, 12_000, 6_300]) {
         let reglement = ent
             .enregistrer_reglement_for_actor(
@@ -4130,8 +4135,8 @@ pub async fn charger_caisse_guichet(
             )
             .await;
         match reglement {
-            Ok(r) => note(
-                ent.mouvement_caisse_for_actor(
+            Ok(r) => {
+                let entree = ent.mouvement_caisse_for_actor(
                     etab,
                     admin,
                     role,
@@ -4144,16 +4149,15 @@ pub async fn charger_caisse_guichet(
                         motif: None,
                     },
                 )
-                .await
-                .map(|_| ())
-                .map_err(|e| e.to_string()),
-                "encaissement en espèces",
-            ),
+                .await;
+                encaisses += usize::from(entree.is_ok());
+                note(entree.map(|_| ()).map_err(|e| e.to_string()), "encaissement en espèces");
+            }
             Err(e) => note(Err(e.to_string()), "règlement en espèces"),
         }
     }
     let mut enveloppes = 0;
-    for (moyen, montant) in [("cheque", 25_000_i64), ("especes", 8_000)] {
+    for (moyen, montant, famille) in [("cheque", 25_000_i64, "Famille Morel (4e B)"), ("especes", 8_000, "Famille Diallo (6e A)")] {
         match ent
             .recevoir_enveloppe_for_actor(
                 etab,
@@ -4163,6 +4167,7 @@ pub async fn charger_caisse_guichet(
                     moyen: moyen.into(),
                     montant_declare_centimes: montant,
                     compte_id: None,
+                    depose_par: Some(famille.into()),
                 },
             )
             .await
@@ -4191,12 +4196,7 @@ pub async fn charger_caisse_guichet(
             Err(e) => note(Err(e.to_string()), "enveloppe"),
         }
     }
-    let cheques: Vec<Uuid> = existantes
-        .iter()
-        .filter(|r| r.moyen == "cheque" && !r.remis && r.annule.is_none())
-        .take(3)
-        .map(|r| r.id)
-        .collect();
+    let cheques: Vec<Uuid> = a_remettre.iter().take(3).map(|r| r.id).collect();
     let mut remise = 0;
     if !cheques.is_empty() {
         match ent
@@ -4208,7 +4208,7 @@ pub async fn charger_caisse_guichet(
         }
     }
     Ok((
-        format!("caisse de guichet : 1 caisse ouverte, 3 règlements en espèces, {enveloppes} enveloppe(s), {remise} remise(s) de chèques"),
+        format!("caisse de guichet : 1 caisse, {encaisses} règlement(s) en espèces, {enveloppes} enveloppe(s), {remise} remise(s) de chèques"),
         refus,
     ))
 }

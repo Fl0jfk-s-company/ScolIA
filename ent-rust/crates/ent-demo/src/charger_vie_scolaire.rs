@@ -843,19 +843,28 @@ async fn composer_et_convoquer(
 
 /// Autorisation annuelle de sortie d'internat, activée et publiée : sans elle, les familles de la démo n'ont rien à
 /// signer. Rend `false` si l'établissement l'avait déjà activée (rien n'est touché).
-pub async fn charger_accords(ent: &PgEnt, etab: Uuid, admin: Uuid) -> Result<bool, ErreurDemo> {
+pub async fn charger_accords(ent: &PgEnt, jeu: &Jeu, etab: Uuid) -> Result<bool, ErreurDemo> {
     const CODE: &str = "sortie_internat";
+    // L'administrateur technique n'a aucun droit `autorisations.*` : c'est la direction qui active et publie, comme dans la vraie vie.
+    let direction = lignes(table(jeu, "14_comptes")?)
+        .into_iter()
+        .find(|c| c.get("profil") == Some(&"direction"))
+        .and_then(|c| c.get("sujet_id").map(|s| s.to_string()))
+        .ok_or(ErreurDemo::Manifeste)?;
+    let (acteur, role) = session_personnel(ent, jeu, etab, &direction, &mut HashMap::new())
+        .await
+        .ok_or_else(|| ErreurDemo::Ecriture("connexion de la direction".into()))?;
     let objets = ent
-        .accords_objets(etab, admin, "admin")
+        .accords_objets(etab, acteur, &role)
         .await
         .map_err(etape("lecture des autorisations"))?;
     if objets.iter().any(|o| o.catalogue_code.as_deref() == Some(CODE)) {
         return Ok(false);
     }
-    ent.accords_activer_objet(etab, admin, "admin", CODE)
+    ent.accords_activer_objet(etab, acteur, &role, CODE)
         .await
         .map_err(etape("activation de l'autorisation de sortie"))?;
-    ent.accords_publier_version(etab, admin, "admin", CODE, None)
+    ent.accords_publier_version(etab, acteur, &role, CODE, None)
         .await
         .map_err(etape("publication de l'autorisation de sortie"))?;
     Ok(true)

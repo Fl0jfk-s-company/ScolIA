@@ -12,7 +12,7 @@ async fn labo() -> Option<(PgEnt, LaboCast)> {
 }
 
 fn body(moyen: &str, montant: i64) -> RecevoirEnveloppeBody {
-    RecevoirEnveloppeBody { moyen: moyen.into(), montant_declare_centimes: montant, compte_id: None }
+    RecevoirEnveloppeBody { moyen: moyen.into(), montant_declare_centimes: montant, compte_id: None, depose_par: None }
 }
 
 #[tokio::test]
@@ -79,8 +79,18 @@ async fn annulation_cloisonnement_et_gardes_sql() {
     let a = ent.annuler_enveloppe_for_actor(etab, compta, rc, e.id, &ContrePasserBody { motif: "saisie en double".into() }).await.unwrap();
     assert_eq!(a.statut, "annulee");
     assert!(ent.receptionner_enveloppe_for_actor(etab, compta, rc, e.id, &ReceptionnerEnveloppeBody { montant_compte_centimes: 1_000, motif_ecart: None }).await.is_err());
+    // De la part de qui : gardé, relu par la comptabilité, borné, et figé une fois l'enveloppe enregistrée.
+    let mut nommee = body("cheque", 2_000);
+    nommee.depose_par = Some("  Famille Martin  ".into());
+    let n = ent.recevoir_enveloppe_for_actor(etab, acc, ra, &nommee).await.unwrap();
+    assert_eq!(n.depose_par.as_deref(), Some("Famille Martin"));
+    let lues = ent.enveloppes_for_actor(etab, compta, rc).await.unwrap();
+    assert!(lues.iter().any(|x| x.id == n.id && x.depose_par.as_deref() == Some("Famille Martin")));
+    nommee.depose_par = Some("M".into());
+    assert!(matches!(ent.recevoir_enveloppe_for_actor(etab, acc, ra, &nommee).await, Err(EntDbError::SaisieInvalide(_))));
     // Gardes SQL : pas de suppression, pas de réécriture du montant déclaré.
     let pool = ent.pool_verif();
     assert!(sqlx::query("DELETE FROM ent_fin_enveloppe WHERE id = $1").bind(e.id).execute(pool).await.is_err());
+    assert!(sqlx::query("UPDATE ent_fin_enveloppe SET statut = 'annulee', annulee_par = recue_par, annulee_le = now(), motif_annulation = 'essai', depose_par = 'Autre' WHERE id = $1").bind(n.id).execute(pool).await.is_err());
     assert!(sqlx::query("UPDATE ent_fin_enveloppe SET montant_declare_centimes = 5 WHERE id = $1").bind(e.id).execute(pool).await.is_err());
 }

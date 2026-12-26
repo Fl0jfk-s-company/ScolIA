@@ -57,6 +57,20 @@ impl ApiClient {
         self.appel(Methode::Get, &chemin, None).await
     }
 
+    /// `GET /paiements/reglements?a_remettre=…` : chèques pas encore remis en banque (`cheque`) ou espèces pas encore en caisse
+    /// (`especes`), les plus anciens d'abord.
+    pub async fn reglements_a_remettre(
+        &self,
+        moyen: &str,
+    ) -> Result<Vec<ReglementListeDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/paiements/reglements?a_remettre={moyen}"),
+            None,
+        )
+        .await
+    }
+
     /// `GET /paiements/reglements/{id}/recus` : reçu, quittances et pièces d'annulation.
     pub async fn reglement_recus(&self, id: Uuid) -> Result<Vec<RecuDto>, ApiError> {
         self.appel(
