@@ -487,7 +487,7 @@ async fn relances_automatiques_j21_j10_j5_idempotentes_et_rattrapees_sans_rafale
 }
 
 #[tokio::test]
-async fn relances_du_passage_quotidien_seulement_si_l_etablissement_les_demande() {
+async fn relances_du_passage_quotidien_sauf_si_l_etablissement_les_coupe() {
     let Some(c) = cadre().await else { return };
     let s = c.facultative("Voyage").await;
     let (u1, _) = c.titulaire_de(c.eleves[1]).await;
@@ -505,6 +505,24 @@ async fn relances_du_passage_quotidien_seulement_si_l_etablissement_les_demande(
     .await
     .unwrap();
     c.campagne(s.id, false, false).await;
+    sqlx::query("UPDATE ent_sortie SET debut = now() + interval '10 days', fin = now() + interval '10 days 6 hours' WHERE id = $1")
+        .bind(s.id)
+        .execute(c.ent.pool())
+        .await
+        .unwrap();
+    let regler = |cle: &'static str, valeur: bool| {
+        sqlx::query(
+            "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_booleen, version, socle_proprietaire)
+             VALUES ($1, $2, 'booleen', $3, 1, 42)
+             ON CONFLICT (etablissement_id, cle) DO UPDATE SET valeur_booleen = EXCLUDED.valeur_booleen",
+        )
+        .bind(c.etab)
+        .bind(cle)
+        .bind(valeur)
+        .execute(c.ent.pool())
+    };
+    // Seules les relances des familles sont comptées ici.
+    regler("voyages.rappels_organisateur_auto", false).await.unwrap();
     let destinataires = || async {
         sqlx::query_scalar::<_, Uuid>(
             "SELECT destinataire_user_id FROM ent_notification
@@ -515,32 +533,20 @@ async fn relances_du_passage_quotidien_seulement_si_l_etablissement_les_demande(
         .await
         .unwrap()
     };
-    // Réglage éteint (valeur de départ) : rien ne part, aucune échéance n'est consommée.
+    // Relances coupées : rien ne part.
+    regler("voyages.relances_familles_automatiques", false).await.unwrap();
     let b = c.ent.passages_quotidiens_etablissement(c.etab, None).await;
-    assert_eq!((b.relances_voyages, b.rappels_voyages), (0, 0));
+    assert_eq!((b.voyages_rappels_relances, b.erreurs), (0, 0));
     assert!(destinataires().await.is_empty());
-    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_sortie_relance WHERE sortie_id = $1")
-        .bind(s.id)
-        .fetch_one(c.ent.pool())
-        .await
-        .unwrap();
-    assert_eq!(n, 0);
-    // Réglage allumé : un envoi par titulaire sollicitable, aucun à celui sous interdiction.
-    sqlx::query(
-        "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_booleen, version, socle_proprietaire)
-         VALUES ($1, 'voyages.relances_auto', 'booleen', true, 1, 42)",
-    )
-    .bind(c.etab)
-    .execute(c.ent.pool())
-    .await
-    .unwrap();
+    // Rétablies : l'échéance encore fraîche part, un envoi par titulaire sollicitable, aucun sous interdiction.
+    regler("voyages.relances_familles_automatiques", true).await.unwrap();
     let b = c.ent.passages_quotidiens_etablissement(c.etab, None).await;
-    assert_eq!(b.relances_voyages, 2);
+    assert_eq!(b.voyages_rappels_relances, 2);
     let recus = destinataires().await;
     assert_eq!(recus.len(), 2, "{recus:?}");
     assert!(recus.contains(&c.parent) && recus.contains(&u1) && !recus.contains(&u2));
     // La même échéance ne repart pas.
-    assert_eq!(c.ent.passages_quotidiens_etablissement(c.etab, None).await.relances_voyages, 0);
+    assert_eq!(c.ent.passages_quotidiens_etablissement(c.etab, None).await.voyages_rappels_relances, 0);
     assert_eq!(destinataires().await.len(), 2);
 }
 
@@ -847,3 +853,7 @@ async fn schema_v1_sans_json_ni_bytea_et_avec_cles_composites() {
 #[cfg(test)]
 #[path = "tests_voyages_engagement.rs"]
 mod engagement;
+
+#[cfg(test)]
+#[path = "tests_voyages_familles.rs"]
+mod familles;

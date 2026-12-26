@@ -1,0 +1,20 @@
+{
+  "corps": {
+    "apercu": "Envoi d'une réponse au fil « Sortie du 18 décembre ».",
+    "commande_code": "message.envoyer",
+    "elements": [
+      {
+        "apercu": "Réponse au fil",
+        "rang": 1,
+        "retenu": true
+      }
+    ],
+    "etat": "propose",
+    "expire_le": "2026-12-19T18:00:00Z",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "mention": "Rien n'est exécuté avant votre confirmation.",
+    "niveau": "N2"
+  },
+  "route": "GET /ia/brouillons/00000000-0000-4000-8000-000000000001",
+  "statut": 200
+}

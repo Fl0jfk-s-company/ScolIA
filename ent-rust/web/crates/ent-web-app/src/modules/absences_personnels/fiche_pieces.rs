@@ -121,7 +121,7 @@ fn LignePiece(p: PieceAbsenceDto, id_absence: Uuid, ecriture: Ecriture) -> impl 
                         on_click=Callback::new(move |_| {
                             ecriture.lancer(async move {
                                 let lien = session::client().absp_lien_piece(id_absence, piece).await?;
-                                ouvrir_adresse(&lien.url).map_err(ApiError::Invalide)?;
+                                ouvrir_adresse(&session::client().adresse_signee(&lien.url)).map_err(ApiError::Invalide)?;
                                 Ok("Pièce ouverte : le lien expire dans quelques minutes.".to_string())
                             });
                         })

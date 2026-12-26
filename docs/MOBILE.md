@@ -55,7 +55,7 @@ Le serveur décide de tout (D-003) : la liste d'écrans n'est qu'un **affichage*
 | Notes | `GET /eleves/{id}/notes` |
 | Cahier de textes | `GET /cahier-texte?eleve_id=` (élève, famille), `GET /cahier-texte?classe=` (personnel : le serveur exige la classe) |
 | EDT | `GET /eleves/{id}/edt?jour=`, `GET /edt/mes-creneaux?jour=` |
-| Messagerie | `GET /messages/fils`, `GET /messages/fils/{id}`, `POST /messages/fils/{id}/repondre` (**confirmation** avant envoi) |
+| Messagerie | `GET /messages/fils`, `GET /messages/fils/{id}`, `POST /messages/fils/{id}/repondre` (**confirmation** avant envoi). Famille et élève : nouveau message (`GET /famille/enfants?pour=messagerie`, `POST /messages/fils`, confirmation). Pièces jointes reçues : `GET /messages/pieces/{id}`, affichées dans l'appli sans copie durable |
 | Mon compte | `GET /auth/sessions`, `DELETE /auth/sessions/{id}` (révoquer un autre appareil), `POST /auth/logout` ; ajout d'une passkey (mot de passe actuel) tant qu'il n'y en a aucune |
 | Matériel (personnel ; socle 44, M6) | `GET /materiel/biens/scan?etiquette=`, `POST /materiel/interventions` (**confirmation** avant envoi, clé d'idempotence rejouée si l'issue est incertaine), `GET /materiel/interventions`. Scan du code `MAT:<étiquette>` (zxing / AVFoundation) ou saisie ; panne sur un bien ou sur un lieu. Prêts, inventaire, réservations et file de suivi : web. |
 | Orientation (élève et famille ; socle 37) | `GET /orientation/eleves/{id}/rencontres`, `GET /orientation/eleves/{id}/entretiens`, `POST /orientation/rencontres/{id}/reponse` (famille : confirmer la date proposée ou la décliner avec un motif, clé d'idempotence). Rencontre obligatoire (3e, 2de) et entretiens d'orientation ; jamais les points abordés, les suites seulement si l'équipe les a partagées (R-OR20). Carnet de l'élève : `GET` et `POST /orientation/carnet` (nature, visibilité préréglée « équipe », titre, contenu ; la famille lit ce qui lui est partagé ; « formation » et « document » : web). Vœux : web. Fixtures : `contrat/mobile/orientation/`. **Non compilé ici** : vérifié par la CI mobile. |
@@ -64,7 +64,7 @@ Le serveur décide de tout (D-003) : la liste d'écrans n'est qu'un **affichage*
 
 **Saisie de notes (MB2 puis palier « notes eva », 2026-11-27)** : l'ancien écran appelait `POST /eleves/{id}/notes`, fermée côté serveur (410, V0 D1), et a été retiré en MB2 ; il est remplacé par l'écran « Saisir des notes » sur la grille d'évaluation `/eva/*` (cours, période, création, saisie par lot avec versions et conflits, publication confirmée ; `docs/socles/11_MB_NOTES_EVA.md`). Le banc MB2 l'a détecté, avec deux autres écrans cassés (cahier de textes du personnel sans classe : 403 ; annonces de l'établissement pour une famille ou un élève : 403), corrigés.
 
-Hors périmètre mobile (restent sur le web, D-003) : création de fil avec choix des destinataires, pièces jointes, signature du carnet, factures, internat, cantine, PAI, réinscription, séjours, décisions de vie scolaire. Ces fonctions existaient dans les prototypes ; elles pourront revenir au cas par cas, après arbitrage.
+Hors périmètre mobile (restent sur le web, D-003) : création de fil avec choix des destinataires, **envoi** de pièces jointes, signature du carnet, factures, internat, cantine, PAI, réinscription, séjours, décisions de vie scolaire. Ces fonctions existaient dans les prototypes ; elles pourront revenir au cas par cas, après arbitrage.
 
 ## 3. Navigation
 
@@ -147,6 +147,8 @@ Refactor sans changement visible de `PLAN_DECOUPE_MOBILE` (D1 en partie, D3). Un
 | Routes et clés ignorées | `contrat/mobile/routes.d/<module>.txt`, `cles_ignorees.d/<module>.txt` | idem (mêmes fichiers) |
 
 Ne plus modifier `Capacites`, le `when` d'`EcranModule`, `icone()`, `routes.txt` ni `cles_ignorees.txt`. Le test de caractérisation `CapacitesCaracterisationTest` / `CapacitesCaracterisationTests` fige l’espace des 19 modules d’origine (20 avec Autorisations, famille seulement ; empreinte mise à jour) sur 4 096 jeux de droits par profil (empreinte FNV-1a partagée : `contrat/mobile/regles/espaces_fnv.txt`) ; `RegistreModulesTest` garde identifiants et ordres uniques. Si un module neuf change volontairement l'espace d'un profil, mettre à jour l'empreinte **dans la même PR, avec la justification de droits**. Les paliers D2 (client et modèles éclatés), D4 et D5 restent à faire.
+
+**Premier degré (socle 50, E50-8, 2026-12-19)** : module `École` (Android et iOS) : appel par demi-journée, cahier journal, livret par période, équipe de classe (lecture), sur les routes `/ecoles/*` ; liste des routes dans `contrat/mobile/routes.d/ecole.txt`. Détail : `socles/50_PREMIER_DEGRE_E50_8_LIVRAISON.md`.
 
 ## 9. API manquantes ou à adapter pour le mobile
 

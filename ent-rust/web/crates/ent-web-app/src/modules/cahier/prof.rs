@@ -210,7 +210,7 @@ fn CarteSeance(
             {apercu.map(|a| view! { <p class="cdt-seance__apercu">{a}</p> })}
             {(nb_travaux > 0).then(|| view! {
                 <p class="cdt-seance__detail">
-                    {format!("{nb_travaux} travail{} donné{}.", if nb_travaux > 1 { "x" } else { "" }, if nb_travaux > 1 { "s" } else { "" })}
+                    {format!("{nb_travaux} {}.", if nb_travaux > 1 { "travaux donnés" } else { "travail donné" })}
                 </p>
             })}
             {(!annulee).then(|| view! {

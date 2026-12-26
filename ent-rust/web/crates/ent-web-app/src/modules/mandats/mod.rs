@@ -8,7 +8,7 @@ mod modele;
 use ent_types::paiements_mandats::MandatDto;
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette, Variante,
+    Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -78,7 +78,7 @@ pub fn PageMandatsFamille() -> impl IntoView {
         <section class="pile carte" aria-labelledby="mandat-nouveau">
             <h2 id="mandat-nouveau" class="vs-section-titre">"Nouveau mandat"</h2>
             <p>"Votre IBAN est chiffré et ne s'affiche plus jamais en entier. La signature se fait avec votre passkey."</p>
-            <ChampTexte id="mandat-foyer".to_string() libelle="Identifiant du foyer".to_string() valeur=foyer requis=true/>
+            <FoyerPayeur valeur=foyer/>
             <ChampTexte id="mandat-iban".to_string() libelle="IBAN".to_string() valeur=iban requis=true/>
             <ChampTexte id="mandat-titulaire".to_string() libelle="Titulaire du compte".to_string() valeur=titulaire requis=true/>
             {move || invalide.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
@@ -88,6 +88,31 @@ pub fn PageMandatsFamille() -> impl IntoView {
                 "Créer le mandat"
             </Bouton>
         </section>
+    }
+}
+
+/// Le payeur choisit parmi ses propres foyers, par leur nom ; s'il n'en a qu'un, il est déjà choisi.
+#[component]
+fn FoyerPayeur(valeur: RwSignal<String>) -> impl IntoView {
+    let espace = LocalResource::new(|| async { session::client().finances_famille().await });
+    view! {
+        {move || match espace.get() {
+            None => view! { <Squelette lignes=1 libelle="Chargement de vos foyers…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| espace.refetch())/> }.into_any(),
+            Some(Ok(e)) => {
+                let mut options = modele::foyers_proposes(e.comptes.into_iter().map(|c| (c.foyer_id, c.foyer)));
+                if options.is_empty() {
+                    return view! {
+                        <Alerte niveau=Niveau::Info titre="Aucun compte de facturation n'est à votre nom : adressez-vous à la comptabilité.".to_string()/>
+                    }.into_any();
+                }
+                if options.len() == 1 && valeur.get_untracked().is_empty() {
+                    valeur.set(options[0].0.clone());
+                }
+                options.insert(0, (String::new(), "Choisir le foyer…".to_string()));
+                view! { <Selection id="mandat-foyer".to_string() libelle="Foyer".to_string() valeur=valeur options=options requis=true/> }.into_any()
+            }
+        }}
     }
 }
 

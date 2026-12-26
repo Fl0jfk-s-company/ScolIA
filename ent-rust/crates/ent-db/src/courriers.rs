@@ -102,10 +102,12 @@ fn action_requise(m: &Modele) -> Action {
     }
 }
 
+/// `fermees` : personnes dont l'agent ne doit pas lire l'adresse (conflit d'intérêts, protection).
 async fn responsables(
     conn: &mut PgConnection,
     etab: Uuid,
     eleve: Uuid,
+    fermees: &HashSet<Uuid>,
 ) -> Result<Vec<DestinataireCourrier>, EntDbError> {
     let lignes: Vec<(
         Uuid,
@@ -138,7 +140,7 @@ async fn responsables(
                     civilite(civ.as_deref()),
                     nom_complet(prenom.as_deref().unwrap_or(""), &nom)
                 ),
-                adresse: if protegee {
+                adresse: if protegee || fermees.contains(&id) {
                     Vec::new()
                 } else {
                     lignes_adresse(adresse.as_deref())
@@ -267,6 +269,31 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
+    /// Parmi les responsables de la cible, ceux dont l'adresse reste fermée à l'agent.
+    async fn courrier_adresses_fermees(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        c: &CibleCourrier,
+    ) -> Result<HashSet<Uuid>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT l.personne_id FROM ent_eleve_lien l
+              WHERE l.etablissement_id = $1 AND l.personne_id IS NOT NULL
+                AND (l.eleve_id = $2 OR l.eleve_id IN
+                     (SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND classe = $3))",
+        )
+        .bind(etab)
+        .bind(c.eleve_id)
+        .bind(c.classe.as_deref().map(str::trim))
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        drop(tx);
+        self.personnes_en_conflit(etab, acteur, role, &ids).await
+    }
+
     /// Ce que les modules savent déjà du document demandé. Rien n'est écrit.
     pub async fn courrier_preparer_for_actor(
         &self,
@@ -283,11 +310,15 @@ impl PgEnt {
         }
         let jour = self.aujourdhui_etablissement(etab).await?;
         let profil = self.profil_champs(etab, acteur, role).await?;
+        // R-A18 : lu avant la transaction, pour ne pas prendre une seconde connexion pendant qu'elle est ouverte.
+        let fermees = self
+            .courrier_adresses_fermees(etab, acteur, role, c)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut p = CourrierPrepare::default();
         communs(&mut tx, etab, acteur, jour, &mut p).await?;
         if let Some(e) = c.eleve_id {
-            eleve(&mut tx, m, etab, e, jour, c, &mut p).await?;
+            eleve(&mut tx, m, etab, e, jour, c, &fermees, &mut p).await?;
             // La période des absences ne vaut que là : ailleurs « période » désigne un trimestre ou une durée couverte.
             if m.domaine == Domaine::Assiduite {
                 assiduite(&mut tx, m, etab, e, jour, c, &mut p).await?;
@@ -332,7 +363,17 @@ impl PgEnt {
             let caches = self
                 .proteges_caches_conn(&mut tx, etab, role, &profil, &ids)
                 .await?;
-            liste_classe(&mut tx, etab, classe.trim(), jour, m, &caches, &mut p).await?;
+            liste_classe(
+                &mut tx,
+                etab,
+                classe.trim(),
+                jour,
+                m,
+                &caches,
+                &fermees,
+                &mut p,
+            )
+            .await?;
         }
         if let Some(id) = c.agent_id {
             // Jamais de dossier d'agent sans le droit dédié, quel que soit le document demandé.
@@ -409,6 +450,7 @@ async fn communs(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn eleve(
     conn: &mut PgConnection,
     m: &Modele,
@@ -416,6 +458,7 @@ async fn eleve(
     id: Uuid,
     jour: NaiveDate,
     c: &CibleCourrier,
+    fermees: &HashSet<Uuid>,
     p: &mut CourrierPrepare,
 ) -> Result<(), EntDbError> {
     let e: Option<(String, String, Option<String>, Option<NaiveDate>, Option<String>)> = sqlx::query_as(
@@ -442,7 +485,7 @@ async fn eleve(
     {
         mettre(p, "obligation", "oui");
     }
-    let resp = responsables(conn, etab, id).await?;
+    let resp = responsables(conn, etab, id, fermees).await?;
     // Un contrat est remis à chaque parent : l'adresse de l'un ne se lit pas sur l'exemplaire de l'autre. Seuls un foyer à
     // adresse commune, ou un document destiné à une autorité (assiduité), portent toutes les adresses.
     let commune = resp.windows(2).all(|x| x[0].adresse == x[1].adresse);
@@ -784,8 +827,19 @@ async fn assiduite(
     let (du, au) = periode(jour, c)?;
     mettre(p, "periode", format!("du {} au {}", jj(du), jj(au)));
     let absences: Vec<(NaiveDate, NaiveDate, Option<String>, String)> = sqlx::query_as(
-        "SELECT debut, fin, motif_justif, statut FROM ent_absence
-          WHERE etablissement_id = $1 AND eleve_id = $2 AND debut <= $4 AND fin >= $3 ORDER BY debut, id",
+        // R-AS22 : le texte écrit par une famille ne sort pas sur un document qui peut être remis à l'autre responsable.
+        "SELECT a.debut, a.fin,
+                CASE WHEN EXISTS (SELECT 1 FROM ent_eleve_lien l JOIN ent_personne pe
+                                    ON pe.etablissement_id = l.etablissement_id AND pe.id = l.personne_id
+                                   WHERE l.etablissement_id = a.etablissement_id AND l.eleve_id = a.eleve_id
+                                     AND pe.user_id = a.justifie_par_user_id)
+                       OR EXISTS (SELECT 1 FROM ent_eleve_compte k
+                                   WHERE k.etablissement_id = a.etablissement_id AND k.eleve_id = a.eleve_id
+                                     AND k.user_id = a.justifie_par_user_id)
+                     THEN NULL ELSE a.motif_justif END,
+                a.statut
+           FROM ent_absence a
+          WHERE a.etablissement_id = $1 AND a.eleve_id = $2 AND a.debut <= $4 AND a.fin >= $3 ORDER BY a.debut, a.id",
     )
     .bind(etab)
     .bind(eleve)
@@ -1078,6 +1132,7 @@ fn non_affiches(n: usize) -> String {
     format!("{n} élève(s) non affiché(s), voir la direction")
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn liste_classe(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -1085,6 +1140,7 @@ async fn liste_classe(
     jour: NaiveDate,
     m: &Modele,
     caches: &HashSet<Uuid>,
+    fermees: &HashSet<Uuid>,
     p: &mut CourrierPrepare,
 ) -> Result<(), EntDbError> {
     let mut eleves: Vec<(Uuid, String, String)> = sqlx::query_as(
@@ -1142,7 +1198,7 @@ async fn liste_classe(
     if m.code == "etiquettes_adresses" {
         let mut adresses: Vec<Vec<String>> = Vec::new();
         for (id, _, _) in &eleves {
-            for r in responsables(conn, etab, *id).await? {
+            for r in responsables(conn, etab, *id, fermees).await? {
                 if r.adresse.is_empty() {
                     continue;
                 }

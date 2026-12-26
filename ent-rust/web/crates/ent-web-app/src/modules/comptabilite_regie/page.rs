@@ -359,7 +359,7 @@ fn LigneDepense(depense: DepenseRegieDto, ecriture: Ecriture) -> impl IntoView {
                     spawn_local(async move {
                         match session::client().cg_lien_justificatif_regie(id).await {
                             Ok(l) => {
-                                if let Err(m) = ouvrir_adresse(&l.url) {
+                                if let Err(m) = ouvrir_adresse(&session::client().adresse_signee(&l.url)) {
                                     erreur.set(Some(m));
                                 }
                             }

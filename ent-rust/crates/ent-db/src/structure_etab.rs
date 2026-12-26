@@ -269,7 +269,9 @@ async fn ecrire_jours_ouvres(
         .await
         .map_err(db)?;
     for jour in JOURS {
-        let Some(dj) = v.get(jour).and_then(Value::as_array) else { continue };
+        let Some(dj) = v.get(jour).and_then(Value::as_array) else {
+            continue;
+        };
         let a = |d: &str| dj.iter().any(|x| x.as_str() == Some(d));
         sqlx::query(
             "INSERT INTO ent_etablissement_jour_ouvre (id, etablissement_id, jour, matin, apres_midi)
@@ -518,11 +520,12 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 if !existe {
-                    let defaut: Value = sqlx::query_scalar("SELECT ent_etablissement_jours_ouvres($1)")
-                        .bind(a.etablissement_id)
-                        .fetch_one(&mut *tx)
-                        .await
-                        .map_err(db)?;
+                    let defaut: Value =
+                        sqlx::query_scalar("SELECT ent_etablissement_jours_ouvres($1)")
+                            .bind(a.etablissement_id)
+                            .fetch_one(&mut *tx)
+                            .await
+                            .map_err(db)?;
                     ecrire_jours_ouvres(&mut tx, a.etablissement_id, &defaut).await?;
                 }
             }
@@ -805,13 +808,60 @@ pub fn registre() -> Vec<DefinitionParam> {
             socle_proprietaire: 42,
         },
         DefinitionParam {
+            cle: "voyages.relances_familles_automatiques",
+            libelle: "Les familles sont relancées automatiquement (J-21, J-10, J-5) pour les autorisations de sortie manquantes",
+            type_param: TypeParam::Booleen,
+            min: None,
+            max: None,
+            defaut: json!(true),
+            socle_proprietaire: 42,
+        },
+        DefinitionParam {
             cle: "structure.salles_reservables_par_defaut",
             libelle: "Une salle nouvellement créée est réservable",
             type_param: TypeParam::Booleen,
             min: None,
             max: None,
-            defaut: json!(false),
+            // D-058 : toutes les salles sont réservables, sauf choix contraire.
+            defaut: json!(true),
             socle_proprietaire: 5,
+        },
+        DefinitionParam {
+            cle: "salles.reserver_pour_collegue_ouvert",
+            libelle: "Tout le personnel peut réserver une salle pour un collègue (sinon les seuls gestionnaires)",
+            type_param: TypeParam::Booleen,
+            min: None,
+            max: None,
+            // Comme l'application d'origine : réservé aux gestionnaires, sauf choix de l'établissement.
+            defaut: json!(false),
+            socle_proprietaire: 19,
+        },
+        DefinitionParam {
+            cle: "salles.confirmation_demandeur",
+            libelle: "La personne qui réserve, déplace ou annule reçoit une confirmation",
+            type_param: TypeParam::Booleen,
+            min: None,
+            max: None,
+            defaut: json!(true),
+            socle_proprietaire: 19,
+        },
+        DefinitionParam {
+            cle: "salles.heure_debut_journee",
+            libelle: "Début de la première ligne du planning des salles quand aucune grille horaire n'est saisie",
+            type_param: TypeParam::Heure,
+            min: None,
+            max: None,
+            defaut: json!("08:30"),
+            socle_proprietaire: 19,
+        },
+        DefinitionParam {
+            cle: "salles.planning_montre_professeur",
+            libelle: "Le planning des salles nomme le professeur du cours (sinon matière et classe seules)",
+            type_param: TypeParam::Booleen,
+            min: None,
+            max: None,
+            defaut: json!(true),
+            socle_proprietaire: 19,
         },
         booleen("suivi.avis_danger_immediat", "En cas de danger immédiat signalé, envoyer à la cellule de protection un avis sans aucun détail", true, 36),
         booleen("repas.annulation_eleve_majeur", "Un élève majeur peut lui-même annuler ou remettre son repas", true, 40),
@@ -859,8 +909,7 @@ pub fn registre() -> Vec<DefinitionParam> {
         booleen("conseils.mention_encouragements", "Mention du conseil proposée : Encouragements", true, 15),
         booleen("conseils.mention_mise_en_garde_travail", "Mention du conseil proposée : Mise en garde (travail)", true, 15),
         booleen("conseils.mention_mise_en_garde_conduite", "Mention du conseil proposée : Mise en garde (conduite)", true, 15),
-        booleen("voyages.relances_auto", "Voyages : relancer automatiquement les familles dont l'autorisation manque (à 21, 10 et 5 jours du départ)", false, 42),
-        booleen("voyages.rappels_organisateur_auto", "Voyages : rappeler automatiquement à l'organisateur ce qui reste à faire avant le départ", false, 42),
+        booleen("voyages.rappels_organisateur_auto", "Voyages : rappeler automatiquement à l'organisateur ce qui reste à faire avant le départ", true, 42),
     ]
 }
 

@@ -379,7 +379,10 @@ async fn lancer_tache(
         })
     };
     // Tâches déterministes du cœur : décision, lectures et journal (refus compris) sont faits par le service.
-    if matches!(t.code, "assistant.etat" | "assistant.journal") {
+    if matches!(
+        t.code,
+        "assistant.etat" | "assistant.journal" | "classes.lister"
+    ) {
         let r = s
             .ent
             .ia_tache_executer(se.etablissement_id, se.user_id, &se.role, t.code)

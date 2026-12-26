@@ -92,6 +92,18 @@ async fn m9_depart_redistribue_les_fils_et_reste_neutre() {
         .bind(futur).bind(dir).execute(ent.pool()).await.unwrap();
     sqlx::query(depart).bind(uuid::Uuid::new_v4()).bind(etab).bind(agent).bind(engagement).bind(0).bind(dir)
         .execute(ent.pool()).await.unwrap();
+    // Réembauche depuis le départ : la personne est de retour, ses conversations restent les siennes.
+    let retour = uuid::Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_agent_engagement (id, etablissement_id, agent_id, du, nature, employeur_type)
+                 SELECT $1, etablissement_id, agent_id, ent_jour_etablissement(etablissement_id), nature, 'association'
+                   FROM ent_agent_engagement WHERE id = $2")
+        .bind(retour).bind(engagement).execute(ent.pool()).await.expect("réembauche");
+    assert!(ent
+        .redistribuer_fils_depart_for_actor(etab, dir, role(Role::Direction), cpe, adm)
+        .await
+        .is_err());
+    sqlx::query("DELETE FROM ent_agent_engagement WHERE id = $1")
+        .bind(retour).execute(ent.pool()).await.expect("retrait");
     let b = ent
         .redistribuer_fils_depart_for_actor(etab, dir, role(Role::Direction), cpe, adm)
         .await

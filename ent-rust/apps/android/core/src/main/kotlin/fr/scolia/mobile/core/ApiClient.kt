@@ -16,6 +16,8 @@ data class RequeteHttp @JvmOverloads constructor(
     val corps: String? = null,
     /** Réponse attendue en octets (un PDF) : le transport rend alors `ReponseHttp.octets` pour un succès. */
     val binaire: Boolean = false,
+    /** Corps binaire (envoi d'un fichier) : prime sur [corps]. */
+    val corpsOctets: ByteArray? = null,
 ) {
     // Jamais d'en-tête Authorization ni de corps (mot de passe) dans un journal.
     override fun toString() = "RequeteHttp($methode $url)"
@@ -390,6 +392,11 @@ class ApiClient(
         envoyer("POST", chemin, corps, true, cle)
     }
 
+    /** `DELETE` sans corps de réponse. */
+    internal suspend fun deleteSansReponse(chemin: String, cle: String? = null) {
+        envoyer("DELETE", chemin, null, true, cle)
+    }
+
     // ---------- Mécanique ----------
 
     /** GET brut (JSON texte), utilisé par le cache hors ligne. */
@@ -420,6 +427,10 @@ class ApiClient(
         authentifie: Boolean = true,
         cle: String? = null,
     ): T = decoder(envoyer("PUT", chemin, corps, authentifie, cle), ser)
+
+    /** `POST` **sans corps** dont la réponse est décodée (routes qui refusent tout paramètre, ex. confirmation d'un brouillon de l'assistant). */
+    internal suspend fun <T> postSansCorps(chemin: String, ser: KSerializer<T>, cle: String? = null): T =
+        decoder(envoyer("POST", chemin, null, true, cle), ser)
 
     /** Écriture dont la réponse est vide (204) : rien à décoder. Mêmes règles de clé d'idempotence que `post`. */
     internal suspend fun envoyerSansReponse(methode: String, chemin: String, corps: String?, cle: String? = null) {
@@ -494,6 +505,40 @@ class ApiClient(
         }
         if (reponse.statut in 200..299) return reponse
         throw erreurDe(reponse, authentifie, chemin)
+    }
+
+    /**
+     * Lit un fichier à une adresse signée remise par le serveur. Adresse relative : l'API, avec la session ; adresse
+     * absolue : le magasin de fichiers, **sans** jeton ni cookie (la signature de l'adresse est la seule preuve).
+     */
+    internal suspend fun octetsSignes(adresse: String): ByteArray {
+        if (adresse.startsWith("/")) return getOctets(adresse)
+        val r = executerHorsApi(RequeteHttp("GET", adresse, emptyMap(), binaire = true))
+        return r.octets ?: throw ErreurApi.Format("Réponse inattendue du serveur.")
+    }
+
+    /** Envoie des octets à une adresse signée (`PUT`), avec les en-têtes signés ; même règle d'adresse que [octetsSignes]. */
+    internal suspend fun envoyerOctetsSignes(adresse: String, entetesSignes: List<Pair<String, String>>, octets: ByteArray) {
+        val entetes = buildMap {
+            entetesSignes.filterNot { it.first.equals("content-length", true) }.forEach { put(it.first, it.second) }
+            if (adresse.startsWith("/")) {
+                put("Authorization", "Bearer " + (jeton() ?: throw ErreurApi.NonAuthentifie("Session absente.")))
+            }
+        }
+        val url = if (adresse.startsWith("/")) baseUrl.trimEnd('/') + adresse else adresse
+        executerHorsApi(RequeteHttp("PUT", url, entetes, corpsOctets = octets))
+    }
+
+    private suspend fun executerHorsApi(requete: RequeteHttp): ReponseHttp {
+        val r = try {
+            transport.executer(requete)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw ErreurApi.HorsLigne(e)
+        }
+        if (r.statut !in 200..299) throw ErreurApi.Refus(r.statut, "Le fichier n'a pas pu être transféré.")
+        return r
     }
 
     /** Traduit une réponse d'erreur : enveloppe codée d'abord, texte court du serveur en repli (anciennes routes). */

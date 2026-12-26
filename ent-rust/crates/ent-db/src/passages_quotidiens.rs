@@ -103,9 +103,6 @@ pub struct BilanPassagesQuotidiens {
     pub fin_de_periode: usize,
     /// Avis « trousse à renouveler » émis (socle 34, lot S2c : périmée ou à J-30, une fois par date de péremption).
     pub trousses_a_renouveler: usize,
-    /// Familles relancées et rappels faits aux organisateurs de voyages (établissements qui l'ont demandé).
-    pub relances_voyages: usize,
-    pub rappels_voyages: usize,
     /// Volets soins de PAI suspendus (socle 34, lot S3a : ordonnance échue ou absente, une fois par échéance).
     pub pai_soins_suspendus: usize,
     /// Avis « PAI à renouveler » émis (socle 34, lot S3b : échéance à J-30, une fois par date).
@@ -116,6 +113,8 @@ pub struct BilanPassagesQuotidiens {
     pub cdi_relances: usize,
     /// Relances de justificatifs de régie d'avances en retard (socle 48, CG4b ; CGA-187).
     pub regie_relances: usize,
+    /// Rappels à l'organisateur et relances d'autorisation aux familles des sorties (socle 42).
+    pub voyages_rappels_relances: usize,
     /// Étapes en échec (journalisées ; l'étape suivante et l'établissement suivant sont traités).
     pub erreurs: usize,
 }
@@ -136,32 +135,12 @@ impl BilanPassagesQuotidiens {
         self.pilotage_calculs += autre.pilotage_calculs;
         self.cdi_relances += autre.cdi_relances;
         self.regie_relances += autre.regie_relances;
-        self.relances_voyages += autre.relances_voyages;
-        self.rappels_voyages += autre.rappels_voyages;
+        self.voyages_rappels_relances += autre.voyages_rappels_relances;
         self.erreurs += autre.erreurs;
     }
 }
 
 impl PgEnt {
-    /// Envois des voyages réglés par l'établissement : `(familles relancées, rappels aux organisateurs)`.
-    pub(crate) async fn voyages_envois_automatiques(
-        &self,
-        etab: Uuid,
-        maintenant: DateTime<Utc>,
-    ) -> Result<(usize, usize), EntDbError> {
-        use crate::structure_etab::structure;
-        let (relancer, rappeler) = {
-            let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await?;
-            (
-                structure::booleen(&mut tx, etab, "voyages.relances_auto").await?,
-                structure::booleen(&mut tx, etab, "voyages.rappels_organisateur_auto").await?,
-            )
-        };
-        let relances = if relancer { self.voyages_relances_traiter(etab).await? } else { 0 };
-        let rappels = if rappeler { self.voyages_rappels_traiter(etab, maintenant).await? } else { 0 };
-        Ok((relances, rappels))
-    }
-
     /// Passages quotidiens de tous les établissements, au jour `jour` (`None` : le jour de chaque établissement).
     /// Idempotent. Une étape en échec est comptée et journalisée sans bloquer les suivantes.
     pub async fn passages_quotidiens(&self, jour: Option<NaiveDate>) -> Result<BilanPassagesQuotidiens, EntDbError> {
@@ -269,23 +248,31 @@ impl PgEnt {
                 tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : purge des exports en échec");
             }
         }
-        // Relances d'autorisation et rappels à l'organisateur : seulement si l'établissement les a demandés.
-        match self.voyages_envois_automatiques(etab, maintenant.unwrap_or_else(Utc::now)).await {
-            Ok((relances, rappels)) => {
-                b.relances_voyages += relances;
-                b.rappels_voyages += rappels;
-            }
-            Err(e) => {
-                b.erreurs += 1;
-                tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : relances des voyages en échec");
-            }
-        }
         // Audit 2026-12-19 (G1) : photos d'enfants du journal de voyage, détruites à la fin du séjour + 15 jours (§21.3).
         match self.voyages_journal_purger(etab).await {
             Ok(n) => b.journaux_voyage_purges += n,
             Err(e) => {
                 b.erreurs += 1;
                 tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : purge du journal de voyage en échec");
+            }
+        }
+        // Socle 42 : rappels de l'organisateur et relances J-21, J-10, J-5 (jamais de rattrapage en masse).
+        let instant = match (maintenant, jour) {
+            (Some(m), _) => Ok(m),
+            (None, None) => Ok(Utc::now()),
+            (None, Some(j)) => self.fin_du_jour_etablissement(etab, j).await,
+        };
+        match instant {
+            Ok(m) => match self.voyages_rappels_et_relances_planifies(etab, m).await {
+                Ok(n) => b.voyages_rappels_relances += n,
+                Err(e) => {
+                    b.erreurs += 1;
+                    tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : rappels et relances des sorties en échec");
+                }
+            },
+            Err(e) => {
+                b.erreurs += 1;
+                tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : fin du jour de l'établissement illisible");
             }
         }
         // Arrêt automatique des notes à la date d'arrêt (réglage `arret_auto`), au jour de l'établissement.

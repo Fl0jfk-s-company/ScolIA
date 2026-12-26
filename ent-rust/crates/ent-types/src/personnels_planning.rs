@@ -69,6 +69,18 @@ pub struct RegleDto {
     pub au: Option<NaiveDate>,
 }
 
+/// `GET /planning/regles` : une affectation en cours ou à venir, avec les noms en clair.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RegleSuivieDto {
+    pub id: Uuid,
+    pub agent_id: Uuid,
+    pub agent_nom: String,
+    pub poste_id: Uuid,
+    pub poste_libelle: String,
+    pub du: NaiveDate,
+    pub au: Option<NaiveDate>,
+}
+
 /// `POST /planning/exceptions` : ajout ou retrait d'un service un jour donné (motif codé).
 #[derive(Clone, Debug, Deserialize)]
 pub struct PoserExceptionBody {
@@ -173,6 +185,18 @@ pub struct EchangeDto {
     pub jour_rendu: Option<NaiveDate>,
     /// `demande`, `accepte`, `valide`, `refuse` ou `annule`.
     pub etat: String,
+    /// Noms et postes en clair, renseignés par la liste (`GET /planning/echanges`).
+    #[serde(default)]
+    pub demandeur_nom: String,
+    #[serde(default)]
+    pub receveur_nom: String,
+    #[serde(default)]
+    pub poste_cede: String,
+    #[serde(default)]
+    pub poste_rendu: Option<String>,
+    /// Ma place dans l'échange : `demandeur`, `receveur`, ou absent (vu en gestion).
+    #[serde(default)]
+    pub ma_place: Option<String>,
 }
 
 /// Personne extérieure ou temporaire attendue un jour (PRS-136). Nom et nature d'engagement seulement.
