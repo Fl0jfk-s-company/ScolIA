@@ -1,7 +1,7 @@
 //! Socle 50 (premier degré), lot E50-0 — profil d'école et niveaux d'une classe.
 //! Conception : `docs/socles/50_PREMIER_DEGRE.md` §4. Lecture : `referentiel.lire` ; écriture : `referentiel.gerer`.
 
-use domain_eleve::{rang_niveau, uai_valide, valider_niveaux, JoursMasque, TypeEcole};
+use domain_eleve::{niveau_second_degre, rang_niveau, uai_valide, valider_niveaux, JoursMasque, TypeEcole};
 use ent_auth::Action;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
@@ -190,6 +190,37 @@ impl PgEnt {
         .await
         .map_err(db)?;
         Ok(rows.iter().map(lire_profil).collect())
+    }
+
+    /// Classes du premier degré : celles qui portent des niveaux d'école, celles dont le niveau est de maternelle ou
+    /// d'élémentaire (même sans site renseigné) et, sur un site qui a un profil d'école, toutes sauf
+    /// celles d'un niveau de collège ou de lycée. Sert à ne proposer aux écrans de l'école ni le collège ni le lycée.
+    pub async fn ecole_classes_ids(&self, etablissement_id: Uuid) -> Result<std::collections::HashSet<Uuid>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let lignes: Vec<(Uuid, bool, bool, Option<String>)> = sqlx::query_as(
+            "SELECT c.id,
+                    EXISTS (SELECT 1 FROM public.ent_ecole_classe_niveau x
+                             WHERE x.etablissement_id = c.etablissement_id AND x.classe_id = c.id),
+                    EXISTS (SELECT 1 FROM public.ent_ecole_profil p
+                             WHERE p.etablissement_id = c.etablissement_id AND p.site_id = c.site_id),
+                    n.code
+               FROM public.ent_classe c
+               LEFT JOIN public.ent_niveau n ON n.etablissement_id = c.etablissement_id AND n.id = c.niveau_id
+              WHERE c.etablissement_id = $1",
+        )
+        .bind(etablissement_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .filter(|(_, regle, site_ecole, niveau)| {
+                *regle
+                    || niveau.as_deref().is_some_and(|n| rang_niveau(n).is_some())
+                    || (*site_ecole && !niveau.as_deref().is_some_and(niveau_second_degre))
+            })
+            .map(|(id, ..)| id)
+            .collect())
     }
 
     /// Remplace l'ensemble des niveaux d'une classe (de un à trois), contrôlé contre le type de l'école.

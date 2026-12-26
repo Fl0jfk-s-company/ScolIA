@@ -12,6 +12,7 @@ GET /ecoles/classes/{classe}/cahier-journal/{jour}
 PUT /ecoles/classes/{classe}/cahier-journal/{jour}
 POST /ecoles/cahier-journal/{id}/viser
 POST /ecoles/cahier-journal/{id}/rouvrir
+GET /ecoles/famille/livret/{eleve}
 GET /ecoles/livret/{annee}/{eleve}/{periode}
 PUT /ecoles/livret/{annee}/{eleve}/{periode}/positions
 PUT /ecoles/livret/{annee}/{eleve}/{periode}/appreciation

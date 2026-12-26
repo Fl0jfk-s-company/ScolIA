@@ -843,19 +843,19 @@ async fn composer_et_convoquer(
 
 /// Autorisation annuelle de sortie d'internat, activée et publiée : sans elle, les familles de la démo n'ont rien à
 /// signer. Rend `false` si l'établissement l'avait déjà activée (rien n'est touché).
-pub async fn charger_accords(ent: &PgEnt, etab: Uuid, admin: Uuid) -> Result<bool, ErreurDemo> {
+pub async fn charger_accords(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<bool, ErreurDemo> {
     const CODE: &str = "sortie_internat";
     let objets = ent
-        .accords_objets(etab, admin, "admin")
+        .accords_objets(etab, direction, "direction")
         .await
         .map_err(etape("lecture des autorisations"))?;
     if objets.iter().any(|o| o.catalogue_code.as_deref() == Some(CODE)) {
         return Ok(false);
     }
-    ent.accords_activer_objet(etab, admin, "admin", CODE)
+    ent.accords_activer_objet(etab, direction, "direction", CODE)
         .await
         .map_err(etape("activation de l'autorisation de sortie"))?;
-    ent.accords_publier_version(etab, admin, "admin", CODE, None)
+    ent.accords_publier_version(etab, direction, "direction", CODE, None)
         .await
         .map_err(etape("publication de l'autorisation de sortie"))?;
     Ok(true)
