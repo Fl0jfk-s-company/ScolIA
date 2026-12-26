@@ -348,3 +348,41 @@ async fn une_consommation_saisie_deux_fois_demande_confirmation() {
     // Droits : la liste suit la saisie.
     assert!(matches!(ent.consommations_eleve_for_actor(etab, c.administratif.user_id, Role::Administratif.as_str(), e).await, Err(EntDbError::Forbidden)));
 }
+
+/// F16 : l'aperçu d'une sortie ne touche à rien, propose un avoir pour les mois postérieurs et suit les droits.
+#[tokio::test]
+async fn l_apercu_de_sortie_ne_change_rien_et_suit_les_droits() {
+    let Some((ent, c)) = labo().await else { return };
+    let (etab, u, r) = (c.etablissement_id, c.compta.user_id, Role::Compta.as_str());
+    crate::tests_finances_f3::etablissement_anterieur(&ent, etab).await;
+    let article = article(&ent, &c, "SRT", "scolarite").await;
+    let f = foyer(&ent, etab, "Foyer sortie").await;
+    let compte = compte_du_foyer(&ent, etab, f).await;
+    let e = eleve(&ent, etab, "Sortie").await;
+    lien_non_payeur(&ent, etab, e, f).await;
+    piece_accord(&ent, &c, e, "scolarite", vec![(compte, 10_000)], d(2030, 9, 1)).await;
+    ent.facturer_consommation_for_actor(etab, u, r, &ConsommationBody {
+        source: "sortie-apercu".into(),
+        eleve_id: e,
+        article_id: article,
+        libelle: "Demi-pension annuelle".into(),
+        quantite: 1,
+        montant_unitaire_centimes: 100_000,
+        periode_debut: Some(d(2030, 9, 1)),
+        periode_fin: Some(d(2031, 6, 30)),
+    })
+    .await
+    .unwrap();
+    let apercu = ent.apercu_sortie_for_actor(etab, u, r, e, d(2031, 1, 15)).await.unwrap();
+    assert_eq!(apercu.avoirs.len(), 1, "{apercu:?}");
+    assert!(apercu.total_credit_centimes > 0 && apercu.total_credit_centimes < 100_000, "{apercu:?}");
+    // Rien d'écrit : l'aperçu se répète à l'identique, et la sortie n'est pas enregistrée.
+    assert_eq!(ent.apercu_sortie_for_actor(etab, u, r, e, d(2031, 1, 15)).await.unwrap(), apercu);
+    // Partir en fin d'année ne rend rien.
+    assert!(ent.apercu_sortie_for_actor(etab, u, r, e, d(2031, 6, 30)).await.unwrap().avoirs.is_empty());
+    // Droits : un professeur ne lit ni la facturation ni ne gère les élèves ; un élève inconnu est introuvable.
+    let refus = ent.apercu_sortie_for_actor(etab, c.prof.user_id, "prof", e, d(2031, 1, 15)).await;
+    assert!(matches!(refus, Err(EntDbError::Forbidden)), "{refus:?}");
+    let inconnu = ent.apercu_sortie_for_actor(etab, u, r, Uuid::new_v4(), d(2031, 1, 15)).await;
+    assert!(inconnu.is_err());
+}

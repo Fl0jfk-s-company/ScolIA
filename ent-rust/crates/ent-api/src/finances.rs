@@ -88,6 +88,7 @@ pub fn routes() -> Router<AppState> {
         // Scolarité (D3) : déclencheurs de facturation.
         .route("/scolarite/eleves/{id}/regime", post(regime))
         .route("/scolarite/eleves/{id}/sortie", post(sortie))
+        .route("/scolarite/eleves/{id}/sortie/apercu", get(apercu_sortie))
 }
 
 #[derive(Deserialize)]
@@ -737,6 +738,26 @@ async fn regime(
     Ok(Json(
         st.ent
             .changer_regime_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FiltreApercuSortie {
+    date: chrono::NaiveDate,
+}
+
+async fn apercu_sortie(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Query(q): Query<FiltreApercuSortie>,
+) -> Res<Json<ApercuSortieDto>> {
+    Ok(Json(
+        st.ent
+            .apercu_sortie_for_actor(s.etablissement_id, s.user_id, &s.role, id, q.date)
             .await
             .map_err(map_db)?,
     ))

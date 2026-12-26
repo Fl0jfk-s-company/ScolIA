@@ -5459,6 +5459,57 @@ impl PgEnt {
     }
 
     /// Sortie de l'élève : date et motif (le motif n'est pas dans l'événement).
+    /// F16 : aperçu d'une sortie à `date` (lecture seule) : avoirs qui seraient proposés et prélèvements à venir sur les
+    /// factures de l'élève. Ouvert à qui enregistre la sortie ou lit la facturation.
+    pub async fn apercu_sortie_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        eleve: Uuid,
+        date: NaiveDate,
+    ) -> Result<ApercuSortieDto, EntDbError> {
+        if self.fin_exiger(etab, actor, role, Action::ElevesGerer).await.is_err() {
+            self.fin_exiger(etab, actor, role, Action::FacturationLire).await?;
+        }
+        let mut tx = self.fin_tx(etab).await?;
+        let (existe,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2)")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if !existe {
+            return Err(introuvable());
+        }
+        let mut r = ApercuSortieDto { date_sortie: date, ..Default::default() };
+        for annee in annees_facturees(&mut tx, etab, eleve).await? {
+            for l in lignes_eleve_annee(&mut tx, etab, eleve, &annee).await? {
+                let credit = credit_au_mois(&l, date);
+                if credit > 0 {
+                    r.total_credit_centimes += credit;
+                    r.avoirs.push(ApercuAvoirDto { libelle: l.libelle, credit_centimes: credit });
+                }
+            }
+        }
+        let (n, total): (i64, i64) = sqlx::query_as(
+            "SELECT count(*), COALESCE(sum(p.montant_centimes), 0)::BIGINT FROM ent_fac_sepa_prelevement p
+              WHERE p.etablissement_id = $1 AND p.statut IN ('prevu', 'exporte') AND p.date_execution >= $3
+                AND EXISTS (SELECT 1 FROM ent_fac_ligne l WHERE l.etablissement_id = p.etablissement_id
+                               AND l.facture_id = p.facture_id AND l.eleve_id = $2)",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .bind(date)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        r.prelevements_a_venir = n;
+        r.prelevements_a_venir_centimes = total;
+        tx.commit().await.map_err(db)?;
+        Ok(r)
+    }
+
     pub async fn enregistrer_sortie_for_actor(
         &self,
         etab: Uuid,

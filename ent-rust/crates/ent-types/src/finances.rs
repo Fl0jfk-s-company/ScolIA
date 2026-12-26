@@ -632,6 +632,24 @@ pub struct SortieBody {
     pub motif: Option<String>,
 }
 
+/// Ce que coûterait ou rendrait une sortie à cette date, sans rien écrire (F16).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApercuSortieDto {
+    pub date_sortie: NaiveDate,
+    /// Avoirs que la sortie proposerait (un par ligne facturée dont des mois sont postérieurs à la sortie).
+    pub avoirs: Vec<ApercuAvoirDto>,
+    pub total_credit_centimes: i64,
+    /// Prélèvements SEPA encore à venir (prévus ou exportés) sur les factures de cet élève, à la date de sortie ou après.
+    pub prelevements_a_venir: i64,
+    pub prelevements_a_venir_centimes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApercuAvoirDto {
+    pub libelle: String,
+    pub credit_centimes: i64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EvenementScolariteDto {
     pub eleve_id: Uuid,

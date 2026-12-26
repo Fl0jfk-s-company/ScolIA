@@ -12,32 +12,6 @@ fn corps<T: serde::Serialize>(valeur: &T) -> Result<serde_json::Value, ApiError>
 }
 
 impl ApiClient {
-    /// `GET /finances/reductions?annee=` (`facturation.lire`) : réductions fratrie, personnel et autres.
-    pub async fn reductions_finances(&self, annee: &str) -> Result<Vec<ReductionDto>, ApiError> {
-        self.appel(
-            Methode::Get,
-            &format!("/finances/reductions?annee={annee}"),
-            None,
-        )
-        .await
-    }
-
-    /// `POST /finances/reductions` (`facturation.tarifs`).
-    pub async fn creer_reduction(&self, b: &ReductionBody) -> Result<ReductionDto, ApiError> {
-        self.appel(Methode::Post, "/finances/reductions", Some(corps(b)?))
-            .await
-    }
-
-    /// `POST /finances/reductions/{id}/eleves` : accorde une réduction nominative à un élève.
-    pub async fn accorder_reduction(&self, id: Uuid, eleve_id: Uuid) -> Result<(), ApiError> {
-        self.appel(
-            Methode::Post,
-            &format!("/finances/reductions/{id}/eleves"),
-            Some(corps(&EleveReductionBody { eleve_id })?),
-        )
-        .await
-    }
-
     pub async fn parametres_finances(&self) -> Result<ParametresFinancesDto, ApiError> {
         self.appel(Methode::Get, "/finances/parametres", None).await
     }
@@ -319,6 +293,20 @@ impl ApiClient {
     pub async fn exports_comptables(&self) -> Result<Vec<ExportComptableDto>, ApiError> {
         self.appel(Methode::Get, "/finances/exports-comptables", None)
             .await
+    }
+
+    /// `GET /scolarite/eleves/{id}/sortie/apercu?date=` : ce qu'une sortie à cette date proposerait (lecture seule).
+    pub async fn apercu_sortie(
+        &self,
+        eleve: Uuid,
+        date: chrono::NaiveDate,
+    ) -> Result<ApercuSortieDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/scolarite/eleves/{eleve}/sortie/apercu?date={date}"),
+            None,
+        )
+        .await
     }
 
     /// `POST /finances/consommations` : une consommation ajoutée à la facturation du foyer payeur (clé de source unique).
