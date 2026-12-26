@@ -1434,6 +1434,10 @@ impl PgEnt {
         a: &AbsenceLigne,
     ) -> Result<bool, EntDbError> {
         let r = Role::parse(role).ok_or(EntDbError::Forbidden)?;
+        // R-AP2 : l'administrateur technique ne lit rien du niveau RH, même désigné au circuit.
+        if r == Role::Admin {
+            return Ok(false);
+        }
         if self
             .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesInstruire)
             .await?
@@ -2186,6 +2190,31 @@ impl PgEnt {
                 "La nouvelle fin doit être postérieure à la fin actuelle.",
             ));
         }
+        let nature_actuelle = match a.nature_id {
+            Some(n) => nature_par_id(&mut tx, etab, n).await?,
+            None => None,
+        };
+        // L'agent ne change pas seul une absence déjà décidée : ni jours ajoutés à une absence qui pouvait être
+        // refusée, ni jours passés retirés après coup. Un arrêt (non refusable) se prolonge toujours.
+        if suis_absent && ETATS_DECIDES.contains(&a.etat.as_str()) {
+            if prolonger && nature_actuelle.as_ref().is_none_or(|n| n.refus_possible) {
+                return Err(conflit(
+                    "Une absence déjà validée ne se prolonge pas : déclarez la suite, elle sera validée à son tour.",
+                ));
+            }
+            if !prolonger && nouvelle_fin < Utc::now() - Duration::days(1) {
+                return Err(conflit(
+                    "Des jours déjà passés d'une absence validée : demandez la correction à votre établissement.",
+                ));
+            }
+        }
+        if prolonger {
+            if let Some(max) = nature_actuelle.as_ref().and_then(|n| n.duree_max_heures) {
+                if nouvelle_fin - a.debut > Duration::hours(i64::from(max)) {
+                    return Err(invalide("Un retard dure moins de 4 h : déclarez plutôt une absence."));
+                }
+            }
+        }
         if !prolonger && nouvelle_fin >= a.fin {
             return Err(invalide(
                 "La reprise anticipée doit précéder la fin prévue.",
@@ -2586,7 +2615,8 @@ impl PgEnt {
     }
 
     /// Une absence, vue du cercle RH : l'agent lui-même, `lire_nature`, ou le circuit (valideur,
-    /// instructeur du même employeur). Tout autre profil reçoit « introuvable » (pas d'oracle).
+    /// instructeur du même employeur). Une personne seulement « informée » la voit sans sa nature. Tout autre
+    /// profil reçoit « introuvable » (pas d'oracle).
     pub async fn absence_for_actor(
         &self,
         etab: Uuid,
@@ -2594,6 +2624,17 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<AbsenceDto, EntDbError> {
+        Ok(self.absence_et_cercle(etab, actor, role, id).await?.0)
+    }
+
+    /// La fiche et vrai quand l'acteur est du cercle RH (il voit la nature et l'historique).
+    async fn absence_et_cercle(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(AbsenceDto, bool), EntDbError> {
         self.exiger_personnel_abs(role).await?;
         let lire_nature = self
             .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesLireNature)
@@ -2602,35 +2643,50 @@ impl PgEnt {
         let a = charger(&mut tx, etab, id, false).await?;
         let mon_agent = agent_du_user_tx(&mut tx, etab, actor).await?;
         let suis_absent = mon_agent == Some(a.agent_id) || a.agent_user_id == Some(actor);
-        let au_circuit = match mon_agent {
-            Some(m) => {
-                let (b,): (bool,) = sqlx::query_as(
-                    "SELECT EXISTS (SELECT 1 FROM ent_absp_circuit WHERE etablissement_id = $1 AND absence_id = $2
-                                     AND agent_id = $3)",
-                )
-                .bind(etab).bind(id).bind(m)
-                .fetch_one(&mut *tx).await.map_err(db)?;
-                b
-            }
-            None => false,
+        let r = Role::parse(role).ok_or(EntDbError::Forbidden)?;
+        let roles_circuit: Vec<String> = match mon_agent {
+            Some(m) if r != Role::Admin => sqlx::query_scalar(
+                "SELECT role FROM ent_absp_circuit WHERE etablissement_id = $1 AND absence_id = $2 AND agent_id = $3",
+            )
+            .bind(etab)
+            .bind(id)
+            .bind(m)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?,
+            _ => Vec::new(),
         };
+        let au_circuit = roles_circuit.iter().any(|x| x == "valideur" || x == "instructeur");
+        let informe = !roles_circuit.is_empty();
         let instructeur = self
             .peut_instruire_abs(&mut tx, etab, actor, role, &a)
             .await?;
         // `lire_nature` s'applique à l'établissement ; le secrétariat voit l'État, la comptabilité l'OGEC.
-        let r = Role::parse(role).ok_or(EntDbError::Forbidden)?;
         let lecteur_nature =
             lire_nature && (matches!(r, Role::Direction) || instruit(r, &a.employeur));
-        if !(suis_absent || lecteur_nature || au_circuit || instructeur) {
+        let cercle = suis_absent || lecteur_nature || au_circuit || instructeur;
+        if !(cercle || informe) {
             return Err(introuvable());
         }
-        vue_absence(
-            &mut tx,
-            etab,
-            id,
-            suis_absent || lecteur_nature || au_circuit || instructeur,
+        // ABP-164 : confidentialité renforcée, la direction, les valideurs et l'agent ; plus la personne chargée
+        // d'instruire le dossier (elle le traite dans sa file).
+        let (renforcee,): (bool,) = sqlx::query_as(
+            "SELECT confidentialite_renforcee FROM ent_absp_absence WHERE etablissement_id = $1 AND id = $2",
         )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
         .await
+        .map_err(db)?;
+        if renforcee && !(suis_absent || r == Role::Direction || au_circuit || instructeur) {
+            let valide = self
+                .a_droit_abs(etab, actor, role, Action::PersonnelsAbsencesValider)
+                .await?;
+            if !valide {
+                return Err(introuvable());
+            }
+        }
+        Ok((vue_absence(&mut tx, etab, id, cercle).await?, cercle))
     }
 
     /// ABP-134 : historique complet d'une absence (journal en ajout seul), cercle RH seulement.
@@ -2641,8 +2697,10 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<Vec<JournalAbsenceDto>, EntDbError> {
-        // Même contrôle d'accès que la fiche : « introuvable » pour tout autre.
-        self.absence_for_actor(etab, actor, role, id).await?;
+        // Même contrôle d'accès que la fiche, sans les simples « informés » : le journal dit la nature.
+        if !self.absence_et_cercle(etab, actor, role, id).await?.1 {
+            return Err(introuvable());
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows: Vec<(DateTime<Utc>, String, Uuid, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
             "SELECT le, action, auteur_user_id, colonne, valeur_avant, valeur_apres FROM ent_absp_journal
