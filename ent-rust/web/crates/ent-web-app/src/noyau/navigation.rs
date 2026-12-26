@@ -744,11 +744,26 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Mes punitions", MES_PUNITIONS, NomIcone::Personne));
     }
     if droits.personnel && moteur.a("discipline.observer") {
-        v.push(entree("Observations", OBSERVATIONS_DISCIPLINE, NomIcone::Personne));
+        v.push(entree(
+            "Observations",
+            OBSERVATIONS_DISCIPLINE,
+            NomIcone::Personne,
+        ));
     }
-    if droits.personnel && (moteur.a("punitions.donner") || moteur.a("discipline.retenues.gerer")) {
-        v.push(entree("Exclusions de cours", EXCLUSIONS_DISCIPLINE, NomIcone::Annonce));
-        v.push(entree("Objets confisqués", CONFISCATIONS, NomIcone::Personne));
+    let punitions = moteur.a("punitions.donner") || moteur.a("discipline.retenues.gerer");
+    if droits.personnel && (punitions || moteur.a_etablissement("localisation.poser")) {
+        v.push(entree(
+            "Exclusions de cours",
+            EXCLUSIONS_DISCIPLINE,
+            NomIcone::Annonce,
+        ));
+    }
+    if droits.personnel && punitions {
+        v.push(entree(
+            "Objets confisqués",
+            CONFISCATIONS,
+            NomIcone::Personne,
+        ));
     }
     if droits.personnel && moteur.a("discipline.gerer") {
         v.push(entree("Contestations", CONTESTATIONS, NomIcone::Annonce));

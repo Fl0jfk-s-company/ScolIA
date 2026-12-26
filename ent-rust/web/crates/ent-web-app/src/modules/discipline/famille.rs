@@ -24,6 +24,7 @@ use super::harcelement::{SituationsFamille, SIGNALER_HARCELEMENT};
 use super::modele_d3::{
     corps_observations, libelle_etat_famille, libelle_etat_remise, options, DEPOTS_FAMILLE,
 };
+use super::quotidien::libelle_issue;
 use super::suivis::SuivisFamille;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -158,12 +159,18 @@ fn CartePunition(p: PunitionFamilleDto, version: RwSignal<u32>) -> impl IntoView
             <Badge libelle=p.etat_libelle.clone() ton=TonEtat::Info/>
             <RetourEcriture ecriture=ecriture/>
             {p.contestation_en_cours.then(|| view! { <p class="texte-attenue">"Votre contestation est à l'étude."</p> })}
+            {p.contestation_reponse.clone().map(|r| view! {
+                <p>{format!(
+                    "Réponse à votre contestation ({}) : {r}",
+                    libelle_issue(p.contestation_issue.as_deref().unwrap_or_default()),
+                )}</p>
+            })}
             {p.contestable.then(|| view! {
                 <Show when=move || ouvert.get() fallback=move || view! {
                     <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(true))>"Contester"</Bouton>
                 }>
                     <ZoneTexte id=format!("pun-cont-{id}") libelle="Votre contestation" valeur=texte requis=true/>
-                    <Bouton variante=Variante::Primaire on_click=Callback::new(contester)>"Envoyer la contestation"</Bouton>
+                    <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(contester)>"Envoyer la contestation"</Bouton>
                 </Show>
             })}
         </li>
