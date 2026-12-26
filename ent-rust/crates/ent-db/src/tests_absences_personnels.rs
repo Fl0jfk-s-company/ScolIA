@@ -5873,3 +5873,49 @@ async fn eq005_eq022_avis_et_engagements_touches() {
     x.valider(abs).await;
     assert!(taches_de(&x, "rh.absence_a_valider", abs).await.is_empty());
 }
+
+/// Reprise anticipée : un cours déjà annulé après la nouvelle dernière journée reste signalé « à revoir » ;
+/// une fois rétabli, plus rien à faire.
+#[tokio::test]
+async fn a1_reprise_un_cours_reste_annule_est_signale_puis_retabli() {
+    let x = cadre!();
+    let c1 = x.creneau(&x.classe, x.prof, 3, (8, 0), (9, 0)).await;
+    x.seance(c1, x.prof, 3, (8, 0), (9, 0), "prevue").await;
+    let jour = x.jour(3);
+    let a = x
+        .declarer(x.prof, "prof", Some("maladie"), 1, 3)
+        .await
+        .absences[0]
+        .id;
+    x.valider(a).await;
+    x.ent
+        .edt_annuler_seance(&x.d(), c1, jour, Some(a))
+        .await
+        .unwrap();
+    x.ent
+        .ecourter_absence_for_actor(
+            x.etab,
+            x.cpe,
+            "cpe",
+            a,
+            &ChangerFinBody {
+                fin: x.jour(1),
+                heure_fin: None,
+            },
+        )
+        .await
+        .unwrap();
+    let restes = || async {
+        x.ent
+            .impact_absence_for_actor(x.etab, x.cpe, "cpe", a)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|i| i.seance.as_ref().is_some_and(|s| s.creneau_id == c1 && s.jour == jour))
+            .map(|i| (i.etat, i.a_revoir))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(restes().await, vec![("annule".to_string(), true)]);
+    assert!(x.ent.edt_lever_exception(&x.d(), c1, jour).await.unwrap());
+    assert_eq!(restes().await, vec![("sans_objet".to_string(), false)]);
+}

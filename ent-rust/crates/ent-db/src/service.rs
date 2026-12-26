@@ -8090,6 +8090,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     }
 
     /// Créneaux du jour en tenant compte des exceptions (annulation filtrée).
+    /// Jour fermé pour tout l'établissement au calendrier (un jour propre à un site ne ferme pas les autres).
+    async fn jour_sans_cours(&self, etab: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
+        Ok(self
+            .calendrier_plage(etab, jour, jour)
+            .await?
+            .iter()
+            .any(|j| j.site_id.is_none()))
+    }
+
     pub async fn list_mes_creneaux(
         &self,
         etablissement_id: Uuid,
@@ -8102,6 +8111,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             let Some(eleve_id) = self.eleve_id_for_compte(etablissement_id, user_id).await? else {
                 return Err(EntDbError::Forbidden);
             };
+            if self.jour_sans_cours(etablissement_id, jour).await? {
+                return Ok(Vec::new());
+            }
             return self
                 .list_edt_eleve_jour_for_actor(
                     etablissement_id,
@@ -8114,6 +8126,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
         if !Self::role_can_faire_appel(role) {
             return Err(EntDbError::Forbidden);
+        }
+        // Vacances, fériés, journées banalisées : la grille hebdomadaire ne s'applique pas.
+        if self.jour_sans_cours(etablissement_id, jour).await? {
+            return Ok(Vec::new());
         }
         let exceptions = self.edt.list_exceptions_jour(etablissement_id, jour).await?;
         let annules: std::collections::HashSet<Uuid> = exceptions
