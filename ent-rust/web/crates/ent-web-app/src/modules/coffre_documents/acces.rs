@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn la_recherche_ecarte_les_titres_neutres() {
         let ligne = |titre: &str, neutre: bool| LigneRegistreDto {
-            document_id: Uuid::new_v4(),
+            document_id: Uuid::from_u128(1),
             nature_code: "eleve.certificat_scolarite".into(),
             numero_affiche: Some("2026-0007".into()),
             etat: "emis".into(),
