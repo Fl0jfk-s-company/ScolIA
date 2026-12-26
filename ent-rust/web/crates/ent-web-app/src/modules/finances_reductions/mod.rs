@@ -47,7 +47,7 @@ pub fn PageReductions() -> impl IntoView {
         <EnTetePage
             surtitre="Comptabilité".to_string()
             titre="Réductions".to_string()
-            sous_titre="Fratrie, personnel et réductions accordées élève par élève : le taux s'applique à la génération des factures.".to_string()
+            sous_titre="Fratrie, personnel et réductions accordées élève par élève : le taux s'applique aux frais de scolarité à la génération des factures.".to_string()
         />
         {move || match ctx.moi.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
