@@ -268,6 +268,7 @@ fun EcranMesAbsences(modele: AppModele) {
                                 singleLine = true, modifier = Modifier.fillMaxWidth().testTag("absence-geste-date"),
                             )
                         }
+                        if (g is GesteAbsence.Ecourter) Text(AbsencesPersonnel.AVIS_REPRISE, style = MaterialTheme.typography.bodySmall)
                         MessageErreur(erreurGeste)
                     }
                 },

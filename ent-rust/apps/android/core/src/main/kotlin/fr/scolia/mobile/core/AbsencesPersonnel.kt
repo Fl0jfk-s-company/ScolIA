@@ -132,6 +132,9 @@ object AbsencesPersonnel {
     const val MESSAGE_COUPURE =
         "La connexion a échoué : l'absence n'est peut-être pas partie. Renvoyez-la sans rien modifier (elle ne sera pas enregistrée deux fois)."
 
+    /** La reprise anticipée ne rétablit rien d'elle-même (le serveur le signale à la direction). */
+    const val AVIS_REPRISE = "Les cours déjà annulés ou confiés à un collègue le restent : demandez à la direction de les rétablir."
+
     fun libelleEtat(etat: String): String = when (etat) {
         "signalee" -> "Signalée par un collègue : à confirmer"
         "declaree" -> "Déclarée, en attente de la direction"
