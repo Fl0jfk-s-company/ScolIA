@@ -52,6 +52,7 @@ mod communication;
 mod communication_s28;
 mod communication_suivi;
 mod competences;
+mod competences_c2b;
 pub mod competences_c3c;
 pub mod competences_c5;
 pub mod competences_c8a;

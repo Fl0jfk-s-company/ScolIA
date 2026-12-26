@@ -215,6 +215,7 @@ mod examens_ex8;
 mod examens_ex11;
 mod examens_ex10;
 mod competences_c5;
+mod competences_c2b;
 mod competences_c8a;
 mod examens_ex9;
 mod examens_ex12;
