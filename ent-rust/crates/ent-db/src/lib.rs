@@ -61,6 +61,7 @@ pub mod discipline_d6;
 pub mod discipline_d8;
 pub mod discipline_d9;
 pub mod discipline_d10;
+pub mod prevention;
 pub mod discipline_d13;
 mod vie_scolaire;
 pub mod portail;
@@ -159,6 +160,7 @@ pub mod publications_an2a;
 pub mod publications_an3;
 /// Archive ZIP « stored » écrite à la main (export du coffre).
 pub mod competences_c5;
+pub mod competences_c8a;
 pub mod documents_zip;
 /// Socle 7, lot D5 : pièces justificatives (catalogue, demandes, dépôt en quarantaine, contrôle, réutilisation).
 pub mod documents_pieces;
@@ -218,6 +220,7 @@ pub mod bourses_b5;
 pub mod bourses_b6;
 pub mod brouillons;
 pub mod bourses_b4;
+pub mod competences_c2b;
 pub mod competences_c3;
 pub mod competences_c3b;
 pub mod competences_c3c;
@@ -268,6 +271,8 @@ mod tests_competences_c1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_competences_c2;
 #[cfg(all(test, feature = "labo"))]
+mod tests_competences_c2b;
+#[cfg(all(test, feature = "labo"))]
 mod tests_competences_c7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_competences_c7b;
@@ -297,6 +302,8 @@ mod tests_publications_an2a;
 mod tests_publications_an3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_competences_c5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_competences_c8a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_reglages_lot2;
 #[cfg(all(test, feature = "labo"))]
@@ -679,11 +686,13 @@ pub mod pilotage_pi2;
 pub mod pilotage_pi3;
 pub mod pilotage_pi4;
 pub mod pilotage_pi4b;
+pub mod pilotage_periodes;
 pub mod postbac_pba1;
 /// Socle 51, lot PBA6 (calendrier) : alternance, exceptions, lieu attendu.
 pub mod postbac_pba2;
 pub mod postbac_pba4;
 pub mod postbac_bts;
+pub mod postbac_releve;
 pub mod postbac_ref;
 /// Socle 36, lot SO1 : niveaux d'activation, cercles, cellule protection, empêchements, journal des accès.
 pub mod suivi_so1;
@@ -768,6 +777,15 @@ mod paie_rh16_pdf;
 mod paie_rh16c;
 mod conseils_b3;
 mod conseils_b4;
+mod conseils_ecran;
+mod orientation_b8a;
+/// Socle 23, lots B8b, B8c et B9 : fiches de dialogue (familles, conseil, décision, appel).
+mod orientation_fiches;
+mod orientation_preuve;
+mod orientation_liens;
+mod orientation_courriers;
+mod orientation_modeles;
+mod orientation_redoublement;
 mod accueil_ac1;
 mod accueil_ac2;
 mod accueil_ac4;
@@ -913,6 +931,8 @@ pub mod propositions;
 pub mod eleve_doublons;
 pub mod eleve_fusion;
 pub mod eleve_confidentialite;
+pub mod eleve_exports;
+pub mod organismes;
 pub mod eleve_indicateurs;
 pub mod eleve_photo;
 pub mod passages_quotidiens;
@@ -1352,6 +1372,8 @@ mod tests_stages_st0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_imports_sts;
 #[cfg(all(test, feature = "labo"))]
+mod tests_rentree_complete;
+#[cfg(all(test, feature = "labo"))]
 mod tests_imports_epreuves_csv;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_st1a;
@@ -1380,6 +1402,8 @@ mod tests_discipline_d9;
 #[cfg(all(test, feature = "labo"))]
 mod tests_discipline_d10;
 #[cfg(all(test, feature = "labo"))]
+mod tests_prevention;
+#[cfg(all(test, feature = "labo"))]
 mod tests_discipline_d13;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n0a;
@@ -1397,6 +1421,12 @@ mod tests_notifications_n8;
 mod tests_notifications_n4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_n12;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_l6b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_l6c1;
+#[cfg(all(test, feature = "labo"))]
+mod tests_notifications_l6c2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_notifications_modules;
 #[cfg(all(test, feature = "labo"))]
@@ -1783,6 +1813,10 @@ mod tests_conseils_b2;
 mod tests_conseils_b3;
 #[cfg(all(test, feature = "labo"))]
 mod tests_conseils_b4;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_b8a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_orientation_fiches;
 #[cfg(all(test, feature = "labo"))]
 mod tests_visio_vi1;
 #[cfg(all(test, feature = "labo"))]

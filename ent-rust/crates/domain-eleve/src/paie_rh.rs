@@ -181,6 +181,76 @@ pub fn jours_ouvres(du: chrono::NaiveDate, au: chrono::NaiveDate) -> u32 {
     n
 }
 
+// ───────────────────────── RH22 : congés payés en jours ouvrables ou ouvrés ─────────────────────────
+
+/// Mode de décompte des congés payés d'un employeur : `ouvrables` (6 jours par semaine, 30 par an) ou `ouvres` (5 par semaine,
+/// 25 par an).
+pub const CONGES_OUVRABLES: &str = "ouvrables";
+pub const CONGES_OUVRES: &str = "ouvres";
+
+/// Convertit une quantité de congés d'un mode à l'autre (5/6 ou 6/5), arrondie au millième **supérieur** : jamais au détriment
+/// du salarié.
+pub fn convertir_conges(quantite_milli: i64, de: &str, vers: &str) -> i64 {
+    let (n, d): (i64, i64) = match (de, vers) {
+        (CONGES_OUVRABLES, CONGES_OUVRES) => (5, 6),
+        (CONGES_OUVRES, CONGES_OUVRABLES) => (6, 5),
+        _ => return quantite_milli,
+    };
+    let x = quantite_milli.saturating_mul(n);
+    x.div_euclid(d) + i64::from(x.rem_euclid(d) != 0)
+}
+
+/// Congés pris (millièmes de jour) pour une absence du `du` au `au` inclus. `chome` dit si un jour est un férié habituellement
+/// chômé ; la semaine de travail habituelle est supposée aller du lundi au vendredi. `reprend_le_jour_meme` : l'absence
+/// s'achève en matinée, rien n'est compté après `au`.
+///
+/// * **ouvrables** : du premier jour où le salarié aurait dû travailler jusqu'à la veille de la reprise, samedis compris,
+///   dimanches et fériés chômés exclus ;
+/// * **ouvrés** : les jours du lundi au vendredi, fériés chômés exclus. Si un férié chômé tombe un samedi de la période, le
+///   décompte est ramené à l'équivalent des ouvrables (5/6) : le salarié n'a pas moins qu'en jours ouvrables.
+pub fn conges_pris_milli(
+    du: chrono::NaiveDate,
+    au: chrono::NaiveDate,
+    mode: &str,
+    reprend_le_jour_meme: bool,
+    chome: &dyn Fn(chrono::NaiveDate) -> bool,
+) -> i64 {
+    use chrono::{Datelike, Weekday};
+    let travaille = |j: chrono::NaiveDate| j.weekday().number_from_monday() <= 5 && !chome(j);
+    let Some(premier) = du
+        .iter_days()
+        .take_while(|j| *j <= au)
+        .find(|j| travaille(*j))
+    else {
+        return 0;
+    };
+    // Veille de la reprise (un mois de recherche suffit : aucune suite de jours chômés n'est plus longue).
+    let veille = if reprend_le_jour_meme {
+        au
+    } else {
+        au.iter_days()
+            .skip(1)
+            .take(31)
+            .find(|j| travaille(*j))
+            .and_then(|r| r.pred_opt())
+            .unwrap_or(au)
+    };
+    let periode = || premier.iter_days().take_while(move |j| *j <= veille);
+    let ouvrables = periode()
+        .filter(|j| j.weekday() != Weekday::Sun && !chome(*j))
+        .count() as i64
+        * 1000;
+    if mode != CONGES_OUVRES {
+        return ouvrables;
+    }
+    let ouvres = periode().filter(|j| *j <= au && travaille(*j)).count() as i64 * 1000;
+    if periode().any(|j| j.weekday() == Weekday::Sat && chome(j)) {
+        ouvres.min(ouvrables * 5 / 6)
+    } else {
+        ouvres
+    }
+}
+
 /// Écart de fin de période d'annualisation : positif = heures dues par le salarié, négatif = heures à rémunérer en plus.
 pub fn ecart_annualisation(heures_annuelles_milli: i64, heures_faites_milli: i64) -> i64 {
     heures_annuelles_milli - heures_faites_milli
@@ -569,6 +639,44 @@ mod tests {
         assert_eq!(acquisition_mois(2_500, 30, 30, 31_000, Some(30_000)), 0);
         assert_eq!(acquisition_mois(0, 30, 30, 0, None), 0);
         assert_eq!(acquisition_mois(2_500, 5, 0, 0, None), 0);
+    }
+
+    #[test]
+    fn conges_ouvrables_et_ouvres() {
+        use chrono::NaiveDate;
+        let j = |m, d| NaiveDate::from_ymd_opt(2026, m, d).unwrap();
+        // Fériés chômés de l'exemple : 14 juillet (mardi), 15 août (samedi), 25 décembre (vendredi).
+        let chome = |x: NaiveDate| [j(7, 14), j(8, 15), j(12, 25)].contains(&x);
+        let n = |du, au, mode| conges_pris_milli(du, au, mode, false, &chome);
+        // Semaine entière : 6 ouvrables (samedi compris), 5 ouvrés.
+        assert_eq!(n(j(6, 1), j(6, 5), "ouvrables"), 6_000);
+        assert_eq!(n(j(6, 1), j(6, 5), "ouvres"), 5_000);
+        // Un vendredi : reprise lundi, deux ouvrables.
+        assert_eq!(n(j(6, 5), j(6, 5), "ouvrables"), 2_000);
+        // Vendredi matin seulement : reprise le jour même.
+        assert_eq!(
+            conges_pris_milli(j(6, 5), j(6, 5), "ouvrables", true, &chome),
+            1_000
+        );
+        // Commencé un samedi : on compte à partir du lundi.
+        assert_eq!(n(j(6, 6), j(6, 9), "ouvrables"), 2_000);
+        assert_eq!(n(j(6, 6), j(6, 7), "ouvrables"), 0);
+        // Férié chômé en semaine : jamais décompté ; travaillé, il l'est.
+        assert_eq!(n(j(7, 13), j(7, 17), "ouvrables"), 5_000);
+        assert_eq!(n(j(7, 13), j(7, 17), "ouvres"), 4_000);
+        assert_eq!(
+            conges_pris_milli(j(7, 13), j(7, 17), "ouvres", false, &|_| false),
+            5_000
+        );
+        // Férié chômé un samedi : en ouvrés, ramené à 5/6 des ouvrables (5 × 5/6).
+        assert_eq!(n(j(8, 10), j(8, 14), "ouvrables"), 5_000);
+        assert_eq!(n(j(8, 10), j(8, 14), "ouvres"), 4_166);
+        // Conversion : arrondie en faveur du salarié.
+        assert_eq!(convertir_conges(2_500, "ouvrables", "ouvres"), 2_084);
+        assert_eq!(convertir_conges(30_000, "ouvrables", "ouvres"), 25_000);
+        assert_eq!(convertir_conges(25_000, "ouvres", "ouvrables"), 30_000);
+        assert_eq!(convertir_conges(-6_001, "ouvrables", "ouvres"), -5_000);
+        assert_eq!(convertir_conges(7, "ouvres", "ouvres"), 7);
     }
 
     #[test]

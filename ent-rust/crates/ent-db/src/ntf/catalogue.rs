@@ -1,8 +1,8 @@
 //! Socle 8, lot N1 — catalogue des natures d'avis déclarées et de leurs émissions par événement.
 //!
 //! En N1 : les trois situations de la vie scolaire que l'ancien chemin (`reactions.rs`) servait déjà, déclarées
-//! avec leur gabarit français. Elles sont **inactives par défaut** : tant que `ent_ntf_nature_etab.via_brique`
-//! est faux pour un établissement, l'ancien chemin prévient seul ; quand il devient vrai, la brique prévient et
+//! avec leur gabarit français. La vie scolaire passe par la brique **par défaut** (réglable par la direction) : quand
+//! `ent_ntf_nature_etab.via_brique` est faux pour un établissement, l'ancien chemin prévient seul ; quand il devient vrai, la brique prévient et
 //! l'ancien chemin se tait (bascule progressive, jamais les deux). Les autres briques ajoutent leurs natures
 //! ici au fil des lots N11 (bascule des émetteurs).
 

@@ -32,6 +32,13 @@ async fn labo() -> Option<(PgEnt, LaboCast)> {
     // étaient expédiés, remis à zéro ou relus par ses voisins joués en parallèle.
     let cast = ent.seed_labo_cast().await.expect("seed cast");
     reset(&ent, cast.etablissement_id).await;
+    // Ces scénarios éprouvent l'ancien expéditeur : le retard y sert de déclencheur (la brique est le défaut).
+    crate::tests_notifications_n1::ancien_chemin(
+        &ent,
+        cast.etablissement_id,
+        &[crate::ntf::catalogue::RETARD_CONSTATE.code],
+    )
+    .await;
     Some((ent, cast))
 }
 

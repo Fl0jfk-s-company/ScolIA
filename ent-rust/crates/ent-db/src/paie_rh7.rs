@@ -21,7 +21,7 @@ use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use domain_eleve::DomainError;
 use ent_auth::Action;
-use ent_dsn::date::{est_ouvre, Date};
+use ent_dsn::date::{jours_feries, Date};
 use ent_types::paie_rh7::*;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -99,13 +99,15 @@ fn vers_chrono(d: Date) -> Option<NaiveDate> {
     NaiveDate::from_ymd_opt(d.annee, u32::from(d.mois), u32::from(d.jour))
 }
 
-/// Deuxième jour ouvré après `d` [NV] (déclaration d'accident à la caisse : 48 heures hors dimanches et jours fériés).
-fn deux_jours_ouvres(d: NaiveDate) -> Option<NaiveDate> {
+/// Deuxième jour après `d`, dimanches et jours fériés non compris (déclaration d'accident à la caisse sous 48 heures, CSS
+/// R441-3) : **le samedi compte**.
+fn deux_jours_ouvrables(d: NaiveDate) -> Option<NaiveDate> {
     let mut c = vers_date(d)?;
     let mut n = 0;
     while n < 2 {
         c = c.ajouter_jours(1);
-        if est_ouvre(&c) {
+        // jour_semaine : 0 = lundi … 6 = dimanche.
+        if c.jour_semaine() != 6 && !jours_feries(c.annee).contains(&c) {
             n += 1;
         }
     }
@@ -517,7 +519,7 @@ impl PgEnt {
         if s.benin && s.arret_travail {
             return Err(refus("un accident avec arrêt n'est pas bénin"));
         }
-        let due = deux_jours_ouvres(s.survenu_le).ok_or_else(|| refus("date invalide"))?;
+        let due = deux_jours_ouvrables(s.survenu_le).ok_or_else(|| refus("date invalide"))?;
         let dsn_du = if s.arret_travail {
             vers_date(s.survenu_le)
                 .map(ent_dsn::delai_signalement)
@@ -1204,11 +1206,15 @@ mod tests {
     }
 
     #[test]
-    fn declaration_sous_deux_jours_ouvres() {
-        // Un mercredi : le vendredi. Un vendredi : le mardi (samedi ouvrable compté par `est_ouvre` selon la crate, dimanche exclu).
-        assert_eq!(deux_jours_ouvres(d(2026, 12, 9)), Some(d(2026, 12, 11)));
-        let v = deux_jours_ouvres(d(2026, 12, 11)).unwrap();
+    fn declaration_sous_deux_jours_ouvrables() {
+        // Un mercredi : le vendredi. Un jeudi : le samedi (RH49). Un vendredi : le lundi (dimanche exclu).
+        assert_eq!(deux_jours_ouvrables(d(2026, 12, 9)), Some(d(2026, 12, 11)));
+        assert_eq!(deux_jours_ouvrables(d(2026, 12, 10)), Some(d(2026, 12, 12)));
+        let v = deux_jours_ouvrables(d(2026, 12, 11)).unwrap();
         assert!(v > d(2026, 12, 12) && v <= d(2026, 12, 15));
+        assert_eq!(v, d(2026, 12, 14));
+        // Le mercredi 23 décembre : jeudi 24, puis samedi 26 (Noël, vendredi, exclu).
+        assert_eq!(deux_jours_ouvrables(d(2026, 12, 23)), Some(d(2026, 12, 26)));
     }
 
     #[test]

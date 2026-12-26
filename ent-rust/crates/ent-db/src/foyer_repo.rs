@@ -26,7 +26,7 @@ impl DroitLien {
 
     /// Liens à qui l'on écrit au sujet de l'enfant : la rubrique ouverte à ce responsable, ou à défaut de rubrique, aucune
     /// interdiction en cours (D-342). Fragment SQL constant, jamais construit depuis une entrée.
-    fn vue_sql(droit: Option<Self>) -> &'static str {
+    pub(crate) fn vue_sql(droit: Option<Self>) -> &'static str {
         match droit {
             Some(Self::Notes) => "(SELECT * FROM ent_eleve_lien_rubrique WHERE rubrique = 'notes')",
             Some(Self::VieScolaire) => "(SELECT * FROM ent_eleve_lien_rubrique WHERE rubrique = 'vie_scolaire')",
@@ -868,30 +868,13 @@ impl PgFoyerRepo {
         eleve_id: Uuid,
         droit: Option<DroitLien>,
     ) -> Result<Vec<String>, DomainError> {
-        let vue = DroitLien::vue_sql(droit);
-        let sql = format!(
-            r#"
-            SELECT DISTINCT lower(btrim(COALESCE(NULLIF(btrim(p.email), ''), NULLIF(btrim(u.email), '')))) AS adresse
-            FROM {vue} l
-            JOIN ent_personne p ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id
-            LEFT JOIN ent_user u ON u.id = p.user_id
-            LEFT JOIN ent_personne_preference pr ON pr.personne_id = p.id
-            WHERE l.etablissement_id = $1 AND l.eleve_id = $2
-              AND COALESCE(pr.canal_email, true)
-              AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
-                               WHERE nps.etablissement_id = p.etablissement_id
-                                 AND nps.personne_id = p.id AND nps.ne_pas_solliciter)
-              AND COALESCE(NULLIF(btrim(p.email), ''), NULLIF(btrim(u.email), '')) IS NOT NULL
-            ORDER BY adresse
-            "#
-        );
-        let rows: Vec<(String,)> = sqlx::query_as(&sql)
-        .bind(etablissement_id)
-        .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
-        .await
-        .map_err(map_sqlx)?;
-        Ok(rows.into_iter().map(|(e,)| e).collect())
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let rows = crate::dossier_destinataires::destinataires_responsables(&mut tx, etablissement_id, eleve_id, droit)
+            .await
+            .map_err(map_sqlx)?;
+        // Triées et sans doublon (deux parents, une même destination).
+        let uniques: std::collections::BTreeSet<String> = rows.into_iter().filter_map(|d| d.email).collect();
+        Ok(uniques.into_iter().collect())
     }
 
     // Façade conservée (socle 4, lot A0-c, docs/socles/04_ADMINISTRATIF.md) : exercée par les tests.
@@ -914,30 +897,13 @@ impl PgFoyerRepo {
         eleve_id: Uuid,
         droit: Option<DroitLien>,
     ) -> Result<Vec<String>, DomainError> {
-        let vue = DroitLien::vue_sql(droit);
-        let sql = format!(
-            r#"
-            SELECT DISTINCT COALESCE(NULLIF(btrim(p.telephone), ''), NULLIF(btrim(u.telephone), '')) AS numero
-            FROM {vue} l
-            JOIN ent_personne p ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id
-            LEFT JOIN ent_user u ON u.id = p.user_id
-            LEFT JOIN ent_personne_preference pr ON pr.personne_id = p.id
-            WHERE l.etablissement_id = $1 AND l.eleve_id = $2
-              AND COALESCE(pr.canal_sms, true)
-              AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
-                               WHERE nps.etablissement_id = p.etablissement_id
-                                 AND nps.personne_id = p.id AND nps.ne_pas_solliciter)
-              AND COALESCE(NULLIF(btrim(p.telephone), ''), NULLIF(btrim(u.telephone), '')) IS NOT NULL
-            ORDER BY numero
-            "#
-        );
-        let rows: Vec<(String,)> = sqlx::query_as(&sql)
-        .bind(etablissement_id)
-        .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
-        .await
-        .map_err(map_sqlx)?;
-        Ok(rows.into_iter().map(|(e,)| e).collect())
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        let rows = crate::dossier_destinataires::destinataires_responsables(&mut tx, etablissement_id, eleve_id, droit)
+            .await
+            .map_err(map_sqlx)?;
+        // Triées et sans doublon (deux parents, une même destination).
+        let uniques: std::collections::BTreeSet<String> = rows.into_iter().filter_map(|d| d.telephone).collect();
+        Ok(uniques.into_iter().collect())
     }
 
     pub async fn list_liens_eleve(

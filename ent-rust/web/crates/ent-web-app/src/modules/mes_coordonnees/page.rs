@@ -13,6 +13,10 @@ use super::modele::{
     preparer_ajout, preparer_remplacement, preparer_usages, resume, ton_verification, TYPES,
     USAGES,
 };
+use crate::composants_metier::contact_personne::modele::verifiable;
+use crate::composants_metier::contact_personne::{
+    ConsentementsPersonne, PreferencesContact, VerifierCoordonnee,
+};
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -77,7 +81,7 @@ pub fn PageMesCoordonnees() -> impl IntoView {
                             <ul class="qualite-liste">
                                 {v
                                     .into_iter()
-                                    .map(|c| view! { <li><Ligne c=c valeur=ouvrir_valeur usages=ouvrir_usages retrait=ouvrir_retrait/></li> })
+                                    .map(|c| view! { <li><Ligne c=c valeur=ouvrir_valeur usages=ouvrir_usages retrait=ouvrir_retrait recharger=recharger/></li> })
                                     .collect_view()}
                             </ul>
                         }
@@ -110,6 +114,8 @@ pub fn PageMesCoordonnees() -> impl IntoView {
                 }
             }}
         </section>
+        <PreferencesContact personne=None/>
+        <ConsentementsPersonne personne=None/>
         <Dialogue ouvert=d_valeur titre="Remplacer la valeur" id="mc-d-valeur">
             {move || cible.get().map(|c| view! { <FormulaireValeur c=c ouvert=d_valeur ecriture=ecriture/> })}
         </Dialogue>
@@ -128,6 +134,7 @@ fn Ligne(
     valeur: Callback<CoordonneeDto>,
     usages: Callback<CoordonneeDto>,
     retrait: Callback<CoordonneeDto>,
+    recharger: Callback<()>,
 ) -> impl IntoView {
     let nom = format!(
         "{} {}",
@@ -137,6 +144,7 @@ fn Ligne(
     .trim()
     .to_string();
     let (c1, c2, c3) = (c.clone(), c.clone(), c.clone());
+    let a_verifier = (c.verifiee_le.is_none() && verifiable(&c.type_)).then(|| (c.id, nom.clone()));
     view! {
         <article class="qualite-carte">
             <header class="qualite-carte__entete">
@@ -163,6 +171,9 @@ fn Ligne(
                     "Retirer"
                 </Bouton>
             </div>
+            {a_verifier.map(|(id, libelle)| view! {
+                <VerifierCoordonnee personne=None coordonnee=id libelle=libelle apres=recharger/>
+            })}
         </article>
     }
 }
