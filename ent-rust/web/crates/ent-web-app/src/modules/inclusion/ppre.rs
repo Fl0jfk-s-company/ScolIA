@@ -37,8 +37,9 @@ pub fn PagePpreTutorat() -> impl IntoView {
 fn PpreEleve(eleve: Uuid) -> impl IntoView {
     // Les PPRE ouverts se lisent dans la liste des dossiers (gestion) ; sans ce droit, le serveur refuse.
     // Un seul élève demandé : le serveur ne trace pas la lecture des dossiers des autres.
-    let dossiers =
-        LocalResource::new(move || async move { session::client().inclusion_dossiers_eleve(eleve).await });
+    let dossiers = LocalResource::new(move || async move {
+        session::client().inclusion_dossiers_eleve(eleve).await
+    });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| dossiers.refetch()));
     let echeance = RwSignal::new(String::new());
     let ouvrir = move |(): ()| match date_facultative(&echeance.get_untracked()) {
