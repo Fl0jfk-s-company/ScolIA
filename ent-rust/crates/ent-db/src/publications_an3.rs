@@ -16,7 +16,7 @@
 //!   trente derniers jours, dans le périmètre de l'acteur ; signal interne, jamais transmis à un tiers.
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -41,8 +41,8 @@ pub const SEUIL_FAMILLE_NON_TOUCHEE: i64 = 3;
 pub const FENETRE_FAMILLE_JOURS: i32 = 30;
 const ECHEANCE_MAX_JOURS: i64 = 366;
 
-/// Compte joignable pour cet élève : le compte de l'élève lui-même, ou un responsable au lien communicant (PD-03).
-const JOIGNABLE: &str = "(d.eleve_id IS NULL
+/// Compte joignable : un personnel dont l'accès est ouvert (parti ou suspendu, il ne lira plus rien) ; pour un élève, le compte de l'élève lui-même, ou un responsable au lien communicant (PD-03).
+const JOIGNABLE: &str = "((d.eleve_id IS NULL AND ent_acces_ouvert(d.user_id, d.etablissement_id))
         OR EXISTS (SELECT 1 FROM ent_eleve_compte ec WHERE ec.etablissement_id = d.etablissement_id
                       AND ec.user_id = d.user_id AND ec.eleve_id = d.eleve_id)
         OR EXISTS (SELECT 1 FROM ent_eleve_lien_annonces c WHERE c.etablissement_id = d.etablissement_id
@@ -50,7 +50,7 @@ const JOIGNABLE: &str = "(d.eleve_id IS NULL
 
 /// Compte sollicitable pour une relance : joignable **et**, pour un responsable, lien encore sollicitable
 /// (jamais d'une personne « à ne pas solliciter »).
-const SOLLICITABLE: &str = "(d.eleve_id IS NULL
+const SOLLICITABLE: &str = "((d.eleve_id IS NULL AND ent_acces_ouvert(d.user_id, d.etablissement_id))
         OR EXISTS (SELECT 1 FROM ent_eleve_compte ec WHERE ec.etablissement_id = d.etablissement_id
                       AND ec.user_id = d.user_id AND ec.eleve_id = d.eleve_id)
         OR EXISTS (SELECT 1 FROM ent_eleve_lien_annonces_sollicitable s WHERE s.etablissement_id = d.etablissement_id
@@ -121,6 +121,8 @@ pub struct SuiviPublication {
     pub classes: Vec<SuiviClasse>,
     pub non_touches_liste: Vec<EleveNonTouche>,
     pub sans_prise: Vec<PersonneSansPrise>,
+    /// L'acteur peut télécharger la preuve de diffusion (note à prise de connaissance, auteur ou direction).
+    pub preuve_disponible: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -180,6 +182,16 @@ fn sql_lignes(extra: &str) -> String {
                                       AND l.user_id = d.user_id
           WHERE d.etablissement_id = $1 AND d.publication_id = $2 AND d.retire_le IS NULL {extra}"
     )
+}
+
+#[derive(sqlx::FromRow)]
+struct LignePreuve {
+    nom: Option<String>,
+    profil: Option<String>,
+    present: bool,
+    lu_le: Option<NaiveDate>,
+    /// Heure de l'établissement.
+    pris_le: Option<NaiveDateTime>,
 }
 
 /// La liste nominative des personnels n'est ouverte qu'à l'auteur et à la direction (R-PB21).
@@ -454,7 +466,13 @@ impl PgEnt {
             classes: vec![],
             non_touches_liste: vec![],
             sans_prise: vec![],
+            preuve_disponible: !familles && prise_requise && voit_les_noms(&vue, user, role),
         };
+        // Un personnel parti ou suspendu ne compte plus parmi ceux qu'on attend.
+        let lignes: Vec<LigneSuivi> = lignes
+            .into_iter()
+            .filter(|l| familles || l.joignable)
+            .collect();
         let comptes: BTreeSet<Uuid> = lignes.iter().map(|l| l.user_id).collect();
         s.nb_comptes = comptes.len() as i64;
         let lus: BTreeSet<Uuid> = lignes.iter().filter(|l| l.lu).map(|l| l.user_id).collect();
@@ -532,7 +550,7 @@ impl PgEnt {
                         b.prenom.to_lowercase(),
                     ))
             });
-        } else if prise_requise && voit_les_noms(&vue, user, role) {
+        } else if s.preuve_disponible {
             // Note de service à prise de connaissance : seul cas nominatif pour les personnels (R-PB21).
             let manquants: Vec<Uuid> = comptes.difference(&pris).copied().collect();
             let rows: Vec<(Uuid, Option<String>)> = sqlx::query_as(
@@ -571,7 +589,8 @@ impl PgEnt {
     }
 
     /// **Preuve de diffusion** d'une consigne aux personnels (ANN-174) : qui l'a reçue, lue, et en a pris connaissance.
-    /// Réservée à l'auteur et à la direction, et journalisée.
+    /// Réservée à l'auteur et à la direction, et journalisée. Seulement si la prise de connaissance était demandée : hors
+    /// de ce cas, aucun suivi nominatif des personnels (R-PB21). Une prise faite avant une correction de fond ne vaut plus.
     pub async fn pub_preuve_csv_for_actor(
         &self,
         etab: Uuid,
@@ -583,43 +602,63 @@ impl PgEnt {
         if vue.public_vise != "personnels" || !voit_les_noms(&vue, user, role) {
             return Err(introuvable());
         }
+        if !vue.prise_connaissance_requise {
+            return Err(EntDbError::ConflitDossier(
+                "aucune prise de connaissance n'était demandée : pas de suivi nominatif",
+            ));
+        }
         if matches!(vue.statut.as_str(), "brouillon" | "renvoyee" | "soumise" | "validee" | "programmee") {
             return Err(EntDbError::ConflitDossier(
                 "la publication n'est pas encore publiée : pas de preuve de diffusion",
             ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let lignes: Vec<(Option<String>, Option<String>, Option<NaiveDate>, Option<DateTime<Utc>>)> = sqlx::query_as(
-            "SELECT u.display_name, m.role, l.lu_le, l.pris_connaissance_le
+        let lignes: Vec<LignePreuve> = sqlx::query_as(&format!(
+            "SELECT u.display_name AS nom, m.role AS profil,
+                    ent_acces_ouvert(d.user_id, d.etablissement_id) AS present,
+                    CASE WHEN {LU_A_JOUR} THEN l.lu_le END AS lu_le,
+                    CASE WHEN {PRISE_A_JOUR} THEN l.pris_connaissance_le AT TIME ZONE ent_internat_fuseau($1) END AS pris_le
                FROM ent_pub_destinataire d
+               JOIN ent_pub_publication p ON p.etablissement_id = d.etablissement_id AND p.id = d.publication_id
                JOIN ent_user u ON u.id = d.user_id
                LEFT JOIN ent_membership m ON m.user_id = d.user_id AND m.etablissement_id = d.etablissement_id
                LEFT JOIN ent_pub_lecture l ON l.etablissement_id = d.etablissement_id
                     AND l.publication_id = d.publication_id AND l.user_id = d.user_id
-              WHERE d.etablissement_id = $1 AND d.publication_id = $2
-              ORDER BY u.display_name NULLS LAST, u.id",
-        )
+              WHERE d.etablissement_id = $1 AND d.publication_id = $2 AND d.retire_le IS NULL
+              ORDER BY u.display_name NULLS LAST, u.id"
+        ))
         .bind(etab)
         .bind(id)
         .fetch_all(&mut *tx)
         .await?;
+        let (publiee_le,): (Option<NaiveDate>,) = sqlx::query_as(
+            "SELECT (publiee_le AT TIME ZONE ent_internat_fuseau($1))::date FROM ent_pub_publication WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
         journal_pub(&mut tx, etab, id, "preuve_exportee", user, None).await?;
         tx.commit().await?;
-        let mut csv = format!(
-            "\u{feff}titre;{}\r\npubliee_le;{}\r\nnom;profil;lu_le;pris_connaissance_le_utc\r\n",
-            cellule(&vue.titre),
-            vue.publiee_le
-                .map(|d| d.format("%d/%m/%Y").to_string())
+        let jour = |d: Option<NaiveDate>| {
+            d.map(|d| d.format("%d/%m/%Y").to_string())
                 .unwrap_or_default()
+        };
+        let mut csv = format!(
+            "\u{feff}titre;{}\r\npubliee_le;{}\r\nversion;{}\r\nnom;profil;acces;lu_le;pris_connaissance_le\r\n",
+            cellule(&vue.titre),
+            jour(publiee_le),
+            vue.version,
         );
-        for (nom, profil, lu, pris) in lignes {
+        for l in lignes {
             csv.push_str(&format!(
-                "{};{};{};{}\r\n",
-                cellule(nom.as_deref().unwrap_or("Compte sans nom")),
-                cellule(profil.as_deref().unwrap_or("parti")),
-                lu.map(|d| d.format("%d/%m/%Y").to_string())
-                    .unwrap_or_default(),
-                pris.map(|d| d.format("%d/%m/%Y %H:%M").to_string())
+                "{};{};{};{};{}\r\n",
+                cellule(l.nom.as_deref().unwrap_or("Compte sans nom")),
+                cellule(l.profil.as_deref().unwrap_or_default()),
+                if l.present { "ouvert" } else { "fermé" },
+                jour(l.lu_le),
+                l.pris_le
+                    .map(|d| d.format("%d/%m/%Y %H:%M").to_string())
                     .unwrap_or_default()
             ));
         }

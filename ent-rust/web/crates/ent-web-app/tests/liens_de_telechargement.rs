@@ -22,6 +22,7 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "move || lien_registre_pdf(&etat.get(), a_notifier.get())", // test de `modele`
     "pdf_appel_internat", // littéral `/web/api/internat/appels/{id}/pdf` (`internat/mod.rs`)
     "lien_fiche_pdf(v.id)", // test de `modele`
+    "ent_web_api::lien_preuve_diffusion(id)", // test de `ent-web-api`
     "chemin_fichier(dossier_id, &p.code)", // pièces d'inscription (contrôle 2)
 ];
 

@@ -255,6 +255,8 @@ pub struct SuiviPublicationDto {
     pub non_touches_liste: Vec<EleveNonToucheDto>,
     #[serde(default)]
     pub sans_prise: Vec<PersonneSansPriseDto>,
+    #[serde(default)]
+    pub preuve_disponible: bool,
 }
 
 /// `POST /publications/{id}/relance/apercu`.

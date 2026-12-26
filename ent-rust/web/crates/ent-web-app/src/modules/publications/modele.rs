@@ -103,11 +103,14 @@ pub fn cibles_pour(public: &str) -> Vec<(String, String)> {
         &[
             ("etablissement", "Tout le personnel"),
             ("enseignants", "Les enseignants"),
-            ("vie_scolaire", "La vie scolaire"),
+            ("vie_scolaire", "Les CPE"),
             ("administratifs", "Administratif, comptabilité et accueil"),
             ("direction", "La direction"),
             ("sante", "Infirmerie et psychologue"),
-            ("autres_personnels", "Les autres personnels"),
+            (
+                "autres_personnels",
+                "Les autres personnels (surveillants, agents…)",
+            ),
         ]
     } else {
         &[
@@ -558,6 +561,9 @@ pub fn libelle_acte(a: &str) -> &'static str {
         "affichage_regle" => "Période d'affichage réglée",
         "corrigee" => "Corrigée",
         "retiree" => "Retirée",
+        "suivi_regle" => "Suivi de lecture réglé",
+        "relancee" => "Relance envoyée",
+        "preuve_exportee" => "Preuve de diffusion téléchargée",
         _ => "Acte",
     }
 }
@@ -1017,6 +1023,9 @@ mod tests {
             "affichage_regle",
             "corrigee",
             "retiree",
+            "suivi_regle",
+            "relancee",
+            "preuve_exportee",
         ] {
             assert_ne!(libelle_acte(a), "Acte", "{a}");
         }
@@ -1047,6 +1056,7 @@ mod tests {
             classes: vec![],
             non_touches_liste: vec![],
             sans_prise: vec![],
+            preuve_disponible: false,
         }
     }
 
