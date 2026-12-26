@@ -1,7 +1,9 @@
 //! **Manuels** (socle 45, lot BIB8) : les titres au programme de chaque niveau, la distribution par classe et le retour.
 
 use ent_types::cdi_manuels::*;
-use ent_web_ui::{Badge, Bouton, ChampTexte, EtatVide, Selection, Squelette, TonEtat, Variante};
+use ent_web_ui::{
+    Badge, Bouton, ChampTexte, Confirmation, EtatVide, Selection, Squelette, TonEtat, Variante,
+};
 use leptos::prelude::*;
 use uuid::Uuid;
 
@@ -140,14 +142,18 @@ fn Eleve(e: EleveManuelsDto, ecriture: Ecriture) -> impl IntoView {
             })}
             {e.remises.into_iter().map(|r| {
                 let id = r.id;
+                let confirmer = RwSignal::new(false);
                 view! {
                     <p>
                         {format!("{} ({}) ", r.titre, r.code_barres)}
-                        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| {
-                            ecriture.lancer(async move {
-                                session::client().cdi_manuel_non_rendu(id).await.map(|()| "Manuel déclaré non rendu.".to_string())
-                            });
-                        })>"Non rendu"</Bouton>
+                        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| confirmer.set(true))>"Non rendu"</Bouton>
+                        <Confirmation ouvert=confirmer id=format!("cdi-man-non-rendu-{id}") titre="Déclarer ce manuel non rendu ?"
+                            message="L'exemplaire sera déclaré perdu et un dossier s'ouvrira au nom de l'élève." libelle_confirmer="Déclarer non rendu"
+                            on_confirmer=Callback::new(move |_| {
+                                ecriture.lancer(async move {
+                                    session::client().cdi_manuel_non_rendu(id).await.map(|()| "Manuel déclaré non rendu.".to_string())
+                                });
+                            })/>
                     </p>
                 }
             }).collect_view()}
@@ -241,14 +247,18 @@ fn Suites(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
                         {l.into_iter().map(|s| {
                             let id = s.id;
                             let suite = if s.suite == "non_rendu" { "non rendu" } else { "dégradé" };
+                            let confirmer = RwSignal::new(false);
                             view! {
                                 <li class="voy-ligne">
                                     <span>{format!("{} · {} ({}) · {suite}", s.eleve, s.titre, s.code_barres)}</span>
-                                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
-                                        ecriture.lancer(async move {
-                                            session::client().cdi_classer_manuel(id).await.map(|()| "Dossier classé.".to_string())
-                                        });
-                                    })>"Classer"</Bouton>
+                                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| confirmer.set(true))>"Classer"</Bouton>
+                                    <Confirmation ouvert=confirmer id=format!("cdi-man-classer-{id}") titre="Classer ce dossier ?"
+                                        message="Le nom de l'élève sera détaché de ce manuel, sans retour possible." libelle_confirmer="Classer"
+                                        on_confirmer=Callback::new(move |_| {
+                                            ecriture.lancer(async move {
+                                                session::client().cdi_classer_manuel(id).await.map(|()| "Dossier classé.".to_string())
+                                            });
+                                        })/>
                                 </li>
                             }
                         }).collect_view()}
