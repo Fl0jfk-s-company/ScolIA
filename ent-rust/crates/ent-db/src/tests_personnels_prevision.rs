@@ -2,7 +2,6 @@
 //! indicative des missions, pièces d'un contrôle (PRS-51, PRS-126 à PRS-132). Migration 7022.
 //! Sans `ENT_DATABASE_URL` : ignorés en local et **en échec en CI**.
 
-use super::*;
 use crate::documents_signature::HorodatageAucun;
 use crate::documents_signature_signer::ContexteSignature;
 use crate::ref_commun::Acteur;

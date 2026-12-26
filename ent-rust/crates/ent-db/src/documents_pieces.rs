@@ -2587,8 +2587,8 @@ mod tests {
             );
         }
         // L'identité n'est jamais conservée ; seul le type technique de reprise n'est pas demandable.
-        assert!(!type_piece("piece_identite").unwrap().copie_gardee);
-        assert!(CATALOGUE.iter().filter(|t| !t.copie_gardee).count() == 1);
+        let non_gardees: HashSet<_> = CATALOGUE.iter().filter(|t| !t.copie_gardee).map(|t| t.code).collect();
+        assert_eq!(non_gardees, HashSet::from(["piece_identite", "agent_identite"]));
         assert_eq!(
             CATALOGUE
                 .iter()

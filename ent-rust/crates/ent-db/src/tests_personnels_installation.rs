@@ -1,7 +1,6 @@
 //! Socle 6, lot P16 (PRS-116 à PRS-118) : prise de fonctions, procès-verbal signé, dossier d'arrivée. Migration 7023.
 //! Sans `ENT_DATABASE_URL` : ignorés en local et **en échec en CI**.
 
-use super::*;
 use crate::documents_pieces::ResultatAnalyse;
 use crate::documents_signature::HorodatageAucun;
 use crate::documents_signature_signer::ContexteSignature;
@@ -61,7 +60,7 @@ async fn prise_de_fonctions_et_proces_verbal_signe() {
     let pv = d.proces_verbal.expect("procès-verbal");
     assert_eq!((d.installe_le, pv.statut.as_str(), pv.a_mon_tour), (Some(c.jour), "a_signer", false));
     assert!(est_conflit(&c.ent.installer_agent_for_actor(&dir, engagement, &le(c.jour, true), &ctx).await.unwrap_err()), "déjà établi");
-    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_outbox WHERE etablissement_id = $1 AND event_type = 'personnel.installe'")
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_outbox WHERE etablissement_id = $1 AND type = 'personnel.installe'")
         .bind(c.etab)
         .fetch_one(c.ent.pool())
         .await
