@@ -693,8 +693,13 @@ fn SectionDecompte(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView 
     let confirmer = RwSignal::new(false);
     // Le formulaire reprend le réglage enregistré de l'employeur choisi.
     let cases = feries.clone();
-    Effect::new(move |_| {
+    // La date et l'accord de conversion ne passent jamais d'un employeur à l'autre.
+    Effect::new(move |precedent: Option<String>| {
         let id = employeur.get();
+        if precedent.is_some_and(|p| p != id) {
+            a_compter.set(String::new());
+            confirmer.set(false);
+        }
         if let Some(Ok(l)) = employeurs.get() {
             if let Some(e) = l.iter().find(|e| e.id.to_string() == id) {
                 mode.set(e.conges_mode.clone());
@@ -703,6 +708,7 @@ fn SectionDecompte(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView 
                 }
             }
         }
+        id
     });
     let cases = feries.clone();
     let enregistrer = Callback::new(move |_| {

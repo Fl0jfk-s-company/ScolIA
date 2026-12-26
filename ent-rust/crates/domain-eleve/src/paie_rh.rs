@@ -305,6 +305,187 @@ pub fn conges_pris_milli(
     }
 }
 
+/// Congés payés à décompter (millièmes de jour) pour les intervalles d'une absence, en heure locale, dans le mode de
+/// l'employeur. Les plages qui se suivent forment un bloc, compté selon [`conges_pris_milli`] ; les demi-journées travaillées à
+/// l'intérieur du bloc (départ à midi, retour l'après-midi, matinée entre deux plages) sont retirées.
+pub fn conges_decomptes_milli(
+    intervalles: &[(chrono::NaiveDateTime, chrono::NaiveDateTime)],
+    mode: &str,
+    chomes: &std::collections::BTreeSet<chrono::NaiveDate>,
+) -> i64 {
+    use chrono::{Datelike, Duration, NaiveTime};
+    type Intervalle = (chrono::NaiveDateTime, chrono::NaiveDateTime);
+    let travaille = |j: &chrono::NaiveDate| j.weekday().number_from_monday() <= 5 && !chomes.contains(j);
+    // L'intervalle est [début, fin[ : la fin reculée de trois heures tombe sur le dernier jour d'absence.
+    let dernier = |i: &Intervalle| (i.1 - Duration::hours(3)).date().max(i.0.date());
+    let mut tries = intervalles.to_vec();
+    tries.sort();
+    let mut blocs: Vec<Vec<Intervalle>> = Vec::new();
+    for i in tries {
+        match blocs.last_mut() {
+            Some(b) if b.iter().any(|x| i.0.date() <= dernier(x) + Duration::days(1)) => b.push(i),
+            _ => blocs.push(vec![i]),
+        }
+    }
+    blocs
+        .iter()
+        .map(|b| {
+            let du = b[0].0.date();
+            let au = b.iter().map(dernier).max().unwrap_or(du);
+            let presents = conge_millis(b, chomes);
+            if du == au && presents == 500 {
+                return 500;
+            }
+            // Une absence qui s'achève en matinée un jour travaillé : reprise le jour même, rien n'est compté après.
+            let fin = b.iter().map(|x| x.1).max().unwrap_or(b[0].1);
+            let heure = |h| NaiveTime::from_hms_opt(h, 0, 0).unwrap_or_default();
+            let matinee = travaille(&au) && fin.date() == au && fin.time() > heure(3) && fin.time() <= heure(13);
+            let entiers = du.iter_days().take_while(|j| *j <= au).filter(travaille).count() as i64 * 1000;
+            let travaillees = (entiers - presents).max(0);
+            (conges_pris_milli(du, au, mode, matinee, &|j| chomes.contains(&j)) - travaillees).max(0)
+        })
+        .sum()
+}
+
+#[cfg(test)]
+mod tests_conges_decomptes {
+    use super::{conges_decomptes_milli, CONGES_OUVRABLES, CONGES_OUVRES};
+    use chrono::{NaiveDate, NaiveDateTime};
+
+    /// Novembre 2026 : le 2 est un lundi, le 11 un mercredi.
+    fn h(j: u32, heure: u32) -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 11, j).unwrap().and_hms_opt(heure, 0, 0).unwrap()
+    }
+
+    fn deux(i: &[(NaiveDateTime, NaiveDateTime)], chomes: &[u32]) -> (i64, i64) {
+        let c = chomes.iter().map(|j| h(*j, 0).date()).collect();
+        (conges_decomptes_milli(i, CONGES_OUVRABLES, &c), conges_decomptes_milli(i, CONGES_OUVRES, &c))
+    }
+
+    #[test]
+    fn semaines_et_feries() {
+        // Du lundi au vendredi : samedi compris en ouvrables ; le mercredi férié n'est pas un congé.
+        assert_eq!(deux(&[(h(2, 0), h(7, 0))], &[]), (6_000, 5_000));
+        assert_eq!(deux(&[(h(9, 0), h(14, 0))], &[11]), (5_000, 4_000));
+        // Vendredi puis lundi, en deux plages : comme une seule absence.
+        assert_eq!(deux(&[(h(6, 0), h(7, 0)), (h(9, 0), h(10, 0))], &[]), (3_000, 2_000));
+        // Un samedi ou un férié seul ne coûte rien.
+        assert_eq!(deux(&[(h(7, 0), h(8, 0))], &[]), (0, 0));
+        assert_eq!(deux(&[(h(11, 0), h(12, 0))], &[11]), (0, 0));
+    }
+
+    #[test]
+    fn demi_journees() {
+        // Une matinée, un après-midi.
+        assert_eq!(deux(&[(h(2, 8), h(2, 12))], &[]), (500, 500));
+        assert_eq!(deux(&[(h(6, 13), h(6, 18))], &[]), (500, 500));
+        // Départ le lundi à midi, reprise le mercredi après-midi.
+        assert_eq!(deux(&[(h(2, 12), h(4, 12))], &[]), (2_000, 2_000));
+        // Lundi matin et mardi après-midi : un jour en tout, pas deux.
+        assert_eq!(deux(&[(h(2, 8), h(2, 12)), (h(3, 13), h(3, 18))], &[]), (1_000, 1_000));
+        // Matin et après-midi du même jour en deux plages : un jour.
+        assert_eq!(deux(&[(h(2, 8), h(2, 12)), (h(2, 13), h(2, 18))], &[]), (1_000, 1_000));
+    }
+
+    #[test]
+    fn bornes_hors_du_temps_de_travail() {
+        // Saisie du samedi 14 h au vendredi soir suivant : la semaine entière, sans demi-journée offerte.
+        assert_eq!(deux(&[(h(7, 14), h(13, 18))], &[]), (6_000, 5_000));
+        // Saisie du lundi au samedi midi : idem.
+        assert_eq!(deux(&[(h(2, 0), h(7, 12))], &[]), (6_000, 5_000));
+    }
+}
+
+/// Cas calculés à la main (calendrier 2026-2027).
+#[cfg(test)]
+mod tests_decompte_cp {
+    use super::{conges_decomptes_milli, CONGES_OUVRABLES, CONGES_OUVRES};
+    use chrono::{NaiveDate, NaiveDateTime};
+
+    type Intervalle = (NaiveDateTime, NaiveDateTime);
+
+    fn h(a: i32, m: u32, j: u32, heure: u32) -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(a, m, j)
+            .unwrap()
+            .and_hms_opt(heure, 0, 0)
+            .unwrap()
+    }
+    fn nov(j: u32, de: u32, a: u32) -> Intervalle {
+        (h(2026, 11, j, de), h(2026, 11, j, a))
+    }
+    /// (ouvrables, ouvrés), fériés chômés : 11/11, 15/8, 25/12, 1/1.
+    fn compte(i: &[Intervalle]) -> (i64, i64) {
+        let chomes = [(2026, 8, 15), (2026, 11, 11), (2026, 12, 25), (2027, 1, 1)]
+            .into_iter()
+            .map(|(a, m, j)| NaiveDate::from_ymd_opt(a, m, j).unwrap())
+            .collect();
+        (
+            conges_decomptes_milli(i, CONGES_OUVRABLES, &chomes),
+            conges_decomptes_milli(i, CONGES_OUVRES, &chomes),
+        )
+    }
+
+    #[test]
+    fn semaines_vendredis_et_feries() {
+        // Lundi 2 au vendredi 6 : reprise le 9, samedi compté en ouvrables.
+        assert_eq!(
+            compte(&[(h(2026, 11, 2, 0), h(2026, 11, 7, 0))]),
+            (6000, 5000)
+        );
+        assert_eq!(
+            compte(&[(h(2026, 11, 9, 0), h(2026, 11, 14, 0))]),
+            (5000, 4000)
+        );
+        assert_eq!(compte(&[nov(6, 8, 18)]), (2000, 1000));
+        // Férié un samedi : en ouvrés, jamais plus que les 5/6 des ouvrables.
+        assert_eq!(
+            compte(&[(h(2026, 8, 10, 0), h(2026, 8, 15, 0))]),
+            (5000, 4166)
+        );
+        // Noël et jour de l'an : 10 ouvrables, 8 ouvrés.
+        assert_eq!(
+            compte(&[(h(2026, 12, 21, 0), h(2027, 1, 2, 0))]),
+            (10000, 8000)
+        );
+    }
+
+    #[test]
+    fn demi_journees_aux_extremites() {
+        assert_eq!(compte(&[nov(2, 13, 18)]), (500, 500));
+        assert_eq!(
+            compte(&[(h(2026, 11, 5, 13), h(2026, 11, 6, 18))]),
+            (2500, 1500)
+        );
+        assert_eq!(
+            compte(&[(h(2026, 11, 2, 8), h(2026, 11, 4, 12))]),
+            (2500, 2500)
+        );
+        assert_eq!(
+            compte(&[(h(2026, 11, 6, 13), h(2026, 11, 9, 18))]),
+            (2500, 1500)
+        );
+        assert_eq!(compte(&[nov(2, 8, 12), nov(2, 14, 18)]), (1000, 1000));
+    }
+
+    #[test]
+    fn plages_discontinues() {
+        assert_eq!(compte(&[nov(2, 8, 18), nov(5, 8, 18)]), (2000, 2000));
+        assert_eq!(compte(&[nov(6, 8, 18), nov(9, 8, 18)]), (3000, 2000));
+        assert_eq!(
+            compte(&(2..=6).map(|j| nov(j, 8, 18)).collect::<Vec<_>>()),
+            (6000, 5000)
+        );
+        // Demi-journées de jours qui se suivent : seules les demi-journées prises comptent.
+        assert_eq!(
+            compte(&[nov(2, 8, 12), nov(3, 8, 12), nov(4, 8, 12)]),
+            (1500, 1500)
+        );
+        assert_eq!(compte(&[nov(2, 14, 18), nov(3, 14, 18)]), (1000, 1000));
+        assert_eq!(compte(&[nov(2, 8, 18), nov(3, 8, 12)]), (1500, 1500));
+        assert_eq!(compte(&[nov(2, 14, 18), nov(3, 8, 18)]), (1500, 1500));
+    }
+}
+
 /// Écart de fin de période d'annualisation : positif = heures dues par le salarié, négatif = heures à rémunérer en plus.
 pub fn ecart_annualisation(heures_annuelles_milli: i64, heures_faites_milli: i64) -> i64 {
     heures_annuelles_milli - heures_faites_milli
