@@ -455,6 +455,10 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
+        // Élève protégé : un tiers ne peut pas y donner accès à un intervenant.
+        for e in &eleves {
+            self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, *e).await?;
+        }
         let jour = jour_etab(&mut tx, etab).await?;
         let du = n.du.unwrap_or(jour);
         if du < jour {

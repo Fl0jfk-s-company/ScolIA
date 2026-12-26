@@ -46,15 +46,20 @@ fn ReunionsEleve(eleve: Uuid) -> impl IntoView {
             move || async move { session::client().inclusion_reunions(eleve).await },
         );
     let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    // Gardé ici : la liste est rechargée après l'enregistrement, ce qui recrée chaque réunion.
+    let avertissement = RwSignal::new(false);
     view! {
         <RetourEcriture ecriture=ecriture/>
+        {move || avertissement.get().then(|| view! {
+            <Alerte niveau=Niveau::Avertissement titre="Le compte rendu ressemble à un diagnostic : décrivez des observations, pas un trouble."/>
+        })}
         <Planifier eleve=eleve ecriture=ecriture/>
         <h2 class="vs-section-titre">"Réunions de l'élève"</h2>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
             Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucune réunion."</p> }.into_any(),
-            Some(Ok(l)) => l.into_iter().map(|r| view! { <UneReunion r=r ecriture=ecriture/> }).collect_view().into_any(),
+            Some(Ok(l)) => l.into_iter().map(|r| view! { <UneReunion r=r ecriture=ecriture avertissement=avertissement/> }).collect_view().into_any(),
         }}
     }
 }
@@ -99,7 +104,7 @@ fn Planifier(eleve: Uuid, ecriture: Ecriture) -> impl IntoView {
 }
 
 #[component]
-fn UneReunion(r: Reunion, ecriture: Ecriture) -> impl IntoView {
+fn UneReunion(r: Reunion, ecriture: Ecriture, avertissement: RwSignal<bool>) -> impl IntoView {
     let id = r.id;
     let planifiee = r.statut == "planifiee";
     let tenue = r.statut == "tenue";
@@ -165,16 +170,17 @@ fn UneReunion(r: Reunion, ecriture: Ecriture) -> impl IntoView {
                 </ul>
             })}
             {tenue.then(|| view! {
-                <ComptesRendus id=id ecriture=ecriture/>
+                <ComptesRendus id=id ecriture=ecriture avertissement=avertissement/>
                 {r.diffuse_le.map_or_else(
                     || view! {
                         <div class="fgc-actions">
                             <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                 ecriture.lancer(async move {
                                     session::client().inclusion_reunion_diffuser(id).await?;
-                                    Ok("Relevé diffusé à la famille et à l'élève.".to_string())
+                                    Ok("Relevé diffusé à toutes les personnes convoquées.".to_string())
                                 });
-                            })>"Diffuser le relevé à la famille"</Bouton>
+                            })>"Diffuser le relevé à tous les convoqués"</Bouton>
+                            <p class="texte-attenue">"Définitif : famille, élève et personnels convoqués pourront le lire."</p>
                         </div>
                     }.into_any(),
                     |d| view! { <p class="texte-attenue">{format!("Relevé diffusé le {}.", date_heure_paris(d))}</p> }.into_any(),
@@ -386,7 +392,7 @@ fn Deplacer(id: Uuid, ecriture: Ecriture) -> impl IntoView {
 }
 
 #[component]
-fn ComptesRendus(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+fn ComptesRendus(id: Uuid, ecriture: Ecriture, avertissement: RwSignal<bool>) -> impl IntoView {
     let ouvert = RwSignal::new(false);
     let liste = LocalResource::new(move || {
         let o = ouvert.get();
@@ -402,7 +408,6 @@ fn ComptesRendus(id: Uuid, ecriture: Ecriture) -> impl IntoView {
         }
     });
     let texte = RwSignal::new(String::new());
-    let avertissement = RwSignal::new(false);
     let ajouter = move |(): ()| {
         let t = texte.get_untracked().trim().to_string();
         if t.is_empty() {
@@ -423,9 +428,6 @@ fn ComptesRendus(id: Uuid, ecriture: Ecriture) -> impl IntoView {
     view! {
         <details>
             <summary>"Compte rendu (interne)"</summary>
-            {move || avertissement.get().then(|| view! {
-                <Alerte niveau=Niveau::Avertissement titre="Le texte ressemble à un diagnostic : décrivez des observations, pas un trouble."/>
-            })}
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(true))>"Lire les comptes rendus"</Bouton>
             {move || match liste.get() {
                 Some(Ok(Some(l))) if l.is_empty() => view! { <p class="texte-attenue">"Aucun compte rendu."</p> }.into_any(),

@@ -343,6 +343,8 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.in1_gestionnaire(&mut tx, etab, acteur, role).await?;
         let (eleve, _, _) = verrouiller(&mut tx, etab, id).await?;
+        // Élève protégé : les noms de ses responsables restent fermés aux tiers.
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, eleve).await?;
         let l: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
             "SELECT c.user_id, c.qualite,
                     (SELECT concat_ws(' ', p.prenom, p.nom) FROM ent_personne p

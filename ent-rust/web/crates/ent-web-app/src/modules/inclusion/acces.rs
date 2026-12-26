@@ -156,6 +156,10 @@ fn Invites() -> impl IntoView {
             session::client()
                 .inclusion_inviter(p, &k, fin, &ids)
                 .await?;
+            // Sans remise à zéro, l'invitation suivante reprendrait les élèves de celle-ci.
+            personne.set(None);
+            eleves.set(Vec::new());
+            au.set(String::new());
             Ok("Invitation enregistrée.".to_string())
         });
     };
@@ -212,7 +216,14 @@ fn Invites() -> impl IntoView {
             <ChampTexte id="inc-inv-au" libelle="Accès jusqu'au" genre="date" valeur=au requis=true/>
             <ChoixEleve id="inc-inv-eleve".to_string() choisi=eleve/>
             <Bouton variante=Variante::Secondaire on_click=Callback::new(ajouter_eleve)>"Ajouter cet élève"</Bouton>
-            <ul>{move || eleves.get().into_iter().map(|x| view! { <li>{x.1}</li> }).collect_view()}</ul>
+            <ul>{move || eleves.get().into_iter().map(|x| {
+                let (id, nom) = x;
+                let retirer = format!("Retirer {nom}");
+                view! {
+                    <li>{nom}" "<Bouton variante=Variante::Discret libelle_accessible=retirer
+                        on_click=Callback::new(move |_| eleves.update(|l| l.retain(|e| e.0 != id)))>"Retirer"</Bouton></li>
+                }
+            }).collect_view()}</ul>
             <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(inviter)>"Inviter"</Bouton>
         </details>
     }
