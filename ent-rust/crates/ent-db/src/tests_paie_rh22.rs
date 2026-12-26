@@ -5,6 +5,8 @@
 //! | K-RH1 à K-RH3 : un résultat officiel identique ne donne aucun écart ; une seule comparaison ouverte par calcul | `import_identique_puis_cloture` |
 //! | RHP-189 quarantaine, bulletin manquant, écarts conservés et expliqués, clôture refusée tant qu'un écart est ouvert | `ecarts_quarantaine_explication_cloture` |
 //! | Reprise des cumuls : rejouable, refusée après un bulletin validé de l'année | `reprise_des_cumuls` |
+//! | personne ne reprend ses propres cumuls ; rien n'est écrit | `pas_ses_propres_cumuls` |
+//! | R-RH58 : sans `paie.calculer`, les écarts sur l'impôt et le net restent listés sans montant | `la_direction_ne_lit_pas_les_ecarts_d_impot` |
 
 use super::*;
 use crate::tests_agenda_ag0::labo;
@@ -498,4 +500,97 @@ async fn reprise_des_cumuls() {
         ent.paie_reprendre_cumuls_a(etab, gest, SEC, &corps, t(10, 17))
             .await,
     );
+}
+
+#[tokio::test]
+async fn pas_ses_propres_cumuls() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let b = banc(&ent, &cast).await;
+    let (etab, gest) = (b.c.etab, b.c.gest);
+    // Le gestionnaire est lui-même salarié.
+    let agent = agent_de(&ent, etab, gest).await;
+    let moi = salarie(&ent, &b.c, agent).await;
+    let cumul = |matricule: &str| CumulRepriseBody {
+        matricule: matricule.to_string(),
+        code: "brut".into(),
+        montant_centimes: 1_500_000,
+    };
+    interdit(
+        ent.paie_reprendre_cumuls_a(
+            etab,
+            gest,
+            SEC,
+            &ReprendreCumulsBody {
+                annee: 2026,
+                cumuls: vec![cumul(&b.mat_a), cumul(&moi.matricule)],
+            },
+            t(10, 13),
+        )
+        .await,
+    );
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_paie_cumul WHERE etablissement_id = $1 AND salarie_id = $2",
+    )
+    .bind(etab)
+    .bind(moi.id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(n, 0);
+}
+
+#[tokio::test]
+async fn la_direction_ne_lit_pas_les_ecarts_d_impot() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let b = banc(&ent, &cast).await;
+    let (etab, gest, valid) = (b.c.etab, b.c.gest, b.c.valid);
+    let matricules: Vec<String> = sqlx::query_scalar(
+        "SELECT s.matricule FROM ent_paie_bulletin x JOIN ent_rh_salarie s ON s.id = x.salarie_id WHERE x.calcul_id = $1 ORDER BY x.numero",
+    )
+    .bind(b.calcul.id)
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    let mut corps = officiel_identique_avec(&b, &matricules);
+    corps.bulletins[0].net_a_payer_centimes += 1;
+    corps.bulletins[0].pas_centimes += 1;
+    corps.bulletins[0].net_imposable_centimes += 1;
+    corps.bulletins[0].brut_centimes += 1;
+    let r = ent
+        .paie_importer_officiel_a(etab, gest, SEC, b.calcul.id, &corps, t(10, 13))
+        .await
+        .unwrap();
+    let vu = ent
+        .paie_comparaison_a(etab, valid, COMPTA, r.comparaison.id)
+        .await
+        .unwrap();
+    assert_eq!(vu.ecarts.len(), r.ecarts.len());
+    for e in &vu.ecarts {
+        let montants = (e.valeur_scolia, e.valeur_officielle, e.ecart_centimes);
+        if e.champ == "brut" {
+            assert!(montants.0.is_some());
+        } else {
+            assert_eq!(montants, (None, None, None), "{}", e.champ);
+        }
+    }
+    let pas = vu.ecarts.iter().find(|e| e.champ == "pas").unwrap();
+    let explique = ent
+        .paie_expliquer_ecart_a(
+            etab,
+            valid,
+            COMPTA,
+            pas.id,
+            &ExpliquerEcartBody {
+                explication: "Écart documenté et accepté par le cabinet (test).".into(),
+            },
+            t(10, 14),
+        )
+        .await
+        .unwrap();
+    assert_eq!(explique.valeur_scolia, None);
+    assert_eq!(explique.explication, None);
 }

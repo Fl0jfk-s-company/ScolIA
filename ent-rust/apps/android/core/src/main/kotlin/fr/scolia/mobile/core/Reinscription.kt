@@ -22,6 +22,7 @@ object Reinscription {
     const val MOTIF_MAX = 1000
     const val ACTION_CONFIRMER = "confirmer"
     const val ACTION_DEPART = "annoncer_depart"
+    const val ACTION_ANNULER_DEPART = "annuler_depart"
 
     const val MESSAGE_COUPURE = "Le geste n'est peut-être pas parti. Réessayez : il ne sera pas enregistré deux fois."
 
@@ -56,6 +57,8 @@ object Reinscription {
     fun peutConfirmer(d: DossierReinscription) = ACTION_CONFIRMER in d.actions
 
     fun peutAnnoncerDepart(d: DossierReinscription) = ACTION_DEPART in d.actions
+
+    fun peutAnnulerDepart(d: DossierReinscription) = ACTION_ANNULER_DEPART in d.actions
 
     fun titre(d: DossierReinscription): String = listOf(d.eleve.prenom, d.eleve.nom).filter { it.isNotBlank() }.joinToString(" ")
 
@@ -116,6 +119,8 @@ object Reinscription {
 
     fun resultatConfirme(d: DossierReinscription) = "Réinscription de ${titre(d)} confirmée."
 
+    fun confirmationRetour(d: DossierReinscription) = "L'établissement sera prévenu que ${titre(d)} reste. La réinscription reste à confirmer."
+    fun resultatRetour(d: DossierReinscription) = "Annonce de départ de ${titre(d)} annulée."
     fun resultatDepart(d: DossierReinscription) = "Départ de ${titre(d)} annoncé à l'établissement."
 }
 
@@ -187,3 +192,6 @@ suspend fun ApiClient.annoncerDepart(id: String, corps: CorpsDepart, cle: String
         DossierReinscription.serializer(),
         cle = cle,
     )
+
+suspend fun ApiClient.annulerDepart(id: String, cle: String? = null) =
+    postSansReponse("/inscriptions/famille/reinscriptions/${ApiClient.seg(id)}/depart/annuler", cle = cle)

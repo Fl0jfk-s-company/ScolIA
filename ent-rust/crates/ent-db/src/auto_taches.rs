@@ -4,7 +4,7 @@
 //! DR-04) et écrit un **passage** dans `ent_plateforme_tache_passage` (début, fin, résultat, nombre d'objets, erreur
 //! codée). Une tâche non déclarée est refusée (test CI : `tache_de_fond("…")` dans le code ⇒ déclarée ici).
 //!
-//! Les boucles de `ent-api/src/main.rs` passent par ce registre au fil des lots (AU1 : les trois premières ; les autres
+//! Les boucles de `ent-api/src/taches.rs` passent par ce registre au fil des lots (AU1 : les trois premières ; les autres
 //! suivent sans changement de comportement). Ici, aucun accès aux données d'un établissement.
 
 use crate::personnels::db;
@@ -94,6 +94,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "assiduite.signalements",
+        12,
+        "Propositions de signalement d'absentéisme",
+        21600,
+        false,
+    ),
+    t(
         "assiduite.verification",
         12,
         "Vérification de l'assiduité",
@@ -104,6 +111,21 @@ pub const TACHES: &[TacheDeclaree] = &[
         "delegation.balayage",
         1,
         "Expiration des délégations échues",
+        600,
+        false,
+    ),
+    // Le socle N1 (demandes) n'a pas de numéro : rattaché au 29 (à-faire), comme dans SOCLES.md.
+    t(
+        "demandes.ouverture",
+        29,
+        "Ouverture des démarches par défaut",
+        600,
+        false,
+    ),
+    t(
+        "demandes.purge",
+        29,
+        "Effacement des demandes en fin de conservation",
         600,
         false,
     ),
@@ -125,6 +147,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         "discipline.vigilance",
         13,
         "Vigilance disciplinaire",
+        3600,
+        false,
+    ),
+    t(
+        "droits.echeances",
+        27,
+        "Alertes avant l'échéance des demandes de droits",
         3600,
         false,
     ),
@@ -157,6 +186,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "inscriptions.campagnes_programmees",
+        3,
+        "Ouverture et fermeture programmées des campagnes",
+        3600,
+        true,
+    ),
+    t(
         "inscriptions.decisions_echues",
         3,
         "Publication des décisions d'inscription programmées",
@@ -185,6 +221,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "messagerie.courriels_secours",
+        16,
+        "E-mail de secours des messages restés non lus",
+        60,
+        true,
+    ),
+    t(
         "notifications.expedition",
         8,
         "Expédition des notifications",
@@ -192,11 +235,25 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "personnel.echeances",
+        14,
+        "Échéances du personnel et avenants échus",
+        21600,
+        false,
+    ),
+    t(
         "planning.remplacements",
         15,
         "Avancement des remplacements",
         60,
         false,
+    ),
+    t(
+        "publications.echeances",
+        17,
+        "Envoi des publications programmées et fin d'affichage",
+        60,
+        true,
     ),
     t(
         "rcd.remontees",
@@ -214,10 +271,24 @@ pub const TACHES: &[TacheDeclaree] = &[
     ),
     t("rdv.rappels", 19, "Rappels de rendez-vous", 300, true),
     t(
+        "rgpd.conformite",
+        27,
+        "Gels, sorties d'élèves et effacements validés",
+        3600,
+        true,
+    ),
+    t(
         "structure.fermetures_levees",
         5,
         "Levée des fermetures programmées",
         60,
+        false,
+    ),
+    t(
+        "suivi.escalade_preoccupations",
+        36,
+        "Escalade des préoccupations non prises en charge",
+        600,
         false,
     ),
     t(
@@ -425,22 +496,28 @@ mod tests {
         );
     }
 
-    /// CI : tout `tache_de_fond("code"` du serveur est déclaré au catalogue.
+    /// CI : tout `tache_de_fond("code"` et `tache_de_fond_valeur("code"` du serveur est déclaré au catalogue.
     #[test]
     fn toute_tache_utilisee_est_declaree() {
-        let main = std::fs::read_to_string(concat!(
+        let taches = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../ent-api/src/main.rs"
+            "/../ent-api/src/taches.rs"
         ))
-        .expect("main.rs");
+        .expect("taches.rs");
         let mut n = 0;
-        for morceau in main.split("tache_de_fond(\"").skip(1) {
-            let code = morceau.split('"').next().unwrap();
-            assert!(
-                tache_declaree(code).is_some(),
-                "tâche non déclarée : {code}"
-            );
-            n += 1;
+        for appel in ["tache_de_fond(", "tache_de_fond_valeur("] {
+            for morceau in taches.split(appel).skip(1) {
+                let code = morceau
+                    .trim_start()
+                    .strip_prefix('"')
+                    .and_then(|m| m.split('"').next())
+                    .expect("code de tâche écrit en toutes lettres");
+                assert!(
+                    tache_declaree(code).is_some(),
+                    "tâche non déclarée : {code}"
+                );
+                n += 1;
+            }
         }
         assert!(
             n >= 3,

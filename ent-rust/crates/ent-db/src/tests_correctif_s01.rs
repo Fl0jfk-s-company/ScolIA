@@ -61,6 +61,7 @@ async fn monde() -> Option<Monde> {
     let provider = ent
         .upsert_oidc_provider_for_actor(
             a,
+            direction_a,
             Role::Direction.as_str(),
             OidcProviderParams {
                 slug: slug.clone(),

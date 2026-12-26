@@ -624,6 +624,14 @@ async fn signalement_d_assiduite_cpe_propose_direction_decide() {
     assert_eq!(n(lea), Some((4, true)));
     assert_eq!(n(tom), Some((3, false)));
 
+    // Tom avait atteint le seuil, une absence a été justifiée depuis : sa proposition non décidée disparaît.
+    sqlx::query("INSERT INTO ent_signalement_assiduite (id, etablissement_id, eleve_id, mois, demi_journees, seuil, statut) VALUES ($1, $2, $3, date_trunc('month', $4::date)::date, 4, 4, 'propose')")
+        .bind(Uuid::new_v4()).bind(etab).bind(tom).bind(lun).execute(ent.pool_verif()).await.unwrap();
+    // La tâche de nuit prépare la même proposition, sans auteur, sans que personne la demande.
+    let nuit = ent.preparer_signalements(etab, None, lun).await.unwrap();
+    assert_eq!(nuit.iter().map(|x| (x.eleve_id, x.statut.as_str())).collect::<Vec<_>>(), vec![(lea, "propose")]);
+    assert!(ent.assiduite_signalements_tache().await.is_ok());
+
     // Le CPE propose : seul Léa, dossier détaillé.
     let props = ent.proposer_signalements(etab, cpe.0, cpe.1, lun).await.unwrap();
     assert_eq!(props.len(), 1);
@@ -737,4 +745,36 @@ async fn parcours_journee_type_famille_appel_vie_scolaire() {
         .unwrap();
     assert!(tb2.absents.iter().all(|a| a.eleve_id != lea));
     assert!(tb2.declarations.iter().all(|d| d.declaration.etablissement_id == autre.etablissement_id));
+}
+
+/// Tableau du jour : la déclaration d'un protégé caché n'y figure pas pour le CPE.
+#[tokio::test]
+async fn tableau_du_jour_sans_protege_cache() {
+    let Some((ent, cast)) = labo().await else { return };
+    let (etab, lea, tom) = (cast.etablissement_id, cast.eleve_lea_id, cast.eleve_tom_id);
+    let lun = lundi();
+    couvrir_calendrier(&ent, &cast, lun).await;
+    for (parent, eleve) in [(cast.parent_lea.user_id, lea), (cast.parent_tom.user_id, tom)] {
+        permettre_justifier(&ent, &cast, eleve, parent, true).await;
+        ent.declarer_absence_famille(parent, "parent", decl(etab, eleve, lun, lun)).await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO ent_eleve_confidentialite (id, etablissement_id, eleve_id, motif_scelle, du)
+         VALUES ($1, $2, $3, 'enc:v1:x', '2026-01-01')",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(etab)
+    .bind(lea)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+
+    let tb = ent.tableau_du_jour_for_actor(etab, cast.cpe.user_id, "cpe", lun, at(lun, 8, 10)).await.unwrap();
+    assert!(tb.declarations.iter().all(|d| d.declaration.eleve_id != lea));
+    assert!(tb.declarations.iter().any(|d| d.declaration.eleve_id == tom));
+    let tb = ent
+        .tableau_du_jour_for_actor(etab, cast.direction.user_id, "direction", lun, at(lun, 8, 10))
+        .await
+        .unwrap();
+    assert!(tb.declarations.iter().any(|d| d.declaration.eleve_id == lea));
 }

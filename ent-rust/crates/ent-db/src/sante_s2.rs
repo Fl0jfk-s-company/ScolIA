@@ -1306,8 +1306,13 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let sante = self.s2_a_une_action(&mut tx, etab, acteur, role, &[Action::SanteLire]).await?;
         tx.commit().await.map_err(db)?;
         let mut vue = VueVieScolaire { infirmerie, presents, en_route, a_rechercher };
+        // Élève protégé : retiré des présents d'un tiers sans santé. « À rechercher » reste complet (sécurité).
+        if !sante {
+            self.retirer_eleves_caches(etab, acteur, role, &mut vue.presents, |x| x.eleve_id).await?;
+        }
         if !tout {
             for liste in [&mut vue.presents, &mut vue.en_route, &mut vue.a_rechercher] {
                 let mut gardes = Vec::with_capacity(liste.len());
@@ -1404,10 +1409,10 @@ mod tests {
             assert!(sql.contains(&format!("'{m}'")), "{m} absent de la migration 6410");
         }
         assert!(issue_s2a("domicile").is_err() && issue_s2a("retour_classe").is_ok() && issue_s2a("x").is_err());
-        // La contrainte des catégories est reposée par chaque lot : la dernière (6412, lot S2c) fait foi.
-        let derniere = include_str!("../../../migrations/6412_sante_s2c_consignes_trousses.sql");
+        // La contrainte des catégories est reposée par chaque lot : la dernière (6441, lot S6) fait foi.
+        let derniere = include_str!("../../../migrations/6441_sante_s6_vaccination_admission.sql");
         for c in crate::sante_s1::CATEGORIES_ACCES {
-            assert!(derniere.contains(&format!("'{c}'")), "catégorie {c} absente de la contrainte de 6412");
+            assert!(derniere.contains(&format!("'{c}'")), "catégorie {c} absente de la contrainte de 6441");
         }
     }
 }

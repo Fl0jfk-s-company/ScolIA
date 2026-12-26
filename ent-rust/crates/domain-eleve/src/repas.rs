@@ -529,6 +529,21 @@ pub fn agreger_volumes_repas(
     fin: NaiveDate,
     kind_filtre: Option<RepasActiviteKind>,
 ) -> Result<Vec<VolumeRepasJour>, DomainError> {
+    agreger_volumes_repas_hors(grilles, activites, dispenses, debut, fin, kind_filtre, &|_, _, _| false)
+}
+
+/// [`agreger_volumes_repas`] en écartant aussi les repas retirés par une autre source (`retire`) : fermeture,
+/// voyage, stage, exclusion… (EQ018).
+#[allow(clippy::too_many_arguments)]
+pub fn agreger_volumes_repas_hors(
+    grilles: &[EleveGrilleRepas],
+    activites: &[RepasActivite],
+    dispenses: &[EleveDispenseRepas],
+    debut: NaiveDate,
+    fin: NaiveDate,
+    kind_filtre: Option<RepasActiviteKind>,
+    retire: &dyn Fn(Uuid, Uuid, NaiveDate) -> bool,
+) -> Result<Vec<VolumeRepasJour>, DomainError> {
     if fin < debut {
         return Err(DomainError::DispenseRepasInvalide);
     }
@@ -557,6 +572,7 @@ pub fn agreger_volumes_repas(
                         && !dispenses.iter().any(|d| {
                             d.eleve_id == eleve_id && dispense_couvre(d, act.id, jour)
                         })
+                        && !retire(eleve_id, act.id, jour)
                 });
                 if prevu {
                     nb = nb.saturating_add(1);

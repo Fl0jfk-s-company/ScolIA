@@ -291,7 +291,10 @@ async fn ecrire_criteres(
             TypeCritere::Niveau => (c.cible_id, None, None),
             TypeCritere::Classe => (None, c.cible_id, None),
             TypeCritere::Groupe => (None, None, c.cible_id),
-            TypeCritere::Etablissement => (None, None, None),
+            TypeCritere::Etablissement
+            | TypeCritere::DemiPensionnaires
+            | TypeCritere::Internes
+            | TypeCritere::Externes => (None, None, None),
         };
         sqlx::query(
             "INSERT INTO ent_pub_audience_critere (id, etablissement_id, publication_id, sens, type, niveau_id, classe_id, groupe_id)
@@ -321,7 +324,10 @@ pub(crate) async fn verifier_criteres(
     valider_criteres(criteres).map_err(refus)?;
     for c in criteres {
         let table = match c.type_ {
-            TypeCritere::Etablissement => {
+            TypeCritere::Etablissement
+            | TypeCritere::DemiPensionnaires
+            | TypeCritere::Internes
+            | TypeCritere::Externes => {
                 if limite.is_some() {
                     return Err(EntDbError::Forbidden);
                 }

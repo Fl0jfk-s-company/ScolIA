@@ -159,8 +159,18 @@ pub fn preavis_suffisant(
     jour_retenue: NaiveDate,
     ouvre: impl Fn(NaiveDate) -> bool,
 ) -> bool {
+    preavis_suffisant_de(PREAVIS_JOURS_OUVRES, aujourdhui, jour_retenue, ouvre)
+}
+
+/// Même règle avec le préavis réglé par l'établissement.
+pub fn preavis_suffisant_de(
+    jours: u32,
+    aujourdhui: NaiveDate,
+    jour_retenue: NaiveDate,
+    ouvre: impl Fn(NaiveDate) -> bool,
+) -> bool {
     jour_retenue > aujourdhui
-        && jours_ouvres_entre(aujourdhui, jour_retenue, ouvre) >= PREAVIS_JOURS_OUVRES
+        && jours_ouvres_entre(aujourdhui, jour_retenue, ouvre) >= jours
 }
 
 /// Le donneur annule seul sa punition dans les 24 h (DIS-147) ; au-delà, la vie scolaire.

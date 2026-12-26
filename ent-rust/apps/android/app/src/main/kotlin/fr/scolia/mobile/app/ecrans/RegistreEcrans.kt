@@ -1,6 +1,7 @@
 package fr.scolia.mobile.app.ecrans
 
 import fr.scolia.mobile.core.Apprentissage
+import fr.scolia.mobile.core.Instances
 import fr.scolia.mobile.core.Module
 
 /**
@@ -23,14 +24,17 @@ object RegistreEcrans {
         ecranAlertesCours,
         ecranEvaluationsNonPubliees,
         ecranMesMissions,
+        ecranRemplacements,
         ecranFacturesAViser,
         ecranPhotoFacture,
         ecranAnnuaire,
         ecranCdi,
         ecranCdiComptoir,
+        ecranCollegues,
         ecranExamensCentre,
         ecranPaieCompteurs,
         ecranArretPaie,
+        ecranEcole,
         ecranMonService,
         ecranCourrier,
         ecranAnnonces,
@@ -39,6 +43,7 @@ object RegistreEcrans {
         ecranDisciplineFamille,
         ecranBourses,
         ecranBulletins,
+        ecranConventionsStage,
         ecranAFaire,
         ecranDocuments,
         ecranEcrireFamille,
@@ -63,9 +68,11 @@ object RegistreEcrans {
         ecranPersonnesAutorisees,
         ecranSorties,
         ecranSurveillanceExamen,
+        ecranCeremoniesPersonnel,
         ecranColles,
         ecranMonColloscope,
         ecranMonBts,
+        ecranAccueilVisites,
         ecranVerificationAppels,
         ecranRelancesFamilles,
         ecranVisiteurs,
@@ -78,6 +85,7 @@ object RegistreEcrans {
         ecranAttestations,
         ecranPrelevements,
         ecranOrientation,
+        ecranSpecialites,
         ecranRegieAvances,
         ecranReinscription,
         ecranRemiseCopie,
@@ -87,6 +95,7 @@ object RegistreEcrans {
         ecranRetards,
         ecranDemandesAchat,
         EcranDeclare(Apprentissage.MODULE) { m, c, _ -> EcranApprentissage(m, c.espace.profil) },
+        EcranDeclare(Instances.MODULE) { m, _, _ -> EcranInstances(m) },
     )
 
     fun pour(module: Module): EcranDeclare? = declares.firstOrNull { it.module == module }

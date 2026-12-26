@@ -272,6 +272,7 @@ impl PgEnt {
         if !(1..=MONTANT_MAX).contains(&accord.montant_annuel_centimes) {
             return Err(refus(RefusMetier::Invalide, "montant annuel hors bornes"));
         }
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_dossier WHERE etablissement_id = $1 AND id = $2", id).await?;
         self.b0_accord_cycle(etab, acteur, id, accord, cycle).await
     }
 

@@ -16,14 +16,19 @@
 // Lignes SQL lues en tuples (requêtes ponctuelles) : types longs assumés.
 #![allow(clippy::type_complexity)]
 
-use chrono::{NaiveDate, Utc};
+use crate::classes_rentree::Issue;
+use chrono::{Datelike, NaiveDate, Utc};
 use domain_eleve::DomainError;
 use ent_auth::Action;
 use ent_events::{types, AggregateKind, MetierEventDraft};
-use ent_types::inscriptions::{ImportBody, LigneImportDto, LotImportDto, TraiterLigneBody};
+use ent_types::inscriptions::{
+    ChangementClasseImportDto, FoyerParentsImportDto, ImportBody, LigneImportDto, LotImportDto,
+    TraiterLigneBody,
+};
 use serde_json::{json, Map, Value};
 use sqlx::PgConnection;
 use std::collections::{BTreeMap, HashMap};
+use unicode_normalization::UnicodeNormalization as _;
 use uuid::Uuid;
 
 use crate::dossier_personnes;
@@ -100,29 +105,86 @@ fn db(err: sqlx::Error) -> EntDbError {
     EntDbError::Domain(map_sqlx("imports", err))
 }
 
+/// Une seule écriture d'import à la fois par établissement : deux lots validés en même temps ne
+/// voient pas les élèves l'un de l'autre et les créeraient deux fois.
+async fn verrouiller_imports_tx(conn: &mut PgConnection, etab: Uuid) -> Result<(), EntDbError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('ent-import:' || $1::text, 0))")
+        .bind(etab)
+        .execute(conn)
+        .await
+        .map_err(db)?;
+    Ok(())
+}
+
 fn invalide(msg: &'static str) -> EntDbError {
     EntDbError::SaisieInvalide(msg)
 }
 
-/// Découpe une ligne CSV (`;`), guillemets doubles et `""` gérés.
-pub fn decouper_ligne(l: &str) -> Vec<String> {
+/// Découpe le fichier en enregistrements (`;`) : (ligne de début, champs). Un guillemet n'ouvre
+/// un champ cité qu'en tête de champ (`""` y vaut un guillemet) ; ailleurs c'est un caractère.
+/// Un retour à la ligne dans un champ cité devient une espace.
+fn enregistrements(s: &str) -> Result<Vec<(i32, Vec<String>)>, EntDbError> {
     let mut out = Vec::new();
+    let mut champs: Vec<String> = Vec::new();
     let mut cur = String::new();
-    let mut guillemets = false;
-    let mut it = l.chars().peekable();
+    let (mut cite, mut ligne, mut debut) = (false, 1_i32, 1_i32);
+    let mut cite_multiligne = false;
+    let mut it = s.chars().peekable();
     while let Some(c) = it.next() {
         match c {
-            '"' if guillemets && it.peek() == Some(&'"') => {
+            '"' if cite && it.peek() == Some(&'"') => {
                 cur.push('"');
                 it.next();
             }
-            '"' => guillemets = !guillemets,
-            ';' if !guillemets => out.push(std::mem::take(&mut cur)),
+            '"' if cite => {
+                // Deux guillemets parasites absorberaient des lignes entières, sans rejet.
+                if cite_multiligne && cur.contains(';') {
+                    return Err(invalide(
+                        "guillemet ouvert sur une ligne et refermé sur une autre : à corriger dans le fichier",
+                    ));
+                }
+                cite = false;
+                cite_multiligne = false;
+            }
+            '"' if cur.trim().is_empty() => {
+                cur.clear();
+                cite = true;
+            }
+            ';' if !cite => champs.push(std::mem::take(&mut cur).trim().to_string()),
+            '\r' | '\n' => {
+                if c == '\r' && it.peek() == Some(&'\n') {
+                    it.next();
+                }
+                ligne = ligne.saturating_add(1);
+                if cite {
+                    cite_multiligne = true;
+                    cur.push(' ');
+                    continue;
+                }
+                champs.push(std::mem::take(&mut cur).trim().to_string());
+                out.push((debut, std::mem::take(&mut champs)));
+                debut = ligne;
+            }
             _ => cur.push(c),
         }
     }
-    out.push(cur);
-    out.into_iter().map(|s| s.trim().to_string()).collect()
+    if cite {
+        return Err(invalide("guillemet ouvert et jamais refermé"));
+    }
+    if !cur.is_empty() || !champs.is_empty() {
+        champs.push(cur.trim().to_string());
+        out.push((debut, champs));
+    }
+    Ok(out)
+}
+
+/// Découpe une ligne CSV (`;`), guillemets doubles et `""` gérés.
+pub fn decouper_ligne(l: &str) -> Vec<String> {
+    enregistrements(l)
+        .ok()
+        .and_then(|e| e.into_iter().next())
+        .map(|(_, c)| c)
+        .unwrap_or_default()
 }
 
 /// Lignes brutes : (numéro de ligne du fichier, colonnes → valeurs non vides).
@@ -131,22 +193,26 @@ pub fn lire_csv(contenu: &str) -> Result<Vec<(i32, BTreeMap<String, String>)>, E
         return Err(invalide("fichier trop volumineux (2 Mo au plus)"));
     }
     let contenu = contenu.trim_start_matches('\u{feff}');
-    let mut lignes = contenu
-        .lines()
-        .enumerate()
-        .filter(|(_, l)| !l.trim().is_empty());
+    // Les lignes entièrement vides (`;;;;` en fin de fichier tableur) ne comptent pas.
+    let mut lignes = enregistrements(contenu)?
+        .into_iter()
+        .filter(|(_, c)| c.iter().any(|v| !v.is_empty()));
     let Some((_, entete)) = lignes.next() else {
         return Err(invalide("fichier vide"));
     };
-    let entete: Vec<String> = decouper_ligne(entete)
-        .into_iter()
-        .map(|c| c.to_lowercase())
-        .collect();
-    for c in &entete {
+    let entete: Vec<String> = entete.into_iter().map(|c| c.to_lowercase()).collect();
+    for (i, c) in entete.iter().enumerate() {
+        // Colonne sans titre (`;` final) : ignorée.
+        if c.is_empty() {
+            continue;
+        }
         if !COLONNES.contains(&c.as_str()) {
             return Err(invalide(
                 "colonne inconnue dans l'en-tête (voir le format scolia_eleves_v1)",
             ));
+        }
+        if entete[..i].contains(c) {
+            return Err(invalide("colonne présente deux fois dans l'en-tête"));
         }
     }
     for obligatoire in ["nom", "prenom", "date_naissance"] {
@@ -157,18 +223,23 @@ pub fn lire_csv(contenu: &str) -> Result<Vec<(i32, BTreeMap<String, String>)>, E
         }
     }
     let mut out = Vec::new();
-    for (i, l) in lignes {
+    for (numero, valeurs) in lignes {
         if out.len() >= LIGNES_MAX {
             return Err(invalide("trop de lignes (5000 au plus)"));
         }
-        let valeurs = decouper_ligne(l);
+        if valeurs.iter().skip(entete.len()).any(|v| !v.is_empty()) {
+            return Err(invalide(
+                "une ligne a plus de valeurs que l'en-tête n'a de colonnes (point-virgule en trop ?)",
+            ));
+        }
         let mut m = BTreeMap::new();
         for (c, v) in entete.iter().zip(valeurs) {
             if v.chars().count() > VALEUR_MAX {
                 return Err(invalide("valeur trop longue (4000 caractères au plus)"));
             }
-            if !v.is_empty() {
-                m.insert(c.clone(), v);
+            if !v.is_empty() && !c.is_empty() {
+                // Accents composés : un fichier venu d'un Mac ne doit pas créer de doublon.
+                m.insert(c.clone(), v.nfc().collect::<String>());
             }
         }
         // PA-10 : colonne « responsable légal » présente mais vide pour un responsable nommé :
@@ -179,9 +250,14 @@ pub fn lire_csv(contenu: &str) -> Result<Vec<(i32, BTreeMap<String, String>)>, E
                 m.entry(cle).or_insert_with(|| "non".into());
             }
         }
-        out.push((i32::try_from(i + 1).unwrap_or(i32::MAX), m));
+        out.push((numero, m));
     }
     Ok(out)
+}
+
+/// Clé de comparaison d'un nom : sans accents, casse ni ponctuation (comme la recherche élève).
+fn cle_nom(s: &str) -> String {
+    domain_eleve::cle_nom_doublon(&s.nfc().collect::<String>())
 }
 
 /// Date `JJ/MM/AAAA` ou `AAAA-MM-JJ`.
@@ -189,6 +265,8 @@ pub fn lire_date(s: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(s, "%d/%m/%Y")
         .or_else(|_| NaiveDate::parse_from_str(s, "%Y-%m-%d"))
         .ok()
+        // « 01/04/14 » (fichier repassé par un tableur) n'est pas un élève né en l'an 14.
+        .filter(|d| d.year() >= 1900)
 }
 
 /// Ligne validée (sans base) : motifs de rejet propres à la ligne.
@@ -269,14 +347,26 @@ pub fn valider_ligne(m: &BTreeMap<String, String>) -> (LigneValide, Vec<String>)
     let mut responsables = Vec::new();
     for n in ["resp1", "resp2"] {
         let Some(rnom) = g(&format!("{n}_nom")) else {
-            if [format!("{n}_email"), format!("{n}_prenom")]
-                .iter()
-                .any(|k| m.contains_key(k))
+            if [
+                format!("{n}_email"),
+                format!("{n}_prenom"),
+                format!("{n}_telephone"),
+            ]
+            .iter()
+            .any(|k| m.contains_key(k))
             {
                 motifs.push(format!("{n} : nom manquant"));
             }
             continue;
         };
+        if rnom.chars().count() > 120
+            || g(&format!("{n}_prenom")).is_some_and(|p| p.chars().count() > 120)
+        {
+            motifs.push(format!("{n} : nom ou prénom trop long"));
+        }
+        if g(&format!("{n}_telephone")).is_some_and(|t| t.len() > 40) {
+            motifs.push(format!("{n} : téléphone trop long (40 au plus)"));
+        }
         let email = g(&format!("{n}_email")).map(|e| e.to_lowercase());
         if let Some(e) = &email {
             if crate::inscriptions::normaliser_email(e).is_err() {
@@ -307,6 +397,15 @@ pub fn valider_ligne(m: &BTreeMap<String, String>) -> (LigneValide, Vec<String>)
             legal,
         });
     }
+    if let [a, b] = responsables.as_slice() {
+        if a.email == b.email
+            && a.lien == b.lien
+            && cle_nom(&a.nom) == cle_nom(&b.nom)
+            && a.prenom.as_deref().map(cle_nom) == b.prenom.as_deref().map(cle_nom)
+        {
+            motifs.push("resp2 : même personne que resp1".to_string());
+        }
+    }
     (
         LigneValide {
             nom,
@@ -325,8 +424,8 @@ pub fn valider_ligne(m: &BTreeMap<String, String>) -> (LigneValide, Vec<String>)
 fn cle_identite(l: &LigneValide) -> String {
     format!(
         "{}|{}|{}",
-        l.nom.to_lowercase(),
-        l.prenom.to_lowercase(),
+        cle_nom(&l.nom),
+        cle_nom(&l.prenom),
         l.date_naissance.map(|d| d.to_string()).unwrap_or_default()
     )
 }
@@ -339,6 +438,79 @@ struct LigneRow {
     statut: String,
     motifs: Vec<String>,
     eleve_id: Option<Uuid>,
+    #[sqlx(default)]
+    classe_avant: Option<String>,
+    #[sqlx(default)]
+    classe_apres: Option<String>,
+    #[sqlx(default)]
+    classe_origine: Option<String>,
+    #[sqlx(default)]
+    classe_decision: Option<String>,
+    #[sqlx(default)]
+    resp_separes: bool,
+}
+
+/// Les deux responsables légaux d'une ligne (ceux qui partageraient un foyer), et la clé du couple.
+fn couple_legal(m: &BTreeMap<String, String>) -> Option<(String, String)> {
+    let (l, _) = valider_ligne(m);
+    let legaux: Vec<&Resp> = l.responsables.iter().filter(|r| r.legal).collect();
+    let [a, b] = legaux.as_slice() else {
+        return None;
+    };
+    let nom = |r: &Resp| match &r.prenom {
+        Some(p) => format!("{p} {}", r.nom),
+        None => r.nom.clone(),
+    };
+    let cle = |r: &Resp| {
+        format!(
+            "{}|{}|{}",
+            cle_nom(&r.nom),
+            r.prenom.as_deref().map(cle_nom).unwrap_or_default(),
+            r.email.as_deref().unwrap_or_default().to_lowercase()
+        )
+    };
+    let mut cles = [cle(a), cle(b)];
+    cles.sort();
+    Some((format!("{} et {}", nom(a), nom(b)), cles.join("/")))
+}
+
+/// Lignes d'un lot avec les codes des classes du changement prévu.
+const SQL_LIGNES: &str = "SELECT l.id, l.numero, ent_import_ligne_donnees(l) AS donnees, l.statut, l.motifs,
+        l.eleve_id, l.classe_origine, l.classe_decision, l.resp_separes, av.code AS classe_avant, ap.code AS classe_apres
+   FROM ent_import_ligne l
+   LEFT JOIN ent_classe av ON av.etablissement_id = l.etablissement_id AND av.id = l.classe_avant_id
+   LEFT JOIN ent_classe ap ON ap.etablissement_id = l.etablissement_id AND ap.id = l.classe_cible_id
+  WHERE l.etablissement_id = $1";
+
+fn ligne_dto(l: LigneRow) -> LigneImportDto {
+    let m = donnees_map(&l.donnees);
+    let changement_classe = match (l.classe_apres, l.classe_decision) {
+        (Some(apres), Some(decision)) => Some(ChangementClasseImportDto {
+            avant: l.classe_avant,
+            apres,
+            a_la_main: matches!(l.classe_origine.as_deref(), Some("saisie" | "sync_classe")),
+            decision,
+        }),
+        _ => None,
+    };
+    // Le foyer ne se décide que pour un élève à créer (ou créé par ce lot).
+    let foyer_parents = couple_legal(&m)
+        .filter(|_| matches!(l.statut.as_str(), "a_creer" | "creee"))
+        .map(|(parents, _)| FoyerParentsImportDto {
+            parents,
+            separes: l.resp_separes,
+        });
+    LigneImportDto {
+        foyer_parents,
+        id: l.id,
+        numero: l.numero,
+        statut: l.statut,
+        motifs: l.motifs,
+        eleve_nom: m.get("nom").cloned().unwrap_or_default(),
+        eleve_prenom: m.get("prenom").cloned().unwrap_or_default(),
+        eleve_id: l.eleve_id,
+        changement_classe,
+    }
 }
 
 fn donnees_map(v: &Value) -> BTreeMap<String, String> {
@@ -396,8 +568,8 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if let Some((id, nom, prenom, naissance)) = r {
-                let meme = nom.eq_ignore_ascii_case(&l.nom)
-                    && prenom.eq_ignore_ascii_case(&l.prenom)
+                let meme = cle_nom(&nom) == cle_nom(&l.nom)
+                    && cle_nom(&prenom) == cle_nom(&l.prenom)
                     && (naissance.is_none() || naissance == l.date_naissance);
                 return Ok(if meme {
                     ("existant".into(), Vec::new(), Some(id))
@@ -410,9 +582,12 @@ impl PgEnt {
                 });
             }
         }
-        let r: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT id FROM ent_eleve WHERE etablissement_id = $1 AND lower(nom) = lower($2)
-                AND lower(prenom) = lower($3) AND date_naissance IS NOT DISTINCT FROM $4 LIMIT 1",
+        let r: Option<(Uuid, Option<String>)> = sqlx::query_as(
+            "SELECT id, ine FROM ent_eleve
+              WHERE etablissement_id = $1 AND date_naissance IS NOT DISTINCT FROM $4
+                AND ent_cle_recherche(nom) = ent_cle_recherche($2)
+                AND ent_cle_recherche(prenom) = ent_cle_recherche($3)
+              ORDER BY (ine IS NULL) DESC LIMIT 1",
         )
         .bind(etab)
         .bind(&l.nom)
@@ -422,7 +597,13 @@ impl PgEnt {
         .await
         .map_err(db)?;
         Ok(match r {
-            Some((id,)) => ("existant".into(), Vec::new(), Some(id)),
+            // L'INE de la ligne n'est à personne et l'homonyme en porte un autre : deux élèves.
+            Some((_, Some(_))) if l.ine.is_some() => (
+                "rejet".into(),
+                vec!["même nom, prénom et date de naissance qu'un élève portant un autre INE : à vérifier".to_string()],
+                None,
+            ),
+            Some((id, _)) => ("existant".into(), Vec::new(), Some(id)),
             None => ("a_creer".into(), Vec::new(), None),
         })
     }
@@ -484,7 +665,11 @@ impl PgEnt {
             for n in ["resp1", "resp2"] {
                 let cle = format!("{n}_legal");
                 if m.contains_key(&format!("{n}_nom")) && !m.contains_key(&cle) {
-                    let valeur = if b.tous_responsables_legaux { "oui" } else { "non" };
+                    let valeur = if b.tous_responsables_legaux {
+                        "oui"
+                    } else {
+                        "non"
+                    };
                     m.insert(cle, valeur.into());
                     sans_colonne.insert(*numero);
                 }
@@ -510,15 +695,25 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        let mut vus: HashMap<String, i32> = HashMap::new();
+        let mut vus_ine: HashMap<String, i32> = HashMap::new();
+        let mut vus: HashMap<String, (i32, Option<String>)> = HashMap::new();
         for (numero, m) in lignes {
             let (l, mut motifs) = valider_ligne(&m);
             if motifs.is_empty() {
-                let cle = l.ine.clone().unwrap_or_else(|| cle_identite(&l));
-                if let Some(n) = vus.get(&cle) {
+                let identite = cle_identite(&l);
+                if let Some(n) = l.ine.as_ref().and_then(|i| vus_ine.get(i)) {
                     motifs.push(format!("doublon dans le fichier (ligne {n})"));
+                } else if let Some((n, ine)) = vus.get(&identite) {
+                    motifs.push(if ine.is_some() && l.ine.is_some() {
+                        format!("mêmes nom, prénom et date de naissance qu'à la ligne {n}, avec un autre INE : à vérifier")
+                    } else {
+                        format!("doublon dans le fichier (ligne {n})")
+                    });
                 } else {
-                    vus.insert(cle, numero);
+                    if let Some(i) = &l.ine {
+                        vus_ine.insert(i.clone(), numero);
+                    }
+                    vus.insert(identite, (numero, l.ine.clone()));
                 }
             }
             let (statut, mut motifs, eleve_id) =
@@ -528,8 +723,9 @@ impl PgEnt {
             }
             let donnees: Map<String, Value> =
                 m.into_iter().map(|(k, v)| (k, Value::String(v))).collect();
+            let ligne_id = Uuid::new_v4();
             sqlx::query(&sql_insertion_ligne())
-                .bind(Uuid::new_v4())
+                .bind(ligne_id)
                 .bind(etab)
                 .bind(lot_id)
                 .bind(numero)
@@ -540,9 +736,55 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
+            if statut == "existant" {
+                Self::evaluer_classe_ligne(
+                    &mut tx,
+                    etab,
+                    ligne_id,
+                    eleve_id,
+                    l.classe.as_deref(),
+                    &classes,
+                )
+                .await?;
+            }
         }
         tx.commit().await.map_err(db)?;
         self.lot_import(etab, lot_id).await
+    }
+
+    /// Enregistre sur la ligne ce que le fichier changerait à la classe d'un élève présent.
+    async fn evaluer_classe_ligne(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        ligne_id: Uuid,
+        eleve_id: Option<Uuid>,
+        classe: Option<&str>,
+        classes: &HashMap<String, Uuid>,
+    ) -> Result<(), EntDbError> {
+        let cible = classe.and_then(|c| classes.get(&c.to_lowercase()).copied());
+        let evaluation = match (eleve_id, cible) {
+            (Some(e), Some(c)) => crate::classes_rentree::evaluer_tx(conn, etab, e, c).await?,
+            _ => None,
+        };
+        let (avant, cible, origine, decision) = match evaluation {
+            Some(v) => (v.avant, Some(v.cible), v.origine, Some(v.decision)),
+            None => (None, None, None, None),
+        };
+        sqlx::query(
+            "UPDATE ent_import_ligne
+                SET classe_avant_id = $3, classe_cible_id = $4, classe_origine = $5, classe_decision = $6
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(ligne_id)
+        .bind(avant)
+        .bind(cible)
+        .bind(origine)
+        .bind(decision)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+        Ok(())
     }
 
     async fn exiger_import(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<(), EntDbError> {
@@ -566,12 +808,11 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (format, nom_fichier, statut, responsables_legaux) = lot.ok_or(EntDbError::Domain(DomainError::NotFound))?;
-        let lignes = sqlx::query_as::<_, LigneRow>(
-            "SELECT id, numero, ent_import_ligne_donnees(l) AS donnees, statut, motifs, eleve_id
-               FROM ent_import_ligne l
-              WHERE etablissement_id = $1 AND lot_id = $2 ORDER BY numero",
-        )
+        let (format, nom_fichier, statut, responsables_legaux) =
+            lot.ok_or(EntDbError::Domain(DomainError::NotFound))?;
+        let lignes = sqlx::query_as::<_, LigneRow>(&format!(
+            "{SQL_LIGNES} AND l.lot_id = $2 ORDER BY l.numero"
+        ))
         .bind(etab)
         .bind(lot_id)
         .fetch_all(&mut *tx)
@@ -580,16 +821,35 @@ impl PgEnt {
         let compte = |s: &str| {
             i32::try_from(lignes.iter().filter(|l| l.statut == s).count()).unwrap_or(i32::MAX)
         };
-        let avertissements = match responsables_legaux.as_str() {
-            "aucun_droit" => vec!["Colonne « responsable légal » absente : les responsables sont \
+        let mut avertissements = match responsables_legaux.as_str() {
+            "aucun_droit" => vec![
+                "Colonne « responsable légal » absente : les responsables sont \
                 repris sans aucun droit, à vérifier. Pour les considérer tous légaux, relancez \
                 l'aperçu en le choisissant."
-                .to_string()],
-            "tous_legaux" => vec!["Colonne « responsable légal » absente : vous avez choisi de \
+                    .to_string(),
+            ],
+            "tous_legaux" => vec![
+                "Colonne « responsable légal » absente : vous avez choisi de \
                 considérer tous les responsables comme légaux (autorité parentale et droits)."
-                .to_string()],
+                    .to_string(),
+            ],
             _ => Vec::new(),
         };
+        let reunis = lignes
+            .iter()
+            .filter(|l| {
+                matches!(l.statut.as_str(), "a_creer" | "creee")
+                    && !l.resp_separes
+                    && couple_legal(&donnees_map(&l.donnees)).is_some()
+            })
+            .count();
+        if reunis > 0 {
+            avertissements.push(format!(
+                "{reunis} élève(s) avec deux responsables légaux placés dans le même foyer, \
+                 même s'ils sont séparés : le fichier ne le dit pas. Séparez les couples \
+                 concernés avant de valider."
+            ));
+        }
         Ok(LotImportDto {
             responsables_legaux,
             avertissements,
@@ -602,21 +862,16 @@ impl PgEnt {
             nb_existantes: compte("existant"),
             nb_rejets: compte("rejet"),
             nb_creees: compte("creee"),
-            lignes: lignes
-                .into_iter()
-                .map(|l| {
-                    let m = donnees_map(&l.donnees);
-                    LigneImportDto {
-                        id: l.id,
-                        numero: l.numero,
-                        statut: l.statut,
-                        motifs: l.motifs,
-                        eleve_nom: m.get("nom").cloned().unwrap_or_default(),
-                        eleve_prenom: m.get("prenom").cloned().unwrap_or_default(),
-                        eleve_id: l.eleve_id,
-                    }
-                })
-                .collect(),
+            nb_changements_classe: i32::try_from(
+                lignes
+                    .iter()
+                    .filter(|l| {
+                        matches!(l.classe_decision.as_deref(), Some("appliquer" | "changee"))
+                    })
+                    .count(),
+            )
+            .unwrap_or(i32::MAX),
+            lignes: lignes.into_iter().map(ligne_dto).collect(),
         })
     }
 
@@ -647,6 +902,7 @@ impl PgEnt {
         classe_id: Option<Uuid>,
         lot_id: Uuid,
         actor: Uuid,
+        parents_separes: bool,
     ) -> Result<Uuid, EntDbError> {
         let eleve_id = eleve_ports::creer_eleve_tx(
             conn,
@@ -689,7 +945,7 @@ impl PgEnt {
                 adresse: None,
                 lien: r.lien.clone(),
                 // Foyer du premier responsable partagé entre responsables légaux seulement.
-                meme_foyer: r.legal && premier_legal,
+                meme_foyer: r.legal && premier_legal && !(parents_separes && i > 0),
                 autorite_parentale: r.legal,
                 droits: dossier_personnes::DroitsDeclares {
                     notes: r.legal,
@@ -705,10 +961,13 @@ impl PgEnt {
             for c in dossier_personnes::correspondances_tx(conn, etab, &d).await? {
                 // Même e-mail sans le même nom (grand-parent, conjoint) : deux personnes, pour
                 // qu'aucune ne reçoive les droits de l'autre (PA-10).
-                let meme_nom = c.nom.to_lowercase() == r.nom.to_lowercase()
-                    && c.prenom.as_deref().map(str::to_lowercase)
-                        == r.prenom.as_deref().map(str::to_lowercase);
-                if c.raison != "email" || c.a_un_compte || !meme_nom {
+                let meme_nom = cle_nom(&c.nom) == cle_nom(&r.nom)
+                    && c.prenom.as_deref().map(cle_nom) == r.prenom.as_deref().map(cle_nom);
+                // Une fiche déjà prise par l'autre responsable de la ligne n'est pas reprise deux fois.
+                let deja_prise = resolutions.iter().any(|x: &dossier_personnes::Resolution| {
+                    matches!(&x.personne, Some(dossier_personnes::ResolutionPersonne::MemePersonne(p)) if *p == c.personne_id)
+                });
+                if c.raison != "email" || c.a_un_compte || !meme_nom || deja_prise {
                     continue;
                 }
                 let (de_import,): (bool,) = sqlx::query_as(
@@ -720,10 +979,41 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 if de_import {
-                    let foyer = match c.foyers.as_slice() {
-                        [f] => Some(f.foyer_id),
-                        _ => None,
-                    };
+                    // Famille recomposée : on ne mêle pas les responsables de cette ligne à un
+                    // foyer qui en compte un autre. Sans deux responsables légaux, seul un foyer
+                    // unique est repris.
+                    let mut foyer = None;
+                    if l.responsables.iter().filter(|x| x.legal).count() > 1 {
+                        let mut meilleur = 0;
+                        for candidat in &c.foyers {
+                            let membres: Vec<(String, Option<String>)> = sqlx::query_as(
+                                "SELECT DISTINCT p.nom, p.prenom FROM ent_eleve_lien l
+                                   JOIN ent_personne p ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id
+                                  WHERE l.etablissement_id = $1 AND l.foyer_id = $2 AND l.autorite_parentale",
+                            )
+                            .bind(etab)
+                            .bind(candidat.foyer_id)
+                            .fetch_all(&mut *conn)
+                            .await
+                            .map_err(db)?;
+                            let tous_sur_la_ligne = membres.iter().all(|(n, p)| {
+                                l.responsables.iter().enumerate().any(|(j, x)| {
+                                    x.legal
+                                        // Séparés : un foyer qui compte l'autre n'est pas repris.
+                                        && (!parents_separes || j == i)
+                                        && cle_nom(&x.nom) == cle_nom(n)
+                                        && x.prenom.as_deref().map(cle_nom)
+                                            == p.as_deref().map(cle_nom)
+                                })
+                            });
+                            if tous_sur_la_ligne && membres.len() > meilleur {
+                                meilleur = membres.len();
+                                foyer = Some(candidat.foyer_id);
+                            }
+                        }
+                    } else if let [f] = c.foyers.as_slice() {
+                        foyer = Some(f.foyer_id);
+                    }
                     reprise = Some((c.personne_id, foyer));
                     break;
                 }
@@ -749,7 +1039,7 @@ impl PgEnt {
             declarations.push(d);
         }
         if !declarations.is_empty() {
-            dossier_personnes::integrer_declaration_tx(
+            let integres = dossier_personnes::integrer_declaration_tx(
                 conn,
                 etab,
                 eleve_id,
@@ -759,6 +1049,23 @@ impl PgEnt {
                 actor,
             )
             .await?;
+            // PA-10 : « sans aucun droit » vaut pour toutes les rubriques, pas seulement les notes
+            // et la vie scolaire. La direction peut en ouvrir ensuite, personne par personne.
+            for r in &integres.responsables {
+                let legal = declarations
+                    .iter()
+                    .any(|d| d.cle == r.cle && d.autorite_parentale);
+                if let (false, Some(lien)) = (legal, r.lien_id) {
+                    dossier_personnes::fermer_rubriques_tx(
+                        conn,
+                        etab,
+                        lien,
+                        dossier_personnes::MOTIF_DROITS_FERMES_IMPORT,
+                        actor,
+                    )
+                    .await?;
+                }
+            }
         }
         Ok(eleve_id)
     }
@@ -775,6 +1082,7 @@ impl PgEnt {
         self.exiger_import(etab, actor, role).await?;
         let classes = self.classes_courantes(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        verrouiller_imports_tx(&mut tx, etab).await?;
         let lot: Option<(String, String)> = sqlx::query_as(
             "SELECT statut, responsables_legaux FROM ent_import_lot
               WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -792,7 +1100,8 @@ impl PgEnt {
             Some((_, c)) => c,
         };
         let lignes = sqlx::query_as::<_, LigneRow>(
-            "SELECT id, numero, ent_import_ligne_donnees(l) AS donnees, statut, motifs, eleve_id
+            "SELECT id, numero, ent_import_ligne_donnees(l) AS donnees, statut, motifs, eleve_id,
+                    resp_separes
                FROM ent_import_ligne l
               WHERE etablissement_id = $1 AND lot_id = $2 AND statut = 'a_creer' ORDER BY numero",
         )
@@ -824,7 +1133,8 @@ impl PgEnt {
                 .as_ref()
                 .and_then(|c| classes.get(&c.to_lowercase()).copied());
             let eleve_id =
-                Self::creer_depuis_ligne(&mut tx, etab, &l, classe, lot_id, actor).await?;
+                Self::creer_depuis_ligne(&mut tx, etab, &l, classe, lot_id, actor, lr.resp_separes)
+                    .await?;
             sqlx::query(
                 "UPDATE ent_import_ligne SET statut = 'creee', eleve_id = $2, traite_par = $3, traite_le = now()
                   WHERE id = $1 AND etablissement_id = $4",
@@ -838,6 +1148,9 @@ impl PgEnt {
             .map_err(db)?;
             creees += 1;
         }
+        let changees = self
+            .appliquer_classes_du_lot(&mut tx, etab, actor, role, lot_id)
+            .await?;
         sqlx::query(
             "UPDATE ent_import_lot SET statut = 'applique', applique_par = $3, applique_le = $4
               WHERE etablissement_id = $1 AND id = $2",
@@ -856,12 +1169,203 @@ impl PgEnt {
             aggregate_id: lot_id,
             eleve_id: None,
             payload: json!({ "lot_id": lot_id, "format": FORMAT_ELEVES_V1, "creees": creees,
-                "responsables_legaux": choix }),
+                "classes_changees": changees, "responsables_legaux": choix }),
             actor_user_id: Some(actor.to_string()),
         })
         .await?;
         tx.commit().await.map_err(db)?;
         self.lot_import(etab, lot_id).await
+    }
+
+    /// Fait les changements de classe acceptés à l'aperçu. Changer la classe d'un élève
+    /// présent demande aussi le droit de gérer la scolarité.
+    async fn appliquer_classes_du_lot(
+        &self,
+        tx: &mut TenantTx<'static>,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        lot_id: Uuid,
+    ) -> Result<i64, EntDbError> {
+        let prevus: Vec<(Uuid, Uuid, Option<Uuid>, Uuid)> = sqlx::query_as(
+            "SELECT id, eleve_id, classe_avant_id, classe_cible_id FROM ent_import_ligne
+              WHERE etablissement_id = $1 AND lot_id = $2 AND statut = 'existant'
+                AND classe_decision = 'appliquer' AND eleve_id IS NOT NULL
+              ORDER BY eleve_id",
+        )
+        .bind(etab)
+        .bind(lot_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(db)?;
+        if !prevus.is_empty()
+            && !self
+                .a_action_etablissement(etab, actor, role, Action::ElevesScolariteGerer)
+                .await?
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut changees = 0_i64;
+        for (ligne_id, eleve, avant, cible) in prevus {
+            let (decision, motif) = match self
+                .appliquer_classe_rentree_tx(tx, etab, eleve, avant, cible, actor)
+                .await?
+            {
+                Issue::Changee => {
+                    changees += 1;
+                    ("changee", None)
+                }
+                Issue::Deja => ("changee", None),
+                Issue::Refusee(m) => ("impossible", Some(m)),
+            };
+            sqlx::query(
+                "UPDATE ent_import_ligne
+                    SET classe_decision = $3, traite_par = $4, traite_le = now(),
+                        motifs = CASE WHEN $5::text IS NULL THEN motifs ELSE array_append(motifs, $5) END
+                  WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(ligne_id)
+            .bind(decision)
+            .bind(actor)
+            .bind(motif)
+            .execute(&mut **tx)
+            .await
+            .map_err(db)?;
+        }
+        Ok(changees)
+    }
+
+    /// Une ligne corrigée (frère ou sœur d'abord rejeté) reprend la séparation déjà décidée pour
+    /// son couple sur les autres lignes du lot, pour ne pas réunir des parents séparés.
+    async fn reprendre_separation(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        lot_id: Uuid,
+        ligne_id: Uuid,
+        donnees: &BTreeMap<String, String>,
+    ) -> Result<bool, EntDbError> {
+        let Some((_, couple)) = couple_legal(donnees) else {
+            return Ok(false);
+        };
+        let autres: Vec<Value> = sqlx::query_scalar(
+            "SELECT ent_import_ligne_donnees(l) FROM ent_import_ligne l
+              WHERE etablissement_id = $1 AND lot_id = $2 AND id <> $3 AND resp_separes",
+        )
+        .bind(etab)
+        .bind(lot_id)
+        .bind(ligne_id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        let separes = autres
+            .iter()
+            .any(|d| couple_legal(&donnees_map(d)).is_some_and(|(_, c)| c == couple));
+        sqlx::query(
+            "UPDATE ent_import_ligne SET resp_separes = $3 WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(ligne_id)
+        .bind(separes)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+        Ok(separes)
+    }
+
+    /// Sépare (ou réunit) un couple : toutes les lignes du lot qui le citent suivent, pour que
+    /// les frères et sœurs soient traités de la même façon.
+    async fn decider_foyer_couple(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        lot_id: Uuid,
+        donnees: &Value,
+        action: &str,
+    ) -> Result<(), EntDbError> {
+        let Some((_, couple)) = couple_legal(&donnees_map(donnees)) else {
+            return Err(invalide("cette ligne n'a pas deux responsables légaux"));
+        };
+        let lignes: Vec<(Uuid, Value)> = sqlx::query_as(
+            "SELECT id, ent_import_ligne_donnees(l) FROM ent_import_ligne l
+              WHERE etablissement_id = $1 AND lot_id = $2 AND statut = 'a_creer'",
+        )
+        .bind(etab)
+        .bind(lot_id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        let ids: Vec<Uuid> = lignes
+            .into_iter()
+            .filter(|(_, d)| couple_legal(&donnees_map(d)).is_some_and(|(_, c)| c == couple))
+            .map(|(id, _)| id)
+            .collect();
+        sqlx::query(
+            "UPDATE ent_import_ligne SET resp_separes = $3
+              WHERE etablissement_id = $1 AND id = ANY($2)",
+        )
+        .bind(etab)
+        .bind(&ids)
+        .bind(action == "parents_separer")
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+        Ok(())
+    }
+
+    /// Correction à la main d'un changement de classe, avant validation : le garder ou le faire,
+    /// éventuellement vers une autre classe que celle du fichier (`corrections.classe`).
+    #[allow(clippy::too_many_arguments)]
+    async fn decider_classe_ligne(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        ligne_id: Uuid,
+        b: &TraiterLigneBody,
+        classes: &HashMap<String, Uuid>,
+    ) -> Result<(), EntDbError> {
+        let (eleve_id, donnees, decision): (Option<Uuid>, Value, Option<String>) = sqlx::query_as(
+            "SELECT l.eleve_id, ent_import_ligne_donnees(l), l.classe_decision FROM ent_import_ligne l
+              WHERE l.etablissement_id = $1 AND l.id = $2",
+        )
+        .bind(etab)
+        .bind(ligne_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+        if let Some(code) = b.corrections.get("classe") {
+            if !classes.contains_key(&code.trim().to_lowercase()) {
+                return Err(invalide("classe inconnue dans l'année courante"));
+            }
+            Self::evaluer_classe_ligne(conn, etab, ligne_id, eleve_id, Some(code.trim()), classes)
+                .await?;
+        } else if decision.is_none() {
+            // Ni changement prévu, ni autre classe demandée : on repart de celle du fichier.
+            let m = donnees_map(&donnees);
+            Self::evaluer_classe_ligne(
+                conn,
+                etab,
+                ligne_id,
+                eleve_id,
+                m.get("classe").map(String::as_str),
+                classes,
+            )
+            .await?;
+        }
+        let voulu = if b.action == "classe_garder" {
+            "garder"
+        } else {
+            "appliquer"
+        };
+        sqlx::query(
+            "UPDATE ent_import_ligne SET classe_decision = $3
+              WHERE etablissement_id = $1 AND id = $2 AND classe_decision IN ('appliquer', 'garder')",
+        )
+        .bind(etab)
+        .bind(ligne_id)
+        .bind(voulu)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+        Ok(())
     }
 
     /// MSE-D02 (socle 28, MS0) : annule un lot **prévisualisé** (jamais appliqué). Les lignes
@@ -959,6 +1463,18 @@ impl PgEnt {
         }
         let classes = self.classes_courantes(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        verrouiller_imports_tx(&mut tx, etab).await?;
+        // Le lot d'abord : une ligne ne se traite pas pendant qu'il s'applique ou s'annule.
+        sqlx::query(
+            "SELECT 1 FROM ent_import_lot WHERE etablissement_id = $1
+                AND id = (SELECT lot_id FROM ent_import_ligne WHERE etablissement_id = $1 AND id = $2)
+                FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(ligne_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         let r: Option<(Uuid, Value, String, String)> = sqlx::query_as(
             "SELECT l.lot_id, ent_import_ligne_donnees(l), l.statut, t.statut FROM ent_import_ligne l
                JOIN ent_import_lot t ON t.id = l.lot_id AND t.etablissement_id = l.etablissement_id
@@ -971,6 +1487,38 @@ impl PgEnt {
         .map_err(db)?;
         let (lot_id, donnees, statut, statut_lot) =
             r.ok_or(EntDbError::Domain(DomainError::NotFound))?;
+        if matches!(b.action.as_str(), "parents_separer" | "parents_reunir") {
+            if statut != "a_creer" || statut_lot != "previsualise" {
+                return Err(EntDbError::ConflitDossier(
+                    "le foyer se choisit sur un élève à créer, avant validation",
+                ));
+            }
+            Self::decider_foyer_couple(&mut tx, etab, lot_id, &donnees, &b.action).await?;
+            let ligne: LigneRow = sqlx::query_as(&format!("{SQL_LIGNES} AND l.id = $2"))
+                .bind(etab)
+                .bind(ligne_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            tx.commit().await.map_err(db)?;
+            return Ok(ligne_dto(ligne));
+        }
+        if matches!(b.action.as_str(), "classe_appliquer" | "classe_garder") {
+            if statut != "existant" || statut_lot != "previsualise" {
+                return Err(EntDbError::ConflitDossier(
+                    "la classe se choisit sur un élève déjà présent, avant validation",
+                ));
+            }
+            Self::decider_classe_ligne(&mut tx, etab, ligne_id, b, &classes).await?;
+            let ligne: LigneRow = sqlx::query_as(&format!("{SQL_LIGNES} AND l.id = $2"))
+                .bind(etab)
+                .bind(ligne_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            tx.commit().await.map_err(db)?;
+            return Ok(ligne_dto(ligne));
+        }
         if statut != "rejet" {
             return Err(EntDbError::ConflitDossier(
                 "seule une ligne rejetée se traite",
@@ -999,19 +1547,26 @@ impl PgEnt {
                 let (l, motifs) = valider_ligne(&m);
                 let (statut, motifs, existant) =
                     Self::classer_ligne(&mut tx, etab, &l, motifs, &classes).await?;
+                let separes = statut == "a_creer"
+                    && Self::reprendre_separation(&mut tx, etab, lot_id, ligne_id, &m).await?;
                 if statut == "a_creer" && statut_lot == "applique" {
                     let classe = l
                         .classe
                         .as_ref()
                         .and_then(|c| classes.get(&c.to_lowercase()).copied());
                     let e =
-                        Self::creer_depuis_ligne(&mut tx, etab, &l, classe, lot_id, actor).await?;
+                        Self::creer_depuis_ligne(&mut tx, etab, &l, classe, lot_id, actor, separes)
+                            .await?;
                     ("creee".to_string(), Vec::new(), Some(e), m)
                 } else {
                     (statut, motifs, existant, m)
                 }
             }
-            _ => return Err(invalide("action : ignorer ou corriger")),
+            _ => {
+                return Err(invalide(
+                    "action : ignorer, corriger, classe_appliquer, classe_garder, parents_separer ou parents_reunir",
+                ))
+            }
         };
         let donnees: Map<String, Value> =
             m.into_iter().map(|(k, v)| (k, Value::String(v))).collect();
@@ -1026,6 +1581,21 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        if nouveau == "existant" && statut_lot == "previsualise" {
+            let classe = donnees
+                .get("classe")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            Self::evaluer_classe_ligne(
+                &mut tx,
+                etab,
+                ligne_id,
+                eleve_id,
+                classe.as_deref(),
+                &classes,
+            )
+            .await?;
+        }
         tx.publier(MetierEventDraft {
             etablissement_id: etab,
             type_name: types::IMPORT_REJET_TRAITE.into(),
@@ -1038,30 +1608,13 @@ impl PgEnt {
         .await?;
         tx.commit().await.map_err(db)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let numero: (i32,) = sqlx::query_as(
-            "SELECT numero FROM ent_import_ligne WHERE id = $1 AND etablissement_id = $2",
-        )
-        .bind(ligne_id)
-        .bind(etab)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
-        let g = |k: &str| {
-            donnees
-                .get(k)
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_string()
-        };
-        Ok(LigneImportDto {
-            id: ligne_id,
-            numero: numero.0,
-            statut: nouveau,
-            motifs,
-            eleve_nom: g("nom"),
-            eleve_prenom: g("prenom"),
-            eleve_id,
-        })
+        let ligne: LigneRow = sqlx::query_as(&format!("{SQL_LIGNES} AND l.id = $2"))
+            .bind(etab)
+            .bind(ligne_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        Ok(ligne_dto(ligne))
     }
 }
 
@@ -1099,9 +1652,8 @@ mod tests_unitaires {
     #[test]
     fn responsable_legal() {
         let lire = |colonne: &str, valeur: &str| {
-            let csv = format!(
-                "nom;prenom;date_naissance;resp1_nom{colonne}\nA;B;01/02/2014;C{valeur}\n"
-            );
+            let csv =
+                format!("nom;prenom;date_naissance;resp1_nom{colonne}\nA;B;01/02/2014;C{valeur}\n");
             let lignes = lire_csv(&csv).unwrap();
             let (l, motifs) = valider_ligne(&lignes[0].1);
             (l.responsables[0].legal, motifs.is_empty())

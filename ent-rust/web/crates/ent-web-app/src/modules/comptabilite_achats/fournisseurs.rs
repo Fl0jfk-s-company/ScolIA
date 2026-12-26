@@ -1,6 +1,9 @@
 //! Écran des fournisseurs (CG-W1).
 
-use ent_types::comptabilite_achats::{BanqueFournisseurDto, FournisseurDetailDto};
+use ent_types::comptabilite_achats::{
+    BanqueFournisseurDto, DoublonFournisseurDto, FournisseurDetailDto, FusionnerFournisseursBody,
+    ModifierAchatParametreBody,
+};
 use ent_web_api::ApiError;
 use ent_web_ui::{
     Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Recherche, Selection, Squelette,
@@ -42,10 +45,12 @@ pub fn PageFournisseurs() -> impl IntoView {
     });
     let vigilances =
         LocalResource::new(|| async { session::client().cg_vigilances_a_echoir().await });
+    let fusions = LocalResource::new(|| async { session::client().cg_fusions().await });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
         liste.refetch();
         detail.refetch();
         vigilances.refetch();
+        fusions.refetch();
     }));
     let etats = vec![
         (String::new(), "Tous les états".to_string()),
@@ -74,6 +79,18 @@ pub fn PageFournisseurs() -> impl IntoView {
                 }.into_any(),
             }}
         </section>
+        {move || match fusions.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section aria-labelledby="fo-fusions">
+                    <h2 id="fo-fusions" class="vs-section-titre">"Fusions à décider"</h2>
+                    <ul class="voy-liste voy-liste--simple">
+                        {l.into_iter().map(|p| view! { <DecisionFusion proposition=p ecriture=ecriture/> }).collect_view()}
+                    </ul>
+                </section>
+            }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| fusions.refetch())/> }.into_any(),
+            _ => ().into_any(),
+        }}
         <section aria-labelledby="fo-liste">
             <h2 id="fo-liste" class="vs-section-titre">"Fiches"</h2>
             <Selection id="fo-etat" libelle="État" valeur=etat options=etats/>
@@ -106,6 +123,7 @@ pub fn PageFournisseurs() -> impl IntoView {
             Some(Ok(Some(d))) => view! { <Fiche detail=d ecriture=ecriture/> }.into_any(),
         }}
         {move || moteur.get().a("fournisseurs.gerer").then(|| view! { <Creer ecriture=ecriture/> })}
+        {move || moteur.get().a("comptabilite.parametrer").then(|| view! { <ReglageFusion ecriture=ecriture/> })}
     }
 }
 
@@ -134,6 +152,11 @@ fn Fiche(detail: FournisseurDetailDto, ecriture: Ecriture) -> impl IntoView {
                     }).collect_view()}
                 </ul>
             })}
+            {
+                let doublons = detail.doublons.clone();
+                move || (gerer() && archivable && !doublons.is_empty())
+                    .then(|| view! { <ProposerFusion id=id doublons=doublons.clone() ecriture=ecriture/> })
+            }
             <h3>"Contacts"</h3>
             {if detail.contacts.is_empty() {
                 view! { <p class="texte-attenue">"Aucun contact enregistré. Le contre-appel d'un IBAN se fait sur le numéro d'un contact connu avant la proposition."</p> }.into_any()
@@ -215,6 +238,119 @@ fn Fiche(detail: FournisseurDetailDto, ecriture: Ecriture) -> impl IntoView {
                     })}
                 </div>
             })}
+        </section>
+    }
+}
+
+/// Rattacher cette fiche à l'un de ses doublons : elle disparaît, l'autre reste.
+#[component]
+fn ProposerFusion(
+    id: Uuid,
+    doublons: Vec<DoublonFournisseurDto>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let mut options: Vec<(String, String)> = Vec::new();
+    for d in &doublons {
+        let cle = d.fournisseur_id.to_string();
+        if !options.iter().any(|(c, _)| *c == cle) {
+            options.push((cle, format!("{} — {}", d.numero, d.raison_sociale)));
+        }
+    }
+    let cible = RwSignal::new(options.first().map(|o| o.0.clone()).unwrap_or_default());
+    view! {
+        <details>
+            <summary>"Fusionner cette fiche dans une autre"</summary>
+            <p class="texte-attenue">
+                "Cette fiche disparaît : ses demandes, commandes, contrats et factures rejoignent l'autre, et les factures non réglées seront \
+                 payées sur l'IBAN de l'autre fiche. Une autre personne confirme la fusion."
+            </p>
+            <Selection id=format!("fo-fus-cible-{id}") libelle="Fiche qui reste" valeur=cible options=options/>
+            <ActionMotif id=format!("fo-fus-{id}") libelle_bouton="Proposer la fusion" libelle_motif="Pourquoi ces deux fiches n'en font qu'une" ecriture=ecriture
+                action=Callback::new(move |motif: String| {
+                    let Ok(cible_id) = Uuid::parse_str(&cible.get_untracked()) else { return };
+                    ecriture.lancer(async move {
+                        let p = session::client()
+                            .cg_proposer_fusion(id, &FusionnerFournisseursBody { cible_id, motif })
+                            .await?;
+                        Ok(message_fusion(&p))
+                    })
+                })/>
+        </details>
+    }
+}
+
+/// Une fusion proposée : les deux fiches et leurs IBAN, puis la décision d'une autre personne (ou le retrait par qui gère les fiches).
+#[component]
+fn DecisionFusion(
+    proposition: ent_types::comptabilite_achats::PropositionFusionDto,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let (id, par_moi) = (proposition.id, proposition.proposee_par_moi);
+    let decider = move || moteur.get().a("fournisseurs.iban.valider");
+    view! {
+        <li class="voy-ligne">
+            <div>
+                {phrases_fusion(&proposition).into_iter().map(|p| view! { <p>{p}</p> }).collect_view()}
+                {par_moi.then(|| view! { <p class="texte-attenue">"Vous l'avez proposée : une autre personne doit la confirmer."</p> })}
+                {move || (decider() && !par_moi).then(|| view! {
+                    <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        ecriture.lancer(async move {
+                            session::client().cg_confirmer_fusion(id).await?;
+                            Ok("Fiches fusionnées.".to_string())
+                        })
+                    })>"Confirmer la fusion"</Bouton>
+                })}
+                {move || (decider() && !par_moi).then(|| view! {
+                    <ActionMotif id=format!("fo-fus-refus-{id}") libelle_bouton="Refuser la fusion" libelle_motif="Motif du refus" ecriture=ecriture
+                        action=Callback::new(move |m: String| {
+                            ecriture.lancer(async move {
+                                session::client().cg_refuser_fusion(id, &m).await?;
+                                Ok("Fusion refusée.".to_string())
+                            })
+                        })/>
+                })}
+                {move || moteur.get().a("fournisseurs.gerer").then(|| view! {
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        ecriture.lancer(async move {
+                            session::client().cg_annuler_fusion(id).await?;
+                            Ok("Proposition de fusion retirée.".to_string())
+                        })
+                    })>"Retirer la proposition"</Bouton>
+                })}
+            </div>
+        </li>
+    }
+}
+
+/// Réglage de l'établissement : fusion à deux personnes (coché par défaut).
+#[component]
+fn ReglageFusion(ecriture: Ecriture) -> impl IntoView {
+    let coche = RwSignal::new(true);
+    let lu = LocalResource::new(|| async { session::client().cg_achat_parametres().await });
+    Effect::new(move |_| {
+        if let Some(Ok(p)) = lu.get() {
+            coche.set(p.fusion_deux_personnes);
+        }
+    });
+    view! {
+        <section aria-labelledby="fo-reglage">
+            <h2 id="fo-reglage" class="vs-section-titre">"Réglage des fusions"</h2>
+            <p class="texte-attenue">"À décocher seulement si une seule personne tient la comptabilité : la fusion se fait alors en une fois."</p>
+            {move || match lu.get() {
+                None => view! { <Squelette lignes=1 libelle="Chargement du réglage…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| lu.refetch())/> }.into_any(),
+                Some(Ok(_)) => view! {
+                    <Case id="fo-reglage-fusion" libelle="Une autre personne confirme chaque fusion de fournisseurs" coche=coche/>
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        let b = ModifierAchatParametreBody { fusion_deux_personnes: Some(coche.get_untracked()), ..Default::default() };
+                        ecriture.lancer(async move {
+                            session::client().cg_modifier_achat_parametres(&b).await?;
+                            Ok("Réglage enregistré.".to_string())
+                        })
+                    })>"Enregistrer le réglage"</Bouton>
+                }.into_any(),
+            }}
         </section>
     }
 }

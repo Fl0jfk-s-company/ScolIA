@@ -13,7 +13,7 @@ use chrono::NaiveDate;
 use ent_types::assiduite::{CorrigerLigneBody, HistoLigneDto, IncoherenceV2Dto};
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Annonce, Avatar, Badge, BarreAction, Bouton, ChampTexte, Dialogue, EtatVide,
+    Alerte, Annonce, Avatar, Badge, BarreAction, Bouton, Case, ChampTexte, Dialogue, EtatVide,
     FiltrePastille, Niveau, Recherche, Selection, Squelette, Statistique, TonEtat, Variante,
     ZoneTexte,
 };
@@ -67,7 +67,7 @@ pub fn FeuilleAppel(creneau_id: Uuid, jour: NaiveDate) -> impl IntoView {
                 .get()
                 .map(|heure| {
                     view! {
-                        <Alerte niveau=Niveau::Succes titre=format!("Appel fait à {heure}")>
+                        <Alerte niveau=Niveau::Succes titre=format!("Appel fait : {heure}")>
                             <p>
                                 "Les absences et retards sont transmis à la vie scolaire ; les familles sont prévenues selon les règles de l'établissement."
                             </p>
@@ -123,6 +123,9 @@ fn EcranFeuille(
     let envoi = RwSignal::new(None::<(usize, usize)>);
     let blocages = RwSignal::new(Vec::<String>::new());
     let confirmation = RwSignal::new(false);
+    let avance_confirmee = RwSignal::new(false);
+    let en_avance = feuille.cours_a_venir.clone();
+    let attend_avance = en_avance.is_some();
 
     let etats = Memo::new(move |_| {
         eleves.with_value(|e| {
@@ -641,6 +644,10 @@ fn EcranFeuille(
         <Dialogue ouvert=confirmation titre="Valider l'appel" id="confirmer-appel">
             <div class="dialogue__corps">
                 {move || {
+                    // `saisies()` lit sans s'abonner : sans ces deux lectures, le récapitulatif resterait
+                    // celui de l'ouverture de la page.
+                    confirmation.track();
+                    etats.track();
                     let s = saisies();
                     let r = eleves.with_value(|e| resume(e, &s));
                     view! {
@@ -673,10 +680,21 @@ fn EcranFeuille(
                 <p class="dialogue__avert">
                     "Une fois l'appel fait, les absences sont transmises à la vie scolaire. Vous pourrez corriger une ligne le jour même."
                 </p>
+                {en_avance.clone().map(|quand| view! {
+                    <Alerte niveau=Niveau::Avertissement titre=format!("Ce cours n'a pas commencé ({quand})")>
+                        <p>"Les familles des élèves notés absents seraient prévenues avant même le début du cours."</p>
+                    </Alerte>
+                    <Case id="appel-avance" libelle="Je valide quand même l'appel maintenant" coche=avance_confirmee/>
+                })}
             </div>
             <div class="dialogue__actions">
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| confirmation.set(false))>"Annuler"</Bouton>
-                <Bouton on_click=Callback::new(move |_| enregistrer())>"Confirmer : appel fait"</Bouton>
+                <Bouton
+                    desactive=Signal::derive(move || attend_avance && !avance_confirmee.get())
+                    on_click=Callback::new(move |_| enregistrer())
+                >
+                    "Confirmer : appel fait"
+                </Bouton>
             </div>
         </Dialogue>
 

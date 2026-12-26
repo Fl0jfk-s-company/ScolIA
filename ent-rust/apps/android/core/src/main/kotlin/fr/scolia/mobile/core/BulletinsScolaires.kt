@@ -28,6 +28,42 @@ data class LigneBulletin(
     val moyenne: Double? = null,
     @SerialName("moyenne_classe") val moyenneClasse: Double? = null,
     val appreciation: String? = null,
+    val professeur: String? = null,
+    val evolution: Double? = null,
+    val elements: List<String> = emptyList(),
+)
+
+@Serializable
+data class ProjetBulletin(val genre: String = "", val intitule: String = "")
+
+@Serializable
+data class StageBulletin(val du: String = "", val au: String = "", val lieu: String = "")
+
+@Serializable
+data class BilanCycleBulletin(val cycle: String = "", val domaines: List<List<String>> = emptyList())
+
+/** Rubriques hors notes, figées avec le bulletin ; une liste vide ne s'affiche pas. */
+@Serializable
+data class RubriquesBulletin(
+    val projets: List<ProjetBulletin> = emptyList(),
+    val stages: List<StageBulletin> = emptyList(),
+    val attestations: List<String> = emptyList(),
+    val accompagnements: List<String> = emptyList(),
+    @SerialName("bilan_cycle") val bilanCycle: BilanCycleBulletin? = null,
+)
+
+/** Ce que l'établissement a choisi d'afficher, figé avec le bulletin ; absent des bulletins antérieurs. */
+@Serializable
+data class PresentationBulletin(
+    @SerialName("sans_note") val sansNote: Boolean = false,
+    val coefficients: Boolean = true,
+    @SerialName("moyenne_generale") val moyenneGenerale: Boolean = true,
+    val absences: Boolean = true,
+    val retards: Boolean = true,
+    val rang: Int? = null,
+    @SerialName("effectif_classe") val effectifClasse: Int? = null,
+    @SerialName("evolution_generale") val evolutionGenerale: Double? = null,
+    @SerialName("professeur_principal") val professeurPrincipal: String? = null,
 )
 
 @Serializable
@@ -52,6 +88,8 @@ data class ContenuBulletin(
     @SerialName("absences_non_justifiees") val absencesNonJustifiees: Long = 0,
     val retards: Long = 0,
     val version: Int = 1,
+    val presentation: PresentationBulletin? = null,
+    val rubriques: RubriquesBulletin = RubriquesBulletin(),
 )
 
 @Serializable
@@ -123,22 +161,56 @@ object BulletinsScolaires {
     fun detail(b: BulletinEleve): String =
         b.publieLe?.take(10)?.split('-')?.takeIf { it.size == 3 }?.let { "Publié le ${it[2]}/${it[1]}/${it[0]}" } ?: "Publié"
 
-    fun ligne(l: LigneBulletin): String = buildString {
-        append(note(l.moyenne))
-        if (l.moyenneClasse != null) append(" · classe ${note(l.moyenneClasse)}")
-        append(" · coef. ${note(l.coef)}")
+    /** `+0,5`, `−1,2`, `=` : écart avec la période précédente. */
+    fun ecart(x: Double): String = if (x > 0) "+${note(x)}" else if (x < 0) "−${note(-x)}" else "="
+
+    fun matiere(l: LigneBulletin): String = l.matiere + (l.professeur?.let { " ($it)" } ?: "")
+
+    fun ligne(l: LigneBulletin, p: PresentationBulletin? = null): String = buildList {
+        if (p?.sansNote != true) add(note(l.moyenne) + (l.evolution?.let { " (${ecart(it)})" } ?: ""))
+        if (l.moyenneClasse != null) add("classe ${note(l.moyenneClasse)}")
+        if (p?.coefficients != false && p?.sansNote != true) add("coef. ${note(l.coef)}")
+    }.joinToString(" · ")
+
+    /** `2026-11-09` en `09/11/2026`. */
+    fun jour(d: String): String = d.split('-').takeIf { it.size == 3 }?.let { "${it[2]}/${it[1]}/${it[0]}" } ?: d
+
+    fun travaille(l: LigneBulletin): String? = l.elements.takeIf { it.isNotEmpty() }?.let { "Travaillé : ${it.joinToString(" ; ")}" }
+
+    fun rubriques(r: RubriquesBulletin): List<String> = buildList {
+        r.projets.forEach { add("${it.genre} : ${it.intitule}") }
+        r.stages.forEach { add("Stage du ${jour(it.du)} au ${jour(it.au)} : ${it.lieu}") }
+        r.bilanCycle?.let { b ->
+            add("Bilan de fin de ${b.cycle}")
+            b.domaines.filter { it.size == 2 }.forEach { add("${it[0]} : ${it[1]}") }
+        }
+        r.attestations.forEach { add("Attestation : $it") }
+        if (r.accompagnements.isNotEmpty()) add("Accompagnements : ${r.accompagnements.joinToString(" · ")}")
     }
 
-    /** Lignes de synthèse : moyenne générale, assiduité, avis du conseil. Les parties absentes sont omises. */
+    /** Lignes de synthèse : moyenne générale, assiduité, avis du conseil. Ce qui n'est pas affiché n'apparaît pas. */
     fun synthese(c: ContenuBulletin): List<String> = buildList {
-        add("Moyenne générale : ${note(c.moyenneGenerale)}" + (c.moyenneGeneraleClasse?.let { " (classe ${note(it)})" } ?: ""))
-        add("Absences : ${c.absences} dont ${c.absencesNonJustifiees} non justifiées · retards : ${c.retards}")
+        val p = c.presentation
+        if (p?.moyenneGenerale != false) {
+            add(
+                "Moyenne générale : ${note(c.moyenneGenerale)}" + (p?.evolutionGenerale?.let { " (${ecart(it)})" } ?: "") +
+                    (c.moyenneGeneraleClasse?.let { " (classe ${note(it)})" } ?: ""),
+            )
+        }
+        if (p?.rang != null && p.effectifClasse != null) add("Rang : ${p.rang} sur ${p.effectifClasse}")
+        val vie = buildList {
+            if (p?.absences != false) add("${if (p != null) "Demi-journées d'absence" else "Absences"} : ${c.absences} dont ${c.absencesNonJustifiees} non justifiées")
+            if (p?.retards != false) add("retards : ${c.retards}")
+        }
+        if (vie.isNotEmpty()) add(vie.joinToString(" · ").replaceFirstChar { it.uppercase() })
+        p?.professeurPrincipal?.let { add("Professeur principal : $it") }
         c.appreciationGenerale?.trim()?.takeIf { it.isNotEmpty() }?.let { add("Appréciation générale : $it") }
         c.conseil?.let { k ->
             k.mention?.trim()?.takeIf { it.isNotEmpty() }?.let { add("Mention : $it") }
             k.appreciation.trim().takeIf { it.isNotEmpty() }?.let { add("Conseil de classe : $it") }
             k.avisOrientation?.trim()?.takeIf { it.isNotEmpty() }?.let { add("Avis d'orientation : $it") }
         }
+        addAll(rubriques(c.rubriques))
     }
 }
 

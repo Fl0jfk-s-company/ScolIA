@@ -146,6 +146,34 @@ async fn compter_sous(e: &Env, table: &str, etab: Option<Uuid>) -> i64 {
     }
 }
 
+/// Lignes d'un établissement vues par le propriétaire puis par le rôle applicatif, dans **un même instantané** : la base
+/// est partagée, et un test voisin qui écrit entre deux lectures séparées faussait la comparaison.
+async fn compter_au_meme_instant(e: &Env, table: &str, etab: Uuid) -> (i64, i64) {
+    let mut tx = e.admin.begin().await.unwrap();
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ").execute(&mut *tx).await.unwrap();
+    let attendu: i64 = sqlx::query(&format!("SELECT count(*) FROM {table} WHERE etablissement_id = $1"))
+        .bind(etab)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap()
+        .get(0);
+    sqlx::query(&format!("SET LOCAL ROLE {ROLE}")).execute(&mut *tx).await.unwrap();
+    sqlx::query("SELECT set_config('app.rls_strict', 'on', true), set_config('app.etablissement_id', $1, true)")
+        .bind(etab.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    // Le rôle est bien soumis à la RLS : sinon la comparaison ne prouverait rien.
+    let libre: bool = sqlx::query_scalar("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert!(!libre, "le rôle applicatif de test ne doit pas contourner la RLS");
+    let vu: i64 = sqlx::query(&format!("SELECT count(*) FROM {table}")).fetch_one(&mut *tx).await.unwrap().get(0);
+    tx.rollback().await.unwrap();
+    (attendu, vu)
+}
+
 /// Contrôle commun à toutes les tables d'un lot.
 async fn verifier_lot(nom: &str) {
     let (_, tables) = LOTS.iter().find(|(n, _)| *n == nom).expect("lot");
@@ -200,8 +228,9 @@ pub(crate) async fn verifier_tables(tables: &[&str]) {
         .fetch_all(&e.admin)
         .await
         .unwrap();
-        for (etab, n) in proprietaires.into_iter().take(3) {
-            assert_eq!(compter_sous(&e, table, Some(etab)).await, n, "{table} : un établissement voit exactement ses lignes");
+        for (etab, _) in proprietaires.into_iter().take(3) {
+            let (attendu, vu) = compter_au_meme_instant(&e, table, etab).await;
+            assert_eq!(vu, attendu, "{table} : un établissement voit exactement ses lignes");
         }
     }
 }

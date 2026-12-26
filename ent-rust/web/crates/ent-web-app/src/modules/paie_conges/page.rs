@@ -2,7 +2,8 @@
 
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    AccesRefuse, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Variante,
+    AccesRefuse, Bouton, Case, ChampTexte, Confirmation, EnTetePage, EtatVide, Selection,
+    Squelette, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -43,6 +44,7 @@ fn invalide(m: &str) -> ApiError {
 
 #[component]
 fn Contenu() -> impl IntoView {
+    let moteur = use_droits_moteur();
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let salaries = LocalResource::new(|| async { session::client().rh_salaries().await });
@@ -312,16 +314,60 @@ fn Contenu() -> impl IntoView {
         });
     });
 
+    // Gestes définitifs : confirmés avant envoi.
+    let arret_a_annuler = RwSignal::new(None::<Uuid>);
+    let confirmer_arret = RwSignal::new(false);
+    let annuler_arret = Callback::new(move |_| {
+        if let Some(id) = arret_a_annuler.get_untracked() {
+            ecriture.lancer(async move {
+                session::client().paie_annuler_arret(id).await?;
+                Ok("Arrêt annulé.".to_string())
+            });
+        }
+    });
+    let annualisation_a_annuler = RwSignal::new(None::<Uuid>);
+    let confirmer_annualisation = RwSignal::new(false);
+    let annuler_annualisation = Callback::new(move |_| {
+        if let Some(id) = annualisation_a_annuler.get_untracked() {
+            ecriture.lancer(async move {
+                session::client().paie_annuler_annualisation(id).await?;
+                Ok("Période annulée.".to_string())
+            });
+        }
+    });
+
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <Confirmation
+            ouvert=confirmer_arret
+            id="cg-confirmer-arret"
+            titre="Annuler cet arrêt ?"
+            message="L'annulation est définitive : l'arrêt ne comptera plus au calcul."
+            libelle_confirmer="Annuler l'arrêt"
+            libelle_annuler="Garder l'arrêt"
+            danger=true
+            on_confirmer=annuler_arret
+        />
+        <Confirmation
+            ouvert=confirmer_annualisation
+            id="cg-confirmer-annualisation"
+            titre="Annuler cette période d'annualisation ?"
+            message="L'annulation est définitive : la rémunération ne sera plus lissée sur cette période."
+            libelle_confirmer="Annuler la période"
+            libelle_annuler="Garder la période"
+            danger=true
+            on_confirmer=annuler_annualisation
+        />
         <section class="rh-section" aria-labelledby="cg-salarie">
             <h3 id="cg-salarie" class="vs-section-titre">"Salarié"</h3>
             {move || {
-                let options: Vec<(String, String)> = match salaries.get() {
-                    Some(Ok(l)) => l.iter().map(|s| (s.id.to_string(), libelle_salarie(s))).collect(),
-                    _ => Vec::new(),
-                };
-                view! { <Selection id="cg-s" libelle="Salarié concerné" valeur=salarie options=options requis=true/> }
+                let mut options = vec![(String::new(), "Choisir…".to_string())];
+                match salaries.get() {
+                    Some(Err(e)) => return view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| salaries.refetch())/> }.into_any(),
+                    Some(Ok(l)) => options.extend(l.iter().map(|s| (s.id.to_string(), libelle_salarie(s)))),
+                    None => {}
+                }
+                view! { <Selection id="cg-s" libelle="Salarié concerné" valeur=salarie options=options requis=true/> }.into_any()
             }}
         </section>
         <section class="rh-section" aria-labelledby="cg-arrets">
@@ -336,10 +382,8 @@ fn Contenu() -> impl IntoView {
                         {l.into_iter().map(|x| {
                             let id = x.id;
                             let annuler = Callback::new(move |_| {
-                                ecriture.lancer(async move {
-                                    session::client().paie_annuler_arret(id).await?;
-                                    Ok("Arrêt annulé.".to_string())
-                                });
+                                arret_a_annuler.set(Some(id));
+                                confirmer_arret.set(true);
                             });
                             view! {
                                 <li class="rh-carte">
@@ -438,11 +482,13 @@ fn Contenu() -> impl IntoView {
             <h3 id="cg-prov" class="vs-section-titre">"Provision de congés payés"</h3>
             <p class="texte-attenue">"Résultat agrégé par employeur : aucune ligne par personne. Le taux de charges patronales est votre choix, à confirmer par l'expert paie."</p>
             {move || {
-                let options: Vec<(String, String)> = match employeurs.get() {
-                    Some(Ok(l)) => l.iter().map(|e| (e.id.to_string(), e.raison_sociale.clone())).collect(),
-                    _ => Vec::new(),
-                };
-                view! { <Selection id="cg-e" libelle="Employeur" valeur=employeur options=options requis=true/> }
+                let mut options = vec![(String::new(), "Choisir…".to_string())];
+                match employeurs.get() {
+                    Some(Err(e)) => return view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| employeurs.refetch())/> }.into_any(),
+                    Some(Ok(l)) => options.extend(l.iter().map(|e| (e.id.to_string(), e.raison_sociale.clone()))),
+                    None => {}
+                }
+                view! { <Selection id="cg-e" libelle="Employeur" valeur=employeur options=options requis=true/> }.into_any()
             }}
             {move || match provisions.get() {
                 None => view! { <Squelette lignes=1 libelle="Chargement des provisions…"/> }.into_any(),
@@ -487,10 +533,8 @@ fn Contenu() -> impl IntoView {
                         {l.into_iter().map(|x| {
                             let id = x.id;
                             let annuler = Callback::new(move |_| {
-                                ecriture.lancer(async move {
-                                    session::client().paie_annuler_annualisation(id).await?;
-                                    Ok("Période annulée.".to_string())
-                                });
+                                annualisation_a_annuler.set(Some(id));
+                                confirmer_annualisation.set(true);
                             });
                             let regulariser = Callback::new(move |_| {
                                 let h = n_heures.get_untracked();
@@ -525,21 +569,27 @@ fn Contenu() -> impl IntoView {
             <h3 id="cg-journal" class="vs-section-titre">"Journal de paie"</h3>
             <p class="texte-attenue">"Totaux par rubrique d'un calcul validé, lus aux bulletins (jamais saisis). Les écritures comptables par compte restent à valider avec un expert-comptable avant la transmission à la comptabilité."</p>
             {move || {
-                let options: Vec<(String, String)> = match calculs.get() {
-                    Some(Ok(d)) => d.calculs.iter().filter(|c| c.etat == "valide")
-                        .map(|c| (c.id.to_string(), format!("{} · {:02}/{}", c.employeur, c.mois, c.annee))).collect(),
-                    _ => Vec::new(),
-                };
-                view! { <Selection id="cg-calcul" libelle="Calcul validé" valeur=calcul options=options requis=true/> }
+                let mut options = vec![(String::new(), "Choisir…".to_string())];
+                match calculs.get() {
+                    Some(Err(e)) => return view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| calculs.refetch())/> }.into_any(),
+                    Some(Ok(d)) => options.extend(d.calculs.iter().filter(|c| c.etat == "valide")
+                        .map(|c| (c.id.to_string(), format!("{} · {:02}/{}", c.employeur, c.mois, c.annee)))),
+                    None => {}
+                }
+                view! { <Selection id="cg-calcul" libelle="Calcul validé" valeur=calcul options=options requis=true/> }.into_any()
             }}
             {move || match journal.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement du journal…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| journal.refetch())/> }.into_any(),
                 Some(Ok(None)) => view! { <EtatVide titre="Aucun calcul choisi" message="Choisissez un calcul validé pour lire son journal."/> }.into_any(),
                 Some(Ok(Some(j))) => view! {
-                    <p>{format!("{} bulletin(s) · brut {} · cotisations salariales {} · patronales {} · prélèvement à la source {} · net à payer {} · coût employeur {}",
+                    <p>{format!("{} bulletin(s) · brut {} · cotisations salariales {} · patronales {} · coût employeur {}",
                         j.nb_bulletins, euros(j.brut_centimes), euros(j.cotisations_sal_centimes), euros(j.cotisations_pat_centimes),
-                        euros(j.pas_centimes), euros(j.net_a_payer_centimes), euros(j.cout_employeur_centimes))}</p>
+                        euros(j.cout_employeur_centimes))}</p>
+                    // Le serveur met ces deux totaux à zéro sans le droit de calculer (R-RH58).
+                    {moteur.get_untracked().peut_calculer_paie().then(|| view! {
+                        <p>{format!("Prélèvement à la source {} · net à payer {}", euros(j.pas_centimes), euros(j.net_a_payer_centimes))}</p>
+                    })}
                     {(!j.controles.is_empty()).then(|| view! {
                         <ul class="rh-liste">
                             {j.controles.iter().map(|c| view! { <li class="rh-carte">{format!("À examiner : {c}")}</li> }).collect_view()}
@@ -580,7 +630,8 @@ fn Contenu() -> impl IntoView {
                 None => view! { <Squelette lignes=2 libelle="Chargement du schéma…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| schema.refetch())/> }.into_any(),
                 Some(Ok(l)) => {
-                    let options: Vec<(String, String)> = l.iter().map(|x| (x.role.clone(), x.libelle.clone())).collect();
+                    let mut options = vec![(String::new(), "Choisir…".to_string())];
+                    options.extend(l.iter().map(|x| (x.role.clone(), x.libelle.clone())));
                     view! {
                         <ul class="rh-liste">
                             {l.into_iter().map(|x| view! {

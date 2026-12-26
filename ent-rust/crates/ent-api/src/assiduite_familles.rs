@@ -13,7 +13,7 @@ use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::{
     AvisDemiJourneeAsd, CommunicationFamille, ContactAsd, CourrierAsd, EpisodeSansReponse,
-    ParamFamille, PreparerCourrier, RelanceAsd, TracerContact,
+    ParamFamille, PauseRelance, PreparerCourrier, RelanceAsd, TracerContact,
 };
 use serde::Deserialize;
 use uuid::Uuid;
@@ -32,6 +32,14 @@ pub fn routes() -> Router<AppState> {
         .route("/assiduite/eleves/{eleve_id}/avis", get(avis_eleve))
         .route("/assiduite/relances/sans-reponse", get(sans_reponse))
         .route("/assiduite/episodes/{id}/relances", get(relances_episode))
+        .route(
+            "/assiduite/relances/pauses",
+            get(pauses_relance).post(poser_pause_relance),
+        )
+        .route(
+            "/assiduite/relances/pauses/{id}/lever",
+            post(lever_pause_relance),
+        )
         // Contacts tracés
         .route("/assiduite/contacts", post(tracer_contact))
         .route("/assiduite/contacts/numeros-faux", get(numeros_faux))
@@ -109,6 +117,74 @@ async fn sans_reponse(
         .sans_reponse_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
         .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct FiltrePauses {
+    eleve_id: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+struct CorpsPause {
+    eleve_id: Uuid,
+    jusqu_au: NaiveDate,
+    motif: String,
+}
+
+async fn pauses_relance(
+    State(state): State<AppState>,
+    session: EntSession,
+    Query(f): Query<FiltrePauses>,
+) -> Res<Json<Vec<PauseRelance>>> {
+    state
+        .ent
+        .pauses_relance_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            f.eleve_id,
+        )
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn poser_pause_relance(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(c): Json<CorpsPause>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .poser_pause_relance_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            c.eleve_id,
+            c.jusqu_au,
+            &c.motif,
+        )
+        .await
+        .map(|_| StatusCode::CREATED)
+        .map_err(map_db)
+}
+
+async fn lever_pause_relance(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .lever_pause_relance_for_actor(
+            session.etablissement_id,
+            session.user_id,
+            &session.role,
+            id,
+        )
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
 }
 

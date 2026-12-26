@@ -37,13 +37,13 @@ use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use crate::eleve_repo::BadgeResolu;
 use crate::restauration_r0::{refus_repas, ConsignesPassage};
 use domain_eleve::{
-    controle_jour_dispense, controle_jour_passage, empreinte_badge, heure_limite_defaut, CausePassage,
+    controle_jour_dispense_regle, controle_jour_passage, empreinte_badge, heure_limite_defaut, CausePassage,
     RefusRepas, SaisiePosteriori,
 };
 use domain_eleve::{
     age_ans_au, annee_relative, annee_scolaire_de, annees_continuum, bourse_deductible_facture,
     assert_vanne_acompte, assert_vannes_documents, candidats_lot_montee,
-    agreger_volumes_repas, codes_documents_manquants, compter_jours_facturables,
+    codes_documents_manquants, compter_jours_facturables,
     debut_annee_scolaire, inscrit_activite_kind_au_jour_avec_dispenses,
     niveau_depuis_classe_ou_mef, normalize_niveau, plan_exporter_volumes_repas,
     render_volumes_cuisine_csv,
@@ -558,6 +558,13 @@ pub(crate) fn etablissements_du_test() -> Option<Vec<Uuid>> {
     None
 }
 
+/// Ce que la famille demande sur un repas : l'annuler, ou le remettre après l'avoir annulé.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GesteRepas {
+    Annuler,
+    Remettre,
+}
+
 /// Façade métier : l'état partagé (`PgEntCore`, dans `ent-db-noyau`) plus les dépôts qui dépendent
 /// encore du code resté dans `ent-db`. Elle se déréférence vers le noyau : `pg.pool`, `pg.eleves`,
 /// `pg.mailer()`… s'écrivent comme avant.
@@ -892,6 +899,13 @@ impl PgEnt {
         .await
     }
 
+    async fn diffusion_coupee(&self, etab: Uuid, eleve: Uuid, kind: &str, compte: Option<Uuid>) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let r = crate::conservation_ports_ent::diffusion_coupee(&mut tx, etab, eleve, kind, compte).await?;
+        tx.commit().await?;
+        Ok(r)
+    }
+
     /// Corps commun : envoie à tous les responsables liés à l'élève et journalise.
     #[allow(clippy::too_many_arguments)]
     async fn envoyer_mail_parents(
@@ -909,6 +923,8 @@ impl PgEnt {
     ) -> Result<usize, EntDbError> {
         let emails = match destinataires {
             Some(d) => d,
+            // Élève sorti : l'établissement n'écrit plus de lui-même sur la vie quotidienne.
+            None if self.diffusion_coupee(etablissement_id, eleve_id, kind, None).await? => Vec::new(),
             None => {
                 self.foyers
                     .emails_parents_eleve_avec_droit(
@@ -1346,6 +1362,9 @@ impl PgEnt {
             if actor_user_id == Some(device.user_id) {
                 continue;
             }
+            if self.diffusion_coupee(etablissement_id, eleve_id, kind, Some(device.user_id)).await? {
+                continue;
+            }
             // Règle 1/3 : le jeton est relu sur la ligne active au moment de l'envoi ; révoquée entre-temps : rien.
             let Some(token) = self.push_devices.relire_jeton(etablissement_id, device.id).await? else {
                 continue;
@@ -1358,6 +1377,8 @@ impl PgEnt {
                     platform,
                     title: title.to_string(),
                     body: body.to_string(),
+                    web: crate::msg_col::cles_web_de(&self.pool, etablissement_id, device.id)
+                        .await?,
                     data_json: Some(format!(
                         "{{\"kind\":\"{kind}\",\"eleve_id\":\"{eleve_id}\"}}"
                     )),
@@ -1496,6 +1517,8 @@ impl PgEnt {
                     title: title.to_string(),
                     body: body.to_string(),
                     data_json,
+                    web: crate::msg_col::cles_web_de(&self.pool, etablissement_id, device.id)
+                        .await?,
                 })
                 .await
             {
@@ -2789,6 +2812,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
     pub async fn upsert_oidc_provider_for_actor(
         &self,
         etablissement_id: Uuid,
+        actor_user_id: Uuid,
         actor_role: &str,
         params: OidcProviderParams,
     ) -> Result<OidcProviderRow, EntDbError> {
@@ -2854,7 +2878,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .await?;
         self.audit_acces(
             etablissement_id,
-            None,
+            Some(actor_user_id),
             "",
             actor_role,
             "oidc_provider_config",
@@ -4611,6 +4635,17 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .get(cmd.etablissement_id, cmd.eleve_id)
             .await?
             .ok_or(DomainError::NotFound)?;
+        if cmd.kind == AttributKind::Regime {
+            let mut tx = TenantTx::begin(&self.pool, cmd.etablissement_id).await?;
+            crate::bascule_regime::abandonner_apres_tx(
+                &mut tx,
+                cmd.etablissement_id,
+                cmd.eleve_id,
+                cmd.date_effet,
+            )
+            .await?;
+            tx.commit().await?;
+        }
         let open = self
             .periodes
             .open(cmd.etablissement_id, cmd.eleve_id, cmd.kind)
@@ -4703,12 +4738,22 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         let etab = planned.eleve.etablissement_id;
         let eleve_id = planned.eleve.id;
         let actor_user_id = cmd.actor_user_id.clone();
+        if let Some(date_sortie) = planned.eleve.date_sortie {
+            let mut tx = self.ouvrir_tx_eleve(etab, eleve_id).await?;
+            Self::refuser_sortie_avant_entree(&mut tx, etab, eleve_id, date_sortie).await?;
+        }
         if let Some(fin) = planned.close_periodes_au {
             self.periodes
                 .close_open_periodes(planned.eleve.etablissement_id, planned.eleve.id, fin)
                 .await?;
         }
         self.eleves.upsert(&planned.eleve).await?;
+        if let Some(date_sortie) = planned.eleve.date_sortie {
+            let par = actor_user_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
+            let mut tx = self.ouvrir_tx_eleve(etab, eleve_id).await?;
+            Self::fermer_scolarite_sortie(&mut tx, etab, eleve_id, date_sortie, par).await?;
+            tx.commit().await?;
+        }
         self.events.publish(planned.event).await?;
 
         // Sortie effective : répercussions transverses (cantine, internat, accès, docs).
@@ -4747,7 +4792,7 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
     /// ou bascule de statut) :
     /// - cantine : grille repas fermée la veille de la sortie ;
     /// - internat : affectation de chambre close la veille de la sortie ;
-    /// - accès : compte élève délié + sessions applicatives révoquées ;
+    /// - accès : fermeture du compte de l'élève et de l'espace famille au terme du délai réglé, avis à la famille ;
     /// - documents à signer en attente annulés.
     ///
     /// Chaque étape est idempotente (les dépôts renvoient `0` / `None` quand il n'y
@@ -4818,24 +4863,9 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         // Séjours d'hébergement : fin datée à la sortie (R-IT3, jamais de suppression).
         self.clore_sejours_internat_depart(etab, eleve_id, veille).await?;
 
-        // Accès applicatif élève : délien + sessions révoquées.
-        if let Some(user_id) = self.eleve_comptes.unlink_eleve(etab, eleve_id).await? {
-            let sessions = self.auth.revoke_all_for_user(user_id).await.unwrap_or(0);
-            self.events
-                .publish(MetierEventDraft {
-                    etablissement_id: etab,
-                    type_name: types::ELEVE_COMPTE_REVOQUE.to_string(),
-                    aggregate: AggregateKind::Eleve,
-                    aggregate_id: eleve_id,
-                    eleve_id: Some(eleve_id),
-                    payload: json!({
-                        "user_id": user_id.to_string(),
-                        "sessions_revoquees": sessions,
-                    }),
-                    actor_user_id: None,
-                })
-                .await?;
-        }
+        // Accès de l'élève et de sa famille (socle 27) : fermés au terme du délai réglé, avis à la famille, diffusions
+        // quotidiennes arrêtées. Un retour les rouvre.
+        self.sortie_declarer_acces(etab, eleve_id, date_sortie).await?;
 
         // Documents à signer en attente : plus de sens une fois l'élève parti.
         let docs_annules = self.docs_signer.annuler_pending_eleve(etab, eleve_id).await?;
@@ -5793,6 +5823,23 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(saved)
     }
 
+    /// À appeler avant d'écrire un lien désigné par le chemin d'un élève : `NotFound` s'il n'est pas le sien.
+    pub async fn exiger_lien_de_eleve(
+        &self,
+        role: &str,
+        etablissement_id: Uuid,
+        eleve_id: Uuid,
+        lien_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        if !Self::role_can_manage_eleves(role) {
+            return Err(EntDbError::Forbidden);
+        }
+        match self.foyers.get_lien(etablissement_id, lien_id).await? {
+            Some(l) if l.eleve_id == eleve_id => Ok(()),
+            _ => Err(domain_eleve::DomainError::NotFound.into()),
+        }
+    }
+
     pub async fn update_liens_eleve_for_actor(
         &self,
         role: &str,
@@ -5889,9 +5936,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // Même garde pour les droits de parent et le payeur : le lien recréé les rouvrirait tous, sans trace.
         let (regle,): (bool,) = sqlx::query_as(
             "SELECT (NOT l.peut_voir_notes OR NOT l.peut_voir_vs)
-                    AND EXISTS (SELECT 1 FROM ent_eleve_lien_droit d WHERE d.etablissement_id = l.etablissement_id AND d.lien_id = l.id)
+                    AND EXISTS (SELECT 1 FROM ent_eleve_lien_droit d WHERE d.etablissement_id = l.etablissement_id AND d.lien_id = l.id
+                                  AND d.motif <> $3)
                  OR EXISTS (SELECT 1 FROM ent_eleve_lien_droit d
-                             WHERE d.etablissement_id = l.etablissement_id AND d.lien_id = l.id AND NOT d.accorde)
+                             WHERE d.etablissement_id = l.etablissement_id AND d.lien_id = l.id AND NOT d.accorde
+                               AND d.motif <> $3)
                  OR EXISTS (SELECT 1 FROM ent_eleve_lien_finance f WHERE f.etablissement_id = l.etablissement_id AND f.lien_id = l.id)
                  OR EXISTS (SELECT 1 FROM ent_fin_payeur_compte pc
                              WHERE pc.etablissement_id = l.etablissement_id AND pc.lien_id = l.id AND pc.ancien)
@@ -5899,6 +5948,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         )
         .bind(etablissement_id)
         .bind(lien_id)
+        .bind(crate::dossier_personnes::MOTIF_DROITS_FERMES_IMPORT)
         .fetch_one(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
         .await?;
         if regle {
@@ -7350,7 +7400,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(r
             .matieres
             .iter()
-            .filter(|m| m.matiere_id != Uuid::nil())
+            .filter(|m| !m.sans_matiere)
             .filter_map(|m| {
                 m.moyenne.affichee_m.map(|a| MoyenneMatiere {
                     matiere_id: m.matiere_id,
@@ -10286,6 +10336,11 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         ) {
             return Ok(false);
         }
+        let (retires, fermetures) = self.non_repas_et_fermetures(etablissement_id, jour, jour).await?;
+        let midis: Vec<Uuid> = activites.iter().filter(|a| a.actif && a.kind == RepasActiviteKind::Midi).map(|a| a.id).collect();
+        if fermetures.contains(&jour) || midis.iter().all(|a| retires.contains(&(eleve_id, *a, jour))) {
+            return Ok(false);
+        }
         let absent = self.eleve_est_absent(etablissement_id, eleve_id, jour).await?;
         Ok(!absent)
     }
@@ -10296,8 +10351,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         maintenant: DateTime<Utc>,
     ) -> Result<EleveDispenseRepas, EntDbError> {
         // R-RS8 : ni jour passé pour une famille, ni après l'heure limite du jour même.
-        controle_jour_dispense(cmd.source, cmd.jour, maintenant, heure_limite_defaut())
-            .map_err(refus_repas)?;
+        self.controler_delai_dispense(
+            cmd.etablissement_id,
+            cmd.activite_id,
+            cmd.source,
+            cmd.jour,
+            maintenant,
+            GesteRepas::Annuler,
+        )
+        .await?;
         self.eleves
             .get(cmd.etablissement_id, cmd.eleve_id)
             .await?
@@ -10345,6 +10407,64 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(dispense)
     }
 
+    /// R-RS8 avec la règle enregistrée dans la formule de l'élève. Une dispense suppose une inscription au
+    /// service : c'est la formule au forfait ; la formule à réservation ne sert que si l'établissement
+    /// n'a pas saisi de forfait. Les règles ne se mélangent pas. « Annulation non permise » interdit
+    /// d'annuler un repas, pas de le remettre. Sans formule : le jour même avant 9 h 30.
+    #[allow(clippy::too_many_arguments)]
+    async fn controler_delai_dispense(
+        &self,
+        etab: Uuid,
+        activite: Uuid,
+        source: DispenseSource,
+        jour: NaiveDate,
+        maintenant: DateTime<Utc>,
+        geste: GesteRepas,
+    ) -> Result<(), EntDbError> {
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await?;
+        let regle: Option<(String, Option<chrono::NaiveTime>, bool, bool)> = sqlx::query_as(
+            "SELECT code, heure_limite_annulation, veille, annulation_forfait_permise
+               FROM ent_repas_formule
+              WHERE etablissement_id = $1 AND activite_id = $2 AND code IN ('forfait', 'reservation')
+              ORDER BY (code = 'forfait') DESC LIMIT 1",
+        )
+        .bind(etab)
+        .bind(activite)
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        if source == DispenseSource::Parent
+            && geste == GesteRepas::Annuler
+            && regle.as_ref().is_some_and(|(code, _, _, permise)| code == "forfait" && !permise)
+        {
+            return Err(refus_repas(RefusRepas::AnnulationNonPermise));
+        }
+        let limite = regle
+            .as_ref()
+            .and_then(|r| r.1)
+            .unwrap_or_else(heure_limite_defaut);
+        let veille = regle.as_ref().is_some_and(|r| r.2);
+        controle_jour_dispense_regle(source, jour, maintenant, limite, veille).map_err(refus_repas)
+    }
+
+    /// SE02 : l'établissement dit si l'élève majeur, et l'élève mineur, gèrent eux-mêmes leurs repas.
+    async fn exiger_eleve_gere_ses_repas(&self, etab: Uuid, eleve: Uuid) -> Result<(), EntDbError> {
+        let majeur = self.eleve_est_majeur(etab, eleve, today_utc()).await?;
+        let cle = if majeur {
+            "repas.annulation_eleve_majeur"
+        } else {
+            "repas.annulation_eleve_mineur"
+        };
+        let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await?;
+        let permis = crate::structure_etab::structure::booleen(&mut tx, etab, cle).await?;
+        tx.commit().await?;
+        if permis {
+            Ok(())
+        } else {
+            Err(EntDbError::Forbidden)
+        }
+    }
+
     /// Parent (prévenance) ou staff repas / admini.
     pub async fn poser_dispense_repas_for_actor(
         &self,
@@ -10382,6 +10502,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 if linked != Some(cmd.eleve_id) {
                     return Err(EntDbError::Forbidden);
                 }
+                self.exiger_eleve_gere_ses_repas(cmd.etablissement_id, cmd.eleve_id)
+                    .await?;
             }
             _ if Self::role_can_manage_repas(role) => {
                 if cmd.source != DispenseSource::Staff {
@@ -10430,6 +10552,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 if linked != Some(current.eleve_id) {
                     return Err(EntDbError::Forbidden);
                 }
+                self.exiger_eleve_gere_ses_repas(etablissement_id, current.eleve_id)
+                    .await?;
             }
             _ if Self::role_can_manage_repas(role) => {}
             _ => return Err(EntDbError::Forbidden),
@@ -10440,8 +10564,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         } else {
             DispenseSource::Staff
         };
-        controle_jour_dispense(source_agissante, current.jour, maintenant, heure_limite_defaut())
-            .map_err(refus_repas)?;
+        self.controler_delai_dispense(
+            etablissement_id,
+            current.activite_id,
+            source_agissante,
+            current.jour,
+            maintenant,
+            GesteRepas::Remettre,
+        )
+        .await?;
         let annulee = plan_annuler_dispense_repas(&current, etablissement_id, dispense_id)?;
         self.repas
             .update_dispense_annulee(&annulee, Some(actor_user_id))
@@ -10481,9 +10612,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .repas
             .list_dispenses_periode(etablissement_id, eleve_id, debut, fin)
             .await?;
-        Ok(compter_jours_facturables(
-            &grilles, &activites, &dispenses, kind, debut, fin,
-        )?)
+        // EQ018 : un jour de fermeture n'est jamais facturé ; les autres retraits restent à valider en comptabilité.
+        let (_, fermetures) = self.non_repas_et_fermetures(etablissement_id, debut, fin).await?;
+        let mut n = compter_jours_facturables(&grilles, &activites, &dispenses, kind, debut, fin)?;
+        for jour in fermetures.iter().collect::<std::collections::BTreeSet<_>>() {
+            n -= compter_jours_facturables(&grilles, &activites, &dispenses, kind, *jour, *jour)?.min(n);
+        }
+        Ok(n)
     }
 
     pub async fn list_dispenses_repas_eleve(
@@ -10509,13 +10644,18 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .repas
             .list_dispenses_etab_periode(cmd.etablissement_id, cmd.debut, cmd.fin)
             .await?;
-        Ok(agreger_volumes_repas(
+        // EQ018 : la prévision écarte aussi les fermetures et les repas retirés (voyage, stage, exclusion…).
+        let (retires, fermetures) = self
+            .non_repas_et_fermetures(cmd.etablissement_id, cmd.debut, cmd.fin)
+            .await?;
+        Ok(domain_eleve::agreger_volumes_repas_hors(
             &grilles,
             &activites,
             &dispenses,
             cmd.debut,
             cmd.fin,
             cmd.kind,
+            &|eleve, act, jour| fermetures.contains(&jour) || retires.contains(&(eleve, act, jour)),
         )?)
     }
 
@@ -11845,6 +11985,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             }
         }
         self.sorties.upsert_autorisation(&planned).await?;
+        if is_parent {
+            self.oublier_ecart_sortie(planned.etablissement_id, planned.eleve_id)
+                .await?;
+        }
         let saved = self
             .sorties
             .get_autorisation(planned.etablissement_id, planned.eleve_id)
@@ -11995,6 +12139,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let autorisation = self
             .sorties
             .get_autorisation(etablissement_id, eleve_id)
+            .await?;
+        let autorisation = self
+            .accord_affiche(etablissement_id, eleve_id, autorisation)
             .await?;
         let demandes_ouvertes = self
             .sorties
@@ -12164,6 +12311,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let auth = self
             .sorties
             .get_autorisation(etablissement_id, eleve_id)
+            .await?;
+        let auth = self
+            .autorisation_du_jour(etablissement_id, &eleve, auth, jour)
             .await?;
         let demandes = self
             .sorties
@@ -12573,34 +12723,16 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .unwrap_or(false)
     }
 
+    /// Dispense posée directement : réservée au personnel habilité. Une famille ou un élève passe par la
+    /// demande (`/assiduite/...`), qui attend la décision de l'établissement.
     pub async fn poser_dispense_vs_for_actor(
         &self,
         role: &str,
         cmd: PoserDispenseVs,
     ) -> Result<DispenseVs, EntDbError> {
-        let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
-        let staff = Self::role_can_gerer_dispenses_vs(role);
-        let parent = matches!(parsed, Role::Parent);
-        let eleve = matches!(parsed, Role::Eleve);
-        if !staff && !parent && !eleve {
+        Role::parse(role).ok_or(EntDbError::Forbidden)?;
+        if !Self::role_can_gerer_dispenses_vs(role) {
             return Err(EntDbError::Forbidden);
-        }
-        if parent
-            && self
-                .lien_parent_eleve(cmd.etablissement_id, cmd.actor_user_id, cmd.eleve_id)
-                .await?
-                .is_none()
-        {
-            return Err(EntDbError::Forbidden);
-        }
-        if eleve {
-            let linked = self
-                .eleve_comptes
-                .eleve_id_for_user(cmd.etablissement_id, cmd.actor_user_id)
-                .await?;
-            if linked != Some(cmd.eleve_id) {
-                return Err(EntDbError::Forbidden);
-            }
         }
         self.eleves
             .get(cmd.etablissement_id, cmd.eleve_id)
@@ -16964,6 +17096,135 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
     }
 
+    /// E-mail de secours des messages restés non lus après le délai réglé (tâche planifiée). Décidé à l'échéance sur
+    /// l'état réel du fil : un message annulé, retiré, pas encore remis ou déjà lu n'envoie rien. Texte neutre, un
+    /// seul par fil, personne et série de non lus ; préférences et heures calmes du destinataire respectées.
+    pub async fn msg_courriels_secours(
+        &self,
+        etablissement_id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<usize, EntDbError> {
+        let Some(delai) = self.msg_delai_courriel(etablissement_id).await? else {
+            return Ok(0);
+        };
+        let echeance = maintenant - chrono::Duration::minutes(delai);
+        let mut crees = 0usize;
+        for c in self
+            .messages
+            .candidats_courriel_secours(etablissement_id, echeance)
+            .await?
+        {
+            // Une famille a écrit : les personnels du fil ; sinon : les responsables de l'élève.
+            let destinataires = if c.auteur_famille {
+                match self
+                    .personnels_a_prevenir_fil_boite(etablissement_id, c.fil_id, c.auteur_user_id)
+                    .await?
+                {
+                    Some(membres) => membres,
+                    None => {
+                        self.messages
+                            .personnels_a_prevenir(
+                                etablissement_id,
+                                c.fil_id,
+                                c.auteur_user_id,
+                                &["admin", "direction", "administratif", "cpe"],
+                            )
+                            .await?
+                    }
+                }
+            } else {
+                self.responsables_a_prevenir(
+                    etablissement_id,
+                    c.fil_id,
+                    c.eleve_id,
+                    c.cree_par_user_id,
+                    c.auteur_user_id,
+                )
+                .await?
+            };
+            for u in destinataires {
+                let Some(lu) = self
+                    .messages
+                    .courriel_secours_utile(etablissement_id, c.fil_id, u)
+                    .await?
+                else {
+                    continue;
+                };
+                let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+                crees += crate::notifications::planifier_envois(
+                    &mut tx,
+                    &crate::notifications::EnvoiAPlanifier {
+                        etablissement_id,
+                        user_id: u,
+                        kind: "messagerie_courriel",
+                        titre: TITRE_PUSH_MESSAGE,
+                        corps: "Un nouveau message vous attend dans la messagerie ScolIA.",
+                        eleve_id: Some(c.eleve_id),
+                        notification_id: None,
+                        source_type: "systeme",
+                        source_id: c.fil_id,
+                        cle_dedup: format!("msgcourriel:{}:{lu}", c.fil_id),
+                        droit_requis: (!c.auteur_famille).then_some("lien"),
+                        regroupable: false,
+                        canaux_voulus: &["email"],
+                    },
+                    maintenant,
+                )
+                .await?;
+                tx.commit().await?;
+            }
+        }
+        Ok(crees)
+    }
+
+    /// Tâche planifiée : les e-mails de secours de tous les établissements.
+    pub async fn msg_courriels_secours_tache(&self) -> Result<usize, EntDbError> {
+        let mut n = 0;
+        let etabs: Vec<(Uuid,)> = crate::tenant_tx::lire_par_etablissement(
+            &self.pool,
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("messagerie_courriel_secours"),
+            "SELECT DISTINCT etablissement_id FROM ent_membership",
+        )
+        .await?;
+        for (etab,) in etabs {
+            match self.msg_courriels_secours(etab, Utc::now()).await {
+                Ok(x) => n += x,
+                Err(e) => tracing::warn!(etablissement = %etab, error = %e, "e-mails de secours en échec"),
+            }
+        }
+        Ok(n)
+    }
+
+    /// Comptes famille à prévenir d'un message de l'établissement dans ce fil (hors auteur).
+    async fn responsables_a_prevenir(
+        &self,
+        etablissement_id: Uuid,
+        fil_id: Uuid,
+        eleve_id: Uuid,
+        cree_par: Uuid,
+        auteur: Uuid,
+    ) -> Result<Vec<Uuid>, EntDbError> {
+        let seulement = self
+            .messages
+            .destinataires_famille_fil(etablissement_id, fil_id)
+            .await?;
+        let sollicitables_seulement = !seulement
+            .as_ref()
+            .is_some_and(|s| s.len() == 1 && s[0] == cree_par);
+        let liens = self
+            .foyers
+            .list_liens_eleve_actifs(etablissement_id, eleve_id, sollicitables_seulement)
+            .await?;
+        let mut users: Vec<Uuid> = liens
+            .iter()
+            .map(|l| l.user_id)
+            .filter(|u| *u != auteur && seulement.as_ref().is_none_or(|s| s.contains(u)))
+            .collect();
+        users.sort();
+        users.dedup();
+        Ok(users)
+    }
+
     /// Planifie, dans la file S2-8, l'avis push d'un message différé : un envoi par responsable
     /// destinataire, à `quand`, dédoublonné par message.
     async fn planifier_avis_differe(
@@ -16974,24 +17235,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         quand: DateTime<Utc>,
         auteur: Uuid,
     ) -> Result<usize, EntDbError> {
-        let seulement = self
-            .messages
-            .destinataires_famille_fil(fil.etablissement_id, fil.id)
+        let users = self
+            .responsables_a_prevenir(
+                fil.etablissement_id,
+                fil.id,
+                fil.eleve_id,
+                fil.created_by_user_id,
+                auteur,
+            )
             .await?;
-        let sollicitables_seulement = !seulement
-            .as_ref()
-            .is_some_and(|s| s.len() == 1 && s[0] == fil.created_by_user_id);
-        let liens = self
-            .foyers
-            .list_liens_eleve_actifs(fil.etablissement_id, fil.eleve_id, sollicitables_seulement)
-            .await?;
-        let mut users: Vec<Uuid> = liens
-            .iter()
-            .map(|l| l.user_id)
-            .filter(|u| *u != auteur && seulement.as_ref().is_none_or(|s| s.contains(u)))
-            .collect();
-        users.sort();
-        users.dedup();
         let mut crees = 0usize;
         for u in users {
             let mut txw = TenantTx::begin(&self.pool, fil.etablissement_id).await?;
@@ -18305,8 +18557,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             if facture.statut == FactureStatut::Brouillon {
                 return Ok(false);
             }
-            let foyers = self.foyer_ids_finances(etablissement_id, actor_user_id).await?;
-            return Ok(foyers.contains(&facture.foyer_id));
+            let lisibles = self
+                .factures_lisibles_famille(etablissement_id, actor_user_id, &[(facture.id, facture.foyer_id)])
+                .await?;
+            return Ok(lisibles.contains(&facture.id));
         }
         Ok(false)
     }
@@ -18467,10 +18721,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 // Un élève qui n'est pas payeur n'a aucune route financière (R-F8, FD-15).
                 return Err(EntDbError::Forbidden);
             }
-            return Ok(self
+            let factures = self
                 .facturation
                 .list_factures_foyers(etablissement_id, &foyers, true)
-                .await?);
+                .await?;
+            let pieces: Vec<(Uuid, Uuid)> = factures.iter().map(|f| (f.id, f.foyer_id)).collect();
+            let lisibles = self.factures_lisibles_famille(etablissement_id, actor_user_id, &pieces).await?;
+            return Ok(factures.into_iter().filter(|f| lisibles.contains(&f.id)).collect());
         }
         Err(EntDbError::Forbidden)
     }
@@ -18583,10 +18840,13 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 // Un élève qui n'est pas payeur n'a aucune route financière (R-F8, FD-15).
                 return Err(EntDbError::Forbidden);
             }
-            return Ok(self
+            let quittances = self
                 .facturation
                 .list_quittances_foyers(etablissement_id, &foyers)
-                .await?);
+                .await?;
+            let pieces: Vec<(Uuid, Uuid)> = quittances.iter().map(|q| (q.facture_id, q.foyer_id)).collect();
+            let lisibles = self.factures_lisibles_famille(etablissement_id, actor_user_id, &pieces).await?;
+            return Ok(quittances.into_iter().filter(|q| lisibles.contains(&q.facture_id)).collect());
         }
         Err(EntDbError::Forbidden)
     }
@@ -18835,10 +19095,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .first_eleve_id_foyer(facture.etablissement_id, facture.foyer_id)
             .await?
         {
-            let etab = self
-                .nom_etablissement_document(facture.etablissement_id)
-                .await?;
-            let pdf = domain_eleve::render_quittance_pdf(&etab, quittance, &facture.numero);
+            let habillage = self.habillage_finances(facture.etablissement_id).await?;
+            let pdf = domain_eleve::render_quittance_pdf(&habillage, quittance, &facture.numero);
             let _ = self
                 .notify_payeurs_foyer_mail(
                     facture.etablissement_id,
@@ -19262,10 +19520,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let format = format.trim().to_ascii_lowercase();
         let is_pain = matches!(format.as_str(), "pain008" | "pain.008" | "xml");
         let crediteur = if is_pain {
-            Some(self.crediteur_sepa(etablissement_id).await?)
+            let c = self.crediteur_sepa(etablissement_id).await?;
+            Some(c)
         } else {
             None
         };
+        let mut tx = self.fin_tx(etablissement_id).await?;
+        crate::paiements_creancier::exiger_creancier_valide(&mut tx, etablissement_id, crediteur.as_ref().map(|c| c.iban.as_str())).await?;
+        drop(tx);
         let lignes = self
             .facturation
             .list_sepa_prelevements_a_exporter(etablissement_id, debut, fin)
@@ -19777,9 +20039,18 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         // Socle 47, PI0 : le jour est celui de l'établissement (RD-01), les droits viennent des actions du catalogue (RD-03) et un
         // rôle inconnu est refusé (RD-04) : plus de repli sur « parent ».
         let jour = self.aujourdhui_etablissement(etablissement_id).await?;
-        let (reponse, volume) = self
-            .copilote_calculer(etablissement_id, actor_user_id, role, question, jour)
-            .await?;
+        // CH4c : une question qui lit des données passe par l'orchestrateur du cœur IA (tâche sans modèle restreinte à la capacité de
+        // l'intention) ; l'aide, l'inconnu et le refus des besoins particuliers ne lisent rien et se calculent directement.
+        let (reponse, volume) = match crate::copilote_garde::capacite_de(&copilote::analyser(question)) {
+            Some(capacite) => {
+                self.copilote_via_orchestrateur(etablissement_id, actor_user_id, role, question, jour, capacite)
+                    .await?
+            }
+            None => {
+                self.copilote_calculer(etablissement_id, actor_user_id, role, question, jour)
+                    .await?
+            }
+        };
         self.copilote_journaliser(
             etablissement_id,
             actor_user_id,
@@ -19790,6 +20061,42 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         .await;
         self.copilote_tracer_pi0(etablissement_id, actor_user_id, &reponse)
             .await?;
+        // CH4c : une question fréquente est une tâche **sans modèle** du registre ; le journal de l'IA la trace à chaque question
+        // (acteur, tâche, mode, issue : jamais le texte). Elle ne dépend ni de l'activation de l'assistant ni du modèle (R-CH25).
+        // Le journal dit ce qui a réellement été lu : la capacité de l'intention, sa classe de données et le volume.
+        let mut entree = crate::ia_journal::EntreeJournal::simple(
+            actor_user_id,
+            ent_ia::Profil::Personnel,
+            crate::copilote_garde::TACHE_QUESTION_FREQUENTE,
+            if reponse.refusee {
+                crate::ia_journal::DecisionJournal::RefuseSensibilite
+            } else {
+                crate::ia_journal::DecisionJournal::Autorise
+            },
+        );
+        if let Some(c) = crate::copilote_garde::capacite_de(&copilote::analyser(question))
+            .and_then(ent_ia::capacite)
+        {
+            let n = u32::try_from(volume.max(0)).unwrap_or(u32::MAX);
+            entree.capacites = vec![crate::ia_journal::CapaciteJournal {
+                capacite_id: c.id,
+                decision: if reponse.refusee {
+                    crate::ia_journal::DecisionJournal::RefuseDroit
+                } else {
+                    crate::ia_journal::DecisionJournal::Autorise
+                },
+                nb_resultats: n,
+                cible: None,
+            }];
+            if !reponse.refusee && c.sensibilite <= ent_ia::Sensibilite::C2 {
+                entree.donnees = vec![(c.sensibilite, n)];
+            }
+        }
+        if let Err(e) = self.ia_tracer_entree(etablissement_id, &entree).await
+        {
+            // Le journal est une trace, pas une condition de la réponse : la panne est signalée à l'exploitation, jamais à la personne.
+            tracing::warn!(erreur = %e, "copilote : journal de l'IA non écrit");
+        }
         Ok(reponse)
     }
 
@@ -19819,7 +20126,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     }
 
     /// Réponse du copilote et volume servi (nombre de lignes nominatives ou de comptages), sans journal.
-    async fn copilote_calculer(
+    pub(crate) async fn copilote_calculer(
         &self,
         etablissement_id: Uuid,
         actor_user_id: Uuid,
@@ -19840,6 +20147,16 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 reponse: copilote::REPONSE_BESOINS_PARTICULIERS.to_string(),
                 ..ReponseCopilote::refus("besoins_particuliers", question)
             },
+            copilote::Intention::Sante => ReponseCopilote {
+                reponse: copilote::REPONSE_SANTE.to_string(),
+                ..ReponseCopilote::refus("sante", question)
+            },
+            copilote::Intention::CourrierFamilles => ReponseCopilote::new(
+                "courrier_familles",
+                question,
+                copilote::REPONSE_COURRIER,
+                json!({ "lien": "/web/assistant/message" }),
+            ),
             copilote::Intention::Inconnu => ReponseCopilote::new(
                 "inconnu",
                 question,
@@ -19861,7 +20178,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             }
             copilote::Intention::SansCompte => {
                 if !self
-                    .a_action_etablissement(etablissement_id, actor_user_id, role, Action::ElevesGerer)
+                    .copilote_capacite_autorisee(etablissement_id, actor_user_id, role, crate::copilote_garde::CAP_SANS_COMPTE, false)
                     .await?
                 {
                     ReponseCopilote::refus("sans_compte", question)
@@ -19882,6 +20199,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             // Socle 13, lot D14 : les anciennes alertes CPE sont retirées ; la question lit les alertes de vigilance
             // non closes (lot D10, `discipline.alertes.lire`), avec les droits de l'acteur.
             copilote::Intention::AlertesCpe => {
+                if !self
+                    .copilote_capacite_autorisee(etablissement_id, actor_user_id, role, crate::copilote_garde::CAP_ALERTES_CPE, true)
+                    .await?
+                {
+                    ReponseCopilote::refus("alertes_cpe", question)
+                } else {
                 match self
                     .discipline_alertes_for_actor(etablissement_id, actor_user_id, role, false, None)
                     .await
@@ -19898,6 +20221,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                             json!({ "alertes_cpe": n }),
                         )
                     }
+                }
                 }
             }
         };

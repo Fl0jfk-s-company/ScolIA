@@ -8,7 +8,7 @@
 //! lit que les sources.
 //!
 //! * Tables du socle 3 : préfixes `ent_inscription_`, `ent_preinscription_`, `ent_import_`,
-//!   `ent_mandat_sepa_demande`.
+//!   `ent_mandat_sepa_demande`, `ent_rdv_insc`.
 //! * `EXCEPTIONS_AUTRES_SOCLES` : écritures **connues** vers d'autres domaines (comptes du socle 1,
 //!   notifications du socle 8), **nominatives et justifiées**, à retirer par les lots qui portent ces
 //!   commandes. Les finances n'y figurent plus : depuis le lot F1 du socle 24, le mandat SEPA signé
@@ -26,6 +26,8 @@ const SOCLE3: &[&str] = &[
     "ent_preinscription_",
     "ent_import_",
     "ent_mandat_sepa_demande",
+    // Rendez-vous d'inscription (INS-20 à INS-24) : directions, créneaux et rendez-vous, propres au socle 3.
+    "ent_rdv_insc",
 ];
 
 /// (table, justification). Écritures vers d'autres domaines, en attente de leur commande.

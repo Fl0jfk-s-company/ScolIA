@@ -377,8 +377,8 @@ impl PgEnt {
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Séparation des tâches : le préparateur ne signe pas son propre contrat ; dates de signature plausibles.
-        let (cree_par, debut): (Uuid, NaiveDate) = sqlx::query_as(
-            "SELECT cree_par_user_id, du FROM ent_rh_contrat WHERE etablissement_id = $1 AND id = $2 AND etat = 'prepare'",
+        let (cree_par, debut, interesse): (Uuid, NaiveDate, Uuid) = sqlx::query_as(
+            "SELECT cree_par_user_id, du, salarie_id FROM ent_rh_contrat WHERE etablissement_id = $1 AND id = $2 AND etat = 'prepare'",
         )
         .bind(etab)
         .bind(contrat)
@@ -386,7 +386,10 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(|| conflit("seul un contrat préparé peut être signé"))?;
-        if cree_par == actor {
+        // On ne signe pas son propre contrat (R-RH41).
+        if cree_par == actor
+            || crate::paie_rh3b::est_soi_meme(&mut tx, etab, interesse, actor).await?
+        {
             return Err(EntDbError::Forbidden);
         }
         for d in [s.signe_salarie_le, s.signe_employeur_le] {
@@ -653,16 +656,17 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::RhContratSigner)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (cree_par, contrat_id, objet, terme, debut, effet): (
+        let (cree_par, contrat_id, objet, terme, debut, effet, interesse): (
             Uuid,
             Uuid,
             String,
             Option<NaiveDate>,
             NaiveDate,
             NaiveDate,
+            Uuid,
         ) =
             sqlx::query_as(
-                "SELECT a.cree_par_user_id, a.contrat_id, a.objet, a.nouveau_terme, c.du, a.effet_le FROM ent_rh_avenant a \
+                "SELECT a.cree_par_user_id, a.contrat_id, a.objet, a.nouveau_terme, c.du, a.effet_le, c.salarie_id FROM ent_rh_avenant a \
                    JOIN ent_rh_contrat c ON c.etablissement_id = a.etablissement_id AND c.id = a.contrat_id \
                   WHERE a.etablissement_id = $1 AND a.id = $2 AND a.signe_le IS NULL",
             )
@@ -672,7 +676,10 @@ impl PgEnt {
             .await
             .map_err(db)?
             .ok_or_else(|| conflit("avenant introuvable ou déjà signé"))?;
-        if cree_par == actor {
+        // Ni son propre avenant.
+        if cree_par == actor
+            || crate::paie_rh3b::est_soi_meme(&mut tx, etab, interesse, actor).await?
+        {
             return Err(EntDbError::Forbidden);
         }
         if signe_le > jour || signe_le < debut - chrono::Duration::days(366) {
@@ -791,6 +798,9 @@ impl PgEnt {
         .map_err(|e| {
             if exclusion(&e) {
                 conflit("une rémunération couvre déjà cette période")
+            } else if matches!(&e, sqlx::Error::Database(d) if d.code().as_deref() == Some("23514") && d.message().contains("R-RH81")) {
+                // Garde de schéma du lot RH23 : aucun montant pour un engagement dont le régime n'est pas la paie.
+                refus("aucune rémunération pour un engagement dont le régime n'est pas la paie (R-RH81)")
             } else {
                 db(e)
             }
@@ -895,6 +905,10 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(|| refus("l'essai se renouvelle sur un contrat signé en cours"))?;
+        // On ne fixe pas sa propre période d'essai.
+        if crate::paie_rh3b::est_soi_meme(&mut tx, etab, salarie, actor).await? {
+            return Err(EntDbError::Forbidden);
+        }
         let essai = essai.ok_or_else(|| refus("ce contrat n'a pas de période d'essai"))?;
         if deja.is_some() {
             return Err(conflit("la période d'essai a déjà été renouvelée"));
@@ -963,6 +977,10 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(|| conflit("seul un contrat signé en cours peut prendre fin"))?;
+        // On ne fixe pas la fin de son propre contrat.
+        if crate::paie_rh3b::est_soi_meme(&mut tx, etab, salarie, actor).await? {
+            return Err(EntDbError::Forbidden);
+        }
         if s.fin_le < du {
             return Err(refus("la fin précède le début du contrat"));
         }
@@ -1102,6 +1120,16 @@ impl PgEnt {
     ) -> Result<(i32, i32), EntDbError> {
         self.fin_exiger(etab, actor, role, Action::RhDossierGerer)
             .await?;
+        self.rh_actualiser_contrats_interne(etab, actor, jour, maintenant).await
+    }
+
+    pub(crate) async fn rh_actualiser_contrats_interne(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        jour: NaiveDate,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(i32, i32), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let avs: Vec<(Uuid, Uuid, Uuid, NaiveDate)> = sqlx::query_as(
             "SELECT a.id, a.contrat_id, c.salarie_id, a.nouveau_terme FROM ent_rh_avenant a \

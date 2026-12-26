@@ -8,7 +8,7 @@
 //! est affiché tel quel. Le motif interne ne part jamais à la famille : c'est un autre champ, avec sa propre consigne.
 
 use ent_web_api::types_inscriptions_decisions::{
-    DecisionDto, EnvoyerPropositionBody, PropositionDto, PublierBody,
+    DecisionDto, EnvoyerPropositionBody, ProlongerPropositionBody, PropositionDto, PublierBody,
 };
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
@@ -27,6 +27,7 @@ use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::telechargement::enregistrer_telechargement;
 use crate::noyau::temps::{date_heure_paris, paris_vers_utc};
 
 #[component]
@@ -97,6 +98,21 @@ fn LigneDecision(d: DecisionDto, apres: Callback<()>) -> impl IntoView {
             })
         });
     };
+    let telecharger = move |_| {
+        lecture.lancer(async move {
+            let octets = session::client().inscription_courrier_pdf(id).await?;
+            Ok(
+                match enregistrer_telechargement(
+                    "courrier-decision.pdf",
+                    "application/pdf",
+                    &octets,
+                ) {
+                    Ok(()) => "Courrier téléchargé.".to_string(),
+                    Err(e) => e,
+                },
+            )
+        });
+    };
     let publier = move |_| {
         ecriture.lancer(async move {
             session::client()
@@ -132,6 +148,10 @@ fn LigneDecision(d: DecisionDto, apres: Callback<()>) -> impl IntoView {
                 <Bouton taille=Taille::Compacte variante=Variante::Discret
                     en_cours=Signal::derive(move || lecture.en_cours.get()) on_click=Callback::new(voir_courrier)>
                     "Relire le courrier à la famille"
+                </Bouton>
+                <Bouton taille=Taille::Compacte variante=Variante::Discret
+                    en_cours=Signal::derive(move || lecture.en_cours.get()) on_click=Callback::new(telecharger)>
+                    "Télécharger le courrier (PDF)"
                 </Bouton>
                 {move || (a_publier && moteur.get().a("inscriptions.decider")).then(|| view! {
                     <Bouton taille=Taille::Compacte variante=Variante::Secondaire
@@ -285,6 +305,22 @@ fn LigneProposition(p: PropositionDto, apres: Callback<()>) -> impl IntoView {
     let a_envoyer = p.statut == "designee";
     let en_attente_reponse = p.statut == "envoyee";
     let constater = expiration_a_constater(&p);
+    let (a_rappeler, rappel_le) = (p.a_rappeler, p.rappel_le);
+    let nouvelle = RwSignal::new(String::new());
+    let prolonger = move |_| {
+        let Ok(jusquau) = nouvelle.get_untracked().parse::<chrono::NaiveDate>() else {
+            ecriture
+                .erreur
+                .set(Some("Choisissez la nouvelle date limite.".into()));
+            return;
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .inscription_prolonger_proposition(id, &ProlongerPropositionBody { jusquau })
+                .await
+                .map(|_| "Délai prolongé.".to_string())
+        });
+    };
     let envoyer = move |_| {
         if !confirmer.get_untracked() {
             ecriture.erreur.set(Some(
@@ -340,6 +376,19 @@ fn LigneProposition(p: PropositionDto, apres: Callback<()>) -> impl IntoView {
             </p>
             {p.motif.clone().map(|m| view! { <p class="texte-attenue">"Motif : "{m}</p> })}
             <RetourEcriture ecriture=ecriture/>
+            {rappel_le.map(|d| view! { <p class="texte-attenue">{format!("Rappel envoyé le {}.", d.format("%d/%m/%Y"))}</p> })}
+            {a_rappeler.then(|| view! {
+                <Alerte niveau=Niveau::Avertissement titre="La date limite approche sans réponse.".to_string()/>
+                <Bouton variante=Variante::Secondaire en_cours=Signal::derive(move || ecriture.en_cours.get())
+                    on_click=Callback::new(move |_| ecriture.lancer(async move {
+                        session::client().inscription_rappeler_proposition(id).await.map(|_| "Rappel envoyé à la famille.".to_string())
+                    }))>"Envoyer le rappel"</Bouton>
+            })}
+            {en_attente_reponse.then(|| view! {
+                <ChampTexte id=format!("ins-prop-date-{id}") libelle="Nouvelle date limite".to_string() valeur=nouvelle genre="date"/>
+                <Bouton variante=Variante::Discret en_cours=Signal::derive(move || ecriture.en_cours.get())
+                    on_click=Callback::new(prolonger)>"Prolonger le délai"</Bouton>
+            })}
             {constater.then(|| view! {
                 <Alerte niveau=Niveau::Avertissement titre="La date limite est passée sans réponse : constatez l'expiration pour libérer la place.".to_string()/>
                 <Bouton variante=Variante::Secondaire en_cours=Signal::derive(move || ecriture.en_cours.get())

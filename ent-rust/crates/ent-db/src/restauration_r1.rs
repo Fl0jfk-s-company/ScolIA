@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use domain_eleve::{
     calculer_droit, controle_jour_dispense, expliquer_droit, service_ouvert_le, CauseNonRepas,
-    DispenseSource, Droit, EntreeDroit, FormuleCode, JoursMasque, SourceNonRepas,
+    DispenseSource, Droit, EntreeDroit, FormuleCode, JoursMasque, PoserGrilleRepas, SourceNonRepas,
 };
 use serde::Serialize;
 use sqlx::Row;
@@ -472,6 +472,81 @@ impl PgEnt {
         Ok(())
     }
 
+    /// Rétablit à la main un repas retiré (voyage, stage, exclusion calculés, ou saisie de l'établissement) : ce
+    /// jour et ce service ne sont plus jamais retirés tout seuls pour cet élève (EQ035). Trace : une ligne annulée
+    /// par la personne.
+    pub async fn repas_retablir_for_actor(
+        &self,
+        etablissement_id: Uuid,
+        role: &str,
+        actor_user_id: Uuid,
+        eleve_id: Uuid,
+        activite_id: Uuid,
+        jour: NaiveDate,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        Self::exiger_gestion_repas(role)?;
+        controle_jour_dispense(DispenseSource::Staff, jour, maintenant, domain_eleve::heure_limite_defaut())
+            .map_err(refus_repas)?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        sqlx::query(
+            "UPDATE ent_repas_non_repas SET annule_le = now(), annule_par = $5
+              WHERE etablissement_id = $1 AND eleve_id = $2 AND activite_id = $3 AND jour = $4 AND annule_le IS NULL",
+        )
+        .bind(etablissement_id)
+        .bind(eleve_id)
+        .bind(activite_id)
+        .bind(jour)
+        .bind(actor_user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        let res = sqlx::query(
+            "INSERT INTO ent_repas_non_repas
+                    (id, etablissement_id, eleve_id, activite_id, jour, cause, source_socle, pose_par, annule_le, annule_par)
+             VALUES ($1, $2, $3, $4, $5, 'decision_etablissement', 'etablissement', $6, now(), $6)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etablissement_id)
+        .bind(eleve_id)
+        .bind(activite_id)
+        .bind(jour)
+        .bind(actor_user_id)
+        .execute(&mut *tx)
+        .await;
+        match res {
+            Ok(_) => {}
+            Err(sqlx::Error::Database(d)) if d.is_foreign_key_violation() => {
+                return Err(EntDbError::Domain(domain_eleve::DomainError::NotFound));
+            }
+            Err(e) => return Err(db(e)),
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// Non-repas actifs (tous socles) et jours de fermeture d'une période, pour la prévision de la cuisine.
+    pub(crate) async fn non_repas_et_fermetures(
+        &self,
+        etablissement_id: Uuid,
+        du: NaiveDate,
+        au: NaiveDate,
+    ) -> Result<(HashSet<(Uuid, Uuid, NaiveDate)>, Vec<NaiveDate>), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let retires: Vec<(Uuid, Uuid, NaiveDate)> = sqlx::query_as(
+            "SELECT eleve_id, activite_id, jour FROM ent_repas_non_repas_v
+              WHERE etablissement_id = $1 AND jour BETWEEN $2 AND $3",
+        )
+        .bind(etablissement_id)
+        .bind(du)
+        .bind(au)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let fermetures = fermetures_restauration(&mut tx, etablissement_id, du, au).await?;
+        Ok((retires.into_iter().collect(), fermetures))
+    }
+
     /// **Calendrier des droits** d'un élève (RES-129, RES-130) : pour chaque jour de `du..=au` et chaque service
     /// actif, le droit calculé par la fonction unique et sa phrase fixe. `activite_id` restreint à un service.
     pub async fn droits_eleve(
@@ -631,6 +706,240 @@ impl PgEnt {
         jour: NaiveDate,
     ) -> Result<Option<LigneDroit>, EntDbError> {
         Ok(self.droits_eleve(etablissement_id, eleve_id, jour, jour, Some(activite_id)).await?.into_iter().next())
+    }
+}
+
+// ── EQ007 : jours de repas selon le régime ──────────────────────────────────────────────────────
+
+/// Un élève dont les jours de repas ne vont pas avec son régime à la date demandée.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct EcartRegimeRepas {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub classe: Option<String>,
+    /// `externe`, `demi_pensionnaire`, `interne`, `interne_externe`.
+    pub regime: &'static str,
+    /// `sans_jours` (à poser), `a_retirer` (à clore), `atypique` (jours choisis à la main : jamais appliqué en lot).
+    pub situation: &'static str,
+    pub services: Vec<&'static str>,
+}
+
+/// Jours proposés (lun → dim) pour un service selon le régime : DP, tous les midis d'école ; interne, midis et
+/// soirs du lundi soir au vendredi midi ; externe, aucun.
+pub fn jours_proposes(regime: domain_eleve::RegimeCode, service: &str) -> [bool; 7] {
+    use domain_eleve::RegimeCode as R;
+    let semaine = [true, true, true, true, true, false, false];
+    let soirs = [true, true, true, true, false, false, false];
+    match (regime, service) {
+        (R::Externe, _) => [false; 7],
+        (_, "midi") => semaine,
+        (R::Interne, "soir") => soirs,
+        _ => [false; 7],
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct LigneRegime {
+    id: Uuid,
+    nom: String,
+    prenom: String,
+    classe: Option<String>,
+    regime: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct LigneGrille {
+    eleve_id: Uuid,
+    activite_id: Uuid,
+    kind: String,
+    lun: bool,
+    mar: bool,
+    mer: bool,
+    jeu: bool,
+    ven: bool,
+    sam: bool,
+    dim: bool,
+}
+
+struct Situation {
+    ecart: EcartRegimeRepas,
+    /// Services à poser (kind, jours) et activités à clore.
+    a_poser: Vec<(&'static str, [bool; 7])>,
+    a_clore: Vec<Uuid>,
+}
+
+impl PgEnt {
+    async fn situations_regime(&self, etab: Uuid, date: NaiveDate) -> Result<Vec<Situation>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let actifs: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT kind FROM ent_repas_activite WHERE etablissement_id = $1 AND actif AND kind IN ('midi','soir')",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let eleves: Vec<LigneRegime> = sqlx::query_as(
+            "SELECT id, nom, prenom, classe, regime FROM ent_eleve
+              WHERE etablissement_id = $1 AND (date_sortie IS NULL OR date_sortie >= $2)
+              ORDER BY classe, nom, prenom, id",
+        )
+        .bind(etab)
+        .bind(date)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let grilles: Vec<LigneGrille> = sqlx::query_as(
+            "SELECT g.eleve_id, g.activite_id, a.kind, g.lun, g.mar, g.mer, g.jeu, g.ven, g.sam, g.dim
+               FROM ent_eleve_grille_repas g
+               JOIN ent_repas_activite a ON a.etablissement_id = g.etablissement_id AND a.id = g.activite_id
+              WHERE g.etablissement_id = $1 AND g.date_debut <= $2 AND (g.date_fin IS NULL OR g.date_fin >= $2)
+                AND a.kind IN ('midi','soir')",
+        )
+        .bind(etab)
+        .bind(date)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut par_eleve: HashMap<Uuid, Vec<LigneGrille>> = HashMap::new();
+        for g in grilles {
+            par_eleve.entry(g.eleve_id).or_default().push(g);
+        }
+        let mut v = Vec::new();
+        for e in eleves {
+            // Régime inconnu : on ne devine pas.
+            let Some(regime) = e.regime.as_deref().and_then(domain_eleve::RegimeCode::depuis_texte) else { continue };
+            let vides = Vec::new();
+            let actuelles = par_eleve.get(&e.id).unwrap_or(&vides);
+            let (mut a_poser, mut a_clore, mut services) = (Vec::new(), Vec::new(), Vec::new());
+            let mut atypique = false;
+            for kind in ["midi", "soir"] {
+                if !actifs.iter().any(|k| k == kind) {
+                    continue;
+                }
+                let voulu = jours_proposes(regime, kind);
+                let du_kind: Vec<&LigneGrille> = actuelles.iter().filter(|g| g.kind == kind).collect();
+                let mut actuel = [false; 7];
+                for g in &du_kind {
+                    for (i, j) in [g.lun, g.mar, g.mer, g.jeu, g.ven, g.sam, g.dim].into_iter().enumerate() {
+                        actuel[i] |= j;
+                    }
+                }
+                let (veut, a) = (voulu.contains(&true), actuel.contains(&true));
+                if veut && !a {
+                    a_poser.push((kind, voulu));
+                } else if !veut && a {
+                    a_clore.extend(du_kind.iter().map(|g| g.activite_id));
+                } else if veut && a && actuel != voulu {
+                    atypique = true;
+                } else {
+                    continue;
+                }
+                services.push(kind);
+            }
+            if services.is_empty() {
+                continue;
+            }
+            let situation = if atypique { "atypique" } else if a_clore.is_empty() { "sans_jours" } else { "a_retirer" };
+            v.push(Situation {
+                ecart: EcartRegimeRepas {
+                    eleve_id: e.id,
+                    nom: e.nom,
+                    prenom: e.prenom,
+                    classe: e.classe,
+                    regime: regime.as_str(),
+                    situation,
+                    services,
+                },
+                a_poser,
+                a_clore,
+            });
+        }
+        Ok(v)
+    }
+
+    /// Les élèves dont les jours de repas ne vont pas avec leur régime (lecture seule).
+    pub async fn repas_ecarts_regime_for_actor(
+        &self,
+        etab: Uuid,
+        role: &str,
+        date: NaiveDate,
+    ) -> Result<Vec<EcartRegimeRepas>, EntDbError> {
+        Self::exiger_gestion_repas(role)?;
+        Ok(self.situations_regime(etab, date).await?.into_iter().map(|s| s.ecart).collect())
+    }
+
+    /// Applique le régime aux élèves confirmés par le secrétariat (un geste, en lot). Les jours choisis à la main
+    /// (`atypique`) ne sont jamais touchés. Renvoie le nombre d'élèves mis à jour.
+    pub async fn repas_appliquer_regime_for_actor(
+        &self,
+        etab: Uuid,
+        role: &str,
+        actor_user_id: Uuid,
+        eleve_ids: Vec<Uuid>,
+        date: NaiveDate,
+    ) -> Result<usize, EntDbError> {
+        Self::exiger_gestion_repas(role)?;
+        if eleve_ids.is_empty() || eleve_ids.len() > 3000 {
+            return Err(invalide("choisissez entre 1 et 3000 élèves"));
+        }
+        let choisis: HashSet<Uuid> = eleve_ids.into_iter().collect();
+        let services: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT DISTINCT ON (kind) id, kind FROM ent_repas_activite
+              WHERE etablissement_id = $1 AND actif AND kind IN ('midi','soir') ORDER BY kind, code, id",
+        )
+        .bind(etab)
+        .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?)
+        .await
+        .map_err(db)?;
+        let mut n = 0;
+        for s in self.situations_regime(etab, date).await? {
+            if s.ecart.situation == "atypique" || !choisis.contains(&s.ecart.eleve_id) {
+                continue;
+            }
+            for (kind, j) in &s.a_poser {
+                let Some((activite_id, _)) = services.iter().find(|a| a.1 == *kind) else { continue };
+                self.poser_grille_repas(PoserGrilleRepas {
+                    etablissement_id: etab,
+                    eleve_id: s.ecart.eleve_id,
+                    activite_id: *activite_id,
+                    jours: JoursMasque { lun: j[0], mar: j[1], mer: j[2], jeu: j[3], ven: j[4], sam: j[5], dim: j[6] },
+                    date_debut: date,
+                    actor_user_id: Some(actor_user_id.to_string()),
+                })
+                .await?;
+            }
+            for activite in &s.a_clore {
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                // La grille commencée avant la date s'arrête la veille ; celle qui commence ce jour-là ou après disparaît.
+                sqlx::query(
+                    "UPDATE ent_eleve_grille_repas SET date_fin = $4::date - 1
+                      WHERE etablissement_id = $1 AND eleve_id = $2 AND activite_id = $3 AND date_debut < $4
+                        AND (date_fin IS NULL OR date_fin >= $4)",
+                )
+                .bind(etab)
+                .bind(s.ecart.eleve_id)
+                .bind(activite)
+                .bind(date)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+                sqlx::query(
+                    "DELETE FROM ent_eleve_grille_repas
+                      WHERE etablissement_id = $1 AND eleve_id = $2 AND activite_id = $3 AND date_debut >= $4",
+                )
+                .bind(etab)
+                .bind(s.ecart.eleve_id)
+                .bind(activite)
+                .bind(date)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+                tx.commit().await.map_err(db)?;
+            }
+            n += 1;
+        }
+        Ok(n)
     }
 }
 

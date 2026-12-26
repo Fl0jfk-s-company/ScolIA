@@ -282,6 +282,32 @@ async fn m5_photo_sans_gps_png_sans_texte() {
 }
 
 #[tokio::test]
+async fn m5_webp_sans_exif() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, dir, lily) = (cast.etablissement_id, cast.direction.user_id, cast.parent_lea.user_id);
+    let (_fil, msg) = fil_de_lily(&ent, &cast, "Image").await;
+    let mut blocs: Vec<u8> = Vec::new();
+    for (genre, corps) in [(b"VP8 ", &b"abcd"[..]), (b"EXIF", &b"GPS 48.85 "[..])] {
+        blocs.extend_from_slice(genre);
+        blocs.extend_from_slice(&(corps.len() as u32).to_le_bytes());
+        blocs.extend_from_slice(corps);
+    }
+    let mut webp = b"RIFF".to_vec();
+    webp.extend_from_slice(&(blocs.len() as u32 + 4).to_le_bytes());
+    webp.extend_from_slice(b"WEBP");
+    webp.extend_from_slice(&blocs);
+    let meta = deposer(&ent, etab, msg, dir, Role::Direction, "image.webp", "image/webp", &webp)
+        .await
+        .unwrap();
+    assert_eq!(lever_quarantaine(&ent, etab).await.saines, 1);
+    let p = ent.telecharger_piece_for_actor(etab, lily, role(Role::Parent), meta.id).await.unwrap();
+    assert!(p.contenu.starts_with(b"RIFF") && contient(&p.contenu, b"abcd"), "image conservée");
+    assert!(!contient(&p.contenu, b"EXIF") && !contient(&p.contenu, b"GPS"), "EXIF retiré");
+}
+
+#[tokio::test]
 async fn m5_cm58_infectee_jamais_servie() {
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");

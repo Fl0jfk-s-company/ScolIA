@@ -83,7 +83,7 @@ fn dto(l: Ligne) -> SurendettementDto {
 }
 
 /// Ce qui reste dû, à la date de recevabilité, sur les échéances du foyer antérieures ou égales à cette date.
-async fn etat_de_creance(
+pub(crate) async fn etat_de_creance(
     conn: &mut sqlx::PgConnection,
     etab: Uuid,
     foyer: Uuid,

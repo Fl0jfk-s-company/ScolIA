@@ -20,10 +20,24 @@ public struct EntreeCache: Codable, Equatable, Sendable {
     /// Instant après lequel l'entrée n'est plus servie ni gardée. Une entrée d'un ancien format (sans date de fin)
     /// ne se décode pas : elle est effacée, jamais servie.
     public let expire: Date
-    public init(json: Data, horodatage: Date, expire: Date) { self.json = json; self.horodatage = horodatage; self.expire = expire }
-    /// Échue aussi si l'horloge a reculé avant l'écriture ou dépasse 24 h après (plafond revérifié à la lecture).
+    /// Durée de vie maximale depuis l'écriture (24 h par défaut). Seules les données d'un séjour sans réseau (fiche d'appel,
+    /// appels non envoyés, CV-41) en demandent davantage ; `DureeCache.plafondVoyage` les borne à 14 jours.
+    public let plafond: TimeInterval
+    public init(json: Data, horodatage: Date, expire: Date, plafond: TimeInterval = DureeCache.max) {
+        self.json = json; self.horodatage = horodatage; self.expire = expire; self.plafond = plafond
+    }
+    private enum CodingKeys: String, CodingKey { case json, horodatage, expire, plafond }
+    /// Un fichier sans plafond (écrit avant ce champ) garde les 24 h.
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        json = try c.decode(Data.self, forKey: .json)
+        horodatage = try c.decode(Date.self, forKey: .horodatage)
+        expire = try c.decode(Date.self, forKey: .expire)
+        plafond = try c.decodeIfPresent(TimeInterval.self, forKey: .plafond) ?? DureeCache.max
+    }
+    /// Échue aussi si l'horloge a reculé avant l'écriture ou dépasse le plafond après (revérifié à la lecture).
     public func echue(_ maintenant: Date) -> Bool {
-        maintenant >= expire || maintenant < horodatage || maintenant.timeIntervalSince(horodatage) >= DureeCache.max
+        maintenant >= expire || maintenant < horodatage || maintenant.timeIntervalSince(horodatage) >= min(plafond, DureeCache.plafondVoyage)
     }
 }
 
@@ -44,6 +58,8 @@ public final class CacheMemoire: Cache, @unchecked Sendable {
 /// Fuseau : celui de l'appareil (défaut prudent, D-069) ; jamais plus de 24 h après l'écriture.
 public enum DureeCache {
     public static let max: TimeInterval = 24 * 3600
+    /// Plafond absolu, même demandé : 14 jours (séjour long sans réseau). Au-delà, la donnée est effacée.
+    public static let plafondVoyage: TimeInterval = 14 * 24 * 3600
 
     /// Lectures « du jour » : expirent à minuit (EDT, créneaux, appel).
     public static func duJour(_ chemin: String) -> Bool {

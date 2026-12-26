@@ -54,6 +54,17 @@ class FacturesFamilleTest {
     }
 
     @Test
+    fun accord_sur_les_avances() = runTest {
+        val s = FauxServeur(mapOf(
+            "GET /finances/famille/accord-credit" to ReponseHttp(200, """[{"foyer_id":"f1","foyer":"Famille Durand","donne":false,"demande":true}]"""),
+            "POST /finances/famille/accord-credit" to ReponseHttp(204, ""),
+        ))
+        val a = client(s).mesAccordsCredit().single()
+        assertEquals("Famille Durand : pas d'accord", FacturesFamille.etatAccord(a))
+        client(s).choisirAccordCredit(ChoixAccordCredit(a.foyerId, true), "cle")
+    }
+
+    @Test
     fun compte_a_jour_et_credit() {
         assertEquals("Compte à jour", FacturesFamille.solde(CompteFamille()))
         assertEquals("Crédit en votre faveur : 20,00 €", FacturesFamille.solde(CompteFamille(creditCentimes = 2000)))

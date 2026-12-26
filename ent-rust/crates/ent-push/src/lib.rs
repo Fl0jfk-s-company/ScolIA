@@ -1,11 +1,16 @@
 //! Push notifications ENT (famille / élève / staff).
 //!
 //! - Lab : `ENT_PUSH_DRY_RUN=1` → journal mémoire, pas d'APNs/FCM.
-//! - Live : `ENT_PUSH_LIVE=1` + secrets provider (branchement ultérieur).
+//! - Envoi réel : `ENT_PUSH_LIVE=1` **et** les secrets du canal (voir [`web`] et `mobile`). Sans les deux, rien
+//!   ne sort du serveur.
 //!
 //! Un échec push ne doit **jamais** faire échouer le geste métier.
 
+mod mobile;
+pub mod web;
+
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use thiserror::Error;
 
@@ -42,6 +47,34 @@ pub struct OutgoingPush {
     pub title: String,
     pub body: String,
     pub data_json: Option<String>,
+    /// Clés de chiffrement d'un abonnement navigateur (`token` porte alors son adresse).
+    pub web: Option<WebKeys>,
+}
+
+#[derive(Debug, Clone)]
+pub struct WebKeys {
+    pub p256dh: String,
+    pub auth: String,
+}
+
+/// Erreur d'un appareil ou abonnement qui n'existe plus : à révoquer.
+pub const ABONNEMENT_EXPIRE: &str = "abonnement_expire";
+
+/// Chaîne JSON échappée.
+pub(crate) fn json_texte(s: &str) -> String {
+    let mut o = String::with_capacity(s.len() + 2);
+    o.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +113,9 @@ pub struct PushService {
     /// Présence d'une config provider (clés FCM/APNs) — pour live futur.
     configured: bool,
     log: Arc<Mutex<Vec<PushReceipt>>>,
+    vapid: Option<web::Vapid>,
+    fcm: Option<mobile::Fcm>,
+    apns: Option<mobile::Apns>,
 }
 
 impl Default for PushService {
@@ -90,12 +126,23 @@ impl Default for PushService {
 
 impl PushService {
     pub fn from_env() -> Self {
-        let configured = first_nonempty(&["FCM_SERVER_KEY", "APNS_KEY_ID", "ENT_PUSH_KEY"]).is_some();
+        let (vapid, fcm, apns) = (
+            web::Vapid::from_env(),
+            mobile::Fcm::from_env(),
+            mobile::Apns::from_env(),
+        );
+        let configured = vapid.is_some()
+            || fcm.is_some()
+            || apns.is_some()
+            || first_nonempty(&["ENT_PUSH_KEY"]).is_some();
         Self {
             live: env_flag("ENT_PUSH_LIVE"),
             force_dry_run: env_flag("ENT_PUSH_DRY_RUN"),
             configured,
             log: Arc::new(Mutex::new(Vec::new())),
+            vapid,
+            fcm,
+            apns,
         }
     }
 
@@ -103,9 +150,17 @@ impl PushService {
         Self {
             live: false,
             force_dry_run: true,
-            configured: first_nonempty(&["FCM_SERVER_KEY", "APNS_KEY_ID", "ENT_PUSH_KEY"]).is_some(),
+            configured: first_nonempty(&["ENT_PUSH_KEY"]).is_some(),
             log: Arc::new(Mutex::new(Vec::new())),
+            vapid: web::Vapid::from_env(),
+            fcm: None,
+            apns: None,
         }
+    }
+
+    /// Clé publique VAPID à donner au navigateur ; `None` : notifications navigateur non configurées.
+    pub fn cle_publique_web(&self) -> Option<String> {
+        self.vapid.as_ref().map(|v| v.publique().to_string())
     }
 
     pub fn is_ready(&self) -> bool {
@@ -139,17 +194,22 @@ impl PushService {
         }
 
         let receipt = if self.is_live() {
-            // Provider réel (FCM/APNs) — branchement SDK ultérieur.
+            let (status, error) = match self.envoyer_reel(&token, &title, &body, &push).await {
+                Ok(200..=299) => (PushSendStatus::Sent, None),
+                Ok(404 | 410) => (PushSendStatus::Failed, Some(ABONNEMENT_EXPIRE.to_string())),
+                Ok(code) => (
+                    PushSendStatus::Failed,
+                    Some(format!("refus du service de notification ({code})")),
+                ),
+                Err(e) => (PushSendStatus::Failed, Some(e.to_string())),
+            };
             PushReceipt {
                 token: token.clone(),
                 platform: push.platform,
                 title: title.clone(),
                 body: body.clone(),
-                status: PushSendStatus::Failed,
-                error: Some(
-                    "provider FCM/APNs live non branché — ENT_PUSH_DRY_RUN ou brancher le SDK"
-                        .into(),
-                ),
+                status,
+                error,
                 message_id: None,
             }
         } else if !self.configured && !self.force_dry_run {
@@ -178,6 +238,65 @@ impl PushService {
             g.push(receipt.clone());
         }
         Ok(receipt)
+    }
+}
+
+impl PushService {
+    /// Appel réel du service de notification de la plateforme ; rend le code HTTP.
+    async fn envoyer_reel(
+        &self,
+        token: &str,
+        title: &str,
+        body: &str,
+        push: &OutgoingPush,
+    ) -> Result<u16, PushError> {
+        let manque = |m: &str| PushError::Provider(format!("{m} non configuré"));
+        let maintenant = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or_default();
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|_| PushError::Provider("client HTTP".into()))?;
+        match push.platform {
+            PushPlatform::Web => {
+                let v = self.vapid.as_ref().ok_or_else(|| manque("Web Push"))?;
+                let cles = push
+                    .web
+                    .as_ref()
+                    .ok_or_else(|| PushError::Provider("abonnement sans clés".into()))?;
+                if !web::adresse_admise(token) {
+                    return Err(PushError::Provider("adresse d'abonnement refusée".into()));
+                }
+                let charge = format!(
+                    "{{\"title\":{},\"body\":{}}}",
+                    json_texte(title),
+                    json_texte(body)
+                );
+                let corps = web::chiffrer(&cles.p256dh, &cles.auth, charge.as_bytes())?;
+                let r = http
+                    .post(token)
+                    .header("authorization", v.autorisation(token, maintenant)?)
+                    .header("content-encoding", "aes128gcm")
+                    .header("content-type", "application/octet-stream")
+                    .header("ttl", "86400")
+                    .body(corps)
+                    .send()
+                    .await
+                    .map_err(|_| PushError::Provider("service du navigateur injoignable".into()))?;
+                Ok(r.status().as_u16())
+            }
+            PushPlatform::Android => {
+                let f = self.fcm.as_ref().ok_or_else(|| manque("FCM"))?;
+                f.envoyer(&http, token, title, body, maintenant).await
+            }
+            PushPlatform::Ios => {
+                let a = self.apns.as_ref().ok_or_else(|| manque("APNs"))?;
+                a.envoyer(&http, token, title, body, maintenant).await
+            }
+        }
     }
 }
 
@@ -217,6 +336,7 @@ mod tests {
                 title: "Carnet de liaison".into(),
                 body: "Nouvelle entrée".into(),
                 data_json: None,
+                web: None,
             })
             .await
             .unwrap();
