@@ -471,7 +471,7 @@ impl PgEnt {
     }
 
     /// Lecture ouverte à la coordination ou à la direction des crédits.
-    pub(super) async fn bts_lecture_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
+    pub(crate) async fn bts_lecture_exiger(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
         if self.a_action_etablissement(etab, acteur, role, Action::PostbacBts).await? {
             return Ok(());
         }
@@ -779,7 +779,7 @@ impl PgEnt {
     }
 
     /// L'élève que la personne peut suivre : le sien (compte élève), ou celui, **mineur**, d'un titulaire.
-    async fn bts_eleve_lisible(&self, etab: Uuid, acteur: Uuid, role: &str, demande: Option<Uuid>) -> Result<Uuid, EntDbError> {
+    pub(crate) async fn bts_eleve_lisible(&self, etab: Uuid, acteur: Uuid, role: &str, demande: Option<Uuid>) -> Result<Uuid, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let propre: Option<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
             .bind(etab)

@@ -16,6 +16,7 @@ use crate::paie_rh13a::{est_moi, introuvable};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
+use domain_eleve::paie_rh::{convertir_conges, CONGES_OUVRABLES};
 use ent_auth::Action;
 use ent_paie as paie;
 use ent_types::paie_depart::*;
@@ -675,6 +676,10 @@ pub(crate) async fn lignes_de_sortie(
         precarite = paie::montant::rapport(total + hors + brut_mois, taux, 1_000_000);
         lignes.push(("indemnite_precarite", precarite, true));
     }
+    // Les jours sont saisis dans le décompte de l'employeur (celui des compteurs) ; l'indemnité se calcule en ouvrables.
+    let (_, mode) = crate::paie_rh3b::mode_conges(&mut *conn, etab, charge.salarie).await?;
+    let ouvrables = |j: i64| convertir_conges(j, &mode, CONGES_OUVRABLES);
+    let (j_prec, j_cours, j_acquis) = (ouvrables(j_prec), ouvrables(j_cours), ouvrables(j_acquis));
     if j_prec + j_cours > 0 {
         let (Some(taux), Some(droit), Some(diviseur), Some(inclus)) = (
             v("cp_taux_dixieme"),

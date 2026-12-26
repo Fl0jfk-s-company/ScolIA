@@ -162,6 +162,36 @@ async fn fin_de_cdd_exige_le_solde_et_le_paie() {
     assert_eq!(calcul.bulletins[0].brut_centimes, 250_000 + 25_000 + 27_500);
 }
 
+/// Employeur en jours ouvrés : les jours saisis comme au compteur sont convertis avant d'être payés (5 ouvrés = 6 ouvrables).
+#[tokio::test]
+async fn solde_en_jours_ouvres_paye_l_equivalent_ouvrable() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (c, s) = preparer(&ent, &cast).await;
+    let k = contrat_cdd(&ent, &c, s, jour(10, 1), jour(10, 31)).await;
+    let p = periode_arretee(&ent, &c, 10).await;
+    sqlx::query("UPDATE ent_rh_employeur SET conges_mode = 'ouvres' WHERE etablissement_id = $1")
+        .bind(c.etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let corps = EtablirSoldeBody {
+        cp_jours_en_cours_milli: 5_000,
+        cp_jours_acquis_en_cours_milli: 5_000,
+        ..Default::default()
+    };
+    ent.paie_solde_etablir_a(c.etab, c.gest, SEC, k, &corps, t(7, 13))
+        .await
+        .unwrap();
+    let calcul = ent
+        .paie_calculer_periode_a(c.etab, c.gest, SEC, p, t(7, 14))
+        .await
+        .unwrap();
+    // 2 500 € + précarité 250 € + maintien de 6 jours ouvrables sur 26 : 576,92 € (plus que le dixième).
+    assert_eq!(calcul.bulletins[0].brut_centimes, 250_000 + 25_000 + 57_692);
+}
+
 #[tokio::test]
 async fn semaine_a_cheval_et_absence_corrigee() {
     let Some((ent, cast)) = labo().await else {
@@ -312,7 +342,7 @@ async fn jour_ferie_dans_un_conge_et_annualisation() {
     assert!(declare.is_ok() || matches!(declare, Err(EntDbError::Refus(..))));
     let agent = agent_de(&ent, c.etab, cast.prof.user_id).await;
     let absence = Uuid::new_v4();
-    // Du lundi 9 au vendredi 13 novembre : le 11 est férié, quatre jours décomptés.
+    // Du lundi 9 au vendredi 13 novembre : le 11 est férié. En jours ouvrables jusqu'à la reprise : cinq (samedi compris).
     sqlx::query(
         "INSERT INTO ent_absp_absence (id, etablissement_id, agent_id, cause, etat, debut, fin, saisie_par_user_id, saisie_canal) \
          VALUES ($1, $2, $3, 'rh', 'validee', '2026-11-09T07:00:00Z', '2026-11-13T17:00:00Z', $4, 'agent')",
@@ -328,7 +358,7 @@ async fn jour_ferie_dans_un_conge_et_annualisation() {
         .rh_decompter_conge_a(c.etab, c.gest, SEC, s, "cp", absence, t(7, 11))
         .await
         .unwrap();
-    assert_eq!(solde.solde_milli, -4_000);
+    assert_eq!(solde.solde_milli, -5_000);
 
     // Annualisation terminée par la sortie : 10 h déjà payées au fil des mois ne se repaient pas.
     let a = ent

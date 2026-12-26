@@ -991,7 +991,7 @@ impl PgEnt {
         verifier_lot(&mut tx, etab, &l, maintenant).await?;
         let seconde = l.statut == "attente_seconde_validation";
         if seconde {
-            if l.valide_1_par == Some(actor) {
+            if crate::individu::meme_individu_opt(&mut tx, etab, l.valide_1_par, actor).await? {
                 return Err(conflit(
                     "la seconde validation doit venir d'une autre personne",
                 ));

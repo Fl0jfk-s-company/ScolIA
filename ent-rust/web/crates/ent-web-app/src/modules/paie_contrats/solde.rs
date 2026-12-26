@@ -56,9 +56,9 @@ pub(super) fn Solde(
         <section class="rhe-preuve" aria-label="Solde de tout compte">
             <strong>"Établir le solde de tout compte"</strong>
             <p>"Saisissez les jours de congés restants (0 s'il n'y en a pas). Les montants laissés vides sont calculés ou restent à zéro."</p>
-            <ChampTexte id="sol-prec" libelle="Congés non pris de la période précédente (jours ouvrables)" valeur=j_prec requis=true/>
-            <ChampTexte id="sol-cours" libelle="Congés restant à prendre de la période en cours (jours)" valeur=j_cours requis=true/>
-            <ChampTexte id="sol-acquis" libelle="Congés acquis sur la période en cours (jours)" valeur=j_acquis requis=true/>
+            <ChampTexte id="sol-prec" libelle="Congés non pris de la période précédente (jours, comme au compteur)" valeur=j_prec requis=true/>
+            <ChampTexte id="sol-cours" libelle="Congés restant à prendre de la période en cours (jours, comme au compteur)" valeur=j_cours requis=true/>
+            <ChampTexte id="sol-acquis" libelle="Congés acquis sur la période en cours (jours, comme au compteur)" valeur=j_acquis requis=true/>
             <Selection id="sol-exclusion" libelle="Indemnité de fin de CDD non due parce que" valeur=exclusion options=options/>
             <Case id="sol-faute" libelle="Faute grave ou lourde" coche=faute/>
             <Case id="sol-retraite" libelle="Mise à la retraite par l'employeur" coche=retraite/>
@@ -113,8 +113,8 @@ pub(super) fn Soldes(
                                     <ul>{s.avertissements.into_iter().map(|a| view! { <li class="texte-attenue">{a}</li> }).collect_view()}</ul>
                                     {annuler.then(|| view! {
                                         <p class="rhe-actions">
-                                            <a href=ent_web_api::lien_certificat_travail(id) target="_blank" rel="external">"Certificat de travail (PDF)"</a>
-                                            <a href=ent_web_api::lien_recu_solde(id) target="_blank" rel="external">"Reçu pour solde de tout compte (PDF)"</a>
+                                            <a href=ent_web_api::lien_certificat_travail(id) target="_blank" rel="external noopener">"Certificat de travail (PDF, nouvel onglet)"</a>
+                                            <a href=ent_web_api::lien_recu_solde(id) target="_blank" rel="external noopener">"Reçu pour solde de tout compte (PDF, nouvel onglet)"</a>
                                         </p>
                                         <p class="texte-attenue">"Le reçu reprend le bulletin du mois de sortie : il faut qu'il soit validé."</p>
                                     })}

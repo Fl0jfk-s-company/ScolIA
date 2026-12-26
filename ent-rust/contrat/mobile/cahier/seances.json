@@ -1,0 +1,27 @@
+{
+  "corps": [
+    {
+      "classe": "4B",
+      "classe_id": "00000000-0000-0000-0000-000000000002",
+      "contenu": {
+        "auteur": "Severus Rogue",
+        "contenu": "Potion de croissance, chapitre 4.",
+        "id": "00000000-0000-0000-0000-000000000003",
+        "pieces": [],
+        "ressources": "Manuel p. 52",
+        "seance_id": "00000000-0000-0000-0000-000000000001",
+        "updated_at": "2027-03-08T09:00:00Z",
+        "version": 1
+      },
+      "heure_debut": "08:00",
+      "heure_fin": "09:00",
+      "jour": "2027-03-08",
+      "matiere_libelle": "Potions",
+      "nb_travaux": 1,
+      "seance_id": "00000000-0000-0000-0000-000000000001",
+      "statut": "tenue"
+    }
+  ],
+  "route": "GET /cahier/seances",
+  "statut": 200
+}

@@ -275,6 +275,8 @@ impl PgEnt {
             cree_le: maintenant,
             adresse: None,
             code_ape: None,
+            conges_mode: "ouvrables".to_string(),
+            feries_travailles: Vec::new(),
         })
     }
 
@@ -295,9 +297,11 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         #[allow(clippy::type_complexity)]
-        let l: Vec<(Uuid, String, String, Option<String>, String, bool, DateTime<Utc>, Option<String>, Option<String>)> = sqlx::query_as(
-            "SELECT id, raison_sociale, siret, idcc, logiciel_paie, gestionnaire_etablissement, cree_le, adresse, code_ape \
-               FROM ent_rh_employeur WHERE etablissement_id = $1 ORDER BY raison_sociale, id",
+        let l: Vec<(Uuid, String, String, Option<String>, String, bool, DateTime<Utc>, String, Vec<String>, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT id, raison_sociale, siret, idcc, logiciel_paie, gestionnaire_etablissement, cree_le, conges_mode, \
+                    ARRAY(SELECT f.code FROM ent_rh_ferie_travaille f WHERE f.etablissement_id = e.etablissement_id \
+                             AND f.employeur_id = e.id AND f.retire_le IS NULL ORDER BY f.code), adresse, code_ape \
+               FROM ent_rh_employeur e WHERE etablissement_id = $1 ORDER BY raison_sociale, id",
         )
         .bind(etab)
         .fetch_all(&mut *tx)
@@ -314,6 +318,8 @@ impl PgEnt {
                     logiciel_paie,
                     gestionnaire_etablissement,
                     cree_le,
+                    conges_mode,
+                    feries_travailles,
                     adresse,
                     code_ape,
                 )| EmployeurDto {
@@ -326,6 +332,8 @@ impl PgEnt {
                     cree_le,
                     adresse,
                     code_ape,
+                    conges_mode,
+                    feries_travailles,
                 },
             )
             .collect())

@@ -186,6 +186,20 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "inscriptions.accueil_envois",
+        3,
+        "Expédition des messages de rendez-vous et de portes ouvertes",
+        5,
+        true,
+    ),
+    t(
+        "inscriptions.accueil_purge",
+        3,
+        "Purge des rendez-vous et visiteurs au terme de leur conservation",
+        3600,
+        false,
+    ),
+    t(
         "inscriptions.campagnes_programmees",
         3,
         "Ouverture et fermeture programmées des campagnes",

@@ -192,7 +192,7 @@ impl PgEnt {
         if retiree.is_some() || validee.is_some() {
             return Err(EntDbError::ConflitDossier("entrée déjà validée ou retirée"));
         }
-        if cree_par == acteur {
+        if crate::individu::meme_individu(&mut tx, etab, cree_par, acteur).await? {
             return Err(EntDbError::Forbidden);
         }
         sqlx::query(

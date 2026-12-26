@@ -82,6 +82,8 @@ impl PgEnt {
                 plafond_milli: None,
                 assimile_absences: true,
                 source_texte: SOURCE_CP.into(),
+                // La valeur est écrite en jours ouvrés : convertie vers le décompte de l'employeur à l'acquisition.
+                conges_mode: Some(domain_eleve::paie_rh::CONGES_OUVRES.to_string()),
             };
             self.rh_definir_regle_acquisition_a(etab, actor, role, "cp", &b, maintenant).await?;
         }

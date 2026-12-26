@@ -47,6 +47,7 @@ pub fn routes() -> Router<AppState> {
         .route("/eleves/{id}/photos", get(photos_eleve).post(deposer_photo).layer(plafond_photo))
         .route("/eleves/photos/a-valider", get(photos_a_valider))
         .route("/eleves/photos/manquantes", get(photos_manquantes))
+        .route("/eleves/photos/{photo}/contenu", get(contenu_photo))
         .route("/eleves/photos/{photo}/valider", post(valider_photo))
         .route("/eleves/photos/{photo}/rejeter", post(rejeter_photo))
         .route("/eleves/photos/{photo}/retirer", post(retirer_photo))
@@ -271,6 +272,30 @@ async fn deposer_photo(
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(photo_dto(&p))))
+}
+
+/// `GET /eleves/photos/{photo}/contenu` — image d'une photo proposée ou validée (`eleves.photo.gerer`).
+async fn contenu_photo(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(photo): Path<Uuid>,
+) -> Res<axum::response::Response> {
+    session.require_staff()?;
+    let octets = state
+        .ent
+        .photo_contenu_pour_acteur(&session.role, session.etablissement_id, session.user_id, photo)
+        .await
+        .map_err(map_db)?;
+    let mime = crate::routes::mime_image_par_signature(&octets);
+    crate::routes::attachment_response_dyn(octets, "photo", mime).map(|mut r| {
+        // Affichage dans la page (balise image), jamais interprétée autrement.
+        r.headers_mut().remove(axum::http::header::CONTENT_DISPOSITION);
+        r.headers_mut().insert(
+            axum::http::header::X_CONTENT_TYPE_OPTIONS,
+            axum::http::HeaderValue::from_static("nosniff"),
+        );
+        r
+    })
 }
 
 /// `GET /eleves/photos/a-valider` — file des photos proposées.

@@ -162,7 +162,7 @@ fn Contrats(salarie: SalarieDto, version: RwSignal<u32>, ecriture: Ecriture) -> 
                 m.peut_lire_calculs_paie().then(|| view! {
                     <solde::Soldes salarie=sid version=version annuler=annuler ecriture=ecriture/>
                     {annuler.then(|| view! {
-                        <p><a href=ent_web_api::lien_archive_du_salarie(sid) target="_blank" rel="external">"Archive de tous ses bulletins (à lui remettre à son départ)"</a></p>
+                        <p><a href=ent_web_api::lien_archive_du_salarie(sid) target="_blank" rel="external noopener">"Archive de tous ses bulletins, à lui remettre à son départ (nouvel onglet)"</a></p>
                     })}
                 })
             }}
@@ -665,7 +665,16 @@ fn Dossier(salarie: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl In
     });
     let documents = LocalResource::new(move || {
         let _ = version.get();
-        async move { session::client().rh_documents_agent(salarie).await }
+        // La liste ne sert qu'au rattachement : qui ne fait que lire le dossier ne la demande pas (la lecture est
+        // journalisée par le serveur).
+        let gerer = moteur.get().peut_gerer_dossiers_rh();
+        async move {
+            if gerer {
+                session::client().rh_documents_agent(salarie).await
+            } else {
+                Ok(Vec::new())
+            }
+        }
     });
     let nature = RwSignal::new(String::new());
     let document = RwSignal::new(String::new());

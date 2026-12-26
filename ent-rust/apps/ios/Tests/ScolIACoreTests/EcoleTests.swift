@@ -156,7 +156,7 @@ final class EcoleTests: XCTestCase {
 
     func testLesClassesEtLeDetailDecodentLaReponseDuReferentiel() async throws {
         let s = FauxServeur([
-            "GET /referentiel/mes-classes?jour=2026-12-19": (200, #"[{"id":"c1","annee_id":"a1","code":"CE1-A","libelle":"CE1 A","niveau":"CE1","effectif":24,"professeur_principal_id":null}]"#),
+            "GET /referentiel/mes-classes?jour=2026-12-19&premier_degre=true": (200, #"[{"id":"c1","annee_id":"a1","code":"CE1-A","libelle":"CE1 A","niveau":"CE1","effectif":24,"professeur_principal_id":null}]"#),
             "GET /referentiel/classes/c1?jour=2026-12-19": (200, #"{"classe":{"id":"c1","annee_id":"a1","code":"CE1-A","libelle":"CE1 A","niveau":"CE1","effectif":2},"jour":"2026-12-19","eleves":[{"id":"e1","nom":"Durand","prenom":"Léo","ine":null,"date_naissance":"2019-05-04","status":"actif"}],"services":[],"groupes":[]}"#),
         ])
         let c = client(s)

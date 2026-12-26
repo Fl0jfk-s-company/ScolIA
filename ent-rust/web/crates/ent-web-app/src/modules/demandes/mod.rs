@@ -19,9 +19,10 @@ use ent_types::demandes::{
     ValidationCopiesDto,
 };
 use ent_types::vie_scolaire::EnfantFamilleDto;
+use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Bouton, ChampTexte, EnTetePage, EtatVide, GrilleBento, Largeur, Niveau, Selection,
-    Squelette, Taille, Tuile, Variante, ZoneTexte,
+    Alerte, Bouton, Case, ChampTexte, EnTetePage, EtatVide, GrilleBento, Largeur, Niveau,
+    Selection, Squelette, Taille, Tuile, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -629,11 +630,20 @@ fn FormulaireHse(ecriture: Ecriture) -> impl IntoView {
 #[component]
 fn LigneADecider(h: LigneHseDto, ecriture: Ecriture) -> impl IntoView {
     let id = h.demande_id;
-    let version = RwSignal::new(0_i32);
     let motif = RwSignal::new("budget".to_string());
+    let heures = RwSignal::new(String::new());
+    let minutes = RwSignal::new("0".to_string());
+    // Le serveur seul sait si l'enveloppe est dépassée : il le dit, puis la décision se confirme avec un motif.
+    let depassement = RwSignal::new(false);
+    let confirme = RwSignal::new(false);
+    let motif_depassement = RwSignal::new(String::new());
     let options: Vec<(String, String)> = MOTIFS_DECISION
         .iter()
         .map(|(c, l)| ((*c).to_string(), (*l).to_string()))
+        .collect();
+    let min_options: Vec<(String, String)> = ["0", "15", "30", "45"]
+        .iter()
+        .map(|m| ((*m).to_string(), format!("{m} min")))
         .collect();
     let detail = format!(
         "{} · demandé {}",
@@ -641,41 +651,77 @@ fn LigneADecider(h: LigneHseDto, ecriture: Ecriture) -> impl IntoView {
         quarts_vers_texte(i64::from(h.volume_demande_quarts))
     );
     let numero = h.numero.clone();
-    let (a1, a2) = (format!("Accorder {numero}"), format!("Refuser {numero}"));
-    // La version vient d'« Ma file » : à défaut, le serveur répond 409 et l'écran demande de recharger.
-    let _ = version;
+    let (a1, a2, a3) = (
+        format!("Accorder {numero}"),
+        format!("Refuser {numero}"),
+        format!("Accorder en partie {numero}"),
+    );
+    let decider = move |decision: &'static str| {
+        let (h, m) = (heures.get_untracked(), minutes.get_untracked());
+        let motif = motif.get_untracked();
+        let confirmer = decision != "refusee" && confirme.get_untracked();
+        let motif_dep = motif_depassement.get_untracked();
+        ecriture.lancer(async move {
+            let volume = if decision == "accordee_partiellement" {
+                Some(heures_vers_quarts(&h, &m).map_err(|e| ApiError::Invalide(e.to_string()))?)
+            } else {
+                None
+            };
+            let v = version_de(id).await?;
+            let d = DecisionHseDto {
+                decision: decision.to_string(),
+                volume_quarts: volume,
+                motif: (decision != "accordee").then_some(motif),
+                confirmer_depassement: confirmer,
+                motif_depassement: (confirmer && !motif_dep.trim().is_empty()).then_some(motif_dep),
+                version: v,
+            };
+            match session::client().hse_decider(id, &d).await {
+                Ok(_) if decision == "refusee" => Ok("Demande refusée.".to_string()),
+                Ok(r) => Ok(format!(
+                    "Accordée : {}.",
+                    quarts_vers_texte(i64::from(r.volume_accorde_quarts))
+                )),
+                Err(e) => {
+                    if matches!(&e, ApiError::Conflit(m) if m.contains("enveloppe")) {
+                        let _ = depassement.try_set(true);
+                    }
+                    Err(e)
+                }
+            }
+        });
+    };
     view! {
         <li class="ui-liste__element">
             <div class="ui-liste__principal">
                 <span class="ui-liste__titre">{numero}</span>
                 <span class="ui-liste__detail">{detail}</span>
-                <Selection id=format!("hse-motif-refus-{id}") libelle="Motif en cas de refus" valeur=motif options=options/>
+                <Selection id=format!("hse-motif-refus-{id}") libelle="Motif (refus ou accord partiel)" valeur=motif options=options/>
+                <ChampTexte id=format!("hse-acc-heures-{id}") libelle="Accord partiel : heures" valeur=heures genre="number" inputmode="numeric"/>
+                <Selection id=format!("hse-acc-minutes-{id}") libelle="Accord partiel : minutes" valeur=minutes options=min_options/>
+                {move || depassement.get().then(|| view! {
+                    <Alerte niveau=Niveau::Avertissement titre="L'enveloppe du site est dépassée : cochez la confirmation, indiquez un motif, puis accordez de nouveau."/>
+                    <Case id=format!("hse-depassement-{id}") libelle="Je confirme le dépassement de l'enveloppe" coche=confirme/>
+                    <ZoneTexte id=format!("hse-motif-depassement-{id}") libelle="Motif du dépassement" valeur=motif_depassement/>
+                })}
             </div>
             <Bouton variante=Variante::Primaire taille=Taille::Compacte libelle_accessible=a1
-                on_click=Callback::new(move |_| ecriture.lancer(async move {
-                    let v = version_de(id).await?;
-                    let d = DecisionHseDto { decision: "accordee".into(), volume_quarts: None, motif: None,
-                        confirmer_depassement: false, motif_depassement: None, version: v };
-                    session::client().hse_decider(id, &d).await.map(|r| format!("Accordée : {}.", quarts_vers_texte(i64::from(r.volume_accorde_quarts))))
-                }))>"Accorder"</Bouton>
+                on_click=Callback::new(move |_| decider("accordee"))>"Accorder"</Bouton>
+            <Bouton variante=Variante::Secondaire taille=Taille::Compacte libelle_accessible=a3
+                on_click=Callback::new(move |_| decider("accordee_partiellement"))>"Accorder en partie"</Bouton>
             <Bouton variante=Variante::Secondaire taille=Taille::Compacte libelle_accessible=a2
-                on_click=Callback::new(move |_| ecriture.lancer(async move {
-                    let v = version_de(id).await?;
-                    let d = DecisionHseDto { decision: "refusee".into(), volume_quarts: None, motif: Some(motif.get_untracked()),
-                        confirmer_depassement: false, motif_depassement: None, version: v };
-                    session::client().hse_decider(id, &d).await.map(|_| "Demande refusée.".to_string())
-                }))>"Refuser"</Bouton>
+                on_click=Callback::new(move |_| decider("refusee"))>"Refuser"</Bouton>
         </li>
     }
 }
 
 /// La version courante de la demande, lue dans « Ma file » (le serveur la compare à l'écriture : 409 si elle a changé).
-async fn version_de(id: Uuid) -> Result<i32, ent_web_api::ApiError> {
+async fn version_de(id: Uuid) -> Result<i32, ApiError> {
     let file = session::client().demandes_ma_file().await?;
     file.into_iter()
         .find(|d| d.id == id)
         .map(|d| d.version)
-        .ok_or(ent_web_api::ApiError::Conflit(
+        .ok_or(ApiError::Conflit(
             "La demande a changé entre-temps : rechargez la page.".to_string(),
         ))
 }
@@ -750,6 +796,8 @@ fn ListeCopies(lignes: Vec<LigneCopiesDto>, ecriture: Ecriture, mode: ModeCopies
                 let a = etat.clone();
                 let (acc1, acc2) = (format!("Valider {numero}"), format!("Refuser {numero}"));
                 let (acc3, acc4) = (format!("Imprimer {numero}"), format!("Marquer prête {numero}"));
+                // Note de la décision de validation : facultative pour valider, obligatoire pour refuser.
+                let note = RwSignal::new(String::new());
                 view! {
                     <li class="ui-liste__element">
                         <div class="ui-liste__principal">
@@ -758,16 +806,27 @@ fn ListeCopies(lignes: Vec<LigneCopiesDto>, ecriture: Ecriture, mode: ModeCopies
                             {avertissement_delai.then(|| view! { <span class="texte-attenue">"Délai court : traitée au mieux."</span> })}
                         </div>
                         {(mode == ModeCopies::Valider).then(|| view! {
+                            <ZoneTexte id=format!("copies-note-{id}") libelle="Note (obligatoire pour un refus)" valeur=note/>
                             <Bouton variante=Variante::Primaire taille=Taille::Compacte libelle_accessible=acc1
-                                on_click=Callback::new(move |_| ecriture.lancer(async move {
-                                    session::client().copies_valider(id, &ValidationCopiesDto { accepter: true, note: None }).await
-                                        .map(|_| "Demande validée.".to_string())
-                                }))>"Valider"</Bouton>
+                                on_click=Callback::new(move |_| {
+                                    let n = note.get_untracked();
+                                    let n = (!n.trim().is_empty()).then_some(n);
+                                    ecriture.lancer(async move {
+                                        session::client().copies_valider(id, &ValidationCopiesDto { accepter: true, note: n }).await
+                                            .map(|_| "Demande validée.".to_string())
+                                    })
+                                })>"Valider"</Bouton>
                             <Bouton variante=Variante::Secondaire taille=Taille::Compacte libelle_accessible=acc2
-                                on_click=Callback::new(move |_| ecriture.lancer(async move {
-                                    session::client().copies_valider(id, &ValidationCopiesDto { accepter: false,
-                                        note: Some("Refusée par la direction".into()) }).await.map(|_| "Demande refusée.".to_string())
-                                }))>"Refuser"</Bouton>
+                                on_click=Callback::new(move |_| {
+                                    let n = note.get_untracked();
+                                    ecriture.lancer(async move {
+                                        if n.trim().is_empty() {
+                                            return Err(ApiError::Invalide("un refus s'accompagne d'une note".to_string()));
+                                        }
+                                        session::client().copies_valider(id, &ValidationCopiesDto { accepter: false, note: Some(n) }).await
+                                            .map(|_| "Demande refusée.".to_string())
+                                    })
+                                })>"Refuser"</Bouton>
                         })}
                         {(mode == ModeCopies::Imprimer && a == "a_imprimer").then(|| view! {
                             <Bouton variante=Variante::Secondaire taille=Taille::Compacte libelle_accessible=acc3
