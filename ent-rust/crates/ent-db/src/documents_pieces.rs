@@ -440,6 +440,28 @@ pub fn motif_interdit(motif: &str) -> bool {
     })
 }
 
+/// Pièce annuelle demandée **pour une inscription** (EQ043) : elle vaut jusqu'au 31 août qui clôt
+/// l'année visée (`AAAA-AAAA`), même acceptée en juin. Une date lue sur la pièce et saisie à la
+/// main l'emporte toujours. Les autres durées sont celles de [`fin_de_validite`].
+pub fn fin_de_validite_pour_annee(
+    decl: &PieceTypeDecl,
+    jour: NaiveDate,
+    fournie: Option<NaiveDate>,
+    annee_visee: &str,
+) -> Result<Option<NaiveDate>, EntDbError> {
+    let base = fin_de_validite(decl, jour, fournie)?;
+    if !matches!(decl.validite, Validite::AnneeScolaire) {
+        return Ok(base);
+    }
+    let fin_visee = annee_visee
+        .split('-')
+        .next_back()
+        .and_then(|a| a.trim().parse::<i32>().ok())
+        .and_then(|a| NaiveDate::from_ymd_opt(a, 8, 31))
+        .filter(|f| *f >= jour);
+    Ok(fournie.or(fin_visee).or(base))
+}
+
 /// Date de fin de validité d'une pièce acceptée le `jour` (§11.2). `fournie` : date lue sur la pièce par le contrôleur.
 pub fn fin_de_validite(
     decl: &PieceTypeDecl,
@@ -2591,6 +2613,19 @@ mod tests {
         assert_eq!(
             fin_de_validite(dom, d(2026, 11, 15), Some(d(2030, 1, 1))).unwrap(),
             Some(d(2027, 2, 15))
+        );
+        // EQ043 : acceptée en juin pour la rentrée suivante, l'assurance vaut toute cette année-là.
+        assert_eq!(
+            fin_de_validite_pour_annee(ass, d(2027, 6, 10), None, "2027-2028").unwrap(),
+            Some(d(2028, 8, 31))
+        );
+        assert_eq!(
+            fin_de_validite_pour_annee(ass, d(2027, 6, 10), Some(d(2027, 12, 31)), "2027-2028").unwrap(),
+            Some(d(2027, 12, 31))
+        );
+        assert_eq!(
+            fin_de_validite_pour_annee(dom, d(2027, 6, 10), None, "2027-2028").unwrap(),
+            fin_de_validite(dom, d(2027, 6, 10), None).unwrap()
         );
         assert!(fin_de_validite(dom, d(2026, 11, 15), Some(d(2026, 11, 14))).is_err());
     }

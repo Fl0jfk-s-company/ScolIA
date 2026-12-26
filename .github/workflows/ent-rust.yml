@@ -871,13 +871,16 @@ jobs:
     needs: portee
     if: needs.portee.outputs.frontend == 'true' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'grappe/'))
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 110
     env:
       # Mémoire (2026-12-04) : ces jobs compilent ent-api/ent-db (très gros) ; à 4 compilations simultanées le
       # runner (16 Go) est tué (« runner perdu » après ~50 min, sans journal). Même remède que backend-archive.
       CARGO_BUILD_JOBS: "2"
       LEPTOS_OUTPUT_NAME: ent-web
       LEPTOS_SITE_PKG_DIR: pkg
+      # 25-12 : au niveau d'optimisation de production, ent-api dépasse la mémoire du runner à -j2 et les 40 min à -j1.
+      # Ce job vérifie que le serveur compile en configuration release (rien n'en est livré ni exécuté) : niveau 1.
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
     defaults:
       run:
         working-directory: ent-rust/web
@@ -920,13 +923,11 @@ jobs:
           echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Build Leptos du serveur (release)
         run: |
-          # Un essai à -j2 borné à 40 min ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
+          # 25-12 : ent-api et ent-web-app compilés ensemble (-j2) dépassent la mémoire du runner, et le nouvel essai
+          # à -j1 n'avait plus assez de ses 40 min. Un seul essai, directement à -j1, avec le temps qu'il lui faut.
           build() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo leptos build --release --server-only; }
           export -f build
-          timeout 40m bash -c build || {
-            echo "::warning::build échoué ou bloqué, nouvel essai à -j1"
-            CARGO_BUILD_JOBS=1 timeout 40m bash -c build
-          }
+          CARGO_BUILD_JOBS=1 timeout 85m bash -c build
 
   # Compile UNE fois les binaires de test (une seule configuration de features : labo), en archive nextest.
   frontend-archive:
@@ -1240,19 +1241,28 @@ jobs:
     if: needs.portee.outputs.mobile == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Image officielle Swift (miroir ECR Public, Docker Hub refuse les pulls anonymes) : même chaîne qu'en local (Swift 6.1, Ubuntu 24.04).
-    container: public.ecr.aws/docker/library/swift:6.1-noble
-    defaults:
-      run:
-        # bash explicite : `-eo pipefail` (un `swift test` en échec derrière `tee` fait échouer le job).
-        shell: bash
-        working-directory: ent-rust/apps/ios
+    # Image officielle Swift : même chaîne qu'en local (Swift 6.1, Ubuntu 24.04). Elle est tirée par une étape et non
+    # par `container:` : le runner n'y essaie que trois fois de suite, et un refus passager du miroir rejetait la file.
     steps:
       - uses: actions/checkout@v7
-      - name: swift test (ScolIACore ; ScolIAUI est réservé à iOS)
+      - name: Image Swift (miroir ECR Public, sinon Docker Hub, avec reprises)
         run: |
-          swift --version
-          swift test 2>&1 | tee "$RUNNER_TEMP/swift-test.log"
+          for essai in 1 2 3 4 5 6; do
+            for image in public.ecr.aws/docker/library/swift:6.1-noble docker.io/library/swift:6.1-noble; do
+              if docker pull -q "$image"; then
+                docker tag "$image" ent-swift
+                exit 0
+              fi
+            done
+            sleep $((essai * 30))
+          done
+          echo "::error::image Swift introuvable après 6 essais"
+          exit 1
+      - name: swift test (ScolIACore ; ScolIAUI est réservé à iOS)
+        shell: bash
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src/ent-rust/apps/ios ent-swift \
+            bash -c 'swift --version && swift test' 2>&1 | tee "$RUNNER_TEMP/swift-test.log"
           grep -E "Executed [0-9]+ tests" "$RUNNER_TEMP/swift-test.log" | tail -n 1 >> "$GITHUB_STEP_SUMMARY" || true
 
   # ---------------------------------------------------------------------------------------------

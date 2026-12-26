@@ -806,6 +806,28 @@ impl PgEnt {
         }
     }
 
+    /// Après une publication ou un retrait postérieur à l'arrêt : nouvelle version des bulletins déjà produits des
+    /// classes dont l'instantané a changé (seuls les bulletins dont le fond change sont réécrits).
+    pub(crate) async fn eva_refaire_bulletins(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        classes: &[(Uuid, Uuid)],
+        motif: &str,
+    ) -> Result<(), EntDbError> {
+        for (classe, periode) in classes {
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let periodes: Vec<Uuid> = bulletins_de_classe_tx(&mut tx, etab, *classe, *periode).await?.into_iter().map(|(p, _)| p).collect();
+            tx.rollback().await.map_err(db)?;
+            for p in periodes {
+                let body = GenererBulletinsBody { classe_id: *classe, periode_id: p, motif: Some(motif.chars().take(500).collect()) };
+                self.generer_bulletins_for_actor(etab, acteur, role, &body).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// EVA-10 / EVA-14 : génère les bulletins d'une classe (nouvelle version si le fond a changé).
     pub async fn generer_bulletins_for_actor(
         &self,
@@ -921,6 +943,25 @@ impl PgEnt {
             })
             .await?;
             crees.push(id);
+        }
+        // La génération vaut pour la tâche « bulletins à générer de nouveau » de la classe.
+        let maintenant = Utc::now();
+        let periode_annee = self.eva_periode_pour_classe(etab, body.periode_id, body.classe_id).await?;
+        if let Some(periode_annee) = periode_annee {
+        crate::afaire::fermer_tache(
+            &mut tx,
+            &crate::afaire::FermetureTache {
+                etablissement_id: etab,
+                nature: NATURE_A_REFAIRE,
+                objet_id: objet_a_refaire(body.classe_id, periode_annee),
+                destinataire: None,
+                motif: crate::afaire::MotifClotureAfaire::Faite,
+                par_compte_id: Some(acteur),
+                version_source: maintenant.timestamp_micros(),
+                maintenant,
+            },
+        )
+        .await?;
         }
         tx.commit().await.map_err(db)?;
         let bulletins = self.eva_bulletins_par_ids(etab, &crees).await?;
@@ -1115,6 +1156,9 @@ impl PgEnt {
             .into_iter()
             .map(|e| e.0)
             .collect();
+        // Élèves protégés : leurs bulletins sont retirés de la liste d'un tiers.
+        let caches = self.eleves_caches_au_tiers(etab, acteur, role, &ids).await?;
+        let ids: Vec<Uuid> = ids.into_iter().filter(|id| !caches.contains(id)).collect();
         let rows: Vec<BulletinTuple> = sqlx::query_as(&format!(
             "{SELECT_BULLETIN} AND b.periode_id = $2 AND b.eleve_id = ANY($3)
               ORDER BY e.nom, e.prenom, b.version DESC"
@@ -1139,6 +1183,8 @@ impl PgEnt {
         if !self.actor_can_read_notes(etab, acteur, role, eleve_id).await? {
             return Err(EntDbError::Forbidden);
         }
+        // Élève protégé : « introuvable » pour un tiers du personnel (sans effet sur la famille).
+        self.exiger_eleve_visible(etab, acteur, role, eleve_id).await?;
         // V15 : un responsable sous restriction (interdiction de communication, ordonnance de protection, gel) ne lit
         // plus aucun bulletin, même si son lien ouvre encore les notes ; un ancien élève lit les siens un an (Q-EV22).
         if let Some(r @ (Role::Parent | Role::Eleve)) = Role::parse(role) {
@@ -1452,6 +1498,77 @@ impl PgEnt {
 const AVERTISSEMENT_NON_PUBLIE: &str = "Les notes non publiées ne sont pas comptées dans cet export.";
 
 /// Nom de fichier sûr : lettres ASCII, chiffres et tirets.
+pub(crate) const NATURE_A_REFAIRE: &str = "evaluations.bulletins_a_refaire";
+
+/// Objet de la tâche « à générer de nouveau » : une classe sur une période (générer une autre période ne la ferme pas).
+fn objet_a_refaire(classe: Uuid, periode: Uuid) -> Uuid {
+    Uuid::from_u128(classe.as_u128() ^ periode.as_u128().rotate_left(1))
+}
+
+/// Périodes de notes pour lesquelles des élèves d'une classe ont déjà un bulletin sur cette période de l'année, avec
+/// « l'un d'eux est publié aux familles ».
+pub(crate) async fn bulletins_de_classe_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    classe: Uuid,
+    periode: Uuid,
+) -> Result<Vec<(Uuid, bool)>, EntDbError> {
+    sqlx::query_as(
+        "SELECT b.periode_id, bool_or(b.statut = 'publie') FROM ent_bulletin b
+          WHERE b.etablissement_id = $1 AND ent_periode_de_note_pour_classe($1, b.periode_id, $2) = $3
+            AND b.statut IN ('genere', 'publie')
+            AND b.eleve_id IN (SELECT a.eleve_id FROM ent_affectation a, ent_periode p
+                                WHERE a.etablissement_id = $1 AND a.classe_id = $2 AND p.etablissement_id = $1
+                                  AND p.id = $3 AND a.date_debut <= p.date_fin
+                                  AND (a.date_fin IS NULL OR a.date_fin >= p.date_debut))
+          GROUP BY b.periode_id",
+    )
+    .bind(etab)
+    .bind(classe)
+    .bind(periode)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db)
+}
+
+/// Tâche de la direction « bulletins à générer de nouveau » pour une classe dont les moyennes ont changé après coup.
+pub(crate) async fn signaler_bulletins_a_refaire_tx(
+    tx: &mut TenantTx<'_>,
+    etab: Uuid,
+    classe: Uuid,
+    periode: Uuid,
+    par: Option<Uuid>,
+    maintenant: DateTime<Utc>,
+) -> Result<(), EntDbError> {
+    let code: String = sqlx::query_scalar(
+        "SELECT c.code || ', ' || p.libelle FROM ent_classe c, ent_periode p
+          WHERE c.etablissement_id = $1 AND c.id = $2 AND p.etablissement_id = $1 AND p.id = $3",
+    )
+        .bind(etab)
+        .bind(classe)
+        .bind(periode)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(db)?;
+    crate::afaire::ouvrir_tache(
+        tx,
+        &crate::afaire::OuvertureTache {
+            etablissement_id: etab,
+            nature: NATURE_A_REFAIRE,
+            objet_id: objet_a_refaire(classe, periode),
+            eleve_id: None,
+            valeurs: vec![(crate::afaire::Var::Libelle, code)],
+            destinataires: vec![],
+            echeance_le: None,
+            version_source: maintenant.timestamp_micros(),
+            par_compte_id: par,
+            maintenant,
+        },
+    )
+    .await?;
+    Ok(())
+}
+
 fn nettoyer_nom(s: &str) -> String {
     let n: String = s
         .chars()

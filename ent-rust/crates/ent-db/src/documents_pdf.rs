@@ -167,7 +167,7 @@ impl RenduDocument for RenduPdfAttestation {
 }
 
 /// Nombre de pages : lecture du `/Count` de l'objet `/Pages` écrit par le moteur (jamais une panique).
-fn compter_pages(pdf: &[u8]) -> u32 {
+pub(crate) fn compter_pages(pdf: &[u8]) -> u32 {
     let t = String::from_utf8_lossy(pdf);
     t.find("/Type /Pages")
         .and_then(|i| t[i..].find("/Count "))
@@ -264,6 +264,11 @@ impl RenduDocument for RenduPdfDocuments {
                     octets,
                     nb_pages: nb_pages.max(1),
                 })
+            }
+            FamilleTrame::Contrat if d.nature.code == crate::documents::CONVENTION_STAGE.code => {
+                let octets = crate::stages_convention_pdf::rendre(d)?;
+                let nb_pages = compter_pages(&octets);
+                Ok(DocumentRendu { octets, nb_pages: nb_pages.max(1) })
             }
             _ => Err(ErreurRendu::Impossible(
                 "famille de nature non prise en charge par ce moteur".into(),

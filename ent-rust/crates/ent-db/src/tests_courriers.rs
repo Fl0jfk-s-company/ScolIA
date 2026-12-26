@@ -548,7 +548,8 @@ async fn rien_de_l_autre_parent_sur_un_contrat_ni_un_echeancier() {
     let pere = parent(&ent, a, e, "Grand", "2 rue B\n75002 Paris").await;
     facture(&ent, a, e, "F-FOYER-MERE", 70_000, None).await;
     sqlx::query(
-        "UPDATE ent_eleve_lien SET foyer_id = (SELECT foyer_id FROM ent_fac_facture WHERE etablissement_id = $1 LIMIT 1)
+        "UPDATE ent_eleve_lien SET est_payeur = true,
+                foyer_id = (SELECT foyer_id FROM ent_fac_facture WHERE etablissement_id = $1 LIMIT 1)
           WHERE etablissement_id = $1 AND personne_id = $2",
     )
     .bind(a)
@@ -573,6 +574,44 @@ async fn rien_de_l_autre_parent_sur_un_contrat_ni_un_echeancier() {
         .await
         .unwrap();
     assert_eq!(p.tables["echeances"].len(), 1);
+
+    // Être du même foyer ne suffit pas : sans payer ni avoir le partage, aucun détail.
+    let proche = parent(&ent, a, e, "Proche", "1 rue A\n75001 Paris").await;
+    sqlx::query(
+        "UPDATE ent_eleve_lien SET foyer_id = (SELECT foyer_id FROM ent_fac_facture WHERE etablissement_id = $1 LIMIT 1)
+          WHERE etablissement_id = $1 AND personne_id = $2",
+    )
+    .bind(a)
+    .bind(proche)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &pour(Some(proche)))
+        .await
+        .unwrap();
+    assert!(p.tables["echeances"].is_empty(), "{:?}", p.tables);
+    sqlx::query(
+        "INSERT INTO ent_eleve_lien_finance (lien_id, etablissement_id, partage_finances)
+         SELECT id, etablissement_id, true FROM ent_eleve_lien WHERE etablissement_id = $1 AND personne_id = $2",
+    )
+    .bind(a)
+    .bind(proche)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &pour(Some(proche)))
+        .await
+        .unwrap();
+    assert_eq!(p.tables["echeances"].len(), 1, "partage ouvert");
+    // La suite ne concerne que les deux parents.
+    sqlx::query("DELETE FROM ent_eleve_lien WHERE etablissement_id = $1 AND personne_id = $2")
+        .bind(a)
+        .bind(proche)
+        .execute(ent.pool())
+        .await
+        .unwrap();
 
     let m = modele("contrat_scolarisation").unwrap();
     let r = ent
@@ -655,4 +694,78 @@ async fn une_punition_ne_se_lit_pas_dans_un_document_d_assiduite() {
     // Pas de retenue : aucune date de retenue, l'échéance accompagne le travail.
     assert_eq!(p.champs["travail"], "à rendre le 05/10/2026");
     assert!(!p.champs.contains_key("date"), "{:?}", p.champs);
+}
+
+#[tokio::test]
+async fn un_eleve_protege_n_apparait_qu_a_qui_est_habilite() {
+    let Some(ent) = connecter().await else { return };
+    let a = Uuid::new_v4();
+    let dir = compte(&ent, a, "direction").await;
+    let secretariat = compte(&ent, a, "administratif").await;
+    let e = eleve(&ent, a, "Cache", "4B").await;
+    eleve(&ent, a, "Visible", "4B").await;
+    parent(&ent, a, e, "Cache", "9 rue Discrète\n75009 Paris").await;
+    sqlx::query(
+        "INSERT INTO ent_eleve_confidentialite (id, etablissement_id, eleve_id, motif_scelle, mesures, du)
+         VALUES (gen_random_uuid(), $1, $2, 'enc:v1:test', ARRAY['hors_annuaire'], ent_aujourdhui() - 1)",
+    )
+    .bind(a)
+    .bind(e)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let classe = CibleCourrier {
+        classe: Some("4B".into()),
+        ..CibleCourrier::default()
+    };
+
+    let certificat = modele("certificat_radiation").unwrap();
+    assert!(ent
+        .courrier_preparer_for_actor(a, secretariat, "administratif", certificat, &cible(e))
+        .await
+        .is_err());
+    assert!(ent
+        .courrier_preparer_for_actor(a, dir, "direction", certificat, &cible(e))
+        .await
+        .is_ok());
+
+    let appel = modele("appel_secours").unwrap();
+    let p = ent
+        .courrier_preparer_for_actor(a, secretariat, "administratif", appel, &classe)
+        .await
+        .unwrap();
+    let texte = format!("{:?}", p.tables["eleves"]);
+    assert!(
+        !texte.contains("CACHE") && texte.contains("VISIBLE"),
+        "{texte}"
+    );
+    assert!(texte.contains("1 élève(s) non affiché(s)"), "{texte}");
+    assert_eq!(p.champs["effectif"], "2");
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", appel, &classe)
+        .await
+        .unwrap();
+    assert!(format!("{:?}", p.tables["eleves"]).contains("CACHE"));
+
+    let etiquettes = modele("etiquettes_adresses").unwrap();
+    let p = ent
+        .courrier_preparer_for_actor(a, secretariat, "administratif", etiquettes, &classe)
+        .await
+        .unwrap();
+    assert!(p.tables["adresses"].is_empty(), "{:?}", p.tables);
+}
+
+/// « Période » d'une aide n'est pas la période des absences : elle reste à saisir.
+#[tokio::test]
+async fn la_periode_des_absences_ne_remplit_que_les_documents_d_assiduite() {
+    let Some(ent) = connecter().await else { return };
+    let a = Uuid::new_v4();
+    let dir = compte(&ent, a, "direction").await;
+    let e = eleve(&ent, a, "Petit", "6C").await;
+    let m = modele("reponse_aide").unwrap();
+    let p = ent
+        .courrier_preparer_for_actor(a, dir, "direction", m, &cible(e))
+        .await
+        .unwrap();
+    assert!(!p.champs.contains_key("periode"), "{:?}", p.champs);
 }

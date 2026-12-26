@@ -65,7 +65,7 @@ struct ValidationSpecialitesBody: Encodable, Sendable {
 }
 
 public extension Module {
-    static let specialites = Module(id: "specialites", titre: "Spécialités", ordre: 168, symbole: "list.bullet")
+    static let specialites = Module(id: "specialites", titre: "Spécialités", ordre: 171, symbole: "list.bullet")
 }
 
 public extension ApiClient {

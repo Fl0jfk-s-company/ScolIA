@@ -146,39 +146,56 @@ pub struct LectureSiecle {
 
 /// Décode les octets d'un export : UTF-8 (BOM toléré), ou ISO-8859-1 / windows-1252 /
 /// ISO-8859-15 selon la déclaration `<?xml … encoding="…"?>`. Rien n'est deviné : un autre
-/// encodage déclaré est refusé.
+/// encodage déclaré est refusé, de même qu'une déclaration démentie par le contenu (BOM UTF-8
+/// ou texte accentué en UTF-8 annoncé comme latin), qui donnerait des noms illisibles.
 pub fn decoder_xml(octets: &[u8]) -> Result<String, ErreurSiecle> {
-    let sans_bom = octets
-        .strip_prefix(&[0xEF, 0xBB, 0xBF][..])
-        .unwrap_or(octets);
-    let debut = &sans_bom[..sans_bom.len().min(200)];
-    let entete: String = debut
-        .iter()
-        .map(|&b| if b.is_ascii() { b as char } else { '?' })
-        .collect();
-    let declare = entete
-        .find("encoding=")
-        .and_then(|i| {
-            let reste = &entete[i + 9..];
-            let q = reste.chars().next()?;
-            if q != '"' && q != '\'' {
-                return None;
-            }
-            let fin = reste[1..].find(q)?;
-            Some(reste[1..1 + fin].to_ascii_lowercase())
-        })
-        .unwrap_or_else(|| "utf-8".to_string());
+    if matches!(
+        octets,
+        [0xFF, 0xFE, ..] | [0xFE, 0xFF, ..] | [b'<', 0, ..] | [0, b'<', ..]
+    ) {
+        return Err(ErreurSiecle::Encodage(
+            "encodage UTF-16 non pris en charge (UTF-8, ISO-8859-1, windows-1252, ISO-8859-15)"
+                .into(),
+        ));
+    }
+    let avec_bom = octets.starts_with(&[0xEF, 0xBB, 0xBF]);
+    let sans_bom = if avec_bom { &octets[3..] } else { octets };
+    let declare = encodage_declare(sans_bom).unwrap_or_else(|| "utf-8".to_string());
     match declare.as_str() {
         "utf-8" | "utf8" => String::from_utf8(sans_bom.to_vec())
             .map_err(|_| ErreurSiecle::Encodage("le fichier n'est pas de l'UTF-8 valide".into())),
-        "iso-8859-1" | "latin1" | "windows-1252" | "cp1252" | "iso-8859-15" => Ok(sans_bom
-            .iter()
-            .map(|&b| cp1252(b, declare == "iso-8859-15"))
-            .collect()),
+        "iso-8859-1" | "latin1" | "windows-1252" | "cp1252" | "iso-8859-15" => {
+            if avec_bom || (!sans_bom.is_ascii() && std::str::from_utf8(sans_bom).is_ok()) {
+                return Err(ErreurSiecle::Encodage(format!(
+                    "le fichier annonce « {declare} » mais il est en UTF-8 : il a été modifié \
+                     après l'export, déposez le fichier d'origine"
+                )));
+            }
+            Ok(sans_bom
+                .iter()
+                .map(|&b| cp1252(b, declare == "iso-8859-15"))
+                .collect())
+        }
         autre => Err(ErreurSiecle::Encodage(format!(
             "encodage « {autre} » non pris en charge (UTF-8, ISO-8859-1, windows-1252, ISO-8859-15)"
         ))),
     }
+}
+
+/// Valeur de `encoding` dans la déclaration XML (espaces admis autour du `=`), en minuscules.
+fn encodage_declare(octets: &[u8]) -> Option<String> {
+    let debut = &octets[..octets.len().min(200)];
+    let entete: String = debut
+        .iter()
+        .map(|&b| if b.is_ascii() { b as char } else { '?' })
+        .collect();
+    let declaration = entete.strip_prefix("<?xml")?;
+    let declaration = &declaration[..declaration.find("?>").unwrap_or(declaration.len())];
+    let reste = &declaration[declaration.find("encoding")? + "encoding".len()..];
+    let reste = reste.trim_start().strip_prefix('=')?.trim_start();
+    let q = reste.chars().next().filter(|q| matches!(q, '"' | '\''))?;
+    let fin = reste[1..].find(q)?;
+    Some(reste[1..1 + fin].to_ascii_lowercase())
 }
 
 fn cp1252(b: u8, iso15: bool) -> char {
@@ -303,6 +320,27 @@ fn nettoyer_ine(brut: &str) -> String {
         .to_uppercase()
 }
 
+/// Code établissement : `UAJ` dans les fichiers nationaux, `UAI` toléré.
+fn uai_de(doc: &Document) -> Option<String> {
+    premier_texte(doc, "UAJ")
+        .or_else(|| premier_texte(doc, "UAI"))
+        .map(|u| u.to_uppercase())
+}
+
+fn annee_de(doc: &Document) -> Option<i32> {
+    premier_texte(doc, "ANNEE_SCOLAIRE").and_then(|a| millesime(&a))
+}
+
+fn nom_eleve(n: &Node) -> Option<String> {
+    champ(n, "NOM_DE_FAMILLE")
+        .or_else(|| champ(n, "NOM_USAGE"))
+        .or_else(|| champ(n, "NOM"))
+}
+
+fn prenom_eleve(n: &Node) -> Option<String> {
+    champ(n, "PRENOM").or_else(|| champ(n, "PRENOM_1"))
+}
+
 struct Personne {
     nom: String,
     prenom: Option<String>,
@@ -325,11 +363,13 @@ pub fn lire(f: &FichiersSiecle) -> Result<LectureSiecle, ErreurSiecle> {
     );
 
     let doc = analyser(f.eleves)?;
-    rapport.uai = premier_texte(&doc, "UAI").map(|u| u.to_uppercase());
-    rapport.annee = premier_texte(&doc, "ANNEE_SCOLAIRE").and_then(|a| millesime(&a));
+    rapport.uai = uai_de(&doc);
+    rapport.annee = annee_de(&doc);
 
-    // Divisions : élève → code de division (type D en priorité).
+    // Divisions : élève → code de division. Un groupe (autre type que D) n'est pas une classe ;
+    // une structure sans type n'est retenue qu'à défaut de type D.
     let mut divisions: HashMap<String, String> = HashMap::new();
+    let mut divisions_typees: HashSet<String> = HashSet::new();
     for se in doc.descendants().filter(|n| nom_est(n, "STRUCTURES_ELEVE")) {
         let Some(id) = champ(&se, "ELEVE_ID") else {
             continue;
@@ -338,9 +378,15 @@ pub fn lire(f: &FichiersSiecle) -> Result<LectureSiecle, ErreurSiecle> {
             let Some(code) = champ(&s, "CODE_STRUCTURE") else {
                 continue;
             };
-            let type_div = champ(&s, "TYPE_STRUCTURE").is_none_or(|t| t.eq_ignore_ascii_case("D"));
-            if type_div || !divisions.contains_key(&id) {
-                divisions.insert(id.clone(), code);
+            match champ(&s, "TYPE_STRUCTURE") {
+                Some(t) if t.eq_ignore_ascii_case("D") => {
+                    divisions_typees.insert(id.clone());
+                    divisions.insert(id.clone(), code);
+                }
+                None if !divisions_typees.contains(&id) => {
+                    divisions.insert(id.clone(), code);
+                }
+                _ => {}
             }
         }
     }
@@ -378,8 +424,8 @@ pub fn lire(f: &FichiersSiecle) -> Result<LectureSiecle, ErreurSiecle> {
             );
             continue;
         }
-        let nom = champ(&n, "NOM_DE_FAMILLE").or_else(|| champ(&n, "NOM_USAGE"));
-        let prenom = champ(&n, "PRENOM");
+        let nom = nom_eleve(&n);
+        let prenom = prenom_eleve(&n);
         let naissance = champ(&n, "DATE_NAISS");
         let (Some(nom), Some(prenom), Some(date_naissance)) = (nom, prenom, naissance) else {
             rapport.avertir(
@@ -392,10 +438,8 @@ pub fn lire(f: &FichiersSiecle) -> Result<LectureSiecle, ErreurSiecle> {
             eleves.push(EleveSiecle {
                 eleve_id: eleve_id.clone(),
                 ine: champ(&n, "ID_NATIONAL").map(|i| nettoyer_ine(&i)),
-                nom: champ(&n, "NOM_DE_FAMILLE")
-                    .or_else(|| champ(&n, "NOM_USAGE"))
-                    .unwrap_or_default(),
-                prenom: champ(&n, "PRENOM").unwrap_or_default(),
+                nom: nom_eleve(&n).unwrap_or_default(),
+                prenom: prenom_eleve(&n).unwrap_or_default(),
                 date_naissance: champ(&n, "DATE_NAISS").unwrap_or_default(),
                 sexe: None,
                 division: divisions.get(&eleve_id).cloned(),
@@ -472,10 +516,20 @@ fn attacher_responsables(
     rapport: &mut RapportSiecle,
 ) -> Result<(), ErreurSiecle> {
     let doc = analyser(contenu)?;
-    if let (Some(u), Some(u2)) = (&rapport.uai, premier_texte(&doc, "UAI")) {
+    if let (Some(u), Some(u2)) = (&rapport.uai, uai_de(&doc)) {
         if !u.eq_ignore_ascii_case(&u2) {
             return Err(ErreurSiecle::FichierInattendu(
                 "le fichier des responsables porte une UAI différente de celle des élèves".into(),
+            ));
+        }
+    }
+    // Les identifiants SIECLE survivent d'une année à l'autre : des responsables périmés se
+    // rattacheraient sans erreur, avec leurs anciens droits.
+    if let (Some(a), Some(a2)) = (rapport.annee, annee_de(&doc)) {
+        if a != a2 {
+            return Err(ErreurSiecle::FichierInattendu(
+                "le fichier des responsables n'est pas de la même année scolaire que celui des élèves"
+                    .into(),
             ));
         }
     }
@@ -488,6 +542,7 @@ fn attacher_responsables(
             continue;
         };
         let Some(nom) = champ(&n, "NOM_USAGE")
+            .or_else(|| champ(&n, "NOM_DE_FAMILLE"))
             .or_else(|| champ(&n, "NOM_NAISSANCE"))
             .or_else(|| champ(&n, "NOM"))
         else {
@@ -517,6 +572,8 @@ fn attacher_responsables(
     let mut par_eleve: BTreeMap<String, Vec<(u8, usize, String, ResponsableSiecle)>> =
         BTreeMap::new();
     let mut ordre = 0usize;
+    // (élève, personne) → rang dans la liste de l'élève : retrouver un doublon sans la parcourir.
+    let mut deja_lies: HashMap<(String, String), usize> = HashMap::new();
     for n in doc.descendants().filter(|n| {
         n.is_element()
             && !nom_est(n, "PERSONNE")
@@ -548,9 +605,11 @@ fn attacher_responsables(
         };
         ordre += 1;
         let lien = lien_parente(champ(&n, "CODE_PARENTE").as_deref());
+        let cle = (eid.clone(), pid.clone());
         let liens_eleve = par_eleve.entry(eid).or_default();
         // Même responsable cité deux fois : au moindre droit si les deux lignes divergent.
-        if let Some(deja) = liens_eleve.iter_mut().find(|l| l.2 == pid) {
+        if let Some(&i) = deja_lies.get(&cle) {
+            let deja = &mut liens_eleve[i];
             if deja.3.legal != (rang != 9) {
                 deja.0 = 9;
                 deja.3.legal = false;
@@ -558,6 +617,7 @@ fn attacher_responsables(
             }
             continue;
         }
+        deja_lies.insert(cle, liens_eleve.len());
         liens_eleve.push((
             rang,
             ordre,

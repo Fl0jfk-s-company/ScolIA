@@ -15,13 +15,16 @@
 //! `/finances/consequences*`. Le serveur décide de tout ; l'écran affiche et relaie. L'espace famille (mes comptes,
 //! acceptation d'une désignation, demande de répartition) et les prises en charge d'organismes viennent après.
 
+mod comptes_payeurs;
 mod debiteurs;
 mod famille;
 mod guichet;
 mod journal;
 pub mod modele;
 mod payeurs;
+mod qui_paie;
 
+pub use comptes_payeurs::{ComptesPayeurs, FoyersPayeurs};
 pub use debiteurs::{PageComptesDebiteurs, ADRESSE_DEBITEURS};
 pub use famille::{PageRepartitionFamille, ADRESSE_REPARTITION};
 pub use guichet::{PageGuichet, ADRESSE_GUICHET};

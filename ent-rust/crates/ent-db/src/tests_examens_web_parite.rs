@@ -271,6 +271,7 @@ fn ex3_ex4_ex6_les_vues_du_serveur_se_relisent_cote_web() {
     let _: web::PropositionDto = parite(&s4::Proposition {
         affectations: vec![s4::Affectation { salle_epreuve_id: id, user_id: id, role: "surveillant".into() }],
         manques: vec![id],
+        ecartes: vec![s4::Ecarte { user_id: id, motif: "absent" }],
     });
     let cv: web::ConvocationDto = parite(&s6::Convocation {
         candidat_id: id,

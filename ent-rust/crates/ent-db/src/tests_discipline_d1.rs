@@ -670,3 +670,26 @@ async fn d1_rls_stricte_tables_de_la_brique() {
         .await
         .is_err());
 }
+
+/// DI04 : un incident grave prévient la direction et les CPE, jamais le déclarant, sans détail.
+#[tokio::test]
+async fn d1_incident_grave_previent_la_direction() {
+    let Some(ent) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let cast = crate::tests_rls_stricte::seed_supplementaire(&ent).await;
+    let mut d = declaration(
+        &cast,
+        vec![eleve(cast.eleve_lea_id, RoleImplique::AuteurPresume)],
+    );
+    d.gravite = Gravite::Immediate;
+    let inc = ent
+        .discipline_declarer_incident_for_actor(cast.cpe.user_id, "cpe", d)
+        .await
+        .expect("déclaration");
+    let n = "SELECT count(*) FROM ent_notification WHERE destinataire_user_id = $1 AND kind = 'discipline.incident_grave'";
+    assert_eq!(compter(&ent, n, cast.direction.user_id).await, 1);
+    assert_eq!(compter(&ent, n, cast.cpe.user_id).await, 0, "le déclarant");
+    assert_eq!(compter(&ent, n, cast.parent_lea.user_id).await, 0);
+    let _ = inc;
+}

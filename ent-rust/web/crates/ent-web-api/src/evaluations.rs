@@ -7,13 +7,12 @@ use ent_types::bulletin_reglages::{
     EcranReglagesBulletinDto, EnregistrerReglagesBulletinBody, TypeClasseBulletinBody,
 };
 use ent_types::evaluations::{
-    AppreciationBody, AppreciationDto, AvisVoeuBody, BulletinDetailDto, BulletinDto,
-    CoefClasseMatiereDto, CoefMatiereBody, ConseilDto, CreerConseilBody, CreerDevoirGrilleBody,
-    DecisionConseilBody, DecisionConseilDto, DemandeATraiterDto, DemandeExplicationDto,
-    DemandeExplicationSaisieDto, DevoirGrilleDto, ExportLivretDto, GenererBulletinsBody, GrilleDto,
-    PeriodeNotesDto, PreparationConseilDto, PublierBulletinsBody, RapportBulletinsDto,
-    RapportSaisieDto, ReleveEleveDto, ReponseDemandeDto, SaisieGrilleBody, ServiceEvaluationDto,
-    TenirConseilBody, VoeuAvisDto, VueClasseDto,
+    AppreciationBody, AppreciationDto, AvisVoeuBody, BulletinDetailDto, BulletinDto, ConseilDto,
+    CreerConseilBody, CreerDevoirGrilleBody, DecisionConseilBody, DecisionConseilDto,
+    DemandeATraiterDto, DemandeExplicationDto, DemandeExplicationSaisieDto, DevoirGrilleDto,
+    ExportLivretDto, GenererBulletinsBody, GrilleDto, PeriodeNotesDto, PreparationConseilDto,
+    PublierBulletinsBody, RapportBulletinsDto, RapportSaisieDto, ReleveEleveDto, ReponseDemandeDto,
+    SaisieGrilleBody, ServiceEvaluationDto, TenirConseilBody, VoeuAvisDto, VueClasseDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -295,29 +294,6 @@ impl ApiClient {
         self.appel(
             Methode::Put,
             "/evaluations/bulletins/reglages",
-            Some(corps(body)?),
-        )
-        .await
-    }
-
-    /// `GET /evaluations/coefficients?classe=`.
-    pub async fn coefficients_classe(
-        &self,
-        classe: Uuid,
-    ) -> Result<Vec<CoefClasseMatiereDto>, ApiError> {
-        self.appel(
-            Methode::Get,
-            &format!("/evaluations/coefficients?classe={classe}"),
-            None,
-        )
-        .await
-    }
-
-    /// `PUT /evaluations/coefficients`.
-    pub async fn definir_coefficient(&self, body: &CoefMatiereBody) -> Result<(), ApiError> {
-        self.appel::<()>(
-            Methode::Put,
-            "/evaluations/coefficients",
             Some(corps(body)?),
         )
         .await

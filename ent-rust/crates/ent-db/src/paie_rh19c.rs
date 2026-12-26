@@ -50,6 +50,16 @@ fn compte_de<'a>(choix: &'a BTreeMap<String, String>) -> impl Fn(&str) -> String
 }
 
 /// Aperçu (lignes, écart, comptes manquants) de lignes d'écriture ; l'entité comptable peut ne pas exister (alors tout manque).
+/// R-RH58 : retire de la réponse les lignes du net à payer et du prélèvement à la source, et l'écart qui les donnerait.
+/// L'écriture transmise reste entière.
+fn masquer_impot(mut d: EcriturePaieDto) -> EcriturePaieDto {
+    d.lignes.retain(|l| {
+        l.libelle != paie::ecritures::LIBELLE_NET && l.libelle != paie::ecritures::LIBELLE_PAS
+    });
+    d.ecart_centimes = 0;
+    d
+}
+
 async fn apercu(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -164,6 +174,34 @@ type Preparee = (
     String,
 );
 
+/// Une provision dont l'écriture est transmise : (id, date, calculée le, indemnités, charges).
+type Transmise = (Uuid, NaiveDate, DateTime<Utc>, i64, i64);
+
+/// La plus récente des AUTRES provisions transmises du même employeur ; avec `avant`, seulement parmi celles qui la précèdent.
+async fn derniere_provision_transmise(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    provision: Uuid,
+    avant: Option<(NaiveDate, DateTime<Utc>)>,
+) -> Result<Option<Transmise>, EntDbError> {
+    sqlx::query_as(
+        "SELECT p.id, p.au, p.calcule_le, p.indemnites_centimes, p.charges_centimes FROM ent_paie_provision_cp p \
+           JOIN ent_paie_ecriture_transmise t ON t.etablissement_id = p.etablissement_id AND t.objet = 'provision_cp' \
+                AND t.objet_id = p.id \
+          WHERE p.etablissement_id = $1 AND p.id <> $2 AND p.employeur_id = (SELECT employeur_id FROM ent_paie_provision_cp \
+                    WHERE etablissement_id = $1 AND id = $2) \
+            AND ($3::date IS NULL OR (p.au, p.calcule_le) < ($3::date, $4::timestamptz)) \
+          ORDER BY p.au DESC, p.calcule_le DESC, p.id LIMIT 1",
+    )
+    .bind(etab)
+    .bind(provision)
+    .bind(avant.map(|a| a.0))
+    .bind(avant.map(|a| a.1))
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)
+}
+
 impl PgEnt {
     /// Le schéma des comptes de la paie (`paie.bulletins.lire`) : un compte par rôle, défaut ou choix de l'établissement.
     pub async fn paie_schema_comptable_a(
@@ -254,7 +292,10 @@ impl PgEnt {
         role: &str,
         calcul: Uuid,
     ) -> Result<Preparee, EntDbError> {
-        let j = self.paie_journal_a(etab, actor, role, calcul).await?;
+        // L'écriture se calcule sur le journal entier, sinon elle serait déséquilibrée pour qui ne voit pas l'impôt ; les
+        // réponses sont masquées par l'appelant (`masquer_impot`).
+        self.paie_exiger_montants(etab, actor, role).await?;
+        let j = self.paie_journal_complet(etab, calcul).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let choix = comptes_etab(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
@@ -302,7 +343,11 @@ impl PgEnt {
         let t = deja_transmise(&mut tx, etab, "journal", calcul).await?;
         let d = apercu(&mut tx, etab, lignes, ecart, t).await?;
         tx.commit().await.map_err(db)?;
-        Ok(d)
+        if self.paie_voit_impot(etab, actor, role).await? {
+            Ok(d)
+        } else {
+            Ok(masquer_impot(d))
+        }
     }
 
     /// Transmet l'écriture du journal d'un calcul validé à la comptabilité, **en brouillard** (`paie.valider`, puis
@@ -319,10 +364,14 @@ impl PgEnt {
             .await?;
         let (lignes, ecart, date, piece, libelle) =
             self.preparer_journal(etab, actor, role, calcul).await?;
-        self.transmettre(
-            etab, actor, role, "journal", calcul, lignes, ecart, date, piece, libelle, maintenant,
-        )
-        .await
+        let voit_impot = self.paie_voit_impot(etab, actor, role).await?;
+        let d = self
+            .transmettre(
+                etab, actor, role, "journal", calcul, None, lignes, ecart, date, piece, libelle,
+                maintenant,
+            )
+            .await?;
+        Ok(if voit_impot { d } else { masquer_impot(d) })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -333,6 +382,8 @@ impl PgEnt {
         role: &str,
         objet: &str,
         objet_id: Uuid,
+        // Provision seulement : la précédente transmise sur laquelle la variation a été calculée.
+        precedente_attendue: Option<Option<Uuid>>,
         lignes: Vec<paie::ecritures::LigneEcriture>,
         ecart: i64,
         date: NaiveDate,
@@ -357,6 +408,22 @@ impl PgEnt {
             .is_some()
         {
             return Err(conflit("l'écriture de cet élément est déjà transmise"));
+        }
+        if let Some(attendue) = precedente_attendue {
+            // Deux provisions différentes ne se transmettent pas en même temps sur la même base.
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+                .bind(format!("paie19c-provision:{etab}"))
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            let actuelle = derniere_provision_transmise(&mut tx, etab, objet_id, None)
+                .await?
+                .map(|p| p.0);
+            if actuelle != attendue {
+                return Err(conflit(
+                    "une autre provision a été transmise entre-temps : revoir l'aperçu",
+                ));
+            }
         }
         let d = apercu(&mut tx, etab, lignes, ecart, None).await?;
         if d.lignes.is_empty() {
@@ -439,12 +506,12 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
         provision: Uuid,
-    ) -> Result<Preparee, EntDbError> {
+    ) -> Result<(Preparee, Option<Uuid>), EntDbError> {
         self.fin_exiger(etab, actor, role, Action::PaieBulletinsLire)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let p: Option<(Uuid, NaiveDate, i64, i64, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT employeur_id, au, indemnites_centimes, charges_centimes, calcule_le FROM ent_paie_provision_cp \
+        let p: Option<(NaiveDate, i64, i64, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT au, indemnites_centimes, charges_centimes, calcule_le FROM ent_paie_provision_cp \
               WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
@@ -452,31 +519,36 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (employeur, au, indemnites, charges, calcule_le) = p.ok_or_else(introuvable)?;
-        let precedente: Option<(i64, i64)> = sqlx::query_as(
-            "SELECT indemnites_centimes, charges_centimes FROM ent_paie_provision_cp \
-              WHERE etablissement_id = $1 AND employeur_id = $2 AND id <> $3 AND (au < $4 OR (au = $4 AND calcule_le < $5)) \
-              ORDER BY au DESC, calcule_le DESC LIMIT 1",
-        )
-        .bind(etab)
-        .bind(employeur)
-        .bind(provision)
-        .bind(au)
-        .bind(calcule_le)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let (au, indemnites, charges, calcule_le) = p.ok_or_else(introuvable)?;
+        // La variation se calcule contre la dernière provision TRANSMISE, jamais contre un calcul resté sans écriture.
+        let precedente = if deja_transmise(&mut tx, etab, "provision_cp", provision)
+            .await?
+            .is_some()
+        {
+            derniere_provision_transmise(&mut tx, etab, provision, Some((au, calcule_le))).await?
+        } else {
+            let derniere = derniere_provision_transmise(&mut tx, etab, provision, None).await?;
+            if derniere.is_some_and(|d| (d.1, d.2) > (au, calcule_le)) {
+                return Err(conflit(
+                    "une provision plus récente est déjà transmise : celle-ci est antérieure et ne se transmet plus",
+                ));
+            }
+            derniere
+        };
         let choix = comptes_etab(&mut tx, etab).await?;
         tx.commit().await.map_err(db)?;
-        let (pi, pc) = precedente.unwrap_or((0, 0));
+        let (base, pi, pc) = precedente.map_or((None, 0, 0), |p| (Some(p.0), p.3, p.4));
         let f = compte_de(&choix);
         let lignes = paie::ecritures::ecriture_provision(indemnites, charges, pi, pc, &f);
         Ok((
-            lignes,
-            0,
-            au,
-            format!("PROV-CP-{}-{}", au, &provision.to_string()[..8]),
-            format!("Provision de congés payés au {}", au.format("%d/%m/%Y")),
+            (
+                lignes,
+                0,
+                au,
+                format!("PROV-CP-{}-{}", au, &provision.to_string()[..8]),
+                format!("Provision de congés payés au {}", au.format("%d/%m/%Y")),
+            ),
+            base,
         ))
     }
 
@@ -488,7 +560,7 @@ impl PgEnt {
         role: &str,
         provision: Uuid,
     ) -> Result<EcriturePaieDto, EntDbError> {
-        let (lignes, ecart, _, _, _) = self
+        let ((lignes, ecart, _, _, _), _) = self
             .preparer_provision(etab, actor, role, provision)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -509,7 +581,7 @@ impl PgEnt {
     ) -> Result<EcriturePaieDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::PaieValider)
             .await?;
-        let (lignes, ecart, date, piece, libelle) = self
+        let ((lignes, ecart, date, piece, libelle), base) = self
             .preparer_provision(etab, actor, role, provision)
             .await?;
         self.transmettre(
@@ -518,6 +590,7 @@ impl PgEnt {
             role,
             "provision_cp",
             provision,
+            Some(base),
             lignes,
             ecart,
             date,

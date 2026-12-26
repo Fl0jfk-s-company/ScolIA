@@ -1,4 +1,4 @@
-//! Trombinoscope et fiches d'urgence d'une classe (`/courriers/imprimes/…`). Le serveur décide des droits, masque
+//! Trombinoscope, cartes d'élève et fiches d'urgence d'une classe (`/courriers/imprimes/…`). Le serveur décide des droits, masque
 //! les photos refusées et journalise chaque fiche de santé imprimée.
 
 use serde::Deserialize;
@@ -28,6 +28,16 @@ fn segment(s: &str) -> String {
 impl ApiClient {
     pub async fn trombinoscope_pdf(&self, classe: &str) -> Result<Imprime, ApiError> {
         let chemin = format!("/courriers/imprimes/trombinoscope/{}", segment(classe));
+        self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `nom` : début du nom, pour refaire une seule carte ; vide = toute la classe.
+    pub async fn cartes_eleves_pdf(&self, classe: &str, nom: &str) -> Result<Imprime, ApiError> {
+        let chemin = format!(
+            "/courriers/imprimes/cartes/{}?nom={}",
+            segment(classe),
+            segment(nom)
+        );
         self.appel(Methode::Get, &chemin, None).await
     }
 

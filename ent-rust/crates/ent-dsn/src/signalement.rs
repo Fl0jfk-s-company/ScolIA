@@ -1,10 +1,10 @@
-//! Signalements d'événements (RH18a, RR-35) : arrêt de travail, reprise, fin de contrat de travail unique, dans les 5 jours de la
-//! connaissance. [NV] Codes de nature (02 arrêt, 04 reprise, 05 fin de contrat) et rubriques S21.G00.60 et S21.G00.62 : voir `dictionnaire`.
+//! Signalements d'événements (RH18a, RR-35) : arrêt de travail (nature 04), reprise (05), fin de contrat de travail unique (07),
+//! dans les 5 jours ouvrés. Rubriques S21.G00.60 et S21.G00.62 : voir `dictionnaire`.
 
 use crate::controle::{controler_texte, nir_valide, siret_valide};
-use crate::date::Date;
+use crate::date::{est_ouvre, Date};
 use crate::generation::{nettoyer, rubriques, texte_de};
-use crate::types::*;
+use crate::types::{latin1, *};
 use ent_paie::empreinte::sha256_hex;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,7 +17,10 @@ pub enum Evenement {
         subrogation: bool,
     },
     Reprise {
+        /// Motif de l'arrêt (`S21.G00.60.001`).
         motif: String,
+        /// Motif de la reprise (`.011`) : `01` normale, `02` temps partiel thérapeutique.
+        motif_reprise: String,
         dernier_jour_travaille: Date,
         date_reprise: Date,
         subrogation: bool,
@@ -42,16 +45,24 @@ pub struct Signalement {
     pub connaissance: Date,
 }
 
-/// Dernier jour pour signaler : 5 jours calendaires après la connaissance (R-RH20).
+/// Dernier jour pour signaler : 5 jours ouvrés (ni week-end ni férié) après la connaissance (R-RH20).
 pub fn delai_signalement(connaissance: Date) -> Date {
-    connaissance.ajouter_jours(5)
+    let mut d = connaissance;
+    let mut restants = 5;
+    while restants > 0 {
+        d = d.ajouter_jours(1);
+        if est_ouvre(&d) {
+            restants -= 1;
+        }
+    }
+    d
 }
 
 fn code(e: &Evenement) -> &'static str {
     match e {
-        Evenement::Arret { .. } => "02",
-        Evenement::Reprise { .. } => "04",
-        Evenement::FinContrat { .. } => "05",
+        Evenement::Arret { .. } => "04",
+        Evenement::Reprise { .. } => "05",
+        Evenement::FinContrat { .. } => "07",
     }
 }
 
@@ -99,25 +110,25 @@ pub fn generer_signalement(s: &Signalement, depot: Date) -> Fichier {
                 p("S21.G00.60.003", f.jjmmaaaa());
             }
             p(
-                "S21.G00.60.010",
+                "S21.G00.60.004",
                 if *subrogation { "01" } else { "02" }.into(),
             );
-            p("S21.G00.60.011", s.connaissance.jjmmaaaa());
         }
         Evenement::Reprise {
             motif,
+            motif_reprise,
             dernier_jour_travaille,
             date_reprise,
             subrogation,
         } => {
             p("S21.G00.60.001", motif.clone());
             p("S21.G00.60.002", dernier_jour_travaille.jjmmaaaa());
-            p("S21.G00.60.004", date_reprise.jjmmaaaa());
             p(
-                "S21.G00.60.010",
+                "S21.G00.60.004",
                 if *subrogation { "01" } else { "02" }.into(),
             );
-            p("S21.G00.60.011", s.connaissance.jjmmaaaa());
+            p("S21.G00.60.010", date_reprise.jjmmaaaa());
+            p("S21.G00.60.011", motif_reprise.clone());
         }
         Evenement::FinContrat {
             date_fin,
@@ -127,7 +138,7 @@ pub fn generer_signalement(s: &Signalement, depot: Date) -> Fichier {
             p("S21.G00.62.001", date_fin.jjmmaaaa());
             p("S21.G00.62.002", motif_rupture.clone());
             if let Some(d) = dernier_jour_paye {
-                p("S21.G00.62.003", d.jjmmaaaa());
+                p("S21.G00.62.006", d.jjmmaaaa());
             }
         }
     }
@@ -197,7 +208,7 @@ pub fn generer_signalement(s: &Signalement, depot: Date) -> Fichier {
                 an.push(anomalie(
                     "REPRISE_DATES",
                     Gravite::Bloquante,
-                    "S21.G00.60.004",
+                    "S21.G00.60.010",
                     "reprise non postérieure au dernier jour travaillé",
                 ));
             }
@@ -219,7 +230,7 @@ pub fn generer_signalement(s: &Signalement, depot: Date) -> Fichier {
                 an.push(anomalie(
                     "DERNIER_JOUR_PAYE",
                     Gravite::Bloquante,
-                    "S21.G00.62.003",
+                    "S21.G00.62.006",
                     "dernier jour payé après la fin du contrat",
                 ));
             }
@@ -238,12 +249,12 @@ pub fn generer_signalement(s: &Signalement, depot: Date) -> Fichier {
             "SIGNALEMENT_EN_RETARD",
             Gravite::NonBloquante,
             "-",
-            "délai de 5 jours dépassé : déposer sans attendre et le motiver",
+            "délai de 5 jours ouvrés dépassé : déposer sans attendre et le motiver",
         ));
     }
     an.extend(controler_texte(&texte, cadre.norme));
     Fichier {
-        empreinte: sha256_hex(texte.as_bytes()),
+        empreinte: sha256_hex(&latin1(&texte)),
         nombre_rubriques: l.len(),
         texte,
         anomalies: an,

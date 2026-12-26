@@ -523,7 +523,12 @@ impl PgEnt {
     /// Mes passages d'oral (élève connecté ou enfants du titulaire) : créneau, jury, salle. Jamais de note ni de question tirée.
     pub async fn examens_oral_mes_passages_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<MonPassage>, EntDbError> {
         let eleves: Vec<Uuid> = match Role::parse(role) {
-            Some(Role::Parent) => self.eleves_lies(etab, acteur).await?,
+            Some(Role::Parent) => {
+                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+                let v = crate::examens_ex6::eleves_convoques_du_titulaire(&mut tx, etab, acteur).await?;
+                tx.commit().await.map_err(db)?;
+                v
+            }
             Some(Role::Eleve) => {
                 let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
                 let v: Vec<Uuid> = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2").bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?;

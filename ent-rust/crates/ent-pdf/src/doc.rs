@@ -113,6 +113,8 @@ pub struct Document {
     pub(crate) images: Vec<Jpeg>,
     pub(crate) y: f32,
     pub(crate) pose: Option<Pose>,
+    /// Première page de chaque document d'un fichier groupé : en-tête complet et pagination propre.
+    pub(crate) sections: Vec<usize>,
 }
 
 /// Coupe un texte WinAnsi aux mots pour tenir dans `max` points ; un mot trop long est tranché.
@@ -183,6 +185,7 @@ impl Document {
             images: Vec::new(),
             y: HAUT_SANS_EN_TETE,
             pose: None,
+            sections: vec![0],
         }
     }
 
@@ -221,7 +224,7 @@ impl Document {
 
     fn haut(&self) -> f32 {
         if let Some(p) = &self.pose {
-            return p.haut(self.pages.len() == 1);
+            return p.haut(self.sections.contains(&(self.pages.len() - 1)));
         }
         if self.en_tete.is_some() || self.logo.is_some() {
             HAUT_AVEC_EN_TETE
@@ -249,6 +252,16 @@ impl Document {
         }
     }
 
+    /// Ouvre un nouveau document dans le même fichier (impression groupée).
+    pub(crate) fn nouvelle_section(&mut self) {
+        self.sections.push(self.pages.len());
+        self.pages.push(Page {
+            contenu: Vec::new(),
+            images: Vec::new(),
+        });
+        self.y = self.haut();
+    }
+
     pub fn saut_de_page(&mut self) {
         if self.y < self.haut() {
             self.nouvelle_page();
@@ -260,7 +273,14 @@ impl Document {
     }
 
     /// Écrit un texte sur la page courante.
-    pub(crate) fn ecrire_texte(&mut self, x: f32, base: f32, police: Police, taille: f32, t: &[char]) {
+    pub(crate) fn ecrire_texte(
+        &mut self,
+        x: f32,
+        base: f32,
+        police: Police,
+        taille: f32,
+        t: &[char],
+    ) {
         let page = self.pages.last_mut().unwrap();
         self.moteur
             .emettre(&mut page.contenu, x, base, police, taille, t);
@@ -283,7 +303,13 @@ impl Document {
         }
     }
 
-    pub(crate) fn couper_txt(&self, police: Police, taille: f32, t: &[char], max: f32) -> Vec<Vec<char>> {
+    pub(crate) fn couper_txt(
+        &self,
+        police: Police,
+        taille: f32,
+        t: &[char],
+        max: f32,
+    ) -> Vec<Vec<char>> {
         couper_avec(t, ' ', '\n', max, |x| {
             self.moteur.largeur(police, x, taille)
         })
@@ -378,7 +404,15 @@ impl Document {
         self.poser_image_page(derniere, idx, x, y, w, h);
     }
 
-    pub(crate) fn poser_image_page(&mut self, page: usize, idx: usize, x: f32, y: f32, w: f32, h: f32) {
+    pub(crate) fn poser_image_page(
+        &mut self,
+        page: usize,
+        idx: usize,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    ) {
         let p = &mut self.pages[page];
         if !p.images.contains(&idx) {
             p.images.push(idx);

@@ -8,7 +8,8 @@
 //! sans rien écrire (point de sauvegarde par fait).
 //!
 //! Faits couverts : facture et avoir aux familles (`facture_famille`, `avoir_famille`), règlement (`encaissement_especes`,
-//! `encaissement_cheque`, `encaissement_banque`), rejet d'un prélèvement déjà encaissé (`rejet_prelevement`).
+//! `encaissement_cheque`, `encaissement_banque`) et son annulation (`annulation_encaissement_*`, écriture inverse), rejet d'un prélèvement déjà encaissé (`rejet_prelevement`).
+//! L'imputation d'un crédit n'écrit en trésorerie que pour le trop-perçu d'un règlement (seul excédent jamais comptabilisé).
 //! Non couverts, à valider avec l'expert-comptable : bourses et aides affectées (compte 441, §9.2), remise de chèques en banque,
 //! remboursements, frais bancaires de rejet.
 
@@ -134,6 +135,62 @@ pub(crate) fn type_encaissement(moyen: &str) -> &'static str {
     }
 }
 
+/// Fait inverse d'un règlement annulé (erreur de saisie, chèque impayé).
+pub(crate) fn type_annulation(moyen: &str) -> &'static str {
+    match moyen {
+        "especes" => "annulation_encaissement_especes",
+        "cheque" => "annulation_encaissement_cheque",
+        _ => "annulation_encaissement_banque",
+    }
+}
+
+/// Schéma de l'annulation, posé à la demande : celui de l'encaissement de l'entité, sens inversés (mêmes comptes, même journal).
+async fn assurer_schema_annulation(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    entite: Uuid,
+    encaissement: &str,
+    annulation: &str,
+    le: DateTime<Utc>,
+) -> Result<(), EntDbError> {
+    let sid = Uuid::new_v4();
+    let pose = sqlx::query(
+        "INSERT INTO ent_cg_schema (id, etablissement_id, entite_id, type_fait, libelle, journal_type, version, du, cree_le) \
+         SELECT $1, $2, $3, $5, left('Annulation : ' || s.libelle, 160), s.journal_type, 1, DATE '2000-01-01', $6 FROM ent_cg_schema s \
+          WHERE s.etablissement_id = $2 AND s.entite_id = $3 AND s.type_fait = $4 \
+            AND NOT EXISTS (SELECT 1 FROM ent_cg_schema x WHERE x.etablissement_id = $2 AND x.entite_id = $3 AND x.type_fait = $5) \
+          ORDER BY s.version DESC LIMIT 1",
+    )
+    .bind(sid)
+    .bind(etab)
+    .bind(entite)
+    .bind(encaissement)
+    .bind(annulation)
+    .bind(le)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    if pose.rows_affected() == 0 {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO ent_cg_schema_ligne (id, etablissement_id, schema_id, ordre, role_montant, sens, source_compte, compte_id, optionnel) \
+         SELECT gen_random_uuid(), l.etablissement_id, $1, l.ordre, l.role_montant, CASE l.sens WHEN 'D' THEN 'C' ELSE 'D' END, \
+                l.source_compte, l.compte_id, l.optionnel \
+           FROM ent_cg_schema_ligne l WHERE l.etablissement_id = $2 AND l.schema_id = ( \
+                SELECT s.id FROM ent_cg_schema s WHERE s.etablissement_id = $2 AND s.entite_id = $3 AND s.type_fait = $4 \
+                 ORDER BY s.version DESC LIMIT 1)",
+    )
+    .bind(sid)
+    .bind(etab)
+    .bind(entite)
+    .bind(encaissement)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
 impl PgEnt {
     /// Comptabilise en brouillard les faits des socles 24 et 25 de la période, sans écriture à ce jour (`comptabilite.saisir`).
     /// Idempotent : un fait déjà comptabilisé n'est pas relu. Un fait refusé est listé, rien n'est écrit pour lui ; un fait refusé
@@ -185,14 +242,25 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        // (id, numéro de la facture, compte payeur, montant, date, moyen)
-        let encaissements: Vec<(Uuid, String, Option<Uuid>, i64, NaiveDate, String)> = sqlx::query_as(
-            "SELECT e.id, f.numero, f.compte_id, e.montant_centimes, (e.encaisse_at AT TIME ZONE $4)::DATE, e.moyen \
+        // Une contre-passation de règlement annulé (P1d) et la reprise d'un crédit déjà sorti (P7) donnent l'écriture inverse ; la
+        // contre-passation d'une R-transaction (P4, `contrepasse_encaissement_id`) reste portée par son rejet.
+        // L'imputation d'un crédit (et sa reprise) n'est un mouvement de trésorerie que pour le trop-perçu d'un règlement, dont
+        // l'excédent n'a jamais été comptabilisé. Avoir (déjà au crédit du 411) et prélèvement en trop (déjà passé en entier en
+        // banque) : aucune écriture. Crédits saisis à la main (bourse, voyage, caution, départ) : listés, à passer à la main.
+        // (id, numéro de la facture, compte payeur, montant, date, moyen, annulation, origine du crédit saisi à la main)
+        let encaissements: Vec<(Uuid, String, Option<Uuid>, i64, NaiveDate, String, bool, Option<String>)> = sqlx::query_as(
+            "SELECT e.id, f.numero, f.compte_id, abs(e.montant_centimes), (e.encaisse_at AT TIME ZONE $4)::DATE, e.moyen, \
+                    e.montant_centimes < 0, k.origine \
                FROM ent_fac_encaissement e \
+               LEFT JOIN ent_pay_credit_mouvement m ON m.etablissement_id = e.etablissement_id AND m.encaissement_id = e.id \
+                    AND m.type IN ('imputation', 'reprise') \
+               LEFT JOIN ent_pay_credit k ON k.etablissement_id = m.etablissement_id AND k.id = m.credit_id \
                JOIN ent_fac_facture f ON f.id = e.facture_id AND f.etablissement_id = e.etablissement_id \
-              WHERE e.etablissement_id = $1 AND (e.encaisse_at AT TIME ZONE $4)::DATE BETWEEN $2 AND $3 \
+              WHERE e.etablissement_id = $1 AND (e.montant_centimes > 0 OR e.contrepasse_encaissement_id IS NULL) \
+                AND (e.encaisse_at AT TIME ZONE $4)::DATE BETWEEN $2 AND $3 \
+                AND (k.origine IS NULL OR k.origine NOT IN ('avoir', 'trop_percu_prelevement')) \
                 AND NOT EXISTS (SELECT 1 FROM ent_cg_ecriture x WHERE x.etablissement_id = e.etablissement_id \
-                                AND x.origine_type LIKE 'encaissement\\_%' AND x.origine_id = e.id) \
+                                AND (x.origine_type LIKE 'encaissement\\_%' OR x.origine_type LIKE 'annulation\\_encaissement\\_%') AND x.origine_id = e.id) \
               ORDER BY e.encaisse_at, e.id LIMIT $5",
         )
         .bind(etab)
@@ -288,13 +356,36 @@ impl PgEnt {
             }
         }
 
-        for (id, numero, compte, montant, jour, moyen) in encaissements {
-            let type_fait = type_encaissement(&moyen);
+        for (id, numero, compte, montant, jour, moyen, annulation, origine) in encaissements {
+            let type_fait = if annulation {
+                type_annulation(&moyen)
+            } else {
+                type_encaissement(&moyen)
+            };
+            if origine.is_some_and(|o| o != "trop_percu") {
+                echecs.push((
+                    type_fait,
+                    numero,
+                    "imputation d'un crédit saisi à la main : aucun mouvement de trésorerie, à passer en opération diverse".into(),
+                ));
+                continue;
+            }
             let r = async {
                 let mut sp = sqlx::Connection::begin(&mut *tx).await.map_err(db)?;
                 let resultat = async {
                     let fin = compte.ok_or_else(|| refus("compte payeur manquant sur la pièce"))?;
                     let tiers = tiers_famille(&mut sp, etab, entite, fin, maintenant).await?;
+                    if annulation {
+                        assurer_schema_annulation(
+                            &mut sp,
+                            etab,
+                            entite,
+                            type_encaissement(&moyen),
+                            type_fait,
+                            maintenant,
+                        )
+                        .await?;
+                    }
                     let fait = FaitComptable {
                         type_fait: type_fait.into(),
                         fait_id: id,
@@ -302,7 +393,14 @@ impl PgEnt {
                         date_fait: jour,
                         date_piece: Some(jour),
                         piece_ref: Some(numero.clone()),
-                        libelle: format!("Règlement {numero}"),
+                        libelle: format!(
+                            "{} {numero}",
+                            if annulation {
+                                "Annulation du règlement"
+                            } else {
+                                "Règlement"
+                            }
+                        ),
                         journal_code: None,
                         parallele: false,
                         imputations: vec![ImputationFait {

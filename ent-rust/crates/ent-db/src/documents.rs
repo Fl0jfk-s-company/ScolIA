@@ -300,6 +300,32 @@ pub const ATTESTATION_INSCRIPTION: NatureDecl = NatureDecl {
     langues: &["fr"],
 };
 
+/// Courrier ou attestation produit depuis les modèles de courriers puis déposé à la famille : le PDF est celui que
+/// la personne a validé, le moteur ne le recompose pas. Pas de code de vérification.
+pub const COURRIER_SCOLARITE: NatureDecl = NatureDecl {
+    code: "courriers.scolarite",
+    libelle: "Courrier de l'établissement",
+    verification: Verification::Aucune,
+    ..ATTESTATION_INSCRIPTION
+};
+
+/// Courrier qui parle d'argent : il suit la personne qui paie (vue des payeurs), jamais l'autre parent.
+pub const COURRIER_FINANCIER: NatureDecl = NatureDecl {
+    code: "courriers.financier",
+    libelle: "Courrier financier",
+    domaine: Domaine::Financier,
+    ..COURRIER_SCOLARITE
+};
+
+/// Courrier de vie scolaire (absences, retards) : sensible, déposé seulement sur demande expresse.
+pub const COURRIER_VIE_SCOLAIRE: NatureDecl = NatureDecl {
+    code: "courriers.vie_scolaire",
+    libelle: "Courrier de vie scolaire",
+    sensibilite: Sensibilite::C2,
+    mentions_neutres: true,
+    ..COURRIER_SCOLARITE
+};
+
 /// Natures intégrées (livrées par le code). L'assemblage vérifie chacune ([`verifier_nature`]).
 /// Bulletin de paie du salarié (socle 49, RH16b) : un exemplaire par salarié, déposé dans son coffre « Mes documents ».
 /// Donnée de rémunération : C3, jamais de vérification publique, titre neutre hors droit, conservation longue.
@@ -321,11 +347,34 @@ pub const PAIE_BULLETIN: NatureDecl = NatureDecl {
     langues: &["fr"],
 };
 
+/// Convention de stage (socle 39, lot ST1 (c)) : un exemplaire de l'établissement, signé par lien personnel et code.
+pub const CONVENTION_STAGE: NatureDecl = NatureDecl {
+    code: "stages.convention_stage",
+    libelle: "Convention de stage",
+    titre_neutre: "Document de l'établissement",
+    famille: FamilleTrame::Contrat,
+    serie: Serie::Stg,
+    sensibilite: Sensibilite::C2,
+    domaine: Domaine::Scolarite,
+    destinataires: Destinataires::Etablissement,
+    signature: SignatureEtab::CachetSeul,
+    verification: Verification::Aucune,
+    correction: Correction::NouvelleVersion,
+    mentions_neutres: true,
+    conservation: "convention_stage",
+    actions_emission: &[Action::StagesPreparer],
+    langues: &["fr"],
+};
+
 pub const NATURES: &[NatureDecl] = &[
     CERTIFICAT_SCOLARITE,
     ATTESTATION_INSCRIPTION,
     CERTIFICAT_PARCOURS,
+    COURRIER_SCOLARITE,
+    COURRIER_FINANCIER,
+    COURRIER_VIE_SCOLAIRE,
     PAIE_BULLETIN,
+    CONVENTION_STAGE,
 ];
 
 pub fn nature(code: &str) -> Option<&'static NatureDecl> {

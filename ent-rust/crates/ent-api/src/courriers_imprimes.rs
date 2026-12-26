@@ -1,4 +1,4 @@
-//! Impression du trombinoscope et des fiches d'urgence d'une classe. Les droits sont décidés par `ent-db` ; les
+//! Impression du trombinoscope, des cartes d'élève et des fiches d'urgence d'une classe. Les droits sont décidés par `ent-db` ; les
 //! réponses portent des noms, des visages et des consignes de santé : jamais gardées en cache.
 
 use axum::extract::{Path, Query, State};
@@ -8,7 +8,10 @@ use axum::routing::get;
 use axum::{Json, Router};
 use base64::Engine as _;
 use ent_db::sante_s2c::FicheUrgenceV2;
-use ent_pdf::{rendre_document, rendre_trombinoscope, Bloc, Contenu, Gabarit, Meta, Portrait};
+use ent_pdf::{
+    rendre_cartes, rendre_document, rendre_trombinoscope, Bloc, CarteEleve, Contenu, Gabarit, Meta,
+    Portrait,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::auth::EntSession;
@@ -24,6 +27,7 @@ pub fn routes() -> Router<AppState> {
             get(trombinoscope),
         )
         .route("/courriers/imprimes/fiches-urgence/{classe}", get(fiches))
+        .route("/courriers/imprimes/cartes/{classe}", get(cartes))
 }
 
 #[derive(Serialize)]
@@ -93,6 +97,65 @@ async fn trombinoscope(
         &portraits,
     );
     Ok(imprime("trombinoscope", octets, 0))
+}
+
+#[derive(Deserialize)]
+struct Filtre {
+    /// Début du nom : réimprimer une carte sans refaire la classe.
+    nom: Option<String>,
+}
+
+async fn cartes(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(classe): Path<String>,
+    Query(f): Query<Filtre>,
+) -> Res<Response> {
+    borner(&classe)?;
+    let (annee, liste) = s
+        .ent
+        .cartes_eleves_for_actor(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            &classe,
+            f.nom.as_deref(),
+        )
+        .await
+        .map_err(map_db)?;
+    if liste.is_empty() {
+        return Err((
+            StatusCode::NOT_FOUND,
+            "aucun élève ne correspond dans cette classe".into(),
+        ));
+    }
+    let habillage = s
+        .ent
+        .habillage_documents(se.etablissement_id)
+        .await
+        .map_err(map_db)?;
+    let cartes: Vec<CarteEleve> = liste
+        .into_iter()
+        .map(|c| CarteEleve {
+            nom: c.nom,
+            prenom: c.prenom,
+            naissance: c.naissance.map(|d| d.format("%d/%m/%Y").to_string()),
+            classe: c.classe,
+            photo: c.photo,
+            badge: c.badge,
+        })
+        .collect();
+    let octets = rendre_cartes(
+        Meta {
+            titre: "Cartes d'élève".into(),
+            auteur: habillage.etablissement.clone(),
+            creation: None,
+        },
+        &habillage,
+        &annee,
+        &cartes,
+    );
+    Ok(imprime("cartes-eleves", octets, 0))
 }
 
 #[derive(Deserialize)]

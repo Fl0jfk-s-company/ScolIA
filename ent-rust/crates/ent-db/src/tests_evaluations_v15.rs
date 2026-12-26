@@ -481,6 +481,26 @@ async fn rectificatif_archives_registre_et_transfert() {
     assert_eq!((lot_adf.nb_envois, lot_adf.nb_eleves_proteges), (0, 1), "{lot_adf:?}");
     let (lot_dir, _) = ent.eva_v15_produire_lot_for_actor(etab, dir, DIR, &rect, maintenant_t()).await.unwrap();
     assert_eq!((lot_dir.nb_envois, lot_dir.nb_eleves_proteges), (1, 0), "{lot_dir:?}");
+
+    // Relecture du dossier de transfert : élève devenu protégé, introuvable pour le secrétariat, lu par la direction.
+    ent.poser_confidentialite_a(
+        DIR,
+        crate::eleve_confidentialite::PoserConfidentialite {
+            etablissement_id: etab,
+            eleve_id: michael,
+            motif: "décision de justice".into(),
+            mesures: vec![],
+            du: Some(ent.aujourdhui_etablissement(etab).await.unwrap()),
+            au: None,
+            acteur: dir,
+        },
+        maintenant_t(),
+    )
+    .await
+    .unwrap();
+    assert!(introuvable_ou_interdit(ent.eva_v15_fichier_for_actor(etab, adf, ADF, "transfert", t.id).await));
+    ent.eva_v15_fichier_for_actor(etab, dir, DIR, "transfert", t.id).await.unwrap();
+    ent.eva_v15_fichier_for_actor(etab, adf, ADF, "lot", lot_adf.id).await.unwrap();
 }
 
 #[tokio::test]

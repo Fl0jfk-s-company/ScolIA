@@ -86,6 +86,10 @@ async fn achats_http_sans_session_et_sans_droit() {
         ("POST", format!("/comptabilite/achats/factures/{id}/litige/echanges"), Some(json!({ "message": "x" }))),
         ("POST", format!("/comptabilite/achats/factures/{id}/litige/clore"), Some(json!({ "resolution": "accord" }))),
         ("POST", format!("/comptabilite/fournisseurs/{id}/fusionner"), Some(json!({ "cible_id": id, "motif": "x" }))),
+        ("GET", "/comptabilite/fournisseurs/fusions".into(), None),
+        ("POST", format!("/comptabilite/fournisseurs/fusions/{id}/confirmer"), None),
+        ("POST", format!("/comptabilite/fournisseurs/fusions/{id}/refuser"), Some(json!({ "motif": "x" }))),
+        ("POST", format!("/comptabilite/fournisseurs/fusions/{id}/annuler"), None),
         ("GET", "/comptabilite/achats/emetteur".into(), None),
         (
             "POST",

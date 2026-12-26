@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 use chrono::{DateTime, NaiveDate, Utc};
 use domain_eleve::publication::{
     empreinte_diffusion, empreinte_version, plan_affichage, plan_contenu, plan_epingle, plan_motif, plan_programmation,
-    validation_requise, StatutPublication, TypeCorrection, EPINGLES_MAX,
+    validation_requise_au_dela, StatutPublication, TypeCorrection, EPINGLES_MAX,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -277,9 +277,10 @@ impl PgEnt {
                 "les destinataires ou le texte ont changé depuis l'aperçu : refaire l'aperçu",
             ));
         }
-        if b.valide_par.is_none() && validation_requise(&criteres, nb_users.len()) {
+        let seuil = crate::structure_etab::structure::entier(&mut tx, etab, "publications.seuil_validation").await? as usize;
+        if b.valide_par.is_none() && validation_requise_au_dela(&criteres, nb_users.len(), seuil) {
             return Err(EntDbError::ConflitDossier(
-                "cette publication touche l'établissement entier ou plus de 200 personnes : la soumettre à validation",
+                "cette publication touche l'établissement entier ou un large public : la soumettre à validation",
             ));
         }
         sqlx::query(
@@ -335,6 +336,32 @@ impl PgEnt {
     }
 
     // ───────────────────────────── Échéances (ordonnanceur) ─────────────────────────────
+
+    /// Passage de fond : envoie les publications programmées échues et fait expirer les affichages finis,
+    /// établissement par établissement. L'échec d'un établissement ne bloque pas les autres.
+    pub async fn pub_echeances_tache(&self) -> Result<usize, EntDbError> {
+        let borne = crate::service::etablissements_du_test();
+        let mut total = 0;
+        for etab in crate::tenant_tx::etablissements_systeme(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("publications_echeances"),
+        )
+        .await?
+        {
+            if borne.as_ref().is_some_and(|b| !b.contains(&etab)) {
+                continue;
+            }
+            let passage = async {
+                let jour = self.aujourdhui_etablissement(etab).await?;
+                self.pub_executer_echeances(etab, Utc::now(), jour).await
+            };
+            match passage.await {
+                Ok(r) => total += r.publiees + r.expirees,
+                Err(e) => tracing::warn!(error = %e, "échéances des publications non exécutées pour un établissement"),
+            }
+        }
+        Ok(total)
+    }
 
     /// Publie les programmées échues (aperçu recalculé : variation de plus de 5 % ou audience vide → reconfirmation,
     /// rien ne part) et fait expirer les publications dont l'affichage est fini. Sans contexte de requête : l'acteur est
@@ -440,11 +467,12 @@ impl PgEnt {
                 Err(e) => return Err(e),
             },
         };
+        let seuil = crate::structure_etab::structure::entier(&mut tx, etab, "publications.seuil_validation").await? as usize;
         let tenir = calcul.as_ref().is_some_and(|(a, criteres)| {
             let nb: BTreeSet<Uuid> = a.destinataires.iter().map(|(u, _)| *u).collect();
             !a.destinataires.is_empty()
                 && !domain_eleve::publication::variation_depasse(prevu.unwrap_or(0).max(0) as usize, nb.len())
-                && (b.valide_par.is_some() || !validation_requise(criteres, nb.len()))
+                && (b.valide_par.is_some() || !validation_requise_au_dela(criteres, nb.len(), seuil))
         });
         if !tenir {
             sqlx::query(

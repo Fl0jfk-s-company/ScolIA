@@ -106,3 +106,37 @@ async fn ex6_emargement_absents_incidents_convocations() {
     let c = ent.examens_mes_convocations_for_actor(etab, par, "parent").await.unwrap();
     assert!(c.iter().find(|c| c.candidat_id == cand).unwrap().modifiee, "épreuve modifiée depuis sa publication");
 }
+
+#[tokio::test]
+async fn ex6_convocations_du_parent_d_un_majeur_suivent_la_regle() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let etab = cast.etablissement_id;
+    let par = cast.parent_lea.user_id;
+    let lea = cast.eleve_lea_id;
+    let pool = ent.pool_verif();
+    let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)").bind(etab).fetch_one(pool).await.unwrap();
+    let lus = || {
+        let ent = &ent;
+        async move {
+            let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+            let l = crate::examens_ex6::eleves_convoques_du_titulaire(&mut tx, etab, par).await.unwrap();
+            tx.commit().await.unwrap();
+            l.contains(&lea)
+        }
+    };
+    assert!(lus().await, "mineure : le titulaire lit");
+    {
+        // Élève devenu majeur (déclencheurs suspendus : seule la date change).
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await.unwrap();
+        sqlx::query("UPDATE ent_eleve SET date_naissance = $3, date_naissance_precision = 'jour' WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab).bind(lea).bind(jour - Duration::days(19 * 366)).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+    assert!(lus().await, "majeure : copie par défaut");
+    sqlx::query("INSERT INTO ent_exa_regle (etablissement_id, copie_convocation_majeur) VALUES ($1, false) ON CONFLICT (etablissement_id) DO UPDATE SET copie_convocation_majeur = false")
+        .bind(etab).execute(pool).await.unwrap();
+    assert!(!lus().await, "majeure : copie désactivée");
+    assert!(ent.examens_mes_convocations_for_actor(etab, par, "parent").await.unwrap().iter().all(|c| c.eleve_id != lea));
+    assert!(ent.examens_oral_mes_passages_for_actor(etab, par, "parent").await.is_ok());
+}

@@ -3,6 +3,7 @@
 //! documents que la personne a le droit de produire et revérifie chaque demande.
 
 pub mod modele;
+mod serie;
 
 use std::collections::BTreeMap;
 
@@ -256,6 +257,9 @@ fn Preparation(modele: ModeleCourrier) -> impl IntoView {
             <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=produire>"Préparer le PDF"</Bouton>
             {move || lien.get().map(|(href, nom)| view! { <a href=href download=nom.clone()>{format!("Enregistrer {nom}")}</a> })}
         </section>
+        {m.with_value(|m| modele::se_fait_en_serie(&m.domaine, &m.code).then(|| view! {
+            <serie::Serie modele=m.clone() eleve=eleve du=du au=au/>
+        }))}
         <Reglage code=code.get_value()/>
     }
 }

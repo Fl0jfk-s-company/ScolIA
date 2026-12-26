@@ -16,7 +16,7 @@ use ent_courriers::{
     MODELES,
 };
 use ent_db::courriers::CibleCourrier;
-use ent_pdf::{rendre_document, Meta};
+use ent_pdf::{rendre_document, Contenu, Meta};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -32,6 +32,7 @@ const LIGNES_MAX: usize = 1500;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .merge(crate::courriers_serie::routes())
         .route("/courriers/modeles", get(lister))
         .route("/courriers/{code}/preparer", post(preparer))
         .route("/courriers/{code}/pdf", post(pdf))
@@ -44,11 +45,11 @@ pub fn routes() -> Router<AppState> {
         )
 }
 
-fn connu(code: &str) -> Res<&'static Modele> {
+pub(crate) fn connu(code: &str) -> Res<&'static Modele> {
     modele(code).ok_or((StatusCode::NOT_FOUND, "document inconnu".into()))
 }
 
-fn sans_cache(corps: impl IntoResponse) -> Response {
+pub(crate) fn sans_cache(corps: impl IntoResponse) -> Response {
     ([(header::CACHE_CONTROL, "no-store")], corps).into_response()
 }
 
@@ -97,20 +98,20 @@ async fn preparer(
 }
 
 #[derive(Debug, Default, Deserialize)]
-struct Demande {
+pub(crate) struct Demande {
     #[serde(default)]
-    cible: CibleCourrier,
+    pub(crate) cible: CibleCourrier,
     /// Champs complétés ou corrigés à la main ; une valeur vide efface la valeur proposée.
     #[serde(default)]
-    champs: BTreeMap<String, String>,
+    pub(crate) champs: BTreeMap<String, String>,
     /// Tableaux corrigés à la main (remplacent ceux proposés).
     #[serde(default)]
-    tables: BTreeMap<String, Vec<Vec<String>>>,
+    pub(crate) tables: BTreeMap<String, Vec<Vec<String>>>,
     /// Adresse corrigée à la main (nom puis lignes).
-    destinataire: Option<Vec<String>>,
+    pub(crate) destinataire: Option<Vec<String>>,
 }
 
-fn borner(d: &Demande) -> Res<()> {
+pub(crate) fn borner(d: &Demande) -> Res<()> {
     let trop = d.champs.values().any(|v| v.chars().count() > VALEUR_MAX)
         || d.tables.values().any(|t| {
             t.len() > LIGNES_MAX
@@ -165,6 +166,34 @@ async fn apercu(
 }
 
 async fn produire(s: &AppState, se: &EntSession, m: &'static Modele, d: Demande) -> Res<Vec<u8>> {
+    let (contenu, etablissement) = composer_un(s, se, m, d).await?;
+    let habillage = s
+        .ent
+        .habillage_documents(se.etablissement_id)
+        .await
+        .map_err(map_db)?;
+    Ok(rendre_document(
+        meta(m, etablissement),
+        &habillage,
+        &contenu,
+    ))
+}
+
+pub(crate) fn meta(m: &Modele, etablissement: String) -> Meta {
+    Meta {
+        titre: m.titre.into(),
+        auteur: etablissement,
+        creation: None,
+    }
+}
+
+/// Le texte d'un document tel qu'il sera imprimé, et le nom de l'établissement.
+pub(crate) async fn composer_un(
+    s: &AppState,
+    se: &EntSession,
+    m: &'static Modele,
+    d: Demande,
+) -> Res<(Contenu, String)> {
     borner(&d)?;
     let p = s
         .ent
@@ -200,21 +229,7 @@ async fn produire(s: &AppState, se: &EntSession, m: &'static Modele, d: Demande)
         },
         signataire: None,
     };
-    let habillage = s
-        .ent
-        .habillage_documents(se.etablissement_id)
-        .await
-        .map_err(map_db)?;
-    let octets = rendre_document(
-        Meta {
-            titre: m.titre.into(),
-            auteur: p.etablissement,
-            creation: None,
-        },
-        &habillage,
-        &contenu(compose, entete),
-    );
-    Ok(octets)
+    Ok((contenu(compose, entete), p.etablissement))
 }
 
 #[derive(Debug, Serialize, Deserialize)]

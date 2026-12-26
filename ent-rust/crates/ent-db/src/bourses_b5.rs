@@ -753,6 +753,7 @@ impl PgEnt {
 
     pub async fn bourses_fonds_demande_commission_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: GesteVersion) -> Result<DemandeVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_fonds_demande WHERE etablissement_id = $1 AND id = $2", id).await?;
         self.b5_geste(etab, acteur, id, cmd.version, "commission", None, None).await
     }
 
@@ -761,18 +762,21 @@ impl PgEnt {
         if !(1..=MONTANT_MAX).contains(&cmd.montant_accorde_centimes) {
             return Err(refus(RefusMetier::Invalide, "montant accordé hors bornes"));
         }
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_fonds_demande WHERE etablissement_id = $1 AND id = $2", id).await?;
         self.b5_geste(etab, acteur, id, cmd.version, "accord", Some(cmd.montant_accorde_centimes), None).await
     }
 
     pub async fn bourses_fonds_demande_refuser_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: MotiverDemande) -> Result<DemandeVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let code = motif_obligatoire(&cmd.motif_code)?;
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_fonds_demande WHERE etablissement_id = $1 AND id = $2", id).await?;
         self.b5_geste(etab, acteur, id, cmd.version, "refus", None, Some(code)).await
     }
 
     pub async fn bourses_fonds_demande_annuler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, cmd: MotiverDemande) -> Result<DemandeVue, EntDbError> {
         self.b0_droit(etab, acteur, role).await?;
         let code = motif_obligatoire(&cmd.motif_code)?;
+        self.b0_sans_conflit(etab, acteur, role, "SELECT eleve_id FROM brs_fonds_demande WHERE etablissement_id = $1 AND id = $2", id).await?;
         self.b5_geste(etab, acteur, id, cmd.version, "annulation", None, Some(code)).await
     }
 
@@ -1053,7 +1057,8 @@ impl PgEnt {
         let rows = sqlx::query(&format!(
             "SELECT e.prenom, x.reference, f.nature, f.annee_scolaire, x.cible, x.statut,
                     CASE WHEN v.oui THEN x.montant_demande_centimes END AS montant_demande_centimes,
-                    CASE WHEN v.oui THEN x.montant_accorde_centimes END AS montant_accorde_centimes, x.motif_code
+                    CASE WHEN v.oui THEN x.montant_accorde_centimes END AS montant_accorde_centimes, x.motif_code,
+                    v.oui AS visibles
                FROM brs_fonds_demande x
                JOIN brs_fonds f ON f.etablissement_id = x.etablissement_id AND f.id = x.fonds_id
                JOIN ent_eleve e ON e.etablissement_id = x.etablissement_id AND e.id = x.eleve_id
@@ -1083,7 +1088,11 @@ impl PgEnt {
                     etat: if matches!(statut.as_str(), "deposee" | "commission") { "en_cours".to_string() } else { statut },
                     montant_demande_centimes: r.get("montant_demande_centimes"),
                     montant_accorde_centimes: r.get("montant_accorde_centimes"),
-                    motif_libelle: motif_libelle(motif.as_deref()).map(str::to_string),
+                    // Sans les montants, pas le motif réel non plus (il dit les ressources).
+                    motif_libelle: match motif_libelle(motif.as_deref()) {
+                        Some(_) if !r.get::<bool, _>("visibles") => Some("Motif communiqué par l'établissement".to_string()),
+                        l => l.map(str::to_string),
+                    },
                     annee_scolaire: r.get("annee_scolaire"),
                 }
             })

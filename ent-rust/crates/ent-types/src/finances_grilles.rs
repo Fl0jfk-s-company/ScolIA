@@ -226,6 +226,16 @@ pub struct TarifGrilleDto {
     pub categorie: String,
     pub niveau: Option<String>,
     pub regime: Option<String>,
+    /// Critères facultatifs (vide : tous). Le tarif le plus précis l'emporte : classe, puis formation, statut, site.
+    #[serde(default)]
+    pub classe_id: Option<Uuid>,
+    #[serde(default)]
+    pub mef_id: Option<Uuid>,
+    #[serde(default)]
+    pub site_id: Option<Uuid>,
+    /// `scolaire` ou `apprenti`.
+    #[serde(default)]
+    pub statut_apprenant: Option<String>,
     pub qf_min_centimes: Option<i64>,
     pub qf_max_centimes: Option<i64>,
     pub montant_annuel_centimes: i64,
@@ -238,6 +248,16 @@ pub struct TarifGrilleBody {
     pub article_id: Uuid,
     pub niveau: Option<String>,
     pub regime: Option<String>,
+    /// Critères facultatifs (vide : tous). Le tarif le plus précis l'emporte : classe, puis formation, statut, site.
+    #[serde(default)]
+    pub classe_id: Option<Uuid>,
+    #[serde(default)]
+    pub mef_id: Option<Uuid>,
+    #[serde(default)]
+    pub site_id: Option<Uuid>,
+    /// `scolaire` ou `apprenti`.
+    #[serde(default)]
+    pub statut_apprenant: Option<String>,
     pub qf_min_centimes: Option<i64>,
     pub qf_max_centimes: Option<i64>,
     pub montant_annuel_centimes: i64,
@@ -294,6 +314,15 @@ pub struct HausseBody {
     pub arrondi: Arrondi,
     /// Un seul article ; absent : tous les articles de la grille.
     pub article_id: Option<Uuid>,
+    /// Limiter à ces niveaux (vide : tous). Un tarif sans niveau n'est alors pas touché.
+    #[serde(default)]
+    pub niveaux: Vec<String>,
+    /// Limiter à ces régimes (vide : tous). Un tarif sans régime n'est alors pas touché.
+    #[serde(default)]
+    pub regimes: Vec<String>,
+    /// Tarifs à laisser tels quels, choisis à la main dans l'aperçu.
+    #[serde(default)]
+    pub exclus: Vec<Uuid>,
     pub apercu: bool,
 }
 

@@ -423,7 +423,7 @@ impl PgEnt {
     ) -> Result<Vec<LienEnAttenteEleve>, EntDbError> {
         self.dossier_exiger_action(etab, actor, role, Action::PersonnesGerer)
             .await?;
-        self.dossier_exiger_eleve(etab, eleve_id).await?;
+        self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
         let rows: Vec<(Uuid, Uuid, String, Option<String>, bool, String, String, DateTime<Utc>)> =
             sqlx::query_as(
                 "SELECT a.id, p.id, p.nom, p.prenom, (p.user_id IS NOT NULL), a.lien, a.source, a.created_at
@@ -556,6 +556,20 @@ impl PgEnt {
             .bind(etab)
             .bind(personne_id)
             .bind(actor)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+            // Les messages d'inscription déjà en file pour cette personne ne partent pas.
+            sqlx::query(
+                "UPDATE ent_inscription_envoi SET statut = 'annule', derniere_erreur = 'annulé : à ne pas solliciter'
+                  WHERE etablissement_id = $1 AND statut = 'a_envoyer' AND lower(destinataire) IN (
+                        SELECT lower(email) FROM ent_personne WHERE etablissement_id = $1 AND id = $2 AND email IS NOT NULL
+                        UNION
+                        SELECT lower(email) FROM ent_inscription_responsable
+                         WHERE etablissement_id = $1 AND personne_id = $2 AND email IS NOT NULL)",
+            )
+            .bind(etab)
+            .bind(personne_id)
             .execute(&mut *tx)
             .await
             .map_err(db)?;

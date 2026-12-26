@@ -210,6 +210,9 @@ pub struct NatureSignature {
     pub g0_admis: bool,
     /// Échéance par défaut, en jours à partir du lancement.
     pub echeance_jours: i64,
+    /// Chaque signataire (externe ou non) reçoit un **lien personnel** et signe avec un code reçu par e-mail
+    /// (ou SMS à défaut) : la personne n'a pas besoin de compte. Le lien est conservé scellé pour le renvoyer.
+    pub lien_personnel: bool,
 }
 
 use ModeSignature::{CodeSms, Guichet, Papier, Passkey};
@@ -230,6 +233,7 @@ pub const NATURES_SIGNATURE: &[NatureSignature] = &[
         horodatage_defaut: false,
         g0_admis: true,
         echeance_jours: 30,
+        lien_personnel: false,
     },
     // Finalisation du dossier d'inscription : horodatée par défaut (décision de Florian, 16-11).
     NatureSignature {
@@ -244,6 +248,7 @@ pub const NATURES_SIGNATURE: &[NatureSignature] = &[
         horodatage_defaut: false,
         g0_admis: false,
         echeance_jours: 30,
+        lien_personnel: false,
     },
     // Convocation disciplinaire : remise en main propre contre signature ; le simple code SMS n'y suffit jamais.
     NatureSignature {
@@ -258,6 +263,7 @@ pub const NATURES_SIGNATURE: &[NatureSignature] = &[
         horodatage_defaut: false,
         g0_admis: false,
         echeance_jours: 10,
+        lien_personnel: false,
     },
     // Convention de stage : l'élève cosigne ; le tuteur choisit lui-même son mode.
     NatureSignature {
@@ -272,6 +278,7 @@ pub const NATURES_SIGNATURE: &[NatureSignature] = &[
         horodatage_defaut: false,
         g0_admis: false,
         echeance_jours: 21,
+        lien_personnel: true,
     },
     // Autorisation courante (sortie, voyage) : un responsable suffit.
     NatureSignature {
@@ -286,6 +293,7 @@ pub const NATURES_SIGNATURE: &[NatureSignature] = &[
         horodatage_defaut: false,
         g0_admis: false,
         echeance_jours: 14,
+        lien_personnel: false,
     },
     // Contrat de travail : signature avancée recommandée (CDD) ; le code SMS est bloqué.
     NatureSignature {
@@ -300,6 +308,7 @@ pub const NATURES_SIGNATURE: &[NatureSignature] = &[
         horodatage_defaut: false,
         g0_admis: false,
         echeance_jours: 15,
+        lien_personnel: false,
     },
 ];
 

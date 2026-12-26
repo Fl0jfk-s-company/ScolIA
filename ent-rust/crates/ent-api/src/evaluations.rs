@@ -13,7 +13,7 @@ use axum::{Json, Router};
 use ent_types::evaluations::{
     DemandeATraiterDto, DemandeExplicationDto, DemandeExplicationSaisieDto, ReponseDemandeDto,
     AppreciationBody, AppreciationDto, AvisVoeuBody, BilanCycleBody, BilanCycleDto,
-    BulletinDetailDto, BulletinDto, CoefMatiereBody, ConseilDto, CreerConseilBody,
+    BulletinDetailDto, BulletinDto, CoefMatiereBody, CoefficientsDto, ConseilDto, CreerConseilBody,
     DecisionConseilBody, DecisionConseilDto, ExportLivretDto, GenererBulletinsBody,
     PeriodeNotesDto, PreparationConseilDto, PublierBulletinsBody, RapportBulletinsDto,
     ReglesCalculDto, ReleveEleveDto, ReponseFamilleBody, ServiceEvaluationDto,
@@ -42,10 +42,7 @@ pub fn routes() -> Router<AppState> {
         .route("/evaluations/periodes/{id}/statut", put(statut_periode))
         .route("/evaluations/periodes/{id}/journal", get(journal_periode))
         .route("/evaluations/regles", get(regles).put(definir_regles))
-        .route(
-            "/evaluations/coefficients",
-            get(coefficients).put(coefficient),
-        )
+        .route("/evaluations/coefficients", get(coefficients).put(coefficient))
         // Grille
         .route("/evaluations/grille", get(grille))
         .route("/evaluations/devoirs", post(creer_devoir))
@@ -178,23 +175,12 @@ async fn definir_regles(
         .map_err(map_db)
 }
 
-#[derive(Deserialize)]
-struct ClasseCoefficients {
-    classe: Uuid,
-}
-
 async fn coefficients(
     State(s): State<AppState>,
     session: EntSession,
-    Query(q): Query<ClasseCoefficients>,
-) -> Res<Json<Vec<ent_types::evaluations::CoefClasseMatiereDto>>> {
+) -> Res<Json<CoefficientsDto>> {
     s.ent
-        .coefficients_classe_for_actor(
-            session.etablissement_id,
-            session.user_id,
-            &session.role,
-            q.classe,
-        )
+        .coefficients_for_actor(session.etablissement_id, session.user_id, &session.role)
         .await
         .map(Json)
         .map_err(map_db)
