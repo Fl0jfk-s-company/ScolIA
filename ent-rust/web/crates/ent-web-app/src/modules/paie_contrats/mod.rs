@@ -117,7 +117,7 @@ fn Salaries() -> impl IntoView {
                             {l.into_iter().map(|s| {
                                 let employeur = noms.iter().find(|(id, _)| *id == s.employeur_id).map(|(_, n)| n.clone()).unwrap_or_else(|| "Employeur".to_string());
                                 let pour_choix = s.clone();
-                                let nom = agents.iter().find(|(id, _)| *id == s.agent_id).map(|(_, n)| n.clone());
+                                let nom = agents.iter().find(|(id, _)| *id == s.agent_id).map(|(_, n)| n.clone()).or_else(|| s.nom.clone());
                                 let iban = match (&s.iban_masque, s.iban_en_attente) {
                                     (_, true) => "IBAN en attente de validation".to_string(),
                                     (Some(i), false) => format!("IBAN {i}"),
@@ -335,7 +335,7 @@ fn Preparation(salarie: Uuid, ecriture: Ecriture) -> impl IntoView {
             {move || (type_contrat.get() == "cdd" && motif.get() == "remplacement").then(|| {
                 let mut options = vec![(String::new(), "Choisir…".to_string())];
                 if let Some(Ok(l)) = collegues.get() {
-                    options.extend(l.into_iter().filter(|c| c.id != salarie).map(|c| (c.id.to_string(), format!("Salarié {}", c.matricule))));
+                    options.extend(l.into_iter().filter(|c| c.id != salarie).map(|c| (c.id.to_string(), c.nom.clone().map_or_else(|| format!("Salarié {}", c.matricule), |n| format!("{n} (matricule {})", c.matricule)))));
                 }
                 view! { <Selection id="ctr-remplace" libelle="Salarié remplacé" valeur=remplace options=options requis=true/> }
             })}
