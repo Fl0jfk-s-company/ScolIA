@@ -207,6 +207,8 @@ Détail, usage et justification de chaque colonne : `docs/D036_INVENTAIRE_JSON.m
 | `ent_eleve_fusion.resume` | exception | résumé figé (ajout seul) |
 | `ent_structure_journal.avant` / `.apres` | exception | journal en ajout seul |
 | `ent_delegation.droits`, `ent_inscription_dossier.resolutions`, `ent_inscription_dossier.scolarite_actuelle`, `ent_signalement_assiduite.dossier` | normalisée (560–563), en lecture seule | retrait de la colonne : lot ultérieur |
+| `ent_dossier_proposition.champs` | exception | proposition de la famille en attente de décision |
+| `orn_defi.assertion` | exception | assertion WebAuthn vérifiée, conservée comme preuve |
 | `ent_inscription_campagne.regle_relance` | laissée | refonte prévue au socle finances 24–25 (lot F0) |
 | `ent_import_ligne.donnees`, `ent_personne_preference(_version).joignable`, `ent_etablissement_profil.jours_ouvres`, `ent_parametre.valeur`, `ent_eleve_fusion.conflits_resolus` / `.doublons_touches`, `ent_eleve_fusion_ligne.cle`, `ent_personne_fusion.instantane` | à normaliser | lot suivant (dette déclarée) |
 
