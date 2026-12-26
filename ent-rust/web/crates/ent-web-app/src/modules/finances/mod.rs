@@ -17,9 +17,9 @@ pub use famille::PageFinancesFamille;
 
 use ent_web_api::types_finances::{
     AjustementLotDto, ArticleBody, AvoirBody, ExecutionBody, ExportComptableBody,
-    ExportPrelevementsBody, FactureDetailDto, FactureResumeDto, FoyerEcarteDto, FoyerLotDto,
-    GenerationBody, ModePaiementBody, ParametresFinancesBody, PreparationBody, ReglementBody,
-    ReportLotBody, TarifBody,
+    ExportComptableDto, ExportPrelevementsBody, FactureDetailDto, FactureResumeDto, FoyerEcarteDto,
+    FoyerLotDto, GenerationBody, ModePaiementBody, ParametresFinancesBody, PreparationBody,
+    ReglementBody, ReportLotBody, TarifBody,
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
@@ -61,6 +61,10 @@ pub fn PageComptabilite() -> impl IntoView {
                 " "
                 <LienBouton href=crate::modules::pilotage_paiements::ADRESSE_PILOTAGE_PAIEMENTS variante=Variante::Secondaire>
                     "Pilotage des paiements"
+                </LienBouton>
+                " "
+                <LienBouton href=crate::modules::finances_consommations::ADRESSE_CONSOMMATIONS variante=Variante::Secondaire>
+                    "Consommations à facturer"
                 </LienBouton>
                 " "
                 <LienBouton href=crate::modules::finances_reductions::ADRESSE_REDUCTIONS variante=Variante::Secondaire>
@@ -1136,14 +1140,15 @@ fn OngletExport(gestion: Signal<bool>) -> impl IntoView {
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun export" message="Aucun export comptable n'a encore été produit."/> }.into_any(),
                 Some(Ok(l)) => view! {
                     <div class="fin-defilement"><table class="fin-tableau"><caption class="ui-sr">"Exports comptables"</caption>
-                        <thead><tr><th scope="col">"Export"</th><th scope="col">"Période"</th><th scope="col">"Écritures"</th><th scope="col">"Total"</th><th scope="col">"Empreinte"</th></tr></thead>
+                        <thead><tr><th scope="col">"Export"</th><th scope="col">"Période"</th><th scope="col">"Écritures"</th><th scope="col">"Total"</th><th scope="col">"Empreinte"</th><th scope="col">"Actions"</th></tr></thead>
                         <tbody>{l.into_iter().map(|e| view! {
                             <tr>
-                                <th scope="row">{e.numero}</th>
+                                <th scope="row">{e.numero.clone()}</th>
                                 <td>{format!("{} → {}", e.debut.format("%d/%m/%Y"), e.fin.format("%d/%m/%Y"))}</td>
                                 <td>{e.nb_ecritures}</td>
                                 <td class="fin-nombre">{euros(e.total_debit_centimes)}</td>
                                 <td><code>{e.empreinte.chars().take(16).collect::<String>()}"…"</code></td>
+                                <td><ActionsExport export=e.clone() gestion=gestion recharger=recharger fichier=fichier/></td>
                             </tr>
                         }).collect_view()}</tbody>
                     </table></div>
@@ -1151,4 +1156,53 @@ fn OngletExport(gestion: Signal<bool>) -> impl IntoView {
             }}
         </section>
     }
+}
+
+/// Re-téléchargement et annulation motivée d'un export déjà réalisé (R-CG14 : les pièces redeviennent exportables).
+#[component]
+fn ActionsExport(
+    export: ExportComptableDto,
+    gestion: Signal<bool>,
+    recharger: Callback<()>,
+    fichier: RwSignal<Option<(String, String)>>,
+) -> impl IntoView {
+    let id = export.id;
+    let numero = export.numero.clone();
+    let motif = RwSignal::new(String::new());
+    let ecriture = Ecriture::nouveau(recharger);
+    if let Some(le) = export.annule_le {
+        return view! { <span>{format!("Annulé le {}", le.format("%d/%m/%Y"))}</span> }.into_any();
+    }
+    view! {
+        <Show when=move || gestion.get()>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new({
+                let numero = numero.clone();
+                move |_| {
+                    let numero = numero.clone();
+                    ecriture.lancer(async move {
+                        let e = session::client().export_comptable_contenu(id).await?;
+                        if let Some(c) = e.contenu.as_deref() {
+                            fichier.set(Some((lien_telechargement(c, "text/plain"), format!("{numero}.txt"))));
+                        }
+                        Ok(format!("Export {numero} prêt à enregistrer ; la consultation est tracée."))
+                    })
+                }
+            })>"Télécharger de nouveau"</Bouton>
+            <details>
+                <summary>"Annuler"</summary>
+                <ChampTexte id=format!("fin-exp-motif-{id}") libelle="Motif (5 à 500 caractères)" valeur=motif/>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    let m = motif.get_untracked();
+                    if !(5..=500).contains(&m.trim().chars().count()) {
+                        return ecriture.erreur.set(Some("Motif de 5 à 500 caractères.".into()));
+                    }
+                    ecriture.lancer(async move {
+                        session::client().annuler_export_comptable(id, m.trim()).await?;
+                        Ok("Export annulé : ses pièces redeviennent exportables.".to_string())
+                    })
+                })>"Annuler l'export"</Bouton>
+            </details>
+            <RetourEcriture ecriture=ecriture/>
+        </Show>
+    }.into_any()
 }

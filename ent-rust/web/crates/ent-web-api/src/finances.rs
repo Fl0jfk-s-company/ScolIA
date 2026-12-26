@@ -276,6 +276,42 @@ impl ApiClient {
             .await
     }
 
+    /// `POST /finances/consommations` : une consommation ajoutée à la facturation du foyer payeur (clé de source unique).
+    pub async fn facturer_consommation(
+        &self,
+        b: &ConsommationBody,
+    ) -> Result<ResultatSourceDto, ApiError> {
+        self.appel(Methode::Post, "/finances/consommations", Some(corps(b)?))
+            .await
+    }
+
+    /// `GET /finances/exports-comptables/{id}/contenu` : le fichier d'un export déjà réalisé (consultation tracée).
+    pub async fn export_comptable_contenu(&self, id: Uuid) -> Result<ExportComptableDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/exports-comptables/{id}/contenu"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /finances/exports-comptables/{id}/annuler` : annulation motivée ; les pièces redeviennent exportables.
+    pub async fn annuler_export_comptable(
+        &self,
+        id: Uuid,
+        motif: &str,
+    ) -> Result<ExportComptableDto, ApiError> {
+        let b = AnnulerExportBody {
+            motif: motif.to_string(),
+        };
+        self.appel(
+            Methode::Post,
+            &format!("/finances/exports-comptables/{id}/annuler"),
+            Some(corps(&b)?),
+        )
+        .await
+    }
+
     pub async fn exporter_comptabilite(
         &self,
         b: &ExportComptableBody,
