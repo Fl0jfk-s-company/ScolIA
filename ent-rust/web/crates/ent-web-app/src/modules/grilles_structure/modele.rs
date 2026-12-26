@@ -139,6 +139,20 @@ pub struct LigneCreneau {
 }
 
 impl LigneCreneau {
+    /// Créneau ajouté après un autre : il commence à la fin du précédent et dure la séance réglée par
+    /// l'établissement. Sans heure de fin lisible, la ligne reste vide.
+    pub fn a_la_suite(fin_precedente: &str, duree_min: i64) -> Self {
+        let mut ligne = Self::vide();
+        if let Some(debut) = lire_heure(fin_precedente) {
+            let (fin, jour_suivant) = debut.overflowing_add_signed(chrono::Duration::minutes(duree_min));
+            if jour_suivant == 0 {
+                ligne.debut = heure_courte(debut);
+                ligne.fin = heure_courte(fin);
+            }
+        }
+        ligne
+    }
+
     pub fn vide() -> Self {
         Self {
             nature: "cours".to_string(),
@@ -573,5 +587,13 @@ mod tests {
         assert_eq!(lignes[0], l("M1", "08:00", "08:55", "cours"));
         assert_eq!(LigneCreneau::vide().nature, "cours");
         assert_eq!(libelle_nature("pause_meridienne"), "Pause méridienne");
+    }
+
+    #[test]
+    fn creneau_a_la_suite_du_precedent() {
+        let l = LigneCreneau::a_la_suite("08:55", 55);
+        assert_eq!((l.debut.as_str(), l.fin.as_str()), ("08:55", "09:50"));
+        assert_eq!(LigneCreneau::a_la_suite("", 55), LigneCreneau::vide());
+        assert_eq!(LigneCreneau::a_la_suite("23:30", 55), LigneCreneau::vide());
     }
 }

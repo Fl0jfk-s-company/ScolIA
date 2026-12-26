@@ -570,6 +570,14 @@ impl PgEnt {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         let (code, libelle, adresse, proprio, mode) = valider_lieu(&s)?;
         let mut t = tx(self, a).await?;
+        // Temps de trajet non saisi : celui réglé par l'établissement (0 : aucun).
+        let trajet = match s.trajet_minutes {
+            Some(m) => Some(m),
+            None => {
+                let defaut = crate::structure_etab::structure::entier(&mut t, a.etablissement_id, "structure.trajet_defaut_min").await?;
+                i16::try_from(defaut).ok().filter(|m| *m > 0)
+            }
+        };
         let l = sqlx::query_as::<_, Lieu>(
             "INSERT INTO ent_lieu (id, etablissement_id, code, libelle, adresse, proprietaire,
                     convention_document_id, trajet_minutes, mode_trajet, created_by)
@@ -584,7 +592,7 @@ impl PgEnt {
         .bind(&adresse)
         .bind(&proprio)
         .bind(s.convention_document_id)
-        .bind(s.trajet_minutes)
+        .bind(trajet)
         .bind(&mode)
         .bind(a.user_id)
         .fetch_one(&mut *t)

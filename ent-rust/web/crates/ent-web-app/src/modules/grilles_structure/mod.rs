@@ -340,6 +340,14 @@ fn DialogueGrille(
     let jours_vue = jours.clone();
     let lignes = RwSignal::new(Vec::<LigneSignal>::new());
     let prochaine = RwSignal::new(0u32);
+    // Durée de séance réglée par l'établissement, pour préremplir un créneau ajouté.
+    let duree_seance = LocalResource::new(|| async {
+        session::client().parametres_etablissement().await.ok().and_then(|l| {
+            l.into_iter()
+                .find(|p| p.cle == "structure.duree_seance_defaut_min")
+                .and_then(|p| p.valeur.as_i64())
+        })
+    });
     // Plusieurs cibles à l'origine : l'éditeur n'en gère qu'une, les autres sont conservées telles quelles.
     let cibles_gardees = RwSignal::new(None::<Vec<CibleGrilleDto>>);
     let erreurs = RwSignal::new(Vec::<ErreurChamp>::new());
@@ -546,7 +554,11 @@ fn DialogueGrille(
                     <Bouton variante=Variante::Secondaire
                         on_click=Callback::new(move |_| {
                             let n = nouvelle_cle();
-                            lignes.update(|v| v.push(LigneSignal::depuis(n, &LigneCreneau::vide())));
+                            let duree = duree_seance.get_untracked().flatten().unwrap_or(55);
+                            lignes.update(|v| {
+                                let fin = v.last().map(|l| l.fin.get_untracked()).unwrap_or_default();
+                                v.push(LigneSignal::depuis(n, &LigneCreneau::a_la_suite(&fin, duree)));
+                            });
                         })>"Ajouter un créneau"</Bouton>
                 </fieldset>
                 <fieldset>

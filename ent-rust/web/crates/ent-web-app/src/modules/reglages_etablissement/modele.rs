@@ -213,13 +213,10 @@ pub fn rubrique(cle: &str) -> &'static str {
     }
 }
 
-/// Paramètres du registre que rien ne lit encore : les montrer ferait croire à un effet qu'ils n'ont pas.
-const SANS_EFFET: [&str; 2] = ["structure.duree_seance_defaut_min", "structure.trajet_defaut_min"];
-
 /// Paramètres regroupés par rubrique, dans l'ordre de première apparition.
 pub fn par_rubrique(liste: &[ParametreDto]) -> Vec<(&'static str, Vec<ParametreDto>)> {
     let mut sortie: Vec<(&'static str, Vec<ParametreDto>)> = Vec::new();
-    for p in liste.iter().filter(|p| !SANS_EFFET.contains(&p.cle.as_str())) {
+    for p in liste {
         let r = rubrique(&p.cle);
         match sortie.iter_mut().find(|(x, _)| *x == r) {
             Some((_, l)) => l.push(p.clone()),
