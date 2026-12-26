@@ -64,7 +64,6 @@ pub fn PageMesDocuments() -> impl IntoView {
 
 #[component]
 fn Coffre(famille: bool, demandeur: bool) -> impl IntoView {
-    let droits_acces = use_droits();
     let moteur = use_droits_moteur();
     let (eleve, annee, fam) = (
         RwSignal::new(String::new()),
@@ -138,7 +137,7 @@ fn Coffre(famille: bool, demandeur: bool) -> impl IntoView {
         </section>
         {move || moteur.get().a("documents.registre.lire").then(|| view! { <Suivi/> })}
                         {move || moteur.get().a("documents.emettre").then(|| view! { <envois::Envois/> })}
-                        {move || droits_acces.get().personnel.then(|| view! { <acces::AccesTemporaires/> })}
+                        <acces::AccesTemporaires/>
     }
 }
 

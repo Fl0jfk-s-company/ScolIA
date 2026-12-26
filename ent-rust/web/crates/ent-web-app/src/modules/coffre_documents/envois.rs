@@ -11,17 +11,26 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
-/// La demande saisie ; `None` si ni classe ni niveau n'est rempli. Une date choisie part à 7 h.
+const SAISIE_INCOMPLETE: &str =
+    "Indiquez une classe ou un niveau, et une date lisible (année-mois-jour) si vous en mettez une.";
+
+/// La demande saisie ; `None` si ni classe ni niveau n'est rempli, ou si la date est illisible : une date mal tapée ne
+/// doit jamais devenir un envoi immédiat. Une date choisie part à 7 h.
 pub fn demande(nature: &str, classe: &str, niveau: &str, date: &str) -> Option<DemandeLotDto> {
     let texte = |x: &str| Some(x.trim().to_string()).filter(|x| !x.is_empty());
     let (classe, niveau) = (texte(classe), texte(niveau));
     if classe.is_none() && niveau.is_none() {
         return None;
     }
-    let programme_le = NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d")
-        .ok()
-        .and_then(|d| d.and_hms_opt(7, 0, 0))
-        .map(|d| Utc.from_utc_datetime(&d));
+    let programme_le = match texte(date) {
+        None => None,
+        Some(d) => {
+            let jour = NaiveDate::parse_from_str(&d, "%Y-%m-%d")
+                .or_else(|_| NaiveDate::parse_from_str(&d, "%d/%m/%Y"))
+                .ok()?;
+            Some(Utc.from_utc_datetime(&jour.and_hms_opt(7, 0, 0)?))
+        }
+    };
     Some(DemandeLotDto {
         nature_code: nature.to_string(),
         classe,
@@ -75,9 +84,8 @@ pub fn Envois() -> impl IntoView {
     let voir = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         ecriture.lancer(async move {
-            let d = saisie().ok_or_else(|| {
-                ent_web_api::ApiError::Invalide("Indiquez une classe ou un niveau.".into())
-            })?;
+            let d = saisie()
+                .ok_or_else(|| ent_web_api::ApiError::Invalide(SAISIE_INCOMPLETE.into()))?;
             let a = session::client().envoi_apercu(&d).await?;
             let phrase = format!(
                 "{} élève(s) recevront le document, {} écarté(s).",
@@ -90,9 +98,8 @@ pub fn Envois() -> impl IntoView {
     };
     let envoyer = move |_| {
         ecriture.lancer(async move {
-            let d = saisie().ok_or_else(|| {
-                ent_web_api::ApiError::Invalide("Indiquez une classe ou un niveau.".into())
-            })?;
+            let d = saisie()
+                .ok_or_else(|| ent_web_api::ApiError::Invalide(SAISIE_INCOMPLETE.into()))?;
             session::client().envoi_creer(&d).await?;
             apercu.set(None);
             Ok(if d.programme_le.is_some() {
@@ -186,9 +193,10 @@ mod tests {
             d.programme_le.map(|x| x.to_rfc3339()),
             Some("2027-09-01T07:00:00+00:00".to_string())
         );
-        assert!(demande("x", "", "5e", "demain")
+        assert!(demande("x", "", "5e", "demain").is_none());
+        assert!(demande("x", "", "5e", "01/09/2027")
             .unwrap()
             .programme_le
-            .is_none());
+            .is_some());
     }
 }
