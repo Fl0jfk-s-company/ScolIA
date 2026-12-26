@@ -337,6 +337,7 @@ fn CarteAcompte(
 pub fn PanneauBordereaux(
     id: Uuid,
     lignes: Vec<LignePaiementVoyage>,
+    recevoir: bool,
     ecriture: Ecriture,
 ) -> impl IntoView {
     let parts = StoredValue::new(lignes);
@@ -345,7 +346,6 @@ pub fn PanneauBordereaux(
             move || async move { session::client().voyage_argent_bordereaux(id).await },
         );
     view! {
-        <SaisieBordereau id=id ecriture=ecriture/>
         {move || match l.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement des bordereaux…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) | Some(Err(ApiError::Introuvable(_))) => ().into_any(),
@@ -353,7 +353,7 @@ pub fn PanneauBordereaux(
             Some(Ok(v)) if v.is_empty() => ().into_any(),
             Some(Ok(v)) => view! {
                 <h3 class="vs-section-titre">"Bordereaux de chèques"</h3>
-                {v.into_iter().map(|b| view! { <CarteBordereau id=id b=b parts=parts ecriture=ecriture/> }).collect_view()}
+                {v.into_iter().map(|b| view! { <CarteBordereau id=id b=b parts=parts recevoir=recevoir ecriture=ecriture/> }).collect_view()}
             }.into_any(),
         }}
     }
@@ -364,6 +364,7 @@ fn CarteBordereau(
     id: Uuid,
     b: BordereauVoyage,
     parts: StoredValue<Vec<LignePaiementVoyage>>,
+    recevoir: bool,
     ecriture: Ecriture,
 ) -> impl IntoView {
     let recus: Vec<LigneBordereauVoyage> = b
@@ -402,7 +403,7 @@ fn CarteBordereau(
                 <p>{format!("Remis : {} reçu(s), {}{}", r.nb_recus, euros(r.total_recu_centimes), if r.ecart { " — écart avec le bordereau" } else { "" })}</p>
             })}
             {(!remis && b.en_attente).then(|| view! { <p class="texte-attenue">"Pas encore remis : à relancer."</p> })}
-            {(!remis).then(|| view! {
+            {(!remis && recevoir).then(|| view! {
                 <p class="texte-attenue">"Cochez les chèques effectivement reçus ; les autres seront signalés manquants."</p>
                 {cases.into_iter().map(|(cid, coche, lib)| view! {
                     <Case id=format!("voy-bord-{cid}") libelle=lib coche=coche/>
@@ -460,6 +461,26 @@ pub(crate) fn texte_euros(c: i64) -> String {
 /// Une ligne de la saisie : (participant, numéro de chèque, montant saisi).
 type LigneSaisie = (RwSignal<String>, RwSignal<String>, RwSignal<String>);
 
+/// Le serveur n'accepte un bordereau que du porteur, pour une sortie payante en cours de collecte.
+pub(crate) fn collecte_ouverte(porteur: bool, nature: &str, etat: &str) -> bool {
+    porteur && nature != "obligatoire" && matches!(etat, "ouverte" | "prete" | "en_cours")
+}
+
+/// Participants dont un chèque est attendu : inscrits, jamais un désistement ni une liste d'attente.
+pub(crate) fn paie_encore(etat: &str) -> bool {
+    matches!(
+        etat,
+        "inscrit"
+            | "pret"
+            | "bloque"
+            | "parti"
+            | "absent_depart"
+            | "rentre"
+            | "remis"
+            | "parti_seul_autorise"
+    )
+}
+
 /// Nombre et total des lignes saisies (montants vides ignorés) ; `Err` au premier montant illisible.
 pub(crate) fn totaux_bordereau(montants: &[String]) -> Result<(i32, i64), String> {
     let mut total = 0_i64;
@@ -475,7 +496,7 @@ pub(crate) fn totaux_bordereau(montants: &[String]) -> Result<(i32, i64), String
 /// calculés ici puis revérifiés par le serveur. Masquée quand le réglage « collecte par l'organisateur » est coupé
 /// (si l'organisateur ne peut pas lire le réglage, le serveur reste juge).
 #[component]
-fn SaisieBordereau(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+pub fn SaisieBordereau(id: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
     let reglage =
         LocalResource::new(|| async { session::client().reglages_argent_sorties().await });
     let participants =
@@ -494,8 +515,12 @@ fn SaisieBordereau(id: Uuid, ecriture: Ecriture) -> impl IntoView {
             if matches!(reglage.get(), Some(Ok(r)) if !r.collecte_organisateur) {
                 return ().into_any();
             }
-            let Some(Ok(p)) = participants.get() else { return ().into_any() };
-            let choix: Vec<(String, String)> = p.into_iter().map(|x| (x.id.to_string(), format!("{} {}", x.prenom, x.nom))).collect();
+            let p = match participants.get() {
+                None => return view! { <Squelette lignes=2 libelle="Chargement des élèves…"/> }.into_any(),
+                Some(Err(e)) => return view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| participants.refetch())/> }.into_any(),
+                Some(Ok(p)) => p,
+            };
+            let choix: Vec<(String, String)> = std::iter::once((String::new(), "Choisir…".to_string())).chain(p.into_iter().filter(|x| paie_encore(&x.etat)).map(|x| (x.id.to_string(), format!("{} {}", x.prenom, x.nom)))).collect();
             view! {
                 <h3 class="vs-section-titre">"Saisir un bordereau de chèques"</h3>
                 <p class="texte-attenue">"Un chèque par ligne : l'élève concerné, le numéro du chèque et son montant. À remettre ensuite à l'établissement."</p>
@@ -537,10 +562,19 @@ fn SaisieBordereau(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                                 ecriture.erreur.set(Some("Indiquez le numéro de chaque chèque.".into()));
                                 return;
                             }
-                            envoi.push((pid, n.trim().to_string(), m));
+                            // Montant réécrit : le serveur n'accepte pas les espaces (« 1 250,50 »).
+                            let montant = match crate::modules::finances::modele::centimes_depuis_saisie(&m) {
+                                Ok(c) if c > 0 => texte_euros(c),
+                                _ => {
+                                    ecriture.erreur.set(Some(format!("Indiquez le montant du chèque {}.", n.trim())));
+                                    return;
+                                }
+                            };
+                            envoi.push((pid, n.trim().to_string(), montant));
                         }
                         ecriture.lancer(async move {
-                            session::client().voyage_argent_saisir_bordereau(id, nb, &texte_euros(total), &envoi).await?;
+                            sans_doublon(session::client().voyage_argent_saisir_bordereau(id, nb, &texte_euros(total), &envoi).await, version)?;
+                            lignes.set(vec![nouvelle()]);
                             Ok("Bordereau enregistré : il reste à le remettre à l'établissement.".to_string())
                         });
                     })>"Enregistrer le bordereau"</Bouton>
@@ -568,6 +602,15 @@ mod tests {
         assert_eq!(totaux_bordereau(&m), Ok((2, 20_000)));
         assert!(totaux_bordereau(&["abc".to_string()]).is_err());
         assert_eq!(texte_euros(20_005), "200,05");
+    }
+
+    #[test]
+    fn seul_l_organisateur_d_une_sortie_payante_ouverte_saisit() {
+        assert!(collecte_ouverte(true, "facultative", "ouverte"));
+        assert!(!collecte_ouverte(false, "facultative", "ouverte"));
+        assert!(!collecte_ouverte(true, "obligatoire", "ouverte"));
+        assert!(!collecte_ouverte(true, "facultative", "brouillon"));
+        assert!(paie_encore("inscrit") && !paie_encore("desiste"));
     }
 
     #[test]

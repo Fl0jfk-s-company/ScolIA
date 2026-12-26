@@ -109,7 +109,13 @@ pub(crate) fn sans_doublon<T>(
 /// Panneau « Argent du voyage ». Les totaux (sans nom) d'abord ; le détail par famille est nominatif et chaque
 /// consultation est inscrite au journal des accès : il ne se charge qu'à la demande.
 #[component]
-pub fn PanneauArgent(id: Uuid) -> impl IntoView {
+pub fn PanneauArgent(
+    id: Uuid,
+    /// L'organisateur suit ses bordereaux de chèques sans droit sur l'argent de l'établissement.
+    porteur: bool,
+    /// Il peut encore en saisir (voir [`argent_suite::collecte_ouverte`]).
+    collecte: bool,
+) -> impl IntoView {
     let moteur = use_droits_moteur();
     let ouvert = RwSignal::new(false);
     let version = RwSignal::new(0u32);
@@ -132,7 +138,7 @@ pub fn PanneauArgent(id: Uuid) -> impl IntoView {
             let argent = moteur.get().a_etablissement("voyages.argent");
             // Le secrétariat reçoit les bordereaux de chèques sans voir les paiements des familles.
             let remise = moteur.get().a_etablissement("voyages.remise");
-            if !(argent || remise) {
+            if !(argent || remise || porteur) {
                 return ().into_any();
             }
             if !ouvert.get() {
@@ -144,13 +150,15 @@ pub fn PanneauArgent(id: Uuid) -> impl IntoView {
             }
             view! {
                 <RetourEcriture ecriture=ecriture/>
+                // Hors des listes rechargées : une réponse perdue ne fait pas ressaisir tout le bordereau.
+                {collecte.then(|| view! { <argent_suite::SaisieBordereau id=id version=version ecriture=ecriture/> })}
                 {if argent {
                     view! { <Detail id=id version=version ecriture=ecriture/> }.into_any()
                 } else {
                     view! {
                         {move || {
                             version.get();
-                            view! { <argent_suite::PanneauBordereaux id=id lignes=Vec::new() ecriture=ecriture/> }
+                            view! { <argent_suite::PanneauBordereaux id=id lignes=Vec::new() recevoir=remise ecriture=ecriture/> }
                         }}
                     }.into_any()
                 }}
@@ -194,7 +202,7 @@ fn Detail(id: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView
                     <argent_suite::PanneauReports id=id lignes=l.clone() ecriture=ecriture/>
                     <argent_suite::PanneauAvoirs id=id noms=noms ecriture=ecriture/>
                     <argent_suite::PanneauAcomptes id=id version=version ecriture=ecriture/>
-                    <argent_suite::PanneauBordereaux id=id lignes=l ecriture=ecriture/>
+                    <argent_suite::PanneauBordereaux id=id lignes=l recevoir=true ecriture=ecriture/>
                 }.into_any()
             }
         }}
