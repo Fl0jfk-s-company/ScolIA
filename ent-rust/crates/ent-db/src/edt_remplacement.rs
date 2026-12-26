@@ -675,6 +675,25 @@ impl PgEnt {
         Ok(out)
     }
 
+    /// Absences à confidentialité renforcée que cet acteur ne doit pas voir (ABP-164 : direction, valideurs,
+    /// l'agent lui-même).
+    async fn absences_masquees(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<HashSet<Uuid>, EntDbError> {
+        if Role::parse(role) == Some(Role::Direction)
+            || self.a_action_etablissement(etab, acteur, role, Action::PersonnelsAbsencesValider).await?
+        {
+            return Ok(HashSet::new());
+        }
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM ent_absp_absence
+              WHERE etablissement_id = $1 AND confidentialite_renforcee",
+        )
+        .bind(etab)
+        .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?)
+        .await
+        .map_err(db)?;
+        Ok(ids.into_iter().collect())
+    }
+
     /// RH-04 : les séances touchées par une absence, listées automatiquement.
     pub async fn edt_absence_seances(
         &self,
@@ -690,6 +709,9 @@ impl PgEnt {
             .await
             .map_err(db)?
             .ok_or_else(introuvable)?;
+        if self.absences_masquees(a.etablissement_id, a.user_id, a.role).await?.contains(&ligne.id) && ligne.user_id != a.user_id {
+            return Err(introuvable());
+        }
         let absence = ligne.vue();
         let au = absence.fin.min(absence.debut + Duration::days(62));
         let seances = self
@@ -727,8 +749,12 @@ impl PgEnt {
             .fetch_all(&mut *TenantTx::begin(self.pool(), a.etablissement_id).await?)
             .await
             .map_err(db)?;
+        let masquees = self.absences_masquees(a.etablissement_id, a.user_id, a.role).await?;
         let mut out = Vec::new();
         for l in lignes {
+            if masquees.contains(&l.id) && l.user_id != a.user_id {
+                continue;
+            }
             let absence = l.vue();
             let (d, f) = (absence.debut.max(du), absence.fin.min(au));
             let seances = if absence.statut == "validee" {
@@ -1376,6 +1402,30 @@ impl PgEnt {
         // Exception : archivée (qui l'avait posée, quand, par qui levée) puis retirée de la table
         // vivante, que lisent l'EDT, les familles et les droits.
         Self::archiver_exception(tx, etab, exc_id, "levee", par).await?;
+        // Le cours rétabli libère son remplaçant : réponse et sollicitation acceptée de la séance sont levées.
+        for requete in [
+            "UPDATE ent_absp_sollicitation x SET etat = 'annulee', annulee_cause = 'levee', repondue_le = now()
+              FROM ent_absp_impact i JOIN ent_edt_seance s ON s.etablissement_id = i.etablissement_id AND s.id = i.seance_id
+              WHERE x.etablissement_id = $1 AND i.etablissement_id = $1 AND x.impact_id = i.id
+                AND x.etat IN ('acceptee', 'designee') AND s.creneau_id = $2 AND s.jour = $3 AND $4::uuid IS NOT NULL",
+            "UPDATE ent_absp_reponse x SET etat = 'levee', levee_le = now(), levee_par_user_id = $4
+              FROM ent_absp_impact i JOIN ent_edt_seance s ON s.etablissement_id = i.etablissement_id AND s.id = i.seance_id
+              WHERE x.etablissement_id = $1 AND i.etablissement_id = $1 AND x.impact_id = i.id
+                AND x.etat = 'active' AND s.creneau_id = $2 AND s.jour = $3",
+            "UPDATE ent_absp_impact i SET reponse_active_id = NULL, calcule_le = now()
+              FROM ent_edt_seance s
+              WHERE i.etablissement_id = $1 AND s.etablissement_id = $1 AND s.id = i.seance_id
+                AND s.creneau_id = $2 AND s.jour = $3 AND i.reponse_active_id IS NOT NULL AND $4::uuid IS NOT NULL",
+        ] {
+            sqlx::query(requete)
+                .bind(etab)
+                .bind(creneau_id)
+                .bind(jour)
+                .bind(par)
+                .execute(&mut **tx)
+                .await
+                .map_err(db)?;
+        }
         sqlx::query("DELETE FROM ent_edt_exception WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(exc_id)

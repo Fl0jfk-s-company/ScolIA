@@ -5919,3 +5919,29 @@ async fn a1_reprise_un_cours_reste_annule_est_signale_puis_retabli() {
     assert!(x.ent.edt_lever_exception(&x.d(), c1, jour).await.unwrap());
     assert_eq!(restes().await, vec![("sans_objet".to_string(), false)]);
 }
+
+/// Contre-revue : une absence validée ne se rallonge pas seule ; l'administrateur technique et les « informés »
+/// ne lisent pas la nature.
+#[tokio::test]
+async fn contre_revue_prolongation_et_circuit() {
+    let x = cadre!();
+    let a = x.declarer(x.prof, "prof", Some("formation"), 1, 1).await.absences[0].id;
+    x.valider(a).await;
+    let fin = ChangerFinBody { fin: x.jour(20), heure_fin: None };
+    assert!(x.ent.prolonger_absence_for_actor(x.etab, x.prof, "prof", a, &fin).await.is_err());
+
+    sqlx::query("INSERT INTO ent_absp_circuit (id, etablissement_id, absence_id, role, agent_id, rang, source)
+                 VALUES ($1,$2,$3,'informe',$4,1,'regle')")
+        .bind(uuid::Uuid::new_v4()).bind(x.etab).bind(a).bind(x.agent(x.prof2).await)
+        .execute(x.ent.pool_verif()).await.unwrap();
+    let informe = x.ent.absence_for_actor(x.etab, x.prof2, "prof", a).await.unwrap();
+    assert!(informe.nature_code.is_none() && informe.texte_libre.is_none(), "informé : sans la nature");
+    assert!(x.ent.historique_absence_for_actor(x.etab, x.prof2, "prof", a).await.is_err());
+
+    let admin_agent = x.agent(x.admin).await;
+    sqlx::query("INSERT INTO ent_absp_circuit (id, etablissement_id, absence_id, role, agent_id, rang, source)
+                 VALUES ($1,$2,$3,'instructeur',$4,1,'regle')")
+        .bind(uuid::Uuid::new_v4()).bind(x.etab).bind(a).bind(admin_agent)
+        .execute(x.ent.pool_verif()).await.unwrap();
+    assert!(x.ent.absence_for_actor(x.etab, x.admin, "admin", a).await.is_err());
+}
