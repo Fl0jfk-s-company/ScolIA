@@ -39,6 +39,7 @@ pub mod cahier_c9;
 pub mod cdi;
 pub mod cdi_lieu;
 pub mod cdi_stock;
+pub mod cdi_manuels;
 pub mod communication;
 pub mod competences;
 pub mod competences_suivi;

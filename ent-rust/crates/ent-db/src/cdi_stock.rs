@@ -50,6 +50,7 @@ fn ligne(r: &sqlx::postgres::PgRow) -> LigneRecolementCdi {
 const ATTENDUS: &str = "FROM ent_exemplaire e JOIN ent_cdi_notice n ON n.etablissement_id = e.etablissement_id AND n.id = e.notice_id
   WHERE e.etablissement_id = $1 AND e.domaine = 'cdi' AND e.statut IN ('disponible', 'exclu_pret', 'reserve')
     AND ($3::uuid IS NULL OR e.localisation_id = $3)
+    AND NOT EXISTS (SELECT 1 FROM ent_manuel_remise m WHERE m.etablissement_id = e.etablissement_id AND m.exemplaire_id = e.id AND m.rendu_le IS NULL)
     AND e.cree_le <= COALESCE((SELECT clos_le FROM ent_cdi_recolement r WHERE r.etablissement_id = $1 AND r.id = $2), now())";
 
 const SCANNE: &str = "EXISTS (SELECT 1 FROM ent_cdi_recolement_scan s WHERE s.etablissement_id = e.etablissement_id AND s.recolement_id = $2 AND s.code_barres = e.code_barres)";

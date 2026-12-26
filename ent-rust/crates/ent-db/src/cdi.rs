@@ -386,6 +386,19 @@ pub(crate) fn valider_notice(n: &NoticeSaisie) -> Result<NoticeValide, EntDbErro
     })
 }
 
+async fn manuel_non_remis(c: &mut PgConnection, etab: Uuid, exemplaire: Uuid) -> Result<(), EntDbError> {
+    let remis: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_manuel_remise WHERE etablissement_id = $1 AND exemplaire_id = $2 AND rendu_le IS NULL)")
+        .bind(etab)
+        .bind(exemplaire)
+        .fetch_one(c)
+        .await
+        .map_err(db)?;
+    if remis {
+        return Err(conflit("ce manuel est entre les mains d'un élève : enregistrez d'abord son retour"));
+    }
+    Ok(())
+}
+
 pub(crate) async fn journaliser_exemplaire(
     c: &mut PgConnection,
     etab: Uuid,
@@ -1462,6 +1475,7 @@ impl PgEnt {
         if let Some(m) = refus_transition_statut(de, vers) {
             return Err(conflit(m));
         }
+        manuel_non_remis(&mut tx, etab, id).await?;
         sqlx::query("UPDATE ent_exemplaire SET statut = $3, version = version + 1, modifie_le = now(), modifie_par = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
@@ -1495,6 +1509,7 @@ impl PgEnt {
         if matches!(statut.as_str(), "en_pret" | "reserve") {
             return Err(conflit("enregistrer d'abord le retour ou l'annulation de la réservation"));
         }
+        manuel_non_remis(&mut tx, etab, id).await?;
         sqlx::query(
             "UPDATE ent_exemplaire SET statut = 'retire', retire_le = now(), retrait_motif = $3, retrait_devenir = $4,
                     version = version + 1, modifie_le = now(), modifie_par = $5

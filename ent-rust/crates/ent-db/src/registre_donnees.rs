@@ -1713,6 +1713,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Mandat d'une personne (élu, membre de droit) : donnée personnelle ; l'export de portabilité des élus arrive avec DEM13 (§24.1).
     t("ent_mandat", "etablissement", Portee::Etablissement).perso(),
     t("ent_mandat_sepa_demande", "finances", Portee::Etablissement).perso().export(),
+    t("ent_manuel_remise", "vie_pratique", Portee::Etablissement).perso(),
+    t("ent_manuel_titre", "vie_pratique", Portee::Etablissement),
     t("ent_materiel_bien", "vie_pratique", Portee::Etablissement),
     t("ent_materiel_intervention", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_materiel_intervention_suivi", "vie_pratique", Portee::Etablissement).perso(),

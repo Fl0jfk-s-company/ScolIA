@@ -39,6 +39,7 @@ pub fn sections(d: DroitsCdi) -> Vec<(&'static str, &'static str)> {
         v.push(("comptoir", "Comptoir"));
         v.push(("series", "Séries de classe"));
         v.push(("pertes", "Pertes"));
+        v.push(("manuels", "Manuels"));
     }
     if d.exemplaires {
         v.push(("fonds", "Le fonds"));
@@ -56,6 +57,28 @@ pub fn sections(d: DroitsCdi) -> Vec<(&'static str, &'static str)> {
 }
 
 /// La section demandée si elle est proposée, sinon la première.
+/// Besoin d'un titre pour la classe choisie.
+pub fn resume_besoin(b: &ent_types::cdi_manuels::BesoinManuelDto) -> String {
+    let manque = if b.manque > 0 {
+        format!(", il en manque {}", b.manque)
+    } else {
+        String::new()
+    };
+    format!(
+        "{} : {} remis sur {} élève(s), {} disponible(s){manque}",
+        b.titre, b.remis, b.attendus, b.disponibles
+    )
+}
+
+/// États proposés au retour d'un manuel.
+pub const ETATS_RETOUR: [(&str, &str); 5] = [
+    ("neuf", "Neuf"),
+    ("bon", "Bon"),
+    ("use", "Usé"),
+    ("abime", "Abîmé"),
+    ("hors_service", "Hors service"),
+];
+
 /// R-CDI10 : attendu, et l'heure d'arrivée est dépassée de plus de dix minutes le jour même.
 pub fn non_arrive(
     statut: &str,
@@ -749,6 +772,7 @@ mod tests {
                 "comptoir",
                 "series",
                 "pertes",
+                "manuels",
                 "fonds",
                 "lieu",
                 "mes-prets",

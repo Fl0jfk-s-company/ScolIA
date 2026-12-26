@@ -200,6 +200,7 @@ pub mod inclusion_in8d;
 pub mod inclusion_in9;
 pub mod cdi;
 pub mod cdi_lieu;
+mod cdi_manuels;
 pub mod cdi_stock;
 pub mod cdi_pret;
 pub mod cdi_reservation;
@@ -315,6 +316,8 @@ mod tests_cdi_bib3;
 mod tests_cdi_lieu;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cdi_stock;
+#[cfg(all(test, feature = "labo"))]
+mod tests_cdi_manuels;
 #[cfg(all(test, feature = "labo"))]
 mod tests_cdi_bib4;
 #[cfg(all(test, feature = "labo"))]
