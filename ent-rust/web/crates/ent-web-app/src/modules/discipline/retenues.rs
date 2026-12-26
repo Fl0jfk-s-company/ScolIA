@@ -42,6 +42,7 @@ fn ton_seance(etat: &str) -> TonEtat {
 
 #[component]
 pub fn PagePlanningRetenues() -> impl IntoView {
+    let moteur = crate::noyau::coquille::use_droits_moteur();
     let du = RwSignal::new(String::new());
     let au = RwSignal::new(String::new());
     let fenetre = RwSignal::new(None::<(chrono::NaiveDate, chrono::NaiveDate)>);
@@ -100,7 +101,9 @@ pub fn PagePlanningRetenues() -> impl IntoView {
             }.into_any(),
             Some(Ok(Some(l))) => view! { <TableSeances lignes=l/> }.into_any(),
         }}
-        <CreationRetenues apres=Callback::new(move |_| planning.refetch())/>
+        {move || moteur.get().a("discipline.retenues.gerer").then(|| view! {
+            <CreationRetenues apres=Callback::new(move |_| planning.refetch())/>
+        })}
     }
 }
 

@@ -49,9 +49,12 @@ SELECT x.etablissement_id, x.eleve_id, a.id, x.jour, x.cause, x.source_socle
      CROSS JOIN LATERAL (SELECT COALESCE((SELECT p.fuseau FROM public.ent_etablissement_parametre p
                                            WHERE p.etablissement_id = g.etablissement_id), 'Europe/Paris') AS z) fz
      CROSS JOIN LATERAL (
-            SELECT LEAST(g.au, COALESCE((SELECT (f.a AT TIME ZONE fz.z)::date - 1 FROM public.ent_stage_fait f
+            -- Le dernier arrêt non suivi d'une reprise borne le stage, même si le dossier est ensuite évalué ou clos.
+            SELECT LEAST(g.au, COALESCE((SELECT CASE WHEN f.etat_apres IN ('interrompu', 'rompu')
+                                                     THEN (f.a AT TIME ZONE fz.z)::date - 1 END
+                                           FROM public.ent_stage_fait f
                                           WHERE f.etablissement_id = g.etablissement_id AND f.stage_id = g.id
-                                            AND g.etat IN ('interrompu', 'rompu') AND f.etat_apres = g.etat
+                                            AND f.etat_apres IN ('interrompu', 'rompu', 'en_cours')
                                           ORDER BY f.a DESC LIMIT 1), g.au)) AS jusque) borne
      CROSS JOIN LATERAL generate_series(g.du, borne.jusque, interval '1 day') j
      CROSS JOIN (VALUES ('midi'), ('soir')) k(kind)
