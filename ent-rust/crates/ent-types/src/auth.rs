@@ -78,6 +78,9 @@ pub struct MeDto {
     /// Présent si le compte est une face élève liée.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub eleve_id: Option<Uuid>,
+    /// Compte élève dont l'élève est majeur : il agit alors lui-même (motif d'absence, etc.).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub eleve_majeur: bool,
     /// Nombre de passkeys enrôlées.
     pub passkey_count: i64,
     /// `complete` ou `enrolement` (passkey obligatoire à enrôler avant tout, D-009).

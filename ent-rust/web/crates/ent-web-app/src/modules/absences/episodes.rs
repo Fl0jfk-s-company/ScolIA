@@ -204,9 +204,9 @@ pub fn SectionEpisodes(
                     annonce.set(t.to_string());
                     liste.refetch();
                 }
-                Err(ApiError::Interdit(_)) => erreur.set(Some(
-                    "Votre lien avec cet enfant ne vous permet pas de donner le motif.".into(),
-                )),
+                Err(ApiError::Interdit(_)) => {
+                    erreur.set(Some("Vous n'avez pas le droit de donner ce motif.".into()))
+                }
                 Err(e) => erreur.set(Some(message_echec(e))),
             }
         });

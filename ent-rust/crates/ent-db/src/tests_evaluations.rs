@@ -790,6 +790,35 @@ async fn periode_complete_de_la_grille_au_bulletin_et_a_l_export() {
         ent.decider_conseil_eva_for_actor(etab, prof, "prof", conseil.id, &DecisionConseilBody { mention: Some("bravo".into()), ..decision.clone() }).await,
         Err(EntDbError::SaisieInvalide(_))
     ));
+    // Réglages de l'établissement : mention décochée refusée, décision réservée à la direction.
+    for cle in ["conseils.mention_felicitations", "conseils.pp_fixe_decision"] {
+        sqlx::query(
+            "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_booleen, version, socle_proprietaire)
+             VALUES ($1, $2, 'booleen', false, 1, 15)",
+        )
+        .bind(etab)
+        .bind(cle)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
+    let bride = ent.preparation_conseil_for_actor(etab, prof, "prof", conseil.id).await.unwrap();
+    assert_eq!(bride.mentions_ecartees, vec!["felicitations".to_string()]);
+    assert!(bride.decision_reservee);
+    for d in [
+        DecisionConseilBody { decision_code: None, ..decision.clone() },
+        DecisionConseilBody { mention: None, ..decision.clone() },
+    ] {
+        assert!(matches!(
+            ent.decider_conseil_eva_for_actor(etab, prof, "prof", conseil.id, &d).await,
+            Err(EntDbError::SaisieInvalide(_))
+        ));
+    }
+    sqlx::query("DELETE FROM ent_parametre WHERE etablissement_id = $1 AND cle LIKE 'conseils.%'")
+        .bind(etab)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
     ent.decider_conseil_eva_for_actor(etab, cast.direction.user_id, "direction", conseil.id, &decision).await.unwrap();
     // Vœu d'orientation (ORI-01 existant) puis avis du conseil (ORI-02).
     let filiere = Uuid::new_v4();

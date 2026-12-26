@@ -288,6 +288,17 @@ pub struct ParamsCommandeDto {
     pub budget_numero: Option<i32>,
     #[serde(default)]
     pub budget_rev: Option<i32>,
+    /// `signer-devis` (V0c) : le devis retenu, sa version lue, l'empreinte lue et la confirmation.
+    #[serde(default)]
+    pub devis_id: Option<Uuid>,
+    #[serde(default)]
+    pub devis_rev: Option<i32>,
+    #[serde(default)]
+    pub empreinte: Option<String>,
+    #[serde(default)]
+    pub confirme: Option<bool>,
+    #[serde(default)]
+    pub accepte_perime: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -518,6 +529,9 @@ pub struct ApercuEngagementDto {
     pub sans_compte: i64,
     /// Participants sans titulaire de l'autorité parentale : à régler avant l'ouverture.
     pub sans_titulaire: i64,
+    /// Inscriptions closes (date limite dépassée ou clôture anticipée).
+    #[serde(default)]
+    pub inscriptions_closes: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -544,6 +558,13 @@ pub struct EngagementFamilleDto {
     /// `accepte`, `refuse` ou absent tant que rien n'est signé.
     pub decision: Option<String>,
     pub signable: bool,
+    #[serde(default)]
+    pub destination_libelle: Option<String>,
+    #[serde(default)]
+    pub paiement_modalites: Option<String>,
+    /// Dernier prix annoncé aux familles.
+    #[serde(default)]
+    pub prix_centimes: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -554,6 +575,86 @@ pub struct EtatEngagementDto {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RevoqueesDto {
     pub revoquees: u64,
+}
+
+/// Clôture des inscriptions (lot VE-A4).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EtatInscriptionsDto {
+    pub closes: bool,
+    pub limite: Option<chrono::NaiveDate>,
+    pub anticipee: bool,
+}
+
+/// « Tout marquer comme lu » : nombre de messages de séjour marqués.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessagesLusDto {
+    pub marques: u64,
+}
+
+// ───────────────────────── Désaccord et guichet papier (lot VE-A2) ─────────────────────────
+
+/// Désaccord déclaré, en attente de la décision de la direction (lisible par la direction seule).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesaccordAttenteDto {
+    pub participant_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub classe: Option<String>,
+    pub declare_par: Option<String>,
+    pub declare_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignataireDto {
+    pub personne_id: Uuid,
+    pub nom: String,
+    pub prenom: Option<String>,
+}
+
+/// Un élève de la sortie et les personnes qui ont qualité pour signer pour lui aujourd'hui.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignatairesParticipantDto {
+    pub participant_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub classe: Option<String>,
+    pub signataires: Vec<SignataireDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CelluleExigenceDto {
+    pub code: String,
+    pub etat: String,
+    pub bloquante: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneExigencesDto {
+    pub participant_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub classe: Option<String>,
+    pub etat: String,
+    pub cellules: Vec<CelluleExigenceDto>,
+    pub manque: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CampagneDto {
+    pub avec_image: bool,
+    pub avec_soins: bool,
+    pub statut: String,
+}
+
+/// « Qui manque quoi » d'une sortie (autorisations, soins, image).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MatriceExigencesDto {
+    pub campagne: Option<CampagneDto>,
+    pub codes: Vec<String>,
+    pub lignes: Vec<LigneExigencesDto>,
+    pub manquants: i64,
+    pub bloques: i64,
+    pub prets: i64,
 }
 
 // ───────────────────────── Lots V3a et V6a : jour J (appel de départ, retour, appels d'étape) ─────────────────────────
@@ -880,4 +981,12 @@ pub struct ConservationPurgeResultatDto {
     pub categorie: String,
     pub nb_lignes: i64,
     pub objets: Vec<String>,
+}
+
+/// Réglages de l'argent des sorties (`GET` / `PUT /voyages/argent/reglages`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglagesArgentSortieDto {
+    pub collecte_organisateur: bool,
+    pub cheques_vacances: bool,
+    pub alerte_acompte_jours: i32,
 }

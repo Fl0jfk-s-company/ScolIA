@@ -1,0 +1,9 @@
+{
+  "corps": {
+    "apercu": "Réponse au fil : « Bonjour, merci pour votre message… »",
+    "brouillon_id": "00000000-0000-4000-8000-000000000001",
+    "mention": "Rien n'est envoyé avant votre confirmation."
+  },
+  "route": "POST /ia/messages/preparer",
+  "statut": 200
+}

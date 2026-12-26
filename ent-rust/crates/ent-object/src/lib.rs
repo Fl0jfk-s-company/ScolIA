@@ -25,6 +25,7 @@ pub mod provider;
 pub mod rfc3161;
 pub mod s3;
 pub mod upload;
+pub mod zip;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};

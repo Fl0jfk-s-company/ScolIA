@@ -79,7 +79,21 @@ private fun <T> direct(v: T): Lecture<T> = Lecture(v, false, System.currentTimeM
 fun EcranCalendrier(modele: AppModele, c: EtatConnexion.Connecte) {
     when (c.espace.profil) {
         Profil.FAMILLE -> AvecEnfants(modele, "emploi_du_temps") { e -> Calendrier(modele, e.id) }
-        else -> Calendrier(modele, null)
+        Profil.ELEVE -> Calendrier(modele, null)
+        else -> {
+            // Personnel : la réservation de salles part de l'agenda (le serveur juge les droits).
+            var salles by remember { mutableStateOf(false) }
+            if (salles) {
+                EcranSalles(modele) { salles = false }
+            } else {
+                Column {
+                    TextButton(onClick = { salles = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("agenda-salles")) {
+                        Text("Réserver une salle")
+                    }
+                    Calendrier(modele, null)
+                }
+            }
+        }
     }
 }
 

@@ -183,6 +183,28 @@ impl PgEnt {
         }
     }
 
+    /// Écriture sur la fiche d'un élève : introuvable s'il est protégé pour cet agent, refusée en cas de conflit
+    /// d'intérêts.
+    async fn depart_exiger_eleve(&self, etab: Uuid, actor: Uuid, role: &str, eleve: Uuid) -> Result<(), EntDbError> {
+        self.exiger_eleve_visible(etab, actor, role, eleve).await?;
+        self.exiger_pas_de_conflit(etab, actor, role, eleve).await
+    }
+
+    /// Même contrôle quand seule la fiche de départ est désignée.
+    async fn depart_exiger_fiche(&self, etab: Uuid, actor: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+        let eleve: Option<Uuid> =
+            sqlx::query_scalar("SELECT eleve_id FROM ent_depart WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(id)
+                .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
+                .await
+                .map_err(db)?;
+        match eleve {
+            Some(e) => self.depart_exiger_eleve(etab, actor, role, e).await,
+            None => Ok(()),
+        }
+    }
+
     /// Passe la fiche d'un statut à l'autre ; conflit si elle n'y est plus.
     async fn depart_changer_statut(
         &self,
@@ -262,7 +284,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(lignes
+        let mut fiches: Vec<DepartDto> = lignes
             .into_iter()
             .map(|r| {
                 let id: Uuid = r.get("id");
@@ -310,7 +332,9 @@ impl PgEnt {
                     lignes: fiche,
                 }
             })
-            .collect())
+            .collect();
+        self.retirer_eleves_caches(etab, actor, role, &mut fiches, |f| f.eleve_id).await?;
+        Ok(fiches)
     }
 
     pub async fn saisir_depart_for_actor(
@@ -325,6 +349,7 @@ impl PgEnt {
         if motif.is_some_and(|m| m.chars().count() > 1000) {
             return Err(invalide());
         }
+        self.depart_exiger_eleve(etab, actor, role, b.eleve_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let present: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2 AND date_sortie IS NULL)",
@@ -437,6 +462,7 @@ impl PgEnt {
         b: &DepartConfirmationBody,
     ) -> Result<(), EntDbError> {
         self.depart_exiger(etab, actor, role).await?;
+        self.depart_exiger_fiche(etab, actor, role, id).await?;
         let motif = MotifSortie::parse(&b.motif_code)
             .filter(|m| *m != MotifSortie::Deces)
             .ok_or_else(invalide)?;
@@ -566,6 +592,7 @@ impl PgEnt {
         if motif.is_empty() || motif.chars().count() > 500 {
             return Err(invalide());
         }
+        self.depart_exiger_fiche(etab, actor, role, id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let ecartee: Option<(Uuid, String, Option<Uuid>)> = sqlx::query_as(
             "UPDATE ent_depart SET statut = 'ecarte', ecarte_motif = $3, traite_par = $4, traite_le = now()
@@ -621,6 +648,7 @@ confirmer dans votre espace.",
         {
             return Err(invalide());
         }
+        self.depart_exiger_fiche(etab, actor, role, id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let confirme: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_depart WHERE etablissement_id = $1 AND id = $2 AND statut = 'confirme')",

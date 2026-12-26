@@ -102,6 +102,16 @@ enum Voie {
     Destinataire { cellule: bool },
 }
 
+/// Un membre parti (accès fermé, suspendu ou échu) ne compte plus comme lecteur, même resté inscrit au cercle.
+async fn acces_ouvert(conn: &mut sqlx::PgConnection, etab: Uuid, user: Uuid) -> Result<bool, EntDbError> {
+    sqlx::query_scalar("SELECT ent_acces_ouvert($1, $2)")
+        .bind(user)
+        .bind(etab)
+        .fetch_one(conn)
+        .await
+        .map_err(db)
+}
+
 impl PgEnt {
     async fn pre_exiger(
         &self,
@@ -364,7 +374,8 @@ impl PgEnt {
         let jour = self.aujourdhui_etablissement_conn(&mut *conn, etab).await?;
         let mut libres = Vec::new();
         for (a, user) in &membres {
-            if !Self::eleves_proches(&mut *conn, etab, *user).await?.contains(&eleve_id)
+            if acces_ouvert(&mut *conn, etab, *user).await?
+                && !Self::eleves_proches(&mut *conn, etab, *user).await?.contains(&eleve_id)
                 && !Self::ip_position(&mut *conn, etab, *user, jour).await?.bloque
             {
                 libres.push(*a);
@@ -397,7 +408,8 @@ impl PgEnt {
                JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
                JOIN ent_membership m ON m.etablissement_id = c.etablissement_id AND m.user_id = p.user_id
               WHERE c.etablissement_id = $1 AND c.cercle = $2 AND c.au IS NULL
-                AND ($3::uuid IS NULL OR c.agent_id = $3)",
+                AND ($3::uuid IS NULL OR c.agent_id = $3)
+                AND ent_acces_ouvert(p.user_id, c.etablissement_id)",
         )
         .bind(etab)
         .bind(cercle)

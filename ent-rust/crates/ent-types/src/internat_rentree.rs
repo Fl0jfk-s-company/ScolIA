@@ -165,6 +165,18 @@ pub struct VoeuxFamilleDto {
     pub annees: Vec<AnneeVoeuxDto>,
 }
 
+/// Une année de répartition ouverte aux vœux pour un enfant interne de la famille : l'identifiant que les routes
+/// `/internat/rentree/voeux/famille` demandent (`GET` et `PUT`). Aucune donnée d'un autre élève.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VoeuxAnneeFamilleDto {
+    pub annee_id: Uuid,
+    pub libelle: String,
+    /// Jour de rentrée de l'année (début de l'année scolaire).
+    pub rentree: NaiveDate,
+    pub eleve_id: Uuid,
+    pub prenom: String,
+}
+
 /// Séparation demandée pour la répartition d'une année (code seulement, jamais de motif).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SeparationSaisieDto {

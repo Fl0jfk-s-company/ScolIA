@@ -6,6 +6,7 @@
 use std::collections::HashSet;
 
 use ent_courriers::{Domaine, Modele};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::documents::{
@@ -99,6 +100,43 @@ fn nature_de(m: &Modele) -> &'static NatureDecl {
         Domaine::Assiduite => &COURRIER_VIE_SCOLAIRE,
         _ => &COURRIER_SCOLARITE,
     }
+}
+
+/// Personnes à qui la rubrique « vie scolaire » de cet élève est ouverte.
+async fn personnes_vie_scolaire(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+) -> Result<HashSet<Uuid>, EntDbError> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT personne_id FROM ent_eleve_lien_rubrique
+          WHERE etablissement_id = $1 AND eleve_id = $2 AND rubrique = 'vie_scolaire' AND personne_id IS NOT NULL",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .fetch_all(conn)
+    .await
+    .map_err(db)?;
+    Ok(ids.into_iter().collect())
+}
+
+/// Vrai si la personne est un responsable de l'élève sans la rubrique « vie scolaire » (l'élève lui-même passe).
+async fn ferme_vie_scolaire(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    personne: Uuid,
+) -> Result<bool, EntDbError> {
+    let lui_meme: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_personne WHERE etablissement_id = $1 AND id = $2 AND eleve_id = $3)",
+    )
+    .bind(etab)
+    .bind(personne)
+    .bind(eleve)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(!lui_meme && !personnes_vie_scolaire(conn, etab, eleve).await?.contains(&personne))
 }
 
 /// Le PDF validé par la personne, rendu tel quel au moteur documentaire.
@@ -225,8 +263,15 @@ impl PgEnt {
             .into_iter()
             .collect()
         } else {
-            titulaires_destinataires(&mut tx, a.etablissement_id, eleve, jour, VUE_DOCUMENTS)
-                .await?
+            let mut d =
+                titulaires_destinataires(&mut tx, a.etablissement_id, eleve, jour, VUE_DOCUMENTS)
+                    .await?;
+            // La vie scolaire exige aussi sa rubrique : « documents » seule ne l'ouvre pas.
+            if m.domaine == Domaine::Assiduite {
+                let vs = personnes_vie_scolaire(&mut tx, a.etablissement_id, eleve).await?;
+                d.retain(|x| x.personne_id.is_some_and(|p| vs.contains(&p)));
+            }
+            d
         };
         tx.commit().await.map_err(db)?;
         Ok(dest)
@@ -271,7 +316,16 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
+        // Relu au dépôt : la liste des destinataires a pu être prise avant le retrait de la rubrique.
+        let ferme = m.domaine == Domaine::Assiduite
+            && ferme_vie_scolaire(&mut tx, a.etablissement_id, eleve, personne).await?;
         tx.commit().await.map_err(db)?;
+        if ferme {
+            return Err(EntDbError::Refus(
+                RefusMetier::Interdit,
+                "ce responsable n'a pas accès à la vie scolaire de l'élève",
+            ));
+        }
         if deja {
             return Ok(false);
         }

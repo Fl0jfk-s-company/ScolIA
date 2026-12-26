@@ -18,6 +18,19 @@ impl ApiClient {
         self.appel(Methode::Get, BASE, None).await
     }
 
+    pub async fn rsv_conservation(&self) -> Result<ConservationRsvDto, ApiError> {
+        self.appel(Methode::Get, &format!("{BASE}/reglage"), None)
+            .await
+    }
+
+    pub async fn rsv_regler_conservation(
+        &self,
+        b: &ConservationRsvDto,
+    ) -> Result<ConservationRsvDto, ApiError> {
+        self.appel(Methode::Put, &format!("{BASE}/reglage"), corps(b)?)
+            .await
+    }
+
     pub async fn rsv_creer(
         &self,
         b: &NouvelleDemandeRemplacement,

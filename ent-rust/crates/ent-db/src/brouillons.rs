@@ -6,7 +6,7 @@
 //!   Tout autre accès rend « introuvable » (jamais « interdit » : on ne révèle pas l'existence).
 //! - **Transitions** : une seule porte, `brouillon_appliquer`, qui passe par la table du domaine, verrouille la ligne et écrit l'événement.
 //!   Un brouillon dont le délai est dépassé ne se confirme pas : il passe `expire` et la confirmation est refusée.
-//! - **Expiration en masse** : `brouillon_expirer_echus`. **Restauration** : neutralisation déclarée au registre des données (E9).
+//! - **Expiration en masse** : `brouillon_expirer_echus`. **Effacement** du contenu jamais confirmé : `brouillon_purger`. **Restauration** : neutralisation déclarée au registre des données (E9).
 //!
 //! Ce lot n'a ni route ni écran (CH3b) : aucune action `ia.*`, aucune exécution de commande ici.
 
@@ -517,5 +517,46 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         Ok(ids.len() as u64)
+    }
+
+    /// Expire les brouillons échus puis efface le contenu (aperçus, paramètres, éléments) de ceux qui n'ont jamais été
+    /// confirmés et dont le délai est passé : il n'en reste que l'état. Routine du serveur ; rend le nombre effacé.
+    pub async fn brouillon_purger(&self, etab: Uuid, maintenant: DateTime<Utc>) -> Result<u64, EntDbError> {
+        self.brouillon_expirer_echus(etab, maintenant).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "UPDATE ent_brouillon_action SET apercu_texte_scelle = '', commentaire_ia_scelle = NULL, updated_at = now()
+              WHERE etablissement_id = $1 AND etat IN ('abandonne', 'expire', 'refuse_reverification')
+                AND expire_le <= $2 AND apercu_texte_scelle <> ''
+          RETURNING id",
+        )
+        .bind(etab)
+        .bind(maintenant)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for sql in [
+            "DELETE FROM ent_brouillon_parametre WHERE etablissement_id = $1 AND brouillon_id = ANY($2)",
+            "DELETE FROM ent_brouillon_element WHERE etablissement_id = $1 AND brouillon_id = ANY($2)",
+        ] {
+            sqlx::query(sql).bind(etab).bind(&ids).execute(&mut *tx).await.map_err(db)?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(ids.len() as u64)
+    }
+
+    /// [`PgEnt::brouillon_purger`] pour tous les établissements (planificateur du serveur).
+    pub async fn brouillon_purger_tous(&self) -> Result<u64, EntDbError> {
+        let etabs = crate::tenant_tx::etablissements_systeme(
+            self.pool(),
+            crate::tenant_tx::ContexteSysteme::JobPlanifie("brouillons_purge"),
+        )
+        .await
+        .map_err(db)?;
+        let mut n = 0;
+        for etab in etabs {
+            n += self.brouillon_purger(etab, Utc::now()).await?;
+        }
+        Ok(n)
     }
 }

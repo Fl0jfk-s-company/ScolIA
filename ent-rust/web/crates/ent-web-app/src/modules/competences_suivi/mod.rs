@@ -31,6 +31,7 @@ use uuid::Uuid;
 
 use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::noyau::coquille::use_droits;
+use crate::noyau::droits::Droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -96,17 +97,29 @@ pub fn PageSuiviEleve() -> AnyView {
             .and_then(|s| Uuid::parse_str(&s).ok())
     };
     // Familles et élèves : lecture seule de ce qui est publié ; le serveur reste juge (lien « voir les notes »).
-    let d = use_droits().get_untracked();
-    if d.portail_famille || d.mes_absences {
-        return view! {
-            <Title text="Compétences"/>
-            {move || match id() {
-                Some(e) => view! { <VueFamille eleve=e/> }.into_any(),
-                None => view! { <EtatVide titre="Élève introuvable" message="Adresse invalide."/> }.into_any(),
-            }}
-        }
-        .into_any();
+    // Les droits sont vides tant que la session n'a pas répondu (ouverture directe de l'adresse) : on attend.
+    let droits = use_droits();
+    let famille = Memo::new(move |_| {
+        let d = droits.get();
+        (d != Droits::default()).then_some(d.portail_famille || d.mes_absences)
+    });
+    view! {
+        {move || match famille.get() {
+            None => view! { <Squelette lignes=5 libelle="Chargement…"/> }.into_any(),
+            Some(true) => view! {
+                <Title text="Compétences"/>
+                {move || match id() {
+                    Some(e) => view! { <VueFamille eleve=e/> }.into_any(),
+                    None => view! { <EtatVide titre="Élève introuvable" message="Adresse invalide."/> }.into_any(),
+                }}
+            }.into_any(),
+            Some(false) => suivi_personnel(id),
+        }}
     }
+    .into_any()
+}
+
+fn suivi_personnel(id: impl Fn() -> Option<Uuid> + Copy + Send + Sync + 'static) -> AnyView {
     // Le libellé suffit pour titrer l'écran : la fiche complète ne s'ouvre pas ici (elle journalise la consultation).
     let fiche = LocalResource::new(move || async move {
         match id() {
@@ -141,7 +154,7 @@ pub fn PageSuiviEleve() -> AnyView {
 
 #[component]
 fn VueFamille(eleve: Uuid) -> impl IntoView {
-    let national = LocalResource::new(|| async { session::client().cmp_national().await });
+    // Pas de référentiel national ici : il est réservé au personnel, et le serveur donne déjà le libellé du niveau.
     let liste = LocalResource::new(move || async move {
         session::client().cmpsv_positionnements(eleve, None).await
     });
@@ -155,17 +168,16 @@ fn VueFamille(eleve: Uuid) -> impl IntoView {
             niveau=Niveau::Info
             titre="Les observations apparaissent après la publication du bulletin de la période. Ce ne sont pas des notes : elles disent où en est l'élève sur chaque compétence."
         />
-        {move || match (national.get(), liste.get()) {
-            (Some(Err(e)), _) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| national.refetch())/> }.into_any(),
-            (_, Some(Err(e))) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
-            (Some(Ok(n)), Some(Ok(l))) => {
+        {move || match liste.get() {
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) => {
                 let l = lignes_famille(l);
                 if l.is_empty() {
                     view! { <EtatVide titre="Rien n'est encore publié" message="Aucune observation n'est publiée pour le moment."/> }.into_any()
                 } else {
                     view! {
                         <ul class="cmpsv-liste">
-                            {l.into_iter().map(|p| view! { <li>{phrase_famille(&p, &n.echelles)}</li> }).collect_view()}
+                            {l.into_iter().map(|p| view! { <li>{phrase_famille(&p, &[])}</li> }).collect_view()}
                         </ul>
                     }.into_any()
                 }

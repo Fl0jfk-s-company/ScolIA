@@ -71,6 +71,18 @@ fn conseil_de(t: ConseilTuple) -> ConseilDto {
     }
 }
 
+/// Mentions que l'établissement a décochées (paramètres `conseils.mention_*`).
+async fn mentions_ecartees(conn: &mut sqlx::PgConnection, etab: Uuid) -> Result<Vec<String>, EntDbError> {
+    let mut ecartees = Vec::new();
+    for code in MENTIONS.iter().filter(|m| **m != "aucune") {
+        let cle = format!("conseils.mention_{code}");
+        if !crate::structure_etab::structure::booleen(&mut *conn, etab, &cle).await? {
+            ecartees.push((*code).to_string());
+        }
+    }
+    Ok(ecartees)
+}
+
 /// Statut du conseil, ligne verrouillée jusqu'à la fin de la transaction.
 async fn statut_conseil_verrouille(
     tx: &mut sqlx::PgConnection,
@@ -563,6 +575,15 @@ impl PgEnt {
                 voeux: voeux.get(id).cloned().unwrap_or_default(),
             });
         }
+        let (ecartees, decision_reservee) = {
+            let direction = self
+                .a_action_etablissement(etab, acteur, role, Action::BulletinsPublier)
+                .await?;
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            let ecartees = mentions_ecartees(&mut tx, etab).await?;
+            let pp = crate::structure_etab::structure::booleen(&mut tx, etab, "conseils.pp_fixe_decision").await?;
+            (ecartees, !direction && !pp)
+        };
         Ok(PreparationConseilDto {
             conseil,
             periode: Some(calc.periode.dto()),
@@ -576,6 +597,8 @@ impl PgEnt {
             appreciations_manquantes: total_manquantes,
             appreciations_generales_manquantes: generales_manquantes,
             peut_decider,
+            mentions_ecartees: ecartees,
+            decision_reservee,
             decisions_le: decisions_le.filter(|_| peut_decider),
             eleves,
         })
@@ -752,6 +775,9 @@ impl PgEnt {
             Some(t) => Some(texte_borne(t, 1000)?).filter(|s| !s.is_empty()),
             None => None,
         };
+        let direction = self
+            .a_action_etablissement(etab, acteur, role, Action::BulletinsPublier)
+            .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         // Le verrou sérialise avec « Conseil tenu » et avec les autres décisions : le statut lu ici est le vrai.
         let statut = statut_conseil_verrouille(&mut tx, etab, conseil_id).await?;
@@ -779,6 +805,29 @@ impl PgEnt {
             if figee {
                 return Err(conflit("conseil tenu : la décision enregistrée ne se modifie plus"));
             }
+        }
+        // Réglages de l'établissement : ils ne portent que sur un changement, jamais sur ce qui est déjà enregistré.
+        let avant: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT mention, decision_code FROM ent_conseil_classe_dossier
+              WHERE etablissement_id = $1 AND conseil_id = $2 AND eleve_id = $3",
+        )
+        .bind(etab)
+        .bind(conseil_id)
+        .bind(body.eleve_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (mention_avant, decision_avant) = avant.unwrap_or_default();
+        if let Some(m) = mention.as_ref().filter(|m| mention_avant.as_ref() != Some(*m)) {
+            if mentions_ecartees(&mut tx, etab).await?.contains(m) {
+                return Err(refus("mention non utilisée par l'établissement"));
+            }
+        }
+        if decision != decision_avant
+            && !direction
+            && !crate::structure_etab::structure::booleen(&mut tx, etab, "conseils.pp_fixe_decision").await?
+        {
+            return Err(refus("la décision du conseil est enregistrée par la direction"));
         }
         // `clock_timestamp()` sous le verrou : `decided_at` croît d'une décision à la suivante (version de `tenir`).
         let (dossier_id, decided_at): (Uuid, DateTime<Utc>) = sqlx::query_as(

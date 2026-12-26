@@ -2620,7 +2620,6 @@ fn la_facture_ne_porte_qu_une_adresse_commune() {
     assert_eq!(adresse_commune([a, None]), None);
     assert_eq!(adresse_commune([None, a]), None);
     assert_eq!(adresse_commune([]), None);
-
 }
 
 async fn facturer_annee(ent: &PgEnt, etab: Uuid, eleve: Uuid) {

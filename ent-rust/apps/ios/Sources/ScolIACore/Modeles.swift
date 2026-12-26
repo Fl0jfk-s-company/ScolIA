@@ -293,6 +293,8 @@ public struct AppelLigne: Codable, Identifiable, Equatable, Sendable {
     public let eleveId: String
     public let eleveLabel: String?
     public var etat: String
+    /// Où est l'élève (« en sortie », « en stage », « prévenu »…), sans motif ; absent sinon.
+    public var libelleCourt: String? = nil
     public var id: String { eleveId }
 }
 
@@ -422,6 +424,9 @@ public struct MsgFil: Codable, Identifiable, Sendable {
 public struct MsgPiece: Codable, Identifiable, Sendable {
     public let id: String
     public let nom: String
+    /// Absents d'un cache plus ancien.
+    public let mimeType: String?
+    public let tailleOctets: Int?
 }
 
 public struct Message: Codable, Identifiable, Sendable {

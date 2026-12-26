@@ -26,6 +26,8 @@ const USAGE_DERIVATION: &str = "champs-sensibles:v1";
 /// Champs chiffrés : `(table, colonnes)`. Toutes ont une clé primaire `id UUID`.
 pub const CHAMPS_CHIFFRES: &[(&str, &[&str])] = &[
     ("ent_fac_sepa_mandat", &["iban", "bic", "titulaire"]),
+    ("ent_pay_iban_saisi", &["iban", "bic", "titulaire"]),
+    ("ent_pay_lot_remboursement", &["fichier_chiffre"]),
     // Socle 25, lot P2 : versions (avenants) d'un mandat, toujours scellées.
     ("ent_fin_mandat_version", &["iban", "bic", "titulaire"]),
     // Socle 25, lot P3a : créancier SEPA versionné (compte de l'établissement), toujours scellé.

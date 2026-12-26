@@ -20,8 +20,8 @@ règle : elle n'affiche une réservation que si elle est `confirmee`, ne propose
 laisse le serveur refuser le reste. Rien en cache hors ligne.
 
 ## Non couvert (reste sur le web)
-Vœux de cohabitation et séparations (`/internat/rentree/voeux/famille` demande l'identifiant de l'année de répartition, que l'API famille
-ne porte pas : question serveur ouverte, non codée), répartition et acceptation de chambre.
+Séparations, répartition et acceptation de chambre. Les vœux de cohabitation sont livrés ensuite (route serveur de l'année de
+répartition comprise) : `41_INTERNAT_VOEUX_ET_SORTIES_MOBILE_LIVRAISON.md`.
 
 ## Vérifié localement
 `./gradlew -Pscolia.coreSeulement=true :core:test` : **vert** (404 tests, dont `InternatInstallationTest`, `RegistreModulesTest` et les tests

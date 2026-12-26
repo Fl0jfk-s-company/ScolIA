@@ -213,7 +213,7 @@ fn CreerFormulaire(
                     libelle="Relances"
                     valeur=relances
                     options=options_relances()
-                    aide="Le réglage est enregistré ; l'envoi des relances viendra avec un lot ultérieur.".to_string()
+                    aide="Le réglage est enregistré ; les relances automatiques ne sont pas encore envoyées.".to_string()
                 />
                 {move || erreur.get().map(|m| view! { <p class="ui-champ__erreur" role="alert">{m}</p> })}
                 <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>

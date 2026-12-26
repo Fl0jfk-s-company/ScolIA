@@ -120,7 +120,7 @@ const SELECT_TRAVAIL: &str = "SELECT t.id, t.seance_id, t.classe_id, t.groupe_id
 
 /// L'élève `$2` est concerné par le travail `t` (affectation à la classe ou au groupe visé,
 /// recoupant la période [donné le, pour le]).
-const ELEVE_CONCERNE: &str = "EXISTS (SELECT 1 FROM ent_affectation a
+pub(crate) const ELEVE_CONCERNE: &str = "EXISTS (SELECT 1 FROM ent_affectation a
          WHERE a.etablissement_id = t.etablissement_id AND a.eleve_id = $2
            AND (a.classe_id = t.classe_id OR a.groupe_id = t.groupe_id)
            AND a.date_debut <= ent_aujourdhui_etab(t.etablissement_id)

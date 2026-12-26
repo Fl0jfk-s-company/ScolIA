@@ -431,7 +431,7 @@ fn LienSujet(sujet: Uuid) -> impl IntoView {
         spawn_local(async move {
             match session::client().eva4b_lien_sujet(sujet).await {
                 Ok(l) => {
-                    if let Err(m) = ouvrir_adresse(&l.url) {
+                    if let Err(m) = ouvrir_adresse(&session::client().adresse_signee(&l.url)) {
                         erreur.set(Some(m));
                     }
                 }

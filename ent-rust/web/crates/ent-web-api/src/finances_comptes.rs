@@ -100,9 +100,10 @@ impl ApiClient {
         .await
     }
 
-    /// `GET /finances/comptes` : les comptes débiteurs (`facturation.lire`).
+    /// `GET /finances/comptes?pour_choix=true` : tous les comptes débiteurs, pour choisir un foyer (`facturation.lire`).
     pub async fn finances_comptes(&self) -> Result<Vec<CompteDto>, ApiError> {
-        self.appel(Methode::Get, "/finances/comptes", None).await
+        self.appel(Methode::Get, "/finances/comptes?pour_choix=true", None)
+            .await
     }
 
     /// `GET /finances/eleves/{id}/comptes-payeurs` : les comptes qui paient pour l'enfant et ce qui leur manque.

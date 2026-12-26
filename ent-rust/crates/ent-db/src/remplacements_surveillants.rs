@@ -14,7 +14,7 @@ use crate::notifications::{notifier_personne, EnvoiAPlanifier};
 use crate::outbox::Publier;
 use crate::personnels::{conflit, db, introuvable, invalide};
 use crate::service::{EntDbError, PgEnt};
-use crate::tenant_tx::TenantTx;
+use crate::tenant_tx::{etablissements_systeme, ContexteSysteme, TenantTx};
 
 const CRENEAUX_MAX: usize = 12;
 const INVITES_MAX: usize = 60;
@@ -84,6 +84,74 @@ impl PgEnt {
         } else {
             Err(EntDbError::Forbidden)
         }
+    }
+
+    /// Durée de conservation réglée par l'établissement (lisible par le personnel).
+    pub async fn conservation_remplacements_for_actor(&self, etab: Uuid, actor: Uuid, role: &str) -> Result<ConservationRsvDto, EntDbError> {
+        if !self.rsv_est_gestion(etab, actor, role).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n: Option<i16> = sqlx::query_scalar("SELECT annees_apres FROM ent_rsv_reglage WHERE etablissement_id = $1")
+            .bind(etab)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        Ok(ConservationRsvDto { annees_apres: n.unwrap_or(1) })
+    }
+
+    /// Seules la direction et l'administration règlent la conservation.
+    pub async fn regler_conservation_remplacements_for_actor(&self, etab: Uuid, actor: Uuid, role: &str, b: ConservationRsvDto) -> Result<ConservationRsvDto, EntDbError> {
+        if !matches!(Role::parse(role), Some(Role::Admin | Role::Direction)) {
+            return Err(EntDbError::Forbidden);
+        }
+        if !(0..=10).contains(&b.annees_apres) {
+            return Err(invalide("Entre 0 et 10 années."));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query(
+            "INSERT INTO ent_rsv_reglage (etablissement_id, annees_apres, maj_par) VALUES ($1, $2, $3)
+             ON CONFLICT (etablissement_id) DO UPDATE SET annees_apres = $2, maj_le = now(), maj_par = $3",
+        )
+        .bind(etab)
+        .bind(b.annees_apres)
+        .bind(actor)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(b)
+    }
+
+    /// Efface les demandes dont la durée de conservation est passée : l'année scolaire finit le 31 août, et la
+    /// demande est gardée jusqu'à la fin de l'année réglée après celle de son jour.
+    pub async fn purger_remplacements_echus_etab(&self, etab: Uuid) -> Result<u64, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query(
+            "DELETE FROM ent_rsv_demande d
+              WHERE d.etablissement_id = $1
+                AND make_date(extract(year FROM d.jour)::int + (extract(month FROM d.jour) >= 9)::int
+                              + coalesce((SELECT annees_apres FROM ent_rsv_reglage r WHERE r.etablissement_id = $1), 1)::int, 8, 31)
+                    < ent_jour_etablissement($1)",
+        )
+        .bind(etab)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        tx.commit().await.map_err(db)?;
+        Ok(n)
+    }
+
+    pub async fn purger_remplacements_echus(&self) -> Result<u64, EntDbError> {
+        let mut total = 0;
+        for etab in etablissements_systeme(self.pool(), ContexteSysteme::JobPlanifie("remplacements_surveillants_purge"))
+            .await
+            .map_err(db)?
+        {
+            total += self.purger_remplacements_echus_etab(etab).await?;
+        }
+        Ok(total)
     }
 
     /// Crée la demande et prévient tout de suite les personnes choisies (l'envoi est le geste de validation).
