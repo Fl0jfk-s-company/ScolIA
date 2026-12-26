@@ -412,12 +412,14 @@ impl PgEnt {
                          AND p.nature = 'classe' AND p.cible_id = a.classe_id))
               ORDER BY cl.libelle NULLS LAST, e.nom, e.prenom, r.id LIMIT 1000")
             .bind(etab).bind(campagne).bind(acteur).bind(gestion).fetch_all(&mut *tx).await.map_err(db)?;
+        let ids: Vec<Uuid> = l.iter().map(|x| x.1).collect();
+        let caches = self.eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids).await?;
         tx.commit().await.map_err(db)?;
         if !gestion && l.is_empty() {
             // Ni gestionnaire ni professeur principal d'un élève de la campagne.
             return Err(EntDbError::Forbidden);
         }
-        Ok(l.into_iter().map(|(id, eleve_id, nom, prenom, classe, etat, prevue_le, faite_le, motif, version)| RencontreVue { id, eleve_id, nom, prenom, classe, etat, prevue_le, faite_le, motif, version }).collect())
+        Ok(l.into_iter().filter(|x| !caches.contains(&x.1)).map(|(id, eleve_id, nom, prenom, classe, etat, prevue_le, faite_le, motif, version)| RencontreVue { id, eleve_id, nom, prenom, classe, etat, prevue_le, faite_le, motif, version }).collect())
     }
 
     async fn rencontre_chargee(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(Uuid, String), EntDbError> {

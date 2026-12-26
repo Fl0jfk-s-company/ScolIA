@@ -36,6 +36,8 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/{id}/autorisations/guichet", post(guichet).layer(limite))
         .route("/voyages/{id}/autorisations/attestations", post(attestations))
         .route("/voyages/{id}/desaccords", post(desaccord_declarer))
+        .route("/voyages/{id}/desaccords/en-attente", get(desaccords_en_attente))
+        .route("/voyages/{id}/signataires", get(signataires))
         .route("/voyages/{id}/desaccords/{pid}/decision", post(desaccord_decider))
         .route("/voyages/{id}/exigences/{pid}/{code}/derogation", post(deroger))
         .route("/voyages/{id}/relance/apercu", get(relance_apercu))
@@ -128,6 +130,24 @@ async fn desaccord_declarer(
 ) -> Res<StatusCode> {
     s.ent.voyage_desaccord_declarer(&acteur(&session), id, b.participant_id, b.titulaire_personne_id).await.map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Désaccords en attente de décision : direction seule (le serveur refuse tout autre profil).
+async fn desaccords_en_attente(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ent_db::voyages_guichet_vue::DesaccordEnAttente>>> {
+    Ok(Json(s.ent.voyage_desaccords_en_attente(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+/// Signataires possibles de chaque élève, calculés par le serveur, pour le guichet papier.
+async fn signataires(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ent_db::voyages_guichet_vue::SignatairesParticipant>>> {
+    Ok(Json(s.ent.voyage_signataires(&acteur(&session), id).await.map_err(map_db)?))
 }
 
 #[derive(Deserialize)]

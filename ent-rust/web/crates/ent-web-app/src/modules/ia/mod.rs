@@ -15,6 +15,7 @@
 
 pub mod brouillon;
 pub mod conversations;
+pub mod copilote;
 pub mod documents;
 pub mod exclusions;
 pub mod formation;
@@ -60,10 +61,11 @@ pub fn PageAssistant() -> impl IntoView {
         <Title text="Assistant"/>
         <EnTetePage
             surtitre="Assistant".to_string()
-            titre="Assistant de rédaction".to_string()
-            sous_titre="Reformulez un message ou un courrier. L'assistant ne voit aucune donnée de l'ENT : seul le texte que vous collez lui est transmis.".to_string()
+            titre="Assistant".to_string()
+            sous_titre="Posez une question chiffrée sur l'établissement, calculée par l'ENT selon vos droits, ou faites reformuler un texte : le modèle ne voit alors que ce que vous collez.".to_string()
         />
         <Alerte niveau=Niveau::Info titre=MENTION.to_string()/>
+        <copilote::QuestionEtablissement/>
         {move || match etat.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement de l'assistant…"/> }.into_any(),
             Some(Err(e)) => view! {
@@ -131,6 +133,7 @@ fn FormulaireReformuler() -> impl IntoView {
             session::client()
                 .ia_lancer_tache(TACHE_REFORMULER, &b)
                 .await
+                .map_err(modele::erreur_assistant)
                 .map(|r| {
                     reponse.set(Some(r));
                     "Texte reformulé.".to_string()

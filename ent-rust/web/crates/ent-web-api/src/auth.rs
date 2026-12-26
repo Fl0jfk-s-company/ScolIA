@@ -82,6 +82,38 @@ impl ApiClient {
         Ok(())
     }
 
+    /// `POST /auth/forgot-password` (public) : le serveur répond toujours 202, que le compte existe ou non.
+    pub async fn demander_reinitialisation(&self, email: &str) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "email": email });
+        let _: serde_json::Value = self
+            .appel(Methode::Post, "/auth/forgot-password", Some(corps))
+            .await?;
+        Ok(())
+    }
+
+    /// `POST /auth/reset-password` (public) : choisit le mot de passe avec le jeton reçu par e-mail. Toutes les
+    /// sessions du compte sont alors fermées.
+    pub async fn reinitialiser_mot_de_passe(
+        &self,
+        jeton: &str,
+        nouveau: &str,
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "token": jeton, "new_password": nouveau });
+        let _: serde_json::Value = self
+            .appel(Methode::Post, "/auth/reset-password", Some(corps))
+            .await?;
+        Ok(())
+    }
+
+    /// `POST /auth/password` : change mon mot de passe (mes autres sessions sont fermées).
+    pub async fn changer_mot_de_passe(&self, actuel: &str, nouveau: &str) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "current_password": actuel, "new_password": nouveau });
+        let _: serde_json::Value = self
+            .appel(Methode::Post, "/auth/password", Some(corps))
+            .await?;
+        Ok(())
+    }
+
     /// `GET /auth/me` : personne connectée.
     pub async fn moi(&self) -> Result<Moi, ApiError> {
         self.appel(Methode::Get, "/auth/me", None).await

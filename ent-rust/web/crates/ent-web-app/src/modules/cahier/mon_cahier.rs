@@ -253,7 +253,7 @@ fn SemaineAgenda(
     peut_cocher: bool,
     eleve: Option<Uuid>,
 ) -> impl IntoView {
-    let phrase = synthese(&lignes);
+    let phrase = synthese(&lignes, aujourdhui());
     let jours = grouper_par_jour(lignes);
     view! {
         <p class="cdt-resume" role="status">{phrase}</p>

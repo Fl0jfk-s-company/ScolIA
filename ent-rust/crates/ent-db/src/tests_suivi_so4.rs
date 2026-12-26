@@ -20,9 +20,38 @@ pub(crate) async fn eleve_compte(ent: &PgEnt, etab: Uuid, eleve: Uuid) -> Uuid {
     .execute(ent.pool_verif())
     .await
     .unwrap();
-    // Le droit d'émettre une demande n'est détenu par aucun rôle par défaut (socle 36).
-    donner(ent, etab, user, &["suivi.demande.emettre"]).await;
     user
+}
+
+/// Sans aucun réglage : l'élève voit son seul droit de demander de l'aide (les applications s'en servent) et peut
+/// l'exercer ; il n'a aucun accès au suivi.
+#[tokio::test]
+async fn l_eleve_peut_demander_de_l_aide_des_le_depart_sans_acces_au_suivi() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let eleve = eleve_compte(&ent, etab, cast.eleve_lea_id).await;
+    let droits = ent.droits_effectifs(etab, eleve, "eleve").await.unwrap();
+    assert_eq!(
+        // Hors du suivi, l'élève a d'autres droits par défaut (ses espaces de cours).
+        droits
+            .iter()
+            .filter(|d| d.action.code().starts_with("suivi."))
+            .map(|d| (d.action, d.portee))
+            .collect::<Vec<_>>(),
+        [(ent_auth::Action::SuiviDemandeEmettre, ent_auth::Portee::Etablissement)]
+    );
+    assert!(ent.droits_effectifs(etab, eleve, "parent").await.unwrap().is_empty());
+    let id = ent
+        .demande_emettre(etab, eleve, "eleve", "psy", None, false, None)
+        .await
+        .unwrap();
+    assert_eq!(ent.demandes_mes(etab, eleve, "eleve").await.unwrap().len(), 1);
+    assert!(ent.demandes_file(etab, eleve, "eleve", true).await.is_err());
+    assert!(ent.demande_lire(etab, eleve, "eleve", id).await.is_err());
+    assert!(ent.demande_prendre(etab, eleve, "eleve", id).await.is_err());
+    assert!(ent.demande_repondre(etab, eleve, "eleve", id, "x").await.is_err());
 }
 
 #[tokio::test]

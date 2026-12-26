@@ -424,3 +424,16 @@ pub struct DocumentGereIaDto {
     pub validee_le: Option<String>,
     pub retiree_le: Option<String>,
 }
+
+/// Réponse à une question posée sur les données de l'établissement (`POST /copilote/ask`, calcul sans modèle).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReponseCopiloteDto {
+    pub intention: String,
+    pub question: String,
+    pub reponse: String,
+    #[serde(default)]
+    pub donnees: serde_json::Value,
+    /// Le rôle ne permet pas cette question (réponse HTTP 403, même corps).
+    #[serde(default)]
+    pub refusee: bool,
+}

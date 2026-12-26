@@ -40,15 +40,13 @@ const T_SUITE: &str = "ent_agenda_rdv_suite";
 
 /// Un créneau proposé doit commencer au moins une heure après l'instant de la proposition (RD-02, R-AG15).
 pub const DELAI_PROPOSITION_MIN_HEURES: i64 = 1;
-/// Un participant choisit son créneau jusqu'à une heure avant son début (S19-01 : réglage futur par offre).
-pub const DELAI_CHOIX_MIN_HEURES: i64 = 1;
 /// Annulation libre par la famille jusqu'à N heures avant ; après, « prévenir d'un empêchement » (S19-02).
 pub const DELAI_ANNULATION_FAMILLE_HEURES: i64 = 2;
 /// Horizon d'une proposition.
 pub const HORIZON_JOURS: i64 = 180;
-/// Plafonds de demandes ouvertes (R-AG24, S19-06) : par couple demandeur-hôte, et au total par demandeur.
-pub const PLAFOND_DEMANDES_PAR_HOTE: i64 = 2;
-pub const PLAFOND_DEMANDES_TOTAL: i64 = 6;
+/// Plafonds de demandes ouvertes (R-AG24, S19-06) : par couple demandeur-hôte (paramètre
+/// `rendezvous.demandes_par_personne`), et au total par demandeur, ce multiple du premier.
+pub const PLAFOND_TOTAL_PAR_PLAFOND: i64 = 3;
 
 fn introuvable() -> EntDbError {
     EntDbError::Domain(domain_eleve::DomainError::NotFound)
@@ -1035,7 +1033,8 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        if par_hote >= PLAFOND_DEMANDES_PAR_HOTE || total >= PLAFOND_DEMANDES_TOTAL {
+        let plafond = crate::structure_etab::structure::entier(&mut tx, e, "rendezvous.demandes_par_personne").await?;
+        if par_hote >= plafond || total >= plafond * PLAFOND_TOTAL_PAR_PLAFOND {
             return Err(EntDbError::ConflitDossier(
                 "trop de demandes de rendez-vous en attente : attendez une réponse ou annulez-en une",
             ));
@@ -1298,7 +1297,8 @@ impl PgEnt {
         let Some((debut, fin)) = prop else {
             return Err(introuvable());
         };
-        if debut < Utc::now() + Duration::hours(DELAI_CHOIX_MIN_HEURES) {
+        let choix = crate::structure_etab::structure::entier(&mut tx, e, "rendezvous.choix_heures").await?;
+        if debut < Utc::now() + Duration::hours(choix) {
             return Err(EntDbError::ConflitDossier(
                 "ce créneau est trop proche ou passé : demandez d'autres créneaux",
             ));

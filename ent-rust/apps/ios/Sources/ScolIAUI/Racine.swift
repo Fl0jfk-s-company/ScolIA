@@ -140,6 +140,14 @@ struct EcranConnexion: View {
                     }
                 }
                 if let e = modele.erreur { Section { MessageErreur(texte: e) } }
+                if let base = modele.actif?.baseURL {
+                    // Ces pages s'ouvrent dans le navigateur : la réinitialisation passe par un lien reçu par e-mail.
+                    Section {
+                        Link("Mot de passe oublié ?", destination: base.appendingPathComponent("mot-de-passe-oublie"))
+                        Link("Mentions légales", destination: base.appendingPathComponent("mentions-legales"))
+                        Link("Confidentialité", destination: base.appendingPathComponent("confidentialite"))
+                    }
+                }
                 Section {
                     Button("Retirer cet établissement de l'appli", role: .destructive) { confirmerOubli = true }
                 }

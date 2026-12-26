@@ -130,8 +130,8 @@ pub fn libelle_statut(statut: Option<&str>) -> Option<(&'static str, TonEtat)> {
 }
 
 /// Nombre de travaux encore à faire : pour l'élève, ceux qu'il n'a pas cochés ni rendus ; pour une famille (sans coche),
-/// ceux dont le statut constaté n'est ni rendu ni excusé ni dispensé et qui ne sont pas des travaux à seulement lire.
-pub fn nb_a_faire(lignes: &[AgendaLigneDto]) -> usize {
+/// ceux à rendre ou non rendus, et ceux sans remise attendue (sans statut) dont le jour n'est pas passé.
+pub fn nb_a_faire(lignes: &[AgendaLigneDto], aujourdhui: NaiveDate) -> usize {
     lignes
         .iter()
         .filter(|l| l.genre == GENRE_TRAVAIL)
@@ -143,14 +143,17 @@ pub fn nb_a_faire(lignes: &[AgendaLigneDto]) -> usize {
                         Some(STATUT_RENDU | STATUT_RETOUR | STATUT_EXCUSE | STATUT_DISPENSE)
                     )
             }
-            None => matches!(l.statut.as_deref(), Some(STATUT_A_FAIRE | STATUT_NON_RENDU)),
+            None => match l.statut.as_deref() {
+                Some(s) => matches!(s, STATUT_A_FAIRE | STATUT_NON_RENDU),
+                None => l.jour >= aujourdhui,
+            },
         })
         .count()
 }
 
 /// Phrase de synthèse de l'agenda (lue par les lecteurs d'écran).
-pub fn synthese(lignes: &[AgendaLigneDto]) -> String {
-    let n = nb_a_faire(lignes);
+pub fn synthese(lignes: &[AgendaLigneDto], aujourdhui: NaiveDate) -> String {
+    let n = nb_a_faire(lignes, aujourdhui);
     let e = lignes
         .iter()
         .filter(|l| l.genre == GENRE_EVALUATION)
@@ -230,6 +233,10 @@ mod tests {
         }
     }
 
+    fn jour(j: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 11, j).unwrap()
+    }
+
     #[test]
     fn regroupement_par_jour_avec_totaux() {
         let jours = grouper_par_jour(vec![
@@ -260,7 +267,7 @@ mod tests {
             ligne(GENRE_TRAVAIL, 16, None, Some(false), Some(STATUT_RENDU)),
             ligne(GENRE_EVALUATION, 16, None, None, None),
         ];
-        assert_eq!(nb_a_faire(&eleve), 1);
+        assert_eq!(nb_a_faire(&eleve, jour(16)), 1);
         // Famille (aucune coche) : seul le statut constaté parle.
         let famille = [
             ligne(GENRE_TRAVAIL, 16, None, None, Some(STATUT_A_FAIRE)),
@@ -268,18 +275,22 @@ mod tests {
             ligne(GENRE_TRAVAIL, 16, None, None, Some(STATUT_RENDU)),
             ligne(GENRE_TRAVAIL, 16, None, None, None),
         ];
-        assert_eq!(nb_a_faire(&famille), 2);
+        assert_eq!(nb_a_faire(&famille, jour(16)), 3);
+        // Exercice sans remise : compté à venir, plus une fois le jour passé, et sans badge.
+        assert_eq!(nb_a_faire(&famille[3..], jour(16)), 1);
+        assert_eq!(nb_a_faire(&famille[3..], jour(17)), 0);
+        assert_eq!(libelle_statut(famille[3].statut.as_deref()), None);
     }
 
     #[test]
     fn synthese_au_singulier_et_au_pluriel() {
-        assert_eq!(synthese(&[]), "Aucun travail en attente.");
+        assert_eq!(synthese(&[], jour(16)), "Aucun travail en attente.");
         let l = [
             ligne(GENRE_TRAVAIL, 16, None, Some(false), None),
             ligne(GENRE_EVALUATION, 17, None, None, None),
         ];
         assert_eq!(
-            synthese(&l),
+            synthese(&l, jour(16)),
             "1 travail encore à faire, 1 évaluation annoncée."
         );
         let l = [
@@ -289,7 +300,7 @@ mod tests {
             ligne(GENRE_EVALUATION, 18, None, None, None),
         ];
         assert_eq!(
-            synthese(&l),
+            synthese(&l, jour(16)),
             "2 travaux encore à faire, 2 évaluations annoncées."
         );
     }

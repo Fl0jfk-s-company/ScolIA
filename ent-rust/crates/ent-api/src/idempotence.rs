@@ -186,6 +186,8 @@ fn reponse_sensible(chemin: &str) -> bool {
         "/fin/",
         // Socle 35 (IN10a) : mesures d'aménagement et notes d'accompagnement = santé indirecte.
         "/inclusion/",
+        // Réponses de l'assistant : jamais conservées en clair au registre.
+        "/ia/",
     ]
     .iter()
     .any(|m| p.contains(m))
@@ -501,6 +503,7 @@ mod tests_pilote {
             "/familles/1/iban?x=1",
             "/inclusion/mesures/lecture",
             "/inclusion/accompagnements/1/notes",
+            "/ia/plans",
         ] {
             assert!(reponse_sensible(p), "{p}");
         }

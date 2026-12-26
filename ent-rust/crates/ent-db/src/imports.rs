@@ -65,6 +65,10 @@ pub const LIGNES_MAX: usize = 5000;
 /// Longueur maximale d'une valeur de colonne (contrainte `ent_import_ligne_valeurs_chk`, D-036).
 pub const VALEUR_MAX: usize = 4000;
 
+/// Ne nomme ni la personne ni la mesure : la direction seule vérifie.
+const ALERTE_RESPONSABLE_PROTEGE: &str = "à vérifier avec la direction avant de valider : un responsable \
+de cette ligne existe peut-être déjà ; il serait créé en double, sans les précautions de sa fiche";
+
 /// SQL d'écriture d'une ligne dans les colonnes typées de `ent_import_ligne` (D-036) : la ligne
 /// (clés = [`COLONNES`], valeurs textuelles) transite en JSON de paramètre et est éclatée par
 /// `jsonb_to_record` ; rien n'est stocké en JSON.
@@ -604,8 +608,55 @@ impl PgEnt {
                 None,
             ),
             Some((id, _)) => ("existant".into(), Vec::new(), Some(id)),
-            None => ("a_creer".into(), Vec::new(), None),
+            None => {
+                if Self::responsable_protege_non_repris(conn, etab, l).await? {
+                    motifs.push(ALERTE_RESPONSABLE_PROTEGE.to_string());
+                }
+                ("a_creer".into(), motifs, None)
+            }
         })
+    }
+
+    /// Vrai si un responsable de la ligne correspond (e-mail ou nom) à une fiche protégée que
+    /// l'import ne reprendra pas : il serait recréé sans ses précautions.
+    async fn responsable_protege_non_repris(
+        conn: &mut PgConnection,
+        etab: Uuid,
+        l: &LigneValide,
+    ) -> Result<bool, EntDbError> {
+        for r in &l.responsables {
+            let (protege,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (
+                    SELECT 1 FROM ent_personne p
+                     WHERE p.etablissement_id = $1 AND p.fusionnee_dans IS NULL AND p.eleve_id IS NULL
+                       AND (($2::text IS NOT NULL AND lower(p.email) = lower($2))
+                            OR (ent_cle_recherche(p.nom) = ent_cle_recherche($3)
+                                AND ent_cle_recherche(p.prenom) = ent_cle_recherche($4)))
+                       -- Une fiche que l'import reprend ne crée pas de double.
+                       AND NOT coalesce(p.user_id IS NULL AND p.source = 'reprise' AND lower(p.email) = lower($2)
+                                AND ent_cle_recherche(p.nom) = ent_cle_recherche($3)
+                                AND ent_cle_recherche(coalesce(p.prenom, '')) = ent_cle_recherche(coalesce($4, '')), false)
+                       AND (EXISTS (SELECT 1 FROM ent_personne_reserve n
+                                     WHERE n.etablissement_id = p.etablissement_id AND n.personne_id = p.id
+                                       AND n.ne_pas_solliciter)
+                            OR EXISTS (SELECT 1 FROM ent_adresse_protegee a
+                                        WHERE a.etablissement_id = p.etablissement_id AND a.personne_id = p.id)
+                            OR EXISTS (SELECT 1 FROM ent_eleve_lien k
+                                        WHERE k.etablissement_id = p.etablissement_id AND k.personne_id = p.id
+                                          AND ent_eleve_confidentiel(k.etablissement_id, k.eleve_id))))",
+            )
+            .bind(etab)
+            .bind(r.email.as_deref())
+            .bind(&r.nom)
+            .bind(r.prenom.as_deref())
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?;
+            if protege {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Contexte des garde-fous d'un import SIECLE (R-X5, R-X6) : UAI des sites et millésime de
@@ -1558,7 +1609,7 @@ impl PgEnt {
                     let e =
                         Self::creer_depuis_ligne(&mut tx, etab, &l, classe, lot_id, actor, separes)
                             .await?;
-                    ("creee".to_string(), Vec::new(), Some(e), m)
+                    ("creee".to_string(), motifs, Some(e), m)
                 } else {
                     (statut, motifs, existant, m)
                 }

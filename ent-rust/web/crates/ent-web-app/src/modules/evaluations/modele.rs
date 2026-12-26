@@ -446,6 +446,8 @@ mod tests {
             appreciations_manquantes: 0,
             appreciations_generales_manquantes: 0,
             peut_decider: true,
+            mentions_ecartees: Vec::new(),
+            decision_reservee: false,
             decisions_le: None,
             eleves: vec![eleve(true), eleve(false), eleve(false)],
         };

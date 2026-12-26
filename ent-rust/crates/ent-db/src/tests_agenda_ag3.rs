@@ -62,6 +62,8 @@ fn demande(salle: Uuid, jour: NaiveDate, a: u32, b: u32, intitule: &str) -> Nouv
         heure_debut: h(a, 0),
         heure_fin: h(b, 0),
         intitule: intitule.into(),
+        matiere: None,
+        classe: None,
         motif_categorie: None,
         effectif: None,
         mise_en_place: None,
@@ -206,9 +208,19 @@ async fn nj76_annuler_reservation_d_autrui_est_404_et_gestionnaire_motive() {
     )
     .await;
     assert!(
-        corps.iter().any(|c| c.contains("Examen blanc")),
+        corps
+            .iter()
+            .any(|c| c.contains("Examen blanc") && c.contains("est annulée par")),
         "{corps:?}"
     );
+    // Le planning porte les lignes de la grille ; le contexte s'ouvre avec les propositions de saisie.
+    let planning = ent
+        .agenda_planning_salle(&p0, d.salle, j, j + Duration::days(6))
+        .await
+        .unwrap();
+    assert!(!planning.creneaux.is_empty());
+    let contexte = ent.agenda_contexte_lieux(&p0).await.unwrap();
+    assert!(!contexte.heure_debut_journee.is_empty());
     // La salle est de nouveau libre : un autre peut la réserver, puis son auteur l'annule seul.
     let r2 = ent
         .agenda_reserver_lieu(&p1, demande(d.salle, j, 10, 11, "Autre"))
@@ -405,6 +417,35 @@ async fn regles_par_salle_et_cours_prioritaire() {
         .await
         .unwrap();
     assert_eq!(mes[0].statut, "confirmee");
+    // Déplacée, elle repart chez le valideur ; la seconde décision est annoncée comme la première.
+    let deplacement = ModificationReservation {
+        heure_debut: Some(h(11, 0)),
+        heure_fin: Some(h(12, 0)),
+        ..Default::default()
+    };
+    let rap = ent
+        .agenda_modifier_reservation(&p0, id, deplacement)
+        .await
+        .unwrap();
+    assert_eq!(rap.occurrences[0].statut.as_deref(), Some("demandee"));
+    ent.agenda_decider_reservation(
+        &adm(&cast),
+        id,
+        DecisionReservation {
+            accepter: false,
+            motif: Some("salle retenue pour un examen".into()),
+        },
+    )
+    .await
+    .unwrap();
+    let avis = corps_notifications(
+        &ent,
+        cast.etablissement_id,
+        p0.user_id,
+        "agenda_lieu_decide",
+    )
+    .await;
+    assert_eq!(avis.len(), 2, "{avis:?}");
 }
 
 /// D-058 de bout en bout : cours supprimé → salle libre → réservation → remplaçant nommé → réservation
@@ -557,4 +598,264 @@ async fn disponibilites_calculees_sans_motif_et_sans_sante() {
             .await,
         Err(EntDbError::Forbidden)
     ));
+}
+
+/// Parité avec l'application d'origine : « non réservable » vaut pour l'agenda, l'horizon n'est pas opposé
+/// aux gestionnaires, et la réservation pour un collègue suit le réglage de l'établissement.
+#[tokio::test]
+async fn non_reservable_horizon_et_reservation_pour_un_collegue() {
+    let Some((ent, cast, _)) = labo().await else {
+        return;
+    };
+    let (p0, g) = (prof(&cast, 0), dir(&cast));
+    let j = lundi_futur();
+    let salle = creer_salle(
+        &ent,
+        cast.etablissement_id,
+        cast.administratif.user_id,
+        "AG3-NR",
+    )
+    .await;
+    sqlx::query("UPDATE ent_salle SET reservable = false WHERE id = $1")
+        .bind(salle)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(matches!(
+        ent.agenda_reserver_lieu(&p0, demande(salle, j, 10, 11, "X"))
+            .await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    assert_eq!(
+        ent.agenda_regle_lieu(&p0, salle).await.unwrap().mode,
+        "jamais"
+    );
+    assert!(ent
+        .agenda_lieux(&p0)
+        .await
+        .unwrap()
+        .iter()
+        .any(|l| l.salle_id == salle && l.mode == "jamais"));
+    let libres = ent
+        .agenda_rechercher_salles(
+            &p0,
+            RechercheSalle {
+                jour: j,
+                heure_debut: h(10, 0),
+                heure_fin: h(11, 0),
+                capacite_min: None,
+                type_salle: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(!libres.iter().any(|s| s.salle_id == salle));
+    // La règle « toujours » posée côté agenda rouvre la salle au référentiel.
+    ent.agenda_parametrer_lieu(&g, salle, RegleLieu::default())
+        .await
+        .unwrap();
+    // Horizon de 56 jours : refusé au professeur, pas au gestionnaire.
+    let loin = j + Duration::days(70);
+    assert!(matches!(
+        ent.agenda_reserver_lieu(&p0, demande(salle, loin, 10, 11, "Loin"))
+            .await,
+        Err(EntDbError::ConflitDossierDetail(ref m)) if m.contains("horizon")
+    ));
+    assert!(
+        ent.agenda_reserver_lieu(&adm(&cast), demande(salle, loin, 10, 11, "Loin"))
+            .await
+            .unwrap()
+            .ecrit
+    );
+
+    // Pour un collègue : réservé aux gestionnaires par défaut, ouvert à tout le personnel par réglage.
+    const CLE: &str = "salles.reserver_pour_collegue_ouvert";
+    let p1 = prof(&cast, 1);
+    let mut n = demande(salle, j, 10, 11, "Pour un collègue");
+    n.pour_user_id = Some(p1.user_id);
+    let refus = ent.agenda_reserver_lieu(&p0, n.clone()).await;
+    assert!(matches!(refus, Err(EntDbError::Forbidden)), "{refus:?}");
+    let contexte = ent.agenda_contexte_lieux(&p0).await.unwrap();
+    assert!(!contexte.peut_reserver_pour_collegue && contexte.collegues.is_empty());
+    ent.structure_parametre_definir(&adm(&cast), CLE, serde_json::json!(true), None)
+        .await
+        .unwrap();
+    let accepte = ent.agenda_reserver_lieu(&p0, n).await;
+    ent.structure_parametre_definir(&adm(&cast), CLE, serde_json::json!(false), None)
+        .await
+        .unwrap();
+    assert!(accepte.unwrap().ecrit);
+    assert!(!corps_notifications(
+        &ent,
+        cast.etablissement_id,
+        p1.user_id,
+        "agenda_lieu_reserve"
+    )
+    .await
+    .is_empty());
+    assert!(!corps_notifications(
+        &ent,
+        cast.etablissement_id,
+        p0.user_id,
+        "agenda_lieu_confirmation"
+    )
+    .await
+    .is_empty());
+}
+
+/// Déplacement : mêmes contrôles qu'à la création, tout ou rien, réservé aux parties et au gestionnaire ;
+/// une série change d'horaire d'un bloc.
+#[tokio::test]
+async fn deplacer_une_reservation_ou_sa_serie() {
+    let Some((ent, cast, d)) = labo().await else {
+        return;
+    };
+    let (p0, p1) = (prof(&cast, 0), prof(&cast, 1));
+    let j = lundi_futur();
+    let salle = creer_salle(
+        &ent,
+        cast.etablissement_id,
+        cast.administratif.user_id,
+        "AG3-DEP",
+    )
+    .await;
+    let mut serie = demande(salle, j, 10, 11, "Atelier");
+    serie.matiere = Some("Physique".into());
+    serie.serie = Some(SerieReservation {
+        jours_semaine: vec![1],
+        intervalle_semaines: None,
+        au: j + Duration::days(14),
+    });
+    let r = ent.agenda_reserver_lieu(&p0, serie).await.unwrap();
+    assert_eq!(r.occurrences.len(), 3);
+    let id = r.occurrences[0].reservation_id.unwrap();
+    // Un autre occupe 14 h-15 h la deuxième semaine.
+    ent.agenda_reserver_lieu(&p1, demande(salle, j + Duration::days(7), 14, 15, "Occupé"))
+        .await
+        .unwrap();
+    let heures = |a: u32, b: u32, portee: Option<&str>| ModificationReservation {
+        heure_debut: Some(h(a, 0)),
+        heure_fin: Some(h(b, 0)),
+        portee: portee.map(str::to_string),
+        ..Default::default()
+    };
+    assert!(ent
+        .agenda_modifier_reservation(&p1, id, heures(15, 16, None))
+        .await
+        .is_err());
+    // Série vers 14 h : une date en conflit, rien ne bouge.
+    let rap = ent
+        .agenda_modifier_reservation(&p0, id, heures(14, 15, Some("serie")))
+        .await
+        .unwrap();
+    assert!(!rap.ecrit);
+    assert_eq!(
+        rap.occurrences
+            .iter()
+            .filter(|o| o.conflit.is_some())
+            .count(),
+        1
+    );
+    let avant = ent
+        .agenda_mes_reservations(&p0, j, j + Duration::days(20))
+        .await
+        .unwrap();
+    assert!(avant
+        .iter()
+        .all(|r| r.heure_debut == h(10, 0) && r.modifiable));
+    // Vers 10 h 30 : chaque occurrence ne se gêne pas elle-même.
+    let decale = ModificationReservation {
+        heure_debut: Some(h(10, 30)),
+        heure_fin: Some(h(11, 30)),
+        portee: Some("serie".into()),
+        ..Default::default()
+    };
+    let rap = ent
+        .agenda_modifier_reservation(&p0, id, decale)
+        .await
+        .unwrap();
+    assert!(rap.ecrit && rap.occurrences.len() == 3, "{rap:?}");
+    // Une seule occurrence change de jour et de bénéficiaire (geste de gestionnaire par défaut).
+    let rap = ent
+        .agenda_modifier_reservation(
+            &adm(&cast),
+            id,
+            ModificationReservation {
+                jour: Some(j + Duration::days(2)),
+                pour_user_id: Some(p1.user_id),
+                classe: Some("4B".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(rap.ecrit);
+    let planning = ent
+        .agenda_planning_salle(&p1, salle, j, j + Duration::days(20))
+        .await
+        .unwrap();
+    let deplacee = planning.reservations.iter().find(|r| r.id == id).unwrap();
+    assert_eq!(deplacee.jour, j + Duration::days(2));
+    assert_eq!(deplacee.heure_debut, h(10, 30));
+    assert_eq!(deplacee.classe.as_deref(), Some("4B"));
+    assert_eq!(deplacee.matiere.as_deref(), Some("Physique"));
+    assert!(deplacee.modifiable, "le bénéficiaire peut la modifier");
+    assert!(!corps_notifications(
+        &ent,
+        cast.etablissement_id,
+        p1.user_id,
+        "agenda_lieu_modifie"
+    )
+    .await
+    .is_empty());
+    // Une semaine passe à part à 16 h ; renommer ensuite la série depuis une autre date (formulaire entier,
+    // prérempli) ne la ramène pas à 10 h 30.
+    let (seconde, troisieme) = (
+        r.occurrences[1].reservation_id.unwrap(),
+        r.occurrences[2].reservation_id.unwrap(),
+    );
+    assert!(
+        ent.agenda_modifier_reservation(&p0, troisieme, heures(16, 17, None))
+            .await
+            .unwrap()
+            .ecrit
+    );
+    let renommee = ModificationReservation {
+        salle_id: Some(salle),
+        heure_debut: Some(h(10, 30)),
+        heure_fin: Some(h(11, 30)),
+        intitule: Some("Atelier son".into()),
+        portee: Some("serie".into()),
+        ..Default::default()
+    };
+    let rap = ent
+        .agenda_modifier_reservation(&p0, seconde, renommee)
+        .await
+        .unwrap();
+    assert!(rap.ecrit && rap.occurrences.len() == 2, "{rap:?}");
+    let planning = ent
+        .agenda_planning_salle(&p0, salle, j, j + Duration::days(20))
+        .await
+        .unwrap();
+    let lue = |id: Uuid| {
+        let r = planning.reservations.iter().find(|r| r.id == id).unwrap();
+        (r.heure_debut, r.intitule.clone())
+    };
+    assert_eq!(lue(seconde), (h(10, 30), "Atelier son".to_string()));
+    assert_eq!(lue(troisieme), (h(16, 0), "Atelier son".to_string()));
+    // Le planning d'un cours nomme la matière et le professeur.
+    let _ = creneau(&ent, &cast, Some(d.cours), 1, h(8, 0), h(9, 0), Some("B12")).await;
+    ent.ref_generer_seances(
+        &adm(&cast),
+        d.annee_id,
+        Some(j),
+        Some(j + Duration::days(6)),
+    )
+    .await
+    .unwrap();
+    let b12 = ent
+        .agenda_planning_salle(&p0, d.salle, j, j + Duration::days(1))
+        .await
+        .unwrap();
+    assert!(b12.cours[0].matiere.is_some() && b12.cours[0].professeur.is_some());
 }

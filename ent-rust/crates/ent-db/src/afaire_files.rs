@@ -21,7 +21,7 @@ use crate::afaire::{
     ajouter_destinataire, fermer_tache, fin_de_journee, heure_locale, journaliser, nature,
     priorite_effective, version_de, Destinataire, FermetureTache, MotifClotureAfaire, FILE_ADMIN,
     FILE_ABSENCES_PERSONNEL, FILE_CDI, FILE_COMPTA_BAP, FILE_COMPTA_BAP_DIRECTION, FILE_CPGE, FILE_DECISIONS, FILE_ECHEANCES_RH,
-    FILE_FACTURATION, FILE_JUSTIFICATIFS, FILE_PROTECTIONS, FILE_REMPLACEMENTS, NATURES,
+    FILE_FACTURATION, FILE_JUSTIFICATIFS, FILE_PROTECTIONS, FILE_REMPLACEMENTS, FILE_VOYAGES_DIRECTION, NATURES,
 };
 use crate::afaire_service::DEJA_TRAITEE;
 use crate::service::{EntDbError, PgEnt};
@@ -181,6 +181,14 @@ pub const FILES: &[FileDeclaree] = &[
         lien: Some("/web/postbac/colles"),
         service: "secretariat",
         decider: DroitFile::Action(Action::PostbacCpge),
+        preparer: None,
+    },
+    FileDeclaree {
+        code: FILE_VOYAGES_DIRECTION,
+        libelle: "Direction : désaccords entre responsables à trancher (sorties et voyages)",
+        lien: Some("/web/voyages"),
+        service: "secretariat",
+        decider: DroitFile::Action(Action::VoyagesAutoriser),
         preparer: None,
     },
 ];

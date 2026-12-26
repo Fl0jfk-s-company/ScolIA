@@ -509,6 +509,18 @@ pub fn libelle_action_demande(a: &str) -> &'static str {
     }
 }
 
+/// Phrase de confirmation après la décision (« Demande validée. »).
+pub fn confirmation_action_demande(a: &str) -> &'static str {
+    match a {
+        "soumettre" => "Demande soumise à validation.",
+        "valider" => "Demande validée.",
+        "refuser" => "Demande refusée.",
+        "renvoyer" => "Demande renvoyée au demandeur.",
+        "annuler" => "Demande annulée.",
+        _ => "Action enregistrée.",
+    }
+}
+
 /// Une décision autre que « valider » (et « soumettre ») exige un motif.
 pub fn motif_requis(action: &str, depassement: bool) -> bool {
     matches!(action, "refuser" | "renvoyer" | "annuler") || (action == "valider" && depassement)

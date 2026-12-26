@@ -170,7 +170,7 @@ fn SemaineAgenda(
             {if a_faire == 0 {
                 "Tout est fait pour cette semaine.".to_string()
             } else {
-                format!("{a_faire} travail{} encore à faire.", if a_faire > 1 { "x" } else { "" })
+                format!("{a_faire} {} encore à faire.", if a_faire > 1 { "travaux" } else { "travail" })
             }}
         </p>
         <div class="cdt-semaine">

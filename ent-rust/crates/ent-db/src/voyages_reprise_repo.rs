@@ -59,6 +59,10 @@ pub struct ParticipantImport {
     /// Identifiant ScolIA déjà connu (export enrichi) ; vérifié dans l'établissement.
     #[serde(default)]
     pub eleve_id: Option<Uuid>,
+    /// Réponse de la famille relevée dans Next.js (`oui` ou `non`), absente sans réponse. Un refus n'est jamais
+    /// inscrit ; un accord n'est **pas** une signature ENT (signataire inconnu) : il se ré-atteste au dossier.
+    #[serde(default)]
+    pub reponse_famille: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -107,6 +111,10 @@ pub struct RapportReprise {
     pub intacts_scolia: usize,
     pub participants_rapproches: usize,
     pub participants_a_rapprocher: usize,
+    /// Refus des familles : participants écartés (jamais inscrits à la bascule).
+    pub refus_des_familles: usize,
+    /// Accords des familles dans Next.js, à attester dans ScolIA après la bascule.
+    pub accords_a_attester: usize,
     pub ecarts: usize,
     pub statuts_inconnus: Vec<String>,
 }
@@ -256,9 +264,37 @@ async fn rapprocher_participants(
         .fetch_optional(&mut *conn)
         .await
         .map_err(db)?;
+        let accord = match p.reponse_famille.as_deref() {
+            None => false,
+            Some("oui") => true,
+            Some("non") => {
+                // Sans identité conservée (minimisation). Un rejeu après un changement d'avis suit la nouvelle réponse.
+                sqlx::query(
+                    "INSERT INTO ent_sortie_reprise_participant (id, etablissement_id, sejour_id, source_id, statut)
+                     VALUES ($1,$2,$3,$4,'exclu')
+                     ON CONFLICT (sejour_id, source_id) DO UPDATE
+                        SET statut = 'exclu', eleve_id = NULL, methode = NULL, rapproche_le = NULL,
+                            rapproche_par_user_id = NULL, nom_source = NULL, prenom_source = NULL,
+                            ine_source = NULL, classe_source = NULL",
+                )
+                .bind(Uuid::new_v4())
+                .bind(a.etablissement_id)
+                .bind(sejour)
+                .bind(src)
+                .execute(&mut *conn)
+                .await
+                .map_err(db)?;
+                rapport.refus_des_familles += 1;
+                continue;
+            }
+            Some(_) => return Err(invalide()),
+        };
+        if accord {
+            rapport.accords_a_attester += 1;
+        }
         if let Some((st,)) = deja {
-            // Rejeu : un participant déjà rapproché ou exclu n'est pas retouché ; un autre peut l'être.
-            if st != "a_rapprocher" {
+            // Rejeu : un participant déjà rapproché n'est pas retouché ; un refus ne se lève que par un accord.
+            if st != "a_rapprocher" && !(st == "exclu" && accord) {
                 if st == "rapproche" {
                     rapport.participants_rapproches += 1;
                 }
@@ -336,7 +372,7 @@ async fn rapprocher_participants(
                      (id, etablissement_id, sejour_id, source_id, nom_source, prenom_source, ine_source, classe_source)
                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
                  ON CONFLICT (sejour_id, source_id) DO UPDATE
-                    SET nom_source = EXCLUDED.nom_source, prenom_source = EXCLUDED.prenom_source,
+                    SET statut = 'a_rapprocher', nom_source = EXCLUDED.nom_source, prenom_source = EXCLUDED.prenom_source,
                         ine_source = EXCLUDED.ine_source, classe_source = EXCLUDED.classe_source",
             )
             .bind(Uuid::new_v4())

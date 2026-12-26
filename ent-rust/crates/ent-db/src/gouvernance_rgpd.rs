@@ -506,7 +506,7 @@ fn base_legale_texte(b: &str) -> &'static str {
 impl PgEnt {
     /// Texte généré de la mention d'un public, à partir du registre, de la politique et du DPO. Un texte
     /// non validé est signalé comme tel ; jamais « conforme ».
-    async fn mention_tx(
+    pub(crate) async fn mention_tx(
         &self,
         c: &mut sqlx::PgConnection,
         etab: Uuid,

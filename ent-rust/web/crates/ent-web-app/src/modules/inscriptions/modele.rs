@@ -5,8 +5,9 @@
 use ent_web_api::types_inscriptions::{
     ChoixEleve, ChoixFoyer, ChoixPersonne, CorrespondancesDto, DossierDto, DossierResumeDto,
     EleveFormulaireDto, FormulaireCampagneDto, NiveauCampagneDto, PersonneCandidateDto,
-    PieceCampagneDto, PieceDossierDto, PreinscriptionBody, ProfilDto, ReserveResponsableDto,
-    ResolutionResponsable, ResponsableCorrespondancesDto, ResponsableFormulaireDto, ValidationBody,
+    PieceCampagneDto, PieceDossierDto, PreinscriptionBody, ProfilDto, ReglesCampagneDto,
+    ReserveResponsableDto, ResolutionResponsable, ResponsableCorrespondancesDto,
+    ResponsableFormulaireDto, ValidationBody,
 };
 use ent_web_ui::TonEtat;
 use uuid::Uuid;
@@ -358,6 +359,56 @@ pub fn niveaux_depuis_texte(t: &str) -> Result<Vec<NiveauCampagneDto>, String> {
     Ok(v)
 }
 
+/// Règles saisies à la création d'une campagne. `None` quand tout est laissé tel quel : le serveur pose alors les
+/// valeurs de départ de la nature.
+pub fn regles_saisies(
+    nature: &str,
+    delai_jours: &str,
+    date_limite: &str,
+    deux_responsables: bool,
+    motif: &str,
+) -> Result<Option<ReglesCampagneDto>, String> {
+    let (delai_jours, date_limite) = (delai_jours.trim(), date_limite.trim());
+    if delai_jours.is_empty()
+        && date_limite.is_empty()
+        && !deux_responsables
+        && motif == "facultatif"
+    {
+        return Ok(None);
+    }
+    let delai = if delai_jours.is_empty() {
+        None
+    } else {
+        match delai_jours.parse::<i16>() {
+            Ok(n) if (2..=30).contains(&n) => Some(n),
+            _ => return Err("Le délai de réponse va de 2 à 30 jours.".to_string()),
+        }
+    };
+    let date = if date_limite.is_empty() {
+        None
+    } else {
+        Some(
+            chrono::NaiveDate::parse_from_str(date_limite, "%Y-%m-%d")
+                .map_err(|_| "Date limite illisible.".to_string())?,
+        )
+    };
+    let reinscription = nature == "reinscription";
+    Ok(Some(ReglesCampagneDto {
+        accord_responsables: if deux_responsables {
+            "tous_les_titulaires"
+        } else {
+            "un_seul"
+        }
+        .to_string(),
+        decision_requise: !reinscription,
+        motif_communique: motif.to_string(),
+        mode_reinscription: reinscription.then(|| "explicite".to_string()),
+        date_limite_famille: date,
+        delai_reponse_jours: delai,
+        ..ReglesCampagneDto::default()
+    }))
+}
+
 /// Pièces saisies une par ligne : « code ; libellé ; facultative » (obligatoire par défaut).
 pub fn pieces_depuis_texte(t: &str) -> Result<Vec<PieceCampagneDto>, String> {
     let mut v = Vec::new();
@@ -593,6 +644,22 @@ pub fn libelle_statut_campagne(statut: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn regles_de_campagne_laissees_au_serveur_si_rien_n_est_saisi() {
+        assert_eq!(
+            regles_saisies("admission", "", "", false, "facultatif"),
+            Ok(None)
+        );
+        assert!(regles_saisies("admission", "45", "", false, "facultatif").is_err());
+        let r = regles_saisies("reinscription", "10", "2027-05-31", true, "jamais")
+            .unwrap()
+            .unwrap();
+        assert!(!r.decision_requise);
+        assert_eq!(r.mode_reinscription.as_deref(), Some("explicite"));
+        assert_eq!(r.accord_responsables, "tous_les_titulaires");
+        assert_eq!(r.delai_reponse_jours, Some(10));
+    }
 
     #[test]
     fn code_et_email() {

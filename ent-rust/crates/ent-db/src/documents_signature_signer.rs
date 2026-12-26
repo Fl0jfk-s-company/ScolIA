@@ -212,7 +212,7 @@ async fn preparer(
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(Prepare {
+    let p = Prepare {
         circuit,
         role: s.get("role"),
         libelle_role: s.get("libelle_role"),
@@ -221,7 +221,44 @@ async fn preparer(
         avertissement,
         eleve_id: eleve_sujet,
         personne_id: s.get("personne_id"),
-    })
+    };
+    // Toute nouvelle signature (ou dépôt de scan) relit le droit ; le refus d'un scan reste possible.
+    if etat_attendu == "invite" {
+        exiger_titulaire_en_droit(conn, a.etablissement_id, &p).await?;
+    }
+    Ok(p)
+}
+
+/// Convention de stage : l'élève majeur est partie seul, ses responsables ne le sont plus.
+pub(crate) async fn responsables_sortis(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    jour: chrono::NaiveDate,
+    nature: &str,
+) -> Result<bool, EntDbError> {
+    if nature != CONVENTION_STAGE.code {
+        return Ok(false);
+    }
+    let n: Option<(Option<chrono::NaiveDate>,)> =
+        sqlx::query_as("SELECT date_naissance FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_optional(conn)
+            .await
+            .map_err(db)?;
+    Ok(n.and_then(|x| x.0).is_some_and(|n| crate::documents_natures::est_majeur(n, jour)))
+}
+
+async fn exiger_titulaire_en_droit(conn: &mut PgConnection, etab: Uuid, p: &Prepare) -> Result<(), EntDbError> {
+    if p.role != "titulaire" {
+        return Ok(());
+    }
+    let jour = jour_etab(conn, etab).await?;
+    match (p.personne_id, p.eleve_id) {
+        (Some(pe), Some(el)) if titulaire_en_droit(conn, etab, pe, el, jour, &p.circuit.nature_code).await? => Ok(()),
+        _ => Err(refus(RefusMetier::Conflit, "le lien de ce responsable avec l'élève ne permet plus de signer")),
+    }
 }
 
 /// Le signataire est-il bien la personne connectée, et son droit tient-il toujours aujourd'hui ?
@@ -386,7 +423,7 @@ async fn ecrire_signature(
         .await?,
     ];
     // Le circuit est-il complet ?
-    let complet = circuit_complet(conn, etab, circuit_id, &p.circuit.regle).await?;
+    let complet = circuit_complet(conn, etab, circuit_id, &p.circuit.regle, &p.circuit.nature_code).await?;
     if complet {
         evts.push(pg.finaliser_circuit(conn, a, ctx, &p.circuit).await?);
     } else {
@@ -413,6 +450,7 @@ async fn circuit_complet(
     etab: Uuid,
     circuit_id: Uuid,
     regle: &str,
+    nature: &str,
 ) -> Result<bool, EntDbError> {
     let jour = jour_etab(conn, etab).await?;
     // M1 : un élève mineur au circuit exige au moins un titulaire **signé**, quelle que soit la règle.
@@ -450,7 +488,11 @@ async fn circuit_complet(
     let signes_t: i64 = r.get("tit_signes");
     let total_t: i64 = r.get("tit_total");
     let signes: i64 = r.get("signes");
-    let tit_ok = if total_t == 0 {
+    // Convention de stage : élève devenu majeur en cours de route, il signe lui-même et ses responsables ne sont
+    // plus attendus.
+    let tit_ok = if nature == CONVENTION_STAGE.code && !naissances.is_empty() && !mineur {
+        true
+    } else if total_t == 0 {
         // E2 : un circuit sans titulaire (élève majeur seul, agents, externes) n'attend aucun titulaire.
         !mineur
     } else {
@@ -1240,6 +1282,8 @@ impl PgEnt {
                 Ok(None)
             }
             DecisionPapier::Valider => {
+                // Le droit a pu tomber entre le dépôt du scan et son contrôle.
+                exiger_titulaire_en_droit(&mut tx, a.etablissement_id, &p).await?;
                 let (sha,): (String,) =
                     sqlx::query_as("SELECT sha256 FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2")
                         .bind(a.etablissement_id)
@@ -1556,7 +1600,7 @@ impl PgEnt {
                 ligne.push_str(&format!(" — clé d'accès {}", p.chars().take(16).collect::<String>()));
             }
             if let Some(c) = l.get::<Option<String>, _>("code_canal_masque") {
-                ligne.push_str(&format!(" — code envoyé au {c}"));
+                ligne.push_str(&format!(" — code envoyé au {}", canal_sans_domaine(&c)));
             }
             if let Some(i) = l.get::<Option<String>, _>("identite_vue") {
                 ligne.push_str(&format!(" — identité vue : {i} ; confirmation : {}", l.get::<Option<String>, _>("confirmation").unwrap_or_default()));
@@ -1957,6 +2001,14 @@ pub(crate) async fn contact_du_signataire(
         })
 }
 
+/// Le PDF signé circule entre toutes les parties : le domaine d'une adresse (employeur, par exemple) n'y figure pas.
+fn canal_sans_domaine(canal: &str) -> String {
+    match canal.split_once('@') {
+        Some((debut, _)) => format!("{debut}@•••"),
+        None => canal.to_string(),
+    }
+}
+
 /// `marie.durand@exemple.fr` → `m•••@exemple.fr`.
 pub(crate) fn masquer_adresse(a: &str) -> String {
     let (local, domaine) = a.split_once('@').unwrap_or((a, ""));
@@ -1998,5 +2050,16 @@ async fn telephone_du_signataire(
     match tel.map(|t| t.trim().to_string()).filter(|t| t.chars().filter(char::is_ascii_digit).count() >= 8) {
         Some(t) => Ok(t),
         None => Err(refus(RefusMetier::Conflit, "aucun téléphone enregistré pour ce signataire : choisissez un autre mode")),
+    }
+}
+
+#[cfg(test)]
+mod tests_canal {
+    use super::canal_sans_domaine;
+
+    #[test]
+    fn le_domaine_n_est_pas_imprime_sur_le_pdf_signe() {
+        assert_eq!(canal_sans_domaine("m•••@employeur.example"), "m•••@•••");
+        assert_eq!(canal_sans_domaine("•••• 12"), "•••• 12");
     }
 }

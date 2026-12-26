@@ -32,6 +32,20 @@ pub fn libelle_origine(origine: &str) -> &'static str {
     }
 }
 
+/// Choix de foyer proposés, sans doublon (un foyer peut avoir plusieurs comptes).
+pub fn foyers_proposes(
+    comptes: impl IntoIterator<Item = (uuid::Uuid, String)>,
+) -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = Vec::new();
+    for (id, nom) in comptes {
+        let id = id.to_string();
+        if !v.iter().any(|(i, _)| *i == id) {
+            v.push((id, nom));
+        }
+    }
+    v
+}
+
 /// Contrôle de saisie avant l'envoi (le serveur contrôle encore : format et clé modulo 97).
 pub fn saisie_recevable(iban: &str, titulaire: &str) -> Result<(), &'static str> {
     let net: String = iban.chars().filter(|c| !c.is_whitespace()).collect();
@@ -62,6 +76,19 @@ mod tests {
             assert_ne!(libelle_statut(s), "Inconnu", "{s}");
         }
         assert_eq!(libelle_statut("?"), "Inconnu");
+    }
+
+    #[test]
+    fn un_foyer_n_est_propose_qu_une_fois() {
+        let a = uuid::Uuid::from_u128(1);
+        let b = uuid::Uuid::from_u128(2);
+        let l = foyers_proposes([
+            (a, "Potter".into()),
+            (a, "Potter".into()),
+            (b, "Black".into()),
+        ]);
+        assert_eq!(l.len(), 2);
+        assert_eq!(l[0], (a.to_string(), "Potter".to_string()));
     }
 
     #[test]

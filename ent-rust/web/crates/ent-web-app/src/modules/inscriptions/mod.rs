@@ -50,8 +50,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::{reconnexion, session};
 use modele::{
     filtrer_dossiers, libelle_nature, libelle_regime, libelle_statut, libelle_statut_campagne,
-    niveaux_depuis_texte, peut, piece_a_decider, pieces_depuis_texte, site_du_niveau, ton_statut,
-    REGIMES,
+    niveaux_depuis_texte, peut, piece_a_decider, pieces_depuis_texte, regles_saisies,
+    site_du_niveau, ton_statut, REGIMES,
 };
 
 /// Message d'échec d'une écriture ; une session perdue ouvre la reconnexion.
@@ -287,6 +287,10 @@ fn NouvelleCampagne(recharger: Callback<()>) -> impl IntoView {
     let niveaux = RwSignal::new(String::new());
     let pieces = RwSignal::new(String::new());
     let message = RwSignal::new(String::new());
+    let delai = RwSignal::new(String::new());
+    let date_limite = RwSignal::new(String::new());
+    let deux_responsables = RwSignal::new(false);
+    let motif = RwSignal::new("facultatif".to_string());
     let erreur = RwSignal::new(None::<String>);
     let en_cours = RwSignal::new(false);
     let creer = Callback::new(move |_| {
@@ -298,8 +302,19 @@ fn NouvelleCampagne(recharger: Callback<()>) -> impl IntoView {
             Ok(p) => p,
             Err(m) => return erreur.set(Some(m)),
         };
+        let regles = match regles_saisies(
+            &nature.get_untracked(),
+            &delai.get_untracked(),
+            &date_limite.get_untracked(),
+            deux_responsables.get_untracked(),
+            &motif.get_untracked(),
+        ) {
+            Ok(r) => r,
+            Err(m) => return erreur.set(Some(m)),
+        };
         let m = message.get_untracked();
         let b = CampagneBody {
+            regles,
             nature: nature.get_untracked(),
             libelle: libelle.get_untracked(),
             annee_cible: annee.get_untracked().trim().to_string(),
@@ -337,6 +352,14 @@ fn NouvelleCampagne(recharger: Callback<()>) -> impl IntoView {
                 <ChampTexte id="ins-niveaux" libelle="Niveaux ouverts" valeur=niveaux aide="Codes séparés par des virgules, capacité facultative : 6EME:120, 5EME"/>
                 <ZoneTexte id="ins-pieces" libelle="Pièces demandées" valeur=pieces aide="Une par ligne : code ; libellé ; facultative (obligatoire si rien n'est précisé)"/>
                 <ZoneTexte id="ins-message" libelle="Message aux familles" valeur=message/>
+                <ChampTexte id="ins-delai" libelle="Jours laissés à la famille pour répondre" valeur=delai genre="number" aide="De 2 à 30. Vide : valeur habituelle."/>
+                <ChampTexte id="ins-limite" libelle="Date limite pour les familles" valeur=date_limite genre="date" aide="Facultative."/>
+                <Case id="ins-accord" libelle="L'accord de tous les titulaires de l'autorité parentale est demandé" coche=deux_responsables/>
+                <Selection id="ins-motif" libelle="Motif d'un refus communiqué à la famille" valeur=motif options=vec![
+                    ("facultatif".to_string(), "Au choix, à chaque décision".to_string()),
+                    ("toujours".to_string(), "Toujours".to_string()),
+                    ("jamais".to_string(), "Jamais".to_string()),
+                ]/>
                 <Bouton variante=Variante::Primaire soumettre=true en_cours=en_cours>"Créer la campagne"</Bouton>
             </form>
         </details>
@@ -618,6 +641,10 @@ pub fn PageReinscription() -> impl IntoView {
     view! {
         <Title text="Réinscription"/>
         <EnTetePage titre="Réinscription" sous_titre="Confirmer la scolarité de l'année prochaine".to_string()/>
+        <p>
+            "Un autre enfant à inscrire ? "
+            <a href=crate::noyau::navigation::PREINSCRIPTION>"Faire une préinscription"</a>
+        </p>
         {move || match dossiers.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Réservé aux responsables légaux."/> }.into_any(),
