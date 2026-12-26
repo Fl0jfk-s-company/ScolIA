@@ -486,6 +486,18 @@ async fn comptabiliser_facture(
             imputations,
         };
         let e = ent.cg_comptabiliser_conn(conn, etab, actor, &fait, false, le).await?;
+        // L'échéance de la facture suit la ligne fournisseur (401) : le prévisionnel de trésorerie la lit sur le grand livre.
+        sqlx::query(
+            "UPDATE ent_cg_ecriture_ligne l SET echeance = $3 FROM ent_cg_compte c \
+              WHERE l.etablissement_id = $1 AND l.ecriture_id = $2 AND c.etablissement_id = l.etablissement_id \
+                AND c.id = l.compte_id AND c.numero LIKE '401%'",
+        )
+        .bind(etab)
+        .bind(e.id)
+        .bind(f.date_echeance)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
         valider_une(conn, etab, actor, e.id, le).await?;
         ids.push(e.id);
     }
@@ -998,7 +1010,7 @@ impl PgEnt {
         if etat != "bloquee" {
             return Err(conflit("la facture n'est pas bloquée"));
         }
-        if depose == actor {
+        if crate::individu::meme_individu(&mut tx, etab, depose, actor).await? {
             return Err(conflit("le déposant ne débloque pas sa propre facture (R-CG23)"));
         }
         let calcul = calculer_rapprochement(&mut tx, etab, entite, id, maintenant).await?;
@@ -1275,7 +1287,7 @@ impl PgEnt {
         if etat != "rapprochee" && etat != "bon_a_payer_1" {
             return Err(conflit("seule une facture rapprochée (hors litige, hors blocage) reçoit le bon à payer"));
         }
-        if actor == depose {
+        if crate::individu::meme_individu(&mut tx, etab, depose, actor).await? {
             return Err(conflit("le déposant ne donne pas le bon à payer (R-CG23)"));
         }
         let f = facture_dto(&mut tx, etab, id).await?;
@@ -1283,7 +1295,7 @@ impl PgEnt {
         let seuil = parametres(&mut tx, etab, entite).await?.seuil_direction_centimes;
         let direction = f.nature == "facture" && f.total_ttc_centimes > seuil;
         if etat == "bon_a_payer_1" {
-            if Some(actor) == bap_1 {
+            if crate::individu::meme_individu_opt(&mut tx, etab, bap_1, actor).await? {
                 return Err(conflit("la direction est une autre personne que le comptable (R-CG23)"));
             }
         } else if direction {

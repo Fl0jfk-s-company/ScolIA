@@ -240,6 +240,19 @@ async fn ve_a4_cloture_des_inscriptions_alerte_liste_officielle_et_messages_lus(
     // Clôture anticipée (idempotente) : l'acceptation est refusée à la famille, le refus reste possible.
     assert!(c.ent.voyage_inscriptions_cloturer(&prof, s.id).await.unwrap().anticipee);
     assert!(c.ent.voyage_inscriptions_cloturer(&prof, s.id).await.unwrap().closes);
+    // Avis à la comptabilité : refusé à un parent ; rejoué le même jour, il ne double pas le message.
+    assert!(c.ent.voyage_cloture_prevenir_compta(&parent, s.id).await.is_err());
+    let n = c.ent.voyage_cloture_prevenir_compta(&prof, s.id).await.unwrap();
+    assert!(n >= 1);
+    assert_eq!(c.ent.voyage_cloture_prevenir_compta(&prof, s.id).await.unwrap(), n);
+    let messages: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification_envoi WHERE cle_dedup LIKE $1 AND canal = 'email'",
+    )
+    .bind(format!("cloture-compta:{}:%", s.id))
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(messages, n as i64, "un seul message par compte et par jour");
     assert!(est_refus(&c.ent.voyage_engagement_signer(&parent, s.id, p0, "accepte", prix_vu(&c, &parent, s.id, p0).await).await.unwrap_err()));
     // Alerte : signatures encore bloquantes, une seule fois, pour l'organisateur.
     let maintenant = chrono::Utc::now();
@@ -454,4 +467,96 @@ async fn ve_a2_parent_interdit_rubrique_rouverte_ne_s_oppose_pas() {
     // Témoin : interdiction levée, l'opposition passe.
     sqlx::query("DELETE FROM ent_eleve_interdiction WHERE id = $1").bind(interdiction).execute(c.ent.pool()).await.unwrap();
     c.ent.voyage_engagement_opposer(&pere, s.id, p).await.unwrap();
+}
+
+/// Récapitulatif par commune (subventions) : réservé à qui gère, sans fiche protégée pour un tiers, sans adresse protégée.
+#[tokio::test]
+async fn recap_communes_droits_fiche_protegee_et_adresse_protegee() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage Londres").await;
+    sqlx::query("UPDATE ent_sortie SET etat = 'prete' WHERE id = $1").bind(s.id).execute(c.ent.pool()).await.unwrap();
+    for a in [parent_a(&c), c.prof_a(), c.a(c.accueil, Role::Accueil)] {
+        assert!(est_forbidden(&c.ent.voyages_recap_communes(&a, None).await.unwrap_err()));
+    }
+    // Deux élèves habitent la même commune ; le troisième n'a pas d'adresse connue.
+    let mut personnes = Vec::new();
+    for eleve in &c.eleves[..2] {
+        let (personne, foyer, adresse) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, prenom, eleve_id) VALUES ($1, $2, 'Petit', 'Lou', $3)")
+            .bind(personne)
+            .bind(c.etab)
+            .bind(eleve)
+            .execute(c.ent.pool())
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO ent_foyer (id, etablissement_id, libelle) VALUES ($1, $2, 'Foyer')")
+            .bind(foyer)
+            .bind(c.etab)
+            .execute(c.ent.pool())
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO ent_foyer_membre (id, etablissement_id, foyer_id, personne_id, du) VALUES ($1, $2, $3, $4, '2026-01-01')")
+            .bind(Uuid::new_v4())
+            .bind(c.etab)
+            .bind(foyer)
+            .bind(personne)
+            .execute(c.ent.pool())
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO ent_adresse (id, etablissement_id, voie, code_postal, commune_libelle) VALUES ($1, $2, '1 rue des Lilas', '50000', 'Saint-Lô')")
+            .bind(adresse)
+            .bind(c.etab)
+            .execute(c.ent.pool())
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO ent_foyer_adresse (id, etablissement_id, foyer_id, adresse_id, du, nature) VALUES ($1, $2, $3, $4, '2026-01-01', 'creation')")
+            .bind(Uuid::new_v4())
+            .bind(c.etab)
+            .bind(foyer)
+            .bind(adresse)
+            .execute(c.ent.pool())
+            .await
+            .unwrap();
+        personnes.push(personne);
+    }
+    let compta = c.a(c.compta, Role::Compta);
+    let forme = |r: &crate::voyages_recap::RecapCommunes| -> Vec<(String, usize)> {
+        r.communes.iter().map(|x| (x.commune.clone(), x.eleves.len())).collect()
+    };
+    let r = c.ent.voyages_recap_communes(&compta, None).await.unwrap();
+    assert_eq!(forme(&r), [("Saint-Lô".to_string(), 2), ("Commune non renseignée".to_string(), 1)]);
+    assert!(c.ent.voyages_recap_communes_csv(&compta, None).await.unwrap().contains("Saint-Lô;"));
+
+    // Adresse protégée : la commune disparaît pour tous, l'élève reste compté.
+    sqlx::query("INSERT INTO ent_adresse_protegee (id, etablissement_id, personne_id, adresse, origine) VALUES ($1, $2, $3, 'enc:v1:x', 'saisie')")
+        .bind(Uuid::new_v4())
+        .bind(c.etab)
+        .bind(personnes[0])
+        .execute(c.ent.pool())
+        .await
+        .unwrap();
+    let r = c.ent.voyages_recap_communes(&c.dir_a(), None).await.unwrap();
+    assert_eq!(forme(&r), [("Saint-Lô".to_string(), 1), ("Commune non renseignée".to_string(), 2)]);
+
+    // Fiche sous confidentialité renforcée : absente pour la comptabilité, présente pour la direction.
+    c.ent
+        .poser_confidentialite_a(
+            "direction",
+            crate::eleve_confidentialite::PoserConfidentialite {
+                etablissement_id: c.etab,
+                eleve_id: c.eleves[1],
+                motif: "Mesure de protection".into(),
+                mesures: vec![],
+                du: None,
+                au: None,
+                acteur: c.dir,
+            },
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+    let r = c.ent.voyages_recap_communes(&compta, None).await.unwrap();
+    assert!(r.communes.iter().flat_map(|x| &x.eleves).all(|e| e.eleve_id != c.eleves[1]));
+    assert_eq!(forme(&r), [("Commune non renseignée".to_string(), 2)]);
+    assert_eq!(forme(&c.ent.voyages_recap_communes(&c.dir_a(), None).await.unwrap()).len(), 2);
 }

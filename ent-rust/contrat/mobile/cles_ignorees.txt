@@ -44,7 +44,6 @@ ios famille_enfants:[].peut_autoriser_sorties — modèle iOS en retard sur Andr
 ios famille_enfants:[].status — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios famille_resume:absences_a_justifier[].etablissement_id — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios famille_resume:carnet_a_signer[].categorie — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
-ios famille_resume:carnet_a_signer[].corps — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios famille_resume:carnet_a_signer[].eleve_id — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios famille_resume:carnet_a_signer[].visible_famille — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md
 ios famille_resume:notes[].devoir_id — modèle iOS en retard sur Android (le cœur Kotlin la lit) : à aligner, voir docs/socles/11_MB2_PARITE_COMPLETE.md

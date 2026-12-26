@@ -1388,8 +1388,8 @@ impl PgEnt {
 
     // ───────────────────────── Lectures et contrôle d'intégrité ─────────────────────────
 
-    /// Écritures d'un exercice (`comptabilite.lire`), filtrées par état et par journal, les plus récentes d'abord :
-    /// au-delà du plafond, ce sont les plus anciennes qui manquent, jamais un journal entier.
+    /// Écritures d'un exercice (`comptabilite.lire`), filtrées par état et par journal, les plus récentes d'abord
+    /// (les brouillards, eux, du plus ancien au plus récent) : au-delà du plafond, jamais un journal entier.
     pub async fn cg_ecritures_a(
         &self,
         etab: Uuid,
@@ -1403,12 +1403,19 @@ impl PgEnt {
         if etat.is_some_and(|e| !matches!(e, "brouillard" | "validee")) {
             return Err(refus("état inconnu"));
         }
+        // Les brouillards se listent du plus ancien au plus récent : on les valide dans l'ordre des dates (la numérotation suit la
+        // validation) et le plafond coupe les plus récents, jamais les plus anciens.
+        let ordre = if etat == Some("brouillard") {
+            "e.date_ecriture, e.cree_le, e.id"
+        } else {
+            "e.date_ecriture DESC, e.cree_le DESC, e.numero DESC NULLS FIRST, e.id DESC"
+        };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let hs: Vec<EnteteEcriture> = sqlx::query_as(&format!(
             "SELECT {COLONNES_ENTETE} FROM ent_cg_ecriture e WHERE e.etablissement_id = $1 AND e.exercice_id = $2 \
                 AND ($3::TEXT IS NULL OR e.etat = $3) \
                 AND ($4::TEXT IS NULL OR e.journal_id IN (SELECT id FROM ent_cg_journal j WHERE j.etablissement_id = $1 AND j.code = $4)) \
-              ORDER BY e.date_ecriture DESC, e.cree_le DESC, e.numero DESC NULLS FIRST, e.id DESC LIMIT 2000"
+              ORDER BY {ordre} LIMIT 2000"
         ))
         .bind(etab)
         .bind(exercice)
@@ -1723,7 +1730,7 @@ pub(crate) async fn valider_une(
     if incomplete {
         return Err(refus("répartition analytique incomplète : chaque axe renseigné couvre le montant de la ligne"));
     }
-    if h.saisie_manuelle && h.cree_par_user_id == actor {
+    if h.saisie_manuelle && crate::individu::meme_individu(conn, etab, h.cree_par_user_id, actor).await? {
         let seuil: Option<i64> =
             sqlx::query_scalar("SELECT seuil_double_validation_centimes FROM ent_cg_entite WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)

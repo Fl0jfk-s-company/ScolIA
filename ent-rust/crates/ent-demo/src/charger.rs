@@ -1805,6 +1805,12 @@ pub async fn charger_compta_donnees(
                 if matches!(jr[i0], "VT" | "HA" | "PA") {
                     continue;
                 }
+                // Encaissements des familles, rejets et paiements de fournisseurs : ces écritures naissent des faits (règlements
+                // comptabilisés, lots de paiement). Les saisir aussi les compterait deux fois : le 411 et le 401 ne diraient
+                // plus ce qui reste à encaisser ou à payer.
+                if idx.iter().any(|&i| cp[i].starts_with("401") || cp[i].starts_with("411")) {
+                    continue;
+                }
                 for &i in &idx {
                     let type_tiers = match cp[i].get(..3) {
                         Some("401") => "fournisseur",
@@ -2848,6 +2854,27 @@ pub async fn charger_achats_fournisseurs(
         .await
     {
         refus_vus.push(format!("compte émetteur : {e}"));
+    }
+
+    // Compte bancaire de trésorerie (relevés, rapprochement, prévisionnel) : sans lui, le solde de départ du prévisionnel est nul.
+    if let Err(e) = ent
+        .cg_creer_compte_bancaire_a(
+            etab,
+            admin,
+            "admin",
+            &ent_types::comptabilite::CreerCompteBancaireBody {
+                libelle: "Compte courant OGEC (fictif)".into(),
+                compte_numero: "512000".into(),
+                iban: "FR7630004000031234567890143".into(),
+                bic: Some("BNPAFRPP".into()),
+                date_depart: chrono::NaiveDate::from_ymd_opt(2026, 9, 1).expect("date valide"),
+                solde_depart_centimes: 25_000_000,
+            },
+            now,
+        )
+        .await
+    {
+        refus_vus.push(format!("compte bancaire de trésorerie : {e}"));
     }
 
     // Catalogue d'achat livré : sans lui, aucune demande d'achat ne peut être saisie.

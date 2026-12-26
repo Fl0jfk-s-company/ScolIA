@@ -1,0 +1,7 @@
+# « Mes coordonnées » (socle 4, A2, famille et élève) : lire, ajouter, remplacer, régler les usages, retirer ses coordonnées.
+# Fixtures dans `contrat/mobile/mes_coordonnees/`, décodées par `MesCoordonneesTest` (Kotlin) et `MesCoordonneesTests` (Swift).
+GET /dossier/moi/coordonnees
+POST /dossier/moi/coordonnees
+PUT /dossier/moi/coordonnees/{cid}
+POST /dossier/moi/coordonnees/{cid}/usages
+POST /dossier/moi/coordonnees/{cid}/retirer

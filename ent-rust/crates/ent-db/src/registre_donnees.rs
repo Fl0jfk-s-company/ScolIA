@@ -2124,6 +2124,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     // accès rouverts par l'élève majeur.
     t("ent_san_acces", "sante", Portee::Etablissement).perso().sante(),
     t("ent_san_acces_majeur", "sante", Portee::Etablissement).perso().sante(),
+    t("ent_san_accident", "sante", Portee::Etablissement).perso().sante().export(),
     // Socle 34, lot S2b (6411) : appels à la famille (ajout seul).
     t("ent_san_appel_famille", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_attestation", "sante", Portee::Etablissement).perso(),
@@ -2316,6 +2317,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_sui_consentement", "sante", Portee::Etablissement).perso().sante(),
     t("ent_sui_conservation_duree", "sante", Portee::Etablissement).perso().sante(),
     t("ent_sui_demande", "sante", Portee::Etablissement).perso().sante(),
+    t("ent_sui_demande_reglage", "sante", Portee::Etablissement).perso().sante(),
     t("ent_sui_demande_suite", "sante", Portee::Etablissement).perso().sante(),
     t("ent_sui_destruction", "sante", Portee::Etablissement).perso().sante(),
     t("ent_sui_entretien", "sante", Portee::Etablissement).perso().sante(),

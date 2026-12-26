@@ -41,7 +41,7 @@ final class VoyagesTests: XCTestCase {
         XCTAssertEqual(Voyages.euros(-1205), "-12,05 €")
     }
 
-    func testLeJournalDeFamilleMontreLeTexteEtCompteLesPhotos() async throws {
+    func testLeJournalDeFamilleMontreLeTexteEtLesPhotos() async throws {
         let s = FauxServeur(["GET /voyages/journal-famille": (200, """
         [{"sortie_id":"s1","titre":"Londres","debut":"2027-03-10T06:00:00Z","fin":"2027-03-14T18:00:00Z","auteur":"L'équipe du voyage",
           "publications":[{"id":"j1","type":"point","nature_point":"arrivee","texte":"Bien arrivés.","publiee_le":"2027-03-10T15:00:00Z",
@@ -50,8 +50,9 @@ final class VoyagesTests: XCTestCase {
         """)])
         let j = try await client(s).journalVoyagesFamille()[0]
         XCTAssertEqual(j.auteur, "L'équipe du voyage")
-        XCTAssertEqual(Voyages.libellePhotos(j.publications[0]), "2 photos : à voir sur le web")
-        XCTAssertNil(Voyages.libellePhotos(j.publications[1]))
+        XCTAssertEqual(j.publications[0].photos.map(\.id), ["ph1", "ph2"])
+        XCTAssertNil(j.publications[0].retiree)
+        XCTAssertNil(VoyagesGestes.libelleMasquees(j.publications[0]))
     }
 
     func testLaListeEtLeDetailD_unEncadrant() async throws {

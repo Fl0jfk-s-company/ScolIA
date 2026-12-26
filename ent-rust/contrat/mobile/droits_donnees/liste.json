@@ -1,0 +1,22 @@
+{
+  "corps": [
+    {
+      "avancement": "Votre demande est en cours de traitement.",
+      "close_le": null,
+      "droits": [
+        "acces",
+        "rectification"
+      ],
+      "echeance_effective": "2027-01-24",
+      "etat": "en_cours",
+      "id": "d1",
+      "prolongation_motif": null,
+      "prolongee_jusqu_au": null,
+      "recue_le": "2026-12-24",
+      "reference": "DRT-2026-0042",
+      "reponse_resume": null
+    }
+  ],
+  "route": "GET /rgpd/mes-demandes",
+  "statut": 200
+}

@@ -8,6 +8,7 @@
 //! calcule aucun droit : il affiche ce qui arrive, dit pourquoi une information manque, et n'ajoute
 //! jamais un lien vers un écran qui n'existe pas.
 
+mod creation;
 mod fiche;
 mod liste;
 pub mod modele;

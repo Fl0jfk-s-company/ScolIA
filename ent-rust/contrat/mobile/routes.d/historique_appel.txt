@@ -1,0 +1,4 @@
+# Appel : historique d'une ligne et incohérences (lecture seule, intervenant / vie scolaire / direction).
+# Fixtures dans `contrat/mobile/historique_appel/`, décodées par `HistoriqueAppelTest` (Kotlin) et `HistoriqueAppelTests` (Swift).
+GET /appels/{id}/lignes/{eleve_id}/historique
+GET /appels/{id}/incoherences

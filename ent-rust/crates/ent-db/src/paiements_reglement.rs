@@ -793,7 +793,7 @@ impl PgEnt {
             _ => {}
         }
         // Espèces : celui qui a encaissé corrige sa faute de frappe le jour même ; ensuite, une autre personne annule.
-        if moyen == "especes" && jour_passe && encaisse_par == Some(actor) {
+        if moyen == "especes" && jour_passe && crate::individu::meme_individu_opt(&mut tx, etab, encaisse_par, actor).await? {
             return Err(conflit(
                 "des espèces encaissées un autre jour ne s'annulent pas par la personne qui les a reçues : une autre personne habilitée le fait",
             ));

@@ -60,6 +60,7 @@ private struct DetailSortie: View {
                         ForEach(Array(d.etapes.enumerated()), id: \.offset) { _, e in Text(Sorties.ligneEtape(e)) }
                     }
                 }
+                NavigationLink("Informations, réponses et documents") { EcranSortieEnFamille(modele: modele, id: id) }
             }
             Section { Text(Sorties.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
         }

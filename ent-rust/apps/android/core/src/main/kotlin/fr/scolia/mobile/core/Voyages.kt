@@ -7,10 +7,10 @@ import kotlinx.serialization.builtins.ListSerializer
 // ---------- Voyages et sorties (socle 42 ; mobile famille et encadrant) ----------
 // Sources : `ent-db/src/voyages_repo.rs` (`VoyageFamille`, `SortieResume`, `SortieDetail`), `voyages_argent_repo.rs`
 // (`MaPart`) et `voyages_journal_repo.rs` (`JournalFamille`). Le serveur décide de tout : qui voit quoi, quelles
-// commandes sont permises. Côté famille : « mon enfant » seulement, jamais un autre participant. Le mobile **lit** ;
-// l'autorisation parentale, l'argent, la validation et les pièces restent sur le web (acte juridique et financier).
-// Les photos du journal ne sont pas rapatriées : le texte seul se lit (aucune copie d'image sur l'appareil). Rien n'est
-// gardé hors ligne (`/voyages/`).
+// commandes sont permises. Côté famille : « mon enfant » seulement, jamais un autre participant. L'argent, la
+// validation et la liste des participants restent sur le web. Les gestes du fil, de la carte d'assistance, de l'espace
+// famille et du suivi des signatures sont dans `VoyagesGestes.kt`. Les photos du journal ne sont lues qu'à la demande,
+// en mémoire (aucune copie sur l'appareil). Rien n'est gardé hors ligne (`/voyages/`).
 
 @Serializable
 data class EcheanceVoyage(val date: String, val centimes: Long = 0)
@@ -50,6 +50,10 @@ data class PublicationJournal(
     val texte: String = "",
     @SerialName("publiee_le") val publieeLe: String = "",
     val photos: List<PhotoJournal> = emptyList(),
+    /** Vue de l'équipe seulement. */
+    val retiree: Boolean? = null,
+    /** Vue de l'équipe seulement : photos non montrées aux familles, faute de consentement. */
+    @SerialName("photos_masquees") val photosMasquees: Long? = null,
 )
 
 /** `GET /voyages/journal-famille` : le journal des voyages de mes enfants (« L'équipe du voyage », aucun nom). */
@@ -181,8 +185,9 @@ object Voyages {
     fun prochaineEcheance(p: MaPartVoyage, aujourdhui: String): EcheanceVoyage? =
         if (p.resteCentimes <= 0) null else p.echeances.sortedBy { it.date }.firstOrNull { it.date >= aujourdhui }
 
-    /** Publications lisibles : texte seulement ; les photos se comptent, elles ne se téléchargent pas ici. */
-    fun libellePhotos(p: PublicationJournal): String? = p.photos.size.takeIf { it > 0 }?.let { "$it photo${if (it > 1) "s" else ""} : à voir sur le web" }
+    /** Les photos se chargent à la demande, publication par publication. */
+    fun libelleVoirPhotos(p: PublicationJournal): String? =
+        p.photos.size.takeIf { it > 0 }?.let { if (it > 1) "Voir les $it photos" else "Voir la photo" }
 
     /** Voyages que je porte ou que j'encadre, d'abord. */
     fun mesVoyagesDabord(l: List<VoyageResume>): List<VoyageResume> = l.sortedWith(compareByDescending<VoyageResume> { it.estPorteur }.thenBy { it.debut })

@@ -1,0 +1,8 @@
+{
+  "corps": {
+    "etat": "a_signer",
+    "id": "p1"
+  },
+  "route": "POST /sante/pai-v2/{id}/signatures",
+  "statut": 200
+}

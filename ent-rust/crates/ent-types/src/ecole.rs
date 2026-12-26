@@ -113,6 +113,22 @@ pub struct LivretPeriodeDto {
     pub vise: bool,
 }
 
+/// Une période visée du livret, telle que la famille la lit : des libellés, aucun identifiant d'agent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LivretFamilleDto {
+    pub annee: String,
+    pub periode: String,
+    pub vise_le: chrono::NaiveDate,
+    pub domaines: Vec<LigneLivretFamilleDto>,
+    pub appreciation: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LigneLivretFamilleDto {
+    pub domaine: String,
+    pub maitrise: String,
+}
+
 /// Anomalie d'un export ONDE (aucune identité).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnomalieOndeDto {
@@ -145,8 +161,11 @@ pub struct ListeCommuneDto {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MembreEquipeClasseDto {
     pub id: Uuid,
-    /// Compte de la personne (le nom se lit à l'annuaire du personnel).
+    /// Compte de la personne.
     pub user_id: Uuid,
+    /// Nom à afficher ; absent si l'identité est restreinte (le nom se lit alors à l'annuaire du personnel).
+    #[serde(default)]
+    pub nom: Option<String>,
     /// `titulaire`, `remplacant`, `decloisonne`, `decharge` ou `atsem`.
     pub fonction: String,
     pub du: NaiveDate,

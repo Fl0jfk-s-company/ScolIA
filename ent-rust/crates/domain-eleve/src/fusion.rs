@@ -429,6 +429,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_rh_aesh_eleve", &["id"], "élève accompagné par un AESH sur une période (socle 49, RH25) : suivi de service daté, sans chevauchement par AESH et par élève (exclusion) ; il reste sur la fiche concernée, lisible via la fusion"),
     r("ent_san_acces", &["id"], "journal des accès santé en ajout seul (R-S8) : reste sur la fiche lue"),
     r("ent_san_acces_majeur", &["id"], "accès rouvert par l'élève majeur (R-S13) : à rouvrir par lui sur la fiche conservée"),
+    r("ent_san_accident", &["id"], "fiche d'accident (registre), ajout seul : un fait daté, il reste sur la fiche où il a eu lieu"),
     r("ent_san_consigne", &["id"], "consigne de santé publiée par le cercle de soins, sans réécriture : la santé ne suit pas une fusion (SD-16), le cercle republie sur la fiche conservée"),
     r("ent_san_crise_cas", &["id"], "cas nominatif d'une situation de crise ouverte par le cercle de soins, en ajout seul : la santé ne suit pas une fusion (SD-16), il reste sur la fiche où le cas a été ouvert"),
     r("ent_san_eviction", &["id"], "éviction scolaire décidée par l'infirmerie, datée et journalisée : la santé ne suit pas une fusion (SD-16), elle reste sur la fiche où elle a été décidée"),
