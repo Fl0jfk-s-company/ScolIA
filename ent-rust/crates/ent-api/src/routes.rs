@@ -943,6 +943,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::edt_t9::routes());
     // Socle 2, lot S2-7 : évaluations, conseils, bulletins, livrets.
     let r = r.merge(crate::evaluations::routes());
+    let r = r.merge(crate::conseils_s23::routes());
     let r = r.merge(crate::evaluations_v3::routes());
     let r = r.merge(crate::evaluations_v4::routes());
     // Socle 21, lot V4b : séances de rattrapage, sujets adaptés, partage avec l'AESH, conflits (`evaluations_v4b.rs`).
@@ -9843,6 +9844,7 @@ async fn ouvrir_fil(
             )
             .await?,
             remise_prevue_le: premier.remise_prevue_le.map(|d| d.to_rfc3339()),
+            peut_repondre: None,
             autres_fils: ouverts.iter().map(|o| o.fil.id).collect(),
         }),
     ))
@@ -9870,6 +9872,7 @@ async fn ouvrir_fil_depuis_modele(
             fil: MsgFilDto::from(&fil),
             messages: enrich_messages(&state, session.etablissement_id, vec![MessageDto::from(&msg)]).await?,
             remise_prevue_le: None,
+            peut_repondre: None,
             autres_fils: Vec::new(),
         }),
     ))
@@ -9974,10 +9977,16 @@ async fn get_fil(
         )
         .await
         .map_err(map_db)?;
+    let peut_repondre = state
+        .ent
+        .peut_ecrire_fil(session.etablissement_id, session.user_id, &session.role, &fil)
+        .await
+        .map_err(map_db)?;
     Ok(Json(FilDetailDto {
         fil: MsgFilDto::from(&fil),
         messages: enrich_messages(&state, session.etablissement_id, msgs.iter().map(MessageDto::from).collect()).await?,
         remise_prevue_le: None,
+        peut_repondre: Some(peut_repondre),
         autres_fils: Vec::new(),
     }))
 }

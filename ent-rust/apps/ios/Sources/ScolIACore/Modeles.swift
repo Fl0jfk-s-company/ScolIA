@@ -434,6 +434,8 @@ public struct MsgPiece: Codable, Identifiable, Sendable {
 public struct Message: Codable, Identifiable, Sendable {
     public let id: String
     public let filId: String
+    /// Absent d'un cache plus ancien.
+    public let auteurUserId: String?
     public let auteurLabel: String?
     public let corps: String
     public let createdAt: String
@@ -443,6 +445,8 @@ public struct Message: Codable, Identifiable, Sendable {
 public struct FilDetail: Codable, Sendable {
     public let fil: MsgFil
     public let messages: [Message]
+    /// `false` : lecture seule (fil gelé ou clos, participation suspendue).
+    public let peutRepondre: Bool?
 }
 
 public struct Annonce: Codable, Identifiable, Sendable {

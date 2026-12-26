@@ -8,11 +8,12 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+use super::export::ExportMesEchanges;
 use super::modele::{
     dossiers, en_local, est_non_lu, filtrer, libelle_date_court, libelle_nombre,
     libelle_non_lus_fil, Filtres, Vue,
 };
-use super::NOUVEAU;
+use super::{suivre_le_flux, NOUVEAU};
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
@@ -32,6 +33,7 @@ pub fn PageMessages() -> impl IntoView {
         let avec_archives = archives.get();
         async move { session::client().boite_messages(avec_archives).await }
     });
+    suivre_le_flux(Callback::new(move |_| fils.refetch()));
 
     view! {
         <Title text="Messages"/>
@@ -53,6 +55,13 @@ pub fn PageMessages() -> impl IntoView {
         <Show when=move || droits.get().messagerie_personnel>
             <nav class="msg-suivi-liens" aria-label="Suivi de la messagerie">
                 <a href="/web/messages/mot-classe">"Mot à une classe"</a>
+                <a href="/web/messages/a-signer">"Signatures attendues"</a>
+                <a href="/web/messages/groupe">"Écrire à plusieurs familles"</a>
+                <Show when=move || droits.get().direction>
+                    <a href="/web/messages/signalements">"Signalements"</a>
+                    <a href="/web/messages/protection">"Protection et conservation"</a>
+                </Show>
+                <LienVigilance/>
                 <a href=navigation::MESSAGES_NON_TRAITES>"Messages sans réponse"</a>
                 <Show when=move || moteur.with(|d| d.a("remise.interdire"))>
                     <a href=navigation::MESSAGES_LIENS>"Liens à vérifier"</a>
@@ -62,6 +71,16 @@ pub fn PageMessages() -> impl IntoView {
                 </Show>
             </nav>
         </Show>
+
+        <Show when=move || !droits.get().messagerie_personnel>
+            <nav class="msg-suivi-liens" aria-label="Carnet">
+                <a href="/web/messages/a-signer">"Mots à signer"</a>
+            </nav>
+        </Show>
+
+        <nav class="msg-suivi-liens" aria-label="Mes messages">
+            <a href="/web/messages/brouillons">"Brouillons"</a>
+        </nav>
 
         <form class="msg-outils" role="search" aria-label="Filtrer les conversations" on:submit=|ev| ev.prevent_default()>
             <Recherche
@@ -104,6 +123,8 @@ pub fn PageMessages() -> impl IntoView {
             }
                 .into_any(),
         }}
+
+        <ExportMesEchanges/>
     }
 }
 
@@ -196,5 +217,24 @@ fn LigneFil(fil: FilBoite) -> impl IntoView {
                 </span>
             </a>
         </li>
+    }
+}
+
+/// Un référent de vigilance qui n'est pas la direction : le lien n'apparaît que si le serveur lui ouvre les signaux.
+#[component]
+fn LienVigilance() -> impl IntoView {
+    let droits = use_droits();
+    let referent = LocalResource::new(move || {
+        let d = droits.get();
+        async move {
+            d.messagerie_personnel
+                && !d.direction
+                && session::client().vigilance_messagerie().await.is_ok()
+        }
+    });
+    view! {
+        <Show when=move || referent.get() == Some(true)>
+            <a href="/web/messages/protection">"Vigilance"</a>
+        </Show>
     }
 }

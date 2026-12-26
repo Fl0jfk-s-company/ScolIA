@@ -5,23 +5,60 @@
 //! de lecture sont décidés par le serveur, l'interface ne fait que s'y adapter.
 
 mod boite;
+mod brouillons;
+mod export;
 pub(crate) mod fichiers;
 mod fil;
+mod gestes;
+mod groupe;
 pub mod modele;
 mod mot_classe;
+mod mots;
 mod nouveau;
+mod plus_tard;
+mod protection;
+mod signalements;
 
 pub use boite::PageMessages;
+pub use brouillons::PageBrouillons;
 pub use fil::PageConversation;
+pub use groupe::PageEnvoiGroupe;
 pub use mot_classe::PageMotDeClasse;
+pub use mots::PageMotsASigner;
 pub use nouveau::PageNouveauMessage;
+pub use protection::PageProtection;
+pub use signalements::PageSignalements;
 
 use ent_web_api::ApiError;
+use leptos::prelude::*;
+use leptos::task::spawn_local;
 
+use crate::modules::collegues::relire_toutes_les;
 use crate::noyau::reconnexion;
+use crate::noyau::session;
 
 /// Adresse du formulaire de nouveau message.
 pub const NOUVEAU: &str = "/web/messages/nouveau";
+
+/// M12 : tant que la page est visible, demande toutes les dix secondes au serveur s'il y a du nouveau et ne relit
+/// (`relire`) que dans ce cas. Un échec (réseau, limite) se rattrape au tour suivant, sans rien afficher.
+pub(crate) fn suivre_le_flux(relire: Callback<()>) {
+    let curseur = RwSignal::new(None::<String>);
+    relire_toutes_les(
+        10,
+        Callback::new(move |_: ()| {
+            spawn_local(async move {
+                let apres = curseur.try_get_untracked().flatten();
+                if let Ok(f) = session::client().flux_messagerie(apres.as_deref()).await {
+                    let nouveau = apres.is_some() && (f.resynchro || !f.fils.is_empty());
+                    if curseur.try_set(Some(f.curseur)).is_none() && nouveau {
+                        relire.run(());
+                    }
+                }
+            });
+        }),
+    );
+}
 
 /// Suite commune à un échec d'écriture : renvoie le message à afficher ; sur 401 la fenêtre
 /// de reconnexion s'ouvre par-dessus la page (le message et la saisie restent).

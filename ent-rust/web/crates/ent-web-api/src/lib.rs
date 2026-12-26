@@ -62,6 +62,7 @@ mod comptabilite_regie;
 mod comptabilite_reglementaire;
 mod comptabilite_tresorerie;
 mod comptes_invitations;
+mod conseils_s23;
 mod courriers;
 mod demandes;
 mod discipline_d1;
@@ -130,6 +131,7 @@ mod materiel;
 mod mentions;
 pub use accords_famille::*;
 pub use accords_reglages::*;
+mod messagerie_actions;
 pub use espaces::*;
 mod orientation;
 mod orientation_affelnet;
@@ -364,6 +366,11 @@ pub use examens_speciales::{
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
 pub use imprimes::Imprime;
+pub use messagerie_actions::{
+    ApercuDestinataires, ApercuLotMessages, BilanRedistribution, Brouillon, ConversationApercu,
+    DestinataireApercu, FilARedistribuer, FluxMessages, LotElimination, MatriceMessagerie,
+    MotASigner, MotCarnet, SignalVigilance, SignalementOuvert, SignalementPose,
+};
 pub use mot_classe::{BilanMotDeClasse, MotDeClasseBody};
 pub use paie_rh16::lien_pdf_mon_bulletin;
 pub use parcours::{

@@ -91,6 +91,7 @@ object RegistreEcrans {
         ecranAttestations,
         ecranPrelevements,
         ecranOrientation,
+        ecranConseilsSeance,
         ecranSpecialites,
         ecranRegieAvances,
         ecranReinscription,

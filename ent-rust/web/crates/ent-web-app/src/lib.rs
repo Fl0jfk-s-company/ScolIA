@@ -355,6 +355,11 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("collegues/:id") view=modules::collegues::PageConversationCollegue/>
                     <Route path=path!("messages/nouveau") view=modules::messagerie::PageNouveauMessage/>
                     <Route path=path!("messages/mot-classe") view=modules::messagerie::PageMotDeClasse/>
+                    <Route path=path!("messages/brouillons") view=modules::messagerie::PageBrouillons/>
+                    <Route path=path!("messages/groupe") view=modules::messagerie::PageEnvoiGroupe/>
+                    <Route path=path!("messages/protection") view=modules::messagerie::PageProtection/>
+                    <Route path=path!("messages/a-signer") view=modules::messagerie::PageMotsASigner/>
+                    <Route path=path!("messages/signalements") view=modules::messagerie::PageSignalements/>
                     <Route path=path!("messages/non-traites") view=modules::messagerie_suivi::PageNonTraites/>
                     <Route path=path!("messages/liens-a-verifier") view=modules::messagerie_suivi::PageLiensAVerifier/>
                     <Route path=path!("parametres/messagerie") view=modules::messagerie_suivi::PagePlageCalme/>
@@ -467,6 +472,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("evaluations/grille-historique") view=modules::evaluations::PageGrille/>
                         <Route path=path!("evaluations/classes/:id") view=modules::evaluations::PageVueClasse/>
                         <Route path=path!("evaluations/conseils/:id") view=modules::evaluations::PageConseil/>
+                        <Route path=path!("conseils-classe") view=modules::conseils_classe::PageConseilsClasse/>
+                        <Route path=path!("conseils-classe/:id") view=modules::conseils_classe::PageConseilClasse/>
                         <Route path=path!("evaluations/bulletins") view=modules::evaluations::PageBulletins/>
                         <Route path=path!("evaluations/bulletins/reglages") view=modules::evaluations::PageReglagesBulletin/>
                         <Route path=path!("evaluations/demandes") view=modules::evaluations::PageDemandesBulletins/>
