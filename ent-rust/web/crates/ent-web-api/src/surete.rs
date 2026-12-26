@@ -27,11 +27,18 @@ impl ApiClient {
     }
 
     pub async fn depart_visite(&self, id: Uuid) -> Result<VisiteDto, ApiError> {
-        self.appel(Methode::Post, &format!("/accueil/visites/{id}/depart"), None)
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("/accueil/visites/{id}/depart"),
+            None,
+        )
+        .await
     }
 
-    pub async fn personnes_autorisees(&self, eleve: Uuid) -> Result<PersonnesAutoriseesDto, ApiError> {
+    pub async fn personnes_autorisees(
+        &self,
+        eleve: Uuid,
+    ) -> Result<PersonnesAutoriseesDto, ApiError> {
         self.appel(
             Methode::Get,
             &format!("/accueil/eleves/{eleve}/personnes-autorisees"),
@@ -110,8 +117,15 @@ impl ApiClient {
         .await
     }
 
-    pub async fn controles_sortie(&self, jour: NaiveDate) -> Result<Vec<ControlePortailDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/vs/sorties/controles?jour={jour}"), None)
-            .await
+    pub async fn controles_sortie(
+        &self,
+        jour: NaiveDate,
+    ) -> Result<Vec<ControlePortailDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/vs/sorties/controles?jour={jour}"),
+            None,
+        )
+        .await
     }
 }

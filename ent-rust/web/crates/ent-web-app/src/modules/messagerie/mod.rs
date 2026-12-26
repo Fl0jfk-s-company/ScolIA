@@ -6,15 +6,15 @@
 
 mod boite;
 mod boites_service;
-mod modele_boites;
 pub(crate) mod fichiers;
 mod fil;
 pub mod modele;
+mod modele_boites;
 mod mot_classe;
 mod nouveau;
 
-pub use boites_service::PageBoitesService;
 pub use boite::PageMessages;
+pub use boites_service::PageBoitesService;
 pub use fil::PageConversation;
 pub use mot_classe::PageMotDeClasse;
 pub use nouveau::PageNouveauMessage;

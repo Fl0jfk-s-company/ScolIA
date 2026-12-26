@@ -1315,7 +1315,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             || moteur.a_etablissement("sorties.gerer")
             || moteur.a_etablissement("accueil.remise"))
     {
-        v.push(entree("Sorties au portail", PORTAIL_SORTIES, NomIcone::Ecole));
+        v.push(entree(
+            "Sorties au portail",
+            PORTAIL_SORTIES,
+            NomIcone::Ecole,
+        ));
     }
     if moteur.a_etablissement("periscolaire.gerer") {
         v.push(entree("Partenariats", PARTENARIATS, NomIcone::Annonce));

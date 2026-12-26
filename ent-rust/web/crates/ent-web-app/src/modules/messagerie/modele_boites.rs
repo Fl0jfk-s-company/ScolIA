@@ -34,7 +34,10 @@ pub fn libelle_statut(code: &str) -> &'static str {
 /// Gestes proposés selon l'état : on ne reprend pas ce qui est déjà traité ou parti ailleurs.
 pub fn gestes(statut: &str) -> &'static [(&'static str, &'static str)] {
     match statut {
-        "nouveau" => &[("prendre", "Prendre en charge"), ("traiter", "Marquer traité")],
+        "nouveau" => &[
+            ("prendre", "Prendre en charge"),
+            ("traiter", "Marquer traité"),
+        ],
         "pris" => &[
             ("attente-famille", "Attendre la famille"),
             ("traiter", "Marquer traité"),
@@ -74,7 +77,10 @@ mod tests {
     #[test]
     fn un_transfert_ne_propose_ni_la_boite_courante_ni_une_boite_fermee() {
         let (a, b, c) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
-        let l = destinations([(a, "A", true), (b, "B", true), (c, "C", false)].into_iter(), a);
+        let l = destinations(
+            [(a, "A", true), (b, "B", true), (c, "C", false)].into_iter(),
+            a,
+        );
         assert_eq!(l.len(), 2);
         assert_eq!(l[1].1, "B");
     }

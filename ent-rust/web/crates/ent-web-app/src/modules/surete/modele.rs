@@ -79,7 +79,10 @@ pub fn corps_visite(
         organisme: facultatif(organisme),
         motif: motif.to_string(),
         visite_user_id: None,
-        service_visite: Some(requis(service, "Indiquez la personne ou le service visité.")?),
+        service_visite: Some(requis(
+            service,
+            "Indiquez la personne ou le service visité.",
+        )?),
         badge_numero: facultatif(badge),
         piece_verifiee: piece,
         nb_accompagnants,
@@ -93,7 +96,17 @@ mod tests {
     #[test]
     fn une_visite_sans_service_visite_est_refusee_avant_envoi() {
         assert!(corps_visite("Durand", "Paul", "", "parent", " ", "", false, "").is_err());
-        let v = corps_visite("Durand", "Paul", "", "parent", "Vie scolaire", "", true, "2").unwrap();
+        let v = corps_visite(
+            "Durand",
+            "Paul",
+            "",
+            "parent",
+            "Vie scolaire",
+            "",
+            true,
+            "2",
+        )
+        .unwrap();
         assert_eq!(v.nb_accompagnants, 2);
         assert!(v.badge_numero.is_none());
     }

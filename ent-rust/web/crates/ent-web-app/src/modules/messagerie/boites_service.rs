@@ -4,7 +4,8 @@
 
 use ent_types::messagerie_boites::{BoiteServiceDto, LigneFileBoiteDto};
 use ent_web_ui::{
-    Badge, Bouton, EnTetePage, EtatVide, LienBouton, Selection, Squelette, TonEtat, Variante, ZoneTexte,
+    Badge, Bouton, EnTetePage, EtatVide, LienBouton, Selection, Squelette, TonEtat, Variante,
+    ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -187,7 +188,9 @@ fn Traitement(
             return;
         }
         ecriture.lancer(async move {
-            session::client().noter_fil_boite(boite, fil, &texte).await?;
+            session::client()
+                .noter_fil_boite(boite, fil, &texte)
+                .await?;
             note.try_set(Default::default());
             version.try_update(|v| *v += 1);
             Ok("Note ajoutée.".to_string())
@@ -195,17 +198,24 @@ fn Traitement(
     };
     let transferer = move |_| {
         let Ok(cible) = Uuid::parse_str(&vers.get_untracked()) else {
-            ecriture.erreur.set(Some("Choisissez la boîte de destination.".into()));
+            ecriture
+                .erreur
+                .set(Some("Choisissez la boîte de destination.".into()));
             return;
         };
         let texte = note.get_untracked().trim().to_string();
         ecriture.lancer(async move {
             let n = Some(texte.as_str()).filter(|t| !t.is_empty());
-            session::client().transferer_fil_boite(boite, fil, cible, n).await?;
+            session::client()
+                .transferer_fil_boite(boite, fil, cible, n)
+                .await?;
             Ok("Conversation transférée.".to_string())
         });
     };
-    let cibles = destinations(toutes.iter().map(|b| (b.id, b.libelle.as_str(), b.actif)), boite);
+    let cibles = destinations(
+        toutes.iter().map(|b| (b.id, b.libelle.as_str(), b.actif)),
+        boite,
+    );
     view! {
         <div>
             <ZoneTexte id=format!("boite-rep-{fil}") libelle="Réponse au nom du service" valeur=reponse/>

@@ -1,9 +1,7 @@
 //! **Registre des visiteurs** (`/web/visiteurs`, socle 14, AC0) : qui est dans l'établissement, arrivée, départ, export.
 
 use ent_types::accueil::VisiteDto;
-use ent_web_ui::{
-    Bouton, Case, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Variante,
-};
+use ent_web_ui::{Bouton, Case, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
 

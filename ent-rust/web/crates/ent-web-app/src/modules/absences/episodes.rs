@@ -7,6 +7,7 @@
 //! Le serveur décide qui peut lire et qui peut justifier (lien du responsable, élève majeur) ; l'écran
 //! ne propose « Donner le motif » qu'à qui peut agir, et traite les refus.
 
+use base64::Engine;
 use ent_types::assiduite::{
     CommunicationFamilleDto, DeposerJustificatifBody, EpisodeVueFamilleDto, MotifAsdDto,
 };
@@ -15,12 +16,14 @@ use ent_web_ui::{
     use_notifications, Alerte, Annonce, Badge, Bouton, Chargement, Dialogue, EtatVide, Niveau,
     Selection, Squelette, Taille, TonEtat, Variante, ZoneTexte,
 };
+use leptos::html::Input;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use uuid::Uuid;
 
 use super::modele::CODE_AUTRE;
 use crate::composants_metier::absences::{libelle_periode, nombre_de_jours};
+use crate::modules::cahier::fichiers::{lire_fichier_choisi, FichierChoisi, Lecture};
 use crate::noyau::ecriture::message_echec;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -151,6 +154,26 @@ pub fn SectionEpisodes(
     let precision = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let en_cours = RwSignal::new(false);
+    let piece = RwSignal::new(None::<FichierChoisi>);
+    let champ: NodeRef<Input> = NodeRef::new();
+    let choisir = move |_| {
+        let Some(input) = champ.get() else { return };
+        spawn_local(async move {
+            match lire_fichier_choisi(&input).await {
+                Lecture::Fichier(f) => {
+                    erreur.try_set(None);
+                    piece.try_set(Some(f));
+                }
+                Lecture::Aucun => {
+                    piece.try_set(None);
+                }
+                Lecture::Refuse(m) => {
+                    piece.try_set(None);
+                    erreur.try_set(Some(m));
+                }
+            }
+        });
+    };
 
     let options =
         Memo::new(move |_| options_motifs(&motifs.get().and_then(Result::ok).unwrap_or_default()));
@@ -158,6 +181,10 @@ pub fn SectionEpisodes(
         if ouvert.get() {
             precision.set(String::new());
             erreur.set(None);
+            piece.set(None);
+            if let Some(input) = champ.get_untracked() {
+                input.set_value("");
+            }
             motif.set(
                 options
                     .get_untracked()
@@ -194,7 +221,15 @@ pub fn SectionEpisodes(
                 medical: None,
                 vu_non_conserve: false,
             };
-            let r = session::client().deposer_justificatif(e.id, &depot).await;
+            let r = match piece.get_untracked() {
+                Some(f) => {
+                    let contenu = base64::engine::general_purpose::STANDARD.encode(&f.octets);
+                    session::client()
+                        .deposer_piece_justificative(e.id, &depot, &f.nom, &f.mime, &contenu)
+                        .await
+                }
+                None => session::client().deposer_justificatif(e.id, &depot).await,
+            };
             en_cours.set(false);
             match r {
                 Ok(_) => {
@@ -288,7 +323,7 @@ pub fn SectionEpisodes(
                     let liste = motifs.get().and_then(Result::ok).unwrap_or_default();
                     piece_attendue(&liste, &motif.get(), e.jour_debut, e.jour_fin)
                 });
-                attendue.then(|| view! { <p role="status">"Une pièce justificative est demandée pour ce motif. Gardez-la, la vie scolaire vous l'attend."</p> })
+                attendue.then(|| view! { <p role="status">"Une pièce justificative est demandée pour ce motif. Joignez-la ci-dessous, ou remettez-la à la vie scolaire."</p> })
             }}
             <ZoneTexte
                 id="abs-precision"
@@ -297,6 +332,11 @@ pub fn SectionEpisodes(
                 aide="Facultatif, sauf pour « Autre motif ». N'écrivez pas de détail médical : la vie scolaire demandera une pièce si besoin."
                 desactive=en_cours
             />
+            <label class="ui-champ" for="abs-piece">
+                <span>"Joindre une pièce (PDF ou photo, facultatif)"</span>
+                <input id="abs-piece" class="ui-champ__controle" type="file" accept="application/pdf,image/png,image/jpeg,image/webp"
+                    node_ref=champ on:change=choisir disabled=move || en_cours.get()/>
+            </label>
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             <div class="ui-dialogue__actions">
                 <Bouton variante=Variante::Secondaire desactive=en_cours on_click=Callback::new(move |_| ouvert.set(false))>

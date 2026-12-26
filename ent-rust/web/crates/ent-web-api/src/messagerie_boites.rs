@@ -24,8 +24,12 @@ impl ApiClient {
     }
 
     pub async fn membres_boite_service(&self, id: Uuid) -> Result<Vec<MembreBoiteDto>, ApiError> {
-        self.appel(Methode::Get, &format!("/messagerie/boites/{id}/membres"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/messagerie/boites/{id}/membres"),
+            None,
+        )
+        .await
     }
 
     pub async fn designer_membre_boite_service(
@@ -56,7 +60,12 @@ impl ApiClient {
     }
 
     /// `geste` : `prendre`, `attente-famille` ou `traiter`.
-    pub async fn geste_fil_boite(&self, boite: Uuid, fil: Uuid, geste: &str) -> Result<(), ApiError> {
+    pub async fn geste_fil_boite(
+        &self,
+        boite: Uuid,
+        fil: Uuid,
+        geste: &str,
+    ) -> Result<(), ApiError> {
         self.appel(
             Methode::Post,
             &format!("/messagerie/boites/{boite}/fils/{fil}/{geste}"),
@@ -66,7 +75,12 @@ impl ApiClient {
     }
 
     /// Répondre **au nom de la boîte**.
-    pub async fn repondre_boite(&self, boite: Uuid, fil: Uuid, corps: &str) -> Result<(), ApiError> {
+    pub async fn repondre_boite(
+        &self,
+        boite: Uuid,
+        fil: Uuid,
+        corps: &str,
+    ) -> Result<(), ApiError> {
         self.appel::<serde_json::Value>(
             Methode::Post,
             &format!("/messagerie/boites/{boite}/fils/{fil}/repondre"),
@@ -89,7 +103,12 @@ impl ApiClient {
         .await
     }
 
-    pub async fn noter_fil_boite(&self, boite: Uuid, fil: Uuid, corps: &str) -> Result<(), ApiError> {
+    pub async fn noter_fil_boite(
+        &self,
+        boite: Uuid,
+        fil: Uuid,
+        corps: &str,
+    ) -> Result<(), ApiError> {
         self.appel::<serde_json::Value>(
             Methode::Post,
             &format!("/messagerie/boites/{boite}/fils/{fil}/notes"),

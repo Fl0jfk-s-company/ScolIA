@@ -27,7 +27,8 @@ pub(super) fn ChoixEleve(
                     resultats.try_set(
                         l.into_iter()
                             .map(|e| {
-                                let classe = e.classe.map(|c| format!(" · {c}")).unwrap_or_default();
+                                let classe =
+                                    e.classe.map(|c| format!(" · {c}")).unwrap_or_default();
                                 (e.id, format!("{} {}{classe}", e.prenom, e.nom))
                             })
                             .collect(),

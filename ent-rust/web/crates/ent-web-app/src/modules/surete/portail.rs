@@ -128,8 +128,15 @@ fn Demande(d: DemandeSortiePortailDto, ecriture: Ecriture) -> impl IntoView {
     let decider = move |accepter: bool| {
         let n = note.get_untracked();
         ecriture.lancer(async move {
-            session::client().decider_demande_sortie(id, accepter, n.trim()).await?;
-            Ok(if accepter { "Demande acceptée." } else { "Demande refusée." }.to_string())
+            session::client()
+                .decider_demande_sortie(id, accepter, n.trim())
+                .await?;
+            Ok(if accepter {
+                "Demande acceptée."
+            } else {
+                "Demande refusée."
+            }
+            .to_string())
         });
     };
     view! {
@@ -167,8 +174,13 @@ fn Remise() -> impl IntoView {
         }
     });
     let remettre = move |_| {
-        let (Some((e, _)), Ok(p)) = (eleve.get_untracked(), Uuid::parse_str(&personne.get_untracked())) else {
-            ecriture.erreur.set(Some("Choisissez l'élève et la personne.".into()));
+        let (Some((e, _)), Ok(p)) = (
+            eleve.get_untracked(),
+            Uuid::parse_str(&personne.get_untracked()),
+        ) else {
+            ecriture
+                .erreur
+                .set(Some("Choisissez l'élève et la personne.".into()));
             return;
         };
         let b = RemiseSaisieDto {
@@ -179,7 +191,12 @@ fn Remise() -> impl IntoView {
         };
         ecriture.lancer(async move {
             let r = session::client().remettre_eleve(&b).await?;
-            Ok(if r.issue == "remis" { "Élève remis." } else { "Remise refusée : la personne ou la pièce ne le permet pas." }.to_string())
+            Ok(if r.issue == "remis" {
+                "Élève remis."
+            } else {
+                "Remise refusée : la personne ou la pièce ne le permet pas."
+            }
+            .to_string())
         });
     };
     view! {

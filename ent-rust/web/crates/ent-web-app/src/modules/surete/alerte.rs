@@ -103,7 +103,9 @@ fn EnCours(a: AlerteDto, ecriture: Ecriture, version: RwSignal<u32>) -> impl Int
     let eleve = RwSignal::new(None::<(Uuid, String)>);
     let pointer = move |statut: &'static str| {
         let Some((e, nom)) = eleve.get_untracked() else {
-            ecriture.erreur.set(Some("Choisissez l'élève à pointer.".into()));
+            ecriture
+                .erreur
+                .set(Some("Choisissez l'élève à pointer.".into()));
             return;
         };
         ecriture.lancer(async move {
