@@ -431,6 +431,8 @@ public struct Message: Codable, Identifiable, Sendable {
     public let corps: String
     public let createdAt: String
     public let pieces: [MsgPiece]
+    /// Traduction pour la langue du lecteur ; `corps` reste l'original.
+    public let traduction: Traduction?
 }
 
 public struct FilDetail: Codable, Sendable {
@@ -438,6 +440,8 @@ public struct FilDetail: Codable, Sendable {
     public let messages: [Message]
     /// `false` : lecture seule (fil gelé ou clos, participation suspendue).
     public let peutRepondre: Bool?
+    /// Personnel : langue lue par la famille, quand ce n'est pas le français.
+    public let langueFamille: String?
 }
 
 public struct Annonce: Codable, Identifiable, Sendable {

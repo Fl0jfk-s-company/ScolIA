@@ -167,6 +167,9 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("documents/identite") view=modules::identite_documents::PageIdentiteDocuments/>
                         <Route path=path!("documents/courriers") view=modules::courriers::PageCourriers/>
                         <Route path=path!("documents/imprimes") view=modules::imprimes::PageImprimes/>
+                        <Route path=path!("anniversaires") view=modules::anniversaires::PageAnniversaires/>
+                        <Route path=path!("batiment") view=modules::batiment::PageBatiment/>
+                        <Route path=path!("calendrier-annee") view=modules::calendrier_annee::PageCalendrierAnnee/>
                         <Route path=path!("documents/parcours") view=modules::parcours::PageParcours/>
                         <Route path=path!("periscolaire") view=modules::periscolaire::PageActivites/>
                         <Route path=path!("periscolaire/facturation") view=modules::periscolaire::facturation::PageFacturationPeriscolaire/>
@@ -362,6 +365,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("mon-orientation") view=modules::orientation::PageMonOrientation/>
                     <Route path=path!("fiches-dialogue") view=modules::fiches_dialogue::PageFichesDialogue/>
                     <Route path=path!("pilotage") view=modules::pilotage::PagePilotage/>
+                        <Route path=path!("pilotage/simulateur") view=modules::simulateur::PageSimulateur/>
                     <Route path=path!("mes-mandats") view=modules::mandats::PageMandatsFamille/>
                     <Route path=path!("autorisations") view=modules::accords_famille::PageAutorisationsFamille/>
                     <Route path=path!("autorisations/reglages") view=modules::accords_famille::reglages::PageReglagesAutorisations/>

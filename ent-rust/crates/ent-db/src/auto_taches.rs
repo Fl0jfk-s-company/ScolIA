@@ -80,6 +80,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "annee.jalons",
+        29,
+        "Recalcul des dates du calendrier de l'année",
+        86400,
+        false,
+    ),
+    t(
         "assiduite.arret_mois",
         12,
         "Arrêt du décompte d'assiduité du mois terminé",

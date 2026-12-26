@@ -12,6 +12,8 @@ pub mod bts;
 mod absence;
 pub mod horloge;
 mod annonce;
+pub mod anniversaire;
+pub mod simulateur;
 pub mod publication;
 mod carnet;
 mod champs;

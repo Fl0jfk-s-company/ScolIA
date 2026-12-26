@@ -475,6 +475,8 @@ mod msg_m10b;
 mod msg_m10c;
 pub use msg_m10c::{SignalementOuvert, SignalementPose};
 mod msg_m11;
+mod msg_traductions;
+pub use msg_traductions::TACHE_TRADUCTION;
 pub use msg_m11::{ExportMessagerie, FilExporte, LotElimination, MessageExporte};
 pub use msg_m8::{detecter_donnees_eleve, AlerteRedaction, Encadrement, MENTION_FIL_ENCADRE, NATURES_SORTIE_ELEVE};
 pub use msg_m7::{valider_mot, EcrireMot, MotDeClasse, MotASigner, MotEcrit, MotVue, SignatureMot, SignatureVue, TYPES_MOT_PERSONNEL};
@@ -894,6 +896,16 @@ pub mod personnels_import;
 pub mod remplacements_surveillants;
 /// Annuaire téléphonique « Qui appeler ? » (numéros professionnels).
 pub mod annuaire_telephones;
+/// Anniversaires du personnel et des élèves (jour et mois seulement).
+pub mod anniversaires;
+/// Échéances réglementaires du bâtiment (I-026).
+pub mod batiment;
+/// Calendrier de l'année (I-029).
+pub mod annee_jalons;
+mod annee_jalons_modeles;
+mod batiment_modeles;
+/// Simulateur d'effectifs et de moyens à trois à cinq ans (I-024).
+pub mod simulateur;
 pub mod personnels_suivi;
 pub mod personnels_delegations;
 pub mod paiements_caisse;
@@ -1519,6 +1531,12 @@ mod tests_periscolaire;
 mod tests_periscolaire_suites;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p15;
+#[cfg(all(test, feature = "labo"))]
+mod tests_lot_a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_lot_b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_lot_c;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p16;
 #[cfg(all(test, feature = "labo"))]

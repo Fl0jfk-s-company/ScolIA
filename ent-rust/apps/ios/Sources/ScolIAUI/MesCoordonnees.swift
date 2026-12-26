@@ -75,6 +75,7 @@ struct EcranMesCoordonnees: View {
                     if let c = retrait { Text("\(MesCoordonnees.libelleType(c.type_)) : \(c.valeur). L'établissement ne pourra plus vous joindre par ce moyen.") }
                 }
             }
+            LangueDesMessages(modele: modele)
         }
         .navigationTitle("Mes coordonnées")
         .masqueSiCapture()
@@ -106,6 +107,53 @@ struct EcranMesCoordonnees: View {
             modele.miseAJourRequise = m
         } catch {
             erreur = error.localizedDescription
+        }
+    }
+}
+
+/// Langue des messages (I-015). Sans préférences lisibles, rien n'est affiché.
+private struct LangueDesMessages: View {
+    let modele: AppModele
+    @State private var preferences: [String: JSONValue]?
+    @State private var choix = "fr"
+    @State private var envoi = false
+    @State private var retour: String?
+
+    var body: some View {
+        Group {
+            if let p = preferences {
+                Section("Langue des messages") {
+                    Text("Les messages de l'établissement peuvent vous être traduits. Le message d'origine reste visible et fait foi.").font(.footnote)
+                    Picker("Langue", selection: $choix) { ForEach(Traductions.langues, id: \.code) { Text($0.nom).tag($0.code) } }
+                    if let r = retour { Text(r) }
+                    Button("Enregistrer la langue") { enregistrer(p) }.disabled(envoi)
+                }
+            } else {
+                // Une vue vide ne lancerait pas la tâche de lecture.
+                Color.clear.frame(height: 0).listRowBackground(Color.clear)
+            }
+        }
+        .task {
+            if let p = try? await modele.client!.mesPreferencesContact() {
+                preferences = p
+                choix = Traductions.langueDe(p)
+            }
+        }
+    }
+
+    private func enregistrer(_ p: [String: JSONValue]) {
+        envoi = true
+        retour = nil
+        Task { @MainActor in
+            defer { envoi = false }
+            do {
+                preferences = try await modele.client!.definirMesPreferencesContact(Traductions.avecLangue(p, choix))
+                retour = "Langue enregistrée."
+            } catch ErreurApi.nonAuthentifie {
+                modele.sessionPerdue()
+            } catch {
+                retour = error.localizedDescription
+            }
         }
     }
 }

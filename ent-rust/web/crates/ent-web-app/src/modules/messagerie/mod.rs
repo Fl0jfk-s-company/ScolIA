@@ -20,6 +20,7 @@ mod nouveau;
 mod plus_tard;
 mod protection;
 mod signalements;
+mod traduction;
 
 pub use boite::PageMessages;
 pub use boites_service::PageBoitesService;

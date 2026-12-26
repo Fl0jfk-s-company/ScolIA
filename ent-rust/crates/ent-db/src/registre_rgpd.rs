@@ -218,7 +218,7 @@ pub const TRAITEMENTS_BASE: &[TraitementBase] = &[
         libelle: "Organisation : emploi du temps, agenda, demandes et pilotage",
         finalite: "Planifier les cours, les rendez-vous et les salles, traiter les demandes internes et piloter l'établissement.",
         personnes: &["personnels", "élèves", "responsables légaux"],
-        domaines: &["emploi_du_temps_structure", "portails", "demandes", "etablissement", "referentiel", "plateforme"],
+        domaines: &["emploi_du_temps_structure", "portails", "demandes", "etablissement", "referentiel", "plateforme", "pilotage"],
         lecture: &[AgendaLireStructure, EdtGerer, DemandesLireToutes],
         module: None,
     },

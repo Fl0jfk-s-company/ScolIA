@@ -34,6 +34,10 @@ mod paiements_porte_monnaie;
 mod paiements_reglement;
 mod personnels_depart;
 mod annuaire_telephones;
+mod anniversaires;
+mod batiment;
+mod annee_jalons;
+mod simulateur;
 mod personnels_suivi;
 mod remplacements_surveillants;
 mod personnels_planning;
@@ -253,6 +257,7 @@ mod publications_an3;
 mod accords_s18;
 mod ia;
 mod ia_envoi;
+mod traductions;
 mod formulaires_s18;
 // Socle 27, lot G3a : guichet des demandes de droits (`/rgpd/demandes`).
 mod rgpd_conformite;

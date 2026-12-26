@@ -28,6 +28,12 @@ pub const EDT_ABONNEMENTS: &str = "/web/edt/abonnements";
 pub const DELEGATIONS: &str = "/web/delegations";
 /// Annuaire du personnel (socle 6, P11a) : ouvert à tout le personnel.
 pub const ANNUAIRE_PERSONNEL: &str = "/web/personnels/annuaire";
+/// Anniversaires de la semaine, ouverts à tout le personnel (le serveur filtre les élèves).
+pub const ANNIVERSAIRES: &str = "/web/anniversaires";
+/// Échéances réglementaires du bâtiment (`batiment.lire`).
+pub const BATIMENT: &str = "/web/batiment";
+/// Calendrier de l'année, pour tout le personnel.
+pub const CALENDRIER_ANNEE: &str = "/web/calendrier-annee";
 /// « Qui appeler ? » : numéros de l'établissement, ouverts à tout le personnel.
 pub const QUI_APPELER: &str = "/web/personnels/telephones";
 /// Planning de service des personnels et échanges.
@@ -427,6 +433,7 @@ pub const AVIS_PAP: &str = "/web/inclusion/avis";
 pub const FICHES_DIALOGUE: &str = "/web/fiches-dialogue";
 /// Socle 47 : pilotage (droit `pilotage.lire`).
 pub const PILOTAGE: &str = "/web/pilotage";
+pub const SIMULATEUR: &str = "/web/pilotage/simulateur";
 
 /// Socle 26 : gestion des bourses (droit `bourses.gerer`).
 pub const BOURSES: &str = "/web/bourses";
@@ -1034,6 +1041,12 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Personne,
         ));
         v.push(entree("Qui appeler ?", QUI_APPELER, NomIcone::Personne));
+        v.push(entree("Anniversaires", ANNIVERSAIRES, NomIcone::Personne));
+        v.push(entree(
+            "Calendrier de l'année",
+            CALENDRIER_ANNEE,
+            NomIcone::Salle,
+        ));
         v.push(entree("Organigramme", ORGANIGRAMME, NomIcone::Personne));
         v.push(entree(
             "Planning de service",
@@ -1642,6 +1655,10 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if moteur.a_etablissement("pilotage.lire") {
         v.push(entree("Pilotage", PILOTAGE, NomIcone::Salle));
+        v.push(entree("Simulateur de moyens", SIMULATEUR, NomIcone::Salle));
+    }
+    if moteur.a_etablissement("batiment.lire") {
+        v.push(entree("Bâtiment : échéances", BATIMENT, NomIcone::Salle));
     }
     if droits.personnel && moteur.a("sante.saisir") {
         v.push(entree("Avis sur les PAP", AVIS_PAP, NomIcone::Personne));
@@ -2017,6 +2034,8 @@ mod tests {
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
+                ANNIVERSAIRES,
+                CALENDRIER_ANNEE,
                 ORGANIGRAMME,
                 PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
@@ -2067,6 +2086,8 @@ mod tests {
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
+                ANNIVERSAIRES,
+                CALENDRIER_ANNEE,
                 ORGANIGRAMME,
                 PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
@@ -2114,6 +2135,8 @@ mod tests {
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
+                ANNIVERSAIRES,
+                CALENDRIER_ANNEE,
                 ORGANIGRAMME,
                 PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
@@ -2211,6 +2234,8 @@ mod tests {
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
+                ANNIVERSAIRES,
+                CALENDRIER_ANNEE,
                 ORGANIGRAMME,
                 PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,

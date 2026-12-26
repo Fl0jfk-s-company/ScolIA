@@ -921,6 +921,22 @@ pub fn registre() -> Vec<DefinitionParam> {
         booleen("conseils.mention_mise_en_garde_travail", "Mention du conseil proposée : Mise en garde (travail)", true, 15),
         booleen("conseils.mention_mise_en_garde_conduite", "Mention du conseil proposée : Mise en garde (conduite)", true, 15),
         booleen("voyages.rappels_organisateur_auto", "Voyages : rappeler automatiquement à l'organisateur ce qui reste à faire avant le départ", true, 42),
+        booleen("anniversaires.eleves", "Anniversaires des élèves affichés au personnel", true, 6),
+        booleen("anniversaires.personnel", "Anniversaires du personnel affichés aux collègues", true, 6),
+        booleen(
+            "anniversaires.eleves_tout_le_personnel",
+            "Anniversaires des élèves : visibles de tout le personnel (et non des seuls élèves suivis)",
+            false,
+            6,
+        ),
+        entier("masques.colonnes", "Masques téléphones : colonnes d'encoches", 2, 12, 4, 7),
+        entier("masques.rangees", "Masques téléphones : rangées d'encoches", 1, 40, 12, 7),
+        entier("masques.encoche_largeur", "Masques téléphones : largeur d'une encoche (mm)", 40, 180, 80, 7),
+        entier("masques.encoche_hauteur", "Masques téléphones : hauteur d'une encoche (mm)", 5, 40, 10, 7),
+        entier("masques.ecart_horizontal", "Masques téléphones : écart entre colonnes (mm)", 2, 40, 8, 7),
+        entier("masques.ecart_vertical", "Masques téléphones : écart entre rangées (mm)", 6, 40, 10, 7),
+        entier("masques.bloc_largeur", "Masques téléphones : largeur du bac (mm)", 100, 400, 360, 7),
+        entier("masques.bloc_hauteur", "Masques téléphones : hauteur du bac (mm)", 100, 263, 260, 7),
     ]
 }
 

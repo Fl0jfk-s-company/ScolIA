@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 mod accords_famille;
 mod accords_reglages;
 mod stages;
+mod traductions;
 mod transport;
 
 // Services par domaine (méthodes de `ApiClient`).
@@ -206,6 +207,10 @@ pub use personnels_invitation::SaisieAcceptation;
 pub use suivi_social::*;
 mod absences_boursiers;
 mod alertes_suivi;
+mod annee_jalons;
+mod anniversaires;
+mod batiment;
+pub use batiment::FichierBatiment;
 mod annuaire_tel;
 mod appel_hors_ligne;
 mod automatismes;
@@ -275,6 +280,7 @@ mod sante_module;
 mod sante_mouvements;
 mod sante_registre;
 mod securite;
+mod simulateur;
 mod specialites;
 mod structure_calendrier;
 mod structure_cours;
