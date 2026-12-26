@@ -44,10 +44,22 @@ pub struct CanalVu {
     pub statut: String,
 }
 
+/// Libellé d'une nature : le titre du gabarit sans sa variable (« Absence de {prenom} » → « Absence »). Aucun gabarit brut ne sort.
 fn libelle(nature: &str) -> String {
-    catalogue::nature(nature)
-        .map(|n| n.gabarit.titre.to_string())
-        .unwrap_or_else(|| "Avis de l'établissement".to_string())
+    let titre = catalogue::nature(nature).map_or("", |n| n.gabarit.titre);
+    let mut t = titre.to_string();
+    for lien in [
+        " au sujet de {prenom}",
+        " concernant {prenom}",
+        " pour {prenom}",
+        " de {prenom}",
+    ] {
+        t = t.replace(lien, "");
+    }
+    if t.trim().is_empty() || t.contains(['{', '}']) {
+        return "Avis de l'établissement".to_string();
+    }
+    t
 }
 
 impl PgEnt {
@@ -67,7 +79,7 @@ impl PgEnt {
             .into_iter()
             .map(|r| {
                 let accuse_attendu = matches!(r.urgence.as_str(), "u2" | "u3")
-                    && r.statut != "accuse"
+                    && !matches!(r.statut.as_str(), "accuse" | "repondu")
                     && !r.avis_annule;
                 AvisRecuVu {
                     libelle: libelle(&r.nature),
@@ -151,5 +163,21 @@ impl PgEnt {
                 .map(|(canal, statut)| CanalVu { canal, statut })
                 .collect(),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aucun_libelle_ne_montre_un_gabarit_brut() {
+        for n in catalogue::NATURES {
+            let l = libelle(n.code);
+            assert!(!l.contains(['{', '}']) && l.len() > 4, "{} : {l}", n.code);
+        }
+        assert_eq!(libelle("vie_scolaire.absence_constatee"), "Absence");
+        assert_eq!(libelle("sante.pai_a_signer"), "PAI à signer");
+        assert_eq!(libelle("inconnue"), "Avis de l'établissement");
     }
 }

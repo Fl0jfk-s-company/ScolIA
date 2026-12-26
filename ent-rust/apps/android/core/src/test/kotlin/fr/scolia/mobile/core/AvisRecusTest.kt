@@ -35,6 +35,7 @@ class AvisRecusTest {
         assertEquals("dans l'application", AvisRecus.canaux(a("1").copy(canaux = emptyList())))
         assertTrue(AvisRecus.libelleRaison("responsable_lien_actif").contains("responsable"))
         assertTrue(AvisRecus.libelleRaison("code_inconnu").isNotBlank())
+        assertEquals("SMS (prévu), e-mail (envoyé)", AvisRecus.libellesCanaux(PourquoiAvis("x", "y", listOf(CanalAvis("sms", "planifiee"), CanalAvis("email", "transmise")))))
         assertEquals("Aucun envoi", AvisRecus.libellesCanaux(PourquoiAvis("x", "y")))
     }
 

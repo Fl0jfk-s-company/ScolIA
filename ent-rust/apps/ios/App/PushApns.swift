@@ -26,12 +26,14 @@ final class RelaisApns {
     }
 
     func jetonRecu(_ hex: String) {
+        let nouveau = hex != dernierJeton
         dernierJeton = hex
         let enAttente = attentes
         attentes.removeAll()
         if enAttente.isEmpty {
-            // Jeton renouvelé par Apple hors d'une demande : on le remet au serveur.
-            modele?.actualiserPush()
+            // Jeton renouvelé par Apple hors d'une demande : on le remet au serveur. Le même jeton est déjà inscrit : le redemander
+            // ici relancerait `registerForRemoteNotifications`, donc cet appel, sans fin.
+            if nouveau { modele?.actualiserPush() }
         } else {
             for a in enAttente { a.resume(returning: hex) }
         }

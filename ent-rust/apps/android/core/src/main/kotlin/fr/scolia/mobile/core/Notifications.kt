@@ -241,8 +241,16 @@ object AvisRecus {
         else -> "Vous faites partie des personnes à prévenir pour cet avis."
     }
 
+    /** Issue d'un envoi en clair : jamais le code du serveur. */
+    fun libelleStatutEnvoi(s: String) = when (s) {
+        "remise", "transmise" -> "envoyé"
+        "planifiee", "reservee" -> "prévu"
+        "ignoree" -> "inutile, déjà lu"
+        else -> "non abouti"
+    }
+
     fun libellesCanaux(p: PourquoiAvis): String =
-        if (p.canaux.isEmpty()) "Aucun envoi" else p.canaux.joinToString(", ") { "${libelleCanal(it.canal)} (${it.statut})" }
+        if (p.canaux.isEmpty()) "Aucun envoi" else p.canaux.joinToString(", ") { "${libelleCanal(it.canal)} (${libelleStatutEnvoi(it.statut)})" }
 
     fun aAccuser(l: List<AvisRecu>) = l.count { it.accuseAttendu && !it.annule }
 }

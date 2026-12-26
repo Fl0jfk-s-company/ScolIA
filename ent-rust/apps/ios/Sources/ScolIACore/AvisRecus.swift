@@ -134,8 +134,18 @@ public enum AvisRecus {
         }
     }
 
+    /// Issue d'un envoi en clair : jamais le code du serveur.
+    public static func libelleStatutEnvoi(_ s: String) -> String {
+        switch s {
+        case "remise", "transmise": return "envoyé"
+        case "planifiee", "reservee": return "prévu"
+        case "ignoree": return "inutile, déjà lu"
+        default: return "non abouti"
+        }
+    }
+
     public static func libellesCanaux(_ p: PourquoiAvis) -> String {
-        p.canaux.isEmpty ? "Aucun envoi" : p.canaux.map { "\(libelleCanal($0.canal)) (\($0.statut))" }.joined(separator: ", ")
+        p.canaux.isEmpty ? "Aucun envoi" : p.canaux.map { "\(libelleCanal($0.canal)) (\(libelleStatutEnvoi($0.statut)))" }.joined(separator: ", ")
     }
 
     public static func aAccuser(_ l: [AvisRecu]) -> Int { l.filter { $0.accuseAttendu && !$0.annule }.count }
