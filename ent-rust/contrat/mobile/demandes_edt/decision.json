@@ -1,5 +1,5 @@
 {
-  "corps": { "demande": { "etablissement_id": null, "seance_id": null, "lieu_id": null, "collegue_seance_id": null, "collegue_repond_le": null, "decide_par": null, "decide_le": null, "modification_id": null, "id": "d1", "nature": "deplacement", "demandeur_user_id": "u1", "nouveau_jour": "2027-01-12", "heure_debut": "10:00:00", "heure_fin": "11:00:00", "collegue_user_id": null, "collegue_accepte": null, "raison": null, "etat": "acceptee", "decision_motif": null, "auto": false, "cree_le": "2026-12-24T09:00:00Z" }, "appliquee": false, "conflits": [ { "code": "lieu_occupe", "dur": true, "nombre": 1, "autre_seance_id": null } ] },
+  "corps": { "demande": { "etablissement_id": null, "seance_id": null, "lieu_id": null, "collegue_seance_id": null, "collegue_repond_le": null, "decide_par": null, "decide_le": null, "modification_id": null, "id": "d1", "nature": "deplacement", "demandeur_user_id": "u1", "nouveau_jour": "2027-01-12", "heure_debut": "10:00:00", "heure_fin": "11:00:00", "collegue_user_id": null, "collegue_accepte": null, "raison": null, "etat": "acceptee", "decision_motif": null, "auto": false, "cree_le": "2026-12-24T09:00:00Z", "precisions": [] }, "appliquee": false, "conflits": [ { "code": "lieu_occupe", "dur": true, "nombre": 1, "autre_seance_id": null } ] },
   "route": "POST /edt/demandes/{id}/decision",
   "statut": 200
 }

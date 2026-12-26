@@ -105,6 +105,7 @@ fun EcranDemandesEdt(modele: AppModele, c: EtatConnexion.Connecte) {
 @Composable
 private fun CorpsDemandeEdt(d: DemandeEdt) {
     Text(DemandesEdt.resume(d), style = MaterialTheme.typography.titleSmall)
+    d.precisions.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
     Text(DemandesEdt.libelleEtat(d.etat), style = MaterialTheme.typography.bodyMedium)
     d.raison?.takeIf { it.isNotBlank() }?.let { Text("Raison : $it", style = MaterialTheme.typography.bodySmall) }
     d.decisionMotif?.takeIf { it.isNotBlank() }?.let { Text("Motif de la décision : $it", style = MaterialTheme.typography.bodySmall) }
@@ -176,6 +177,7 @@ private fun CarteDecisionEdt(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(DemandesEdt.resume(d))
+                    d.precisions.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                     OutlinedTextField(
                         motif, { motif = it.take(DemandesEdt.MOTIF_MAX) }, label = { Text("Motif du refus") }, minLines = 2,
                         modifier = Modifier.fillMaxWidth().testTag("edt-motif"),

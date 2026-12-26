@@ -59,6 +59,7 @@ struct EcranDemandesEdt: View {
                         NavigationStack {
                             Form {
                                 Section(DemandesEdt.resume(d)) {
+                                    ForEach(d.precisions, id: \.self) { Text($0).font(.footnote) }
                                     TextField("Motif du refus", text: $motif, axis: .vertical).lineLimit(2...6)
                                         .onChange(of: motif) { _, v in if v.count > DemandesEdt.motifMax { motif = String(v.prefix(DemandesEdt.motifMax)) } }
                                     if tente, let e = DemandesEdt.motifRefus(motif).erreur { Text(e).foregroundStyle(.red) }
@@ -180,6 +181,7 @@ private struct CorpsDemande: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(DemandesEdt.resume(d)).font(.headline)
+            ForEach(d.precisions, id: \.self) { Text($0).font(.subheadline) }
             Text(DemandesEdt.libelleEtat(d.etat))
             if let r = d.raison, !r.isEmpty { Text("Raison : \(r)").font(.footnote).foregroundStyle(.secondary) }
             if let m = d.decisionMotif, !m.isEmpty { Text("Motif de la décision : \(m)").font(.footnote).foregroundStyle(.secondary) }

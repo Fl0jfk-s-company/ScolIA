@@ -19,9 +19,11 @@ public struct DemandeEdt: Decodable, Equatable, Identifiable, Sendable {
     public let decisionMotif: String?
     public let auto: Bool
     public let creeLe: String
+    /// Lignes en clair du serveur : qui demande, quelle séance, quelle salle.
+    public let precisions: [String]
 
     enum CodingKeys: String, CodingKey {
-        case id, nature, demandeurUserId, nouveauJour, heureDebut, heureFin, collegueUserId, collegueAccepte, raison, etat, decisionMotif, auto, creeLe
+        case id, nature, demandeurUserId, nouveauJour, heureDebut, heureFin, collegueUserId, collegueAccepte, raison, etat, decisionMotif, auto, creeLe, precisions
     }
 
     public init(from d: Decoder) throws {
@@ -39,15 +41,16 @@ public struct DemandeEdt: Decodable, Equatable, Identifiable, Sendable {
         decisionMotif = try c.decodeIfPresent(String.self, forKey: .decisionMotif)
         auto = try c.decodeIfPresent(Bool.self, forKey: .auto) ?? false
         creeLe = try c.decodeIfPresent(String.self, forKey: .creeLe) ?? ""
+        precisions = try c.decodeIfPresent([String].self, forKey: .precisions) ?? []
     }
 
     public init(id: String, nature: String, demandeurUserId: String, nouveauJour: String? = nil, heureDebut: String? = nil,
                 heureFin: String? = nil, collegueUserId: String? = nil, collegueAccepte: Bool? = nil, raison: String? = nil,
-                etat: String, decisionMotif: String? = nil, auto: Bool = false, creeLe: String = "") {
+                etat: String, decisionMotif: String? = nil, auto: Bool = false, creeLe: String = "", precisions: [String] = []) {
         self.id = id; self.nature = nature; self.demandeurUserId = demandeurUserId; self.nouveauJour = nouveauJour
         self.heureDebut = heureDebut; self.heureFin = heureFin; self.collegueUserId = collegueUserId
         self.collegueAccepte = collegueAccepte; self.raison = raison; self.etat = etat; self.decisionMotif = decisionMotif
-        self.auto = auto; self.creeLe = creeLe
+        self.auto = auto; self.creeLe = creeLe; self.precisions = precisions
     }
 }
 
@@ -124,6 +127,7 @@ public enum DemandesEdt {
     public static let retiree = "Demande retirée."
     public static let reponseEnvoyee = "Votre réponse est enregistrée."
     public static let refus = "Cette demande n'est plus à traiter ou vous n'avez pas le droit de la traiter."
+    public static let echangeAFaire = "Échange accepté : les deux séances restent à déplacer dans l'emploi du temps, sur le web."
     public static let depotWeb = "Pour déposer une demande (choix de la séance), utilisez l'emploi du temps sur le web."
 
     public static func libelleNature(_ n: String) -> String {
@@ -205,6 +209,7 @@ public enum DemandesEdt {
     public static func libelleDecision(_ r: ResultatDemandeEdt) -> String {
         if r.demande.etat == "refusee" { return "Demande refusée : le professeur reçoit votre motif." }
         if r.appliquee { return "Demande acceptée : l'emploi du temps est mis à jour." }
+        if r.demande.nature == "echange" && r.demande.etat == "acceptee" { return echangeAFaire }
         if !r.conflits.isEmpty { return "Demande non appliquée : elle reste en attente." }
         return "Décision enregistrée."
     }

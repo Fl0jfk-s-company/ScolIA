@@ -54,6 +54,8 @@ class DemandesEdtTest {
         assertEquals("Demande acceptée : l'emploi du temps est mis à jour.", DemandesEdt.libelleDecision(ResultatDemandeEdt(acc, true)))
         assertEquals("Demande non appliquée : elle reste en attente.", DemandesEdt.libelleDecision(ResultatDemandeEdt(acc, false, listOf(ConflitDemandeEdt("lieu_occupe", true)))))
         assertTrue(DemandesEdt.libelleDecision(ResultatDemandeEdt(d("r", etat = "refusee"))).startsWith("Demande refusée"))
+        // Un échange accepté n'est pas appliqué par le serveur : l'adjoint doit savoir qu'il reste les séances à déplacer.
+        assertEquals(DemandesEdt.ECHANGE_A_FAIRE, DemandesEdt.libelleDecision(ResultatDemandeEdt(d("e", "echange", "acceptee"))))
         assertEquals(null to DemandesEdt.MOTIF_REQUIS, DemandesEdt.motifRefus("   "))
         assertEquals("trop tard" to null, DemandesEdt.motifRefus("  trop tard \r\n"))
         assertNull(DemandesEdt.motifRefus("x".repeat(301)).first)

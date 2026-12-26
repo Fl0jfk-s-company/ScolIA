@@ -27,6 +27,8 @@ data class DemandeEdt(
     @SerialName("decision_motif") val decisionMotif: String? = null,
     val auto: Boolean = false,
     @SerialName("cree_le") val creeLe: String = "",
+    /** Lignes en clair du serveur : qui demande, quelle séance, quelle salle. */
+    val precisions: List<String> = emptyList(),
 )
 
 @Serializable
@@ -65,6 +67,7 @@ object DemandesEdt {
     const val RETIREE = "Demande retirée."
     const val REPONSE_ENVOYEE = "Votre réponse est enregistrée."
     const val REFUS = "Cette demande n'est plus à traiter ou vous n'avez pas le droit de la traiter."
+    const val ECHANGE_A_FAIRE = "Échange accepté : les deux séances restent à déplacer dans l'emploi du temps, sur le web."
     const val DEPOT_WEB = "Pour déposer une demande (choix de la séance), utilisez l'emploi du temps sur le web."
 
     fun libelleNature(n: String) = when (n) {
@@ -136,6 +139,7 @@ object DemandesEdt {
     fun libelleDecision(r: ResultatDemandeEdt): String = when {
         r.demande.etat == "refusee" -> "Demande refusée : le professeur reçoit votre motif."
         r.appliquee -> "Demande acceptée : l'emploi du temps est mis à jour."
+        r.demande.nature == "echange" && r.demande.etat == "acceptee" -> ECHANGE_A_FAIRE
         r.conflits.isNotEmpty() -> "Demande non appliquée : elle reste en attente."
         else -> "Décision enregistrée."
     }

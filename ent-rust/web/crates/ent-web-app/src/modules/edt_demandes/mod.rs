@@ -86,11 +86,12 @@ fn CarteMaDemande(demande: DemandeApi, moi: Uuid, ecriture: Ecriture) -> impl In
         <li class="edtd-carte">
             <p class="edtd-carte__titre">{libelle_nature(&demande.nature)}</p>
             <p class="edtd-carte__resume">{resume(&demande)}</p>
+            {demande.precisions.iter().map(|p| view! { <p>{p.clone()}</p> }).collect_view()}
             <p>
                 <Badge libelle=libelle_etat(&demande.etat) ton=ton_etat(&demande.etat)/>
                 {demande.auto.then(|| view! { <Badge libelle="Acceptée automatiquement" ton=ent_web_ui::TonEtat::Info/> })}
             </p>
-            {demande.raison.clone().map(|r| view! { <p class="texte-attenue">{format!("Votre raison : {r}")}</p> })}
+            {demande.raison.clone().map(|r| view! { <p class="texte-attenue">{format!("Raison : {r}")}</p> })}
             {demande.decision_motif.clone().map(|m| view! { <p class="edtd-carte__motif">{format!("Motif de la décision : {m}")}</p> })}
             <div class="edtd-actions">
                 {repondre.then(|| view! {
@@ -205,7 +206,9 @@ fn CarteAdjoint(
             let r = session::client()
                 .edt_decider_demande(id, true, None)
                 .await?;
-            if r.appliquee || r.demande.etat == "acceptee" {
+            if r.demande.nature == "echange" && r.demande.etat == "acceptee" {
+                Ok("Échange accepté : déplacez maintenant les deux séances dans l'emploi du temps.".to_string())
+            } else if r.appliquee || r.demande.etat == "acceptee" {
                 Ok("Demande acceptée.".to_string())
             } else {
                 blocage.set(Some(r));
@@ -230,6 +233,7 @@ fn CarteAdjoint(
         <li class="edtd-carte">
             <p class="edtd-carte__titre">{libelle_nature(&demande.nature)}</p>
             <p class="edtd-carte__resume">{resume(&demande)}</p>
+            {demande.precisions.iter().map(|p| view! { <p>{p.clone()}</p> }).collect_view()}
             <p><Badge libelle=libelle_etat(&demande.etat) ton=ton_etat(&demande.etat)/></p>
             {demande.raison.clone().map(|r| view! { <p class="texte-attenue">{format!("Raison du professeur : {r}")}</p> })}
             <div class="edtd-actions">
