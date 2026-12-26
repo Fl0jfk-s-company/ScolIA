@@ -37,7 +37,7 @@ data class ResultatDesignation(
 )
 
 object RepartitionsPaiement {
-    val MODULE = Module("REPARTITIONS_PAIEMENT", "Répartition de paiement", 174, "valide")
+    val MODULE = Module("REPARTITIONS_PAIEMENT", "Répartition de paiement", 148, "valide")
 
     /** Les familles : le serveur ne montre que ce qui concerne le payeur connecté. */
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.FAMILLE }

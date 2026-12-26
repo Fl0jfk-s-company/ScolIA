@@ -36,7 +36,7 @@ data class RevisionSaisie(
 data class EvaluationRevisable(val evaluationId: String, val titre: String, val matiere: String, val dateEval: String)
 
 object RevisionsNotes {
-    val MODULE = Module("REVISIONS_NOTES", "Réviser une note", 177, "notes")
+    val MODULE = Module("REVISIONS_NOTES", "Réviser une note", 152, "notes")
 
     /** L'élève et la famille ; le serveur refuse l'enfant sans droit aux notes. */
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.ELEVE || c.profil == Profil.FAMILLE }

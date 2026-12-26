@@ -45,7 +45,7 @@ data class CoordonneeRemplacement(val valeur: String, val nature: String = "remp
 data class CoordonneeUsages(val usages: List<String>, val principal: Boolean = false)
 
 object MesCoordonnees {
-    val MODULE = Module("MES_COORDONNEES", "Mes coordonnées", 176, "personne")
+    val MODULE = Module("MES_COORDONNEES", "Mes coordonnées", 151, "personne")
 
     /** Famille et élève : le serveur refuse l'élève mineur ; le personnel les tient sur le web. */
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.FAMILLE || c.profil == Profil.ELEVE }

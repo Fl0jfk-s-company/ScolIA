@@ -65,7 +65,7 @@ struct EcranEngagementVoyage: View {
         message = nil
         defer { envoi = false; choix = nil }
         do {
-            _ = try await modele.cles.executer(EngagementVoyageEcran.intention(c.e, c.decision), famille: EngagementVoyageEcran.famille(c.e)) { (k: String) async throws -> EtatEngagement in
+            _ = try await modele.cles.executer(EngagementVoyageEcran.intention(c.e, c.decision), famille: EngagementVoyageEcran.famille(c.e)) { (k: String) async throws -> EtatEngagementVoyage in
                 try await modele.client!.signerEngagementVoyage(c.e, decision: c.decision, cle: k)
             }
             message = EngagementVoyageEcran.phrase(c.decision)

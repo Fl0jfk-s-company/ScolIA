@@ -31,7 +31,7 @@ public struct ResultatDesignation: Decodable, Equatable, Sendable {
 }
 
 public extension Module {
-    static let repartitionsPaiement = Module(id: "repartitionsPaiement", titre: "Répartition de paiement", ordre: 174, symbole: "person.2.badge.gearshape")
+    static let repartitionsPaiement = Module(id: "repartitionsPaiement", titre: "Répartition de paiement", ordre: 148, symbole: "person.2.badge.gearshape")
 }
 
 public extension ApiClient {

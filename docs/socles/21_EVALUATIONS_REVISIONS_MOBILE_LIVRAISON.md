@@ -33,7 +33,7 @@ les routes V7 déjà utilisées par le web (`ent-api/src/evaluations_v7.rs`).
 - Aucune donnée gardée hors ligne (`/eva/v7/` est exclu du cache).
 - Le relevé n'est lu que pour la période du jour (comme l'écran « Relevé expliqué ») ; une note d'une autre période se demande
   sur le web.
-- Ordre d'affichage 177 (unique, avant « Notifications »).
+- Ordre d'affichage 152 (unique, avant « Notifications »).
 
 ## Reste sur le web / non couvert
 

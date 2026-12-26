@@ -1,6 +1,6 @@
 # Socle 4 : « Mes coordonnées » sur mobile (livraison)
 
-Module mobile « Mes coordonnées » (famille et élève, Android et iOS), ordre d'affichage 176. Aucune route serveur ajoutée : le
+Module mobile « Mes coordonnées » (famille et élève, Android et iOS), ordre d'affichage 151. Aucune route serveur ajoutée : le
 mobile se branche sur les routes A2 déjà utilisées par le web (`ent-api/src/dossier.rs`).
 
 ## Statut

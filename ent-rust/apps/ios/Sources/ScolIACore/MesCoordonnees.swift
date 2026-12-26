@@ -51,7 +51,7 @@ public struct CoordonneeUsages: Encodable, Equatable, Sendable {
 }
 
 public extension Module {
-    static let mesCoordonnees = Module(id: "mesCoordonnees", titre: "Mes coordonnées", ordre: 176, symbole: "person.text.rectangle")
+    static let mesCoordonnees = Module(id: "mesCoordonnees", titre: "Mes coordonnées", ordre: 151, symbole: "person.text.rectangle")
 }
 
 public extension ApiClient {

@@ -47,7 +47,7 @@ public struct SignaturePlanSaisie: Encodable, Equatable, Sendable {
 }
 
 public extension Module {
-    static let plansPaiement = Module(id: "plansPaiement", titre: "Plan de paiement", ordre: 175, symbole: "calendar.badge.clock")
+    static let plansPaiement = Module(id: "plansPaiement", titre: "Plan de paiement", ordre: 149, symbole: "calendar.badge.clock")
 }
 
 public extension ApiClient {

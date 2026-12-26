@@ -1,6 +1,6 @@
 # Socle 25 : « Plan de paiement » sur mobile (livraison)
 
-Module mobile « Plan de paiement » (famille, Android et iOS), ordre d'affichage 175. Aucune route serveur ajoutée : routes P6b déjà
+Module mobile « Plan de paiement » (famille, Android et iOS), ordre d'affichage 149. Aucune route serveur ajoutée : routes P6b déjà
 utilisées par le web (`ent-api/src/paiements_plans.rs`).
 
 | Étape | État |

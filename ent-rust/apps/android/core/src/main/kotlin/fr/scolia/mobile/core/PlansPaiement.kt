@@ -45,7 +45,7 @@ data class DemandePlanSaisie(
 data class SignaturePlanSaisie(@SerialName("texte_sha256") val texteSha256: String)
 
 object PlansPaiement {
-    val MODULE = Module("PLANS_PAIEMENT", "Plan de paiement", 175, "valide")
+    val MODULE = Module("PLANS_PAIEMENT", "Plan de paiement", 149, "valide")
 
     /** Les familles : le serveur vérifie que la personne est payeur du foyer. */
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.FAMILLE }

@@ -25,7 +25,7 @@ public struct EngagementVoyage: Decodable, Equatable, Identifiable, Sendable {
 
 public struct DecisionEngagement: Encodable, Equatable, Sendable { public let decision: String }
 
-public struct EtatEngagement: Decodable, Equatable, Sendable { public let etat: String }
+public struct EtatEngagementVoyage: Decodable, Equatable, Sendable { public let etat: String }
 
 public extension Module {
     static let engagementVoyage = Module(id: "engagementVoyage", titre: "Autorisation de voyage", ordre: 172, symbole: "signature")
@@ -34,7 +34,7 @@ public extension Module {
 public extension ApiClient {
     func engagementsVoyage() async throws -> [EngagementVoyage] { try await get("/voyages-engagements") }
 
-    func signerEngagementVoyage(_ e: EngagementVoyage, decision: String, cle: String? = nil) async throws -> EtatEngagement {
+    func signerEngagementVoyage(_ e: EngagementVoyage, decision: String, cle: String? = nil) async throws -> EtatEngagementVoyage {
         let corps = try Self.encodeur.encode(DecisionEngagement(decision: decision))
         return try decoder(try await envoyer("POST", "/voyages/\(seg(e.sortieId))/engagement/\(seg(e.participantId))/signer", corps: corps, cle: cle))
     }

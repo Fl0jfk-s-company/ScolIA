@@ -45,7 +45,7 @@ public struct EvaluationRevisable: Equatable, Identifiable, Sendable {
 }
 
 public extension Module {
-    static let revisionsNotes = Module(id: "revisionsNotes", titre: "Réviser une note", ordre: 177, symbole: "pencil.and.list.clipboard")
+    static let revisionsNotes = Module(id: "revisionsNotes", titre: "Réviser une note", ordre: 152, symbole: "pencil.and.list.clipboard")
 }
 
 public extension ApiClient {

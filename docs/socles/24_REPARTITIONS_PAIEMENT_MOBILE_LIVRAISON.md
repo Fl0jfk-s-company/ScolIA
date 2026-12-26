@@ -1,6 +1,6 @@
 # Socle 24 : « Répartition de paiement » sur mobile (livraison)
 
-Module mobile « Répartition de paiement » (famille, Android et iOS), ordre d'affichage 174. Aucune route serveur ajoutée
+Module mobile « Répartition de paiement » (famille, Android et iOS), ordre d'affichage 148. Aucune route serveur ajoutée
 (`ent-api/src/finances_comptes.rs`, routes déjà utilisées par le web).
 
 | Étape | État |

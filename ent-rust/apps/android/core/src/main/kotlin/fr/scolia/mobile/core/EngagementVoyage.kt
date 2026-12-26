@@ -27,7 +27,7 @@ data class EngagementVoyage(
 data class DecisionEngagement(val decision: String)
 
 @Serializable
-data class EtatEngagement(val etat: String)
+data class EtatEngagementVoyage(val etat: String)
 
 object EngagementVoyageEcran {
     val MODULE = Module("ENGAGEMENT_VOYAGE", "Autorisation de voyage", 172, "valide")
@@ -74,10 +74,10 @@ object EngagementVoyageEcran {
 suspend fun ApiClient.engagementsVoyage(): List<EngagementVoyage> =
     get("/voyages-engagements", ListSerializer(EngagementVoyage.serializer()))
 
-suspend fun ApiClient.signerEngagementVoyage(e: EngagementVoyage, decision: String, cle: String? = null): EtatEngagement =
+suspend fun ApiClient.signerEngagementVoyage(e: EngagementVoyage, decision: String, cle: String? = null): EtatEngagementVoyage =
     post(
         "/voyages/${ApiClient.seg(e.sortieId)}/engagement/${ApiClient.seg(e.participantId)}/signer",
         json.encodeToString(DecisionEngagement.serializer(), DecisionEngagement(decision)),
-        EtatEngagement.serializer(),
+        EtatEngagementVoyage.serializer(),
         cle = cle,
     )
