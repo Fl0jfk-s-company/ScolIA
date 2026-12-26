@@ -216,7 +216,7 @@ impl PgEnt {
                     profil,
                     ProfilPortail::Direction | ProfilPortail::Comptabilite | ProfilPortail::Secretariat
                 ) {
-                    let (achats, factures, lots, recouvrement, paie, bourses, examens, postbac) = tokio::join!(
+                    let (achats, factures, lots, recouvrement, paie, bourses, examens, postbac, batiment) = tokio::join!(
                         avec_budget("compta.achats", "Achats à valider", 4, self.tuile_achats_a_valider(e, u, r)),
                         avec_budget("compta.factures", "Factures fournisseurs", 4, self.tuile_factures_fournisseurs(e, u, r)),
                         avec_budget("paiements.lots", "Paiements fournisseurs", 4, self.tuile_lots_paiement(e, u, r)),
@@ -225,8 +225,9 @@ impl PgEnt {
                         avec_budget("bourses.instruction", "Bourses", 4, self.tuile_bourses(e, u, r)),
                         avec_budget("examens.suivi", "Examens", 4, self.tuile_examens(e, u, r)),
                         avec_budget("postbac.alertes", "Apprentissage et post-bac", 4, self.tuile_postbac_alertes(e, u, r)),
+                        avec_budget("batiment.echeances", "Bâtiment", 4, self.tuile_batiment(e, u, r, jour)),
                     );
-                    vec![achats, factures, lots, recouvrement, paie, bourses, examens, postbac]
+                    vec![achats, factures, lots, recouvrement, paie, bourses, examens, postbac, batiment]
                 } else {
                     Vec::new()
                 };

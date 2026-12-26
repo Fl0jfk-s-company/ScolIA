@@ -357,6 +357,47 @@ impl PgEnt {
     }
 
     /// Bourses : dossiers à instruire (demandés ou en instruction) sur les campagnes non closes.
+    /// Bâtiment (I-026) : contrôles en retard et proches, en nombre seulement.
+    pub(crate) async fn tuile_batiment(&self, e: Uuid, u: Uuid, r: &str, jour: NaiveDate) -> Source {
+        if !self.a_droit(e, u, r, Action::BatimentLire).await? {
+            return Ok(None);
+        }
+        let mut tx = TenantTx::begin(self.pool(), e).await.map_err(db)?;
+        let (total, retard, proches): (i64, i64, i64) = sqlx::query_as(
+            "SELECT count(*), count(*) FILTER (WHERE actif AND prochaine_le < $2),
+                    count(*) FILTER (WHERE actif AND prochaine_le >= $2 AND prochaine_le <= $2 + rappel_jours)
+               FROM ent_bat_controle WHERE etablissement_id = $1",
+        )
+        .bind(e)
+        .bind(jour)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        // Rien n'est suivi : pas de tuile.
+        if total == 0 {
+            return Ok(None);
+        }
+        let lien = "/web/batiment";
+        let mut l = Vec::new();
+        if retard > 0 {
+            l.push(ligne(pluriel(retard, "contrôle en retard", "contrôles en retard"), TonLigne::Alerte, lien));
+        }
+        if proches > 0 {
+            l.push(ligne(pluriel(proches, "contrôle à prévoir", "contrôles à prévoir"), TonLigne::Attention, lien));
+        }
+        Ok(Some(tuile_pilotage(
+            "batiment.echeances",
+            "Bâtiment",
+            retard + proches,
+            ("contrôle à suivre", "contrôles à suivre"),
+            "Aucun contrôle en retard ni proche",
+            l,
+            "Voir les échéances",
+            lien,
+        )))
+    }
+
     pub(crate) async fn tuile_bourses(&self, e: Uuid, u: Uuid, r: &str) -> Source {
         if !self.a_droit(e, u, r, Action::BoursesGerer).await? {
             return Ok(None);

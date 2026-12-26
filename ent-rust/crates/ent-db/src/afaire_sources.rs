@@ -14,7 +14,7 @@
 
 use crate::afaire::{
     fin_de_journee, nature, ActionDeclaree, Destinataire, Var, FILE_ABSENCES_PERSONNEL,
-    FILE_REMPLACEMENTS, FILE_ECHEANCES_RH, FILE_COMPTA_BAP,
+    FILE_REMPLACEMENTS, FILE_ANNEE_DIRECTION, FILE_ECHEANCES_BATIMENT, FILE_ECHEANCES_RH, FILE_COMPTA_BAP,
     FILE_COMPTA_BAP_DIRECTION, FILE_JUSTIFICATIFS, FILE_FACTURATION, FILE_PROTECTIONS,
     FILE_VOYAGES_DIRECTION,
 };
@@ -815,6 +815,84 @@ pub async fn taches_ouvertes_sql(
             .await
             .map_err(db)?;
             taches_datees(conn, etab, lignes, FILE_ECHEANCES_RH).await
+        }
+        "annee.jalon" => {
+            let mut out = Vec::new();
+            for (id, libelle, date, file, responsable) in
+                crate::annee_jalons::jalons_a_rappeler(conn, etab).await?
+            {
+                let objet = objet_paire("jalon", id, responsable.unwrap_or_default(), 1);
+                if objets.is_some_and(|o| !o.contains(&objet)) {
+                    continue;
+                }
+                out.push(TacheSource {
+                    objet_id: objet,
+                    eleve_id: None,
+                    valeurs: vec![(Var::Libelle, libelle)],
+                    destinataires: vec![responsable.map_or_else(
+                        || Destinataire::File(file.into()),
+                        Destinataire::Compte,
+                    )],
+                    echeance_le: Some(fin_de_journee(conn, etab, date).await?),
+                });
+            }
+            Ok(out)
+        }
+        "annee.dates_a_completer" => Ok(crate::annee_jalons::annees_a_dater(conn, etab, objets)
+            .await?
+            .into_iter()
+            .map(|(annee, n)| TacheSource {
+                objet_id: annee,
+                eleve_id: None,
+                valeurs: vec![(Var::Nombre, n.to_string())],
+                destinataires: vec![Destinataire::File(FILE_ANNEE_DIRECTION.into())],
+                echeance_le: None,
+            })
+            .collect()),
+        "bat.controle_a_faire" => {
+            // Contrôles actifs dans leur fenêtre de rappel, et réserves à lever sous 30 jours. La personne
+            // responsable ne reçoit que si elle est encore en poste, sinon la file.
+            let lignes: Vec<(Uuid, NaiveDate, Option<Uuid>)> = sqlx::query_as(
+                "WITH t AS (
+                    SELECT c.id, c.prochaine_le AS jour, c.responsable_user_id AS resp FROM ent_bat_controle c
+                     WHERE c.etablissement_id = $1 AND c.actif
+                       AND c.prochaine_le <= ent_aujourdhui_etab($1) + c.rappel_jours
+                    UNION ALL
+                    SELECT r.id, r.a_lever_le, c.responsable_user_id FROM ent_bat_reserve r
+                      JOIN ent_bat_passage p ON p.etablissement_id = r.etablissement_id AND p.id = r.passage_id
+                      JOIN ent_bat_controle c ON c.etablissement_id = p.etablissement_id AND c.id = p.controle_id
+                     WHERE r.etablissement_id = $1 AND r.etat = 'ouverte' AND c.actif
+                       AND r.a_lever_le <= ent_aujourdhui_etab($1) + 30)
+                 SELECT t.id, t.jour,
+                        (SELECT p.user_id FROM ent_agent a
+                           JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+                          WHERE a.etablissement_id = $1 AND p.user_id = t.resp AND a.fusionne_dans_agent_id IS NULL
+                            AND ent_agent_etat(a.etablissement_id, a.id, ent_aujourdhui_etab($1)) = 'actif' LIMIT 1)
+                   FROM t ORDER BY t.jour, t.id LIMIT 500",
+            )
+            .bind(etab)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            let mut out = Vec::new();
+            for (id, jour, resp) in lignes {
+                // L'objet dépend du destinataire : un changement de responsable ferme l'ancienne tâche.
+                let objet = objet_paire("bat", id, resp.unwrap_or_default(), 1);
+                if objets.is_some_and(|o| !o.contains(&objet)) {
+                    continue;
+                }
+                out.push(TacheSource {
+                    objet_id: objet,
+                    eleve_id: None,
+                    valeurs: vec![(Var::Date, jour_fr(jour))],
+                    destinataires: vec![resp.map_or_else(
+                        || Destinataire::File(FILE_ECHEANCES_BATIMENT.into()),
+                        Destinataire::Compte,
+                    )],
+                    echeance_le: Some(fin_de_journee(conn, etab, jour).await?),
+                });
+            }
+            Ok(out)
         }
         "voyages.desaccord_a_decider" => {
             // Socle 42 : un désaccord déclaré (ou une opposition d'un responsable) attend la décision motivée de la direction.

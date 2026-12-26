@@ -866,6 +866,12 @@ pub mod remplacements_surveillants;
 pub mod annuaire_telephones;
 /// Anniversaires du personnel et des élèves (jour et mois seulement).
 pub mod anniversaires;
+/// Échéances réglementaires du bâtiment (I-026).
+pub mod batiment;
+/// Calendrier de l'année (I-029).
+pub mod annee_jalons;
+mod annee_jalons_modeles;
+mod batiment_modeles;
 /// Simulateur d'effectifs et de moyens à trois à cinq ans (I-024).
 pub mod simulateur;
 pub mod personnels_suivi;
@@ -1479,6 +1485,8 @@ mod tests_periscolaire_suites;
 mod tests_personnels_p15;
 #[cfg(all(test, feature = "labo"))]
 mod tests_lot_a;
+#[cfg(all(test, feature = "labo"))]
+mod tests_lot_b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p16;
 #[cfg(all(test, feature = "labo"))]

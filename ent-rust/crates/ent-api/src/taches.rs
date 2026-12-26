@@ -745,6 +745,26 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
             })
         });
 
+    // Calendrier de l'année (I-029) : dates calculées recalculées chaque jour.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(80)).await;
+            loop {
+                if let Some(Err(e)) = ent
+                    .tache_de_fond_valeur("annee.jalons", &instance_id(), || {
+                        ent.jalons_passage_quotidien(chrono::Utc::now())
+                    })
+                    .await
+                    .transpose()
+                {
+                    tracing::warn!("calendrier de l'année : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(86_400)).await;
+            }
+        });
+    }
+
     // Socle 15 (A5) : état du remplacement des absences longues (« nommé » → « en cours » → « terminé »), une
     // seule notification par étape. Chaque minute, idempotente.
     let remplacements_absences = (std::env::var("ENT_TACHES_ABSENCES").unwrap_or_default() != "0")

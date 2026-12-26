@@ -213,6 +213,15 @@ pub const FILE_VOYAGES_DIRECTION: &str = "voyages.direction";
 pub const FILE_ABSENCES_PERSONNEL: &str = "dir.absences";
 pub const FILE_REMPLACEMENTS: &str = "edt.remplacements";
 pub const FILE_ECHEANCES_RH: &str = "rh.echeances";
+/// Échéances du bâtiment (I-026).
+pub const FILE_ECHEANCES_BATIMENT: &str = "bat.echeances";
+/// Calendrier de l'année (I-029) : une file par fonction.
+pub const FILE_ANNEE_DIRECTION: &str = "annee.direction";
+pub const FILE_ANNEE_SECRETARIAT: &str = "annee.secretariat";
+pub const FILE_ANNEE_VIE_SCOLAIRE: &str = "annee.vie_scolaire";
+pub const FILE_ANNEE_COMPTABILITE: &str = "annee.comptabilite";
+pub const FILE_ANNEE_ORIENTATION: &str = "annee.orientation";
+pub const FILE_ANNEE_EXAMENS: &str = "annee.examens";
 
 /// Registre statique des natures (aucune table de définition, §22).
 pub const NATURES: &[NatureDeclaree] = &[
@@ -612,6 +621,61 @@ pub const NATURES: &[NatureDeclaree] = &[
             lien: "/web/rh/echeances",
         }),
         file_repli: FILE_ECHEANCES_RH,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "annee.jalon",
+        socle: 29,
+        objet_type: "jalon",
+        gabarit: "{libelle}",
+        variables: &[Var::Libelle],
+        destinataires: "la personne responsable de l'échéance si elle est en poste ; à défaut, la file de sa fonction",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        action: Some(ActionDeclaree::Lien {
+            libelle: "Voir le calendrier",
+            lien: "/web/calendrier-annee",
+        }),
+        file_repli: FILE_ANNEE_DIRECTION,
+        sensibilite: 0,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "annee.dates_a_completer",
+        socle: 29,
+        objet_type: "annee_scolaire",
+        gabarit: "Dates de l'année à compléter ({nombre})",
+        variables: &[Var::Nombre],
+        destinataires: "porteurs du droit de gérer le référentiel (direction)",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        action: Some(ActionDeclaree::Lien {
+            libelle: "Compléter les dates",
+            lien: "/web/calendrier-annee",
+        }),
+        file_repli: FILE_ANNEE_DIRECTION,
+        sensibilite: 0,
+        ..BASE
+    },
+    NatureDeclaree {
+        code: "bat.controle_a_faire",
+        socle: 44,
+        objet_type: "controle_batiment",
+        gabarit: "Contrôle du bâtiment à prévoir — {date}",
+        variables: &[Var::Date],
+        destinataires: "la personne responsable du contrôle si elle est en poste ; à défaut, les porteurs du droit de gérer les échéances du bâtiment",
+        cardinalite: Cardinalite::Collective,
+        echeance_jours: None,
+        priorite: PrioriteAfaire::AFaire,
+        montee_due_heures: Some(48),
+        action: Some(ActionDeclaree::Lien {
+            libelle: "Voir les échéances",
+            lien: "/web/batiment",
+        }),
+        file_repli: FILE_ECHEANCES_BATIMENT,
+        sensibilite: 0,
         ..BASE
     },
     NatureDeclaree {
