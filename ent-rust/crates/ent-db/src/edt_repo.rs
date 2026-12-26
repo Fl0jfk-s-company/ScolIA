@@ -9,15 +9,25 @@ use crate::tenant_tx::TenantTx;
 /// Les créneaux des classes d'une année close ne valent plus : sans ce filtre, l'emploi du temps de
 /// l'an passé bloquait l'import du nouveau et ouvrait aux professeurs les élèves de leurs anciennes
 /// classes. Lire un créneau par son identifiant (historique d'appel) passe toujours par la table.
+/// Avec le paramètre SQL d'une année (`creneaux_courants!("$2")`), les créneaux de CETTE année restent
+/// lisibles même close : son plan ne doit pas paraître vide.
 #[macro_export]
 macro_rules! creneaux_courants {
     () => {
-        "(SELECT t.* FROM ent_edt_creneau t
+        $crate::creneaux_courants!("NULL::uuid")
+    };
+    ($annee:literal) => {
+        concat!(
+            "(SELECT t.* FROM ent_edt_creneau t
            WHERE NOT EXISTS (SELECT 1 FROM ent_classe kc
                                JOIN ent_annee_scolaire ka
                                  ON ka.id = kc.annee_id AND ka.etablissement_id = kc.etablissement_id
                               WHERE kc.etablissement_id = t.etablissement_id AND kc.id = t.classe_id
-                                AND ka.cloturee_le IS NOT NULL))"
+                                AND ka.cloturee_le IS NOT NULL
+                                AND ka.id IS DISTINCT FROM ",
+            $annee,
+            "))"
+        )
     };
 }
 

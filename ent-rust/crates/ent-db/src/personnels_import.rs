@@ -212,7 +212,7 @@ impl PgEnt {
             } else if let Ok(code) = &code {
                 if let Some(agent_id) = self.agent_a_completer(etab, &s).await? {
                     if body.appliquer {
-                        self.completer_une_ligne(etab, actor, role, agent_id, &s, code.clone()).await
+                        self.completer_une_ligne(etab, actor, role, body, agent_id, &s, code.clone()).await
                     } else {
                         ("a_completer", A_COMPLETER.to_string())
                     }
@@ -246,12 +246,25 @@ impl PgEnt {
     }
 
     /// La fiche que cette ligne vient compléter : un seul agent de même nom et prénom, sans adresse
-    /// ni compte (créé par l'import STS-web, par exemple). Deux candidats : rien n'est deviné.
+    /// ni compte (créé par l'import STS-web, par exemple). Deux candidats, ou une adresse déjà portée
+    /// par une autre fiche (un parent, par exemple) : rien n'est deviné.
     async fn agent_a_completer(&self, etab: Uuid, s: &Saisie) -> Result<Option<Uuid>, EntDbError> {
         if s.email.is_empty() || s.prenom.is_empty() {
             return Ok(None);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(crate::personnels::db)?;
+        let adresse_prise: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_personne
+              WHERE etablissement_id = $1 AND lower(email) = $2 AND fusionnee_dans IS NULL)",
+        )
+        .bind(etab)
+        .bind(&s.email)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(crate::personnels::db)?;
+        if adresse_prise {
+            return Ok(None);
+        }
         let lignes: Vec<(Uuid, String, Option<String>, bool)> = sqlx::query_as(
             "SELECT a.id, p.nom, p.prenom,
                     (p.email IS NULL AND p.user_id IS NULL AND p.telephone IS NULL AND p.adresse IS NULL)
@@ -275,11 +288,13 @@ impl PgEnt {
     }
 
     /// Ajoute l'adresse (et ce qui manque : téléphone, fonction) à la fiche existante.
+    #[allow(clippy::too_many_arguments)]
     async fn completer_une_ligne(
         &self,
         etab: Uuid,
         actor: Uuid,
         role: &str,
+        body: &ImportPersonnelBody,
         agent_id: Uuid,
         s: &Saisie,
         fonction_code: Option<String>,
@@ -307,6 +322,14 @@ impl PgEnt {
             if let Err(e) = self.ajouter_fonction_agent_for_actor(etab, actor, role, agent_id, &f).await {
                 return ("complete", format!("Adresse ajoutée, fonction à saisir : {}", motif(e)));
             }
+        }
+        if fiche.engagements.is_empty() {
+            if let Err(e) = self.ajouter_engagement_importe(etab, actor, role, body, agent_id).await {
+                return ("complete", format!("Adresse ajoutée, engagement à saisir : {}", motif(e)));
+            }
+        }
+        if !s.matricule.is_empty() && fiche.matricule_interne.is_none() {
+            return ("complete", format!("Adresse ajoutée ; matricule {} non repris.", s.matricule));
         }
         ("complete", "Adresse ajoutée à la fiche existante.".to_string())
     }
@@ -344,8 +367,23 @@ impl PgEnt {
             }
             Err(e) => return ("erreur", motif(e)),
         };
+        match self.ajouter_engagement_importe(etab, actor, role, body, agent_id).await {
+            Ok(()) => ("cree", String::new()),
+            Err(e) => ("cree", format!("Agent créé, engagement à saisir : {}", motif(e))),
+        }
+    }
+
+    /// L'engagement choisi pour tout le tableau, si une nature est donnée.
+    async fn ajouter_engagement_importe(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        body: &ImportPersonnelBody,
+        agent_id: Uuid,
+    ) -> Result<(), EntDbError> {
         let Some(nature) = body.nature.as_deref().filter(|n| !n.is_empty()) else {
-            return ("cree", String::new());
+            return Ok(());
         };
         let engagement = EngagementBody {
             du: body.du,
@@ -353,10 +391,7 @@ impl PgEnt {
             employeur_type: body.employeur_type.clone().unwrap_or_default(),
             ..Default::default()
         };
-        match self.ajouter_engagement_for_actor(etab, actor, role, agent_id, &engagement).await {
-            Ok(_) => ("cree", String::new()),
-            Err(e) => ("cree", format!("Agent créé, engagement à saisir : {}", motif(e))),
-        }
+        self.ajouter_engagement_for_actor(etab, actor, role, agent_id, &engagement).await.map(|_| ())
     }
 }
 

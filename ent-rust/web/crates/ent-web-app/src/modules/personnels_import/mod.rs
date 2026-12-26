@@ -50,7 +50,10 @@ pub fn PageImportPersonnel() -> impl IntoView {
         ecriture.lancer(async move {
             let r = session::client().importer_personnel(&corps).await?;
             let message = if r.applique {
-                format!("{} agent(s) créé(s), {} fiche(s) complétée(s).", r.crees, r.completes)
+                format!(
+                    "{} agent(s) créé(s), {} fiche(s) complétée(s).",
+                    r.crees, r.completes
+                )
             } else {
                 "Aperçu prêt : rien n'a encore été créé.".to_string()
             };

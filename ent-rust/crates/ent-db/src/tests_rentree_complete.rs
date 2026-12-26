@@ -58,7 +58,7 @@ async fn le_tableau_du_personnel_complete_les_fiches_sans_adresse() {
     };
     let etab = Uuid::new_v4();
     let (dir, _) = compte(&ent, etab, "direction").await;
-    for (nom, prenom, confirmer) in [("Müller", "Zoé", false), ("Homonyme", "Sam", false), ("Homonyme", "Sam", true)] {
+    for (nom, prenom, confirmer) in [("Müller", "Zoé", false), ("Homonyme", "Sam", false), ("Homonyme", "Sam", true), ("Prise", "Lou", false)] {
         let corps = CreerAgentBody {
             personne: Some(PersonneAgentBody {
                 nom: nom.into(),
@@ -73,26 +73,39 @@ async fn le_tableau_du_personnel_complete_les_fiches_sans_adresse() {
             .expect("agent sans adresse");
     }
     let suffixe = etab.simple().to_string();
+    // Un parent porte déjà l'adresse du troisième agent : la fiche n'est pas complétée d'office.
+    sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, email) VALUES (gen_random_uuid(), $1, 'Parent', $2)")
+        .bind(etab)
+        .bind(format!("parent-{suffixe}@ent.local"))
+        .execute(ent.pool())
+        .await
+        .unwrap();
     let corps = |appliquer| ImportPersonnelBody {
         contenu: format!(
-            "Nom;Prénom;Courriel;Fonction\nMuller;Zoe;zoe-{suffixe}@ent.local;Professeure\nHomonyme;Sam;sam-{suffixe}@ent.local;\n"
+            "Nom;Prénom;Courriel;Fonction\nMuller;Zoe;zoe-{suffixe}@ent.local;Professeure\nHomonyme;Sam;sam-{suffixe}@ent.local;\nPrise;Lou;parent-{suffixe}@ent.local;\n"
         ),
         appliquer,
         du: None,
-        nature: None,
-        employeur_type: None,
+        nature: Some("salarie_organisme".into()),
+        employeur_type: Some("organisme_gestion".into()),
     };
     let apercu = ent
         .importer_personnel_for_actor(etab, dir, "direction", &corps(false))
         .await
         .unwrap();
     let statuts: Vec<&str> = apercu.lignes.iter().map(|l| l.statut.as_str()).collect();
-    assert_eq!(statuts, ["a_completer", "a_verifier"], "{:?}", apercu.lignes);
+    assert_eq!(statuts, ["a_completer", "a_verifier", "a_verifier"], "{:?}", apercu.lignes);
     let fait = ent
         .importer_personnel_for_actor(etab, dir, "direction", &corps(true))
         .await
         .unwrap();
-    assert_eq!((fait.completes, fait.crees, fait.a_verifier), (1, 0, 1), "{:?}", fait.lignes);
+    assert_eq!((fait.completes, fait.crees, fait.a_verifier), (1, 0, 2), "{:?}", fait.lignes);
+    let engages: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_agent_engagement WHERE etablissement_id = $1")
+        .bind(etab)
+        .fetch_one(ent.pool())
+        .await
+        .unwrap();
+    assert_eq!(engages, 1, "la fiche complétée reçoit l'engagement choisi : {:?}", fait.lignes);
     let rejeu = ent
         .importer_personnel_for_actor(etab, dir, "direction", &corps(true))
         .await
@@ -138,10 +151,27 @@ async fn l_emploi_du_temps_d_une_annee_close_ne_bloque_pas_la_suivante() {
         .await
         .expect("aperçu");
     assert!(!encore.conflicts.is_empty(), "même année : le double est signalé");
+    let annee: Uuid = sqlx::query_scalar("SELECT id FROM ent_annee_scolaire WHERE etablissement_id = $1 AND courante")
+        .bind(etab)
+        .fetch_one(ent.pool())
+        .await
+        .unwrap();
     sqlx::query("UPDATE ent_annee_scolaire SET cloturee_le = now() WHERE etablissement_id = $1 AND courante")
         .bind(etab)
         .execute(ent.pool())
         .await
         .unwrap();
     assert!(ent.edt.list_all(etab).await.unwrap().is_empty());
+    // L'année close garde son plan : seules les autres années ne la voient plus.
+    let relus: i64 = sqlx::query_scalar(concat!(
+        "SELECT count(*) FROM ",
+        ent_db_noyau::creneaux_courants!("$2"),
+        " c WHERE c.etablissement_id = $1"
+    ))
+    .bind(etab)
+    .bind(annee)
+    .fetch_one(ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(relus, 1);
 }

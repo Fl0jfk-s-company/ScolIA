@@ -7880,7 +7880,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     found
                 };
                 let Some(prof_user_id) = uid else {
-                    return Err(EdtImportParseError::ProfInconnu(line.prof_email.clone()).into());
+                    continue;
                 };
                 resolved.push(EdtImportLigne {
                     index: line.index,
@@ -7893,6 +7893,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     salle: line.salle.clone(),
                     semaine_ab: line.semaine_ab,
                 });
+            }
+            let inconnus = raw.iter().map(|l| l.prof_email.as_str()).filter(|e| cache.get(*e) == Some(&None));
+            if let Some(liste) = domain_eleve::liste_courte(inconnus) {
+                return Err(EdtImportParseError::ProfInconnu(liste).into());
             }
             resolved
         } else {
@@ -7909,8 +7913,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         .fetch_all(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
         .await?;
         if !classes.is_empty() {
-            if let Some(l) = lines.iter().find(|l| !classes.contains(&l.classe)) {
-                return Err(EdtImportParseError::ClasseInconnue(l.classe.clone()).into());
+            let inconnues = lines.iter().map(|l| l.classe.as_str()).filter(|c| !classes.iter().any(|k| k == c));
+            if let Some(liste) = domain_eleve::liste_courte(inconnues) {
+                return Err(EdtImportParseError::ClasseInconnue(liste).into());
             }
         }
         // D9 (socle 10 T0) : chaque professeur importé est membre de CET établissement.

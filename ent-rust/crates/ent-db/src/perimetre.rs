@@ -72,8 +72,8 @@ impl PgEnt {
         let (ok,): (bool,) = sqlx::query_as(
             concat!("SELECT EXISTS (
                SELECT 1
-                 FROM ent_eleve e
-                 JOIN ", creneaux_courants!(), " c
+                 FROM ", creneaux_courants!(), " c
+                 JOIN ent_eleve e
                    ON c.etablissement_id = e.etablissement_id AND c.classe = e.classe
                 WHERE e.etablissement_id = $1 AND e.id = $3
                   AND (e.date_sortie IS NULL OR e.date_sortie > $4)
@@ -167,8 +167,8 @@ impl PgEnt {
             concat!("SELECT p.eleve_id FROM ent_public_cours_jour($1, $3, NULL, $2, NULL) p
              UNION
              SELECT e.id
-               FROM ent_eleve e
-               JOIN ", creneaux_courants!(), " c
+               FROM ", creneaux_courants!(), " c
+               JOIN ent_eleve e
                  ON c.etablissement_id = e.etablissement_id AND c.classe = e.classe
               WHERE e.etablissement_id = $1
                 AND (e.date_sortie IS NULL OR e.date_sortie > $3)

@@ -6,6 +6,8 @@
 //! et sans homonyme dans le fichier sont créés, par la commande du socle 6 ; tout le reste est
 //! laissé « à trancher » : aucune fusion ni création automatique d'une personne qui existe peut-être.
 
+use std::collections::HashSet;
+
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
@@ -170,6 +172,15 @@ async fn sous_nom_de_naissance(
         .collect())
 }
 
+async fn deja_rattache(state: &AppState, s: &EntSession, id_sts: &str) -> Res<bool> {
+    Ok(state
+        .ent
+        .agent_par_identifiant(s.etablissement_id, "sts", id_sts)
+        .await
+        .map_err(crate::routes::map_db)?
+        .is_some())
+}
+
 pub async fn apercu(
     State(state): State<AppState>,
     s: EntSession,
@@ -188,6 +199,13 @@ pub async fn apercu(
         .await
         .map_err(crate::routes::map_db)?;
     let naissance = sous_nom_de_naissance(&state, &s, &e.individus).await?;
+    // Même règle qu'à l'application : un agent déjà rattaché à cet identifiant n'est pas « nouveau ».
+    let mut connus = HashSet::new();
+    for i in &e.individus {
+        if deja_rattache(&state, &s, &i.id_sts).await? {
+            connus.insert(i.id_sts.clone());
+        }
+    }
     let mut nb_nouveaux = 0;
     let lignes: Vec<LigneStsDto> = e
         .individus
@@ -200,7 +218,7 @@ pub async fn apercu(
                 }
             }
             let homonyme = e.homonymes.contains(&i.id_sts);
-            let nouveau = c.is_empty() && !homonyme;
+            let nouveau = c.is_empty() && !homonyme && !connus.contains(&i.id_sts);
             if nouveau {
                 nb_nouveaux += 1;
             }
@@ -235,12 +253,7 @@ pub async fn appliquer(
     let (mut crees, mut a_trancher, mut echecs) = (0, 0, 0);
     for (i, deja) in e.individus.iter().zip(naissance) {
         // Déjà rattaché à cet identifiant STS (réimport, nom changé depuis) : jamais un doublon.
-        let connu = state
-            .ent
-            .agent_par_identifiant(s.etablissement_id, "sts", &i.id_sts)
-            .await
-            .map_err(crate::routes::map_db)?
-            .is_some();
+        let connu = deja_rattache(&state, &s, &i.id_sts).await?;
         if connu || e.homonymes.contains(&i.id_sts) || !deja.is_empty() {
             a_trancher += 1;
             continue;

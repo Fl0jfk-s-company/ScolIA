@@ -1323,12 +1323,12 @@ impl PgEnt {
 
         // 1. Classes.
         let codes: Vec<(String,)> = sqlx::query_as(
-            "SELECT DISTINCT btrim(classe) FROM ent_eleve
+            concat!("SELECT DISTINCT btrim(classe) FROM ent_eleve
               WHERE etablissement_id = $1 AND classe IS NOT NULL AND btrim(classe) <> ''
                 AND (date_sortie IS NULL OR date_sortie > $2)
              UNION
-             SELECT DISTINCT btrim(classe) FROM ent_edt_creneau
-              WHERE etablissement_id = $1 AND btrim(classe) <> ''",
+             SELECT DISTINCT btrim(classe) FROM ", creneaux_courants!(), " AS creneaux
+              WHERE etablissement_id = $1 AND btrim(classe) <> ''"),
         )
         .bind(etablissement_id)
         .bind(jour)

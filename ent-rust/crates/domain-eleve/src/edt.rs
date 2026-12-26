@@ -205,12 +205,29 @@ pub enum EdtImportParseError {
     JourPronote,
     #[error("enseignant (e-mail) vide")]
     ProfEmail,
-    #[error("aucun compte de l'établissement pour « {0} » : invitez cet enseignant ou corrigez l'adresse")]
+    #[error("aucun compte pour {0} : invitez ces enseignants ou corrigez leur adresse")]
     ProfInconnu(String),
-    #[error("classe « {0} » inconnue cette année : créez-la ou corrigez le fichier")]
+    #[error("classes inconnues cette année : {0}. Créez-les ou corrigez le fichier")]
     ClasseInconnue(String),
     #[error("ligne {0} : {1}")]
     Ligne(usize, Box<EdtImportParseError>),
+}
+
+/// Les valeurs distinctes d'une liste, les cinq premières puis le nombre restant : tout se corrige en
+/// une fois, sans relancer l'import à chaque erreur.
+pub fn liste_courte<'a>(valeurs: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let mut v: Vec<&str> = Vec::new();
+    for x in valeurs {
+        if !v.contains(&x) {
+            v.push(x);
+        }
+    }
+    let montrees: Vec<String> = v.iter().take(5).map(|x| format!("« {x} »")).collect();
+    match v.len() {
+        0 => None,
+        n if n > 5 => Some(format!("{} et {} autre(s)", montrees.join(", "), n - 5)),
+        _ => Some(montrees.join(", ")),
+    }
 }
 
 /// Le numéro est celui de la ligne dans le fichier (le titre est la ligne 1).

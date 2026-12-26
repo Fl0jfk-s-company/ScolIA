@@ -1087,7 +1087,7 @@ impl PgEnt {
         let sources: Vec<Src> = sqlx::query_as(
             concat!("SELECT c.id, c.cours_id, btrim(c.classe) AS classe, c.matiere_libelle, cl.site_id,
                     c.jour_semaine, c.heure_debut, c.heure_fin, c.salle, c.semaine_ab
-               FROM ", creneaux_courants!(), " c
+               FROM ", creneaux_courants!("$2"), " c
                JOIN ent_classe cl
                  ON cl.etablissement_id = c.etablissement_id AND cl.annee_id = $2
                 AND cl.code = btrim(c.classe) AND cl.archivee_le IS NULL

@@ -296,7 +296,7 @@ async fn creneaux_de_reprise(
         concat!("SELECT c.id, btrim(c.classe) AS classe, cl.id AS classe_id, cl.site_id,
                 c.prof_user_id, c.matiere_id, c.matiere_libelle, c.jour_semaine,
                 c.heure_debut, c.heure_fin, c.salle, c.semaine_ab, s.id AS service_id
-           FROM ", creneaux_courants!(), " c
+           FROM ", creneaux_courants!("$2"), " c
            JOIN ent_classe cl
              ON cl.etablissement_id = c.etablissement_id AND cl.annee_id = $2
             AND cl.code = btrim(c.classe) AND cl.archivee_le IS NULL
@@ -465,7 +465,7 @@ pub(crate) async fn sources_du_plan(
         concat!("SELECT c.id, btrim(c.classe) AS classe, cl.id AS classe_id, cl.site_id,
                 c.prof_user_id, c.matiere_id, c.matiere_libelle, c.jour_semaine,
                 c.heure_debut, c.heure_fin, c.salle, c.semaine_ab, s.id AS service_id
-           FROM ", creneaux_courants!(), " c
+           FROM ", creneaux_courants!("$2"), " c
            JOIN ent_classe cl
              ON cl.etablissement_id = c.etablissement_id AND cl.annee_id = $2
             AND cl.code = btrim(c.classe) AND cl.archivee_le IS NULL

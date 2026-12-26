@@ -193,6 +193,7 @@ pub use psy_pdf::{
     GenererCourrierOrientationPsy,
 };
 pub use edt::{
+    liste_courte,
     creneau_actif_semaine, detect_conflits_edt, grille_edt_defaut, lundi_iso, parse_edt_import_csv,
     parse_edt_pronote_csv, plan_affecter_edt_creneau, plan_configurer_edt_calendrier_ab,
     plan_poser_edt_exception, resolve_pronote_lignes, semaine_ab_au_jour, slot_interdit_soft,
