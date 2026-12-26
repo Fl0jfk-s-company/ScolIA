@@ -2349,19 +2349,23 @@ impl PgEnt {
                 b.instantanes += 1;
             }
         }
-        // 3. Clôture des appréciations la veille du conseil (réglage d'arrêt automatique), hors réouverture en cours.
+        // 3. Clôture des appréciations avant le conseil (réglage d'arrêt automatique, puis
+        //    `evaluations.cloture_appreciations_jours` : 0 la laisse à la main), hors réouverture en cours.
+        let jours_cloture = crate::structure_etab::structure::entier(&mut tx, etab, "evaluations.cloture_appreciations_jours")
+            .await?;
         let a_clore: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "SELECT e.periode_id, e.classe_id FROM eva_periode_etat e
                JOIN ent_periode p ON p.id = e.periode_id AND p.etablissement_id = e.etablissement_id
                LEFT JOIN eva_reglage g ON g.etablissement_id = p.etablissement_id AND g.annee_id = p.annee_id
               WHERE e.etablissement_id = $1 AND e.etat = 'notes_arretees' AND COALESCE(g.arret_auto, true)
-                AND p.date_conseil IS NOT NULL AND p.date_conseil - 1 <= $2
+                AND $3 > 0 AND p.date_conseil IS NOT NULL AND p.date_conseil - $3 <= $2
                 AND NOT EXISTS (SELECT 1 FROM eva_reouverture r WHERE r.etablissement_id = e.etablissement_id
                                    AND r.periode_id = e.periode_id AND r.classe_id = e.classe_id AND r.refermee_le IS NULL)
               ORDER BY e.periode_id, e.classe_id",
         )
         .bind(etab)
         .bind(jour)
+        .bind(jours_cloture as i32)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -2384,7 +2388,7 @@ impl PgEnt {
                 if cp.etat != "notes_arretees" || en_cours {
                     return Ok::<_, EntDbError>(false);
                 }
-                changer_etat_tx(&mut tx, etab, &cp, "appreciations_closes", "auto", None, "clôture automatique la veille du conseil").await?;
+                changer_etat_tx(&mut tx, etab, &cp, "appreciations_closes", "auto", None, "clôture automatique avant le conseil").await?;
                 let cp = ClassePeriode { etat: "appreciations_closes".into(), ..cp };
                 if derniere_version_tx(&mut tx, etab, &cp).await?.is_some() {
                     prendre_instantane_tx(&mut tx, etab, &cp, None, Some("clôture des appréciations"), false).await?;
@@ -2415,7 +2419,8 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        for (p, c, arret) in ouvertes {
+        let rappels = crate::structure_etab::structure::booleen(&mut tx, etab, "evaluations.rappels_professeurs").await?;
+        for (p, c, arret) in ouvertes.into_iter().filter(|_| rappels) {
             let reste = (arret - jour).num_days();
             let nature = if reste <= RAPPEL_J2 { "j2" } else if reste <= RAPPEL_J7 { "j7" } else { continue };
             point_classe_tx(&mut tx).await?;

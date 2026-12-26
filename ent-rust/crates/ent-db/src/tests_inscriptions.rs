@@ -1119,6 +1119,15 @@ async fn decision_capacite_et_droits() {
 /// lié, départ annoncé, validation, message d'accueil, cloisonnement des familles.
 #[tokio::test]
 async fn reinscription_campagne() {
+    campagne_de_reinscription(true).await;
+}
+
+#[tokio::test]
+async fn reinscription_sans_avis_de_validation_si_l_etablissement_le_coupe() {
+    campagne_de_reinscription(false).await;
+}
+
+async fn campagne_de_reinscription(avis: bool) {
     let Some((ent, c)) = labo().await else {
         eprintln!("skip: ENT_DATABASE_URL");
         return;
@@ -1235,6 +1244,16 @@ async fn reinscription_campagne() {
         .await
         .is_err());
     // Validation de Harry, classe de l'année courante.
+    if !avis {
+        sqlx::query(
+            "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_booleen, version, socle_proprietaire)
+             VALUES ($1, 'inscriptions.message_reinscription', 'booleen', false, 1, 3)",
+        )
+        .bind(etab)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    }
     let classe = classe_courante(&ent, etab, "5B").await;
     let v = ent
         .valider_inscription_for_actor(
@@ -1253,7 +1272,7 @@ async fn reinscription_campagne() {
     assert_eq!(v.eleve_id, c.eleve_lea_id);
     distributeur(&ent, etab).distribuer_tout().await.unwrap();
     let notes = ent.mes_notifications(etab, lea.0, 50).await.unwrap();
-    assert!(notes.iter().any(|n| n.kind == "reinscription_validee"));
+    assert_eq!(notes.iter().any(|n| n.kind == "reinscription_validee"), avis);
     assert_eq!(
         compter(
             &ent,
