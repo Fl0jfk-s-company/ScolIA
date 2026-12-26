@@ -2049,6 +2049,8 @@ mod tests_portail_p1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_portail_p7;
 #[cfg(all(test, feature = "labo"))]
+mod tests_portail_p8;
+#[cfg(all(test, feature = "labo"))]
 mod tests_afaire_p2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_afaire_p3;

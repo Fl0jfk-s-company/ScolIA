@@ -201,7 +201,7 @@ pub struct PreferencesPortail {
     pub mesure_refusee: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnregistrerPreferences {
     /// `None` : ne change pas la disposition. Liste vide : revient à l'ordre de l'établissement.
     #[serde(default)]

@@ -289,6 +289,10 @@ fn Postes() -> impl IntoView {
             Ok("Cet ordinateur est maintenant un poste partagé.".to_string())
         });
     };
+    let delais: Vec<(String, String)> = [5, 10, 15, 30]
+        .iter()
+        .map(|m| (m.to_string(), format!("{m} minutes sans geste")))
+        .collect();
     view! {
         <section class="mac-section" aria-labelledby="ges-postes">
             <h2 id="ges-postes">"Postes partagés"</h2>
@@ -298,7 +302,7 @@ fn Postes() -> impl IntoView {
             <form class="mac-formulaire mac-formulaire--ligne" on:submit=declarer novalidate>
                 <ChampTexte id="ges-poste" libelle="Nom de cet ordinateur" valeur=libelle placeholder="Salle des professeurs, poste 2"/>
                 <Selection id="ges-poste-min" libelle="Fermer après" valeur=minutes
-                    options=[5, 10, 15, 30].iter().map(|m| (m.to_string(), format!("{m} minutes sans geste"))).collect::<Vec<_>>()/>
+                    options=delais/>
                 <Bouton soumettre=true en_cours=Signal::derive(move || ecriture.en_cours.get())>"Déclarer cet ordinateur"</Bouton>
             </form>
             <RetourEcriture ecriture=ecriture/>

@@ -263,6 +263,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "portail.nettoyage",
+        29,
+        "Effacement des rappels personnels de l'année passée et des nombres d'audience anciens",
+        3600,
+        false,
+    ),
+    t(
         "publications.echeances",
         17,
         "Envoi des publications programmées et fin d'affichage",
@@ -273,13 +280,6 @@ pub const TACHES: &[TacheDeclaree] = &[
         "rcd.remontees",
         15,
         "Remontées hebdomadaires du remplacement de courte durée",
-        3600,
-        false,
-    ),
-    t(
-        "portail.nettoyage",
-        29,
-        "Effacement des rappels personnels de l'année passée et des nombres d'audience anciens",
         3600,
         false,
     ),
