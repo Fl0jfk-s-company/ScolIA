@@ -55,7 +55,6 @@ pub const MESSAGE_DEMARRER: &str = "Un code de vérification a été envoyé à 
 pub const CODE_TTL_MINUTES: i64 = 15;
 pub const CODE_ESSAIS_MAX: i16 = 5;
 pub const JETON_TTL_MINUTES: i64 = 120;
-pub const INVITATION_TTL_JOURS: i64 = 14;
 /// Délai minimal entre deux relances de pièces manquantes (INS-15).
 pub const RELANCE_DELAI_JOURS: i64 = 3;
 /// Dossiers déposés au plus par e-mail et par campagne (anti-abus).

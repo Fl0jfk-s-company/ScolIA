@@ -1513,7 +1513,7 @@ impl PgEnt {
         for (etab,) in etabs {
             // Le délai réglé par l'établissement l'emporte sur celui du lancement.
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-            let regle: Option<i32> = sqlx::query_scalar(
+            let regle: Option<i64> = sqlx::query_scalar(
                 "SELECT valeur_entier FROM ent_parametre
                   WHERE etablissement_id = $1 AND cle = 'inscriptions.purge_non_aboutis_jours'",
             )

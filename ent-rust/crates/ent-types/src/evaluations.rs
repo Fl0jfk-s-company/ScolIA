@@ -551,6 +551,13 @@ pub struct BulletinDto {
     pub genere_le: DateTime<Utc>,
     pub publie_le: Option<DateTime<Utc>>,
     pub motif: Option<String>,
+    /// Faux quand l'établissement ne reçoit pas les demandes d'explication en ligne : le bouton est masqué.
+    #[serde(default = "explication_ouverte")]
+    pub explication_possible: bool,
+}
+
+fn explication_ouverte() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

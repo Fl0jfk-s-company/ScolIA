@@ -145,7 +145,7 @@ fn Bulletins(eleve: Uuid) -> impl IntoView {
                                 <li class="jvs-ligne">
                                     <span>{format!("Version {} · {}", b.version, b.publie_le.map(|d| d.format("publié le %d/%m/%Y").to_string()).unwrap_or_else(|| b.statut.clone()))}</span>
                                     <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| telecharger_pdf(&bb, erreur))>"Télécharger le PDF"</Bouton>
-                                    <DemandesBulletin bulletin=b.id/>
+                                    <DemandesBulletin bulletin=b.id ouvert_en_ligne=b.explication_possible/>
                                 </li>
                             }
                         }).collect_view()}
@@ -222,7 +222,7 @@ fn LigneVoeu(voeu: VoeuAvisDto, responsable: bool, ecriture: Ecriture) -> impl I
 /// Le serveur n'accepte que la famille ou l'élève qui peut lire le bulletin ; le message ne doit contenir aucune
 /// information de santé.
 #[component]
-fn DemandesBulletin(bulletin: Uuid) -> impl IntoView {
+fn DemandesBulletin(bulletin: Uuid, ouvert_en_ligne: bool) -> impl IntoView {
     let version = RwSignal::new(0u32);
     let liste = LocalResource::new(move || {
         let _ = version.get();
@@ -274,7 +274,9 @@ fn DemandesBulletin(bulletin: Uuid) -> impl IntoView {
                 }.into_any(),
                 _ => ().into_any(),
             }}
-            <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Demander une explication"</Bouton>
+            {ouvert_en_ligne.then(|| view! {
+                <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Demander une explication"</Bouton>
+            })}
             {move || ouvert.get().then(|| view! {
                 <div>
                     <Selection id=format!("dem-cible-{bulletin}") libelle="Sur quoi porte votre question ?" valeur=cible options=options.clone()/>

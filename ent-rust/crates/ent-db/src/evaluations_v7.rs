@@ -256,6 +256,9 @@ impl PgEnt {
         let s = situation_tx(&mut tx, etab, eleve, periode, jour).await?;
         let reglage = regles_tx(&mut tx, etab, s.annee_id).await?;
         let regles = reglage.regles;
+        // Le bouton « Demander une révision » ne s'affiche que si l'établissement reçoit ces demandes.
+        let revisions_ouvertes =
+            crate::structure_etab::structure::booleen(&mut tx, etab, "evaluations.demandes_revision").await?;
         let calc = moyennes_tx(&mut tx, etab, eleve, periode, true).await?;
 
         // Résultats publiés de la période (même sélection que le moteur : une évaluation une fois, la fiche conservée
@@ -375,7 +378,7 @@ impl PgEnt {
                     coef_m: l.try_get("coef_m").map_err(db)?,
                     commentaire: l.try_get("commentaire_eleve").map_err(db)?,
                     stats,
-                    revision_possible: !annulee && rang_periode < RANG_FIN_REVISION,
+                    revision_possible: revisions_ouvertes && !annulee && rang_periode < RANG_FIN_REVISION,
                 });
         }
 

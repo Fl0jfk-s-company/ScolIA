@@ -212,6 +212,7 @@ fn bulletin_de(t: BulletinTuple) -> BulletinDto {
         genere_le: t.8,
         publie_le: t.9,
         motif: t.10,
+        explication_possible: true,
     }
 }
 
@@ -1235,7 +1236,11 @@ impl PgEnt {
         .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await
         .map_err(db)?;
-        Ok(rows.into_iter().map(bulletin_de).collect())
+        let ouvertes = {
+            let mut tx = TenantTx::begin(self.pool(), etab).await?;
+            crate::structure_etab::structure::booleen(&mut tx, etab, "evaluations.demandes_explication").await?
+        };
+        Ok(rows.into_iter().map(|t| BulletinDto { explication_possible: ouvertes, ..bulletin_de(t) }).collect())
     }
 
     async fn eva_bulletin_accessible(
