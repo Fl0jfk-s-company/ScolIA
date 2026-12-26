@@ -960,15 +960,16 @@ fn droits_des_arrets(
     let mut sortie = Vec::new();
     for &(du, au, professionnel) in chaines {
         let carence = if professionnel { 0 } else { carence_jours };
+        // Jours indemnisés par cet arrêt : ils diminuent les droits des arrêts suivants, y compris du même mois.
+        let indemnises = if douze_mois {
+            let premier = du + chrono::Duration::days(carence);
+            let dernier = au.min(premier + chrono::Duration::days((2 * duree - 1).max(0)));
+            ((dernier - premier.max(il_y_a_un_an)).num_days() + 1).max(0)
+        } else {
+            0
+        };
         if au < debut {
-            if douze_mois {
-                let premier = du + chrono::Duration::days(carence);
-                let dernier = au.min(premier + chrono::Duration::days((2 * duree - 1).max(0)));
-                let depuis = premier.max(il_y_a_un_an);
-                if dernier >= depuis {
-                    consommes += (dernier - depuis).num_days() + 1;
-                }
-            }
+            consommes += indemnises;
             continue;
         }
         let (a, b) = (du.max(debut), au.min(fin));
@@ -981,6 +982,7 @@ fn droits_des_arrets(
             consommes + (jours_deja - carence).max(0),
             jours_mois - carence_du_mois,
         ));
+        consommes += indemnises;
     }
     sortie
 }
@@ -1018,6 +1020,18 @@ mod tests_purs {
                 true
             ),
             vec![(d(10, 1), d(10, 20), 13, 13)]
+        );
+        // Deux arrêts qui touchent le même mois : les jours indemnisés du premier (7 en septembre, 5 en octobre) comptent pour le second.
+        assert_eq!(
+            droits_des_arrets(
+                &[(d(9, 17), d(10, 5), false), (d(10, 12), d(10, 31), false)],
+                d(10, 1),
+                d(10, 31),
+                7,
+                30,
+                true
+            ),
+            vec![(d(10, 1), d(10, 5), 7, 5), (d(10, 12), d(10, 31), 12, 13)]
         );
     }
 }

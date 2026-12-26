@@ -29,7 +29,9 @@ pub fn PageVirementsPaie() -> impl IntoView {
             if droits.get().personnel && (m.a("paie.payer") || m.a("paie.iban.valider")) {
                 view! {
                     {m.a("paie.iban.valider").then(|| view! { <Ibans/> })}
-                    {m.a("paie.payer").then(|| view! { <Virements/> })}
+                    {m.a("paie.payer").then(|| view! {
+                        <Virements peut_fichier=m.a("paie.calculer") peut_ecriture=m.a("comptabilite.saisir")/>
+                    })}
                 }.into_any()
             } else {
                 view! { <AccesRefuse message="Cette page est réservée à qui paie les salaires ou valide les IBAN."/> }.into_any()
@@ -115,7 +117,7 @@ fn ligne_iban(
 }
 
 #[component]
-fn Virements() -> impl IntoView {
+fn Virements(peut_fichier: bool, peut_ecriture: bool) -> impl IntoView {
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let vue = LocalResource::new(move || {
@@ -146,7 +148,7 @@ fn Virements() -> impl IntoView {
                     } else {
                         view! {
                             <ul class="rhe-liste">
-                                {v.lots.into_iter().map(|l| ligne_lot(l, ecriture, fichier)).collect_view()}
+                                {v.lots.into_iter().map(|l| ligne_lot(l, ecriture, fichier, peut_fichier, peut_ecriture)).collect_view()}
                             </ul>
                         }.into_any()
                     }}
@@ -195,7 +197,7 @@ fn bloc_calcul(c: CalculAPayerDto, ecriture: Ecriture) -> impl IntoView {
                     <p><strong>"Écartés du lot"</strong></p>
                     <ul class="rhe-liste">
                         {c.ecartes.iter().map(|x| view! {
-                            <li class="rhe-ligne">{format!("{} : {}, {}", x.salarie_nom, libelle_motif(x.motif.as_deref().unwrap_or("")), net_affiche(x.montant_centimes))}</li>
+                            <li class="rhe-ligne">{format!("{} : {}, {}", x.salarie_nom, libelle_motif(x.motif.as_deref().unwrap_or("")), if x.motif.as_deref() == Some("net_nul") { euros(x.montant_centimes) } else { net_affiche(x.montant_centimes) })}</li>
                         }).collect_view()}
                     </ul>
                 </div>
@@ -224,6 +226,8 @@ fn ligne_lot(
     l: LotNetsDto,
     ecriture: Ecriture,
     fichier: RwSignal<Option<(String, String)>>,
+    peut_fichier: bool,
+    peut_ecriture: bool,
 ) -> impl IntoView {
     let id = l.id;
     let mdp = RwSignal::new(String::new());
@@ -271,7 +275,10 @@ fn ligne_lot(
                     });
                 })>"Valider le lot"</Bouton>
             })}
-            {(etat == "valide" || etat == "remis").then(|| view! {
+            {(etat == "valide" && !telecharge && !peut_fichier).then(|| view! {
+                <span class="texte-attenue">"Le fichier porte le net de chacun : une personne qui établit la paie le télécharge."</span>
+            })}
+            {(peut_fichier && (etat == "valide" || etat == "remis")).then(|| view! {
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                     ecriture.lancer(async move {
                         let f = session::client().paie_lot_nets_fichier(id).await?;
@@ -283,7 +290,7 @@ fn ligne_lot(
             {(etat == "valide" && telecharge).then(|| view! {
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| geste("remise", "Remise constatée."))>"Constater la remise à la banque"</Bouton>
             })}
-            {(etat == "remis" && l.ecriture_id.is_none()).then(|| view! {
+            {(peut_ecriture && etat == "remis" && l.ecriture_id.is_none()).then(|| view! {
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| geste("ecriture", "Écriture de paiement créée en brouillard."))>"Créer l'écriture de paiement"</Bouton>
             })}
             {(etat == "prepare" || etat == "valide").then(|| view! {
