@@ -326,3 +326,65 @@ async fn portes_ouvertes_de_bout_en_bout() {
         .await
         .is_err());
 }
+
+#[tokio::test]
+async fn portes_ouvertes_refusent_un_creneau_passe_au_changement_par_lien() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (a, ar) = adm(&c);
+    let e = ent
+        .regler_po_edition_for_actor(
+            etab,
+            a,
+            ar,
+            None,
+            &PoEditionBody {
+                titre: "Portes ouvertes du jour".into(),
+                jour: ent.aujourdhui_etablissement(etab).await.unwrap(),
+                max_personnes: 4,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    for (de, a_h) in [("00:00", "00:05"), ("23:50", "23:59")] {
+        ent.generer_po_creneaux_for_actor(
+            etab,
+            a,
+            ar,
+            e.id,
+            &PoGrilleBody {
+                de: de.into(),
+                a: a_h.into(),
+                duree_min: 5,
+                cycles: vec![PoCyclePlaces {
+                    cycle: "Collège".into(),
+                    places: 5,
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    }
+    ent.statut_po_edition_for_actor(etab, a, ar, e.id, "ouverte")
+        .await
+        .unwrap();
+    let planning = ent.po_planning_for_actor(etab, a, ar, e.id).await.unwrap();
+    let (passe, tard) = (planning.creneaux[0].id, planning.creneaux[1].id);
+    let visiteur = mail("retardataire");
+    ent.inscrire_po(
+        etab,
+        &PoInscriptionBody {
+            creneau_id: tard,
+            nom: "Martin".into(),
+            email: visiteur.clone(),
+            nb_personnes: 1,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    envoyer(&ent).await;
+    let secret = lien(&ent, &visiteur);
+    assert!(refus(ent.changer_po_par_lien(etab, &secret, passe).await).contains("passé"));
+}

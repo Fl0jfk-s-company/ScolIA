@@ -502,6 +502,21 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let id = self.objet_du_lien(&mut tx, etab, "visite", jeton).await?;
         let edition = prendre_creneau_tx(&mut tx, etab, creneau, Some(id), true).await?;
+        // Le jour même, un créneau dont l'heure est passée n'est plus proposé au changement non plus.
+        let (passe,): (bool,) = sqlx::query_as(
+            "SELECT (e.jour + c.debut) AT TIME ZONE ent_accueil_fuseau($1) <= now()
+               FROM ent_po_creneau c JOIN ent_po_edition e
+                 ON e.etablissement_id = c.etablissement_id AND e.id = c.edition_id
+              WHERE c.etablissement_id = $1 AND c.id = $2",
+        )
+        .bind(etab)
+        .bind(creneau)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if passe {
+            return Err(invalide("Ce créneau est passé, choisissez-en un autre."));
+        }
         let n = sqlx::query(
             "UPDATE ent_po_visite v SET creneau_id = $3
               WHERE v.etablissement_id = $1 AND v.id = $2 AND v.edition_id = $4 AND v.statut = 'inscrit'
