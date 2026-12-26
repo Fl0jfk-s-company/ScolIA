@@ -59,7 +59,7 @@ impl PgEnt {
         limite: i64,
     ) -> Result<Vec<AvisRecuVu>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
-        let lignes = preuves::ce_que_j_ai_recu(&mut *tx, etablissement_id, compte_id, limite)
+        let lignes = preuves::ce_que_j_ai_recu(&mut tx, etablissement_id, compte_id, limite)
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
@@ -92,7 +92,7 @@ impl PgEnt {
         avis_id: Uuid,
     ) -> Result<bool, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
-        let r = preuves::ouvrir_avis(&mut *tx, etablissement_id, compte_id, avis_id, Utc::now())
+        let r = preuves::ouvrir_avis(&mut tx, etablissement_id, compte_id, avis_id, Utc::now())
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
@@ -107,7 +107,7 @@ impl PgEnt {
         avis_id: Uuid,
     ) -> Result<Accuse, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
-        let r = preuves::accuser(&mut *tx, etablissement_id, compte_id, avis_id, Utc::now())
+        let r = preuves::accuser(&mut tx, etablissement_id, compte_id, avis_id, Utc::now())
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
@@ -123,7 +123,7 @@ impl PgEnt {
     ) -> Result<u64, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
         let n =
-            preuves::marquer_tout_lu(&mut *tx, etablissement_id, compte_id, eleve_id, Utc::now())
+            preuves::marquer_tout_lu(&mut tx, etablissement_id, compte_id, eleve_id, Utc::now())
                 .await
                 .map_err(db)?;
         tx.commit().await.map_err(db)?;
@@ -138,7 +138,7 @@ impl PgEnt {
         avis_id: Uuid,
     ) -> Result<Option<PourquoiVu>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
-        let p = preuves::pourquoi_recu(&mut *tx, etablissement_id, compte_id, avis_id)
+        let p = preuves::pourquoi_recu(&mut tx, etablissement_id, compte_id, avis_id)
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
