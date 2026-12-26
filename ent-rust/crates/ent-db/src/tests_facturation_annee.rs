@@ -6,13 +6,12 @@
 
 use super::*;
 use crate::finances::aujourd_hui;
-use crate::paiements_pain008::jour_ouvre_suivant_ou_egal;
 use crate::tests_paiements_contre_revue::rembourser;
 use crate::tests_paiements_p3::{
     annee_alea, compta, couple_n3, creancier_pret, d, famille, labo, midi, Famille, PARENT,
 };
 use chrono::{Duration, NaiveDate};
-use ent_types::finances::{AvoirBody, CompteFoyerDto, ConsommationBody, EmissionBody};
+use ent_types::finances::{AvoirBody, CompteFoyerDto, ConsommationBody, EmissionBody, RelanceDto};
 use ent_types::finances_grilles::ArticleDepuisModeleBody;
 use ent_types::paiements_plans::{ProposerPlanBody, SignerPlanBody};
 use ent_types::paiements_prelevements::{PreparerLotBody, RemettreLotBody, RemiseCourrierBody};
@@ -246,6 +245,16 @@ async fn facture_en_retard(ent: &PgEnt, c: &LaboCast, f: &Famille) -> Uuid {
     facture
 }
 
+async fn relances_du_foyer(ent: &PgEnt, c: &LaboCast, f: &Famille) -> Vec<RelanceDto> {
+    let (gu, gr) = compta(c);
+    ent.relances_for_actor(c.etablissement_id, gu, gr, None)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.foyer_id == f.foyer)
+        .collect()
+}
+
 #[tokio::test]
 async fn une_annee_de_facturation_garde_des_soldes_justes_a_chaque_etape() {
     let Some((ent, c)) = labo().await else { return };
@@ -264,7 +273,7 @@ async fn une_annee_de_facturation_garde_des_soldes_justes_a_chaque_etape() {
         &[(1, 30_000, d(an, 3, 5)), (2, 30_000, d(an, 4, 5))],
     )
     .await;
-    let _b = facture_en_retard(&ent, &c, &f).await;
+    let b = facture_en_retard(&ent, &c, &f).await;
     // Facture C : 500 € de contribution facturés par le moteur (ligne, article), émise ; c'est elle qui recevra l'avoir.
     let eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_lien WHERE foyer_id = $1 LIMIT 1")
         .bind(f.foyer)
@@ -347,9 +356,16 @@ async fn une_annee_de_facturation_garde_des_soldes_justes_a_chaque_etape() {
     verifier(&ent, &c, &f, lea, "3. chèque partiel de 400 €", (130_000, 0), true).await;
 
     // 4. Relances : la facture échue est relancée pour ce qu'elle doit, jamais plus que son reste ; rien ne part sans confirmation.
-    let rap = ent.proposer_relances_for_actor(etab, gu, gr).await.unwrap();
-    for r in rap.proposees.iter().filter(|r| r.foyer_id == f.foyer) {
+    // Relues par la liste : un autre test du même établissement a pu les proposer juste avant.
+    ent.proposer_relances_for_actor(etab, gu, gr).await.unwrap();
+    let relances = relances_du_foyer(&ent, &c, &f).await;
+    assert!(
+        relances.iter().any(|r| r.facture_id == b && r.statut == "proposee"),
+        "la facture échue est relancée : {relances:?}"
+    );
+    for r in &relances {
         assert!(r.montant_du_centimes > 0 && r.montant_du_centimes <= 130_000, "relance : {r:?}");
+        assert_ne!(r.statut, "envoyee", "rien ne part sans confirmation : {r:?}");
     }
     verifier(&ent, &c, &f, lea, "4. relances proposées", (130_000, 0), true).await;
 
@@ -385,6 +401,21 @@ async fn une_annee_de_facturation_garde_des_soldes_justes_a_chaque_etape() {
     .await
     .unwrap();
     verifier(&ent, &c, &f, lea, "5. plan signé", (130_000, 0), true).await;
+    // Plan en cours : aucune nouvelle relance, et celle qui attendait ne peut plus partir.
+    ent.proposer_relances_for_actor(etab, gu, gr).await.unwrap();
+    assert_eq!(
+        relances_du_foyer(&ent, &c, &f).await.len(),
+        relances.len(),
+        "aucune relance nouvelle pendant le plan"
+    );
+    let en_attente = relances.iter().find(|r| r.facture_id == b).unwrap().id;
+    assert!(
+        matches!(
+            ent.decider_relance_for_actor(etab, gu, gr, en_attente, true).await,
+            Err(EntDbError::ConflitDossier(_))
+        ),
+        "une relance ne part pas pendant un plan signé"
+    );
 
     // 6. Avoir de 120 € (fratrie) sur la contribution : le solde baisse de 120 €.
     let avoir = ent
@@ -438,6 +469,4 @@ async fn une_annee_de_facturation_garde_des_soldes_justes_a_chaque_etape() {
     .await
     .unwrap();
     assert_eq!(encaisse, 200_000 - 12_000, "bilan : encaissé net = facturé − avoirs");
-    let _ = jour_ouvre_suivant_ou_egal(jour_mars);
-    let _ = midi;
 }
