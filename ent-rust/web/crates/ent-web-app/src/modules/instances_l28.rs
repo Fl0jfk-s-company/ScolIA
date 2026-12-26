@@ -271,7 +271,7 @@ fn Election(d: ElectionDetail, ecr: Ecriture) -> impl IntoView {
         <Candidatures d=d.clone() ecr=ecr/>
         {["close", "saisie", "ecart"].contains(&etat.as_str()).then(|| view! { <Saisie d=d.clone() ecr=ecr/> })}
         {(etat == "departage_requis").then(|| view! { <Departage d=d.clone() ecr=ecr/> })}
-        {e.explication.clone().map(|x| view! { <section aria-label="Calcul des sièges"><h2 class="vs-section-titre">"Calcul des sièges"</h2><p style="white-space:pre-line">{x}</p></section> })}
+        {e.explication.clone().map(|x| view! { <section aria-label="Calcul des sièges"><h2 class="vs-section-titre">"Calcul des sièges"</h2><p class="inst-texte">{x}</p></section> })}
         {(!d.elus.is_empty()).then(|| view! {
             <section aria-label="Élus"><h2 class="vs-section-titre">"Élus"</h2>
                 <ul class="jvs-liste">{d.elus.iter().map(|s| view! { <li>{format!("{} {} : {} ({})", if s.qualite == "titulaire" { "Titulaire" } else { "Suppléant" }, s.rang, s.nom, s.liste_libelle)}</li> }).collect_view()}</ul>
@@ -370,7 +370,7 @@ fn Candidatures(d: ElectionDetail, ecr: Ecriture) -> impl IntoView {
                     view! {
                         <li class="pile carte">
                             <p>{texte_liste(l)}{(l.etat != "recevable" && l.etat != "deposee").then(|| format!(" · {}", l.etat))}</p>
-                            {profession.map(|p| view! { <details><summary>"Profession de foi"</summary><p style="white-space:pre-line">{p}</p></details> })}
+                            {profession.map(|p| view! { <details><summary>"Profession de foi"</summary><p class="inst-texte">{p}</p></details> })}
                             {(depot && l.etat != "retiree").then(|| view! { <Action ecr=ecr chemin=format!("/elections-ca/listes/{lid}/statut") corps=json!({"etat": "retiree"}) libelle="Retirer" reussite="Candidature retirée."/> })}
                         </li>
                     }
@@ -637,7 +637,7 @@ fn ProcesVerbalElection(id: Uuid) -> impl IntoView {
         <section class="fgc-section" aria-label="Procès-verbal">
             <Case id="voir-pv" libelle="Afficher le procès-verbal à imprimer et signer" coche=voir/>
             {move || match pv.get() {
-                Some(Ok(Some(p))) => view! { <pre style="white-space:pre-wrap">{p.texte}</pre> }.into_any(),
+                Some(Ok(Some(p))) => view! { <pre class="inst-texte">{p.texte}</pre> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| pv.refetch())/> }.into_any(),
                 _ => ().into_any(),
             }}
@@ -813,7 +813,7 @@ fn SeanceVueEcran(d: SeanceDetail, ecr: Ecriture) -> impl IntoView {
                     view! {
                         <li class="pile carte">
                             <p><strong>{p.intitule.clone()}</strong></p>
-                            {p.projet_texte.clone().map(|t| view! { <p style="white-space:pre-line">{t}</p> })}
+                            {p.projet_texte.clone().map(|t| view! { <p class="inst-texte">{t}</p> })}
                             {p.vote.clone().map(|v| view! { <p>{format!("Pour {}, contre {}, abstentions {}, refus {} : {}", v.pour, v.contre, v.abstentions, v.refus, if v.adopte { "adopté" } else { "rejeté" })}</p> })}
                             {preparable.then(|| view! { <Action ecr=ecr chemin=format!("/seances/points/{pid}/retrait") libelle="Retirer le point" reussite="Point retiré."/> })}
                             {votable.then(|| view! { <FormVote point=pid ecr=ecr/> })}
@@ -982,7 +982,7 @@ fn Pv(seance: Uuid, texte: String, approuve: bool, ecr: Ecriture) -> impl IntoVi
         <section class="fgc-section" aria-label="Procès-verbal">
             <h2 class="vs-section-titre">"Procès-verbal"</h2>
             {if approuve {
-                view! { <p><Badge libelle="Approuvé" ton=TonEtat::Ok/></p><pre style="white-space:pre-wrap">{texte}</pre> }.into_any()
+                view! { <p><Badge libelle="Approuvé" ton=TonEtat::Ok/></p><pre class="inst-texte">{texte}</pre> }.into_any()
             } else {
                 view! {
                     <p>"Laisser vide puis enregistrer prépare la trame. Il sera approuvé à la séance suivante."</p>
@@ -1065,7 +1065,7 @@ fn Acte(d: Deliberation, ecr: Ecriture) -> impl IntoView {
         <li class="pile carte">
             <p><strong>{format!("Délibération {} : {}", d.reference, d.intitule)}</strong>" "<Badge libelle=libelle_etat_acte(&d) ton=TonEtat::Info/></p>
             <p>{d.instance_libelle.clone()}</p>
-            <details><summary>"Texte"</summary><p style="white-space:pre-line">{d.texte.clone()}</p></details>
+            <details><summary>"Texte"</summary><p class="inst-texte">{d.texte.clone()}</p></details>
             {d.executoire_le.map(|x| view! { <p>{format!("Exécutoire le {}", x.format("%d/%m/%Y"))}</p> })}
             {(d.etat == "adoptee").then(|| view! {
                 <form class="fgc-formulaire" on:submit=transmettre novalidate=true>
@@ -1119,7 +1119,7 @@ pub fn PageMesInstances() -> impl IntoView {
                                 <li class="pile carte">
                                     <p><strong>{m.election.libelle.clone()}</strong>" "<Badge libelle=libelle_etat_election(&m.election.etat) ton=TonEtat::Info/></p>
                                     <p>{format!("Scrutin du {}", m.election.date_scrutin.format("%d/%m/%Y"))}</p>
-                                    <ul>{m.listes.iter().map(|l| view! { <li>{texte_liste(l)}{l.profession_foi.clone().map(|p| view! { <details><summary>"Profession de foi"</summary><p style="white-space:pre-line">{p}</p></details> })}</li> }).collect_view()}</ul>
+                                    <ul>{m.listes.iter().map(|l| view! { <li>{texte_liste(l)}{l.profession_foi.clone().map(|p| view! { <details><summary>"Profession de foi"</summary><p class="inst-texte">{p}</p></details> })}</li> }).collect_view()}</ul>
                                     {(!m.elus.is_empty()).then(|| view! { <p>"Élus : "{m.elus.iter().map(|x| x.nom.clone()).collect::<Vec<_>>().join(", ")}</p> })}
                                     {m.ma_reclamation.clone().map(|x| view! { <p>{format!("Votre réclamation : {x}")}</p> })}
                                     {reclamable.then(|| view! {
@@ -1143,7 +1143,7 @@ pub fn PageMesInstances() -> impl IntoView {
                                 <p><strong>{format!("{} · séance n° {}", d.seance.instance_libelle, d.seance.numero)}</strong>" "<Badge libelle=libelle_etat_seance(&d.seance.etat) ton=TonEtat::Info/></p>
                                 <p>{format!("{} à {}", d.seance.date_seance.format("%d/%m/%Y"), d.seance.heure)}{d.seance.lieu.clone().map(|l| format!(" · {l}"))}</p>
                                 <ol>{d.points.iter().map(|p| view! { <li>{p.intitule.clone()}{p.vote.clone().map(|v| if v.adopte { " : adopté" } else { " : rejeté" })}</li> }).collect_view()}</ol>
-                                {d.pv_texte.clone().map(|t| view! { <details><summary>{if d.seance.pv_etat == "approuve" { "Procès-verbal" } else { "Projet de procès-verbal" }}</summary><pre style="white-space:pre-wrap">{t}</pre></details> })}
+                                {d.pv_texte.clone().map(|t| view! { <details><summary>{if d.seance.pv_etat == "approuve" { "Procès-verbal" } else { "Projet de procès-verbal" }}</summary><pre class="inst-texte">{t}</pre></details> })}
                             </li>
                         }).collect_view()}</ul> }.into_any()
                     }}
@@ -1152,7 +1152,7 @@ pub fn PageMesInstances() -> impl IntoView {
                     <h2 class="vs-section-titre">"Actes publiés"</h2>
                     {if actes.is_empty() { view! { <EtatVide titre="Aucun acte" message="Aucun acte publié pour le moment."/> }.into_any() } else {
                         view! { <ul class="jvs-liste">{actes.into_iter().map(|a| view! {
-                            <li class="pile carte"><p><strong>{format!("{} : {}", a.reference, a.intitule)}</strong></p><p style="white-space:pre-line">{a.texte.clone()}</p></li>
+                            <li class="pile carte"><p><strong>{format!("{} : {}", a.reference, a.intitule)}</strong></p><p class="inst-texte">{a.texte.clone()}</p></li>
                         }).collect_view()}</ul> }.into_any()
                     }}
                 </section>

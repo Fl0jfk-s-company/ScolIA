@@ -1559,7 +1559,7 @@ async fn attribuer(conn: &mut PgConnection, etab: Uuid, e: &Election) -> Result<
             calcul::Resultat::Egalite(_) => return etat_departage(conn, etab, e.id).await,
             calcul::Resultat::Calcule(r) => r,
         };
-        explication.push(format!("Proportionnelle au plus fort reste : {exprimes} suffrages exprimés pour {} sièges, quotient {:.2}.", e.sieges, f64::from(exprimes) / f64::from(e.sieges)));
+        explication.push(format!("Proportionnelle au plus fort reste : {exprimes} suffrage(s) exprimé(s) pour {} siège(s), quotient {:.2}.", e.sieges, f64::from(exprimes) / f64::from(e.sieges)));
         let mut rang_tit = 0;
         let mut rang_sup = 0;
         for (i, (l, s)) in entree.iter().zip(&res).enumerate() {
