@@ -65,8 +65,11 @@ pub mod prevention;
 pub mod discipline_d13;
 mod vie_scolaire;
 pub mod portail;
+pub mod portail_alerte;
 mod portail_direction;
+pub mod portail_fictif;
 pub mod portail_modes;
+pub mod portail_perso;
 /// Socle 29, lots P2 et P3 : index des tâches (kit D-026), rapprochement, à-faire famille.
 pub mod afaire;
 pub mod afaire_files;

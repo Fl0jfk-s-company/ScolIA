@@ -8291,7 +8291,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
     /// membres du groupe ; sinon la classe. Un professeur (ni supervision) ne fait l'appel
     /// que des élèves qu'il suit (`eleves_suivis_par_prof`) : une classe mixte ne lui
     /// livre jamais les élèves de l'autre groupe.
-    async fn effectif_appel(
+    pub(crate) async fn effectif_appel(
         &self,
         creneau: &EdtCreneau,
         jour: NaiveDate,

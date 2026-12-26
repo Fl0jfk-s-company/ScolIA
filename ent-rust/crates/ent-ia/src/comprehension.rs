@@ -59,6 +59,24 @@ pub const QUESTIONS_FREQUENTES: &[(&str, &[&[&str]])] = &[
             &["usage", "assistant"],
         ],
     ),
+    (
+        "a_faire.expliquer",
+        &[
+            &["que", "dois", "faire"],
+            &["quoi", "faire"],
+            &["mes", "a", "faire"],
+            &["reste", "a", "faire"],
+        ],
+    ),
+    (
+        "matin.resumer",
+        &[
+            &["resume", "matin"],
+            &["resume", "journee"],
+            &["resume", "jour"],
+            &["resumer", "journee"],
+        ],
+    ),
 ];
 
 /// Commandes directes : (commande du registre, groupes de mots). Une commande réservée à l'écran est reconnue **pour être refusée

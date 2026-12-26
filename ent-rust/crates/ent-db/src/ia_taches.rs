@@ -36,6 +36,9 @@ struct ExecTache<'a> {
 
 impl ExecTache<'_> {
     async fn lire_vue(&self, id: &'static str) -> Result<(String, u32), EntDbError> {
+        if matches!(id, "notifications.a_faire.lire" | "portail.aujourdhui.lire") {
+            return self.lire_portail(id).await;
+        }
         // CH6a : même périmètre que les écrans, jamais celui du modèle. Lu avant d'ouvrir la transaction (une connexion à la fois).
         let perimetre = if id == "structure.classe.lire" {
             self.ent
@@ -55,6 +58,28 @@ impl ExecTache<'_> {
         };
         tx.commit().await.map_err(db)?;
         Ok(vue)
+    }
+
+    /// Socle 29, lot P13 : l'accueil de la personne, lu par le **même service** que son écran, sans modèle. Celui qui a
+    /// retiré son accueil de l'assistant garde son écran ; l'assistant, lui, ne lit plus rien.
+    async fn lire_portail(&self, id: &str) -> Result<(String, u32), EntDbError> {
+        if self.ent.portail_ia_exclue(self.etab, self.acteur).await? {
+            return Ok((
+                "Vous avez retiré votre accueil de l'assistant. Vous pouvez changer cela dans « Mon accueil ».".into(),
+                1,
+            ));
+        }
+        let mut r = self
+            .ent
+            .portail_resume(self.etab, self.acteur, self.role, PgEnt::maintenant_local())
+            .await?;
+        if id == "notifications.a_faire.lire" {
+            r.phrases.clear();
+        } else {
+            r.etapes.truncate(3);
+        }
+        let lignes = u32::try_from(r.phrases.len() + r.etapes.len()).unwrap_or(u32::MAX);
+        Ok((ent_types::portail_perso::texte_resume(&r), lignes.max(1)))
     }
 }
 

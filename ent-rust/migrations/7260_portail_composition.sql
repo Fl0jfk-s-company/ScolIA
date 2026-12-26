@@ -146,10 +146,12 @@ CREATE TABLE IF NOT EXISTS ent_portail_audience (
     nombre INTEGER NOT NULL DEFAULT 1 CHECK (nombre > 0),
     PRIMARY KEY (etablissement_id, jour, profil_code, support, ecran_code)
 );
-CREATE TABLE IF NOT EXISTS ent_portail_audience_reglage (
+CREATE TABLE IF NOT EXISTS ent_portail_reglage_etab (
     etablissement_id UUID PRIMARY KEY
         CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
-    active BOOLEAN NOT NULL,
+    mesure_active BOOLEAN NOT NULL DEFAULT true,
+    -- Vrai : les familles et les élèves voient la consigne officielle dès qu'une alerte réelle est ouverte.
+    alerte_familles BOOLEAN NOT NULL DEFAULT true,
     modifie_par UUID NOT NULL REFERENCES ent_user (id),
     modifie_le TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -157,5 +159,5 @@ CREATE TABLE IF NOT EXISTS ent_portail_audience_reglage (
 SELECT ent_rls_poser(ARRAY[
     'ent_portail_reglage', 'ent_portail_disposition', 'ent_portail_modele', 'ent_portail_raccourci',
     'ent_portail_lien', 'ent_portail_lien_public', 'ent_portail_poste_partage', 'ent_portail_journal',
-    'mes_retour', 'ent_portail_audience', 'ent_portail_audience_reglage'
+    'mes_retour', 'ent_portail_audience', 'ent_portail_reglage_etab'
 ]);

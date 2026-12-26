@@ -277,6 +277,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "portail.nettoyage",
+        29,
+        "Effacement des rappels personnels de l'année passée et des nombres d'audience anciens",
+        3600,
+        false,
+    ),
+    t(
         "rdv.liens_rompus",
         19,
         "Rendez-vous dont le lien avec l'enfant est rompu",

@@ -439,6 +439,99 @@ pub fn ligne_audience(libelle: String, n: i64) -> LigneAudience {
     }
 }
 
+// ── Résumé du jour (P16) ─────────────────────────────────────────────────────────────────────────────────────────────
+
+/// Une chose à faire et la raison de sa place. Calculé, jamais inventé : chaque étape mène à son écran.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EtapeResume {
+    pub titre: String,
+    pub pourquoi: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lien: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResumePortail {
+    pub jour: NaiveDate,
+    /// « 3 appels à faire, 2 conversations non lues ».
+    pub phrases: Vec<String>,
+    pub etapes: Vec<EtapeResume>,
+}
+
+/// Texte simple du résumé (assistant, lecture vocale).
+pub fn texte_resume(r: &ResumePortail) -> String {
+    if r.phrases.is_empty() && r.etapes.is_empty() {
+        return "Rien ne vous attend pour le moment.".into();
+    }
+    let mut s = String::new();
+    if !r.phrases.is_empty() {
+        s.push_str("Aujourd'hui : ");
+        s.push_str(&r.phrases.join(", "));
+        s.push('.');
+    }
+    for (i, e) in r.etapes.iter().enumerate() {
+        s.push_str(&format!("\n{}. {} ({}).", i + 1, e.titre, e.pourquoi));
+    }
+    s.trim_start().to_string()
+}
+
+/// Ce que l'écran doit savoir de la session, quelle que soit la page ouverte.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionPortail {
+    pub langue: String,
+    pub droite_a_gauche: bool,
+    /// Poste partagé reconnu : l'écran se ferme après quelques minutes sans geste.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poste: Option<PosteReconnu>,
+    /// Faux : l'établissement ou la personne a refusé la mesure, rien n'est envoyé.
+    pub mesure: bool,
+}
+
+/// Ce que l'établissement règle pour tous.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglagePortailEtab {
+    /// Compter les ouvertures d'écran, sans reconnaître personne.
+    pub mesure_active: bool,
+    /// Montrer la consigne officielle aux familles pendant une alerte réelle.
+    pub alerte_familles: bool,
+}
+
+impl Default for ReglagePortailEtab {
+    fn default() -> Self {
+        Self {
+            mesure_active: true,
+            alerte_familles: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnSecurite {
+    /// Élèves de ma séance qui ne sont pas avec moi.
+    #[serde(default)]
+    pub manquants: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnSecuriteFait {
+    pub en_securite: i64,
+    pub manquants: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhraseTraduite {
+    pub fr: String,
+    pub traduction: String,
+}
+
+/// Dictionnaire de l'interface, pour l'appli.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DictionnaireLangue {
+    pub langue: String,
+    pub droite_a_gauche: bool,
+    pub phrases: Vec<PhraseTraduite>,
+}
+
 // ── Composition (pure) ───────────────────────────────────────────────────────────────────────────────────────────────
 
 /// Range les tuiles : celles du mode du moment d'abord, puis les épinglées, puis l'ordre de la personne, puis celui de
