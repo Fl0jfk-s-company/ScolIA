@@ -642,7 +642,8 @@ pub(crate) fn groupe_de(regrouper: bool, pole: &Option<String>) -> String {
         .unwrap_or_else(|| "Enseignements".into())
 }
 
-pub(crate) fn libelle_mention(m: &str) -> &'static str {
+/// Code de l'ancien conseil, ou libellés déjà en clair du conseil du socle 23 (rendus tels quels).
+pub(crate) fn libelle_mention(m: &str) -> &str {
     match m {
         "felicitations" => "Félicitations",
         "complement" => "Compliments",
@@ -651,7 +652,8 @@ pub(crate) fn libelle_mention(m: &str) -> &'static str {
         // relus comme des mises en garde (R. 511-13 : l'avertissement est une sanction).
         "mise_en_garde_travail" | "avertissement_travail" => "Mise en garde (travail)",
         "mise_en_garde_conduite" | "avertissement_conduite" => "Mise en garde (conduite)",
-        _ => "",
+        "aucune" => "",
+        autre => autre,
     }
 }
 

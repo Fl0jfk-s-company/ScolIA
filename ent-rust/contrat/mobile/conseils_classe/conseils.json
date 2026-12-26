@@ -1,0 +1,17 @@
+{
+  "corps": [
+    {
+      "classe": "3e A",
+      "classe_id": "00000000-0000-4000-8000-000000000002",
+      "heure": "17:30:00",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "jour": "2026-12-15",
+      "lieu": "Salle des professeurs",
+      "periode_id": "00000000-0000-4000-8000-000000000003",
+      "periode_libelle": "Trimestre 1",
+      "statut": "planifie"
+    }
+  ],
+  "route": "GET /evaluations/conseils",
+  "statut": 200
+}

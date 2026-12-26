@@ -70,6 +70,9 @@ async fn t13_deplacement_demande_puis_acceptation_applique_avec_origine_demande(
     // La file de l'adjoint ; un refus exige un motif.
     let file = ent.edt_demandes_lister(&adm(&cast), None).await.unwrap();
     assert_eq!(file.len(), 1);
+    // L'adjoint sait qui demande et pour quelle séance avant de décider.
+    let dit = &file[0].precisions;
+    assert!(dit.len() >= 2 && dit[0].starts_with("Demandé par ") && dit[1].starts_with("Séance : "), "{dit:?}");
     assert!(ent.edt_demande_traiter(&adm(&cast), r.demande.id, &CmdDecision { accepte: false, motif: None }).await.is_err());
     // Acceptation : la modification est appliquée, journalisée avec l'origine « demande ».
     let t = ent.edt_demande_traiter(&adm(&cast), r.demande.id, &CmdDecision { accepte: true, motif: None }).await.unwrap();
@@ -163,7 +166,9 @@ async fn t13_echange_accepte_par_les_deux_puis_par_ladjoint_refus_du_collegue_sa
     assert!(est_409(ent.edt_demande_traiter(&adm(&cast), r.demande.id, &CmdDecision { accepte: true, motif: None }).await));
     assert!(est_404(ent.edt_demande_repondre_echange(&p, r.demande.id, true).await));
     // Le collègue voit la proposition dans ses demandes.
-    assert_eq!(ent.edt_demandes_mes(&col).await.unwrap().len(), 1);
+    let recues = ent.edt_demandes_mes(&col).await.unwrap();
+    assert_eq!(recues.len(), 1);
+    assert_eq!(recues[0].precisions.len(), 3, "qui, sa séance, la mienne : {:?}", recues[0].precisions);
     let d = ent.edt_demande_repondre_echange(&col, r.demande.id, true).await.unwrap();
     assert_eq!((d.etat.as_str(), d.collegue_accepte), ("en_attente_adjoint", Some(true)));
     let t = ent.edt_demande_traiter(&adm(&cast), r.demande.id, &CmdDecision { accepte: true, motif: None }).await.unwrap();

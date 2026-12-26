@@ -193,6 +193,7 @@ pub use psy_pdf::{
     GenererCourrierOrientationPsy,
 };
 pub use edt::{
+    liste_courte,
     creneau_actif_semaine, detect_conflits_edt, grille_edt_defaut, lundi_iso, parse_edt_import_csv,
     parse_edt_pronote_csv, plan_affecter_edt_creneau, plan_configurer_edt_calendrier_ab,
     plan_poser_edt_exception, resolve_pronote_lignes, semaine_ab_au_jour, slot_interdit_soft,
@@ -355,7 +356,7 @@ pub use repas_plats::{
     plats_non_publiables, valider_libelle_plat, valider_origine_viande, Allergene, AllergenesPlat, CategoriePlat,
     LabelPlat, PresenceAllergene, RefusPlat,
 };
-pub use ecole::{cycle_niveau, rang_niveau, uai_valide, valider_niveaux, RefusNiveaux, TypeEcole, NIVEAUX_MAX_PAR_CLASSE};
+pub use ecole::{cycle_niveau, niveau_second_degre, rang_niveau, uai_valide, valider_niveaux, RefusNiveaux, TypeEcole, NIVEAUX_MAX_PAR_CLASSE};
 pub use ecole_cahier::{contenu_valide, domaine_connu, CONTENU_MAX, DOMAINES, ENTREES_MAX};
 pub use ecole_livret::{
     appreciation_valide, domaine_du_niveau, livret_complet, domaines_livret, maitrise_connue, periode_connue, APPRECIATION_MAX, MAITRISES,

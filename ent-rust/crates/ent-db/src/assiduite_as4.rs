@@ -1324,10 +1324,17 @@ impl PgEnt {
     pub async fn arreter_mois_systeme(&self, etab: Uuid) -> Result<usize, EntDbError> {
         let aujourdhui = self.aujourdhui_etablissement(etab).await?;
         let courant = bornes_mois(aujourdhui).0;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let jour_arret = crate::structure_etab::structure::entier(&mut tx, etab, "assiduite.arret_mois_jour").await?;
+        tx.commit().await.map_err(db)?;
         let mut n = 0;
         let mut m = courant;
-        for _ in 0..3 {
+        for i in 0..3 {
             m = bornes_mois(m - Duration::days(1)).0;
+            // Le mois qui vient de finir attend le jour réglé ; les plus anciens ne sont jamais retenus.
+            if i == 0 && i64::from(aujourdhui.day()) < jour_arret {
+                continue;
+            }
             if self.arreter_mois(etab, m, None).await?.arrete_maintenant {
                 n += 1;
             }

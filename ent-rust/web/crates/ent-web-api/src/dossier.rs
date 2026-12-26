@@ -5,9 +5,10 @@
 use ent_types::dossier::{
     AdresseProtegeeDto, AjoutResponsableBody, AlertesProtectionDto, ConfirmationGuichetBody,
     ConfirmationGuichetDto, ContactBody, ContactUrgenceDto, EntreeChronologieDto, FicheEleveDto,
-    LienBody, LienEnAttenteDto, LienEnAttenteEleveDto, MonLienEnAttenteDto, NePasSolliciterBody,
-    PayeursBody, PersonneBody, PersonneDto, ReglageResponsableInterditBody,
-    ReglageResponsableInterditDto, ReponseLienBody, ResponsableDto, SuspensionBody,
+    InterdictionBody, LeverInterdictionBody, LienBody, LienEnAttenteDto, LienEnAttenteEleveDto,
+    MonLienEnAttenteDto, NePasSolliciterBody, PayeursBody, PersonneBody, PersonneDto,
+    ReglageResponsableInterditBody, ReglageResponsableInterditDto, ReponseLienBody, ResponsableDto,
+    SuspensionBody,
 };
 use ent_types::dossier_droits_parents::{ReglerRubriquesBody, RubriquesLienDto};
 use ent_types::scolarite::ScolariteDto;
@@ -309,6 +310,30 @@ impl ApiClient {
             Methode::Post,
             &format!("/dossier/contacts/{contact_id}/valider"),
             Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// `POST /dossier/eleves/{id}/interdictions` : poser une interdiction de remise ou de contact.
+    pub async fn poser_interdiction(
+        &self,
+        eleve: Uuid,
+        b: &InterdictionBody,
+    ) -> Result<Uuid, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/dossier/eleves/{eleve}/interdictions"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// `POST /dossier/interdictions/{id}/lever` (motif obligatoire ; rien n'est effacé).
+    pub async fn lever_interdiction(&self, id: Uuid, motif: String) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/dossier/interdictions/{id}/lever"),
+            Some(corps(&LeverInterdictionBody { motif })?),
         )
         .await
     }

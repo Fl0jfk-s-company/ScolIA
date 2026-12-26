@@ -129,7 +129,7 @@ impl PgEnt {
         };
         let quand = format!("le {} de {} à {}", date_fr(jour), h(debut), h(fin));
         if salles.is_empty() {
-            return simple(I, question, format!("Aucune salle libre {quand}."), 0);
+            return simple(I, question, format!("Aucune salle réservable n'est libre {quand}."), 0);
         }
         let noms: Vec<String> = salles
             .iter()

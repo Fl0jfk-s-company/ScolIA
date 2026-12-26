@@ -1,0 +1,8 @@
+# Prévention des violences et du harcèlement (migration 7010) : annonce aux familles et opposition ; personnes désignées
+# (leurs campagnes, les élèves à ne pas solliciter, les nombres de copies). La conduite de la campagne reste sur le web.
+GET /prevention/famille
+POST /prevention/famille/campagnes/{id}/opposition
+POST /prevention/famille/campagnes/{id}/retrait
+GET /prevention/campagnes
+GET /prevention/campagnes/{id}
+POST /prevention/seances/{id}/etat

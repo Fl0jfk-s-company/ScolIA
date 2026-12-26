@@ -95,6 +95,8 @@ mod tests {
             reference_remise: None,
             execute_le: None,
             execute_mention: None,
+            rejete_le: None,
+            motif_rejet: None,
             motif_annulation: None,
         }
     }

@@ -569,6 +569,12 @@ impl PgEnt {
                 .salarie
                 .parse()
                 .map_err(|_| refus("identifiant de salarié invalide"))?;
+            // Personne n'enregistre son propre taux, même depuis un second compte.
+            if crate::paie_rh3b::est_soi_meme(&mut tx, etab, salarie, actor).await? {
+                return Err(conflit(
+                    "ce retour contient votre propre taux d'imposition : une autre personne habilitée doit l'enregistrer",
+                ));
+            }
             sqlx::query(
                 "INSERT INTO ent_paie_taux_pas (id, etablissement_id, salarie_id, taux_centiemes, date_effet, retour_id) \
                  VALUES ($1,$2,$3,$4,$5,$6)",

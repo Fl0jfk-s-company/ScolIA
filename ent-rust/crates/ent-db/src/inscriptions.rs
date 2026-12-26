@@ -55,7 +55,6 @@ pub const MESSAGE_DEMARRER: &str = "Un code de vérification a été envoyé à 
 pub const CODE_TTL_MINUTES: i64 = 15;
 pub const CODE_ESSAIS_MAX: i16 = 5;
 pub const JETON_TTL_MINUTES: i64 = 120;
-pub const INVITATION_TTL_JOURS: i64 = 14;
 /// Délai minimal entre deux relances de pièces manquantes (INS-15).
 pub const RELANCE_DELAI_JOURS: i64 = 3;
 /// Dossiers déposés au plus par e-mail et par campagne (anti-abus).
@@ -275,6 +274,8 @@ pub fn normaliser_eleve(e: &EleveFormulaireDto) -> Result<EleveFormulaireDto, En
             200,
             "établissement d'origine trop long",
         )?,
+        lieu_naissance: borne(opt(&e.lieu_naissance), 120, "lieu de naissance trop long")?,
+        parcours_demande: borne(opt(&e.parcours_demande), 40, "filière trop longue")?,
     })
 }
 
@@ -419,6 +420,8 @@ pub(crate) struct CampagneRow {
     pub(crate) delai_annulation_validation_h: i16,
     pub(crate) page_publique: bool,
     pub(crate) au_fil_de_l_eau: bool,
+    pub(crate) demande_lieu_naissance: bool,
+    pub(crate) demande_filiere: bool,
     // Colonne renvoyée par la requête (FromRow) mais non exploitée pour l'instant.
     #[allow(dead_code)]
     pub(crate) site_id: Option<Uuid>,
@@ -428,7 +431,8 @@ pub(crate) const COLS_CAMPAGNE: &str =
     "id, nature, libelle, annee_cible, statut, date_ouverture, date_cloture, message_famille,
      annee_id, version, accord_responsables, decision_requise, motif_communique,
      mode_reinscription, date_limite_famille, date_cloture_depot, delai_reponse_jours,
-     delai_annulation_validation_h, page_publique, au_fil_de_l_eau, site_id";
+     delai_annulation_validation_h, page_publique, au_fil_de_l_eau, site_id,
+     demande_lieu_naissance, demande_filiere";
 
 #[derive(sqlx::FromRow, Clone)]
 pub(crate) struct DossierRow {
@@ -446,6 +450,7 @@ pub(crate) struct DossierRow {
     pub(crate) regime_demande: Option<String>,
     pub(crate) parcours_demande: Option<String>,
     pub(crate) etablissement_origine: Option<String>,
+    pub(crate) eleve_lieu_naissance: Option<String>,
     pub(crate) classe_cible_id: Option<Uuid>,
     pub(crate) deposant_email: Option<String>,
     pub(crate) reutilise_identite: bool,
@@ -463,7 +468,7 @@ pub(crate) struct DossierRow {
 
 pub(crate) const COLS_DOSSIER: &str = "id, campagne_id, nature, statut, eleve_id, eleve_nom, eleve_prenom,
     eleve_date_naissance, eleve_sexe, eleve_ine, niveau_demande, regime_demande,
-    parcours_demande, etablissement_origine, classe_cible_id, deposant_email,
+    parcours_demande, etablissement_origine, eleve_lieu_naissance, classe_cible_id, deposant_email,
     reutilise_identite, decision_motif, depose_le, valide_le, derniere_relance_le,
     etat, etat_avant_blocage, reference, demarche_id, echeance_famille, NULL::int AS rang_attente";
 
@@ -867,6 +872,28 @@ impl PgEnt {
         } else {
             Vec::new()
         };
+        let parcours: Vec<(String, String)> = if r.demande_filiere {
+            sqlx::query_as(
+                "SELECT DISTINCT niveau_code, parcours_code FROM ent_inscription_offre
+                  WHERE etablissement_id = $1 AND campagne_id = $2 AND parcours_code <> ''
+                    AND archivee_le IS NULL AND ouverte_candidature ORDER BY 1, 2",
+            )
+            .bind(etab)
+            .bind(r.id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?
+        } else {
+            Vec::new()
+        };
+        let formulaire = FormulaireCampagneDto {
+            lieu_naissance: r.demande_lieu_naissance,
+            filiere: r.demande_filiere,
+            parcours: parcours
+                .into_iter()
+                .map(|(niveau, code)| ParcoursNiveauDto { niveau, code })
+                .collect(),
+        };
         let compteurs = if compteurs {
             let c: Vec<(String, i64)> = sqlx::query_as(
                 "SELECT statut, count(*) FROM ent_inscription_dossier
@@ -920,6 +947,7 @@ impl PgEnt {
                 au_fil_de_l_eau: r.au_fil_de_l_eau,
             },
             offres,
+            formulaire,
         })
     }
 
@@ -1664,6 +1692,8 @@ impl PgEnt {
                 niveau_demande: d.niveau_demande,
                 regime_demande: d.regime_demande,
                 etablissement_origine: d.etablissement_origine,
+                lieu_naissance: d.eleve_lieu_naissance,
+                parcours_demande: d.parcours_demande,
             },
             eleve_id: d.eleve_id,
             classe_cible_id: d.classe_cible_id,
@@ -1790,14 +1820,10 @@ impl PgEnt {
             )
             .await?;
         let ids: Vec<Uuid> = liste.iter().map(|r| r.id).collect();
-        let ecartes = crate::inscriptions_decisions::ecartes_parmi(
-            &mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?,
-            etab,
-            actor,
-            &ids,
-        )
-        .await?;
-        liste.retain(|r| !ecartes.contains(&r.id));
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ecartes = crate::inscriptions_decisions::ecartes_parmi(&mut tx, etab, actor, &ids).await?;
+        let caches = self.dossiers_caches_tx(&mut tx, etab, actor, role, &ids).await?;
+        liste.retain(|r| !ecartes.contains(&r.id) && !caches.contains(&r.id));
         Ok(liste)
     }
 
@@ -1810,17 +1836,7 @@ impl PgEnt {
     ) -> Result<DossierDto, EntDbError> {
         let (g, dec, val) = self.ins_personnel(etab, actor, role).await?;
         let d = self.dossier_row(etab, id).await?;
-        // Un membre du personnel déporté (conflit d'intérêts, INS-63) ne voit plus le dossier.
-        if crate::inscriptions_decisions::ecarte_tx(
-            &mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?,
-            etab,
-            id,
-            actor,
-        )
-        .await?
-        {
-            return Err(introuvable());
-        }
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let actions = actions_personnel(&d.nature, &d.statut, g, dec, val);
         let mut dto = self.dossier_dto(etab, d, LecteurDossier::Personnel, actions).await?;
         // Le motif interne de la décision est réservé à `inscriptions.decider` (D-069 M8).
@@ -1842,7 +1858,7 @@ impl PgEnt {
     ) -> Result<DossierDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let motif = opt(&b.motif);
         if motif.as_deref().is_some_and(|m| m.chars().count() > 1000) {
             return Err(invalide("motif trop long"));
@@ -1899,7 +1915,7 @@ impl PgEnt {
     ) -> Result<DossierDto, EntDbError> {
         // Règle 2 : le droit d'abord, puis l'existence (garde d'écart), puis la forme de la demande.
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let motif = opt(&b.motif);
         let controle = match b.statut.as_str() {
             "acceptee" => ent_types::inscriptions_pieces::ControlePieceBody {
@@ -1929,7 +1945,7 @@ impl PgEnt {
     ) -> Result<DossierDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let t = b.texte.trim();
         if t.is_empty() || t.chars().count() > 2000 {
             return Err(invalide("commentaire vide ou trop long (2000 caractères)"));
@@ -1962,7 +1978,7 @@ impl PgEnt {
     ) -> Result<i64, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         // Fermeture du secrétariat : les délais des familles sont suspendus, donc les relances aussi.
         self.exiger_secretariat_ouvert(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -2188,7 +2204,7 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
     ) -> Result<DossierDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsDecider)
             .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         if !["admis", "liste_attente", "refuse"].contains(&b.decision.as_str()) {
             return Err(invalide("décision : admis, liste_attente ou refuse"));
         }
@@ -2247,7 +2263,7 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
     ) -> Result<ValidationDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsValider)
             .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let regime = regime_valide(&b.regime)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = dossier_tx(&mut tx, etab, id).await?;
@@ -2619,7 +2635,7 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
     ) -> Result<CorrespondancesDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsValider)
             .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = dossier_tx(&mut tx, etab, id).await?;
         let responsables = Self::responsables_tx(&mut tx, etab, id).await?;
@@ -2863,6 +2879,7 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
                 ine: d.eleve_ine.as_deref(),
                 sexe: d.eleve_sexe.as_deref(),
                 date_naissance: d.eleve_date_naissance,
+                naissance_commune: d.eleve_lieu_naissance.as_deref(),
                 regime,
                 statut: eleve_ports::StatutInitial::Preinscrit,
             },
@@ -3263,14 +3280,26 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
                     .resumes(
                         etab,
                         "AND d.deposant_email = $3 AND ($2::uuid IS NULL)",
-                        (None, Some(v.email)),
+                        (None, Some(v.email.clone())),
                     )
                     .await?;
                 self.masquer_resumes_famille(etab, &mut l).await?;
-                l
+                let mut gardes = Vec::with_capacity(l.len());
+                for r in l {
+                    if !self.deposant_ecarte(etab, r.eleve_id, &v.email).await? {
+                        gardes.push(r);
+                    }
+                }
+                gardes
             },
             message_confidentialite: MESSAGE_CONFIDENTIALITE.into(),
         })
+    }
+
+    /// Élève connu : la personne de cette adresse est-elle écartée (lien suspendu ou interdit) ?
+    pub(crate) async fn deposant_ecarte(&self, etab: Uuid, eleve: Option<Uuid>, email: &str) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        crate::inscriptions_accords::lien_ferme_tx(&mut tx, etab, eleve, email).await
     }
 
     /// INS-02 : dépôt d'une préinscription. Le déposant est l'adresse vérifiée.
@@ -3349,6 +3378,10 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
             if !ouvert {
                 return Err(introuvable());
             }
+        }
+        // Élève connu, toute démarche : un lien suspendu ou interdit après le dépôt ferme aussi le dossier.
+        if self.deposant_ecarte(etab, d.eleve_id, &v.email).await? {
+            return Err(introuvable());
         }
         Ok((v, d))
     }
@@ -3927,6 +3960,40 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
     }
 
     /// Droits par type de lien (paramétrage de l'établissement ; valeurs par défaut sinon).
+    /// Champs facultatifs du formulaire de préinscription (lieu de naissance, filière), par campagne.
+    pub async fn regler_formulaire_campagne_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        campagne_id: Uuid,
+        b: &ReglageFormulaireBody,
+    ) -> Result<CampagneDto, EntDbError> {
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let n = sqlx::query(
+            "UPDATE ent_inscription_campagne SET demande_lieu_naissance = $3, demande_filiere = $4
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(campagne_id)
+        .bind(b.lieu_naissance)
+        .bind(b.filiere)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(introuvable());
+        }
+        inscriptions_modele::nouvelle_version_tx(&mut tx, etab, campagne_id, Some("formulaire"), actor)
+            .await?;
+        tx.commit().await?;
+        let r = self.campagne_row(etab, campagne_id).await?;
+        self.campagne_dto(etab, r, true).await
+    }
+
     pub async fn parametres_liens_for_actor(
         &self,
         etab: Uuid,
@@ -4561,7 +4628,7 @@ impl PgEnt {
             // Un dossier dont la personne est écartée (conflit d'intérêts) ne bloque pas les autres familles.
             let mut suivis = Vec::new();
             for (dossier, enfant) in f.dossiers.into_iter().zip(f.enfants) {
-                match self.refuser_si_ecarte(etab, actor, dossier).await {
+                match self.refuser_si_ecarte(etab, actor, role, dossier).await {
                     Ok(()) => suivis.push((dossier, enfant)),
                     Err(EntDbError::Domain(domain_eleve::DomainError::NotFound)) => {}
                     Err(e) => return Err(e),

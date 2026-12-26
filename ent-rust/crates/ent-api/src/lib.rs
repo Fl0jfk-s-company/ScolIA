@@ -96,6 +96,7 @@ mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
 mod documents_coffre;
+mod documents_signatures;
 mod documents_identite;
 mod courriers;
 mod courriers_imprimes;
@@ -106,9 +107,11 @@ mod documents_verif;
 mod internat;
 mod internat_bilan;
 mod internat_argent;
+mod repas_menus;
 mod internat_nuit;
 mod accueil;
 mod fiche_rentree;
+mod dossier_suivi;
 mod visio;
 mod visio_transport;
 mod internat_securite;
@@ -181,6 +184,7 @@ mod discipline_d5;
 mod discipline_d8;
 mod discipline_d9;
 mod discipline_d10;
+mod prevention;
 mod discipline_d13;
 mod espaces;
 mod assiduite_tableau;
@@ -189,6 +193,7 @@ mod vie_scolaire;
 mod evaluations;
 mod evaluations_v3;
 mod evaluations_v4;
+mod conseils_s23;
 mod evaluations_v14;
 mod evaluations_v4b;
 mod evaluations_v5;
@@ -210,6 +215,8 @@ mod examens_ex8;
 mod examens_ex11;
 mod examens_ex10;
 mod competences_c5;
+mod competences_c2b;
+mod competences_c8a;
 mod examens_ex9;
 mod examens_ex12;
 mod suivi_so1;
@@ -234,10 +241,12 @@ mod orientation_or5;
 mod orientation_or7;
 mod orientation_or8;
 mod orientation_or9;
+mod orientation_fiches;
 mod orientation_or10;
 mod evaluations_v15;
 mod agenda;
 mod communication_s28;
+mod ntf_routes;
 mod publications_an1a;
 mod publications_an2a;
 mod publications_an3;
@@ -257,6 +266,8 @@ mod eleve_propositions;
 mod eleve_fusion;
 mod eleve_garde;
 mod eleve_protection;
+mod eleve_exports;
+mod organismes;
 mod eleve_synthese;
 mod sante;
 mod sante_s1;
@@ -268,6 +279,7 @@ mod sante_s4;
 mod sante_s7;
 mod sante_s8;
 mod sante_s6;
+mod sante_accidents;
 mod sante_s10;
 mod inclusion_in1;
 mod inclusion_in2;
@@ -689,6 +701,8 @@ mod tests_messagerie_m2_m4_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_certificat;
 #[cfg(all(test, feature = "labo"))]
+mod tests_demarches;
+#[cfg(all(test, feature = "labo"))]
 mod tests_internat;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p0;
@@ -893,6 +907,14 @@ mod tests {
         .execute(&pool)
         .await
         .expect("créneau du professeur");
+        // Un élève créé par l'API est inscrit dans la classe du référentiel : le lien du professeur avec lui passe alors
+        // par les services (prof × classe) et les cours, plus par le seul texte du créneau.
+        ent_db::PgEnt::connect(&url)
+            .await
+            .expect("connexion")
+            .amorcer_referentiel(etab)
+            .await
+            .expect("référentiel du professeur");
     }
 
     async fn register_and_login_role(

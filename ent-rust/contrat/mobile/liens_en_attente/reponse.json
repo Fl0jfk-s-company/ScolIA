@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "POST /dossier/mes-liens-en-attente/{id}/reponse",
+  "statut": 204
+}

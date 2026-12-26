@@ -577,7 +577,7 @@ fn Reglages() -> impl IntoView {
                         <label><input type="checkbox" prop:checked=move || accord.get() on:change=move |_| accord.update(|v| *v = !*v)/>
                             " Demander l'accord du foyer avant de déduire son avance d'une facture"</label>
                         <ChampTexte id="reg-ecart" libelle="Signaler une facture qui diffère de l'an dernier de plus de (%)" valeur=ecart inputmode="numeric"/>
-                        <ChampTexte id="reg-seuil" libelle="Au-delà de ce montant (€), un geste attend la direction" valeur=seuil inputmode="numeric"/>
+                        <ChampTexte id="reg-seuil" libelle="Au-delà de ce montant (€), un geste ou une réduction demande la direction" valeur=seuil inputmode="numeric"/>
                         <ChampTexte id="reg-lot" libelle="Annoncer le lot de prélèvements à partir du (jour du mois, vide : jamais)" valeur=jour_lot inputmode="numeric"/>
                         <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=enregistrer>"Enregistrer"</Bouton>
                     </section>

@@ -24,6 +24,8 @@ mod fil;
 mod guichet;
 mod modele_famille;
 pub use famille::PageSortieFamille;
+pub mod argent;
+pub mod argent_suite;
 mod jour_j;
 mod message_transporteur;
 pub mod modele;
@@ -49,6 +51,7 @@ mod porteur;
 mod prestataires;
 mod programmation;
 mod programme;
+mod recapitulatifs;
 mod reglages;
 pub mod reglages_argent;
 mod repercussions;
@@ -56,6 +59,7 @@ mod sante_sortie;
 mod serie;
 mod suivi;
 mod terrain;
+mod transmissions;
 mod tri_courrier;
 mod urgence;
 
@@ -169,6 +173,7 @@ fn VuePersonnel() -> impl IntoView {
             .into_any(),
             Some(Ok(l)) => view! { <Frise liste=l/> }.into_any(),
         }}
+        <recapitulatifs::Recapitulatifs/>
     }
 }
 
@@ -555,6 +560,8 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         {d.acces.participants.then(|| view! { <engagement::PanneauEngagement id=id/> })}
         {d.acces.autoriser.then(|| view! { <guichet::PanneauDesaccords id=id/> })}
         {d.acces.participants.then(|| view! { <guichet::PanneauGuichet id=id/> })}
+        {d.acces.detail.then(|| view! { <argent::PanneauArgent id=id porteur=d.acces.porteur
+            collecte=argent_suite::collecte_ouverte(d.acces.porteur, &d.sortie.nature, &d.sortie.etat)/> })}
         {d.acces.participants.then(|| view! { <suivi::SuiviSignatures id=id direction=d.acces.autoriser/> })}
         <repercussions::Repercussions d=d.clone() ecriture=ecriture/>
         <annulation::Annulation d=d.clone() ecriture=ecriture/>
@@ -569,6 +576,7 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         <fil::FilEquipe id=id/>
         <budget::Budget id=id etat=s.etat.clone() version=s.version recharger=recharger/>
         <achats::Achats d=d.clone() recharger=recharger/>
+        <transmissions::Transmissions id=id direction=d.acces.autoriser/>
         <Circulaire d=d.clone()/>
         <Journal id=id/>
     }

@@ -160,6 +160,9 @@ pub struct CircuitLigneDto {
     pub rang: i16,
     /// `regle`, `responsable_fonctionnel`, `defaut`, `delegation`.
     pub source: String,
+    /// Nom de la personne désignée, pour que le circuit dise qui décide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_nom: Option<String>,
 }
 
 /// Une absence vue par le **cercle RH** : l'agent lui-même, la direction, le secrétariat. La nature n'y

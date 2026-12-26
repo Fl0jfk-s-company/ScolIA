@@ -115,8 +115,9 @@ struct RegieLigne {
 }
 
 /// Séparation des tâches : le gestionnaire ne se désigne pas régisseur et ne manie pas sa propre régie (argent, plafonds, clôture).
-fn pas_soi_meme(actor: Uuid, regisseur: Uuid) -> Result<(), EntDbError> {
-    if actor == regisseur {
+/// Un second compte du même individu ne vaut pas une autre personne.
+async fn pas_soi_meme(conn: &mut PgConnection, etab: Uuid, actor: Uuid, regisseur: Uuid) -> Result<(), EntDbError> {
+    if crate::individu::meme_individu(conn, etab, regisseur, actor).await? {
         return Err(refus(
             "séparation des tâches : une autre personne habilitée doit agir sur la régie dont vous êtes régisseur",
         ));
@@ -531,8 +532,8 @@ impl PgEnt {
         if !(1..=720).contains(&delai) {
             return Err(refus("délai de justificatif : 1 à 720 heures"));
         }
-        pas_soi_meme(actor, b.regisseur_user_id)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        pas_soi_meme(&mut tx, etab, actor, b.regisseur_user_id).await?;
         let entite = entite_id(&mut tx, etab).await?;
         self.regisseur_valide(&mut tx, etab, b.regisseur_user_id)
             .await?;
@@ -624,8 +625,8 @@ impl PgEnt {
         }
         let regisseur = b.regisseur_user_id.unwrap_or(l.regisseur_user_id);
         // Ni modifier sa propre régie (plafonds), ni s'en désigner régisseur.
-        pas_soi_meme(actor, l.regisseur_user_id)?;
-        pas_soi_meme(actor, regisseur)?;
+        pas_soi_meme(&mut tx, etab, actor, l.regisseur_user_id).await?;
+        pas_soi_meme(&mut tx, etab, actor, regisseur).await?;
         if regisseur != l.regisseur_user_id {
             let en_cours: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM ent_cg_regie_depense WHERE etablissement_id = $1 AND regie_id = $2 AND etat IN ('a_justifier', 'a_valider', 'refusee'))",
@@ -848,7 +849,7 @@ impl PgEnt {
         if l.etat != "active" {
             return Err(conflit("une régie clôturée ne change plus"));
         }
-        pas_soi_meme(actor, l.regisseur_user_id)?;
+        pas_soi_meme(&mut tx, etab, actor, l.regisseur_user_id).await?;
         let m = self
             .regie_mouvement(
                 &mut tx,
@@ -970,7 +971,7 @@ impl PgEnt {
         if l.etat != "active" {
             return Err(conflit("la régie est déjà clôturée"));
         }
-        pas_soi_meme(actor, l.regisseur_user_id)?;
+        pas_soi_meme(&mut tx, etab, actor, l.regisseur_user_id).await?;
         let s = soldes(&mut tx, etab, id, maintenant).await?;
         if s.en_attente != 0 || s.refusees != 0 {
             return Err(conflit("clôture impossible : des dépenses attendent leur justificatif, leur validation ou leur régularisation"));
@@ -1284,7 +1285,9 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (r, d) = self.depense_a_decider(&mut tx, etab, id).await?;
-        if d.saisi_par_user_id == actor || r.regisseur_user_id == actor {
+        if crate::individu::meme_individu(&mut tx, etab, d.saisi_par_user_id, actor).await?
+            || crate::individu::meme_individu(&mut tx, etab, r.regisseur_user_id, actor).await?
+        {
             return Err(conflit(
                 "personne ne valide sa propre dépense (séparation des tâches)",
             ));
@@ -1435,7 +1438,9 @@ impl PgEnt {
         let motif = motif_valide(&b.motif)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (r, d) = self.depense_a_decider(&mut tx, etab, id).await?;
-        if d.saisi_par_user_id == actor || r.regisseur_user_id == actor {
+        if crate::individu::meme_individu(&mut tx, etab, d.saisi_par_user_id, actor).await?
+            || crate::individu::meme_individu(&mut tx, etab, r.regisseur_user_id, actor).await?
+        {
             return Err(conflit(
                 "personne ne régularise sa propre dépense (séparation des tâches)",
             ));
@@ -1491,7 +1496,10 @@ impl PgEnt {
         if !a.gere && d.etat == "a_justifier" && maintenant > d.echeance_justificatif {
             return Err(conflit("le délai de justificatif est dépassé : seul le comptable annule ou refuse cette dépense"));
         }
-        if a.gere && (d.saisi_par_user_id == actor || r.regisseur_user_id == actor) && !proprietaire
+        if a.gere
+            && !proprietaire
+            && (crate::individu::meme_individu(&mut tx, etab, d.saisi_par_user_id, actor).await?
+                || crate::individu::meme_individu(&mut tx, etab, r.regisseur_user_id, actor).await?)
         {
             return Err(conflit(
                 "personne n'annule sa propre dépense en tant que comptable (séparation des tâches)",

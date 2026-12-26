@@ -1,7 +1,8 @@
 //! E9e — doublons probables (`/web/fiches/doublons`).
 //!
 //! Pour qui : secrétariat et direction. Le serveur rapproche des fiches (même INE, identité exacte,
-//! noms proches, même naissance) et note chaque paire ; l'écran **n'en fusionne aucune** : il met les
+//! noms proches, même naissance) et note chaque paire ; la fusion se prépare sur un autre écran
+//! (`/web/fiches/fusions`, direction) : celui-ci met les
 //! deux fiches côte à côte avec les raisons du rapprochement, permet de relancer la détection et de
 //! déclarer « ce sont bien deux élèves » (jumeaux, homonymes, fratrie), ce qui retire la paire de la
 //! liste. La date de naissance et l'INE n'apparaissent que si les droits du lecteur les ouvrent.
@@ -43,6 +44,7 @@ pub fn PageDoublonsEleves() -> impl IntoView {
     let peut_relancer = Memo::new(move |_| {
         droits.with(|d| d.a("eleves.identite.modifier") || d.a("eleves.fusionner"))
     });
+    let peut_fusionner = Memo::new(move |_| droits.with(|d| d.a("eleves.fusionner")));
     Effect::new(move |_| {
         if let Some(Ok(l)) = liste.get() {
             annonce.set(resume_doublons(l.len()));
@@ -91,6 +93,9 @@ pub fn PageDoublonsEleves() -> impl IntoView {
         <Annonce message=Signal::derive(move || ecriture.annonce.get())/>
         <nav class="qualite-liens" aria-label="Qualité des fiches">
             <a href=navigation::FICHES_PROPOSITIONS>"Propositions de modification"</a>
+            <Show when=move || peut_fusionner.get()>
+                <a href=navigation::FICHES_FUSIONS>"Fusions faites"</a>
+            </Show>
             <a href=navigation::ELEVES>"Liste des élèves"</a>
         </nav>
         {move || ecriture.erreur.get().map(|m| view! { <ent_web_ui::Alerte niveau=ent_web_ui::Niveau::Erreur titre=m/> })}
@@ -102,7 +107,11 @@ pub fn PageDoublonsEleves() -> impl IntoView {
             </Show>
         </div>
         <p class="qualite-info">
-            "La fusion de deux fiches n'est pas encore proposée dans cet écran : ouvrez les deux fiches pour les comparer, puis voyez avec la direction."
+            {move || if peut_fusionner.get() {
+                "Comparez les deux fiches avant de fusionner : un aperçu montre ce qui change, et la fusion s'annule pendant 30 jours."
+            } else {
+                "La fusion de deux fiches est réservée à la direction : signalez-lui les paires à réunir."
+            }}
         </p>
         {move || match liste.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des doublons…"/> }.into_any(),
@@ -125,7 +134,7 @@ pub fn PageDoublonsEleves() -> impl IntoView {
                     <ul class="qualite-liste">
                         {l
                             .into_iter()
-                            .map(|d| view! { <li><CarteDoublon d=d peut_agir=peut_agir ouvrir=ouvrir/></li> })
+                            .map(|d| view! { <li><CarteDoublon d=d peut_agir=peut_agir peut_fusionner=peut_fusionner ouvrir=ouvrir/></li> })
                             .collect_view()}
                     </ul>
                 }
@@ -156,8 +165,11 @@ pub fn PageDoublonsEleves() -> impl IntoView {
 fn CarteDoublon(
     d: DoublonDto,
     peut_agir: Memo<bool>,
+    peut_fusionner: Memo<bool>,
     ouvrir: Callback<DoublonDto>,
 ) -> impl IntoView {
+    let fusion = format!("{}?a={}&b={}", navigation::FICHES_FUSIONS, d.a.id, d.b.id);
+    let fusion = StoredValue::new(fusion);
     let raisons: Vec<String> = d
         .raisons
         .iter()
@@ -177,6 +189,9 @@ fn CarteDoublon(
                 <FicheComparee e=d.a.clone()/>
                 <FicheComparee e=d.b.clone()/>
             </div>
+            <Show when=move || peut_fusionner.get()>
+                <p><a href=fusion.get_value()>"Préparer la fusion"</a></p>
+            </Show>
             <Show when=move || peut_agir.get()>
                 <div class="qualite-actions">
                     <Bouton
@@ -195,7 +210,7 @@ fn CarteDoublon(
 }
 
 #[component]
-fn FicheComparee(e: EleveComparaisonDto) -> impl IntoView {
+pub(super) fn FicheComparee(e: EleveComparaisonDto) -> impl IntoView {
     let nom = designation_comparaison(&e);
     let href = lien_fiche(e.id);
     let etiquette = nom.clone();

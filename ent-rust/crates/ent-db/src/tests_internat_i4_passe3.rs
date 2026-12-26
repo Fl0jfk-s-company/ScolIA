@@ -44,16 +44,17 @@ pub(crate) async fn proteger(b: &Banc, e: Uuid) {
 async fn s3_le_rejeu_de_2830_remplace_l_ancien_check_et_l_accord_annuel_tombe_sans_23514() {
     let Some(b) = banc().await else { return };
     let p = b.ent.pool_verif();
-    // Une base migrée par l'ancienne 2828 : CHECK en ligne (nom automatique), sans `accord_annuel_tombe`. NOT VALID : la base
-    // partagée des tests porte déjà des lignes de cette valeur ; la contrainte s'applique à toute nouvelle écriture.
-    for sql in [
-        "ALTER TABLE ent_internat_sortie_groupe_participant DROP CONSTRAINT IF EXISTS ent_internat_sg_part_motif_code_chk",
-        "ALTER TABLE ent_internat_sortie_groupe_participant ADD CONSTRAINT ent_internat_sortie_groupe_participant_motif_code_check \
+    // Une base migrée par l'ancienne 2828 : CHECK en ligne, au nom automatique. La 2830 retire tout CHECK qui cite
+    // `motif_code`, quel que soit son contenu : celui-ci admet `accord_annuel_tombe` pour que les tests voisins, qui
+    // écrivent cette valeur dans la base partagée pendant ce temps, ne soient pas refusés (23514). Son retrait est
+    // vérifié plus bas par son nom. Il est posé par le rejeu (verrou, attentes courtes et reprises), et son premier ordre
+    // efface ce qu'un essai interrompu aurait laissé.
+    let ancien = "ALTER TABLE ent_internat_sortie_groupe_participant DROP CONSTRAINT IF EXISTS ent_internat_sortie_groupe_participant_motif_code_check;
+        ALTER TABLE ent_internat_sortie_groupe_participant DROP CONSTRAINT IF EXISTS ent_internat_sg_part_motif_code_chk;
+        ALTER TABLE ent_internat_sortie_groupe_participant ADD CONSTRAINT ent_internat_sortie_groupe_participant_motif_code_check \
          CHECK (motif_code IS NULL OR motif_code IN ('refus_famille', 'desaccord_connu', 'interdiction', 'plus_interne', \
-         'retire_par_organisateur', 'majeur_refuse', 'majorite', 'chevauchement')) NOT VALID",
-    ] {
-        sqlx::query(sql).execute(p).await.unwrap();
-    }
+         'retire_par_organisateur', 'majeur_refuse', 'majorite', 'chevauchement', 'accord_annuel_tombe')) NOT VALID";
+    crate::migrate::rejouer_liste(p, &[("test_ancien_check_2828", ancien)]).await.unwrap();
     crate::migrate::rejouer_tout(p).await.unwrap();
     let (anciens, nommes): (i64, String) = sqlx::query_as(
         "SELECT count(*) FILTER (WHERE conname = 'ent_internat_sortie_groupe_participant_motif_code_check'), \

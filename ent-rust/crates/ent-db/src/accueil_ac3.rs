@@ -53,6 +53,12 @@ async fn traiter(tx: &mut PgConnection, evt: &EvenementDistribue) -> Result<(), 
     if motif == "fin_de_journee" {
         return Ok(());
     }
+    if !crate::structure_etab::structure::booleen(&mut *tx, etab, "accueil.avis_sortie")
+        .await
+        .map_err(|x| x.to_string())?
+    {
+        return Ok(());
+    }
     let resp = responsables_de(&mut *tx, etab, &[eleve_id])
         .await
         .map_err(|x| x.to_string())?;

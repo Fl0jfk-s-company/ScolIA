@@ -99,7 +99,7 @@ pub(crate) async fn president_a(
 impl PgEnt {
     /// `conseils.preparer` puis appartenance au conseil. Verrouille la ligne du conseil en partage : l'état lu ne
     /// bouge plus jusqu'à la fin de la transaction. Renvoie le contexte et si l'acteur préside.
-    async fn exiger_acteur_du_conseil(
+    pub(crate) async fn exiger_acteur_du_conseil(
         &self,
         tx: &mut PgConnection,
         etab: Uuid,

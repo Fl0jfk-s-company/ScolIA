@@ -12,6 +12,7 @@ struct EcranDocuments: View {
 
     var body: some View {
         List {
+            SectionASigner(modele: modele, parapheur: false)
             Chargeur(modele: modele, cle: "coffre#\(version)", charger: {
                 let enfants = (try? await modele.client!.mesEnfants()) ?? []
                 return Lecture(valeur: (CoffreDocuments.ordonner(try await modele.client!.coffre()), enfants), horsLigne: false, horodatage: Date())

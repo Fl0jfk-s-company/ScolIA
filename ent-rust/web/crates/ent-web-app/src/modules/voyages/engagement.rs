@@ -2,6 +2,7 @@
 //! l'organisateur (aperçu, envoi confirmé, suivi, révocation). Aucune règle ici : le serveur décide
 //! de qui est invité, de ce qui est signable et du droit de gérer.
 
+use crate::modules::internat::confirme::BoutonConfirme;
 use ent_types::voyages::EngagementFamilleDto;
 use ent_web_api::ApiError;
 use ent_web_ui::{Alerte, Badge, Bouton, EtatVide, Niveau, Squelette, TonEtat, Variante};
@@ -188,6 +189,15 @@ pub fn PanneauEngagement(id: Uuid) -> impl IntoView {
                                     Ok("Inscriptions closes.".to_string())
                                 }
                             }))>{if a.inscriptions_closes { "Rouvrir les inscriptions" } else { "Clôturer les inscriptions" }}</Bouton>
+                        {a.inscriptions_closes.then(|| view! {
+                            <BoutonConfirme id="voy-compta" libelle="Prévenir la comptabilité" titre="Prévenir la comptabilité"
+                                message="Un message avec le nombre d'inscrits et d'autorisations reçues part à la comptabilité. Continuer ?"
+                                desactive=ecriture.en_cours
+                                on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                                    let n = session::client().voyage_prevenir_compta(id).await?;
+                                    Ok(format!("Comptabilité prévenue ({n} compte(s))."))
+                                }))/>
+                        })}
                         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
                             on_click=Callback::new(move |_| ecriture.lancer(async move {
                                 session::client().voyage_liste_officielle_pdf(id).await?;

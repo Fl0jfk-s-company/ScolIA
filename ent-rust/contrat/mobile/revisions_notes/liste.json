@@ -1,0 +1,18 @@
+{
+  "corps": [
+    {
+      "cree_le": "2026-10-05T08:00:00Z",
+      "eleve_id": "00000000-0000-4000-8000-000000000021",
+      "etat": "repondue",
+      "evaluation_id": "00000000-0000-4000-8000-000000000031",
+      "evaluation_titre": "Contrôle 1",
+      "id": "00000000-0000-4000-8000-000000000041",
+      "matiere_libelle": "Mathématiques",
+      "message": "Un exercice semble oublié dans le barème.",
+      "repondue_le": "2026-10-06T08:00:00Z",
+      "reponse": "Corrigé, merci."
+    }
+  ],
+  "route": "GET /eva/v7/eleves/{id}/revisions",
+  "statut": 200
+}

@@ -399,6 +399,38 @@ async fn t4_un_lot_un_seul_message_par_personne_et_retablissement_des_seuls_prev
     assert_eq!(notifs(&ent, compte, "edt_").await.len(), avant);
 }
 
+#[tokio::test]
+async fn t4_absence_du_professeur_tue_aux_familles_si_l_etablissement_le_demande() {
+    let Some((ent, cast)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let e = cast.etablissement_id;
+    let c = cadre(&ent, &cast).await;
+    let g = dir(&cast);
+    sqlx::query(
+        "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_booleen, version, socle_proprietaire)
+         VALUES ($1, 'edt.familles_motif_absence', 'booleen', false, 1, 10)",
+    )
+    .bind(e)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let s = seance_du(&ent, c.cr, c.lundi).await;
+    let mut annulation = cmd(s, ChangementSeance::Annulation);
+    annulation.motif_public_code = "absence_professeur".into();
+    ent.edt_modifier_seance(&g, &annulation).await.unwrap();
+    distribuer(&ent, e).await;
+    let harry = &cast.eleves[0];
+    let compte = harry.compte.as_ref().unwrap().user_id;
+    for u in [compte, harry.parent.user_id] {
+        let v = notifs(&ent, u, "edt_annulation").await;
+        assert!(!v.is_empty() && v.iter().all(|n| !n.corps.contains("absence")), "{v:?}");
+    }
+    let prof = notifs(&ent, cast.prof.user_id, "edt_annulation").await;
+    assert!(prof.iter().any(|n| n.corps.contains("absence du professeur")), "{prof:?}");
+}
+
 // ───────────────────────── Public daté : inclusions, exclusions, majorité, interdictions ─────────────────────────
 
 #[tokio::test]

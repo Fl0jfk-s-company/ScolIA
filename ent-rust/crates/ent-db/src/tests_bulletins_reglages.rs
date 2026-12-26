@@ -79,6 +79,14 @@ async fn les_cases_reglees_decident_du_contenu_fige_du_bulletin() {
          SELECT gen_random_uuid(), $1, $7, e.id, p.date_debut, p.date_debut + 4, 'M. Tuteur', $2 FROM e, ent_note_periode p WHERE p.id = $5",
         "INSERT INTO ent_eleve_dispositif (id, etablissement_id, eleve_id, kind, date_debut)
          SELECT gen_random_uuid(), $1, $7, k, date_debut FROM ent_note_periode, unnest(ARRAY['pap', 'autre']) k WHERE id = $5",
+        // Appréciations saisies à l'écran actuel : celle du cours de maths et la générale.
+        "INSERT INTO eva_appreciation (id, etablissement_id, periode_id, eleve_id, type, cours_id, texte, etat, auteur)
+         SELECT gen_random_uuid(), $1, ent_periode_de_note_pour_classe($1, $5, $3), $7, 'cours', c.id,
+                'Des progrès nets en calcul.', 'validee', $2
+           FROM ent_cours c WHERE c.etablissement_id = $1 AND c.classe_id = $3 AND c.matiere_id = $4 LIMIT 1",
+        "INSERT INTO eva_appreciation (id, etablissement_id, periode_id, eleve_id, type, texte, etat, auteur)
+         VALUES (gen_random_uuid(), $1, ent_periode_de_note_pour_classe($1, $5, $3), $7, 'generale',
+                 'Trimestre sérieux.', 'validee', $2)",
     ] {
         // Identifiants écrits dans le texte : chaque requête n'en utilise qu'une partie.
         let mut q = sql.to_string();
@@ -109,6 +117,15 @@ async fn les_cases_reglees_decident_du_contenu_fige_du_bulletin() {
         .await
         .unwrap()
         .contenu;
+    assert!(
+        avant
+            .lignes
+            .iter()
+            .any(|l| l.appreciation.as_deref() == Some("Des progrès nets en calcul.")),
+        "l'appréciation validée du professeur est sur le bulletin : {:?}",
+        avant.lignes
+    );
+    assert_eq!(avant.appreciation_generale.as_deref(), Some("Trimestre sérieux."));
     let p = avant.presentation.clone().expect("présentation figée");
     assert_eq!(p.type_classe, "lycee_gt");
     assert_eq!(avant.rubriques.projets[0].intitule, "Jardin du collège");

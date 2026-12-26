@@ -1,0 +1,21 @@
+{
+  "corps": [
+    {
+      "bandeau_urgence": "En cas d'urgence, appelez le 15.",
+      "boite_id": "b1",
+      "delai_vise_jours": 2,
+      "horaires": [
+        {
+          "debut": "08:00:00",
+          "fin": "17:00:00",
+          "jour_iso": 1
+        }
+      ],
+      "libelle": "Vie scolaire",
+      "message_accueil": "Nous vous répondons sous deux jours.",
+      "ouverte_maintenant": false
+    }
+  ],
+  "route": "GET /messagerie/eleves/{eleve_id}/boites",
+  "statut": 200
+}

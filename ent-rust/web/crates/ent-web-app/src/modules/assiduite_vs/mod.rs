@@ -598,7 +598,7 @@ fn LigneJustificatif(episode: Uuid, j: JustificatifDto) -> impl IntoView {
                     </Bouton>
                 })}
             {move || lien.get().map(|u| view! {
-                <a class="ui-btn ui-btn--primaire ui-btn--compact" href=u rel="noopener noreferrer">
+                <a class="ui-btn ui-btn--primaire ui-btn--compact" href=u rel="external noopener noreferrer">
                     "Télécharger la pièce (lien valable quelques minutes)"
                 </a>
             })}

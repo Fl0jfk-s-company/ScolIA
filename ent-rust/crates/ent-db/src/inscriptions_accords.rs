@@ -378,6 +378,23 @@ impl<'a> Reponse<'a> {
     }
 }
 
+/// Un refus en cours ne s'efface pas par une saisie papier ni par une dispense : seulement par la levée de désaccord,
+/// avec pièce (sinon le blocage se lève ensuite sans rien au dossier).
+async fn refuser_si_desaccord_tx(conn: &mut PgConnection, etab: Uuid, accord_id: Uuid) -> Result<(), EntDbError> {
+    let refus: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ent_inscription_accord WHERE etablissement_id = $1 AND id = $2 AND reponse = 'refuse')",
+    )
+    .bind(etab)
+    .bind(accord_id)
+    .fetch_one(conn)
+    .await
+    .map_err(db)?;
+    if refus {
+        return Err(conflit("ce responsable a déclaré son désaccord : passez par la levée de désaccord, avec pièce"));
+    }
+    Ok(())
+}
+
 /// Écrit la réponse d'un accord et sa trace d'ajout seul.
 async fn ecrire_reponse_tx(
     conn: &mut PgConnection,
@@ -466,7 +483,7 @@ async fn assurer_accords_tx(
     Ok(())
 }
 
-async fn nom_etablissement_tx(conn: &mut PgConnection, etab: Uuid) -> Result<String, EntDbError> {
+pub(crate) async fn nom_etablissement_tx(conn: &mut PgConnection, etab: Uuid) -> Result<String, EntDbError> {
     let n: Option<String> = sqlx::query_scalar("SELECT nom FROM ent_etablissement WHERE id = $1")
         .bind(etab)
         .fetch_optional(conn)
@@ -767,7 +784,7 @@ impl PgEnt {
         dossier_id: Uuid,
     ) -> Result<AccordsDossierDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
-        self.refuser_si_ecarte(etab, actor, dossier_id).await?;
+        self.refuser_si_ecarte(etab, actor, role, dossier_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = dossier_tx(&mut tx, etab, dossier_id).await?;
         let r = accords_dossier_tx(&mut tx, etab, &d).await?;
@@ -787,7 +804,7 @@ impl PgEnt {
         b: &DemanderAccordsBody,
     ) -> Result<usize, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
-        self.refuser_si_ecarte(etab, actor, dossier_id).await?;
+        self.refuser_si_ecarte(etab, actor, role, dossier_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = dossier_tx(&mut tx, etab, dossier_id).await?;
         let eff = etat_effectif(&d.etat, d.etat_avant_blocage.as_deref());
@@ -842,7 +859,7 @@ impl PgEnt {
         b: &AccordPapierBody,
     ) -> Result<AccordsDossierDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
-        self.refuser_si_ecarte(etab, actor, dossier_id).await?;
+        self.refuser_si_ecarte(etab, actor, role, dossier_id).await?;
         if !matches!(b.reponse.as_str(), "donne" | "refuse") {
             return Err(invalide("réponse : donne ou refuse"));
         }
@@ -852,6 +869,8 @@ impl PgEnt {
         let (accord_id, t) = accord_du_rang_tx(&mut tx, etab, &d, b.rang).await?;
         if b.reponse == "refuse" {
             exiger_titulaire(&t)?;
+        } else {
+            refuser_si_desaccord_tx(&mut tx, etab, accord_id).await?;
         }
         let piece = match (&b.piece_code, b.reponse.as_str()) {
             (Some(code), _) => Some(piece_acceptee_tx(&mut tx, etab, dossier_id, code, "accord_responsable").await?),
@@ -883,7 +902,7 @@ impl PgEnt {
         b: &DesaccordBody,
     ) -> Result<AccordsDossierDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
-        self.refuser_si_ecarte(etab, actor, dossier_id).await?;
+        self.refuser_si_ecarte(etab, actor, role, dossier_id).await?;
         let motif = b.motif.trim();
         if !(3..=1000).contains(&motif.chars().count()) {
             return Err(invalide("motif obligatoire (3 à 1000 caractères)"));
@@ -918,7 +937,7 @@ impl PgEnt {
         b: &DispenseAccordBody,
     ) -> Result<AccordsDossierDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsDecider).await?;
-        self.refuser_si_ecarte(etab, actor, dossier_id).await?;
+        self.refuser_si_ecarte(etab, actor, role, dossier_id).await?;
         let motif = b.motif.trim();
         if !(3..=1000).contains(&motif.chars().count()) {
             return Err(invalide("motif obligatoire (3 à 1000 caractères)"));
@@ -927,6 +946,7 @@ impl PgEnt {
         let d = dossier_tx(&mut tx, etab, dossier_id).await?;
         refuser_si_clos(&d)?;
         let (accord_id, t) = accord_du_rang_tx(&mut tx, etab, &d, b.rang).await?;
+        refuser_si_desaccord_tx(&mut tx, etab, accord_id).await?;
         let piece = match b.piece_code.as_deref() {
             Some(c) => Some(piece_acceptee_tx(&mut tx, etab, dossier_id, c, "").await?),
             None if declare_sans_autorite(&t) => {
@@ -976,7 +996,7 @@ impl PgEnt {
         b: &LeverDesaccordBody,
     ) -> Result<AccordsDossierDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsDecider).await?;
-        self.refuser_si_ecarte(etab, actor, dossier_id).await?;
+        self.refuser_si_ecarte(etab, actor, role, dossier_id).await?;
         let motif = b.motif.trim();
         if !(3..=1000).contains(&motif.chars().count()) {
             return Err(invalide("motif obligatoire (3 à 1000 caractères)"));
@@ -1152,6 +1172,24 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
+        // Lien suspendu ou interdit posé depuis l'envoi : le lien ne montre plus rien de l'enfant.
+        let (eleve, email): (Option<Uuid>, Option<String>) = sqlx::query_as(
+            "SELECT d.eleve_id, r.email
+               FROM ent_inscription_accord_demande dm
+               JOIN ent_inscription_accord a ON a.etablissement_id = dm.etablissement_id AND a.id = dm.accord_id
+               JOIN ent_inscription_dossier d ON d.etablissement_id = a.etablissement_id AND d.id = a.dossier_id
+               JOIN ent_inscription_declaration_responsable r
+                 ON r.etablissement_id = a.etablissement_id AND r.id = a.declaration_id
+              WHERE dm.etablissement_id = $1 AND dm.id = $2",
+        )
+        .bind(etab)
+        .bind(demande_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if lien_ferme_tx(&mut tx, etab, eleve, email.as_deref().unwrap_or("")).await? {
+            return Err(lien_invalide());
+        }
         let nom = nom_etablissement_tx(&mut tx, etab).await?;
         tx.rollback().await.map_err(db)?;
         let etat = if etat == "envoyee" && expire <= Utc::now() { "expiree".to_string() } else { etat };

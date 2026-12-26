@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use ent_auth::Action;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -910,8 +910,12 @@ impl PgEnt {
             Ok(e) => e,
             Err(r) => return Ok((r, 0)),
         };
-        let depuis = jour - chrono::Duration::days(i64::from(jours));
+        // « cette semaine » : depuis lundi.
+        let semaine = jours == copilote::COPILOTE_CETTE_SEMAINE;
+        let recul = if semaine { jour.weekday().num_days_from_monday() } else { jours };
+        let depuis = jour - chrono::Duration::days(i64::from(recul));
         let depuis_lisible = depuis.format("%d/%m/%Y");
+        let fenetre = if semaine { "cette semaine".to_string() } else { format!("{jours} derniers jours") };
         // Le registre d'assiduité (AS7) n'est lisible à l'écran qu'avec la vérification des appels : la réponse aussi.
         let registre = self.a_action_etablissement(etablissement_id, acteur, role, Action::AppelVerifier).await?;
         let mut rows = self
@@ -969,10 +973,10 @@ impl PgEnt {
         let portee_txt = if ens.portee_limitee { ", dans votre périmètre" } else { "" };
         let mut msg = match mesure {
             Mesure::Absences => format!(
-                "Absences à traiter, comptées par séance ({contexte}{jours} derniers jours, depuis le {depuis_lisible}{seuil}{portee_txt}) : {total} au total chez {nb_eleves} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal."
+                "Absences à traiter, comptées par séance ({contexte}{fenetre}, depuis le {depuis_lisible}{seuil}{portee_txt}) : {total} au total chez {nb_eleves} élève(s). Ce ne sont pas des demi-journées non justifiées au sens légal."
             ),
             Mesure::Retards => format!(
-                "Retards comptés ({contexte}{jours} derniers jours, depuis le {depuis_lisible}{seuil}{portee_txt}) : {total} au total chez {nb_eleves} élève(s)."
+                "Retards comptés ({contexte}{fenetre}, depuis le {depuis_lisible}{seuil}{portee_txt}) : {total} au total chez {nb_eleves} élève(s)."
             ),
         };
         // Sans le registre, un « 0 » ne veut pas dire « aucun retard » : la réponse le dit.

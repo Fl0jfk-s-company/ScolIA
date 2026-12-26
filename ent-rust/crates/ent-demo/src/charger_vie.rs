@@ -468,6 +468,25 @@ fn heure(v: &str) -> Result<NaiveTime, ErreurDemo> {
     NaiveTime::parse_from_str(v, "%H:%M").map_err(|_| ErreurDemo::Lecture(format!("heure « {v} »")))
 }
 
+/// Compte du professeur de démonstration (celui des scénarios), s'il est dans le jeu.
+const PROF_DE_DEMONSTRATION: &str = "martin.chevalier@";
+
+async fn prof_de_demonstration(v: &Vie<'_>) -> Result<Option<Uuid>, ErreurDemo> {
+    let Some(comptes) = v.jeu.tables.get("14_comptes") else {
+        return Ok(None);
+    };
+    let (mail, mdp) = (comptes.colonne("courriel"), comptes.colonne("mot_de_passe_demo"));
+    let Some(i) = mail.iter().position(|m| m.starts_with(PROF_DE_DEMONSTRATION)) else {
+        return Ok(None);
+    };
+    let session = v
+        .ent
+        .login(mail[i], mdp[i], v.etab)
+        .await
+        .map_err(etape("connexion du professeur de démonstration"))?;
+    Ok(Some(session.user_id))
+}
+
 /// Appels des séances passées, faits par le professeur de chaque séance depuis la rentrée jusqu'à la veille : les absents
 /// du fichier 19 aux séances de leur plage, les retards sans motif du fichier 20 à la séance d'arrivée (ceux qui ont un
 /// motif restent saisis par la vie scolaire), présents les autres. Aucun appel les jours sans cours. Rejouable : un appel
@@ -527,6 +546,10 @@ async fn charger_appels(v: &Vie<'_>) -> Result<usize, ErreurDemo> {
         .await
         .map_err(etape("jour de l'établissement"))?;
 
+    // Le professeur de démonstration garde un appel à faire sur le dernier jour de cours : pendant des vacances, la
+    // démonstration ouvre `/web/appel?jour=<ce jour>` et fait l'appel en direct, avec le comportement normal de l'ENT.
+    let mut a_laisser = prof_de_demonstration(v).await?;
+
     // Jours de cours passés, du plus récent au plus ancien : les deux premiers gardent des séances sans appel.
     let mut jours_de_cours = 0;
     let mut faits = 0;
@@ -548,6 +571,10 @@ async fn charger_appels(v: &Vie<'_>) -> Result<usize, ErreurDemo> {
         jours_de_cours += 1;
         for (rang, s) in seances.iter().enumerate() {
             if sans.contains(&rang) {
+                continue;
+            }
+            if jours_de_cours == 1 && a_laisser == Some(s.prof_user_id) {
+                a_laisser = None;
                 continue;
             }
             let (appel, lignes) = v
@@ -1086,6 +1113,15 @@ pub async fn charger_cloture_t1(v: &mut Vie<'_>) -> Result<(usize, usize), Erreu
     }
     let mut publies = 0;
     for classe in classes {
+        // Rejeu : une classe dont les bulletins sont publiés n'en reçoit pas une seconde version.
+        let deja = v
+            .ent
+            .bulletins_classe_for_actor(v.etab, v.admin, "admin", classe, t1.id)
+            .await
+            .map_err(etape("bulletins de la classe"))?;
+        if deja.iter().any(|b| b.statut == "publie") {
+            continue;
+        }
         v.ent
             .generer_bulletins_for_actor(
                 v.etab,

@@ -66,6 +66,41 @@ pub struct MessageTransporteurDto {
     pub statut: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct ElevePartiDto {
+    pub nom: String,
+    pub prenom: String,
+    pub classe: String,
+    pub sorties: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct CommuneDto {
+    pub commune: String,
+    pub participations: usize,
+    pub eleves: Vec<ElevePartiDto>,
+}
+
+/// Élèves partis dans l'année, par commune du foyer.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct RecapCommunesDto {
+    pub annee_libelle: String,
+    pub communes: Vec<CommuneDto>,
+}
+
+/// Transmission d'une liste nominative à un prestataire : demandée par l'organisateur, décidée par la direction.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct TransmissionDto {
+    pub id: Uuid,
+    pub raison_sociale: String,
+    pub motif: String,
+    pub pays_destinataire: String,
+    pub nb_lignes: i32,
+    pub statut: String,
+    #[serde(default)]
+    pub champs: Vec<String>,
+}
+
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct CarteAssistanceDto {
     pub nom: Option<String>,
@@ -189,6 +224,60 @@ impl ApiClient {
                 "mime_type": depot.mime_type,
                 "contenu_base64": depot.contenu_base64,
             })),
+        )
+        .await
+    }
+
+    pub async fn voyages_recap_communes(&self) -> Result<RecapCommunesDto, ApiError> {
+        self.appel(Methode::Get, "/voyages/recap-communes", None)
+            .await
+    }
+
+    pub async fn voyages_recap_communes_csv(&self) -> Result<Vec<u8>, ApiError> {
+        self.octets_de("/voyages/recap-communes.csv").await
+    }
+
+    pub async fn voyages_apel_csv(&self) -> Result<Vec<u8>, ApiError> {
+        self.octets_de("/voyages/apel.csv").await
+    }
+
+    pub async fn voyage_transmissions(&self, id: Uuid) -> Result<Vec<TransmissionDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/voyages/{id}/transmissions"), None)
+            .await
+    }
+
+    pub async fn voyage_transmission_demander(
+        &self,
+        id: Uuid,
+        prestataire: Uuid,
+        champs: Vec<String>,
+        motif: &str,
+        pays: &str,
+        confirme_hors_ue: bool,
+    ) -> Result<TransmissionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/transmissions"),
+            Some(
+                json!({ "prestataire_id": prestataire, "champs": champs, "motif": motif,
+                "pays_destinataire": pays, "confirme_hors_ue": confirme_hors_ue }),
+            ),
+        )
+        .await
+    }
+
+    pub async fn voyage_transmission_decider(
+        &self,
+        id: Uuid,
+        transmission: Uuid,
+        accepter: bool,
+        motif_refus: Option<String>,
+        confirme_proteges: bool,
+    ) -> Result<TransmissionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/transmissions/{transmission}/decision"),
+            Some(json!({ "accepter": accepter, "motif_refus": motif_refus, "confirme_proteges": confirme_proteges })),
         )
         .await
     }

@@ -205,6 +205,14 @@ class ServiceConnexion(
         return EtatConnexion.Connecte(me, Capacites.espacePour(me, droits))
     }
 
+    /**
+     * Ré-inscrit l'appareil auprès du serveur : jeton renouvelé par Google ou Apple, ou retour dans l'appli
+     * (le serveur n'envoie qu'aux appareils vus récemment). Au mieux : sans session, le serveur refuse et rien ne change.
+     */
+    suspend fun actualiserPush() {
+        if (coffre.lire() != null) enregistrerPush()
+    }
+
     private suspend fun enregistrerPush() {
         val jeton = try {
             push.jetonAppareil()
@@ -305,14 +313,20 @@ class TransportHttps(
 object Chemins {
     fun mesCreneaux(jour: String) = "/edt/mes-creneaux?jour=${ApiClient.q(jour)}"
     fun edtEleve(id: String, jour: String) = "/eleves/${ApiClient.seg(id)}/edt?jour=${ApiClient.q(jour)}"
-    fun cahier(eleveId: String?) = "/cahier-texte" + (eleveId?.let { "?eleve_id=${ApiClient.q(it)}" } ?: "")
-    /** Personnel : le serveur exige la classe (périmètre à la date, C-D7) ; sans elle, 403 (trouvé par MB2). */
-    fun cahierClasse(classe: String) = "/cahier-texte?classe=${ApiClient.q(classe)}"
+    /** Contenu des séances du cahier de textes, de quatorze jours avant à quatorze jours après [jour] (élève et famille). */
+    fun cahierEleve(eleveId: String?, jour: String) =
+        "/cahier/mon-cahier?${plageCahier(jour)}" + (eleveId?.let { "&eleve_id=${ApiClient.q(it)}" } ?: "")
+    /** Personnel : ses propres séances, même plage (le serveur borne au périmètre). */
+    fun cahierSeances(jour: String) = "/cahier/seances?${plageCahier(jour)}"
+    private fun plageCahier(jour: String): String {
+        val j = java.time.LocalDate.parse(jour)
+        return "du=${j.minusDays(14)}&au=${j.plusDays(14)}"
+    }
     fun notes(eleveId: String) = "/eleves/${ApiClient.seg(eleveId)}/notes"
     const val FILS = "/messages/fils"
     const val ENFANTS = "/famille/enfants"
     val listeCreneaux = ListSerializer(EdtCreneau.serializer())
-    val listeCahier = ListSerializer(CahierTexte.serializer())
+    val listeCahier = ListSerializer(SeanceCahier.serializer())
     val listeNotes = ListSerializer(Note.serializer())
     val listeFils = ListSerializer(MsgFil.serializer())
     val listeEnfants = ListSerializer(EnfantFamille.serializer())

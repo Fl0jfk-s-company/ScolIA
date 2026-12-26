@@ -53,6 +53,7 @@ pub fn routes() -> Router<AppState> {
         .route("/postbac/bts/eleves/{id}/credits/diplome", post(credits_diplome))
         .route("/postbac/bts/eleves/{id}/attestations", get(attestations).post(attestation_delivrer))
         .route("/postbac/bts/attestations/{id}/pdf", get(attestation_pdf))
+        .route("/postbac/eleves/{id}/releve-notes/{periode}/pdf", get(releve_notes_pdf))
         .route("/postbac/bts/stages/controle", get(stages_controle))
         .route("/postbac/bts/ponderation", get(ponderation))
         .route("/postbac/bts/tableau", get(tableau))
@@ -300,6 +301,11 @@ async fn attestation_delivrer(State(st): State<AppState>, s: EntSession, Path(id
 async fn attestation_pdf(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Response> {
     let octets = st.ent.bts_attestation_pdf(s.etablissement_id, s.user_id, &s.role, id).await.map_err(map_db)?;
     crate::routes::attachment_response(octets, "attestation-bts.pdf", "application/pdf")
+}
+
+async fn releve_notes_pdf(State(st): State<AppState>, s: EntSession, Path((eleve, periode)): Path<(Uuid, Uuid)>) -> Res<axum::response::Response> {
+    let (nom, octets) = st.ent.postbac_releve_pdf(s.etablissement_id, s.user_id, &s.role, eleve, periode).await.map_err(map_db)?;
+    crate::routes::attachment_response(octets, &nom, "application/pdf")
 }
 
 #[derive(Deserialize)]
