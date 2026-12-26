@@ -395,6 +395,11 @@ pub fn rattachements_indirects() -> Vec<(&'static str, &'static str)> {
         };
     }
     const FICHE: &str = concat!(orn!("fiche_id", "orn_fiche"), "o.eleve_id = p.sujet)");
+    // Un avis préparé mais pas encore communiqué reste un brouillon du conseil : il ne sort pas.
+    const AVIS_PUBLIE: &str = concat!(
+        orn!("fiche_id", "orn_fiche"),
+        "o.eleve_id = p.sujet) AND x.publie_le IS NOT NULL"
+    );
     const DEPOT: &str = concat!(
         orn!("depot_id", "orn_depot"),
         "o.fiche_id IN (SELECT f.id FROM public.orn_fiche f WHERE f.eleve_id = p.sujet))"
@@ -413,7 +418,7 @@ pub fn rattachements_indirects() -> Vec<(&'static str, &'static str)> {
         ("ent_eleve", "x.id = p.sujet"),
         ("orn_appel", FICHE),
         ("orn_appel_piece", APPEL),
-        ("orn_avis", FICHE),
+        ("orn_avis", AVIS_PUBLIE),
         ("orn_confirmation", DEPOT),
         ("orn_decision", FICHE),
         ("orn_depot", FICHE),
@@ -3062,6 +3067,13 @@ mod tests {
                 "documents"
             ]
         );
+    }
+
+    #[test]
+    fn un_avis_d_orientation_non_communique_ne_sort_pas() {
+        assert!(rattachements_indirects()
+            .iter()
+            .any(|(t, c)| *t == "orn_avis" && c.contains("x.publie_le IS NOT NULL")));
     }
 
     /// Un domaine qui a des données personnelles non exportables le dit toujours (l'extrait ne tait rien).

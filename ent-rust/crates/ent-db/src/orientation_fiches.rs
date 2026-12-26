@@ -2654,6 +2654,23 @@ impl PgEnt {
                 sqlx::query("UPDATE orn_appel SET etat = 'retire', modifie_le = $3 WHERE etablissement_id = $1 AND fiche_id = $2 AND etat = 'ouvert'")
                     .bind(etab).bind(f.id).bind(maintenant).execute(&mut *tx).await.map_err(db)?;
             }
+            // Comme en ligne : les autres responsables apprennent que l'appel de l'un d'eux est retiré.
+            let autres: Vec<Uuid> = destinataires(&mut tx, etab, f.eleve_id, f.majeur)
+                .await?
+                .into_iter()
+                .filter(|u| *u != s.titulaire)
+                .collect();
+            prevenir(
+                &mut tx,
+                etab,
+                "orientation.procedure_appel",
+                "Un responsable a retiré son appel sur la décision d'orientation.",
+                f.eleve_id,
+                f.id,
+                format!("orn-retrait:{decision}:{}", s.titulaire),
+                &autres,
+            )
+            .await?;
             evenement(&mut tx, etab, types::ORIENTATION_APPEL_RETIRE, &f, acteur).await?;
             return tx.commit().await.map_err(db);
         }
