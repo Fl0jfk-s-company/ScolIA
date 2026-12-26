@@ -12,6 +12,8 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
+use crate::modules::evaluations_externes::points;
+
 use super::bulletins::telecharger_pdf;
 use super::modele::{
     composer_demande, libelle_cible_demande, libelle_code, moyenne_fr, nombre_fr, texte_resultat,
@@ -58,6 +60,33 @@ fn Eleve(eleve: Uuid) -> impl IntoView {
         {move || Uuid::parse_str(&choix.get()).ok().map(|p| view! { <Releve eleve=eleve periode=p/> })}
         <Bulletins eleve=eleve/>
         <Orientation eleve=eleve/>
+        <VenuDAilleurs eleve=eleve/>
+    }
+}
+
+/// Résultats d'un autre organisme, publiés et comptés (lot V5) : la section n'existe que s'il y en a.
+#[component]
+fn VenuDAilleurs(eleve: Uuid) -> impl IntoView {
+    let liste =
+        LocalResource::new(
+            move || async move { session::client().eva5_externes_famille(eleve).await },
+        );
+    view! {
+        {move || match liste.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section class="ra-section" aria-labelledby="fam-ailleurs">
+                    <h2 id="fam-ailleurs" class="vs-section-titre">"Évalué par un autre organisme"</h2>
+                    <ul class="eva-notes">
+                        {l.into_iter().map(|r| {
+                            let titre = r.libelle.clone().unwrap_or_else(|| "Résultat".to_string());
+                            let quand = r.date_resultat.map(|d| format!(" ({})", d.format("%d/%m/%Y"))).unwrap_or_default();
+                            view! { <li>{format!("{} : {titre}{quand} — {}/{}", r.matiere_libelle, points(r.valeur_m), points(r.bareme_m))}</li> }
+                        }).collect_view()}
+                    </ul>
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
     }
 }
 

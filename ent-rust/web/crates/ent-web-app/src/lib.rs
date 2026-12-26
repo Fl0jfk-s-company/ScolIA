@@ -480,6 +480,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("evaluations/bareme-detaille") view=modules::evaluations_bareme::PageBaremeDetaille/>
                         // Socle 21, lot V16 : enseignements externes et contrôle du baccalauréat.
                         <Route path=path!("evaluations/externes") view=modules::evaluations_externes::PageExternes/>
+                        <Route path=path!("evaluations/externes/eleve") view=modules::evaluations_externes::PageExternesEleve/>
                         <Route path=path!("evaluations/controle-bac") view=modules::evaluations_externes::PageControleBac/>
                         <Route path=path!("referentiel") view=modules::referentiel_admin::PageReferentiel/>
                         <Route path=path!("referentiel/annees") view=modules::referentiel_admin::PageAnnees/>

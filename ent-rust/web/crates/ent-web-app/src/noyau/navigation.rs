@@ -210,6 +210,7 @@ pub const RATTRAPAGES: &str = "/web/personnel/rattrapages";
 pub const GREVES: &str = "/web/personnel/greves";
 pub const CAHIER: &str = "/web/cahier";
 /// Lot C6 : reports proposés, élèves en continuité.
+pub const CAHIER_AESH: &str = "/web/cahier/aesh";
 pub const CONTINUITE: &str = "/web/cahier/continuite";
 /// Lot C9 : progressions (plan privé de l'année, partage, planification, reconduction).
 pub const PROGRESSIONS: &str = "/web/cahier/progressions";
@@ -731,6 +732,14 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Harcèlement",
             HARCELEMENT_DISCIPLINE,
+            NomIcone::Personne,
+        ));
+    }
+    // Inclusion (C7) : l'AESH n'a aucun droit propre, ses élèves viennent de son affectation.
+    if droits.profil_de_base {
+        v.push(entree(
+            "Élèves accompagnés",
+            CAHIER_AESH,
             NomIcone::Personne,
         ));
     }
@@ -1609,6 +1618,17 @@ mod tests {
         let a_la_page = |v: Vec<EntreeNav>| v.iter().any(|e| e.href == MON_BTS);
         assert!(a_la_page(avec_mon_bts(Vec::new(), true)));
         assert!(!a_la_page(avec_mon_bts(Vec::new(), false)));
+    }
+
+    #[test]
+    fn les_eleves_accompagnes_sont_proposes_au_profil_de_base() {
+        let a_la_page = |role: &str| {
+            entrees(droits_du_role(role))
+                .iter()
+                .any(|e| e.href == CAHIER_AESH)
+        };
+        assert!(a_la_page("personnel"));
+        assert!(!a_la_page("prof") && !a_la_page("parent"));
     }
 
     #[test]
