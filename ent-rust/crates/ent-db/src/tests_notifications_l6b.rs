@@ -1,7 +1,6 @@
 //! Socle 8, lot N11 : réglage par l'établissement de la bascule vers la brique et de la désactivation des natures facultatives.
 //! Sans `ENT_DATABASE_URL`, les scénarios sont ignorés.
 
-use super::*;
 use crate::ntf::catalogue::{self, ABSENCE_CONSTATEE};
 use crate::ntf::reglages_nature::facultative;
 use crate::tests_notifications_n1::labo;
