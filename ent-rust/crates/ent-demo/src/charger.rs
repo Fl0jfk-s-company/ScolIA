@@ -1805,6 +1805,12 @@ pub async fn charger_compta_donnees(
                 if matches!(jr[i0], "VT" | "HA" | "PA") {
                     continue;
                 }
+                // Encaissements des familles, rejets et paiements de fournisseurs : ces écritures naissent des faits (règlements
+                // comptabilisés, lots de paiement). Les saisir aussi les compterait deux fois : le 411 et le 401 ne diraient
+                // plus ce qui reste à encaisser ou à payer.
+                if idx.iter().any(|&i| cp[i].starts_with("401") || cp[i].starts_with("411")) {
+                    continue;
+                }
                 for &i in &idx {
                     let type_tiers = match cp[i].get(..3) {
                         Some("401") => "fournisseur",
