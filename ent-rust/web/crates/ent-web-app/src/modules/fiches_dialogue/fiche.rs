@@ -768,6 +768,13 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
             )
             .collect();
     let ouvert = !matches!(a.etat.as_str(), "decide" | "retire" | "clos");
+    let juge = a.etat == "decide";
+    let demander_maintien = f.actions.demander_maintien;
+    let maintien_demande = a.maintien_demande_le;
+    let maintien_accorde = a.maintien_accorde_le;
+    let membres = a.membres.clone();
+    let membre_nom = RwSignal::new(String::new());
+    let membre_qualite = RwSignal::new(String::new());
     let pieces = a.pieces.clone();
     view! {
         <section class="fgc-section">
@@ -776,7 +783,7 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
             {(!a.motif_famille.is_empty()).then(|| view! { <p>"Motif de la famille : " {a.motif_famille}</p> })}
             <p>{f.procedure_appel.clone()}</p>
             {a.commission.map(|c| view! { <p>"Commission : " {c} {a.commission_le.map(|d| format!(" le {}", date_fr(d)))}</p> })}
-            {a.issue.map(|i| view! { <p>"Issue : " {if i == "reformee" { "décision réformée" } else { "décision maintenue" }} {a.destination.map(|d| format!(" ({d})"))}</p> })}
+            {a.issue.map(|i| view! { <p>"Issue : " {if i == "reformation" { "décision réformée" } else { "décision maintenue" }} {a.destination.map(|d| format!(" ({d})"))}</p> })}
             {a.observations.map(|o| view! { <p>"Observations : " {o}</p> })}
             {(!pieces.is_empty()).then(|| view! {
                 <ul>
@@ -798,6 +805,59 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
                         }
                     }).collect_view()}
                 </ul>
+            })}
+            {(!membres.is_empty()).then(|| view! {
+                <p>"Membres de la commission :"</p>
+                <ul>
+                    {membres.into_iter().map(|m| {
+                        let mid = m.id;
+                        view! {
+                            <li>
+                                {m.nom} " (" {m.qualite} ")"
+                                {(gestion && ouvert).then(|| view! {
+                                    " " <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                        ecriture.lancer(async move {
+                                            session::client().fdo_commission_retirer(id, mid).await?;
+                                            Ok("Membre retiré.".to_string())
+                                        });
+                                    })>"Retirer"</Bouton>
+                                })}
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            })}
+            {maintien_demande.map(|d| view! { <p>"Maintien dans la classe d'origine demandé le " {date_heure_paris(d)}</p> })}
+            {maintien_accorde.map(|d| view! { <p>"Maintien enregistré le " {date_heure_paris(d)}</p> })}
+            {demander_maintien.then(|| view! {
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        ecriture.lancer(async move {
+                            session::client().fdo_maintien(id, false).await?;
+                            Ok("Demande de maintien envoyée à l'établissement.".to_string())
+                        });
+                    })>"Demander le maintien dans la classe actuelle"</Bouton>
+                </div>
+            })}
+            {(gestion && maintien_demande.is_some() && maintien_accorde.is_none()).then(|| view! {
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        ecriture.lancer(async move {
+                            session::client().fdo_maintien(id, true).await?;
+                            Ok("Maintien enregistré : la famille est prévenue.".to_string())
+                        });
+                    })>"Enregistrer le maintien"</Bouton>
+                </div>
+            })}
+            {(gestion && juge).then(|| view! {
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                        ecriture.lancer(async move {
+                            session::client().fdo_appel_passer(id, "clore").await?;
+                            Ok("Appel clos.".to_string())
+                        });
+                    })>"Clore l'appel"</Bouton>
+                </div>
             })}
             {retirer.then(|| view! {
                 <div class="fgc-actions">
@@ -833,6 +893,18 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
                             });
                         })>"Transmettre à la commission"</Bouton>
                     </div>
+                    <ChampTexte id="fdo-membre" libelle="Membre de la commission" valeur=membre_nom/>
+                    <ChampTexte id="fdo-membre-q" libelle="Qualité du membre" valeur=membre_qualite/>
+                    <div class="fgc-actions">
+                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            let n = membre_nom.get_untracked();
+                            let q = membre_qualite.get_untracked();
+                            ecriture.lancer(async move {
+                                session::client().fdo_commission_ajouter(id, n.trim(), q.trim()).await?;
+                                Ok("Membre ajouté.".to_string())
+                            });
+                        })>"Ajouter le membre"</Bouton>
+                    </div>
                     <Selection id="fdo-jug" libelle="Décision de la commission" valeur=destination options=options.clone()/>
                     <ZoneTexte id="fdo-obs" libelle="Observations" valeur=observations/>
                     <div class="fgc-actions">
@@ -844,12 +916,6 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
                                 Ok("Décision d'appel enregistrée et notifiée.".to_string())
                             });
                         })>"Enregistrer la décision d'appel"</Bouton>
-                        <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                            ecriture.lancer(async move {
-                                session::client().fdo_appel_passer(id, "clore").await?;
-                                Ok("Appel clos.".to_string())
-                            });
-                        })>"Clore sans décision"</Bouton>
                     </div>
                 </details>
             })}

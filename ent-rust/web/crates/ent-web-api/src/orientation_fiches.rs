@@ -441,6 +441,39 @@ impl ApiClient {
         .await
     }
 
+    pub async fn fdo_commission_ajouter(
+        &self,
+        id: Uuid,
+        nom: &str,
+        qualite: &str,
+    ) -> Result<(), ApiError> {
+        self.fdo_post(
+            format!("{BASE}/fiches/{id}/appel/membres"),
+            serde_json::json!({ "nom": nom, "qualite": qualite }),
+        )
+        .await
+    }
+
+    pub async fn fdo_commission_retirer(&self, id: Uuid, membre: Uuid) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Delete,
+                &format!("{BASE}/fiches/{id}/appel/membres/{membre}"),
+                None,
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn fdo_maintien(&self, id: Uuid, accorder: bool) -> Result<(), ApiError> {
+        let suite = if accorder { "/accord" } else { "" };
+        self.fdo_post(
+            format!("{BASE}/fiches/{id}/maintien{suite}"),
+            serde_json::json!({}),
+        )
+        .await
+    }
+
     pub async fn fdo_appel_decider(
         &self,
         id: Uuid,

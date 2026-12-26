@@ -2543,6 +2543,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("pil_tableau_modele", "etablissement", Portee::Etablissement),
     t("pil_tableau_modele_tuile", "etablissement", Portee::Etablissement),
     t("pil_valeur", "identite_acces", Portee::Etablissement).perso().neutralise(N_PURGE),
+    t("orn_commission_membre", "evaluations_pedagogie", Portee::Etablissement).perso().hors_export_par_eleve("membres de la commission d'appel : des tiers, pas l'élève"),
     t("orn_appel", "evaluations_pedagogie", Portee::Etablissement).export().perso().hors_export(&["motif_famille"]),
     t("orn_appel_piece", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
     t("orn_avis", "evaluations_pedagogie", Portee::Etablissement).export().perso(),

@@ -64,6 +64,22 @@ pub fn routes() -> Router<AppState> {
         .route("/orientation/dialogue/campagnes/{id}/etat", post(passer))
         .route("/orientation/dialogue/campagnes/{id}/tableur", get(tableur))
         .route(
+            "/orientation/dialogue/fiches/{id}/appel/membres",
+            post(membre_ajouter),
+        )
+        .route(
+            "/orientation/dialogue/fiches/{id}/appel/membres/{membre}",
+            delete(membre_retirer),
+        )
+        .route(
+            "/orientation/dialogue/fiches/{id}/maintien",
+            post(maintien_demander),
+        )
+        .route(
+            "/orientation/dialogue/fiches/{id}/maintien/accord",
+            post(maintien_accorder),
+        )
+        .route(
             "/orientation/dialogue/campagnes/{id}/fiches",
             get(tableau).post(fiche_ajouter),
         )
@@ -903,6 +919,59 @@ async fn appel_decider(
                 b.observations,
                 Utc::now(),
             )
+            .await,
+    )
+}
+
+async fn membre_ajouter(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<MembreSaisieDto>,
+) -> Res<StatusCode> {
+    let (e, a, r) = qui!(s);
+    vide(
+        st.ent
+            .orientation_commission_ajouter_for_actor(e, a, r, id, b, Utc::now())
+            .await,
+    )
+}
+
+async fn membre_retirer(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path((id, membre)): Path<(Uuid, Uuid)>,
+) -> Res<StatusCode> {
+    let (e, a, r) = qui!(s);
+    vide(
+        st.ent
+            .orientation_commission_retirer_for_actor(e, a, r, id, membre)
+            .await,
+    )
+}
+
+async fn maintien_demander(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    let (e, a, r) = qui!(s);
+    vide(
+        st.ent
+            .orientation_maintien_demander_for_actor(e, a, r, id, Utc::now())
+            .await,
+    )
+}
+
+async fn maintien_accorder(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    let (e, a, r) = qui!(s);
+    vide(
+        st.ent
+            .orientation_maintien_accorder_for_actor(e, a, r, id, Utc::now())
             .await,
     )
 }

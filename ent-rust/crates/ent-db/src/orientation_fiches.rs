@@ -549,6 +549,15 @@ pub(crate) async fn passages_de_l_annee(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
+    // Maintien dans la classe d'origine accordé après appel : l'élève ne monte pas.
+    let maintenus: Vec<(Uuid,)> = sqlx::query_as(
+        "SELECT fiche_id FROM orn_appel WHERE etablissement_id = $1 AND fiche_id = ANY($2) AND maintien_accorde_le IS NOT NULL",
+    )
+    .bind(etab)
+    .bind(fiches.iter().map(|f| f.id).collect::<Vec<_>>())
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
     let mut sortie = std::collections::HashMap::new();
     for f in &fiches {
         let destination = reformes
@@ -563,6 +572,11 @@ pub(crate) async fn passages_de_l_annee(
                 _ => Passage::Passe,
             },
             _ => Passage::EnAttente,
+        };
+        let passage = if maintenus.iter().any(|m| m.0 == f.id) {
+            Passage::Maintien
+        } else {
+            passage
         };
         let rang = |p: Passage| match p {
             Passage::EnAttente => 3,
@@ -1511,6 +1525,7 @@ impl PgEnt {
                 .collect()
         };
 
+        let eligible_maintien = palier_maintien(&mut tx, etab, f.campagne_id).await?;
         // Ce que l'acteur peut faire maintenant.
         let demandeur = Self::orn_demandeur(&f, qui).is_ok();
         let ouverte = f.campagne_etat == "active" && f.retiree_le.is_none();
@@ -1554,6 +1569,13 @@ impl PgEnt {
                 && decision
                     .as_ref()
                     .is_some_and(|d| d.ma_reponse.as_deref() == Some("refuse")),
+            demander_maintien: vivante
+                && demandeur
+                && eligible_maintien
+                && appel.as_ref().is_some_and(|a| {
+                    a.issue.as_deref() == Some("maintien_decision")
+                        && a.maintien_demande_le.is_none()
+                }),
             preuve_passkey: demandeur && f.passkey_exigee,
             constater: vivante
                 && decideur
@@ -3024,6 +3046,161 @@ impl PgEnt {
 
     // ───────────────────────── Documents ─────────────────────────
 
+    /// Ajoute un membre à la commission d'appel. Aucun membre ne statue sur son enfant ni sur son élève (R-B08).
+    pub async fn orientation_commission_ajouter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        saisie: MembreSaisieDto,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        self.orn_gerer(etab, acteur, role).await?;
+        let nom = saisie.nom.trim();
+        let qualite = saisie.qualite.trim();
+        if !(2..=160).contains(&nom.chars().count())
+            || !(2..=160).contains(&qualite.chars().count())
+        {
+            return Err(refus("nom et qualité : de 2 à 160 caractères"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let f = charger_fiche(&mut tx, etab, id, true).await?;
+        let (appel, etat) = appel_vivant(&mut tx, etab, id).await?;
+        if etat != "ouvert" && etat != "transmis" {
+            return Err(conflit("cet appel est déjà jugé"));
+        }
+        let parent: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_eleve_lien_famille l JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
+              WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND lower(btrim(concat_ws(' ', p.prenom, p.nom))) = lower($3))",
+        )
+        .bind(etab)
+        .bind(f.eleve_id)
+        .bind(nom)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if parent {
+            return Err(refus("un membre ne peut pas statuer sur son enfant"));
+        }
+        let jour = maintenant.date_naive();
+        let comptes: Vec<(Uuid,)> = sqlx::query_as(
+            "SELECT u.id FROM ent_membership m JOIN ent_user u ON u.id = m.user_id WHERE m.etablissement_id = $1 AND lower(btrim(u.display_name)) = lower($2)",
+        )
+        .bind(etab)
+        .bind(nom)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (compte,) in comptes {
+            let enseigne: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_public_cours_jour($1, $4, NULL, $2, $3))",
+            )
+            .bind(etab)
+            .bind(compte)
+            .bind(f.eleve_id)
+            .bind(jour)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if enseigne
+                || profs_principaux(&mut tx, etab, f.eleve_id)
+                    .await?
+                    .contains(&compte)
+            {
+                return Err(refus("un membre ne peut pas statuer sur son élève"));
+            }
+        }
+        sqlx::query("INSERT INTO orn_commission_membre (id, etablissement_id, appel_id, nom, qualite, saisi_par) VALUES ($1,$2,$3,$4,$5,$6)")
+            .bind(Uuid::new_v4()).bind(etab).bind(appel).bind(nom).bind(qualite).bind(acteur).execute(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)
+    }
+
+    pub async fn orientation_commission_retirer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        membre: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.orn_gerer(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (appel, etat) = appel_vivant(&mut tx, etab, id).await?;
+        if etat != "ouvert" && etat != "transmis" {
+            return Err(conflit("cet appel est déjà jugé"));
+        }
+        let n = sqlx::query("DELETE FROM orn_commission_membre WHERE etablissement_id = $1 AND appel_id = $2 AND id = $3")
+            .bind(etab).bind(appel).bind(membre).execute(&mut *tx).await.map_err(db)?.rows_affected();
+        if n == 0 {
+            return Err(introuvable());
+        }
+        tx.commit().await.map_err(db)
+    }
+
+    /// La famille (ou l'élève majeur) demande le maintien dans la classe d'origine après un appel non retenu (D. 331-37).
+    pub async fn orientation_maintien_demander_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        let (f, qui) = self.orn_fiche_pour(etab, acteur, role, id).await?;
+        Self::orn_demandeur(&f, qui)?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        charger_fiche(&mut tx, etab, id, true).await?;
+        let (appel, _) = appel_vivant(&mut tx, etab, id).await?;
+        if !matches!(f.campagne_etat.as_str(), "active" | "gelee")
+            || f.retiree_le.is_some()
+            || !palier_maintien(&mut tx, etab, f.campagne_id).await?
+        {
+            return Err(conflit("le maintien n'est pas possible sur cette fiche"));
+        }
+        let n = sqlx::query("UPDATE orn_appel SET maintien_demande_le = $3, maintien_demande_par = $4, modifie_le = $3 WHERE etablissement_id = $1 AND id = $2 AND issue = 'maintien_decision' AND maintien_demande_le IS NULL")
+            .bind(etab).bind(appel).bind(maintenant).bind(acteur).execute(&mut *tx).await.map_err(db)?.rows_affected();
+        if n == 0 {
+            return Err(conflit(
+                "le maintien ne peut être demandé qu'une fois, après un appel non retenu",
+            ));
+        }
+        tx.commit().await.map_err(db)
+    }
+
+    /// La direction enregistre le maintien demandé ; la montée laisse alors l'élève dans son niveau.
+    pub async fn orientation_maintien_accorder_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        self.orn_decideur(etab, acteur, role).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let f = charger_fiche(&mut tx, etab, id, true).await?;
+        let (appel, _) = appel_vivant(&mut tx, etab, id).await?;
+        let n = sqlx::query("UPDATE orn_appel SET maintien_accorde_le = $3, maintien_accorde_par = $4, modifie_le = $3 WHERE etablissement_id = $1 AND id = $2 AND maintien_demande_le IS NOT NULL AND maintien_accorde_le IS NULL")
+            .bind(etab).bind(appel).bind(maintenant).bind(acteur).execute(&mut *tx).await.map_err(db)?.rows_affected();
+        if n == 0 {
+            return Err(conflit("aucune demande de maintien à enregistrer"));
+        }
+        let famille = destinataires(&mut tx, etab, f.eleve_id, f.majeur).await?;
+        prevenir(
+            &mut tx,
+            etab,
+            "orientation.appel_decide",
+            "Le maintien dans la classe d'origine est enregistré sur la fiche de dialogue.",
+            f.eleve_id,
+            f.id,
+            format!("orn-maintien:{appel}"),
+            &famille,
+        )
+        .await?;
+        tx.commit().await.map_err(db)
+    }
+
     /// Tableur d'une campagne (une ligne par fiche), avec les mêmes droits que le tableau de suivi. Point-virgule,
     /// BOM UTF-8 et formules neutralisées : le fichier s'ouvre directement dans un tableur.
     pub async fn orientation_export_csv_for_actor(
@@ -3292,6 +3469,12 @@ fn lignes_pdf(f: &FicheDto, sorte: &str) -> Result<Vec<String>, EntDbError> {
                             .unwrap_or_default()
                     ));
                 }
+                for m in &a.membres {
+                    l.push(format!(
+                        "Membre de la commission : {} ({})",
+                        m.nom, m.qualite
+                    ));
+                }
                 for p in &a.pieces {
                     l.push(format!(
                         "Pièce : {} ({})",
@@ -3471,6 +3654,25 @@ async fn appel_vivant(
         .bind(etab).bind(fiche).fetch_optional(conn).await.map_err(db)?.ok_or_else(introuvable)
 }
 
+/// Le maintien dans la classe d'origine n'existe qu'à la fin de la troisième et de la seconde.
+async fn palier_maintien(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    campagne: Uuid,
+) -> Result<bool, EntDbError> {
+    sqlx::query_scalar(
+        "SELECT c.gabarit_code IN ('college_3e', 'lycee_2nde')
+             OR EXISTS (SELECT 1 FROM ent_niveau n WHERE n.etablissement_id = $1 AND n.id = c.niveau_id
+                          AND upper(n.code) IN ('3E', '3EME', '2DE', '2NDE', 'SECONDE'))
+           FROM orn_campagne c WHERE c.etablissement_id = $1 AND c.id = $2",
+    )
+    .bind(etab)
+    .bind(campagne)
+    .fetch_one(conn)
+    .await
+    .map_err(db)
+}
+
 async fn lire_appel(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -3499,6 +3701,14 @@ async fn lire_appel(
     } else {
         String::new()
     };
+    let maintien: (Option<DateTime<Utc>>, Option<DateTime<Utc>>) = sqlx::query_as(
+        "SELECT maintien_demande_le, maintien_accorde_le FROM orn_appel WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(a.0)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
     Ok(Some(AppelDto {
         id: a.0,
         etat: a.1,
@@ -3509,6 +3719,15 @@ async fn lire_appel(
         issue: a.6,
         destination: a.7,
         observations: a.8,
+        membres: if famille.is_none() {
+            sqlx::query_as::<_, (Uuid, String, String)>("SELECT id, nom, qualite FROM orn_commission_membre WHERE etablissement_id = $1 AND appel_id = $2 ORDER BY cree_le, id")
+                .bind(etab).bind(a.0).fetch_all(&mut *conn).await.map_err(db)?
+                .into_iter().map(|m| MembreCommissionDto { id: m.0, nom: m.1, qualite: m.2 }).collect()
+        } else {
+            Vec::new()
+        },
+        maintien_demande_le: maintien.0,
+        maintien_accorde_le: maintien.1,
         pieces: pieces
             .into_iter()
             .map(|p| PieceAppelDto {

@@ -1638,3 +1638,112 @@ async fn modele_prerempli_et_regles_du_redoublement() {
         "campagne inconnue"
     );
 }
+
+#[tokio::test]
+async fn commission_et_maintien_apres_appel() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir, adm, p1, p2) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.administratif.user_id,
+        cast.parent_lea.user_id,
+        cast.parent_tom.user_id,
+    );
+    let t = Utc::now();
+    let c = cadre(&ent, etab, dir, p1, p2, t).await;
+    sqlx::query("UPDATE ent_niveau SET code = '3E' WHERE id = (SELECT niveau_id FROM orn_campagne WHERE id = $1)")
+        .bind(c.campagne)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    ent.orientation_deposer_for_actor(etab, p1, PAR, c.fiche, depot(&c, c.d_pro, &[]), t)
+        .await
+        .unwrap();
+    ent.orientation_confirmer_for_actor(etab, p2, PAR, c.fiche, true, None, t)
+        .await
+        .unwrap();
+    ent.orientation_decider_for_actor(etab, dir, DIR, c.fiche, c.d_pro, None, None, t)
+        .await
+        .unwrap();
+    ent.orientation_reponse_papier_for_actor(
+        etab,
+        adm,
+        ADM,
+        c.fiche,
+        ReponsePapierDto {
+            titulaire: p1,
+            accepte: false,
+            motif: Some("Nous contestons".into()),
+            piece: PDF.into(),
+        },
+        t,
+    )
+    .await
+    .unwrap();
+    let membre = |nom: &str| MembreSaisieDto {
+        nom: nom.into(),
+        qualite: "Professeur d'un autre établissement".into(),
+    };
+    let parent: String = sqlx::query_scalar(
+        "SELECT btrim(concat_ws(' ', p.prenom, p.nom)) FROM ent_eleve_lien_famille l JOIN ent_personne p ON p.id = l.personne_id AND p.etablissement_id = l.etablissement_id WHERE l.eleve_id = $1 LIMIT 1",
+    )
+    .bind(c.eleve)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(refus(
+        ent.orientation_commission_ajouter_for_actor(etab, adm, ADM, c.fiche, membre(&parent), t)
+            .await
+    ));
+    ent.orientation_commission_ajouter_for_actor(
+        etab,
+        adm,
+        ADM,
+        c.fiche,
+        membre("Claire Extérieure"),
+        t,
+    )
+    .await
+    .unwrap();
+    let vue = || ent.orientation_dialogue_fiche_for_actor(etab, dir, DIR, c.fiche, t);
+    assert_eq!(vue().await.unwrap().appel.unwrap().membres.len(), 1);
+    assert!(refus(
+        ent.orientation_maintien_demander_for_actor(etab, p1, PAR, c.fiche, t)
+            .await
+    ));
+    ent.orientation_appel_decider_for_actor(etab, dir, DIR, c.fiche, None, None, t)
+        .await
+        .unwrap();
+    let f = ent
+        .orientation_dialogue_fiche_for_actor(etab, p1, PAR, c.fiche, t)
+        .await
+        .unwrap();
+    assert!(f.actions.demander_maintien);
+    assert!(
+        f.appel.unwrap().membres.is_empty(),
+        "les membres restent à l'équipe"
+    );
+    ent.orientation_maintien_demander_for_actor(etab, p1, PAR, c.fiche, t)
+        .await
+        .unwrap();
+    ent.orientation_maintien_accorder_for_actor(etab, dir, DIR, c.fiche, t)
+        .await
+        .unwrap();
+    let annee: Uuid = sqlx::query_scalar("SELECT annee_id FROM orn_campagne WHERE id = $1")
+        .bind(c.campagne)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
+        .await
+        .unwrap();
+    let p = crate::orientation_fiches::passages_de_l_annee(&mut tx, etab, annee, t)
+        .await
+        .unwrap();
+    assert_eq!(
+        p.get(&c.eleve).copied(),
+        Some(crate::orientation_fiches::Passage::Maintien)
+    );
+}
