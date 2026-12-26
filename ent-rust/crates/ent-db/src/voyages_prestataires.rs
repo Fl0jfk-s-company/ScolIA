@@ -442,7 +442,7 @@ pub fn message_envoi(type_: &str, etablissement: &str, reference: &str, numero: 
         ),
         "liste_nominative" => (
             format!("[{reference}] Liste des participants"),
-            format!("Bonjour,\n\nVeuillez trouver ci-joint la liste des participants de la sortie organisée par {etab}, établie sur la base du contrat. Ce document est confidentiel : il ne doit servir qu'à l'organisation de la sortie et n'être transmis à personne d'autre. Merci d'en accuser réception en répondant à ce message.\n"),
+            format!("Bonjour,\n\nVeuillez trouver ci-joint la liste des participants de la sortie organisée par {etab}, établie sur la base du contrat. Ce document est confidentiel : il ne doit servir qu'à l'organisation de la sortie et n'être transmis à personne d'autre. Merci d'en accuser réception en répondant à ce message, avec si possible le nom et le numéro de téléphone du conducteur.\n"),
         ),
         _ => (
             format!("[{reference}] Demande de devis"),

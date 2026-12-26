@@ -11,12 +11,14 @@
 //!   l'export tableur, journalisée ; colonnes minimales (nom, prénom, classe), aucune coordonnée ni donnée de santé.
 //! * « Tout marquer comme lu » ne touche que les messages de séjour **de la personne** (`kind` `voyages…`).
 
-use chrono::NaiveDate;
+use chrono::{NaiveDate, Utc};
 use ent_auth::Action;
 use serde::Serialize;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::notifications::{notifier_personne, EnvoiAPlanifier};
+use crate::paiements_creancier::comptes_avec_action;
 use crate::ref_commun::{db, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::voyages_budget_repo::{emettre_document, DocumentVue};
@@ -109,6 +111,69 @@ impl PgEnt {
         let e = etat_inscriptions(&mut t, a.etablissement_id, id).await?;
         t.commit().await.map_err(db)?;
         Ok(e)
+    }
+
+    /// « Confirmer et envoyer » à la clôture : la comptabilité (`voyages.argent`) est prévenue, au plus une fois par
+    /// jour. Texte sans nom d'élève ; les engagements se consultent dans l'application.
+    pub async fn voyage_cloture_prevenir_compta(&self, a: &Acteur<'_>, id: Uuid) -> Result<usize, EntDbError> {
+        let mut t = tx(self, a).await?;
+        let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
+        if !acces.a(Action::VoyagesAutoriser) {
+            crate::voyages_engagement::garde_gestion(&acces)?;
+        }
+        if !etat_inscriptions(&mut t, a.etablissement_id, id).await?.closes {
+            return Err(refus(RefusMetier::Conflit, "Clôturez d'abord les inscriptions."));
+        }
+        let (inscrits, signees): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM ent_sortie_participant WHERE etablissement_id = $1 AND sortie_id = $2
+                       AND etat IN ('inscrit', 'bloque', 'pret', 'parti')),
+                    (SELECT count(*) FROM ent_sortie_exigence WHERE etablissement_id = $1 AND sortie_id = $2
+                       AND code = 'autorisation_participation' AND etat = 'remplie')",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .fetch_one(&mut *t)
+        .await
+        .map_err(db)?;
+        let jour: NaiveDate = sqlx::query_scalar("SELECT ent_aujourdhui_etab($1)")
+            .bind(a.etablissement_id)
+            .fetch_one(&mut *t)
+            .await
+            .map_err(db)?;
+        let comptes = comptes_avec_action(self, &mut t, a.etablissement_id, Action::VoyagesArgent).await?;
+        if comptes.is_empty() {
+            return Err(refus(RefusMetier::Conflit, "Aucun compte de comptabilité n'est habilité à l'argent des sorties."));
+        }
+        let corps = format!(
+            "Inscriptions closes pour la sortie « {} » ({}) : {inscrits} inscrit(s), {signees} autorisation(s) reçue(s).",
+            s.titre, s.reference
+        );
+        for u in &comptes {
+            notifier_personne(
+                &mut t,
+                EnvoiAPlanifier {
+                    etablissement_id: a.etablissement_id,
+                    user_id: *u,
+                    kind: "voyages_compta_cloture",
+                    titre: "Sortie : inscriptions closes",
+                    corps: &corps,
+                    eleve_id: None,
+                    notification_id: None,
+                    source_type: "systeme",
+                    source_id: id,
+                    cle_dedup: format!("cloture-compta:{id}:{jour}:{u}"),
+                    droit_requis: None,
+                    regroupable: false,
+                    canaux_voulus: &["email", "push"],
+                },
+                id,
+                Utc::now(),
+            )
+            .await?;
+        }
+        journaliser(&mut t, a, id, Fait { apres: Some(comptes.len().to_string()), ..Fait::simple("compta_prevenue") }).await?;
+        t.commit().await.map_err(db)?;
+        Ok(comptes.len())
     }
 
     /// Liste officielle en PDF : participants qui partent et accompagnateurs. Même droit que l'export tableur (porteur, lecture de

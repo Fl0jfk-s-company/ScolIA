@@ -240,6 +240,19 @@ async fn ve_a4_cloture_des_inscriptions_alerte_liste_officielle_et_messages_lus(
     // Clôture anticipée (idempotente) : l'acceptation est refusée à la famille, le refus reste possible.
     assert!(c.ent.voyage_inscriptions_cloturer(&prof, s.id).await.unwrap().anticipee);
     assert!(c.ent.voyage_inscriptions_cloturer(&prof, s.id).await.unwrap().closes);
+    // Avis à la comptabilité : refusé à un parent ; rejoué le même jour, il ne double pas le message.
+    assert!(c.ent.voyage_cloture_prevenir_compta(&parent, s.id).await.is_err());
+    let n = c.ent.voyage_cloture_prevenir_compta(&prof, s.id).await.unwrap();
+    assert!(n >= 1);
+    assert_eq!(c.ent.voyage_cloture_prevenir_compta(&prof, s.id).await.unwrap(), n);
+    let messages: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_notification_envoi WHERE cle_dedup LIKE $1 AND canal = 'email'",
+    )
+    .bind(format!("cloture-compta:{}:%", s.id))
+    .fetch_one(c.ent.pool())
+    .await
+    .unwrap();
+    assert_eq!(messages, n as i64, "un seul message par compte et par jour");
     assert!(est_refus(&c.ent.voyage_engagement_signer(&parent, s.id, p0, "accepte", prix_vu(&c, &parent, s.id, p0).await).await.unwrap_err()));
     // Alerte : signatures encore bloquantes, une seule fois, pour l'organisateur.
     let maintenant = chrono::Utc::now();
