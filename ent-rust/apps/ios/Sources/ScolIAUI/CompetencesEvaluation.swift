@@ -1,5 +1,6 @@
-import SwiftUI
+#if os(iOS)
 import ScolIACore
+import SwiftUI
 
 /// Compétences d'une évaluation : une liste par élève, un choix par élément. Le choix des éléments reste sur le web.
 struct CompetencesEvaluationVue: View {
@@ -87,3 +88,4 @@ struct CompetencesEvaluationVue: View {
         }
     }
 }
+#endif

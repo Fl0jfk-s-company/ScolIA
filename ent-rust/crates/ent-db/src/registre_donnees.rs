@@ -395,7 +395,6 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("cmp_parametre_annee", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_parametre_annee_journal", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_positionnement", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
-    t("eva_evaluation_element", "evaluations_pedagogie", Portee::Etablissement).export(),
     t("cmp_positionnement_historique", "evaluations_pedagogie", Portee::Etablissement).perso().export()
         .hors_export_par_eleve("valeurs successives d'un positionnement, sans eleve_id : l'extrait d'un élève lit le positionnement et son historique par la fiche, jamais cette table seule"),
     t("cmp_projet", "evaluations_pedagogie", Portee::Etablissement),
@@ -2426,6 +2425,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("eva_enseignement_externe_journal", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("eva_evaluation", "evaluations_pedagogie", Portee::Etablissement),
     t("eva_evaluation_commune", "evaluations_pedagogie", Portee::Etablissement),
+    t("eva_evaluation_element", "evaluations_pedagogie", Portee::Etablissement),
     t("eva_evaluation_historique", "evaluations_pedagogie", Portee::Etablissement),
     t("eva_evaluation_publication_journal", "evaluations_pedagogie", Portee::Etablissement),
     // Public restreint d'une évaluation : ne sort que si l'évaluation est publiée (sinon elle révèle une évaluation non annoncée).

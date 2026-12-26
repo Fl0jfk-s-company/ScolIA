@@ -21,6 +21,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import fr.scolia.mobile.app.AppModele
+import fr.scolia.mobile.app.ui.Chargeur
+import fr.scolia.mobile.app.ui.MessageErreur
+import fr.scolia.mobile.app.ui.Titre
+import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.CompetencesEvaluation
 import fr.scolia.mobile.core.GrilleCompetences
 import fr.scolia.mobile.core.ErreurApi
@@ -36,7 +40,7 @@ fun EcranCompetencesEvaluation(modele: AppModele, evaluationId: String, retour: 
     androidx.activity.compose.BackHandler(onBack = retour)
     Chargeur("competences-evaluation-$evaluationId", modele::sessionPerdue, {
         val c = modele.client!!
-        fr.scolia.mobile.core.Lecture(c.competencesEvaluation(evaluationId) to c.competencesNational(), false, System.currentTimeMillis())
+        Lecture(c.competencesEvaluation(evaluationId) to c.competencesNational(), false, System.currentTimeMillis())
     }) { (g, national), _ -> SaisieCompetences(modele, evaluationId, g, national, retour) }
 }
 
