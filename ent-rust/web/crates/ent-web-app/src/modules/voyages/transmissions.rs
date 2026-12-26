@@ -6,6 +6,7 @@ use ent_web_ui::{Bouton, Case, ChampTexte, Selection, Squelette, Variante};
 use leptos::prelude::*;
 use uuid::Uuid;
 
+use crate::modules::internat::confirme::BoutonConfirme;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -62,6 +63,10 @@ fn Ligne(id: Uuid, t: TransmissionDto, direction: bool, ecriture: Ecriture) -> i
         .collect::<Vec<_>>()
         .join(", ");
     let a_decider = direction && t.statut == "a_valider";
+    let message_envoi = format!(
+        "La liste de {} élève(s) ({champs}) part par courriel à {}. Un envoi parti ne se reprend pas.",
+        t.nb_lignes, t.raison_sociale
+    );
     let decider = move |accepter: bool| {
         let motif = (!accepter).then(|| motif_refus.get_untracked());
         ecriture.lancer(async move {
@@ -81,8 +86,9 @@ fn Ligne(id: Uuid, t: TransmissionDto, direction: bool, ecriture: Ecriture) -> i
             <p class="texte-attenue">{format!("Champs : {champs}. Motif : {}", t.motif)}</p>
             {a_decider.then(|| view! {
                 <ChampTexte id=format!("voy-transm-refus-{tid}") libelle="Motif si refus" valeur=motif_refus/>
-                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
-                    on_click=Callback::new(move |_| decider(true))>"Valider et envoyer"</Bouton>
+                <BoutonConfirme id=format!("voy-transm-valider-{tid}") libelle="Valider et envoyer"
+                    titre="Envoyer la liste au prestataire ?" message=message_envoi.clone()
+                    desactive=ecriture.en_cours on_confirmer=Callback::new(move |_| decider(true))/>
                 <Bouton variante=Variante::Discret en_cours=ecriture.en_cours
                     on_click=Callback::new(move |_| decider(false))>"Refuser"</Bouton>
             })}

@@ -127,8 +127,10 @@ impl PgEnt {
         let (inscrits, signees): (i64, i64) = sqlx::query_as(
             "SELECT (SELECT count(*) FROM ent_sortie_participant WHERE etablissement_id = $1 AND sortie_id = $2
                        AND etat IN ('inscrit', 'bloque', 'pret', 'parti')),
-                    (SELECT count(*) FROM ent_sortie_exigence WHERE etablissement_id = $1 AND sortie_id = $2
-                       AND code = 'autorisation_participation' AND etat = 'remplie')",
+                    (SELECT count(*) FROM ent_sortie_exigence x
+                       JOIN ent_sortie_participant p ON p.etablissement_id = x.etablissement_id AND p.id = x.participant_id
+                      WHERE x.etablissement_id = $1 AND x.sortie_id = $2 AND p.etat IN ('inscrit', 'bloque', 'pret', 'parti')
+                       AND x.code = 'autorisation_participation' AND x.etat = 'remplie')",
         )
         .bind(a.etablissement_id)
         .bind(id)

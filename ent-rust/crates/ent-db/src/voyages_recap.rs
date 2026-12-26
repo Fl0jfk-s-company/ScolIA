@@ -130,7 +130,7 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        let lignes = sqlx::query_as::<_, Ligne>(
+        let mut lignes = sqlx::query_as::<_, Ligne>(
             "SELECT e.id AS eleve_id, e.nom, e.prenom, e.classe, c.commune, s.titre,
                     to_char(s.debut AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY') AS jour
                FROM ent_sortie s
@@ -164,6 +164,16 @@ impl PgEnt {
         .fetch_all(&mut *t)
         .await
         .map_err(db)?;
+        // Fiche sous confidentialité renforcée : l'élève (et sa commune) n'apparaît que pour la direction.
+        let ids: Vec<Uuid> = lignes.iter().map(|l| l.eleve_id).collect();
+        let role = a.role;
+        let profil = self
+            .profil_champs_conn(&mut t, a.etablissement_id, a.user_id, role)
+            .await?;
+        let caches = self
+            .proteges_caches_conn(&mut t, a.etablissement_id, role, &profil, &ids)
+            .await?;
+        lignes.retain(|l| !caches.contains(&l.eleve_id));
         t.commit().await.map_err(db)?;
         let communes = grouper(lignes);
         self.audit_plateforme(

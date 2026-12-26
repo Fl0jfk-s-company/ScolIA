@@ -60,6 +60,7 @@ pub(super) fn Recapitulatifs() -> impl IntoView {
                 </div>
                 {move || recap.get().map(|r| view! {
                     <p>{format!("Année {} · {} commune(s)", r.annee_libelle, r.communes.len())}</p>
+                    <p class="texte-attenue">"Un élève dont la fiche est protégée n'apparaît que pour la direction : demandez-lui le total complet."</p>
                     <ul class="voy-liste voy-liste--simple">
                         {r.communes.into_iter().map(|c| view! {
                             <li><details>
