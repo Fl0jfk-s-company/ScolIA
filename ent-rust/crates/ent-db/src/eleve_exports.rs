@@ -54,6 +54,7 @@ struct LigneEleve {
 
 #[derive(sqlx::FromRow)]
 struct LigneResponsable {
+    personne_id: Uuid,
     eleve_id: Uuid,
     eleve_nom: String,
     eleve_prenom: String,
@@ -222,7 +223,7 @@ impl PgEnt {
         let sql = format!(
             "SELECT e.id AS eleve_id, e.nom AS eleve_nom, e.prenom AS eleve_prenom, e.classe,
                     ent_eleve_confidentiel($1, e.id) AS protege,
-                    p.civilite, p.nom, p.prenom, l.lien, l.autorite_parentale, p.adresse, p.email, p.telephone,
+                    p.id AS personne_id, p.civilite, p.nom, p.prenom, l.lien, l.autorite_parentale, p.adresse, p.email, p.telephone,
                     (EXISTS (SELECT 1 FROM ent_adresse_protegee a
                               WHERE a.etablissement_id = $1 AND a.personne_id = p.id)
                      OR EXISTS (SELECT 1 FROM ent_foyer_membre m1
@@ -282,6 +283,11 @@ impl PgEnt {
             .into_iter()
             .filter(|l| !caches.contains(&l.eleve_id) && (f.avec_proteges || !l.protege))
             .collect();
+        // R-A18 : les responsables d'un élève avec lequel l'agent est en conflit ne sortent pas.
+        let personnes: Vec<Uuid> = lignes.iter().map(|l| l.personne_id).collect();
+        let conflit = self.personnes_en_conflit(etab, acteur, role, &personnes).await?;
+        let lignes: Vec<LigneResponsable> =
+            lignes.into_iter().filter(|l| !conflit.contains(&l.personne_id)).collect();
         let export = Uuid::new_v4();
         let mention = self.mention_export(etab, acteur, export).await?;
         let nom_complet = |l: &LigneResponsable| {
@@ -445,9 +451,15 @@ impl PgEnt {
             .a_action_etablissement(etab, acteur, role, Action::DossierAdminExporter)
             .await?
         {
-            self.responsables_a_exporter(etab, None, None, Some(eleve), false)
-                .await?
+            let lignes = self.responsables_a_exporter(etab, None, None, Some(eleve), false).await?;
+            let personnes: Vec<Uuid> = lignes.iter().map(|l| l.personne_id).collect();
+            let conflit = self.personnes_en_conflit(etab, acteur, role, &personnes).await?;
+            if !conflit.is_empty() {
+                omis.insert("responsables_en_conflit_d_interet");
+            }
+            lignes
                 .into_iter()
+                .filter(|l| !conflit.contains(&l.personne_id))
                 .map(|l| {
                     let ouvert = |v: Option<String>| if l.masquer { None } else { v };
                     json!({ "civilite": l.civilite, "nom": l.nom, "prenom": l.prenom, "lien": l.lien,

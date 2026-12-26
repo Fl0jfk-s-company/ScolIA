@@ -343,15 +343,15 @@ impl PgEnt {
         if !accepter && motif.is_none() {
             return Err(invalide("un refus doit être expliqué à la famille"));
         }
-        let lue: Option<(Uuid, Uuid, String)> = sqlx::query_as(
-            "SELECT eleve_id, personne_id, cible FROM ent_dossier_proposition WHERE etablissement_id = $1 AND id = $2",
+        let lue: Option<(Uuid, Uuid, String, Uuid)> = sqlx::query_as(
+            "SELECT eleve_id, personne_id, cible, depose_par_user_id FROM ent_dossier_proposition WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
         .bind(id)
         .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?)
         .await
         .map_err(db)?;
-        let Some((eleve_id, personne_id, cible)) = lue else {
+        let Some((eleve_id, personne_id, cible, demandeur)) = lue else {
             return Err(EntDbError::Domain(DomainError::NotFound));
         };
         self.dossier_exiger_eleve(etab, actor, role, eleve_id).await?;
@@ -383,6 +383,24 @@ impl PgEnt {
             return Err(EntDbError::ConflitDossier("cette demande a déjà été traitée ou retirée"));
         };
         if accepter {
+            // Le droit du demandeur se relit à la décision : suspension, interdiction ou fin de
+            // lien survenues depuis le dépôt. La demande reste refusable.
+            let sorties: Option<bool> = sqlx::query_scalar(
+                "SELECT bool_or(peut_autoriser_sorties) FROM ent_eleve_lien_famille
+                  WHERE etablissement_id = $1 AND eleve_id = $2 AND user_id = $3 AND personne_id = $4",
+            )
+            .bind(etab)
+            .bind(eleve_id)
+            .bind(demandeur)
+            .bind(personne_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if sorties.is_none() || (cible == "remise" && sorties == Some(false)) {
+                return Err(EntDbError::ConflitDossier(
+                    "le demandeur n'a plus ce droit sur l'élève : la demande ne peut qu'être refusée",
+                ));
+            }
             let champs: ChampsDemandeDto =
                 serde_json::from_value(champs).map_err(|_| invalide("demande illisible"))?;
             let champs = normaliser_demande(&cible, &champs)?;

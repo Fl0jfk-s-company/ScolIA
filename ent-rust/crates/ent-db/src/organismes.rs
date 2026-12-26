@@ -154,6 +154,9 @@ impl PgEnt {
         } else {
             Vec::new()
         };
+        // R-A18 : les coordonnées d'un proche en conflit restent fermées ici aussi.
+        let personnes: Vec<Uuid> = contacts.iter().map(|c| c.personne_id).collect();
+        let conflit = self.personnes_en_conflit(etab, acteur, role, &personnes).await?;
         let organismes = organismes
             .into_iter()
             .map(|o| OrganismeDto {
@@ -165,8 +168,8 @@ impl PgEnt {
                         personne_id: c.personne_id,
                         nom: c.nom.clone(),
                         fonction: c.fonction.clone(),
-                        email: c.email.clone(),
-                        telephone: c.telephone.clone(),
+                        email: c.email.clone().filter(|_| !conflit.contains(&c.personne_id)),
+                        telephone: c.telephone.clone().filter(|_| !conflit.contains(&c.personne_id)),
                     })
                     .collect(),
                 comptes: comptes
@@ -271,6 +274,8 @@ impl PgEnt {
         b: &AjouterContactOrganismeBody,
     ) -> Result<(), EntDbError> {
         self.exiger_organismes(etab, acteur, role, &[Action::PersonnesGerer]).await?;
+        // R-A18 : rattacher la fiche d'un proche en conflit ouvrirait ses coordonnées.
+        self.exiger_pas_de_conflit_personne(etab, acteur, role, b.personne_id).await?;
         let fonction = facultatif(&b.fonction, 80, "fonction trop longue")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let existe: bool = sqlx::query_scalar(
