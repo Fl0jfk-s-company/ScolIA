@@ -492,6 +492,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("eva_v15_destinataire", &["id"], "journal V15 en ajout seul (718) : preuve de ce qui a été destiné à chaque personne à la publication pour cette fiche ; reste sur la fiche d'origine, lisible via la fusion"),
     r("eva_v15_duplicata", &["id"], "journal V15 en ajout seul (718) : preuve de ce qui a été délivré en duplicata pour cette fiche ; reste sur la fiche d'origine, lisible via la fusion"),
     r("eva_v15_transfert", &["id"], "journal V15 en ajout seul (718) : preuve de ce qui a été transféré pour cette fiche ; reste sur la fiche d'origine, lisible via la fusion"),
+    r("orn_fiche", &["id"], "fiche de dialogue d'orientation (une par élève et par campagne), signée par la famille : jamais déplacée automatiquement, la direction revoit après une fusion"),
 ];
 
 /// Domaine métier d'une table, pour l'aperçu (libellé que le lecteur comprend, pas le nom
@@ -539,6 +540,7 @@ pub fn domaine_fusion(table: &str) -> &'static str {
         ("ent_rep_", "Scolarité"),
         ("ent_spe_", "Scolarité"),
         ("ent_ori_", "Évaluations"),
+        ("orn_", "Évaluations"),
         ("ent_conseil", "Évaluations"),
         ("ent_exa_", "Évaluations"),
         ("ent_travail", "Travail à faire"),

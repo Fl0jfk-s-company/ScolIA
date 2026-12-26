@@ -8,7 +8,7 @@ let ecranOrientation = EcranDeclare(.orientation) { EcranOrientation(modele: $0.
 
 /// Orientation (socle 37) : l'élève, ou la famille pour chacun de ses enfants, suit la rencontre obligatoire et les
 /// entretiens d'orientation. Les points abordés ne sont jamais montrés ; les suites seulement si l'équipe les a partagées.
-/// Écritures : la famille confirme la date proposée ou la décline avec un motif ; l'élève écrit dans son carnet (le serveur juge). Vœux : web. 403 et 404 sans oracle.
+/// Écritures : la famille confirme la date proposée ou la décline avec un motif ; l'élève écrit dans son carnet (le serveur juge). Les fiches de dialogue (vœux, signature, décision) sont en tête. 403 et 404 sans oracle.
 struct EcranOrientation: View {
     let modele: AppModele
     let profil: Profil
@@ -16,6 +16,7 @@ struct EcranOrientation: View {
 
     var body: some View {
         List {
+            SectionFichesDialogue(modele: modele)
             if profil == .famille {
                 AvecEnfants(modele: modele) { SuiviOrientation(modele: modele, profil: profil, eleve: $0.id) }
             } else if let id = eleveId {

@@ -1572,6 +1572,9 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/accords/{id}/consulter"),
     ("POST", "/accords/{id}/code"),
     ("POST", "/accords/{id}/repondre"),
+    ("POST", "/orientation/lien/{id}/consulter"),
+    ("POST", "/orientation/lien/{id}/code"),
+    ("POST", "/orientation/lien/{id}/fiche"),
     ("GET", "/metrics"), // politique d'accès propre (jeton / désactivé)
     // Dépôt d'une demande de droit sans compte (socle 27, G3a, RGP-142) : l'établissement vient de l'adresse, la réponse est
     // invariable (R-RG42), débit limité par IP et par contact.

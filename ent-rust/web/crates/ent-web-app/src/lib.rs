@@ -90,6 +90,8 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/web/offres-partenaires") view=modules::partenariats::PageOffresPubliques/>
                 <Route path=path!("/web/offres-partenaires/:slug") view=modules::partenariats::PageOffrePublique/>
                 // Socle 27, lot G3a (F7) : dépôt d'une demande de droits sans compte, public, hors coquille.
+                // Fiche de dialogue d'orientation : lecture par lien personnel d'un responsable sans compte.
+                <Route path=path!("/web/fiche-orientation") view=modules::fiches_dialogue::PageFicheLien/>
                 <Route path=path!("/web/demande-droits") view=modules::rgpd_droits::PageDemandeDroitsPublique/>
                 <ParentRoute path=path!("/web") view=noyau::coquille::AppCoquille>
                     <Route path=path!("") view=modules::accueil::PageAccueil/>
@@ -334,6 +336,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("ma-commission") view=modules::bourses::PageMaCommission/>
                     <Route path=path!("orientation") view=modules::orientation::PageOrientation/>
                         <Route path=path!("mon-orientation") view=modules::orientation::PageMonOrientation/>
+                    <Route path=path!("fiches-dialogue") view=modules::fiches_dialogue::PageFichesDialogue/>
                     <Route path=path!("pilotage") view=modules::pilotage::PagePilotage/>
                     <Route path=path!("mes-mandats") view=modules::mandats::PageMandatsFamille/>
                     <Route path=path!("autorisations") view=modules::accords_famille::PageAutorisationsFamille/>

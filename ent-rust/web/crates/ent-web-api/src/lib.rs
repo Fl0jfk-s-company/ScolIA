@@ -134,6 +134,7 @@ pub use espaces::*;
 mod orientation;
 mod orientation_affelnet;
 mod orientation_devenir;
+mod orientation_fiches;
 mod orientation_param;
 mod orientation_parcoursup;
 mod orientation_suivi;

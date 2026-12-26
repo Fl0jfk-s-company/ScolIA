@@ -510,6 +510,12 @@ pub enum Action {
     ConseilsTenir,
     /// Socle 14, lot AC4 : déclencher et lever une alerte de mise en sûreté, voir qui est présent, pointer les élèves.
     AccueilAlerte,
+    /// Socle 23, lot B8a : gérer les destinations et les campagnes d'orientation (fiches de dialogue).
+    OrientationCampagnesGerer,
+    /// Socle 23, lot B8a : suivre les campagnes d'orientation (état, calendrier).
+    OrientationSuivre,
+    /// Socle 23, lot B8c : publier les avis, décider, résoudre un désaccord, conduire les appels.
+    OrientationDecider,
     /// Gérer les sorties (règles, autorisations, demandes exceptionnelles).
     SortiesGerer,
     /// Contrôler les sorties au portail (scan de badge).
@@ -1666,6 +1672,9 @@ impl Action {
         IaJournalLire,
         IaDonneesSensibles,
         ConseilsTenir,
+        OrientationCampagnesGerer,
+        OrientationSuivre,
+        OrientationDecider,
         AccueilAlerte,
         EdtContraintesGerer,
         EdtVoeuxGerer,
@@ -2002,6 +2011,9 @@ impl Action {
             Self::IaJournalLire => "ia.journal.lire",
             Self::IaDonneesSensibles => "ia.donnees_sensibles",
             Self::ConseilsTenir => "conseils.tenir",
+            Self::OrientationCampagnesGerer => "orientation.campagnes_gerer",
+            Self::OrientationSuivre => "orientation.suivre",
+            Self::OrientationDecider => "orientation.decider",
             Self::AccueilAlerte => "accueil.alerte",
             Self::SortiesGerer => "sorties.gerer",
             Self::SortiesControler => "sorties.controler",
@@ -2516,6 +2528,9 @@ impl Action {
             Self::IaJournalLire => "Lire le journal de l'IA de l'établissement (sans le contenu des échanges)",
             Self::IaDonneesSensibles => "Laisser l'assistant lire pour soi des données sensibles que l'on a déjà le droit de lire",
             Self::ConseilsTenir => "Tenir la séance d'un conseil de classe (ouverture, émargement, examens, clôture)",
+            Self::OrientationCampagnesGerer => "Gérer les destinations et les campagnes d\'orientation",
+            Self::OrientationSuivre => "Suivre les campagnes d\'orientation (état, calendrier)",
+            Self::OrientationDecider => "Publier les avis d'orientation, décider et conduire les appels",
             Self::AccueilAlerte => "Déclencher et lever une alerte de mise en sûreté, voir les présents, pointer les élèves",
             Self::SortiesGerer => "Gérer les sorties (règles, autorisations, demandes)",
             Self::SortiesControler => "Contrôler les sorties au portail",
@@ -3135,7 +3150,7 @@ impl Action {
             // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).
             Self::IaUtiliser | Self::IaParametrer | Self::IaJournalLire | Self::IaDonneesSensibles => &[Portee::Etablissement],
             // Socle 23, lot B1 : la planification des conseils est d'établissement entier.
-            Self::ConseilsPlanifier | Self::ConseilsDeleguer | Self::ConseilsParametrer | Self::ConseilsPreparer | Self::ConseilsTenir => &[Portee::Etablissement],
+            Self::ConseilsPlanifier | Self::ConseilsDeleguer | Self::ConseilsParametrer | Self::ConseilsPreparer | Self::ConseilsTenir | Self::OrientationCampagnesGerer | Self::OrientationSuivre | Self::OrientationDecider => &[Portee::Etablissement],
             // E1 : lectures d'identité par groupe, 4 portées (comme `_` ci-dessous) ;
             // les écritures et la gouvernance sont d'établissement entier.
             Self::ElevesAnnuaire
@@ -4603,6 +4618,16 @@ fn socle_23_conseils_b1(role: Role, d: &mut Vec<(Action, Portee)>) {
     if matches!(role, Role::Admin | Role::Direction | Role::Prof | Role::Cpe) {
         d.push((ConseilsPreparer, Portee::Etablissement));
         d.push((ConseilsTenir, Portee::Etablissement));
+    }
+    // Lot B8a : les campagnes d'orientation se gèrent par la direction et le secrétariat ; le CPE les suit.
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif) {
+        d.push((OrientationCampagnesGerer, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif | Role::Cpe) {
+        d.push((OrientationSuivre, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push((OrientationDecider, Portee::Etablissement));
     }
 }
 

@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
 
 // Orientation (socle 37) : l'élève, ou la famille pour chacun de ses enfants, suit la rencontre obligatoire (3e, 2de) et
 // les entretiens d'orientation. Les points abordés ne sont jamais montrés ; les suites seulement si l'équipe les a partagées.
-// Écritures : la famille confirme la date proposée ou la décline avec un motif ; l'élève écrit dans son carnet (le serveur juge). Vœux : web. 403 et 404 sans oracle.
+// Écritures : la famille confirme la date proposée ou la décline avec un motif ; l'élève écrit dans son carnet (le serveur juge). Les fiches de dialogue (vœux, signature, décision) sont en tête. 403 et 404 sans oracle.
 
 private fun <T> directe(v: T): Lecture<T> = Lecture(v, false, System.currentTimeMillis())
 
@@ -68,6 +68,7 @@ val ecranOrientation = EcranDeclare(Orientation.MODULE) { m, c, _ ->
 fun EcranOrientation(modele: AppModele, profil: Profil, eleveId: String?) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Orientation")
+        FichesDialogueSection(modele)
         if (profil == Profil.FAMILLE) {
             AvecEnfants(modele) { enfant -> Suivi(modele, profil, enfant.id) }
         } else if (eleveId != null) {

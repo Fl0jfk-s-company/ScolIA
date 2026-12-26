@@ -377,6 +377,8 @@ pub const ORIENTATION: &str = "/web/orientation";
 pub const MON_ORIENTATION: &str = "/web/mon-orientation";
 /// Socle 35 : avis du médecin sur un PAP (le serveur ne l'accepte que d'un médecin du cercle de soins).
 pub const AVIS_PAP: &str = "/web/inclusion/avis";
+/// Socle 23 : fiches de dialogue d'orientation (famille, élève, professeur principal, établissement).
+pub const FICHES_DIALOGUE: &str = "/web/fiches-dialogue";
 /// Socle 47 : pilotage (droit `pilotage.lire`).
 pub const PILOTAGE: &str = "/web/pilotage";
 
@@ -1371,6 +1373,18 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.portail_famille {
         v.push(entree("CDI de mon enfant", CDI_FAMILLE, NomIcone::Ecole));
     }
+    if droits.portail_famille
+        || droits.mes_absences
+        || droits.mes_classes
+        || moteur.a_etablissement("orientation.campagnes_gerer")
+        || moteur.a_etablissement("orientation.suivre")
+    {
+        v.push(entree(
+            "Fiches de dialogue",
+            FICHES_DIALOGUE,
+            NomIcone::Ecole,
+        ));
+    }
     if droits.personnel {
         v.push(entree("Collègues", MESSAGES_COLLEGUES, NomIcone::Messages));
     }
@@ -1757,6 +1771,7 @@ mod tests {
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
                 RENDEZ_VOUS,
+                FICHES_DIALOGUE,
                 MESSAGES_COLLEGUES,
                 MESSAGES
             ]
@@ -1884,6 +1899,7 @@ mod tests {
                 AUTORISATIONS,
                 INTERNAT_FAMILLE,
                 CDI_FAMILLE,
+                FICHES_DIALOGUE,
                 MESSAGES,
                 MES_CONVENTIONS_STAGE,
                 MES_PARTENARIATS,
@@ -1974,6 +1990,7 @@ mod tests {
                 AUTORISATIONS,
                 CDI_MES_PRETS,
                 PARLER,
+                FICHES_DIALOGUE,
                 MESSAGES,
                 MES_CONVENTIONS_STAGE,
                 MON_ORIENTATION,
@@ -2456,6 +2473,7 @@ mod tests {
                 AUTORISATIONS,
                 INTERNAT_FAMILLE,
                 CDI_FAMILLE,
+                FICHES_DIALOGUE,
                 MESSAGES,
                 MES_CONVENTIONS_STAGE,
                 MES_PARTENARIATS,
