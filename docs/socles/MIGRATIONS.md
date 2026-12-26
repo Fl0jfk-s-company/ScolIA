@@ -1130,3 +1130,9 @@ Migrations 732 à 737 et 739 à 742 reprises telles quelles (la 738, inscription
 
 ### Socle 8, lot N9 (diffusions, 2026-12-26)
 **3804** `ntf_diffusion` (une diffusion : texte, audience type + référence, canaux, aperçu et son empreinte, quatre yeux, délai d'annulation, relance liée ; une ligne de suivi par personne jointe ou exclue, lue ou non ; RLS posée sur les deux tables). Numéro réservé par la conception du socle 8 (§19), posé après 3805 dans l'ordre de dépôt : sans effet, chaque migration est autonome.
+### Socle 23, lot B8a (2026-12-07)
+**2468** `orientation_b8a_campagnes` (orientation : `orn_destination` (catalogue de l'établissement), `orn_campagne` (une vivante par année et niveau, machine d'états en base : brouillon, active, gelée, close, archivée), `orn_campagne_destination`, `orn_etape` (étapes datées, ordre du circuit du mode), `orn_campagne_transition` (journal en ajout seul) ; déclencheurs `orn_campagne_garde`, `orn_campagne_naissance`, `orn_structure_garde` ; RLS ; additive, rejouable). Fin de tableau de `migrate.rs`, règle 38. **Plage 2460–2479** : 2465 à 2467 restent à B6 et B7.
+
+### Socle 23, lots B8b, B8c et B9 (2026-12-24)
+**6940** `orientation_b8b_fiches` (plage 6940-6949 réservée à ce fil) (fiches de dialogue : questions de campagne, fiche par élève, dépôts signés en versions (ajout seul), vœux, réponses, confirmation du second responsable, informations, avis du conseil, décision et réponse, entretiens, appel et pièces ; garde-fous : appel clos en lecture seule, questions modifiables en brouillon seulement ; RLS sur les 14 tables ; trois réglages ajoutés à `orn_campagne`).
+**6941** correctifs de la revue de sécurité et défis de passkey (`orn_defi`) ; **6942** lien personnel (`orn_lien`, réglage `lien_sans_compte`) ; **6943** réglage `pdf_courriel` (décoché par défaut) et dernière ouverture d'un lien ; **6944** `orn_redoublement`. Toutes additives, rejouables, avec RLS.

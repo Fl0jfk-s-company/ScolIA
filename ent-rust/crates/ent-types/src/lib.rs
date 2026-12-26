@@ -117,6 +117,7 @@ pub mod materiel;
 pub mod mentions;
 pub mod organismes;
 pub mod messagerie_boites;
+pub mod orientation;
 pub mod paie_moi;
 pub mod paie_rh;
 pub mod paie_rh12c;
