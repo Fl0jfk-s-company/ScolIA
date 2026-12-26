@@ -826,6 +826,9 @@ pub mod structure_cours;
 pub mod structure_enseignements;
 pub mod structure_groupes;
 pub mod structure_calendrier;
+pub mod calendrier_ics;
+pub mod referentiels_globaux;
+pub mod maquette;
 pub mod structure_etab;
 pub mod structure_feries;
 pub mod structure_grilles;
@@ -1459,6 +1462,8 @@ mod tests_structure_s1;
 mod tests_structure_s2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure_s3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_structure_l4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure_s4;
 #[cfg(all(test, feature = "labo"))]

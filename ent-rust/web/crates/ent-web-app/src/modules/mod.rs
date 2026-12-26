@@ -104,6 +104,7 @@ pub mod formulaires;
 pub mod frm;
 pub mod grilles_structure;
 pub mod groupes_structure;
+pub mod heures_structure;
 pub mod ia;
 pub mod identite_documents;
 pub mod import_eleves;

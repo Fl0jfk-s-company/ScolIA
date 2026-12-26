@@ -1100,6 +1100,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_doc_version_donnee", "documents", Portee::Etablissement).perso().export(),
     t("ent_document_grant", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_dossier_proposition", "dossier_eleve", Portee::Etablissement).perso(),
+    t("ent_dotation", "structure_scolaire", Portee::Etablissement),
     t("ent_dsn_anomalie", "paie_rh", Portee::Etablissement).exc(Exception::SansHorodatage, "ligne fille de la déclaration DSN (ajout seul sauf motivation), datée par sa déclaration"),
     t("ent_dsn_code", "paie_rh", Portee::Etablissement),
     t("ent_dsn_declaration", "paie_rh", Portee::Etablissement),
@@ -1731,6 +1732,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Mandat d'une personne (élu, membre de droit) : donnée personnelle ; l'export de portabilité des élus arrive avec DEM13 (§24.1).
     t("ent_mandat", "etablissement", Portee::Etablissement).perso(),
     t("ent_mandat_sepa_demande", "finances", Portee::Etablissement).perso().export(),
+    t("ent_maquette_horaire", "structure_scolaire", Portee::Etablissement),
     t("ent_materiel_bien", "vie_pratique", Portee::Etablissement),
     t("ent_materiel_intervention", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_materiel_intervention_suivi", "vie_pratique", Portee::Etablissement).perso(),
@@ -2633,6 +2635,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("plt_etablissement_contrat", "plateforme", Portee::Technique).avec_etab(),
     t("plt_etablissement_organisme", "plateforme", Portee::Technique).avec_etab(),
     t("plt_operateur", "plateforme", Portee::Technique),
+    t("ref_adresse_ban", "referentiel", Portee::ReferentielGlobal),
     t("ref_asd_nature_motif", "assiduite", Portee::ReferentielGlobal),
     t("ref_asd_profil_academique", "assiduite", Portee::ReferentielGlobal),
     t("ref_asd_profil_niveau", "assiduite", Portee::ReferentielGlobal),
@@ -2642,6 +2645,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ref_cmp_echelle", "evaluations_pedagogie", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "échelles nationales de positionnement, évoluent par migration, jamais modifiées par un établissement"),
     t("ref_cmp_echelle_niveau", "evaluations_pedagogie", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "niveaux des échelles nationales, évoluent par migration, jamais modifiés par un établissement"),
     t("ref_cmp_version", "evaluations_pedagogie", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "versions du référentiel national, évoluent par migration, jamais modifiées par un établissement"),
+    t("ref_cog_commune", "referentiel", Portee::ReferentielGlobal),
+    t("ref_cog_pays", "referentiel", Portee::ReferentielGlobal),
     t("ref_instance_college", "etablissement", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "collèges des types d'instances, évoluent par migration, jamais modifiés par un établissement"),
     t("ref_instance_regle", "etablissement", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "règles de séance des types d'instances (quorum, délais), évoluent par migration, jamais modifiées par un établissement"),
     t("ref_instance_type", "etablissement", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "types d'instances par régime, avec source citée, évoluent par migration, jamais modifiés par un établissement"),
@@ -2653,6 +2658,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ref_pil_indicateur_version", "etablissement", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "catalogue de pilotage (socle 47) : versions de définition, évolue par migration"),
     t("ref_scrutin_mode", "etablissement", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "modes de scrutin nationaux, évoluent par migration, jamais modifiés par un établissement"),
     t("ref_stage_dispositif", "stages", Portee::ReferentielGlobal),
+    t("ref_version", "referentiel", Portee::ReferentielGlobal),
     // Socle 28, lots R2 et R3 : pilotage de la reprise et file de rapprochement (preuve : conservation « mes.reprise », durée à décider).
     // Les résumés minimisés de la file sont mis à NULL à la purge de la zone (MSE-179).
     t("rep_correspondance", "mise_en_service", Portee::Etablissement),
