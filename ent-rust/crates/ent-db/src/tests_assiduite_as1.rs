@@ -147,12 +147,12 @@ async fn as1_la_regle_est_une_action_de_direction_et_l_ancienne_route_la_suit() 
     // décompte la lit (aucune rupture pour l'existant).
     let r = RegleAssiduite {
         seuil_minutes: 41,
-        seuil_signalement: 6,
+        seuil_signalement: 3,
         ..Default::default()
     };
     ent.definir_regle_assiduite(etab, cast.direction.user_id, "direction", r).await.unwrap();
     let lue = ent.regle_assiduite(etab).await.unwrap();
-    assert_eq!((lue.seuil_minutes, lue.seuil_signalement), (41, 6));
+    assert_eq!((lue.seuil_minutes, lue.seuil_signalement), (41, 3));
     let v = ent.regle_asd_en_vigueur(etab, ent.aujourdhui_etablissement(etab).await.unwrap()).await.unwrap();
     assert_eq!(v.seuil_minutes, 41, "même version, lue par les deux chemins");
 }

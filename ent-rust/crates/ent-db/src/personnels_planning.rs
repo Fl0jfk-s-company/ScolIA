@@ -982,6 +982,10 @@ impl PgEnt {
         if e.etat != "accepte" {
             return Err(conflit("Seul un échange accepté par le receveur se décide."));
         }
+        let propre = agent_du_compte_tx(&mut tx, etab, actor, auj).await?.map(|a| a.agent_id);
+        if valider && (propre == Some(e.demandeur_agent_id) || propre == Some(e.receveur_agent_id)) {
+            return Err(conflit("Vous participez à cet échange : une autre personne doit le valider."));
+        }
         if valider {
             let ctx = verifier_echange_tx(&mut tx, etab, &e, auj).await?;
             fixer_presence_tx(&mut tx, etab, &ctx, e.demandeur_agent_id, e.poste_cede_id, e.jour_cede, false, "echange", Some(id), actor).await?;

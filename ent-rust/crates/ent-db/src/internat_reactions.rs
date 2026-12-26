@@ -27,7 +27,11 @@ pub const CONSOMMATEUR_INTERNAT: &str = "i0.internat";
 const TYPES: &[&str] = &[types::ELEVE_REGIME_CHANGED];
 
 pub fn consommateurs_internat() -> Vec<Arc<dyn Consommateur>> {
-    vec![Arc::new(Internat), Arc::new(AlertesInternat)]
+    vec![
+        Arc::new(Internat),
+        Arc::new(AlertesInternat),
+        crate::internat_sorties::avis::consommateur_avis_sorties(),
+    ]
 }
 
 /// Passe 2 du lot I4 (M3) : les faits qui appellent un humain (cas de nuit ouvert, étude non pointée, malaise) deviennent un

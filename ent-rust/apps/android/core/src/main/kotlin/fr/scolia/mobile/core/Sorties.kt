@@ -72,7 +72,7 @@ data class DetailSortieFamille(
 object Sorties {
     const val PREFIXE_CHEMINS = "/voyages/"
 
-    const val MENTION_WEB = "L'inscription, les autorisations signées et les paiements se font sur le web."
+    const val MENTION_WEB = "L'inscription et les paiements se font sur le web ; les autorisations se signent dans « Sorties : autorisations »."
 
     private val PARIS: ZoneId = ZoneId.of("Europe/Paris")
     private val FORMAT_JOUR: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy").withZone(PARIS)

@@ -468,9 +468,14 @@ fn TableauMontee(
     };
     let apercu = RwSignal::new(None::<RapportLotDto>);
     let eleves = RwSignal::new(None::<LignesChoix>);
+    // Corrections élève par élève, gardées quand on change la classe d'arrivée d'un groupe.
+    let corrections = StoredValue::new(Vec::new());
     // Toute modification des choix invalide l'aperçu : on n'applique que ce qui a été prévisualisé.
     Effect::new(move |_| {
         valeurs.track();
+        if let Some(c) = eleves.with_untracked(|l| l.as_ref().map(lire_choix)) {
+            corrections.set_value(c);
+        }
         apercu.set(None);
         eleves.set(None);
     });
@@ -485,7 +490,9 @@ fn TableauMontee(
         }
         ecriture.erreur.set(None);
         ecriture.en_cours.set(true);
-        let choix = eleves.with_untracked(|l| l.as_ref().map(lire_choix).unwrap_or_default());
+        let choix = eleves
+            .with_untracked(|l| l.as_ref().map(lire_choix))
+            .unwrap_or_else(|| corrections.get_value());
         leptos::task::spawn_local(async move {
             let client = session::client();
             let lus = async {
@@ -521,6 +528,7 @@ fn TableauMontee(
         });
         apercu.set(None);
         eleves.set(None);
+        corrections.set_value(Vec::new());
     });
     let annuler_ouvert = RwSignal::new(false);
     let annuler = Callback::new(move |_| {

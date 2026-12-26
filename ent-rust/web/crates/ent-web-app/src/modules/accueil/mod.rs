@@ -86,6 +86,7 @@ fn PortailRendu(
         {move || vie_scolaire.get().then(|| view! { <TableauVieScolaire/> })}
         <GrilleBento libelle="Tableau de bord">
             {move || (prof && droits.get().faire_appel).then(|| view! { <BlocProchainCours jour=jour/> })}
+            {move || (droits.get().personnel && moteur.get().a("agenda.lieux.lire")).then(|| view! { <MesSallesDuJour jour=jour/> })}
             {move || {
                 // Avec le tableau en panneaux, l'ancienne carte ne garde que ce que les panneaux n'ont pas.
                 let reduire = vie_scolaire.get();
@@ -209,6 +210,39 @@ fn BlocProchainCours(jour: chrono::NaiveDate) -> impl IntoView {
             move || async move { session::client().mes_creneaux(jour).await.map(trier) },
         );
     view! { <TuileProchainCours creneaux=creneaux jour=jour/> }
+}
+
+/// Mes salles réservées aujourd'hui, celle en cours signalée ; rien à afficher = pas de tuile.
+#[component]
+fn MesSallesDuJour(jour: chrono::NaiveDate) -> impl IntoView {
+    let miennes = LocalResource::new(move || async move {
+        session::client().agenda_mes_reservations(jour, jour).await
+    });
+    view! {
+        {move || {
+            // Une lecture en échec ne fait pas tomber l'accueil : le planning des salles reste là.
+            let lignes = match miennes.get() {
+                Some(Ok(l)) => modele::salles_du_jour(&l, jour, maintenant()),
+                _ => Vec::new(),
+            };
+            (!lignes.is_empty()).then(|| view! {
+                <Tuile id="mes-salles" titre="Mes salles aujourd'hui" largeur=Largeur::Quatre>
+                    <ul class="ui-liste">
+                        {lignes.into_iter().map(|(titre, detail)| view! {
+                            <li>
+                                <a class="ui-liste__lien" href=navigation::SALLES>
+                                    <span class="ui-liste__principal">
+                                        <span class="ui-liste__titre">{titre}</span>
+                                        <span class="ui-liste__detail">{detail}</span>
+                                    </span>
+                                </a>
+                            </li>
+                        }).collect_view()}
+                    </ul>
+                </Tuile>
+            })
+        }}
+    }
 }
 
 /// Une tuile rendue par le serveur : une information, une action, un état vide signifiant.

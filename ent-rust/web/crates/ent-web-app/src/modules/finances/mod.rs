@@ -99,7 +99,7 @@ fn refus(e: &ApiError) -> bool {
 
 #[component]
 fn OngletFactures(gestion: Signal<bool>) -> impl IntoView {
-    let filtre = RwSignal::new("brouillon".to_string());
+    let filtre = RwSignal::new("emise".to_string());
     let factures = LocalResource::new(move || {
         let f = filtre.get();
         async move {

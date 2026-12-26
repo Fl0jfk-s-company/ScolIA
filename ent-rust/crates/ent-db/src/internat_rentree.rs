@@ -910,6 +910,71 @@ impl PgEnt {
         Ok(out)
     }
 
+    /// Années de répartition ouvertes aux vœux pour chaque enfant interne du compte (titulaire) ou pour l'élève lui-même :
+    /// rentrées à venir où l'enfant est hébergé (l'année commencée a ses chambres attribuées). Mêmes garde-fous que la saisie (`exiger_famille_voeux`) ;
+    /// un enfant que le compte ne peut pas représenter n'apparaît pas. Le mobile s'en sert pour l'identifiant d'année.
+    pub async fn voeux_annees_famille_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Vec<VoeuxAnneeFamilleDto>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let aujourdhui = jour_local_tx(&mut tx, etab, maintenant).await?;
+        let enfants: Vec<(Uuid, String)> = match Role::parse(role) {
+            Some(Role::Parent) => sqlx::query_as(
+                "SELECT DISTINCT e.id, e.prenom FROM ent_eleve_lien_communicant l \
+                   JOIN ent_eleve e ON e.etablissement_id = l.etablissement_id AND e.id = l.eleve_id \
+                  WHERE l.etablissement_id = $1 AND l.user_id = $2 ORDER BY e.prenom, e.id",
+            ),
+            Some(Role::Eleve) => sqlx::query_as(
+                "SELECT e.id, e.prenom FROM ent_eleve_compte c \
+                   JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.id = c.eleve_id \
+                  WHERE c.etablissement_id = $1 AND c.user_id = $2 ORDER BY e.prenom, e.id",
+            ),
+            _ => return Err(EntDbError::Forbidden),
+        }
+        .bind(etab)
+        .bind(actor)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let annees: Vec<(Uuid, String, NaiveDate)> = sqlx::query_as(
+            "SELECT id, libelle, date_debut FROM ent_annee_scolaire \
+              WHERE etablissement_id = $1 AND date_debut > $2 AND cloturee_le IS NULL ORDER BY date_debut, id",
+        )
+        .bind(etab)
+        .bind(aujourdhui)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut out = Vec::new();
+        for (annee_id, libelle, rentree) in &annees {
+            for (eleve, prenom) in &enfants {
+                if !interne_a_tx(&mut tx, etab, *eleve, *rentree).await? {
+                    continue;
+                }
+                if self
+                    .exiger_famille_voeux(&mut tx, etab, actor, role, *eleve, aujourdhui)
+                    .await
+                    .is_err()
+                {
+                    continue;
+                }
+                out.push(VoeuxAnneeFamilleDto {
+                    annee_id: *annee_id,
+                    libelle: libelle.clone(),
+                    rentree: *rentree,
+                    eleve_id: *eleve,
+                    prenom: prenom.clone(),
+                });
+            }
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(out)
+    }
+
     /// Créneaux restants d'une campagne, lus par le personnel de l'internat (compteurs seulement).
     pub async fn creneaux_installation_a(
         &self,
@@ -1279,7 +1344,6 @@ impl PgEnt {
         }
         self.ecrire_voeux(etab, actor, s, maintenant).await
     }
-
 
     /// Camarades de classe internes que la famille peut citer dans un vœu (prénom et nom seulement), et ses choix.
     pub async fn voeux_famille_a(

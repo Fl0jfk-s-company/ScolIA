@@ -65,10 +65,11 @@ impl Default for RegleAssiduite {
 }
 
 impl RegleAssiduite {
-    /// Bornes admises (miroir des contraintes SQL) ; refuse sinon.
+    /// Bornes admises ; refuse sinon. Le signalement se règle plus tôt que les quatre demi-journées de la loi
+    /// (L131-8), jamais plus tard ; les anciennes règles restent lisibles telles quelles.
     pub fn valider(&self) -> bool {
         (1..=600).contains(&self.seuil_minutes)
-            && (1..=62).contains(&self.seuil_signalement)
+            && (1..=4).contains(&self.seuil_signalement)
             && (0..=240).contains(&self.delai_verification_minutes)
     }
 }
@@ -472,7 +473,7 @@ mod tests {
         r.seuil_minutes = 0;
         assert!(!r.valider());
         r.seuil_minutes = 30;
-        r.seuil_signalement = 63;
+        r.seuil_signalement = 5;
         assert!(!r.valider());
     }
 

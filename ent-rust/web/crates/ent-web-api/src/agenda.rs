@@ -9,6 +9,9 @@ use ent_types::agenda::{
     RdvVue, RechercheSalle, ReponseCoupon, ReponseInvitation, ReservationVue, SalleDispo,
     VueAgenda,
 };
+use ent_types::agenda::{
+    ContexteLieux, DecisionReservation, LieuResume, ModificationReservation, RegleLieu,
+};
 use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
@@ -205,6 +208,83 @@ impl ApiClient {
             Some(corps(a)?),
         )
         .await
+    }
+}
+
+impl ApiClient {
+    /// `GET /agenda/lieux` : salles de l'établissement et leur règle.
+    pub async fn agenda_lieux(&self) -> Result<Vec<LieuResume>, ApiError> {
+        self.appel(Methode::Get, "/agenda/lieux", None).await
+    }
+
+    /// `GET /agenda/lieux/contexte` : droits, réglages, collègues, demandes à valider.
+    pub async fn agenda_contexte_lieux(&self) -> Result<ContexteLieux, ApiError> {
+        self.appel(Methode::Get, "/agenda/lieux/contexte", None)
+            .await
+    }
+
+    /// `POST /agenda/reservations/{id}/modifier` : déplacer ou corriger (tout ou rien).
+    pub async fn agenda_modifier_reservation(
+        &self,
+        id: Uuid,
+        m: &ModificationReservation,
+    ) -> Result<RapportReservation, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/reservations/{id}/modifier"),
+            Some(corps(m)?),
+        )
+        .await
+    }
+
+    /// `POST /agenda/reservations/{id}/decision` (204).
+    pub async fn agenda_decider_reservation(
+        &self,
+        id: Uuid,
+        d: &DecisionReservation,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/agenda/reservations/{id}/decision"),
+            Some(corps(d)?),
+        )
+        .await
+    }
+
+    /// `GET /agenda/lieux/{id}/regle`.
+    pub async fn agenda_regle_lieu(&self, salle: Uuid) -> Result<RegleLieu, ApiError> {
+        self.appel(Methode::Get, &format!("/agenda/lieux/{salle}/regle"), None)
+            .await
+    }
+
+    /// `PUT /agenda/lieux/{id}/regle`.
+    pub async fn agenda_parametrer_lieu(
+        &self,
+        salle: Uuid,
+        r: &RegleLieu,
+    ) -> Result<RegleLieu, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/agenda/lieux/{salle}/regle"),
+            Some(corps(r)?),
+        )
+        .await
+    }
+
+    /// `PUT /structure/parametres/{cle}` : réglage d'établissement (`referentiel.gerer`).
+    pub async fn agenda_reglage_salles(
+        &self,
+        cle: &str,
+        valeur: impl Into<serde_json::Value>,
+    ) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Put,
+                &format!("/structure/parametres/{cle}"),
+                Some(corps(&serde_json::json!({ "valeur": valeur.into() }))?),
+            )
+            .await?;
+        Ok(())
     }
 }
 

@@ -397,6 +397,9 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         session_centre_de(&mut tx, etab, epreuve).await?;
+        for t in [r.temoin_1, r.temoin_2] {
+            crate::examens_ex4::personnel(&mut tx, etab, t).await?;
+        }
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_exa_centre_reception (id, etablissement_id, epreuve_id, recu_le, coffre, temoin_1, temoin_2, enregistre_par) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)")
             .bind(id).bind(etab).bind(epreuve).bind(r.recu_le).bind(r.coffre.trim()).bind(r.temoin_1).bind(r.temoin_2).bind(acteur)
@@ -429,6 +432,9 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         session_centre_de(&mut tx, etab, epreuve).await?;
+        for t in [o.temoin_1, o.temoin_2] {
+            crate::examens_ex4::personnel(&mut tx, etab, t).await?;
+        }
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO ent_exa_centre_ouverture (id, etablissement_id, epreuve_id, ouverte_le, temoin_1, temoin_2, scelles_intacts, observation, enregistre_par) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)")
             .bind(id).bind(etab).bind(epreuve).bind(o.ouverte_le).bind(o.temoin_1).bind(o.temoin_2).bind(o.scelles_intacts).bind(o.observation.as_deref().map(str::trim)).bind(acteur)

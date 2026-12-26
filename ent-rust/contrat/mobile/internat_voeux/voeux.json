@@ -1,0 +1,11 @@
+{
+  "corps": {
+    "camarades": [
+      { "eleve_id": "00000000-0000-4000-8000-000000000041", "prenom": "Camille", "nom": "Durand" },
+      { "eleve_id": "00000000-0000-4000-8000-000000000042", "prenom": "Inès", "nom": "Martin" }
+    ],
+    "choisis": ["00000000-0000-4000-8000-000000000042"]
+  },
+  "route": "GET /internat/rentree/voeux/famille",
+  "statut": 200
+}

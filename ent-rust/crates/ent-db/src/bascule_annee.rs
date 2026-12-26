@@ -11,6 +11,7 @@ use ent_types::referentiel_admin::{
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::copilote::Niveau;
 use crate::ref_commun::{conflit, db, introuvable, publier_ref, Acteur};
 use crate::referentiel_annee::RapportLot;
 use crate::service::{EntDbError, PgEnt};
@@ -21,13 +22,15 @@ const ETATS_DEPART: &str =
     "('non_reinscription_famille','non_reinscription_etablissement','desiste','non_presente')";
 
 /// Range un élève d'après sa situation (fonction pure). `decision` : dernière décision du conseil
-/// de l'année ; `conseil_decide` : le conseil a rendu des décisions pour sa classe.
+/// de l'année ; `conseil_decide` : le conseil a rendu des décisions pour sa classe. Une terminale sans
+/// classe d'arrivée quitte l'établissement ; une classe choisie à l'écran l'emporte.
 fn situer(
     part: bool,
     decision: Option<&str>,
     conseil_decide: bool,
     arrivee: Option<Uuid>,
     redoublement: Option<Uuid>,
+    terminale: bool,
 ) -> (SituationMontee, Option<Uuid>) {
     if part {
         return (SituationMontee::Part, None);
@@ -38,14 +41,30 @@ fn situer(
         None if conseil_decide => (SituationMontee::ADecider, None),
         _ => match arrivee {
             Some(c) => (SituationMontee::Monte, Some(c)),
+            None if terminale => (SituationMontee::Part, None),
             None => (SituationMontee::SansClasseArrivee, None),
         },
     }
 }
 
 impl PgEnt {
-    /// Aperçu de la montée, élève par élève. Ne modifie rien.
+    /// Aperçu servi à l'écran : les élèves protégés cachés à ce lecteur n'y sont pas nommés.
     pub async fn ref_apercu_montee(
+        &self,
+        a: &Acteur<'_>,
+        source_id: Uuid,
+        cible_id: Uuid,
+        correspondances: &[(Uuid, Uuid)],
+    ) -> Result<Vec<LigneMonteeDto>, EntDbError> {
+        let mut lignes = self.lignes_montee(a, source_id, cible_id, correspondances).await?;
+        self.retirer_eleves_caches(a.etablissement_id, a.user_id, a.role, &mut lignes, |l| l.eleve_id)
+            .await?;
+        Ok(lignes)
+    }
+
+    /// Aperçu de la montée, élève par élève. Ne modifie rien. Liste complète : un élève protégé
+    /// doit monter avec sa classe même si le lecteur ne le voit pas.
+    async fn lignes_montee(
         &self,
         a: &Acteur<'_>,
         source_id: Uuid,
@@ -96,6 +115,11 @@ impl PgEnt {
                 };
                 (*id, meme_code.or_else(meme_niveau))
             })
+            .collect();
+        let terminales: HashSet<Uuid> = sources
+            .iter()
+            .filter(|(_, code, niveau)| Niveau::Terminale.contient_classe(code, niveau.as_deref()))
+            .map(|c| c.0)
             .collect();
         let eleves: Vec<(Uuid, String, String, Uuid, String, bool)> = sqlx::query_as(
             "SELECT DISTINCT el.id, el.nom, el.prenom, c.id, c.code,
@@ -171,6 +195,7 @@ impl PgEnt {
                     decidees.contains(&classe),
                     arrivees.get(&classe).copied(),
                     redoublement.get(&classe).copied().flatten(),
+                    terminales.contains(&classe),
                 );
                 LigneMonteeDto {
                     eleve_id: id,
@@ -198,7 +223,7 @@ impl PgEnt {
         apercu: bool,
     ) -> Result<RapportLot, EntDbError> {
         let lignes = self
-            .ref_apercu_montee(a, source_id, cible_id, correspondances)
+            .lignes_montee(a, source_id, cible_id, correspondances)
             .await?;
         let choisis: HashMap<Uuid, Option<Uuid>> =
             choix.iter().map(|c| (c.eleve_id, c.classe_id)).collect();
@@ -376,11 +401,11 @@ impl PgEnt {
             ),
         ];
         for (code, texte, lien, suite) in controles {
-            let lignes: Vec<(String, i64)> = sqlx::query_as(&format!(
-                "SELECT DISTINCT_NOMS.nom, count(*) OVER () FROM (
+            let lignes: Vec<(String, i64, Uuid)> = sqlx::query_as(&format!(
+                "SELECT DISTINCT_NOMS.nom, count(*) OVER (), DISTINCT_NOMS.id FROM (
                     SELECT DISTINCT el.id, btrim(el.nom || ' ' || el.prenom) AS nom {suite}
                       AND ($3::date IS NOT NULL)
-                 ) AS DISTINCT_NOMS ORDER BY 1 LIMIT 20"
+                 ) AS DISTINCT_NOMS ORDER BY 1"
             ))
             .bind(e)
             .bind(&libelle)
@@ -388,12 +413,22 @@ impl PgEnt {
             .fetch_all(&mut *tx)
             .await
             .map_err(db)?;
-            if let Some((_, nombre)) = lignes.first() {
+            if let Some(&(_, nombre, _)) = lignes.first() {
+                // Le nombre reste complet ; seuls les noms des élèves protégés sont tus.
+                let ids: Vec<Uuid> = lignes.iter().map(|l| l.2).collect();
+                let caches = self
+                    .eleves_caches_au_tiers_conn(&mut tx, e, a.user_id, a.role, &ids)
+                    .await?;
                 points.push(PointControleDto {
                     code: code.into(),
                     libelle: texte.into(),
-                    nombre: *nombre,
-                    exemples: lignes.iter().map(|l| l.0.clone()).collect(),
+                    nombre,
+                    exemples: lignes
+                        .iter()
+                        .filter(|l| !caches.contains(&l.2))
+                        .take(20)
+                        .map(|l| l.0.clone())
+                        .collect(),
                     lien: lien.into(),
                     bloquant: false,
                 });
@@ -410,12 +445,16 @@ mod tests {
     #[test]
     fn situations() {
         let (a, r) = (Some(Uuid::from_u128(1)), Some(Uuid::from_u128(2)));
-        assert_eq!(situer(false, None, false, a, r), (SituationMontee::Monte, a));
-        assert_eq!(situer(false, Some("passage"), true, a, r), (SituationMontee::Monte, a));
-        assert_eq!(situer(false, Some("redoublement"), true, a, r), (SituationMontee::Redouble, r));
-        assert_eq!(situer(false, None, true, a, r), (SituationMontee::ADecider, None));
-        assert_eq!(situer(false, Some("orientation"), true, a, r), (SituationMontee::ADecider, None));
-        assert_eq!(situer(true, Some("passage"), true, a, r), (SituationMontee::Part, None));
-        assert_eq!(situer(false, None, false, None, r), (SituationMontee::SansClasseArrivee, None));
+        assert_eq!(situer(false, None, false, a, r, false), (SituationMontee::Monte, a));
+        assert_eq!(situer(false, Some("passage"), true, a, r, false), (SituationMontee::Monte, a));
+        assert_eq!(situer(false, Some("redoublement"), true, a, r, false), (SituationMontee::Redouble, r));
+        assert_eq!(situer(false, None, true, a, r, false), (SituationMontee::ADecider, None));
+        assert_eq!(situer(false, Some("orientation"), true, a, r, false), (SituationMontee::ADecider, None));
+        assert_eq!(situer(true, Some("passage"), true, a, r, false), (SituationMontee::Part, None));
+        assert_eq!(situer(false, None, false, None, r, false), (SituationMontee::SansClasseArrivee, None));
+        // Terminale sans classe d'arrivée : départ, sauf redoublement.
+        assert_eq!(situer(false, None, false, None, r, true), (SituationMontee::Part, None));
+        assert_eq!(situer(false, None, false, a, r, true), (SituationMontee::Monte, a));
+        assert_eq!(situer(false, Some("redoublement"), true, None, r, true), (SituationMontee::Redouble, r));
     }
 }

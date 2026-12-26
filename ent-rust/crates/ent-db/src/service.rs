@@ -3368,6 +3368,8 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             Err(e) => return Err(e.into()),
         };
 
+        self.auth.marquer_activation_attendue(user.id).await?;
+
         let _ = self
             .enregistrer_journal_interne(EnregistrerJournal {
                 etablissement_id,
@@ -4635,6 +4637,10 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .get(cmd.etablissement_id, cmd.eleve_id)
             .await?
             .ok_or(DomainError::NotFound)?;
+        {
+            let mut tx = self.ouvrir_tx_eleve(cmd.etablissement_id, cmd.eleve_id).await?;
+            Self::refuser_apres_depart(&mut tx, cmd.etablissement_id, cmd.eleve_id, cmd.date_effet).await?;
+        }
         if cmd.kind == AttributKind::Regime {
             let mut tx = TenantTx::begin(&self.pool, cmd.etablissement_id).await?;
             crate::bascule_regime::abandonner_apres_tx(
@@ -4734,6 +4740,12 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .get(cmd.etablissement_id, cmd.eleve_id)
             .await?
             .ok_or(DomainError::NotFound)?;
+        // Un élève déjà sorti garde sa date et son motif : ils ne se réécrivent pas par une seconde sortie.
+        if current.status == EleveStatus::Sorti {
+            return Err(EntDbError::ConflitDossier(
+                "cet élève est déjà sorti : la date et le motif de son départ sont conservés",
+            ));
+        }
         let planned = plan_sortir(&current, cmd.clone(), today_utc())?;
         let etab = planned.eleve.etablissement_id;
         let eleve_id = planned.eleve.id;
@@ -4969,12 +4981,9 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
             .map(|e| (e.prenom.as_str(), e.nom.as_str()))
             .unwrap_or(("Élève", ""));
         let sujet = format!("Justificatif d'absence — {prenom} {nom}");
+        // Texte neutre : le motif écrit par la famille ne s'affiche pas sur un écran verrouillé.
         let corps = format!(
-            "{prenom} {nom} : un justificatif d'absence a été déposé ({motif}). À traiter dans la file VS.",
-            motif = absence
-                .motif_justif
-                .as_deref()
-                .unwrap_or("motif")
+            "{prenom} {nom} : un justificatif d'absence a été déposé. À traiter dans la file VS."
         );
         let _ = self
             .notify_staff_push(
@@ -5684,6 +5693,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     Role::Parent.as_str(),
                 )
                 .await?;
+            self.auth.marquer_activation_attendue(created.id).await?;
             compte_cree = true;
             created.id
         };
@@ -7569,12 +7579,30 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         etablissement_id: Uuid,
         jour: NaiveDate,
     ) -> Result<Vec<EdtCreneau>, EntDbError> {
+        // Vacances, férié, pont, fermeture : aucun cours, donc aucun appel attendu ni compté comme manquant.
+        if self.jour_sans_cours(etablissement_id, jour).await? {
+            return Ok(Vec::new());
+        }
         let list = self.edt.list_pour_jour(etablissement_id, jour).await?;
         self.filtrer_creneaux_semaine_ab(etablissement_id, jour, list)
             .await
     }
 
-    /// EDT classe de l'élève au jour J — staff ou parent lié.
+    /// Jour fermé par une période de vacances ou un événement du calendrier. Les week-ends et les jours hors
+    /// année ne sont pas jugés ici : la grille de l'emploi du temps s'en charge.
+    async fn jour_sans_cours(&self, etab: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
+        use crate::structure_calendrier::{calendrier, Cible};
+        if jour_est_ferme(&self.vacances.list_couvrant(etab, jour).await?, jour) {
+            return Ok(true);
+        }
+        let mut tx = crate::TenantTx::begin(self.pool(), etab).await?;
+        let cible = Cible { site_id: None, niveau_id: None, classe_id: None, groupe_id: None };
+        let j = calendrier::jour(&mut tx, etab, jour, &cible).await?;
+        Ok(!j.ouvre && !matches!(j.type_jour.as_str(), "non_travaille" | "hors_annee"))
+    }
+
+    /// EDT de l'élève au jour J (classe entière et ses groupes) — staff, parent lié ou élève.
+    /// Jour fermé : aucun cours (jugé par `list_edt_creneaux_jour`), comme dans la vue semaine.
     pub async fn list_edt_eleve_jour_for_actor(
         &self,
         etablissement_id: Uuid,
@@ -7618,12 +7646,31 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .get(etablissement_id, eleve_id)
             .await?
             .ok_or(DomainError::NotFound)?;
-        let classe = eleve.classe.ok_or(DomainError::NotFound)?;
+        // Sans classe (étudiant de prépa, élève pas encore affecté) : ses seuls groupes, pas une erreur.
+        let classe = eleve.classe;
+        // Un créneau de groupe (spécialité, LV2…) suit l'appartenance au groupe, qui peut réunir
+        // plusieurs classes ; un créneau sans groupe suit la classe.
+        let (_, groupes) = self.edt_cibles_eleve(etablissement_id, eleve_id, jour).await?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+        let groupes_creneaux: std::collections::HashMap<Uuid, Uuid> =
+            sqlx::query_as::<_, (Uuid, Uuid)>(
+                "SELECT id, groupe_id FROM ent_edt_creneau
+                  WHERE etablissement_id = $1 AND groupe_id IS NOT NULL",
+            )
+            .bind(etablissement_id)
+            .fetch_all(&mut *tx)
+            .await?
+            .into_iter()
+            .collect();
+        tx.commit().await?;
         let list = self
             .list_edt_creneaux_jour(etablissement_id, jour)
             .await?
             .into_iter()
-            .filter(|c| c.classe.eq_ignore_ascii_case(&classe))
+            .filter(|c| match groupes_creneaux.get(&c.id) {
+                Some(g) => groupes.contains(g),
+                None => classe.as_deref().is_some_and(|k| c.classe.eq_ignore_ascii_case(k)),
+            })
             .collect();
         Ok(list)
     }
@@ -8357,6 +8404,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .get_by_creneau_jour(etablissement_id, creneau_id, jour)
             .await?
         {
+            self.rafraichir_appel_ouvert(&existing).await?;
             let lignes = self.appels.list_lignes(etablissement_id, existing.id).await?;
             return Ok((existing, lignes));
         }
@@ -8760,8 +8808,21 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         };
         self.autoriser_acces_appel(&appel, acteur_user_id, role)
             .await?;
+        self.rafraichir_appel_ouvert(&appel).await?;
         let lignes = self.appels.list_lignes(etablissement_id, appel_id).await?;
         Ok(Some((appel, lignes)))
+    }
+
+    /// Tant que l'appel est ouvert, les lignes que personne n'a touchées suivent les situations connues
+    /// (sortie confirmée ou annulée depuis l'ouverture, par exemple), comme sur l'écran v2.
+    async fn rafraichir_appel_ouvert(&self, appel: &Appel) -> Result<(), EntDbError> {
+        if appel.statut != AppelStatut::Ouvert {
+            return Ok(());
+        }
+        let mut tx = TenantTx::begin(&self.pool, appel.etablissement_id).await?;
+        self.preremplir_appel_tx(&mut tx, appel.etablissement_id, appel.id).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Charge un élève **si** l'acteur est autorisé à lire son dossier : staff,
@@ -9216,7 +9277,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         role: &str,
     ) -> Result<Vec<AbsenceMotif>, EntDbError> {
         let parsed = Role::parse(role).ok_or(EntDbError::Forbidden)?;
-        if !parsed.is_staff() && parsed != Role::Parent {
+        // Libellés seuls ; l'élève majeur en a besoin pour prévenir (la déclaration, elle, vérifie la majorité).
+        if !parsed.is_staff() && !matches!(parsed, Role::Parent | Role::Eleve) {
             return Err(EntDbError::Forbidden);
         }
         self.list_motifs_absence(etablissement_id).await
@@ -9352,6 +9414,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 Role::Eleve.as_str(),
             )
             .await?;
+        self.auth.marquer_activation_attendue(user.id).await?;
         self.link_eleve_compte(
             plan.invitation.etablissement_id,
             plan.invitation.eleve_id,
@@ -10297,6 +10360,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .ok_or(DomainError::NotFound)?;
         let actor = cmd.actor_user_id.clone();
         let grille = plan_poser_grille_repas(cmd)?;
+        {
+            let mut tx = self.ouvrir_tx_eleve(grille.etablissement_id, grille.eleve_id).await?;
+            Self::refuser_apres_depart(&mut tx, grille.etablissement_id, grille.eleve_id, grille.date_debut).await?;
+        }
         // R0 (RR-06) : la grille précédente du même service est close la veille ; jamais de chevauchement.
         let grille = self.repas.poser_grille_sans_chevauchement(&grille).await?;
         self.events
@@ -19637,6 +19704,35 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?
             .ok_or(DomainError::NotFound)?;
         let rejected = plan_rejeter_prelevement(&current, motif)?;
+        // Transmis à la banque : le rejet est une R-transaction (échéance rouverte, motif du référentiel, famille prévenue, mandat
+        // protégé), quel que soit le chemin (relevé, ancien rapprochement CSV, saisie). Le reste ci-dessous ne vaut que pour un
+        // prélèvement encore prévu, que la banque n'a jamais vu.
+        if current.statut == domain_eleve::PrelevementStatut::Exporte {
+            let connu = crate::paiements_rtransactions::motif_du_referentiel(motif);
+            let (code, nature) = match connu {
+                Some(m) if m.types.contains(&"reject") => (m.code, "reject"),
+                Some(m) if m.types.contains(&"refund") => (m.code, "refund"),
+                _ => ("MS03", "reject"),
+            };
+            self.enregistrer_rtransaction_for_actor(
+                etablissement_id,
+                actor_user_id,
+                role,
+                &ent_types::paiements_rtransactions::EnregistrerRtransactionBody {
+                    type_rtransaction: nature.into(),
+                    prelevement_id,
+                    code: code.into(),
+                    recue_le: None,
+                    motif: (code == "MS03" && connu.is_none()).then(|| motif.trim().to_string()),
+                },
+            )
+            .await?;
+            return Ok(self
+                .facturation
+                .get_sepa_prelevement(etablissement_id, prelevement_id)
+                .await?
+                .ok_or(DomainError::NotFound)?);
+        }
         let acte = Acte::new(
             etablissement_id,
             Some(actor_user_id),
@@ -20173,6 +20269,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 copilote::REPONSE_COURRIER,
                 json!({ "lien": "/web/assistant/message" }),
             ),
+            copilote::Intention::Coordonnees => ReponseCopilote::new(
+                "coordonnees",
+                question,
+                "Je ne donne ni adresse ni téléphone ici. Ouvrez la fiche de l'élève depuis « Élèves » : vous y verrez ce que vos droits permettent.",
+                json!({ "lien": "/web/eleves" }),
+            ),
             copilote::Intention::Inconnu => ReponseCopilote::new(
                 "inconnu",
                 question,
@@ -20185,7 +20287,15 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             | copilote::Intention::Retards { .. }
             | copilote::Intention::Moyennes { .. }
             | copilote::Intention::ElevesEnDifficulte { .. }
-            | copilote::Intention::Impayes { .. }) => {
+            | copilote::Intention::Impayes { .. }
+            | copilote::Intention::AppelsManquants
+            | copilote::Intention::EmploiDuTemps { .. }
+            | copilote::Intention::SallesLibres { .. }
+            | copilote::Intention::MenuCantine { .. }
+            | copilote::Intention::Absents { .. }
+            | copilote::Intention::ListeEleves { .. }
+            | copilote::Intention::Professeurs { .. }
+            | copilote::Intention::ProgrammeSemaine { .. }) => {
                 let (reponse, v) = self
                     .copilote_agreger(etablissement_id, actor_user_id, role, question, jour, i)
                     .await?;
@@ -20207,7 +20317,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     ReponseCopilote::new(
                         "sans_compte",
                         question,
-                        format!("{n} élève(s) actif(s) sans compte ENT."),
+                        // La liste des élèves sans compte s'arrête à 100 : ne pas l'annoncer comme un total.
+                        format!("{}{n} élève(s) actif(s) sans compte ENT.", if n >= 100 { "Au moins " } else { "" }),
                         json!({ "sans_compte": n }),
                     )
                 }

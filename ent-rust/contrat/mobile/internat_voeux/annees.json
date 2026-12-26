@@ -1,0 +1,13 @@
+{
+  "corps": [
+    {
+      "annee_id": "00000000-0000-4000-8000-000000000031",
+      "libelle": "2026-2027",
+      "rentree": "2026-09-01",
+      "eleve_id": "00000000-0000-4000-8000-000000000021",
+      "prenom": "Léa"
+    }
+  ],
+  "route": "GET /internat/rentree/voeux/famille/annees",
+  "statut": 200
+}

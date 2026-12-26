@@ -1,0 +1,8 @@
+# « Sorties : autorisations » (socle 42, VE-A et VE-A2, famille) : invitations de sortie des enfants du compte, ouverture de
+# l'invitation, accord ou refus, opposition (désaccord avec l'autre responsable, la direction tranche). Fixtures dans
+# `contrat/mobile/sorties_autorisation/`, décodées par `SortiesAutorisationTest` (Kotlin) et `SortiesAutorisationTests` (Swift).
+# Titulaire, campagne ouverte et décision unique jugés par le serveur ; le calendrier .ics reste sur le web.
+GET /voyages-engagements
+GET /voyages/{id}/engagement/{participant}
+POST /voyages/{id}/engagement/{participant}/signer
+POST /voyages/{id}/engagement/{participant}/opposition

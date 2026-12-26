@@ -72,6 +72,12 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/recuperation-passkey/finaliser") view=modules::recuperation::PageFinaliserRecuperation/>
                 // Lien d'invitation d'un agent (socle 6 P2, socle 11 MB3a) : adresse telle que l'envoie `ent-api`.
                 <Route path=path!("/invitation-personnel") view=modules::invitation_personnel::PageInvitationPersonnel/>
+                // Mot de passe oublié et choix du mot de passe : adresses des e-mails d'`ent-api`, sans session.
+                <Route path=path!("/mot-de-passe-oublie") view=modules::mot_de_passe::PageMotDePasseOublie/>
+                <Route path=path!("/reset-mot-de-passe") view=modules::mot_de_passe::PageNouveauMotDePasse/>
+                // Obligation légale : pages publiques, sans compte.
+                <Route path=path!("/mentions-legales") view=modules::mentions::PageMentionsLegales/>
+                <Route path=path!("/confidentialite") view=modules::mentions::PageConfidentialite/>
                 <Route path=path!("/web/_composants") view=composants::PageComposants/>
                 // Parcours famille sans compte (S2-3) : publics, hors coquille.
                 // Stages, lot ST1 (c) : signature d'une convention par lien personnel, sans compte.
@@ -134,6 +140,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("suivi/veille") view=modules::suivi_protection::PageVeille/>
                         <Route path=path!("suivi/psy") view=modules::suivi_protection::PagePsychologue/>
                         <Route path=path!("suivi/communications") view=modules::suivi_protection::PageCommunications/>
+                        <Route path=path!("rh/salaries") view=modules::paie_contrats::PageSalaries/>
                         <Route path=path!("rh/echeances") view=modules::paie_echeances::PageEcheances/>
                         <Route path=path!("rh/sante-securite") view=modules::paie_sante_securite::PageSanteSecurite/>
                         <Route path=path!("rh/mon-espace") view=modules::paie_mon_espace::PageMonEspaceSalarie/>
@@ -169,6 +176,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("assiduite/dispenses") view=modules::assiduite_vs::dispenses::PageDispensesPresence/>
                         <Route path=path!("assiduite/permanence") view=modules::assiduite_vs::permanence::PagePermanence/>
                         <Route path=path!("assiduite/motifs") view=modules::assiduite_vs::motifs::PageMotifsAbsence/>
+                        <Route path=path!("assiduite/regle") view=modules::assiduite_vs::regle::PageRegleAssiduite/>
                         <Route path=path!("assiduite/sorties") view=modules::assiduite_vs::accords_sortie::PageAccordsSortie/>
                         <Route path=path!("assiduite/boursiers") view=modules::assiduite_vs::boursiers::PageAbsencesBoursiers/>
                         <Route path=path!("assiduite/retards") view=modules::assiduite_vs::retards::PageRetards/>
@@ -266,10 +274,15 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("cdi/mes-prets") view=modules::cdi::PageMesPretsCdi/>
                     <Route path=path!("famille/cdi") view=modules::cdi::PageCdiFamille/>
                     <Route path=path!("voyages/nouveau") view=modules::voyages::PageNouveauVoyage/>
+                    <Route path=path!("voyages/reglages-argent") view=modules::voyages::reglages_argent::PageReglagesArgent/>
                     <Route path=path!("voyages/serie") view=modules::voyages::PageNouvelleSerie/>
                     <Route path=path!("voyages/programmation") view=modules::voyages::PageProgrammation/>
                     <Route path=path!("voyages/conservation") view=modules::voyages::PageConservation/>
+                    <Route path=path!("voyages/prestataires") view=modules::voyages::PagePrestataires/>
+                    <Route path=path!("voyages/reglages") view=modules::voyages::PageReglagesSorties/>
+                    <Route path=path!("voyages/courrier") view=modules::voyages::PageTriCourrier/>
                     <Route path=path!("voyages/:id") view=modules::voyages::PageVoyage/>
+                    <Route path=path!("voyages/:id/famille") view=modules::voyages::PageSortieFamille/>
                     <Route path=path!("comptabilite") view=modules::finances::PageComptabilite/>
                     <Route path=path!("comptabilite/suivi") view=modules::finances_suivi::PageSuiviFacturation/>
                     <Route path=path!("comptabilite/grilles") view=modules::finances_grilles::PageGrilles/>
@@ -483,6 +496,10 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("referentiel/grilles") view=modules::grilles_structure::PageGrilles/>
                         <Route path=path!("referentiel/periodisations") view=modules::periodisations_structure::PagePeriodisations/>
                         <Route path=path!("direction/securite") view=modules::securite::PagePolitiqueSecurite/>
+                        <Route path=path!("direction/mentions-legales") view=modules::mentions::PageReglageMentions/>
+                        <Route path=path!("documents") view=modules::documents::PageDocuments/>
+                        <Route path=path!("documents/:id") view=modules::documents::PageEspace/>
+                        <Route path=path!("direction/invitations") view=modules::comptes_invitations::PageComptesAInviter/>
                         <Route path=path!("direction/protections") view=modules::protections::PageProtections/>
                         <Route path=path!("direction/fiches-reliees") view=modules::individu::PageFichesReliees/>
                         <Route path=path!("direction/roles") view=modules::roles::PageRoles/>
@@ -500,6 +517,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("prelevements") view=modules::prelevements::PagePrelevementsPersonnel/>
                         <Route path=path!("incidents-prelevement") view=modules::incidents_prelevement::PageIncidentsPrelevement/>
                         <Route path=path!("recouvrement") view=modules::recouvrement::PageRecouvrement/>
+                        <Route path=path!("mes-ibans") view=modules::virements::PageMesIbans/>
+                        <Route path=path!("lots-remboursement") view=modules::virements::PageLotsRemboursement/>
                         <Route path=path!("plans-apurement") view=modules::plans_apurement::PagePlansApurement/>
                         <Route path=path!("pilotage-paiements") view=modules::pilotage_paiements::PagePilotagePaiements/>
                         <Route path=path!("surendettement") view=modules::surendettement::PageSurendettement/>

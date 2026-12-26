@@ -128,6 +128,7 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/rappels/traiter", post(rappels_traiter))
         .route("/voyages/apel", get(apel))
         .route("/voyages/apel.csv", get(apel_csv))
+        .merge(crate::voyages_equipe::routes())
 }
 
 async fn liste(

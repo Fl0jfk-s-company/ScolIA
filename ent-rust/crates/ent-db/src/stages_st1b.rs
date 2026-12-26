@@ -621,7 +621,8 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(ecriture)?;
-        Ok(lignes
+        fin(tx).await?;
+        let mut dossiers: Vec<StageListeDto> = lignes
             .into_iter()
             .map(
                 |(
@@ -654,7 +655,10 @@ impl PgEnt {
                     }
                 },
             )
-            .collect())
+            .collect();
+        // Un élève protégé n'apparaît pas aux tiers, même au personnel des stages.
+        self.retirer_eleves_caches(etab, acteur, role, &mut dossiers, |d| d.eleve_id).await?;
+        Ok(dossiers)
     }
 
     /// STG-130 (aide au choix) : le personnel qu'on peut désigner référent d'un stage (comptes d'enseignants,
@@ -704,7 +708,10 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let mut tx = tenant(self.pool(), etab).await?;
-        charger(&mut tx, etab, id).await
+        let dossier = charger(&mut tx, etab, id).await?;
+        // Vaut aussi pour la convention et son PDF, qui passent par cette lecture.
+        self.exiger_eleve_visible_conn(&mut tx, etab, acteur, role, dossier.eleve_id).await?;
+        Ok(dossier)
     }
 
     /// STG-162, STG-178 : crée le dossier (`recherche`, ou `trouve` si l'organisme et les dates sont connus).

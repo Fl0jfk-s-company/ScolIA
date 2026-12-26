@@ -1,7 +1,7 @@
 //! Côté emprunteur : « Mes prêts du CDI » (prolonger, annuler une réservation) pour tout compte, et la vue de la famille
 //! (nombres et prochaine échéance, jamais un titre, R-CDI3).
 
-use ent_web_api::Enfant;
+use ent_web_api::{ApiError, Enfant};
 use ent_web_ui::{Bouton, EnTetePage, EtatVide, Squelette, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -11,6 +11,8 @@ use super::modele::{ligne_pret, ligne_reservation, phrase_famille};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+
+const CDI_FERME: &str = "Le CDI n'est pas encore ouvert dans votre établissement.";
 
 #[component]
 pub fn PageMesPretsCdi() -> impl IntoView {
@@ -33,6 +35,8 @@ pub fn MesPrets() -> impl IntoView {
         <RetourEcriture ecriture=ecriture/>
         {move || match mes.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement de vos prêts…"/> }.into_any(),
+            // Seul conflit possible à la lecture : l'établissement n'a pas ouvert le CDI.
+            Some(Err(ApiError::Conflit(_))) => view! { <p class="texte-attenue">{CDI_FERME}</p> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| mes.refetch())/> }.into_any(),
             Some(Ok(m)) => view! {
                 <section aria-labelledby="cdi-mes-prets">
@@ -129,6 +133,7 @@ fn EnfantCdi(e: Enfant) -> impl IntoView {
             <strong>{nom}</strong>
             {move || match prets.get() {
                 None => view! { <Squelette lignes=1 libelle="Chargement…"/> }.into_any(),
+                Some(Err(ApiError::Conflit(_))) => view! { <span class="texte-attenue">{CDI_FERME}</span> }.into_any(),
                 Some(Err(err)) => view! { <ErreurChargement erreur=err on_reessayer=Callback::new(move |_| prets.refetch())/> }.into_any(),
                 Some(Ok(p)) => view! { <span>{phrase_famille(&p)}</span> }.into_any(),
             }}

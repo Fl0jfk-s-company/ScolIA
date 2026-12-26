@@ -482,13 +482,22 @@ impl PgEnt {
     pub async fn orientation_participants_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, activite: Uuid) -> Result<Vec<ParticipantVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.exiger_gestion_ou_encadrant(&mut tx, etab, acteur, role, activite).await?;
+        let encadrant: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_ori_activite_encadrant WHERE etablissement_id = $1 AND activite_id = $2 AND user_id = $3)")
+            .bind(etab).bind(activite).bind(acteur).fetch_one(&mut *tx).await.map_err(db)?;
         let l: Vec<(Uuid, Uuid, String, String, String, String)> = sqlx::query_as(
             "SELECT p.id, p.eleve_id, e.nom, e.prenom, p.inscription, p.presence FROM ent_ori_participation p
                JOIN ent_eleve e ON e.etablissement_id = p.etablissement_id AND e.id = p.eleve_id
               WHERE p.etablissement_id = $1 AND p.activite_id = $2 AND p.retire_le IS NULL ORDER BY p.inscription = 'attente', e.nom, e.prenom, p.id LIMIT 2000")
             .bind(etab).bind(activite).fetch_all(&mut *tx).await.map_err(db)?;
+        // L'encadrant du jour garde la liste entière : il fait l'appel et répond des élèves présents.
+        let caches = if encadrant {
+            std::collections::HashSet::new()
+        } else {
+            let ids: Vec<Uuid> = l.iter().map(|x| x.1).collect();
+            self.eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids).await?
+        };
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(participation_id, eleve_id, nom, prenom, inscription, presence)| ParticipantVue { participation_id, eleve_id, nom, prenom, inscription, presence }).collect())
+        Ok(l.into_iter().filter(|x| !caches.contains(&x.1)).map(|(participation_id, eleve_id, nom, prenom, inscription, presence)| ParticipantVue { participation_id, eleve_id, nom, prenom, inscription, presence }).collect())
     }
 
     /// Droit de gestion d'orientation, ou encadrant de cette activité.
@@ -592,7 +601,9 @@ impl PgEnt {
                                  WHERE p.etablissement_id = e.etablissement_id AND p.eleve_id = e.id AND x.annee_id = $2 AND p.presence = 'present')
               GROUP BY e.id, e.nom, e.prenom ORDER BY e.nom, e.prenom, e.id LIMIT 2000")
             .bind(etab).bind(annee).bind(niveau).fetch_all(&mut *tx).await.map_err(db)?;
+        let ids: Vec<Uuid> = l.iter().map(|x| x.0).collect();
+        let caches = self.eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids).await?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(eleve_id, nom, prenom)| EleveSansActivite { eleve_id, nom, prenom }).collect())
+        Ok(l.into_iter().filter(|x| !caches.contains(&x.0)).map(|(eleve_id, nom, prenom)| EleveSansActivite { eleve_id, nom, prenom }).collect())
     }
 }
