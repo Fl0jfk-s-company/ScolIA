@@ -335,8 +335,8 @@ impl PgEnt {
             if eleve_ok.is_none() {
                 return Err(introuvable());
             }
-            let deja: Option<(Uuid,)> = sqlx::query_as(
-                "SELECT id FROM cmp_attestation WHERE etablissement_id = $1 AND eleve_id = $2 AND type_id = $3 AND statut <> 'annulee' FOR UPDATE",
+            let deja: Option<(Uuid, String, i32)> = sqlx::query_as(
+                "SELECT id, statut, version FROM cmp_attestation WHERE etablissement_id = $1 AND eleve_id = $2 AND type_id = $3 AND statut <> 'annulee' FOR UPDATE",
             )
             .bind(etab)
             .bind(l.eleve_id)
@@ -344,12 +344,32 @@ impl PgEnt {
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-            if deja.is_some() {
-                return Err(refus(RefusMetier::Conflit, "un élève a déjà cette attestation : corrigez-la ou annulez-la"));
-            }
-            let id = Uuid::new_v4();
             let reference = reference_valide(&l.reference_externe)?;
             let valable_au = l.obtenue_le.and_then(|d| fin_de_validite(d, duree));
+            if let Some((id, statut, version)) = deja {
+                // Un premier essai « non obtenu » figure parmi les manquants : la nouvelle saisie le remplace, historique gardé.
+                if statut != "non_obtenue" {
+                    return Err(refus(RefusMetier::Conflit, "un élève a déjà cette attestation : corrigez-la ou annulez-la"));
+                }
+                sqlx::query(
+                    "UPDATE cmp_attestation SET statut = $3, obtenue_le = $4, valable_au = $5, reference_externe = $6, version = version + 1, modifie_le = now()
+                      WHERE etablissement_id = $1 AND id = $2",
+                )
+                .bind(etab)
+                .bind(id)
+                .bind(&l.statut)
+                .bind(l.obtenue_le)
+                .bind(valable_au)
+                .bind(&reference)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+                c5_historique(&mut tx, etab, id, version + 1, "correction", Some("Nouvelle saisie après un essai non obtenu"), acteur).await?;
+                c5_evenement(&mut tx, etab, types::ATTESTATION_CORRIGEE, id, l.eleve_id, acteur).await?;
+                ids.push(id);
+                continue;
+            }
+            let id = Uuid::new_v4();
             sqlx::query(
                 "INSERT INTO cmp_attestation (id, etablissement_id, eleve_id, type_id, statut, obtenue_le, valable_au, origine, reference_externe, saisi_par)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
@@ -528,7 +548,7 @@ impl PgEnt {
         let rows = sqlx::query(
             "SELECT a.id, a.eleve_id, e.nom, e.prenom, t.code, t.libelle, a.valable_au FROM cmp_attestation a
                JOIN cmp_attestation_type t ON t.etablissement_id = a.etablissement_id AND t.id = a.type_id
-               JOIN ent_eleve e ON e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id AND e.status = 'actif' 
+               JOIN ent_eleve e ON e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id AND e.status = 'actif'
               WHERE a.etablissement_id = $1 AND a.statut = 'obtenue' AND a.valable_au IS NOT NULL AND a.valable_au <= $2
               ORDER BY a.valable_au, a.id LIMIT 1000",
         )

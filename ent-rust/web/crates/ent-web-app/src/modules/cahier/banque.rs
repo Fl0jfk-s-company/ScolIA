@@ -5,10 +5,10 @@
 use ent_web_api::cahier_c10_types::{
     ExerciceBody, ExerciceDto, ExerciceResumeDto, JoindreBody, StatistiquesDto, MODES_CORRECTION,
 };
-use ent_web_api::MatiereCatalogue;
+use ent_web_api::{ApiError, MatiereCatalogue};
 use ent_web_ui::{
-    AccesRefuse, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, LienBouton, Selection,
-    Squelette, TonEtat, Variante, ZoneTexte,
+    AccesRefuse, Badge, Bouton, Case, ChampTexte, Confirmation, EnTetePage, EtatVide, LienBouton,
+    Selection, Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -98,6 +98,7 @@ fn Groupe(
             {exercices.into_iter().map(|x| {
                 let id = x.id;
                 let mien = x.mien;
+                let confirmer = RwSignal::new(false);
                 let detail = format!(
                     " — {} question(s), {} point(s), version {}{}",
                     x.nb_questions,
@@ -119,12 +120,20 @@ fn Groupe(
                             });
                         })>"Copier"</Bouton>
                         {mien.then(|| view! {
-                            <Bouton variante=Variante::Secondaire libelle_accessible=format!("Archiver {}", x.titre) en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                                ecriture.lancer(async move {
-                                    session::client().c10_archiver(id).await?;
-                                    Ok("Exercice archivé.".to_string())
-                                });
-                            })>"Archiver"</Bouton>
+                            <Bouton variante=Variante::Secondaire libelle_accessible=format!("Archiver {}", x.titre) en_cours=ecriture.en_cours on_click=Callback::new(move |_| confirmer.set(true))>"Archiver"</Bouton>
+                            <Confirmation
+                                ouvert=confirmer
+                                id=format!("bq-archiver-{id}")
+                                titre="Archiver cet exercice ?"
+                                message="Il quitte définitivement la banque ; les travaux qui l'utilisent le gardent."
+                                libelle_confirmer="Archiver"
+                                on_confirmer=Callback::new(move |_| {
+                                    ecriture.lancer(async move {
+                                        session::client().c10_archiver(id).await?;
+                                        Ok("Exercice archivé.".to_string())
+                                    });
+                                })
+                            />
                         })}
                     </li>
                 }
@@ -146,6 +155,8 @@ struct Ligne {
     tolerance: RwSignal<String>,
     explication: RwSignal<String>,
     facultative: RwSignal<bool>,
+    casse: RwSignal<bool>,
+    accents: RwSignal<bool>,
 }
 
 impl Ligne {
@@ -160,6 +171,8 @@ impl Ligne {
             tolerance: RwSignal::new(s.tolerance),
             explication: RwSignal::new(s.explication),
             facultative: RwSignal::new(s.facultative),
+            casse: RwSignal::new(s.casse),
+            accents: RwSignal::new(s.accents),
         }
     }
     fn saisie(&self) -> SaisieQuestion {
@@ -172,6 +185,8 @@ impl Ligne {
             tolerance: self.tolerance.get_untracked(),
             explication: self.explication.get_untracked(),
             facultative: self.facultative.get_untracked(),
+            casse: self.casse.get_untracked(),
+            accents: self.accents.get_untracked(),
         }
     }
 }
@@ -347,6 +362,8 @@ fn Formulaire(
                 let id = o.resume.id;
                 ecriture.lancer(async move {
                     let r = session::client().c10_corriger(id, &b).await?;
+                    // L'original affiché n'est plus le bon : une seconde rectification repart d'une lecture fraîche.
+                    edition.set(Edition::Aucune);
                     Ok(format!(
                         "Corrigé rectifié : {} tentative(s) recalculée(s), {} score(s) modifié(s).",
                         r.tentatives_recalculees, r.scores_changes
@@ -382,6 +399,10 @@ fn Formulaire(
                         }}
                         {move || (l.type_question.get() == "numerique").then(|| view! {
                             <ChampTexte id=format!("bq-tol-{}", l.cle) libelle="Écart toléré (facultatif)".to_string() valeur=l.tolerance inputmode="decimal".to_string()/>
+                        })}
+                        {move || texte_saisi(&l.type_question.get()).then(|| view! {
+                            <Case id=format!("bq-casse-{}", l.cle) libelle="Les majuscules comptent" coche=l.casse/>
+                            <Case id=format!("bq-accents-{}", l.cle) libelle="Les accents comptent" coche=l.accents/>
                         })}
                         <ChampTexte id=format!("bq-points-{}", l.cle) libelle="Points".to_string() valeur=l.points inputmode="decimal".to_string()/>
                         <ChampTexte id=format!("bq-expl-{}", l.cle) libelle="Explication (facultatif)".to_string() valeur=l.explication/>
@@ -423,7 +444,7 @@ pub fn ExercicesDuTravail(travail: Uuid) -> impl IntoView {
             let c = session::client();
             let joints = c.c10_joints(travail).await?;
             let banque = c.c10_banque().await?;
-            Ok::<_, ent_web_api::ApiError>((joints, banque))
+            Ok::<_, ApiError>((joints, banque))
         }
     });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
@@ -435,11 +456,15 @@ pub fn ExercicesDuTravail(travail: Uuid) -> impl IntoView {
             <h2 id="bq-travail">"Exercices en ligne"</h2>
             {move || match donnees.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement des exercices…"/> }.into_any(),
+                // Qui suit les copies sans intervenir dans le cours (direction) ne règle pas ses exercices.
+                Some(Err(ApiError::Interdit(_) | ApiError::Introuvable(_))) => view! {
+                    <p class="texte-attenue">"Réservés aux enseignants du cours."</p>
+                }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
                 Some(Ok((joints, banque))) => {
                     let ids: Vec<Uuid> = joints.iter().map(|j| j.exercice_id).collect();
                     let options: Vec<(String, String)> = std::iter::once((String::new(), "Choisir un exercice…".to_string()))
-                        .chain(banque.mes.iter().chain(banque.discipline.iter()).filter(|x| !ids.contains(&x.id)).map(|x| (x.id.to_string(), x.titre.clone())))
+                        .chain(banque.mes.iter().filter(|x| !ids.contains(&x.id)).map(|x| (x.id.to_string(), x.titre.clone())))
                         .collect();
                     let ids = StoredValue::new(ids);
                     let joindre = move |_| {
@@ -448,6 +473,7 @@ pub fn ExercicesDuTravail(travail: Uuid) -> impl IntoView {
                         liste.push(nouveau);
                         ecriture.lancer(async move {
                             session::client().c10_joindre(travail, &JoindreBody { exercice_ids: liste }).await?;
+                            choix.set(String::new());
                             Ok("Exercice joint au travail.".to_string())
                         });
                     };
@@ -482,6 +508,7 @@ pub fn ExercicesDuTravail(travail: Uuid) -> impl IntoView {
                             }).collect_view()}
                         </ul>
                         <Selection id="bq-joindre".to_string() libelle="Ajouter un exercice".to_string() valeur=choix options=options/>
+                        <p class="texte-attenue">"Vos exercices seulement : copiez d'abord celui d'un collègue depuis la banque."</p>
                         <Bouton en_cours=ecriture.en_cours on_click=Callback::new(joindre)>"Joindre"</Bouton>
                         <p><LienBouton href=ADRESSE_BANQUE variante=Variante::Secondaire>"Ouvrir la banque d'exercices"</LienBouton></p>
                     }.into_any()
