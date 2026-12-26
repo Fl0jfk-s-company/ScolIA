@@ -94,9 +94,7 @@ pub fn libelle_issue(code: &str) -> &'static str {
 pub fn resume_recolement(b: &ent_types::cdi_stock::BilanRecolementCdi) -> String {
     format!(
         "{} attendu(s), {} scanné(s), {} manquant(s).",
-        b.attendus,
-        b.scannes,
-        b.manquants.len()
+        b.attendus, b.scannes, b.manquants_total
     )
 }
 

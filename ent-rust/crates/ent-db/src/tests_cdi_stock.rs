@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::cdi::*;
+use crate::tests_cdi_lieu::est_refus;
 use crate::tests_evaluations::labo;
 use ent_types::cdi_stock::*;
 use uuid::Uuid;
@@ -32,6 +33,10 @@ async fn importer_recoler_et_inventorier() {
     assert_eq!((apercu.notices, apercu.exemplaires, apercu.erreurs.len()), (1, 2, 1));
     let fait = ent.cdi_importer_for_actor(etab, adm, "admin", demande(false)).await.unwrap();
     assert_eq!((fait.notices, fait.exemplaires, fait.erreurs.len()), (1, 2, 1), "{:?}", fait.erreurs);
+    let redite = ent.cdi_importer_for_actor(etab, adm, "admin", demande(true)).await.unwrap();
+    assert_eq!((redite.notices, redite.erreurs.len()), (0, 2), "l'aperçu annonce le doublon");
+    let sans_entete = ImportCatalogueCdi { csv: format!("Gamma {marque};;;livre;1;\nDelta {marque};;;livre;1;"), localisation_id: loc, apercu: true };
+    assert!(ent.cdi_importer_for_actor(etab, adm, "admin", sans_entete).await.is_err(), "sans en-tête, la première ligne serait perdue");
     let encore = ent.cdi_importer_for_actor(etab, adm, "admin", demande(false)).await.unwrap();
     assert_eq!(encore.notices, 0, "un doublon n'est jamais forcé");
 
@@ -53,6 +58,13 @@ async fn importer_recoler_et_inventorier() {
     let b = ent.cdi_recolement_bilan_for_actor(etab, adm, "admin", r.id).await.unwrap();
     assert_eq!((b.attendus, b.manquants.len(), b.inconnus.len(), b.mal_ranges.len()), (2, 1, 1, 0));
     assert_eq!(b.manquants[0].code_barres, codes[1]);
+    assert_eq!(b.manquants_total, 1);
+    // Réservé entre-temps : le récolement ne le déclare pas perdu.
+    let poser = |statut: &'static str| sqlx::query("UPDATE ent_exemplaire SET statut = $3 WHERE etablissement_id = $1 AND id = $2").bind(etab).bind(b.manquants[0].exemplaire_id).bind(statut);
+    poser("reserve").execute(ent.pool_verif()).await.unwrap();
+    let perdus = || CloreRecolementCdi { perdus: vec![b.manquants[0].exemplaire_id] };
+    assert!(est_refus(&ent.cdi_recolement_clore_for_actor(etab, adm, "admin", r.id, perdus()).await, RefusMetier::Conflit));
+    poser("disponible").execute(ent.pool_verif()).await.unwrap();
     ent.cdi_recolement_clore_for_actor(etab, adm, "admin", r.id, CloreRecolementCdi { perdus: vec![b.manquants[0].exemplaire_id] })
         .await
         .unwrap();

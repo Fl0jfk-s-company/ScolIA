@@ -9,7 +9,7 @@ use chrono::{Days, NaiveDate, NaiveTime};
 use ent_types::cdi_lieu::*;
 use uuid::Uuid;
 
-fn est_refus<T>(r: &Result<T, EntDbError>, nature: RefusMetier) -> bool {
+pub(crate) fn est_refus<T>(r: &Result<T, EntDbError>, nature: RefusMetier) -> bool {
     matches!(r, Err(EntDbError::Refus(n, _)) if *n == nature)
 }
 

@@ -39,6 +39,8 @@ pub struct LigneRecolementCdi {
 pub struct BilanRecolementCdi {
     pub attendus: i64,
     pub scannes: i64,
+    /// Nombre réel ; `manquants` n'en détaille que les premiers.
+    pub manquants_total: i64,
     pub manquants: Vec<LigneRecolementCdi>,
     pub en_pret_mais_presents: Vec<LigneRecolementCdi>,
     pub mal_ranges: Vec<LigneRecolementCdi>,
