@@ -159,6 +159,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("documents/imprimes") view=modules::imprimes::PageImprimes/>
                         <Route path=path!("documents/parcours") view=modules::parcours::PageParcours/>
                         <Route path=path!("periscolaire") view=modules::periscolaire::PageActivites/>
+                        <Route path=path!("periscolaire/facturation") view=modules::periscolaire::facturation::PageFacturationPeriscolaire/>
                         <Route path=path!("transports") view=modules::periscolaire::transports::PageTransports/>
                         <Route path=path!("activites-enfant") view=modules::periscolaire::famille::PageActivitesEnfant/>
                         <Route path=path!("appel") view=modules::appel::PageAppel/>
@@ -284,6 +285,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("voyages/:id") view=modules::voyages::PageVoyage/>
                     <Route path=path!("voyages/:id/famille") view=modules::voyages::PageSortieFamille/>
                     <Route path=path!("comptabilite") view=modules::finances::PageComptabilite/>
+                    <Route path=path!("comptabilite/reductions") view=modules::finances::reductions::PageReductions/>
                     <Route path=path!("comptabilite/suivi") view=modules::finances_suivi::PageSuiviFacturation/>
                     <Route path=path!("comptabilite/grilles") view=modules::finances_grilles::PageGrilles/>
                     <Route path=path!("comptabilite/grilles/:id") view=modules::finances_grilles::PageGrille/>

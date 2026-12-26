@@ -249,6 +249,7 @@ mod transversaux;
 mod vie_scolaire;
 mod voyages;
 mod voyages_achats;
+mod voyages_argent;
 mod voyages_cuisine;
 mod voyages_engagement;
 mod voyages_equipe;
@@ -259,6 +260,9 @@ mod voyages_guichet;
 mod voyages_series;
 mod voyages_urgence;
 pub use voyages_achats::{ImageSignatureDto, ImagesSignatureDto, ReglageSortiesDto};
+pub use voyages_argent::{
+    AideVoyage, DecisionAideVoyage, EtatArgentVoyage, LignePaiementVoyage, VersementVoyage,
+};
 pub use voyages_cuisine::{
     AnnulationDto, ApercuRepasDto, AvisRepasDto, CommandeRepasDto, ExterneRepasDto, LigneRepasDto,
     PanierDto, RepasDto, SansPanierDto,

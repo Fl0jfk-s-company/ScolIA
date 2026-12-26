@@ -1,0 +1,211 @@
+//! Argent d'un voyage (socle 42, V2a) : routes `/voyages/{id}/argent/*` d'`ent-api`, inchangées. Les types du serveur
+//! vivent dans `ent-db` (que le web n'importe pas) : on en lit ici le strict nécessaire pour l'écran ; tout champ
+//! inconnu est ignoré, tout champ absent a une valeur neutre. Droits, doubles validations et seuils : le serveur décide.
+
+use serde::Deserialize;
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::{ApiClient, ApiError, Methode};
+
+/// Nombres agrégés vus par l'organisateur (jamais un nom).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct EtatArgentVoyage {
+    #[serde(default)]
+    pub participants_payants: i64,
+    #[serde(default)]
+    pub soldes: i64,
+    #[serde(default)]
+    pub a_jour: i64,
+    #[serde(default)]
+    pub plans_en_cours: i64,
+    #[serde(default)]
+    pub en_retard: i64,
+    #[serde(default)]
+    pub a_definir: i64,
+    #[serde(default)]
+    pub du_total_centimes: i64,
+    #[serde(default)]
+    pub verse_total_centimes: i64,
+    #[serde(default)]
+    pub reste_total_centimes: i64,
+    #[serde(default)]
+    pub gratuite: bool,
+    #[serde(default)]
+    pub masque: bool,
+}
+
+/// Une part d'un payeur pour un participant (vue nominative ; le responsable désigné reçoit moins de champs).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LignePaiementVoyage {
+    pub participant_id: Uuid,
+    pub eleve_nom: String,
+    pub eleve_prenom: String,
+    pub compte_id: Uuid,
+    pub payeur: String,
+    pub part_centimes: i64,
+    pub verse_centimes: i64,
+    #[serde(default)]
+    pub aides_centimes: i64,
+    pub reste_centimes: i64,
+    #[serde(default)]
+    pub retard_centimes: i64,
+    pub etat: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct VersementVoyage {
+    pub id: Uuid,
+    pub participant_id: Uuid,
+    pub compte_id: Uuid,
+    /// `versement` ou `annulation`.
+    pub sens: String,
+    pub moyen: String,
+    pub montant_centimes: i64,
+    pub date_valeur: chrono::NaiveDate,
+    #[serde(default)]
+    pub reference: Option<String>,
+    #[serde(default)]
+    pub annule_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AideVoyage {
+    pub id: Uuid,
+    pub participant_id: Uuid,
+    pub sens: String,
+    pub source: String,
+    pub montant_centimes: i64,
+    #[serde(default)]
+    pub annule_id: Option<Uuid>,
+    pub motif: String,
+    #[serde(default)]
+    pub a_restituer: bool,
+}
+
+/// Réponse à une demande d'aide : appliquée, ou en attente d'une seconde validation (seuil dépassé).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DecisionAideVoyage {
+    pub statut: String,
+}
+
+impl ApiClient {
+    /// `GET /voyages/{id}/argent`.
+    pub async fn voyage_argent_etat(&self, id: Uuid) -> Result<EtatArgentVoyage, ApiError> {
+        self.appel(Methode::Get, &format!("/voyages/{id}/argent"), None)
+            .await
+    }
+
+    /// `GET /voyages/{id}/argent/paiements`.
+    pub async fn voyage_argent_paiements(
+        &self,
+        id: Uuid,
+    ) -> Result<Vec<LignePaiementVoyage>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/voyages/{id}/argent/paiements"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /voyages/{id}/argent/versements`.
+    pub async fn voyage_argent_versements(
+        &self,
+        id: Uuid,
+    ) -> Result<Vec<VersementVoyage>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/voyages/{id}/argent/versements"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/argent/versements` (201). `montant` : texte français (`125,50`), jamais un nombre.
+    pub async fn voyage_argent_verser(
+        &self,
+        id: Uuid,
+        participant_id: Uuid,
+        compte_id: Uuid,
+        moyen: &str,
+        montant: &str,
+        reference: Option<String>,
+    ) -> Result<VersementVoyage, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/argent/versements"),
+            Some(json!({
+                "participant_id": participant_id,
+                "compte_id": compte_id,
+                "moyen": moyen,
+                "montant": montant,
+                "reference": reference,
+            })),
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/argent/versements/{vid}/annulation` (contre-passation motivée).
+    pub async fn voyage_argent_annuler_versement(
+        &self,
+        id: Uuid,
+        versement: Uuid,
+        motif: &str,
+    ) -> Result<VersementVoyage, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/argent/versements/{versement}/annulation"),
+            Some(json!({ "motif": motif })),
+        )
+        .await
+    }
+
+    /// `GET /voyages/{id}/argent/aides`.
+    pub async fn voyage_argent_aides(&self, id: Uuid) -> Result<Vec<AideVoyage>, ApiError> {
+        self.appel(Methode::Get, &format!("/voyages/{id}/argent/aides"), None)
+            .await
+    }
+
+    /// `POST /voyages/{id}/argent/aides` (201 appliquée, 202 en attente d'une seconde validation).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn voyage_argent_accorder_aide(
+        &self,
+        id: Uuid,
+        participant_id: Uuid,
+        compte_id: Uuid,
+        source: &str,
+        montant: &str,
+        motif: &str,
+        cle: &str,
+    ) -> Result<DecisionAideVoyage, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/argent/aides"),
+            Some(json!({
+                "participant_id": participant_id,
+                "compte_id": compte_id,
+                "source": source,
+                "montant": montant,
+                "motif": motif,
+                "cle": cle,
+            })),
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/argent/aides/{aid}/annulation`.
+    pub async fn voyage_argent_annuler_aide(
+        &self,
+        id: Uuid,
+        aide: Uuid,
+        motif: &str,
+    ) -> Result<AideVoyage, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/argent/aides/{aide}/annulation"),
+            Some(json!({ "motif": motif })),
+        )
+        .await
+    }
+}

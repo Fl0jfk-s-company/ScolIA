@@ -111,6 +111,8 @@ pub const REPARTITION: &str = "/web/repartition";
 pub const PERISCOLAIRE: &str = "/web/periscolaire";
 pub const ACTIVITES_ENFANT: &str = "/web/activites-enfant";
 pub const TRANSPORTS: &str = "/web/transports";
+/// Socle 43 (PS6) : mise en facturation des activités et attestations de présence.
+pub const FACTURATION_PERISCOLAIRE: &str = "/web/periscolaire/facturation";
 /// Inclusion (socle 35) : accueil du module, selon `GET /inclusion/mes-acces` (entrée proposée à qui a une capacité).
 pub const INCLUSION: &str = "/web/inclusion";
 /// Examens (socle 38, EX-W1) : tableau des sessions (`examens.session_gerer` ou `examens.parametrer`) ; calendrier
@@ -338,6 +340,8 @@ pub const FORMULAIRES_A_REPONDRE: &str = "/web/frm/a-repondre";
 /// Finances (S2-9) : comptabilité (personnel) et factures des payeurs (familles).
 pub const COMPTABILITE: &str = "/web/comptabilite";
 pub const GRILLES_TARIFAIRES: &str = "/web/comptabilite/grilles";
+/// Socle 24 (F8) : réductions de fratrie, de personnel et autres.
+pub const REDUCTIONS: &str = "/web/comptabilite/reductions";
 pub const RESTAURATION: &str = "/web/restauration";
 pub const REGLAGES_RESTAURATION: &str = "/web/repas/reglages";
 /// Socle 48 : écritures comptables (droit `comptabilite.lire`, sans rôle par défaut).
@@ -1080,6 +1084,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.personnel && moteur.peut_lire_periscolaire() {
         v.push(entree("Périscolaire", PERISCOLAIRE, NomIcone::Agenda));
     }
+    if droits.personnel && moteur.peut_lire_periscolaire() && moteur.peut_lire_facturation() {
+        v.push(entree(
+            "Facturation périscolaire",
+            FACTURATION_PERISCOLAIRE,
+            NomIcone::Agenda,
+        ));
+    }
     if droits.personnel && moteur.peut_lire_transports() {
         v.push(entree("Transports", TRANSPORTS, NomIcone::Agenda));
     }
@@ -1366,6 +1377,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             GRILLES_TARIFAIRES,
             NomIcone::Salle,
         ));
+        v.push(entree("Réductions", REDUCTIONS, NomIcone::Salle));
     }
     // Socle 40 : restauration (self, consignes, volumes) selon le moteur de droits.
     if moteur.peut_scanner_repas() {

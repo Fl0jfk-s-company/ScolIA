@@ -28,6 +28,55 @@ impl ApiClient {
         self.appel(Methode::Get, "/finances/articles", None).await
     }
 
+    /// `GET /finances/reductions?annee=` : réductions d'une année scolaire (fratrie, personnel, autres).
+    pub async fn reductions(&self, annee: &str) -> Result<Vec<ReductionDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/reductions?annee={annee}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /finances/reductions` (201).
+    pub async fn creer_reduction(&self, b: &ReductionBody) -> Result<ReductionDto, ApiError> {
+        self.appel(Methode::Post, "/finances/reductions", Some(corps(b)?))
+            .await
+    }
+
+    /// `POST /finances/reductions/{id}/eleves` : accorde une réduction `personnel` ou `autre` à un élève.
+    pub async fn accorder_reduction(
+        &self,
+        id: Uuid,
+        eleve_id: Uuid,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/finances/reductions/{id}/eleves"),
+            Some(corps(&EleveReductionBody { eleve_id })?),
+        )
+        .await
+    }
+
+    /// `GET /finances/echeancier-type?annee=` : dates d'échéance proposées aux familles pour l'année.
+    pub async fn echeancier_type(&self, annee: &str) -> Result<EcheancierTypeDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/finances/echeancier-type?annee={annee}"),
+            None,
+        )
+        .await
+    }
+
+    /// `PUT /finances/echeancier-type`.
+    pub async fn poser_echeancier_type(
+        &self,
+        b: &EcheancierTypeDto,
+    ) -> Result<EcheancierTypeDto, ApiError> {
+        self.appel(Methode::Put, "/finances/echeancier-type", Some(corps(b)?))
+            .await
+    }
+
     pub async fn creer_article(&self, b: &ArticleBody) -> Result<ArticleDto, ApiError> {
         self.appel(Methode::Post, "/finances/articles", Some(corps(b)?))
             .await
