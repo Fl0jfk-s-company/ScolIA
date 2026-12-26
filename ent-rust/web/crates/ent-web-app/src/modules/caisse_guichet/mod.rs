@@ -25,29 +25,35 @@ use modele::*;
 
 type Reglements = LocalResource<Result<Vec<ReglementListeDto>, ApiError>>;
 
+/// Règlements pas encore passés à l'étape suivante : espèces à encaisser, ou chèques à remettre. Rien n'est demandé au serveur sans
+/// le droit d'agir, seul à en avoir l'usage.
+fn a_remettre(version: RwSignal<u32>, moyen: &'static str) -> Reglements {
+    let moteur = use_droits_moteur();
+    LocalResource::new(move || {
+        let _ = version.get();
+        let agir = moteur.get().a("facturation.gerer");
+        async move {
+            if agir {
+                session::client().reglements_a_remettre(moyen).await
+            } else {
+                Ok(Vec::new())
+            }
+        }
+    })
+}
+
 #[component]
 pub fn PageCaisseGuichet() -> impl IntoView {
     let section = RwSignal::new("caisses".to_string());
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let moteur = use_droits_moteur();
-    // Sans lecture des finances (accueil, secrétariat : seulement `facturation.guichet`), l'écran se réduit au dépôt d'une enveloppe.
-    let reglements: Reglements = LocalResource::new(move || {
-        let _ = version.get();
-        let lire = moteur.get_untracked().peut_lire_facturation();
-        async move {
-            if lire {
-                session::client().reglements_liste(None).await
-            } else {
-                Ok(Vec::new())
-            }
-        }
-    });
     let options = vec![
         OptionSegment::new("caisses", "Caisses"),
         OptionSegment::new("enveloppes", "Enveloppes de l'accueil"),
         OptionSegment::new("remises", "Remises de chèques"),
     ];
+    // Sans lecture des finances (accueil, secrétariat : seulement `facturation.guichet`), l'écran se réduit au dépôt d'une enveloppe.
     view! {
         <Title text="Caisse de guichet"/>
         <EnTetePage
@@ -61,8 +67,8 @@ pub fn PageCaisseGuichet() -> impl IntoView {
                 <Segmente nom="gch-section" legende="Section" options=options.clone() valeur=section/>
                 {move || match section.get().as_str() {
                     "enveloppes" => view! { <Enveloppes version=version ecriture=ecriture/> }.into_any(),
-                    "remises" => view! { <Remises version=version ecriture=ecriture reglements=reglements/> }.into_any(),
-                    _ => view! { <Caisses version=version ecriture=ecriture reglements=reglements/> }.into_any(),
+                    "remises" => view! { <Remises version=version ecriture=ecriture/> }.into_any(),
+                    _ => view! { <Caisses version=version ecriture=ecriture/> }.into_any(),
                 }}
             }.into_any()
         } else {
@@ -77,8 +83,9 @@ pub fn PageCaisseGuichet() -> impl IntoView {
 // ───────────────────────── caisses ─────────────────────────
 
 #[component]
-fn Caisses(version: RwSignal<u32>, ecriture: Ecriture, reglements: Reglements) -> impl IntoView {
+fn Caisses(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
     let moteur = use_droits_moteur();
+    let reglements = a_remettre(version, "especes");
     let liste = LocalResource::new(move || {
         let _ = version.get();
         async { session::client().gch_caisses().await }
@@ -157,11 +164,11 @@ fn Caisse(
                             <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                 ecriture.lancer(async move {
                                     session::client().gch_ouvrir_caisse(id).await?;
-                                    Ok("Session ouverte : le fond reprend le compté de la veille.".to_string())
+                                    Ok("Session ouverte : le fond reprend le compté de la dernière clôture.".to_string())
                                 })
                             })>"Ouvrir la caisse"</Bouton>
                             <BoutonConfirme id=format!("gch-arch-{id}") libelle="Archiver la caisse" titre="Archiver cette caisse ?"
-                                message="Elle n'accepte plus de session. Son historique reste lisible."
+                                message="Elle n'accepte plus de session. Son historique est conservé."
                                 desactive=ecriture.en_cours
                                 on_confirmer=Callback::new(move |_| {
                                     ecriture.lancer(async move {
@@ -206,12 +213,13 @@ fn SessionOuverte(
             None => view! { <Squelette lignes=2 libelle="Chargement du journal…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| journal.refetch())/> }.into_any(),
             Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucun mouvement."</p> }.into_any(),
-            Some(Ok(l)) => view! {
+            Some(Ok(l)) => { let corriges = mouvements_corriges(&l); view! {
                 <ul class="voy-liste voy-liste--simple">
                     {l.into_iter().map(|m| {
                         let mid = m.id;
-                        let contre_passable = m.contre_passe_id.is_none() && m.nature != "contre_passation";
-                        let t = phrase_mouvement(&m);
+                        let corrige = corriges.contains(&mid);
+                        let contre_passable = !corrige && m.nature != "contre_passation";
+                        let t = phrase_mouvement(&m, corrige);
                         view! {
                             <li class="voy-ligne">
                                 <span>{t}</span>
@@ -220,7 +228,7 @@ fn SessionOuverte(
                         }
                     }).collect_view()}
                 </ul>
-            }.into_any(),
+            }.into_any() }
         }}
         {move || moteur.get().a("facturation.gerer").then(|| view! {
             <NouveauMouvement caisse=caisse ecriture=ecriture reglements=reglements/>
@@ -287,7 +295,7 @@ fn NouveauMouvement(caisse: Uuid, ecriture: Ecriture, reglements: Reglements) ->
                     Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| reglements.refetch())/> }.into_any(),
                     Some(Ok(l)) => {
                         let mut options = vec![(String::new(), "Choisir un règlement".to_string())];
-                        options.extend(especes_a_encaisser(&l).into_iter().map(|r| (r.id.to_string(), phrase_reglement(r))));
+                        options.extend(l.iter().map(|r| (r.id.to_string(), phrase_reglement(r))));
                         view! { <Selection id=format!("gch-mv-reg-{caisse}") libelle="Règlement en espèces" valeur=reglement options=options/> }.into_any()
                     }
                 }
@@ -295,7 +303,7 @@ fn NouveauMouvement(caisse: Uuid, ecriture: Ecriture, reglements: Reglements) ->
                 view! {
                     <ChampTexte id=format!("gch-mv-montant-{caisse}") libelle="Montant (€)" valeur=montant inputmode="decimal"/>
                     <ChampTexte id=format!("gch-mv-ref-{caisse}") libelle="Référence du bordereau (remise en banque)" valeur=reference/>
-                    <ChampTexte id=format!("gch-mv-motif-{caisse}") libelle="Motif (obligatoire pour un retrait)" valeur=motif/>
+                    <ChampTexte id=format!("gch-mv-motif-{caisse}") libelle="Motif (obligatoire pour un apport ou un retrait)" valeur=motif/>
                 }.into_any()
             }}
             {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
@@ -304,7 +312,7 @@ fn NouveauMouvement(caisse: Uuid, ecriture: Ecriture, reglements: Reglements) ->
                     Err(m) => erreur.set(Some(m)),
                     Ok(b) => {
                         erreur.set(None);
-                        ecriture.lancer(async move {
+                        ecriture.lancer_unique("La réponse n'est pas arrivée : regardez les mouvements de la session avant de recommencer.", async move {
                             session::client().gch_mouvement(caisse, &b).await?;
                             Ok("Mouvement enregistré.".to_string())
                         })
@@ -438,28 +446,46 @@ fn Enveloppes(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
 
 #[component]
 fn NouvelleEnveloppe(ecriture: Ecriture) -> impl IntoView {
-    let moyen = RwSignal::new("cheque".to_string());
+    let moyen = RwSignal::new(String::new());
     let montant = RwSignal::new(String::new());
+    let depose_par = RwSignal::new(String::new());
+    // Reste affiché après la notification : ce numéro se recopie sur le reçu et sur l'enveloppe.
+    let recu = RwSignal::new(None::<String>);
     let erreur = RwSignal::new(None::<String>);
     let moyens = vec![
+        (String::new(), "Choisir le moyen…".to_string()),
         ("cheque".to_string(), "Chèque".to_string()),
         ("especes".to_string(), "Espèces".to_string()),
         ("autre".to_string(), "Autre".to_string()),
     ];
     view! {
-        <details>
+        <details open>
             <summary>"Recevoir une enveloppe"</summary>
+            <div aria-live="polite">{move || recu.get().map(|m| view! {
+                <Alerte niveau=Niveau::Succes titre="Dernière enveloppe enregistrée">{m}</Alerte>
+            })}</div>
+            <ChampTexte id="gch-ne-nom" libelle="De la part de (famille ou élève)" valeur=depose_par requis=true/>
             <Selection id="gch-ne-moyen" libelle="Moyen de paiement" valeur=moyen options=moyens/>
             <ChampTexte id="gch-ne-montant" libelle="Montant déclaré (€)" valeur=montant inputmode="decimal"/>
             {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
             <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                match composer_enveloppe(&moyen.get_untracked(), &montant.get_untracked()) {
+                match composer_enveloppe(&moyen.get_untracked(), &montant.get_untracked(), &depose_par.get_untracked()) {
                     Err(m) => erreur.set(Some(m)),
                     Ok(b) => {
                         erreur.set(None);
-                        ecriture.lancer(async move {
+                        ecriture.lancer_unique("La réponse n'est pas arrivée : l'enveloppe est peut-être déjà enregistrée. Vérifiez avec la comptabilité avant de recommencer.", async move {
                             let e = session::client().gch_recevoir_enveloppe(&b).await?;
-                            Ok(format!("Enveloppe enregistrée : reçu n° {} à remettre au déposant.", e.numero_recu))
+                            // Formulaire vidé : un second clic n'enregistre pas la même enveloppe deux fois.
+                            let _ = montant.try_set(String::new());
+                            let _ = depose_par.try_set(String::new());
+                            let _ = moyen.try_set(String::new());
+                            let _ = recu.try_set(Some(format!(
+                                "Reçu n° {} · {}{}. À noter sur l'enveloppe et à remettre au déposant.",
+                                e.numero_recu,
+                                euros(e.montant_declare_centimes),
+                                e.depose_par.as_deref().map(|d| format!(" · {d}")).unwrap_or_default(),
+                            )));
+                            Ok(format!("Enveloppe enregistrée : reçu n° {}.", e.numero_recu))
                         })
                     }
                 }
@@ -522,8 +548,9 @@ fn LigneEnveloppe(e: EnveloppeDto, ecriture: Ecriture) -> impl IntoView {
 // ───────────────────────── remises de chèques ─────────────────────────
 
 #[component]
-fn Remises(version: RwSignal<u32>, ecriture: Ecriture, reglements: Reglements) -> impl IntoView {
+fn Remises(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
     let moteur = use_droits_moteur();
+    let reglements = a_remettre(version, "cheque");
     let liste = LocalResource::new(move || {
         let _ = version.get();
         async { session::client().gch_remises().await }
@@ -551,7 +578,16 @@ fn Remises(version: RwSignal<u32>, ecriture: Ecriture, reglements: Reglements) -
 
 #[component]
 fn NouvelleRemise(ecriture: Ecriture, reglements: Reglements) -> impl IntoView {
-    let cochees = RwSignal::new(Vec::<Uuid>::new());
+    // Une case par chèque affiché. La liste repart de zéro à chaque relecture : un chèque déjà remis ne reste pas coché en coulisse.
+    let cases = RwSignal::new(Vec::<(Uuid, RwSignal<bool>)>::new());
+    let cochees = Memo::new(move |_| {
+        cases
+            .get()
+            .into_iter()
+            .filter(|(_, c)| c.try_get() == Some(true))
+            .map(|(id, _)| id)
+            .collect::<Vec<Uuid>>()
+    });
     let erreur = RwSignal::new(None::<String>);
     view! {
         <details open>
@@ -559,30 +595,29 @@ fn NouvelleRemise(ecriture: Ecriture, reglements: Reglements) -> impl IntoView {
             {move || match reglements.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement des chèques…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| reglements.refetch())/> }.into_any(),
-                Some(Ok(l)) => {
-                    let a_remettre: Vec<ReglementListeDto> = cheques_a_remettre(&l).into_iter().cloned().collect();
+                Some(Ok(a_remettre)) => {
+                    let nouvelles: Vec<(Uuid, RwSignal<bool>)> =
+                        a_remettre.iter().map(|r| (r.id, RwSignal::new(false))).collect();
+                    cases.set(nouvelles.clone());
                     if a_remettre.is_empty() {
                         view! { <p class="texte-attenue">"Aucun chèque en attente de remise."</p> }.into_any()
                     } else {
                         let tous = StoredValue::new(a_remettre.clone());
+                        let toutes = StoredValue::new(nouvelles.clone());
                         view! {
+                            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                                let l = toutes.get_value();
+                                let cocher = !l.iter().all(|(_, c)| c.get_untracked());
+                                l.iter().for_each(|(_, c)| c.set(cocher));
+                            })>"Tout cocher ou décocher"</Bouton>
                             <ul class="voy-liste voy-liste--simple">
-                                {a_remettre.into_iter().map(|r| {
-                                    let rid = r.id;
-                                    let coche = RwSignal::new(false);
-                                    Effect::new(move |_| {
-                                        let c = coche.get();
-                                        cochees.update(|v| {
-                                            v.retain(|x| *x != rid);
-                                            if c { v.push(rid); }
-                                        });
-                                    });
+                                {a_remettre.into_iter().zip(nouvelles).map(|(r, (rid, coche))| {
                                     view! { <li><Case id=format!("gch-rm-{rid}") libelle=phrase_reglement(&r) coche=coche/></li> }
                                 }).collect_view()}
                             </ul>
                             <p aria-live="polite">{move || {
                                 let c = cochees.get();
-                                format!("{} chèque(s) cochés, {}", c.len(), euros(somme_cochees(&tous.get_value(), &c)))
+                                format!("{} chèque(s) coché(s), {}", c.len(), euros(somme_cochees(&tous.get_value(), &c)))
                             }}</p>
                         }.into_any()
                     }

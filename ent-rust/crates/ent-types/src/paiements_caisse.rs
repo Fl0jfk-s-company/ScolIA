@@ -111,6 +111,9 @@ pub struct RecevoirEnveloppeBody {
     /// Compte du payeur présumé, s'il est connu.
     #[serde(default)]
     pub compte_id: Option<Uuid>,
+    /// Famille ou élève de la part de qui l'enveloppe est déposée (l'accueil n'a pas la liste des comptes).
+    #[serde(default)]
+    pub depose_par: Option<String>,
 }
 
 /// `POST /paiements/enveloppes/{id}/reception` (PAY-157) : la comptabilité compte ce qu'elle reçoit.
@@ -130,6 +133,8 @@ pub struct EnveloppeDto {
     /// Numéro du reçu d'accueil remis au déposant.
     pub numero_recu: i32,
     pub compte_id: Option<Uuid>,
+    #[serde(default)]
+    pub depose_par: Option<String>,
     /// `a_remettre`, `receptionnee` ou `annulee`.
     pub statut: String,
     pub recue_le: DateTime<Utc>,

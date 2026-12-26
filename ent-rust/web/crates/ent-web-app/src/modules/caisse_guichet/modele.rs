@@ -30,6 +30,14 @@ pub fn euros(centimes: i64) -> String {
 
 /// Saisie d'un montant en euros (`12`, `12,5`, `1 200,00`) → centimes, strictement positif.
 pub fn centimes_depuis_saisie(s: &str) -> Result<i64, String> {
+    match centimes_ou_zero(s)? {
+        0 => Err("Le montant doit être supérieur à zéro.".into()),
+        c => Ok(c),
+    }
+}
+
+/// Même saisie, zéro admis : une enveloppe peut arriver vide.
+pub fn centimes_ou_zero(s: &str) -> Result<i64, String> {
     let propre: String = s
         .chars()
         .filter(|c| !c.is_whitespace() && *c != '€' && *c != '\u{202F}')
@@ -52,12 +60,7 @@ pub fn centimes_depuis_saisie(s: &str) -> Result<i64, String> {
         1 => d.parse::<i64>().map_err(|_| "Montant invalide.")? * 10,
         _ => d.parse::<i64>().map_err(|_| "Montant invalide.")?,
     };
-    let total = e.parse::<i64>().map_err(|_| "Montant invalide.")? * 100 + cents;
-    if total <= 0 {
-        Err("Le montant doit être supérieur à zéro.".into())
-    } else {
-        Ok(total)
-    }
+    Ok(e.parse::<i64>().map_err(|_| "Montant invalide.")? * 100 + cents)
 }
 
 /// `5000` → `50 €`, `50` → `0,50 €`.
@@ -127,7 +130,8 @@ pub fn composer_cloture(
     Ok(CloturerBody {
         comptage: lignes_comptage(comptage),
         second_comptage: double.then(|| lignes_comptage(second)),
-        motif_ecart: (compte != theorique).then(|| motif.to_string()),
+        // Un motif saisi part toujours : un mouvement passé entre-temps par un collègue change le théorique du serveur.
+        motif_ecart: (motif.chars().count() >= 3).then(|| motif.to_string()),
     })
 }
 
@@ -170,8 +174,10 @@ pub fn composer_mouvement(
         }
         "apport" | "retrait" | "remise_banque" => {
             let m = centimes_depuis_saisie(montant)?;
-            if nature == "retrait" && texte(motif).is_none() {
-                return Err("Un retrait porte un motif.".into());
+            if nature != "remise_banque" && motif.trim().chars().count() < 3 {
+                return Err(
+                    "Un apport ou un retrait porte un motif (3 caractères au moins).".into(),
+                );
             }
             if nature == "remise_banque" && texte(reference).is_none() {
                 return Err("Indiquez la référence du bordereau de remise.".into());
@@ -188,11 +194,24 @@ pub fn composer_mouvement(
     }
 }
 
-pub fn composer_enveloppe(moyen: &str, montant: &str) -> Result<RecevoirEnveloppeBody, String> {
+/// Le nom de la famille est exigé : sans lui, la comptabilité ne sait pas à qui rattacher l'enveloppe.
+pub fn composer_enveloppe(
+    moyen: &str,
+    montant: &str,
+    depose_par: &str,
+) -> Result<RecevoirEnveloppeBody, String> {
+    if moyen.is_empty() {
+        return Err("Choisissez le moyen de paiement.".into());
+    }
+    let nom = depose_par.trim();
+    if !(2..=120).contains(&nom.chars().count()) {
+        return Err("Indiquez la famille ou l'élève (2 à 120 caractères).".into());
+    }
     Ok(RecevoirEnveloppeBody {
         moyen: moyen.to_string(),
         montant_declare_centimes: centimes_depuis_saisie(montant)?,
         compte_id: None,
+        depose_par: Some(nom.to_string()),
     })
 }
 
@@ -202,7 +221,7 @@ pub fn composer_reception(
     compte: &str,
     motif: &str,
 ) -> Result<ReceptionnerEnveloppeBody, String> {
-    let c = centimes_depuis_saisie(compte)?;
+    let c = centimes_ou_zero(compte)?;
     let motif = motif.trim();
     if c != declare && motif.chars().count() < 3 {
         return Err("Le montant compté diffère du déclaré : indiquez le motif de l'écart.".into());
@@ -223,18 +242,9 @@ pub fn composer_motif(s: &str) -> Result<ContrePasserBody, String> {
     })
 }
 
-/// Chèques encore à remettre en banque : non remis, non annulés.
-pub fn cheques_a_remettre(l: &[ReglementListeDto]) -> Vec<&ReglementListeDto> {
-    l.iter()
-        .filter(|r| r.moyen == "cheque" && !r.remis && r.annule.is_none())
-        .collect()
-}
-
-/// Règlements en espèces pas encore entrés en caisse.
-pub fn especes_a_encaisser(l: &[ReglementListeDto]) -> Vec<&ReglementListeDto> {
-    l.iter()
-        .filter(|r| r.moyen == "especes" && !r.remis && r.annule.is_none())
-        .collect()
+/// Mouvements déjà corrigés : c'est la contre-passation qui désigne le mouvement d'origine, pas l'inverse.
+pub fn mouvements_corriges(l: &[MouvementDto]) -> Vec<Uuid> {
+    l.iter().filter_map(|m| m.contre_passe_id).collect()
 }
 
 pub fn composer_remise(cochees: &[Uuid]) -> Result<CreerRemiseBody, String> {
@@ -306,7 +316,7 @@ pub fn phrase_caisse(c: &CaisseDto) -> String {
     format!("{}{lieu}{nature} — {etat}", c.libelle)
 }
 
-pub fn phrase_mouvement(m: &MouvementDto) -> String {
+pub fn phrase_mouvement(m: &MouvementDto, corrige: bool) -> String {
     let mut t = format!(
         "{} · {}",
         libelle_nature_mouvement(&m.nature),
@@ -318,7 +328,7 @@ pub fn phrase_mouvement(m: &MouvementDto) -> String {
     if let Some(x) = &m.motif {
         t.push_str(&format!(" · {x}"));
     }
-    if m.contre_passe_id.is_some() {
+    if corrige {
         t.push_str(" · contre-passé");
     }
     t
@@ -358,6 +368,9 @@ pub fn phrase_enveloppe(e: &EnveloppeDto) -> String {
         euros(e.montant_declare_centimes),
         libelle_statut_enveloppe(&e.statut)
     );
+    if let Some(d) = &e.depose_par {
+        t.push_str(&format!(" · de la part de {d}"));
+    }
     if let Some(c) = e.montant_compte_centimes {
         t.push_str(&format!(" · compté {}", euros(c)));
     }
@@ -394,20 +407,20 @@ mod tests {
     use super::*;
     use chrono::NaiveDate;
 
-    fn reglement(moyen: &str, remis: bool, annule: Option<&str>, n: u128) -> ReglementListeDto {
+    fn reglement(n: u128) -> ReglementListeDto {
         ReglementListeDto {
             id: Uuid::from_u128(n),
             foyer_id: Uuid::from_u128(99),
             foyer: "Foyer".into(),
             montant_centimes: 1_000,
-            moyen: moyen.into(),
+            moyen: "cheque".into(),
             reference: None,
             recu_le: NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
             non_impute_centimes: 0,
             recu_id: None,
             recu_numero: None,
-            remis,
-            annule: annule.map(String::from),
+            remis: false,
+            annule: None,
         }
     }
 
@@ -444,6 +457,8 @@ mod tests {
     #[test]
     fn mouvements_composes() {
         assert!(composer_mouvement("retrait", "10", "", "", "").is_err());
+        assert!(composer_mouvement("apport", "10", "", "", "").is_err());
+        assert!(composer_mouvement("apport", "10", "", "", "monnaie du matin").is_ok());
         assert!(composer_mouvement("remise_banque", "10", "", "", "").is_err());
         let b = composer_mouvement("remise_banque", "100", "", "BORD-1", "").unwrap();
         assert_eq!(
@@ -463,19 +478,41 @@ mod tests {
         assert!(composer_reception(5_000, "48", "").is_err());
         let b = composer_reception(5_000, "48", "un chèque manquant").unwrap();
         assert_eq!(b.montant_compte_centimes, 4_800);
+        // Enveloppe vide : zéro compté, avec son motif.
+        assert!(composer_reception(5_000, "0", "").is_err());
+        let vide = composer_reception(5_000, "0", "enveloppe vide").unwrap();
+        assert_eq!(vide.montant_compte_centimes, 0);
     }
 
     #[test]
-    fn remise_ne_prend_que_les_cheques_disponibles() {
-        let l = vec![
-            reglement("cheque", false, None, 1),
-            reglement("cheque", true, None, 2),
-            reglement("cheque", false, Some("cheque_impaye"), 3),
-            reglement("especes", false, None, 4),
-        ];
-        let c = cheques_a_remettre(&l);
-        assert_eq!(c.len(), 1);
-        assert_eq!(especes_a_encaisser(&l).len(), 1);
+    fn enveloppe_porte_le_nom_de_la_famille() {
+        assert!(composer_enveloppe("cheque", "250", " ").is_err());
+        assert!(composer_enveloppe("", "250", "Famille Martin").is_err());
+        let b = composer_enveloppe("cheque", "250", " Famille Martin ").unwrap();
+        assert_eq!(b.depose_par.as_deref(), Some("Famille Martin"));
+    }
+
+    #[test]
+    fn le_mouvement_d_origine_est_celui_qui_est_corrige() {
+        let m = |n: u128, nature: &str, vise: Option<u128>| MouvementDto {
+            id: Uuid::from_u128(n),
+            session_id: Uuid::from_u128(9),
+            nature: nature.into(),
+            montant_centimes: 100,
+            reglement_id: None,
+            contre_passe_id: vise.map(Uuid::from_u128),
+            reference: None,
+            motif: None,
+            cree_le: chrono::DateTime::UNIX_EPOCH,
+        };
+        let l = [m(1, "apport", None), m(2, "contre_passation", Some(1))];
+        assert_eq!(mouvements_corriges(&l), vec![Uuid::from_u128(1)]);
+        assert!(phrase_mouvement(&l[0], true).ends_with("contre-passé"));
+    }
+
+    #[test]
+    fn remise_bornee_et_somme_des_cheques_coches() {
+        let l: Vec<_> = [1, 2, 4].map(reglement).into();
         assert!(composer_remise(&[]).is_err());
         assert_eq!(
             somme_cochees(&l, &[Uuid::from_u128(1), Uuid::from_u128(4)]),

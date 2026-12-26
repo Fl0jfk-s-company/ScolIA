@@ -30,9 +30,14 @@ pub fn routes() -> Router<AppState> {
 #[derive(Deserialize)]
 struct Filtre {
     foyer_id: Option<Uuid>,
+    /// `cheque` (pas encore remis en banque) ou `especes` (pas encore en caisse) : les plus anciens d'abord.
+    a_remettre: Option<String>,
 }
 
 async fn lister(State(s): State<AppState>, se: EntSession, Query(f): Query<Filtre>) -> Res<Json<Vec<ReglementListeDto>>> {
+    if let Some(moyen) = &f.a_remettre {
+        return s.ent.reglements_a_remettre_for_actor(se.etablissement_id, se.user_id, &se.role, moyen).await.map(Json).map_err(map_db);
+    }
     s.ent.reglements_for_actor(se.etablissement_id, se.user_id, &se.role, f.foyer_id).await.map(Json).map_err(map_db)
 }
 
