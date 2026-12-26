@@ -33,6 +33,14 @@ data class MaVisite(
     @SerialName("realisee_le") val realiseeLe: String? = null,
 )
 
+/** Une de mes formations obligatoires (`ent-types::paie_rh::SituationObligationDto`). */
+@Serializable
+data class MaFormationObligatoire(
+    @SerialName("type_habilitation") val type: String,
+    val echeance: String? = null,
+    val statut: String,
+)
+
 /** Mon IBAN chez un employeur : des masques seulement (`ent-types::paie_virements::MonIbanDto`). */
 @Serializable
 data class MonIban(
@@ -52,7 +60,11 @@ object CheminsPaieMoi {
     const val ECHEANCES = "/rh/moi/echeances"
     const val VISITES = "/rh/moi/visites"
     const val IBAN = "/rh/moi/iban"
+    const val OBLIGATIONS = "/rh/moi/obligations"
 }
+
+suspend fun ApiClient.paieMesObligations(): List<MaFormationObligatoire> =
+    get(CheminsPaieMoi.OBLIGATIONS, ListSerializer(MaFormationObligatoire.serializer()))
 
 suspend fun ApiClient.paieMesIbans(): List<MonIban> = get(CheminsPaieMoi.IBAN, ListSerializer(MonIban.serializer()))
 
@@ -96,6 +108,36 @@ object PaieMoi {
         "aujourdhui" -> "Aujourd'hui"
         "proche" -> "Proche"
         else -> "À venir"
+    }
+
+    fun libelleFormation(code: String): String = when (code) {
+        "sst" -> "Sauveteur secouriste du travail"
+        "incendie" -> "Sécurité incendie"
+        "electrique" -> "Habilitation électrique"
+        "hygiene_alimentaire" -> "Hygiène alimentaire"
+        "produits_chimiques" -> "Produits chimiques"
+        "travail_en_hauteur" -> "Travail en hauteur"
+        "caces" -> "Conduite d'engins (CACES)"
+        else -> "Formation obligatoire"
+    }
+
+    fun libelleSituation(code: String): String = when (code) {
+        "manquante" -> "Manquante"
+        "expiree" -> "Périmée"
+        "a_renouveler" -> "À renouveler"
+        else -> "À jour"
+    }
+
+    /** « Aucune attestation », « Périmée depuis le… », « À recycler avant le… », « Valable jusqu'au… ». */
+    fun phraseFormation(f: MaFormationObligatoire): String {
+        val le = f.echeance?.let { date(it) }
+        return when {
+            f.statut == "manquante" -> "Aucune attestation"
+            le == null -> "Sans échéance"
+            f.statut == "expiree" -> "Périmée depuis le $le"
+            f.statut == "a_renouveler" -> "À recycler avant le $le"
+            else -> "Valable jusqu'au $le"
+        }
     }
 
     fun libelleMotif(code: String): String = when (code) {

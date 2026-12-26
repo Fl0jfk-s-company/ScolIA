@@ -2,8 +2,8 @@
 //! direction (`/paie/salaries/{id}/bulletins`, `/paie/bulletins/{id}/consultation`) d'`ent-api`, inchangés. Types d'`ent-types::paie_rh16`.
 
 use ent_types::paie_rh16::{
-    BulletinConsulteDto, BulletinReferenceDto, ConsultationDirectionDto, MonBulletinDto,
-    MonBulletinResumeDto, OppositionBulletinDto,
+    BulletinConsulteDto, BulletinReferenceDto, ConsultationDirectionDto, MentionsEmployeurBody,
+    MonBulletinDto, MonBulletinResumeDto, OppositionBulletinDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -75,11 +75,40 @@ impl ApiClient {
         )
         .await
     }
+
+    /// `PUT /paie/employeurs/{id}/mentions` : adresse et code APE portés au bulletin (`paie.calculer`).
+    pub async fn paie_definir_mentions_employeur(
+        &self,
+        employeur: Uuid,
+        corps: &MentionsEmployeurBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/paie/employeurs/{employeur}/mentions"),
+            Some(serde_json::to_value(corps).map_err(|e| ApiError::Invalide(e.to_string()))?),
+        )
+        .await
+    }
 }
 
 /// Adresse de téléchargement du PDF de mon bulletin (même origine, cookie de session joint par le navigateur).
 pub fn lien_pdf_mon_bulletin(id: Uuid) -> String {
     format!("{PREFIXE_RELAIS}/rh/moi/bulletins/{id}/pdf")
+}
+
+/// Certificat de travail d'un solde de tout compte (`paie.calculer`, jamais le sien).
+pub fn lien_certificat_travail(solde: Uuid) -> String {
+    format!("{PREFIXE_RELAIS}/paie/soldes/{solde}/certificat-travail")
+}
+
+/// Reçu pour solde de tout compte (`paie.calculer`, jamais le sien).
+pub fn lien_recu_solde(solde: Uuid) -> String {
+    format!("{PREFIXE_RELAIS}/paie/soldes/{solde}/recu")
+}
+
+/// Archive des bulletins d'un salarié, à lui remettre (`paie.calculer`).
+pub fn lien_archive_du_salarie(salarie: Uuid) -> String {
+    format!("{PREFIXE_RELAIS}/paie/salaries/{salarie}/bulletins/archive")
 }
 
 /// Adresse de l'archive de mes bulletins (ZIP).

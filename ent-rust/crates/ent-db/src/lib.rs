@@ -737,6 +737,8 @@ mod paie_rh24;
 mod paie_rh25;
 mod paie_rh9;
 mod paie_rh8;
+mod paie_rh8_obligations;
+mod paie_rh_avis;
 mod paie_rh26;
 mod paie_rh_listes;
 mod paie_rh3;
@@ -1891,6 +1893,8 @@ mod tests_comptabilite_recurrences;
 mod tests_paie_rh23;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh2c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh8_obligations;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh8;
 #[cfg(all(test, feature = "labo"))]

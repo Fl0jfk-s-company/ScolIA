@@ -391,6 +391,19 @@ impl PgEnt {
         .await?;
         let l = charger(&mut tx, etab, id).await?;
         let dto = composer(&mut tx, etab, l, false).await?;
+        // Un entretien saisi après coup ne s'annonce pas.
+        if s.prevu_le >= domain_eleve::horloge::date_paris(maintenant) {
+            let corps = format!(
+                "Un entretien est prévu le {}. Le détail est dans « Mon espace salarié ».",
+                s.prevu_le.format("%d/%m/%Y")
+            );
+            let avis = crate::paie_rh_avis::Avis {
+                kind: "rh_entretien",
+                titre: "Un entretien est prévu",
+                corps: &corps,
+            };
+            crate::paie_rh_avis::avertir_salarie(&mut tx, etab, salarie, avis, id, maintenant).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(dto)
     }
@@ -1049,6 +1062,12 @@ impl PgEnt {
         )
         .await?;
         let l = charger_formation(&mut tx, etab, formation).await?;
+        let avis = crate::paie_rh_avis::Avis {
+            kind: "rh_formation_decision",
+            titre: "Décision sur une formation",
+            corps: "La réponse est dans « Mon espace salarié ».",
+        };
+        crate::paie_rh_avis::avertir_salarie(&mut tx, etab, cur.salarie_id, avis, formation, maintenant).await?;
         tx.commit().await.map_err(db)?;
         Ok(l.into())
     }

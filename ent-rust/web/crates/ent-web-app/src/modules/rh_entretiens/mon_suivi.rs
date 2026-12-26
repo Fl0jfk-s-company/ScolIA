@@ -3,8 +3,10 @@
 
 use ent_types::paie_rh::{EntretienDto, MonSuiviDto};
 use ent_web_api::ApiError;
-use ent_web_ui::{Bouton, Confirmation, Selection, Squelette, Variante, ZoneTexte};
+use ent_web_ui::{Badge, Bouton, Confirmation, Selection, Squelette, Variante, ZoneTexte};
 use leptos::prelude::*;
+
+use super::obligations::{libelle_formation, phrase_situation};
 use uuid::Uuid;
 
 use super::formation::{ChampsDemande, Saisie};
@@ -15,6 +17,7 @@ use crate::noyau::session;
 
 #[component]
 pub fn MonSuivi() -> impl IntoView {
+    let obligations = LocalResource::new(|| async { session::client().rh_mes_obligations().await });
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let suivi = LocalResource::new(move || {
@@ -22,6 +25,27 @@ pub fn MonSuivi() -> impl IntoView {
         async { session::client().rh_mon_suivi().await }
     });
     view! {
+        {move || match obligations.get() {
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| obligations.refetch())/> }.into_any(),
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section class="rhe-section" aria-labelledby="rh-obligations">
+                    <h2 id="rh-obligations" class="vs-section-titre">"Mes formations obligatoires"</h2>
+                    <ul class="rhe-liste">
+                        {l.into_iter().map(|s| {
+                            let (phrase, badge, ton) = phrase_situation(&s);
+                            view! {
+                                <li class="rhe-ligne">
+                                    <strong>{libelle_formation(&s.type_habilitation)}</strong>
+                                    <span class="texte-attenue">{phrase}</span>
+                                    <Badge libelle=badge ton=ton/>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
         <section class="rh-section" aria-labelledby="rh-suivi">
             <h2 id="rh-suivi" class="vs-section-titre">"Mes entretiens et mes formations"</h2>
             <RetourEcriture ecriture=ecriture/>

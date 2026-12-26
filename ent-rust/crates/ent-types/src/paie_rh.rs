@@ -32,6 +32,11 @@ pub struct EmployeurDto {
     pub logiciel_paie: String,
     pub gestionnaire_etablissement: bool,
     pub cree_le: DateTime<Utc>,
+    /// Portés au bulletin de paie ; absents tant qu'ils ne sont pas saisis.
+    #[serde(default)]
+    pub adresse: Option<String>,
+    #[serde(default)]
+    pub code_ape: Option<String>,
 }
 
 /// Corps de `POST /rh/salaries` : fait d'un agent (socle 6) un salarié d'un employeur.
@@ -1912,4 +1917,47 @@ pub struct TacheDsnDto {
     pub libelle: String,
     pub echeance: NaiveDate,
     pub salarie_id: Option<Uuid>,
+}
+
+// ───────────────────────── RHP-208 : formations obligatoires ─────────────────────────
+
+/// Corps de `POST /rh/obligations`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DefinirObligationBody {
+    pub type_habilitation: String,
+    /// Sans fonction : tous les salariés sous contrat.
+    pub fonction_id: Option<Uuid>,
+    /// Périodicité du recyclage, quand l'attestation ne porte pas d'échéance.
+    pub recyclage_mois: Option<i32>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ObligationDto {
+    pub id: Uuid,
+    pub type_habilitation: String,
+    pub fonction_id: Option<Uuid>,
+    pub fonction: Option<String>,
+    pub recyclage_mois: Option<i32>,
+}
+
+/// La situation d'une personne au regard d'une obligation.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SituationObligationDto {
+    pub agent_id: Uuid,
+    pub nom: String,
+    pub type_habilitation: String,
+    pub echeance: Option<NaiveDate>,
+    /// `manquante`, `expiree`, `a_renouveler` ou `a_jour`.
+    pub statut: String,
+}
+
+/// Attestation d'une formation obligatoire suivie.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AttesterObligationBody {
+    pub agent_id: Uuid,
+    pub type_habilitation: String,
+    pub obtenue_le: NaiveDate,
+    pub valide_jusqu_au: Option<NaiveDate>,
 }

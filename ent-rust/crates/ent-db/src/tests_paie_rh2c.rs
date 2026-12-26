@@ -71,7 +71,7 @@ async fn postes_candidats_et_purge() {
 }
 
 /// Un contrat signé pour l'agent donné ; rend (salarié, contrat).
-async fn contrat_signe(ent: &PgEnt, c: &Cadre, agent: Uuid, corps: &PreparerContratBody, signe: NaiveDate) -> (Uuid, Uuid) {
+pub(crate) async fn contrat_signe(ent: &PgEnt, c: &Cadre, agent: Uuid, corps: &PreparerContratBody, signe: NaiveDate) -> (Uuid, Uuid) {
     let s = salarie(ent, c, agent).await;
     let k = contrat_pour(ent, c, s.id, corps, signe).await;
     (s.id, k)

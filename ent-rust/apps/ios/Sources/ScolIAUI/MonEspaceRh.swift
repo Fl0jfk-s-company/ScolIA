@@ -36,6 +36,7 @@ struct EcranMonEspaceRh: View {
                     }
                     Text(PaieMoi.avisConfidentiel).font(.footnote)
                 }
+                SectionMesFormations(modele: modele)
                 SectionMonIban(modele: modele)
             } else {
                 ProgressView().accessibilityLabel("Chargement")
@@ -62,6 +63,39 @@ struct EcranMonEspaceRh: View {
         } catch {
             if Task.isCancelled || error is CancellationError { return }
             erreur = error.localizedDescription
+        }
+    }
+}
+
+/// « Mes formations obligatoires » : rien à afficher tant que l'établissement n'en exige aucune de moi.
+private struct SectionMesFormations: View {
+    let modele: AppModele
+    @State private var formations: [MaFormationObligatoire] = []
+
+    var body: some View {
+        Group {
+            if !formations.isEmpty {
+                Section("Mes formations obligatoires") {
+                    ForEach(Array(formations.enumerated()), id: \.offset) { _, f in
+                        Ligne(titre: PaieMoi.libelleFormation(f.typeHabilitation),
+                              detail: PaieMoi.phraseFormation(f),
+                              droite: PaieMoi.libelleSituation(f.statut))
+                    }
+                }
+            }
+        }
+        .task { @MainActor in await charger() }
+    }
+
+    @MainActor
+    private func charger() async {
+        guard let client = modele.client else { return }
+        do {
+            formations = try await client.paieMesObligations()
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch {
+            formations = []
         }
     }
 }

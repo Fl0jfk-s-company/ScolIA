@@ -159,7 +159,12 @@ fn Contrats(salarie: SalarieDto, version: RwSignal<u32>, ecriture: Ecriture) -> 
             {move || {
                 let m = moteur.get();
                 let annuler = m.peut_calculer_paie();
-                m.peut_lire_calculs_paie().then(|| view! { <solde::Soldes salarie=sid version=version annuler=annuler ecriture=ecriture/> })
+                m.peut_lire_calculs_paie().then(|| view! {
+                    <solde::Soldes salarie=sid version=version annuler=annuler ecriture=ecriture/>
+                    {annuler.then(|| view! {
+                        <p><a href=ent_web_api::lien_archive_du_salarie(sid) target="_blank" rel="external">"Archive de tous ses bulletins (à lui remettre à son départ)"</a></p>
+                    })}
+                })
             }}
             {move || match contrats.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement des contrats…"/> }.into_any(),

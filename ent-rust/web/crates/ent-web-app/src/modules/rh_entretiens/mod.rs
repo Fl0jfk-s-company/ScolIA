@@ -6,6 +6,7 @@ mod entretiens;
 mod formation;
 pub mod modele;
 mod mon_suivi;
+mod obligations;
 mod reglages;
 
 pub use mon_suivi::MonSuivi;
@@ -65,7 +66,10 @@ fn Gestion(entretiens_ouverts: bool, formation_ouverte: bool, parametre: bool) -
                         <Echeances noms=noms.clone()/>
                         <entretiens::Entretiens noms=noms.clone() options=options.clone()/>
                     })}
-                    {formation_ouverte.then(|| view! { <formation::Formation noms=noms.clone() options=options.clone()/> })}
+                    {formation_ouverte.then(|| view! {
+                        <formation::Formation noms=noms.clone() options=options.clone()/>
+                        <obligations::Obligations/>
+                    })}
                     <reglages::Reglages modifiable=parametre/>
                 }.into_any()
             }

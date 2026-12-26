@@ -29,6 +29,8 @@ import fr.scolia.mobile.app.ui.MessageErreur
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.core.ErreurApi
+import fr.scolia.mobile.core.MaFormationObligatoire
+import fr.scolia.mobile.core.paieMesObligations
 import fr.scolia.mobile.core.MaVisite
 import fr.scolia.mobile.core.MonIban
 import fr.scolia.mobile.core.paieDemanderMonIban
@@ -106,8 +108,36 @@ fun SectionMonEspaceRh(modele: AppModele) {
                 Ligne(PaieMoi.libelleMotif(v.motif), PaieMoi.detailVisite(v).ifBlank { null }, PaieMoi.libelleEtat(v.etat))
             }
             Text(PaieMoi.AVIS_CONFIDENTIEL, style = MaterialTheme.typography.bodySmall)
+            SectionMesFormations(modele)
             SectionMonIban(modele)
         }
+    }
+}
+
+/** « Mes formations obligatoires » : rien à afficher tant que l'établissement n'en exige aucune de moi. */
+@Composable
+private fun SectionMesFormations(modele: AppModele) {
+    val client = modele.client ?: return
+    var formations by remember { mutableStateOf<List<MaFormationObligatoire>>(emptyList()) }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(client) {
+        try {
+            formations = client.paieMesObligations()
+        } catch (e: ErreurApi.NonAuthentifie) {
+            modele.sessionPerdue()
+        } catch (e: ErreurApi.Introuvable) {
+            formations = emptyList()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            erreur = e.message ?: "Chargement des formations impossible."
+        }
+    }
+    erreur?.let { MessageErreur(it) }
+    if (formations.isEmpty()) return
+    Text("Mes formations obligatoires", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+    formations.forEach { f ->
+        Ligne(PaieMoi.libelleFormation(f.type), PaieMoi.phraseFormation(f), PaieMoi.libelleSituation(f.statut))
     }
 }
 

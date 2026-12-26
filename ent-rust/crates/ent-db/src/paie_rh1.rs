@@ -273,6 +273,8 @@ impl PgEnt {
             logiciel_paie: logiciel.to_string(),
             gestionnaire_etablissement: saisie.gestionnaire_etablissement.unwrap_or(true),
             cree_le: maintenant,
+            adresse: None,
+            code_ape: None,
         })
     }
 
@@ -292,8 +294,9 @@ impl PgEnt {
                 .await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l: Vec<(Uuid, String, String, Option<String>, String, bool, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT id, raison_sociale, siret, idcc, logiciel_paie, gestionnaire_etablissement, cree_le \
+        #[allow(clippy::type_complexity)]
+        let l: Vec<(Uuid, String, String, Option<String>, String, bool, DateTime<Utc>, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT id, raison_sociale, siret, idcc, logiciel_paie, gestionnaire_etablissement, cree_le, adresse, code_ape \
                FROM ent_rh_employeur WHERE etablissement_id = $1 ORDER BY raison_sociale, id",
         )
         .bind(etab)
@@ -311,6 +314,8 @@ impl PgEnt {
                     logiciel_paie,
                     gestionnaire_etablissement,
                     cree_le,
+                    adresse,
+                    code_ape,
                 )| EmployeurDto {
                     id,
                     raison_sociale,
@@ -319,6 +324,8 @@ impl PgEnt {
                     logiciel_paie,
                     gestionnaire_etablissement,
                     cree_le,
+                    adresse,
+                    code_ape,
                 },
             )
             .collect())
@@ -797,6 +804,14 @@ impl PgEnt {
             maintenant,
         )
         .await?;
+        if !decision.accepter {
+            let avis = crate::paie_rh_avis::Avis {
+                kind: "rh_iban_refuse",
+                titre: "Votre demande de changement d'IBAN n'est pas retenue",
+                corps: "Le motif est dans « Mon espace salarié ».",
+            };
+            crate::paie_rh_avis::avertir_salarie(&mut tx, etab, salarie, avis, demande, maintenant).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(DemandeIbanDto {
             id: demande,

@@ -29,6 +29,13 @@ public struct MaVisite: Decodable, Equatable, Sendable {
     }
 }
 
+/// Une de mes formations obligatoires.
+public struct MaFormationObligatoire: Decodable, Equatable, Sendable {
+    public let typeHabilitation: String
+    public let echeance: String?
+    public let statut: String
+}
+
 /// Mon IBAN chez un employeur : des masques seulement.
 public struct MonIban: Decodable, Equatable, Sendable {
     public let salarieId: String
@@ -44,6 +51,7 @@ public enum CheminsPaieMoi {
     public static let echeances = "/rh/moi/echeances"
     public static let visites = "/rh/moi/visites"
     public static let iban = "/rh/moi/iban"
+    public static let obligations = "/rh/moi/obligations"
 }
 
 public extension ApiClient {
@@ -52,6 +60,8 @@ public extension ApiClient {
 
     /// Mes visites (motif, état, dates), sans l'avis.
     func paieMesVisites() async throws -> [MaVisite] { try await get(CheminsPaieMoi.visites) }
+
+    func paieMesObligations() async throws -> [MaFormationObligatoire] { try await get(CheminsPaieMoi.obligations) }
 
     func paieMesIbans() async throws -> [MonIban] { try await get(CheminsPaieMoi.iban) }
 
@@ -88,6 +98,39 @@ public enum PaieMoi {
         case "aujourdhui": return "Aujourd'hui"
         case "proche": return "Proche"
         default: return "À venir"
+        }
+    }
+
+    public static func libelleFormation(_ code: String) -> String {
+        switch code {
+        case "sst": return "Sauveteur secouriste du travail"
+        case "incendie": return "Sécurité incendie"
+        case "electrique": return "Habilitation électrique"
+        case "hygiene_alimentaire": return "Hygiène alimentaire"
+        case "produits_chimiques": return "Produits chimiques"
+        case "travail_en_hauteur": return "Travail en hauteur"
+        case "caces": return "Conduite d'engins (CACES)"
+        default: return "Formation obligatoire"
+        }
+    }
+
+    public static func libelleSituation(_ code: String) -> String {
+        switch code {
+        case "manquante": return "Manquante"
+        case "expiree": return "Périmée"
+        case "a_renouveler": return "À renouveler"
+        default: return "À jour"
+        }
+    }
+
+    /// « Aucune attestation », « Périmée depuis le… », « À recycler avant le… », « Valable jusqu'au… ».
+    public static func phraseFormation(_ f: MaFormationObligatoire) -> String {
+        if f.statut == "manquante" { return "Aucune attestation" }
+        guard let e = f.echeance else { return "Sans échéance" }
+        switch f.statut {
+        case "expiree": return "Périmée depuis le \(date(e))"
+        case "a_renouveler": return "À recycler avant le \(date(e))"
+        default: return "Valable jusqu'au \(date(e))"
         }
     }
 

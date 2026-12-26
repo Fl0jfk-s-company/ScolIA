@@ -356,7 +356,10 @@ pub use examens_speciales::{
 pub use imprimes::Imprime;
 pub use mot_classe::{BilanMotDeClasse, MotDeClasseBody};
 pub use paie_dsn::lien_fichier_dsn;
-pub use paie_rh16::{lien_archive_mes_bulletins, lien_pdf_mon_bulletin};
+pub use paie_rh16::{
+    lien_archive_du_salarie, lien_archive_mes_bulletins, lien_certificat_travail,
+    lien_pdf_mon_bulletin, lien_recu_solde,
+};
 pub use paie_rh_suivi::lien_fichier_duerp;
 pub use parcours::{
     BilanParcours, CertificatParcours, LigneParcours, LigneSaisie, ListeParcours, Parcours,

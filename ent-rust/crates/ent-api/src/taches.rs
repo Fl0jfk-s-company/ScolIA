@@ -946,6 +946,10 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                 {
                     tracing::warn!("compteurs de congés : {e}");
                 }
+                // Formations obligatoires à recycler ou périmées : un avis par échéance, jamais deux.
+                if let Err(e) = ent.rh_prevenir_formations(chrono::Utc::now()).await {
+                    tracing::warn!("avis de formation : {e}");
+                }
                 tokio::time::sleep(std::time::Duration::from_secs(900)).await;
             }
         })

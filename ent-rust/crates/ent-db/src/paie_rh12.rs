@@ -1258,6 +1258,19 @@ impl PgEnt {
         // Le bulletin complet (R3243-1) se fige à la validation, dans la même transaction.
         for id in &ids {
             crate::paie_bulletin_fige::figer(&mut tx, etab, *id, maintenant).await?;
+            // Chacun apprend que son bulletin est là (sans aucun montant).
+            let salarie: Uuid = sqlx::query_scalar("SELECT salarie_id FROM ent_paie_bulletin WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            let avis = crate::paie_rh_avis::Avis {
+                kind: "rh_bulletin",
+                titre: "Votre bulletin de paie est disponible",
+                corps: "Il se consulte dans « Mes bulletins de paie ».",
+            };
+            crate::paie_rh_avis::avertir_salarie(&mut tx, etab, salarie, avis, *id, maintenant).await?;
         }
         let dto = lire_calcul(&mut tx, etab, calcul_id).await?;
         tx.commit().await.map_err(db)?;

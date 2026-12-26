@@ -2102,6 +2102,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_rh_etat_payeur", "paie_rh", Portee::Etablissement),
     t("ent_rh_etat_payeur_ligne", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_formation_demande", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_rh_formation_obligatoire", "paie_rh", Portee::Etablissement),
     t("ent_rh_habilitation", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_heure", "paie_rh", Portee::Etablissement).perso(),
     t("ent_rh_journal", "paie_rh", Portee::Etablissement).perso(),

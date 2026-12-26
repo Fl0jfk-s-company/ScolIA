@@ -3,8 +3,9 @@
 
 use chrono::NaiveDate;
 use ent_types::paie_rh::{
-    DemanderFormationBody, EntretienDto, EntretienListeDto, FormationDto, MonSuiviDto,
-    PlanFormationDto, ReglagesSuiviDto,
+    AttesterObligationBody, DefinirObligationBody, DemanderFormationBody, EntretienDto,
+    EntretienListeDto, MonSuiviDto, ObligationDto, PlanFormationDto, ReglagesSuiviDto,
+    SituationObligationDto,
 };
 use ent_types::paie_rh7::{ActionPreventionDto, DuerpVersionDto, EpiDto, SalarieChoixDto};
 use serde_json::{json, Value};
@@ -22,6 +23,35 @@ impl ApiClient {
     async fn rh_geste(&self, chemin: &str, corps: Value) -> Result<(), ApiError> {
         let _: Value = self.appel(Methode::Post, chemin, Some(corps)).await?;
         Ok(())
+    }
+
+    // ───── Formations obligatoires (RHP-208) ─────
+
+    pub async fn rh_obligations(&self) -> Result<Vec<ObligationDto>, ApiError> {
+        self.appel(Methode::Get, "/rh/obligations", None).await
+    }
+
+    pub async fn rh_definir_obligation(&self, c: &DefinirObligationBody) -> Result<(), ApiError> {
+        self.rh_geste("/rh/obligations", json!(c)).await
+    }
+
+    pub async fn rh_retirer_obligation(&self, id: Uuid) -> Result<(), ApiError> {
+        self.rh_geste(&format!("/rh/obligations/{id}/retrait"), json!({}))
+            .await
+    }
+
+    pub async fn rh_suivi_obligations(&self) -> Result<Vec<SituationObligationDto>, ApiError> {
+        self.appel(Methode::Get, "/rh/obligations/suivi", None)
+            .await
+    }
+
+    pub async fn rh_attester_obligation(&self, c: &AttesterObligationBody) -> Result<(), ApiError> {
+        self.rh_geste("/rh/obligations/attestations", json!(c))
+            .await
+    }
+
+    pub async fn rh_mes_obligations(&self) -> Result<Vec<SituationObligationDto>, ApiError> {
+        self.appel(Methode::Get, "/rh/moi/obligations", None).await
     }
 
     // ───── Santé et sécurité au travail ─────
