@@ -314,12 +314,21 @@ impl PgEnt {
         let f = compte_de(&choix);
         let mois = u32::try_from(j.mois).map_err(|_| refus("mois invalide"))?;
         let (_, fin) = crate::paie_rh12::bornes_mois(j.annee, mois)?;
-        let reduction: i64 = -j
+        // Le moteur porte la part retraite sur sa propre rubrique : la reporter une seconde fois fausserait les deux dettes.
+        // Seul un bulletin d'avant cette rubrique (réduction d'un seul tenant) se ventile ici.
+        let deja_ventilee = j
             .lignes
             .iter()
-            .filter(|l| l.rubrique == paie::catalogue::RGDU)
-            .map(|l| l.montant_pat_centimes)
-            .sum::<i64>();
+            .any(|l| l.rubrique == paie::catalogue::RGDU_RETRAITE);
+        let reduction: i64 = if deja_ventilee {
+            0
+        } else {
+            -j.lignes
+                .iter()
+                .filter(|l| l.rubrique == paie::catalogue::RGDU)
+                .map(|l| l.montant_pat_centimes)
+                .sum::<i64>()
+        };
         let part_retraite = self
             .part_retraite_reduction_a_date(etab, calcul, reduction, fin)
             .await?;
