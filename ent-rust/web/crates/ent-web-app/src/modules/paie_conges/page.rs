@@ -735,10 +735,11 @@ fn SectionDecompte(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView 
             <h3 id="cg-mode" class="vs-section-titre">"Décompte des congés payés"</h3>
             <p class="texte-attenue">"Le même mode vaut pour l'acquisition, le décompte, le solde et l'indemnité. Il ne change rien aux congés déjà comptés ; avec des soldes existants, il ne change qu'au 1er juin, avant toute acquisition ou prise de la période, et les soldes sont convertis."</p>
             {move || {
-                let options: Vec<(String, String)> = match employeurs.get() {
-                    Some(Ok(l)) => l.iter().map(|e| (e.id.to_string(), e.raison_sociale.clone())).collect(),
-                    _ => Vec::new(),
-                };
+                // Rien n'est choisi d'office : le réglage affiché serait celui d'un employeur que personne n'a désigné.
+                let mut options = vec![(String::new(), "Choisir un employeur…".to_string())];
+                if let Some(Ok(l)) = employeurs.get() {
+                    options.extend(l.iter().map(|e| (e.id.to_string(), e.raison_sociale.clone())));
+                }
                 view! { <Selection id="cg-mode-e" libelle="Employeur" valeur=employeur options=options requis=true/> }
             }}
             <Selection id="cg-mode-m" libelle="Mode de décompte" valeur=mode options=vec![
