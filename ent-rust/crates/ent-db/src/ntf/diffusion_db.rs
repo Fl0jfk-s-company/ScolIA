@@ -320,12 +320,13 @@ async fn resoudre(
                 "SELECT DISTINCT e.id FROM ent_affectation a
                    JOIN ent_eleve e ON e.id = a.eleve_id AND e.etablissement_id = a.etablissement_id
                   WHERE a.etablissement_id = $1 AND a.classe_id = $2 AND e.status = 'actif'
-                    AND a.date_debut <= $3 AND (a.date_fin IS NULL OR a.date_fin >= $3)
+                    AND a.date_debut <= ent_aujourdhui_etab($1, $3)
+                    AND (a.date_fin IS NULL OR a.date_fin >= ent_aujourdhui_etab($1, $3))
                   ORDER BY e.id",
             )
             .bind(etab)
             .bind(classe)
-            .bind(maintenant.date_naive())
+            .bind(maintenant)
             .fetch_all(&mut *conn)
             .await
             .map_err(db)?;
@@ -344,22 +345,37 @@ async fn resoudre(
             .fetch_all(&mut *conn)
             .await
             .map_err(db)?;
-            // Les protections posées depuis la première diffusion s'appliquent aussi à la relance.
-            let eleves: Vec<Uuid> = lignes.iter().filter_map(|l| l.3).collect::<HashSet<_>>().into_iter().collect();
+            // La situation est relue : une protection posée ou un lien clos depuis la première diffusion écarte la personne,
+            // quel que soit l'enfant concerné ; un agent dont l'accès est fermé n'est plus relancé.
+            let personnes: Vec<Uuid> = lignes.iter().filter(|l| l.0 != "personnel").filter_map(|l| l.2).collect();
+            let eleves: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT DISTINCT eleve_id FROM ent_eleve_lien
+                  WHERE etablissement_id = $1 AND personne_id = ANY($2) ORDER BY eleve_id",
+            )
+            .bind(etab)
+            .bind(&personnes)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db)?;
+            let agents: HashSet<Uuid> = if lignes.iter().any(|l| l.0 == "personnel") {
+                personnels(conn, etab).await?.into_iter().filter_map(|c| c.compte_id).collect()
+            } else {
+                HashSet::new()
+            };
             let proteges: std::collections::HashMap<Uuid, String> = if eleves.is_empty() {
                 Default::default()
             } else {
                 familles_de(conn, etab, eleves, maintenant)
                     .await?
                     .into_iter()
-                    .filter_map(|c| {
-                        let code = c.exclusion.filter(|e| super::destinataires::exclusion::SENSIBLES.contains(&e.as_str()))?;
-                        Some((c.personne_id?, code))
-                    })
+                    .filter_map(|c| Some((c.personne_id?, c.exclusion?)))
                     .collect()
             };
             for (role, compte, personne, eleve, canaux) in lignes {
                 let famille = role != "personnel";
+                if !famille && compte.is_none_or(|c| !agents.contains(&c)) {
+                    continue;
+                }
                 let exclusion = personne.filter(|_| famille).and_then(|p| proteges.get(&p).cloned());
                 v.push(CiblePrete {
                     vague: if famille { 2 } else { 1 },
@@ -427,6 +443,11 @@ fn chiffrer(l: &Ligne, s: &Source, r: &Resolue) -> Chiffres {
             &r.cles(),
         ),
     }
+}
+
+/// Relance des non-lecteurs dont l'audience a diminué ou est restée la même depuis l'aperçu.
+fn audience_reduite(s: &Source, c: &Chiffres, l: &Ligne) -> bool {
+    s.audience == AudienceType::NonLecteurs && c.personnes <= i64::from(l.nb_personnes)
 }
 
 /// Contrôles bloquants communs à l'aperçu et à la confirmation.
@@ -573,8 +594,13 @@ impl PgEnt {
         let s = source_de(&ligne)?;
         let r = resoudre(&mut tx, etab, &s, maintenant).await?;
         let c = chiffrer(&ligne, &s, &r);
-        if c.empreinte != ligne.empreinte {
+        // Une relance ne peut que se réduire (des personnes lisent entre-temps) : elle reste confirmable, sur le compte du jour.
+        let reduite = audience_reduite(&s, &c, &ligne);
+        if c.empreinte != ligne.empreinte && !reduite {
             return Err(conflit("les destinataires ont changé : recalculez l'aperçu"));
+        }
+        if reduite && c.personnes == 0 {
+            return Err(conflit("tout le monde a déjà lu ce message"));
         }
         if !bloquants_de(&ligne, &c, &s).is_empty() {
             return Err(invalide("le message ne peut pas partir en l'état : corrigez les points signalés"));
@@ -585,7 +611,9 @@ impl PgEnt {
             ("en_delai", Some(maintenant + Duration::minutes(DELAI_ANNULATION_MINUTES)))
         };
         sqlx::query(
-            "UPDATE ent_ntf_diffusion SET statut = $3, confirme_le = $4, annulable_jusqua = $5
+            "UPDATE ent_ntf_diffusion SET statut = $3, confirme_le = $4, annulable_jusqua = $5, empreinte = $6,
+                    nb_personnes = $7, nb_exclus = $8, nb_non_joignables = $9, nb_sms_segments = $10,
+                    cout_estime_millimes = $11, quatre_yeux = $12
               WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
@@ -593,6 +621,13 @@ impl PgEnt {
         .bind(statut)
         .bind(maintenant)
         .bind(delai)
+        .bind(&c.empreinte)
+        .bind(c.personnes as i32)
+        .bind(c.exclus as i32)
+        .bind(c.non_joignables as i32)
+        .bind(c.segments as i32)
+        .bind(c.cout as i32)
+        .bind(c.quatre_yeux)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -670,9 +705,8 @@ impl PgEnt {
         if ligne.auteur != acteur && !valideur {
             return Err(EntDbError::Forbidden);
         }
-        if ligne.statut == "en_delai" && ligne.annulable_jusqua.is_some_and(|t| t < maintenant) {
-            return Err(conflit("le délai d'annulation est écoulé"));
-        }
+        // Tant que l'exécution n'a pas eu lieu (la ligne est verrouillée), rien n'est parti : on annule encore, même si le
+        // planificateur a pris du retard sur les dix minutes.
         sqlx::query(
             "UPDATE ent_ntf_diffusion SET statut = 'annulee', clos_par = $3, clos_le = $4
               WHERE etablissement_id = $1 AND id = $2",
@@ -765,10 +799,13 @@ impl PgEnt {
         let deja: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_ntf_diffusion
                              WHERE etablissement_id = $1 AND relance_de = $2
-                               AND statut IN ('apercu', 'en_attente_validation', 'en_delai', 'en_cours'))",
+                               AND (statut IN ('en_attente_validation', 'en_delai', 'en_cours')
+                                    OR (statut = 'apercu' AND apercu_le > $3)))",
         )
         .bind(etab)
         .bind(id)
+        // Un aperçu périmé ne se confirme plus : il ne bloque pas une nouvelle relance.
+        .bind(maintenant - Duration::minutes(VALIDITE_APERCU_MINUTES))
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
@@ -923,12 +960,24 @@ impl PgEnt {
             .collect())
     }
 
-    /// Marquer lue. `None` : aucune diffusion de ce nom pour moi.
+    /// Marquer lue. Un message et ses relances portent le même texte : lire l'un vaut pour tous, sinon une personne qui a lu
+    /// la relance resterait « non lue » sur l'original et serait relancée encore. `None` : aucune diffusion de ce nom pour moi.
     pub async fn ntf_diffusion_lire(&self, etab: Uuid, compte: Uuid, id: Uuid) -> Result<Option<bool>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let fait = sqlx::query(
-            "UPDATE ent_ntf_diffusion_cible SET lu_le = now()
-              WHERE etablissement_id = $1 AND diffusion_id = $2 AND compte_id = $3 AND lu_le IS NULL
+            "WITH RECURSIVE moi AS (
+                 SELECT diffusion_id FROM ent_ntf_diffusion_cible
+                  WHERE etablissement_id = $1 AND diffusion_id = $2 AND compte_id = $3 AND statut IN ('simule', 'envoye')
+             ), liees AS (
+                 SELECT diffusion_id AS id FROM moi
+                 UNION
+                 SELECT v.id FROM liees l
+                   JOIN ent_ntf_diffusion d ON d.etablissement_id = $1 AND (d.id = l.id OR d.relance_de = l.id)
+                  CROSS JOIN LATERAL (VALUES (d.id), (d.relance_de)) AS v(id)
+                  WHERE v.id IS NOT NULL
+             )
+             UPDATE ent_ntf_diffusion_cible SET lu_le = now()
+              WHERE etablissement_id = $1 AND diffusion_id IN (SELECT id FROM liees) AND compte_id = $3 AND lu_le IS NULL
                 AND statut IN ('simule', 'envoye')",
         )
         .bind(etab)
@@ -1033,7 +1082,11 @@ pub(crate) async fn executer_dues(
         let r = resoudre(&mut tx, etab, &s, maintenant).await?;
         let c = chiffrer(&l, &s, &r);
         let ecart = (c.personnes - i64::from(l.nb_personnes)).abs() * 100;
-        if c.personnes == 0 || ecart > 5 * i64::from(l.nb_personnes.max(1)) {
+        let change = c.personnes == 0 || ecart > 5 * i64::from(l.nb_personnes.max(1));
+        // Le seuil « quatre yeux » franchi pendant le délai sans validation : retour à l'aperçu aussi.
+        let a_valider = c.quatre_yeux && l.valide_par.is_none();
+        // Une relance qui se réduit part à ceux qui restent (à personne si tous ont lu) : rien à reconfirmer.
+        if (change && !audience_reduite(&s, &c, &l)) || a_valider {
             // Trop de changements depuis l'aperçu confirmé : on ne part pas sur une audience que personne n'a vue.
             sqlx::query(
                 "UPDATE ent_ntf_diffusion

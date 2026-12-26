@@ -101,8 +101,10 @@ fn sans_accents(s: &str) -> String {
         .collect()
 }
 
-/// Un numéro de téléphone : au moins huit chiffres, séparés au plus par des espaces, points ou tirets.
+/// Un numéro de téléphone : au moins huit chiffres, séparés au plus par des espaces, points ou tirets. Une année (« 2026 »,
+/// « 2026-2027 », « 12.01.2027 ») coupe la suite : une date n'est pas un numéro.
 fn contient_numero(texte: &str) -> bool {
+    let texte = sans_annees(texte);
     let mut chiffres = 0;
     let mut trou = 0;
     for c in texte.chars() {
@@ -123,6 +125,26 @@ fn contient_numero(texte: &str) -> bool {
         }
     }
     chiffres >= 8
+}
+
+/// Remplace les années isolées (quatre chiffres, 19xx ou 20xx) par un mot, qui interrompt une suite de chiffres.
+fn sans_annees(texte: &str) -> String {
+    let mut sortie = String::with_capacity(texte.len());
+    let mut groupe = String::new();
+    for c in texte.chars().chain(std::iter::once('\n')) {
+        if c.is_ascii_digit() {
+            groupe.push(c);
+            continue;
+        }
+        if groupe.len() == 4 && (groupe.starts_with("19") || groupe.starts_with("20")) {
+            sortie.push_str("an");
+        } else {
+            sortie.push_str(&groupe);
+        }
+        groupe.clear();
+        sortie.push(c);
+    }
+    sortie
 }
 
 fn contient_montant(texte: &str) -> bool {
@@ -271,6 +293,9 @@ mod tests {
     #[test]
     fn deux_nombres_courts_ne_font_pas_un_numero() {
         assert!(!contient_numero("Salle 12, 18 h 30, le 5 mars"));
+        assert!(!contient_numero("Rentrée de l'année 2026-2027"));
+        assert!(!contient_numero("Réunion le 12.01.2027 à 18 h, puis le 12-02-2027"));
+        assert!(contient_numero("Avant le 12.01.2027 06 12 34 56 78"));
         assert!(contient_numero("06.12.34.56.78"));
         assert!(contient_numero("+33612345678"));
     }

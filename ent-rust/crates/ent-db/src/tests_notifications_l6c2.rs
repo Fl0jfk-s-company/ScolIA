@@ -112,6 +112,28 @@ async fn l6c2_etablissement_quatre_yeux_execution_lecture_et_relance() {
     let b = executer_dues(ent.pool(), etab, Utc::now() + Duration::minutes(30)).await.unwrap();
     assert_eq!(b.executees, 0);
 
+    // Un aperçu de relance oublié (périmé) ne bloque pas une nouvelle relance.
+    let oubliee = ent.ntf_diffusion_relancer_for_actor(etab, cpe, cpe_role, a.id).await.unwrap();
+    sqlx::query("UPDATE ent_ntf_diffusion SET apercu_le = now() - interval '2 hours' WHERE id = $1")
+        .bind(oubliee.id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let rel = ent.ntf_diffusion_relancer_for_actor(etab, cpe, cpe_role, a.id).await.unwrap();
+    // La direction lit entre l'aperçu et la confirmation : la relance se réduit, elle reste confirmable et part aux autres.
+    assert_eq!(ent.ntf_diffusion_lire(etab, dir, a.id).await.unwrap(), Some(true));
+    let c = ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, rel.id, &rel.empreinte).await.unwrap();
+    assert_eq!(c.nb_personnes, rel.nb_personnes - 1);
+    let b = executer_dues(ent.pool(), etab, Utc::now() + Duration::minutes(11)).await.unwrap();
+    assert_eq!((b.executees, b.a_reconfirmer), (1, 0));
+    assert!(ent.ntf_diffusions_recues(etab, dir).await.unwrap().iter().all(|r| r.diffusion_id != rel.id));
+    // Lire la relance vaut lecture de l'original : le CPE n'est plus « non lu » nulle part.
+    assert_eq!(ent.ntf_diffusion_lire(etab, cpe, rel.id).await.unwrap(), Some(true));
+    let recues = ent.ntf_diffusions_recues(etab, cpe).await.unwrap();
+    assert!(recues.iter().filter(|r| r.diffusion_id == a.id || r.diffusion_id == rel.id).all(|r| r.lu_le.is_some()));
+    // Celle du professeur, qui n'a pas reçu la relance, ne lui est pas ouverte par ce biais.
+    assert_eq!(ent.ntf_diffusion_lire(etab, prof, rel.id).await.unwrap(), None);
+
     // Liste : l'auteur voit les siennes, la direction voit tout.
     assert!(ent.ntf_diffusion_liste_for_actor(etab, dir, dir_role).await.unwrap().len() >= 3);
 }
@@ -126,7 +148,8 @@ async fn l6c2_classe_sans_quatre_yeux_annulee_sans_trace_et_audience_a_la_famill
     let classe: Uuid = sqlx::query_scalar(
         "SELECT classe_id FROM ent_affectation
           WHERE etablissement_id = $1 AND eleve_id = $2 AND classe_id IS NOT NULL
-            AND date_debut <= current_date AND (date_fin IS NULL OR date_fin >= current_date) LIMIT 1",
+            AND date_debut <= ent_aujourdhui_etab($1, now())
+            AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1, now())) LIMIT 1",
     )
         .bind(etab)
         .bind(cast.eleve_lea_id)
@@ -152,6 +175,16 @@ async fn l6c2_classe_sans_quatre_yeux_annulee_sans_trace_et_audience_a_la_famill
         .await
         .unwrap();
     assert_eq!(n, 0);
+
+    // Planificateur en retard : le délai est passé mais rien n'est parti, on annule encore.
+    let a = ent.ntf_diffusion_apercu_for_actor(etab, cpe, cpe_role, demande("classe", Some(classe), "familles", "Sortie au musée jeudi")).await.unwrap();
+    ent.ntf_diffusion_confirmer_for_actor(etab, cpe, cpe_role, a.id, &a.empreinte).await.unwrap();
+    sqlx::query("UPDATE ent_ntf_diffusion SET annulable_jusqua = now() - interval '5 minutes' WHERE id = $1")
+        .bind(a.id)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(ent.ntf_diffusion_annuler_for_actor(etab, cpe, cpe_role, a.id).await.unwrap().statut, "annulee");
 
     // Autre aperçu, parti : la famille de l'élève de la classe le reçoit dans l'ENT.
     let a = ent.ntf_diffusion_apercu_for_actor(etab, cpe, cpe_role, demande("classe", Some(classe), "familles", "Sortie au musée jeudi")).await.unwrap();

@@ -258,27 +258,30 @@ struct SectionAlertesRecues: View {
 /// Accueil : une alerte en cours s'affiche **tout de suite**, avant tout le reste, avec le geste « J'ai pris connaissance ».
 /// Relue toutes les minutes tant que l'accueil est ouvert. Silencieux hors ligne ou en cas d'erreur : le push et la section
 /// « Mes notifications » restent les autres voies, et un bandeau en erreur ne doit jamais gêner l'accueil.
+///
+/// La relecture est portée par la liste de l'accueil (`suivreAlertes`), pas par le bandeau : un `.task` posé sur un groupe
+/// sans aucune ligne ne s'exécute jamais, et l'alerte ne serait jamais lue.
 struct BandeauAlerteEnCours: View {
     let modele: AppModele
-    @State private var alertes: [AlerteRecue] = []
-    @State private var version = 0
+    let alertes: [AlerteRecue]
+    let apres: () -> Void
 
     var body: some View {
-        Group {
-            if !alertes.isEmpty {
-                Section {
-                    ForEach(alertes.prefix(3)) { a in
-                        CarteAlerteRecue(modele: modele, alerte: a) { version += 1 }
-                    }
+        if !alertes.isEmpty {
+            Section {
+                ForEach(alertes.prefix(3)) { a in
+                    CarteAlerteRecue(modele: modele, alerte: a, apres: apres)
                 }
-                .accessibilityIdentifier("bandeau-alerte")
             }
+            .accessibilityIdentifier("bandeau-alerte")
         }
-        .task(id: version) { @MainActor in
-            while !Task.isCancelled {
-                if let l = try? await modele.client?.mesAlertesUrgence() { alertes = Urgence.enCours(l) }
-                try? await Task.sleep(nanoseconds: Urgence.relectureAccueilNanos)
-            }
+    }
+
+    @MainActor
+    static func suivreAlertes(_ modele: AppModele, _ recu: @MainActor ([AlerteRecue]) -> Void) async {
+        while !Task.isCancelled {
+            if let l = try? await modele.client?.mesAlertesUrgence() { recu(Urgence.enCours(l)) }
+            try? await Task.sleep(nanoseconds: Urgence.relectureAccueilNanos)
         }
     }
 }
