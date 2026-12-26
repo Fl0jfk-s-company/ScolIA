@@ -16,6 +16,9 @@ use serde_json::Value;
 /// Nombre de jours par défaut pour la fenêtre « absences non justifiées ».
 pub const COPILOTE_JOURS_DEFAUT: u32 = 30;
 
+/// Fenêtre « cette semaine » : depuis lundi. L'analyse ne connaît pas la date, le calcul la remplace.
+pub const COPILOTE_CETTE_SEMAINE: u32 = 0;
+
 /// Seuil par défaut (sur 20) de « élèves en difficulté » : moyenne générale inférieure à 10.
 pub const SEUIL_DIFFICULTE_DEFAUT: i64 = 10;
 
@@ -455,12 +458,13 @@ pub fn analyser(question: &str) -> Intention {
     if contient_un(&q, &["retard"]) {
         // « absences et retards » : un seul des deux serait compté.
         let avec_absences = contient_un(&q, &["absence", "absent"]);
-        if !question_comprise(&q, &perimetre) || fenetre_ou_seuil_ignore(&q) || avec_absences || nombre_ignore(&mots, Nombres::Fenetre) {
+        let (q_fenetre, semaine) = cette_semaine(&q);
+        if !question_comprise(&q, &perimetre) || fenetre_ou_seuil_ignore(&q_fenetre) || (semaine && jours.is_some()) || avec_absences || nombre_ignore(&mots, Nombres::Fenetre) {
             return Intention::Inconnu;
         }
         return Intention::Retards {
             perimetre,
-            jours: jours.unwrap_or(COPILOTE_JOURS_DEFAUT),
+            jours: if semaine { COPILOTE_CETTE_SEMAINE } else { jours.unwrap_or(COPILOTE_JOURS_DEFAUT) },
             plus_de: extraire_seuil(&q),
             par,
         };
@@ -470,10 +474,11 @@ pub fn analyser(question: &str) -> Intention {
     if contient_un(&q, &["absence", "absences", "absent", "absents", "non justifie", "non justifiee", "non justifiees"]) {
         // « les absences justifiées » : la réponse compte les absences à traiter, c'est-à-dire l'inverse.
         let justifiees = mots.iter().enumerate().any(|(i, m)| m.starts_with("justifie") && *m != "justifier" && (i == 0 || !matches!(mots[i - 1], "non" | "pas")));
-        if !question_comprise(&q, &perimetre) || fenetre_ou_seuil_ignore(&q) || justifiees || nombre_ignore(&mots, Nombres::Fenetre) {
+        let (q_fenetre, semaine) = cette_semaine(&q);
+        if !question_comprise(&q, &perimetre) || fenetre_ou_seuil_ignore(&q_fenetre) || (semaine && jours.is_some()) || justifiees || nombre_ignore(&mots, Nombres::Fenetre) {
             return Intention::Inconnu;
         }
-        let jours = jours.unwrap_or(COPILOTE_JOURS_DEFAUT);
+        let jours = if semaine { COPILOTE_CETTE_SEMAINE } else { jours.unwrap_or(COPILOTE_JOURS_DEFAUT) };
         return Intention::AbsencesNonJustifiees {
             perimetre,
             jours,
@@ -497,6 +502,11 @@ pub fn analyser(question: &str) -> Intention {
     }
 
     Intention::Inconnu
+}
+
+/// Retire « cette semaine » de la question, et dit si elle y était.
+fn cette_semaine(q_normalisee: &str) -> (String, bool) {
+    (q_normalisee.replace("cette semaine", " "), q_normalisee.contains("cette semaine"))
 }
 
 /// Les nombres écrits seuls qu'une intention sait lire.
@@ -1052,7 +1062,7 @@ mod tests {
             "Effectif de la 4A et de la 4B", "Moyenne des 3e et des 4e", "Combien d'élèves au collège et au lycée ?",
             "Combien d'élèves sans absence ?", "Quels élèves n'ont pas de retard ?", "Combien d'élèves sans classe ?",
             "Quelle est la moyenne du 1er trimestre ?", "Moyenne des 3e au 2e trimestre", "Moyenne du troisième trimestre",
-            "Absences de cette semaine", "Retards de la 4B ce mois", "Quels élèves ont moins de 3 absences ?",
+            "Absences de la semaine dernière", "Retards de la 4B ce mois", "Quels élèves ont moins de 3 absences ?",
             "Combien d'élèves ont plus de 15 de moyenne ?", "Impayés de plus de 500", "Factures impayées depuis 60 jours",
         ] {
             assert_eq!(analyser(q), Intention::Inconnu, "{q}");
@@ -1287,6 +1297,9 @@ mod tests {
         c4("Une salle libre cet après-midi ?", Intention::Inconnu);
         assert!(matches!(analyser("Une salle libre à midi ?"), Intention::SallesLibres { heure: Some(720), .. }));
         assert!(matches!(analyser("edt 3B"), Intention::EmploiDuTemps { .. }));
+        assert!(matches!(analyser("Absences cette semaine"), Intention::AbsencesNonJustifiees { jours: COPILOTE_CETTE_SEMAINE, .. }));
+        assert!(matches!(analyser("retards de la 4B cette semaine"), Intention::Retards { jours: COPILOTE_CETTE_SEMAINE, .. }));
+        c4("Absences la semaine dernière", Intention::Inconnu);
         assert!(matches!(analyser("absences de mes classes"), Intention::AbsencesNonJustifiees { perimetre: Perimetre::MesClasses, .. }));
         for q in ["Liste des élèves internes de la 4B", "Liste des élèves absents depuis lundi", "Qui est le professeur de maths de la 4B ?", "Impayés de mes classes"] {
             assert_eq!(analyser(q), Intention::Inconnu, "{q}");

@@ -257,18 +257,18 @@ const SUGGESTIONS: &[(Portee, &[&str], &str)] = {
         (
             P,
             &["absences.lire"],
-            "Absences non justifiées des 3e depuis 7 jours ?",
+            "Absences non justifiées depuis 7 jours ?",
         ),
         (
             P,
             &["absences.lire"],
-            "Quels élèves de 4e ont le plus de retards ?",
+            "Quels élèves ont le plus de retards ?",
         ),
         (E, &["notes.lire"], "Quelle est la moyenne par niveau ?"),
         (
             E,
             &["notes.lire"],
-            "Quels élèves de 3e sont en difficulté ?",
+            "Quels élèves sont en difficulté ?",
         ),
         (E, &["facturation.lire"], "Factures impayées ?"),
         (E, &["absences.lire"], "Qui est absent aujourd'hui ?"),
