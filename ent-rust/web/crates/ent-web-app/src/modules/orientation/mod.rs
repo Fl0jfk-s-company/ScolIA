@@ -7,6 +7,8 @@ mod affelnet;
 pub(crate) mod choix;
 mod devenir;
 mod entretiens;
+mod famille;
+pub use famille::PageMonOrientation;
 pub mod modele;
 mod parametrage;
 mod parcoursup;
@@ -62,9 +64,13 @@ pub fn PageOrientation() -> impl IntoView {
 
 #[component]
 fn Sections() -> impl IntoView {
-    let section = RwSignal::new("plan".to_string());
+    // Sans le droit de gérer, on est le professeur principal : le suivi et le parcours de ses élèves.
+    let gestion = crate::noyau::coquille::use_droits_moteur()
+        .with_untracked(|m| m.a_etablissement("orientation.gerer"));
+    let section = RwSignal::new(if gestion { "plan" } else { "suivi" }.to_string());
     let onglets = SECTIONS
         .iter()
+        .filter(|(c, _)| gestion || matches!(*c, "suivi" | "parcours" | "entretiens"))
         .map(|(c, l)| OptionSegment::new(*c, *l))
         .collect::<Vec<_>>();
     view! {

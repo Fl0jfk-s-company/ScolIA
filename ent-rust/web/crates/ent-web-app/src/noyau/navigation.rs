@@ -235,6 +235,17 @@ pub const CDI: &str = "/web/cdi";
 pub const PARLER: &str = "/web/suivi/parler";
 /// La file des demandes d'élèves, pour ceux à qui elles sont adressées (`suivi.demande.traiter`).
 pub const DEMANDES_ELEVES: &str = "/web/suivi/demandes";
+/// Socle 36 : les autres écrans du suivi, chacun proposé selon le droit que le serveur revérifie.
+pub const SUIVI_PREOCCUPATION: &str = "/web/suivi/preoccupations";
+pub const SUIVI_FILE: &str = "/web/suivi/file";
+pub const SUIVI_PROTECTION: &str = "/web/suivi/protection";
+pub const SUIVI_PSY: &str = "/web/suivi/psy";
+pub const SUIVI_COMMUNICATIONS: &str = "/web/suivi/communications";
+pub const SUIVI_VEILLE: &str = "/web/suivi/veille";
+pub const SUIVI_FONDS_SOCIAL: &str = "/web/suivi/fonds-social";
+pub const SUIVI_MES_AIDES: &str = "/web/suivi/aides";
+pub const SUIVI_CONSERVATION: &str = "/web/suivi/conservation";
+pub const SUIVI_CONFIGURATION: &str = "/web/suivi/configuration";
 /// Socle 45 : mes prêts du CDI (élève) et le CDI de mon enfant (famille).
 pub const CDI_MES_PRETS: &str = "/web/cdi/mes-prets";
 pub const CDI_FAMILLE: &str = "/web/famille/cdi";
@@ -360,6 +371,10 @@ pub const TRESORERIE: &str = "/web/comptabilite/tresorerie";
 pub const MES_FACTURES: &str = "/web/mes-factures";
 /// Socle 37 : orientation (droit `orientation.gerer`).
 pub const ORIENTATION: &str = "/web/orientation";
+/// Socle 37 : l'orientation vue par l'élève et par la famille.
+pub const MON_ORIENTATION: &str = "/web/mon-orientation";
+/// Socle 35 : avis du médecin sur un PAP (le serveur ne l'accepte que d'un médecin du cercle de soins).
+pub const AVIS_PAP: &str = "/web/inclusion/avis";
 /// Socle 47 : pilotage (droit `pilotage.lire`).
 pub const PILOTAGE: &str = "/web/pilotage";
 
@@ -1285,6 +1300,72 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Personne,
         ));
     }
+    // Socle 36 : chaque écran du suivi a son entrée, selon le droit (quelle que soit la portée).
+    let suivi: [(&str, &str, &[&str]); 9] = [
+        (
+            "Signaler une préoccupation",
+            SUIVI_PREOCCUPATION,
+            &["suivi.preoccupation.signaler"],
+        ),
+        (
+            "Préoccupations reçues",
+            SUIVI_FILE,
+            &["suivi.preoccupation.traiter"],
+        ),
+        (
+            "Protection de l'enfance",
+            SUIVI_PROTECTION,
+            &[
+                "suivi.ip.lire",
+                "suivi.ip.rediger",
+                "suivi.signalement.rediger",
+            ],
+        ),
+        ("Suivi psychologique", SUIVI_PSY, &["suivi.psy.saisir"]),
+        (
+            "Communications reçues",
+            SUIVI_COMMUNICATIONS,
+            &["suivi.communication.lire"],
+        ),
+        ("Cellule de veille", SUIVI_VEILLE, &["suivi.veille.lire"]),
+        (
+            "Fonds social",
+            SUIVI_FONDS_SOCIAL,
+            &[
+                "suivi.fonds_social.instruire",
+                "suivi.fonds_social.gerer",
+                "suivi.fonds_social.decider",
+                "suivi.fonds_social.appliquer",
+            ],
+        ),
+        (
+            "Conservation du suivi",
+            SUIVI_CONSERVATION,
+            &["suivi.conservation.gerer"],
+        ),
+        (
+            "Réglages du suivi",
+            SUIVI_CONFIGURATION,
+            &[
+                "suivi.niveau.gerer",
+                "suivi.parametrer",
+                "suivi.cercles.gerer",
+                "suivi.cellule_protection.gerer",
+            ],
+        ),
+    ];
+    for (libelle, adresse, actions) in suivi {
+        if droits.personnel && actions.iter().any(|a| moteur.a(a)) {
+            v.push(entree(libelle, adresse, NomIcone::Personne));
+        }
+    }
+    if droits.portail_famille && moteur.a("suivi.aide.demander") {
+        v.push(entree(
+            "Aides du fonds social",
+            SUIVI_MES_AIDES,
+            NomIcone::Personne,
+        ));
+    }
     if droits.portail_famille {
         v.push(entree("CDI de mon enfant", CDI_FAMILLE, NomIcone::Ecole));
     }
@@ -1370,7 +1451,16 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a_etablissement("pilotage.lire") {
         v.push(entree("Pilotage", PILOTAGE, NomIcone::Salle));
     }
-    if moteur.a_etablissement("orientation.gerer") {
+    if droits.personnel && moteur.a("sante.saisir") {
+        v.push(entree("Avis sur les PAP", AVIS_PAP, NomIcone::Personne));
+    }
+    if droits.mes_absences || droits.portail_famille {
+        v.push(entree("Mon orientation", MON_ORIENTATION, NomIcone::Salle));
+    }
+    // Le professeur principal (droits de mission sur son périmètre) suit les élèves de sa classe.
+    if moteur.a_etablissement("orientation.gerer")
+        || (droits.personnel && moteur.a_sur_perimetre("conseils.gerer"))
+    {
         v.push(entree("Orientation", ORIENTATION, NomIcone::Salle));
     }
     if moteur.a_etablissement("bourses.gerer") {
@@ -1795,7 +1885,8 @@ mod tests {
                 MES_FACTURES,
                 REPARTITION_PAYEURS,
                 MES_INFORMATIONS,
-                MES_COORDONNEES
+                MES_COORDONNEES,
+                MON_ORIENTATION
             ],
             "une famille ne voit pas l'appel"
         );
@@ -1877,7 +1968,8 @@ mod tests {
                 CDI_MES_PRETS,
                 PARLER,
                 MESSAGES,
-                MES_CONVENTIONS_STAGE
+                MES_CONVENTIONS_STAGE,
+                MON_ORIENTATION
             ]
         );
     }
@@ -2274,6 +2366,40 @@ mod tests {
     }
 
     #[test]
+    fn chaque_ecran_du_suivi_a_son_entree_selon_le_droit() {
+        for (action, attendue) in [
+            ("suivi.preoccupation.signaler", SUIVI_PREOCCUPATION),
+            ("suivi.preoccupation.traiter", SUIVI_FILE),
+            ("suivi.ip.lire", SUIVI_PROTECTION),
+            ("suivi.psy.saisir", SUIVI_PSY),
+            ("suivi.communication.lire", SUIVI_COMMUNICATIONS),
+            ("suivi.veille.lire", SUIVI_VEILLE),
+            ("suivi.fonds_social.decider", SUIVI_FONDS_SOCIAL),
+            ("suivi.conservation.gerer", SUIVI_CONSERVATION),
+            ("suivi.niveau.gerer", SUIVI_CONFIGURATION),
+        ] {
+            let moteur = DroitsMoteur::new(vec![droit(action, "etablissement")]);
+            let v = adresses(droits_du_role("direction"), &moteur);
+            assert!(v.contains(&attendue.to_string()), "{action}");
+            let sans = adresses(droits_du_role("direction"), &DroitsMoteur::default());
+            assert!(!sans.contains(&attendue.to_string()), "{action}");
+        }
+    }
+
+    #[test]
+    fn l_orientation_est_ouverte_au_professeur_principal_et_aux_familles() {
+        let pp = DroitsMoteur::new(vec![droit("conseils.gerer", "mon_perimetre")]);
+        assert!(adresses(droits_du_role("prof"), &pp).contains(&ORIENTATION.to_string()));
+        let prof = adresses(droits_du_role("prof"), &DroitsMoteur::default());
+        assert!(!prof.contains(&ORIENTATION.to_string()));
+        assert!(!prof.contains(&MON_ORIENTATION.to_string()));
+        for role in ["parent", "eleve"] {
+            let v = adresses(droits_du_role(role), &DroitsMoteur::default());
+            assert!(v.contains(&MON_ORIENTATION.to_string()), "{role}");
+        }
+    }
+
+    #[test]
     fn le_cdi_suit_le_moteur_et_le_profil() {
         // Personnel : l'entrée « CDI » n'existe que si le moteur accorde la lecture du catalogue.
         let lecture = DroitsMoteur::new(vec![droit("cdi.lire", "etablissement")]);
@@ -2329,7 +2455,8 @@ mod tests {
                 MES_FACTURES,
                 REPARTITION_PAYEURS,
                 MES_INFORMATIONS,
-                MES_COORDONNEES
+                MES_COORDONNEES,
+                MON_ORIENTATION
             ]
         );
         // Un parent ne voit jamais la comptabilité, même si le moteur répondait par erreur.

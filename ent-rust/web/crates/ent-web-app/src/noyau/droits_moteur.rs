@@ -34,6 +34,13 @@ impl DroitsMoteur {
             .any(|d| d.action == action && d.portee == ETABLISSEMENT)
     }
 
+    /// Possède l'action sur son périmètre (droit donné par une mission : professeur principal…).
+    pub fn a_sur_perimetre(&self, action: &str) -> bool {
+        self.droits
+            .iter()
+            .any(|d| d.action == action && d.portee == "mon_perimetre")
+    }
+
     /// Consulter le référentiel (la gestion implique la lecture, comme côté serveur).
     pub fn peut_lire_referentiel(&self) -> bool {
         self.a_etablissement("referentiel.lire") || self.a_etablissement("referentiel.gerer")

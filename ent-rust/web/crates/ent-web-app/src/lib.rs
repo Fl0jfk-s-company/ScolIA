@@ -205,6 +205,9 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("examens/mes-convocations") view=modules::examens::PageMesConvocationsExamens/>
                         <Route path=path!("examens/mes-surveillances") view=modules::examens::PageMesSurveillances/>
                         <Route path=path!("inclusion") view=modules::inclusion::PageInclusion/>
+                        <Route path=path!("inclusion/dossiers") view=modules::inclusion::PageDossiersInclusion/>
+                        <Route path=path!("inclusion/a-signer") view=modules::inclusion::PageASigner/>
+                        <Route path=path!("inclusion/avis") view=modules::inclusion::PageAvisInclusion/>
                         <Route path=path!("inclusion/modeles-traduits") view=modules::inclusion::PageModelesTraduits/>
                         <Route path=path!("inclusion/mes-eleves") view=modules::inclusion::PageElevesAmenages/>
                         <Route path=path!("inclusion/mes-accompagnes") view=modules::inclusion::PageMesAccompagnes/>
@@ -326,6 +329,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("bourses/fonds") view=modules::bourses::PageFondsSocial/>
                     <Route path=path!("ma-commission") view=modules::bourses::PageMaCommission/>
                     <Route path=path!("orientation") view=modules::orientation::PageOrientation/>
+                        <Route path=path!("mon-orientation") view=modules::orientation::PageMonOrientation/>
                     <Route path=path!("pilotage") view=modules::pilotage::PagePilotage/>
                     <Route path=path!("mes-mandats") view=modules::mandats::PageMandatsFamille/>
                     <Route path=path!("autorisations") view=modules::accords_famille::PageAutorisationsFamille/>

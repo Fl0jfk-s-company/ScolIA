@@ -115,6 +115,10 @@ mod ia;
 mod imports_sts;
 mod imprimes;
 mod inclusion;
+pub use inclusion::{
+    AvisARendreInclusion, BesoinInclusion, DossierInclusion, MesureVersionInclusion,
+    SignatureVersionInclusion, VersionInclusion, VersionResumeInclusion,
+};
 mod individu;
 mod inscriptions;
 mod inscriptions_decisions;
