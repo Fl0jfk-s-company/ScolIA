@@ -16,11 +16,13 @@ use super::mes_amenagements_modele::{
     avis_proposes, lecteur, libelle_avis, peut_donner_avis, phrase_avis, Lecteur,
 };
 use super::modeles_modele::resultat_incertain;
+use super::suivi_modele::libelle_reponse;
 use crate::composants_metier::choix_enfant::{enfant_choisi, ChoixEnfant};
 use crate::noyau::acces_inclusion::AccesInclusion;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::date_heure_paris;
 
 #[component]
 pub fn PageMesAmenagements() -> impl IntoView {
@@ -102,6 +104,7 @@ fn Mesures(eleve: Uuid, lecteur: Lecteur) -> impl IntoView {
                 }.into_any(),
                 Some(Ok(l)) => view! { <ListeMesures mesures=l eleve=eleve lecteur=lecteur liste=liste/> }.into_any(),
             }}
+            <MesSignalements/>
         </section>
     }
 }
@@ -158,6 +161,7 @@ fn ListeMesures(
                             })}
                         </div>
                         <p>{m.explication.clone()}</p>
+                        <Signaler eleve=eleve code=m.code.clone() libelle=m.libelle.clone() ecriture=ecriture/>
                         {avec_avis.then(|| view! {
                             <div role="group" aria-label=format!("Ton avis sur « {libelle_mesure} »")>
                                 <p class="texte-attenue">{phrase}</p>
@@ -181,5 +185,52 @@ fn ListeMesures(
                 }
             }).collect_view()}
         </ul>
+    }
+}
+
+/// Une mesure prévue qui n'est pas appliquée : le référent reçoit le signalement, sans nom de professeur.
+#[component]
+fn Signaler(eleve: Uuid, code: String, libelle: String, ecriture: Ecriture) -> impl IntoView {
+    view! {
+        <Bouton
+            variante=Variante::Discret
+            desactive=Signal::derive(move || ecriture.en_cours.get())
+            libelle_accessible=format!("Signaler que « {libelle} » n'est pas appliqué")
+            on_click=Callback::new(move |_| {
+                let code = code.clone();
+                ecriture.lancer(async move {
+                    session::client().inclusion_signaler_non_application(eleve, &code).await?;
+                    Ok("Signalement envoyé au référent. La réponse apparaîtra plus bas.".to_string())
+                });
+            })
+        >
+            "Ce n'est pas appliqué"
+        </Bouton>
+    }
+}
+
+#[component]
+fn MesSignalements() -> impl IntoView {
+    let liste =
+        LocalResource::new(|| async { session::client().inclusion_mes_signalements().await });
+    view! {
+        <h2 class="vs-section-titre">"Mes signalements"</h2>
+        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| liste.refetch())>"Actualiser"</Bouton>
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=1 libelle="Chargement…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! { <p class="texte-attenue">"Aucun signalement."</p> }.into_any(),
+            Some(Ok(l)) => view! {
+                <ul class="jvs-liste">
+                    {l.into_iter().map(|s| view! {
+                        <li class="jvs-ligne">
+                            <strong>{s.libelle}</strong>
+                            {format!(" : envoyé le {}, {}", date_heure_paris(s.signale_le),
+                                s.reponse.as_deref().map_or("en attente de réponse", libelle_reponse))}
+                        </li>
+                    }).collect_view()}
+                </ul>
+            }.into_any(),
+        }}
     }
 }

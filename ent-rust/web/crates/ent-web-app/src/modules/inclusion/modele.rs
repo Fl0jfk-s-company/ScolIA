@@ -26,6 +26,8 @@ pub fn liens(acces: &AccesInclusion) -> Vec<(&'static str, &'static str)> {
     let mut v = Vec::new();
     if acces.gere() {
         v.push(("PAP, PPS et PPRE", "/web/inclusion/dossiers"));
+        v.push(("Suivi des mesures", "/web/inclusion/suivi-mesures"));
+        v.push(("Accompagnants", "/web/inclusion/accompagnants"));
     }
     if acces.gere() || acces.famille() || acces.eleve() {
         v.push(("Documents à signer", "/web/inclusion/a-signer"));
@@ -85,7 +87,7 @@ mod tests {
         // La gestion ouvre aussi les réglages ; le coordonnateur seul n'a que les modèles.
         assert_eq!(
             liens(&dto(|d| d.gestion = Some("referent".into()))).len(),
-            4
+            6
         );
         assert!(liens(&dto(|d| d.coordonnateur_upe2a = true)).len() == 1);
         // La famille n'a pas les modèles traduits (ses écrans sont « mes aménagements » et « mes convocations »).

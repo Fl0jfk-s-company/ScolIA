@@ -119,6 +119,7 @@ pub use inclusion::{
     AvisARendreInclusion, BesoinInclusion, DossierInclusion, MesureVersionInclusion,
     SignatureVersionInclusion, VersionInclusion, VersionResumeInclusion,
 };
+pub mod inclusion_suivi;
 mod individu;
 mod inscriptions;
 mod inscriptions_decisions;

@@ -3,8 +3,10 @@
 //! se reconnecter. Les écrans (modèles traduits, paramètres, référents, mes élèves…) arrivent par tranches ;
 //! `docs/socles/35_INCLUSION_WEB_CONCEPTION.md`. Aucun lien vers un écran qui n'existe pas encore.
 
+pub mod accompagnants;
 pub mod accompagnes;
 pub mod accompagnes_modele;
+pub mod choix_agent;
 pub mod convocations;
 pub mod convocations_modele;
 pub mod dossiers;
@@ -17,7 +19,10 @@ pub mod modeles;
 pub mod modeles_modele;
 pub mod parametres;
 pub mod parametres_modele;
+pub mod suivi_mesures;
+pub mod suivi_modele;
 
+pub use accompagnants::PageAccompagnants;
 pub use accompagnes::PageMesAccompagnes;
 pub use convocations::PageMesConvocations;
 pub use dossiers::{PageASigner, PageAvisInclusion, PageDossiersInclusion};
@@ -25,6 +30,7 @@ pub use eleves_amenages::PageElevesAmenages;
 pub use mes_amenagements::PageMesAmenagements;
 pub use modeles::PageModelesTraduits;
 pub use parametres::PageParametresInclusion;
+pub use suivi_mesures::PageSuiviMesures;
 
 use ent_web_ui::{EnTetePage, EtatVide, Squelette};
 use leptos::prelude::*;

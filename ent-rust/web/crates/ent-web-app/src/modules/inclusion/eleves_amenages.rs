@@ -4,10 +4,10 @@
 //! Chaque lecture de la liste est tracée côté serveur : elle est chargée une fois, sans rafraîchissement automatique
 //! (seul l'accusé la recharge). Le serveur reste juge de la portée : un 403 est affiché comme un refus.
 
-use ent_types::inclusion::EleveAmenageDto;
+use ent_types::inclusion::{EleveAmenageDto, MesureServieDto};
 use ent_web_ui::{
-    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Squelette, TonEtat,
-    Variante,
+    Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
+    TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -16,6 +16,7 @@ use uuid::Uuid;
 use super::eleves_amenages_modele::{
     filtrer, libelle_lecture, nb_non_lus, nom_complet, resume_non_lus,
 };
+use super::suivi_modele::options_motifs_impossible;
 use crate::composants_metier::confirmation_detaillee::ConfirmationDetaillee;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -103,6 +104,7 @@ fn Contenu(
                                         <ul class="jvs-liste jvs-liste--discrete" aria-label=format!("Mesures de {nom}")>
                                             {e.mesures.iter().map(|m| view! { <li>{m.libelle.clone()}</li> }).collect_view()}
                                         </ul>
+                                        <Application eleve=id mesures=e.mesures.clone() ecriture=ecriture/>
                                         <Bouton
                                             variante=Variante::Secondaire
                                             desactive=Signal::derive(move || ecriture.en_cours.get())
@@ -134,5 +136,40 @@ fn Contenu(
                 on_confirmer=accuser
             />
         </section>
+    }
+}
+
+/// Noter, mesure par mesure, si elle a été appliquée aujourd'hui (une note par jour, anonyme dans la synthèse).
+#[component]
+fn Application(eleve: Uuid, mesures: Vec<MesureServieDto>, ecriture: Ecriture) -> impl IntoView {
+    let motif = RwSignal::new("materiel".to_string());
+    let noter = move |code: String, statut: &'static str| {
+        let motif = (statut == "impossible").then(|| motif.get_untracked());
+        ecriture.lancer(async move {
+            session::client()
+                .inclusion_noter_application(eleve, &code, statut, motif.as_deref())
+                .await?;
+            Ok("Noté pour aujourd'hui.".to_string())
+        });
+    };
+    view! {
+        <details>
+            <summary>"Noter l'application d'aujourd'hui"</summary>
+            <Selection id=format!("inc-motif-{eleve}") libelle="Motif si impossible" valeur=motif options=options_motifs_impossible()/>
+            <ul class="jvs-liste jvs-liste--discrete">
+                {mesures.into_iter().map(|m| {
+                    let (a, b) = (m.code.clone(), m.code.clone());
+                    view! {
+                        <li>
+                            {m.libelle.clone()} " "
+                            <Bouton variante=Variante::Secondaire libelle_accessible=format!("Appliquée : {}", m.libelle)
+                                on_click=Callback::new(move |_| noter(a.clone(), "appliquee"))>"Appliquée"</Bouton>
+                            <Bouton variante=Variante::Discret libelle_accessible=format!("Impossible : {}", m.libelle)
+                                on_click=Callback::new(move |_| noter(b.clone(), "impossible"))>"Impossible"</Bouton>
+                        </li>
+                    }
+                }).collect_view()}
+            </ul>
+        </details>
     }
 }
