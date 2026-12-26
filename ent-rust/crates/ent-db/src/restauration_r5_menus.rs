@@ -9,7 +9,7 @@
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use domain_eleve::{
     a_un_choix_vegetarien, controler_publication, semaine_a_un_choix_vegetarien, Allergene, DomainError,
-    MotifModificationMenu, OptionMenu, PlatDuMenu,
+    MotifModificationMenu, OptionMenu, PlatDuMenu, UpsertMenuCantine,
 };
 use serde::Serialize;
 use sqlx::Row;
@@ -467,4 +467,175 @@ impl PgEnt {
             })
             .collect())
     }
+}
+
+/// Une ligne de menu telle que la cuisine la recompose : le plat par son identifiant et son option.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LigneSemaine {
+    pub option: Option<String>,
+    pub plat_id: Uuid,
+}
+
+/// Le menu d'un jour vu par la cuisine : version publiée (vue des familles) et brouillon en cours.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct JourSemaine {
+    pub menu_id: Uuid,
+    pub jour: NaiveDate,
+    pub version_publiee: Option<i16>,
+    pub publiees: Vec<LigneSemaine>,
+    pub brouillon: Option<Vec<LigneSemaine>>,
+}
+
+impl PgEnt {
+    /// La semaine d'un service (lundi à dimanche) telle que la cuisine la compose : seuls les jours qui ont un menu.
+    pub async fn menus_semaine_for_actor(
+        &self,
+        etablissement_id: Uuid,
+        role: &str,
+        activite_id: Uuid,
+        lundi: NaiveDate,
+    ) -> Result<Vec<JourSemaine>, EntDbError> {
+        if !Self::role_can_manage_repas(role) {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin_lecture_coherente(self.pool(), etablissement_id).await.map_err(db)?;
+        let rows = sqlx::query(
+            "SELECT m.id AS menu_id, m.jour, v.version, v.etat, l.plat_id, o.code AS option
+               FROM ent_repas_menu m
+               JOIN ent_repas_menu_version v ON v.etablissement_id = m.etablissement_id AND v.menu_id = m.id
+                    AND v.etat IN ('publie', 'brouillon')
+               LEFT JOIN ent_repas_menu_ligne l ON l.etablissement_id = v.etablissement_id AND l.menu_version_id = v.id
+               LEFT JOIN ent_repas_menu_option o ON o.etablissement_id = l.etablissement_id AND o.id = l.option_id
+              WHERE m.etablissement_id = $1 AND m.activite_id = $2 AND m.jour BETWEEN $3 AND $4
+              ORDER BY m.jour, v.version, l.rang",
+        )
+        .bind(etablissement_id)
+        .bind(activite_id)
+        .bind(lundi)
+        .bind(lundi + Duration::days(6))
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut jours: Vec<JourSemaine> = Vec::new();
+        for r in &rows {
+            let jour: NaiveDate = r.get("jour");
+            if jours.last().map(|j| j.jour) != Some(jour) {
+                jours.push(JourSemaine {
+                    menu_id: r.get("menu_id"),
+                    jour,
+                    version_publiee: None,
+                    publiees: Vec::new(),
+                    brouillon: None,
+                });
+            }
+            let Some(j) = jours.last_mut() else { continue };
+            let ligne = r
+                .get::<Option<Uuid>, _>("plat_id")
+                .map(|plat_id| LigneSemaine { option: r.get("option"), plat_id });
+            if r.get::<String, _>("etat") == "publie" {
+                j.version_publiee = Some(r.get("version"));
+                j.publiees.extend(ligne);
+            } else {
+                j.brouillon.get_or_insert_with(Vec::new).extend(ligne);
+            }
+        }
+        Ok(jours)
+    }
+
+    /// Reporte le menu publié du midi dans le menu du jour (`ent_menu_cantine`), que lisent déjà les applications
+    /// des familles et des élèves (`GET /menus-cantine`). Sans effet pour un autre service que le midi.
+    pub async fn menu_reporter_au_menu_du_jour(
+        &self,
+        etablissement_id: Uuid,
+        role: &str,
+        actor_user_id: Uuid,
+        menu_id: Uuid,
+    ) -> Result<(), EntDbError> {
+        if !Self::role_can_manage_repas(role) {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let midi: Option<(Uuid, NaiveDate)> = sqlx::query(
+            "SELECT m.activite_id, m.jour FROM ent_repas_menu m
+               JOIN ent_repas_activite a ON a.etablissement_id = m.etablissement_id AND a.id = m.activite_id
+              WHERE m.etablissement_id = $1 AND m.id = $2 AND a.kind = 'midi'",
+        )
+        .bind(etablissement_id)
+        .bind(menu_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .map(|r| (r.get("activite_id"), r.get("jour")));
+        drop(tx);
+        let Some((activite_id, jour)) = midi else {
+            return Ok(());
+        };
+        let Some(menu) = self.menu_publie_lire(etablissement_id, activite_id, jour).await? else {
+            return Ok(());
+        };
+        let du_jour = menu_du_jour(&menu.lignes);
+        self.upsert_menu_cantine_for_actor(
+            role,
+            UpsertMenuCantine {
+                etablissement_id,
+                jour,
+                entree: du_jour.0,
+                plat: du_jour.1,
+                dessert: du_jour.2,
+                notes: du_jour.3,
+                publie: true,
+                actor_user_id,
+            },
+        )
+        .await?;
+        Ok(())
+    }
+}
+
+/// Entrée, plat (avec accompagnements), dessert (avec laitages) et allergènes du menu du jour.
+pub(crate) fn menu_du_jour(lignes: &[LigneMenuVue]) -> (String, String, String, String) {
+    let noms = |categories: &[&str]| {
+        lignes
+            .iter()
+            .filter(|l| categories.contains(&l.categorie))
+            .map(|l| l.plat.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut allergenes: Vec<&str> = lignes
+        .iter()
+        .flat_map(|l| l.allergenes.iter().map(|(code, _)| *code))
+        .collect();
+    allergenes.sort_unstable();
+    allergenes.dedup();
+    let notes = if allergenes.is_empty() {
+        String::new()
+    } else {
+        let libelles: Vec<String> = allergenes.iter().map(|c| c.replace('_', " ")).collect();
+        format!("Allergènes présents ou en traces : {}", libelles.join(", "))
+    };
+    let mut plat = noms(&["plat", "accompagnement", "autre"]);
+    // Le menu du jour exige un plat : un menu sans plat principal reprend tout ce qu'il sert.
+    if plat.is_empty() {
+        plat = noms(&["entree", "laitage", "dessert"]);
+    }
+    (
+        borne(noms(&["entree"]), 500),
+        borne(plat, 500),
+        borne(noms(&["laitage", "dessert"]), 500),
+        borne(notes, 1000),
+    )
+}
+
+/// Coupe un texte à `max` octets sans casser un caractère (bornes du menu du jour).
+fn borne(mut s: String, max: usize) -> String {
+    if s.len() > max {
+        let mut fin = max - '…'.len_utf8();
+        while !s.is_char_boundary(fin) {
+            fin -= 1;
+        }
+        s.truncate(fin);
+        s.push('…');
+    }
+    s
 }

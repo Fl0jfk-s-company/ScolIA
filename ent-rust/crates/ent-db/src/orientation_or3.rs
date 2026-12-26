@@ -202,6 +202,17 @@ impl PgEnt {
         Ok(if gestion { Acces::Gestion } else { Acces::ProfPrincipal })
     }
 
+    /// Lecture des rencontres et entretiens : l'élève lit les siens (vue famille : seules les suites publiées,
+    /// ORI-153) ; les autres passent par [`Self::ori_acces_eleve`].
+    async fn ori_acces_lecture(&self, conn: &mut PgConnection, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Acces, EntDbError> {
+        if Role::parse(role) == Some(Role::Eleve) {
+            let soi: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2 AND eleve_id = $3)")
+                .bind(etab).bind(acteur).bind(eleve).fetch_one(&mut *conn).await.map_err(db)?;
+            return if soi { Ok(Acces::Famille) } else { Err(introuvable()) };
+        }
+        self.ori_acces_eleve(conn, etab, acteur, role, eleve).await
+    }
+
     // ── Entretiens (ORI-150 à 153) ──
 
     /// Demande un entretien d'orientation : la famille (pour son enfant) ou un personnel habilité. Rend l'identifiant.
@@ -319,7 +330,7 @@ impl PgEnt {
     /// Entretiens d'un élève : tout pour le personnel habilité ; pour la famille, sans les points abordés et seulement les suites publiées.
     pub async fn orientation_entretiens_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<EntretienVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let acces = self.ori_acces_eleve(&mut tx, etab, acteur, role, eleve).await?;
+        let acces = self.ori_acces_lecture(&mut tx, etab, acteur, role, eleve).await?;
         let l: Vec<LigneEntretien> = sqlx::query_as(&format!("{SELECT_ENTRETIEN} WHERE etablissement_id = $1 AND eleve_id = $2 ORDER BY cree_le DESC, id LIMIT 200"))
             .bind(etab).bind(eleve).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
@@ -495,7 +506,7 @@ impl PgEnt {
     /// Rencontres d'un élève (famille : les siennes seulement, avec la date proposée et l'état).
     pub async fn orientation_rencontres_eleve_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, eleve: Uuid) -> Result<Vec<RencontreVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        self.ori_acces_eleve(&mut tx, etab, acteur, role, eleve).await?;
+        self.ori_acces_lecture(&mut tx, etab, acteur, role, eleve).await?;
         type L = (Uuid, Uuid, String, String, String, Option<DateTime<Utc>>, Option<NaiveDate>, Option<String>, i32);
         let l: Vec<L> = sqlx::query_as(
             "SELECT r.id, e.id, e.nom, e.prenom, r.etat, r.prevue_le, r.faite_le, r.motif, r.version

@@ -89,4 +89,83 @@ final class NotesFraisTests: XCTestCase {
         XCTAssertFalse(NotesFrais.soumettable(n("a", "soumise")))
         XCTAssertTrue(NotesFrais.decidable(n("a", "soumise")))
     }
+
+    private var detailMixte: String {
+        #"{"note":\#(note),"lignes":[{"id":"l1","ordre":1,"date_depense":"2026-12-05","nature":"repas","libelle":"Déjeuner","montant_ht_centimes":2000,"tva_bp":2000,"montant_tva_centimes":400,"montant_ttc_centimes":2400,"compte_numero":"625600","justificatif_objet_id":"o1"},{"id":"l2","ordre":2,"date_depense":"2026-12-05","nature":"transport","libelle":"Train","montant_ht_centimes":4000,"tva_bp":1000,"montant_tva_centimes":400,"montant_ttc_centimes":4400,"compte_numero":"625100"},{"id":"l3","ordre":3,"date_depense":"2026-12-06","nature":"kilometrique","libelle":"Visite","montant_ht_centimes":5000,"tva_bp":0,"montant_tva_centimes":0,"montant_ttc_centimes":5000,"compte_numero":"625100","trajet":"Rouen - Caen","distance_km":120,"cv_fiscaux":5,"cumul_avant_km":0}],"decisions":[],"alertes":[]}"#
+    }
+
+    func testUneNotePeutPorterPlusieursDepensesEtUnTrajet() async throws {
+        let s = FauxServeur(["POST /comptabilite/notes-frais": (201, detailMixte)])
+        let depense = try XCTUnwrap(NotesFrais.ligneDepense(date: "2026-12-05", nature: "repas", libelle: "Déjeuner", montantTtc: "24", tva: "20", justificatifId: "o1", aujourdhui: "2026-12-19"))
+        let trajet = try XCTUnwrap(NotesFrais.ligneTrajet(date: "2026-12-06", libelle: "Visite", trajet: "Rouen - Caen", distanceKm: "120", cvFiscaux: "5", aujourdhui: "2026-12-19"))
+        let corps = try XCTUnwrap(NotesFrais.note(objet: "Mission", lignes: [depense, trajet]))
+        let d = try await client(s).creerNoteFrais(corps, cle: "k1")
+        let envoye = String(data: s.recues.last?.corps ?? Data(), encoding: .utf8) ?? ""
+        XCTAssertTrue(envoye.contains(#""distance_km":120"#))
+        XCTAssertTrue(envoye.contains(#""cv_fiscaux":5"#))
+        XCTAssertTrue(envoye.contains(#""nature":"kilometrique""#))
+        // Un trajet n'envoie ni montant ni pièce : le barème décide.
+        XCTAssertFalse((envoye.components(separatedBy: "kilometrique").last ?? "").contains("montant_ttc_centimes"))
+        XCTAssertEqual(d.lignes.count, 3)
+        XCTAssertEqual(d.lignes[2].distanceKm, 120)
+        XCTAssertEqual(NotesFrais.totalDepenses(corps.lignes), 2400)
+        XCTAssertFalse(NotesFrais.justificatifsComplets(d))
+        XCTAssertTrue(NotesFrais.ligne(d.lignes[2]).contains("120 km, 5 CV"))
+        XCTAssertFalse(NotesFrais.ligne(d.lignes[2]).contains("justificatif"))
+    }
+
+    func testLeTrajetEstValideAvantEnvoi() {
+        func t(date: String = "2026-12-06", lib: String = "Visite", trajet: String = "Rouen - Caen", km: String = "120", cv: String = "5") -> LigneNoteFraisBody? {
+            NotesFrais.ligneTrajet(date: date, libelle: lib, trajet: trajet, distanceKm: km, cvFiscaux: cv, aujourdhui: "2026-12-19")
+        }
+        XCTAssertNotNil(t())
+        XCTAssertNil(t(km: "0"))
+        XCTAssertNil(t(km: "5001"))
+        XCTAssertNil(t(km: "12,5"))
+        XCTAssertNil(t(cv: "0"))
+        XCTAssertNil(t(cv: "51"))
+        XCTAssertNil(t(trajet: " "))
+        XCTAssertNil(t(date: "2027-01-01"))
+        XCTAssertNil(t(lib: ""))
+        XCTAssertNil(NotesFrais.note(objet: "Objet", lignes: []))
+        XCTAssertNil(NotesFrais.note(objet: " ", lignes: [t()!]))
+        // Corriger la date ou la puissance après une coupure est un autre envoi ; le même contenu garde sa clé.
+        func cle(_ l: LigneNoteFraisBody?) -> String { NotesFrais.intentionModifier("n1", [l!]) }
+        XCTAssertEqual(cle(t()), cle(t()))
+        XCTAssertEqual(Set([cle(t()), cle(t(date: "2026-12-07")), cle(t(cv: "6"))]).count, 3)
+    }
+
+    func testLaPieceSeJointALaBonneLigneDUneNoteOuverte() async throws {
+        let s = FauxServeur(["PUT /comptabilite/notes-frais/n1": (200, detailMixte)])
+        let c = client(s)
+        let d = try c.decoder(Data(detailMixte.utf8)) as NoteFraisDetail
+        XCTAssertTrue(NotesFrais.piecePossible(d.note, d.lignes[1]))
+        XCTAssertFalse(NotesFrais.piecePossible(d.note, d.lignes[0]))
+        XCTAssertFalse(NotesFrais.piecePossible(d.note, d.lignes[2]))
+        let soumise = NoteFrais(id: "n1", numero: "n", objet: "o", etat: "soumise")
+        XCTAssertFalse(NotesFrais.piecePossible(soumise, d.lignes[1]))
+        let lignes = NotesFrais.avecPiece(d.lignes, ligneId: "l2", objetId: "o2")
+        XCTAssertEqual(lignes.map(\.justificatifObjetId), ["o1", "o2", nil])
+        XCTAssertEqual(lignes[1].montantTtcCentimes, 4400)
+        XCTAssertEqual(lignes[1].tvaBp, 1000)
+        XCTAssertNil(lignes[2].montantTtcCentimes)
+        XCTAssertEqual(lignes[2].distanceKm, 120)
+        // La pièce jointe à un trajet sur le web n'est pas effacée par le remplacement des lignes.
+        let peage = LigneNoteFrais(id: "l9", dateDepense: "2026-12-06", nature: "kilometrique", libelle: "Visite", justificatifObjetId: "o9", trajet: "Rouen - Caen", distanceKm: 120, cvFiscaux: 5)
+        XCTAssertEqual(NotesFrais.lignesEnCorps([peage]).first?.justificatifObjetId, "o9")
+        _ = try await c.modifierNoteFrais("n1", lignes: lignes, cle: "k9")
+        let envoye = try XCTUnwrap(s.recues.last)
+        XCTAssertEqual(envoye.methode, "PUT")
+        XCTAssertTrue(String(data: envoye.corps ?? Data(), encoding: .utf8)?.contains(#""justificatif_objet_id":"o2""#) == true)
+        let neuve = try XCTUnwrap(NotesFrais.ligneDepense(date: "2026-12-05", nature: "autre", libelle: "Colle", montantTtc: "3", tva: "", justificatifId: "o3", aujourdhui: "2026-12-19"))
+        XCTAssertEqual(NotesFrais.avecLigne(d.lignes, neuve)?.count, 4)
+    }
+
+    func testLEstimationDuTrajetPasseParLeBaremeDuServeur() async throws {
+        let s = FauxServeur(["GET /comptabilite/notes-frais/bareme/estimer?date=2026-12-06&distance_km=120&cv_fiscaux=5":
+                                (200, #"{"annee":2026,"distance_km":120,"cv_fiscaux":5,"cumul_avant_km":300,"indemnite_centimes":6000}"#)])
+        let e = try await client(s).estimerKm(date: "2026-12-06", distanceKm: 120, cvFiscaux: 5)
+        XCTAssertEqual(e.indemniteCentimes, 6000)
+        XCTAssertEqual(e.cumulAvantKm, 300)
+    }
 }

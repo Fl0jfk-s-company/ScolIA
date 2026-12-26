@@ -13,6 +13,8 @@
 
 use serde::{Deserialize, Serialize};
 
+mod accords_famille;
+mod accords_reglages;
 mod stages;
 mod transport;
 
@@ -113,6 +115,10 @@ mod ia;
 mod imports_sts;
 mod imprimes;
 mod inclusion;
+pub use inclusion::{
+    AvisARendreInclusion, BesoinInclusion, DossierInclusion, MesureVersionInclusion,
+    SignatureVersionInclusion, VersionInclusion, VersionResumeInclusion,
+};
 mod individu;
 mod inscriptions;
 mod inscriptions_decisions;
@@ -122,6 +128,8 @@ mod invitations;
 mod journee_vs;
 mod materiel;
 mod mentions;
+pub use accords_famille::*;
+pub use accords_reglages::*;
 pub use espaces::*;
 mod orientation;
 mod orientation_affelnet;
@@ -183,6 +191,7 @@ pub mod internat_exercices;
 pub mod internat_famille;
 pub mod internat_groupes;
 mod internat_hebergement;
+mod internat_organisation;
 pub mod internat_personnes;
 pub mod internat_rentree;
 pub mod internat_saisie;
@@ -191,6 +200,7 @@ mod internat_sorties;
 pub mod internat_temps;
 mod internat_vie;
 mod internat_vigilances;
+pub mod menus_cantine;
 mod mot_classe;
 mod paie_contrats;
 mod paie_rh;
@@ -229,14 +239,17 @@ mod rgpd_extrait;
 mod rgpd_violations;
 mod roles;
 mod sante;
+mod sante_accidents;
 mod sante_consignes;
 mod sante_inaptitudes;
+mod sante_module;
 mod sante_mouvements;
 mod sante_registre;
 mod securite;
 mod specialites;
 mod structure_calendrier;
 mod structure_cours;
+pub use structure_cours::NouveauCours;
 mod structure_enseignements;
 mod structure_groupes;
 mod structure_offre;
@@ -245,6 +258,7 @@ mod transversaux;
 mod vie_scolaire;
 mod voyages;
 mod voyages_achats;
+mod voyages_argent;
 mod voyages_cuisine;
 mod voyages_engagement;
 mod voyages_equipe;
@@ -255,13 +269,19 @@ mod voyages_guichet;
 mod voyages_series;
 mod voyages_urgence;
 pub use voyages_achats::{ImageSignatureDto, ImagesSignatureDto, ReglageSortiesDto};
+pub use voyages_argent::{
+    AcompteVoyage, AideVoyage, AvoirVoyage, BordereauVoyage, DecisionAideVoyage,
+    DemandeArgentVoyage, EtatArgentVoyage, LigneBordereauVoyage, LignePaiementVoyage,
+    RemiseBordereauVoyage, ReportVoyage, VersementVoyage,
+};
 pub use voyages_cuisine::{
     AnnulationDto, ApercuRepasDto, AvisRepasDto, CommandeRepasDto, ExterneRepasDto, LigneRepasDto,
     PanierDto, RepasDto, SansPanierDto,
 };
 pub use voyages_equipe::{
     CarteAssistanceDto, CelluleSuiviDto, LigneSuiviSignaturesDto, MessageTransporteurDto,
-    PieceJointeDto, PiecesJointesDto, SuiviRelanceDto, SuiviSignaturesDto,
+    PieceJointeDto, PiecesJointesDto, RecapCommunesDto, SuiviRelanceDto, SuiviSignaturesDto,
+    TransmissionDto,
 };
 pub use voyages_urgence::{ContactsEleveDto, ContactsSortieDto, JoignableDto};
 
@@ -300,13 +320,14 @@ pub use dossier_annuel::{
 };
 pub use droits_moteur::DroitEffectif;
 pub use edt_publication::bloquants_de;
+pub use edt_s2::RapportImportEdtApi;
 pub use edt_s2::{
     chemin_semaine, conflits_de, AbsenceRhApi, CibleSemaine, DeclarationAbsenceRh, SalleApi,
 };
 pub use edt_t13::{
     AbonnementApi, AbonnementCreeApi, ConflitDemandeApi, DemandeApi, ResultatDemandeApi,
 };
-pub use eleves::{adresse_photo_eleve, FiltreListeEleves};
+pub use eleves::{adresse_photo_eleve, EleveCree, FiltreListeEleves, NouvelEleve};
 pub use eleves_gestion::{AffectationDuJour, CompositionRecue, GrilleRepasEleve, JoursGrille};
 pub use eleves_qualite::chemin_propositions;
 pub use ent_types::assiduite as assiduite_types;
@@ -359,11 +380,16 @@ pub use roles::{
     ActionCatalogue, CatalogueRoles, ConfirmationRecuperation, DroitApi, PersonnelApi,
     PorteeCatalogue, RoleApi, SaisieRole,
 };
+pub use sante_accidents::{AccidentEleve, SaisieAccidentEleve};
 pub use sante_consignes::{
     ConsigneSante, ConsignesDuJour, ConsignesEleveSante, EntreeConsigne, LigneConsignesDuJour,
     SaisieConsigne, TrousseConsigne,
 };
 pub use sante_inaptitudes::{InaptitudeEps, ResultatInaptitudeEps, SaisieInaptitude};
+pub use sante_module::{
+    AttestationSante, DossierAvisDpoSante, DroitSanteParRole, EtatModuleSante, LigneJournalSante,
+    MembreCercleSante,
+};
 pub use sante_mouvements::{
     EleveSignale, EnvoiSuivi, EtatInfirmerie, FileInfirmerie, MouvementSante, VueVieScolaireSante,
 };
@@ -439,9 +465,9 @@ pub use ent_types::ecole::{
     EntreeCahierJournalSaisieDto as EntreeCahierJournalSaisieApi, ExportOndeDto as ExportOndeApi,
     JoursEcoleDto as JoursEcoleApi, LigneAppelEcoleDto as LigneAppelEcoleApi,
     LigneAppelEcoleSaisieDto as LigneAppelEcoleSaisieApi, ListeCommuneDto as ListeCommuneApi,
-    LivretPeriodeDto as LivretPeriodeApi, MembreEquipeClasseDto as MembreEquipeClasseApi,
-    MembreEquipeSaisiDto as MembreEquipeSaisiApi, PageCahierJournalDto as PageCahierJournalApi,
-    PositionLivretDto as PositionLivretApi,
+    LivretFamilleDto as LivretFamilleApi, LivretPeriodeDto as LivretPeriodeApi,
+    MembreEquipeClasseDto as MembreEquipeClasseApi, MembreEquipeSaisiDto as MembreEquipeSaisiApi,
+    PageCahierJournalDto as PageCahierJournalApi, PositionLivretDto as PositionLivretApi,
 };
 pub use ent_types::edt::EdtCreneauDto as Creneau;
 /// Types des finances (S2-9), partagés avec `ent-api`.
@@ -630,6 +656,9 @@ impl ApiError {
             ApiError::NonConnecte => "Votre session a expiré. Reconnectez-vous.".into(),
             ApiError::Interdit(_) if self.est_enrolement_requis() => {
                 "Vous devez d'abord enregistrer une passkey pour utiliser votre compte.".into()
+            }
+            ApiError::Interdit(corps) if corps.to_lowercase().contains("mot de passe") => {
+                "Mot de passe incorrect : l'action n'a pas été enregistrée.".into()
             }
             ApiError::Interdit(_) => {
                 "Vous n'avez pas les droits nécessaires pour cette action.".into()
@@ -891,6 +920,16 @@ mod tests {
                 .est_enrolement_requis()
         );
         assert!(e.message_utilisateur().contains("passkey"));
+    }
+
+    #[test]
+    fn un_mot_de_passe_faux_est_dit_comme_tel() {
+        let e = ApiError::depuis_statut(403, "mot de passe actuel requis ou incorrect".into());
+        assert!(e
+            .message_utilisateur()
+            .starts_with("Mot de passe incorrect"));
+        let autre = ApiError::depuis_statut(403, "droit manquant".into());
+        assert!(autre.message_utilisateur().contains("droits nécessaires"));
     }
 
     #[test]

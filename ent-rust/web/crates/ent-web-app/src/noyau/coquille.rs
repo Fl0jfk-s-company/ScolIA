@@ -3,7 +3,7 @@
 //! dans les autres onglets) et la reconnexion rapide quand la session expire.
 
 use ent_web_api::{ApiError, MoiSecurite};
-use ent_web_ui::{Coquille, Identite};
+use ent_web_ui::{Coquille, DroitsEnAttente, Identite};
 use leptos::prelude::*;
 use leptos_router::components::Outlet;
 use leptos_router::hooks::{use_location, use_navigate};
@@ -176,15 +176,19 @@ pub fn AppCoquille() -> impl IntoView {
         let connue = moi.get().is_some_and(|m| m.is_ok());
         async move {
             if connue {
-                session::client().mes_droits().await.ok()
+                Some(session::client().mes_droits().await.ok())
             } else {
                 None
             }
         }
     });
+    provide_context(DroitsEnAttente(Signal::derive(move || {
+        !matches!(droits_res.get(), Some(Some(_)))
+    })));
     let moteur = Signal::derive(move || {
         droits_res
             .get()
+            .flatten()
             .flatten()
             .map(DroitsMoteur::new)
             .unwrap_or_default()
@@ -267,6 +271,15 @@ pub fn AppCoquille() -> impl IntoView {
                     .any(|c| navigation::niveau_premier_degre(c.niveau.as_deref()))
             })
     });
+    let ecole_seule = Signal::derive(move || {
+        droits.get().mes_classes
+            && classes_prof.get().flatten().is_some_and(|l| {
+                !l.is_empty()
+                    && l.iter().all(|c| {
+                        c.niveau.is_some() && navigation::niveau_premier_degre(c.niveau.as_deref())
+                    })
+            })
+    });
     // Étudiant de BTS (ou titulaire d'un étudiant mineur) : « Mon BTS » n'est proposé que s'il y a un dossier.
     let dossiers_bts = LocalResource::new(move || {
         let concerne = droits.get().mes_absences || droits.get().portail_famille;
@@ -282,6 +295,9 @@ pub fn AppCoquille() -> impl IntoView {
         let mut base = navigation::entrees_avec_moteur(droits.get(), &moteur.get());
         if !ecole.get() {
             base = navigation::sans_premier_degre(base);
+        }
+        if ecole_seule.get() {
+            base = navigation::sans_second_degre(base);
         }
         navigation::avec_compteur_messages(
             navigation::avec_mon_bts(

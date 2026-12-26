@@ -1,9 +1,9 @@
 //! Cours d'enseignement (socle 5, lot S4) : `/web/referentiel/cours`. Ce qui est enseigné à quelle classe ou à quel
 //! groupe, les cours sans professeur, la pose d'un professeur sur un cours et la fermeture d'un cours. Routes
 //! `/structure/cours*` d'`ent-api` : droits (`referentiel.lire` pour la liste, `referentiel.gerer` pour le détail et les
-//! écritures), vacance et effet d'une fermeture sont décidés par le serveur. La création et la modification d'un
-//! cours restent à écrire.
+//! écritures), vacance et effet d'une fermeture sont décidés par le serveur. La modification d'un cours reste à écrire.
 
+mod creation;
 pub mod modele;
 
 use ent_types::referentiel_admin::AnneeStatutDto;
@@ -21,6 +21,7 @@ use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use creation::DialogueNouveauCours;
 use modele::{
     alertes_reprise, composer_fermeture, cours_ferme, etat_cours, filtrer_cours, libelle_heures,
     libelle_source, message_fermeture, resume_cours, ErreurChamp, Noms,
@@ -119,6 +120,7 @@ fn CoursAnnee(annees: Vec<AnneeStatutDto>) -> impl IntoView {
         reprise.refetch();
     }));
     let cible = RwSignal::new(None::<CoursDto>);
+    let nouveau_ouvert = RwSignal::new(false);
     let (detail_ouvert, pourvoir_ouvert, fermer_ouvert) = (
         RwSignal::new(false),
         RwSignal::new(false),
@@ -126,6 +128,12 @@ fn CoursAnnee(annees: Vec<AnneeStatutDto>) -> impl IntoView {
     );
     view! {
         <RetourEcriture ecriture=ecriture/>
+        {move || gerer.get().then(|| view! {
+            <div class="ra-actions">
+                <Bouton on_click=Callback::new(move |_| nouveau_ouvert.set(true))>"Ajouter un cours"</Bouton>
+            </div>
+            <DialogueNouveauCours ouvert=nouveau_ouvert annee=annee ecriture=ecriture/>
+        })}
         {move || reprise.get().flatten().map(|r| {
             let lignes = alertes_reprise(&r);
             (!lignes.is_empty()).then(|| view! {

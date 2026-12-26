@@ -1156,7 +1156,7 @@ impl PgEnt {
         if statut != "prepare" {
             return Err(conflit("ce dossier est déjà décidé"));
         }
-        if prepare_par == actor {
+        if crate::individu::meme_individu(&mut tx, etab, prepare_par, actor).await? {
             return Err(conflit(
                 "la décision vient d'une autre personne que celle qui a préparé le dossier",
             ));

@@ -45,6 +45,27 @@ pub struct SaisirMandatPapierBody {
     pub scan_document_id: Uuid,
 }
 
+/// `GET /paiements/mandats/payeurs?foyer_id=` : un payeur du foyer, pour la saisie d'un mandat papier.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PayeurFoyerDto {
+    pub user_id: Uuid,
+    pub nom: String,
+}
+
+/// `POST /paiements/mandats/scan` : dépôt au coffre du mandat signé sur papier (PDF ou image).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ScanMandatBody {
+    pub foyer_id: Uuid,
+    pub nom: String,
+    pub mime_type: String,
+    pub contenu_base64: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScanMandatDto {
+    pub document_id: Uuid,
+}
+
 /// Motif obligatoire d'une suspension ou d'une révocation par l'établissement.
 #[derive(Clone, Debug, Deserialize)]
 pub struct MotifBody {

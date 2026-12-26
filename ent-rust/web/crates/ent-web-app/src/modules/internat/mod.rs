@@ -29,6 +29,7 @@ pub mod modele_temps;
 pub mod modele_vie;
 pub mod modele_vigilances;
 pub mod nuit;
+pub mod organisation;
 pub mod personnes;
 pub mod presents;
 pub mod rentree;
@@ -55,14 +56,15 @@ use uuid::Uuid;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::{aujourdhui, date_longue};
+use crate::noyau::temps::date_longue;
 
 use modele::{
     action_suivante, alertes_ligne, avancement, libelle_etat_appel, libelle_marque,
-    libelle_nature_cas, libelle_perimetre, libelle_type_appel, lieu_ligne, message_cloture,
-    message_validation, nom_cas, nom_ligne, ordonner_appels, par_chambre, pointage_possible,
-    ton_etat_appel, ton_marque, MARQUES, TYPES_APPEL,
+    libelle_nature_cas, libelle_perimetre, libelle_type_appel, lieu_ligne, marques_possibles,
+    message_cloture, message_validation, nom_cas, nom_ligne, ordonner_appels, par_chambre,
+    pointage_possible, ton_etat_appel, ton_marque, TYPES_APPEL,
 };
+use modele_commun::nuit_en_cours;
 
 /// Adresse de la page d'un appel.
 pub fn adresse_appel(id: Uuid) -> String {
@@ -74,7 +76,7 @@ pub fn adresse_appel(id: Uuid) -> String {
 pub fn PageInternat() -> impl IntoView {
     // La nuit est posée après l'hydratation : aucune date dans le HTML rendu côté serveur.
     let nuit = RwSignal::new(None::<NaiveDate>);
-    Effect::new(move |_| nuit.set(Some(aujourdhui())));
+    Effect::new(move |_| nuit.set(Some(nuit_en_cours(chrono::Local::now().naive_local()))));
     let version = RwSignal::new(0u32);
     let moteur = crate::noyau::coquille::use_droits_moteur();
     view! {
@@ -98,6 +100,9 @@ pub fn PageInternat() -> impl IntoView {
                     <LienBouton href="/web/internat/exercices".to_string() variante=Variante::Secondaire>"Exercices de sécurité"</LienBouton>
                     <LienBouton href="/web/internat/personnes".to_string() variante=Variante::Secondaire>"Correspondants et tiers"</LienBouton>
                     <LienBouton href="/web/internat/temps".to_string() variante=Variante::Secondaire>"Études et activités"</LienBouton>
+                    {move || moteur.get().a("internat.gerer").then(|| view! {
+                        <LienBouton href="/web/internat/organisation".to_string() variante=Variante::Secondaire>"Organiser la nuit"</LienBouton>
+                    })}
                 </nav>
                 {move || moteur.get().a("internat.appel").then(|| view! {
                     <SectionOuverture nuit=n version=version/>
@@ -224,6 +229,7 @@ fn SectionCas(nuit: NaiveDate) -> impl IntoView {
                     <ul class="ui-liste">
                         {l.into_iter().map(|c| {
                             let issue = c.issue.clone();
+                            let suivre = format!("/web/internat/cas/{}", c.id);
                             view! {
                                 <li class="ui-liste__element">
                                     <div class="ui-liste__principal">
@@ -236,6 +242,7 @@ fn SectionCas(nuit: NaiveDate) -> impl IntoView {
                                             }}
                                         </span>
                                     </div>
+                                    <LienBouton href=suivre variante=Variante::Secondaire>"Suivre"</LienBouton>
                                 </li>
                             }
                         }).collect_view()}
@@ -278,7 +285,13 @@ pub fn PageAppelInternat() -> impl IntoView {
             Some(Err(e)) => view! {
                 <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| vue.refetch())/>
             }.into_any(),
-            Some(Ok(v)) => view! { <VueAppel vue=v version=version/> }.into_any(),
+            Some(Ok(v)) => {
+                let pdf = format!("/web/api/internat/appels/{}/pdf", v.appel.id);
+                view! {
+                    <VueAppel vue=v version=version/>
+                    <p><a href=pdf download="appel-internat.pdf">"Télécharger la liste en PDF"</a></p>
+                }.into_any()
+            }
         }}
     }
 }
@@ -364,6 +377,7 @@ fn LigneAppel(
     let lieu = lieu_ligne(&ligne);
     let alertes = alertes_ligne(&ligne);
     let marque = ligne.marque.clone();
+    let statut = StoredValue::new(ligne.statut.clone());
     let pointer = move |code: &'static str| {
         let corps = PointageSaisieDto {
             eleve_id,
@@ -395,11 +409,11 @@ fn LigneAppel(
                 {alertes.into_iter().map(|a| view! { <span class="ui-liste__detail">{a}</span> }).collect_view()}
             </div>
             {(!pointable).then(|| view! {
-                <Correction appel_id=appel_id eleve_id=eleve_id ecriture=ecriture/>
+                <Correction appel_id=appel_id eleve_id=eleve_id statut=statut.get_value() ecriture=ecriture/>
             })}
             {pointable.then(|| view! {
                 <div class="ui-liste__actions" role="group" aria-label="Pointer">
-                    {MARQUES.iter().map(|(code, libelle)| {
+                    {marques_possibles(&statut.get_value()).iter().map(|(code, libelle)| {
                         let code: &'static str = code;
                         view! {
                             <Bouton variante=Variante::Secondaire
@@ -418,7 +432,7 @@ fn LigneAppel(
 /// Correction d'un pointage après clôture (R-IT17) : nouvelle marque et motif codé ; le serveur
 /// vérifie le droit (`internat.appel.valider`), garde l'historique et prévient si l'appel est validé.
 #[component]
-fn Correction(appel_id: Uuid, eleve_id: Uuid, ecriture: Ecriture) -> impl IntoView {
+fn Correction(appel_id: Uuid, eleve_id: Uuid, statut: String, ecriture: Ecriture) -> impl IntoView {
     let moteur = crate::noyau::coquille::use_droits_moteur();
     let ouvert = RwSignal::new(false);
     let marque = RwSignal::new(String::new());
@@ -452,7 +466,11 @@ fn Correction(appel_id: Uuid, eleve_id: Uuid, ecriture: Ecriture) -> impl IntoVi
         });
     };
     let marques: Vec<(String, String)> = std::iter::once((String::new(), "Choisir…".to_string()))
-        .chain(MARQUES.iter().map(|(c, l)| (c.to_string(), l.to_string())))
+        .chain(
+            marques_possibles(&statut)
+                .iter()
+                .map(|(c, l)| (c.to_string(), l.to_string())),
+        )
         .collect();
     let motifs: Vec<(String, String)> = [
         ("", "Choisir…"),

@@ -16,6 +16,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use crate::modules::internat::confirme::BoutonConfirme;
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -505,6 +506,7 @@ fn Caisse(
     let theorique = c.solde_theorique_centimes;
     let texte = phrase_caisse(&c);
     let plafond = c.au_dessus_du_plafond;
+    let actif = c.actif;
     let operations = LocalResource::new(move || {
         let _ = version.get();
         async move { session::client().tre_operations(id).await }
@@ -578,12 +580,32 @@ fn Caisse(
             }.into_any(),
         }}
         {move || moteur.get().a("tresorerie.gerer").then(|| view! { <NouveauComptage caisse=id theorique=theorique ecriture=ecriture/> })}
+        {move || (actif && moteur.get().a("tresorerie.gerer")).then(|| view! {
+            <details>
+                <summary>"Clôturer la caisse"</summary>
+                <p class="texte-attenue">"Le solde doit être nul (versez-le en banque par une sortie) et le dernier comptage vérifié par une autre personne."</p>
+                <BoutonConfirme id=format!("tre-clore-{id}") libelle="Clôturer la caisse" titre="Clôturer cette caisse ?"
+                    message="Elle n'acceptera plus aucune opération et ne se rouvre pas. Son historique reste lisible."
+                    desactive=ecriture.en_cours
+                    on_confirmer=Callback::new(move |_| {
+                        ecriture.lancer(async move {
+                            session::client().tre_cloturer_caisse(id).await?;
+                            Ok("Caisse clôturée.".to_string())
+                        })
+                    })/>
+            </details>
+        })}
+        {(!actif).then(|| view! { <p class="texte-attenue">"Caisse clôturée : plus aucune opération."</p> })}
     }
 }
 
 #[component]
 fn NouvelleOperation(caisse: Uuid, ecriture: Ecriture) -> impl IntoView {
-    let jour_op = RwSignal::new(String::new());
+    let jour_op = RwSignal::new(
+        crate::noyau::temps::aujourdhui()
+            .format("%Y-%m-%d")
+            .to_string(),
+    );
     let sens = RwSignal::new("entree".to_string());
     let montant = RwSignal::new(String::new());
     let libelle = RwSignal::new(String::new());
@@ -620,7 +642,11 @@ fn NouvelleOperation(caisse: Uuid, ecriture: Ecriture) -> impl IntoView {
 
 #[component]
 fn NouveauComptage(caisse: Uuid, theorique: i64, ecriture: Ecriture) -> impl IntoView {
-    let jour_c = RwSignal::new(String::new());
+    let jour_c = RwSignal::new(
+        crate::noyau::temps::aujourdhui()
+            .format("%Y-%m-%d")
+            .to_string(),
+    );
     let compte = RwSignal::new(String::new());
     let motif = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
@@ -718,7 +744,11 @@ fn Previsionnel(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
 
 #[component]
 fn NouvellePrevision(ecriture: Ecriture) -> impl IntoView {
-    let jour_p = RwSignal::new(String::new());
+    let jour_p = RwSignal::new(
+        crate::noyau::temps::aujourdhui()
+            .format("%Y-%m-%d")
+            .to_string(),
+    );
     let montant = RwSignal::new(String::new());
     let nature = RwSignal::new("paie".to_string());
     let libelle = RwSignal::new(String::new());

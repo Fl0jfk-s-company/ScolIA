@@ -55,6 +55,17 @@ fn retirer_accompagnements(contenu: &mut serde_json::Value) -> bool {
         .unwrap_or(false)
 }
 
+/// « Accompagnements » (PAP, PPS…) : exemplaire de la famille (élève compris) seulement (R-V37) ; parmi le personnel, la nature
+/// d'un dispositif n'est servie qu'à la direction et à l'infirmerie (DINC-04).
+fn lit_les_accompagnements(role: &str) -> bool {
+    matches!(Role::parse(role), Some(Role::Parent | Role::Eleve | Role::Direction | Role::Infirmerie))
+}
+
+/// Retire la rubrique « accompagnements » à qui ne doit pas la lire ; `true` si l'instantané a changé.
+pub(crate) fn taire_accompagnements(role: &str, contenu: &mut serde_json::Value) -> bool {
+    !lit_les_accompagnements(role) && retirer_accompagnements(contenu)
+}
+
 fn empreinte(octets: &[u8]) -> String {
     let h = Sha256::digest(octets);
     h.iter().map(|b| format!("{b:02x}")).collect()
@@ -1183,7 +1194,7 @@ impl PgEnt {
     }
 
     /// `true` : personnel (toutes versions) ; `false` : famille ou élève (publiée seule).
-    async fn eva_acces_bulletins(
+    pub(crate) async fn eva_acces_bulletins(
         &self,
         etab: Uuid,
         acteur: Uuid,
@@ -1260,10 +1271,7 @@ impl PgEnt {
             .await?
             .pop()
             .ok_or_else(introuvable)?;
-        // « Accompagnements » (PAP, PPS…) : exemplaire de la famille (élève compris) seulement (R-V37) ; parmi le personnel, la
-        // nature d'un dispositif n'est servie qu'à la direction et à l'infirmerie (DINC-04).
-        let voit = matches!(Role::parse(role), Some(Role::Parent | Role::Eleve | Role::Direction | Role::Infirmerie));
-        let masque = !voit && retirer_accompagnements(&mut contenu);
+        let masque = taire_accompagnements(role, &mut contenu);
         Ok((dto, contenu, key, masque))
     }
 
@@ -1278,6 +1286,36 @@ impl PgEnt {
         let contenu: BulletinContenuDto =
             serde_json::from_value(contenu).map_err(|_| refus("bulletin illisible"))?;
         Ok(BulletinDetailDto { bulletin, contenu })
+    }
+
+    /// Le bulletin rangé au dossier de l'élève est l'exemplaire de la famille : pour un lecteur qui ne doit pas lire les
+    /// accompagnements, le PDF recomposé sans la rubrique ; `None` quand le fichier rangé convient tel quel.
+    pub(crate) async fn bulletin_du_document_sans_accompagnements(
+        &self,
+        etab: Uuid,
+        role: &str,
+        document_id: Uuid,
+    ) -> Result<Option<Vec<u8>>, EntDbError> {
+        if lit_les_accompagnements(role) {
+            return Ok(None);
+        }
+        // Par la clé du fichier, pour couvrir aussi un bulletin remplacé.
+        let contenu: Option<serde_json::Value> = sqlx::query_scalar(
+            "SELECT b.contenu FROM ent_bulletin b
+               JOIN ent_eleve_document d ON d.etablissement_id = b.etablissement_id AND d.storage_key = b.storage_key
+              WHERE b.etablissement_id = $1 AND d.id = $2 LIMIT 1",
+        )
+        .bind(etab)
+        .bind(document_id)
+        .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
+        .await
+        .map_err(db)?;
+        let Some(mut contenu) = contenu else { return Ok(None) };
+        if !taire_accompagnements(role, &mut contenu) {
+            return Ok(None);
+        }
+        let c: BulletinContenuDto = serde_json::from_value(contenu).map_err(|_| refus("bulletin illisible"))?;
+        Ok(Some(rendre_bulletin_pdf(&c, Some(&self.habillage_documents(etab).await?))))
     }
 
     /// PDF d'une version (nom de fichier, octets).

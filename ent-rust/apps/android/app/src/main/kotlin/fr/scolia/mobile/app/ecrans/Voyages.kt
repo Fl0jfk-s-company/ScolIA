@@ -12,6 +12,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,10 +35,10 @@ import fr.scolia.mobile.core.sortiesFamille
 import java.time.LocalDate
 import java.time.ZoneId
 
-// Voyages et sorties (socle 42). Lecture seule : l'autorisation parentale, l'argent, la validation et les pièces restent
-// sur le web (acte juridique et financier). Famille : « mon enfant » seulement. Encadrant : les sorties que je porte ou
-// que j'encadre, avec le point de rendez-vous et les consignes. Seule la fiche d'appel d'étape se garde hors ligne (AppelsVoyage) ; un 403 ou un 404 se lit
-// « aucune information ». Les photos du journal ne sont pas rapatriées.
+// Voyages et sorties (socle 42). Famille : « mon enfant » seulement, avec le journal (photos à la demande) et l'espace de la
+// sortie. Encadrant : les sorties que je porte ou que j'encadre, avec le fil, la carte d'assistance et le suivi des signatures
+// (gestes dans `VoyagesGestes.kt`). La validation et l'argent restent sur le web. Seule la fiche d'appel d'étape se garde hors
+// ligne (AppelsVoyage) ; un 403 ou un 404 se lit « aucune information ».
 
 private fun <T> directVoyages(v: T): Lecture<T> = Lecture(v, false, System.currentTimeMillis())
 
@@ -64,6 +65,7 @@ fun EcranMaPartVoyage(modele: AppModele) {
 @Composable
 private fun VoyagesFamille(modele: AppModele) {
     val client = modele.client!!
+    var espace by remember { mutableStateOf<String?>(null) }
     Chargeur("voyages-famille", modele::sessionPerdue, {
         directVoyages(try { client.sortiesFamille() } catch (e: ErreurApi.Interdit) { emptyList() } catch (e: ErreurApi.Introuvable) { emptyList() })
     }) { voyages, _ ->
@@ -74,12 +76,16 @@ private fun VoyagesFamille(modele: AppModele) {
             Text(Voyages.libelleEtat(v.etat), style = MaterialTheme.typography.bodySmall)
             v.pointRendezVous?.takeIf { it.isNotBlank() }?.let { Text("Rendez-vous : $it") }
             PartDuVoyage(modele, v.sortieId)
+            val cle = "${v.sortieId}-${v.enfantPrenom}"
+            OutlinedButton(
+                onClick = { espace = if (espace == cle) null else cle },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("espace-sortie-$cle"),
+            ) { Text(if (espace == cle) "Masquer l'espace de la sortie" else "Informations, panier et documents") }
+            if (espace == cle) EspaceFamilleDeLaSortie(modele, v.sortieId)
             HorizontalDivider()
         }
-        if (voyages.isNotEmpty()) {
-            Text("L'autorisation, les paiements et les pièces se font sur le web.", style = MaterialTheme.typography.bodySmall)
-            JournalDesVoyages(modele)
-        }
+        if (voyages.isNotEmpty()) Text("L'autorisation et les paiements ne se font pas sur cet écran.", style = MaterialTheme.typography.bodySmall)
+        JournalDesVoyages(modele)
     }
 }
 
@@ -107,7 +113,7 @@ private fun JournalDesVoyages(modele: AppModele) {
             Titre("Journal · ${j.titre}")
             Text(j.auteur, style = MaterialTheme.typography.bodySmall)
             j.publications.forEach { p ->
-                Ligne(p.texte, Voyages.libellePhotos(p), Voyages.jourHeure(p.publieeLe))
+                key(p.id) { PublicationDuVoyage(modele, j.sortieId, p) }
             }
         }
     }
@@ -140,7 +146,7 @@ private fun VoyagesEncadrant(modele: AppModele) {
             }
             HorizontalDivider()
         }
-        Text("La validation, l'argent, la liste des participants et les pièces se gèrent sur le web.", style = MaterialTheme.typography.bodySmall)
+        Text("La validation, l'argent, la liste des participants et les fichiers du dossier se gèrent sur le web.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -161,6 +167,20 @@ private fun DetailEncadrant(modele: AppModele, id: String) {
             Ligne("Porteur", d.porteurNom, "${d.nbInscrits} inscrit${if (d.nbInscrits > 1) "s" else ""}")
             d.encadrants.forEach { e ->
                 Ligne("${e.prenom.orEmpty()} ${e.nom}".trim(), Voyages.libelleRoleEncadrant(e.role))
+            }
+            var section by remember(id) { mutableStateOf<String?>(null) }
+            listOf("fil" to "Fil du voyage", "carte" to "Carte d'assistance", "suivi" to "Suivi des signatures").forEach { (code, libelle) ->
+                OutlinedButton(
+                    onClick = { section = if (section == code) null else code },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("voyage-$code-$id"),
+                ) { Text(if (section == code) "Masquer : $libelle" else libelle) }
+                if (section == code) {
+                    when (code) {
+                        "fil" -> FilEquipeVoyage(modele, id)
+                        "carte" -> CarteAssistanceVoyage(modele, id)
+                        else -> SuiviSignaturesVoyage(modele, id)
+                    }
+                }
             }
         }
     }

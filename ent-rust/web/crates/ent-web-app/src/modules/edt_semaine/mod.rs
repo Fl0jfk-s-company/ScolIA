@@ -24,7 +24,7 @@ use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 use modele::{
     cible_depuis, libelle_semaine, libelle_semaine_ab, lundi_de, nb_changements,
-    regrouper_par_jour, semaine_voisine, JourAffiche, Vue,
+    regrouper_par_jour_pour, semaine_voisine, JourAffiche, Vue,
 };
 
 #[component]
@@ -308,7 +308,8 @@ fn SemaineAffichee(
             .into_any(),
             Some(Ok(None)) => view! { <Squelette lignes=5 libelle="Chargement de la semaine…"/> }.into_any(),
             Some(Ok(Some(s))) => {
-                let jours = regrouper_par_jour(&s, montre_professeur.get_untracked());
+                let moi = session::use_session().securite.get().map(|m| m.user_id);
+                let jours = regrouper_par_jour_pour(&s, montre_professeur.get_untracked(), moi);
                 view! { <JoursDeLaSemaine jours=jours/> }.into_any()
             }
         }}

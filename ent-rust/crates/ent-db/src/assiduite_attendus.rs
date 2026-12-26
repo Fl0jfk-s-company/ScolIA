@@ -85,6 +85,30 @@ voulu AS (
      WHERE v.etablissement_id = $1 AND v.eleve_id = ANY($3) AND v.statut = 'declaree'
        AND v.debut <= $2 AND v.fin >= $2
     UNION ALL
+    -- Stage du socle 39 : seulement avec une convention entièrement signée (R-SG1), les jours travaillés des
+    -- horaires du dossier (exception du jour, sinon semaine type ; sans horaires saisis, toute la période).
+    SELECT st.eleve_id, 'pfmp', 'socle_stage',
+           md5('stage:' || st.id::text || ':' || $2::text)::uuid, $2, NULL::time, $2, NULL::time
+      FROM ent_stage st
+     WHERE st.etablissement_id = $1 AND st.eleve_id = ANY($3)
+       AND st.etat IN ('signe', 'en_cours', 'termine', 'evalue', 'clos')
+       AND st.du <= $2 AND st.au >= $2
+       AND EXISTS (SELECT 1 FROM ent_stage_convention k
+                    WHERE k.etablissement_id = $1 AND k.stage_id = st.id AND k.etat = 'signee')
+       AND CASE
+             WHEN EXISTS (SELECT 1 FROM ent_stage_horaire_exception x
+                           WHERE x.etablissement_id = $1 AND x.stage_id = st.id AND x.jour = $2)
+             THEN EXISTS (SELECT 1 FROM ent_stage_horaire_exception x
+                           WHERE x.etablissement_id = $1 AND x.stage_id = st.id AND x.jour = $2
+                             AND x.debut_min IS NOT NULL)
+             WHEN EXISTS (SELECT 1 FROM ent_stage_horaire_type h
+                           WHERE h.etablissement_id = $1 AND h.stage_id = st.id)
+             THEN EXISTS (SELECT 1 FROM ent_stage_horaire_type h
+                           WHERE h.etablissement_id = $1 AND h.stage_id = st.id
+                             AND h.jour_semaine = EXTRACT(ISODOW FROM $2::date))
+             ELSE true
+           END
+    UNION ALL
     -- Sortie exceptionnelle acceptée : absence prévenue et excusée sur les heures du créneau.
     SELECT d.eleve_id, 'autorisation', 'socle_demande_sortie', d.id,
            d.jour,

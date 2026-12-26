@@ -182,6 +182,16 @@ pub fn libelle_action_facture(a: &str) -> &'static str {
     }
 }
 
+/// Phrase de confirmation après une action sans motif : dit où en est la facture, pas seulement « fait ».
+pub fn message_apres_action(libelle: &str, etat: &str) -> String {
+    let suite = match etat {
+        "a_rapprocher" => " Écart hors tolérance : acceptez-le (motif) ou ouvrez un litige.",
+        "bloquee" => " La facture est bloquée : voyez l'explication ci-dessous.",
+        _ => "",
+    };
+    format!("{libelle} : facture {}.{suite}", libelle_etat_facture(etat))
+}
+
 /// Actions qui exigent un motif.
 pub fn facture_motif_requis(a: &str) -> bool {
     matches!(a, "accepter-ecart" | "debloquer" | "annuler")
@@ -683,5 +693,23 @@ mod tests {
             contenu: String::new(),
         };
         assert_eq!(nom_fichier_virement(&f), "virement1.xml");
+    }
+}
+
+#[cfg(test)]
+mod tests_message_action {
+    use super::*;
+
+    #[test]
+    fn le_message_dit_ou_en_est_la_facture() {
+        assert_eq!(
+            message_apres_action("Donner le bon à payer", "bon_a_payer"),
+            "Donner le bon à payer : facture bon à payer."
+        );
+        assert!(
+            message_apres_action("Lancer le rapprochement", "a_rapprocher")
+                .contains("Écart hors tolérance")
+        );
+        assert!(message_apres_action("Lancer le rapprochement", "bloquee").contains("bloquée"));
     }
 }

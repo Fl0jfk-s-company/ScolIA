@@ -148,6 +148,18 @@ impl ApiClient {
             .await
     }
 
+    /// Envoi confirmé à la comptabilité ; rend le nombre de comptes prévenus.
+    pub async fn voyage_prevenir_compta(&self, id: Uuid) -> Result<i64, ApiError> {
+        let v: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &format!("/voyages/{id}/inscriptions/prevenir-comptabilite"),
+                Some(serde_json::json!({ "confirme": true })),
+            )
+            .await?;
+        Ok(v["comptes"].as_i64().unwrap_or(0))
+    }
+
     /// `POST /voyages/{id}/inscriptions/cloture` : clôture anticipée.
     pub async fn voyage_inscriptions_cloturer(
         &self,

@@ -182,7 +182,7 @@ impl PgEnt {
         let vue = lire(&mut tx, etab, id).await?;
         verrouiller(&mut tx, vue.source_id, vue.cible_id).await?;
         let p = proposition(&mut tx, etab, id).await?;
-        if p.propose_par == actor {
+        if crate::individu::meme_individu(&mut tx, etab, p.propose_par, actor).await? {
             return Err(conflit("la fusion se confirme par une autre personne que celle qui l'a proposée (R-CG23)"));
         }
         fusion_possible(&mut tx, etab, entite, vue.source_id, vue.cible_id).await?;

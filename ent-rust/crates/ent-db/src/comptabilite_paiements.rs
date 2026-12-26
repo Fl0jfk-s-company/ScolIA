@@ -155,6 +155,22 @@ pub(crate) fn controle_validateur(actor: Uuid, preparateur: Uuid, valide_1: Opti
     Ok(())
 }
 
+/// Préparateur et premier valideur ramenés au compte de l'acteur s'ils sont le même individu : un second compte ne vaut pas
+/// une autre personne (R-CG23). À passer à `controle_validateur`.
+pub(crate) async fn comptes_controles(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    preparateur: Uuid,
+    valide_1: Option<Uuid>,
+) -> Result<(Uuid, Option<Uuid>), EntDbError> {
+    let preparateur =
+        if crate::individu::meme_individu(conn, etab, preparateur, actor).await? { actor } else { preparateur };
+    let valide_1 =
+        if crate::individu::meme_individu_opt(conn, etab, valide_1, actor).await? { Some(actor) } else { valide_1 };
+    Ok((preparateur, valide_1))
+}
+
 /// Prochain jour ouvré (samedi et dimanche exclus ; les jours fériés TARGET ne sont pas connus) à partir de `d` inclus.
 pub(crate) fn jour_ouvre(mut d: NaiveDate) -> NaiveDate {
     while matches!(d.weekday(), Weekday::Sat | Weekday::Sun) {
@@ -653,6 +669,7 @@ impl PgEnt {
         if !self.paiement_a_droit(etab, actor, role, droit).await? {
             return Err(EntDbError::Forbidden);
         }
+        let (preparateur, valide_1) = comptes_controles(&mut tx, etab, actor, preparateur, valide_1).await?;
         controle_validateur(actor, preparateur, valide_1).map_err(conflit)?;
         // Rien n'a changé depuis la préparation : factures toujours au bon à payer, IBAN toujours ceux validés, et le validateur
         // n'a proposé ni décidé aucun de ces IBAN.
@@ -683,7 +700,9 @@ impl PgEnt {
             let ib = iban_payable(&mut tx, etab, *fournisseur, date_exec).await?;
             match ib {
                 Some(ib) if ib.banque_id == *banque && ib.empreinte == *empreinte => {
-                    if ib.propose_par == actor || ib.decide_par == actor {
+                    if crate::individu::meme_individu(&mut tx, etab, ib.propose_par, actor).await?
+                        || crate::individu::meme_individu(&mut tx, etab, ib.decide_par, actor).await?
+                    {
                         return Err(conflit("le validateur a proposé ou validé un IBAN du lot (R-CG23)"));
                     }
                 }

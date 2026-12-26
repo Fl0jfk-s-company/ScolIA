@@ -3,7 +3,7 @@
 //! (`facturation.gerer`), cloisonnement par établissement, journal. Aucun IBAN complet n'est rendu.
 //! Types : `ent_types::paiements_mandats`.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -18,7 +18,12 @@ use crate::AppState;
 type Res<T> = Result<T, (StatusCode, String)>;
 
 pub fn routes() -> Router<AppState> {
+    let up = ent_db::upload::PolitiqueFichiers::depuis_env();
+    let corps_fichier =
+        DefaultBodyLimit::max(up.limite_corps_base64(ent_db::upload::UsageFichier::Document));
     Router::new()
+        .route("/paiements/mandats/scan", post(deposer_scan).layer(corps_fichier))
+        .route("/paiements/mandats/payeurs", get(payeurs))
         .route("/paiements/mandats", get(lister).post(creer))
         .route("/paiements/mandats/papier", post(papier))
         .route("/paiements/mandats/caducite", post(caducite))
@@ -61,6 +66,28 @@ async fn papier(State(s): State<AppState>, se: EntSession, Json(b): Json<SaisirM
         .saisir_mandat_papier_for_actor(se.etablissement_id, se.user_id, &se.role, &b)
         .await
         .map(|d| (StatusCode::CREATED, Json(d)))
+        .map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct FoyerRequis {
+    foyer_id: Uuid,
+}
+
+async fn payeurs(State(s): State<AppState>, se: EntSession, Query(f): Query<FoyerRequis>) -> Res<Json<Vec<PayeurFoyerDto>>> {
+    s.ent.payeurs_du_foyer_for_actor(se.etablissement_id, se.user_id, &se.role, f.foyer_id).await.map(Json).map_err(map_db)
+}
+
+async fn deposer_scan(State(s): State<AppState>, se: EntSession, Json(b): Json<ScanMandatBody>) -> Res<(StatusCode, Json<ScanMandatDto>)> {
+    use base64::Engine;
+    let contenu = base64::engine::general_purpose::STANDARD
+        .decode(b.contenu_base64.trim())
+        .map_err(|_| (StatusCode::BAD_REQUEST, "contenu_base64 invalide".to_string()))?;
+    let fichier = ent_db::cahier::FichierDepot { nom: b.nom, mime_type: b.mime_type, contenu };
+    s.ent
+        .deposer_scan_mandat_for_actor(se.etablissement_id, se.user_id, &se.role, b.foyer_id, fichier)
+        .await
+        .map(|document_id| (StatusCode::CREATED, Json(ScanMandatDto { document_id })))
         .map_err(map_db)
 }
 

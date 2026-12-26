@@ -21,6 +21,19 @@ data class BulletinEleve(
     val motif: String? = null,
 )
 
+/** Une période validée du livret du premier degré : des libellés, rien d'autre. */
+@Serializable
+data class LivretFamille(
+    val annee: String,
+    val periode: String,
+    @SerialName("vise_le") val viseLe: String,
+    val domaines: List<LigneLivretFamille> = emptyList(),
+    val appreciation: String? = null,
+)
+
+@Serializable
+data class LigneLivretFamille(val domaine: String, val maitrise: String)
+
 @Serializable
 data class LigneBulletin(
     val matiere: String,
@@ -219,6 +232,10 @@ object BulletinsScolaires {
 /** `GET /evaluations/eleves/{id}/bulletins` : versions publiées pour la famille. */
 suspend fun ApiClient.bulletinsEleve(eleveId: String): List<BulletinEleve> =
     get("/evaluations/eleves/${ApiClient.seg(eleveId)}/bulletins", ListSerializer(BulletinEleve.serializer()))
+
+/** `GET /ecoles/famille/livret/{eleve}` : périodes validées du livret (vide au second degré). */
+suspend fun ApiClient.livretFamille(eleveId: String): List<LivretFamille> =
+    get("/ecoles/famille/livret/${ApiClient.seg(eleveId)}", ListSerializer(LivretFamille.serializer()))
 
 /** `GET /evaluations/bulletins/{id}` : le bulletin figé ; « introuvable » hors lien parent-enfant. */
 suspend fun ApiClient.detailBulletin(id: String): DetailBulletin =

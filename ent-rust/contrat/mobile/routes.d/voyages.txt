@@ -1,6 +1,24 @@
 # Voyages (socle 42) : mes voyages à venir et détail pour l'encadrant (personnel), ma part et le journal des voyages de
-# mes enfants (élève, famille). Lecture seule : autorisation, argent, validation et pièces restent sur le web (D-003).
+# mes enfants (élève, famille). S'y ajoutent les gestes de terrain et des familles : fil du voyage, carte d'assistance, espace famille,
+# suivi des signatures et relance. Argent et validation restent sur le web (D-003).
 GET /voyages
 GET /voyages/{id}
 GET /voyages/{id}/argent/mes-versements
 GET /voyages/journal-famille
+GET /voyages/{id}/journal/publications
+POST /voyages/{id}/journal/activer
+POST /voyages/{id}/journal/fermer
+POST /voyages/{id}/journal/publications
+POST /voyages/{id}/journal/publications/{publication}/retirer
+GET /voyages/{id}/journal/photos/{photo}
+GET /voyages/{id}/participants
+GET /voyages/{id}/carte-assistance
+PUT /voyages/{id}/carte-assistance
+GET /voyages/{id}/carte-assistance/fichier
+GET /voyages-familles/{id}
+PUT /voyages-familles/{id}/enfants/{participant}/reponse
+PUT /voyages-familles/{id}/enfants/{participant}/pieces/{piece}
+GET /voyages-familles/{id}/enfants/{participant}/pieces/{piece}
+GET /voyages/{id}/exigences
+GET /voyages/{id}/relance/apercu
+POST /voyages/{id}/relance

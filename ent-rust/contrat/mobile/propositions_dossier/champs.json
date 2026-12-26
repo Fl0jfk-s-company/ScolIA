@@ -1,0 +1,18 @@
+{
+  "corps": [
+    {
+      "code": "nom_usage",
+      "libelle": "Nom d'usage",
+      "piece_requise": false,
+      "sensible": false
+    },
+    {
+      "code": "date_naissance",
+      "libelle": "Date de naissance",
+      "piece_requise": true,
+      "sensible": false
+    }
+  ],
+  "route": "GET /eleves/{id}/propositions/champs",
+  "statut": 200
+}

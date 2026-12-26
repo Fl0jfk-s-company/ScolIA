@@ -367,6 +367,8 @@ fn DetailNote(
                 {detail.lignes.iter().map(|l| {
                     let ligne = l.id;
                     let joint = l.justificatif_objet_id.is_some();
+                    let joindre = peut_joindre_piece(&n, a_moi, l);
+                    let toutes = detail.lignes.clone();
                     view! {
                         <li class="voy-ligne">
                             {phrase_ligne(l)}
@@ -380,6 +382,7 @@ fn DetailNote(
                                     });
                                 })>"Voir le justificatif"</Bouton>
                             })}
+                            {joindre.then(|| view! { <JoindrePiece id=id ligne=ligne lignes=toutes ecriture=ecriture/> })}
                         </li>
                     }
                 }).collect_view()}
@@ -401,6 +404,71 @@ fn DetailNote(
                 {actions.into_iter().map(|a| view! { <ActionNote id=id action=a ecriture=ecriture/> }).collect_view()}
             </div>
         </section>
+    }
+}
+
+/// Ajoute la pièce d'une dépense d'une note déjà enregistrée (brouillon ou « à compléter ») : dépôt du fichier, puis la note est
+/// enregistrée à nouveau avec ses lignes inchangées et le justificatif posé sur celle-ci.
+#[component]
+fn JoindrePiece(
+    id: Uuid,
+    ligne: Uuid,
+    lignes: Vec<ent_types::comptabilite_notes_frais::LigneNoteFraisDto>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let champ = NodeRef::<leptos::html::Input>::new();
+    let erreur = RwSignal::new(None::<String>);
+    let en_cours = RwSignal::new(false);
+    let envoyer = move || {
+        let Some(input) = champ.get_untracked() else {
+            return;
+        };
+        let lignes = lignes.clone();
+        spawn_local(async move {
+            match lire_fichier_choisi(&input).await {
+                Lecture::Aucun => {}
+                Lecture::Refuse(m) => {
+                    input.set_value("");
+                    erreur.set(Some(m));
+                }
+                Lecture::Fichier(f) => {
+                    erreur.set(None);
+                    en_cours.set(true);
+                    match session::client()
+                        .cg_deposer_justificatif(&f.nom, &f.octets)
+                        .await
+                    {
+                        Ok(j) => {
+                            let corps =
+                                ent_types::comptabilite_notes_frais::ModifierNoteFraisBody {
+                                    objet: None,
+                                    lignes: Some(lignes_avec_justificatif(
+                                        &lignes, ligne, j.objet_id,
+                                    )),
+                                };
+                            ecriture.lancer(async move {
+                                session::client().cg_modifier_note_frais(id, &corps).await?;
+                                Ok("Justificatif joint à la dépense.".to_string())
+                            });
+                        }
+                        Err(e) => {
+                            input.set_value("");
+                            erreur.set(Some(e.to_string()));
+                        }
+                    }
+                    en_cours.set(false);
+                }
+            }
+        });
+    };
+    view! {
+        <div class="ui-champ">
+            <label class="ui-champ__libelle" for=format!("nf-piece-{ligne}")>"Joindre le justificatif (photo du ticket ou PDF)"</label>
+            <input id=format!("nf-piece-{ligne}") type="file" accept="application/pdf,image/png,image/jpeg,image/webp"
+                node_ref=champ on:change=move |_| envoyer()/>
+            {move || en_cours.get().then(|| view! { <p role="status">"Dépôt du justificatif…"</p> })}
+            {move || erreur.get().map(|m| view! { <p class="champ-erreur" role="alert">{m}</p> })}
+        </div>
     }
 }
 

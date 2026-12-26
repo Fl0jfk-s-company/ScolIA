@@ -2167,6 +2167,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Socle 34, lot S7-min (6416) : trousses emportées en sortie, fiches hors ligne remises, clôture du volet santé.
     t("ent_san_sortie_fiche", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_sortie_pai_decision", "sante", Portee::Etablissement).perso().sante().export(),
+    t("ent_san_accident", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_sortie_secours", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_sortie_trousse", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_sortie_volet", "sante", Portee::Etablissement).perso(),
@@ -2316,6 +2317,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_sui_consentement", "sante", Portee::Etablissement).perso().sante(),
     t("ent_sui_conservation_duree", "sante", Portee::Etablissement).perso().sante(),
     t("ent_sui_demande", "sante", Portee::Etablissement).perso().sante(),
+    t("ent_sui_demande_reglage", "sante", Portee::Etablissement).perso().sante(),
     t("ent_sui_demande_suite", "sante", Portee::Etablissement).perso().sante(),
     t("ent_sui_destruction", "sante", Portee::Etablissement).perso().sante(),
     t("ent_sui_entretien", "sante", Portee::Etablissement).perso().sante(),

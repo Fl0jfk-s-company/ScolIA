@@ -682,7 +682,8 @@ impl PgEnt {
         if !est_payeur_du_foyer(&mut tx, etab, b.foyer_id, b.payeur_user_id).await? {
             return Err(invalide("le mandat est celui d'un payeur du foyer (R-P4)"));
         }
-        let (scan,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_doc_document WHERE etablissement_id = $1 AND id = $2)")
+        let (scan,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_doc_document WHERE etablissement_id = $1 AND id = $2 \
+                                                AND nature_code = 'financier.mandat_papier')")
             .bind(etab)
             .bind(b.scan_document_id)
             .fetch_one(&mut *tx)
@@ -756,6 +757,100 @@ impl PgEnt {
         Ok(d)
     }
 
+    /// Payeurs d'un foyer (compte et nom affiché), pour la saisie d'un mandat papier par la comptabilité.
+    pub async fn payeurs_du_foyer_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        foyer: Uuid,
+    ) -> Result<Vec<PayeurFoyerDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let comptes = comptes_payeurs(&mut tx, etab, foyer).await?;
+        let lignes: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT id, display_name FROM ent_user WHERE id = ANY($1) ORDER BY display_name",
+        )
+        .bind(&comptes)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .map(|(user_id, nom)| PayeurFoyerDto { user_id, nom })
+            .collect())
+    }
+
+    /// Dépose au coffre le scan d'un mandat signé sur papier (pièce exigée par la saisie) ; renvoie son identifiant.
+    pub async fn deposer_scan_mandat_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        foyer: Uuid,
+        fichier: crate::cahier::FichierDepot,
+    ) -> Result<Uuid, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        let valide = self
+            .politique_fichiers()
+            .valider(
+                ent_object::upload::UsageFichier::Document,
+                &fichier.nom,
+                Some(&fichier.mime_type),
+                &fichier.contenu,
+            )
+            .map_err(EntDbError::Fichier)?;
+        if valide.mime != "application/pdf" && !valide.mime.starts_with("image/") {
+            return Err(invalide("le scan du mandat est un PDF ou une image"));
+        }
+        let maintenant = Utc::now();
+        let mut tx = self.fin_tx(etab).await?;
+        if comptes_payeurs(&mut tx, etab, foyer).await?.is_empty() {
+            return Err(invalide("aucun payeur avec un compte pour ce foyer"));
+        }
+        let entite = crate::documents_repo::assurer_entite_etablissement(&mut tx, etab).await?;
+        let document = Uuid::new_v4();
+        let cle = ent_object::ObjectStore::key_for(etab, "mandat_papier", document, valide.extension);
+        sqlx::query(
+            "INSERT INTO ent_doc_document (id, etablissement_id, nature_code, entite_id, sujet_type, sujet_id, \
+                    origine, sensibilite, domaine, titre, titre_neutre, etat, verification_publique, version_courante, \
+                    categorie_conservation, cree_le, cree_par, maj_le) \
+             VALUES ($1, $2, 'financier.mandat_papier', $3, 'etablissement', $2, 'numerise', 'C2', 'financier', \
+                    'Mandat de prélèvement signé', 'Pièce', 'depose', 'aucune', 1, 'financier', $4, $5, $4)",
+        )
+        .bind(document)
+        .bind(etab)
+        .bind(entite)
+        .bind(maintenant)
+        .bind(actor)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        // Objet d'abord au registre (la version en vérifie l'empreinte), puis la version 1.
+        let info = self.objet_put(&cle, &fichier.contenu).await?;
+        crate::objets::enregistrer_objet(&mut *tx, etab, &info, Some(valide.mime)).await?;
+        sqlx::query(
+            "INSERT INTO ent_doc_version (id, etablissement_id, document_id, numero_version, cle_objet, empreinte_sha256, \
+                    nb_pages, type_version, emise_par, emise_le) \
+             VALUES ($1, $2, $3, 1, $4, $5, 1, 'importee', $6, $7)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(etab)
+        .bind(document)
+        .bind(&cle)
+        .bind(&info.sha256)
+        .bind(actor)
+        .bind(maintenant)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        journaliser_tx(&mut tx, &acte(etab, Some(actor), role, Chemin::Finances, "mandat.scan_depose", document, foyer)
+            .detail("scan d'un mandat papier déposé au coffre"))
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(document)
+    }
+
     /// PAY-115 — second contrôle d'un mandat papier, par une **autre** personne que celle qui l'a saisi.
     pub async fn controler_mandat_papier_for_actor(
         &self,
@@ -772,7 +867,7 @@ impl PgEnt {
         if l.statut != "en_attente_controle" || l.origine != "papier" {
             return Err(conflit("ce mandat n'attend pas de contrôle"));
         }
-        if l.saisi_par == Some(actor) {
+        if crate::individu::meme_individu_opt(&mut tx, etab, l.saisi_par, actor).await? {
             return Err(conflit("le contrôle est fait par une autre personne que celle qui a saisi le mandat"));
         }
         let (nom, ics) = creancier(&mut tx, etab).await?;
