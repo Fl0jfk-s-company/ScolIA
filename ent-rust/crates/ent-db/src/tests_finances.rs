@@ -2413,6 +2413,23 @@ async fn repas_au_reel_d_une_periode_par_foyer() {
     b.du = d(2026, 10, 6);
     let second = ent.repas_periode_for_actor(etab, u, r, &b).await.unwrap();
     assert_eq!((second.total_centimes, second.posees), (0, 0), "{second:?}");
+
+    // Délai de paiement réglable par la direction : l'échéance de la facture ponctuelle le suit (30 jours sans réglage).
+    let (ud, rd) = direction(&c);
+    let delai = |j: i16| ParametresFinancesBody { delai_echeance_famille_jours: Some(j), ..Default::default() };
+    assert!(ent.modifier_parametres_finances_for_actor(etab, ud, rd, &delai(366)).await.is_err());
+    let regle = ent.modifier_parametres_finances_for_actor(etab, ud, rd, &delai(45)).await.unwrap();
+    assert_eq!(regle.delai_echeance_famille_jours, 45);
+    let em = ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: pieces }).await.unwrap();
+    assert_eq!(em.emises.len(), 1, "{:?}", em.refus);
+    let dates: Vec<(NaiveDate,)> = sqlx::query_as("SELECT date_echeance FROM ent_fac_echeance WHERE etablissement_id = $1 AND facture_id = $2")
+        .bind(etab)
+        .bind(em.emises[0].id)
+        .fetch_all(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(dates, vec![(domain_eleve::horloge::jour_paris() + Duration::days(45),)]);
+    ent.modifier_parametres_finances_for_actor(etab, ud, rd, &delai(30)).await.unwrap();
 }
 
 /// Un chèque arrivé après la préparation réduit puis retire la ligne : rien de déjà réglé ne part à la banque.

@@ -31,7 +31,7 @@ pub struct ParametresFinancesDto {
     pub frais_rejet_centimes: i64,
     pub rejets_avant_manuel: i16,
     pub seuil_absence_jours: i16,
-    /// Délai d'échéance d'une facture de famille sans échéancier, en jours après son émission (prévisionnel de trésorerie).
+    /// Délai de paiement d'une facture de famille hors facture annuelle, en jours après son émission.
     #[serde(default = "delai_echeance_defaut")]
     pub delai_echeance_famille_jours: i16,
     pub crediteur_nom: Option<String>,
