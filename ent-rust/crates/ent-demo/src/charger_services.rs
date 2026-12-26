@@ -1,0 +1,948 @@
+//! Services de la vie de l'établissement : restauration, internat, périscolaire, transports, matériel, instances,
+//! publications, courrier, visiteurs, orientation et compétences.
+//! Les données sont **fictives** et calculées à partir des élèves du jeu (régime, sexe), par les services métier.
+//! Rejouable : un domaine qui a déjà des données est laissé tel quel.
+
+use crate::{ErreurDemo, Jeu};
+use chrono::{Duration, NaiveDate, NaiveTime, TimeZone, Utc};
+use domain_eleve::publication::{CreerPublication, CritereAudience, SensCritere, TypeCritere};
+use domain_eleve::{CreerRepasActivite, FormuleCode, JoursMasque, RepasActiviteKind};
+use ent_db::documents_courrier::SaisieArrivee;
+use ent_db::instances_dem0::{AjouterSiege, CreerInstance};
+use ent_db::materiel_m1::{BienSaisie, InterventionSaisie, PretSaisie};
+use ent_db::orientation_or2::NouvelleActivite;
+use ent_db::{FormuleSaisie, PgEnt};
+use ent_types::accueil::VisiteSaisieDto;
+use ent_types::internat::{AffectationSaisieDto, ChambreSaisieDto};
+use ent_types::periscolaire::{
+    AbonnerBody, ArretBody, CreerActiviteBody, CreerLigneBody, GenererSeancesBody, InscrireBody,
+};
+use uuid::Uuid;
+
+fn etape<E: std::fmt::Display>(nom: &'static str) -> impl FnOnce(E) -> ErreurDemo {
+    move |e| ErreurDemo::Ecriture(format!("{nom} : {e}"))
+}
+
+/// Un élève du jeu, avec ce qui sert à peupler les services.
+struct Eleve {
+    id: Uuid,
+    regime: String,
+    sexe: String,
+}
+
+/// Ce qui a été créé, domaine par domaine (zéro : déjà présent).
+#[derive(Debug, Default)]
+pub struct RapportServices {
+    pub formules_repas: usize,
+    pub activites: usize,
+    pub inscriptions_activites: usize,
+    pub lignes_transport: usize,
+    pub abonnements_transport: usize,
+    pub biens: usize,
+    pub prets: usize,
+    pub chambres: usize,
+    pub internes_loges: usize,
+    pub instances: usize,
+    pub publications: usize,
+    pub courriers: usize,
+    pub visites: usize,
+    pub activites_orientation: usize,
+}
+
+fn heure(h: u32, m: u32) -> NaiveTime {
+    NaiveTime::from_hms_opt(h, m, 0).expect("heure")
+}
+
+/// Charge les services. `direction` est un compte de direction du jeu (il a les droits de gestion).
+pub async fn charger_services(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    direction: Uuid,
+) -> Result<RapportServices, ErreurDemo> {
+    let mut r = RapportServices::default();
+    let reels = crate::charger_modules::eleves_reels(ent, jeu, etab).await?;
+    let t = jeu
+        .tables
+        .get("11_eleves")
+        .ok_or(ErreurDemo::Lecture("11_eleves".into()))?;
+    let (ids, regimes, sexes) = (t.colonne("id"), t.colonne("regime"), t.colonne("sexe"));
+    let eleves: Vec<Eleve> = (0..ids.len())
+        .filter_map(|i| {
+            Some(Eleve {
+                id: *reels.get(ids[i])?,
+                regime: regimes[i].to_string(),
+                sexe: sexes[i].to_string(),
+            })
+        })
+        .collect();
+    let aujourd_hui = Utc::now().date_naive();
+    restauration(ent, etab, direction, &mut r).await?;
+    periscolaire(ent, etab, direction, &eleves, aujourd_hui, &mut r).await?;
+    transports(ent, etab, direction, &eleves, aujourd_hui, &mut r).await?;
+    materiel(ent, etab, direction, &eleves, aujourd_hui, &mut r).await?;
+    internat(ent, etab, direction, &eleves, aujourd_hui, &mut r).await?;
+    instances(ent, etab, direction, &mut r).await?;
+    publications(ent, etab, direction, &mut r).await?;
+    courrier(ent, etab, direction, aujourd_hui, &mut r).await?;
+    visiteurs(ent, etab, direction, &mut r).await?;
+    orientation(ent, etab, direction, aujourd_hui, &mut r).await?;
+    Ok(r)
+}
+
+async fn restauration(
+    ent: &PgEnt,
+    etab: Uuid,
+    direction: Uuid,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    if !ent
+        .formules_lister(etab)
+        .await
+        .map_err(etape("formules"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    let midi = ent
+        .creer_repas_activite(CreerRepasActivite {
+            etablissement_id: etab,
+            code: "MIDI".into(),
+            libelle: "Déjeuner au self".into(),
+            kind: RepasActiviteKind::Midi,
+            actor_user_id: Some(direction.to_string()),
+        })
+        .await
+        .map_err(etape("service du midi"))?;
+    for (libelle, actif) in [("Self du collège et du lycée", true), ("Cafétéria", true)] {
+        ent.point_service_poser_for_actor(etab, "direction", None, libelle, actif)
+            .await
+            .map_err(etape("point de service"))?;
+    }
+    ent.service_horaires_poser_for_actor(
+        etab,
+        "direction",
+        midi.id,
+        Some((heure(11, 30), heure(13, 45))),
+        JoursMasque {
+            lun: true,
+            mar: true,
+            mer: false,
+            jeu: true,
+            ven: true,
+            sam: false,
+            dim: false,
+        },
+    )
+    .await
+    .map_err(etape("horaires du self"))?;
+    for (code, dp, internes, externes, commensaux) in [
+        (FormuleCode::Forfait, true, true, false, false),
+        (FormuleCode::Ticket, false, false, true, true),
+    ] {
+        ent.formule_poser_for_actor(
+            etab,
+            "direction",
+            FormuleSaisie {
+                activite_id: midi.id,
+                code,
+                ouverte_dp: dp,
+                ouverte_internes: internes,
+                ouverte_externes: externes,
+                ouverte_commensaux: commensaux,
+                heure_limite_reservation: None,
+                veille: false,
+                heure_limite_annulation: Some(heure(9, 30)),
+                annulation_forfait_permise: true,
+            },
+        )
+        .await
+        .map_err(etape("formule de repas"))?;
+        r.formules_repas += 1;
+    }
+    Ok(())
+}
+
+async fn periscolaire(
+    ent: &PgEnt,
+    etab: Uuid,
+    direction: Uuid,
+    eleves: &[Eleve],
+    aujourd_hui: NaiveDate,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    if !ent
+        .activites_for_actor(etab, direction, "direction")
+        .await
+        .map_err(etape("activités"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    let activites = [
+        (
+            "etude_soir",
+            "Étude surveillée du soir",
+            "etude",
+            None,
+            vec![1, 2, 4, 5],
+            (17, 0),
+            (18, 0),
+            40,
+        ),
+        (
+            "theatre",
+            "Atelier théâtre",
+            "atelier",
+            Some(18),
+            vec![2],
+            (17, 0),
+            (18, 30),
+            14,
+        ),
+        (
+            "echecs",
+            "Club d'échecs",
+            "club",
+            Some(16),
+            vec![4],
+            (12, 45),
+            (13, 45),
+            10,
+        ),
+        (
+            "as_hand",
+            "Association sportive : handball",
+            "association_sportive",
+            Some(24),
+            vec![3],
+            (13, 30),
+            (15, 30),
+            20,
+        ),
+    ];
+    for (rang, (code, libelle, nature, places, jours, debut, fin, nombre)) in
+        activites.into_iter().enumerate()
+    {
+        let a = ent
+            .creer_activite_for_actor(
+                etab,
+                direction,
+                "direction",
+                &CreerActiviteBody {
+                    code: code.into(),
+                    libelle: libelle.into(),
+                    nature: nature.into(),
+                    site_id: None,
+                    responsable_agent_id: None,
+                    places,
+                    jours,
+                    heure_debut: heure(debut.0, debut.1),
+                    heure_fin: heure(fin.0, fin.1),
+                    du: aujourd_hui - Duration::days(100),
+                    au: aujourd_hui + Duration::days(190),
+                    tarif_centimes: None,
+                },
+            )
+            .await
+            .map_err(etape("activité"))?;
+        r.activites += 1;
+        ent.changer_etat_activite_for_actor(etab, direction, "direction", a.id, "ouverte")
+            .await
+            .map_err(etape("ouverture de l'activité"))?;
+        for e in eleves.iter().skip(rang * 7).step_by(31).take(nombre) {
+            ent.inscrire_for_actor(
+                etab,
+                direction,
+                "direction",
+                a.id,
+                &InscrireBody {
+                    eleve_id: e.id,
+                    autorisee_le: Some(aujourd_hui - Duration::days(60)),
+                    autorisation_source: Some("secretariat".into()),
+                },
+            )
+            .await
+            .map_err(etape("inscription à l'activité"))?;
+            r.inscriptions_activites += 1;
+        }
+        ent.generer_seances_for_actor(
+            etab,
+            direction,
+            "direction",
+            a.id,
+            &GenererSeancesBody {
+                du: aujourd_hui - Duration::days(14),
+                au: aujourd_hui + Duration::days(30),
+            },
+        )
+        .await
+        .map_err(etape("séances de l'activité"))?;
+    }
+    Ok(())
+}
+
+async fn transports(
+    ent: &PgEnt,
+    etab: Uuid,
+    direction: Uuid,
+    eleves: &[Eleve],
+    aujourd_hui: NaiveDate,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    if !ent
+        .lignes_for_actor(etab, direction, "direction")
+        .await
+        .map_err(etape("lignes de car"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    let lignes: [(&str, &str, [(&str, u32, u32); 3]); 2] = [
+        (
+            "l12",
+            "Ligne 12 : vallée des Aulnes",
+            [
+                ("Mairie de Saint-Loup", 7, 10),
+                ("Les Tilleuls", 7, 22),
+                ("Établissement", 7, 50),
+            ],
+        ),
+        (
+            "l27",
+            "Ligne 27 : gare et centre-ville",
+            [
+                ("Gare", 7, 25),
+                ("Place du marché", 7, 35),
+                ("Établissement", 7, 52),
+            ],
+        ),
+    ];
+    for (rang, (code, libelle, arrets)) in lignes.into_iter().enumerate() {
+        let l = ent
+            .creer_ligne_for_actor(
+                etab,
+                direction,
+                "direction",
+                &CreerLigneBody {
+                    code: code.into(),
+                    libelle: libelle.into(),
+                    organisateur: "region".into(),
+                    arrets: arrets
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (nom, h, m))| ArretBody {
+                            ordre: i as i16 + 1,
+                            libelle: (*nom).into(),
+                            heure_matin: Some(heure(*h, *m)),
+                            heure_soir: Some(heure(*h + 10, *m)),
+                        })
+                        .collect(),
+                },
+            )
+            .await
+            .map_err(etape("ligne de car"))?;
+        r.lignes_transport += 1;
+        let terminus = l.arrets.last().map(|a| a.id);
+        for (i, e) in eleves
+            .iter()
+            .skip(3 + rang * 5)
+            .step_by(29)
+            .take(18)
+            .enumerate()
+        {
+            let (Some(montee), Some(descente)) = (l.arrets.get(i % 2).map(|a| a.id), terminus)
+            else {
+                continue;
+            };
+            ent.abonner_for_actor(
+                etab,
+                direction,
+                "direction",
+                l.id,
+                &AbonnerBody {
+                    eleve_id: e.id,
+                    arret_montee_id: montee,
+                    arret_descente_id: descente,
+                    jours: None,
+                    du: aujourd_hui - Duration::days(90),
+                    au: None,
+                },
+            )
+            .await
+            .map_err(etape("abonnement au car"))?;
+            r.abonnements_transport += 1;
+        }
+    }
+    Ok(())
+}
+
+async fn materiel(
+    ent: &PgEnt,
+    etab: Uuid,
+    direction: Uuid,
+    eleves: &[Eleve],
+    aujourd_hui: NaiveDate,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    let acteur = ent_db::Acteur {
+        etablissement_id: etab,
+        user_id: direction,
+        role: "direction",
+    };
+    if !ent
+        .materiel_biens(&acteur, None, None)
+        .await
+        .map_err(etape("matériel"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    let mut biens = Vec::new();
+    let parc: [(&str, &str, &str, &str, usize); 5] = [
+        (
+            "PC",
+            "informatique",
+            "Ordinateur portable de prêt",
+            "Salle informatique",
+            12,
+        ),
+        (
+            "VP",
+            "audiovisuel",
+            "Vidéoprojecteur mobile",
+            "Réserve audiovisuelle",
+            4,
+        ),
+        (
+            "MIC",
+            "laboratoire",
+            "Microscope optique",
+            "Laboratoire de SVT",
+            8,
+        ),
+        ("BAL", "sport", "Sac de ballons de handball", "Gymnase", 3),
+        ("CLE", "cle", "Clé de la salle polyvalente", "Accueil", 2),
+    ];
+    for (prefixe, categorie, libelle, lieu, nombre) in parc {
+        for n in 1..=nombre {
+            let b = ent
+                .materiel_bien_creer(
+                    &acteur,
+                    BienSaisie {
+                        etiquette: format!("{prefixe}-{n:03}"),
+                        categorie: categorie.into(),
+                        libelle: format!("{libelle} n° {n}"),
+                        numero_serie: None,
+                        acquis_le: Some(aujourd_hui - Duration::days(400 + n as i64 * 20)),
+                        lieu_libelle: Some(lieu.into()),
+                    },
+                )
+                .await
+                .map_err(etape("bien"))?;
+            biens.push((prefixe, b.id));
+            r.biens += 1;
+        }
+    }
+    // Des prêts en cours et deux demandes d'intervention.
+    for (i, (_, bien)) in biens.iter().filter(|(p, _)| *p == "PC").take(6).enumerate() {
+        let Some(e) = eleves.get(11 + i * 37) else {
+            break;
+        };
+        ent.materiel_preter(
+            &acteur,
+            PretSaisie {
+                bien_id: *bien,
+                eleve_id: Some(e.id),
+                user_id: None,
+                classe_id: None,
+                responsable_user_id: None,
+                retour_prevu: aujourd_hui + Duration::days(21 + i as i64),
+                etat_depart: Some("Bon état, chargeur fourni".into()),
+            },
+        )
+        .await
+        .map_err(etape("prêt de matériel"))?;
+        r.prets += 1;
+    }
+    for (bien, nature, urgence, texte) in [
+        (
+            biens.get(12).map(|b| b.1),
+            "panne",
+            "normale",
+            "Le vidéoprojecteur chauffe et s'éteint au bout de vingt minutes.",
+        ),
+        (
+            None,
+            "securite",
+            "haute",
+            "Une dalle de faux plafond est décrochée dans le couloir du premier étage.",
+        ),
+    ] {
+        ent.materiel_intervention_ouvrir(
+            &acteur,
+            InterventionSaisie {
+                bien_id: bien,
+                lieu_libelle: bien.is_none().then(|| "Bâtiment A, premier étage".into()),
+                nature: nature.into(),
+                urgence: Some(urgence.into()),
+                description: texte.into(),
+            },
+        )
+        .await
+        .map_err(etape("demande d'intervention"))?;
+    }
+    Ok(())
+}
+
+async fn internat(
+    ent: &PgEnt,
+    etab: Uuid,
+    direction: Uuid,
+    eleves: &[Eleve],
+    aujourd_hui: NaiveDate,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    let deja = ent
+        .list_chambres_internat_for_actor(etab, "direction")
+        .await
+        .map_err(etape("chambres"))?;
+    if !deja.is_empty() {
+        return Ok(());
+    }
+    for (public, sexe, batiment) in [
+        ("filles", "F", "Internat Camille-Claudel"),
+        ("garcons", "M", "Internat Jean-Zay"),
+    ] {
+        let internes: Vec<&Eleve> = eleves
+            .iter()
+            .filter(|e| e.regime == "interne" && e.sexe == sexe)
+            .collect();
+        for (n, groupe) in internes.chunks(3).enumerate() {
+            let chambre = ent
+                .creer_chambre_etendue_for_actor(
+                    etab,
+                    direction,
+                    "direction",
+                    &ChambreSaisieDto {
+                        zone_id: None,
+                        batiment: batiment.into(),
+                        etage: (n / 6) as i16 + 1,
+                        code: format!("{}{:02}", if sexe == "F" { "F" } else { "G" }, n + 1),
+                        capacite: 3,
+                        public: public.into(),
+                        accessible_pmr: n == 0,
+                        douche: n % 2 == 0,
+                        lavabo: true,
+                        bureau: true,
+                        notes_entretien: None,
+                    },
+                )
+                .await
+                .map_err(etape("chambre"))?;
+            r.chambres += 1;
+            for e in groupe {
+                ent.affecter_lit_internat_for_actor(
+                    etab,
+                    direction,
+                    "direction",
+                    &AffectationSaisieDto {
+                        eleve_id: e.id,
+                        chambre_id: chambre.id,
+                        lit_id: None,
+                        debut: aujourd_hui - Duration::days(100),
+                        motif_code: None,
+                        besoin_accessibilite: false,
+                    },
+                )
+                .await
+                .map_err(etape("affectation du lit"))?;
+                r.internes_loges += 1;
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn annee_courante(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<Uuid, ErreurDemo> {
+    let acteur = ent_db::Acteur {
+        etablissement_id: etab,
+        user_id: direction,
+        role: "direction",
+    };
+    ent.ref_annees(&acteur)
+        .await
+        .map_err(etape("années"))?
+        .into_iter()
+        .find(|a| a.courante)
+        .map(|a| a.id)
+        .ok_or_else(|| ErreurDemo::Ecriture("services : aucune année scolaire courante".into()))
+}
+
+async fn instances(
+    ent: &PgEnt,
+    etab: Uuid,
+    direction: Uuid,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    let annee = annee_courante(ent, etab, direction).await?;
+    if !ent
+        .instances_liste_for_actor(etab, direction, "direction", annee)
+        .await
+        .map_err(etape("instances"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    let du = NaiveDate::from_ymd_opt(2026, 10, 15).expect("date");
+    for (code, sieges) in [
+        (
+            "ca",
+            &[
+                "Chef d'établissement (présidence)",
+                "Représentant des enseignants",
+                "Représentant des parents",
+                "Représentant des élèves",
+                "Représentant de la commune",
+            ][..],
+        ),
+        (
+            "commission_educative",
+            &[
+                "Présidence",
+                "Conseiller principal d'éducation",
+                "Représentant des parents",
+            ][..],
+        ),
+        (
+            "conseil_discipline",
+            &[
+                "Présidence",
+                "Représentant des enseignants",
+                "Représentant des parents",
+            ][..],
+        ),
+    ] {
+        let i = ent
+            .instance_creer_for_actor(
+                etab,
+                direction,
+                "direction",
+                CreerInstance {
+                    type_code: Some(code.into()),
+                    libelle: None,
+                    annee_id: annee,
+                    du,
+                    au: None,
+                },
+            )
+            .await
+            .map_err(etape("instance"))?;
+        r.instances += 1;
+        for libelle in sieges {
+            ent.instance_siege_ajouter_for_actor(
+                etab,
+                direction,
+                "direction",
+                i.id,
+                AjouterSiege {
+                    college_code: None,
+                    qualite: None,
+                    titulaire_siege_id: None,
+                    voix: None,
+                    libelle: Some((*libelle).into()),
+                },
+            )
+            .await
+            .map_err(etape("siège d'instance"))?;
+        }
+    }
+    Ok(())
+}
+
+async fn publications(
+    ent: &PgEnt,
+    etab: Uuid,
+    direction: Uuid,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    if !ent
+        .pub_mes_publications_for_actor(etab, direction, "direction")
+        .await
+        .map_err(etape("publications"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    // Une publication à tout l'établissement attend sa validation ; les autres, adressées à une classe, sont en ligne.
+    let classes = ent
+        .referentiel_classes("direction", etab, None, Utc::now().date_naive())
+        .await
+        .map_err(etape("classes"))?;
+    for (rang, (nature, titre, corps)) in [
+        ("actualite", "Semaine des sciences : les classes exposent", "Du lundi au vendredi, les travaux de sciences sont exposés dans le hall. Les familles sont les bienvenues le vendredi de 17 h à 19 h."),
+        ("annonce", "Forum de l'orientation samedi matin", "Une vingtaine de formations et de professionnels vous attendent au gymnase de 9 h à 12 h 30."),
+        ("lettre", "La lettre de l'établissement : avant les vacances", "Retour sur le premier trimestre, les projets du second, et le calendrier des conseils de classe."),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let entier = rang == 2;
+        let cible = match classes.get(rang * 3) {
+            Some(c) if !entier => (TypeCritere::Classe, Some(c.id)),
+            _ => (TypeCritere::Etablissement, None),
+        };
+        let p = ent
+            .pub_creer_for_actor(
+                etab,
+                direction,
+                "direction",
+                CreerPublication {
+                    etablissement_id: etab,
+                    auteur_user_id: direction,
+                    nature: nature.into(),
+                    rubrique_code: None,
+                    titre: titre.into(),
+                    chapeau: None,
+                    corps: corps.into(),
+                    public_vise: "responsables_et_eleves".into(),
+                    importance: "normale".into(),
+                    justification_importance: None,
+                    criteres: vec![CritereAudience {
+                        sens: SensCritere::Inclure,
+                        type_: cible.0,
+                        cible_id: cible.1,
+                    }],
+                },
+            )
+            .await
+            .map_err(etape("publication"))?;
+        if entier {
+            ent.pub_soumettre_for_actor(etab, direction, "direction", p.id)
+                .await
+                .map_err(etape("soumission de la publication"))?;
+            r.publications += 1;
+            continue;
+        }
+        let apercu = ent
+            .pub_apercu_for_actor(etab, direction, "direction", p.id)
+            .await
+            .map_err(etape("aperçu de la publication"))?;
+        ent.pub_publier_for_actor(
+            etab,
+            direction,
+            "direction",
+            p.id,
+            ent_db::publications::ConfirmationPublication {
+                empreinte: apercu.empreinte,
+                nb_destinataires: apercu.nb_destinataires,
+            },
+        )
+        .await
+        .map_err(etape("mise en ligne de la publication"))?;
+        r.publications += 1;
+    }
+    Ok(())
+}
+
+async fn courrier(
+    ent: &PgEnt,
+    etab: Uuid,
+    direction: Uuid,
+    aujourd_hui: NaiveDate,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    let acteur = ent_db::Acteur {
+        etablissement_id: etab,
+        user_id: direction,
+        role: "direction",
+    };
+    if !ent
+        .lister_courriers_for_actor(&acteur, &Default::default())
+        .await
+        .map_err(etape("registre du courrier"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    for (jours, correspondant, objet, service) in [
+        (
+            12,
+            "Rectorat de l'académie",
+            "Calendrier des examens de la session de juin",
+            "Secrétariat",
+        ),
+        (
+            9,
+            "Mairie de Saint-Loup",
+            "Mise à disposition du gymnase municipal",
+            "Direction",
+        ),
+        (
+            6,
+            "Conseil départemental",
+            "Dotation de fonctionnement de l'année",
+            "Intendance",
+        ),
+        (
+            4,
+            "Société Ascenseurs du Val",
+            "Compte rendu de la visite d'entretien",
+            "Intendance",
+        ),
+        (
+            2,
+            "Famille Martin",
+            "Demande de certificat de scolarité",
+            "Secrétariat",
+        ),
+    ] {
+        ent.enregistrer_courrier_arrive_for_actor(
+            &acteur,
+            &SaisieArrivee {
+                date: Some(aujourd_hui - Duration::days(jours)),
+                correspondant: correspondant.into(),
+                objet: objet.into(),
+                sensibilite: "C1".into(),
+                document_id: None,
+                affecte_a: None,
+                service: Some(service.into()),
+            },
+            Utc::now(),
+        )
+        .await
+        .map_err(etape("courrier arrivé"))?;
+        r.courriers += 1;
+    }
+    Ok(())
+}
+
+async fn visiteurs(
+    ent: &PgEnt,
+    etab: Uuid,
+    direction: Uuid,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    let jour = Utc::now().date_naive();
+    if !ent
+        .lister_visites_a(
+            etab,
+            direction,
+            "direction",
+            jour - Duration::days(7),
+            jour,
+            Utc::now(),
+        )
+        .await
+        .map_err(etape("visites"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    for (i, (prenom, nom, organisme, motif)) in [
+        (
+            "Julien",
+            "Marchand",
+            Some("Ascenseurs du Val"),
+            "prestataire",
+        ),
+        ("Nadia", "Benali", None, "rendez_vous"),
+        ("Pierre", "Lambert", Some("Librairie du Parc"), "livraison"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        ent.enregistrer_visite_a(
+            etab,
+            direction,
+            "direction",
+            &VisiteSaisieDto {
+                nom: nom.into(),
+                prenom: prenom.into(),
+                organisme: organisme.map(str::to_string),
+                motif: motif.into(),
+                visite_user_id: None,
+                service_visite: Some("Accueil".into()),
+                badge_numero: Some(format!("V{:02}", i + 1)),
+                piece_verifiee: true,
+                nb_accompagnants: 0,
+            },
+            Utc::now() - Duration::minutes(20 + 25 * i as i64),
+        )
+        .await
+        .map_err(etape("visite"))?;
+        r.visites += 1;
+    }
+    Ok(())
+}
+
+async fn orientation(
+    ent: &PgEnt,
+    etab: Uuid,
+    direction: Uuid,
+    aujourd_hui: NaiveDate,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    if !ent
+        .orientation_activites_for_actor(etab, direction, "direction", None)
+        .await
+        .map_err(etape("activités d'orientation"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    ent.orientation_types_charger_for_actor(etab, direction, "direction")
+        .await
+        .map_err(etape("types d'activité d'orientation"))?;
+    let types = ent
+        .orientation_types_for_actor(etab, direction, "direction", false)
+        .await
+        .map_err(etape("types d'activité d'orientation"))?;
+    if types.is_empty() {
+        return Ok(());
+    }
+    for (i, (titre, lieu, dans)) in [
+        ("Forum des métiers et des formations", "Gymnase", 40),
+        (
+            "Atelier Parcoursup : construire ses vœux",
+            "Salle polyvalente",
+            20,
+        ),
+        (
+            "Journée d'immersion à l'université",
+            "Campus universitaire",
+            55,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let jour = aujourd_hui + Duration::days(dans);
+        let debut = Utc.from_utc_datetime(&jour.and_time(heure(8, 0)));
+        let activite = ent
+            .orientation_activite_creer_for_actor(
+                etab,
+                direction,
+                "direction",
+                NouvelleActivite {
+                    annee_id: None,
+                    type_id: types[i % types.len()].id,
+                    titre: titre.into(),
+                    description: Some("Ouverte aux élèves volontaires, sur inscription.".into()),
+                    debut,
+                    fin: debut + Duration::hours(3),
+                    lieu: Some(lieu.into()),
+                    capacite: Some(60),
+                    mode_public: "volontaires".into(),
+                    compte_demi_journee: None,
+                },
+            )
+            .await
+            .map_err(etape("activité d'orientation"))?;
+        ent.orientation_activite_publier_for_actor(etab, direction, "direction", activite)
+            .await
+            .map_err(etape("publication de l'activité d'orientation"))?;
+        r.activites_orientation += 1;
+    }
+    Ok(())
+}
