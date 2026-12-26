@@ -2,9 +2,9 @@
 //! Méthodes préfixées `cmp_`. Aucune réponse n'est gardée : le serveur répond `no-store`.
 
 use ent_types::competences::{
-    DefinirEchelleElementDto, EchelleElementDto, ElementDto, NouveauReferentielDto,
-    NouvelElementDto, ParametreDto, ReferentielDto, ReferentielNationalDto, ReglageParametreDto,
-    VersionDetailDto,
+    AdapterElementDto, DefinirEchelleElementDto, EchelleElementDto, ElementAdapteDto, ElementDto,
+    NouveauReferentielDto, NouvelElementDto, ParametreDto, ReferentielDto, ReferentielNationalDto,
+    ReglageParametreDto, VersionDetailDto,
 };
 use uuid::Uuid;
 
@@ -129,6 +129,21 @@ impl ApiClient {
             Methode::Get,
             &format!("/competences/elements/{id}/echelle"),
             None,
+        )
+        .await
+    }
+
+    /// `POST /competences/elements/{id}/adaptation` : crée l'élément adapté d'un élément de brouillon.
+    pub async fn cmp_element_adapter(
+        &self,
+        ordinaire_id: Uuid,
+        corps: &AdapterElementDto,
+    ) -> Result<ElementAdapteDto, ApiError> {
+        let corps = serde_json::to_value(corps).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(
+            Methode::Post,
+            &format!("/competences/elements/{ordinaire_id}/adaptation"),
+            Some(corps),
         )
         .await
     }

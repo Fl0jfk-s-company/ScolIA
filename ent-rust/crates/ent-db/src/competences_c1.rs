@@ -131,6 +131,8 @@ pub struct VersionDetail {
     pub referentiel_id: Uuid,
     pub version: VersionVue,
     pub elements: Vec<ElementVue>,
+    /// L'acteur peut créer des éléments adaptés (C7b) : gestion des référentiels ou coordonnateur d'un dispositif.
+    pub peut_adapter: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -331,8 +333,12 @@ impl PgEnt {
 
     pub async fn competences_version_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, version_id: Uuid) -> Result<VersionDetail, EntDbError> {
         self.c1_exiger(etab, acteur, role, Action::CompetencesLire).await?;
+        let gestion = self.a_action_etablissement(etab, acteur, role, Action::CompetencesReferentielsGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        c1_version_detail(&mut tx, etab, version_id).await
+        let mut detail = c1_version_detail(&mut tx, etab, version_id).await?;
+        detail.peut_adapter = gestion
+            || (ent_auth::Role::parse(role).is_some_and(|r| r.is_staff()) && crate::competences_c7b::est_coordonnateur_dispositif(&mut tx, etab, acteur).await?);
+        Ok(detail)
     }
 
     // ── CMP-102 : éléments d'un brouillon ──
@@ -1039,7 +1045,7 @@ async fn c1_version_detail(conn: &mut PgConnection, etab: Uuid, version_id: Uuid
     for (id,) in ids {
         elements.push(c1_element(&mut *conn, etab, id).await?);
     }
-    Ok(VersionDetail { referentiel_id, version, elements })
+    Ok(VersionDetail { referentiel_id, version, elements, peut_adapter: false })
 }
 
 async fn c1_referentiel(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<ReferentielVue, EntDbError> {

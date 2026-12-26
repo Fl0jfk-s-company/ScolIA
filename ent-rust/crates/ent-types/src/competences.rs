@@ -122,6 +122,26 @@ pub struct VersionDetailDto {
     pub referentiel_id: Uuid,
     pub version: VersionDto,
     pub elements: Vec<ElementDto>,
+    /// L'acteur peut créer des éléments adaptés : gestion des référentiels ou coordonnateur d'un dispositif.
+    #[serde(default)]
+    pub peut_adapter: bool,
+}
+
+/// Corps de `POST /competences/elements/{id}/adaptation` (élément adapté d'un élément ordinaire, sur un brouillon).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdapterElementDto {
+    pub code: String,
+    pub libelle_officiel: String,
+    /// À défaut : le libellé famille de l'élément ordinaire.
+    pub libelle_famille: Option<String>,
+}
+
+/// Élément adapté créé.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElementAdapteDto {
+    pub id: Uuid,
+    pub ordinaire_element_id: Uuid,
+    pub code: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

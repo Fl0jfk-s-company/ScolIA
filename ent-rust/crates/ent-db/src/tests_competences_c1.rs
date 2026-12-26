@@ -261,7 +261,7 @@ fn c1_parite_json_avec_ent_types() {
         niveaux: vec![Uuid::new_v4()],
     };
     let r = ReferentielVue { id: Uuid::new_v4(), origine: "etablissement".into(), code: "FR".into(), libelle: "Français".into(), matiere_id: None, diplome_code: None, versions: vec![v.clone()] };
-    let d = VersionDetail { referentiel_id: r.id, version: v, elements: vec![e] };
+    let d = VersionDetail { referentiel_id: r.id, version: v, elements: vec![e], peut_adapter: false };
     let p = ParametreVue { annee_id: Uuid::new_v4(), niveau_id: Uuid::new_v4(), mode: "notes".into(), echelle_code: "maitrise".into(), methode_synthese: "meilleur".into(), seuil_elements: 2, ouverture_bilan_jours: 30, fige: false, version: 1 };
     let r2: t::ReferentielDto = serde_json::from_value(serde_json::to_value(&r).unwrap()).unwrap();
     assert_eq!(serde_json::to_value(&r2).unwrap(), serde_json::to_value(&r).unwrap());

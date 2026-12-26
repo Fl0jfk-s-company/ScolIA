@@ -77,6 +77,8 @@ async fn le_coordonnateur_adapte_un_element_et_positionne_les_eleves_de_son_disp
     let cmd = || AdapterElement { code: "ORD-ULIS".into(), libelle_officiel: "Lire un court texte avec aide".into(), libelle_famille: None };
     assert!(matches!(ent.competences_element_adapter_for_actor(etab, cpe, "cpe", ordinaire.id, cmd()).await, Err(EntDbError::Forbidden)));
 
+    assert!(!ent.competences_version_for_actor(etab, cpe, "cpe", v).await.unwrap().peut_adapter);
+
     // Le coordonnateur d'un dispositif ouvert le peut, dans un brouillon seulement.
     let agent = agent_de(&ent, etab, cpe).await;
     let collectif = ent
@@ -84,6 +86,7 @@ async fn le_coordonnateur_adapte_un_element_et_positionne_les_eleves_de_son_disp
         .await
         .unwrap();
     ent.inclusion_collectif_entrer_for_actor(etab, dir, "direction", collectif, EntreeCollectif { eleve_id: eleve }).await.unwrap();
+    assert!(ent.competences_version_for_actor(etab, cpe, "cpe", v).await.unwrap().peut_adapter);
     let ada = ent.competences_element_adapter_for_actor(etab, cpe, "cpe", ordinaire.id, cmd()).await.unwrap();
     assert_eq!((ada.composante.as_deref(), ada.libelle_famille.as_deref()), (Some("d2"), Some("Famille ORD")), "même composante, libellé famille de l'ordinaire : jamais « adapté »");
     // Code déjà pris, ou élément adapté pris pour ordinaire : refusé.
