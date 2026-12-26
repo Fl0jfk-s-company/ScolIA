@@ -360,8 +360,10 @@ fn LangueDesMessages() -> impl IntoView {
 #[component]
 fn ChoixLangue(p: PreferencesDto, ecriture: Ecriture) -> impl IntoView {
     let actuelle = p.langue.clone().unwrap_or_else(|| "fr".to_string());
-    let mut options: Vec<(String, String)> =
-        LANGUES_TRADUCTION.iter().map(|(c, n)| ((*c).to_string(), (*n).to_string())).collect();
+    let mut options: Vec<(String, String)> = LANGUES_TRADUCTION
+        .iter()
+        .map(|(c, n)| ((*c).to_string(), (*n).to_string()))
+        .collect();
     if !options.iter().any(|(c, _)| *c == actuelle) {
         options.push((actuelle.clone(), actuelle.clone()));
     }

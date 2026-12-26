@@ -68,9 +68,11 @@ pub fn CorpsTraduit(
             let (voir_o, voir_t, signal) = (l.voir_original, l.voir_traduction, l.signaler);
             let note = mention(&t.langue);
             let langue_note = t.langue.clone();
+            // Le personnel lit en français un message écrit dans une langue que l'on ne connaît pas toujours.
+            let langue_originale = (t.langue != "fr").then_some("fr");
             view! {
                 {move || if original.get() {
-                    view! { <p class="msg__corps" lang="fr">{corps.clone()}</p> }.into_any()
+                    view! { <p class="msg__corps" lang=langue_originale dir="auto">{corps.clone()}</p> }.into_any()
                 } else {
                     view! { <p class="msg__corps" lang=langue.clone() dir=direction>{texte.clone()}</p> }.into_any()
                 }}
