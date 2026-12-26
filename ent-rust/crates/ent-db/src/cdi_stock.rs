@@ -1,0 +1,451 @@
+//! Socle 45 (CDI), lot BIB5 (première tranche) : récolement, propositions de désherbage, registre d'inventaire et import
+//! du catalogue (`45_CDI.md` §9, CDI-136 à CDI-143). Aucun statut ne change sans décision (R-CDI12).
+
+use chrono::NaiveDate;
+use ent_auth::Action;
+use ent_types::cdi_stock::*;
+use sqlx::{PgConnection, Row};
+use uuid::Uuid;
+
+use crate::cdi::{journaliser_exemplaire, AuteurSaisi, CreerAutorite, CreerExemplaires, NoticeSaisie};
+use crate::ref_commun::db;
+use crate::sante_s1::{introuvable, refus};
+use crate::service::{EntDbError, PgEnt, RefusMetier};
+use crate::tenant_tx::TenantTx;
+
+/// Au-delà, on découpe le fichier : un import reste un geste relu.
+pub const LIGNES_IMPORT_MAX: usize = 2000;
+
+fn conflit(m: &'static str) -> EntDbError {
+    refus(RefusMetier::Conflit, m)
+}
+
+async fn campagnes_tx(c: &mut PgConnection, etab: Uuid, id: Option<Uuid>) -> Result<Vec<RecolementCdiDto>, EntDbError> {
+    let l = sqlx::query(
+        "SELECT r.id, r.libelle, r.localisation_id, (r.ouvert_le AT TIME ZONE 'Europe/Paris')::date,
+                (r.clos_le AT TIME ZONE 'Europe/Paris')::date,
+                (SELECT count(*) FROM ent_cdi_recolement_scan s WHERE s.etablissement_id = r.etablissement_id AND s.recolement_id = r.id)
+           FROM ent_cdi_recolement r
+          WHERE r.etablissement_id = $1 AND ($2::uuid IS NULL OR r.id = $2)
+          ORDER BY r.ouvert_le DESC LIMIT 50",
+    )
+    .bind(etab)
+    .bind(id)
+    .fetch_all(c)
+    .await
+    .map_err(db)?;
+    Ok(l.iter()
+        .map(|r| RecolementCdiDto { id: r.get(0), libelle: r.get(1), localisation_id: r.get(2), ouvert_le: r.get(3), clos_le: r.get(4), scannes: r.get(5) })
+        .collect())
+}
+
+fn ligne(r: &sqlx::postgres::PgRow) -> LigneRecolementCdi {
+    LigneRecolementCdi { exemplaire_id: r.get(0), code_barres: r.get(1), titre: r.get(2) }
+}
+
+/// Exemplaires qu'on s'attend à trouver en rayon : ni prêtés, ni perdus, ni retirés.
+const ATTENDUS: &str = "FROM ent_exemplaire e JOIN ent_cdi_notice n ON n.etablissement_id = e.etablissement_id AND n.id = e.notice_id
+  WHERE e.etablissement_id = $1 AND e.domaine = 'cdi' AND e.statut IN ('disponible', 'exclu_pret', 'reserve')
+    AND ($3::uuid IS NULL OR e.localisation_id = $3)";
+
+const SCANNE: &str = "EXISTS (SELECT 1 FROM ent_cdi_recolement_scan s WHERE s.etablissement_id = e.etablissement_id AND s.recolement_id = $2 AND s.code_barres = e.code_barres)";
+
+async fn bilan_tx(c: &mut PgConnection, etab: Uuid, r: &RecolementCdiDto) -> Result<BilanRecolementCdi, EntDbError> {
+    let attendus: i64 = sqlx::query_scalar(&format!("SELECT count(*) {ATTENDUS} AND $2::uuid IS NOT NULL"))
+        .bind(etab)
+        .bind(r.id)
+        .bind(r.localisation_id)
+        .fetch_one(&mut *c)
+        .await
+        .map_err(db)?;
+    let manquants = sqlx::query(&format!("SELECT e.id, e.code_barres, n.titre {ATTENDUS} AND NOT {SCANNE} ORDER BY n.titre, e.code_barres LIMIT 1000"))
+        .bind(etab)
+        .bind(r.id)
+        .bind(r.localisation_id)
+        .fetch_all(&mut *c)
+        .await
+        .map_err(db)?;
+    let scannes = "FROM ent_exemplaire e JOIN ent_cdi_notice n ON n.etablissement_id = e.etablissement_id AND n.id = e.notice_id
+          WHERE e.etablissement_id = $1 AND EXISTS (SELECT 1 FROM ent_cdi_recolement_scan s WHERE s.etablissement_id = e.etablissement_id AND s.recolement_id = $2 AND s.code_barres = e.code_barres)";
+    let pretes = sqlx::query(&format!("SELECT e.id, e.code_barres, n.titre {scannes} AND e.statut = 'en_pret' ORDER BY n.titre"))
+        .bind(etab)
+        .bind(r.id)
+        .fetch_all(&mut *c)
+        .await
+        .map_err(db)?;
+    let mal = sqlx::query(&format!(
+        "SELECT e.id, e.code_barres, n.titre {scannes} AND $3::uuid IS NOT NULL AND e.localisation_id <> $3 ORDER BY n.titre"
+    ))
+    .bind(etab)
+    .bind(r.id)
+    .bind(r.localisation_id)
+    .fetch_all(&mut *c)
+    .await
+    .map_err(db)?;
+    let inconnus: Vec<String> = sqlx::query_scalar(
+        "SELECT s.code_barres FROM ent_cdi_recolement_scan s
+          WHERE s.etablissement_id = $1 AND s.recolement_id = $2
+            AND NOT EXISTS (SELECT 1 FROM ent_exemplaire e WHERE e.etablissement_id = s.etablissement_id AND e.code_barres = s.code_barres)
+          ORDER BY s.code_barres",
+    )
+    .bind(etab)
+    .bind(r.id)
+    .fetch_all(&mut *c)
+    .await
+    .map_err(db)?;
+    Ok(BilanRecolementCdi {
+        attendus,
+        scannes: r.scannes,
+        manquants: manquants.iter().map(ligne).collect(),
+        en_pret_mais_presents: pretes.iter().map(ligne).collect(),
+        mal_ranges: mal.iter().map(ligne).collect(),
+        inconnus,
+    })
+}
+
+/// Découpe une ligne CSV à point-virgule (guillemets doublés admis).
+fn champs(l: &str) -> Vec<String> {
+    let mut v = vec![String::new()];
+    let mut entre = false;
+    let mut it = l.chars().peekable();
+    while let Some(c) = it.next() {
+        match c {
+            '"' if entre && it.peek() == Some(&'"') => {
+                it.next();
+                v.last_mut().expect("au moins un champ").push('"');
+            }
+            '"' => entre = !entre,
+            ';' if !entre => v.push(String::new()),
+            _ => v.last_mut().expect("au moins un champ").push(c),
+        }
+    }
+    v.into_iter().map(|s| s.trim().to_string()).collect()
+}
+
+struct LigneImport {
+    titre: String,
+    auteur: Option<String>,
+    isbn: Option<String>,
+    nature: String,
+    nombre: i32,
+    cote: Option<String>,
+}
+
+fn lire_ligne(l: &str) -> Result<LigneImport, String> {
+    let c = champs(l);
+    let opt = |i: usize| c.get(i).filter(|s| !s.is_empty()).cloned();
+    let titre = opt(0).ok_or("titre absent")?;
+    let nombre = match opt(4) {
+        None => 1,
+        Some(n) => n.parse::<i32>().ok().filter(|n| (0..=200).contains(n)).ok_or("nombre d'exemplaires invalide")?,
+    };
+    Ok(LigneImport { titre, auteur: opt(1), isbn: opt(2), nature: opt(3).unwrap_or_else(|| "livre".into()).to_lowercase(), nombre, cote: opt(5) })
+}
+
+impl PgEnt {
+    async fn cdi_stock_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, acteur, role, action).await
+    }
+
+    pub async fn cdi_recolements_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<RecolementCdiDto>, EntDbError> {
+        self.cdi_stock_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let v = campagnes_tx(&mut tx, etab, None).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
+    pub async fn cdi_recolement_ouvrir_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, n: NouveauRecolementCdi) -> Result<RecolementCdiDto, EntDbError> {
+        self.cdi_stock_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
+        let libelle = n.libelle.trim();
+        if libelle.is_empty() || libelle.chars().count() > 120 {
+            return Err(conflit("donnez un nom à la campagne (120 caractères au plus)"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if let Some(l) = n.localisation_id {
+            let connue: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_cdi_localisation WHERE etablissement_id = $1 AND id = $2)")
+                .bind(etab)
+                .bind(l)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            if !connue {
+                return Err(introuvable());
+            }
+        }
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO ent_cdi_recolement (id, etablissement_id, libelle, localisation_id, ouvert_par) VALUES ($1,$2,$3,$4,$5)")
+            .bind(id)
+            .bind(etab)
+            .bind(libelle)
+            .bind(n.localisation_id)
+            .bind(acteur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        let v = campagnes_tx(&mut tx, etab, Some(id)).await?.pop().ok_or_else(introuvable)?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
+    /// Un code déjà scanné n'est compté qu'une fois.
+    pub async fn cdi_recolement_scanner_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, code: &str) -> Result<RecolementCdiDto, EntDbError> {
+        self.cdi_stock_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
+        let code = code.trim();
+        if code.is_empty() || code.chars().count() > 40 {
+            return Err(conflit("code-barres invalide"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let campagne = campagnes_tx(&mut tx, etab, Some(id)).await?.pop().ok_or_else(introuvable)?;
+        if campagne.clos_le.is_some() {
+            return Err(conflit("cette campagne est close"));
+        }
+        sqlx::query("INSERT INTO ent_cdi_recolement_scan (etablissement_id, recolement_id, code_barres, scanne_par) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING")
+            .bind(etab)
+            .bind(id)
+            .bind(code)
+            .bind(acteur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        let v = campagnes_tx(&mut tx, etab, Some(id)).await?.pop().ok_or_else(introuvable)?;
+        tx.commit().await.map_err(db)?;
+        Ok(v)
+    }
+
+    pub async fn cdi_recolement_bilan_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<BilanRecolementCdi, EntDbError> {
+        self.cdi_stock_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let campagne = campagnes_tx(&mut tx, etab, Some(id)).await?.pop().ok_or_else(introuvable)?;
+        let b = bilan_tx(&mut tx, etab, &campagne).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(b)
+    }
+
+    /// CDI-139 : clôt la campagne. Seuls les manquants choisis sont déclarés perdus.
+    pub async fn cdi_recolement_clore_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, c: CloreRecolementCdi) -> Result<(), EntDbError> {
+        self.cdi_stock_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let campagne = campagnes_tx(&mut tx, etab, Some(id)).await?.pop().ok_or_else(introuvable)?;
+        if campagne.clos_le.is_some() {
+            return Err(conflit("cette campagne est déjà close"));
+        }
+        let manquants: Vec<Uuid> = bilan_tx(&mut tx, etab, &campagne).await?.manquants.iter().map(|m| m.exemplaire_id).collect();
+        if c.perdus.iter().any(|p| !manquants.contains(p)) {
+            return Err(conflit("un exemplaire choisi n'est plus manquant : relisez le bilan"));
+        }
+        for e in &c.perdus {
+            let av: String = sqlx::query_scalar("SELECT statut FROM ent_exemplaire WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+                .bind(etab)
+                .bind(e)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+            sqlx::query("UPDATE ent_exemplaire SET statut = 'perdu', version = version + 1, modifie_le = now(), modifie_par = $3 WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(e)
+                .bind(acteur)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            journaliser_exemplaire(&mut tx, etab, *e, "statut", Some(&av), Some("perdu"), acteur, Some("récolement")).await?;
+        }
+        sqlx::query("UPDATE ent_cdi_recolement SET clos_le = now(), clos_par = $3 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .bind(acteur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// CDI-140 : documents anciens et non empruntés depuis longtemps. Une proposition : rien n'est retiré ici.
+    pub async fn cdi_desherbage_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, annees: i32) -> Result<Vec<PropositionDesherbageCdi>, EntDbError> {
+        self.cdi_stock_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
+        if !(1..=50).contains(&annees) {
+            return Err(conflit("nombre d'années entre 1 et 50"));
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l = sqlx::query(
+            "SELECT e.id, e.code_barres, n.titre, e.acquis_le, d.dernier, e.etat
+               FROM ent_exemplaire e
+               JOIN ent_cdi_notice n ON n.etablissement_id = e.etablissement_id AND n.id = e.notice_id
+               LEFT JOIN LATERAL (SELECT max((p.ouvert_le AT TIME ZONE 'Europe/Paris')::date) AS dernier FROM ent_pret p
+                                   WHERE p.etablissement_id = e.etablissement_id AND p.exemplaire_id = e.id) d ON true
+              WHERE e.etablissement_id = $1 AND e.domaine = 'cdi' AND e.statut IN ('disponible', 'exclu_pret')
+                AND COALESCE(e.acquis_le, (e.cree_le AT TIME ZONE 'Europe/Paris')::date) < (now() - make_interval(years => $2))::date
+                AND (d.dernier IS NULL OR d.dernier < (now() - make_interval(years => $2))::date)
+              ORDER BY d.dernier NULLS FIRST, e.acquis_le NULLS FIRST, n.titre LIMIT 500",
+        )
+        .bind(etab)
+        .bind(annees)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.iter()
+            .map(|r| PropositionDesherbageCdi { exemplaire_id: r.get(0), code_barres: r.get(1), titre: r.get(2), acquis_le: r.get(3), dernier_pret: r.get(4), etat: r.get(5) })
+            .collect())
+    }
+
+    /// CDI-142 : entrées et sorties d'inventaire d'une année civile, avec la valeur d'acquisition.
+    pub async fn cdi_inventaire_csv_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, annee: i32) -> Result<String, EntDbError> {
+        self.cdi_stock_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
+        if !(2000..=2100).contains(&annee) {
+            return Err(conflit("année invalide"));
+        }
+        let debut = NaiveDate::from_ymd_opt(annee, 1, 1).ok_or_else(|| conflit("année invalide"))?;
+        let fin = NaiveDate::from_ymd_opt(annee, 12, 31).ok_or_else(|| conflit("année invalide"))?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l = sqlx::query(
+            "SELECT m.mouvement, m.le, e.code_barres, n.titre, e.acquisition_mode, e.prix_centimes, e.retrait_devenir
+               FROM ent_exemplaire e
+               JOIN ent_cdi_notice n ON n.etablissement_id = e.etablissement_id AND n.id = e.notice_id
+               CROSS JOIN LATERAL (VALUES
+                    ('entree', COALESCE(e.acquis_le, (e.cree_le AT TIME ZONE 'Europe/Paris')::date)),
+                    ('sortie', (e.retire_le AT TIME ZONE 'Europe/Paris')::date)) AS m(mouvement, le)
+              WHERE e.etablissement_id = $1 AND e.domaine = 'cdi' AND m.le BETWEEN $2 AND $3
+              ORDER BY m.le, m.mouvement, e.code_barres",
+        )
+        .bind(etab)
+        .bind(debut)
+        .bind(fin)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let cellule = |s: &str| {
+            // Un tableur ne doit pas lire un titre comme une formule.
+            let s = if s.starts_with(['=', '+', '-', '@']) { format!("'{s}") } else { s.to_string() };
+            format!("\"{}\"", s.replace('"', "\"\""))
+        };
+        let mut sortie = String::from("\u{feff}mouvement;date;code;titre;mode;valeur_eur;devenir\n");
+        for r in &l {
+            let prix: Option<i64> = r.get(5);
+            let valeur = prix.map_or(String::new(), |p| format!("{},{:02}", p / 100, p % 100));
+            let mode: Option<String> = r.get(4);
+            let devenir: Option<String> = r.get(6);
+            sortie.push_str(&format!(
+                "{};{};{};{};{};{};{}\n",
+                r.get::<String, _>(0),
+                r.get::<NaiveDate, _>(1),
+                cellule(&r.get::<String, _>(2)),
+                cellule(&r.get::<String, _>(3)),
+                mode.unwrap_or_default(),
+                valeur,
+                if r.get::<String, _>(0) == "sortie" { devenir.unwrap_or_default() } else { String::new() }
+            ));
+        }
+        Ok(sortie)
+    }
+
+    /// Import d'un catalogue en CSV. Chaque ligne passe par les mêmes contrôles que la saisie à la main ; un doublon
+    /// probable ou une ligne invalide est écarté et dit, jamais forcé.
+    pub async fn cdi_importer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, i: ImportCatalogueCdi) -> Result<ResultatImportCdi, EntDbError> {
+        self.cdi_stock_exiger(etab, acteur, role, Action::CdiCataloguer).await?;
+        self.cdi_stock_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
+        let lignes: Vec<&str> = i.csv.lines().skip(1).filter(|l| !l.trim().is_empty()).collect();
+        if lignes.is_empty() {
+            return Err(conflit("le fichier ne contient aucune ligne après l'en-tête"));
+        }
+        if lignes.len() > LIGNES_IMPORT_MAX {
+            return Err(conflit("plus de 2000 lignes : découpez le fichier"));
+        }
+        let mut r = ResultatImportCdi { notices: 0, exemplaires: 0, erreurs: Vec::new() };
+        for (n, brute) in lignes.iter().enumerate() {
+            let numero = n + 2;
+            let l = match lire_ligne(brute) {
+                Ok(l) => l,
+                Err(m) => {
+                    r.erreurs.push(format!("ligne {numero} : {m}"));
+                    continue;
+                }
+            };
+            if i.apercu {
+                r.notices += 1;
+                r.exemplaires += i64::from(l.nombre);
+                continue;
+            }
+            let mut auteurs = Vec::new();
+            if let Some(nom) = l.auteur {
+                match self.cdi_autorite_creer_for_actor(etab, acteur, role, CreerAutorite { nom, prenom: None }).await {
+                    Ok(x) => auteurs.push(AuteurSaisi { autorite_id: x.id, role: "auteur".into() }),
+                    Err(e) => {
+                        r.erreurs.push(format!("ligne {numero} : auteur refusé ({e})"));
+                        continue;
+                    }
+                }
+            }
+            let saisie = NoticeSaisie {
+                nature: l.nature,
+                titre: l.titre,
+                sous_titre: None,
+                serie_id: None,
+                rang_serie: None,
+                editeur: None,
+                collection: None,
+                annee: None,
+                isbn: l.isbn,
+                issn: None,
+                langue: None,
+                pages: None,
+                niveau: None,
+                genre_code: None,
+                resume: None,
+                cote: l.cote.clone(),
+                adaptation: None,
+                avertissement: None,
+                lien_ressource: None,
+                origine: None,
+                date_parution: None,
+                auteurs,
+                sujets: vec![],
+                confirmer_doublon: false,
+                version: None,
+            };
+            let notice = match self.cdi_notice_creer_for_actor(etab, acteur, role, saisie).await {
+                Ok(v) => v,
+                Err(e @ (EntDbError::Refus(..) | EntDbError::Domain(_))) => {
+                    r.erreurs.push(format!("ligne {numero} : {e}"));
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            r.notices += 1;
+            if l.nombre > 0 {
+                let ex = CreerExemplaires {
+                    notice_id: notice.id,
+                    nombre: l.nombre,
+                    localisation_id: i.localisation_id,
+                    etat: None,
+                    acquisition_mode: None,
+                    acquis_le: None,
+                    prix_centimes: None,
+                    cote: l.cote,
+                    code_barres: None,
+                };
+                match self.cdi_exemplaires_creer_for_actor(etab, acteur, role, ex).await {
+                    Ok(v) => r.exemplaires += v.len() as i64,
+                    Err(e @ (EntDbError::Refus(..) | EntDbError::Domain(_))) => r.erreurs.push(format!("ligne {numero} : exemplaires non créés ({e})")),
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        Ok(r)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn une_ligne_csv_garde_les_points_virgules_entre_guillemets() {
+        assert_eq!(champs(r#""Un ; titre";Hugo;"""x""" "#), ["Un ; titre", "Hugo", "\"x\""]);
+        assert!(lire_ligne(";Hugo").is_err());
+        assert_eq!(lire_ligne("Titre;;;;3").unwrap().nombre, 3);
+        assert!(lire_ligne("Titre;;;;abc").is_err());
+    }
+}

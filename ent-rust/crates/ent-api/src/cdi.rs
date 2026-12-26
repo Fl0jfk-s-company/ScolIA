@@ -15,6 +15,7 @@ use ent_db::cdi_pret::{
 };
 use ent_db::EntDbError;
 use ent_types::cdi_lieu::*;
+use ent_types::cdi_stock::*;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -73,6 +74,13 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/lieu/venues/{id}/pointage", post(pointer_venue))
         .route("/cdi/pertes", get(pertes).post(constater_perte))
         .route("/cdi/pertes/{id}/issue", post(clore_perte))
+        .route("/cdi/recolements", get(recolements).post(ouvrir_recolement))
+        .route("/cdi/recolements/{id}/scans", post(scanner))
+        .route("/cdi/recolements/{id}/bilan", get(bilan_recolement))
+        .route("/cdi/recolements/{id}/cloture", post(clore_recolement))
+        .route("/cdi/desherbage", get(desherbage))
+        .route("/cdi/inventaire/csv", get(inventaire_csv))
+        .route("/cdi/import", post(importer).layer(axum::extract::DefaultBodyLimit::max(1024 * 1024)))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -418,4 +426,53 @@ async fn constater_perte(State(state): State<AppState>, s: EntSession, Json(b): 
 
 async fn clore_perte(State(state): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<IssuePerteCdi>) -> Res<StatusCode> {
     state.ent.cdi_perte_clore_for_actor(s.etablissement_id, s.user_id, &s.role, id, b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn recolements(State(state): State<AppState>, s: EntSession) -> Res<Json<Vec<RecolementCdiDto>>> {
+    json(state.ent.cdi_recolements_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn ouvrir_recolement(State(state): State<AppState>, s: EntSession, Json(b): Json<NouveauRecolementCdi>) -> Res<(StatusCode, Json<RecolementCdiDto>)> {
+    cree(state.ent.cdi_recolement_ouvrir_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
+}
+
+async fn scanner(State(state): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<ScanRecolementCdi>) -> Res<Json<RecolementCdiDto>> {
+    json(state.ent.cdi_recolement_scanner_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.code_barres).await)
+}
+
+async fn bilan_recolement(State(state): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<BilanRecolementCdi>> {
+    json(state.ent.cdi_recolement_bilan_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn clore_recolement(State(state): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<CloreRecolementCdi>) -> Res<StatusCode> {
+    state.ent.cdi_recolement_clore_for_actor(s.etablissement_id, s.user_id, &s.role, id, b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct DesherbageQuery {
+    annees: Option<i32>,
+}
+
+async fn desherbage(State(state): State<AppState>, s: EntSession, Query(q): Query<DesherbageQuery>) -> Res<Json<Vec<PropositionDesherbageCdi>>> {
+    json(state.ent.cdi_desherbage_for_actor(s.etablissement_id, s.user_id, &s.role, q.annees.unwrap_or(5)).await)
+}
+
+#[derive(Deserialize)]
+struct InventaireQuery {
+    annee: i32,
+}
+
+async fn inventaire_csv(State(state): State<AppState>, s: EntSession, Query(q): Query<InventaireQuery>) -> Result<impl axum::response::IntoResponse, (StatusCode, String)> {
+    let corps = state.ent.cdi_inventaire_csv_for_actor(s.etablissement_id, s.user_id, &s.role, q.annee).await.map_err(map_db)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"inventaire-{}.csv\"", q.annee)),
+        ],
+        corps,
+    ))
+}
+
+async fn importer(State(state): State<AppState>, s: EntSession, Json(b): Json<ImportCatalogueCdi>) -> Res<Json<ResultatImportCdi>> {
+    json(state.ent.cdi_importer_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
 }
