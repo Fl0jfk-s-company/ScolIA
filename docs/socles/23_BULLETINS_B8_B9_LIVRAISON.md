@@ -34,3 +34,11 @@ Référence : `23_BULLETINS.md` §9 et §17.7 à 17.10. Suite de B8a (`23_BULLET
 - Un courrier en tâche de fond interrompu par un redémarrage n'est pas rejoué.
 - Pas de SMS, pas d'export tableur, pas de signature enregistrée de la direction.
 - Mobile : écrans Compose et iOS non compilés ici (la CI les compile).
+
+## Paquet L8, première tranche (2026-12-26)
+
+- **Export tableur** du suivi d'une campagne (mêmes droits que le tableau, formules neutralisées).
+- **B10, montée** : la décision définitive de la fiche prime sur la proposition du conseil (passage, redoublement, départ) ; tant qu'elle n'est pas définitive, l'élève est « à décider ». L'ancienne montée rapide (`/reinscription/montee`) ne la lit pas.
+- **B9, compléments** : membres de la commission d'appel (migration 6945), maintien dans la classe d'origine demandé par la famille après un appel non retenu (3e et 2de), enregistré par la direction et pris en compte par la montée. Corrigé au passage : une réformation s'affichait « décision maintenue », et « clore » n'était proposé qu'aux appels non jugés.
+- **Limites** : le contrôle « pas son enfant, pas son élève » compare les noms saisis (un homonyme est refusé, un nom écrit autrement passe). Écrans non rejoués au navigateur. Rien côté mobile.
+- **Reste** : signature des fiches (brique commune), B6 (distribution des bulletins), B11 (livret du lycée).
