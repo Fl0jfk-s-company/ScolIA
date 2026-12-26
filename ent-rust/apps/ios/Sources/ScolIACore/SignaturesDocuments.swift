@@ -85,7 +85,7 @@ public extension ApiClient {
 // MARK: - Module (registre)
 
 extension Module {
-    public static let parapheur = Module(id: "parapheur", titre: "Parapheur", ordre: 206, symbole: "signature")
+    public static let parapheur = Module(id: "parapheur", titre: "Parapheur", ordre: 211, symbole: "signature")
 }
 
 extension DeclarationModule {
