@@ -2,9 +2,9 @@
 import ScolIACore
 import SwiftUI
 
-// Voyages et sorties (socle 42), miroir de `Voyages.kt`. Lecture seule : l'autorisation parentale, l'argent, la
-// validation et les pièces restent sur le web. Famille : « mon enfant » seulement. Encadrant : les sorties que je porte
-// ou que j'encadre. Seule la fiche d'appel d'étape se garde hors ligne (AppelsVoyage) ; un 403 ou un 404 se lit « aucune information ». Photos non rapatriées.
+// Voyages et sorties (socle 42), miroir de `Voyages.kt`. L'argent et la validation restent sur le web ; le fil, la carte
+// d'assistance, l'espace famille et les signatures ont leurs écrans (`VoyagesFil`, `VoyagesEquipe`, `VoyagesEspaceFamille`). Famille : « mon enfant » seulement. Encadrant : les sorties que je porte
+// ou que j'encadre. Seule la fiche d'appel d'étape se garde hors ligne (AppelsVoyage) ; un 403 ou un 404 se lit « aucune information ».
 
 private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
 
@@ -53,8 +53,11 @@ private struct VoyagesFamille: View {
                         if let rv = v.pointRendezVous, !rv.isEmpty { Text("Rendez-vous : \(rv)") }
                         PartDuVoyage(modele: modele, sortieId: v.sortieId)
                     }
+                    NavigationLink("Informations, réponses et documents · \(v.enfantPrenom)") {
+                        EcranSortieEnFamille(modele: modele, id: v.sortieId)
+                    }
                 }
-                if !voyages.isEmpty { Text("L'autorisation, les paiements et les pièces se font sur le web.").font(.footnote) }
+                if !voyages.isEmpty { Text("L'autorisation se signe dans « Sorties : autorisations » ; les paiements se font sur le web.").font(.footnote) }
             }
             if !voyages.isEmpty { JournalDesVoyages(modele: modele) }
         }
@@ -92,7 +95,7 @@ private struct JournalDesVoyages: View {
                 Section("Journal · \(j.titre)") {
                     Text(j.auteur).font(.footnote)
                     ForEach(j.publications) { p in
-                        Ligne(titre: p.texte, detail: Voyages.libellePhotos(p), droite: Voyages.jourHeure(p.publieeLe))
+                        PublicationDuFil(modele: modele, sortieId: j.sortieId, publication: p)
                     }
                 }
             }
@@ -126,7 +129,7 @@ private struct VoyagesEncadrant: View {
                         Ligne(titre: titre, detail: detail, droite: Voyages.libelleEtat(v.etat))
                     }
                 }
-                Text("La validation, l'argent, la liste des participants et les pièces se gèrent sur le web.").font(.footnote)
+                Text("La validation, l'argent, la liste des participants et les pièces jointes se gèrent sur le web.").font(.footnote)
             }
         }
     }
@@ -151,6 +154,11 @@ private struct DetailEncadrant: View {
                     Ligne(titre: "Porteur", detail: d.porteurNom, droite: "\(d.nbInscrits) inscrit\(d.nbInscrits > 1 ? "s" : "")")
                     ForEach(d.encadrants) { e in
                         Ligne(titre: "\(e.prenom ?? "") \(e.nom)".trimmingCharacters(in: .whitespaces), detail: Voyages.libelleRoleEncadrant(e.role))
+                    }
+                    NavigationLink("Fil du voyage") { EcranFilVoyage(modele: modele, id: id) }
+                    NavigationLink("Carte d'assistance") { EcranCarteAssistance(modele: modele, id: id) }
+                    if d.peutSuivreSignatures {
+                        NavigationLink("Suivi des signatures") { EcranSuiviSignatures(modele: modele, id: id) }
                     }
                 } else {
                     Text("Information non disponible.")

@@ -263,7 +263,8 @@ pub use voyages_cuisine::{
 };
 pub use voyages_equipe::{
     CarteAssistanceDto, CelluleSuiviDto, LigneSuiviSignaturesDto, MessageTransporteurDto,
-    PieceJointeDto, PiecesJointesDto, SuiviRelanceDto, SuiviSignaturesDto,
+    PieceJointeDto, PiecesJointesDto, RecapCommunesDto, SuiviRelanceDto, SuiviSignaturesDto,
+    TransmissionDto,
 };
 pub use voyages_urgence::{ContactsEleveDto, ContactsSortieDto, JoignableDto};
 
