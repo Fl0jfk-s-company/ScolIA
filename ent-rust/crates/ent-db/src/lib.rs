@@ -662,6 +662,22 @@ pub(crate) use ent_db_noyau::internat_repo;
 mod accueil_ac0;
 mod visio_rdv;
 mod visio_vi1;
+mod visio_continuite_activation;
+mod visio_continuite_exploitation;
+mod visio_continuite_plan;
+mod visio_enregistrement;
+// Service d'enregistrement SIMULÉ : jamais dans un binaire de production (feature `labo` ou tests).
+#[cfg(any(test, feature = "labo"))]
+mod visio_enregistrement_simule;
+#[cfg(any(test, feature = "labo"))]
+pub use visio_enregistrement_simule::{simulation_permise, EnregistrementSimule};
+pub use visio_continuite_activation::{
+    Activation, ApercuActivation, DemandeActivation, EleveNomme, JourContinuite, LigneTableau, Perimetre, PretOuvert,
+    SeanceProposee,
+};
+pub use visio_continuite_exploitation::{BilanPurge, LigneJournalVisio, MaConnexion, UsageVisio};
+pub use visio_continuite_plan::{ControlesPreparation, MembreCellule, PlanDetail, ScenarioContinuite};
+pub use visio_enregistrement::{AccordPresent, Enregistrement};
 pub use visio_rdv::EntreeVisio;
 mod conseils_b1;
 mod conseils_b2;
