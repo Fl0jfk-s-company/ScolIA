@@ -50,7 +50,7 @@ fn Carte(autorisation: AutorisationCatalogue, ecriture: Ecriture) -> impl IntoVi
                             let c = c.clone();
                             ecriture.lancer(async move {
                                 session::client().accords_activer(&c).await?;
-                                Ok("Activée. Relisez le texte puis publiez-le.".to_string())
+                                Ok("Activée. Si son texte n'est pas encore publié, relisez-le puis publiez-le.".to_string())
                             });
                         })>"Activer"</Bouton>
                 </div>
@@ -127,7 +127,7 @@ fn Carte(autorisation: AutorisationCatalogue, ecriture: Ecriture) -> impl IntoVi
                 message="Les familles concernées pourront le signer. Une modification créera une nouvelle version."
                 libelle_confirmer="Publier" libelle_annuler="Retour" on_confirmer=publication/>
             <Confirmation ouvert=arreter id=id_arreter titre="Ne plus demander ?"
-                message="Les familles ne la verront plus. Les réponses déjà données sont conservées."
+                message="Les familles ne la verront plus et l'ENT n'en tiendra plus compte : ce qui demande cet accord sera refusé. Les réponses déjà données sont conservées."
                 libelle_confirmer="Ne plus demander" libelle_annuler="Retour" danger=true on_confirmer=arret/>
         </article>
     }
