@@ -215,6 +215,26 @@ impl PgEnt {
         Ok(true)
     }
 
+    /// Exemples de questions que les droits de la personne permettent (à n'importe quelle portée) : on ne propose pas les
+    /// factures à un professeur. Les familles n'en ont aucune, le copilote étant réservé au personnel.
+    pub(crate) async fn copilote_exemples(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Vec<&'static str>, EntDbError> {
+        if !ent_auth::Role::parse(role).is_some_and(|r| r.is_staff()) {
+            return Ok(Vec::new());
+        }
+        let mut exemples = Vec::new();
+        for ligne in crate::copilote::CAPACITES {
+            let premiere = ligne.split('?').next().unwrap_or(ligne);
+            let ok = match capacite_de(&crate::copilote::analyser(premiere)) {
+                Some(c) => self.copilote_capacite_autorisee(etab, user, role, c, true).await?,
+                None => true,
+            };
+            if ok {
+                exemples.push(*ligne);
+            }
+        }
+        Ok(exemples)
+    }
+
     /// DI-07 : classe de l'année contenant `jour`, retrouvée par son **code** exact (ou son libellé complet),
     /// jamais par fragment. Une classe archivée est ignorée. Plusieurs correspondances → choix.
     pub(crate) async fn copilote_resoudre_classe(

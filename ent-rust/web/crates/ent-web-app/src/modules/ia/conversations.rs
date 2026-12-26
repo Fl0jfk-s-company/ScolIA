@@ -183,10 +183,12 @@ fn CorpsConversation(
         };
         texte.set(String::new());
         ecriture.lancer(async move {
-            session::client()
-                .ia_ajouter_message(id, &b)
-                .await
-                .map(|_| "Message enregistré.".to_string())
+            let r = session::client().ia_ajouter_message(id, &b).await;
+            // Le message est enregistré même quand la réponse est refusée : on le montre, pour qu'il ne soit pas ressaisi.
+            if r.is_err() {
+                rechargement.update(|v| *v += 1);
+            }
+            r.map(|v| super::modele::retour_message(&v, MENTION))
         });
     };
     let effacer = Ecriture::nouveau(Callback::new(move |_| {

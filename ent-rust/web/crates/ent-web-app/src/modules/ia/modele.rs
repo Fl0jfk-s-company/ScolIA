@@ -271,6 +271,9 @@ const SUGGESTIONS: &[(Portee, &[&str], &str)] = {
             "Quels élèves de 3e sont en difficulté ?",
         ),
         (E, &["facturation.lire"], "Factures impayées ?"),
+        (E, &["absences.lire"], "Qui est absent aujourd'hui ?"),
+        (E, &["eleves.annuaire"], "Liste des élèves de la 4B"),
+        (E, &["personnels.services.lire"], "Qui sont les professeurs de la 4B ?"),
         (E, &["eleves.gerer"], "Combien d'élèves sans compte ?"),
         (E, &["discipline.alertes.lire"], "Alertes CPE ouvertes ?"),
         (E, &["ia.utiliser"], "Mes cours aujourd'hui ?"),
@@ -315,6 +318,30 @@ pub fn erreur_assistant(e: ent_web_api::ApiError) -> ent_web_api::ApiError {
             ent_web_api::ApiError::Conflit(message)
         }
         autre => autre,
+    }
+}
+
+/// Page que la réponse propose d'ouvrir, interne à l'ENT web seulement, avec son intitulé.
+pub fn lien_de_la_reponse(donnees: &serde_json::Value) -> Option<(String, &'static str)> {
+    let l = donnees.get("lien").and_then(|v| v.as_str()).filter(|l| l.starts_with("/web/"))?;
+    let libelle = match l {
+        "/web/assistant/message" => "Préparer un message",
+        "/web/eleves" => "Ouvrir la liste des élèves",
+        "/web/absences" => "Ouvrir les absences",
+        "/web/assiduite" => "Ouvrir l'assiduité",
+        _ => "Ouvrir la page",
+    };
+    Some((l.to_string(), libelle))
+}
+
+/// Retour d'un message de conversation : sans réponse, on dit pourquoi au lieu d'un simple « enregistré ».
+pub fn retour_message(v: &serde_json::Value, mention_habituelle: &str) -> String {
+    if !v["reponse"].is_null() {
+        return "Message enregistré.".to_string();
+    }
+    match v["mention"].as_str().filter(|m| !m.is_empty() && *m != mention_habituelle) {
+        Some(pourquoi) => format!("Message enregistré, sans réponse. {pourquoi}"),
+        None => "Message enregistré, sans réponse : l'assistant ne peut pas répondre pour le moment.".to_string(),
     }
 }
 

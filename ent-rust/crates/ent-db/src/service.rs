@@ -20305,7 +20305,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 "capacites",
                 question,
                 "Je peux répondre à :",
-                json!({ "capacites": copilote::CAPACITES }),
+                json!({ "capacites": self.copilote_exemples(etablissement_id, actor_user_id, role).await? }),
             ),
             // Socle 35, IN0 (R-INC19) : refus sans aucune lecture, quel que soit le rôle.
             copilote::Intention::BesoinsParticuliers => ReponseCopilote {
@@ -20332,7 +20332,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 "inconnu",
                 question,
                 "Je ne comprends pas encore cette question. Essayez par exemple :",
-                json!({ "capacites": copilote::CAPACITES }),
+                json!({ "capacites": self.copilote_exemples(etablissement_id, actor_user_id, role).await? }),
             ),
             // Questions qui portent sur un périmètre (classe, niveau, cycle, établissement) : module dédié.
             i @ (copilote::Intention::Effectif { .. }
