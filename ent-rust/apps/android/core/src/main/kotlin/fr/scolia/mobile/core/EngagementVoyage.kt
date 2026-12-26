@@ -93,7 +93,9 @@ object EngagementVoyageEcran {
 
     fun phrase(decision: String): String = if (decision == "accepte") ACCEPTE else REFUSE
 
-    fun intention(e: EngagementVoyage, decision: String): String = famille(e) + decision
+    /** Le prix accepté fait partie de l'intention : un accord au nouveau prix n'est jamais le renvoi de l'ancien. */
+    fun intention(e: EngagementVoyage, decision: String): String =
+        famille(e) + decision + (if (decision == "accepte") e.prixCentimes?.let { ":$it" }.orEmpty() else "")
 
     fun intentionOpposition(e: EngagementVoyage): String = famille(e) + "opposition"
 

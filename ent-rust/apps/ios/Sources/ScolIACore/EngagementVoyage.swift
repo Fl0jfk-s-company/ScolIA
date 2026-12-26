@@ -129,5 +129,9 @@ public enum EngagementVoyageEcran {
 
     public static func famille(_ e: EngagementVoyage) -> String { "engagement-voyage:\(e.sortieId):\(e.participantId):" }
 
-    public static func intention(_ e: EngagementVoyage, _ decision: String) -> String { famille(e) + decision }
+    /// Le prix accepté fait partie de l'intention : un accord au nouveau prix n'est jamais le renvoi de l'ancien.
+    public static func intention(_ e: EngagementVoyage, _ decision: String) -> String {
+        guard decision == "accepte", let prix = e.prixCentimes else { return famille(e) + decision }
+        return famille(e) + decision + ":\(prix)"
+    }
 }

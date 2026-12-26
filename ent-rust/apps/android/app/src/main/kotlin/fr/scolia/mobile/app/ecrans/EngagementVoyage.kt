@@ -80,6 +80,11 @@ fun EcranEngagementVoyage(modele: AppModele, profil: Profil = Profil.FAMILLE) {
                         MiseAJour.exiger(e.message)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
+                    } catch (e: ErreurApi.Refus) {
+                        // Le prix ou la sortie ont pu changer depuis : la carte se relit avant un nouvel essai.
+                        succes = false
+                        message = e.message ?: "L'opération n'a pas abouti."
+                        recharger()
                     } catch (e: Exception) {
                         succes = false
                         message = e.message ?: "L'opération n'a pas abouti."
@@ -107,6 +112,11 @@ fun EcranEngagementVoyage(modele: AppModele, profil: Profil = Profil.FAMILLE) {
                         MiseAJour.exiger(x.message)
                     } catch (x: kotlinx.coroutines.CancellationException) {
                         throw x
+                    } catch (x: ErreurApi.Refus) {
+                        // Le prix ou la sortie ont pu changer depuis : la carte se relit avant un nouvel essai.
+                        succes = false
+                        message = x.message ?: "L'opération n'a pas abouti."
+                        recharger()
                     } catch (x: Exception) {
                         succes = false
                         message = x.message ?: "L'opération n'a pas abouti."

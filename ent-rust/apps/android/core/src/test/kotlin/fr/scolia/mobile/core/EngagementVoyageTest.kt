@@ -51,6 +51,8 @@ class EngagementVoyageTest {
         c.signerEngagementVoyage(e, "refuse", "k2")
         assertEquals("""{"decision":"refuse"}""", s.recues.last().corps)
         assertEquals("Participation : 450,00 € par élève", EngagementVoyageEcran.libellePrix(e))
+        assertEquals("engagement-voyage:s1:p1:accepte:45000", EngagementVoyageEcran.intention(e, "accepte"))
+        assertEquals("engagement-voyage:s1:p1:refuse", EngagementVoyageEcran.intention(e, "refuse"))
         assertEquals("Paiement : 3 fois", EngagementVoyageEcran.libellePaiement(e))
         assertEquals("Voyage à Rome · Léa, du 01/03/2027 au 06/03/2027. Participation : 450,00 € par élève", EngagementVoyageEcran.resumeConfirmation(e))
     }

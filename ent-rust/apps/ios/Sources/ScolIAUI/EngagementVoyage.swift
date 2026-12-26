@@ -94,6 +94,8 @@ struct EcranEngagementVoyage: View {
             modele.miseAJourRequise = m
         } catch {
             erreur = error.localizedDescription
+            // Le prix ou la sortie ont pu changer depuis : la carte se relit avant un nouvel essai.
+            if case ErreurApi.refus = error { recharger() }
         }
     }
 
@@ -115,6 +117,8 @@ struct EcranEngagementVoyage: View {
             modele.miseAJourRequise = m
         } catch {
             erreur = error.localizedDescription
+            // Le prix ou la sortie ont pu changer depuis : la carte se relit avant un nouvel essai.
+            if case ErreurApi.refus = error { recharger() }
         }
     }
 }

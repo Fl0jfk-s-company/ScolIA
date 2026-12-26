@@ -45,6 +45,8 @@ final class EngagementVoyageTests: XCTestCase {
         _ = try await client(s).signerEngagementVoyage(e, decision: "refuse", cle: "k2")
         XCTAssertEqual(String(data: s.recues.last?.corps ?? Data(), encoding: .utf8), #"{"decision":"refuse"}"#)
         XCTAssertEqual(EngagementVoyageEcran.libellePrix(e), "Participation : 450,00 € par élève")
+        XCTAssertEqual(EngagementVoyageEcran.intention(e, "accepte"), "engagement-voyage:s1:p1:accepte:45000")
+        XCTAssertEqual(EngagementVoyageEcran.intention(e, "refuse"), "engagement-voyage:s1:p1:refuse")
         XCTAssertEqual(EngagementVoyageEcran.libellePaiement(e), "Paiement : 3 fois")
         XCTAssertEqual(EngagementVoyageEcran.resumeConfirmation(e), "Voyage à Rome · Léa, du 01/03/2027 au 06/03/2027. Participation : 450,00 € par élève")
     }
