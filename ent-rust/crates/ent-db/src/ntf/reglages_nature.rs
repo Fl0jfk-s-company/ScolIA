@@ -1,6 +1,6 @@
 //! Socle 8, lot N11 (bascule des émetteurs) : l'établissement choisit, nature par nature, si la brique de notifications prévient
-//! (`via_brique`) ou si l'ancien chemin prévient seul, et peut taire une nature **facultative**. Jusqu'ici aucun écrit ne posait ces
-//! réglages : la bascule n'était possible qu'en base. Droit : `notifications.parametrer` (direction), dans l'établissement.
+//! (`via_brique`) ou si l'ancien chemin prévient seul, et peut taire une nature **facultative**. La vie scolaire passe par la brique **par défaut** (`service::reglage_par_defaut`) ; la direction peut couper ici et revenir à
+//! l'ancien chemin, ou basculer une autre brique quand elle est prête. Droit : `notifications.parametrer` (direction), dans l'établissement.
 //!
 //! Garde-fous : une nature à plancher (urgence 2 ou 3, ou plancher supérieur à l'ENT) ne peut jamais être désactivée (« jamais une
 //! nature à plancher », NTF-113) ; la bascule d'une nature se fait sans perdre d'avis (l'ancien chemin se tait seulement quand la
@@ -79,7 +79,10 @@ impl PgEnt {
                     .iter()
                     .find(|(c, _, _)| c == n.code)
                     .map(|(_, v, d)| (*v, *d))
-                    .unwrap_or((false, false));
+                    .unwrap_or_else(|| {
+                        let d = super::service::reglage_par_defaut(n.code);
+                        (d.via_brique, d.desactivee)
+                    });
                 vue(n, via, des)
             })
             .collect())

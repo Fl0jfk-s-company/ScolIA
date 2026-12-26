@@ -14,13 +14,22 @@ async fn l6b_la_direction_bascule_une_nature_et_une_brique() {
     let (etab, dir) = (cast.etablissement_id, cast.direction.user_id);
     let role = cast.direction.role.as_str();
 
-    // Une nature jamais réglée : l'ancien chemin prévient seul.
+    // Défaut : la vie scolaire passe par la brique, les autres briques restent sur l'ancien chemin.
     let avant = ent.ntf_natures_for_actor(etab, dir, role).await.unwrap();
     assert_eq!(avant.len(), catalogue::NATURES.len());
     let absence = avant.iter().find(|n| n.code == ABSENCE_CONSTATEE.code).unwrap();
-    assert!(!absence.via_brique && !absence.desactivee && !absence.facultative);
+    assert!(absence.via_brique && !absence.desactivee && !absence.facultative);
+    assert!(avant.iter().filter(|n| n.brique != "vie_scolaire").all(|n| !n.via_brique));
 
-    // Bascule d'une nature, puis relue.
+    // La direction coupe (retour à l'ancien chemin), puis rebascule ; chaque état est relu.
+    let v = ent
+        .ntf_regler_nature_for_actor(etab, dir, role, ABSENCE_CONSTATEE.code, Some(false), None)
+        .await
+        .unwrap();
+    assert!(!v.via_brique);
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    assert!(!crate::ntf::service::reglage_nature(&mut tx, etab, ABSENCE_CONSTATEE.code).await.unwrap().via_brique);
+    drop(tx);
     let v = ent
         .ntf_regler_nature_for_actor(etab, dir, role, ABSENCE_CONSTATEE.code, Some(true), None)
         .await
@@ -50,6 +59,7 @@ async fn l6b_la_direction_bascule_une_nature_et_une_brique() {
     assert!(!touchees.is_empty() && touchees.iter().all(|n| n.via_brique && n.brique == "vie_scolaire"));
     let retour = ent.ntf_basculer_brique_for_actor(etab, dir, role, "vie_scolaire", false).await.unwrap();
     assert!(retour.iter().all(|n| !n.via_brique));
+    ent.ntf_basculer_brique_for_actor(etab, dir, role, "vie_scolaire", true).await.unwrap();
     assert!(ent.ntf_basculer_brique_for_actor(etab, dir, role, "brique_inconnue", true).await.is_err());
 }
 

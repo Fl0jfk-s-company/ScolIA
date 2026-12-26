@@ -144,3 +144,25 @@ faire constater une absence de test, puis vérifier dans « Mes notifications �
 | OVH SMS | crédits SMS (quelques centimes le SMS) | de quelques heures à quelques jours (validation de l'expéditeur) | 3 clés, nom du compte SMS, expéditeur | gestionnaire du serveur |
 | Firebase | gratuit | 30 minutes | 4 valeurs (appli Android) + fichier de compte de service (serveur) | fabricant de l'appli Android ; gestionnaire du serveur |
 | Apple Developer | 99 € par an | de 1 jour à 2 semaines (D-U-N-S, validation) | Key ID, Team ID, fichier `.p8` | gestionnaire du serveur ; fabricant de l'appli iPhone |
+
+---
+
+# Reste à basculer : les 7 appels de l'ancien chemin d'envoi (lot N11, une brique à la fois)
+
+L'ancien chemin d'envoi (`notify_parents_mail`, `notify_parents_sms` dans `ent-db/src/service.rs`) prévient **dans la requête**, sans préférences
+par canal, sans heures calmes, sans preuve. **La vie scolaire (absence, retard, justification, relance, décision d'assiduité) passe par la brique
+dès le départ** ; l'ancien chemin se tait pour ces natures (jamais les deux) et la direction peut couper nature par nature. Restent 7 appels, chacun à
+reprendre avec les natures, gabarits et règles de destinataires de **sa brique** (à ne pas oublier) :
+
+| # | Appel (ligne approximative de `service.rs`) | Brique émettrice | Nature à déclarer |
+|---|---|---|---|
+| 1 | bulletin publié (`bulletin`) | notes et bulletins (socle 11) | `evaluations.bulletin_publie` |
+| 2 | livret de compétences publié (`livret_competences`) | compétences (socle 11) | `evaluations.livret_publie` |
+| 3 | réinscription confirmée (`reinscription_confirmee`) | inscriptions (socle 3) | `inscriptions.reinscription_confirmee` |
+| 4 | document à signer (`doc_a_signer`) | documents et signatures (socle 7) | `documents.a_signer` |
+| 5 | décision de conseil de classe (`conseil_decision`) | conseils de classe (socle 11) | `evaluations.conseil_decision` |
+| 6 | carnet de correspondance, e-mail (`carnet`) | vie scolaire (socle 12) | `vie_scolaire.carnet_entree` |
+| 7 | carnet de correspondance, SMS (`carnet`) | idem | idem (canal SMS, texte neutre) |
+
+Pour chacun : déclarer la nature (urgence, sensibilité, plancher, gabarit neutre), brancher le consommateur d'événement, ajouter la ligne au
+catalogue, puis seulement alors régler le défaut (`service::reglage_par_defaut`) ; un test interdit à terme tout appel fournisseur hors brique.
