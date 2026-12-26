@@ -1290,7 +1290,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         || moteur.a_etablissement("lsl.engagements")
         || moteur.a_etablissement("exports.officiels")
     {
-        v.push(entree("Livret scolaire", LIVRET, NomIcone::Ecole));
+        v.push(entree("Livret du lycée", LIVRET, NomIcone::Ecole));
     }
     if droits.personnel {
         v.push(entree("Collègues", MESSAGES_COLLEGUES, NomIcone::Messages));
@@ -1581,7 +1581,7 @@ pub fn avec_livret(mut entrees: Vec<EntreeNav>, concerne: bool) -> Vec<EntreeNav
             .iter()
             .position(|e| e.href == FICHES_DIALOGUE)
             .map_or(entrees.len(), |i| i + 1);
-        entrees.insert(i, entree("Livret scolaire", LIVRET, NomIcone::Ecole));
+        entrees.insert(i, entree("Livret du lycée", LIVRET, NomIcone::Ecole));
     }
     entrees
 }
