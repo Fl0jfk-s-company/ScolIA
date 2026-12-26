@@ -229,6 +229,8 @@ pub const INTERNAT: &str = "/web/internat";
 pub const INTERNAT_FAMILLE: &str = "/web/famille/internat";
 /// Évaluations, conseils, bulletins (S2-7).
 pub const EVALUATIONS: &str = "/web/evaluations";
+/// Conseils de classe (socle 23) : qui planifie, prépare ou tient un conseil.
+pub const CONSEILS_CLASSE: &str = "/web/conseils-classe";
 /// Pilotage des évaluations (socle 21, V10) : direction ; évaluations communes : personnel qui lit ou saisit des notes.
 pub const PILOTAGE_EVALUATIONS: &str = "/web/evaluations/pilotage";
 pub const EVALUATIONS_COMMUNES: &str = "/web/evaluations/communes";
@@ -696,6 +698,17 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         || droits.mes_absences
     {
         v.push(entree("Évaluations", EVALUATIONS, NomIcone::Ecole));
+    }
+    if droits.personnel
+        && (moteur.a("conseils.planifier")
+            || moteur.a("conseils.preparer")
+            || moteur.a("conseils.tenir"))
+    {
+        v.push(entree(
+            "Conseils de classe",
+            CONSEILS_CLASSE,
+            NomIcone::Agenda,
+        ));
     }
     // Socle 21 (V10) : le serveur reste juge (direction reconnue à `periodes.verrouiller`, professeur limité à ses groupes).
     if droits.personnel && moteur.a("periodes.verrouiller") {

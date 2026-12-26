@@ -439,6 +439,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("evaluations/grille-historique") view=modules::evaluations::PageGrille/>
                         <Route path=path!("evaluations/classes/:id") view=modules::evaluations::PageVueClasse/>
                         <Route path=path!("evaluations/conseils/:id") view=modules::evaluations::PageConseil/>
+                        <Route path=path!("conseils-classe") view=modules::conseils_classe::PageConseilsClasse/>
+                        <Route path=path!("conseils-classe/:id") view=modules::conseils_classe::PageConseilClasse/>
                         <Route path=path!("evaluations/bulletins") view=modules::evaluations::PageBulletins/>
                         <Route path=path!("evaluations/bulletins/reglages") view=modules::evaluations::PageReglagesBulletin/>
                         <Route path=path!("evaluations/demandes") view=modules::evaluations::PageDemandesBulletins/>

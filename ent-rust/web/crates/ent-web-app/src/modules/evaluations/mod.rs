@@ -41,6 +41,7 @@ use uuid::Uuid;
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::navigation::CONSEILS_CLASSE;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 use modele::{libelle_statut_periode, periode_par_defaut, services_hors_enseignements};
@@ -376,7 +377,12 @@ fn SectionConseils() -> impl IntoView {
     let conseils = LocalResource::new(|| async { session::client().conseils_evaluation().await });
     view! {
         <section class="ra-section" aria-labelledby="eva-conseils">
-            <h2 id="eva-conseils" class="vs-section-titre">"Conseils de classe"</h2>
+            <h2 id="eva-conseils" class="vs-section-titre">"Décisions d'orientation et vœux"</h2>
+            <p>
+                "La planification, la préparation, la séance et le procès-verbal se font dans "
+                <a href=CONSEILS_CLASSE>"Conseils de classe"</a>
+                ". Ici restent les décisions d'orientation et les avis sur les vœux."
+            </p>
             {move || match conseils.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement des conseils…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| conseils.refetch())/> }.into_any(),
