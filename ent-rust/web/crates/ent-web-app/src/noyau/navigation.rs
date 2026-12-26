@@ -1955,7 +1955,14 @@ pub fn niveau_premier_degre(niveau: Option<&str>) -> bool {
 /// refuserait (site sans profil d'école).
 pub fn sans_premier_degre(mut entrees: Vec<EntreeNav>) -> Vec<EntreeNav> {
     entrees.retain(|e| {
-        ![ECOLE_TABLEAU, APPEL_ECOLE, CAHIER_JOURNAL, LIVRET_ECOLE, EQUIPE_ECOLE].contains(&e.href.as_str())
+        ![
+            ECOLE_TABLEAU,
+            APPEL_ECOLE,
+            CAHIER_JOURNAL,
+            LIVRET_ECOLE,
+            EQUIPE_ECOLE,
+        ]
+        .contains(&e.href.as_str())
     });
     entrees
 }

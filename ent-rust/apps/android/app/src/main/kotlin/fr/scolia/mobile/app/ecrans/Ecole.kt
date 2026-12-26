@@ -70,6 +70,7 @@ import fr.scolia.mobile.core.positionnerLivretEcole
 import fr.scolia.mobile.core.rouvrirAppelEcole
 import fr.scolia.mobile.core.rouvrirCahierJournal
 import fr.scolia.mobile.core.saisirAppelEcole
+import fr.scolia.mobile.core.tableauEcoles
 import fr.scolia.mobile.core.viserCahierJournal
 import fr.scolia.mobile.core.viserLivretEcole
 import kotlinx.coroutines.launch
@@ -161,7 +162,7 @@ fun EcranEcole(modele: AppModele, moi: String?, peutRouvrir: Boolean) {
                     Text(Ecole.titreClasse(classe), style = MaterialTheme.typography.titleMedium)
                 }
                 Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("appel" to "Appel", "cahier" to "Cahier", "livret" to "Livret", "equipe" to "Équipe").forEach { (code, titre) ->
+                    listOf("tableau" to "Tableau", "appel" to "Appel", "cahier" to "Cahier", "livret" to "Livret", "equipe" to "Équipe").forEach { (code, titre) ->
                         val m = Modifier.weight(1f).heightIn(min = 48.dp).testTag("ecole-section-$code")
                         if (code == section) Button(onClick = { section = code }, modifier = m, contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)) { Text(titre) }
                         else OutlinedButton(onClick = { section = code }, modifier = m, contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)) { Text(titre) }
@@ -169,11 +170,40 @@ fun EcranEcole(modele: AppModele, moi: String?, peutRouvrir: Boolean) {
                 }
                 HorizontalDivider()
                 when (section) {
+                    "tableau" -> SectionTableau(modele, aujourdHui)
                     "appel" -> SectionAppel(modele, classe, aujourdHui, peutRouvrir)
                     "cahier" -> SectionCahier(modele, classe, aujourdHui)
                     "livret" -> SectionLivret(modele, classe, aujourdHui)
                     else -> SectionEquipe(modele, classe, aujourdHui, moi)
                 }
+            }
+        }
+    }
+}
+
+// ---------- Tableau de l'école ----------
+
+@Composable
+private fun SectionTableau(modele: AppModele, jour: String) {
+    val client = modele.client!!
+    Chargeur("ecole-tableau:$jour", modele::sessionPerdue, { direct(client.tableauEcoles(jour)) }) { tableau, _ ->
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (tableau.ecoles.isEmpty()) Text("Aucune école n'est déclarée.")
+            tableau.ecoles.forEach { e ->
+                Text(e.nom, style = MaterialTheme.typography.titleMedium)
+                Text(e.sansClasse ?: Ecole.resumeRetards(e.classes), Modifier.testTag("ecole-retards"))
+                e.classes.forEach { c ->
+                    Ligne(
+                        "${c.libelle} (${c.effectif})",
+                        "Matin : ${Ecole.libelleEtatAppel(c.matin)} · Après-midi : ${Ecole.libelleEtatAppel(c.apresMidi)}",
+                        modifier = Modifier.testTag("ecole-classe-ligne"),
+                    )
+                }
+                if (e.alertes.isNotEmpty()) Text("Au seuil de ${e.seuil} demi-journées", style = MaterialTheme.typography.titleSmall)
+                e.alertes.forEach { a ->
+                    Ligne("${a.prenom} ${a.nom} (${a.classe})", "${a.demiJournees} demi-journées sans motif légitime", modifier = Modifier.testTag("ecole-alerte"))
+                }
+                HorizontalDivider()
             }
         }
     }
@@ -430,6 +460,24 @@ private fun CahierPage(modele: AppModele, classe: ClasseEcole, jour: String, pag
             enabled = !envoi && entrees.size < Ecole.CAHIER_ENTREES_MAX,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("cahier-ajouter"),
         ) { Text("Ajouter une entrée") }
+        TextButton(
+            onClick = {
+                envoi = true
+                erreur = null
+                portee.launch {
+                    val precedente = garde(modele, { erreur = it }) { client.cahierJournal(classe.id, LocalDate.parse(jour).minusWeeks(1).toString()) }
+                    envoi = false
+                    val reprises = Ecole.editionDepuis(precedente)
+                    if (reprises.isEmpty()) {
+                        if (erreur == null) erreur = "Aucune page à reprendre le même jour de la semaine précédente."
+                    } else {
+                        entrees = (entrees + reprises).take(Ecole.CAHIER_ENTREES_MAX)
+                    }
+                }
+            },
+            enabled = !envoi && entrees.size < Ecole.CAHIER_ENTREES_MAX,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("cahier-reprendre"),
+        ) { Text("Reprendre la semaine précédente") }
         Button(
             onClick = {
                 val refus = Ecole.erreurCahier(entrees)

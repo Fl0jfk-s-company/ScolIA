@@ -37,7 +37,7 @@ struct EcranEcole: View {
     @State private var classeId: String?
     @State private var section = "appel"
 
-    private let sections = [("appel", "Appel"), ("cahier", "Cahier"), ("livret", "Livret"), ("equipe", "Équipe")]
+    private let sections = [("tableau", "Tableau"), ("appel", "Appel"), ("cahier", "Cahier"), ("livret", "Livret"), ("equipe", "Équipe")]
 
     var body: some View {
         Chargeur(modele: modele, cle: "ecole-classes", charger: {
@@ -65,6 +65,7 @@ struct EcranEcole: View {
                     }
                     .padding()
                     switch section {
+                    case "tableau": SectionTableauEcole(modele: modele, jour: aujourdhui)
                     case "appel": SectionAppelEcole(modele: modele, peutRouvrir: peutRouvrir, classe: classe, jour: aujourdhui).id("appel-\(classe.id)")
                     case "cahier": SectionCahierEcole(modele: modele, classe: classe, aujourdhui: aujourdhui).id("cahier-\(classe.id)")
                     case "livret": SectionLivretEcole(modele: modele, classe: classe, jour: aujourdhui).id("livret-\(classe.id)")
@@ -74,6 +75,36 @@ struct EcranEcole: View {
             }
         }
         .navigationTitle("École")
+    }
+}
+
+// MARK: - Tableau de l'école
+
+private struct SectionTableauEcole: View {
+    let modele: AppModele
+    let jour: String
+
+    var body: some View {
+        List {
+            Chargeur(modele: modele, cle: "ecole-tableau:\(jour)", charger: {
+                direct(try await modele.client!.tableauEcoles(jour))
+            }) { tableau, _ in
+                if tableau.ecoles.isEmpty { Text("Aucune école n'est déclarée.") }
+                ForEach(tableau.ecoles) { e in
+                    Section(e.nom) {
+                        Text(e.sansClasse ?? Ecole.resumeRetards(e.classes))
+                        ForEach(e.classes) { c in
+                            Ligne(titre: "\(c.libelle) (\(c.effectif))",
+                                  detail: "Matin : \(Ecole.libelleEtatAppel(c.matin)) · Après-midi : \(Ecole.libelleEtatAppel(c.apresMidi))")
+                        }
+                        ForEach(e.alertes) { a in
+                            Ligne(titre: "\(a.prenom) \(a.nom) (\(a.classe))",
+                                  detail: "\(a.demiJournees) demi-journées sans motif légitime (seuil \(e.seuil))")
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -299,6 +330,22 @@ private struct CahierPageEcole: View {
 
     private var fige: Bool { page?.estVisee ?? false }
 
+    private func reprendre() {
+        envoi = true
+        Task { @MainActor in
+            defer { envoi = false }
+            let avant = AbsencesPersonnel.jourDecale(jour, -7) ?? jour
+            let r: PageCahierJournal?? = await garde(modele, $erreur) { try await modele.client!.cahierJournal(classeId: classe.id, jour: avant) }
+            guard let precedente = r else { return }
+            let reprises = Ecole.editionDepuis(precedente)
+            if reprises.isEmpty {
+                erreur = "Aucune page à reprendre le même jour de la semaine précédente."
+            } else {
+                entrees = Array((entrees + reprises).prefix(Ecole.cahierEntreesMax))
+            }
+        }
+    }
+
     private func ecrire() {
         if let refus = Ecole.erreurCahier(entrees) { erreur = refus; return }
         envoi = true
@@ -349,6 +396,8 @@ private struct CahierPageEcole: View {
             if !fige {
                 Section {
                     Button("Ajouter une entrée") { entrees.append(EntreeEdition()) }
+                        .disabled(envoi || entrees.count >= Ecole.cahierEntreesMax)
+                    Button("Reprendre la semaine précédente") { reprendre() }
                         .disabled(envoi || entrees.count >= Ecole.cahierEntreesMax)
                     Button("Enregistrer la page") { ecrire() }
                         .disabled(envoi || (entrees.isEmpty && page == nil))

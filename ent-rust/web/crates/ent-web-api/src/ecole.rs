@@ -4,10 +4,11 @@ use chrono::NaiveDate;
 use uuid::Uuid;
 
 use crate::{
-    ApiClient, ApiError, AppelEcoleApi, ClasseNiveauApi, ConventionCommuneApi, TableauEcolesApi, PREFIXE_RELAIS, EcoleProfilApi, EcoleProfilSaisiApi,
-    EntreeCahierJournalSaisieApi, ExportOndeApi, LigneAppelEcoleSaisieApi, ListeCommuneApi,
-    LivretFamilleApi, LivretPeriodeApi, MembreEquipeClasseApi, MembreEquipeSaisiApi, Methode,
-    PageCahierJournalApi, PositionLivretApi,
+    ApiClient, ApiError, AppelEcoleApi, ClasseNiveauApi, ConventionCommuneApi, EcoleProfilApi,
+    EcoleProfilSaisiApi, EntreeCahierJournalSaisieApi, ExportOndeApi, LigneAppelEcoleSaisieApi,
+    ListeCommuneApi, LivretFamilleApi, LivretPeriodeApi, MembreEquipeClasseApi,
+    MembreEquipeSaisiApi, Methode, PageCahierJournalApi, PositionLivretApi, TableauEcolesApi,
+    PREFIXE_RELAIS,
 };
 
 impl ApiClient {
@@ -27,8 +28,12 @@ impl ApiClient {
         &self,
         site: Uuid,
     ) -> Result<Option<ConventionCommuneApi>, ApiError> {
-        self.appel(Methode::Get, &format!("/ecoles/commune/{site}/convention"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/ecoles/commune/{site}/convention"),
+            None,
+        )
+        .await
     }
 
     /// `PUT /ecoles/commune/{site}/convention`.
@@ -36,7 +41,8 @@ impl ApiClient {
         &self,
         convention: &ConventionCommuneApi,
     ) -> Result<ConventionCommuneApi, ApiError> {
-        let corps = serde_json::to_value(convention).map_err(|_| ApiError::Invalide("convention".into()))?;
+        let corps = serde_json::to_value(convention)
+            .map_err(|_| ApiError::Invalide("convention".into()))?;
         self.appel(
             Methode::Put,
             &format!("/ecoles/commune/{}/convention", convention.site_id),

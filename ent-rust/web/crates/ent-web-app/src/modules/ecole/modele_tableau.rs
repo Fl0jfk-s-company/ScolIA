@@ -51,9 +51,18 @@ mod tests {
             matin: m.into(),
             apres_midi: a.into(),
         };
-        assert_eq!(resume_retards(&[c("fait", "a_faire")]), "Aucun appel en retard.");
-        assert_eq!(resume_retards(&[c("en_retard", "a_faire")]), "1 appel en retard.");
-        assert_eq!(resume_retards(&[c("en_retard", "en_retard"), c("fait", "en_retard")]), "3 appels en retard.");
+        assert_eq!(
+            resume_retards(&[c("fait", "a_faire")]),
+            "Aucun appel en retard."
+        );
+        assert_eq!(
+            resume_retards(&[c("en_retard", "a_faire")]),
+            "1 appel en retard."
+        );
+        assert_eq!(
+            resume_retards(&[c("en_retard", "en_retard"), c("fait", "en_retard")]),
+            "3 appels en retard."
+        );
         assert_eq!(libelle_etat("a_faire"), "À faire");
     }
 }

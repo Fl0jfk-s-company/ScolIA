@@ -166,7 +166,10 @@ mod tests {
         assert_eq!(s.jours, e.jours);
         assert_eq!(s.seuil_signalement, Some(6));
         assert_eq!(s.heure_limite_matin, e.heure_limite_matin);
-        assert_eq!(s.heure_limite_apres_midi, NaiveTime::from_hms_opt(14, 30, 0));
+        assert_eq!(
+            s.heure_limite_apres_midi,
+            NaiveTime::from_hms_opt(14, 30, 0)
+        );
     }
 
     #[test]

@@ -4,8 +4,8 @@
 use chrono::NaiveDate;
 use ent_web_api::{ClasseApi, EleveClasseApi, LivretPeriodeApi, PageCahierJournalApi};
 use ent_web_ui::{
-    Alerte, Annonce, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
-    TonEtat, Variante, ZoneTexte,
+    Alerte, Annonce, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
+    Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
