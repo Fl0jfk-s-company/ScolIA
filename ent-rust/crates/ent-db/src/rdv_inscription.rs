@@ -615,8 +615,8 @@ impl PgEnt {
     ) -> Result<RdvEspaceDto, EntDbError> {
         let v = self.resoudre_jeton_preinscription(etab, jeton).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let dossiers: Vec<(Uuid, String, String)> = sqlx::query_as(
-            "SELECT id, eleve_prenom || ' ' || eleve_nom, COALESCE(niveau_demande, '') FROM ent_inscription_dossier
+        let lus: Vec<(Uuid, String, String, Option<Uuid>)> = sqlx::query_as(
+            "SELECT id, eleve_prenom || ' ' || eleve_nom, COALESCE(niveau_demande, ''), eleve_id FROM ent_inscription_dossier
               WHERE etablissement_id = $1 AND deposant_email = $2 ORDER BY created_at DESC LIMIT 20",
         )
         .bind(etab)
@@ -624,6 +624,12 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let mut dossiers: Vec<(Uuid, String, String)> = Vec::with_capacity(lus.len());
+        for (id, nom, niveau, eleve) in lus {
+            if !crate::inscriptions_accords::lien_ferme_tx(&mut tx, etab, eleve, &v.email).await? {
+                dossiers.push((id, nom, niveau));
+            }
+        }
         let rdv: Vec<(String, String, DateTime<Utc>, String, String, String, String, String, bool)> = sqlx::query_as(
             "SELECT d.code, d.libelle, r.debut, r.statut, r.eleve_prenom, d.lieu, d.adresse, d.telephone,
                     r.reconfirme_le IS NOT NULL
@@ -705,8 +711,8 @@ impl PgEnt {
         match b.dossier_id {
             Some(id) => {
                 // Le dossier doit être celui de cette adresse : sinon « introuvable », sans rien révéler.
-                let dossier: Option<(String, String, Option<NaiveDate>, String)> = sqlx::query_as(
-                    "SELECT eleve_prenom, eleve_nom, eleve_date_naissance, COALESCE(niveau_demande, '')
+                let dossier: Option<(String, String, Option<NaiveDate>, String, Option<Uuid>)> = sqlx::query_as(
+                    "SELECT eleve_prenom, eleve_nom, eleve_date_naissance, COALESCE(niveau_demande, ''), eleve_id
                        FROM ent_inscription_dossier
                       WHERE etablissement_id = $1 AND id = $2 AND deposant_email = $3",
                 )
@@ -716,7 +722,10 @@ impl PgEnt {
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(db)?;
-                let (p, n, dn, niv) = dossier.ok_or_else(introuvable)?;
+                let (p, n, dn, niv, eleve) = dossier.ok_or_else(introuvable)?;
+                if crate::inscriptions_accords::lien_ferme_tx(&mut tx, etab, eleve, &v.email).await? {
+                    return Err(introuvable());
+                }
                 (prenom, nom, naissance, niveau) = (p, n, dn, niv);
             }
             None if d.dossier_obligatoire => {

@@ -3299,10 +3299,22 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
                     )
                     .await?;
                 self.masquer_resumes_famille(etab, &mut l).await?;
-                l
+                let mut gardes = Vec::with_capacity(l.len());
+                for r in l {
+                    if !self.deposant_ecarte(etab, r.eleve_id, &v.email).await? {
+                        gardes.push(r);
+                    }
+                }
+                gardes
             },
             message_confidentialite: MESSAGE_CONFIDENTIALITE.into(),
         })
+    }
+
+    /// Élève connu : la personne de cette adresse est-elle écartée (lien suspendu ou interdit) ?
+    pub(crate) async fn deposant_ecarte(&self, etab: Uuid, eleve: Option<Uuid>, email: &str) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        crate::inscriptions_accords::lien_ferme_tx(&mut tx, etab, eleve, email).await
     }
 
     /// INS-02 : dépôt d'une préinscription. Le déposant est l'adresse vérifiée.
@@ -3381,6 +3393,10 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
             if !ouvert {
                 return Err(introuvable());
             }
+        }
+        // Élève connu, toute démarche : un lien suspendu ou interdit après le dépôt ferme aussi le dossier.
+        if self.deposant_ecarte(etab, d.eleve_id, &v.email).await? {
+            return Err(introuvable());
         }
         Ok((v, d))
     }

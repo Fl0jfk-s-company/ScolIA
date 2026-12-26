@@ -164,6 +164,8 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         | "/preinscription/dossiers/{id}/pieces-attendues"
         | "/preinscription/dossiers/{id}/pieces/{code}/fichiers"
         | "/preinscription/dossiers/{id}/banque"
+        | "/preinscription/dossiers/{id}/pieces/{code}/reutiliser"
+        | "/preinscription/dossiers/{id}/accord"
         | "/preinscription/dossiers/{id}/mandat"
         | "/preinscription/dossiers/{id}/mandat/signer"
         | "/preinscription/demarches"
