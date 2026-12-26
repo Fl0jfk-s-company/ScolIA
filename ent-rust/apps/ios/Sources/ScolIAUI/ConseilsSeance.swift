@@ -168,7 +168,7 @@ private struct FicheConseilSeance: View {
 
 private struct EleveDuConseil: View {
     let fiche: FicheConseil
-    let eleve: EleveConseil
+    let eleve: EleveSeanceConseil
     let avis: [AvisConseil]
     let examen: ExamenConseil?
     let deposer: (String) -> Void
