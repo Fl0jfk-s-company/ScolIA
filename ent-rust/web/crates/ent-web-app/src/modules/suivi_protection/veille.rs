@@ -78,7 +78,7 @@ fn ContenuVeille() -> impl IntoView {
                         let id = s.id;
                         view! {
                             <li class="jvs-ligne">
-                                <p>{format!("{} · depuis le {}", libelle_motif_veille(&s.motif_code), date_heure_paris(s.ouverte_le))}</p>
+                                <p>{format!("{} · {} · depuis le {}", s.eleve_nom, libelle_motif_veille(&s.motif_code), date_heure_paris(s.ouverte_le))}</p>
                                 <p>{format!("{} action(s) ouverte(s)", s.actions_ouvertes)}
                                     {(s.actions_en_retard > 0).then(|| view! { " " <Badge libelle=format!("{} en retard", s.actions_en_retard) ton=TonEtat::Avertissement/> })}</p>
                                 <Detail situation=id ecriture=ecriture/>

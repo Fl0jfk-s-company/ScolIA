@@ -1,8 +1,10 @@
 //! Fonds social (SO6) : dépôt et instruction par l'assistante sociale, exercice et commission, dossiers anonymes,
 //! urgence et ratification. Chaque partie ne s'affiche que si le serveur la laisse lire ; il reste seul juge.
 
-use ent_web_api::{ApiError, BudgetFondsDto, CommissionDto, DemandeAideDto, DossierAnonymeDto};
-use ent_web_ui::{Bouton, ChampTexte, EtatVide, Selection, Variante};
+use ent_web_api::{
+    ApiError, BudgetFondsDto, CommissionDto, DemandeAideDto, DossierAnonymeDto, DossierEnAttenteDto,
+};
+use ent_web_ui::{Bouton, ChampTexte, Confirmation, EtatVide, Selection, Variante};
 use leptos::prelude::*;
 use uuid::Uuid;
 
@@ -35,6 +37,8 @@ pub(super) fn FondsGestion(version: RwSignal<u32>, ecriture: Ecriture) -> impl I
         let _ = version.get();
         async { session::client().suivi_fonds_budget().await }
     });
+    // La séance regardée reste la même après chaque décision.
+    let choisie = RwSignal::new(String::new());
     view! {
         {move || match demandes.get() {
             Some(Ok(l)) => view! {
@@ -46,12 +50,14 @@ pub(super) fn FondsGestion(version: RwSignal<u32>, ecriture: Ecriture) -> impl I
         }}
         {move || match commissions.get() {
             Some(Ok(l)) => {
-                let exercices = budget.get().and_then(Result::ok).unwrap_or_default();
-                view! { <Commissions liste=l exercices=exercices ecriture=ecriture version=version/> }.into_any()
+                // Seul qui gère le fonds lit le budget : les gestes de gestion ne s'affichent qu'avec lui.
+                let exercices = budget.get().and_then(Result::ok);
+                view! { <Commissions liste=l exercices=exercices choisie=choisie ecriture=ecriture version=version/> }.into_any()
             }
             Some(Err(ApiError::Interdit(_))) | None => ().into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| commissions.refetch())/> }.into_any(),
         }}
+        <UrgencesPossibles version=version ecriture=ecriture/>
         <Urgences version=version ecriture=ecriture/>
     }
 }
@@ -110,8 +116,6 @@ fn Demande(d: DemandeAideDto, ecriture: Ecriture) -> impl IntoView {
     let tranche = RwSignal::new("t1".to_string());
     let composition = RwSignal::new("parent_seul".to_string());
     let avis = RwSignal::new("favorable".to_string());
-    let montant = RwSignal::new(String::new());
-    let nature = RwSignal::new(d.nature_code.clone());
     let instruire = move |_| {
         let (t, c, a) = (
             tranche.get_untracked(),
@@ -125,18 +129,6 @@ fn Demande(d: DemandeAideDto, ecriture: Ecriture) -> impl IntoView {
                 .map(|()| "Dossier instruit.".to_string())
         });
     };
-    let urgence = move |_| match centimes(&montant.get_untracked()) {
-        Ok(m) => {
-            let n = nature.get_untracked();
-            ecriture.lancer(async move {
-                session::client()
-                    .suivi_fonds_urgence(id, m, &n)
-                    .await
-                    .map(|()| "Décision d'urgence prise, à ratifier en commission.".to_string())
-            });
-        }
-        Err(m) => ecriture.erreur.set(Some(m)),
-    };
     let etat = match (d.montant_accorde_centimes, d.instruite) {
         (Some(m), _) => format!("Accordé : {}", montant_euros(m)),
         (None, true) => "Instruite, en attente de décision".to_string(),
@@ -145,20 +137,12 @@ fn Demande(d: DemandeAideDto, ecriture: Ecriture) -> impl IntoView {
     let ouverte = d.montant_accorde_centimes.is_none();
     view! {
         <li class="jvs-ligne">
-            <p>{format!("{} · {} · {} demandés · {etat}", d.numero_anonyme, libelle_nature_aide(&d.nature_code), montant_euros(d.montant_demande_centimes))}</p>
+            <p>{format!("{} · {} · {} · {} demandés · {etat}", d.eleve_nom, d.numero_anonyme, libelle_nature_aide(&d.nature_code), montant_euros(d.montant_demande_centimes))}</p>
             {(ouverte && !d.instruite).then(|| view! {
                 <Selection id=format!("fs-t-{id}") libelle="Tranche de ressources" valeur=tranche options=choix(&TRANCHES)/>
                 <Selection id=format!("fs-c-{id}") libelle="Composition du foyer" valeur=composition options=choix(&COMPOSITIONS)/>
                 <Selection id=format!("fs-a-{id}") libelle="Avis social" valeur=avis options=choix(&AVIS)/>
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(instruire)>"Instruire"</Bouton>
-            })}
-            {(ouverte && d.instruite).then(|| view! {
-                <details>
-                    <summary>"Décision d'urgence (chef d'établissement)"</summary>
-                    <ChampTexte id=format!("fs-um-{id}") libelle="Montant accordé (euros)" valeur=montant/>
-                    <Selection id=format!("fs-un-{id}") libelle="Nature" valeur=nature options=options_natures()/>
-                    <Bouton variante=Variante::Secondaire on_click=Callback::new(urgence)>"Accorder en urgence"</Bouton>
-                </details>
             })}
         </li>
     }
@@ -167,10 +151,13 @@ fn Demande(d: DemandeAideDto, ecriture: Ecriture) -> impl IntoView {
 #[component]
 fn Commissions(
     liste: Vec<CommissionDto>,
-    exercices: Vec<BudgetFondsDto>,
+    exercices: Option<Vec<BudgetFondsDto>>,
+    choisie: RwSignal<String>,
     ecriture: Ecriture,
     version: RwSignal<u32>,
 ) -> impl IntoView {
+    let gere = exercices.is_some();
+    let exercices = exercices.unwrap_or_default();
     let annee = RwSignal::new(String::new());
     let cantine = RwSignal::new(String::new());
     let general = RwSignal::new(String::new());
@@ -181,7 +168,12 @@ fn Commissions(
             .unwrap_or_default(),
     );
     let tenue = RwSignal::new(String::new());
-    let choisie = RwSignal::new(liste.first().map(|c| c.id.to_string()).unwrap_or_default());
+    if !liste
+        .iter()
+        .any(|c| c.id.to_string() == choisie.get_untracked())
+    {
+        choisie.set(liste.first().map(|c| c.id.to_string()).unwrap_or_default());
+    }
     let ouvrir = move |_| {
         let (Ok(a), Ok(c), Ok(g)) = (
             annee.get_untracked().trim().parse::<i32>(),
@@ -233,22 +225,24 @@ fn Commissions(
         .collect();
     let aucune = liste.is_empty();
     view! {
-        <section aria-labelledby="fs-exercice-titre">
+        {gere.then(|| view! { <section aria-labelledby="fs-exercice-titre">
             <h2 id="fs-exercice-titre">"Ouvrir un exercice"</h2>
             <ChampTexte id="fs-annee" libelle=format!("Année (par exemple {})", aujourdhui().format("%Y")) valeur=annee genre="number"/>
             <ChampTexte id="fs-cantine" libelle="Crédit cantine (euros)" valeur=cantine/>
             <ChampTexte id="fs-general" libelle="Crédit autres aides (euros)" valeur=general/>
             <Bouton variante=Variante::Secondaire on_click=Callback::new(ouvrir)>"Ouvrir l'exercice"</Bouton>
-        </section>
+        </section> })}
         <section aria-labelledby="fs-commission-titre">
             <h2 id="fs-commission-titre">"Commission"</h2>
+            {gere.then(|| view! {
             <Selection id="fs-com-exercice" libelle="Exercice" valeur=exercice options=options_exercices/>
             <ChampTexte id="fs-com-date" libelle="Date de la séance" valeur=tenue genre="date"/>
             <Bouton variante=Variante::Secondaire on_click=Callback::new(creer)>"Créer la séance"</Bouton>
+            })}
             {(!aucune).then(|| view! {
                 <Selection id="fs-com-choix" libelle="Séance affichée" valeur=choisie options=options_seances/>
                 {move || Uuid::parse_str(&choisie.get()).ok().map(|id| view! {
-                    <Seance commission=id version=version ecriture=ecriture/>
+                    <Seance commission=id gere=gere version=version ecriture=ecriture/>
                 })}
             })}
         </section>
@@ -256,15 +250,25 @@ fn Commissions(
 }
 
 #[component]
-fn Seance(commission: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
+fn Seance(
+    commission: Uuid,
+    gere: bool,
+    version: RwSignal<u32>,
+    ecriture: Ecriture,
+) -> impl IntoView {
     let dossiers = LocalResource::new(move || {
         let _ = version.get();
         async move { session::client().suivi_fonds_dossiers(commission).await }
     });
-    // Pour inscrire un dossier instruit : la liste nominative n'est lisible que par l'assistante sociale.
+    // Les dossiers instruits et non décidés, anonymes, pour qui gère le fonds.
     let candidats = LocalResource::new(move || {
         let _ = version.get();
-        async { session::client().suivi_fonds_demandes().await }
+        async move {
+            if !gere {
+                return Ok(Vec::new());
+            }
+            session::client().suivi_fonds_en_attente().await
+        }
     });
     let a_inscrire = RwSignal::new(String::new());
     let inscrire = move |_| {
@@ -281,16 +285,17 @@ fn Seance(commission: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl 
     };
     view! {
         {move || match candidats.get() {
-            Some(Ok(l)) => {
+            Some(Ok(l)) if !l.is_empty() => {
                 let options = std::iter::once((String::new(), "Choisir…".to_string()))
-                    .chain(l.iter().filter(|d| d.instruite && d.montant_accorde_centimes.is_none())
-                        .map(|d| (d.id.to_string(), format!("{} · {}", d.numero_anonyme, montant_euros(d.montant_demande_centimes)))))
+                    .chain(l.iter()
+                        .map(|d| (d.demande_id.to_string(), format!("{} · {}", d.numero_anonyme, montant_euros(d.montant_demande_centimes)))))
                     .collect::<Vec<_>>();
                 view! {
                     <Selection id="fs-inscrire" libelle="Inscrire un dossier instruit" valeur=a_inscrire options=options/>
                     <Bouton variante=Variante::Secondaire on_click=Callback::new(inscrire)>"Inscrire"</Bouton>
                 }.into_any()
             }
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| candidats.refetch())/> }.into_any(),
             _ => ().into_any(),
         }}
         {move || match dossiers.get() {
@@ -310,6 +315,11 @@ fn Dossier(commission: Uuid, d: DossierAnonymeDto, ecriture: Ecriture) -> impl I
     let id = d.demande_id;
     let montant = RwSignal::new(String::new());
     let nature = RwSignal::new(d.nature_code.clone());
+    let confirmer = RwSignal::new(false);
+    let demander = move |_| match centimes(&montant.get_untracked()) {
+        Ok(_) => confirmer.set(true),
+        Err(m) => ecriture.erreur.set(Some(m)),
+    };
     let decider = move |_| match centimes(&montant.get_untracked()) {
         Ok(m) => {
             let n = nature.get_untracked();
@@ -335,9 +345,80 @@ fn Dossier(commission: Uuid, d: DossierAnonymeDto, ecriture: Ecriture) -> impl I
                 view! {
                     <ChampTexte id=format!("fs-dm-{id}") libelle="Montant accordé (euros, 0 pour refuser)" valeur=montant/>
                     <Selection id=format!("fs-dn-{id}") libelle="Nature" valeur=nature options=options_natures()/>
-                    <Bouton variante=Variante::Secondaire on_click=Callback::new(decider)>"Décider"</Bouton>
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(demander)>"Décider"</Bouton>
+                    <Confirmation ouvert=confirmer id=format!("fs-dc-{id}") titre="Enregistrer la décision"
+                        message="La décision de la commission est définitive pour ce dossier."
+                        libelle_confirmer="Enregistrer" on_confirmer=Callback::new(decider)/>
                 }.into_any()
             }}
+        </li>
+    }
+}
+
+/// Décision d'urgence du chef entre deux séances, sur les dossiers anonymes instruits. L'avis n'est rendu qu'à lui.
+#[component]
+fn UrgencesPossibles(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async { session::client().suivi_fonds_en_attente().await }
+    });
+    view! {
+        {move || match liste.get() {
+            Some(Ok(l)) if l.iter().any(|d| d.avis_ass.is_some()) => view! {
+                <section aria-labelledby="fs-urgence-titre">
+                    <h2 id="fs-urgence-titre">"Décider en urgence"</h2>
+                    <p class="texte-attenue">"Entre deux séances, le chef d'établissement peut accorder une aide ; la commission la ratifie ensuite."</p>
+                    <ul class="jvs-liste">{l.into_iter().map(|d| view! { <Urgence d=d ecriture=ecriture/> }).collect_view()}</ul>
+                </section>
+            }.into_any(),
+            Some(Ok(_)) | Some(Err(ApiError::Interdit(_))) | None => ().into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+        }}
+    }
+}
+
+#[component]
+fn Urgence(d: DossierEnAttenteDto, ecriture: Ecriture) -> impl IntoView {
+    let id = d.demande_id;
+    let montant = RwSignal::new(String::new());
+    let nature = RwSignal::new(d.nature_code.clone());
+    let confirmer = RwSignal::new(false);
+    let demander = move |_| match centimes(&montant.get_untracked()) {
+        Ok(m) if m > 0 => confirmer.set(true),
+        Ok(_) => ecriture
+            .erreur
+            .set(Some("Le montant doit être positif.".into())),
+        Err(m) => ecriture.erreur.set(Some(m)),
+    };
+    let accorder = move |_| {
+        let Ok(m) = centimes(&montant.get_untracked()) else {
+            return;
+        };
+        let n = nature.get_untracked();
+        ecriture.lancer(async move {
+            session::client()
+                .suivi_fonds_urgence(id, m, &n)
+                .await
+                .map(|()| "Décision d'urgence prise, à ratifier en commission.".to_string())
+        });
+    };
+    let avis = d
+        .avis_ass
+        .as_deref()
+        .map(|a| libelle(&AVIS, a).to_lowercase())
+        .unwrap_or_default();
+    view! {
+        <li class="jvs-ligne">
+            <p>{format!("{} · {} · {} demandés · avis {avis}", d.numero_anonyme, libelle_nature_aide(&d.nature_code), montant_euros(d.montant_demande_centimes))}</p>
+            <details>
+                <summary>"Accorder sans attendre la commission"</summary>
+                <ChampTexte id=format!("fs-um-{id}") libelle="Montant accordé (euros)" valeur=montant/>
+                <Selection id=format!("fs-un-{id}") libelle="Nature" valeur=nature options=options_natures()/>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(demander)>"Accorder en urgence"</Bouton>
+            </details>
+            <Confirmation ouvert=confirmer id=format!("fs-uc-{id}") titre="Accorder en urgence"
+                message="La décision ne s'annule pas ; une autre personne de la commission doit la ratifier avant qu'elle s'applique."
+                libelle_confirmer="Accorder" on_confirmer=Callback::new(accorder)/>
         </li>
     }
 }

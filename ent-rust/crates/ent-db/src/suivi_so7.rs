@@ -64,6 +64,7 @@ fn erreur_ecriture(e: sqlx::Error) -> EntDbError {
 pub struct SituationLigne {
     pub id: Uuid,
     pub eleve_id: Uuid,
+    pub eleve_nom: String,
     pub motif_code: String,
     pub ouverte_le: DateTime<Utc>,
     pub referent_user_id: Option<Uuid>,
@@ -393,12 +394,12 @@ impl PgEnt {
         let mut tx = self
             .vei_ouvrir(etab, acteur, role, Action::SuiviVeilleLire)
             .await?;
-        let l: Vec<(Uuid, Uuid, String, DateTime<Utc>, Option<Uuid>, i64, i64)> = sqlx::query_as(
-            "SELECT s.id, s.eleve_id, s.motif_code, s.ouverte_le, \
+        let l: Vec<(Uuid, Uuid, String, String, DateTime<Utc>, Option<Uuid>, i64, i64)> = sqlx::query_as(
+            "SELECT s.id, s.eleve_id, trim(e.prenom || ' ' || e.nom), s.motif_code, s.ouverte_le, \
                     (SELECT r.referent_user_id FROM ent_sui_veille_referent r WHERE r.etablissement_id = s.etablissement_id AND r.situation_id = s.id ORDER BY r.le DESC, r.id DESC LIMIT 1), \
                     (SELECT count(*) FROM ent_sui_veille_action a WHERE a.etablissement_id = s.etablissement_id AND a.situation_id = s.id AND a.faite_le IS NULL), \
                     (SELECT count(*) FROM ent_sui_veille_action a WHERE a.etablissement_id = s.etablissement_id AND a.situation_id = s.id AND a.faite_le IS NULL AND a.echeance < ent_aujourdhui_etab(s.etablissement_id)) \
-               FROM ent_sui_veille_situation s \
+               FROM ent_sui_veille_situation s JOIN ent_eleve e ON e.etablissement_id = s.etablissement_id AND e.id = s.eleve_id \
               WHERE s.etablissement_id = $1 AND NOT EXISTS (SELECT 1 FROM ent_sui_veille_cloture c WHERE c.etablissement_id = s.etablissement_id AND c.situation_id = s.id) \
               ORDER BY s.ouverte_le, s.id LIMIT 300",
         )
@@ -423,6 +424,7 @@ impl PgEnt {
                 |(
                     id,
                     eleve_id,
+                    eleve_nom,
                     motif_code,
                     ouverte_le,
                     referent_user_id,
@@ -431,6 +433,7 @@ impl PgEnt {
                 )| SituationLigne {
                     id,
                     eleve_id,
+                    eleve_nom,
                     motif_code,
                     ouverte_le,
                     referent_user_id,

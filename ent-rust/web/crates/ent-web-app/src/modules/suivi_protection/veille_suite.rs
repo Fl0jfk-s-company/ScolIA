@@ -2,7 +2,9 @@
 //! agrégats et pastille (SO9). Aucun texte libre : rien de clinique.
 
 use ent_web_api::{PastilleDto, ReunionVeilleDto, SituationVeilleDto};
-use ent_web_ui::{Alerte, Bouton, ChampTexte, Niveau, Selection, Squelette, Variante};
+use ent_web_ui::{
+    Alerte, Bouton, ChampTexte, Confirmation, Niveau, Selection, Squelette, Variante,
+};
 use leptos::prelude::*;
 use uuid::Uuid;
 
@@ -33,6 +35,7 @@ pub(super) fn SuiviSituation(situation: Uuid, ecriture: Ecriture) -> impl IntoVi
     let qui = RwSignal::new(String::new());
     let information = RwSignal::new(None::<Uuid>);
     let motif = RwSignal::new("objectifs_atteints".to_string());
+    let confirmer_clore = RwSignal::new(false);
     let ajouter = move |_| {
         let (Some((r, _)), Ok(le)) = (
             responsable.get_untracked(),
@@ -124,12 +127,15 @@ pub(super) fn SuiviSituation(situation: Uuid, ecriture: Ecriture) -> impl IntoVi
         })}
         <h3>"Clore"</h3>
         <Selection id=format!("vei-clo-{situation}") libelle="Motif de clôture" valeur=motif options=choix(&CLOTURES)/>
-        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
-            let m = motif.get_untracked();
-            ecriture.lancer(async move {
-                session::client().suivi_veille_clore(situation, &m).await.map(|()| "Situation close.".to_string())
-            });
-        })>"Clore la situation"</Bouton>
+        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| confirmer_clore.set(true))>"Clore la situation"</Bouton>
+        <Confirmation ouvert=confirmer_clore id=format!("vei-clore-{situation}") titre="Clore la situation"
+            message="La situation quitte le tableau de la cellule. Une clôture ne s'annule pas."
+            libelle_confirmer="Clore" on_confirmer=Callback::new(move |_| {
+                let m = motif.get_untracked();
+                ecriture.lancer(async move {
+                    session::client().suivi_veille_clore(situation, &m).await.map(|()| "Situation close.".to_string())
+                });
+            })/>
     }
 }
 
@@ -184,6 +190,7 @@ fn Reunion(
     let id = r.id;
     let situation = RwSignal::new(String::new());
     let decision = RwSignal::new("maintenir".to_string());
+    let confirmer = RwSignal::new(false);
     let relever = move |_| {
         let Ok(s) = Uuid::parse_str(&situation.get_untracked()) else {
             ecriture.erreur.set(Some("Choisissez la situation.".into()));
@@ -202,7 +209,8 @@ fn Reunion(
             (
                 s.id.to_string(),
                 format!(
-                    "{} depuis le {}",
+                    "{} · {} depuis le {}",
+                    s.eleve_nom,
                     libelle_motif_veille(&s.motif_code),
                     date_heure_paris(s.ouverte_le)
                 ),
@@ -216,9 +224,12 @@ fn Reunion(
                 <Selection id=format!("vei-reu-s-{id}") libelle="Situation" valeur=situation options=options/>
                 <Selection id=format!("vei-reu-d-{id}") libelle="Décision" valeur=decision options=choix(&DECISIONS)/>
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(relever)>"Relever la décision"</Bouton>
-                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ecriture.lancer(async move {
-                    session::client().suivi_veille_tenir(id).await.map(|()| "Réunion marquée tenue.".to_string())
-                }))>"Marquer la réunion tenue"</Bouton>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| confirmer.set(true))>"Marquer la réunion tenue"</Bouton>
+                <Confirmation ouvert=confirmer id=format!("vei-tenir-{id}") titre="Marquer la réunion tenue"
+                    message="Le relevé des décisions est figé : plus rien ne s'y ajoute ensuite."
+                    libelle_confirmer="Marquer tenue" on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                        session::client().suivi_veille_tenir(id).await.map(|()| "Réunion marquée tenue.".to_string())
+                    }))/>
             })}
         </li>
     }

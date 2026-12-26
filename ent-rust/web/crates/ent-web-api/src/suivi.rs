@@ -827,6 +827,7 @@ pub struct AAppliquerDto {
     pub decision_id: Uuid,
     pub numero_anonyme: String,
     pub eleve_id: Uuid,
+    pub eleve_nom: String,
     pub nature_code: String,
     pub montant_accorde_centimes: i64,
 }
@@ -877,6 +878,7 @@ impl ApiClient {
 pub struct SituationVeilleDto {
     pub id: Uuid,
     pub eleve_id: Uuid,
+    pub eleve_nom: String,
     pub motif_code: String,
     pub ouverte_le: DateTime<Utc>,
     pub referent_user_id: Option<Uuid>,

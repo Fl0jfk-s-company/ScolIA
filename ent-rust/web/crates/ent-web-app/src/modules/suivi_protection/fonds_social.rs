@@ -69,7 +69,7 @@ fn ContenuFonds() -> impl IntoView {
                         let id = d.decision_id;
                         view! {
                             <li class="jvs-ligne">
-                                <p>{format!("Dossier {} : {} ({})", d.numero_anonyme, montant_euros(d.montant_accorde_centimes), libelle_nature_aide(&d.nature_code))}</p>
+                                <p>{format!("{} (dossier {}) : {} ({})", d.eleve_nom, d.numero_anonyme, montant_euros(d.montant_accorde_centimes), libelle_nature_aide(&d.nature_code))}</p>
                                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
                                     ecriture.lancer(async move {
                                         session::client().suivi_fonds_appliquer(id).await

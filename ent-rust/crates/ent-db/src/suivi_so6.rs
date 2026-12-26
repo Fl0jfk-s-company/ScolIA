@@ -63,6 +63,7 @@ pub struct DemandeNominative {
     pub id: Uuid,
     pub numero_anonyme: String,
     pub eleve_id: Uuid,
+    pub eleve_nom: String,
     pub nature_code: String,
     pub montant_demande_centimes: i64,
     pub deposee_le: DateTime<Utc>,
@@ -89,6 +90,7 @@ pub struct AAppliquer {
     pub decision_id: Uuid,
     pub numero_anonyme: String,
     pub eleve_id: Uuid,
+    pub eleve_nom: String,
     pub nature_code: String,
     pub montant_accorde_centimes: i64,
 }
@@ -112,6 +114,17 @@ pub struct CommissionLigne {
     pub annee: i32,
     pub tenue_le: NaiveDate,
     pub dossiers: i64,
+}
+
+/// Un dossier instruit et non décidé (aucune identité) : pour l'inscrire à une séance ou le décider en urgence.
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
+pub struct DossierEnAttente {
+    pub demande_id: Uuid,
+    pub numero_anonyme: String,
+    pub nature_code: String,
+    pub montant_demande_centimes: i64,
+    /// L'avis social, pour le seul chef qui peut décider en urgence.
+    pub avis_ass: Option<String>,
 }
 
 /// Une décision d'urgence qui attend le regard de la commission (aucune identité).
@@ -150,6 +163,41 @@ impl PgEnt {
               WHERE c.etablissement_id = $1 ORDER BY c.tenue_le DESC, c.id LIMIT 50",
         )
         .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l)
+    }
+
+    /// Les dossiers instruits et non décidés, anonymes : la gestion les inscrit à une séance, le chef décide en urgence. Ni l'un
+    /// ni l'autre ne lit la liste nominative, réservée à l'assistante sociale.
+    pub async fn so6_en_attente(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<DossierEnAttente>, EntDbError> {
+        let urgence = role == "direction"
+            && self
+                .a_action_etablissement(etab, acteur, role, Action::SuiviFondsDecider)
+                .await?;
+        let action = if urgence {
+            Action::SuiviFondsDecider
+        } else {
+            Action::SuiviFondsGerer
+        };
+        let mut tx = self.psy_ouvrir(etab, acteur, role, action).await?;
+        let l = sqlx::query_as::<_, DossierEnAttente>(
+            "SELECT d.id AS demande_id, d.numero_anonyme, d.nature_code, d.montant_demande_centimes, \
+                    CASE WHEN $2 THEN i.avis_ass END AS avis_ass \
+               FROM ent_fs_demande d JOIN ent_fs_instruction i ON i.etablissement_id = d.etablissement_id AND i.demande_id = d.id \
+              WHERE d.etablissement_id = $1 \
+                AND NOT EXISTS (SELECT 1 FROM ent_fs_decision c WHERE c.etablissement_id = d.etablissement_id AND c.demande_id = d.id) \
+              ORDER BY d.deposee_le, d.id LIMIT 300",
+        )
+        .bind(etab)
+        .bind(urgence)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -396,11 +444,12 @@ impl PgEnt {
         if !Self::fs_membre(&mut tx, etab, acteur, "social").await? {
             return Err(EntDbError::Forbidden);
         }
-        let l: Vec<(Uuid, String, Uuid, String, i64, DateTime<Utc>, bool, Option<i64>)> = sqlx::query_as(
-            "SELECT d.id, d.numero_anonyme, d.eleve_id, d.nature_code, d.montant_demande_centimes, d.deposee_le, \
+        let l: Vec<(Uuid, String, Uuid, String, String, i64, DateTime<Utc>, bool, Option<i64>)> = sqlx::query_as(
+            "SELECT d.id, d.numero_anonyme, d.eleve_id, trim(e.prenom || ' ' || e.nom), d.nature_code, d.montant_demande_centimes, d.deposee_le, \
                     EXISTS (SELECT 1 FROM ent_fs_instruction i WHERE i.etablissement_id = d.etablissement_id AND i.demande_id = d.id), \
                     (SELECT c.montant_accorde_centimes FROM ent_fs_decision c WHERE c.etablissement_id = d.etablissement_id AND c.demande_id = d.id) \
-               FROM ent_fs_demande d WHERE d.etablissement_id = $1 ORDER BY d.deposee_le DESC, d.id LIMIT 300",
+               FROM ent_fs_demande d JOIN ent_eleve e ON e.etablissement_id = d.etablissement_id AND e.id = d.eleve_id \
+              WHERE d.etablissement_id = $1 ORDER BY d.deposee_le DESC, d.id LIMIT 300",
         )
         .bind(etab)
         .fetch_all(&mut *tx)
@@ -424,6 +473,7 @@ impl PgEnt {
                     id,
                     numero_anonyme,
                     eleve_id,
+                    eleve_nom,
                     nature_code,
                     montant_demande_centimes,
                     deposee_le,
@@ -433,6 +483,7 @@ impl PgEnt {
                     id,
                     numero_anonyme,
                     eleve_id,
+                    eleve_nom,
                     nature_code,
                     montant_demande_centimes,
                     deposee_le,
@@ -797,9 +848,10 @@ impl PgEnt {
         let mut tx = self
             .psy_ouvrir(etab, acteur, role, Action::SuiviFondsAppliquer)
             .await?;
-        let l: Vec<(Uuid, String, Uuid, String, i64)> = sqlx::query_as(
-            "SELECT c.id, d.numero_anonyme, d.eleve_id, c.nature_code, c.montant_accorde_centimes \
+        let l: Vec<(Uuid, String, Uuid, String, String, i64)> = sqlx::query_as(
+            "SELECT c.id, d.numero_anonyme, d.eleve_id, trim(e.prenom || ' ' || e.nom), c.nature_code, c.montant_accorde_centimes \
                FROM ent_fs_decision c JOIN ent_fs_demande d ON d.etablissement_id = c.etablissement_id AND d.id = c.demande_id \
+               JOIN ent_eleve e ON e.etablissement_id = d.etablissement_id AND e.id = d.eleve_id \
               WHERE c.etablissement_id = $1 AND c.montant_accorde_centimes > 0 AND (NOT c.urgence OR c.ratifiee_le IS NOT NULL) \
                 AND NOT EXISTS (SELECT 1 FROM ent_fs_application a WHERE a.etablissement_id = c.etablissement_id AND a.decision_id = c.id) \
               ORDER BY c.decide_le, c.id",
@@ -822,11 +874,12 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
             .map(
-                |(decision_id, numero_anonyme, eleve_id, nature_code, montant_accorde_centimes)| {
+                |(decision_id, numero_anonyme, eleve_id, eleve_nom, nature_code, montant_accorde_centimes)| {
                     AAppliquer {
                         decision_id,
                         numero_anonyme,
                         eleve_id,
+                        eleve_nom,
                         nature_code,
                         montant_accorde_centimes,
                     }

@@ -93,6 +93,7 @@ async fn cellule_de_veille_codee_membres_seuls_et_cloture() {
     let t = ent.so7_tableau(etab, direction, "direction").await.unwrap();
     assert_eq!(t.len(), 1);
     assert_eq!(t[0].referent_user_id, Some(direction));
+    assert!(!t[0].eleve_nom.is_empty());
     assert_eq!((t[0].actions_ouvertes, t[0].actions_en_retard), (1, 1));
     assert!(ent.so7_tableau(etab, hors, "psy").await.is_err());
     assert!(ent

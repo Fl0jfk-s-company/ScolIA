@@ -43,13 +43,14 @@ fn erreur_ecriture(e: sqlx::Error) -> EntDbError {
     }
 }
 
-/// Un entretien tenu (sans note).
+/// Le compte d'un titulaire de l'autorité parentale.
 #[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
 pub struct TitulaireLigne {
     pub user_id: Uuid,
     pub nom: String,
 }
 
+/// Un entretien tenu (sans note).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct EntretienLigne {
     pub id: Uuid,
@@ -137,7 +138,6 @@ impl PgEnt {
             .map_err(db)
     }
 
-    /// Vrai si l'utilisateur est un titulaire à autorité parentale active de l'élève.
     /// Les comptes titulaires de l'autorité parentale d'un élève (pour recueillir un accord ou écrire).
     async fn psy_titulaires_de(
         conn: &mut sqlx::PgConnection,
@@ -173,6 +173,7 @@ impl PgEnt {
         Ok(l)
     }
 
+    /// Vrai si l'utilisateur est un titulaire à autorité parentale active de l'élève.
     pub(crate) async fn psy_titulaire(
         conn: &mut sqlx::PgConnection,
         etab: Uuid,

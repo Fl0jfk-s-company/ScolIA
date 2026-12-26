@@ -108,6 +108,7 @@ pub(super) fn Calendrier(f: FicheDto) -> impl IntoView {
         <details>
             <summary>"Calendrier de la campagne"</summary>
             <table class="fgc-table">
+                <caption class="ui-sr">"Calendrier de la campagne"</caption>
                 <thead><tr><th scope="col">"Étape"</th><th scope="col">"Ouvre"</th><th scope="col">"Ferme"</th></tr></thead>
                 <tbody>
                     {f.etapes.into_iter().map(|e| view! {
@@ -456,6 +457,7 @@ fn Conseil(f: FicheDto, ecriture: Ecriture) -> impl IntoView {
             } else {
                 view! {
                     <table class="fgc-table">
+                        <caption class="ui-sr">"Avis du conseil de classe"</caption>
                         <thead><tr><th scope="col">"Moment"</th><th scope="col">"Orientation"</th><th scope="col">"Avis"</th><th scope="col">"Précisions"</th></tr></thead>
                         <tbody>
                             {avis.into_iter().map(|a| view! {

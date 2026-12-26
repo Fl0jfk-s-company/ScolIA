@@ -9,8 +9,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_db::suivi_so6::{
-    AAppliquer, BudgetLigne, CommissionLigne, DemandeNominative, DossierAnonyme, MonAide,
-    UrgenceARatifier,
+    AAppliquer, BudgetLigne, CommissionLigne, DemandeNominative, DossierAnonyme,
+    DossierEnAttente, MonAide, UrgenceARatifier,
 };
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
@@ -38,6 +38,7 @@ pub fn routes() -> Router<AppState> {
             "/suivi/fonds-social/commissions",
             post(commission).get(commissions),
         )
+        .route("/suivi/fonds-social/dossiers-en-attente", get(en_attente))
         .route(
             "/suivi/fonds-social/urgences-a-ratifier",
             get(urgences_a_ratifier),
@@ -256,6 +257,17 @@ async fn commissions(
     json(
         st.ent
             .so6_commissions(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
+}
+
+async fn en_attente(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<DossierEnAttente>>> {
+    json(
+        st.ent
+            .so6_en_attente(s.etablissement_id, s.user_id, &s.role)
             .await,
     )
 }

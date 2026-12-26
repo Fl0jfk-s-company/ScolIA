@@ -2,7 +2,7 @@
 //! reconduction d'une année à l'autre et modification d'une activité. Le serveur juge chaque appel.
 
 use chrono::NaiveDate;
-use ent_web_api::{ActiviteOri, ResultatEleveOri, VoeuEleveOri};
+use ent_web_api::{ActiviteOri, ApiError, ResultatEleveOri, VoeuEleveOri};
 use ent_web_ui::{Bouton, ChampTexte, Confirmation, Selection, Squelette, Variante, ZoneTexte};
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -19,6 +19,11 @@ fn date(s: &str) -> Option<NaiveDate> {
 
 fn opt(s: &str) -> Option<String> {
     Some(s.trim().to_string()).filter(|x| !x.is_empty())
+}
+
+/// Une saisie incomplète se dit : un bouton ne reste jamais sans effet.
+fn manque(ecriture: Ecriture, message: &str) {
+    ecriture.erreur.set(Some(message.to_string()));
 }
 
 pub fn libelle_issue(i: &str) -> &'static str {
@@ -49,6 +54,23 @@ pub fn AffectationDossier() -> impl IntoView {
 pub fn Affectation(eleve: Uuid, famille: bool) -> impl IntoView {
     let voeux =
         LocalResource::new(move || async move { session::client().ori_voeux_eleve(eleve).await });
+    // Hors campagne, ni vœu ni résultat : une phrase, pas une erreur ni des boutons sans effet.
+    let hors_campagne = Memo::new(move |_| matches!(voeux.get(), Some(Err(ApiError::Conflit(_)))));
+    view! {
+        {move || if hors_campagne.get() {
+            view! { <p class="texte-attenue">"Vœux d'affectation : aucune campagne n'est ouverte cette année."</p> }.into_any()
+        } else {
+            view! { <AffectationOuverte eleve=eleve famille=famille voeux=voeux/> }.into_any()
+        }}
+    }
+}
+
+#[component]
+fn AffectationOuverte(
+    eleve: Uuid,
+    famille: bool,
+    voeux: LocalResource<Result<Vec<VoeuEleveOri>, ApiError>>,
+) -> impl IntoView {
     let resultats =
         LocalResource::new(
             move || async move { session::client().ori_resultats_eleve(eleve).await },
@@ -124,16 +146,18 @@ fn Voeu(v: VoeuEleveOri, famille: bool, ecriture: Ecriture) -> impl IntoView {
             {v.demarche_faite_le.map(|d| view! { <p>"Démarche auprès de l'établissement faite le " {d.format("%d/%m/%Y").to_string()}</p> })}
             {demarche.then(|| view! {
                 <p>"Cette formation demande une démarche auprès de l'établissement d'accueil."</p>
+                {(!famille).then(|| view! {
                 <ChampTexte id=format!("ori-voeu-{id}-le") libelle="Démarche faite le" valeur=le genre="date"/>
                 <div class="fgc-actions">
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                        let Some(d) = date(&le.get_untracked()) else { return };
+                        let Some(d) = date(&le.get_untracked()) else { return manque(ecriture, "Indiquez la date de la démarche.") };
                         ecriture.lancer(async move {
                             session::client().ori_voeu_demarche(id, d).await?;
                             Ok("Démarche enregistrée.".to_string())
                         });
                     })>"Enregistrer la démarche"</Bouton>
                 </div>
+                })}
             })}
             {retrait.then(|| view! {
                 <div class="fgc-actions">
@@ -160,7 +184,7 @@ fn NouveauVoeu(eleve: Uuid, options: Vec<(String, String)>, ecriture: Ecriture) 
             <ChampTexte id=format!("ori-voeu-{eleve}-rang") libelle="Rang (1 = préféré)" valeur=rang genre="number"/>
             <div class="fgc-actions">
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                    let (Ok(f), Ok(r)) = (formation.get_untracked().parse::<Uuid>(), rang.get_untracked().trim().parse::<i16>()) else { return };
+                    let (Ok(f), Ok(r)) = (formation.get_untracked().parse::<Uuid>(), rang.get_untracked().trim().parse::<i16>()) else { return manque(ecriture, "Choisissez la formation et son rang.") };
                     ecriture.lancer(async move {
                         session::client().ori_voeu_ajouter(eleve, f, r).await?;
                         Ok("Vœu ajouté.".to_string())
@@ -180,7 +204,7 @@ fn CorrectionSaisie(eleve: Uuid, ecriture: Ecriture) -> impl IntoView {
             <ZoneTexte id=format!("ori-corr-{eleve}") libelle="Motif de la correction" valeur=motif/>
             <div class="fgc-actions">
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                    let Some(m) = opt(&motif.get_untracked()) else { return };
+                    let Some(m) = opt(&motif.get_untracked()) else { return manque(ecriture, "Écrivez le motif.") };
                     ecriture.lancer(async move {
                         session::client().ori_saisie_corriger(eleve, &m).await?;
                         Ok("La saisie est à refaire sur le téléservice.".to_string())
@@ -396,7 +420,7 @@ pub fn ReorientationDemande(eleve: Uuid) -> impl IntoView {
                 <ul class="voy-liste voy-liste--simple">
                     {l.into_iter().map(|r| {
                         let id = r.id;
-                        let ouverte = matches!(r.etat.as_str(), "demandee" | "instruite");
+                        let ouverte = r.la_mienne && matches!(r.etat.as_str(), "demandee" | "instruite");
                         view! {
                             <li>
                                 {r.motif.clone()} " — "
@@ -427,7 +451,7 @@ pub fn ReorientationDemande(eleve: Uuid) -> impl IntoView {
             <ZoneTexte id=format!("ori-reo-{eleve}") libelle="Pourquoi" valeur=motif/>
             <div class="fgc-actions">
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                    let Some(m) = opt(&motif.get_untracked()) else { return };
+                    let Some(m) = opt(&motif.get_untracked()) else { return manque(ecriture, "Écrivez le motif.") };
                     ecriture.lancer(async move {
                         session::client().ori_reorientation_demander(eleve, &m).await?;
                         Ok("Demande envoyée à l'équipe.".to_string())
@@ -474,7 +498,7 @@ pub fn CopieAnnee(quoi: Reconduction, ecriture: Ecriture) -> impl IntoView {
                         <p class="texte-attenue">"Ce qui existe déjà dans l'année d'arrivée est conservé."</p>
                         <div class="fgc-actions">
                             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                                let (Ok(d), Ok(v)) = (de.get_untracked().parse::<Uuid>(), vers.get_untracked().parse::<Uuid>()) else { return };
+                                let (Ok(d), Ok(v)) = (de.get_untracked().parse::<Uuid>(), vers.get_untracked().parse::<Uuid>()) else { return manque(ecriture, "Choisissez les deux années.") };
                                 ecriture.lancer(async move {
                                     match quoi {
                                         Reconduction::Referentiels => session::client().ori_referentiels_copier(d, v).await?,
@@ -546,13 +570,17 @@ pub fn ModifierActivite(a: ActiviteOri, ecriture: Ecriture) -> impl IntoView {
                     let (di, fi) = if j.trim().is_empty() && d.trim().is_empty() && f.trim().is_empty() {
                         (ancien_debut, ancienne_fin)
                     } else {
-                        let (Some(di), Some(fi)) = (instant_depuis_saisie(&j, &d), instant_depuis_saisie(&j, &f)) else { return };
+                        let (Some(di), Some(fi)) = (instant_depuis_saisie(&j, &d), instant_depuis_saisie(&j, &f)) else { return manque(ecriture, "Pour déplacer l'activité, indiquez le jour, le début et la fin.") };
                         (di, fi)
                     };
                     let t = titre.get_untracked().trim().to_string();
                     let desc = opt(&description.get_untracked());
                     let l = opt(&lieu.get_untracked());
-                    let c = capacite.get_untracked().trim().parse().ok();
+                    let saisie = capacite.get_untracked();
+                    let c = saisie.trim().parse().ok();
+                    if c.is_none() && !saisie.trim().is_empty() {
+                        return manque(ecriture, "La capacité est un nombre, ou reste vide.");
+                    }
                     ecriture.lancer(async move {
                         session::client().ori_activite_modifier(id, &t, desc, di, fi, l, c, version).await?;
                         Ok("Activité modifiée.".to_string())

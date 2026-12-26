@@ -29,6 +29,7 @@ pub struct DemandeAideDto {
     pub id: Uuid,
     pub numero_anonyme: String,
     pub eleve_id: Uuid,
+    pub eleve_nom: String,
     pub nature_code: String,
     pub montant_demande_centimes: i64,
     pub deposee_le: DateTime<Utc>,
@@ -55,6 +56,16 @@ pub struct DossierAnonymeDto {
     pub composition_code: String,
     pub avis_ass: String,
     pub decide: bool,
+}
+
+/// Dossier instruit et non décidé, sans identité ; l'avis n'est rendu qu'au chef qui peut décider en urgence.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DossierEnAttenteDto {
+    pub demande_id: Uuid,
+    pub numero_anonyme: String,
+    pub nature_code: String,
+    pub montant_demande_centimes: i64,
+    pub avis_ass: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -230,6 +241,15 @@ impl ApiClient {
     pub async fn suivi_fonds_demandes(&self) -> Result<Vec<DemandeAideDto>, ApiError> {
         self.appel(Methode::Get, "/suivi/fonds-social/demandes", None)
             .await
+    }
+
+    pub async fn suivi_fonds_en_attente(&self) -> Result<Vec<DossierEnAttenteDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            "/suivi/fonds-social/dossiers-en-attente",
+            None,
+        )
+        .await
     }
 
     pub async fn suivi_fonds_instruire(
