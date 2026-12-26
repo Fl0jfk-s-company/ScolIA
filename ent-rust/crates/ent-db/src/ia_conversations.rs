@@ -249,7 +249,7 @@ impl PgEnt {
         )
         .bind(etab)
         .bind(acteur)
-        .bind(limite.clamp(1, 100))
+        .bind(limite.clamp(1, 500))
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;

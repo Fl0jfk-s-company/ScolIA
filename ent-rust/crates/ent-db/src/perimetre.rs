@@ -20,6 +20,7 @@
 //! Les autres personnels (direction, administratif, CPE…) gardent leur périmètre
 //! d'établissement ; seuls les professeurs sont restreints ici.
 
+use ent_db_noyau::creneaux_courants;
 use chrono::NaiveDate;
 use uuid::Uuid;
 
@@ -94,10 +95,10 @@ impl PgEnt {
             return Ok(true);
         }
         let (ok,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (
+            concat!("SELECT EXISTS (
                SELECT 1
-                 FROM ent_eleve e
-                 JOIN ent_edt_creneau c
+                 FROM ", creneaux_courants!(), " c
+                 JOIN ent_eleve e
                    ON c.etablissement_id = e.etablissement_id AND c.classe = e.classe
                 WHERE e.etablissement_id = $1 AND e.id = $3
                   AND (e.date_sortie IS NULL OR e.date_sortie > $4)
@@ -132,7 +133,7 @@ impl PgEnt {
                              AND fy.date_debut <= $4 AND fy.date_fin >= $4
                              AND fa.date_debut <= $4
                              AND (fa.date_fin IS NULL OR fa.date_fin >= $4))
-                                OR EXISTS (SELECT 1 FROM ent_public_cours_jour(c.etablissement_id, $4, NULL, c.prof_user_id, e.id))))))",
+                                OR EXISTS (SELECT 1 FROM ent_public_cours_jour(c.etablissement_id, $4, NULL, c.prof_user_id, e.id))))))"),
         )
         .bind(etablissement_id)
         .bind(prof_user_id)
@@ -190,7 +191,7 @@ impl PgEnt {
         let rows: Vec<(Uuid,)> = sqlx::query_as(
             // Rapidité (appel, notes) : les cours du professeur sont retenus une fois chacun, puis leur public ; passer le
             // professeur à `ent_public_cours_jour` évaluait ses services pour chaque couple cours × élève.
-            "SELECT p.eleve_id
+            concat!("SELECT p.eleve_id
                FROM (SELECT c.id FROM ent_cours c
                       WHERE c.etablissement_id = $1
                         AND NOT (c.source = 'reprise' AND c.a_verifier)
@@ -214,8 +215,8 @@ impl PgEnt {
                 AND q.du <= $3 AND (q.au IS NULL OR q.au >= $3)
              UNION
              SELECT e.id
-               FROM ent_eleve e
-               JOIN ent_edt_creneau c
+               FROM ", creneaux_courants!(), " c
+               JOIN ent_eleve e
                  ON c.etablissement_id = e.etablissement_id AND c.classe = e.classe
               WHERE e.etablissement_id = $1
                 AND (e.date_sortie IS NULL OR e.date_sortie > $3)
@@ -255,7 +256,7 @@ impl PgEnt {
                              AND fy.date_debut <= $3 AND fy.date_fin >= $3
                              AND fa.date_debut <= $3
                              AND (fa.date_fin IS NULL OR fa.date_fin >= $3))
-                              OR EXISTS (SELECT 1 FROM ent_public_cours_jour(c.etablissement_id, $3, NULL, c.prof_user_id, e.id)))))",
+                              OR EXISTS (SELECT 1 FROM ent_public_cours_jour(c.etablissement_id, $3, NULL, c.prof_user_id, e.id)))))"),
         )
         .bind(etablissement_id)
         .bind(prof_user_id)

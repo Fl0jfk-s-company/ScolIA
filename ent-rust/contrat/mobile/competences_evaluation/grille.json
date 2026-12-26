@@ -1,0 +1,36 @@
+{
+  "corps": {
+    "cours_id": "00000000-0000-0000-0000-000000000005",
+    "date": "2027-03-08",
+    "disponibles": [],
+    "elements": [
+      {
+        "code": "A1",
+        "id": "00000000-0000-0000-0000-000000000002",
+        "libelle": "Lire un court texte"
+      }
+    ],
+    "eleves": [
+      {
+        "cases": [
+          {
+            "echelle_code": "maitrise",
+            "element_id": "00000000-0000-0000-0000-000000000002",
+            "niveau_code": "fragile",
+            "statut": "positionne"
+          }
+        ],
+        "eleve_id": "00000000-0000-0000-0000-000000000003",
+        "empeche": null,
+        "nom": "Potter",
+        "prenom": "Harry",
+        "saisie_ouverte": true
+      }
+    ],
+    "evaluation_id": "00000000-0000-0000-0000-000000000001",
+    "peut_saisir": true,
+    "titre": "Contrôle de lecture"
+  },
+  "route": "GET /competences/evaluations/{id}",
+  "statut": 200
+}

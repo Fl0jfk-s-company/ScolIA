@@ -28,6 +28,11 @@ impl ApiClient {
         }
     }
 
+    /// `POST /ia/retours` : mon avis sur une de mes demandes (un seul par demande, le dernier remplace).
+    pub async fn ia_retour_poser(&self, b: &RetourIaBody) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/ia/retours", corps(b)?).await
+    }
+
     /// `GET /ia/journal` : journal de l'IA de l'établissement (`ia.journal.lire`), jamais de contenu.
     pub async fn ia_journal(
         &self,
@@ -198,9 +203,11 @@ impl ApiClient {
         .await
     }
 
-    /// `GET /ia/conversations` : mes conversations.
+    /// `GET /ia/conversations` : toutes mes conversations (500 au plus ; elles s'effacent en 30 jours), pour que
+    /// la liste et la copie personnelle ne s'arrêtent pas aux 50 dernières.
     pub async fn ia_conversations(&self) -> Result<Vec<ConversationIaDto>, ApiError> {
-        self.appel(Methode::Get, "/ia/conversations", None).await
+        self.appel(Methode::Get, "/ia/conversations?limite=500", None)
+            .await
     }
 
     /// `POST /ia/conversations` : ouvre une conversation ; renvoie son identifiant.

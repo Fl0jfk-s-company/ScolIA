@@ -148,8 +148,9 @@ impl ApiClient {
         date_effet: NaiveDate,
         nouvelle_fin: Option<NaiveDate>,
         detail: &str,
+        duree_derogatoire: bool,
     ) -> Result<(), ApiError> {
-        let corps = serde_json::json!({ "date_effet": date_effet, "nouvelle_fin": nouvelle_fin, "detail": detail, "piece_objet_id": null });
+        let corps = serde_json::json!({ "date_effet": date_effet, "nouvelle_fin": nouvelle_fin, "detail": detail, "piece_objet_id": null, "duree_derogatoire": duree_derogatoire });
         self.appel(
             Methode::Post,
             &format!("/apprentissage/contrats/{contrat}/avenants"),

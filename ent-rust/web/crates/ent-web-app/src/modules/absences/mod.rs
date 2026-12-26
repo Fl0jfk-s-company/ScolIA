@@ -6,9 +6,6 @@
 //! /eleves/{id}/retards`, la déclaration d'absence à l'avance (`DialogueDeclaration`).
 //! Les droits (lien parent, drapeaux, majorité de l'élève) sont vérifiés par le serveur ; l'écran ne
 //! propose que ce qui sera accepté et traite les refus.
-//!
-//! Limite : le dépôt d'une **pièce** (photo du mot, certificat) n'est pas encore proposé ici ; le
-//! serveur sait la recevoir (`fichier`), l'écran suivra.
 
 mod episodes;
 pub mod modele;

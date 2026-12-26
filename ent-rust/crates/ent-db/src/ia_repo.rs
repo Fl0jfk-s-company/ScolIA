@@ -485,13 +485,13 @@ impl PgEnt {
         e.avec_modele = avec_modele;
         e.fournisseur_code = avec_modele.then_some("mistral");
         e.appliquer_mesure(&mesure);
-        self.ia_tracer_entree(etab, &e).await
+        self.ia_tracer_entree(etab, &e).await.map(|_| ())
     }
 
     /// Trace d'une demande : une ligne du journal de l'IA (2601), la trace métier et, si un modèle a été appelé, le compteur du jour, dans
     /// la même transaction. Jamais le texte de la question ni de la réponse (R-CH14). Les capacités et les classes sont celles réellement
     /// lues, fournies par l'appelant.
-    pub async fn ia_tracer_entree(&self, etab: Uuid, e: &EntreeJournal) -> Result<(), EntDbError> {
+    pub async fn ia_tracer_entree(&self, etab: Uuid, e: &EntreeJournal) -> Result<Uuid, EntDbError> {
         self.ia_tracer_avec_reserve(etab, e, None).await
     }
 
@@ -542,7 +542,7 @@ impl PgEnt {
         e: &EntreeJournal,
         jour: chrono::NaiveDate,
     ) -> Result<(), EntDbError> {
-        self.ia_tracer_avec_reserve(etab, e, Some(jour)).await
+        self.ia_tracer_avec_reserve(etab, e, Some(jour)).await.map(|_| ())
     }
 
     async fn ia_tracer_avec_reserve(
@@ -550,7 +550,7 @@ impl PgEnt {
         etab: Uuid,
         e: &EntreeJournal,
         reserve: Option<chrono::NaiveDate>,
-    ) -> Result<(), EntDbError> {
+    ) -> Result<Uuid, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let libelle = format!(
             "Demande à l'assistant : {} ({}, {})",
@@ -578,7 +578,7 @@ impl PgEnt {
             serde_json::json!({}),
         )
         .await?;
-        ia_journal_ecrire(&mut tx, etab, e).await?;
+        let journal_id = ia_journal_ecrire(&mut tx, etab, e).await?;
         // Seul un appel réellement parti chez le fournisseur consomme le quota (un refus avant envoi ne coûte rien).
         let parti = e.avec_modele && e.fournisseur_code.is_some();
         if let Some(jour) = reserve {
@@ -611,7 +611,7 @@ impl PgEnt {
             compter_appel(&mut tx, etab, e.user_id, e.tache_code, &m).await?;
         }
         tx.commit().await.map_err(db)?;
-        Ok(())
+        Ok(journal_id)
     }
 
     /// Ma consommation du jour et celle de l'établissement ce mois-ci (`ia.utiliser` ou `ia.parametrer`). Compteurs seulement, aucun contenu.

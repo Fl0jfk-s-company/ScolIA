@@ -39,3 +39,18 @@ Branche `claude/rdv-inscription-portes-ouvertes`, à jour d'`ENT` (bcd3d66). Auc
 
 ## Reste
 Rattachement des visites à l'entonnoir de contacts (INS-20, INS-23), non traité.
+
+## Compléments du 26 décembre 2026 (manques relevés par l'inventaire)
+
+- Formulaire : lieu de naissance et filière, affichables par campagne ; filtre par site dans la file.
+- Page publique `/web/accord` : le second responsable consulte, demande un code, donne ou refuse son accord.
+- Fiche élève : poser et lever une interdiction de remise ou de contact (droit `remise.interdire`).
+- Dossier : avis, déport, conditions de confirmation.
+- `/web/inscriptions/commissions` : conditions par campagne, séances (ordre du jour, examen, publication,
+  procès-verbal) et liste d'attente par offre.
+- Famille : voit la décision publiée et accepte ou refuse la place (sans cela, aucune validation possible).
+- Fiche élève : le changement de classe propose aussi les classes d'une année en préparation.
+- Essayé au navigateur en labo : préinscription, avis, décision, acceptation, validation, mise en classe.
+  La classe 2027-2028 de l'essai a été créée par l'API : aucun écran ne crée de classe (manque connu).
+- Non fait : décisions en lot depuis une séance (elles se prennent dossier par dossier), choix des membres
+  d'une commission, applications mobiles pour ces écrans.

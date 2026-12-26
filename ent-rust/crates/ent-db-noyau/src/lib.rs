@@ -55,6 +55,8 @@ pub mod email_change_repo;
 pub mod event_store;
 #[path = "../../ent-db/src/filiere_repo.rs"]
 pub mod filiere_repo;
+#[path = "../../ent-db/src/dossier_destinataires.rs"]
+mod dossier_destinataires;
 #[path = "../../ent-db/src/foyer_repo.rs"]
 pub mod foyer_repo;
 #[path = "../../ent-db/src/iban_histo_repo.rs"]

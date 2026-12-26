@@ -1,0 +1,4 @@
+# Mes liens à confirmer (socle 2, lot A0), famille : la personne déclarée responsable d'un élève confirme ou refuse.
+# Fixtures dans `contrat/mobile/liens_en_attente/`, décodées par `LiensEnAttenteTest` (Kotlin) et `LiensEnAttenteTests` (Swift).
+GET /dossier/mes-liens-en-attente
+POST /dossier/mes-liens-en-attente/{id}/reponse

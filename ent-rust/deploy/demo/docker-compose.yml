@@ -65,6 +65,7 @@ services:
       ENT_TRUST_PROXY: "1"
       ENT_OBJECT_BACKEND: disk
       ENT_OBJECT_DIR: /data/objets
+      CLAMAV_ADDR: 127.0.0.1:3310
       # Aucun envoi réel possible : modes « à blanc » et aucun identifiant de fournisseur dans cet environnement.
       ENT_MAIL_DRY_RUN: "1"
       ENT_SMS_DRY_RUN: "1"
@@ -79,6 +80,24 @@ services:
       timeout: 3s
       start_period: 60s
       retries: 24
+
+  # Antivirus des fichiers déposés (pièces, espaces) : sans lui, rien ne sort de quarantaine. L'image porte sa base de
+  # signatures et la met à jour seule ; il lui faut environ 1,5 Go de mémoire.
+  clamav:
+    image: mirror.gcr.io/clamav/clamav:1.4
+    restart: unless-stopped
+    network_mode: "service:reseau"
+    depends_on:
+      reseau:
+        condition: service_healthy
+    volumes:
+      - clamav:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      start_period: 180s
+      retries: 6
 
   # Chargeur et vérifications : à la demande (profil « outils »), jamais démarré par un simple « up ».
   seed:
@@ -103,3 +122,4 @@ services:
 volumes:
   pgdata:
   objets:
+  clamav:

@@ -115,6 +115,9 @@ pub struct Droits {
     pub cahier_ecrire: bool,
     /// Agenda « à faire » : élève (sur lui-même) et responsable (selon le lien).
     pub agenda: bool,
+    /// Profil de base du personnel (aucun droit propre) : c'est celui des AESH, à qui l'on propose leurs élèves
+    /// accompagnés (le serveur juge sur l'affectation en cours).
+    pub profil_de_base: bool,
 }
 
 pub fn droits_du_role(role: &str) -> Droits {
@@ -152,6 +155,7 @@ pub fn droits_du_role(role: &str) -> Droits {
         gerer_roles: matches!(r, Role::Admin | Role::Direction),
         cahier_ecrire: matches!(r, Role::Admin | Role::Direction | Role::Prof),
         agenda: matches!(r, Role::Parent | Role::Eleve),
+        profil_de_base: r == Role::Personnel,
     }
 }
 

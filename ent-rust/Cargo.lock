@@ -733,6 +733,7 @@ dependencies = [
  "ent-auth",
  "ent-db",
  "ent-discipline",
+ "ent-pdf",
  "ent-types",
  "http-body-util",
  "serde_json",
