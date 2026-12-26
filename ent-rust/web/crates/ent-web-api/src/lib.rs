@@ -46,6 +46,7 @@ mod cahier_c8;
 mod cahier_c9;
 mod cdi;
 mod collegues;
+mod messagerie_boites;
 mod communication;
 mod communication_s28;
 mod communication_suivi;

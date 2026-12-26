@@ -144,6 +144,7 @@ pub mod paiements_virements;
 pub mod palette;
 pub mod partenariats;
 pub mod periscolaire;
+pub mod messagerie_boites;
 pub mod personnels;
 pub mod personnels_delegations;
 pub mod personnels_depart;
