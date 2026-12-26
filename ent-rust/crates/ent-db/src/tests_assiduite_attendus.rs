@@ -273,6 +273,15 @@ async fn dossier_de_stage_signe_retire_le_repas_et_l_arret_le_rend() {
     sqlx::query("INSERT INTO ent_stage_horaire_exception (id, etablissement_id, stage_id, jour) VALUES ($1,$2,$3,$4)")
         .bind(Uuid::new_v4()).bind(etab).bind(stage_id).bind(jour).execute(ent.pool_verif()).await.expect("exception");
     assert!(!retires(&ent, etab, lea, jour).await.contains(&stage));
+    // Stage rompu avant ce jour, puis clos : le repas reste prévu.
+    sql(&ent, "DELETE FROM ent_stage_horaire_exception WHERE etablissement_id = $1 AND stage_id = $2", etab, stage_id).await;
+    sqlx::query(
+        "INSERT INTO ent_stage_fait (id, etablissement_id, stage_id, a, type, etat_apres, acteur_type)
+         VALUES ($1, $2, $3, $4::date - interval '1 day', 'rupture', 'rompu', 'systeme')",
+    )
+    .bind(Uuid::new_v4()).bind(etab).bind(stage_id).bind(jour).execute(ent.pool_verif()).await.expect("rupture");
+    sql(&ent, "UPDATE ent_stage SET etat = 'clos' WHERE etablissement_id = $1 AND id = $2", etab, stage_id).await;
+    assert!(!retires(&ent, etab, lea, jour).await.contains(&stage));
 }
 
 #[tokio::test]

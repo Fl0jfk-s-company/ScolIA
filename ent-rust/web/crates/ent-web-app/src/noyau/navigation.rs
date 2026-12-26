@@ -454,6 +454,10 @@ pub const FICHES_DOUBLONS: &str = "/web/fiches/doublons";
 pub const FICHES_FUSIONS: &str = "/web/fiches/fusions";
 pub const FICHES_REGLAGES: &str = "/web/fiches/reglages";
 /// Suivi de la messagerie (socle 16) : atteints depuis la boîte de messages, sans entrée de menu propre.
+pub const VISITEURS: &str = "/web/visiteurs";
+pub const SURETE: &str = "/web/surete";
+pub const PORTAIL_SORTIES: &str = "/web/portail";
+pub const MESSAGES_BOITES: &str = "/web/messages/boites";
 pub const MESSAGES_NON_TRAITES: &str = "/web/messages/non-traites";
 pub const MESSAGES_LIENS: &str = "/web/messages/liens-a-verifier";
 pub const MESSAGERIE_PLAGE_CALME: &str = "/web/parametres/messagerie";
@@ -1534,6 +1538,23 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             "Invitations",
             INVITATIONS_EVENEMENTS,
             NomIcone::Annonce,
+        ));
+    }
+    if droits.personnel && moteur.a_etablissement("accueil.visiteurs") {
+        v.push(entree("Visiteurs", VISITEURS, NomIcone::Personne));
+    }
+    if droits.personnel && moteur.a_etablissement("accueil.alerte") {
+        v.push(entree("Mise en sûreté", SURETE, NomIcone::Annonce));
+    }
+    if droits.personnel
+        && (moteur.a_etablissement("sorties.controler")
+            || moteur.a_etablissement("sorties.gerer")
+            || moteur.a_etablissement("accueil.remise"))
+    {
+        v.push(entree(
+            "Sorties au portail",
+            PORTAIL_SORTIES,
+            NomIcone::Ecole,
         ));
     }
     if moteur.a_etablissement("periscolaire.gerer") {

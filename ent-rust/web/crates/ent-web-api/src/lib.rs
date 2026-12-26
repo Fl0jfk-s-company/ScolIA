@@ -142,6 +142,8 @@ mod materiel;
 mod mentions;
 pub use accords_famille::*;
 pub use accords_reglages::*;
+mod messagerie_boites;
+mod surete;
 pub use espaces::*;
 mod caisse_guichet;
 mod orientation;
