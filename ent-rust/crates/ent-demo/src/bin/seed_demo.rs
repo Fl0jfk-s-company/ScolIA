@@ -50,13 +50,13 @@ fn main() -> ExitCode {
     }
 }
 
-/// Les services (restauration, internat, périscolaire, transports, matériel), par un compte de direction du jeu.
-async fn services(
+/// Premier compte de direction du jeu : certains droits (autorisations) ne sont pas donnés à l'administrateur.
+async fn compte_de_direction(
     ent: &ent_db::PgEnt,
     jeu: &ent_demo::Jeu,
     etab: uuid::Uuid,
     mdp: &str,
-) -> Result<(), String> {
+) -> Result<uuid::Uuid, String> {
     let t = jeu.tables.get("14_comptes").ok_or("14_comptes absent")?;
     let (courriels, profils) = (t.colonne("courriel"), t.colonne("profil"));
     let courriel = profils
@@ -64,11 +64,20 @@ async fn services(
         .position(|p| *p == "direction")
         .map(|i| courriels[i])
         .ok_or("aucun compte de direction dans le jeu")?;
-    let direction = ent
-        .login(courriel, mdp, etab)
+    ent.login(courriel, mdp, etab)
         .await
-        .map_err(|e| format!("connexion de la direction : {e}"))?
-        .user_id;
+        .map(|s| s.user_id)
+        .map_err(|e| format!("connexion de la direction : {e}"))
+}
+
+/// Les services (restauration, internat, périscolaire, transports, matériel), par un compte de direction du jeu.
+async fn services(
+    ent: &ent_db::PgEnt,
+    jeu: &ent_demo::Jeu,
+    etab: uuid::Uuid,
+    mdp: &str,
+) -> Result<(), String> {
+    let direction = compte_de_direction(ent, jeu, etab, mdp).await?;
     let r = ent_demo::charger_services::charger_services(ent, jeu, etab, direction)
         .await
         .map_err(|e| e.to_string())?;
@@ -476,7 +485,14 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
-                    match ent_demo::charger_vie_scolaire::charger_accords(&ent, etab, admin).await {
+                    let direction = match compte_de_direction(&ent, &jeu, etab, &mdp).await {
+                        Ok(d) => d,
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    };
+                    match ent_demo::charger_vie_scolaire::charger_accords(&ent, etab, direction).await {
                         Ok(true) => println!("autorisations : sortie d'internat publiée"),
                         Ok(false) => println!("autorisations : déjà en place"),
                         Err(e) => {
