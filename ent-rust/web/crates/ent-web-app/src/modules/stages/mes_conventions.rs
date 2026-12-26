@@ -39,6 +39,7 @@ pub fn PageMesConventions() -> impl IntoView {
                 </ul>
             }.into_any(),
         }}
+        <super::attestation::MesAttestations ecriture=ecriture/>
     }
 }
 

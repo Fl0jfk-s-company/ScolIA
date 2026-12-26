@@ -123,6 +123,11 @@ pub fn PageSuivis() -> impl IntoView {
             titre="Suivi des stages".to_string()
             sous_titre="Les stagiaires que vous suivez : signalements et évaluation.".to_string()
         />
+        <div class="stg-actions">
+            <LienBouton href="/web/stages/visites" variante=Variante::Secondaire>"Visites à faire"</LienBouton>
+            <LienBouton href="/web/stages/semaines" variante=Variante::Secondaire>"Semaines de stage"</LienBouton>
+        </div>
+        <super::incidents::AlertesIntrouvables/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des stagiaires…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
@@ -246,6 +251,9 @@ fn Fiche(id: Uuid, s: SuiviStageDto, ecriture: Ecriture) -> impl IntoView {
                 }
             }}
         </section>
+        <super::attestation::SectionAttestation id=id ecriture=ecriture/>
+        <super::incidents::Incidents id=id ecriture=ecriture/>
+        <super::visites::SectionVisites id=id ecriture=ecriture/>
     }
 }
 
@@ -478,6 +486,7 @@ fn Tuteur(
             </section>
         })}
         {p.evaluation.clone().map(|e| view! { <Avis e=e jeton=jeton etab=etab ecriture=ecriture/> })}
+        <super::attestation::TuteurAttestation jeton=jeton etab=etab ecriture=ecriture/>
     }
 }
 

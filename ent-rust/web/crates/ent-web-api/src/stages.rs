@@ -348,7 +348,7 @@ fn lien(jeton: &str, suite: &str, etab: Option<Uuid>) -> String {
 }
 
 impl ApiClient {
-    async fn stages_octets(&self, chemin: &str) -> Result<Vec<u8>, ApiError> {
+    pub(crate) async fn stages_octets(&self, chemin: &str) -> Result<Vec<u8>, ApiError> {
         let (statut, octets) =
             crate::transport::envoyer_octets(&self.url(chemin), self.auth()).await?;
         if (200..300).contains(&statut) {

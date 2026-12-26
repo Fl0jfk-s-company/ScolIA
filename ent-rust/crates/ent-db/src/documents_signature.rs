@@ -280,6 +280,21 @@ pub const NATURES_SIGNATURE: &[NatureSignature] = &[
         echeance_jours: 21,
         lien_personnel: true,
     },
+    // Attestation de stage : seul le tuteur de l'organisme signe (lien de suivi et code, ou papier).
+    NatureSignature {
+        code: "stages.attestation_stage",
+        libelle: "Attestation de stage",
+        regle: RegleAccord::Aucun,
+        ordre: Ordre::Parallele,
+        eleve_cosigne: false,
+        modes_possibles: &[CodeSms, Papier],
+        modes_defaut: &[CodeSms, Papier],
+        modes_faibles: &[CodeSms],
+        horodatage_defaut: false,
+        g0_admis: false,
+        echeance_jours: 60,
+        lien_personnel: true,
+    },
     // Autorisation courante (sortie, voyage) : un responsable suffit.
     NatureSignature {
         code: "voyages.autorisation_parentale",

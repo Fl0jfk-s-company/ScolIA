@@ -38,7 +38,7 @@ const EV_EVALUATION_PROPOSEE: &str = "stages.evaluation_proposee";
 const EV_EVALUE: &str = "stages.evalue";
 
 /// États du dossier pendant lesquels le suivi est ouvert.
-const ETATS_SUIVI: [&str; 6] = ["signe", "en_cours", "interrompu", "termine", "evalue", "clos"];
+pub(crate) const ETATS_SUIVI: [&str; 6] = ["signe", "en_cours", "interrompu", "termine", "evalue", "clos"];
 
 fn refus(nature: RefusMetier, message: &'static str) -> EntDbError {
     EntDbError::Refus(nature, message)
@@ -48,7 +48,7 @@ fn jour_fr(d: NaiveDate) -> String {
     d.format("%d/%m/%Y").to_string()
 }
 
-fn texte(s: Option<&str>, max: usize, message: &'static str) -> R<Option<String>> {
+pub(crate) fn texte(s: Option<&str>, max: usize, message: &'static str) -> R<Option<String>> {
     let s = s.map(str::trim).filter(|s| !s.is_empty());
     if s.is_some_and(|s| s.chars().count() > max) {
         return Err(refus(RefusMetier::Invalide, message));
@@ -57,11 +57,11 @@ fn texte(s: Option<&str>, max: usize, message: &'static str) -> R<Option<String>
 }
 
 /// Ce qu'il faut du dossier pour décider des droits.
-struct Dossier {
-    eleve_id: Uuid,
-    etat: String,
-    du: Option<NaiveDate>,
-    au: Option<NaiveDate>,
+pub(crate) struct Dossier {
+    pub(crate) eleve_id: Uuid,
+    pub(crate) etat: String,
+    pub(crate) du: Option<NaiveDate>,
+    pub(crate) au: Option<NaiveDate>,
     referent: Option<Uuid>,
     tuteur: Option<Uuid>,
 }
@@ -88,13 +88,13 @@ async fn charger_fiche(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<(Stri
 
 /// Le droit de l'appelant sur un dossier.
 #[derive(Clone, Copy)]
-struct Droits {
+pub(crate) struct Droits {
     /// Référent ou `stages.preparer` : traite, envoie le lien, demande l'évaluation.
-    suivre: bool,
+    pub(crate) suivre: bool,
     /// Référent ou direction (`stages.parametrer`) : valide l'évaluation, lit les signalements protégés.
-    valider: bool,
+    pub(crate) valider: bool,
     /// `suivre` ou lecture des stages à l'établissement.
-    lire: bool,
+    pub(crate) lire: bool,
 }
 
 async fn signalements(conn: &mut PgConnection, etab: Uuid, stage: Uuid, proteges: bool, tuteur_seul: bool) -> R<Vec<SignalementStageDto>> {
@@ -265,7 +265,7 @@ async fn inscrire(
 }
 
 impl PgEnt {
-    async fn droits_suivi(&self, a: &Acteur<'_>, stage: Uuid) -> R<(Dossier, Droits)> {
+    pub(crate) async fn droits_suivi(&self, a: &Acteur<'_>, stage: Uuid) -> R<(Dossier, Droits)> {
         let etab = a.etablissement_id;
         let preparer = self.a_action_etablissement(etab, a.user_id, a.role, Action::StagesPreparer).await?;
         let direction = self.a_action_etablissement(etab, a.user_id, a.role, Action::StagesParametrer).await?;
@@ -439,7 +439,7 @@ impl PgEnt {
     }
 
     /// Le jeton tient lieu d'identité : valable, non révoqué, et toujours celui du tuteur en place.
-    async fn resoudre_lien_tuteur(&self, etab: Uuid, jeton: &str) -> R<(Uuid, Dossier)> {
+    pub(crate) async fn resoudre_lien_tuteur(&self, etab: Uuid, jeton: &str) -> R<(Uuid, Dossier)> {
         if jeton.len() != 64 || !jeton.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(introuvable());
         }
@@ -918,7 +918,7 @@ impl PgEnt {
     // ───────────────────────── Élève et responsables ─────────────────────────
 
     /// L'appelant est-il l'élève de ce stage, ou l'un de ses responsables ? Rend `(dossier, est_l_eleve)`.
-    async fn mon_stage(&self, a: &Acteur<'_>, stage: Uuid) -> R<(Dossier, bool)> {
+    pub(crate) async fn mon_stage(&self, a: &Acteur<'_>, stage: Uuid) -> R<(Dossier, bool)> {
         let etab = a.etablissement_id;
         let mut tx = tenant(self.pool(), etab).await?;
         let d = dossier(&mut tx, etab, stage).await?;

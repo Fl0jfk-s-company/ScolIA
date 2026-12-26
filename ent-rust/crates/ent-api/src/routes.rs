@@ -1180,6 +1180,9 @@ pub fn router() -> Router<AppState> {
     // Stages, lot ST1 (c) : convention et signatures (dont les routes publiques du lien personnel).
     let r = r.merge(crate::stages_convention::routes());
     let r = r.merge(crate::stages_suivi::routes());
+    let r = r.merge(crate::stages_attestation::routes());
+    let r = r.merge(crate::stages_incidents::routes());
+    let r = r.merge(crate::stages_visites::routes());
     // Socle 7, lot D3 : vérification publique des documents (routes SANS session, liste fermée de la matrice).
     let r = r.merge(crate::documents_verif::routes());
     // Socle 7, lot D12 (courrier) : registre du courrier.

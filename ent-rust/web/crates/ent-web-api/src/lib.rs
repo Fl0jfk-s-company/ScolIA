@@ -16,6 +16,9 @@ use serde::{Deserialize, Serialize};
 mod accords_famille;
 mod accords_reglages;
 mod stages;
+mod stages_attestation;
+mod stages_incidents;
+mod stages_visites;
 mod transport;
 
 // Services par domaine (méthodes de `ApiClient`).

@@ -8,17 +8,23 @@ import ScolIACore
 struct EcranConventionsStage: View {
     let modele: AppModele
     let estEleve: Bool
+    @State private var aEvaluer: [StageAEvaluer] = []
 
     var body: some View {
         Chargeur(modele: modele, cle: "conventions-stage", charger: {
             Lecture(valeur: try await modele.client!.mesConventionsStage(), horsLigne: false, horodatage: Date())
         }) { liste, _ in
             List {
+                ForEach(aEvaluer) { s in
+                    NavigationLink("Évaluer l'accueil : \(s.organisme)") { AccueilStage(modele: modele, stage: s) }
+                }
                 if liste.isEmpty { Text("Aucune convention de stage.") }
                 ForEach(liste) { CarteConvention(modele: modele, c: $0, estEleve: estEleve) }
             }
         }
         .navigationTitle("Conventions de stage")
+        // Un échec laisse les conventions lisibles : l'évaluation se propose à la prochaine ouverture.
+        .task { if estEleve { aEvaluer = (try? await modele.client!.stagesAEvaluer()) ?? [] } }
     }
 }
 
@@ -95,6 +101,58 @@ private struct AlerteStage: View {
             try await modele.client!.alerterStage(stageId, type: type, motif: motif)
             message = "Votre message est parti."
             motif = ""
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch {
+            erreur = error.localizedDescription
+        }
+        enCours = false
+    }
+}
+
+/// Évaluation de l'accueil par l'élève (L124-4). Rien n'est gardé sur l'appareil.
+private struct AccueilStage: View {
+    let modele: AppModele
+    let stage: StageAEvaluer
+    @State private var avis = AvisAccueil()
+    @State private var envoye = false
+    @State private var erreur: String?
+    @State private var enCours = false
+
+    var body: some View {
+        Form {
+            Text(ConventionsStage.avisAccueil)
+            if envoye {
+                Text("Merci, votre avis est enregistré.")
+            } else {
+                question("J'ai été bien accueilli", $avis.accueil)
+                question("J'ai été encadré et accompagné", $avis.encadrement)
+                question("Les activités correspondaient à ce qui était prévu", $avis.activites)
+                question("Je me suis senti en sécurité", $avis.securite)
+                Toggle("Je recommanderais ce lieu de stage", isOn: $avis.recommande)
+                TextField("Commentaire (facultatif)", text: $avis.commentaire, axis: .vertical)
+                Button("Envoyer mon avis") { Task { await envoyer() } }
+                    .disabled(enCours || !avis.complet)
+            }
+            if let e = erreur { MessageErreur(texte: e) }
+        }
+        .navigationTitle(stage.organisme)
+    }
+
+    private func question(_ libelle: String, _ note: Binding<Int>) -> some View {
+        Picker(libelle, selection: note) {
+            Text("Choisir").tag(0)
+            ForEach(1...4, id: \.self) { Text(ConventionsStage.reponsesAccueil[$0 - 1]).tag($0) }
+        }
+    }
+
+    @MainActor
+    private func envoyer() async {
+        enCours = true
+        erreur = nil
+        do {
+            try await modele.client!.evaluerAccueilStage(stage.stageId, avis)
+            envoye = true
         } catch ErreurApi.nonAuthentifie {
             modele.sessionPerdue()
         } catch {

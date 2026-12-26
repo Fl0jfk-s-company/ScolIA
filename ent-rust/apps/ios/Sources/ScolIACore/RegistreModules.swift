@@ -45,6 +45,7 @@ public enum RegistreModules {
             .bourses,
             .bulletins,
             .conventionsStage,
+            .mesStagiaires,
             .aFaire,
             .documents,
             .parapheur,

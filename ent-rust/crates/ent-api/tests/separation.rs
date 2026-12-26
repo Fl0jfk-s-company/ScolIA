@@ -1526,6 +1526,10 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("GET", "/suivi-stage/{jeton}"),
     ("POST", "/suivi-stage/{jeton}/signalements"),
     ("POST", "/suivi-stage/{jeton}/evaluation"),
+    ("GET", "/suivi-stage/{jeton}/attestation"),
+    ("GET", "/suivi-stage/{jeton}/attestation/pdf"),
+    ("POST", "/suivi-stage/{jeton}/attestation/code"),
+    ("POST", "/suivi-stage/{jeton}/attestation/signature"),
     ("GET", "/health"),
     ("GET", "/health/detail"), // supervision : 404 si métriques fermées, 401 sans jeton ; jamais de session
     ("GET", "/ready"),

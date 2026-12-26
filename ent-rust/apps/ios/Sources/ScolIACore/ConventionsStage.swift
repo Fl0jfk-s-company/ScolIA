@@ -37,6 +37,29 @@ public struct EnvoisConvention: Decodable, Equatable, Sendable {
     }
 }
 
+/// Un stage de l'élève (`MonAttestationDto`) : seul ce qui sert à l'évaluation de l'accueil.
+public struct StageAEvaluer: Decodable, Equatable, Identifiable, Sendable {
+    public let stageId: String
+    public let organisme: String
+    public let peutEvaluerAccueil: Bool
+
+    public var id: String { stageId }
+}
+
+/// L'avis de l'élève (L124-4) : notes de 1 à 4.
+public struct AvisAccueil: Encodable, Equatable, Sendable {
+    public var accueil = 0
+    public var encadrement = 0
+    public var activites = 0
+    public var securite = 0
+    public var recommande = false
+    public var commentaire = ""
+
+    public init() {}
+
+    public var complet: Bool { [accueil, encadrement, activites, securite].allSatisfy { (1...4).contains($0) } }
+}
+
 public extension Module {
     static let conventionsStage = Module(id: "conventionsStage", titre: "Conventions de stage", ordre: 176, symbole: "signature")
 }
@@ -55,6 +78,16 @@ public extension ApiClient {
     func alerterStage(_ stageId: String, type: String, motif: String) async throws {
         let corps = try JSONEncoder().encode(["type_signalement": type, "motif": motif])
         _ = try await envoyer("POST", ConventionsStage.chemin(stageId, "alerte"), corps: corps)
+    }
+
+    func stagesAEvaluer() async throws -> [StageAEvaluer] {
+        let l: [StageAEvaluer] = try await get("/stages/mes-attestations")
+        return l.filter(\.peutEvaluerAccueil)
+    }
+
+    func evaluerAccueilStage(_ stageId: String, _ avis: AvisAccueil) async throws {
+        let corps = try JSONEncoder().encode(avis)
+        _ = try await envoyer("POST", "/stages/mes-attestations/\(seg(stageId))/accueil", corps: corps)
     }
 
     func conventionStagePdf(_ stageId: String) async throws -> Data {
@@ -81,6 +114,9 @@ public enum ConventionsStage {
         if estEleve { l.append(("protege", "Discrimination ou violence sexiste ou sexuelle")) }
         return l
     }
+
+    public static let reponsesAccueil = ["Pas du tout", "Plutôt non", "Plutôt oui", "Tout à fait"]
+    public static let avisAccueil = "Sans effet sur votre évaluation. L'organisme ne voit pas vos réponses."
 
     public static let urgence = "En cas de danger immédiat, appelez le 17 ou le 112."
 

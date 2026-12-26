@@ -46,6 +46,7 @@ enum RegistreEcrans {
             ecranBourses,
             ecranBulletins,
             ecranConventionsStage,
+            ecranVisitesStage,
             ecranAFaire,
             ecranDocuments,
             ecranParapheur,

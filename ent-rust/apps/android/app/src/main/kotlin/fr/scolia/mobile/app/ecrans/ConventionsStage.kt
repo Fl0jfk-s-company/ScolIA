@@ -36,6 +36,9 @@ import fr.scolia.mobile.core.ConventionsStage
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MaConvention
 import fr.scolia.mobile.core.Profil
+import fr.scolia.mobile.core.StageAEvaluer
+import fr.scolia.mobile.core.evaluerAccueilStage
+import fr.scolia.mobile.core.stagesAEvaluer
 import fr.scolia.mobile.core.alerterStage
 import fr.scolia.mobile.core.conventionStagePdf
 import fr.scolia.mobile.core.mesConventionsStage
@@ -61,6 +64,11 @@ fun EcranConventionsStage(modele: AppModele, estEleve: Boolean) {
         }
         Titre("Conventions de stage")
         val client = modele.client!!
+        if (estEleve) {
+            Chargeur("accueil-stage", modele::sessionPerdue, {
+                Lecture(client.stagesAEvaluer(), false, System.currentTimeMillis())
+            }) { stages, _ -> stages.forEach { AvisAccueil(modele, it) } }
+        }
         Chargeur("conventions-stage", modele::sessionPerdue, {
             Lecture(client.mesConventionsStage(), false, System.currentTimeMillis())
         }) { liste, _ ->
@@ -150,6 +158,65 @@ private fun AlerteStage(modele: AppModele, stageId: String, estEleve: Boolean) {
     ) { Text("Envoyer") }
     message?.let { Text(it) }
     MessageErreur(erreur)
+}
+
+/** Évaluation de l'accueil par l'élève (L124-4). Rien n'est gardé sur l'appareil. */
+@Composable
+private fun AvisAccueil(modele: AppModele, stage: StageAEvaluer) {
+    val client = modele.client!!
+    val portee = rememberCoroutineScope()
+    var ouvert by remember(stage.stageId) { mutableStateOf(false) }
+    var notes by remember(stage.stageId) { mutableStateOf(mapOf<String, Int>()) }
+    var recommande by remember(stage.stageId) { mutableStateOf<Boolean?>(null) }
+    var commentaire by remember(stage.stageId) { mutableStateOf("") }
+    var envoye by remember(stage.stageId) { mutableStateOf(false) }
+    var erreur by remember(stage.stageId) { mutableStateOf<String?>(null) }
+    var enCours by remember(stage.stageId) { mutableStateOf(false) }
+    if (envoye) {
+        Text("Merci, votre avis est enregistré.", Modifier.testTag("accueil-merci"))
+        return
+    }
+    OutlinedButton({ ouvert = !ouvert }, Modifier.fillMaxWidth().testTag("accueil-ouvrir")) {
+        Text("Évaluer l'accueil : ${stage.organisme}")
+    }
+    if (!ouvert) return
+    Text(ConventionsStage.AVIS_ACCUEIL)
+    ConventionsStage.QUESTIONS_ACCUEIL.forEach { (code, question) ->
+        Text(question)
+        ConventionsStage.REPONSES_ACCUEIL.forEachIndexed { i, reponse ->
+            OutlinedButton({ notes = notes + (code to i + 1) }, Modifier.fillMaxWidth().testTag("accueil-$code-${i + 1}")) {
+                Text(if (notes[code] == i + 1) "● $reponse" else reponse)
+            }
+        }
+    }
+    Text("Je recommanderais ce lieu de stage")
+    listOf(true to "Oui", false to "Non").forEach { (valeur, libelle) ->
+        OutlinedButton({ recommande = valeur }, Modifier.fillMaxWidth().testTag("accueil-reco-$valeur")) {
+            Text(if (recommande == valeur) "● $libelle" else libelle)
+        }
+    }
+    OutlinedTextField(commentaire, { commentaire = it }, Modifier.fillMaxWidth().testTag("accueil-texte"), label = { Text("Commentaire (facultatif)") })
+    Button(
+        onClick = {
+            enCours = true
+            erreur = null
+            portee.launch {
+                try {
+                    client.evaluerAccueilStage(stage.stageId, notes, recommande == true, commentaire)
+                    envoye = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    erreur = e.message
+                }
+                enCours = false
+            }
+        },
+        enabled = !enCours && recommande != null && ConventionsStage.avisComplet(notes),
+        modifier = Modifier.fillMaxWidth().testTag("accueil-envoyer"),
+    ) { Text("Envoyer mon avis") }
+    MessageErreur(erreur)
+    HorizontalDivider()
 }
 
 /** La convention en PDF, rendue en mémoire : aucun partage ni copie durable. */
