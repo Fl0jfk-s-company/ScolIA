@@ -569,7 +569,12 @@ mod tests {
             ..Default::default()
         });
         let a = avancement(&r);
-        assert_eq!((a.proposees, a.validable()), (1, false));
+        assert_eq!(
+            (a.proposees, a.locaux_a_completer, a.validable()),
+            (0, 1, false),
+            "sa base légale se choisit : rien à garder d'un geste"
+        );
+        assert!(a.phrase().contains("hors ScolIA"));
         r.fiches.push(f("a_revoir", true));
         assert!(avancement(&r).phrase().contains("à revoir"));
     }
