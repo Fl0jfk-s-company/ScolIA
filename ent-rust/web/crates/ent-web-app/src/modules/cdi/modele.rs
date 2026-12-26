@@ -25,6 +25,8 @@ pub struct DroitsCdi {
     pub exemplaires: bool,
     pub preter: bool,
     pub parametrer: bool,
+    /// Vie scolaire : localiser des élèves (`assiduite.suivre`).
+    pub localiser: bool,
 }
 
 /// Sections proposées, dans l'ordre. Une section absente n'est pas « cachée » : elle n'existe pas (le serveur juge de toute façon).
@@ -37,6 +39,9 @@ pub fn sections(d: DroitsCdi) -> Vec<(&'static str, &'static str)> {
         v.push(("comptoir", "Comptoir"));
         v.push(("series", "Séries de classe"));
     }
+    if d.preter || d.localiser {
+        v.push(("lieu", "Présences"));
+    }
     if d.lire {
         v.push(("mes-prets", "Mes prêts"));
     }
@@ -47,6 +52,30 @@ pub fn sections(d: DroitsCdi) -> Vec<(&'static str, &'static str)> {
 }
 
 /// La section demandée si elle est proposée, sinon la première.
+/// R-CDI10 : attendu, et l'heure d'arrivée est dépassée de plus de dix minutes le jour même.
+pub fn non_arrive(
+    statut: &str,
+    debut: chrono::NaiveTime,
+    jour_courant: bool,
+    maintenant: chrono::NaiveTime,
+) -> bool {
+    statut == "attendu" && jour_courant && maintenant > debut + chrono::Duration::minutes(10)
+}
+
+pub const JOURS_SEMAINE: [(&str, &str); 7] = [
+    ("1", "Lundi"),
+    ("2", "Mardi"),
+    ("3", "Mercredi"),
+    ("4", "Jeudi"),
+    ("5", "Vendredi"),
+    ("6", "Samedi"),
+    ("7", "Dimanche"),
+];
+
+pub fn lire_heure(texte: &str) -> Option<chrono::NaiveTime> {
+    chrono::NaiveTime::parse_from_str(texte.trim(), "%H:%M").ok()
+}
+
 pub fn section_valide(d: DroitsCdi, demandee: &str) -> &'static str {
     let s = sections(d);
     s.iter()
@@ -665,6 +694,7 @@ mod tests {
             exemplaires: false,
             preter: false,
             parametrer: false,
+            localiser: false,
         };
         let codes = |d| sections(d).into_iter().map(|(c, _)| c).collect::<Vec<_>>();
         assert_eq!(codes(lecteur), ["catalogue", "mes-prets"]);
@@ -674,10 +704,18 @@ mod tests {
             exemplaires: true,
             preter: true,
             parametrer: true,
+            localiser: false,
         };
         assert_eq!(
             codes(docu),
-            ["catalogue", "comptoir", "series", "mes-prets", "reglages"]
+            [
+                "catalogue",
+                "comptoir",
+                "series",
+                "lieu",
+                "mes-prets",
+                "reglages"
+            ]
         );
         let rien = DroitsCdi {
             lire: false,
@@ -685,6 +723,7 @@ mod tests {
             exemplaires: false,
             preter: false,
             parametrer: false,
+            localiser: false,
         };
         assert!(sections(rien).is_empty());
         assert_eq!(
@@ -999,5 +1038,14 @@ mod tests {
             ligne_emprunteur(&e),
             "Léa Martin · élève de collège · 2 prêts sur 3 autorisés · 1 en retard"
         );
+    }
+
+    #[test]
+    fn le_non_arrive_se_compte_apres_dix_minutes_le_jour_meme() {
+        let h = |m| chrono::NaiveTime::from_hms_opt(10, m, 0).unwrap();
+        assert!(!non_arrive("attendu", h(0), true, h(10)));
+        assert!(non_arrive("attendu", h(0), true, h(11)));
+        assert!(!non_arrive("attendu", h(0), false, h(30)));
+        assert!(!non_arrive("present", h(0), true, h(30)));
     }
 }

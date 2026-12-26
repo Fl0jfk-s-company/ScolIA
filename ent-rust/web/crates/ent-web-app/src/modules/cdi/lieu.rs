@@ -1,0 +1,353 @@
+//! **Présences au CDI** (socle 45, lot BIB6) : la journée (responsable présent, élèves attendus et présents), l'envoi par la
+//! vie scolaire, les fermetures, et les créneaux d'ouverture (réglage).
+
+use chrono::Datelike;
+use ent_types::cdi_lieu::*;
+use ent_web_ui::{Badge, Bouton, ChampTexte, EtatVide, Selection, Squelette, TonEtat, Variante};
+use leptos::prelude::*;
+use uuid::Uuid;
+
+use super::modele::{lire_heure, non_arrive, DroitsCdi, JOURS_SEMAINE};
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+use crate::noyau::temps::{aujourdhui, maintenant};
+
+#[component]
+pub fn Presences(droits: DroitsCdi) -> impl IntoView {
+    let jour = RwSignal::new(String::new());
+    Effect::new(move |_| jour.set(aujourdhui().to_string()));
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let journee = LocalResource::new(move || {
+        let _ = version.get();
+        let j = jour.get().parse::<chrono::NaiveDate>().ok();
+        async move {
+            match j {
+                Some(j) => session::client().cdi_journee(j).await.map(Some),
+                None => Ok(None),
+            }
+        }
+    });
+    let jour_choisi = move || jour.get_untracked().parse::<chrono::NaiveDate>().ok();
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <ChampTexte id="cdi-jour" libelle="Jour" valeur=jour genre="date"/>
+        {move || match journee.get() {
+            None => view! { <Squelette lignes=4 libelle="Chargement de la journée…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| journee.refetch())/> }.into_any(),
+            Some(Ok(None)) => ().into_any(),
+            Some(Ok(Some(j))) => view! { <Journee j=j ecriture=ecriture/> }.into_any(),
+        }}
+        <Envoyer jour=Callback::new(move |_| jour_choisi()) ecriture=ecriture/>
+        {droits.preter.then(|| view! { <Ouvrir jour=Callback::new(move |_| jour_choisi()) ecriture=ecriture/> })}
+        {droits.parametrer.then(|| view! { <Creneaux ecriture=ecriture version=version/> })}
+    }
+}
+
+#[component]
+fn Journee(j: JourneeCdiDto, ecriture: Ecriture) -> impl IntoView {
+    let jour_courant = j.jour == aujourdhui();
+    let ouvert = if j.creneaux.is_empty() {
+        "Le CDI n'ouvre pas ce jour-là.".to_string()
+    } else {
+        j.creneaux
+            .iter()
+            .map(|c| {
+                format!(
+                    "{}–{} ({} places)",
+                    c.debut.format("%H:%M"),
+                    c.fin.format("%H:%M"),
+                    c.jauge
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" · ")
+    };
+    let responsables = j
+        .responsables
+        .iter()
+        .map(|r| {
+            format!(
+                "{} ({}–{})",
+                r.nom,
+                r.debut.format("%H:%M"),
+                r.fin.format("%H:%M")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let presents = j.venues.iter().filter(|v| v.statut == "present").count();
+    view! {
+        <p>{ouvert}</p>
+        <p>{if responsables.is_empty() { "Aucun responsable déclaré présent : le CDI n'accueille pas.".to_string() } else { format!("Responsable : {responsables}") }}</p>
+        {j.fermetures.iter().map(|f| {
+            let plage = f.debut.zip(f.fin).map_or("toute la journée".to_string(), |(d, f)| format!("{}–{}", d.format("%H:%M"), f.format("%H:%M")));
+            view! { <p><Badge libelle="Fermé" ton=TonEtat::Mal/>{format!(" {plage} : {}", f.motif)}</p> }
+        }).collect_view()}
+        <h3>{format!("Élèves ({presents} présent(s))")}</h3>
+        {j.venues.is_empty().then(|| view! { <EtatVide titre="Personne" message="Aucun élève attendu ni présent."/> })}
+        <ul class="voy-liste voy-liste--simple">
+            {j.venues.into_iter().map(|v| view! { <Venue v=v jour_courant=jour_courant ecriture=ecriture/> }).collect_view()}
+        </ul>
+    }
+}
+
+#[component]
+fn Venue(v: VenueCdiDto, jour_courant: bool, ecriture: Ecriture) -> impl IntoView {
+    let id = v.id;
+    let pointer = move |geste: &'static str, fait: &'static str| {
+        let p = PointageVenueCdi {
+            geste: geste.to_string(),
+            heure: maintenant(),
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .cdi_pointer_venue(id, &p)
+                .await
+                .map(|()| fait.to_string())
+        });
+    };
+    let absent = non_arrive(&v.statut, v.debut, jour_courant, maintenant());
+    let etat = match v.statut.as_str() {
+        "attendu" => "Attendu",
+        "present" => "Présent",
+        _ => "Parti",
+    };
+    view! {
+        <li class="voy-ligne">
+            <span>{format!("{} · {}–{} · {etat}", v.eleve, v.debut.format("%H:%M"), v.fin.format("%H:%M"))}</span>
+            {absent.then(|| view! { <Badge libelle="Non arrivé : prévenir la vie scolaire" ton=TonEtat::Mal/> })}
+            {(v.statut == "attendu").then(|| view! {
+                <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| pointer("arrivee", "Arrivée pointée."))>"Arrivé"</Bouton>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| pointer("annulation", "Venue annulée."))>"Annuler"</Bouton>
+            })}
+            {(v.statut == "present").then(|| view! {
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| pointer("depart", "Départ pointé."))>"Parti"</Bouton>
+            })}
+        </li>
+    }
+}
+
+#[component]
+fn Envoyer(jour: Callback<(), Option<chrono::NaiveDate>>, ecriture: Ecriture) -> impl IntoView {
+    let texte = RwSignal::new(String::new());
+    let resultats = RwSignal::new(Vec::<(Uuid, String)>::new());
+    let choisis = RwSignal::new(Vec::<(Uuid, String)>::new());
+    let debut = RwSignal::new(String::new());
+    let fin = RwSignal::new(String::new());
+    let deja_la = RwSignal::new("envoyer".to_string());
+    let chercher = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let q = texte.get_untracked();
+        if q.trim().is_empty() {
+            return;
+        }
+        leptos::task::spawn_local(async move {
+            match session::client().messagerie_chercher_eleves(&q).await {
+                Ok(l) => {
+                    resultats.try_set(
+                        l.into_iter()
+                            .map(|e| (e.id, format!("{} {}", e.prenom, e.nom)))
+                            .collect(),
+                    );
+                }
+                Err(e) => {
+                    ecriture.erreur.try_set(Some(e.to_string()));
+                }
+            }
+        });
+    };
+    let valider = move |_| {
+        let (Some(j), Some(d), Some(f)) = (
+            jour.run(()),
+            lire_heure(&debut.get_untracked()),
+            lire_heure(&fin.get_untracked()),
+        ) else {
+            ecriture
+                .erreur
+                .set(Some("Indiquez le jour et les deux heures.".into()));
+            return;
+        };
+        let n = NouvelleVenueCdi {
+            eleve_ids: choisis
+                .get_untracked()
+                .into_iter()
+                .map(|(i, _)| i)
+                .collect(),
+            jour: j,
+            debut: d,
+            fin: f,
+            deja_la: deja_la.get_untracked() == "la",
+        };
+        if n.eleve_ids.is_empty() {
+            ecriture
+                .erreur
+                .set(Some("Choisissez au moins un élève.".into()));
+            return;
+        }
+        ecriture.lancer(async move {
+            session::client().cdi_ajouter_venues(&n).await?;
+            choisis.try_set(Vec::new());
+            Ok("Enregistré.".to_string())
+        });
+    };
+    view! {
+        <section aria-labelledby="cdi-envoi">
+            <h3 id="cdi-envoi" class="vs-section-titre">"Envoyer ou accueillir des élèves"</h3>
+            <form class="dis-ligne" role="search" on:submit=chercher>
+                <ChampTexte id="cdi-envoi-q" libelle="Élève (nom, prénom ou classe)" valeur=texte/>
+                <button type="submit" class="ui-btn ui-btn--secondaire">"Chercher"</button>
+            </form>
+            <ul class="voy-liste voy-liste--simple">
+                {move || resultats.get().into_iter().map(|(i, nom)| {
+                    let n = nom.clone();
+                    view! {
+                        <li class="voy-ligne">
+                            <Bouton variante=Variante::Discret on_click=Callback::new(move |_| {
+                                choisis.update(|c| if !c.iter().any(|(x, _)| *x == i) { c.push((i, n.clone())) });
+                                resultats.set(Vec::new());
+                            })>{format!("Ajouter {nom}")}</Bouton>
+                        </li>
+                    }
+                }).collect_view()}
+            </ul>
+            <p>{move || choisis.get().iter().map(|(_, n)| n.clone()).collect::<Vec<_>>().join(", ")}</p>
+            <div class="dis-ligne">
+                <ChampTexte id="cdi-envoi-debut" libelle="De" valeur=debut genre="time"/>
+                <ChampTexte id="cdi-envoi-fin" libelle="À" valeur=fin genre="time"/>
+                <Selection id="cdi-envoi-mode" libelle="Situation" valeur=deja_la
+                    options={vec![("envoyer".to_string(), "Envoyé au CDI".to_string()), ("la".to_string(), "Déjà au CDI".to_string())]}/>
+            </div>
+            <Bouton variante=Variante::Primaire on_click=Callback::new(valider)>"Enregistrer"</Bouton>
+        </section>
+    }
+}
+
+#[component]
+fn Ouvrir(jour: Callback<(), Option<chrono::NaiveDate>>, ecriture: Ecriture) -> impl IntoView {
+    let debut = RwSignal::new(String::new());
+    let fin = RwSignal::new(String::new());
+    let motif = RwSignal::new(String::new());
+    let present = move |_| {
+        let (Some(j), Some(d), Some(f)) = (
+            jour.run(()),
+            lire_heure(&debut.get_untracked()),
+            lire_heure(&fin.get_untracked()),
+        ) else {
+            ecriture
+                .erreur
+                .set(Some("Indiquez le jour et les deux heures.".into()));
+            return;
+        };
+        let r = DeclarerResponsableCdi {
+            jour: j,
+            debut: d,
+            fin: f,
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .cdi_declarer_responsable(&r)
+                .await
+                .map(|()| "Présence enregistrée.".to_string())
+        });
+    };
+    let fermer = move |_| {
+        let Some(j) = jour.run(()) else { return };
+        let n = NouvelleFermetureCdi {
+            jour: j,
+            debut: lire_heure(&debut.get_untracked()),
+            fin: lire_heure(&fin.get_untracked()),
+            motif: motif.get_untracked(),
+        };
+        ecriture.lancer(async move {
+            session::client().cdi_fermer(&n).await.map(|_| {
+                "CDI fermé : les élèves attendus sur cette plage sont retirés.".to_string()
+            })
+        });
+    };
+    view! {
+        <section aria-labelledby="cdi-responsable">
+            <h3 id="cdi-responsable" class="vs-section-titre">"Présence du responsable et fermeture"</h3>
+            <div class="dis-ligne">
+                <ChampTexte id="cdi-resp-debut" libelle="De" valeur=debut genre="time"/>
+                <ChampTexte id="cdi-resp-fin" libelle="À" valeur=fin genre="time"/>
+                <ChampTexte id="cdi-ferme-motif" libelle="Motif de fermeture" valeur=motif aide="Laisser les heures vides ferme toute la journée."/>
+            </div>
+            <Bouton variante=Variante::Primaire on_click=Callback::new(present)>"Je suis présent au CDI"</Bouton>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(fermer)>"Fermer le CDI"</Bouton>
+        </section>
+    }
+}
+
+#[component]
+fn Creneaux(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().cdi_creneaux().await }
+    });
+    let jour = RwSignal::new(aujourdhui().weekday().number_from_monday().to_string());
+    let debut = RwSignal::new(String::new());
+    let fin = RwSignal::new(String::new());
+    let jauge = RwSignal::new("30".to_string());
+    let ajouter = move |_| {
+        let (Ok(js), Some(d), Some(f), Ok(places)) = (
+            jour.get_untracked().parse::<i16>(),
+            lire_heure(&debut.get_untracked()),
+            lire_heure(&fin.get_untracked()),
+            jauge.get_untracked().trim().parse::<i32>(),
+        ) else {
+            ecriture.erreur.set(Some(
+                "Indiquez le jour, les deux heures et le nombre de places.".into(),
+            ));
+            return;
+        };
+        let n = NouveauCreneauCdi {
+            jour_semaine: js,
+            debut: d,
+            fin: f,
+            jauge: places,
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .cdi_ajouter_creneau(&n)
+                .await
+                .map(|_| "Créneau ajouté.".to_string())
+        });
+    };
+    view! {
+        <section aria-labelledby="cdi-creneaux">
+            <h3 id="cdi-creneaux" class="vs-section-titre">"Horaires d'ouverture"</h3>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des horaires…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="voy-liste voy-liste--simple">
+                        {l.into_iter().map(|c| {
+                            let id = c.id;
+                            let nom = JOURS_SEMAINE.iter().find(|(n, _)| *n == c.jour_semaine.to_string()).map_or("", |(_, l)| *l);
+                            view! {
+                                <li class="voy-ligne">
+                                    <span>{format!("{nom} {}–{} · {} places", c.debut.format("%H:%M"), c.fin.format("%H:%M"), c.jauge)}</span>
+                                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                                        ecriture.lancer(async move {
+                                            session::client().cdi_retirer_creneau(id).await.map(|()| "Créneau retiré.".to_string())
+                                        });
+                                    })>"Retirer"</Bouton>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+            <div class="dis-ligne">
+                <Selection id="cdi-creneau-jour" libelle="Jour" valeur=jour
+                    options={JOURS_SEMAINE.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect::<Vec<_>>()}/>
+                <ChampTexte id="cdi-creneau-debut" libelle="Ouvre à" valeur=debut genre="time"/>
+                <ChampTexte id="cdi-creneau-fin" libelle="Ferme à" valeur=fin genre="time"/>
+                <ChampTexte id="cdi-creneau-jauge" libelle="Places" valeur=jauge genre="number"/>
+            </div>
+            <Bouton variante=Variante::Primaire on_click=Callback::new(ajouter)>"Ajouter le créneau"</Bouton>
+        </section>
+    }
+}

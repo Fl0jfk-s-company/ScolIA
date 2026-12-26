@@ -1251,7 +1251,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     // Socle 45 : le CDI (catalogue, prêts) pour le personnel qui le lit ; l'élève voit ses prêts, la famille ceux de
     // son enfant en nombres (le serveur reste juge).
-    if moteur.a("cdi.lire") {
+    if moteur.a("cdi.lire") || moteur.a("assiduite.suivre") {
         v.push(entree("CDI", CDI, NomIcone::Ecole));
     }
     if droits.mes_absences {

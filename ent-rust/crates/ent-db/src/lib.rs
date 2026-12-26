@@ -199,6 +199,7 @@ pub mod inclusion_in8a;
 pub mod inclusion_in8d;
 pub mod inclusion_in9;
 pub mod cdi;
+pub mod cdi_lieu;
 pub mod cdi_pret;
 pub mod cdi_reservation;
 pub mod cdi_serie;

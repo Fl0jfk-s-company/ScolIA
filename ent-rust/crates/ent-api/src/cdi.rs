@@ -14,6 +14,7 @@ use ent_db::cdi_pret::{
     CarteEmise, CategorieVue, EmprunteurVue, EnregistrerRetour, OuvrirPret, PretVue, ReglerCategorie, ResultatRetour,
 };
 use ent_db::EntDbError;
+use ent_types::cdi_lieu::*;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -63,6 +64,13 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/moi/prets/{id}/prolongation", post(prolonger_mon_pret))
         .route("/cdi/enfants/{eleve_id}/prets", get(prets_enfant))
         .route("/cdi/reservations/expiration", post(expirer_reservations))
+        .route("/cdi/lieu/journee", get(journee))
+        .route("/cdi/lieu/creneaux", get(creneaux).post(ajouter_creneau))
+        .route("/cdi/lieu/creneaux/{id}/retrait", post(retirer_creneau))
+        .route("/cdi/lieu/fermetures", post(ajouter_fermeture))
+        .route("/cdi/lieu/responsables", post(declarer_responsable))
+        .route("/cdi/lieu/venues", post(ajouter_venues))
+        .route("/cdi/lieu/venues/{id}/pointage", post(pointer_venue))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -290,4 +298,110 @@ async fn prets_enfant(State(st): State<AppState>, s: EntSession, Path(eleve_id):
 
 async fn expirer_reservations(State(st): State<AppState>, s: EntSession) -> Res<Json<serde_json::Value>> {
     json(st.ent.cdi_reservations_expirer_for_actor(s.etablissement_id, s.user_id, &s.role).await.map(|n| serde_json::json!({ "expirees": n })))
+}
+
+#[derive(Deserialize)]
+struct JourneeQuery {
+    jour: chrono::NaiveDate,
+}
+
+async fn journee(
+    State(state): State<AppState>,
+    s: EntSession,
+    Query(q): Query<JourneeQuery>,
+) -> Res<Json<JourneeCdiDto>> {
+    json(
+        state
+            .ent
+            .cdi_journee_for_actor(s.etablissement_id, s.user_id, &s.role, q.jour)
+            .await,
+    )
+}
+
+async fn creneaux(State(state): State<AppState>, s: EntSession) -> Res<Json<Vec<CreneauCdiDto>>> {
+    json(
+        state
+            .ent
+            .cdi_creneaux_for_actor(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
+}
+
+async fn ajouter_creneau(
+    State(state): State<AppState>,
+    s: EntSession,
+    Json(b): Json<NouveauCreneauCdi>,
+) -> Res<(StatusCode, Json<CreneauCdiDto>)> {
+    cree(
+        state
+            .ent
+            .cdi_creneau_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, b)
+            .await,
+    )
+}
+
+async fn retirer_creneau(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .cdi_creneau_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn ajouter_fermeture(
+    State(state): State<AppState>,
+    s: EntSession,
+    Json(b): Json<NouvelleFermetureCdi>,
+) -> Res<(StatusCode, Json<FermetureCdiDto>)> {
+    cree(
+        state
+            .ent
+            .cdi_fermeture_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, b)
+            .await,
+    )
+}
+
+async fn declarer_responsable(
+    State(state): State<AppState>,
+    s: EntSession,
+    Json(b): Json<DeclarerResponsableCdi>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .cdi_responsable_declarer_for_actor(s.etablissement_id, s.user_id, &s.role, b)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn ajouter_venues(
+    State(state): State<AppState>,
+    s: EntSession,
+    Json(b): Json<NouvelleVenueCdi>,
+) -> Res<(StatusCode, Json<Vec<VenueCdiDto>>)> {
+    cree(
+        state
+            .ent
+            .cdi_venues_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, b)
+            .await,
+    )
+}
+
+async fn pointer_venue(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<PointageVenueCdi>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .cdi_venue_pointer_for_actor(s.etablissement_id, s.user_id, &s.role, id, b)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
 }
