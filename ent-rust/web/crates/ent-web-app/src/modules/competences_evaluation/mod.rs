@@ -73,6 +73,8 @@ fn Grille(
             Ok(format!("{n} case(s) enregistrée(s)."))
         });
     });
+    let en_attente =
+        Memo::new(move |_| saisi.with(|s| g.with_value(|g| modele::modifications(g, s).len())));
     let entetes = grille.elements.clone();
     view! {
         <EnTetePage
@@ -80,7 +82,7 @@ fn Grille(
             titre=grille.titre.clone()
             sous_titre=date_complete(grille.date)
         />
-        {grille.peut_saisir.then(|| view! { <ChoixElements grille=grille.clone() ecriture=ecriture/> })}
+        {grille.peut_saisir.then(|| view! { <ChoixElements grille=grille.clone() ecriture=ecriture en_attente=en_attente/> })}
         {if grille.elements.is_empty() {
             view! { <EtatVide titre="Aucune compétence" message="Cette évaluation ne porte encore aucun élément du référentiel."/> }.into_any()
         } else {
@@ -100,13 +102,12 @@ fn Grille(
                                 let empeche = l.empeche.clone();
                                 let cases = l.cases.iter().map(|c| {
                                     if let Some(m) = &empeche {
-                                        let m = if m == "absent" { "Absent" } else { "Dispensé" };
-                                        return view! { <td>{m}</td> }.into_any();
+                                        return view! { <td>{modele::libelle_empeche(m)}</td> }.into_any();
                                     }
                                     let cle = (l.eleve_id, c.element_id);
                                     let initiale = modele::valeur(c);
                                     let echelle = echelles.iter().find(|e| e.code == c.echelle_code);
-                                    let options = modele::options_case(echelle);
+                                    let options = modele::options_case(echelle, &initiale);
                                     let libelle = entetes.iter().find(|e| e.id == c.element_id).map(|e| e.code.clone()).unwrap_or_default();
                                     let desactive = !grille.peut_saisir || !l.saisie_ouverte;
                                     view! {
@@ -134,8 +135,13 @@ fn Grille(
                     </table>
                 </div>
                 {grille.peut_saisir.then(|| view! {
+                    <p role="status">{move || match en_attente.get() {
+                        0 => "Aucune modification à enregistrer.".to_string(),
+                        1 => "1 case modifiée, pas encore enregistrée.".to_string(),
+                        n => format!("{n} cases modifiées, pas encore enregistrées."),
+                    }}</p>
                     <Bouton variante=Variante::Primaire
-                        desactive=Signal::derive(move || ecriture.en_cours.get())
+                        desactive=Signal::derive(move || ecriture.en_cours.get() || en_attente.get() == 0)
                         on_click=enregistrer>"Enregistrer les compétences"</Bouton>
                 })}
             }.into_any()
@@ -145,7 +151,11 @@ fn Grille(
 
 /// Choix des éléments que porte l'évaluation (CMP-120).
 #[component]
-fn ChoixElements(grille: GrilleCompetencesDto, ecriture: Ecriture) -> impl IntoView {
+fn ChoixElements(
+    grille: GrilleCompetencesDto,
+    ecriture: Ecriture,
+    en_attente: Memo<usize>,
+) -> impl IntoView {
     let id = grille.evaluation_id;
     let mut tous = grille.elements.clone();
     for e in &grille.disponibles {
@@ -197,8 +207,11 @@ fn ChoixElements(grille: GrilleCompetencesDto, ecriture: Ecriture) -> impl IntoV
             {move || (nombre.get() > modele::ELEMENTS_CONSEILLES).then(|| view! {
                 <Alerte niveau=Niveau::Avertissement titre="Au-delà de 8 compétences, la saisie devient lourde et le bilan illisible."/>
             })}
+            {move || (en_attente.get() > 0).then(|| view! {
+                <p>"Enregistrez d'abord les compétences saisies : changer le choix recharge la grille."</p>
+            })}
             <Bouton variante=Variante::Secondaire
-                desactive=Signal::derive(move || ecriture.en_cours.get())
+                desactive=Signal::derive(move || ecriture.en_cours.get() || en_attente.get() != 0)
                 on_click=valider>"Enregistrer le choix"</Bouton>
         </details>
     }

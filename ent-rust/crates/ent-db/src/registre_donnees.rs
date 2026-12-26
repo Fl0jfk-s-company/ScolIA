@@ -394,7 +394,10 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("cmp_elements_travailles_historique", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_parametre_annee", "evaluations_pedagogie", Portee::Etablissement),
     t("cmp_parametre_annee_journal", "evaluations_pedagogie", Portee::Etablissement),
-    t("cmp_positionnement", "evaluations_pedagogie", Portee::Etablissement).perso().export(),
+    // Le motif d'un « non évaluable » est interne ; un positionnement d'évaluation ne sort qu'avec l'évaluation publiée.
+    t("cmp_positionnement", "evaluations_pedagogie", Portee::Etablissement).perso().export()
+        .hors_export(&["motif_non_evaluable_code"])
+        .export_si("x.evaluation_id IS NULL OR EXISTS (SELECT 1 FROM eva_evaluation e WHERE e.etablissement_id = x.etablissement_id AND e.id = x.evaluation_id AND e.publiee_le IS NOT NULL AND e.etat IN ('ouverte', 'annulee'))"),
     t("cmp_positionnement_historique", "evaluations_pedagogie", Portee::Etablissement).perso().export()
         .hors_export_par_eleve("valeurs successives d'un positionnement, sans eleve_id : l'extrait d'un élève lit le positionnement et son historique par la fiche, jamais cette table seule"),
     t("cmp_projet", "evaluations_pedagogie", Portee::Etablissement),

@@ -68,3 +68,24 @@ DROP TRIGGER IF EXISTS cmp_evaluation_annulee ON public.eva_evaluation;
 CREATE TRIGGER cmp_evaluation_annulee AFTER UPDATE OF etat ON public.eva_evaluation
     FOR EACH ROW WHEN (NEW.etat = 'annulee' AND OLD.etat IS DISTINCT FROM 'annulee')
     EXECUTE FUNCTION public.cmp_evaluation_annulee();
+
+-- R-C5 : le statut du résultat (absent, à rattraper, dispensé, non rendu) s'applique à tous les éléments de l'évaluation. Un
+-- élève positionné puis noté absent perd ses positionnements de cette évaluation (annulés, historique gardé) : sans cela la
+-- famille lirait un niveau pour un devoir que l'élève n'a pas fait, et l'élément ne pourrait plus se retirer.
+CREATE OR REPLACE FUNCTION public.cmp_resultat_sans_production() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+BEGIN
+    UPDATE public.cmp_positionnement
+       SET annule_le = now(), annule_par = COALESCE(NEW.saisi_par, auteur_user_id), motif_annulation_code = 'autre',
+           version = version + 1, modifie_le = now()
+     WHERE etablissement_id = NEW.etablissement_id AND evaluation_id = NEW.evaluation_id AND eleve_id = NEW.eleve_id
+       AND annule_le IS NULL;
+    RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS cmp_resultat_sans_production ON public.eva_resultat;
+CREATE TRIGGER cmp_resultat_sans_production AFTER INSERT OR UPDATE OF statut ON public.eva_resultat
+    FOR EACH ROW WHEN (NEW.statut IN ('absent', 'a_rattraper', 'dispense', 'non_rendu'))
+    EXECUTE FUNCTION public.cmp_resultat_sans_production();

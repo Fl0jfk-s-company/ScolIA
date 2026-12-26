@@ -1,5 +1,6 @@
 //! Valeur d'une case de la grille de compétences : une seule liste déroulante par case.
-//! `""` vide, `n:<niveau>` positionné, `ne` non évalué, `nv:<motif>` non évaluable.
+//! `""` vide, `n:<niveau>` positionné, `ne` non évalué, `nv:<motif>` non évaluable, `nv` non évaluable déjà
+//! enregistré (motif interne inconnu de la grille).
 
 use ent_types::competences::EchelleDto;
 use ent_types::competences_suivi::{
@@ -15,8 +16,8 @@ pub fn valeur(c: &CaseCompetenceDto) -> String {
     match (c.statut.as_deref(), c.niveau_code.as_deref()) {
         (Some("positionne"), Some(n)) => format!("n:{n}"),
         (Some("non_evalue"), _) => "ne".to_string(),
-        // Le motif interne n'est pas rendu par la grille : la valeur « autre » le conserve tant qu'on ne la change pas.
-        (Some("non_evaluable"), _) => "nv:autre".to_string(),
+        // Le motif interne n'est pas rendu par la grille : on n'en affiche donc aucun.
+        (Some("non_evaluable"), _) => "nv".to_string(),
         _ => String::new(),
     }
 }
@@ -29,7 +30,16 @@ fn libelle_motif(m: &str) -> &'static str {
     }
 }
 
-pub fn options_case(echelle: Option<&EchelleDto>) -> Vec<(String, String)> {
+pub fn libelle_empeche(m: &str) -> &'static str {
+    match m {
+        "absent" => "Absent",
+        "a_rattraper" => "À rattraper",
+        "non_rendu" => "Non rendu",
+        _ => "Dispensé",
+    }
+}
+
+pub fn options_case(echelle: Option<&EchelleDto>, actuelle: &str) -> Vec<(String, String)> {
     let mut v = vec![(String::new(), "—".to_string())];
     if let Some(e) = echelle {
         let mut n: Vec<_> = e.niveaux.iter().collect();
@@ -40,6 +50,9 @@ pub fn options_case(echelle: Option<&EchelleDto>) -> Vec<(String, String)> {
         );
     }
     v.push(("ne".to_string(), "Non évalué".to_string()));
+    if actuelle == "nv" {
+        v.push(("nv".to_string(), "Non évaluable".to_string()));
+    }
     v.extend(MOTIFS_NON_EVALUABLE.iter().map(|m| {
         (
             format!("nv:{m}"),
@@ -129,5 +142,24 @@ mod tests {
         assert_eq!(m.len(), 2);
         assert_eq!(m[0].statut, None);
         assert_eq!(m[1].motif.as_deref(), Some("adaptation_dispositif"));
+    }
+
+    #[test]
+    fn un_non_evaluable_enregistre_n_affiche_pas_un_motif_invente() {
+        let c = CaseCompetenceDto {
+            element_id: Uuid::from_u128(1),
+            echelle_code: "maitrise".into(),
+            statut: Some("non_evaluable".into()),
+            niveau_code: None,
+        };
+        let v = valeur(&c);
+        let libelle = |actuelle: &str| {
+            options_case(None, actuelle)
+                .into_iter()
+                .find(|o| o.0 == v)
+                .map(|o| o.1)
+        };
+        assert_eq!(libelle(&v).as_deref(), Some("Non évaluable"));
+        assert_eq!(libelle("ne"), None);
     }
 }

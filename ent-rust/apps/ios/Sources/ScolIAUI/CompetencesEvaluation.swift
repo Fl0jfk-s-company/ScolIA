@@ -13,6 +13,9 @@ struct CompetencesEvaluationVue: View {
     @State private var erreur: String?
     @State private var info: String?
     @State private var occupe = false
+    @State private var quitter = false
+
+    private var modifiees: Int { grille.map { CompetencesEvaluation.modifications($0, saisi).count } ?? 0 }
 
     var body: some View {
         NavigationStack {
@@ -30,32 +33,37 @@ struct CompetencesEvaluationVue: View {
             }
             .navigationTitle(grille?.titre ?? "Compétences")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Fermer") { fermer() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Fermer") { if modifiees == 0 { fermer() } else { quitter = true } }.disabled(occupe) }
                 ToolbarItem(placement: .confirmationAction) {
-                    let n = grille.map { CompetencesEvaluation.modifications($0, saisi).count } ?? 0
+                    let n = modifiees
                     Button(n == 0 ? "Enregistrer" : "Enregistrer (\(n))") { enregistrer() }
                         .disabled(n == 0 || occupe || grille?.peutSaisir != true)
                 }
             }
         }
         .task { await charger() }
+        .interactiveDismissDisabled(occupe || modifiees > 0)
+        .confirmationDialog("\(modifiees) case(s) modifiée(s) seront perdues.", isPresented: $quitter, titleVisibility: .visible) {
+            Button("Quitter sans enregistrer", role: .destructive) { fermer() }
+            Button("Rester", role: .cancel) {}
+        }
     }
 
     @ViewBuilder private func cases(_ g: GrilleCompetences, _ l: LigneCompetences) -> some View {
         if let m = l.empeche {
-            Text(m == "absent" ? "Absent" : "Dispensé")
+            Text(CompetencesEvaluation.libelleEmpeche(m))
         } else {
             ForEach(l.cases, id: \.elementId) { c in
                 let cle = "\(l.eleveId)|\(c.elementId)"
                 let element = g.elements.first { $0.id == c.elementId }
-                let options = CompetencesEvaluation.options(national?.echelles.first { $0.code == c.echelleCode })
+                let options = CompetencesEvaluation.options(national?.echelles.first { $0.code == c.echelleCode }, actuelle: CompetencesEvaluation.valeur(c))
                 Picker("\(element?.code ?? "") \(element?.libelle ?? "")", selection: Binding(
                     get: { saisi[cle] ?? CompetencesEvaluation.valeur(c) },
                     set: { saisi[cle] = $0 }
                 )) {
                     ForEach(options, id: \.valeur) { Text($0.libelle).tag($0.valeur) }
                 }
-                .disabled(!g.peutSaisir || !l.saisieOuverte)
+                .disabled(!g.peutSaisir || !l.saisieOuverte || occupe)
             }
         }
     }

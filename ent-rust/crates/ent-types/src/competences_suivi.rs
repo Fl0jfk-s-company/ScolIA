@@ -146,7 +146,7 @@ pub struct LigneCompetencesDto {
     pub eleve_id: Uuid,
     pub nom: String,
     pub prenom: String,
-    /// `absent` ou `dispense` à l'évaluation : on ne positionne pas.
+    /// `absent`, `a_rattraper`, `dispense` ou `non_rendu` à l'évaluation : on ne positionne pas.
     pub empeche: Option<String>,
     pub saisie_ouverte: bool,
     pub cases: Vec<CaseCompetenceDto>,

@@ -16,6 +16,13 @@ class CompetencesEvaluationContratTest {
     }
 
     @Test
+    fun `un non evaluable enregistre n affiche pas un motif invente`() {
+        val v = CompetencesEvaluation.valeur(CaseCompetence("e1", "maitrise", "non_evaluable"))
+        assertEquals("Non évaluable", CompetencesEvaluation.options(null, v).single { it.first == v }.second)
+        assertEquals(emptyList<Pair<String, String>>(), CompetencesEvaluation.options(null, "ne").filter { it.first == v })
+    }
+
+    @Test
     fun `les fixtures du contrat sont decodees par le vrai client`() = runTest {
         ContratModule.verifier(
             "competences_evaluation",

@@ -2,7 +2,8 @@
 //! grille de l'évaluation** (`22_COMPETENCES.md` §17.2 CMP-120, CMP-123 ; §18 R-C1, R-C5, R-C7). Migration 2454.
 //!
 //! - les éléments proposés sont ceux des versions **publiées** de la matière du cours (ou transversaux) ;
-//! - un élève absent ou dispensé à l'évaluation ne se positionne pas (aucun statut n'est converti en niveau, R-C5) ;
+//! - un élève absent, à rattraper, dispensé ou qui n'a pas rendu ne se positionne pas (R-C5) ; s'il l'était déjà, son
+//!   positionnement s'annule (déclencheur de 2454) ;
 //! - vider une case annule le positionnement (jamais supprimé) ; la période arrêtée ne se modifie plus ;
 //! - la famille lit un positionnement d'évaluation quand l'évaluation est publiée (ou le bulletin de la période) ;
 //! - saisie : professeur du cours en saisie ; lecture : professeurs du cours et direction (§15.2).
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use crate::competences_c2::{c2_echelle_de_l_element, c2_evenement, c2_exiger_periode_ouverte, types};
+use crate::competences_c2::{c2_echelle_de_l_element, c2_echelle_de_l_eleve, c2_evenement, c2_exiger_periode_ouverte, types};
 use crate::ref_commun::db;
 use crate::sante_s1::{introuvable, refus};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
@@ -45,7 +46,7 @@ pub struct LigneCompetences {
     pub eleve_id: Uuid,
     pub nom: String,
     pub prenom: String,
-    /// Statut du résultat de l'évaluation qui interdit de positionner : `absent` ou `dispense`.
+    /// Statut du résultat de l'évaluation qui interdit de positionner : `absent`, `a_rattraper`, `dispense` ou `non_rendu`.
     pub empeche: Option<String>,
     pub saisie_ouverte: bool,
     pub cases: Vec<CaseCompetence>,
@@ -176,7 +177,7 @@ impl PgEnt {
         let publics: Vec<(Uuid, String, String, bool, Option<String>)> = sqlx::query_as(
             "SELECT el.id, el.nom, el.prenom, COALESCE(g.saisie_ouverte, false),
                     (SELECT r.statut FROM eva_resultat r WHERE r.etablissement_id = $1 AND r.evaluation_id = $2
-                        AND r.eleve_id = el.id AND r.statut IN ('absent', 'dispense') LIMIT 1)
+                        AND r.eleve_id = el.id AND r.statut IN ('absent', 'a_rattraper', 'dispense', 'non_rendu') LIMIT 1)
                FROM eva_grille_eleves($1, $2) g JOIN ent_eleve el ON el.etablissement_id = $1 AND el.id = g.eleve_id
               ORDER BY lower(el.nom), lower(el.prenom), el.id",
         )
@@ -199,11 +200,24 @@ impl PgEnt {
             .iter()
             .map(|r| ((r.get("eleve_id"), r.get("element_id")), (r.get("statut"), r.get("niveau_code"))))
             .collect();
+        // Une lecture pour les échelles propres aux éléments, une par élève pour celle de son année : pas une par case.
+        let ids_elements: Vec<Uuid> = elements.iter().map(|e| e.id).collect();
+        let propres: std::collections::HashMap<Uuid, String> =
+            sqlx::query_as::<_, (Uuid, String)>("SELECT element_id, echelle_code FROM cmp_element_echelle WHERE etablissement_id = $1 AND element_id = ANY($2)")
+                .bind(etab)
+                .bind(&ids_elements)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?
+                .into_iter()
+                .collect();
+        let echelle_commune = elements.iter().any(|e| !propres.contains_key(&e.id));
         let mut eleves = Vec::with_capacity(publics.len());
         for (id, nom, prenom, ouverte, empeche) in publics {
+            let celle_de_l_annee = if echelle_commune { c2_echelle_de_l_eleve(&mut tx, etab, id, ev.date).await? } else { String::new() };
             let mut cases = Vec::with_capacity(elements.len());
             for e in &elements {
-                let echelle_code = c2_echelle_de_l_element(&mut tx, etab, e.id, id, ev.date).await?;
+                let echelle_code = propres.get(&e.id).unwrap_or(&celle_de_l_annee).clone();
                 let (statut, niveau_code) = match saisis.get(&(id, e.id)) {
                     Some((s, n)) => (Some(s.clone()), n.clone()),
                     None => (None, None),
@@ -381,7 +395,7 @@ impl PgEnt {
                 _ => {}
             }
             let empeche: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM eva_resultat WHERE etablissement_id = $1 AND evaluation_id = $2 AND eleve_id = $3 AND statut IN ('absent', 'dispense'))",
+                "SELECT EXISTS (SELECT 1 FROM eva_resultat WHERE etablissement_id = $1 AND evaluation_id = $2 AND eleve_id = $3 AND statut IN ('absent', 'a_rattraper', 'dispense', 'non_rendu'))",
             )
             .bind(etab)
             .bind(evaluation_id)
@@ -390,7 +404,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
             if empeche {
-                return Err(refus(RefusMetier::Conflit, "élève absent ou dispensé à cette évaluation : il ne se positionne pas"));
+                return Err(refus(RefusMetier::Conflit, "élève absent, dispensé ou sans copie à cette évaluation : il ne se positionne pas"));
             }
             let niveau_id = match s.niveau.as_deref() {
                 None => None,

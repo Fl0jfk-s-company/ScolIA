@@ -22,7 +22,7 @@ data class LigneCompetences(
     @SerialName("eleve_id") val eleveId: String,
     val nom: String,
     val prenom: String,
-    /** `absent` ou `dispense` à l'évaluation : on ne positionne pas. */
+    /** `absent`, `a_rattraper`, `dispense` ou `non_rendu` à l'évaluation : on ne positionne pas. */
     val empeche: String? = null,
     @SerialName("saisie_ouverte") val saisieOuverte: Boolean = false,
     val cases: List<CaseCompetence> = emptyList(),
@@ -50,20 +50,29 @@ data class SaisieCaseCompetence(
 @Serializable
 data class SaisirColonnesBody(val saisies: List<SaisieCaseCompetence>)
 
-/** Valeur d'une case : `""` vide, `n:<niveau>` positionné, `ne` non évalué, `nv:<motif>` non évaluable. */
+/** Valeur d'une case : `""` vide, `n:<niveau>` positionné, `ne` non évalué, `nv:<motif>` non évaluable, `nv` non évaluable déjà enregistré. */
 object CompetencesEvaluation {
     fun valeur(c: CaseCompetence): String = when {
         c.statut == "positionne" && c.niveauCode != null -> "n:${c.niveauCode}"
         c.statut == "non_evalue" -> "ne"
-        // Le motif interne n'est pas rendu par la grille : « autre » le conserve tant qu'on ne change pas la case.
-        c.statut == "non_evaluable" -> "nv:autre"
+        // Le motif interne n'est pas rendu par la grille : on n'en affiche donc aucun.
+        c.statut == "non_evaluable" -> "nv"
         else -> ""
     }
 
-    fun options(echelle: EchelleCompetence?): List<Pair<String, String>> =
+    fun libelleEmpeche(m: String): String = when (m) {
+        "absent" -> "Absent"
+        "a_rattraper" -> "À rattraper"
+        "non_rendu" -> "Non rendu"
+        else -> "Dispensé"
+    }
+
+    /** `actuelle` : valeur enregistrée ; un « non évaluable » enregistré s'affiche sans motif. */
+    fun options(echelle: EchelleCompetence?, actuelle: String = ""): List<Pair<String, String>> =
         listOf("" to "—") +
             (echelle?.niveaux.orEmpty().sortedBy { it.rang }.map { "n:${it.code}" to it.libelle }) +
             listOf("ne" to "Non évalué") +
+            (if (actuelle == "nv") listOf("nv" to "Non évaluable") else emptyList()) +
             CompetencesPersonnel.MOTIFS_NON_EVALUABLE.map { "nv:$it" to "Non évaluable : ${CompetencesPersonnel.libelleMotifNonEvaluable(it)}" }
 
     private fun saisie(eleveId: String, elementId: String, v: String): SaisieCaseCompetence = when {

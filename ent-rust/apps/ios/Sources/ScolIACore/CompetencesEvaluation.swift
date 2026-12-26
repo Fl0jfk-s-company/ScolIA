@@ -14,23 +14,17 @@ public struct CaseCompetence: Decodable, Equatable, Sendable {
     public let echelleCode: String
     public let statut: String?
     public let niveauCode: String?
-    enum CodingKeys: String, CodingKey {
-        case elementId = "element_id", echelleCode = "echelle_code", statut, niveauCode = "niveau_code"
-    }
 }
 
 public struct LigneCompetences: Decodable, Equatable, Identifiable, Sendable {
     public let eleveId: String
     public let nom: String
     public let prenom: String
-    /// `absent` ou `dispense` à l'évaluation : on ne positionne pas.
+    /// `absent`, `a_rattraper`, `dispense` ou `non_rendu` à l'évaluation : on ne positionne pas.
     public let empeche: String?
     public let saisieOuverte: Bool
     public let cases: [CaseCompetence]
     public var id: String { eleveId }
-    enum CodingKeys: String, CodingKey {
-        case eleveId = "eleve_id", nom, prenom, empeche, saisieOuverte = "saisie_ouverte", cases
-    }
 }
 
 public struct GrilleCompetences: Decodable, Equatable, Sendable {
@@ -40,9 +34,6 @@ public struct GrilleCompetences: Decodable, Equatable, Sendable {
     public let peutSaisir: Bool
     public let elements: [ElementGrille]
     public let eleves: [LigneCompetences]
-    enum CodingKeys: String, CodingKey {
-        case evaluationId = "evaluation_id", titre, date, peutSaisir = "peut_saisir", elements, eleves
-    }
 }
 
 public struct SaisieCaseCompetence: Encodable, Equatable, Sendable {
@@ -51,7 +42,6 @@ public struct SaisieCaseCompetence: Encodable, Equatable, Sendable {
     public var statut: String?
     public var niveau: String?
     public var motif: String?
-    enum CodingKeys: String, CodingKey { case eleveId = "eleve_id", elementId = "element_id", statut, niveau, motif }
 }
 
 public struct SaisirColonnesBody: Encodable, Equatable, Sendable {
@@ -59,22 +49,33 @@ public struct SaisirColonnesBody: Encodable, Equatable, Sendable {
     public init(saisies: [SaisieCaseCompetence]) { self.saisies = saisies }
 }
 
-/// Valeur d'une case : `""` vide, `n:<niveau>` positionné, `ne` non évalué, `nv:<motif>` non évaluable.
+/// Valeur d'une case : `""` vide, `n:<niveau>` positionné, `ne` non évalué, `nv:<motif>` non évaluable, `nv` non évaluable déjà enregistré.
 public enum CompetencesEvaluation {
     public static func valeur(_ c: CaseCompetence) -> String {
         switch c.statut {
         case "positionne": return c.niveauCode.map { "n:\($0)" } ?? ""
         case "non_evalue": return "ne"
-        // Le motif interne n'est pas rendu par la grille : « autre » le conserve tant qu'on ne change pas la case.
-        case "non_evaluable": return "nv:autre"
+        // Le motif interne n'est pas rendu par la grille : on n'en affiche donc aucun.
+        case "non_evaluable": return "nv"
         default: return ""
         }
     }
 
-    public static func options(_ echelle: EchelleCompetence?) -> [(valeur: String, libelle: String)] {
+    public static func libelleEmpeche(_ m: String) -> String {
+        switch m {
+        case "absent": return "Absent"
+        case "a_rattraper": return "À rattraper"
+        case "non_rendu": return "Non rendu"
+        default: return "Dispensé"
+        }
+    }
+
+    /// `actuelle` : valeur enregistrée ; un « non évaluable » enregistré s'affiche sans motif.
+    public static func options(_ echelle: EchelleCompetence?, actuelle: String = "") -> [(valeur: String, libelle: String)] {
         var o: [(valeur: String, libelle: String)] = [("", "—")]
         o += (echelle?.niveaux ?? []).sorted { $0.rang < $1.rang }.map { ("n:\($0.code)", $0.libelle) }
         o.append(("ne", "Non évalué"))
+        if actuelle == "nv" { o.append(("nv", "Non évaluable")) }
         o += CompetencesPersonnel.motifsNonEvaluable.map { ("nv:\($0)", "Non évaluable : \(CompetencesPersonnel.libelleMotifNonEvaluable($0))") }
         return o
     }

@@ -71,7 +71,8 @@ async fn les_competences_se_saisissent_dans_la_grille_de_l_evaluation() {
     let g = saisir(vec![case(autre, e1, None, None)]).await.unwrap();
     assert_eq!(lire(&g, autre, e1), (None, None));
 
-    // Élève absent : on ne le positionne pas.
+    // Élève positionné puis noté absent : son positionnement s'annule (R-C5) et il ne se positionne plus.
+    saisir(vec![case(autre, e2, Some("positionne"), Some("fragile"))]).await.unwrap();
     ent.eva_v3_saisir_lot_for_actor(
         etab, prof, "prof", jour(),
         &SaisieLotBody { origine: None, cours_id: m.cours_maths, cellules: vec![CelluleSaisieDto { evaluation_id: ev.id, eleve_id: autre, texte: "abs".into(), version_attendue: None, motif: None }] },
@@ -81,6 +82,11 @@ async fn les_competences_se_saisissent_dans_la_grille_de_l_evaluation() {
     assert!(saisir(vec![case(autre, e2, Some("positionne"), Some("fragile"))]).await.is_err());
     let g = ent.competences_grille_for_actor(etab, prof, "prof", jour(), ev.id).await.unwrap();
     assert_eq!(g.eleves.iter().find(|l| l.eleve_id == autre).unwrap().empeche.as_deref(), Some("absent"));
+    assert_eq!(lire(&g, autre, e2), (None, None));
+    let annules = ent.competences_positionnements_eleve_for_actor(etab, prof, "prof", autre, Some(e2)).await.unwrap();
+    assert!(!annules.is_empty() && annules.iter().all(|p| p.annule_le.is_some()));
+    // Plus aucun jugement vivant sur e2 : l'élément se retire.
+    ent.competences_grille_elements_for_actor(etab, prof, "prof", jour(), ev.id, ChoisirElements { element_ids: vec![e1] }).await.unwrap();
 
     // CC-19 : l'évaluation annulée annule ses positionnements, historique gardé.
     let version: i32 = sqlx::query_scalar("SELECT version FROM eva_evaluation WHERE id = $1").bind(ev.id).fetch_one(ent.pool_verif()).await.unwrap();

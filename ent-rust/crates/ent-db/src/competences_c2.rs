@@ -481,7 +481,7 @@ pub(crate) async fn c2_echelle_de_l_element(conn: &mut PgConnection, etab: Uuid,
 
 /// Échelle de positionnement de l'année du niveau de l'élève à cette date : celle choisie par l'établissement
 /// (`cmp_parametre_annee`), à défaut « maîtrise ».
-async fn c2_echelle_de_l_eleve(conn: &mut PgConnection, etab: Uuid, eleve_id: Uuid, date: NaiveDate) -> Result<String, EntDbError> {
+pub(crate) async fn c2_echelle_de_l_eleve(conn: &mut PgConnection, etab: Uuid, eleve_id: Uuid, date: NaiveDate) -> Result<String, EntDbError> {
     let classe: Option<Uuid> = sqlx::query_scalar("SELECT eva_classe_rattachement($1, $2, $3, $3)")
         .bind(etab)
         .bind(eleve_id)
