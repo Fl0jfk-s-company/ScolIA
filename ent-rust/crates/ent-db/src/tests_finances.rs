@@ -2763,3 +2763,133 @@ async fn regime_du_dossier_et_desistement() {
     assert_eq!(desister(Uuid::new_v4()).await.creees, 0);
     assert!(brouillons(&ent, etab, f, "facture").await.is_empty());
 }
+
+/// Parents séparés (60 / 40) et départ de l'élève en cours d'année : chaque foyer garde un solde juste, vu pareil par
+/// l'établissement et par la famille, avant et après le départ. Le foyer A règle en entier avant le départ : l'avoir
+/// de sortie devient alors un crédit à lui rendre, jamais un solde négatif ; le foyer B n'a réglé que le tiers.
+#[tokio::test]
+async fn parents_separes_et_depart_en_cours_d_annee_gardent_des_soldes_justes() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (u, r) = compta(&c);
+    let (du, dr) = direction(&c);
+    grille(&ent, &c).await;
+    let eleve = eleve(&ent, etab, "Camille", d(2017, 5, 5), "demi_pension").await;
+    let (fa, fb) = (
+        foyer(&ent, etab, "Foyer mère").await,
+        foyer(&ent, etab, "Foyer père").await,
+    );
+    payeur_compte(&ent, etab, eleve, c.parent_lea.user_id, fa, 60).await;
+    payeur_compte(&ent, etab, eleve, c.parent_tom.user_id, fb, 40).await;
+    sqlx::query(
+        "INSERT INTO ent_eleve_periode (id, etablissement_id, eleve_id, kind, valeur, date_debut)
+         VALUES (gen_random_uuid(), $1, $2, 'regime', 'demi_pension', '2030-01-01')",
+    )
+    .bind(etab)
+    .bind(eleve)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    inscription_validee(&ent, etab, eleve).await;
+    let dist = distributeur(&ent, etab);
+    dist.distribuer_tout().await.unwrap();
+    let factures = [
+        brouillons(&ent, etab, fa, "facture").await,
+        brouillons(&ent, etab, fb, "facture").await,
+    ]
+    .concat();
+    assert_eq!(factures.len(), 2, "une facture par foyer payeur");
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures })
+        .await
+        .unwrap();
+
+    // Net dû d'un foyer : somme des pièces émises (les avoirs sont négatifs) ; réglé : règlements non annulés.
+    async fn net(ent: &PgEnt, etab: Uuid, foyer: Uuid) -> i64 {
+        sqlx::query_scalar(
+            "SELECT COALESCE(SUM(total_centimes), 0)::BIGINT FROM ent_fac_facture
+              WHERE etablissement_id = $1 AND foyer_id = $2 AND statut <> 'brouillon'",
+        )
+        .bind(etab)
+        .bind(foyer)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap()
+    }
+    // Les deux vues (établissement, famille) disent la même chose et suivent net − réglé.
+    async fn verifier(ent: &PgEnt, c: &LaboCast, foyer: Uuid, payeur: Uuid, regle: i64, etape: &str) {
+        let (u, r) = compta(c);
+        let etab = c.etablissement_id;
+        let n = net(ent, etab, foyer).await;
+        let a = ent.compte_foyer_for_actor(etab, u, r, foyer).await.unwrap();
+        let f = ent
+            .espace_finances_famille(etab, payeur)
+            .await
+            .unwrap()
+            .comptes
+            .into_iter()
+            .find(|v| v.foyer_id == foyer)
+            .unwrap_or_else(|| panic!("{etape} : le payeur ne voit pas son compte"));
+        assert_eq!(
+            (a.solde_centimes, a.credit_centimes),
+            (f.solde_centimes, f.credit_centimes),
+            "{etape} : vues différentes"
+        );
+        assert_eq!(a.solde_centimes, (n - regle).max(0), "{etape} : solde (net {n}, réglé {regle})");
+        assert_eq!(a.credit_centimes, (regle - n).max(0), "{etape} : crédit (net {n}, réglé {regle})");
+    }
+    let payer = |foyer: Uuid, montant: i64| ent_types::paiements_reglement::EncaisserBody {
+        foyer_id: foyer,
+        moyen: "cheque".into(),
+        montant_centimes: montant,
+        recu_le: None,
+        reference: None,
+        payeur_libelle: None,
+        imputations: None,
+        cle_idempotence: Some(Uuid::new_v4().to_string()),
+    };
+    let (lea, tom) = (c.parent_lea.user_id, c.parent_tom.user_id);
+    let (na, nb) = (net(&ent, etab, fa).await, net(&ent, etab, fb).await);
+    assert!(na > 0 && nb > 0 && na > nb, "parts 60/40 : {na} et {nb}");
+    verifier(&ent, &c, fa, lea, 0, "facturé, mère").await;
+    verifier(&ent, &c, fb, tom, 0, "facturé, père").await;
+
+    // La mère règle tout, le père un tiers.
+    ent.encaisser_for_actor(etab, u, r, &payer(fa, na)).await.unwrap();
+    ent.encaisser_for_actor(etab, u, r, &payer(fb, nb / 3)).await.unwrap();
+    verifier(&ent, &c, fa, lea, na, "mère soldée").await;
+    verifier(&ent, &c, fb, tom, nb / 3, "père un tiers").await;
+
+    // Départ le 10 mars : un avoir en brouillon par foyer, émis par la comptabilité.
+    ent.enregistrer_sortie_for_actor(
+        etab,
+        du,
+        dr,
+        eleve,
+        &SortieBody {
+            date_sortie: d(2031, 3, 10),
+            motif: Some("déménagement".into()),
+        },
+    )
+    .await
+    .unwrap();
+    dist.distribuer_tout().await.unwrap();
+    let avoirs = [
+        brouillons(&ent, etab, fa, "avoir").await,
+        brouillons(&ent, etab, fb, "avoir").await,
+    ]
+    .concat();
+    assert_eq!(avoirs.len(), 2, "un avoir de sortie par foyer");
+    ent.emettre_for_actor(etab, u, r, &EmissionBody { factures: avoirs })
+        .await
+        .unwrap();
+    let (na2, nb2) = (net(&ent, etab, fa).await, net(&ent, etab, fb).await);
+    assert!(na2 < na && nb2 < nb, "le départ crédite les deux foyers");
+    // Mère : tout était réglé, l'avoir devient un crédit ; père : le tiers réglé couvre ou non le nouveau net.
+    verifier(&ent, &c, fa, lea, na, "mère après le départ").await;
+    assert_eq!(
+        ent.compte_foyer_for_actor(etab, u, r, fa).await.unwrap().credit_centimes,
+        na - na2,
+        "l'avoir de sortie est rendu à la mère"
+    );
+    verifier(&ent, &c, fb, tom, nb / 3, "père après le départ").await;
+}

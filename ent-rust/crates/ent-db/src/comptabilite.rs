@@ -1730,7 +1730,7 @@ pub(crate) async fn valider_une(
     if incomplete {
         return Err(refus("répartition analytique incomplète : chaque axe renseigné couvre le montant de la ligne"));
     }
-    if h.saisie_manuelle && h.cree_par_user_id == actor {
+    if h.saisie_manuelle && crate::individu::meme_individu(conn, etab, h.cree_par_user_id, actor).await? {
         let seuil: Option<i64> =
             sqlx::query_scalar("SELECT seuil_double_validation_centimes FROM ent_cg_entite WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)

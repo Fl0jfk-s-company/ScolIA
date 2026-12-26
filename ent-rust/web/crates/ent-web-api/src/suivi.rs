@@ -501,6 +501,24 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /suivi/demandes/reglage` : le destinataire d'une nouvelle demande est-il avisé ? (`suivi.parametrer`)
+    pub async fn suivi_demandes_reglage(&self) -> Result<bool, ApiError> {
+        let v: serde_json::Value = self
+            .appel(Methode::Get, "/suivi/demandes/reglage", None)
+            .await?;
+        Ok(v["avis_destinataire"].as_bool().unwrap_or(true))
+    }
+
+    /// `PUT /suivi/demandes/reglage` (204).
+    pub async fn suivi_demandes_regler(&self, avis_destinataire: bool) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Put,
+            "/suivi/demandes/reglage",
+            Some(serde_json::json!({ "avis_destinataire": avis_destinataire })),
+        )
+        .await
+    }
+
     /// `GET /suivi/demandes/file`.
     pub async fn suivi_demandes_file(
         &self,

@@ -1115,7 +1115,7 @@ mod tests {
     /// nouveau chemin (route Leptos, mobile, IA, labo) passe par les mêmes commandes. Les tests sont exclus.
     #[test]
     fn un_seul_service_ecrit_la_sante() {
-        const PERMIS: [&str; 13] = ["ent-db/src/infirmerie_repo.rs", "ent-db/src/sante_acc.rs", "ent-db/src/sante_s1.rs",
+        const PERMIS: [&str; 14] = ["ent-db/src/sante_accidents.rs", "ent-db/src/infirmerie_repo.rs", "ent-db/src/sante_acc.rs", "ent-db/src/sante_s1.rs",
                                   "ent-db/src/sante_s2.rs", "ent-db/src/sante_s2b.rs", "ent-db/src/sante_s2c.rs",
                                   "ent-db/src/sante_s3.rs", "ent-db/src/sante_s3/renouvellement.rs",
                                   "ent-db/src/sante_s3/inaptitudes.rs", "ent-db/src/sante_s7.rs", "ent-db/src/sante_s8.rs", "ent-db/src/sante_s6.rs", "ent-db/src/sante_s10.rs"];

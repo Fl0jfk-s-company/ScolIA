@@ -605,4 +605,25 @@ async fn st1c_liens_coupes_et_chef_signe_avec_sa_passkey() {
     assert_eq!(ent.convention_stage_for_actor(&adm, stage).await.unwrap().etat, "signee");
     let d = ent.dossier_stage_for_actor(etab, adm.user_id, adm.role, stage).await.unwrap();
     assert_eq!(d.etat, "signe");
+
+    // R-SG1 : signée, l'élève est attendu « en stage » ; sans signature complète, au lycée.
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    sqlx::query("UPDATE ent_stage SET du = $2, au = $2 WHERE etablissement_id = $1")
+        .bind(etab).bind(jour).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM ent_stage_horaire_type WHERE etablissement_id = $1")
+        .bind(etab).execute(&pool).await.unwrap();
+    let eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_stage WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab).bind(stage).fetch_one(&pool).await.unwrap();
+    let en_stage = "SELECT count(*) FROM ent_asd_situation WHERE etablissement_id = $1 AND eleve_id = $2
+                    AND origine_ref_type = 'socle_stage' AND nature = 'pfmp' AND etat = 'active' AND debut_jour = $3";
+    for (signature, attendu) in [("a_signer", 0_i64), ("signee", 1)] {
+        sqlx::query("UPDATE ent_stage_convention SET etat = $2 WHERE etablissement_id = $1")
+            .bind(etab).bind(signature).execute(&pool).await.unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        crate::assiduite_attendus::synchroniser(&mut tx, etab, jour, &[eleve]).await.unwrap();
+        tx.commit().await.unwrap();
+        let n: i64 = sqlx::query_scalar(en_stage)
+            .bind(etab).bind(eleve).bind(jour).fetch_one(&pool).await.unwrap();
+        assert_eq!(n, attendu, "{signature}");
+    }
 }

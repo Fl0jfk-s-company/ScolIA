@@ -499,6 +499,10 @@ fn rs3_jeton_mobile_de_a_ne_voit_rien_de_b() {
 
 // ───────────────────────── Facturation : charge de paiement (RS3-01) ─────────────────────────
 
+/// rs3_01, rs3_02 et rs3_03 touchent le même compte famille (celui de Harry), partagé par tous les essais du
+/// fichier : rs3_01 retire un temps sa payeuse, rs3_03 le passe en paiement manuel. Un seul à la fois.
+static COMPTE_DE_HARRY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Bascule `est_payeur` du lien d'un parent sur un foyer donné et renvoie
 /// l'ancienne valeur (pour restauration). Opère sur le lien actif du foyer.
 async fn regler_est_payeur(user_id: Uuid, foyer_id: Uuid, payeur: bool) -> u64 {
@@ -530,6 +534,7 @@ async fn regler_est_payeur(user_id: Uuid, foyer_id: Uuid, payeur: bool) -> u64 {
 #[test]
 fn rs3_01_parent_non_payeur_sans_acces_a_la_facturation() {
     let Some(m) = monde() else { return };
+    let _seul = COMPTE_DE_HARRY.lock().unwrap_or_else(|e| e.into_inner());
     let Some(facture) = m.a.objets.facture else {
         eprintln!("SKIP RS3-01 : pas de facture de labo pour le foyer de Harry");
         return;
@@ -783,6 +788,7 @@ async fn nb_encaissements(e2e: &str) -> i64 {
 #[test]
 fn rs3_02_double_encaissement_sepa_rejeu_et_concurrence() {
     let Some(m) = monde() else { return };
+    let _seul = COMPTE_DE_HARRY.lock().unwrap_or_else(|e| e.into_inner());
     rt().block_on(async {
         let Some((prev, e2e)) = preparer_prelevement(m).await else {
             eprintln!("SKIP RS3-02 : pas de facture de labo");
@@ -854,6 +860,7 @@ fn rs3_02_double_encaissement_sepa_rejeu_et_concurrence() {
 #[test]
 fn rs3_03_prelevement_historique_refuse_un_foyer_en_paiement_manuel() {
     let Some(m) = monde() else { return };
+    let _seul = COMPTE_DE_HARRY.lock().unwrap_or_else(|e| e.into_inner());
     let Some(_) = m.a.objets.facture else { return };
     rt().block_on(async {
         let facture = facture_emise_sans_echeance(m, 1_000).await;

@@ -433,7 +433,7 @@ impl PgEnt {
             return Err(conflit());
         }
         // Nul ne décide sa propre demande (contre-revue : séparation des rôles).
-        if d.demandeur_user_id == a.user_id {
+        if crate::individu::meme_individu(&mut tx, e, d.demandeur_user_id, a.user_id).await? {
             return Err(EntDbError::Forbidden);
         }
         let cours: Option<Uuid> = seance(&mut tx, e, d.seance_id).await?.cours_id;

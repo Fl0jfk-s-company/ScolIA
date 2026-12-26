@@ -27,7 +27,7 @@ pub use bouton::{classes_bouton, Bouton, LienBouton, Taille, Variante};
 pub use champ::{Case, ChampTexte, GroupeChoix, ResumeErreurs, Selection, ZoneTexte};
 pub use coquille::{lien_actif, Coquille, EntreeNav, Identite};
 pub use dialogue::{Confirmation, Dialogue};
-pub use etats::{AccesRefuse, Chargement, EtatErreur, EtatVide, Squelette};
+pub use etats::{AccesRefuse, Chargement, DroitsEnAttente, EtatErreur, EtatVide, Squelette};
 pub use filtre::FiltrePastille;
 pub use icone::{Icone, NomIcone};
 pub use mise_en_page::{

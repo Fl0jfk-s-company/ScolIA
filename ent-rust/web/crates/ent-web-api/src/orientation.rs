@@ -373,6 +373,60 @@ impl ApiClient {
         .await
     }
 
+    /// `GET /orientation/eleves/{id}/rencontres` : famille (son enfant) ou élève (les siennes).
+    pub async fn ori_rencontres_eleve(&self, eleve: Uuid) -> Result<Vec<RencontreOri>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/orientation/eleves/{eleve}/rencontres"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /orientation/eleves/{id}/entretiens` : la famille et l'élève ne reçoivent que les suites publiées.
+    pub async fn ori_entretiens_eleve(&self, eleve: Uuid) -> Result<Vec<EntretienOri>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/orientation/eleves/{eleve}/entretiens"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /orientation/rencontres/{id}/reponse` : la famille accepte la date, ou décline avec un motif.
+    pub async fn ori_rencontre_repondre(
+        &self,
+        id: Uuid,
+        accepte: bool,
+        motif: Option<&str>,
+    ) -> Result<(), ApiError> {
+        self.ori_ordre(
+            &format!("/orientation/rencontres/{id}/reponse"),
+            serde_json::json!({ "accepte": accepte, "motif": motif }),
+        )
+        .await
+    }
+
+    /// `GET /orientation/carnet` : le carnet de l'élève connecté.
+    pub async fn ori_mon_carnet(&self) -> Result<Vec<EntreeCarnetOri>, ApiError> {
+        self.appel(Methode::Get, "/orientation/carnet", None).await
+    }
+
+    /// `POST /orientation/carnet` : l'élève écrit dans son carnet.
+    pub async fn ori_carnet_ecrire(
+        &self,
+        nature: &str,
+        titre: &str,
+        contenu: Option<&str>,
+        visibilite: &str,
+    ) -> Result<(), ApiError> {
+        self.ori_ordre(
+            "/orientation/carnet",
+            serde_json::json!({ "nature": nature, "titre": titre, "contenu": contenu, "visibilite": visibilite }),
+        )
+        .await
+    }
+
     /// `GET /orientation/entretiens/a-traiter`.
     pub async fn ori_entretiens_a_traiter(&self) -> Result<Vec<EntretienOri>, ApiError> {
         self.appel(Methode::Get, "/orientation/entretiens/a-traiter", None)
