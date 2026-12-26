@@ -19,7 +19,8 @@ use super::modele::{
     valider_message, valider_priorite, IssuePiece, MIME_PIECES, PIECE_MAX_OCTETS,
 };
 use super::{focaliser, focaliser_si_perdu, traiter_echec};
-use crate::noyau::coquille::use_droits;
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::non_lus::use_non_lus;
@@ -101,9 +102,35 @@ pub fn PageConversation() -> impl IntoView {
     }
 }
 
+/// Résumé du fil par l'assistant, à la demande : rien n'est envoyé sans ce clic, et rien n'est gardé.
+#[component]
+fn ResumeFil(fil: Uuid) -> impl IntoView {
+    let resume = RwSignal::new(None::<String>);
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let demander = move |_| {
+        resume.set(None);
+        ecriture.lancer(async move {
+            session::client().ia_resumer_fil(fil).await.map(|r| {
+                resume.set(Some(r.texte));
+                "Résumé prêt.".to_string()
+            })
+        });
+    };
+    view! {
+        <Bouton variante=Variante::Secondaire en_cours=Signal::derive(move || ecriture.en_cours.get())
+            on_click=Callback::new(demander)>"Résumer ce fil"</Bouton>
+        <RetourEcriture ecriture=ecriture/>
+        {move || resume.get().map(|t| view! {
+            <p class="ia-reponse">{t}</p>
+            <p class="ui-champ__aide">"Résumé automatique : relisez le fil avant d'agir."</p>
+        })}
+    }
+}
+
 #[component]
 fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>) -> impl IntoView {
     let droits = use_droits();
+    let moteur = use_droits_moteur();
     let navigate = use_navigate();
     let notifications = use_notifications();
     let non_lus = use_non_lus();
@@ -437,6 +464,8 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                         "Rédiger avec l'assistant"
                     </LienBouton>
                 })}
+                {move || fil_id().filter(|_| droits.get().messagerie_personnel && moteur.with(|m| m.a("ia.utiliser")))
+                    .map(|f| view! { <ResumeFil fil=f/> })}
                 <ZoneTexte
                     id="msg-reponse"
                     libelle="Votre réponse"

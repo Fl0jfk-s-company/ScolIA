@@ -14,6 +14,7 @@ pub fn libelle_tache(code: &str) -> String {
         "classes.lister" => "Classes et effectifs".to_string(),
         "question.frequente" => "Question fréquente".to_string(),
         "conversation.repondre" => "Conversation".to_string(),
+        "messagerie.fil_resumer" => "Résumer un fil de messages".to_string(),
         "document.repondre" => "Question sur un document".to_string(),
         "document.rechercher" => "Recherche dans les documents".to_string(),
         "examens.plan_proposer" => "Examens : proposer un plan d'aménagement".to_string(),

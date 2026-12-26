@@ -38,6 +38,15 @@ const JOUR_PARIS: &str = "(now() AT TIME ZONE 'Europe/Paris')::date";
 const DEBUT_MOIS_PARIS: &str = "date_trunc('month', now() AT TIME ZONE 'Europe/Paris')::date";
 
 /// Lit la consommation (appels du jour de `acteur`, jetons du mois de l'établissement).
+/// Une ligne du tableau des coûts : une fonction de l'assistant sur le mois.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct LigneCoutIa {
+    pub tache_code: String,
+    pub demandes: i64,
+    pub jetons_entree: i64,
+    pub jetons_sortie: i64,
+}
+
 async fn lire_consommation(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -459,6 +468,29 @@ impl PgEnt {
                 (t.code, t.avec_modele, ouverte)
             })
             .collect())
+    }
+
+    /// Demandes envoyées au modèle ce mois-ci, par fonction (tableau des coûts, `ia.journal.lire` ou `ia.parametrer`) : des
+    /// compteurs seulement, jamais de personne ni de contenu.
+    pub async fn ia_couts_du_mois(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<LigneCoutIa>, EntDbError> {
+        if !self.a_action_etablissement(etab, acteur, role, Action::IaJournalLire).await?
+            && !self.a_action_etablissement(etab, acteur, role, Action::IaParametrer).await?
+        {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l = sqlx::query_as::<_, LigneCoutIa>(&format!(
+            "SELECT tache_code, COALESCE(SUM(nb_avec_modele), 0)::bigint AS demandes, \
+                    COALESCE(SUM(jetons_entree), 0)::bigint AS jetons_entree, COALESCE(SUM(jetons_sortie), 0)::bigint AS jetons_sortie \
+               FROM ent_ia_consommation WHERE etablissement_id = $1 AND jour >= {DEBUT_MOIS_PARIS} \
+              GROUP BY tache_code ORDER BY 2 DESC, 1"
+        ))
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l)
     }
 
     /// Trace d'une demande sans détail de capacités (indisponibilité, tâche sans lecture). Voir [`PgEnt::ia_tracer_entree`].

@@ -5,7 +5,7 @@
 //! l'écran le dit ; aucune identité dans la synthèse des retours ; rien n'est gardé dans le navigateur ; aucune page n'est bloquée
 //! côté client sur un droit (le serveur répond 403, `ErreurChargement` l'affiche).
 
-use ent_web_api::ia_types::{LigneJournalIaDto, SyntheseRetoursIaDto};
+use ent_web_api::ia_types::{CoutsIaDto, LigneJournalIaDto, SyntheseRetoursIaDto};
 use ent_web_ui::{
     Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Squelette, TonEtat, Variante,
 };
@@ -13,7 +13,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 
 use super::modele::{
-    decision_lisible, jetons_lisibles, libelle_tache, mode_lisible, page_suivante_possible,
+    decision_lisible, euros, jetons_lisibles, libelle_tache, mode_lisible, page_suivante_possible,
     part_utile, JOURNAL_PAGE,
 };
 use crate::noyau::erreurs::ErreurChargement;
@@ -23,6 +23,7 @@ use crate::noyau::temps::a_paris;
 #[component]
 pub fn PageJournalIa() -> impl IntoView {
     let synthese = LocalResource::new(|| async { session::client().ia_retours_synthese().await });
+    let couts = LocalResource::new(|| async { session::client().ia_couts().await });
     view! {
         <Title text="Journal de l'assistant"/>
         <EnTetePage
@@ -31,12 +32,56 @@ pub fn PageJournalIa() -> impl IntoView {
             sous_titre="Chaque demande faite à l'assistant laisse une ligne : quel profil, quelle fonction, quelle décision. Le texte des questions et des réponses n'est jamais conservé.".to_string()
         />
         <Alerte niveau=Niveau::Info titre="Le journal ne contient aucun contenu : ni question, ni réponse, ni donnée d'élève.".to_string()/>
+        {move || match couts.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement des coûts…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| couts.refetch())/> }.into_any(),
+            Some(Ok(c)) => view! { <TableauCouts couts=c/> }.into_any(),
+        }}
         <JournalListe/>
         {move || match synthese.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement des retours…"/> }.into_any(),
             Some(Err(_)) => ().into_any(),
             Some(Ok(l)) => view! { <SyntheseRetours lignes=l/> }.into_any(),
         }}
+    }
+}
+
+#[component]
+fn TableauCouts(couts: CoutsIaDto) -> impl IntoView {
+    let CoutsIaDto { lignes, total_estime_centimes, plafond_mensuel_centimes, simule } = couts;
+    let plafond = u32::try_from(plafond_mensuel_centimes).unwrap_or(0);
+    let total = u32::try_from(total_estime_centimes).unwrap_or(u32::MAX);
+    view! {
+        <section class="classe-section ia-section" aria-labelledby="ia-couts">
+            <h2 id="ia-couts">"Coûts du mois"</h2>
+            {simule.then(|| view! { <Alerte niveau=Niveau::Avertissement titre="Modèle simulé : ces chiffres viennent des essais, rien n'est facturé.".to_string()/> })}
+            <p>{format!("Coût estimé : {} sur un plafond de {}. La facture du fournisseur fait foi.", euros(total), euros(plafond))}</p>
+            {if lignes.is_empty() {
+                view! { <EtatVide titre="Aucune demande ce mois-ci" message="Le tableau se remplit à la première demande."/> }.into_any()
+            } else {
+                view! {
+                    <table class="ia-journal-tableau">
+                        <caption class="ui-sr">"Coûts du mois par fonction de l'assistant"</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">"Fonction"</th>
+                                <th scope="col">"Demandes au modèle"</th>
+                                <th scope="col">"Coût estimé"</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {lignes.into_iter().map(|l| view! {
+                                <tr>
+                                    <th scope="row">{libelle_tache(&l.tache_code)}</th>
+                                    <td>{l.demandes}</td>
+                                    <td>{euros(u32::try_from(l.cout_estime_centimes).unwrap_or(u32::MAX))}</td>
+                                </tr>
+                            }).collect_view()}
+                        </tbody>
+                    </table>
+                }.into_any()
+            }}
+        </section>
     }
 }
 
