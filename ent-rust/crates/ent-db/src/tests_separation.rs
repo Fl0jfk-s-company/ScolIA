@@ -30,7 +30,6 @@ async fn labo() -> Option<Labo> {
 
 struct Famille {
     foyer: Uuid,
-    mere: Uuid,
     pere: Uuid,
     eleve: Uuid,
     lien_mere: Uuid,
@@ -109,7 +108,7 @@ async fn famille(l: &Labo) -> Famille {
         .await
         .unwrap();
     }
-    Famille { foyer, mere, pere, eleve, lien_mere, lien_pere }
+    Famille { foyer, pere, eleve, lien_mere, lien_pere }
 }
 
 fn saisie(f: &Famille, apercu: bool) -> SeparationBody {
