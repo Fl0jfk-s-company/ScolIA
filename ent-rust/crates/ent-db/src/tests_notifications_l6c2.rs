@@ -126,7 +126,7 @@ async fn l6c2_classe_sans_quatre_yeux_annulee_sans_trace_et_audience_a_la_famill
     let classe: Uuid = sqlx::query_scalar(
         "SELECT classe_id FROM ent_affectation
           WHERE etablissement_id = $1 AND eleve_id = $2 AND classe_id IS NOT NULL
-            AND date_debut <= current_date AND (date_fin IS NULL OR date_fin >= current_date) LIMIT 1",
+            AND date_debut <= ent_aujourdhui_etab($1) AND (date_fin IS NULL OR date_fin >= ent_aujourdhui_etab($1)) LIMIT 1",
     )
         .bind(etab)
         .bind(cast.eleve_lea_id)

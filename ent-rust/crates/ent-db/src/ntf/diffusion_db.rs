@@ -320,12 +320,11 @@ async fn resoudre(
                 "SELECT DISTINCT e.id FROM ent_affectation a
                    JOIN ent_eleve e ON e.id = a.eleve_id AND e.etablissement_id = a.etablissement_id
                   WHERE a.etablissement_id = $1 AND a.classe_id = $2 AND e.status = 'actif'
-                    AND a.date_debut <= $3 AND (a.date_fin IS NULL OR a.date_fin >= $3)
+                    AND a.date_debut <= ent_aujourdhui_etab($1) AND (a.date_fin IS NULL OR a.date_fin >= ent_aujourdhui_etab($1))
                   ORDER BY e.id",
             )
             .bind(etab)
             .bind(classe)
-            .bind(maintenant.date_naive())
             .fetch_all(&mut *conn)
             .await
             .map_err(db)?;
