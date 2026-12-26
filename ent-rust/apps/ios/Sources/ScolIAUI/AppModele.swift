@@ -149,8 +149,12 @@ public final class AppModele {
 
     @ObservationIgnored private let modeLabo: Bool
 
-    public init(modeLabo: Bool = false) {
+    /// Jeton de notification (APNs) fourni par l'appli ; par défaut aucun.
+    @ObservationIgnored private let push: FournisseurPush
+
+    public init(modeLabo: Bool = false, push: FournisseurPush = PushInactif()) {
         self.modeLabo = modeLabo
+        self.push = push
         lecteurLiens = LecteurRattachement(modeLabo: modeLabo)
         // DA1 : aucune lecture échue ne survit au démarrage.
         cache.purgerEchues(Date())
@@ -188,7 +192,7 @@ public final class AppModele {
                        signataire: signataire)
         client = c
         service = ServiceConnexion(client: c, coffre: coffre, cache: cache, passkey: passkey,
-                                   memoirePush: MemoirePushDefauts(etablissement: r.id))
+                                   push: push, memoirePush: MemoirePushDefauts(etablissement: r.id))
         let id = r.id
         let u = utilisateur
         lecteur = LecteurHorsLigne(client: c, cache: cache, prefixe: { "\(id)|\(u.valeur)" })
@@ -283,7 +287,18 @@ public final class AppModele {
     public func auPremierPlan() {
         cache.purgerEchues(Date())
         Task { @MainActor [self] in await envoyerAppelsVoyage() }
+        actualiserPush()
     }
+
+    /// Notifications : réinscrit l'appareil (jeton renouvelé, appareil « vu » récemment côté serveur). Au mieux.
+    public func actualiserPush() {
+        guard case .connecte = etat, let s = service else { return }
+        Task { await s.actualiserPush() }
+    }
+
+    /// Écran demandé par le toucher d'une notification (`cible`), consommé par la coquille une fois connecté.
+    public var cibleNotification: String?
+    public func ouvrirDepuisPush(_ cible: String) { cibleNotification = cible }
 
     /// Reprise de session ; annule une reprise en cours pour un autre établissement.
     public func reprendre() {

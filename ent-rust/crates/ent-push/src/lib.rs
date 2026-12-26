@@ -251,6 +251,12 @@ impl PushService {
         push: &OutgoingPush,
     ) -> Result<u16, PushError> {
         let manque = |m: &str| PushError::Provider(format!("{m} non configuré"));
+        // Données d'ouverture : un objet JSON de textes produit par le serveur ; tout autre contenu est écarté.
+        let donnees = push
+            .data_json
+            .as_deref()
+            .map(str::trim)
+            .filter(|d| d.starts_with('{') && d.ends_with('}') && !d.contains('\n'));
         let maintenant = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -290,11 +296,11 @@ impl PushService {
             }
             PushPlatform::Android => {
                 let f = self.fcm.as_ref().ok_or_else(|| manque("FCM"))?;
-                f.envoyer(&http, token, title, body, maintenant).await
+                f.envoyer(&http, token, title, body, donnees, maintenant).await
             }
             PushPlatform::Ios => {
                 let a = self.apns.as_ref().ok_or_else(|| manque("APNs"))?;
-                a.envoyer(&http, token, title, body, maintenant).await
+                a.envoyer(&http, token, title, body, donnees, maintenant).await
             }
         }
     }

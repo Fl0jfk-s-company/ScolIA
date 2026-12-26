@@ -333,6 +333,14 @@ fun Coquille(modele: AppModele, connecte: EtatConnexion.Connecte) {
     var courant by rememberSaveable(stateSaver = saverModule) { mutableStateOf(espace.modules.first()) }
     var menu by remember { mutableStateOf(false) }
     BackHandler(enabled = courant != espace.modules.first()) { courant = espace.modules.first() }
+    // Toucher d'une notification : on ouvre l'écran visé si la personne y a droit, sinon « Mes notifications ».
+    val cibleNotification = modele.cibleNotification
+    androidx.compose.runtime.LaunchedEffect(cibleNotification, espace) {
+        if (cibleNotification != null) {
+            fr.scolia.mobile.core.OuverturePush.moduleDans(cibleNotification, espace.modules)?.let { courant = it }
+            modele.cibleNotification = null
+        }
+    }
     Scaffold(
         topBar = { TopAppBar(title = { Text(courant.titre) }) },
         bottomBar = {
