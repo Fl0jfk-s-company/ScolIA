@@ -129,4 +129,20 @@ async fn le_titulaire_suit_les_eleves_de_sa_classe() {
     assert!(ent.eleves_suivis_par_prof(etab, titulaire, jour).await.unwrap().contains(&eleve));
     assert!(!ent.prof_suit_eleve_le(etab, atsem, eleve, jour).await.unwrap());
     assert!(!ent.prof_suit_eleve_le(etab, titulaire, eleve, debut - Duration::days(1)).await.unwrap());
+
+    // Élève sorti, affectation à la classe restée ouverte : plus suivi à partir du jour de sortie.
+    sqlx::query("UPDATE ent_eleve SET date_sortie = $2 WHERE id = $1").bind(eleve).bind(jour).execute(ent.pool_verif()).await.unwrap();
+    assert!(!ent.prof_suit_eleve_le(etab, titulaire, eleve, jour).await.unwrap());
+    assert!(!ent.eleves_suivis_par_prof(etab, titulaire, jour).await.unwrap().contains(&eleve));
+    assert!(ent.prof_suit_eleve_le(etab, titulaire, eleve, jour - Duration::days(1)).await.unwrap());
+    // Année scolaire de la classe finie : l'équipe sans date de fin n'ouvre plus rien.
+    sqlx::query("UPDATE ent_eleve SET date_sortie = NULL WHERE id = $1").bind(eleve).execute(ent.pool_verif()).await.unwrap();
+    sqlx::query("UPDATE ent_annee_scolaire SET date_fin = $2 WHERE id = (SELECT annee_id FROM ent_classe WHERE id = $1)")
+        .bind(c)
+        .bind(jour - Duration::days(1))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(!ent.prof_suit_eleve_le(etab, titulaire, eleve, jour).await.unwrap());
+    assert!(!ent.eleves_suivis_par_prof(etab, titulaire, jour).await.unwrap().contains(&eleve));
 }
