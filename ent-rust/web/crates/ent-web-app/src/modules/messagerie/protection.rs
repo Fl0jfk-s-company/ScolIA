@@ -1,10 +1,10 @@
 //! Protection et conservation (`/web/messages/protection`, direction) : indicateur de vigilance sans contenu,
-//! référents, élimination des échanges anciens après visa, reprise des conversations d'un personnel qui part.
+//! référents (la direction les désigne ; un référent non directeur ne voit que les signaux), élimination des échanges anciens après visa, reprise des conversations d'un personnel qui part.
 //! Le serveur refuse tout compte non habilité.
 
 use std::collections::HashMap;
 
-use ent_web_api::{CollegueAnnuaire, FilARedistribuer, LotElimination};
+use ent_web_api::{ApiError, CollegueAnnuaire, FilARedistribuer, LotElimination};
 use ent_web_ui::{
     Alerte, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Niveau, Selection, Squelette,
     Taille, Variante,
@@ -14,6 +14,7 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use super::modele::{libelle_signal, phrase_depart};
+use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::Ecriture;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -36,17 +37,27 @@ pub fn PageProtection() -> impl IntoView {
         <EnTetePage
             surtitre="Messagerie".to_string()
             titre="Protection et conservation".to_string()
-            sous_titre="Réservé à la direction.".to_string()
+            sous_titre="Réservé à la direction et aux référents de vigilance.".to_string()
         />
         {move || match annuaire.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| annuaire.refetch())/> }.into_any(),
             Some(Ok(a)) => view! {
                 <Vigilance annuaire=a.clone()/>
-                <Depart annuaire=a/>
-                <Elimination/>
+                <ReserveDirection annuaire=a/>
             }.into_any(),
         }}
+    }
+}
+
+#[component]
+fn ReserveDirection(annuaire: Vec<CollegueAnnuaire>) -> impl IntoView {
+    let droits = use_droits();
+    view! {
+        {move || droits.get().direction.then(|| view! {
+            <Depart annuaire=annuaire.clone()/>
+            <Elimination/>
+        })}
     }
 }
 
@@ -84,6 +95,7 @@ fn Vigilance(annuaire: Vec<CollegueAnnuaire>) -> impl IntoView {
             }
         });
     };
+    let droits = use_droits();
     let options = options_personnes(&annuaire);
     view! {
         <section aria-labelledby="vigilance-titre">
@@ -91,6 +103,7 @@ fn Vigilance(annuaire: Vec<CollegueAnnuaire>) -> impl IntoView {
             <p>"Des faits comptés sur les échanges entre un adulte et un élève. Le contenu des messages n'est jamais lu."</p>
             {move || match signaux.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement des signaux…"/> }.into_any(),
+                Some(Err(ApiError::Interdit(_))) => view! { <p>"Les signaux ne sont lus que par les référents désignés."</p> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| signaux.refetch())/> }.into_any(),
                 Some(Ok((l, _))) if l.is_empty() => view! { <EtatVide titre="Aucun signal"/> }.into_any(),
                 Some(Ok((l, eleves))) => {
@@ -107,12 +120,14 @@ fn Vigilance(annuaire: Vec<CollegueAnnuaire>) -> impl IntoView {
                     }.into_any()
                 }
             }}
-            <Selection id="vigilance-referent" libelle="Référent de vigilance" valeur=referent options=options/>
-            {move || ecriture.erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
-            <div class="msg-suivi-actions">
-                <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| designer(false))>"Désigner"</Bouton>
-                <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| designer(true))>"Retirer"</Bouton>
-            </div>
+            <Show when=move || droits.get().direction>
+                <Selection id="vigilance-referent" libelle="Référent de vigilance" valeur=referent options=options.clone()/>
+                {move || ecriture.erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                <div class="msg-suivi-actions">
+                    <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| designer(false))>"Désigner"</Bouton>
+                    <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| designer(true))>"Retirer"</Bouton>
+                </div>
+            </Show>
         </section>
     }
 }

@@ -60,10 +60,14 @@ pub fn GestesConversation(fil_id: Signal<Option<Uuid>>, recharger: Callback<()>)
         };
         let m = motif_levee.get_untracked().trim().to_string();
         ecriture.lancer(async move {
-            session::client().lever_gel_conversation(f, &m).await?;
+            let leve = session::client().lever_gel_conversation(f, &m).await?;
             lever.set(false);
             motif_levee.set(String::new());
-            Ok("Gel levé.".to_string())
+            Ok(if leve {
+                "Gel levé.".to_string()
+            } else {
+                "Cette conversation n'était pas gelée.".to_string()
+            })
         });
     };
 
@@ -80,7 +84,7 @@ pub fn GestesConversation(fil_id: Signal<Option<Uuid>>, recharger: Callback<()>)
             <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| signaler.set(true))>
                 "Signaler"
             </Bouton>
-            <Show when=move || droits.get().messagerie_personnel>
+            <Show when=move || droits.get().direction>
                 <Bouton variante=Variante::Discret taille=Taille::Compacte on_click=Callback::new(move |_| lever.set(true))>
                     "Lever le gel"
                 </Bouton>

@@ -169,14 +169,19 @@ impl ApiClient {
         .await
     }
 
-    pub async fn lever_gel_conversation(&self, fil_id: Uuid, motif: &str) -> Result<(), ApiError> {
+    /// `false` : la conversation n'était pas gelée.
+    pub async fn lever_gel_conversation(
+        &self,
+        fil_id: Uuid,
+        motif: &str,
+    ) -> Result<bool, ApiError> {
         self.appel::<serde_json::Value>(
             Methode::Delete,
             &format!("/messagerie/fils/{fil_id}/gel"),
             Some(serde_json::json!({ "motif": motif })),
         )
         .await
-        .map(|_| ())
+        .map(|v| v["leve"].as_bool().unwrap_or(false))
     }
 
     pub async fn proposer_elimination(&self) -> Result<LotElimination, ApiError> {

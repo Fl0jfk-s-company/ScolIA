@@ -56,9 +56,12 @@ pub fn PageMessages() -> impl IntoView {
             <nav class="msg-suivi-liens" aria-label="Suivi de la messagerie">
                 <a href="/web/messages/mot-classe">"Mot à une classe"</a>
                 <a href="/web/messages/a-signer">"Signatures attendues"</a>
-                <a href="/web/messages/signalements">"Signalements"</a>
                 <a href="/web/messages/groupe">"Écrire à plusieurs familles"</a>
-                <a href="/web/messages/protection">"Protection et conservation"</a>
+                <Show when=move || droits.get().direction>
+                    <a href="/web/messages/signalements">"Signalements"</a>
+                    <a href="/web/messages/protection">"Protection et conservation"</a>
+                </Show>
+                <LienVigilance/>
                 <a href=navigation::MESSAGES_NON_TRAITES>"Messages sans réponse"</a>
                 <Show when=move || moteur.with(|d| d.a("remise.interdire"))>
                     <a href=navigation::MESSAGES_LIENS>"Liens à vérifier"</a>
@@ -214,5 +217,24 @@ fn LigneFil(fil: FilBoite) -> impl IntoView {
                 </span>
             </a>
         </li>
+    }
+}
+
+/// Un référent de vigilance qui n'est pas la direction : le lien n'apparaît que si le serveur lui ouvre les signaux.
+#[component]
+fn LienVigilance() -> impl IntoView {
+    let droits = use_droits();
+    let referent = LocalResource::new(move || {
+        let d = droits.get();
+        async move {
+            d.messagerie_personnel
+                && !d.direction
+                && session::client().vigilance_messagerie().await.is_ok()
+        }
+    });
+    view! {
+        <Show when=move || referent.get() == Some(true)>
+            <a href="/web/messages/protection">"Vigilance"</a>
+        </Show>
     }
 }
