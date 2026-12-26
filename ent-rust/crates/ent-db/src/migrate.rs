@@ -921,6 +921,8 @@ mod tests {
         ("ent_passkey_challenge", "state", "exception", "état opaque webauthn-rs (transitoire)"),
                 ("ent_cdt_historique", "instantane", "exception", "instantané d'historique du cahier de textes"),
         ("ent_bulletin", "contenu", "exception", "copie figée d'un bulletin publié"),
+        ("ent_dossier_proposition", "champs", "exception", "valeurs proposées, figées jusqu'à la décision du secrétariat"),
+        ("orn_defi", "assertion", "exception", "assertion webauthn-rs vérifiée, conservée comme preuve"),
         ("ent_eleve_orphelin", "ligne", "exception", "ligne mise en quarantaine, instantané figé"),
         ("ent_inscription_campagne_version", "instantane", "exception", "instantané d'historique de campagne"),
         ("ent_structure_journal", "avant", "exception", "journal de structure en ajout seul (valeur avant)"),
@@ -976,7 +978,9 @@ mod tests {
                     if mots.get(i) == Some(&"only") {
                         i += 1;
                     }
-                    table = mots.get(i).map(|t| t.trim_matches('"').to_string());
+                    table = mots
+                        .get(i)
+                        .map(|t| t.trim_start_matches("public.").trim_matches('"').to_string());
                 }
                 if let Some(t) = &table {
                     if let Some(p) = mots.iter().position(|m| *m == "drop") {
