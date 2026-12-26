@@ -1883,7 +1883,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_paie_arret", "paie_rh", Portee::Etablissement).perso(),
     t("ent_paie_bulletin", "paie_rh", Portee::Etablissement).perso(),
     t("ent_paie_bulletin_consultation", "paie_rh", Portee::Etablissement).perso(),
-    t("ent_paie_bulletin_fige", "paie_rh", Portee::Etablissement).perso(),
+    // PDF du bulletin validé, écrit une fois et relu tel quel (preuve) : à sortir en stockage objet avec les autres (E5).
+    t("ent_paie_bulletin_fige", "paie_rh", Portee::Etablissement).perso().fichiers(Fichiers::Bytea),
     t("ent_paie_bulletin_lecture", "paie_rh", Portee::Etablissement).perso(),
     t("ent_paie_bulletin_ligne", "paie_rh", Portee::Etablissement).perso(),
     t("ent_paie_bulletin_reference", "paie_rh", Portee::Etablissement),
