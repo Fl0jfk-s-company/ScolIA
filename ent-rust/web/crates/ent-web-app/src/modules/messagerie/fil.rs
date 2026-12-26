@@ -13,6 +13,7 @@ use leptos_router::hooks::{use_navigate, use_params_map};
 use uuid::Uuid;
 
 use super::fichiers::{enregistrer_telechargement, lire_fichier_choisi, FichierChoisi, Lecture};
+use super::gestes::{GestesConversation, GestesMessage};
 use super::modele::{
     arret_definitif, auteur_affiche, en_local, libelle_accuses, libelle_date_heure,
     message_apres_envoi, nom_fichier_sur, ordonner_messages, taille_lisible, valider_dossier,
@@ -151,6 +152,15 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
     // --- Messages d'erreur d'actions (archivage, classement, téléchargement) -------------
     let erreur_action: RwSignal<Option<String>> = RwSignal::new(None);
     let en_action = RwSignal::new(false);
+
+    let recharger = Callback::new(move |_: ()| {
+        let Some(fid) = fil_id() else { return };
+        spawn_local(async move {
+            if let Ok(d) = session::client().detail_fil(fid).await {
+                detail.set(Some(d));
+            }
+        });
+    });
 
     // --- Téléchargement d'une pièce jointe ------------------------------------------------
     let telechargement: RwSignal<Option<Uuid>> = RwSignal::new(None);
@@ -423,10 +433,11 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
             <ol class="msg-fil">
                 <For
                     each=move || messages.get()
-                    key=|m| (m.id, m.nb_accuses, m.pieces.len())
-                    children=move |m| view! { <LigneMessage message=m mon_id=mon_id telechargement=telechargement telecharger=telecharger/> }
+                    key=|m| (m.id, m.nb_accuses, m.pieces.len(), m.corps.clone())
+                    children=move |m| view! { <LigneMessage message=m mon_id=mon_id telechargement=telechargement telecharger=telecharger recharger=recharger/> }
                 />
             </ol>
+            <GestesConversation fil_id=Signal::derive(fil_id) recharger=recharger/>
         </section>
 
         <section aria-labelledby="msg-reponse-titre" class="msg-section">
@@ -535,6 +546,7 @@ fn LigneMessage(
     mon_id: Memo<Option<Uuid>>,
     telechargement: RwSignal<Option<Uuid>>,
     telecharger: Callback<(Uuid, String, String)>,
+    recharger: Callback<()>,
 ) -> impl IntoView {
     let mien = mon_id.get_untracked() == Some(message.auteur_user_id);
     let auteur = auteur_affiche(&message, mon_id.get_untracked());
@@ -583,6 +595,7 @@ fn LigneMessage(
                     </ul>
                 })}
                 {accuse.map(|a| view! { <p class="msg__accuse">{a}</p> })}
+                {mien.then(|| view! { <GestesMessage message_id=message.id corps=message.corps.clone() recharger=recharger/> })}
             </article>
         </li>
     }

@@ -53,6 +53,7 @@ pub fn PageMessages() -> impl IntoView {
         <Show when=move || droits.get().messagerie_personnel>
             <nav class="msg-suivi-liens" aria-label="Suivi de la messagerie">
                 <a href="/web/messages/mot-classe">"Mot à une classe"</a>
+                <a href="/web/messages/signalements">"Signalements"</a>
                 <a href=navigation::MESSAGES_NON_TRAITES>"Messages sans réponse"</a>
                 <Show when=move || moteur.with(|d| d.a("remise.interdire"))>
                     <a href=navigation::MESSAGES_LIENS>"Liens à vérifier"</a>
@@ -60,6 +61,12 @@ pub fn PageMessages() -> impl IntoView {
                 <Show when=move || moteur.with(|d| d.a("notifications.gerer"))>
                     <a href=navigation::MESSAGERIE_PLAGE_CALME>"Plage calme"</a>
                 </Show>
+            </nav>
+        </Show>
+
+        <Show when=move || !droits.get().messagerie_personnel>
+            <nav class="msg-suivi-liens" aria-label="Carnet">
+                <a href="/web/messages/a-signer">"Mots à signer"</a>
             </nav>
         </Show>
 

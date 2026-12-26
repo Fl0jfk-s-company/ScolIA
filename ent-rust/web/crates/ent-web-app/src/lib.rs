@@ -342,6 +342,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("collegues/:id") view=modules::collegues::PageConversationCollegue/>
                     <Route path=path!("messages/nouveau") view=modules::messagerie::PageNouveauMessage/>
                     <Route path=path!("messages/mot-classe") view=modules::messagerie::PageMotDeClasse/>
+                    <Route path=path!("messages/a-signer") view=modules::messagerie::PageMotsASigner/>
+                    <Route path=path!("messages/signalements") view=modules::messagerie::PageSignalements/>
                     <Route path=path!("messages/non-traites") view=modules::messagerie_suivi::PageNonTraites/>
                     <Route path=path!("messages/liens-a-verifier") view=modules::messagerie_suivi::PageLiensAVerifier/>
                     <Route path=path!("parametres/messagerie") view=modules::messagerie_suivi::PagePlageCalme/>

@@ -123,6 +123,7 @@ mod invitations;
 mod journee_vs;
 mod materiel;
 mod mentions;
+mod messagerie_actions;
 pub use espaces::*;
 mod orientation;
 mod orientation_affelnet;
@@ -344,6 +345,7 @@ pub use examens_speciales::{
     PropositionPlanningDto, SignatureFraudeDto, SituationDto, SujetOralDto,
 };
 pub use imprimes::Imprime;
+pub use messagerie_actions::{MatriceMessagerie, MotASigner, SignalementOuvert, SignalementPose};
 pub use mot_classe::{BilanMotDeClasse, MotDeClasseBody};
 pub use paie_rh16::lien_pdf_mon_bulletin;
 pub use parcours::{

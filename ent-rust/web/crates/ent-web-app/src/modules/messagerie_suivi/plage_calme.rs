@@ -9,6 +9,7 @@ use ent_web_ui::{Alerte, Bouton, Case, ChampTexte, EnTetePage, Niveau, Selection
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+use super::matrice::SectionMatrice;
 use super::modele::{heures_debut, heures_fin, phrase_plage, preparer_plage, SaisiePlage};
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::Ecriture;
@@ -33,6 +34,7 @@ pub fn PagePlageCalme() -> impl IntoView {
             }
             Some(Ok(r)) => view! { <Formulaire initial=r recharger=Callback::new(move |_| reglage.refetch())/> }.into_any(),
         }}
+        <SectionMatrice/>
     }
 }
 

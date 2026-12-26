@@ -414,6 +414,47 @@ pub fn message_apres_envoi(piece: &IssuePiece) -> String {
     }
 }
 
+pub fn libelle_type_mot(code: &str) -> &'static str {
+    match code {
+        "information" => "Information",
+        "observation" => "Observation",
+        "oubli" => "Oubli",
+        "retard" => "Retard",
+        "demande_rdv" => "Demande de rendez-vous",
+        "autorisation" => "Autorisation",
+        _ => "Mot",
+    }
+}
+
+/// Motifs de signalement acceptés par le serveur, avec leur libellé.
+pub const MOTIFS_SIGNALEMENT: [(&str, &str); 5] = [
+    ("harcelement", "Harcèlement"),
+    ("maltraitance", "Maltraitance ou danger pour un enfant"),
+    ("menace", "Menace"),
+    ("injure", "Injure"),
+    ("autre", "Autre"),
+];
+
+pub fn libelle_motif(code: &str) -> &str {
+    MOTIFS_SIGNALEMENT
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map_or(code, |(_, l)| l)
+}
+
+/// Message après un signalement : confirmation et, s'il y en a un, le numéro à rappeler à la personne.
+pub fn annonce_signalement(p: &ent_web_api::SignalementPose) -> (String, Option<String>) {
+    let mut texte = "Signalement enregistré, la direction est prévenue.".to_string();
+    if p.fil_gele {
+        texte.push_str(" La conversation est conservée en l'état.");
+    }
+    let rappel = p
+        .rappel
+        .as_deref()
+        .map(|n| format!("Vous pouvez aussi appeler le {n}."));
+    (texte, rappel)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -699,5 +740,17 @@ mod tests {
             "POTTER Harry (4B)"
         );
         assert_eq!(libelle_eleve("POTTER", "Harry", Some(" ")), "POTTER Harry");
+    }
+
+    #[test]
+    fn signalement_rappelle_le_numero_et_dit_le_gel() {
+        let (t, r) = annonce_signalement(&ent_web_api::SignalementPose {
+            fil_gele: true,
+            rappel: Some("3018".into()),
+        });
+        assert!(t.contains("conservée"));
+        assert_eq!(r.as_deref(), Some("Vous pouvez aussi appeler le 3018."));
+        assert_eq!(libelle_motif("harcelement"), "Harcèlement");
+        assert_eq!(libelle_motif("inconnu"), "inconnu");
     }
 }

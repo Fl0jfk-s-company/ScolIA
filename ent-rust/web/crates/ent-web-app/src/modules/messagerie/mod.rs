@@ -7,14 +7,19 @@
 mod boite;
 pub(crate) mod fichiers;
 mod fil;
+mod gestes;
 pub mod modele;
 mod mot_classe;
+mod mots;
 mod nouveau;
+mod signalements;
 
 pub use boite::PageMessages;
 pub use fil::PageConversation;
 pub use mot_classe::PageMotDeClasse;
+pub use mots::PageMotsASigner;
 pub use nouveau::PageNouveauMessage;
+pub use signalements::PageSignalements;
 
 use ent_web_api::ApiError;
 
