@@ -521,6 +521,8 @@ impl W {
             retrait_lieu_id: None,
             oeuvres: vec![],
             pour_le_compte_de: None,
+            finitions: Default::default(),
+            consigne: None,
         }
     }
 
@@ -2599,17 +2601,17 @@ async fn t_repro_circuit_et_validation() {
     // Noir et blanc au-delà du seuil : validation aussi (« noir et blanc » ne contourne pas la règle). Seuil réglé à 100.
     let r = w
         .ent
-        .regler_site_repro_for_actor(w.etab(), prof.user, prof.role, w.site1, 100, 1)
+        .regler_site_repro_for_actor(w.etab(), prof.user, prof.role, w.site1, ReglageSiteRepro::defauts(w.site1, 100, 1))
         .await;
     assert_eq!(r.unwrap_err(), RefusDemande::Interdit);
     assert!(matches!(
         w.ent
-            .regler_site_repro_for_actor(w.etab(), dir1.user, dir1.role, w.site1, 0, 1)
+            .regler_site_repro_for_actor(w.etab(), dir1.user, dir1.role, w.site1, ReglageSiteRepro::defauts(w.site1, 0, 1))
             .await,
         Err(RefusDemande::Invalide(_))
     ));
     w.ent
-        .regler_site_repro_for_actor(w.etab(), dir1.user, dir1.role, w.site1, 100, 1)
+        .regler_site_repro_for_actor(w.etab(), dir1.user, dir1.role, w.site1, ReglageSiteRepro::defauts(w.site1, 100, 1))
         .await
         .unwrap();
     let gros = w.copies_simples(&mut docs, w.site1).await;

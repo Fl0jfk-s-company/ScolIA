@@ -953,6 +953,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_dem_repro", "demandes", Portee::Etablissement).perso().export(),
     t("ent_dem_repro_cible", "demandes", Portee::Etablissement),
     t("ent_dem_repro_document", "demandes", Portee::Etablissement).perso().export().fichiers(Fichiers::Reference),
+    t("ent_dem_repro_fichier", "demandes", Portee::Etablissement).perso().export().fichiers(Fichiers::Objet),
     t("ent_dem_repro_lieu_retrait", "demandes", Portee::Etablissement),
     t("ent_dem_repro_oeuvre", "demandes", Portee::Etablissement),
     t("ent_dem_repro_receptionnaire", "demandes", Portee::Etablissement).perso(),

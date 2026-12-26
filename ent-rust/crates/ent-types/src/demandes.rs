@@ -247,6 +247,241 @@ pub struct PreteDto {
     pub lieu_retrait: Option<Uuid>,
 }
 
+// ───────────────────────── Reprographie : demander des copies (socle 44, RM5) ─────────────────────────
+
+/// `POST /demandes/copies/fichiers` : le fichier à imprimer (PDF, ou photo JPEG/PNG convertie en PDF).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FichierCopiesEnvoiDto {
+    pub nom: String,
+    pub contenu_base64: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FichierCopiesDto {
+    pub id: Uuid,
+    pub nom: String,
+    pub pages: i32,
+    pub taille: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FinitionsCopiesDto {
+    #[serde(default)]
+    pub perforation: bool,
+    #[serde(default)]
+    pub plastification: bool,
+    #[serde(default)]
+    pub reliure: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CibleCopiesDto {
+    #[serde(default)]
+    pub classe_id: Option<Uuid>,
+    #[serde(default)]
+    pub groupe_id: Option<Uuid>,
+    pub exemplaires: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OeuvreCopiesDto {
+    /// `livre` ou `revue`.
+    pub genre: String,
+    pub titre: String,
+    pub pages_copiees: i32,
+    pub pages_oeuvre: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DepotCopiesDto {
+    pub site_id: Uuid,
+    pub objet: String,
+    pub fichiers: Vec<Uuid>,
+    /// `a4` ou `a3`.
+    pub format: String,
+    #[serde(default)]
+    pub couleur: bool,
+    #[serde(default)]
+    pub recto_verso: bool,
+    #[serde(default)]
+    pub agrafage: bool,
+    #[serde(default)]
+    pub finitions: FinitionsCopiesDto,
+    #[serde(default)]
+    pub consigne: Option<String>,
+    #[serde(default)]
+    pub cibles: Vec<CibleCopiesDto>,
+    /// Utilisé seulement sans cible.
+    #[serde(default)]
+    pub exemplaires: Option<i32>,
+    pub pour_le: NaiveDate,
+    #[serde(default)]
+    pub retrait_lieu_id: Option<Uuid>,
+    #[serde(default)]
+    pub oeuvres: Vec<OeuvreCopiesDto>,
+}
+
+impl Default for FinitionsCopiesDto {
+    fn default() -> Self {
+        Self { perforation: false, plastification: false, reliure: false }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DepotCopiesResultatDto {
+    pub id: Uuid,
+    pub numero: String,
+    /// `a_valider` ou `a_imprimer`.
+    pub etat: String,
+    pub copies_total: i32,
+    pub validation_requise: bool,
+    pub avertissement_delai: bool,
+    pub avertissement_cfc: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SiteCopiesDto {
+    pub site_id: Uuid,
+    pub libelle: String,
+    pub seuil_copies: i32,
+    pub delai_jours: i16,
+    pub couleur_a_valider: bool,
+    pub perforation: bool,
+    pub plastification: bool,
+    pub reliure: bool,
+    pub a3: bool,
+    pub rappel_retrait_jours: i16,
+    pub conservation_jours: i16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LieuCopiesDto {
+    pub id: Uuid,
+    pub site_id: Uuid,
+    pub libelle: String,
+}
+
+/// Une classe ou un groupe et son effectif du jour (un nombre, jamais de noms).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CibleChoixCopiesDto {
+    pub classe_id: Option<Uuid>,
+    pub groupe_id: Option<Uuid>,
+    pub libelle: String,
+    pub effectif: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OptionsCopiesDto {
+    pub sites: Vec<SiteCopiesDto>,
+    pub lieux: Vec<LieuCopiesDto>,
+    pub cibles: Vec<CibleChoixCopiesDto>,
+    pub peut_valider: bool,
+    pub peut_parametrer: bool,
+    /// Sites dont je tiens la file.
+    pub mes_sites: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentCopiesDto {
+    pub id: Uuid,
+    pub nom: String,
+    pub pages: i32,
+    pub efface: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DetailCopiesDto {
+    pub demande_id: Uuid,
+    pub numero: String,
+    pub objet: Option<String>,
+    pub etat: String,
+    pub site_id: Uuid,
+    pub format: String,
+    pub couleur: bool,
+    pub recto_verso: bool,
+    pub agrafage: bool,
+    pub finitions: FinitionsCopiesDto,
+    pub consigne: Option<String>,
+    pub pages_total: i32,
+    pub exemplaires_total: i32,
+    pub copies_total: i32,
+    pub pour_le: NaiveDate,
+    pub validation_requise: bool,
+    pub validation_note: Option<String>,
+    pub avertissement_delai: bool,
+    pub avertissement_cfc: bool,
+    pub retrait_lieu: Option<String>,
+    pub demandeur_nom: Option<String>,
+    pub documents: Vec<DocumentCopiesDto>,
+    pub cibles: Vec<CibleChoixCopiesDto>,
+    /// Gestes proposés au lecteur : `retiree`, `annuler`, `probleme`, `impression`, `prete`, `transferer`,
+    /// `valider`, `dupliquer`, `ouvrir`.
+    pub gestes: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LienCopiesDto {
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProblemeCopiesDto {
+    /// `pdf_illisible`, `quantite_douteuse` ou `format_impossible`.
+    pub probleme: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransfertCopiesDto {
+    pub site_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReglageSiteCopiesDto {
+    pub seuil_copies: i32,
+    pub delai_jours: i16,
+    pub couleur_a_valider: bool,
+    pub perforation: bool,
+    pub plastification: bool,
+    pub reliure: bool,
+    pub a3: bool,
+    pub rappel_retrait_jours: i16,
+    pub conservation_jours: i16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NouveauLieuCopiesDto {
+    pub libelle: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReceptionnaireCopiesDto {
+    pub agent_id: Uuid,
+    pub designer: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentCopiesDto {
+    pub agent_id: Uuid,
+    pub nom: String,
+    /// Sites dont la personne tient la file.
+    pub sites: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompteurCopiesDto {
+    pub site_id: Uuid,
+    pub demandeur_nom: String,
+    pub couleur: bool,
+    pub demandes: i64,
+    pub copies: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompteursCopiesDto {
+    pub lignes: Vec<CompteurCopiesDto>,
+    pub csv: String,
+}
+
 /// Erreur d'API des demandes : une phrase fixe, sans identifiant ni donnée (NJ-93).
 pub const MESSAGE_INTROUVABLE: &str = "Demande introuvable.";
 

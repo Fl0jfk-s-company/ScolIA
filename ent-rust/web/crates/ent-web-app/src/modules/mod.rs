@@ -47,6 +47,7 @@ pub mod comptabilite_recurrences;
 pub mod comptabilite_regie;
 pub mod comptabilite_tresorerie;
 pub mod comptes_invitations;
+pub mod copies;
 pub mod connexion;
 pub mod conseils_classe;
 pub mod consultations_dossier;

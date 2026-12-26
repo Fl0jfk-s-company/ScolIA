@@ -858,6 +858,19 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
         });
     }
 
+    // Socle 44 (RM5) : copies prêtes non retirées, fichiers orphelins et fichiers à imprimer échus.
+    {
+        let ent = state.ent.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Some(Err(e)) = ent.tache_de_fond_valeur("copies.repro", &instance_id(), || ent.copies_repro_tache()).await.transpose() {
+                    tracing::warn!("passage de la reprographie : {e}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+
     // Audit EQ081 : propositions de signalement d'absentéisme préparées sans attendre qu'on les demande.
     {
         let ent = state.ent.clone();

@@ -1,0 +1,11 @@
+# Copies (socle 44, reprographie) sur mobile : demander (fichier ou photo), suivre, retirer, annuler ; la personne désignée
+# voit sa file et marque « prête ». Réglages, compteurs, impression et transfert restent sur le web.
+GET /demandes/copies/options
+GET /demandes/copies/mes
+GET /demandes/copies/file
+GET /demandes/copies/{id}
+POST /demandes/copies/fichiers
+POST /demandes/copies
+POST /demandes/copies/{id}/retiree
+POST /demandes/copies/{id}/annuler
+POST /demandes/copies/{id}/prete

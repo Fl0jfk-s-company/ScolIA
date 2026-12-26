@@ -95,6 +95,16 @@ pub struct VoletRepro {
     documents: Vec<(Uuid, i32)>,
     cibles: Vec<CibleRepro>,
     oeuvres: Vec<OeuvreSaisie>,
+    finitions: FinitionsRepro,
+    consigne: Option<String>,
+}
+
+/// Finitions demandées (celles que le site propose).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct FinitionsRepro {
+    pub perforation: bool,
+    pub plastification: bool,
+    pub reliure: bool,
 }
 
 /// Dépôt d'une demande de copies. Aucun champ d'identité : le demandeur est la personne de la session (ou, pour un
@@ -118,6 +128,9 @@ pub struct DepotRepro {
     pub retrait_lieu_id: Option<Uuid>,
     pub oeuvres: Vec<OeuvreSaisie>,
     pub pour_le_compte_de: Option<Uuid>,
+    pub finitions: FinitionsRepro,
+    /// Consigne courte pour la reprographie (200 caractères).
+    pub consigne: Option<String>,
 }
 
 impl DepotRepro {
@@ -256,6 +269,31 @@ pub struct ReglageSiteRepro {
     pub site_id: Uuid,
     pub seuil_copies: i32,
     pub delai_jours: i16,
+    pub couleur_a_valider: bool,
+    pub perforation: bool,
+    pub plastification: bool,
+    pub reliure: bool,
+    pub a3: bool,
+    pub rappel_retrait_jours: i16,
+    pub conservation_jours: i16,
+}
+
+impl ReglageSiteRepro {
+    /// Les valeurs d'usage, avec le seuil et le délai donnés.
+    pub fn defauts(site_id: Uuid, seuil_copies: i32, delai_jours: i16) -> Self {
+        Self {
+            site_id,
+            seuil_copies,
+            delai_jours,
+            couleur_a_valider: true,
+            perforation: true,
+            plastification: true,
+            reliure: true,
+            a3: true,
+            rappel_retrait_jours: 3,
+            conservation_jours: 30,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -511,9 +549,25 @@ pub(crate) async fn ecrire_volet(
             "Le volume de copies est trop élevé pour une seule demande.",
         ));
     }
-    // DRM-07 : couleur, ou noir et blanc au-delà du seuil du site → validation de la direction.
+    // DRM-07 : couleur (sauf réglage contraire du site), ou noir et blanc au-delà du seuil → validation.
     let (seuil, delai) = reglage_site(&mut *conn, ctx.etab, v.site_id).await?;
-    let validation = v.couleur || copies > i64::from(seuil);
+    let offre: Option<(bool, bool, bool, bool, bool)> = sqlx::query_as(
+        "SELECT couleur_a_valider, perforation, plastification, reliure, a3 FROM ent_dem_repro_site_reglage
+          WHERE etablissement_id = $1 AND site_id = $2",
+    )
+    .bind(ctx.etab)
+    .bind(v.site_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let (couleur_a_valider, perforation, plastification, reliure, a3) = offre.unwrap_or((true, true, true, true, true));
+    if (v.finitions.perforation && !perforation)
+        || (v.finitions.plastification && !plastification)
+        || (v.finitions.reliure && !reliure)
+        || (v.format == "a3" && !a3)
+    {
+        return Err(RefusDemande::Invalide("Ce site ne propose pas cette finition ou ce format."));
+    }
+    let validation = (v.couleur && couleur_a_valider) || copies > i64::from(seuil);
     // Avertissements, jamais un refus (DEM-293, DEM-294) : délai plus court que celui du site ; plafonds CFC.
     let au_plus_tot = echeance_ouvree(
         &mut *conn,
@@ -528,8 +582,8 @@ pub(crate) async fn ecrire_volet(
     sqlx::query(
         "INSERT INTO ent_dem_repro (etablissement_id, demande_id, site_id, couleur, recto_verso, agrafage, format, exemplaires_total,
                 pages_total, copies_total, pour_le, pour_heure, retrait_lieu_id, oeuvres_protegees, avertissement_delai,
-                avertissement_cfc, etat, validation_requise)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
+                avertissement_cfc, etat, validation_requise, perforation, plastification, reliure, consigne)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)",
     )
     .bind(ctx.etab)
     .bind(ctx.demande_id)
@@ -549,8 +603,29 @@ pub(crate) async fn ecrire_volet(
     .bind(avert_cfc)
     .bind(if validation { "a_valider" } else { "a_imprimer" })
     .bind(validation)
+    .bind(v.finitions.perforation)
+    .bind(v.finitions.plastification)
+    .bind(v.finitions.reliure)
+    .bind(v.consigne.as_deref())
     .execute(&mut *conn)
     .await?;
+    // Un fichier sert à une seule demande : son effacement à échéance ne doit pas en toucher une autre.
+    let ids: Vec<Uuid> = v.documents.iter().map(|(d, _)| *d).collect();
+    let deja: Vec<(Option<chrono::DateTime<chrono::Utc>>,)> = sqlx::query_as(
+        "SELECT rattache_le FROM ent_dem_repro_fichier WHERE etablissement_id = $1 AND id = ANY($2) FOR UPDATE",
+    )
+    .bind(ctx.etab)
+    .bind(&ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    if deja.iter().any(|(r,)| r.is_some()) {
+        return Err(RefusDemande::Conflit("Un de ces fichiers est déjà dans une demande : déposez-le de nouveau."));
+    }
+    sqlx::query("UPDATE ent_dem_repro_fichier SET rattache_le = now() WHERE etablissement_id = $1 AND id = ANY($2)")
+        .bind(ctx.etab)
+        .bind(&ids)
+        .execute(&mut *conn)
+        .await?;
     // NJ-78 : les fichiers sont ceux du DÉPOSANT (contrôlé par le port avant la transaction) ; la base garde l'auteur.
     for (doc, pages) in &v.documents {
         sqlx::query(
@@ -649,6 +724,7 @@ impl PgEnt {
             valider_oeuvre(o)?;
         }
         let motif = texte_court(&d.motif, 1000)?;
+        let consigne = texte_court(&d.consigne, 200)?;
         // NJ-78 : qui est le déposant ? La personne de la SESSION, jamais celle qu'on dépose « pour le compte ».
         let moi = {
             let mut tx = TenantTx::begin(self.pool(), etab).await?;
@@ -736,6 +812,8 @@ impl PgEnt {
             documents,
             cibles: d.cibles,
             oeuvres: d.oeuvres,
+            finitions: d.finitions,
+            consigne,
         };
         let depot = DepotDemande {
             nature_code: NATURE_REPRO.into(),
@@ -1142,8 +1220,10 @@ impl PgEnt {
         let role = Role::parse(role).ok_or(RefusDemande::Introuvable)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let a = acces_repro(self, &mut tx, etab, user_id, role, id, false).await?;
-        // Le fichier se lit par le réceptionnaire du site (une fois la demande acceptée) ou par son demandeur.
-        let lisible = (a.est(ProfilRepro::Receptionnaire)
+        // Le fichier se lit par le réceptionnaire du site (une fois la demande acceptée), par son demandeur, et par
+        // le valideur tant qu'il doit décider (on ne valide pas à l'aveugle).
+        let lisible = (a.est(ProfilRepro::Validateur) && a.etat == "a_valider" && !a.demandeur_ou_deposant())
+            || (a.est(ProfilRepro::Receptionnaire)
             && matches!(a.etat.as_str(), "a_imprimer" | "en_impression" | "prete"))
             || a.demandeur_ou_deposant();
         if !lisible {
@@ -1875,15 +1955,15 @@ async fn modele_de(
 // ───────────────────────── Réglages du site, désignations, compteurs ─────────────────────────
 
 impl PgEnt {
-    /// Règle le seuil noir et blanc et le délai d'un site (DEM-305, SN1-11, SN1-12). Journalisé.
+    /// Règle la reprographie d'un site (DEM-305) : seuil, délai, couleur à valider, finitions offertes, rappel de
+    /// retrait et conservation du fichier. Journalisé.
     pub async fn regler_site_repro_for_actor(
         &self,
         etab: Uuid,
         user_id: Uuid,
         role: &str,
         site: Uuid,
-        seuil_copies: i32,
-        delai_jours: i16,
+        r: ReglageSiteRepro,
     ) -> Result<ReglageSiteRepro, RefusDemande> {
         self.limiter(
             "demandes.geste",
@@ -1891,9 +1971,13 @@ impl PgEnt {
             QuotasDemandes::depuis_env().geste,
         )
         .await?;
-        if !(1..=100_000).contains(&seuil_copies) || !(0..=15).contains(&delai_jours) {
+        if !(1..=100_000).contains(&r.seuil_copies)
+            || !(0..=15).contains(&r.delai_jours)
+            || !(0..=15).contains(&r.rappel_retrait_jours)
+            || !(1..=60).contains(&r.conservation_jours)
+        {
             return Err(RefusDemande::Invalide(
-                "Le seuil ou le délai est hors limites.",
+                "Le seuil, le délai ou la durée est hors limites.",
             ));
         }
         if !self
@@ -1915,16 +1999,27 @@ impl PgEnt {
         }
         let (a_seuil, a_delai) = reglage_site(&mut tx, etab, site).await?;
         sqlx::query(
-            "INSERT INTO ent_dem_repro_site_reglage (etablissement_id, site_id, seuil_copies, delai_jours, maj_par_user_id)
-             VALUES ($1, $2, $3, $4, $5)
+            "INSERT INTO ent_dem_repro_site_reglage (etablissement_id, site_id, seuil_copies, delai_jours, couleur_a_valider,
+                    perforation, plastification, reliure, a3, rappel_retrait_jours, conservation_jours, maj_par_user_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
              ON CONFLICT (etablissement_id, site_id) DO UPDATE
-                SET seuil_copies = EXCLUDED.seuil_copies, delai_jours = EXCLUDED.delai_jours, maj_le = now(),
-                    maj_par_user_id = EXCLUDED.maj_par_user_id",
+                SET seuil_copies = EXCLUDED.seuil_copies, delai_jours = EXCLUDED.delai_jours,
+                    couleur_a_valider = EXCLUDED.couleur_a_valider, perforation = EXCLUDED.perforation,
+                    plastification = EXCLUDED.plastification, reliure = EXCLUDED.reliure, a3 = EXCLUDED.a3,
+                    rappel_retrait_jours = EXCLUDED.rappel_retrait_jours, conservation_jours = EXCLUDED.conservation_jours,
+                    maj_le = now(), maj_par_user_id = EXCLUDED.maj_par_user_id",
         )
         .bind(etab)
         .bind(site)
-        .bind(seuil_copies)
-        .bind(delai_jours)
+        .bind(r.seuil_copies)
+        .bind(r.delai_jours)
+        .bind(r.couleur_a_valider)
+        .bind(r.perforation)
+        .bind(r.plastification)
+        .bind(r.reliure)
+        .bind(r.a3)
+        .bind(r.rappel_retrait_jours)
+        .bind(r.conservation_jours)
         .bind(user_id)
         .execute(&mut *tx)
         .await?;
@@ -1936,16 +2031,15 @@ impl PgEnt {
         .bind(etab)
         .bind(format!("site {site}"))
         .bind(format!("seuil={a_seuil} delai={a_delai}"))
-        .bind(format!("seuil={seuil_copies} delai={delai_jours}"))
+        .bind(format!(
+            "seuil={} delai={} couleur_validee={} rappel={} conservation={}",
+            r.seuil_copies, r.delai_jours, r.couleur_a_valider, r.rappel_retrait_jours, r.conservation_jours
+        ))
         .bind(user_id)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(ReglageSiteRepro {
-            site_id: site,
-            seuil_copies,
-            delai_jours,
-        })
+        Ok(ReglageSiteRepro { site_id: site, ..r })
     }
 
     /// Ajoute un lieu de retrait à un site (DEM-305).
@@ -2140,7 +2234,9 @@ impl PgEnt {
             "SELECT r.demande_id, d.numero FROM ent_dem_repro r
                JOIN ent_dem_demande d ON d.etablissement_id = r.etablissement_id AND d.id = r.demande_id
               WHERE r.etablissement_id = $1 AND r.etat = 'prete' AND r.rappel_retrait_le IS NULL
-                AND ent_aujourdhui_etab($1, r.prete_le) + 3 <= $2
+                AND ent_aujourdhui_etab($1, r.prete_le) + COALESCE((SELECT g.rappel_retrait_jours::int
+                      FROM ent_dem_repro_site_reglage g
+                     WHERE g.etablissement_id = r.etablissement_id AND g.site_id = r.site_id), 3) <= $2
               ORDER BY r.prete_le, r.demande_id LIMIT 500 FOR UPDATE OF r",
         )
         .bind(etab)
@@ -2175,21 +2271,7 @@ impl PgEnt {
     ) -> Result<RapportRepro, RefusDemande> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let jour = jour_metier(&mut tx, etab).await?;
-        let l: Vec<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT x.demande_id, x.document_id
-               FROM ent_dem_repro_document x
-               JOIN ent_dem_repro r ON r.etablissement_id = x.etablissement_id AND r.demande_id = x.demande_id
-               JOIN ent_dem_demande d ON d.etablissement_id = r.etablissement_id AND d.id = r.demande_id
-              WHERE x.etablissement_id = $1 AND x.efface_le IS NULL
-                AND ((r.etat = 'retiree' AND ent_aujourdhui_etab($1, r.retiree_le) + 30 <= $2)
-                  OR (r.etat = 'prete' AND ent_aujourdhui_etab($1, r.prete_le) + 60 <= $2)
-                  OR (r.etat IN ('refusee', 'annulee') AND d.clos_le IS NOT NULL AND ent_aujourdhui_etab($1, d.clos_le) + 30 <= $2))
-              ORDER BY x.demande_id, x.id LIMIT 500 FOR UPDATE OF x",
-        )
-        .bind(etab)
-        .bind(jour)
-        .fetch_all(&mut *tx)
-        .await?;
+        let l = documents_echus(&mut tx, etab, jour).await?;
         let mut rapport = RapportRepro::default();
         for (demande, document) in l {
             if !docs.effacer(etab, document) {
@@ -2213,4 +2295,31 @@ impl PgEnt {
         tx.commit().await?;
         Ok(rapport)
     }
+}
+
+/// Fichiers arrivés à échéance : la durée de conservation du site après le retrait, le double après « prête » sans
+/// retrait, la même après un refus ou une annulation (DEM-256, §18.5).
+pub(crate) async fn documents_echus(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    jour: NaiveDate,
+) -> Result<Vec<(Uuid, Uuid)>, RefusDemande> {
+    let l: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT x.demande_id, x.document_id
+           FROM ent_dem_repro_document x
+           JOIN ent_dem_repro r ON r.etablissement_id = x.etablissement_id AND r.demande_id = x.demande_id
+           JOIN ent_dem_demande d ON d.etablissement_id = r.etablissement_id AND d.id = r.demande_id
+           CROSS JOIN LATERAL (SELECT COALESCE((SELECT g.conservation_jours::int FROM ent_dem_repro_site_reglage g
+                    WHERE g.etablissement_id = r.etablissement_id AND g.site_id = r.site_id), 30) AS n) c
+          WHERE x.etablissement_id = $1 AND x.efface_le IS NULL
+            AND ((r.etat = 'retiree' AND ent_aujourdhui_etab($1, r.retiree_le) + c.n <= $2)
+              OR (r.etat = 'prete' AND ent_aujourdhui_etab($1, r.prete_le) + 2 * c.n <= $2)
+              OR (r.etat IN ('refusee', 'annulee') AND d.clos_le IS NOT NULL AND ent_aujourdhui_etab($1, d.clos_le) + c.n <= $2))
+          ORDER BY x.demande_id, x.id LIMIT 500 FOR UPDATE OF x",
+    )
+    .bind(etab)
+    .bind(jour)
+    .fetch_all(conn)
+    .await?;
+    Ok(l)
 }

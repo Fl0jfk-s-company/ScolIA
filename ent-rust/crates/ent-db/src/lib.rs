@@ -134,6 +134,7 @@ pub mod demandes_files;
 pub mod demandes_hse;
 /// Lot N1-3 : reprographie, file d'impression par site, « prête » par geste authentifié.
 pub mod demandes_repro;
+pub mod demandes_repro_fichiers;
 /// Socle N1, lot N1-5 : reprise des données du Next.js (R9), guichet en lecture seule.
 pub mod demandes_reprise;
 /// Lot N1-2 : prise en charge, délégation, réaffectation, consultation, désignation, requalification, preuves.

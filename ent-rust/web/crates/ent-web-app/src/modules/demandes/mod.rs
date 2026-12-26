@@ -15,8 +15,7 @@ pub use reglages::PageReglagesDemandes;
 
 use ent_types::demandes::{
     ChampDepot, ChampGuichet, DecisionHseDto, DemandeFile, DepotDemandeDto, DepotHseDto,
-    EtatDemandeDto, Guichet, LigneCopiesDto, LigneHseDto, MaDemande, NatureGuichet, SeanceDto,
-    ValidationCopiesDto,
+    EtatDemandeDto, Guichet, LigneHseDto, MaDemande, NatureGuichet, SeanceDto,
 };
 use ent_types::vie_scolaire::EnfantFamilleDto;
 use ent_web_api::ApiError;
@@ -33,7 +32,7 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
     controler_hse, filtrer_natures, heures_vers_quarts, libelle_champ, libelle_decision,
-    libelle_etat_copies, libelle_motif_hse, libelle_option, libelle_statut, lire_champ,
+    libelle_motif_hse, libelle_option, libelle_statut, lire_champ,
     peut_annuler, quarts_vers_texte, sujet_demande, MOTIFS_DECISION, MOTIFS_HSE,
 };
 
@@ -727,125 +726,6 @@ async fn version_de(id: Uuid) -> Result<i32, ApiError> {
 }
 
 // ───────────────────────── Copies (reprographie) ─────────────────────────
-
-#[component]
-pub fn PageCopies() -> impl IntoView {
-    let mes = LocalResource::new(|| async { session::client().copies_mes().await });
-    let file = LocalResource::new(|| async { session::client().copies_file().await });
-    let a_valider = LocalResource::new(|| async { session::client().copies_a_valider().await });
-    let ecriture = Ecriture::nouveau(Callback::new(move |_| {
-        mes.refetch();
-        file.refetch();
-        a_valider.refetch();
-    }));
-    view! {
-        <Title text="Copies"/>
-        <EnTetePage titre="Copies (reprographie)".to_string() sous_titre="Vos demandes de copies et la file d'impression de votre site.".to_string()/>
-        <RetourEcriture ecriture=ecriture/>
-        <Alerte niveau=Niveau::Info titre="Le fichier à imprimer ne se joint pas encore ici : remettez vos originaux au secrétariat."/>
-        <section aria-labelledby="copies-mes-titre" class="classe-section">
-            <h2 id="copies-mes-titre">"Mes copies"</h2>
-            {move || match mes.get() {
-                None => view! { <Squelette lignes=3 libelle="Chargement de vos copies…"/> }.into_any(),
-                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| mes.refetch())/> }.into_any(),
-                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune demande de copies"/> }.into_any(),
-                Some(Ok(l)) => view! { <ListeCopies lignes=l ecriture=ecriture mode=ModeCopies::Lecture/> }.into_any(),
-            }}
-        </section>
-        {move || a_valider.get().and_then(|r| r.ok()).filter(|l| !l.is_empty()).map(|l| view! {
-            <section aria-labelledby="copies-valider-titre" class="classe-section">
-                <h2 id="copies-valider-titre">"À valider"</h2>
-                <ListeCopies lignes=l ecriture=ecriture mode=ModeCopies::Valider/>
-            </section>
-        })}
-        {move || file.get().and_then(|r| r.ok()).map(|l| view! {
-            <section aria-labelledby="copies-file-titre" class="classe-section">
-                <h2 id="copies-file-titre">"File d'impression de mon site"</h2>
-                {if l.is_empty() {
-                    view! { <EtatVide titre="Rien à imprimer"/> }.into_any()
-                } else {
-                    view! { <ListeCopies lignes=l ecriture=ecriture mode=ModeCopies::Imprimer/> }.into_any()
-                }}
-            </section>
-        })}
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ModeCopies {
-    Lecture,
-    Valider,
-    Imprimer,
-}
-
-#[component]
-fn ListeCopies(lignes: Vec<LigneCopiesDto>, ecriture: Ecriture, mode: ModeCopies) -> impl IntoView {
-    view! {
-        <ul class="ui-liste">
-            {lignes.into_iter().map(|c| {
-                let LigneCopiesDto { demande_id: id, numero, etat, format, couleur, copies_total, pour_le, avertissement_delai, retrait_lieu, .. } = c;
-                let detail = format!(
-                    "{} · {} copies {} ({}) · pour le {}{}",
-                    libelle_etat_copies(&etat),
-                    copies_total,
-                    if couleur { "en couleur" } else { "en noir et blanc" },
-                    format.to_uppercase(),
-                    pour_le,
-                    retrait_lieu.map(|l| format!(" · retrait : {l}")).unwrap_or_default(),
-                );
-                let a = etat.clone();
-                let (acc1, acc2) = (format!("Valider {numero}"), format!("Refuser {numero}"));
-                let (acc3, acc4) = (format!("Imprimer {numero}"), format!("Marquer prête {numero}"));
-                // Note de la décision de validation : facultative pour valider, obligatoire pour refuser.
-                let note = RwSignal::new(String::new());
-                view! {
-                    <li class="ui-liste__element">
-                        <div class="ui-liste__principal">
-                            <span class="ui-liste__titre">{numero}</span>
-                            <span class="ui-liste__detail">{detail}</span>
-                            {avertissement_delai.then(|| view! { <span class="texte-attenue">"Délai court : traitée au mieux."</span> })}
-                        </div>
-                        {(mode == ModeCopies::Valider).then(|| view! {
-                            <ZoneTexte id=format!("copies-note-{id}") libelle="Note (obligatoire pour un refus)" valeur=note/>
-                            <Bouton variante=Variante::Primaire taille=Taille::Compacte libelle_accessible=acc1
-                                on_click=Callback::new(move |_| {
-                                    let n = note.get_untracked();
-                                    let n = (!n.trim().is_empty()).then_some(n);
-                                    ecriture.lancer(async move {
-                                        session::client().copies_valider(id, &ValidationCopiesDto { accepter: true, note: n }).await
-                                            .map(|_| "Demande validée.".to_string())
-                                    })
-                                })>"Valider"</Bouton>
-                            <Bouton variante=Variante::Secondaire taille=Taille::Compacte libelle_accessible=acc2
-                                on_click=Callback::new(move |_| {
-                                    let n = note.get_untracked();
-                                    ecriture.lancer(async move {
-                                        if n.trim().is_empty() {
-                                            return Err(ApiError::Invalide("un refus s'accompagne d'une note".to_string()));
-                                        }
-                                        session::client().copies_valider(id, &ValidationCopiesDto { accepter: false, note: Some(n) }).await
-                                            .map(|_| "Demande refusée.".to_string())
-                                    })
-                                })>"Refuser"</Bouton>
-                        })}
-                        {(mode == ModeCopies::Imprimer && a == "a_imprimer").then(|| view! {
-                            <Bouton variante=Variante::Secondaire taille=Taille::Compacte libelle_accessible=acc3
-                                on_click=Callback::new(move |_| ecriture.lancer(async move {
-                                    session::client().copies_impression(id).await.map(|_| "En impression.".to_string())
-                                }))>"Imprimer"</Bouton>
-                        })}
-                        {(mode == ModeCopies::Imprimer && matches!(a.as_str(), "a_imprimer" | "en_impression")).then(|| view! {
-                            <Bouton variante=Variante::Primaire taille=Taille::Compacte libelle_accessible=acc4
-                                on_click=Callback::new(move |_| ecriture.lancer(async move {
-                                    session::client().copies_prete(id, None).await.map(|_| "Copies prêtes : le demandeur est prévenu.".to_string())
-                                }))>"Prête"</Bouton>
-                        })}
-                    </li>
-                }
-            }).collect_view()}
-        </ul>
-    }
-}
 
 #[cfg(test)]
 mod tests_page_web {

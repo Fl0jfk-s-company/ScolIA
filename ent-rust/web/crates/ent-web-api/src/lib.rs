@@ -69,6 +69,7 @@ mod comptes_invitations;
 mod conseils_s23;
 mod courriers;
 mod demandes;
+mod demandes_copies;
 mod discipline_d1;
 mod discipline_d10;
 mod discipline_d2;

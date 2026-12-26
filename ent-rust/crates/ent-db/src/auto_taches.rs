@@ -108,6 +108,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "copies.repro",
+        44,
+        "Rappel des copies à retirer et effacement des fichiers à imprimer",
+        3600,
+        true,
+    ),
+    t(
         "delegation.balayage",
         1,
         "Expiration des délégations échues",
