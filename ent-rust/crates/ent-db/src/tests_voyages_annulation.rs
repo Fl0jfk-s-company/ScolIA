@@ -120,6 +120,20 @@ async fn passage_planifie_sans_rattrapage_en_masse() {
         .execute(c.ent.pool())
         .await
         .unwrap();
+    // Coupé par l'établissement : rien ne part seul ; rétabli, le rappel encore frais part.
+    let couper = |valeur: bool| {
+        sqlx::query(
+            "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_booleen, version, socle_proprietaire)
+             VALUES ($1, 'voyages.rappels_organisateur_auto', 'booleen', $2, 1, 42)
+             ON CONFLICT (etablissement_id, cle) DO UPDATE SET valeur_booleen = EXCLUDED.valeur_booleen",
+        )
+        .bind(c.etab)
+        .bind(valeur)
+        .execute(c.ent.pool())
+    };
+    couper(false).await.unwrap();
+    assert_eq!(c.ent.voyages_rappels_et_relances_planifies(c.etab, Utc::now()).await.unwrap(), 0);
+    couper(true).await.unwrap();
     assert!(c.ent.voyages_rappels_et_relances_planifies(c.etab, Utc::now()).await.unwrap() >= 1);
     assert_eq!(c.ent.voyages_rappels_et_relances_planifies(c.etab, Utc::now()).await.unwrap(), 0);
 }

@@ -24,6 +24,7 @@ pub mod pauses;
 pub mod permanence;
 pub mod registre;
 pub mod reglage_activites;
+pub mod regle;
 pub mod retards;
 pub mod signalements;
 pub mod statistiques;
@@ -89,6 +90,7 @@ pub fn PageAssiduite() -> impl IntoView {
             " · " <a href="/web/assiduite/permanence">"Permanence"</a>
             " · " <a href="/web/assiduite/sorties">"Autorisations de sortie"</a>
             " · " <a href="/web/assiduite/motifs">"Motifs d'absence"</a>
+            " · " <a href="/web/assiduite/regle">"Règle d'assiduité"</a>
             " · " <a href="/web/assiduite/boursiers">"Absences des boursiers"</a>
             " · " <a href="/web/assiduite/retards">"Retards et billets d'entrée"</a>
             " · " <a href="/web/signalements">"Signalements"</a>

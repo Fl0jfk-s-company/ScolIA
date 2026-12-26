@@ -39,6 +39,25 @@ pub(crate) fn encoder(v: &str) -> String {
 }
 
 impl ApiClient {
+    /// `GET /voyages/argent/reglages` (droit `voyages.argent`).
+    pub async fn reglages_argent_sorties(
+        &self,
+    ) -> Result<ent_types::voyages::ReglagesArgentSortieDto, ApiError> {
+        self.appel(Methode::Get, "/voyages/argent/reglages", None)
+            .await
+    }
+
+    /// `PUT /voyages/argent/reglages`.
+    pub async fn definir_reglages_argent_sorties(
+        &self,
+        reglages: &ent_types::voyages::ReglagesArgentSortieDto,
+    ) -> Result<ent_types::voyages::ReglagesArgentSortieDto, ApiError> {
+        let corps =
+            serde_json::to_value(reglages).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Put, "/voyages/argent/reglages", Some(corps))
+            .await
+    }
+
     /// `GET /voyages` : liste des sorties (projection selon le profil).
     pub async fn voyages(
         &self,

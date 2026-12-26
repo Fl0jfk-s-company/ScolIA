@@ -47,6 +47,7 @@ mod prestataires;
 mod programmation;
 mod programme;
 mod reglages;
+pub mod reglages_argent;
 mod repercussions;
 mod sante_sortie;
 mod serie;
@@ -142,6 +143,7 @@ fn VuePersonnel() -> impl IntoView {
                 <LienBouton href=format!("{}/serie", navigation::VOYAGES) variante=Variante::Secondaire>"Nouvelle série hebdomadaire"</LienBouton>
             })}
             <LienBouton href=format!("{}/programmation", navigation::VOYAGES) variante=Variante::Secondaire>"Programmation annuelle"</LienBouton>
+            {move || moteur.get().a("voyages.argent").then(|| view! { <LienBouton href=format!("{}/reglages-argent", navigation::VOYAGES) variante=Variante::Secondaire>"Réglages de l'argent"</LienBouton> })}
             <prestataires::LiensPrestataires/>
             <crate::composants_metier::lien_sorties_internes::LienSortiesInternes/>
             {move || (moteur.get().a("voyages.autoriser") || moteur.get().a("voyages.budget_valider")).then(|| view! { <LienBouton href=format!("{}/reglages", navigation::VOYAGES) variante=Variante::Secondaire>"Réglages des sorties"</LienBouton> })}

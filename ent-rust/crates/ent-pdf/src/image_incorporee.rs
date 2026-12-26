@@ -202,7 +202,7 @@ mod tests {
                 o.extend_from_slice(&d[i + 1..i + 2 + n]);
                 i += n + 2;
             } else {
-                o.extend(std::iter::repeat(d[i + 1]).take(257 - n));
+                o.extend(std::iter::repeat_n(d[i + 1], 257 - n));
                 i += 2;
             }
         }

@@ -713,7 +713,8 @@ pub async fn charger_compta(
     if entite.is_err() {
         let b = ent_types::comptabilite::CreerEntiteBody {
             raison_sociale: "OGEC Sainte-Aurore (fictif)".into(),
-            siren: None,
+            // SIREN fictif de clé valide : sans lui, le FEC reste provisoire (anomalie de format).
+            siren: Some("123456782".into()),
             regime: None,
             seuil_double_validation_centimes: None,
         };
@@ -2844,6 +2845,11 @@ pub async fn charger_achats_fournisseurs(
         refus_vus.push(format!("compte émetteur : {e}"));
     }
 
+    // Catalogue d'achat livré : sans lui, aucune demande d'achat ne peut être saisie.
+    if let Err(e) = ent.cg_initialiser_categories_achat_a(etab, admin, "admin", now).await {
+        refus_vus.push(format!("catégories d'achat : {e}"));
+    }
+
     // Fournisseurs du jeu (nom -> id) et leur IBAN.
     let existants = ent
         .cg_fournisseurs_a(etab, admin, "admin", &FiltreFournisseurs::default())
@@ -3716,17 +3722,18 @@ pub async fn charger_facturation_familles(
                 rap.refus
                     .push(format!("prélèvement écarté ({}) : {}", e.foyer, e.motif));
             }
-            ent.exporter_prelevements_for_actor(
-                etab,
-                admin,
-                role,
-                &ExportPrelevementsBody {
-                    date_execution: execution,
-                    format: Some("csv".into()),
-                },
-            )
-            .await
-            .map_err(etape("export des prélèvements"))?;
+            // Sans créancier validé à deux, l'export est refusé : le chargeur le dit et continue (la démo ne vit pas de ce palier).
+            if let Err(e) = ent
+                .exporter_prelevements_for_actor(
+                    etab,
+                    admin,
+                    role,
+                    &ExportPrelevementsBody { date_execution: execution, format: Some("csv".into()) },
+                )
+                .await
+            {
+                rap.refus.push(format!("export des prélèvements : {e}"));
+            }
             let exportes = ent
                 .prelevements_for_actor(etab, admin, role, Some("exporte".into()), Some(execution))
                 .await

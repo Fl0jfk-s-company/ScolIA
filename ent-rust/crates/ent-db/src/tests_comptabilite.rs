@@ -428,6 +428,9 @@ async fn contrepassation_et_balance() {
     // Liste filtrée.
     let valides = ent.cg_ecritures_a(c.etab, c.compta, COMPTA, c.exercice, Some("validee"), Some("VT")).await.unwrap();
     assert_eq!(valides.len(), 2);
+    // Tous journaux confondus, les plus récentes d'abord.
+    let toutes = ent.cg_ecritures_a(c.etab, c.compta, COMPTA, c.exercice, None, None).await.unwrap();
+    assert!(toutes.len() >= 3 && toutes.windows(2).all(|p| p[0].date_ecriture >= p[1].date_ecriture));
     assert_eq!(ent.cg_ecritures_a(c.etab, c.compta, COMPTA, c.exercice, Some("brouillard"), None).await.unwrap().len(), 1);
     invalide(ent.cg_ecritures_a(c.etab, c.compta, COMPTA, c.exercice, Some("x"), None).await);
 }

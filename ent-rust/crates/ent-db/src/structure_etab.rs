@@ -896,6 +896,13 @@ pub fn registre() -> Vec<DefinitionParam> {
         entier("afaire.justifier_absence_jours", "Jours laissés aux familles pour justifier une absence", 1, 30, 3, 9),
         entier("afaire.signer_carnet_jours", "Jours laissés aux familles pour signer un mot du carnet", 1, 30, 7, 9),
         entier("formulaires.seuil_validation", "Formulaires : nombre d'élèves au-delà duquel la publication attend une seconde personne", 1, 5000, 200, 18),
+        booleen("conseils.pp_fixe_decision", "Le professeur principal enregistre lui-même la décision du conseil (passage, redoublement, orientation) ; sinon la direction seule", true, 15),
+        booleen("conseils.mention_felicitations", "Mention du conseil proposée : Félicitations", true, 15),
+        booleen("conseils.mention_complement", "Mention du conseil proposée : Compliments", true, 15),
+        booleen("conseils.mention_encouragements", "Mention du conseil proposée : Encouragements", true, 15),
+        booleen("conseils.mention_mise_en_garde_travail", "Mention du conseil proposée : Mise en garde (travail)", true, 15),
+        booleen("conseils.mention_mise_en_garde_conduite", "Mention du conseil proposée : Mise en garde (conduite)", true, 15),
+        booleen("voyages.rappels_organisateur_auto", "Voyages : rappeler automatiquement à l'organisateur ce qui reste à faire avant le départ", true, 42),
     ]
 }
 

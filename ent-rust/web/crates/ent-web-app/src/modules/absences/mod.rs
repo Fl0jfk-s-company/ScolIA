@@ -265,7 +265,7 @@ fn SectionDeclarations(eleve_id: Uuid, peut_agir: bool, version: RwSignal<u32>) 
                                                 </Bouton>
                                             </div>
                                             <Confirmation ouvert=ouvert id=format!("decl-annuler-{id}") titre="Annuler l'absence annoncée"
-                                                message="La vie scolaire ne considérera plus votre enfant comme annoncé absent. Continuer ?"
+                                                message="La vie scolaire ne tiendra plus compte de cette annonce. Continuer ?"
                                                 libelle_confirmer="Annuler l'absence" libelle_annuler="Retour" danger=true
                                                 on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
                                                     session::client().annuler_declaration(id).await?;
@@ -337,7 +337,9 @@ fn VueEleve(moi: Moi) -> impl IntoView {
     let notifications = use_notifications();
     let annonce = RwSignal::new(String::new());
     let decl_ouvert = RwSignal::new(false);
+    let version_declarations = RwSignal::new(0u32);
     let declaree = Callback::new(move |_| {
+        version_declarations.update(|v| *v += 1);
         let t = "Absence déclarée : la vie scolaire est prévenue.";
         notifications.succes(t);
         annonce.set(t.to_string());
@@ -358,6 +360,7 @@ fn VueEleve(moi: Moi) -> impl IntoView {
                     on_fait=declaree
                 />
             })}
+        {majeur.then(|| view! { <SectionDeclarations eleve_id=eleve_id peut_agir=true version=version_declarations/> })}
         <SectionEpisodes eleve_id=eleve_id peut_agir=majeur/>
         {(!majeur)
             .then(|| view! {

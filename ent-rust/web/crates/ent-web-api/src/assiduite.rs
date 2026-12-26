@@ -11,7 +11,7 @@ use ent_types::assiduite::{
     EpisodeDto, EpisodeSansReponseDto, EpisodeVueFamilleDto, EpisodeVueProfesseurDto,
     HistoLigneDto, IncoherenceV2Dto, JustificatifDto, LienJustificatifDto, MotifAsdDto,
     NatureMotifDto, ParamFamilleDto, PauseRelanceDto, PointerLigneBody, QualifierEpisodeBody,
-    RectificationDto, RequalifierEpisodeBody, SelectionMasseBody, SituationAccueilDto,
+    RectificationDto, RegleAsdDto, RequalifierEpisodeBody, SelectionMasseBody, SituationAccueilDto,
     ValiderAppelBody,
 };
 use serde_json::Value;
@@ -313,6 +313,21 @@ impl ApiClient {
             Some(corps),
         )
         .await
+    }
+
+    /// `GET /assiduite/regle-en-vigueur` : la règle qui s'applique aujourd'hui.
+    pub async fn regle_assiduite_datee(&self) -> Result<RegleAsdDto, ApiError> {
+        self.appel(Methode::Get, "/assiduite/regle-en-vigueur", None)
+            .await
+    }
+
+    /// `POST /assiduite/regles` : nouvelle version, qui ne s'applique jamais au passé.
+    pub async fn definir_regle_assiduite_datee(
+        &self,
+        regle: &RegleAsdDto,
+    ) -> Result<RegleAsdDto, ApiError> {
+        self.appel(Methode::Post, "/assiduite/regles", Some(corps(regle)?))
+            .await
     }
 
     /// `GET /assiduite/natures-motif` : les cinq motifs de L131-8 et les natures de classement.

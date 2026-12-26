@@ -7601,7 +7601,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(!j.ouvre && !matches!(j.type_jour.as_str(), "non_travaille" | "hors_annee"))
     }
 
-    /// EDT classe de l'élève au jour J — staff ou parent lié.
+    /// EDT de l'élève au jour J (classe entière et ses groupes) — staff, parent lié ou élève.
+    /// Jour fermé : aucun cours (jugé par `list_edt_creneaux_jour`), comme dans la vue semaine.
     pub async fn list_edt_eleve_jour_for_actor(
         &self,
         etablissement_id: Uuid,
@@ -7645,10 +7646,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .get(etablissement_id, eleve_id)
             .await?
             .ok_or(DomainError::NotFound)?;
-        // Sans classe (étudiant de prépa, élève pas encore affecté) : emploi du temps vide, pas une erreur.
-        let Some(classe) = eleve.classe else {
-            return Ok(Vec::new());
-        };
+        // Sans classe (étudiant de prépa, élève pas encore affecté) : ses seuls groupes, pas une erreur.
+        let classe = eleve.classe;
         // Un créneau de groupe (spécialité, LV2…) suit l'appartenance au groupe, qui peut réunir
         // plusieurs classes ; un créneau sans groupe suit la classe.
         let (_, groupes) = self.edt_cibles_eleve(etablissement_id, eleve_id, jour).await?;
@@ -7670,7 +7669,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .into_iter()
             .filter(|c| match groupes_creneaux.get(&c.id) {
                 Some(g) => groupes.contains(g),
-                None => c.classe.eq_ignore_ascii_case(&classe),
+                None => classe.as_deref().is_some_and(|k| c.classe.eq_ignore_ascii_case(k)),
             })
             .collect();
         Ok(list)
