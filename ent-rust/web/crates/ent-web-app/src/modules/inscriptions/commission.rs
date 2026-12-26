@@ -17,7 +17,9 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
-use super::modele_commission::{phrase_places, saisie_commission, CODES_CONDITIONS};
+use super::modele_commission::{
+    libelle_statut_commission, phrase_places, saisie_commission, CODES_CONDITIONS,
+};
 use super::Instruction;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -191,7 +193,7 @@ fn Commissions(campagne: Uuid) -> impl IntoView {
                             let cid = c.id;
                             view! {
                                 <li class="pile carte">
-                                    <p><strong>{c.intitule.clone()}</strong>{format!(" — {} — {} dossier(s), {}", date_heure_paris(c.seance_le), c.dossiers.len(), c.statut)}</p>
+                                    <p><strong>{c.intitule.clone()}</strong>{format!(" — {} — {} dossier(s), {}", date_heure_paris(c.seance_le), c.dossiers.len(), libelle_statut_commission(&c.statut))}</p>
                                     <Bouton taille=Taille::Compacte variante=Variante::Secondaire on_click=Callback::new(move |_| ouverte.update(|o| *o = if *o == Some(cid) { None } else { Some(cid) }))>
                                         {move || if ouverte.get() == Some(cid) { "Refermer" } else { "Ouvrir la séance" }}
                                     </Bouton>
@@ -238,7 +240,7 @@ fn Seance(id: Uuid, campagne: Uuid) -> impl IntoView {
 #[component]
 fn DetailSeance(seance: CommissionDto, campagne: Uuid, recharger: Callback<()>) -> impl IntoView {
     let id = seance.id;
-    let close = seance.statut == "close";
+    let close = seance.statut == "cloturee";
     let examine = RwSignal::new(None::<Uuid>);
     let ajout = RwSignal::new(String::new());
     let pv = RwSignal::new(seance.pv_texte.clone().unwrap_or_default());

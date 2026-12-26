@@ -167,7 +167,27 @@ fn Parcours(s: ScolariteDto, libelles: Vec<(Uuid, String)>) -> impl IntoView {
 
 #[component]
 fn FormulaireClasse(eleve: Uuid, ouvert: RwSignal<bool>, ecriture: Ecriture) -> impl IntoView {
-    let classes = LocalResource::new(|| async { session::client().classes(aujourdhui()).await });
+    // Les classes de l'année en cours, puis celles d'une année en préparation : un élève inscrit
+    // pour la rentrée doit pouvoir y être placé avant qu'elle commence.
+    let classes = LocalResource::new(|| async {
+        let client = session::client();
+        let mut liste: Vec<(Uuid, String)> = client
+            .classes(aujourdhui())
+            .await?
+            .into_iter()
+            .map(|c| (c.id, c.libelle))
+            .collect();
+        // Sans le droit de lire l'état des années, seule l'année en cours est proposée.
+        for a in client.annees_statut().await.unwrap_or_default() {
+            if a.statut != "preparation" {
+                continue;
+            }
+            for c in client.classes_annee(a.id, a.date_debut).await? {
+                liste.push((c.id, format!("{} ({})", c.libelle, a.libelle)));
+            }
+        }
+        Ok::<_, ent_web_api::ApiError>(liste)
+    });
     let classe = RwSignal::new(String::new());
     let date = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
@@ -204,7 +224,7 @@ fn FormulaireClasse(eleve: Uuid, ouvert: RwSignal<bool>, ecriture: Ecriture) -> 
                 Some(Err(e)) => view! { <Alerte niveau=Niveau::Erreur titre=e.message_utilisateur()/> }.into_any(),
                 Some(Ok(l)) => {
                     let mut options = vec![(String::new(), "Choisir la classe".to_string())];
-                    options.extend(l.into_iter().map(|c| (c.id.to_string(), c.libelle)));
+                    options.extend(l.into_iter().map(|(id, l)| (id.to_string(), l)));
                     view! { <Selection id="fiche-classe" libelle="Nouvelle classe" valeur=classe options=options requis=true desactive=occupe/> }
                         .into_any()
                 }
