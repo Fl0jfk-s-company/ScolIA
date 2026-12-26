@@ -919,6 +919,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::discipline_d8::routes());
     let r = r.merge(crate::discipline_d9::routes());
     let r = r.merge(crate::discipline_d10::routes());
+    let r = r.merge(crate::prevention::routes());
     let r = r.merge(crate::discipline_d13::routes());
     let r = r.merge(crate::espaces::routes());
     let r = r.merge(crate::assiduite_verification::routes());
@@ -1002,6 +1003,7 @@ pub fn router() -> Router<AppState> {
     // Socle 2, lot E6 : doublons et fusion de fiches (`eleve_fusion.rs`).
     let r = r.merge(crate::eleve_fusion::routes());
     let r = r.merge(crate::competences_c5::routes());
+    let r = r.merge(crate::competences_c8a::routes());
     // Socle 2, lot E7 : confidentialité renforcée, photos, coordonnées propres, journal de
     // consultation (`eleve_protection.rs`) ; lot E8 : pastilles et synthèse (`eleve_synthese.rs`).
     let r = r.merge(crate::eleve_protection::routes());

@@ -53,7 +53,7 @@ Le serveur décide de tout (D-003) : la liste d'écrans n'est qu'un **affichage*
 | Vie scolaire | `GET /vs/absences` (lecture ; traitement sur le web) |
 | Absences (famille) | `GET /famille/enfants`, `GET /famille/enfants/{id}/resume`, `POST /absences/{id}/justifier` |
 | Notes | `GET /eleves/{id}/notes` |
-| Cahier de textes | `GET /cahier-texte?eleve_id=` (élève, famille), `GET /cahier-texte?classe=` (personnel : le serveur exige la classe) |
+| Cahier de textes | `GET /cahier/mon-cahier?du=&au=&eleve_id=` (élève, famille), `GET /cahier/seances?du=&au=` (personnel : ses propres séances) ; quatorze jours avant et après |
 | EDT | `GET /eleves/{id}/edt?jour=`, `GET /edt/mes-creneaux?jour=` |
 | Messagerie | `GET /messages/fils`, `GET /messages/fils/{id}`, `POST /messages/fils/{id}/repondre` (**confirmation** avant envoi). Famille et élève : nouveau message (`GET /famille/enfants?pour=messagerie`, `POST /messages/fils`, confirmation). Pièces jointes reçues : `GET /messages/pieces/{id}`, affichées dans l'appli sans copie durable |
 | Mon compte | `GET /auth/sessions`, `DELETE /auth/sessions/{id}` (révoquer un autre appareil), `POST /auth/logout` ; ajout d'une passkey (mot de passe actuel) tant qu'il n'y en a aucune |

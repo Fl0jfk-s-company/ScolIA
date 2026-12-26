@@ -86,6 +86,8 @@ enum RegistreEcrans {
             ecranPorteMonnaie,
             ecranRecus,
             ecranAttestations,
+            ecranMaPrevention,
+            ecranPassationsPrevention,
             ecranPrelevements,
             ecranSpecialites,
             ecranRegieAvances,

@@ -92,6 +92,8 @@ object RegistreEcrans {
         ecranPorteMonnaie,
         ecranRecus,
         ecranAttestations,
+        ecranMaPrevention,
+        ecranPassationsPrevention,
         ecranPrelevements,
         ecranOrientation,
         ecranSpecialites,
