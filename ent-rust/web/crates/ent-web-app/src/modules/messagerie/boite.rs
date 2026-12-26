@@ -13,7 +13,7 @@ use super::modele::{
     dossiers, en_local, est_non_lu, filtrer, libelle_date_court, libelle_nombre,
     libelle_non_lus_fil, Filtres, Vue,
 };
-use super::NOUVEAU;
+use super::{suivre_le_flux, NOUVEAU};
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
@@ -33,6 +33,7 @@ pub fn PageMessages() -> impl IntoView {
         let avec_archives = archives.get();
         async move { session::client().boite_messages(avec_archives).await }
     });
+    suivre_le_flux(Callback::new(move |_| fils.refetch()));
 
     view! {
         <Title text="Messages"/>

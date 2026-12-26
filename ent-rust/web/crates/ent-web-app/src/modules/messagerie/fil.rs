@@ -20,7 +20,7 @@ use super::modele::{
     valider_message, valider_priorite, IssuePiece, MIME_PIECES, PIECE_MAX_OCTETS,
 };
 use super::plus_tard::PlusTard;
-use super::{focaliser, focaliser_si_perdu, traiter_echec};
+use super::{focaliser, focaliser_si_perdu, suivre_le_flux, traiter_echec};
 use crate::noyau::coquille::use_droits;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
@@ -162,6 +162,8 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
             }
         });
     });
+
+    suivre_le_flux(recharger);
 
     // --- Téléchargement d'une pièce jointe ------------------------------------------------
     let telechargement: RwSignal<Option<Uuid>> = RwSignal::new(None);

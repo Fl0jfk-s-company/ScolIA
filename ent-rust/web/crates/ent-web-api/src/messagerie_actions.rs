@@ -6,6 +6,16 @@ use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
 
+/// Réponse de `GET /messages/flux`, limitée à ce que l'écran utilise.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct FluxMessages {
+    pub curseur: String,
+    #[serde(default)]
+    pub resynchro: bool,
+    #[serde(default)]
+    pub fils: Vec<serde_json::Value>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SignalementPose {
     pub fil_gele: bool,
@@ -283,6 +293,16 @@ impl ApiClient {
             Some(serde_json::json!({ "motif": motif })),
         )
         .await
+    }
+
+    /// `GET /messages/flux` : y a-t-il du nouveau depuis `apres` ? Jamais de contenu. Sans `apres`, rend seulement le
+    /// curseur de départ.
+    pub async fn flux_messagerie(&self, apres: Option<&str>) -> Result<FluxMessages, ApiError> {
+        let chemin = match apres {
+            Some(a) => format!("/messages/flux?apres={}", crate::encoder_requete(a)),
+            None => "/messages/flux".to_string(),
+        };
+        self.appel(Methode::Get, &chemin, None).await
     }
 
     pub async fn signalements_messagerie(&self) -> Result<Vec<SignalementOuvert>, ApiError> {
