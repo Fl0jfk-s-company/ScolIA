@@ -48,6 +48,7 @@ import fr.scolia.mobile.core.Chemins
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.EtatConnexion
 import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.MessagerieGestes
 import fr.scolia.mobile.core.Profil
 import kotlinx.coroutines.launch
 import android.graphics.Bitmap
@@ -80,12 +81,18 @@ import kotlinx.coroutines.withContext
 @Composable
 fun EcranMessagerie(modele: AppModele, profil: Profil, eleveId: String?) {
     var ecrit by rememberSaveable { mutableStateOf(false) }
+    var mots by rememberSaveable { mutableStateOf(false) }
     var envoye by rememberSaveable { mutableStateOf<String?>(null) }
     var filOuvert by rememberSaveable { mutableStateOf<String?>(null) }
     val f = filOuvert
     if (f != null) {
         BackHandler { filOuvert = null }
         EcranFil(modele, f) { filOuvert = null }
+        return
+    }
+    if (mots) {
+        BackHandler { mots = false }
+        EcranMotsASigner(modele, profil) { mots = false }
         return
     }
     if (ecrit) {
@@ -99,6 +106,9 @@ fun EcranMessagerie(modele: AppModele, profil: Profil, eleveId: String?) {
             Button(onClick = { envoye = null; ecrit = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("nouveau-message")) { Text("Nouveau message") }
         } else {
             Text("Pour écrire à une famille, utilisez « Écrire à une famille » ou le web.", style = MaterialTheme.typography.bodySmall)
+        }
+        if (profil != Profil.PERSONNEL) {
+            OutlinedButton(onClick = { mots = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("mots-a-signer")) { Text("Mots à signer") }
         }
         if (fils.isEmpty()) Text("Aucun message.")
         LazyColumn {
@@ -141,6 +151,10 @@ private fun EcranFil(modele: AppModele, filId: String, retour: () -> Unit) {
                     Column(Modifier.padding(12.dp)) {
                         Text("${m.auteurLabel ?: "—"} · ${dateFr(m.createdAt)}", style = MaterialTheme.typography.labelLarge)
                         Text(m.corps)
+                        val moi = (modele.etat as? EtatConnexion.Connecte)?.me?.userId
+                        if (moi != null && MessagerieGestes.peutGerer(m.auteurUserId, m.corps, moi)) {
+                            GestesMessageMobile(modele, m.id, m.corps, recharger)
+                        }
                         m.pieces.forEach { p ->
                             TextButton(onClick = { piece = p }, modifier = Modifier.heightIn(min = 48.dp).testTag("piece-${p.id}")) {
                                 Text("Ouvrir ${PiecesMessage.libelle(p)}")
@@ -150,9 +164,14 @@ private fun EcranFil(modele: AppModele, filId: String, retour: () -> Unit) {
                 }
             }
         }
-        OutlinedTextField(reponse, { reponse = it.take(5000) }, label = { Text("Répondre") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-        MessageErreur(erreur)
-        Button(onClick = { confirmer = true }, enabled = reponse.isNotBlank() && !envoi, modifier = Modifier.heightIn(min = 48.dp)) { Text("Envoyer") }
+        GestesConversationMobile(modele, filId, recharger)
+        if (d.peutRepondre == false) {
+            Text(MessagerieGestes.FIL_FERME)
+        } else {
+            OutlinedTextField(reponse, { reponse = it.take(5000) }, label = { Text("Répondre") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+            MessageErreur(erreur)
+            Button(onClick = { confirmer = true }, enabled = reponse.isNotBlank() && !envoi, modifier = Modifier.heightIn(min = 48.dp)) { Text("Envoyer") }
+        }
         if (confirmer) {
             // Envoi de message : confirmation humaine (CLAUDE.md).
             AlertDialog(properties = DIALOGUE_SECURISE, 

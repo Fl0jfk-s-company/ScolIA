@@ -415,7 +415,12 @@ data class Message(
 )
 
 @Serializable
-data class FilDetail(val fil: MsgFil, val messages: List<Message> = emptyList())
+data class FilDetail(
+    val fil: MsgFil,
+    val messages: List<Message> = emptyList(),
+    /** `false` : lecture seule (fil gelé ou clos, participation suspendue). */
+    @SerialName("peut_repondre") val peutRepondre: Boolean? = null,
+)
 
 @Serializable
 data class RepondreFilBody(val corps: String)

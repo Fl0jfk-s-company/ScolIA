@@ -687,6 +687,9 @@ struct EcranMessagerie: View {
                     EcranNouveauMessage(modele: modele, profil: profil, eleveId: eleveId) { envoye = $0; rechargement += 1 }
                 }
             }
+            if profil != .personnel {
+                NavigationLink("Mots à signer") { EcranMotsASigner(modele: modele, profil: profil, eleveId: eleveId) }
+            }
             Chargeur(modele: modele, cle: "fils#\(rechargement)", charger: { try await modele.lecteur!.lire(Chemins.fils, [MsgFil].self) }) { fils, _ in
                 if fils.isEmpty { Text("Aucun message.") }
                 ForEach(fils.sorted { $0.lastMessageAt > $1.lastMessageAt }) { f in
@@ -721,17 +724,25 @@ struct EcranFil: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(m.auteurLabel ?? "—") · \(dateFr(m.createdAt))").font(.caption)
                             Text(m.corps)
+                            if let moi = modele.monUserId, MessagerieGestes.peutGerer(auteurUserId: m.auteurUserId, corps: m.corps, moi: moi) {
+                                GestesMessageMobile(modele: modele, messageId: m.id, corps: m.corps) { rechargement += 1 }
+                            }
                             ForEach(m.pieces) { p in
                                 NavigationLink("Ouvrir \(PiecesMessage.libelle(p))") { VisionneusePiece(modele: modele, piece: p) }
                             }
                         }
                     }
                 }
-                Section("Répondre") {
-                    TextField("Votre réponse", text: $reponse, axis: .vertical).lineLimit(2...8)
-                    if let e = erreur { MessageErreur(texte: e) }
-                    Button("Envoyer") { confirmer = true }
-                        .disabled(reponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || envoi)
+                SectionGestesConversation(modele: modele, filId: filId) { rechargement += 1 }
+                if d.peutRepondre == false {
+                    Section { Text(MessagerieGestes.filFerme) }
+                } else {
+                    Section("Répondre") {
+                        TextField("Votre réponse", text: $reponse, axis: .vertical).lineLimit(2...8)
+                        if let e = erreur { MessageErreur(texte: e) }
+                        Button("Envoyer") { confirmer = true }
+                            .disabled(reponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || envoi)
+                    }
                 }
             }
         }
