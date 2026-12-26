@@ -1,4 +1,4 @@
--- NNN — Les stages du socle 39 (ent_stage) retirent aussi les repas. La vue de 2810 ne lisait que l'ancienne table
+-- 7000 — Les stages du socle 39 (ent_stage) retirent aussi les repas. La vue de 2810 ne lisait que l'ancienne table
 -- ent_convention_stage : un dossier de stage signé laissait l'élève compté à la cantine et facturé.
 -- Jours travaillés : l'exception du jour d'abord, puis la semaine type ; sans aucun horaire saisi, toute la période.
 -- Stage rompu ou interrompu : les jours d'avant l'arrêt restent retirés, les suivants reviennent.
