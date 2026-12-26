@@ -246,3 +246,94 @@ async fn la_famille_voit_les_absences_de_l_ecole_et_une_correction_les_retire() 
     assert_eq!(retards, 0);
     assert_eq!(ent.ecole_absences_compter(etab, "direction", lea, lundi).await.unwrap().non_justifiees, 0);
 }
+
+#[tokio::test]
+async fn une_absence_d_ecole_expliquee_annoncee_apres_coup_puis_corrigee() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, lea, tom) = (cast.etablissement_id, cast.eleve_lea_id, cast.eleve_tom_id);
+    let c = ecole_avec_deux_eleves(&ent, etab, lea, tom).await;
+    let (user, lundi) = (cast.cpe.user_id, lundi_passe());
+    let a = ent.ecole_appel_ouvrir_for_actor(etab, "direction", user, c, lundi, "matin").await.unwrap().id;
+    let cloturer = |statut: &'static str, motif: Option<&'static str>| {
+        let ent = &ent;
+        async move {
+            let lignes = [ligne(lea, statut, motif, None), ligne(tom, "present", None, None)];
+            ent.ecole_appel_saisir_for_actor(etab, "direction", user, a, &lignes).await.unwrap();
+            ent.ecole_appel_cloturer_for_actor(etab, "direction", user, a).await.unwrap();
+        }
+    };
+    let rouvrir = || async { ent.ecole_appel_rouvrir_for_actor(etab, "direction", user, a, "information_tardive").await.unwrap() };
+    let sans_nouvelles = || async {
+        let f = ent.file_du_matin_for_actor(etab, user, "cpe", Some(lundi), chrono::Utc::now()).await.unwrap();
+        f.entrees.iter().any(|x| x.eleve_id == Some(lea) && x.categorie == "sans_nouvelles")
+    };
+    let nature = || async {
+        sqlx::query_scalar::<_, Option<String>>("SELECT nature_code FROM ent_asd_absence WHERE etablissement_id = $1 AND eleve_id = $2 AND etat <> 'retire'")
+            .bind(etab)
+            .bind(lea)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap()
+    };
+
+    // Sans motif : l'école est sans nouvelles, comme au second degré.
+    cloturer("absent", None).await;
+    assert!(sans_nouvelles().await);
+    assert_eq!(nature().await, None);
+
+    // La famille téléphone après l'appel : la demi-journée constatée devient « prévenue ».
+    ent.declarer_absence_accueil(user, "cpe", crate::DeclarerAbsence {
+        etablissement_id: etab,
+        eleve_id: lea,
+        debut_jour: lundi,
+        debut_heure: None,
+        fin_jour: lundi,
+        fin_heure: None,
+        motif: "maladie".into(),
+        commentaire: None,
+        declarant_nom: Some("Mme Granger".into()),
+        declarant_qualite: Some("mère".into()),
+        piece_document_id: None,
+    })
+    .await
+    .unwrap();
+    let prevenue: bool = sqlx::query_scalar("SELECT prevenue FROM ent_absence_seance WHERE etablissement_id = $1 AND appel_id = $2 AND eleve_id = $3")
+        .bind(etab)
+        .bind(a)
+        .bind(lea)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(prevenue);
+
+    // Le motif ajouté à une nouvelle clôture suit l'épisode : plus de relance ni de « sans nouvelles ».
+    rouvrir().await;
+    cloturer("absent", Some("maladie")).await;
+    assert_eq!(nature().await.as_deref(), Some("maladie_enfant"));
+    assert!(!sans_nouvelles().await);
+
+    // Corrigée alors qu'elle était déjà justifiée : annulée, et l'événement qui ferme « justifier l'absence » part.
+    sqlx::query("UPDATE ent_absence SET statut = 'justifiee' WHERE etablissement_id = $1 AND eleve_id = $2 AND debut = $3")
+        .bind(etab)
+        .bind(lea)
+        .bind(lundi)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    rouvrir().await;
+    cloturer("present", None).await;
+    let (statut, evts): (String, i64) = sqlx::query_as(
+        "SELECT a.statut, (SELECT count(*) FROM ent_outbox o WHERE o.etablissement_id = a.etablissement_id
+                              AND o.aggregate_id = a.id AND o.type = 'eleve.absence_annulee_present')
+           FROM ent_absence a WHERE a.etablissement_id = $1 AND a.eleve_id = $2 AND a.debut = $3",
+    )
+    .bind(etab)
+    .bind(lea)
+    .bind(lundi)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!((statut.as_str(), evts), ("annulee_present", 1));
+}
