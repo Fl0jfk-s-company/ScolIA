@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// `POST /paiements/caisses`.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CreerCaisseBody {
     pub libelle: String,
     #[serde(default)]
@@ -49,7 +49,7 @@ pub struct SessionDto {
 /// `POST /paiements/caisses/{id}/mouvements`. Nature : `encaissement` (avec `reglement_id`, espèces seulement),
 /// `apport`, `retrait` (avec `motif`), `remise_banque` (avec `reference` du bordereau). Le montant est positif :
 /// le sens vient de la nature.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MouvementBody {
     pub nature: String,
     #[serde(default)]
@@ -77,7 +77,7 @@ pub struct MouvementDto {
 }
 
 /// `POST /paiements/mouvements/{id}/contre-passation`.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ContrePasserBody {
     pub motif: String,
 }
@@ -89,7 +89,7 @@ pub struct LigneComptage {
 }
 
 /// `POST /paiements/sessions/{id}/cloture`.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CloturerBody {
     pub comptage: Vec<LigneComptage>,
     /// Second comptage, exigé au-delà du seuil (S-170) ; il doit donner le même total.
@@ -103,7 +103,7 @@ pub struct CloturerBody {
 // ── Enveloppes de l'accueil (lot P1b) ───────────────────────────────────────────────────────────────────────────────
 
 /// `POST /paiements/enveloppes` (PAY-156) : l'accueil enregistre une enveloppe « à remettre ».
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RecevoirEnveloppeBody {
     /// `cheque`, `especes` ou `autre`.
     pub moyen: String,
@@ -114,7 +114,7 @@ pub struct RecevoirEnveloppeBody {
 }
 
 /// `POST /paiements/enveloppes/{id}/reception` (PAY-157) : la comptabilité compte ce qu'elle reçoit.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ReceptionnerEnveloppeBody {
     pub montant_compte_centimes: i64,
     /// Exigé quand le montant compté diffère du montant déclaré (CF-62).
@@ -140,7 +140,7 @@ pub struct EnveloppeDto {
 // ── Bordereaux de remise de chèques (lot P1c) ───────────────────────────────────────────────────────────────────────
 
 /// `POST /paiements/remises` (PAY-160) : remet ces règlements en chèque à la banque (500 au plus, sans doublon).
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CreerRemiseBody {
     pub reglement_ids: Vec<Uuid>,
 }

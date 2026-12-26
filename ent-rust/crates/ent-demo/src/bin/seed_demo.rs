@@ -245,6 +245,14 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    // Caisse de guichet : après les règlements des familles (espèces encaissées, chèques à remettre).
+                    match ent_demo::charger::charger_caisse_guichet(&ent, etab, admin).await {
+                        Ok((phrase, refus)) => {
+                            println!("{phrase}");
+                            refus.iter().for_each(|x| println!("  refus : {x}"));
+                        }
+                        Err(e) => eprintln!("caisse de guichet ignorée : {e}"),
+                    }
                     // Jeu réduit (CI) : sans évaluations ni absences, la vie scolaire est ignorée.
                     if jeu.tables.contains_key("15_evaluations") {
                         let mut vie = match ent_demo::charger_vie::Vie::ouvrir(&ent, &jeu, etab, admin).await {

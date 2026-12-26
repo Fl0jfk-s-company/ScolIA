@@ -357,6 +357,8 @@ pub const NOTES_FRAIS: &str = "/web/comptabilite/notes-frais";
 pub const ACHATS_RECURRENTS: &str = "/web/comptabilite/recurrences";
 /// Socle 48 (CG7b) : trésorerie (droits `tresorerie.*`).
 pub const TRESORERIE: &str = "/web/comptabilite/tresorerie";
+/// Socle 25 (P1a à P1c) : caisse de guichet, enveloppes de l'accueil et remises de chèques (droits `facturation.*`).
+pub const CAISSE_GUICHET: &str = "/web/comptabilite/caisse-guichet";
 pub const MES_FACTURES: &str = "/web/mes-factures";
 /// Socle 37 : orientation (droit `orientation.gerer`).
 pub const ORIENTATION: &str = "/web/orientation";
@@ -1448,6 +1450,10 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         .any(|a| moteur.a(a))
     {
         v.push(entree("Trésorerie", TRESORERIE, NomIcone::Salle));
+    }
+    // Socle 25 : caisse de guichet, enveloppes et remises de chèques ; le serveur reste juge.
+    if moteur.peut_lire_facturation() || moteur.a_etablissement("facturation.guichet") {
+        v.push(entree("Caisse de guichet", CAISSE_GUICHET, NomIcone::Salle));
     }
     // Socle 24 : guichet (payeur présent) et payeurs d'un élève ; le serveur reste juge.
     if moteur.a_etablissement("facturation.guichet") || moteur.peut_lire_facturation() {

@@ -127,6 +127,7 @@ mod mentions;
 pub use accords_famille::*;
 pub use accords_reglages::*;
 pub use espaces::*;
+mod caisse_guichet;
 mod orientation;
 mod orientation_affelnet;
 mod orientation_devenir;

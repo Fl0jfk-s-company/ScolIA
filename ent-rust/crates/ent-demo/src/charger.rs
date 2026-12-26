@@ -4042,3 +4042,173 @@ pub async fn charger_seances_passees(
         .map_err(etape("séances à venir"))?;
     Ok((passees, r.creees + r.supprimees + r.retirees))
 }
+
+/// Caisse de guichet (socle 25, P1a à P1c) : la caisse de l'accueil avec sa session du jour (apport de monnaie, trois règlements en
+/// espèces encaissés), deux enveloppes déposées à l'accueil (une reçue par la comptabilité, une à remettre) et un bordereau de remise
+/// de trois chèques. Retourne ce qui a été créé, sous forme de phrase pour le bilan ; les refus sont listés, jamais fatals.
+pub async fn charger_caisse_guichet(
+    ent: &PgEnt,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<(String, Vec<String>), ErreurDemo> {
+    use ent_types::finances::ReglementBody;
+    use ent_types::paiements_caisse::{
+        CreerCaisseBody, CreerRemiseBody, MouvementBody, ReceptionnerEnveloppeBody, RecevoirEnveloppeBody,
+    };
+    let role = "admin";
+    let mut refus: Vec<String> = Vec::new();
+    let mut note = |r: Result<(), String>, quoi: &str| {
+        if let Err(e) = r {
+            if refus.len() < 12 {
+                refus.push(format!("{quoi} : {e}"));
+            }
+        }
+    };
+    let existantes = ent
+        .reglements_for_actor(etab, admin, role, None)
+        .await
+        .map_err(|e| ErreurDemo::Ecriture(e.to_string()))?;
+    let mut foyers: Vec<Uuid> = Vec::new();
+    for r in &existantes {
+        if !foyers.contains(&r.foyer_id) {
+            foyers.push(r.foyer_id);
+        }
+    }
+    let caisse = ent
+        .creer_caisse_for_actor(
+            etab,
+            admin,
+            role,
+            &CreerCaisseBody {
+                libelle: "Caisse de l'accueil".into(),
+                lieu: Some("Hall d'accueil".into()),
+                nature: Some("permanente".into()),
+            },
+        )
+        .await
+        .map_err(|e| ErreurDemo::Ecriture(e.to_string()))?;
+    note(
+        ent.ouvrir_caisse_for_actor(etab, admin, role, caisse.id)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        "ouverture de la caisse",
+    );
+    note(
+        ent.mouvement_caisse_for_actor(
+            etab,
+            admin,
+            role,
+            caisse.id,
+            &MouvementBody {
+                nature: "apport".into(),
+                montant_centimes: Some(20_000),
+                reglement_id: None,
+                reference: None,
+                motif: None,
+            },
+        )
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string()),
+        "apport de monnaie",
+    );
+    let jour = chrono::Utc::now().date_naive();
+    for (foyer, montant) in foyers.iter().zip([4_500_i64, 12_000, 6_300]) {
+        let reglement = ent
+            .enregistrer_reglement_for_actor(
+                etab,
+                admin,
+                role,
+                &ReglementBody {
+                    foyer_id: *foyer,
+                    montant_centimes: montant,
+                    moyen: "especes".into(),
+                    reference: Some("Guichet démo".into()),
+                    recu_le: Some(jour),
+                },
+            )
+            .await;
+        match reglement {
+            Ok(r) => note(
+                ent.mouvement_caisse_for_actor(
+                    etab,
+                    admin,
+                    role,
+                    caisse.id,
+                    &MouvementBody {
+                        nature: "encaissement".into(),
+                        montant_centimes: None,
+                        reglement_id: Some(r.id),
+                        reference: None,
+                        motif: None,
+                    },
+                )
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
+                "encaissement en espèces",
+            ),
+            Err(e) => note(Err(e.to_string()), "règlement en espèces"),
+        }
+    }
+    let mut enveloppes = 0;
+    for (moyen, montant) in [("cheque", 25_000_i64), ("especes", 8_000)] {
+        match ent
+            .recevoir_enveloppe_for_actor(
+                etab,
+                admin,
+                role,
+                &RecevoirEnveloppeBody {
+                    moyen: moyen.into(),
+                    montant_declare_centimes: montant,
+                    compte_id: None,
+                },
+            )
+            .await
+        {
+            Ok(e) => {
+                enveloppes += 1;
+                if moyen == "cheque" {
+                    note(
+                        ent.receptionner_enveloppe_for_actor(
+                            etab,
+                            admin,
+                            role,
+                            e.id,
+                            &ReceptionnerEnveloppeBody {
+                                montant_compte_centimes: montant,
+                                motif_ecart: None,
+                            },
+                        )
+                        .await
+                        .map(|_| ())
+                        .map_err(|e| e.to_string()),
+                        "réception d'enveloppe",
+                    );
+                }
+            }
+            Err(e) => note(Err(e.to_string()), "enveloppe"),
+        }
+    }
+    let cheques: Vec<Uuid> = existantes
+        .iter()
+        .filter(|r| r.moyen == "cheque" && !r.remis && r.annule.is_none())
+        .take(3)
+        .map(|r| r.id)
+        .collect();
+    let mut remise = 0;
+    if !cheques.is_empty() {
+        match ent
+            .creer_remise_for_actor(etab, admin, role, &CreerRemiseBody { reglement_ids: cheques })
+            .await
+        {
+            Ok(_) => remise = 1,
+            Err(e) => note(Err(e.to_string()), "remise de chèques"),
+        }
+    }
+    Ok((
+        format!("caisse de guichet : 1 caisse ouverte, 3 règlements en espèces, {enveloppes} enveloppe(s), {remise} remise(s) de chèques"),
+        refus,
+    ))
+}
