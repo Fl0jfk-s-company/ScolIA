@@ -282,7 +282,8 @@ async fn conges_decomptes_une_fois() {
         ent.rh_decompter_conge_a(c.etab, c.gest, SEC, s.id, "cp", a, t(7, 12))
             .await,
     );
-    // Vendredi 18 à Paris (soit du 17 à 23 h au 18 à 23 h UTC) : un seul jour, pas le jeudi.
+    // Vendredi 18 à Paris (soit du 17 à 23 h au 18 à 23 h UTC) : le vendredi et, en jours ouvrables (RH22), le samedi ;
+    // pas le jeudi (le solde deviendrait négatif).
     let nuit = absence(
         &ent,
         &c,
@@ -296,7 +297,7 @@ async fn conges_decomptes_une_fois() {
         .rh_decompter_conge_a(c.etab, c.gest, SEC, s.id, "cp", nuit, t(7, 12))
         .await
         .unwrap();
-    assert_eq!(r.solde_milli, 1_000);
+    assert_eq!(r.solde_milli, 0);
     // Absence non validée : refusée ; absence d'un autre : introuvable.
     let b = absence(
         &ent,
@@ -332,7 +333,7 @@ async fn conges_decomptes_une_fois() {
         .rh_recrediter_conge_a(c.etab, c.gest, SEC, s.id, "cp", a, t(7, 13))
         .await
         .unwrap();
-    assert_eq!(r.solde_milli, 4_000);
+    assert_eq!(r.solde_milli, 3_000);
     en_conflit(
         ent.rh_recrediter_conge_a(c.etab, c.gest, SEC, s.id, "cp", a, t(7, 14))
             .await,
@@ -640,7 +641,7 @@ async fn conges_ouvrables_ou_ouvres() {
     let (s1, _) = sous_contrat_cast(&ent, &cast, &c, cast.prof.user_id, jour(9, 1)).await;
     // Contrat de 2019 : l'acquisition de mars 2019 ne touche aucun salarié des autres tests.
     let le_2019 = NaiveDate::from_ymd_opt(2019, 3, 1).unwrap();
-    let (s2, _) = sous_contrat_cast(&ent, &cast, &c2, cast.compta.user_id, le_2019).await;
+    let (s2, _) = sous_contrat_cast(&ent, &cast, &c2, cast.cpe.user_id, le_2019).await;
     let emp2 = s2.employeur_id;
     let regler = |emp: Uuid, mode: &str, du: Option<NaiveDate>, ok: bool, feries: &[&str]| {
         let corps = DecompteCongesBody {
@@ -731,7 +732,7 @@ async fn conges_ouvrables_ou_ouvres() {
         .unwrap();
     assert_eq!(solde_cp(s2.id).await, 27_084);
     // Ouvrés, 11 novembre travaillé chez cet employeur : cinq jours.
-    let a2 = absence(&ent, &c, cast.compta.user_id, "validee", debut, fin).await;
+    let a2 = absence(&ent, &c, cast.cpe.user_id, "validee", debut, fin).await;
     let r = ent
         .rh_decompter_conge_a(c.etab, c.gest, SEC, s2.id, "cp", a2, t(7, 13))
         .await

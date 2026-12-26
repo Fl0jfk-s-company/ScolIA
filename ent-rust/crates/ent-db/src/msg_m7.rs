@@ -631,7 +631,11 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         // Le carnet est dans la messagerie : fermée, le parent ne lirait ni son mot ni la réponse.
-        if !self.foyers.rubrique_ouverte(etab, user, eleve_id, "messagerie").await? {
+        if !self
+            .foyers
+            .rubrique_ouverte(etab, user, eleve_id, "messagerie")
+            .await?
+        {
             return Err(EntDbError::Forbidden);
         }
         if !["retard", "absence", "demande", "information"].contains(&objet) {

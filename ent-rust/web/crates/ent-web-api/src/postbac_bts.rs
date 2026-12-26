@@ -232,7 +232,11 @@ impl ApiClient {
     }
 
     /// PDF du relevé de notes post-bac d'un étudiant pour une période de notes (le serveur juge le droit de lecture).
-    pub async fn postbac_releve_pdf(&self, eleve: Uuid, periode: Uuid) -> Result<Vec<u8>, ApiError> {
+    pub async fn postbac_releve_pdf(
+        &self,
+        eleve: Uuid,
+        periode: Uuid,
+    ) -> Result<Vec<u8>, ApiError> {
         let (statut, octets) = crate::transport::envoyer_octets(
             &self.url(&format!(
                 "/postbac/eleves/{eleve}/releve-notes/{periode}/pdf"
