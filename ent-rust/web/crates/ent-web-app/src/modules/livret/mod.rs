@@ -52,10 +52,10 @@ pub fn PageLivret() -> impl IntoView {
     let droits = use_droits();
     let ctx = session::use_session();
     view! {
-        <Title text="Livret scolaire"/>
+        <Title text="Livret du lycée"/>
         <EnTetePage
-            surtitre="Lycée".to_string()
-            titre="Livret scolaire".to_string()
+            surtitre="Scolarité".to_string()
+            titre="Livret du lycée".to_string()
             sous_titre="Appréciations annuelles, engagements, avis pour l'examen et visa, en première et terminale.".to_string()
         />
         {move || match ctx.moi.get() {
