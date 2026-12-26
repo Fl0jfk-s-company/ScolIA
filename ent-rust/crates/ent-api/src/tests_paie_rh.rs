@@ -67,6 +67,11 @@ async fn rh_http_sans_session_et_sans_droit() {
             Some(json!({ "agent_id": id, "employeur_id": id, "matricule": "M1", "nir": "x" })),
         ),
         ("GET", format!("/rh/salaries/{id}"), None),
+        (
+            "PUT",
+            format!("/rh/employeurs/{id}/conges"),
+            Some(json!({ "mode": "ouvres" })),
+        ),
         ("POST", format!("/rh/salaries/{id}/nir/lecture"), None),
         (
             "POST",

@@ -615,8 +615,8 @@ impl PgEnt {
     ) -> Result<RdvEspaceDto, EntDbError> {
         let v = self.resoudre_jeton_preinscription(etab, jeton).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let dossiers: Vec<(Uuid, String, String)> = sqlx::query_as(
-            "SELECT id, eleve_prenom || ' ' || eleve_nom, COALESCE(niveau_demande, '') FROM ent_inscription_dossier
+        let lus: Vec<(Uuid, String, String, Option<Uuid>)> = sqlx::query_as(
+            "SELECT id, eleve_prenom || ' ' || eleve_nom, COALESCE(niveau_demande, ''), eleve_id FROM ent_inscription_dossier
               WHERE etablissement_id = $1 AND deposant_email = $2 ORDER BY created_at DESC LIMIT 20",
         )
         .bind(etab)
@@ -624,6 +624,12 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let mut dossiers: Vec<(Uuid, String, String)> = Vec::with_capacity(lus.len());
+        for (id, nom, niveau, eleve) in lus {
+            if !crate::inscriptions_accords::lien_ferme_tx(&mut tx, etab, eleve, &v.email).await? {
+                dossiers.push((id, nom, niveau));
+            }
+        }
         let rdv: Vec<(String, String, DateTime<Utc>, String, String, String, String, String, bool)> = sqlx::query_as(
             "SELECT d.code, d.libelle, r.debut, r.statut, r.eleve_prenom, d.lieu, d.adresse, d.telephone,
                     r.reconfirme_le IS NOT NULL
@@ -705,8 +711,8 @@ impl PgEnt {
         match b.dossier_id {
             Some(id) => {
                 // Le dossier doit être celui de cette adresse : sinon « introuvable », sans rien révéler.
-                let dossier: Option<(String, String, Option<NaiveDate>, String)> = sqlx::query_as(
-                    "SELECT eleve_prenom, eleve_nom, eleve_date_naissance, COALESCE(niveau_demande, '')
+                let dossier: Option<(String, String, Option<NaiveDate>, String, Option<Uuid>)> = sqlx::query_as(
+                    "SELECT eleve_prenom, eleve_nom, eleve_date_naissance, COALESCE(niveau_demande, ''), eleve_id
                        FROM ent_inscription_dossier
                       WHERE etablissement_id = $1 AND id = $2 AND deposant_email = $3",
                 )
@@ -716,7 +722,10 @@ impl PgEnt {
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(db)?;
-                let (p, n, dn, niv) = dossier.ok_or_else(introuvable)?;
+                let (p, n, dn, niv, eleve) = dossier.ok_or_else(introuvable)?;
+                if crate::inscriptions_accords::lien_ferme_tx(&mut tx, etab, eleve, &v.email).await? {
+                    return Err(introuvable());
+                }
                 (prenom, nom, naissance, niveau) = (p, n, dn, niv);
             }
             None if d.dossier_obligatoire => {
@@ -834,6 +843,9 @@ impl PgEnt {
         let r = rdv_tx(&mut tx, etab, id).await?;
         if !matches!(r.statut.as_str(), "confirme" | "a_replanifier") {
             return Err(invalide("ce rendez-vous ne peut plus être annulé"));
+        }
+        if r.statut == "confirme" && r.debut <= Utc::now() {
+            return Err(invalide("ce rendez-vous a déjà eu lieu"));
         }
         let d = direction_tx(&mut tx, etab, r.direction_id).await?;
         let tardif = r.statut == "confirme"
@@ -1083,6 +1095,20 @@ impl PgEnt {
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
+                if b.action == "replanifier" {
+                    // L'établissement ne peut pas recevoir à cette heure : le créneau ne revient pas en ligne
+                    // (l'équipe peut le rouvrir).
+                    sqlx::query(
+                        "UPDATE ent_rdv_insc_creneau c SET ferme = TRUE FROM ent_rdv_insc r
+                          WHERE r.etablissement_id = $1 AND r.id = $2
+                            AND c.etablissement_id = r.etablissement_id AND c.id = r.creneau_id",
+                    )
+                    .bind(etab)
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
+                }
                 let avis = if b.action == "annuler" {
                     Avis::Annule(&message)
                 } else {
@@ -1095,15 +1121,35 @@ impl PgEnt {
                 if b.action == "renvoyer" && r.statut == "a_replanifier" {
                     prevenir_famille(&mut tx, etab, &d, &r, Avis::Replanifier(&message)).await?;
                 } else {
-                    sqlx::query(
-                        "UPDATE ent_rdv_insc SET statut = 'confirme', reconfirme_le = now()
-                          WHERE etablissement_id = $1 AND id = $2",
-                    )
-                    .bind(etab)
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(db)?;
+                    if b.action == "confirmer" {
+                        if r.statut == "a_replanifier" {
+                            if r.debut <= Utc::now() {
+                                return Err(invalide("cette heure est passée : choisissez un autre créneau"));
+                            }
+                            // Le créneau a pu être repris par une autre famille entre-temps.
+                            let (creneau,): (Option<Uuid>,) = sqlx::query_as(
+                                "SELECT creneau_id FROM ent_rdv_insc WHERE etablissement_id = $1 AND id = $2",
+                            )
+                            .bind(etab)
+                            .bind(id)
+                            .fetch_one(&mut *tx)
+                            .await
+                            .map_err(db)?;
+                            if let Some(c) = creneau {
+                                prendre_creneau_tx(&mut tx, etab, &d, c, Some(id), false).await?;
+                            }
+                        }
+                        sqlx::query(
+                            "UPDATE ent_rdv_insc SET statut = 'confirme', reconfirme_le = now()
+                              WHERE etablissement_id = $1 AND id = $2",
+                        )
+                        .bind(etab)
+                        .bind(id)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(db)?;
+                    }
+                    // « renvoyer » ne vaut pas confirmation par la famille.
                     prevenir_famille(&mut tx, etab, &d, &r, Avis::Confirme).await?;
                 }
             }

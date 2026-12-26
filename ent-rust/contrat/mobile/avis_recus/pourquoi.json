@@ -1,0 +1,18 @@
+{
+  "corps": {
+    "canaux": [
+      {
+        "canal": "inapp",
+        "statut": "remise"
+      },
+      {
+        "canal": "push",
+        "statut": "transmise"
+      }
+    ],
+    "libelle": "Absence constatée",
+    "raison": "responsable_lien_actif"
+  },
+  "route": "GET /notifications/avis/{id}/pourquoi",
+  "statut": 200
+}

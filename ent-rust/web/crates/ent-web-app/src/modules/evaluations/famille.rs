@@ -59,6 +59,7 @@ fn Eleve(eleve: Uuid) -> impl IntoView {
         }}
         {move || Uuid::parse_str(&choix.get()).ok().map(|p| view! { <Releve eleve=eleve periode=p/> })}
         <Bulletins eleve=eleve/>
+        <Livret eleve=eleve/>
         <Orientation eleve=eleve/>
         <VenuDAilleurs eleve=eleve/>
         <MesCompetences eleve=eleve/>
@@ -224,7 +225,7 @@ fn Bulletins(eleve: Uuid) -> impl IntoView {
                                 <li class="jvs-ligne">
                                     <span>{format!("Version {} · {}", b.version, b.publie_le.map(|d| d.format("publié le %d/%m/%Y").to_string()).unwrap_or_else(|| b.statut.clone()))}</span>
                                     <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| telecharger_pdf(&bb, erreur))>"Télécharger le PDF"</Bouton>
-                                    <DemandesBulletin bulletin=b.id/>
+                                    <DemandesBulletin bulletin=b.id ouvert_en_ligne=b.explication_possible/>
                                 </li>
                             }
                         }).collect_view()}
@@ -233,6 +234,40 @@ fn Bulletins(eleve: Uuid) -> impl IntoView {
                 .into_any(),
             }}
         </section>
+    }
+}
+
+/// Livret du premier degré : rien tant qu'aucune période n'est visée (et rien pour un élève du second degré).
+#[component]
+fn Livret(eleve: Uuid) -> impl IntoView {
+    let livret =
+        LocalResource::new(move || async move { session::client().livret_famille(eleve).await });
+    view! {
+        {move || match livret.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section class="ra-section" aria-labelledby="fam-livret">
+                    <h2 id="fam-livret" class="vs-section-titre">"Livret scolaire"</h2>
+                    {l.into_iter().map(|p| view! {
+                        <div class="eva-cadre">
+                            <table class="ui-tableau">
+                                <caption>{format!("{} · {} (validé le {})", p.periode, p.annee, p.vise_le.format("%d/%m/%Y"))}</caption>
+                                <thead>
+                                    <tr><th scope="col">"Domaine"</th><th scope="col">"Acquis"</th></tr>
+                                </thead>
+                                <tbody>
+                                    {p.domaines.into_iter().map(|d| view! {
+                                        <tr><th scope="row">{d.domaine}</th><td>{d.maitrise}</td></tr>
+                                    }).collect_view()}
+                                </tbody>
+                            </table>
+                        </div>
+                        {p.appreciation.map(|a| view! { <p>{a}</p> })}
+                    }).collect_view()}
+                </section>
+            }
+            .into_any(),
+            _ => ().into_any(),
+        }}
     }
 }
 
@@ -301,7 +336,7 @@ fn LigneVoeu(voeu: VoeuAvisDto, responsable: bool, ecriture: Ecriture) -> impl I
 /// Le serveur n'accepte que la famille ou l'élève qui peut lire le bulletin ; le message ne doit contenir aucune
 /// information de santé.
 #[component]
-fn DemandesBulletin(bulletin: Uuid) -> impl IntoView {
+fn DemandesBulletin(bulletin: Uuid, ouvert_en_ligne: bool) -> impl IntoView {
     let version = RwSignal::new(0u32);
     let liste = LocalResource::new(move || {
         let _ = version.get();
@@ -353,7 +388,9 @@ fn DemandesBulletin(bulletin: Uuid) -> impl IntoView {
                 }.into_any(),
                 _ => ().into_any(),
             }}
-            <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Demander une explication"</Bouton>
+            {ouvert_en_ligne.then(|| view! {
+                <Bouton variante=Variante::Secondaire taille=Taille::Compacte on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Demander une explication"</Bouton>
+            })}
             {move || ouvert.get().then(|| view! {
                 <div>
                     <Selection id=format!("dem-cible-{bulletin}") libelle="Sur quoi porte votre question ?" valeur=cible options=options.clone()/>

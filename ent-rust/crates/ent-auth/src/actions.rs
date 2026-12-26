@@ -513,6 +513,12 @@ pub enum Action {
     ConseilsTenir,
     /// Socle 14, lot AC4 : déclencher et lever une alerte de mise en sûreté, voir qui est présent, pointer les élèves.
     AccueilAlerte,
+    /// Socle 23, lot B8a : gérer les destinations et les campagnes d'orientation (fiches de dialogue).
+    OrientationCampagnesGerer,
+    /// Socle 23, lot B8a : suivre les campagnes d'orientation (état, calendrier).
+    OrientationSuivre,
+    /// Socle 23, lot B8c : publier les avis, décider, résoudre un désaccord, conduire les appels.
+    OrientationDecider,
     /// Gérer les sorties (règles, autorisations, demandes exceptionnelles).
     SortiesGerer,
     /// Contrôler les sorties au portail (scan de badge).
@@ -655,6 +661,15 @@ pub enum Action {
     NotificationsAvisVoir,
     /// Socle 8 (N1) : régler les paramètres de l'établissement et la bascule par nature (heures calmes, délais).
     NotificationsParametrer,
+    /// Socle 8 (N10, NTF-87, NTF-139) : déclencher une alerte ou un exercice, publier un point de situation, lever
+    /// l'alerte, suivre les accusés. Action sensible : confirmation en deux gestes, tracée.
+    NotificationsUrgenceDeclencher,
+    /// Socle 8 (N10, NTF-85, NTF-141) : valider à froid les modèles d'urgence de l'établissement (revue annuelle).
+    NotificationsUrgenceModelesGerer,
+    /// Socle 8 (N9, NTF-45 à 57) : composer, prévisualiser, confirmer, annuler, arrêter et relancer une diffusion.
+    NotificationsDiffuser,
+    /// Socle 8 (N9, NTF-50) : valider une diffusion au-dessus du seuil « quatre yeux » (second responsable, jamais l'auteur).
+    NotificationsDiffusionValider,
     /// Ouvrir, réviser et clore les dispositifs d'accompagnement (PAP, PPS, PPRE, ULIS),
     /// définir les aménagements, affecter un AESH, réunir l'équipe (S2-11, ACC-01→05).
     AccompagnementGerer,
@@ -1324,6 +1339,10 @@ impl Action {
         NotificationsGerer,
         NotificationsAvisVoir,
         NotificationsParametrer,
+        NotificationsUrgenceDeclencher,
+        NotificationsUrgenceModelesGerer,
+        NotificationsDiffuser,
+        NotificationsDiffusionValider,
         AccompagnementGerer,
         AmenagementsLire,
         ContraintesLire,
@@ -1669,6 +1688,9 @@ impl Action {
         IaJournalLire,
         IaDonneesSensibles,
         ConseilsTenir,
+        OrientationCampagnesGerer,
+        OrientationSuivre,
+        OrientationDecider,
         AccueilAlerte,
         EdtContraintesGerer,
         EdtVoeuxGerer,
@@ -2008,6 +2030,9 @@ impl Action {
             Self::IaJournalLire => "ia.journal.lire",
             Self::IaDonneesSensibles => "ia.donnees_sensibles",
             Self::ConseilsTenir => "conseils.tenir",
+            Self::OrientationCampagnesGerer => "orientation.campagnes_gerer",
+            Self::OrientationSuivre => "orientation.suivre",
+            Self::OrientationDecider => "orientation.decider",
             Self::AccueilAlerte => "accueil.alerte",
             Self::SortiesGerer => "sorties.gerer",
             Self::SortiesControler => "sorties.controler",
@@ -2075,6 +2100,10 @@ impl Action {
             Self::NotificationsGerer => "notifications.gerer",
             Self::NotificationsAvisVoir => "notifications.avis_voir",
             Self::NotificationsParametrer => "notifications.parametrer",
+            Self::NotificationsUrgenceDeclencher => "notifications.urgence.declencher",
+            Self::NotificationsUrgenceModelesGerer => "notifications.urgence.modeles.gerer",
+            Self::NotificationsDiffuser => "notifications.diffuser",
+            Self::NotificationsDiffusionValider => "notifications.diffusion.valider",
             Self::AccompagnementGerer => "accompagnement.gerer",
             Self::AmenagementsLire => "amenagements.lire",
             Self::ContraintesLire => "contraintes.lire",
@@ -2523,6 +2552,9 @@ impl Action {
             Self::IaJournalLire => "Lire le journal de l'IA de l'établissement (sans le contenu des échanges)",
             Self::IaDonneesSensibles => "Laisser l'assistant lire pour soi des données sensibles que l'on a déjà le droit de lire",
             Self::ConseilsTenir => "Tenir la séance d'un conseil de classe (ouverture, émargement, examens, clôture)",
+            Self::OrientationCampagnesGerer => "Gérer les destinations et les campagnes d\'orientation",
+            Self::OrientationSuivre => "Suivre les campagnes d\'orientation (état, calendrier)",
+            Self::OrientationDecider => "Publier les avis d'orientation, décider et conduire les appels",
             Self::AccueilAlerte => "Déclencher et lever une alerte de mise en sûreté, voir les présents, pointer les élèves",
             Self::SortiesGerer => "Gérer les sorties (règles, autorisations, demandes)",
             Self::SortiesControler => "Contrôler les sorties au portail",
@@ -2590,6 +2622,12 @@ impl Action {
             Self::NotificationsGerer => "Régler les plafonds d'envoi et suivre les envois",
             Self::NotificationsAvisVoir => "Voir un avis, ses destinataires et l'état de ses remises",
             Self::NotificationsParametrer => "Régler les paramètres de notification de l'établissement",
+            Self::NotificationsUrgenceDeclencher => {
+                "Déclencher une alerte ou un exercice, publier un point de situation, lever l'alerte"
+            }
+            Self::NotificationsUrgenceModelesGerer => "Valider les modèles de message d'urgence de l'établissement",
+            Self::NotificationsDiffuser => "Diffuser un message à une audience (aperçu, confirmation, suivi, relance)",
+            Self::NotificationsDiffusionValider => "Valider une diffusion au-dessus du seuil quatre yeux",
             Self::AccompagnementGerer => {
                 "Gérer l'accompagnement : PAP, PPS, aménagements, AESH, équipe éducative"
             }
@@ -2913,6 +2951,10 @@ impl Action {
             | Self::NotificationsGerer
             | Self::NotificationsAvisVoir
             | Self::NotificationsParametrer
+            | Self::NotificationsUrgenceDeclencher
+            | Self::NotificationsUrgenceModelesGerer
+            | Self::NotificationsDiffuser
+            | Self::NotificationsDiffusionValider
             | Self::MessagerieFilsReserves
             | Self::MessagerieUrgenceHorsPlage
             | Self::VoyagesAnnuaire
@@ -3143,7 +3185,7 @@ impl Action {
             // Socle 30, lot CH1 : droits d'usage de l'IA ; ils ne donnent accès à aucune donnée (celles-ci viennent des socles).
             Self::IaUtiliser | Self::IaParametrer | Self::IaJournalLire | Self::IaDonneesSensibles => &[Portee::Etablissement],
             // Socle 23, lot B1 : la planification des conseils est d'établissement entier.
-            Self::ConseilsPlanifier | Self::ConseilsDeleguer | Self::ConseilsParametrer | Self::ConseilsPreparer | Self::ConseilsTenir => &[Portee::Etablissement],
+            Self::ConseilsPlanifier | Self::ConseilsDeleguer | Self::ConseilsParametrer | Self::ConseilsPreparer | Self::ConseilsTenir | Self::OrientationCampagnesGerer | Self::OrientationSuivre | Self::OrientationDecider => &[Portee::Etablissement],
             // E1 : lectures d'identité par groupe, 4 portées (comme `_` ci-dessous) ;
             // les écritures et la gouvernance sont d'établissement entier.
             Self::ElevesAnnuaire
@@ -4544,6 +4586,12 @@ fn socle_8_notifications(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if matches!(role, Role::Admin | Role::Direction) {
         d.push(etab(NotificationsParametrer));
+        d.push(etab(NotificationsUrgenceDeclencher));
+        d.push(etab(NotificationsUrgenceModelesGerer));
+        d.push(etab(NotificationsDiffusionValider));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe) {
+        d.push(etab(NotificationsDiffuser));
     }
 }
 
@@ -4612,6 +4660,16 @@ fn socle_23_conseils_b1(role: Role, d: &mut Vec<(Action, Portee)>) {
     if matches!(role, Role::Admin | Role::Direction | Role::Prof | Role::Cpe) {
         d.push((ConseilsPreparer, Portee::Etablissement));
         d.push((ConseilsTenir, Portee::Etablissement));
+    }
+    // Lot B8a : les campagnes d'orientation se gèrent par la direction et le secrétariat ; le CPE les suit.
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif) {
+        d.push((OrientationCampagnesGerer, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif | Role::Cpe) {
+        d.push((OrientationSuivre, Portee::Etablissement));
+    }
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push((OrientationDecider, Portee::Etablissement));
     }
 }
 

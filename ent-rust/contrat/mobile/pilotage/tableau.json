@@ -1,0 +1,19 @@
+{
+  "corps": {
+    "profil": "direction",
+    "modele_etablissement": false,
+    "periode_id": "00000000-0000-4000-8000-000000000032",
+    "tuiles": [
+      {
+        "code": "effectifs.au_jour", "libelle": "Élèves présents dans l'établissement", "largeur": 2, "epinglee": true,
+        "valeurs": [
+          { "modalite_id": null, "modalite_libelle": null, "diffusion": "publiable", "numerateur": 412.0, "denominateur": null, "effectif_base": null, "taux": null, "fiabilite_pct": null, "calcule_le": "2026-12-18T22:30:00Z" },
+          { "modalite_id": "00000000-0000-4000-8000-000000000033", "modalite_libelle": "Seconde", "diffusion": "masque_primaire", "numerateur": null, "denominateur": null, "effectif_base": null, "taux": null, "fiabilite_pct": null, "calcule_le": "2026-12-18T22:30:00Z" }
+        ]
+      },
+      { "code": "assiduite.taux_absenteisme_depp", "libelle": "Absentéisme (DEPP)", "largeur": 1, "epinglee": false, "valeurs": null }
+    ]
+  },
+  "route": "GET /pilotage/tableau",
+  "statut": 200
+}

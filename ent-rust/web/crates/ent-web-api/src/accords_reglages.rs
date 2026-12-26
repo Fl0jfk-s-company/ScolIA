@@ -21,6 +21,15 @@ pub struct VersionTexteAccord {
     pub publiee_le: Option<String>,
     #[serde(default)]
     pub texte_relu_le: Option<String>,
+    #[serde(default)]
+    pub usages: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ObjetAutorisation {
+    pub code: String,
+    #[serde(default)]
+    pub version_publiee: Option<i32>,
 }
 
 impl ApiClient {
@@ -28,6 +37,28 @@ impl ApiClient {
         &self,
     ) -> Result<Vec<AutorisationCatalogue>, ApiError> {
         self.appel(Methode::Get, "/accords/catalogue", None).await
+    }
+
+    /// Objets déjà activés un jour (actifs ou non).
+    pub async fn accords_objets_etablissement(&self) -> Result<Vec<ObjetAutorisation>, ApiError> {
+        self.appel(Methode::Get, "/accords/objets", None).await
+    }
+
+    /// Nouveau brouillon (ou remplacement du brouillon) : le texte change, les usages couverts restent.
+    pub async fn accords_rediger(
+        &self,
+        code: &str,
+        texte: &str,
+        usages: &[String],
+    ) -> Result<(), ApiError> {
+        let corps = serde_json::json!({ "texte": texte, "usages": usages, "nouveaux_usages": [] });
+        self.appel::<Value>(
+            Methode::Post,
+            &format!("/accords/objets/{code}/versions"),
+            Some(corps),
+        )
+        .await
+        .map(|_| ())
     }
 
     pub async fn accords_versions(&self, code: &str) -> Result<Vec<VersionTexteAccord>, ApiError> {
@@ -49,9 +80,21 @@ impl ApiClient {
             .await
     }
 
-    pub async fn accords_publier(&self, code: &str) -> Result<(), ApiError> {
-        self.geste_accord(format!("/accords/objets/{code}/versions/publier"))
-            .await
+    /// `correction` : retouche de forme, les familles qui ont répondu ne sont pas resollicitées. Sinon le serveur
+    /// retient une version de fond (elles le sont).
+    pub async fn accords_publier(&self, code: &str, correction: bool) -> Result<(), ApiError> {
+        let corps = if correction {
+            serde_json::json!({ "changement": "forme" })
+        } else {
+            serde_json::json!({})
+        };
+        self.appel::<Value>(
+            Methode::Post,
+            &format!("/accords/objets/{code}/versions/publier"),
+            Some(corps),
+        )
+        .await
+        .map(|_| ())
     }
 
     pub async fn accords_relire(&self, code: &str, numero: i32) -> Result<(), ApiError> {

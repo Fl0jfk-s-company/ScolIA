@@ -273,6 +273,8 @@ impl PgEnt {
             logiciel_paie: logiciel.to_string(),
             gestionnaire_etablissement: saisie.gestionnaire_etablissement.unwrap_or(true),
             cree_le: maintenant,
+            conges_mode: "ouvrables".to_string(),
+            feries_travailles: Vec::new(),
         })
     }
 
@@ -292,9 +294,11 @@ impl PgEnt {
                 .await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l: Vec<(Uuid, String, String, Option<String>, String, bool, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT id, raison_sociale, siret, idcc, logiciel_paie, gestionnaire_etablissement, cree_le \
-               FROM ent_rh_employeur WHERE etablissement_id = $1 ORDER BY raison_sociale, id",
+        let l: Vec<(Uuid, String, String, Option<String>, String, bool, DateTime<Utc>, String, Vec<String>)> = sqlx::query_as(
+            "SELECT id, raison_sociale, siret, idcc, logiciel_paie, gestionnaire_etablissement, cree_le, conges_mode, \
+                    ARRAY(SELECT f.code FROM ent_rh_ferie_travaille f WHERE f.etablissement_id = e.etablissement_id \
+                             AND f.employeur_id = e.id AND f.retire_le IS NULL ORDER BY f.code) \
+               FROM ent_rh_employeur e WHERE etablissement_id = $1 ORDER BY raison_sociale, id",
         )
         .bind(etab)
         .fetch_all(&mut *tx)
@@ -311,6 +315,8 @@ impl PgEnt {
                     logiciel_paie,
                     gestionnaire_etablissement,
                     cree_le,
+                    conges_mode,
+                    feries_travailles,
                 )| EmployeurDto {
                     id,
                     raison_sociale,
@@ -319,6 +325,8 @@ impl PgEnt {
                     logiciel_paie,
                     gestionnaire_etablissement,
                     cree_le,
+                    conges_mode,
+                    feries_travailles,
                 },
             )
             .collect())

@@ -5,10 +5,13 @@
 //! * le **téléversement** d'un fichier comme document du socle 7 (domaine « rh », sujet = l'agent, sensibilité C3,
 //!   `rh.dossier.gerer`) : type du fichier contrôlé par signature binaire, taille plafonnée, objet immuable au registre,
 //!   version 1 portée par le document. Aucun nom de fichier n'est conservé ;
+//! * les **bulletins de paie** (aussi de domaine « rh » avec l'agent pour sujet) n'en font pas partie : ni listés, ni
+//!   comptés dans le plafond, ni rattachables comme pièce ;
 //! * le rattachement à une nature de pièce reste `rh_deposer_piece_a` (RH1b) : un document ne sert qu'une fois.
 //!
 //! Aucun octet en base : le fichier part dans `ent-object`, la version pointe l'objet.
 
+use crate::documents::PAIE_BULLETIN;
 use crate::internat_nuit::{conflit, db, refus};
 use crate::paie_rh1::journaliser_detail;
 use crate::service::{EntDbError, PgEnt};
@@ -90,11 +93,12 @@ impl PgEnt {
                LEFT JOIN ent_rh_dossier_piece p ON p.etablissement_id = d.etablissement_id \
                     AND p.document_id = d.id AND p.retiree_le IS NULL \
               WHERE d.etablissement_id = $1 AND d.sujet_type = 'agent' AND d.agent_id = $2 AND d.domaine = 'rh' \
-                AND d.etat IN ('emis', 'depose', 'accepte', 'verse') \
+                AND d.etat IN ('emis', 'depose', 'accepte', 'verse') AND d.nature_code <> $3 \
               ORDER BY d.cree_le DESC, d.id LIMIT 300",
         )
         .bind(etab)
         .bind(agent)
+        .bind(PAIE_BULLETIN.code)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -142,10 +146,11 @@ impl PgEnt {
         let agent = agent_du_salarie(&mut tx, etab, salarie).await?;
         let n: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM ent_doc_document WHERE etablissement_id = $1 AND sujet_type = 'agent' \
-                AND agent_id = $2 AND domaine = 'rh'",
+                AND agent_id = $2 AND domaine = 'rh' AND nature_code <> $3",
         )
         .bind(etab)
         .bind(agent)
+        .bind(PAIE_BULLETIN.code)
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;

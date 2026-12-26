@@ -206,6 +206,15 @@ fn ContenuFiche(fiche: EleveFicheDto) -> impl IntoView {
                         </LienBouton>
                     })
                 }}
+                {move || {
+                    let m = droits_moteur.get();
+                    ["eleves.confidentiel.gerer", "eleves.photo.gerer", "eleves.identite.modifier", "eleves.exporter"]
+                        .iter().any(|a| m.a(a)).then(|| view! {
+                            <LienBouton href=format!("{}/{id}/protection", navigation::ELEVES) variante=Variante::Secondaire>
+                                "Protection et photo"
+                            </LienBouton>
+                        })
+                }}
                 {move || droits_moteur.get().peut_lire_referentiel().then(|| view! {
                     <LienBouton href=format!("{}/{id}/enseignements", navigation::ELEVES) variante=Variante::Secondaire>
                         "Enseignements suivis"
