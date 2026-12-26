@@ -19,6 +19,7 @@ use super::modele::{
     message_apres_envoi, nom_fichier_sur, ordonner_messages, taille_lisible, valider_dossier,
     valider_message, valider_priorite, IssuePiece, MIME_PIECES, PIECE_MAX_OCTETS,
 };
+use super::plus_tard::PlusTard;
 use super::{focaliser, focaliser_si_perdu, traiter_echec};
 use crate::noyau::coquille::use_droits;
 use crate::noyau::erreurs::ErreurChargement;
@@ -499,6 +500,7 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
                 <div class="msg-reponse__actions">
                     <Bouton soumettre=true en_cours=en_envoi>"Envoyer la réponse"</Bouton>
                 </div>
+                <PlusTard fil_id=Signal::derive(fil_id) corps=corps recharger=recharger/>
             </form>
         </section>
 

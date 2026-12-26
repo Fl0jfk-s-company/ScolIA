@@ -414,6 +414,24 @@ pub fn message_apres_envoi(piece: &IssuePiece) -> String {
     }
 }
 
+/// Ce que l'aperçu d'un envoi groupé annonce avant confirmation.
+pub fn phrase_apercu_lot(a: &ent_web_api::ApercuLotMessages) -> String {
+    let mut t = format!(
+        "{} conversation(s) seront ouvertes pour {} élève(s).",
+        a.nb_fils, a.nb_eleves
+    );
+    if a.eleves_hors_droits > 0 {
+        t.push_str(&format!(
+            " {} élève(s) ne sont pas joignables avec vos droits.",
+            a.eleves_hors_droits
+        ));
+    }
+    if a.exclus > 0 {
+        t.push_str(&format!(" {} responsable(s) sont écartés.", a.exclus));
+    }
+    t
+}
+
 pub fn libelle_type_mot(code: &str) -> &'static str {
     match code {
         "information" => "Information",
@@ -752,5 +770,24 @@ mod tests {
         assert_eq!(r.as_deref(), Some("Vous pouvez aussi appeler le 3018."));
         assert_eq!(libelle_motif("harcelement"), "Harcèlement");
         assert_eq!(libelle_motif("inconnu"), "inconnu");
+    }
+
+    #[test]
+    fn apercu_dit_les_ecartes_sans_les_nommer() {
+        let mut a = ent_web_api::ApercuLotMessages {
+            lot_id: uuid::Uuid::nil(),
+            nb_eleves: 3,
+            nb_fils: 4,
+            eleves_hors_droits: 0,
+            exclus: 0,
+        };
+        assert_eq!(
+            phrase_apercu_lot(&a),
+            "4 conversation(s) seront ouvertes pour 3 élève(s)."
+        );
+        a.exclus = 1;
+        a.eleves_hors_droits = 2;
+        let t = phrase_apercu_lot(&a);
+        assert!(t.contains("2 élève(s)") && t.contains("1 responsable(s)"));
     }
 }

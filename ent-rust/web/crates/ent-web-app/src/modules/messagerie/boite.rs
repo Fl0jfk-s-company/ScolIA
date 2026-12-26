@@ -8,6 +8,7 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+use super::export::ExportMesEchanges;
 use super::modele::{
     dossiers, en_local, est_non_lu, filtrer, libelle_date_court, libelle_nombre,
     libelle_non_lus_fil, Filtres, Vue,
@@ -54,6 +55,7 @@ pub fn PageMessages() -> impl IntoView {
             <nav class="msg-suivi-liens" aria-label="Suivi de la messagerie">
                 <a href="/web/messages/mot-classe">"Mot à une classe"</a>
                 <a href="/web/messages/signalements">"Signalements"</a>
+                <a href="/web/messages/groupe">"Écrire à plusieurs familles"</a>
                 <a href=navigation::MESSAGES_NON_TRAITES>"Messages sans réponse"</a>
                 <Show when=move || moteur.with(|d| d.a("remise.interdire"))>
                     <a href=navigation::MESSAGES_LIENS>"Liens à vérifier"</a>
@@ -69,6 +71,10 @@ pub fn PageMessages() -> impl IntoView {
                 <a href="/web/messages/a-signer">"Mots à signer"</a>
             </nav>
         </Show>
+
+        <nav class="msg-suivi-liens" aria-label="Mes messages">
+            <a href="/web/messages/brouillons">"Brouillons"</a>
+        </nav>
 
         <form class="msg-outils" role="search" aria-label="Filtrer les conversations" on:submit=|ev| ev.prevent_default()>
             <Recherche
@@ -111,6 +117,8 @@ pub fn PageMessages() -> impl IntoView {
             }
                 .into_any(),
         }}
+
+        <ExportMesEchanges/>
     }
 }
 

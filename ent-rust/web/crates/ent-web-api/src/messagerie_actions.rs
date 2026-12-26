@@ -47,7 +47,116 @@ pub struct MatriceMessagerie {
     pub pieces_familles: bool,
 }
 
+/// Aperçu d'un envoi à plusieurs familles : rien n'est parti tant qu'il n'est pas confirmé.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ApercuLotMessages {
+    pub lot_id: Uuid,
+    pub nb_eleves: usize,
+    pub nb_fils: usize,
+    pub eleves_hors_droits: usize,
+    pub exclus: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Brouillon {
+    pub id: Uuid,
+    #[serde(default)]
+    pub fil_id: Option<Uuid>,
+    pub sujet: String,
+    pub corps: String,
+    pub maj_le: chrono::DateTime<chrono::Utc>,
+}
+
 impl ApiClient {
+    pub async fn apercu_lot_messages(
+        &self,
+        eleves: &[Uuid],
+        sujet: &str,
+        corps: &str,
+    ) -> Result<ApercuLotMessages, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/messagerie/lots/apercu",
+            Some(serde_json::json!({ "eleves": eleves, "sujet": sujet, "corps": corps })),
+        )
+        .await
+    }
+
+    /// Le texte est renvoyé : le serveur refuse s'il diffère de l'aperçu.
+    pub async fn confirmer_lot_messages(
+        &self,
+        lot_id: Uuid,
+        sujet: &str,
+        corps: &str,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/messagerie/lots/{lot_id}/confirmer"),
+            Some(serde_json::json!({ "sujet": sujet, "corps": corps })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn brouillons_messages(&self) -> Result<Vec<Brouillon>, ApiError> {
+        self.appel(Methode::Get, "/messagerie/brouillons", None)
+            .await
+    }
+
+    pub async fn enregistrer_brouillon_reponse(
+        &self,
+        fil_id: Uuid,
+        corps: &str,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            "/messagerie/brouillons",
+            Some(serde_json::json!({ "fil_id": fil_id, "corps": corps })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn envoyer_brouillon(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/messagerie/brouillons/{id}/envoyer"),
+            None,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn supprimer_brouillon(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Delete,
+            &format!("/messagerie/brouillons/{id}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn repondre_plus_tard(
+        &self,
+        fil_id: Uuid,
+        corps: &str,
+        programme_le: chrono::DateTime<chrono::Utc>,
+    ) -> Result<(), ApiError> {
+        self.appel::<serde_json::Value>(
+            Methode::Post,
+            &format!("/messagerie/fils/{fil_id}/repondre-programme"),
+            Some(serde_json::json!({ "corps": corps, "programme_le": programme_le })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// Copie de ses propres échanges (droit d'accès).
+    pub async fn mon_export_messagerie(&self) -> Result<serde_json::Value, ApiError> {
+        self.appel(Methode::Get, "/messagerie/mon-export", None)
+            .await
+    }
+
     pub async fn signaler_conversation(
         &self,
         fil_id: Uuid,

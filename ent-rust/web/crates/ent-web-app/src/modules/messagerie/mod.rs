@@ -5,17 +5,23 @@
 //! de lecture sont décidés par le serveur, l'interface ne fait que s'y adapter.
 
 mod boite;
+mod brouillons;
+mod export;
 pub(crate) mod fichiers;
 mod fil;
 mod gestes;
+mod groupe;
 pub mod modele;
 mod mot_classe;
 mod mots;
 mod nouveau;
+mod plus_tard;
 mod signalements;
 
 pub use boite::PageMessages;
+pub use brouillons::PageBrouillons;
 pub use fil::PageConversation;
+pub use groupe::PageEnvoiGroupe;
 pub use mot_classe::PageMotDeClasse;
 pub use mots::PageMotsASigner;
 pub use nouveau::PageNouveauMessage;
