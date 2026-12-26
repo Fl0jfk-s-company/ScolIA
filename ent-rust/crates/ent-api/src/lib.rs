@@ -775,6 +775,8 @@ mod tests_comptabilite_notes_frais;
 #[cfg(all(test, feature = "labo"))]
 mod tests_comptabilite_recurrences;
 #[cfg(all(test, feature = "labo"))]
+mod tests_cdi_lieu_http;
+#[cfg(all(test, feature = "labo"))]
 mod tests_postbac;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh;
