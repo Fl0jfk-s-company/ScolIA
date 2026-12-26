@@ -22,9 +22,9 @@ use crate::paie_rh1::journaliser_detail;
 use crate::service::{EntDbError, PgEnt};
 use crate::structure_feries::{est_alsace_moselle, feries, Territoire};
 use crate::tenant_tx::TenantTx;
-use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, Utc};
 use domain_eleve::paie_rh::{
-    acquisition_mois, conge_millis, conges_pris_milli, convertir_conges, ecart_annualisation,
+    acquisition_mois, conge_millis, conges_decomptes_milli, convertir_conges, ecart_annualisation,
     CONGES_OUVRABLES, CONGES_OUVRES,
 };
 use domain_eleve::DomainError;
@@ -196,47 +196,6 @@ async fn jours_chomes(
             .filter(|j| !legaux.iter().any(|(d, c)| d == j && travaille(c))),
     );
     Ok(chomes)
-}
-
-type Intervalle = (NaiveDateTime, NaiveDateTime);
-
-/// Congés payés à décompter pour les intervalles d'une absence (heure locale), dans le mode de l'employeur. Les plages qui
-/// se suivent forment un bloc ; chaque bloc se compte selon `conges_pris_milli`, les demi-journées en moins aux extrémités.
-fn decompte_cp(
-    intervalles: &[Intervalle],
-    mode: &str,
-    chomes: &std::collections::BTreeSet<NaiveDate>,
-) -> i64 {
-    let dernier = |i: &Intervalle| (i.1 - chrono::Duration::hours(3)).date().max(i.0.date());
-    let mut blocs: Vec<Vec<Intervalle>> = Vec::new();
-    for i in intervalles {
-        match blocs.last_mut() {
-            Some(b) if b.iter().any(|x| i.0.date() <= dernier(x) + chrono::Duration::days(1)) => {
-                b.push(*i)
-            }
-            _ => blocs.push(vec![*i]),
-        }
-    }
-    blocs
-        .iter()
-        .map(|b| {
-            let du = b[0].0.date();
-            let au = b.iter().map(dernier).max().unwrap_or(du);
-            let presents = conge_millis(b, chomes);
-            if du == au && presents == 500 {
-                return 500;
-            }
-            // Une absence qui s'achève en matinée : reprise le jour même, rien n'est compté après.
-            let fin = b.iter().map(|x| x.1).max().unwrap_or(b[0].1);
-            let matinee = fin.date() == au
-                && fin.time() > NaiveTime::from_hms_opt(3, 0, 0).unwrap_or_default()
-                && fin.time() <= NaiveTime::from_hms_opt(13, 0, 0).unwrap_or_default();
-            let q = conges_pris_milli(du, au, mode, matinee, &|j| chomes.contains(&j));
-            // Demi-journées aux extrémités : départ à midi ou après, retour avant 13 h.
-            let apres_midi = b[0].0.time() >= NaiveTime::from_hms_opt(12, 0, 0).unwrap_or_default();
-            (q - i64::from(apres_midi) * 500 - i64::from(matinee) * 500).max(0)
-        })
-        .sum()
 }
 
 fn heure_dto(l: LigneHeure) -> HeureDto {
@@ -711,7 +670,7 @@ impl PgEnt {
         let (employeur, mode) = mode_conges(&mut tx, etab, salarie).await?;
         let chomes = jours_chomes(&mut tx, etab, employeur, du, au).await?;
         let quantite = if code == "cp" {
-            decompte_cp(&intervalles, &mode, &chomes)
+            conges_decomptes_milli(&intervalles, &mode, &chomes)
         } else {
             conge_millis(&intervalles, &chomes)
         };
