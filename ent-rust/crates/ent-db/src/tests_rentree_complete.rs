@@ -128,7 +128,7 @@ async fn l_emploi_du_temps_d_une_annee_close_ne_bloque_pas_la_suivante() {
     };
     let etab = Uuid::new_v4();
     let (dir, _) = compte(&ent, etab, "direction").await;
-    let (_, prof) = compte(&ent, etab, "prof").await;
+    let (prof_id, prof) = compte(&ent, etab, "prof").await;
     ent.referentiel_assurer_annee(etab, domain_eleve::horloge::jour_paris())
         .await
         .unwrap();
@@ -137,6 +137,16 @@ async fn l_emploi_du_temps_d_une_annee_close_ne_bloque_pas_la_suivante() {
          SELECT gen_random_uuid(), $1, id, '6A', '6A', '6e' FROM ent_annee_scolaire
           WHERE etablissement_id = $1 AND courante",
     )
+    .bind(etab)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let eleve = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, classe, created_at, updated_at)
+         VALUES ($1, $2, 'Nom', 'Prenom', 'actif', '6A', now(), now())",
+    )
+    .bind(eleve)
     .bind(etab)
     .execute(ent.pool())
     .await
@@ -162,12 +172,14 @@ async fn l_emploi_du_temps_d_une_annee_close_ne_bloque_pas_la_suivante() {
         .fetch_one(ent.pool())
         .await
         .unwrap();
+    assert!(ent.prof_suit_eleve(etab, prof_id, eleve).await.unwrap());
     sqlx::query("UPDATE ent_annee_scolaire SET cloturee_le = now() WHERE etablissement_id = $1 AND courante")
         .bind(etab)
         .execute(ent.pool())
         .await
         .unwrap();
     assert!(ent.edt.list_all(etab).await.unwrap().is_empty());
+    assert!(!ent.prof_suit_eleve(etab, prof_id, eleve).await.unwrap(), "plus d'accès par l'ancien emploi du temps");
     // L'année close garde son plan : seules les autres années ne la voient plus.
     let relus: i64 = sqlx::query_scalar(concat!(
         "SELECT count(*) FROM ",
