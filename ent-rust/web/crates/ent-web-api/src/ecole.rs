@@ -6,8 +6,8 @@ use uuid::Uuid;
 use crate::{
     ApiClient, ApiError, AppelEcoleApi, ClasseNiveauApi, EcoleProfilApi, EcoleProfilSaisiApi,
     EntreeCahierJournalSaisieApi, ExportOndeApi, LigneAppelEcoleSaisieApi, ListeCommuneApi,
-    LivretFamilleApi, LivretPeriodeApi, MembreEquipeClasseApi, MembreEquipeSaisiApi, Methode, PageCahierJournalApi,
-    PositionLivretApi,
+    LivretFamilleApi, LivretPeriodeApi, MembreEquipeClasseApi, MembreEquipeSaisiApi, Methode,
+    PageCahierJournalApi, PositionLivretApi,
 };
 
 impl ApiClient {
@@ -126,8 +126,12 @@ impl ApiClient {
 
     /// `GET /ecoles/famille/livret/{eleve}` : périodes visées du livret (responsable ou élève).
     pub async fn livret_famille(&self, eleve: Uuid) -> Result<Vec<LivretFamilleApi>, ApiError> {
-        self.appel(Methode::Get, &format!("/ecoles/famille/livret/{eleve}"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/ecoles/famille/livret/{eleve}"),
+            None,
+        )
+        .await
     }
 
     /// `GET /ecoles/livret/{annee}/{eleve}/{periode}`.

@@ -1498,7 +1498,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.mes_absences || droits.portail_famille {
         v.push(entree("Mon orientation", MON_ORIENTATION, NomIcone::Salle));
-        v.push(entree("Menus de la cantine", MENUS_CANTINE, NomIcone::Salle));
+        v.push(entree(
+            "Menus de la cantine",
+            MENUS_CANTINE,
+            NomIcone::Salle,
+        ));
     }
     // Le professeur principal (droits de mission sur son périmètre) suit les élèves de sa classe.
     if moteur.a_etablissement("orientation.gerer")
