@@ -71,6 +71,26 @@ impl PgEnt {
         let (ok,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (
                SELECT 1
+                 FROM ent_ecole_classe_equipe q
+                 JOIN ent_affectation a ON a.etablissement_id = q.etablissement_id AND a.classe_id = q.classe_id
+                  AND a.date_debut <= $4 AND (a.date_fin IS NULL OR a.date_fin >= $4)
+                WHERE q.etablissement_id = $1 AND q.user_id = $2 AND a.eleve_id = $3 AND q.annule_le IS NULL
+                  AND q.fonction IN ('titulaire', 'remplacant', 'decloisonne', 'decharge')
+                  AND q.du <= $4 AND (q.au IS NULL OR q.au >= $4))",
+        )
+        .bind(etablissement_id)
+        .bind(prof_user_id)
+        .bind(eleve_id)
+        .bind(jour)
+        .fetch_one(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
+        .await
+        .map_err(db)?;
+        if ok {
+            return Ok(true);
+        }
+        let (ok,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (
+               SELECT 1
                  FROM ent_eleve e
                  JOIN ent_edt_creneau c
                    ON c.etablissement_id = e.etablissement_id AND c.classe = e.classe
@@ -171,6 +191,16 @@ impl PgEnt {
                         AND NOT (c.source = 'reprise' AND c.a_verifier)
                         AND ent_prof_sur_cours($1, c.id, $2, $3, false)) k
               CROSS JOIN LATERAL ent_public_cours_jour($1, $3, k.id, NULL, NULL) p
+             UNION
+             -- Premier degré : sans cours à l'emploi du temps, le professeur des écoles suit les élèves de la classe
+             -- dont il tient l'équipe (ATSEM exclu), comme à l'appel et au livret de l'école (E50-5).
+             SELECT a.eleve_id
+               FROM ent_ecole_classe_equipe q
+               JOIN ent_affectation a ON a.etablissement_id = q.etablissement_id AND a.classe_id = q.classe_id
+                AND a.date_debut <= $3 AND (a.date_fin IS NULL OR a.date_fin >= $3)
+              WHERE q.etablissement_id = $1 AND q.user_id = $2 AND q.annule_le IS NULL
+                AND q.fonction IN ('titulaire', 'remplacant', 'decloisonne', 'decharge')
+                AND q.du <= $3 AND (q.au IS NULL OR q.au >= $3)
              UNION
              SELECT e.id
                FROM ent_eleve e
