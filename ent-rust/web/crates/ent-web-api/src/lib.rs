@@ -229,6 +229,7 @@ mod referentiel_admin;
 mod registre_statistiques;
 mod remplacements_surveillants;
 mod repartition;
+pub mod menus_cantine;
 pub mod restauration;
 mod retards;
 mod rgpd_droits;

@@ -350,6 +350,8 @@ pub const FORMULAIRES_A_REPONDRE: &str = "/web/frm/a-repondre";
 pub const COMPTABILITE: &str = "/web/comptabilite";
 pub const GRILLES_TARIFAIRES: &str = "/web/comptabilite/grilles";
 pub const RESTAURATION: &str = "/web/restauration";
+pub const MENUS_CUISINE: &str = "/web/repas/menus";
+pub const MENUS_CANTINE: &str = "/web/menus-cantine";
 pub const REGLAGES_RESTAURATION: &str = "/web/repas/reglages";
 /// Socle 48 : écritures comptables (droit `comptabilite.lire`, sans rôle par défaut).
 pub const ECRITURES_COMPTABLES: &str = "/web/comptabilite/ecritures";
@@ -1448,6 +1450,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.peut_scanner_repas() {
         v.push(entree("Restauration", RESTAURATION, NomIcone::Salle));
     }
+    if moteur.peut_gerer_repas() {
+        v.push(entree("Menus et plats", MENUS_CUISINE, NomIcone::Salle));
+    }
     if moteur.a_etablissement("pilotage.lire") {
         v.push(entree("Pilotage", PILOTAGE, NomIcone::Salle));
     }
@@ -1456,6 +1461,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.mes_absences || droits.portail_famille {
         v.push(entree("Mon orientation", MON_ORIENTATION, NomIcone::Salle));
+        v.push(entree("Menus de la cantine", MENUS_CANTINE, NomIcone::Salle));
     }
     // Le professeur principal (droits de mission sur son périmètre) suit les élèves de sa classe.
     if moteur.a_etablissement("orientation.gerer")
@@ -1886,7 +1892,8 @@ mod tests {
                 REPARTITION_PAYEURS,
                 MES_INFORMATIONS,
                 MES_COORDONNEES,
-                MON_ORIENTATION
+                MON_ORIENTATION,
+                MENUS_CANTINE
             ],
             "une famille ne voit pas l'appel"
         );
@@ -1969,7 +1976,8 @@ mod tests {
                 PARLER,
                 MESSAGES,
                 MES_CONVENTIONS_STAGE,
-                MON_ORIENTATION
+                MON_ORIENTATION,
+                MENUS_CANTINE
             ]
         );
     }
@@ -2456,7 +2464,8 @@ mod tests {
                 REPARTITION_PAYEURS,
                 MES_INFORMATIONS,
                 MES_COORDONNEES,
-                MON_ORIENTATION
+                MON_ORIENTATION,
+                MENUS_CANTINE
             ]
         );
         // Un parent ne voit jamais la comptabilité, même si le moteur répondait par erreur.

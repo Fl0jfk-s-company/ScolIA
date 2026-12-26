@@ -291,6 +291,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("comptabilite/grilles") view=modules::finances_grilles::PageGrilles/>
                     <Route path=path!("comptabilite/grilles/:id") view=modules::finances_grilles::PageGrille/>
                     <Route path=path!("restauration") view=modules::restauration::PageRestauration/>
+                    <Route path=path!("repas/menus") view=modules::restauration::PageMenusCuisine/>
+                    <Route path=path!("menus-cantine") view=modules::restauration::PageMenusFamille/>
                     <Route path=path!("internat") view=modules::internat::PageInternat/>
                     <Route path=path!("internat/appels/:id") view=modules::internat::PageAppelInternat/>
                     <Route path=path!("internat/demandes") view=modules::internat::demandes::PageDemandesInternat/>
