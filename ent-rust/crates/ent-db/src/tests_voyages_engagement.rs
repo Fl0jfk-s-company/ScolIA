@@ -481,15 +481,14 @@ async fn recap_communes_droits_fiche_protegee_et_adresse_protegee() {
     // Deux élèves habitent la même commune ; le troisième n'a pas d'adresse connue.
     let mut personnes = Vec::new();
     for eleve in &c.eleves[..2] {
-        let (foyer, adresse) = (Uuid::new_v4(), Uuid::new_v4());
-        let connue: Option<Uuid> =
-            sqlx::query_scalar("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND eleve_id = $2 AND fusionnee_dans IS NULL")
-                .bind(c.etab)
-                .bind(eleve)
-                .fetch_optional(c.ent.pool())
-                .await
-                .unwrap();
-        let personne = connue.expect("personne de l'élève");
+        let (personne, foyer, adresse) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, prenom, eleve_id) VALUES ($1, $2, 'Petit', 'Lou', $3)")
+            .bind(personne)
+            .bind(c.etab)
+            .bind(eleve)
+            .execute(c.ent.pool())
+            .await
+            .unwrap();
         sqlx::query("INSERT INTO ent_foyer (id, etablissement_id, libelle) VALUES ($1, $2, 'Foyer')")
             .bind(foyer)
             .bind(c.etab)
@@ -552,7 +551,7 @@ async fn recap_communes_droits_fiche_protegee_et_adresse_protegee() {
                 au: None,
                 acteur: c.dir,
             },
-            Utc::now(),
+            chrono::Utc::now(),
         )
         .await
         .unwrap();
