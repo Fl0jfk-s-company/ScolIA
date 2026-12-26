@@ -38,6 +38,7 @@ object RegistreModules {
         ExamensCentre.DECLARATION,
         PaieCompteurs.DECLARATION,
         ArretPaie.DECLARATION,
+        Urgence.DECLARATION,
         Ecole.DECLARATION,
         DECLARATION_ANNONCES,
         DECLARATION_CANTINE,
