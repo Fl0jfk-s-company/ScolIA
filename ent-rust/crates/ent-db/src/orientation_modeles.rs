@@ -434,24 +434,33 @@ impl PgEnt {
                 maintenant,
             )
             .await?;
-        for (destination, nature, libelle, min, max, choix) in m.questions {
-            let destination_id =
-                destination.and_then(|c| ids.iter().find(|i| i.0 == c).map(|i| i.1));
-            self.orientation_question_creer_for_actor(
-                etab,
-                acteur,
-                role,
-                campagne.id,
-                QuestionSaisieDto {
-                    destination_id,
-                    nature: (*nature).into(),
-                    libelle: (*libelle).into(),
-                    min_choix: *min,
-                    max_choix: *max,
-                    choix: choix.iter().map(|c| c.to_string()).collect(),
-                },
-            )
-            .await?;
+        // Une question refusée ne laisse pas un brouillon incomplet derrière elle.
+        let questions = async {
+            for (destination, nature, libelle, min, max, choix) in m.questions {
+                let destination_id =
+                    destination.and_then(|c| ids.iter().find(|i| i.0 == c).map(|i| i.1));
+                self.orientation_question_creer_for_actor(
+                    etab,
+                    acteur,
+                    role,
+                    campagne.id,
+                    QuestionSaisieDto {
+                        destination_id,
+                        nature: (*nature).into(),
+                        libelle: (*libelle).into(),
+                        min_choix: *min,
+                        max_choix: *max,
+                        choix: choix.iter().map(|c| c.to_string()).collect(),
+                    },
+                )
+                .await?;
+            }
+            Ok::<(), EntDbError>(())
+        };
+        if let Err(e) = questions.await {
+            self.abandonner_campagne_a(etab, acteur, role, campagne.id, maintenant)
+                .await?;
+            return Err(e);
         }
         Ok(campagne)
     }

@@ -467,11 +467,20 @@ async fn publier(
     Json(b): Json<Publication>,
 ) -> Res<Json<Nombre>> {
     let (e, a, r) = qui!(s);
-    nombre(
-        st.ent
-            .orientation_avis_publier_for_actor(e, a, r, id, b.fiche_id, &b.moment, Utc::now())
-            .await,
-    )
+    let maintenant = Utc::now();
+    let publiees = st
+        .ent
+        .orientation_avis_publier_sans_courriers(e, a, r, id, b.fiche_id, &b.moment, maintenant)
+        .await;
+    nombre(publiees.map(|fiches| {
+        let n = fiches.len() as i64;
+        let ent = st.ent.clone();
+        st.lancer_tache(async move {
+            ent.orientation_courriers_avis(e, &fiches, a, maintenant)
+                .await;
+        });
+        n
+    }))
 }
 
 async fn conformes(

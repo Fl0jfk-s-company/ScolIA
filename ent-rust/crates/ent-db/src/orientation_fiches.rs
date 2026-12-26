@@ -1951,6 +1951,42 @@ impl PgEnt {
         moment: &str,
         maintenant: DateTime<Utc>,
     ) -> Result<i64, EntDbError> {
+        let ids = self
+            .orientation_avis_publier_sans_courriers(
+                etab, acteur, role, campagne, fiche, moment, maintenant,
+            )
+            .await?;
+        self.orientation_courriers_avis(etab, &ids, acteur, maintenant)
+            .await;
+        Ok(ids.len() as i64)
+    }
+
+    /// Range la fiche au dossier de chaque élève et l'envoie si la campagne le demande. Pour toute une classe,
+    /// l'appelant le lance en tâche de fond pour ne pas retenir la réponse.
+    pub async fn orientation_courriers_avis(
+        &self,
+        etab: Uuid,
+        fiches: &[Uuid],
+        acteur: Uuid,
+        maintenant: DateTime<Utc>,
+    ) {
+        for id in fiches {
+            self.orn_courrier(etab, *id, "fiche", acteur, None, maintenant)
+                .await;
+        }
+    }
+
+    /// Publie les avis préparés et prévient les familles dans l'ENT ; rend les fiches concernées.
+    pub async fn orientation_avis_publier_sans_courriers(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+        fiche: Option<Uuid>,
+        moment: &str,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Vec<Uuid>, EntDbError> {
         self.orn_decideur(etab, acteur, role).await?;
         if moment != "provisoire" && moment != "proposition" {
             return Err(refus("moment inconnu"));
@@ -1996,11 +2032,7 @@ impl PgEnt {
             evenement(&mut tx, etab, types::ORIENTATION_AVIS_PUBLIE, &f, acteur).await?;
         }
         tx.commit().await.map_err(db)?;
-        for id in &uniques {
-            self.orn_courrier(etab, *id, "fiche", acteur, None, maintenant)
-                .await;
-        }
-        Ok(uniques.len() as i64)
+        Ok(uniques)
     }
 
     // ───────────────────────── La décision ─────────────────────────

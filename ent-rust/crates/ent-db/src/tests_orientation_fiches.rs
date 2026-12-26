@@ -1375,6 +1375,48 @@ async fn decision_rangee_et_jointe_au_courriel() {
     );
 }
 
+#[tokio::test]
+async fn appel_retire_sur_papier() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let (etab, dir, adm, p1, p2) = (
+        cast.etablissement_id,
+        cast.direction.user_id,
+        cast.administratif.user_id,
+        cast.parent_lea.user_id,
+        cast.parent_tom.user_id,
+    );
+    let t = Utc::now();
+    let c = cadre(&ent, etab, dir, p1, p2, t).await;
+    ent.orientation_deposer_for_actor(etab, p1, PAR, c.fiche, depot(&c, c.d_pro, &[]), t)
+        .await
+        .unwrap();
+    ent.orientation_confirmer_for_actor(etab, p2, PAR, c.fiche, true, None, t)
+        .await
+        .unwrap();
+    ent.orientation_decider_for_actor(etab, dir, DIR, c.fiche, c.d_pro, None, None, t)
+        .await
+        .unwrap();
+    let papier = |accepte: bool| ReponsePapierDto {
+        titulaire: p1,
+        accepte,
+        motif: (!accepte).then(|| "Nous contestons".to_string()),
+        piece: PDF.into(),
+    };
+    ent.orientation_reponse_papier_for_actor(etab, adm, ADM, c.fiche, papier(false), t)
+        .await
+        .unwrap();
+    let vu = || ent.orientation_dialogue_fiche_for_actor(etab, dir, DIR, c.fiche, t);
+    let f = vu().await.unwrap();
+    assert_eq!(f.appel.unwrap().etat, "ouvert");
+    assert!(!f.actions.decider, "un appel fige la décision");
+    ent.orientation_reponse_papier_for_actor(etab, adm, ADM, c.fiche, papier(true), t)
+        .await
+        .unwrap();
+    assert!(vu().await.unwrap().appel.is_none_or(|a| a.etat == "retire"));
+}
+
 /// Un modèle crée destinations, questions et calendrier ; un redoublement exige dialogue, avis et accompagnement.
 #[tokio::test]
 async fn modele_prerempli_et_regles_du_redoublement() {

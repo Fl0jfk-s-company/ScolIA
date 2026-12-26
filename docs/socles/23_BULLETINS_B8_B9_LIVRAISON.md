@@ -21,13 +21,16 @@ Référence : `23_BULLETINS.md` §9 et §17.7 à 17.10. Suite de B8a (`23_BULLET
 - Redoublement : dialogue tracé, avis publié et accompagnement exigés ; accord du DASEN au second redoublement au collège.
 - Délai de réponse dépassé : aucun texte trouvé qui dise le silence valant acceptation ; une personne tranche.
 
+## Après le parcours au navigateur (2026-12-26)
+- Campagne jouée de bout en bout avec les comptes de démonstration ; défauts d'écran corrigés (publication d'un avis depuis la fiche, calendrier, clôture après le gel, second responsable, PDF de la fiche avec la décision et l'appel).
+- Un refus saisi sur papier se retire sur papier (pièce signée) ; le retrait en ligne est refusé sur une campagne close.
+- L'extrait RGPD d'un élève lit les tables de la fiche, sans les motifs écrits par les responsables.
+- Avis d'une classe : PDF et courriels en tâche de fond.
+
 ## Non couvert (à reprendre)
-- Export RGPD des tables filles (vœux, réponses, confirmations, appel de la personne sans le motif de l'autre) : demandé par la revue de sécurité.
-- Un refus saisi sur papier ne peut pas être retiré sur papier.
-- Retirer un appel ne vérifie pas que la campagne est encore ouverte.
-- Publier les avis d'une classe fabrique les PDF et envoie les courriels dans la requête : à passer en file.
-- Avant « silence constaté », montrer à la direction qui n'a pas été notifié.
-- `recopier_voeux` garde l'ancienne filière à un rang dont l'avis est « conseil ».
+- Extrait RGPD d'un **responsable** (ses réponses et ses motifs) : le fournisseur « personne » de ce domaine n'est pas écrit.
+- `recopier_voeux` garde l'ancienne filière à un rang qui porte un avis du conseil (volontaire : ne pas déplacer un avis).
 - Calendrier collège « conseil d'abord » : la réponse de la famille au 2e trimestre ne s'exprime pas.
+- Un courrier en tâche de fond interrompu par un redémarrage n'est pas rejoué.
 - Pas de SMS, pas d'export tableur, pas de signature enregistrée de la direction.
 - Mobile : écrans Compose et iOS non compilés ici (la CI les compile).
