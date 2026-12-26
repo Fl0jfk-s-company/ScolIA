@@ -470,4 +470,20 @@ impl ApiClient {
             ))
         }
     }
+
+    pub async fn fdo_tableur(&self, campagne: Uuid) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) = crate::transport::envoyer_octets(
+            &self.url(&format!("{BASE}/campagnes/{campagne}/tableur")),
+            self.auth(),
+        )
+        .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
+    }
 }

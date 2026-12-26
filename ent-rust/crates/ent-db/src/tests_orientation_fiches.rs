@@ -327,6 +327,13 @@ async fn circuit_complet_jusqu_a_l_appel() {
             .statut,
         "conflit"
     );
+    let csv = ent
+        .orientation_export_csv_for_actor(etab, adm, ADM, c.campagne, now)
+        .await
+        .unwrap();
+    assert!(csv.starts_with('\u{feff}'), "{csv}");
+    assert_eq!(csv.lines().count(), 2, "{csv}");
+    assert!(csv.lines().nth(1).unwrap().contains(';'));
     assert!(refus(
         ent.orientation_campagne_passer_for_actor(etab, dir, DIR, c.campagne, "geler", now)
             .await

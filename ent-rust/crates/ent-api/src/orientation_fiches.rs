@@ -62,6 +62,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/orientation/dialogue/campagnes/{id}/envoi", post(envoyer))
         .route("/orientation/dialogue/campagnes/{id}/etat", post(passer))
+        .route("/orientation/dialogue/campagnes/{id}/tableur", get(tableur))
         .route(
             "/orientation/dialogue/campagnes/{id}/fiches",
             get(tableau).post(fiche_ajouter),
@@ -904,6 +905,29 @@ async fn appel_decider(
             )
             .await,
     )
+}
+
+async fn tableur(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<impl IntoResponse> {
+    let (e, a, r) = qui!(s);
+    let csv = st
+        .ent
+        .orientation_export_csv_for_actor(e, a, r, id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"fiches-orientation.csv\"".to_string(),
+            ),
+        ],
+        csv,
+    ))
 }
 
 async fn document(

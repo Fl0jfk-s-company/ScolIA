@@ -2946,6 +2946,90 @@ impl PgEnt {
 
     // ───────────────────────── Documents ─────────────────────────
 
+    /// Tableur d'une campagne (une ligne par fiche), avec les mêmes droits que le tableau de suivi. Point-virgule,
+    /// BOM UTF-8 et formules neutralisées : le fichier s'ouvre directement dans un tableur.
+    pub async fn orientation_export_csv_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        campagne: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<String, EntDbError> {
+        use crate::voyages::champ_csv;
+        let lignes = self
+            .orientation_tableau_for_actor(etab, acteur, role, campagne, maintenant)
+            .await?;
+        let mut s = String::from("\u{feff}Élève;Classe;Vœu 1;Vœu 2;Vœu 3;Avis provisoire;Proposition du conseil;Décision;Date de la décision;Réponse;Appel;Prochaine étape\r\n");
+        for l in lignes {
+            let f = self
+                .orientation_dialogue_fiche_for_actor(etab, acteur, role, l.id, maintenant)
+                .await?;
+            let voeu = |rang: i16| {
+                f.depots
+                    .last()
+                    .and_then(|d| d.voeux.iter().find(|v| v.rang == rang))
+                    .map(|v| v.destination.clone())
+                    .unwrap_or_default()
+            };
+            let avis = |moment: &str| {
+                f.avis
+                    .iter()
+                    .find(|a| a.moment == moment)
+                    .map(|a| {
+                        let brouillon = if a.publie { "" } else { " (non communiqué)" };
+                        format!("{} : {}{brouillon}", a.destination, a.avis)
+                    })
+                    .unwrap_or_default()
+            };
+            let decision = f.decision.as_ref();
+            let appel = f.appel.as_ref().map(|a| match (&a.issue, a.etat.as_str()) {
+                (Some(i), _) if i == "reformation" => {
+                    format!("Réformée : {}", a.destination.clone().unwrap_or_default())
+                }
+                (Some(_), _) => "Décision maintenue".into(),
+                (None, "retire") => "Retiré".into(),
+                (None, "transmis") => "Transmis à la commission".into(),
+                (None, "clos") => "Clos".into(),
+                _ => "Ouvert".into(),
+            });
+            let champs = [
+                l.eleve_nom.clone(),
+                l.classe.clone().unwrap_or_default(),
+                voeu(1),
+                voeu(2),
+                voeu(3),
+                avis("provisoire"),
+                avis("proposition"),
+                decision.map(|d| d.destination.clone()).unwrap_or_default(),
+                decision
+                    .map(|d| d.decide_le.format("%d/%m/%Y").to_string())
+                    .unwrap_or_default(),
+                decision
+                    .and_then(|d| d.reponse.as_deref())
+                    .map(|r| match r {
+                        "accepte" => "Acceptée",
+                        "refuse" => "Refusée",
+                        "constatee" => "Silence constaté",
+                        autre => autre,
+                    })
+                    .unwrap_or_default()
+                    .to_string(),
+                appel.unwrap_or_default(),
+                l.prochaine_action.clone(),
+            ];
+            s.push_str(
+                &champs
+                    .iter()
+                    .map(|c| champ_csv(c))
+                    .collect::<Vec<_>>()
+                    .join(";"),
+            );
+            s.push_str("\r\n");
+        }
+        Ok(s)
+    }
+
     /// PDF de la fiche (`fiche`), de la décision (`decision`) ou de la procédure d'appel (`appel`), selon les droits de lecture.
     pub async fn orientation_pdf_for_actor(
         &self,
