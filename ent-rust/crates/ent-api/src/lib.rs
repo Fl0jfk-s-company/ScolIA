@@ -129,6 +129,8 @@ mod cahier_c9;
 mod referentiel_s2;
 mod structure;
 mod structure_calendrier;
+mod referentiels_globaux;
+mod maquette;
 mod structure_cours;
 mod structure_groupes;
 mod structure_offre;

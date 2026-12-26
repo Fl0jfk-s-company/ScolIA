@@ -2,6 +2,7 @@ use ent_api::{app, boot_from_env};
 
 // Console de l'éditeur : violations de la plateforme (socle 27, complément G5 ; pas de route HTTP).
 mod console_contacts;
+mod console_referentiels;
 mod console_violations;
 use tracing_subscriber::EnvFilter;
 
@@ -61,6 +62,10 @@ fn main() {
     // Vérification à la main des anciens contacts importés restés ouverts (liste, puis confirmation).
     if args.first().map(String::as_str) == Some("imports-contacts") {
         let code = rt.block_on(console_contacts::lancer(&args[1..]));
+        std::process::exit(code);
+    }
+    if args.first().map(String::as_str) == Some("referentiels") {
+        let code = rt.block_on(console_referentiels::lancer(&args[1..]));
         std::process::exit(code);
     }
     if args.first().map(String::as_str) == Some("plateforme-violation") {

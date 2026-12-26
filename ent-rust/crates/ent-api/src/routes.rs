@@ -848,6 +848,10 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::structure_offre::routes());
     // Socle 5, lot S3 : calendrier, semaines A/B, fermetures exceptionnelles (`structure_calendrier.rs`).
     let r = r.merge(crate::structure_calendrier::routes());
+    // Socle 9, lots X4 et X4 bis : communes, pays, adresses (`referentiels_globaux.rs`).
+    let r = r.merge(crate::referentiels_globaux::routes());
+    // Socle 5, lots S10 et S11 : maquette, dotation, exports de structure (`maquette.rs`).
+    let r = r.merge(crate::maquette::routes());
     // Socle 5, lot S7 : périodisations et grille horaire versionnée (`structure_periodes.rs`).
     let r = r.merge(crate::structure_periodes::routes());
     // Socle 5, lot S4 : l'objet « cours » et les postes vacants (`structure_cours.rs`).

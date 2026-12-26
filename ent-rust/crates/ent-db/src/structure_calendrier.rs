@@ -1334,6 +1334,39 @@ pub struct ResultatEvenement {
 
 impl PgEnt {
     /// Événements d'une année (filtrables par plage), annulés exclus sauf demande.
+    /// Premier et dernier jour d'une année scolaire (lecture du référentiel).
+    pub(crate) async fn structure_annee_bornes(
+        &self,
+        a: &Acteur<'_>,
+        annee_id: Uuid,
+    ) -> Result<(NaiveDate, NaiveDate), EntDbError> {
+        self.exiger_referentiel(a, Action::ReferentielLire).await?;
+        let mut t = tx(self, a).await?;
+        let annee = annee_ecrivable(&mut t, a.etablissement_id, annee_id).await?;
+        t.commit().await.map_err(db)?;
+        Ok((annee.debut, annee.fin))
+    }
+
+    /// Un événement repris d'un fichier officiel : son origine le dit à l'écran.
+    pub(crate) async fn structure_calendrier_marquer_importe(
+        &self,
+        a: &Acteur<'_>,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
+        self.exiger_referentiel(a, Action::ReferentielGerer).await?;
+        let mut t = tx(self, a).await?;
+        sqlx::query(
+            "UPDATE ent_calendrier_evenement SET origine = 'import' WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .execute(&mut *t)
+        .await
+        .map_err(db)?;
+        t.commit().await.map_err(db)?;
+        Ok(())
+    }
+
     pub async fn structure_calendrier_evenements(
         &self,
         a: &Acteur<'_>,
