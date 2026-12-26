@@ -304,3 +304,353 @@ async fn libre_service_reemission_annulation_et_signature() {
     .await;
     assert_eq!(st, StatusCode::NO_CONTENT);
 }
+
+#[tokio::test]
+async fn envoi_par_lot_apercu_emission_et_plis() {
+    let Some((state, ent)) = etat().await else {
+        return;
+    };
+    let app = app(state);
+    let etab = Uuid::new_v4();
+    let pool = sqlx::PgPool::connect(&crate::tests_l3::url_locale().expect("ENT_DATABASE_URL"))
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_etablissement (id, slug, nom) VALUES ($1, $2, 'Collège Test') ON CONFLICT DO NOTHING")
+        .bind(etab)
+        .bind(format!("lots-{}", etab.simple()))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let dir = inscrire(&app, etab, "direction").await;
+    let famille = inscrire(&app, etab, "parent").await;
+    let jour = domain_eleve::horloge::jour_paris();
+    let classe = format!("5e{}", &etab.simple().to_string()[..6]);
+    let mut eleves = Vec::new();
+    // Deux élèves complets et un sans date de naissance (écarté à l'aperçu).
+    for (prenom, naissance) in [
+        ("Lou", chrono::NaiveDate::from_ymd_opt(2013, 3, 14)),
+        ("Noa", chrono::NaiveDate::from_ymd_opt(2013, 6, 2)),
+        ("Sam", None),
+    ] {
+        let id = ent
+            .create_eleve(CreateEleve {
+                etablissement_id: etab,
+                nom: format!("Lot{}", Uuid::new_v4().simple()),
+                prenom: prenom.into(),
+                ine: None,
+                sexe: None,
+                date_naissance: naissance,
+                numero_badge: None,
+                redoublant: false,
+                classe: Some(classe.clone()),
+                regime: None,
+                mef: None,
+                site: None,
+                date_entree: Some(jour - chrono::Duration::days(100)),
+                date_sortie: None,
+                motif_sortie: None,
+                actor_user_id: None,
+            })
+            .await
+            .unwrap()
+            .id;
+        eleves.push(id);
+    }
+    let personne = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, prenom, adresse) VALUES ($1, $2, 'Lot', 'Camille', '3 rue des Lilas, 75001 Paris')")
+        .bind(personne)
+        .bind(etab)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for e in &eleves {
+        sqlx::query("INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, personne_id, lien) VALUES (gen_random_uuid(), $1, $2, $3, 'mere')")
+            .bind(etab)
+            .bind(e)
+            .bind(personne)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    let demande = json!({"nature_code": "eleve.certificat_scolarite", "classe": classe});
+    let (st, _) = appel(
+        &app,
+        "POST",
+        "/documents/lots/apercu",
+        Some(&famille.jeton),
+        Some(demande.clone()),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, b) = appel(
+        &app,
+        "POST",
+        "/documents/lots/apercu",
+        Some(&dir.jeton),
+        Some(demande.clone()),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    assert_eq!(b["prets"].as_array().unwrap().len(), 2, "{b}");
+    assert_eq!(b["ecartes"].as_array().unwrap().len(), 1, "{b}");
+
+    let (st, b) = appel(
+        &app,
+        "POST",
+        "/documents/lots",
+        Some(&dir.jeton),
+        Some(demande),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let lot = b["id"].as_str().unwrap().to_string();
+    let (st, b) = appel(
+        &app,
+        "POST",
+        &format!("/documents/lots/{lot}/traitement"),
+        Some(&dir.jeton),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    assert_eq!(
+        (b["emis"].clone(), b["restants"].clone()),
+        (json!(2), json!(0)),
+        "{b}"
+    );
+    // Rejouer ne réémet rien.
+    let (_, b) = appel(
+        &app,
+        "POST",
+        &format!("/documents/lots/{lot}/traitement"),
+        Some(&dir.jeton),
+        None,
+    )
+    .await;
+    assert_eq!(b["emis"], 0, "{b}");
+    let (_, b) = appel(
+        &app,
+        "GET",
+        &format!("/documents/lots/{lot}"),
+        Some(&dir.jeton),
+        None,
+    )
+    .await;
+    assert_eq!(b["lot"]["etat"], "termine", "{b}");
+    assert_eq!(b["lot"]["emis"], 2, "{b}");
+
+    // Impression : un pli par document et les étiquettes.
+    let zip = ent
+        .imprimer_envoi_for_actor(
+            &ent_db::Acteur {
+                etablissement_id: etab,
+                user_id: dir.id,
+                role: "direction",
+            },
+            lot.parse().unwrap(),
+            true,
+        )
+        .await
+        .unwrap();
+    let noms: Vec<String> = ent_db::documents_zip::lire_zip_stored(&zip)
+        .unwrap()
+        .into_iter()
+        .map(|x| x.0)
+        .collect();
+    assert_eq!(
+        noms.iter().filter(|n| n.starts_with("plis/")).count(),
+        2,
+        "{noms:?}"
+    );
+    assert!(noms.iter().any(|n| n == "etiquettes.pdf"), "{noms:?}");
+
+    // Un envoi programmé attend sa date.
+    let (st, b) = appel(
+        &app,
+        "POST",
+        "/documents/lots",
+        Some(&dir.jeton),
+        Some(
+            json!({"nature_code": "eleve.certificat_scolarite", "eleve_ids": [eleves[0]],
+                    "programme_le": chrono::Utc::now() + chrono::Duration::days(2)}),
+        ),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let plus_tard = b["id"].as_str().unwrap().to_string();
+    let (_, b) = appel(
+        &app,
+        "POST",
+        &format!("/documents/lots/{plus_tard}/traitement"),
+        Some(&dir.jeton),
+        None,
+    )
+    .await;
+    assert_eq!(b["emis"], 0, "{b}");
+    let (st, _) = appel(
+        &app,
+        "POST",
+        &format!("/documents/lots/{plus_tard}/annulation"),
+        Some(&dir.jeton),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn acces_temporaire_filigrane_et_dossier_de_controle() {
+    let Some((state, ent)) = etat().await else {
+        return;
+    };
+    let app = app(state);
+    let etab = Uuid::new_v4();
+    let pool = sqlx::PgPool::connect(&crate::tests_l3::url_locale().expect("ENT_DATABASE_URL"))
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_etablissement (id, slug, nom) VALUES ($1, $2, 'Collège Test') ON CONFLICT DO NOTHING")
+        .bind(etab)
+        .bind(format!("acces-{}", etab.simple()))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let dir = inscrire(&app, etab, "direction").await;
+    let invite = inscrire(&app, etab, "parent").await;
+    let autre = inscrire(&app, etab, "parent").await;
+    let jour = domain_eleve::horloge::jour_paris();
+    let eleve = ent
+        .create_eleve(CreateEleve {
+            etablissement_id: etab,
+            nom: format!("Acces{}", Uuid::new_v4().simple()),
+            prenom: "Lou".into(),
+            ine: None,
+            sexe: None,
+            date_naissance: chrono::NaiveDate::from_ymd_opt(2013, 3, 14),
+            numero_badge: None,
+            redoublant: false,
+            classe: None,
+            regime: None,
+            mef: None,
+            site: None,
+            date_entree: Some(jour - chrono::Duration::days(100)),
+            date_sortie: None,
+            motif_sortie: None,
+            actor_user_id: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let personne = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, prenom) VALUES ($1, $2, 'Acces', 'Camille')")
+        .bind(personne)
+        .bind(etab)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ent_eleve_lien (id, etablissement_id, eleve_id, personne_id, lien) VALUES (gen_random_uuid(), $1, $2, $3, 'mere')")
+        .bind(etab)
+        .bind(eleve)
+        .bind(personne)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (st, b) = appel(
+        &app,
+        "POST",
+        &format!("/documents/certificats-scolarite/{eleve}"),
+        Some(&dir.jeton),
+        None,
+    )
+    .await;
+    assert!(st.is_success(), "{st} {b}");
+    let (_, reg) = appel(&app, "GET", "/documents/registre", Some(&dir.jeton), None).await;
+    let doc = reg[0]["document_id"].as_str().unwrap().to_string();
+
+    let (email,): (String,) = sqlx::query_as("SELECT email FROM ent_user WHERE id = $1")
+        .bind(invite.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let demande = json!({"motif": "controle", "libelle": "Contrôle de rentrée", "emails": [email],
+        "documents": [doc], "jusqu_au": chrono::Utc::now() + chrono::Duration::days(3)});
+    let (st, _) = appel(
+        &app,
+        "POST",
+        "/documents/acces",
+        Some(&autre.jeton),
+        Some(demande.clone()),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, b) = appel(
+        &app,
+        "POST",
+        "/documents/acces",
+        Some(&dir.jeton),
+        Some(demande),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let acces = b["id"].as_str().unwrap().to_string();
+
+    let (_, b) = appel(&app, "GET", "/documents/acces", Some(&invite.jeton), None).await;
+    assert_eq!(b[0]["documents"][0]["document_id"], doc, "{b}");
+    let (_, b) = appel(&app, "GET", "/documents/acces", Some(&autre.jeton), None).await;
+    assert!(b.as_array().unwrap().is_empty(), "{b}");
+
+    let pdf = ent
+        .consulter_acces_temporaire_for_actor(
+            &ent_db::Acteur {
+                etablissement_id: etab,
+                user_id: invite.id,
+                role: "parent",
+            },
+            acces.parse().unwrap(),
+            doc.parse().unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(pdf.windows(9).any(|w| w == b"/ca 0.3 >"), "filigrane posé");
+    let refus = ent
+        .consulter_acces_temporaire_for_actor(
+            &ent_db::Acteur {
+                etablissement_id: etab,
+                user_id: autre.id,
+                role: "parent",
+            },
+            acces.parse().unwrap(),
+            doc.parse().unwrap(),
+        )
+        .await;
+    assert!(refus.is_err());
+
+    let zip = ent
+        .dossier_de_controle_for_actor(
+            &ent_db::Acteur {
+                etablissement_id: etab,
+                user_id: dir.id,
+                role: "direction",
+            },
+            "Contrôle de rentrée",
+            &[doc.parse().unwrap()],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        ent_db::documents_zip::lire_zip_stored(&zip).unwrap().len(),
+        2
+    );
+
+    let (st, _) = appel(
+        &app,
+        "POST",
+        &format!("/documents/acces/{acces}/cloture"),
+        Some(&dir.jeton),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (_, b) = appel(&app, "GET", "/documents/acces", Some(&invite.jeton), None).await;
+    assert!(b.as_array().unwrap().is_empty(), "{b}");
+}
