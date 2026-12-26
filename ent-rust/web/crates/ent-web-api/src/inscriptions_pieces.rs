@@ -1,13 +1,13 @@
 //! Pièces attendues et accords des responsables (socle 3, lots I3 et I4) : routes `/inscriptions/dossiers/{id}/…`
 //! d'`ent-api/src/inscriptions_pieces.rs` ; types d'`ent-types::inscriptions_pieces`. Le contrôle d'une pièce, la
-//! règle d'accord et les droits restent décidés par le serveur. Le dépôt de fichiers (binaire) et la lecture d'un
-//! fichier ne passent pas par ce client JSON.
+//! règle d'accord et les droits restent décidés par le serveur. Les fichiers se déposent en base64 ; la lecture d'un
+//! fichier par le personnel est un lien direct vers `…/pieces/{code}/fichier` (pièce jointe, jamais dans la page).
 
 use ent_types::inscriptions_pieces::*;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::{ApiClient, ApiError, Methode};
+use crate::{ApiClient, ApiError, ClientPreinscription, Methode};
 
 fn corps<T: serde::Serialize>(valeur: &T) -> Result<Option<serde_json::Value>, ApiError> {
     serde_json::to_value(valeur)
@@ -52,6 +52,21 @@ impl ApiClient {
             Methode::Get,
             &format!("/inscriptions/dossiers/{dossier}/pieces-attendues"),
             None,
+        )
+        .await
+    }
+
+    /// `POST /inscriptions/dossiers/{id}/pieces/{code}/fichiers` : dépôt au guichet (scan ou photos reçus au secrétariat).
+    pub async fn inscription_deposer_guichet(
+        &self,
+        dossier: Uuid,
+        code: &str,
+        b: &DepotFichiersBody,
+    ) -> Result<DepotPieceDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/dossiers/{dossier}/pieces/{code}/fichiers"),
+            corps(b)?,
         )
         .await
     }
@@ -161,6 +176,33 @@ impl ApiClient {
         self.appel(
             Methode::Post,
             &format!("/inscriptions/dossiers/{dossier}/accords/lever"),
+            corps(b)?,
+        )
+        .await
+    }
+}
+
+impl ClientPreinscription {
+    /// `GET /preinscription/dossiers/{id}/pieces-attendues`.
+    pub async fn pieces_attendues(&self, dossier: Uuid) -> Result<Vec<PieceAttendueDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/preinscription/dossiers/{dossier}/pieces-attendues"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /preinscription/dossiers/{id}/pieces/{code}/fichiers`.
+    pub async fn deposer_fichiers(
+        &self,
+        dossier: Uuid,
+        code: &str,
+        b: &DepotFichiersBody,
+    ) -> Result<DepotPieceDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/preinscription/dossiers/{dossier}/pieces/{code}/fichiers"),
             corps(b)?,
         )
         .await

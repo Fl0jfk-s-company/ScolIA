@@ -972,6 +972,11 @@ async fn i4_refus_bloque_et_se_leve_avec_piece() {
         .blocage_for_actor(etab, d, dr, f.dossier, &BlocageBody { bloquer: false, motif: "tout est réglé".into() })
         .await
         .is_err());
+    // Ni la dispense ni une saisie papier n'effacent un désaccord : sinon le raccourci ci-dessus deviendrait possible.
+    let efface = DispenseAccordBody { rang: 2, motif: "on passe outre".into(), piece_code: None };
+    assert!(ent.dispenser_accord_for_actor(etab, d, dr, f.dossier, &efface).await.is_err());
+    let efface = AccordPapierBody { rang: 2, reponse: "donne".into(), piece_code: None };
+    assert!(ent.saisir_accord_papier_for_actor(etab, a, ar, f.dossier, &efface).await.is_err());
     // Levée sans pièce, avec une pièce non déposée, ou d'un mauvais type : refusée.
     let sans = LeverDesaccordBody { rang: 2, issue: "accord_ecrit".into(), piece_code: "accord_responsable".into(), motif: "accord écrit reçu".into() };
     assert!(ent.lever_desaccord_for_actor(etab, d, dr, f.dossier, &sans).await.is_err());
