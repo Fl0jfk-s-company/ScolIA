@@ -6,11 +6,11 @@ use uuid::Uuid;
 
 use crate::modules::finances::modele::centimes_depuis_saisie;
 
-/// Quantité entière de 1 à 9 999.
+/// Quantité entière de 1 à 1 000 (borne du serveur).
 pub fn quantite_depuis_saisie(s: &str) -> Result<i32, String> {
     match s.trim().parse::<i32>() {
-        Ok(q) if (1..=9_999).contains(&q) => Ok(q),
-        _ => Err("Quantité : un nombre entier de 1 à 9 999.".into()),
+        Ok(q) if (1..=1_000).contains(&q) => Ok(q),
+        _ => Err("Quantité : un nombre entier de 1 à 1 000.".into()),
     }
 }
 

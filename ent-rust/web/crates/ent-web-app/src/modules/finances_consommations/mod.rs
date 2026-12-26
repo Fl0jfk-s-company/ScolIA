@@ -1,7 +1,9 @@
 //! **Consommations à facturer** (socle 24, lot F6) : `/web/comptabilite/consommations`. Une consommation qui ne vient d'aucun
 //! module (sortie, activité hors forfait, repas exceptionnel) s'ajoute à la facturation du foyer payeur de l'élève.
 //! Route d'`ent-api` : `POST /finances/consommations` ; le serveur décide du droit, du foyer payeur et de la répartition.
-//! Une même saisie rejouée (double clic, nouvel essai) ne crée rien de plus : la clé de source reste la même jusqu'au succès.
+//! Une même saisie rejouée (double clic, nouvel essai) ne crée rien de plus : la clé de source reste la même jusqu'au succès,
+//! **tant que la saisie ne change pas** (sinon une autre consommation serait prise pour la précédente et perdue). La clé ne
+//! survit pas au rechargement de la page : le serveur ne peut pas reconnaître une saisie refaite ensuite.
 
 pub mod modele;
 
@@ -15,7 +17,7 @@ use uuid::Uuid;
 
 use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::noyau::cle_envoi::CleEnvoi;
-use crate::noyau::coquille::use_droits;
+use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -25,7 +27,7 @@ pub const ADRESSE_CONSOMMATIONS: &str = "/web/comptabilite/consommations";
 
 #[component]
 pub fn PageConsommations() -> impl IntoView {
-    let droits = use_droits();
+    let moteur = use_droits_moteur();
     let ctx = session::use_session();
     view! {
         <Title text="Consommations à facturer"/>
@@ -37,12 +39,15 @@ pub fn PageConsommations() -> impl IntoView {
         {move || match ctx.moi.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
-            Some(Ok(_)) if !droits.get().personnel => view! { <AccesRefuse message="Cette page est réservée au personnel."/> }.into_any(),
+            Some(Ok(_)) if !moteur.get().peut_gerer_facturation() => view! { <AccesRefuse message="Cette page est réservée à la gestion de la facturation."/> }.into_any(),
             Some(Ok(_)) => view! { <Formulaire/> }.into_any(),
         }}
         <p><a href="/web/comptabilite">"← Comptabilité"</a></p>
     }
 }
+
+/// L'élève et les six champs du formulaire.
+type Saisie = (Option<Uuid>, [String; 6]);
 
 #[component]
 fn Formulaire() -> impl IntoView {
@@ -55,6 +60,8 @@ fn Formulaire() -> impl IntoView {
     let debut = RwSignal::new(String::new());
     let fin = RwSignal::new(String::new());
     let cle = CleEnvoi::nouvelle();
+    // La saisie à laquelle la clé en cours est attachée.
+    let saisie_de_la_cle = StoredValue::new(None::<Saisie>);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| {
         cle.renouveler();
         libelle.set(String::new());
@@ -62,6 +69,14 @@ fn Formulaire() -> impl IntoView {
         quantite.set("1".into());
     }));
     let envoyer = Callback::new(move |_| {
+        let saisie: Saisie = (
+            eleve.get_untracked().map(|e| e.0),
+            [article, libelle, quantite, prix, debut, fin].map(|s| s.get_untracked()),
+        );
+        if saisie_de_la_cle.get_value().as_ref() != Some(&saisie) {
+            cle.renouveler();
+            saisie_de_la_cle.set_value(Some(saisie));
+        }
         let source = format!("manuel:{}", cle.courante().unwrap_or_default());
         match composer_consommation(
             &source,
