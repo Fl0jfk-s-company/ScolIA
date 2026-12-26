@@ -2619,6 +2619,60 @@ pub async fn charger_achats_fournisseurs(
     Ok((n, refus_vus))
 }
 
+/// L'export des prélèvements exige un créancier validé à deux : l'administrateur le propose, le comptable le valide.
+/// Daté d'avant-hier pour que le délai d'un nouveau compte soit passé. Rien à faire s'il existe déjà.
+async fn creancier_de_demo(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<(), ErreurDemo> {
+    let deja = ent
+        .creanciers_for_actor(etab, admin, "admin")
+        .await
+        .map_err(etape("créancier"))?;
+    if !deja.is_empty() {
+        return Ok(());
+    }
+    let comptes = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (cm, cp, cw) = (
+        comptes.colonne("courriel"),
+        comptes.colonne("profil"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
+    let Some(i) = (0..cm.len()).find(|&i| cp[i] == "compta") else {
+        return Ok(());
+    };
+    let second = ent
+        .login(cm[i], cw[i], etab)
+        .await
+        .map_err(etape("connexion du comptable"))?
+        .user_id;
+    let avant_hier = chrono::Utc::now() - chrono::Duration::days(2);
+    let propose = ent
+        .proposer_creancier(
+            etab,
+            admin,
+            "admin",
+            &ent_types::paiements_prelevements::ProposerCreancierBody {
+                serie: None,
+                nom: "OGEC Sainte-Aurore (fictif)".into(),
+                ics: "FR72ZZZ123456".into(),
+                iban: iban_fr_fictif(1),
+                bic: Some("BNPAFRPP".into()),
+                adresse: ent_types::paiements_prelevements::AdresseCreancierDto {
+                    rue: "1 rue de l'École".into(),
+                    numero: None,
+                    code_postal: "14000".into(),
+                    ville: "Caen".into(),
+                    pays: None,
+                },
+            },
+            avant_hier,
+        )
+        .await
+        .map_err(etape("proposition du créancier"))?;
+    ent.valider_creancier(etab, second, "compta", propose.id, avant_hier)
+        .await
+        .map_err(etape("validation du créancier"))?;
+    Ok(())
+}
+
 /// IBAN français fictif de forme valide (clé mod 97), banque et guichet de test, compte dérivé du rang.
 fn iban_fr_fictif(rang: u64) -> String {
     let bban = format!("3000400003{:011}00", 12_345_000_000 + rang);
@@ -3112,6 +3166,7 @@ pub async fn charger_facturation_familles(
                 }
                 reels.push((fj, foyer));
             }
+            creancier_de_demo(ent, jeu, etab, admin).await?;
             let execution = aujourd_hui + chrono::Duration::days(30);
             let prep = ent
                 .preparer_prelevements_for_actor(etab, admin, role, &PreparationBody { date_execution: execution })
