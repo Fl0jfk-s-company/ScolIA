@@ -92,6 +92,7 @@ pub mod grilles_structure;
 pub mod groupes_structure;
 pub mod ia;
 pub mod identite_documents;
+pub mod import_eleves;
 pub mod import_siecle;
 pub mod import_sts;
 pub mod import_sts_agents;

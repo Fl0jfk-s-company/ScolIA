@@ -253,3 +253,38 @@ async fn le_reimport_complete_le_regime_sans_ecraser() {
         ]
     );
 }
+
+/// Un export SIECLE qui ne liste plus un élève actif le signale, sans rien changer.
+#[tokio::test]
+async fn l_export_siecle_signale_les_eleves_absents() {
+    let Some(ent) = connecter().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = Uuid::new_v4();
+    let (dir, _) = compte(&ent, etab, "direction").await;
+    sqlx::query(
+        "INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status, created_at, updated_at)
+         VALUES (gen_random_uuid(), $1, 'Parti', 'Sam', 'actif', now(), now())",
+    )
+    .bind(etab)
+    .execute(ent.pool())
+    .await
+    .unwrap();
+    let lot = |nom: &str| {
+        let corps = ent_types::inscriptions::ImportBody {
+            nom_fichier: nom.to_string(),
+            contenu: "nom;prenom;date_naissance\nUn;Ada;03/04/2014\n".to_string(),
+            tous_responsables_legaux: false,
+        };
+        let ent = &ent;
+        async move {
+            ent.previsualiser_import_for_actor(etab, dir, "direction", &corps)
+                .await
+                .unwrap()
+                .avertissements
+        }
+    };
+    let signales = lot("ElevesSansAdresses.xml").await;
+    assert!(signales.iter().any(|a| a.contains("Parti Sam")), "{signales:?}");
+    assert!(!lot("tableau.csv").await.iter().any(|a| a.contains("Parti Sam")));
+}

@@ -75,7 +75,7 @@ pub fn PageImportPersonnel() -> impl IntoView {
         <RetourEcriture ecriture=ecriture/>
         <section class="classe-section">
             <ZoneTexte id="imp-contenu" libelle="Tableau" valeur=contenu/>
-            <Selection id="imp-nature" libelle="Nature de l'engagement (pour tous)" valeur=nature options=natures/>
+            <Selection id="imp-nature" libelle="Nature de l'engagement (sans elle, les agents restent « prévus » et absents de l'annuaire)" valeur=nature options=natures/>
             <Selection id="imp-employeur" libelle="Employeur" valeur=employeur options=employeurs/>
             <ChampTexte id="imp-du" libelle="À partir du (aujourd'hui par défaut)" genre="date" valeur=du/>
             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| lancer(false))>"Voir l'aperçu"</Bouton>
