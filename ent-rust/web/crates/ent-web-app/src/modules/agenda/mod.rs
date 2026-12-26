@@ -8,6 +8,7 @@
 
 pub mod modele;
 pub mod rdv;
+pub mod rdv_creation;
 pub mod salles;
 pub mod salles_actions;
 pub mod salles_formulaire;

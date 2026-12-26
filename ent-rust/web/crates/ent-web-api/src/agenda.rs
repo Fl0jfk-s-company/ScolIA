@@ -4,10 +4,10 @@
 use chrono::NaiveDate;
 use ent_types::agenda::{
     AnnulationEvenement, AnnulationReservation, ApercuPublication, ChoixCreneau, CreneauSemaine,
-    DemandePublication, EvenementCree, EvenementDetail, MarquerRdv, ModifEvenement, MotifRdv,
-    NouvelEvenement, NouvelleReservation, PlanningSalle, ProposerCreneaux, RapportReservation,
-    RdvVue, RechercheSalle, ReponseCoupon, ReponseInvitation, ReservationVue, SalleDispo,
-    VueAgenda,
+    DemandePublication, DemanderRdv, EvenementCree, EvenementDetail, HoteRdvVue, MarquerRdv,
+    ModifEvenement, MotifRdv, NouvelEvenement, NouvelleReservation, PlanningSalle,
+    ProposerCreneaux, ProposerRdv, RapportReservation, RdvVue, RechercheSalle, ReponseCoupon,
+    ReponseInvitation, ReservationVue, SalleDispo, VueAgenda,
 };
 use ent_types::agenda::{
     ContexteLieux, DecisionReservation, LieuResume, ModificationReservation, RegleLieu,
@@ -294,6 +294,28 @@ impl ApiClient {
     /// `GET /agenda/rdv` : mes rendez-vous, selon ma place (hôte, participant, informé).
     pub async fn agenda_rdv_miens(&self) -> Result<Vec<RdvVue>, ApiError> {
         self.appel(Methode::Get, "/agenda/rdv", None).await
+    }
+
+    /// `GET /agenda/rdv/hotes?eleve_id=` : à qui la famille peut demander un rendez-vous pour cet enfant.
+    pub async fn agenda_rdv_hotes(&self, eleve: Uuid) -> Result<Vec<HoteRdvVue>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/agenda/rdv/hotes?eleve_id={eleve}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /agenda/rdv/demandes` : la famille demande un rendez-vous (AGD-151).
+    pub async fn agenda_rdv_demander(&self, d: &DemanderRdv) -> Result<RdvVue, ApiError> {
+        self.appel(Methode::Post, "/agenda/rdv/demandes", Some(corps(d)?))
+            .await
+    }
+
+    /// `POST /agenda/rdv` : le personnel propose des créneaux ou enregistre un rendez-vous convenu.
+    pub async fn agenda_rdv_proposer(&self, p: &ProposerRdv) -> Result<RdvVue, ApiError> {
+        self.appel(Methode::Post, "/agenda/rdv", Some(corps(p)?))
+            .await
     }
 
     /// `POST /agenda/rdv/{id}/choisir`.

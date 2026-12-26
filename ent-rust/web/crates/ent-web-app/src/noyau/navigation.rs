@@ -366,6 +366,8 @@ pub const PUBLICATIONS: &str = "/web/publications";
 pub const INFORMATIONS: &str = "/web/informations";
 pub const RENCONTRES: &str = "/web/rencontres";
 pub const RENDEZ_VOUS: &str = "/web/rendez-vous";
+/// Rendez-vous individuels (socle 19, AG4) : proposer, demander, choisir un créneau.
+pub const MES_RENDEZ_VOUS: &str = "/web/mes-rendez-vous";
 /// Socle 30 : assistant IA (personnel) et ses réglages (`ia.parametrer`).
 pub const ASSISTANT: &str = "/web/assistant";
 pub const ASSISTANT_REGLAGES: &str = "/web/assistant/reglages";
@@ -1313,6 +1315,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.portail_famille || droits.mes_classes {
         v.push(entree("Rendez-vous", RENDEZ_VOUS, NomIcone::Agenda));
     }
+    if droits.portail_famille || droits.personnel {
+        v.push(entree("Mes rendez-vous", MES_RENDEZ_VOUS, NomIcone::Agenda));
+    }
     if droits.portail_famille || droits.mes_absences || moteur.peut_gerer_formulaires() {
         v.push(entree(
             "Autorisations et consentements",
@@ -2018,6 +2023,7 @@ mod tests {
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
                 RENDEZ_VOUS,
+                MES_RENDEZ_VOUS,
                 FICHES_DIALOGUE,
                 MESSAGES_COLLEGUES,
                 MESSAGES
@@ -2067,6 +2073,7 @@ mod tests {
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
+                MES_RENDEZ_VOUS,
                 MESSAGES_COLLEGUES,
                 MESSAGES,
                 INSCRIPTIONS,
@@ -2114,6 +2121,7 @@ mod tests {
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
+                MES_RENDEZ_VOUS,
                 MESSAGES_COLLEGUES
             ],
             "ni vie scolaire, ni absences, pas de messagerie"
@@ -2143,6 +2151,7 @@ mod tests {
                 REPARTITION,
                 EXAMENS_MES_CONVOCATIONS,
                 RENDEZ_VOUS,
+                MES_RENDEZ_VOUS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,
@@ -2212,6 +2221,7 @@ mod tests {
                 MES_ABSENCES_PERSONNEL,
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
+                MES_RENDEZ_VOUS,
                 MESSAGES_COLLEGUES,
                 MESSAGES
             ]
@@ -2750,6 +2760,7 @@ mod tests {
                 REPARTITION,
                 EXAMENS_MES_CONVOCATIONS,
                 RENDEZ_VOUS,
+                MES_RENDEZ_VOUS,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,

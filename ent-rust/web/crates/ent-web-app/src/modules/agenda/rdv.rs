@@ -16,6 +16,8 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+use super::rdv_creation::{DemanderUnRendezVous, ProposerUnRendezVous};
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -170,6 +172,8 @@ pub fn PageMesRendezVous() -> impl IntoView {
     let rechargement = RwSignal::new(0u32);
     let recharger = Callback::new(move |_| rechargement.update(|n| *n += 1));
     let ecriture = Ecriture::nouveau(recharger);
+    let moteur = use_droits_moteur();
+    let droits = use_droits();
     let donnees: LocalResource<Result<Vec<RdvVue>, ApiError>> = LocalResource::new(move || {
         let _ = rechargement.get();
         async move { session::client().agenda_rdv_miens().await.map(trier_rdv) }
@@ -182,6 +186,13 @@ pub fn PageMesRendezVous() -> impl IntoView {
             sous_titre="Rendez-vous avec les professeurs et les services : choisissez un créneau, annulez, ou proposez vos disponibilités.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
+        <Show when=move || moteur.with(|d| d.a("agenda.rdv.proposer"))>
+            <ProposerUnRendezVous ecriture=ecriture/>
+        </Show>
+        <Show when=move || droits.get().portail_famille>
+            <DemanderUnRendezVous ecriture=ecriture/>
+        </Show>
+        <h2>"Mes rendez-vous"</h2>
         {move || match donnees.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des rendez-vous…"/> }.into_any(),
             Some(Err(e)) => view! {
