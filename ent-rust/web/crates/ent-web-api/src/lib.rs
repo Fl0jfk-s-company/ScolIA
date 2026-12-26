@@ -52,6 +52,7 @@ mod communication;
 mod communication_s28;
 mod communication_suivi;
 mod competences;
+pub mod competences_c3c;
 pub mod competences_c5;
 mod competences_suivi;
 mod comptabilite;

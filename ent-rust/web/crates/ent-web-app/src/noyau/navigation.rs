@@ -266,6 +266,7 @@ pub const CORRECTIONS_NOTES: &str = "/web/evaluations/corrections";
 /// Référentiels de compétences et paramètres de l'année (socle 22, C1) : direction et administrateur ; le serveur reste juge.
 pub const COMPETENCES: &str = "/web/competences/referentiels";
 pub const COMPETENCES_ELEVES: &str = "/web/competences/eleves";
+pub const PROJETS_ANNEE: &str = "/web/competences/projets";
 pub const ATTESTATIONS_ELEVES: &str = "/web/competences/attestations";
 pub const MESSAGES: &str = "/web/messages";
 /// Messagerie entre collègues : tout le personnel.
@@ -825,6 +826,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             COMPETENCES_ELEVES,
             NomIcone::Ecole,
         ));
+    }
+    if droits.personnel && moteur.a("competences.evaluer") {
+        v.push(entree("Projets de l'année", PROJETS_ANNEE, NomIcone::Ecole));
     }
     if droits.personnel
         && (moteur.a("competences.attestations_saisir")

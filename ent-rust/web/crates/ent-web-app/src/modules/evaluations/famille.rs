@@ -61,7 +61,36 @@ fn Eleve(eleve: Uuid) -> impl IntoView {
         <Bulletins eleve=eleve/>
         <Orientation eleve=eleve/>
         <VenuDAilleurs eleve=eleve/>
+        <MesCompetences eleve=eleve/>
         <MesAttestations eleve=eleve/>
+    }
+}
+
+/// Compétences positionnées et publiées (socle 22, C6) : dernier niveau par élément ; absente s'il n'y en a pas.
+#[component]
+fn MesCompetences(eleve: Uuid) -> impl IntoView {
+    let liste = LocalResource::new(move || async move {
+        session::client().cmpsv_positionnements(eleve, None).await
+    });
+    view! {
+        {move || match liste.get() {
+            Some(Ok(mut l)) if !l.is_empty() => {
+                l.sort_by(|a, b| a.element_code.cmp(&b.element_code).then(b.date.cmp(&a.date)));
+                l.dedup_by_key(|p| p.element_id);
+                view! {
+                    <section class="ra-section" aria-labelledby="fam-competences">
+                        <h2 id="fam-competences" class="vs-section-titre">"Compétences"</h2>
+                        <ul class="eva-notes">
+                            {l.into_iter().map(|p| {
+                                let niveau = p.niveau_libelle.clone().unwrap_or_else(|| "Non évaluable".to_string());
+                                view! { <li>{format!("{} : {niveau} (le {})", p.element_libelle, p.date.format("%d/%m/%Y"))}</li> }
+                            }).collect_view()}
+                        </ul>
+                    </section>
+                }.into_any()
+            }
+            _ => ().into_any(),
+        }}
     }
 }
 
