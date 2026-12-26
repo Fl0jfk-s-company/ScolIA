@@ -103,7 +103,11 @@ struct EcranMesAbsences: View {
             Button("Valider") { if let g = geste { Task { await valider(g) } } }
             Button("Fermer", role: .cancel) { geste = nil }
         } message: {
-            Text(erreurGeste ?? "Dernier jour d'absence, au format JJ/MM/AAAA.")
+            if case .ecourter? = geste, erreurGeste == nil {
+                Text("Dernier jour d'absence, au format JJ/MM/AAAA. \(AbsencesPersonnel.avisReprise)")
+            } else {
+                Text(erreurGeste ?? "Dernier jour d'absence, au format JJ/MM/AAAA.")
+            }
         }
         .navigationTitle("Mes absences")
     }

@@ -1302,9 +1302,12 @@ async fn circuit_de(
     etab: Uuid,
     absence_id: Uuid,
 ) -> Result<Vec<CircuitLigneDto>, EntDbError> {
-    let rows: Vec<(String, Uuid, i16, String)> = sqlx::query_as(
-        "SELECT role, agent_id, rang, source FROM ent_absp_circuit
-          WHERE etablissement_id = $1 AND absence_id = $2 ORDER BY role, rang, cree_le",
+    let rows: Vec<(String, Uuid, i16, String, Option<String>)> = sqlx::query_as(
+        "SELECT c.role, c.agent_id, c.rang, c.source, btrim(coalesce(p.prenom, '') || ' ' || p.nom)
+           FROM ent_absp_circuit c
+           LEFT JOIN ent_agent ag ON ag.etablissement_id = c.etablissement_id AND ag.id = c.agent_id
+           LEFT JOIN ent_personne p ON p.etablissement_id = ag.etablissement_id AND p.id = ag.personne_id
+          WHERE c.etablissement_id = $1 AND c.absence_id = $2 ORDER BY c.role, c.rang, c.cree_le",
     )
     .bind(etab)
     .bind(absence_id)
@@ -1313,11 +1316,12 @@ async fn circuit_de(
     .map_err(db)?;
     Ok(rows
         .into_iter()
-        .map(|(role, agent_id, rang, source)| CircuitLigneDto {
+        .map(|(role, agent_id, rang, source, agent_nom)| CircuitLigneDto {
             role,
             agent_id,
             rang,
             source,
+            agent_nom,
         })
         .collect())
 }

@@ -214,6 +214,27 @@ pub fn libelle_action_journal(action: &str) -> &'static str {
     match action {
         "creee" => "Absence enregistrée",
         "confirmee" => "Confirmée par la personne",
+        "validation" => "Validation",
+        "refus" => "Refus",
+        "instruction" => "Instruction",
+        "traitement" => "Traitement des heures",
+        "cloture" => "Clôture",
+        "reouverture" => "Réouverture",
+        "annulation" => "Annulation",
+        "prolongation" => "Prolongation",
+        "ecourtement" => "Reprise anticipée",
+        "seance_annulee" => "Cours annulé",
+        "reponse_levee" => "Organisation d'un cours levée",
+        "sollicitation_envoyee" => "Demande de remplacement envoyée",
+        "sollicitation_acceptee" => "Demande de remplacement acceptée",
+        "sollicitation_refusee" => "Demande de remplacement refusée",
+        "sollicitation_close_sans_objet" => "Demande de remplacement close",
+        "designation" => "Remplaçant désigné",
+        "suppleance_demandee" => "Suppléance demandée",
+        "suppleance_reponse" => "Réponse sur la suppléance",
+        "suppleant_nomme" => "Suppléant nommé",
+        "impact_sans_objet" => "Cours marqué sans objet",
+        "piece_relancee" => "Pièce redemandée",
         "validee" => "Validée",
         "refusee" => "Refusée",
         "precision_demandee" => "Précision demandée",
@@ -232,6 +253,31 @@ pub fn libelle_action_journal(action: &str) -> &'static str {
         "message" => "Message au fil",
         "decision_externe" => "Décision de l'employeur enregistrée",
         _ => "Modification",
+    }
+}
+
+/// Ce qui a changé, en mots : une valeur technique inconnue est tue plutôt que montrée brute.
+pub fn detail_journal(
+    colonne: Option<&str>,
+    avant: Option<&str>,
+    apres: Option<&str>,
+) -> Option<String> {
+    let lisible = |v: &str| -> Option<String> {
+        match colonne? {
+            "etat" => Some(libelle_etat(v).to_string()),
+            "impact" => Some(libelle_etat_impact(v).to_string()),
+            "traitement" => Some(libelle_traitement(v)),
+            // Fin exclusive (minuit du lendemain) : on montre le dernier jour d'absence.
+            "fin" => DateTime::parse_from_rfc3339(v)
+                .ok()
+                .map(|t| date_longue(a_paris(t.with_timezone(&Utc) - Duration::seconds(1)).date())),
+            _ => None,
+        }
+    };
+    match (avant.and_then(&lisible), apres.and_then(&lisible)) {
+        (Some(a), Some(b)) => Some(format!("{a} → {b}")),
+        (None, b) => b,
+        (Some(_), None) => None,
     }
 }
 
@@ -1142,6 +1188,19 @@ pub fn impacts_planifiables(t: &TableauJourDto) -> Vec<&ImpactTableauDto> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn l_historique_parle_en_mots() {
+        assert_eq!(
+            detail_journal(Some("etat"), Some("declaree"), Some("prise_en_compte")).as_deref(),
+            Some("Déclarée → Prise en compte")
+        );
+        assert_eq!(
+            detail_journal(Some("fin"), None, Some("2027-01-05T23:00:00+00:00")).as_deref(),
+            Some(date_longue(NaiveDate::from_ymd_opt(2027, 1, 5).unwrap()).as_str())
+        );
+        assert_eq!(detail_journal(Some("inconnue"), None, Some("x_y")), None);
+    }
     use chrono::TimeZone;
     use ent_types::absences_personnels::{CompteursImpactDto, SeanceImpactDto};
 
