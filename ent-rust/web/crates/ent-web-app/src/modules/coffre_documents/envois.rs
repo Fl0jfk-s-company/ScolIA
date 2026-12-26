@@ -11,24 +11,44 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
-/// La demande saisie ; `None` si ni classe ni niveau n'est rempli. Une date choisie part à 7 h.
-pub fn demande(nature: &str, classe: &str, niveau: &str, date: &str) -> Option<DemandeLotDto> {
+/// La demande saisie. Une date illisible est une erreur : elle ne doit jamais devenir un envoi immédiat. Une date choisie
+/// part le matin (7 h UTC).
+pub fn demande(
+    nature: &str,
+    classe: &str,
+    niveau: &str,
+    date: &str,
+) -> Result<DemandeLotDto, String> {
     let texte = |x: &str| Some(x.trim().to_string()).filter(|x| !x.is_empty());
     let (classe, niveau) = (texte(classe), texte(niveau));
     if classe.is_none() && niveau.is_none() {
-        return None;
+        return Err("Indiquez une classe ou un niveau.".to_string());
     }
-    let programme_le = NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d")
-        .ok()
-        .and_then(|d| d.and_hms_opt(7, 0, 0))
-        .map(|d| Utc.from_utc_datetime(&d));
-    Some(DemandeLotDto {
+    let programme_le = match date.trim() {
+        "" => None,
+        d => Some(
+            NaiveDate::parse_from_str(d, "%Y-%m-%d")
+                .ok()
+                .and_then(|d| d.and_hms_opt(7, 0, 0))
+                .map(|d| Utc.from_utc_datetime(&d))
+                .ok_or("La date d'envoi n'est pas lisible.")?,
+        ),
+    };
+    Ok(DemandeLotDto {
         nature_code: nature.to_string(),
         classe,
         niveau,
         eleve_ids: Vec::new(),
         programme_le,
     })
+}
+
+/// Quand partira l'envoi, écrit sur le bouton.
+fn quand(date: &str) -> String {
+    NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d").map_or_else(
+        |_| "maintenant".to_string(),
+        |d| format!("le {}", d.format("%d/%m/%Y")),
+    )
 }
 
 pub fn libelle_etat(l: &LotDto) -> String {
@@ -40,6 +60,7 @@ pub fn libelle_etat(l: &LotDto) -> String {
         },
         "en_cours" => format!("En cours : {avance}"),
         "annule" => format!("Annulé ({avance} envoyés)"),
+        _ if l.ecartes > 0 => format!("Terminé : {avance}, {} écarté(s)", l.ecartes),
         _ => format!("Terminé : {avance}"),
     }
 }
@@ -62,6 +83,7 @@ pub fn Envois() -> impl IntoView {
         nature.track();
         classe.track();
         niveau.track();
+        date.track();
         apercu.set(None);
     });
     let saisie = move || {
@@ -75,9 +97,7 @@ pub fn Envois() -> impl IntoView {
     let voir = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         ecriture.lancer(async move {
-            let d = saisie().ok_or_else(|| {
-                ent_web_api::ApiError::Invalide("Indiquez une classe ou un niveau.".into())
-            })?;
+            let d = saisie().map_err(ent_web_api::ApiError::Invalide)?;
             let a = session::client().envoi_apercu(&d).await?;
             let phrase = format!(
                 "{} élève(s) recevront le document, {} écarté(s).",
@@ -90,9 +110,7 @@ pub fn Envois() -> impl IntoView {
     };
     let envoyer = move |_| {
         ecriture.lancer(async move {
-            let d = saisie().ok_or_else(|| {
-                ent_web_api::ApiError::Invalide("Indiquez une classe ou un niveau.".into())
-            })?;
+            let d = saisie().map_err(ent_web_api::ApiError::Invalide)?;
             session::client().envoi_creer(&d).await?;
             apercu.set(None);
             Ok(if d.programme_le.is_some() {
@@ -113,7 +131,7 @@ pub fn Envois() -> impl IntoView {
                 ]/>
                 <ChampTexte id="env-classe" libelle="Classe" valeur=classe aide="Par exemple 5eB."/>
                 <ChampTexte id="env-niveau" libelle="ou niveau" valeur=niveau/>
-                <ChampTexte id="env-date" libelle="Date d'envoi (facultatif)" valeur=date aide="Année-mois-jour. Vide : tout de suite."/>
+                <ChampTexte id="env-date" libelle="Date d'envoi (facultatif)" valeur=date genre="date" aide="Vide : tout de suite."/>
                 <Bouton soumettre=true en_cours=ecriture.en_cours>"Voir l'aperçu"</Bouton>
             </form>
             {move || apercu.get().map(|a| view! {
@@ -127,7 +145,7 @@ pub fn Envois() -> impl IntoView {
                 </ul>
                 {(!a.prets.is_empty()).then(|| view! {
                     <p><Bouton en_cours=ecriture.en_cours on_click=Callback::new(envoyer)>
-                        {format!("Envoyer à {} élève(s)", a.prets.len())}
+                        {format!("Envoyer {} à {} élève(s)", quand(&date.get_untracked()), a.prets.len())}
                     </Bouton></p>
                 })}
             })}
@@ -136,6 +154,7 @@ pub fn Envois() -> impl IntoView {
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun envoi" message="Les envois par lot apparaîtront ici."/> }.into_any(),
                 Some(Ok(l)) => view! {
+                    <p><Bouton variante=Variante::Discret on_click=Callback::new(move |_| version.update(|v| *v += 1))>"Actualiser l'avancement"</Bouton></p>
                     <ul class="ui-liste">
                         {l.into_iter().map(|x| view! { <LigneEnvoi l=x ecriture=ecriture/> }).collect_view()}
                     </ul>
@@ -179,16 +198,16 @@ mod tests {
 
     #[test]
     fn la_saisie_exige_une_cible_et_date_a_sept_heures() {
-        assert!(demande("eleve.certificat_scolarite", " ", "", "").is_none());
+        assert!(demande("eleve.certificat_scolarite", " ", "", "").is_err());
         let d = demande("eleve.certificat_scolarite", "5eB", "", "2027-09-01").unwrap();
         assert_eq!(d.classe.as_deref(), Some("5eB"));
         assert_eq!(
             d.programme_le.map(|x| x.to_rfc3339()),
             Some("2027-09-01T07:00:00+00:00".to_string())
         );
-        assert!(demande("x", "", "5e", "demain")
-            .unwrap()
-            .programme_le
-            .is_none());
+        assert!(demande("x", "", "5e", "").unwrap().programme_le.is_none());
+        // Une date mal écrite ne part surtout pas tout de suite.
+        assert!(demande("x", "", "5e", "01/09/2027").is_err());
+        assert_eq!(quand("2027-09-01"), "le 01/09/2027");
     }
 }

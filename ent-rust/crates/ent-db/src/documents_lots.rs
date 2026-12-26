@@ -207,6 +207,9 @@ impl PgEnt {
         programme_le: Option<DateTime<Utc>>,
     ) -> Result<Uuid, EntDbError> {
         let n = nature_de_lot(nature_code)?;
+        if programme_le.is_some_and(|d| d < Utc::now() - chrono::Duration::days(1)) {
+            return Err(EntDbError::SaisieInvalide("la date d'envoi est passée"));
+        }
         if programme_le.is_some_and(|d| d > Utc::now() + chrono::Duration::days(366)) {
             return Err(EntDbError::SaisieInvalide(
                 "la date d'envoi est trop lointaine",
@@ -276,8 +279,8 @@ impl PgEnt {
             None,
             "lot_cree",
             (None, None),
+            Some(&id.to_string()),
             Some(&libelle),
-            None,
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -426,7 +429,7 @@ impl PgEnt {
             None,
             "lot_annule",
             (None, None),
-            None,
+            Some(&id.to_string()),
             None,
         )
         .await?;
@@ -481,9 +484,34 @@ impl PgEnt {
             user_id: cree_par,
             role: &cree_role,
         };
+        // Les droits se lisent sur le rôle : un envoi programmé ne part pas au nom de quelqu'un qui a quitté l'établissement.
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let (auteur_present,): (bool,) = sqlx::query_as(
+            "SELECT ent_acces_ouvert($2, $1)",
+        )
+        .bind(etab)
+        .bind(cree_par)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
         let mut bilan = BilanTraitement::default();
+        let mut panne: Option<EntDbError> = None;
         for (rang, eleve) in pris {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            // « Arrêter » vaut aussi pour la tranche en cours.
+            let (en_cours,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM ent_doc_lot
+                                 WHERE etablissement_id = $1 AND id = $2 AND etat = 'en_cours')",
+            )
+            .bind(etab)
+            .bind(lot_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if !en_cours {
+                break;
+            }
             // Reprise après coupure : un document émis pour ce lot avant que l'élément ne soit noté est repris.
             let deja: Option<(Uuid,)> = sqlx::query_as(
                 "SELECT id FROM ent_doc_document
@@ -502,6 +530,10 @@ impl PgEnt {
             tx.commit().await.map_err(db)?;
             let resultat = match deja {
                 Some((d,)) => Ok(d),
+                None if !auteur_present => Err(EntDbError::Refus(
+                    RefusMetier::Conflit,
+                    "le compte qui a préparé cet envoi n'est plus ouvert : refaites l'envoi",
+                )),
                 None => match self.exiger_emission(&a, nature, Some(eleve)).await {
                     Ok(()) => self
                         .composer_attestation(&a, nature, eleve, moteur)
@@ -517,8 +549,12 @@ impl PgEnt {
                 }
                 Err(e) => match motif_de(&e) {
                     Some(m) => (None, Some(m)),
-                    // Panne passagère : l'élément sera repris plus tard.
-                    None => return Err(e),
+                    // Panne passagère : l'élément sera repris plus tard, sans retenir les autres élèves de la tranche.
+                    None => {
+                        tracing::warn!(%etab, lot = %lot_id, rang, erreur = %e, "documents : élément repris plus tard");
+                        panne = Some(e);
+                        continue;
+                    }
                 },
             };
             if document.is_some() {
@@ -564,7 +600,10 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         bilan.restants = restants;
-        Ok(bilan)
+        match panne {
+            Some(e) if bilan.emis + bilan.ecartes == 0 => Err(e),
+            _ => Ok(bilan),
+        }
     }
 
     /// « Envoyer maintenant » depuis l'écran : une tranche, à rappeler tant qu'il en reste.
@@ -649,7 +688,7 @@ impl PgEnt {
             None,
             "lot_imprime",
             (None, None),
-            None,
+            Some(&id.to_string()),
             None,
         )
         .await?;
