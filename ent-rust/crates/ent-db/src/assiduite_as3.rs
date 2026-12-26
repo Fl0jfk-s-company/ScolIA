@@ -23,7 +23,6 @@
 //! motif mais pas le texte libre (R-AS19) ; la famille voit un libellé à liste fermée, jamais la note
 //! interne (R-AS22). Les événements ne portent que des codes et des identifiants (R-AS25).
 
-use crate::appel_repo::Appel;
 use crate::cahier::FichierDepot;
 use crate::outbox::{Causalite, Publier};
 use crate::service::{EntDbError, PgEnt};
@@ -464,29 +463,35 @@ impl PgEnt {
     pub(crate) async fn episode_rattacher_seance_tx(
         &self,
         tx: &mut PgConnection,
-        appel: &Appel,
+        etab: Uuid,
+        appel_id: Uuid,
+        jour: NaiveDate,
         eleve_id: Uuid,
         absence_legacy_id: Uuid,
         actor_user_id: &Option<String>,
         publies: &mut Vec<MetierEvent>,
     ) -> Result<(), EntDbError> {
-        let etab = appel.etablissement_id;
         let acteur = actor_user_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
         // La séance telle que l'ancien circuit vient de l'enregistrer (horaires figés).
-        let seance: Option<(Uuid, Option<Uuid>, String, NaiveTime, NaiveTime, bool, String)> = sqlx::query_as(
-            "SELECT id, seance_ref, seance_source, heure_debut, heure_fin, prevenue, source
+        // Le second degré constate à la séance ; l'école constate à la demi-journée (`periode`), dont les
+        // heures nominales ne servent qu'à la contiguïté et à la couverture, jamais à l'affichage.
+        let seance: Option<(Uuid, Option<Uuid>, String, NaiveTime, NaiveTime, bool, String, Option<String>)> = sqlx::query_as(
+            "SELECT id, seance_ref, seance_source,
+                    COALESCE(heure_debut, CASE periode WHEN 'matin' THEN TIME '08:30' ELSE TIME '13:30' END),
+                    COALESCE(heure_fin, CASE periode WHEN 'matin' THEN TIME '12:00' ELSE TIME '17:00' END),
+                    prevenue, source, periode
                FROM ent_absence_seance
-              WHERE etablissement_id = $1 AND appel_id = $2 AND eleve_id = $3 AND kind = 'seance'
-                AND heure_debut IS NOT NULL
+              WHERE etablissement_id = $1 AND appel_id = $2 AND eleve_id = $3
+                AND (heure_debut IS NOT NULL OR kind = 'demi_journee')
               ORDER BY created_at DESC, id LIMIT 1",
         )
         .bind(etab)
-        .bind(appel.id)
+        .bind(appel_id)
         .bind(eleve_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let Some((seance_id, seance_ref, seance_source, debut, fin, prevenue_ancien, source)) = seance else {
+        let Some((seance_id, seance_ref, seance_source, debut, fin, prevenue_ancien, source, periode)) = seance else {
             // Appel historique sans horaire : l'ancien circuit ne la compte pas à la séance non plus.
             return Ok(());
         };
@@ -501,8 +506,6 @@ impl PgEnt {
         if deja {
             return Ok(());
         }
-        let jour = appel.jour;
-
         // 1. Épisode contigu : même absence du jour, ouvert ou à qualifier, sans présence entre les deux.
         let candidats: Vec<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM ent_asd_absence
@@ -519,9 +522,10 @@ impl PgEnt {
         let mut episode: Option<Uuid> = None;
         for (cand,) in candidats {
             let bornes: (Option<NaiveTime>, Option<NaiveTime>) = sqlx::query_as(
-                "SELECT min(heure_debut), max(heure_fin) FROM ent_asd_absence_seance
-                  WHERE etablissement_id = $1 AND absence_id = $2 AND jour = $3 AND kind = 'seance'
-                    AND retiree_le IS NULL",
+                "SELECT min(COALESCE(heure_debut, CASE periode WHEN 'matin' THEN TIME '08:30' ELSE TIME '13:30' END)),
+                        max(COALESCE(heure_fin, CASE periode WHEN 'matin' THEN TIME '12:00' ELSE TIME '17:00' END))
+                   FROM ent_asd_absence_seance
+                  WHERE etablissement_id = $1 AND absence_id = $2 AND jour = $3 AND retiree_le IS NULL",
             )
             .bind(etab)
             .bind(cand)
@@ -540,7 +544,7 @@ impl PgEnt {
             };
             let separe = match trou {
                 Some((t_debut, t_fin)) if t_fin > t_debut => {
-                    presence_dans_intervalle(tx, etab, eleve_id, jour, appel.id, t_debut, t_fin).await?
+                    presence_dans_intervalle(tx, etab, eleve_id, jour, appel_id, t_debut, t_fin).await?
                 }
                 _ => false,
             };
@@ -625,11 +629,11 @@ impl PgEnt {
         sqlx::query(
             "INSERT INTO ent_asd_absence_seance
                 (id, etablissement_id, absence_id, eleve_id, jour, kind, seance_ref, seance_source,
-                 heure_debut, heure_fin, appel_id, regle_valide_du, prevenue, source)
-             VALUES ($1,$2,$3,$4,$5,'seance',$6,$7,$8,$9,$10,
+                 heure_debut, heure_fin, appel_id, regle_valide_du, prevenue, source, periode)
+             VALUES ($1,$2,$3,$4,$5,CASE WHEN $12::text IS NULL THEN 'seance' ELSE 'demi_journee' END,$6,$7,$8,$9,$10,
                      (SELECT r.valide_du FROM ent_asd_regle r
                        WHERE r.etablissement_id = $2 AND r.valide_du <= $5 ORDER BY r.valide_du DESC LIMIT 1),
-                     $11,'appel')
+                     $11,'appel',$12)
              ON CONFLICT DO NOTHING",
         )
         .bind(seance_id)
@@ -639,10 +643,11 @@ impl PgEnt {
         .bind(jour)
         .bind(seance_ref)
         .bind(&seance_source)
-        .bind(debut)
-        .bind(fin)
-        .bind(appel.id)
+        .bind(periode.is_none().then_some(debut))
+        .bind(periode.is_none().then_some(fin))
+        .bind(appel_id)
         .bind(prevenue)
+        .bind(&periode)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -715,8 +720,7 @@ impl PgEnt {
         let touches: Vec<(Uuid,)> = sqlx::query_as(
             "UPDATE ent_asd_absence_seance
                 SET retiree_le = now(), retiree_cause = $4, retiree_par = $5
-              WHERE etablissement_id = $1 AND appel_id = $2 AND eleve_id = $3 AND kind = 'seance'
-                AND retiree_le IS NULL
+              WHERE etablissement_id = $1 AND appel_id = $2 AND eleve_id = $3 AND retiree_le IS NULL
               RETURNING absence_id",
         )
         .bind(etab)

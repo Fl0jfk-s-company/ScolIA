@@ -1549,7 +1549,7 @@ async fn lire_declaration_tx(
 
 /// Rapproche une absence à la séance des déclarations actives de l'élève qui
 /// couvrent entièrement la séance. Renvoie les déclarations rapprochées.
-async fn rapprocher_seance_tx(
+pub(crate) async fn rapprocher_seance_tx(
     tx: &mut PgConnection,
     etablissement_id: Uuid,
     eleve_id: Uuid,

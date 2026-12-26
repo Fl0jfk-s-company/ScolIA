@@ -8618,7 +8618,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?;
         // AS3 (§8.3) : la séance est aussi rattachée à un épisode (contiguïté, déclarations rapprochées),
         // dans la même transaction que l'ancien circuit.
-        self.episode_rattacher_seance_tx(tx, appel, eleve_id, absence.id, actor_user_id, publies)
+        self.episode_rattacher_seance_tx(
+            tx, etablissement_id, appel.id, appel.jour, eleve_id, absence.id, actor_user_id, publies,
+        )
             .await?;
         // AS5 (§14.1) : une absence est constatée à cette séance. Le consommateur `assiduite.familles` décide de
         // l'avis **par demi-journée** (un seul avis vivant par élève et demi-journée) ; l'événement n'est donc

@@ -570,6 +570,7 @@ mod tests_agenda_ag4;
 mod tests_agenda_ag5;
 mod ecole_e0;
 mod ecole_e1;
+mod ecole_famille;
 mod ecole_e2;
 mod ecole_e3;
 mod ecole_e4;

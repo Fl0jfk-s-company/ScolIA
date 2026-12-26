@@ -333,6 +333,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let r = Self::appel_lire_tx(&mut tx, etablissement_id, appel_id).await?;
+        // Les absences et retards constatés entrent dans la vie scolaire commune : la famille les voit, est
+        // prévenue et les justifie comme au second degré. Même transaction que la clôture.
+        self.ecole_appel_repercuter_tx(&mut tx, etablissement_id, &r, user_id).await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
@@ -427,10 +430,19 @@ impl PgEnt {
         let mode: String = reglage.get("mois_signalement");
         let (debut, fin) = periode_comptage(&mode, jour);
         let rows = sqlx::query(
-            "SELECT a.jour, a.demi_journee, l.motif FROM public.ent_ecole_appel_ligne l
+            "SELECT a.jour, a.demi_journee,
+                    CASE WHEN x.qualification = 'non_valable' THEN 'inconnu' ELSE l.motif END AS motif
+               FROM public.ent_ecole_appel_ligne l
                JOIN public.ent_ecole_appel a ON a.etablissement_id = l.etablissement_id AND a.id = l.appel_id
+               LEFT JOIN LATERAL (
+                    SELECT e.qualification FROM public.ent_asd_absence_seance s
+                      JOIN public.ent_asd_absence e ON e.etablissement_id = s.etablissement_id AND e.id = s.absence_id
+                     WHERE s.etablissement_id = l.etablissement_id AND s.appel_id = l.appel_id
+                       AND s.eleve_id = l.eleve_id AND s.retiree_le IS NULL AND e.etat <> 'retire'
+                     LIMIT 1) x ON true
               WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.statut = 'absent'
-                AND a.cloture_le IS NOT NULL AND a.jour BETWEEN $3 AND $4",
+                AND a.cloture_le IS NOT NULL AND a.jour BETWEEN $3 AND $4
+                AND COALESCE(x.qualification, '') NOT IN ('reputee_legitime', 'excuse_valable')",
         )
         .bind(etablissement_id)
         .bind(eleve_id)
