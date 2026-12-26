@@ -124,6 +124,10 @@ async fn constat(
             "SELECT EXISTS (SELECT 1 FROM mes_test_avis WHERE etablissement_id = $1 AND resultat = 'recu'
                                AND recu_le > now() - interval '90 days')"
         }
+        "restauration" => {
+            "SELECT $1::uuid IS NOT NULL AND EXISTS (SELECT 1 FROM plt_exercice_pra WHERE nature = 'restauration' AND reussi
+                                                        AND fait_le > current_date - interval '12 months')"
+        }
         "personnels_ouverts" => {
             "SELECT NOT EXISTS (SELECT 1 FROM mes_porte WHERE etablissement_id = $1 AND porte = 'ouvert_personnels'
                                    AND etat = 'fermee')"
@@ -182,6 +186,8 @@ async fn prerequis_de(
     for x in PREREQUIS.iter().filter(|x| x.porte == porte) {
         let (ok, constat) = match x.mode {
             ModePrerequis::Verifie | ModePrerequis::VerifieOuAtteste => constat(conn, etab, x.code, r).await?,
+            // Un exercice de restauration consigné par l'exploitation vaut pour tous les établissements.
+            ModePrerequis::Operateur if x.code == "restauration" => constat(conn, etab, x.code, r).await?,
             _ => (false, None),
         };
         let d = decl.get(x.code).filter(|_| !ok);
@@ -736,8 +742,9 @@ impl PgEnt {
     pub async fn modules_lister(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<ModuleVue>, EntDbError> {
         self.exiger_action_etab(etab, acteur, role, Action::ModulesActiver).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l: Vec<(String, bool, String, bool, DateTime<Utc>, String)> = sqlx::query_as(
-            "SELECT m.module_code, m.actif, m.regime, m.essai, m.modifie_le, coalesce(nullif(btrim(u.display_name), ''), u.email)
+        let l: Vec<(String, bool, String, bool, DateTime<Utc>, String, bool)> = sqlx::query_as(
+            "SELECT m.module_code, m.actif, m.regime, m.essai, m.modifie_le, coalesce(nullif(btrim(u.display_name), ''), u.email),
+                    m.avise_familles
                FROM mes_module m JOIN ent_user u ON u.id = m.modifie_par WHERE m.etablissement_id = $1",
         )
         .bind(etab)
@@ -756,6 +763,7 @@ impl PgEnt {
                     actif: x.is_none_or(|x| x.1),
                     regime: x.map_or("officiel", |x| x.2.as_str()).into(),
                     essai: x.is_some_and(|x| x.3),
+                    avise_familles: (m.code == MODULE_QUI_AVISE).then(|| x.is_some_and(|x| x.6)),
                     modifie_le: x.map(|x| x.4),
                     modifie_par: x.map(|x| x.5.clone()),
                 }
@@ -782,9 +790,9 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query(
-            "INSERT INTO mes_module (etablissement_id, module_code, actif, regime, essai, modifie_par) VALUES ($1,$2,$3,$4,$5,$6)
+            "INSERT INTO mes_module (etablissement_id, module_code, actif, regime, essai, modifie_par, avise_familles) VALUES ($1,$2,$3,$4,$5,$6,$7)
              ON CONFLICT (etablissement_id, module_code) DO UPDATE
-                SET actif = $3, regime = $4, essai = $5, modifie_par = $6, modifie_le = now()",
+                SET actif = $3, regime = $4, essai = $5, modifie_par = $6, avise_familles = $7, modifie_le = now()",
         )
         .bind(etab)
         .bind(m.code)
@@ -792,12 +800,18 @@ impl PgEnt {
         .bind(&b.regime)
         .bind(b.essai)
         .bind(acteur)
+        .bind(b.avise_familles && m.code == MODULE_QUI_AVISE)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
         let etat = if b.actif { "ouvert" } else { "fermé (lecture seule)" };
         let essai = if b.essai { ", en essai" } else { "" };
-        journal_mes(&mut tx, etab, Some(acteur), "module", &format!("Module « {} » {etat}, {}{essai}", m.titre, regime.to_lowercase())).await?;
+        let avis = match (m.code == MODULE_QUI_AVISE && b.regime != "officiel", b.avise_familles) {
+            (true, true) => ", ScolIA prévient les familles",
+            (true, false) => ", l'outil officiel prévient les familles",
+            _ => "",
+        };
+        journal_mes(&mut tx, etab, Some(acteur), "module", &format!("Module « {} » {etat}, {}{essai}{avis}", m.titre, regime.to_lowercase())).await?;
         tx.commit().await.map_err(db)?;
         oublier(etab);
         // La liste des traitements change : l'analyse d'impact en vigueur est à revoir (27).

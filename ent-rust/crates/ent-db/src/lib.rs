@@ -71,8 +71,12 @@ pub mod portail_fictif;
 pub mod portail_modes;
 pub mod portail_perso;
 pub mod activation;
+pub mod aide;
 pub mod contrat;
+pub mod doublon;
+pub mod etat_service;
 pub mod portes;
+pub mod support_editeur;
 /// Socle 29, lots P2 et P3 : index des tâches (kit D-026), rapprochement, à-faire famille.
 pub mod afaire;
 pub mod afaire_files;

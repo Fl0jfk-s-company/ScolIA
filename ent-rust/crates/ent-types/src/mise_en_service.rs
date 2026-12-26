@@ -325,6 +325,9 @@ pub fn bandeau_regime(regime: &str) -> Option<&'static str> {
     }
 }
 
+/// Seul module dont ScolIA prévient les familles d'elle-même (avis d'absence et de retard).
+pub const MODULE_QUI_AVISE: &str = "assiduite";
+
 pub const REGIMES: [(&str, &str); 3] = [
     ("officiel", "Usage réel"),
     ("doublon", "Doublon (l'outil officiel fait foi)"),
@@ -340,6 +343,9 @@ pub struct ModuleVue {
     pub actif: bool,
     pub regime: String,
     pub essai: bool,
+    /// En doublon ou en suivi : ScolIA prévient les familles à la place de l'outil officiel (R-MSE9). Vide : le module n'avise personne.
+    #[serde(default)]
+    pub avise_familles: Option<bool>,
     pub modifie_le: Option<DateTime<Utc>>,
     pub modifie_par: Option<String>,
 }
@@ -350,6 +356,8 @@ pub struct ReglerModule {
     pub regime: String,
     #[serde(default)]
     pub essai: bool,
+    #[serde(default)]
+    pub avise_familles: bool,
 }
 
 /// Ce que l'interface doit savoir à l'ouverture : modules fermés, régimes à afficher.

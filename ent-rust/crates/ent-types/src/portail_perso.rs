@@ -494,6 +494,9 @@ pub struct SessionPortail {
     /// L'ENT n'est pas encore ouvert à cette personne : seule cette information s'affiche.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub porte_fermee: Option<PorteFermee>,
+    /// Incident en cours ou maintenance proche.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<crate::etat_service::BandeauService>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -130,6 +130,14 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                     tracing::warn!("nettoyage du portail : {e}");
                 }
                 let r = ent
+                    .tache_de_fond("support.nettoyage", &instance_id(), || async {
+                        ent.support_nettoyer_partout().await
+                    })
+                    .await;
+                if let Err(e) = r {
+                    tracing::warn!("nettoyage du support : {e}");
+                }
+                let r = ent
                     .tache_de_fond("comptes.relances_activation", &instance_id(), || async {
                         let n = ent
                             .activation_relancer_partout(&crate::routes::base_url_publique())

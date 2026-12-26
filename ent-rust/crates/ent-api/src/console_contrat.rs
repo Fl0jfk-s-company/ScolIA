@@ -32,9 +32,9 @@ ent-api plateforme-contrat <commande> <etablissement-uuid> [options]
 Code de sortie : 0 succès ; 1 erreur ; 2 confirmation attendue.
 ";
 
-type Options = HashMap<String, String>;
+pub(crate) type Options = HashMap<String, String>;
 
-fn options(args: &[String]) -> Result<Options, String> {
+pub(crate) fn options(args: &[String]) -> Result<Options, String> {
     let mut o = Options::new();
     for a in args {
         let (c, v) = a
@@ -66,13 +66,13 @@ fn permises(commande: &str) -> Option<&'static [&'static str]> {
     })
 }
 
-fn date(o: &Options, c: &str) -> Result<Option<NaiveDate>, String> {
+pub(crate) fn date(o: &Options, c: &str) -> Result<Option<NaiveDate>, String> {
     o.get(c)
         .map(|v| NaiveDate::parse_from_str(v, "%Y-%m-%d").map_err(|_| format!("--{c} : date AAAA-MM-JJ attendue")))
         .transpose()
 }
 
-fn exige<'a>(o: &'a Options, c: &str) -> Result<&'a str, String> {
+pub(crate) fn exige<'a>(o: &'a Options, c: &str) -> Result<&'a str, String> {
     o.get(c).map(String::as_str).ok_or_else(|| format!("--{c} requis"))
 }
 

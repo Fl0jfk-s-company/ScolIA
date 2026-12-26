@@ -320,6 +320,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         false,
     ),
     t(
+        "support.nettoyage",
+        28,
+        "Effacement des demandes de support closes depuis trois ans et des comparaisons de plus de deux ans",
+        86400,
+        false,
+    ),
+    t(
         "suivi.escalade_preoccupations",
         36,
         "Escalade des préoccupations non prises en charge",

@@ -126,6 +126,11 @@ async fn session_portail(
         message: crate::ouverture::info_porte(porte).into(),
         prevue_le,
     });
+    // Un bandeau illisible ne doit jamais empêcher d'entrer.
+    let service = s.ent.bandeau_service(se.etablissement_id).await.unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "état du service non lu");
+        None
+    });
     Ok(Json(SessionPortail {
         droite_a_gauche: droite_a_gauche(&langue),
         langue,
@@ -133,6 +138,7 @@ async fn session_portail(
         mesure,
         modules,
         porte_fermee,
+        service,
     }))
 }
 

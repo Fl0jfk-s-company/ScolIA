@@ -174,6 +174,7 @@ mod afaire;
 mod recherche;
 mod demandes;
 mod mise_en_service;
+mod support_aide;
 mod ouverture;
 mod portail;
 mod assiduite;

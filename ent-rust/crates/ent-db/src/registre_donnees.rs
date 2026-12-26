@@ -2587,6 +2587,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("eva_v15_registre", "evaluations_pedagogie", Portee::Etablissement).fichiers(Fichiers::Objet),
     t("eva_v15_registre_piece", "evaluations_pedagogie", Portee::Etablissement).perso(),
     t("eva_v15_transfert", "evaluations_pedagogie", Portee::Etablissement).perso().fichiers(Fichiers::Objet),
+    t("mes_aide_suivi", "plateforme", Portee::Etablissement).perso(),
+    t("mes_alerte_service", "plateforme", Portee::Etablissement).perso(),
     t("mes_etape", "plateforme", Portee::Etablissement),
     t("mes_guichet", "plateforme", Portee::Etablissement).perso(),
     t("mes_journal", "plateforme", Portee::Etablissement),
@@ -2640,7 +2642,12 @@ pub const REGISTRE: &[ClasseTable] = &[
     // d'établissement ; l'opérateur ne voit que le contrat et l'identité, D-013).
     t("plt_etablissement_contrat", "plateforme", Portee::Technique).avec_etab(),
     t("plt_etablissement_organisme", "plateforme", Portee::Technique).avec_etab(),
+    t("plt_exercice_pra", "plateforme", Portee::Technique),
     t("plt_facture_abonnement", "plateforme", Portee::Technique).avec_etab(),
+    t("plt_incident", "plateforme", Portee::Technique),
+    t("plt_incident_etab", "plateforme", Portee::Technique).avec_etab().exc(Exception::SansHorodatage, "table de liaison (incident, établissement), figée avec l'ouverture de l'incident"),
+    t("plt_incident_point", "plateforme", Portee::Technique),
+    t("plt_maintenance", "plateforme", Portee::Technique),
     t("plt_operateur", "plateforme", Portee::Technique),
     t("ref_asd_nature_motif", "assiduite", Portee::ReferentielGlobal),
     t("ref_asd_profil_academique", "assiduite", Portee::ReferentielGlobal),
@@ -2667,6 +2674,9 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("rep_correspondance", "mise_en_service", Portee::Etablissement),
     t("rep_decision", "mise_en_service", Portee::Etablissement).perso(),
     t("rep_decision_raison", "mise_en_service", Portee::Etablissement).exc(Exception::SansHorodatage, "ligne fille de `rep_decision` (la date de la décision y est portée)"),
+    // Socle 28, lot MS7 : le tableau déposé n'est pas gardé ; restent la mesure et les écarts (effacés après deux ans).
+    t("rep_doublon_depot", "mise_en_service", Portee::Etablissement),
+    t("rep_doublon_ecart", "mise_en_service", Portee::Etablissement).perso(),
     t("rep_execution", "mise_en_service", Portee::Etablissement),
     t("rep_execution_a_decider", "mise_en_service", Portee::Etablissement),
     t("rep_execution_compte", "mise_en_service", Portee::Etablissement),
@@ -2742,6 +2752,13 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Violation de plateforme : déclarée par l'éditeur, sans établissement ni donnée d'un établissement (P).
     t("rgp_violation_plateforme", "conformite", Portee::Technique),
     t("rgp_violation_plateforme_etab", "conformite", Portee::Etablissement),
+    // Socle 28, lot MS8 : support de l'éditeur. Effacé trois ans après la clôture de la demande.
+    t("sup_autorisation", "plateforme", Portee::Etablissement).perso(),
+    t("sup_autorisation_domaine", "plateforme", Portee::Etablissement).exc(Exception::SansHorodatage, "ligne fille de `sup_autorisation` (la date de la demande y est portée)"),
+    t("sup_consultation", "plateforme", Portee::Etablissement),
+    t("sup_demande", "plateforme", Portee::Etablissement).perso(),
+    t("sup_message", "plateforme", Portee::Etablissement).perso(),
+    t("sup_urgence", "plateforme", Portee::Etablissement),
 ];
 
 /// Classement d'une table par nom.

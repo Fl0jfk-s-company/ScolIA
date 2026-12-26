@@ -795,6 +795,10 @@ pub enum Action {
     ComptesActiverLot,
     /// Socle 28, MS12 et MS13.
     ContratLire,
+    /// Socle 28, MS8 : ouvrir une demande à l'équipe ScolIA et y répondre (S-565).
+    SupportDemander,
+    /// Socle 28, MS8 : accorder, refuser ou couper l'accès de l'équipe ScolIA aux données.
+    SupportAutoriser,
     /// Socle 29, lot P10 : liens externes de l'établissement (POR-222).
     PortailLiensGerer,
     /// Socle 28, lot MS10 : lire et traiter les problèmes, idées et défauts d'accessibilité signalés.
@@ -1434,6 +1438,8 @@ impl Action {
         ModulesActiver,
         ComptesActiverLot,
         ContratLire,
+        SupportDemander,
+        SupportAutoriser,
         PortailLiensGerer,
         RetoursTraiter,
         RechercheGlobale,
@@ -2195,6 +2201,8 @@ impl Action {
             Self::ModulesActiver => "modules.activer",
             Self::ComptesActiverLot => "comptes.activer_lot",
             Self::ContratLire => "contrat.lire",
+            Self::SupportDemander => "support.demander",
+            Self::SupportAutoriser => "support.autoriser",
             Self::PortailLiensGerer => "portail.liens.gerer",
             Self::RetoursTraiter => "retours.traiter",
             Self::RechercheGlobale => "recherche.globale",
@@ -2733,6 +2741,8 @@ impl Action {
             Self::ModulesActiver => "Fermer ou rouvrir un module, dire s'il est en usage réel ou en doublon",
             Self::ComptesActiverLot => "Suivre l'activation des comptes et aider une personne au guichet",
             Self::ContratLire => "Lire le contrat avec ScolIA et les factures de l'abonnement",
+            Self::SupportDemander => "Demander de l'aide à l'équipe ScolIA",
+            Self::SupportAutoriser => "Accorder ou couper l'accès de l'équipe ScolIA aux données",
             Self::PortailLiensGerer => "Tenir la liste des liens utiles de l'établissement",
             Self::RetoursTraiter => "Lire et traiter les problèmes, idées et défauts d'accessibilité signalés",
             Self::RechercheGlobale => "Rechercher dans l'ENT (élèves de sa portée, personnes, personnels, classes, salles), plafonné par jour",
@@ -3377,6 +3387,8 @@ impl Action {
             | Self::ModulesActiver
             | Self::ComptesActiverLot
             | Self::ContratLire
+            | Self::SupportDemander
+            | Self::SupportAutoriser
             | Self::PortailLiensGerer
             | Self::RetoursTraiter
             | Self::RechercheGlobale
@@ -4670,11 +4682,13 @@ fn socle_28_mise_en_service(role: Role, d: &mut Vec<(Action, Portee)>) {
         d.push(etab(MiseEnServiceLire));
         d.push(etab(MiseEnServiceGerer));
         d.push(etab(ComptesActiverLot));
+        d.push(etab(SupportDemander));
     }
     if matches!(role, Role::Admin | Role::Direction) {
         d.push(etab(MiseEnServiceOuvrirPorte));
         d.push(etab(ModulesActiver));
         d.push(etab(ContratLire));
+        d.push(etab(SupportAutoriser));
     }
 }
 
