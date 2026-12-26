@@ -132,6 +132,10 @@ class NotesFraisTest {
         assertNull(t(lib = ""))
         assertNull(NotesFrais.note("Objet", emptyList()))
         assertNull(NotesFrais.note(" ", listOf(t()!!)))
+        // Corriger la date ou la puissance après une coupure est un autre envoi ; le même contenu garde sa clé.
+        fun cle(l: LigneNoteFraisBody?) = NotesFrais.intentionModifier("n1", listOf(l!!))
+        assertEquals(cle(t()), cle(t()))
+        assertEquals(3, setOf(cle(t()), cle(t(date = "2026-12-07")), cle(t(cv = "6"))).size)
     }
 
     @Test
@@ -148,6 +152,9 @@ class NotesFraisTest {
         assertEquals(1000, lignes[1].tvaBp)
         assertNull(lignes[2].montantTtcCentimes)
         assertEquals(120, lignes[2].distanceKm)
+        // La pièce jointe à un trajet sur le web n'est pas effacée par le remplacement des lignes.
+        val peage = d.lignes[2].copy(justificatifObjetId = "o9")
+        assertEquals("o9", NotesFrais.lignesEnCorps(listOf(peage))[0].justificatifObjetId)
         client(s).modifierNoteFrais("n1", lignes, "k9")
         val envoye = s.recues.last()
         assertEquals("PUT", envoye.methode)

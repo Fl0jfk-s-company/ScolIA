@@ -209,10 +209,11 @@ private fun SelecteurJustificatif(modele: AppModele, idBase: String, actif: Bool
 
 /**
  * Saisie d'une ligne : une dépense (nature, montant, TVA, justificatif obligatoire) ou un trajet au barème kilométrique (trajet,
- * distance, puissance fiscale, estimation de l'indemnité). Rend la ligne validée à [onLigne] ; le serveur reste seul juge à l'envoi.
+ * distance, puissance fiscale, estimation de l'indemnité). Rend la ligne validée à [onLigne], qui répond si la
+ * saisie peut être vidée (faux tant que la ligne attend sa confirmation) ; le serveur reste seul juge à l'envoi.
  */
 @Composable
-private fun FormulaireLigne(modele: AppModele, idBase: String, libelleAjout: String, onLigne: (LigneNoteFraisBody) -> Unit) {
+private fun FormulaireLigne(modele: AppModele, idBase: String, libelleAjout: String, onLigne: (LigneNoteFraisBody) -> Boolean) {
     val client = modele.client!!
     val portee = rememberCoroutineScope()
     val aujourdhui = LocalDate.now(ZoneId.of("Europe/Paris")).toString()
@@ -305,8 +306,9 @@ private fun FormulaireLigne(modele: AppModele, idBase: String, libelleAjout: Str
             modifier = Modifier.heightIn(min = 48.dp).testTag("$idBase-ajouter"),
             onClick = {
                 val l = ligne ?: return@Button
-                onLigne(l)
-                libelle = ""; montant = ""; justificatif = null; nomFichier = ""; trajet = ""; km = ""; erreur = null
+                if (onLigne(l)) {
+                    libelle = ""; montant = ""; justificatif = null; nomFichier = ""; trajet = ""; km = ""; erreur = null
+                }
             },
         ) { Text(libelleAjout) }
     }
@@ -438,8 +440,11 @@ private fun DetailNote(modele: AppModele, n: NoteFrais, aValider: Boolean, onRet
             if (ajout) {
                 FormulaireLigne(modele, "ndf-ajout", "Ajouter à la note") { neuve ->
                     val lignes = NotesFrais.avecLigne(det.lignes, neuve)
+                    erreur = null
                     if (lignes == null) erreur = "Une note porte au plus ${NotesFrais.MAX_LIGNES} lignes."
                     else modif = ModifNdf("Ajouter « ${neuve.libelle} » (${NotesFrais.resume(neuve)}) à la note ${x.numero} ?", lignes)
+                    // La saisie et sa photo restent jusqu'à l'enregistrement, qui ferme le formulaire.
+                    false
                 }
             }
         }
@@ -475,13 +480,16 @@ private fun DetailNote(modele: AppModele, n: NoteFrais, aValider: Boolean, onRet
             properties = DIALOGUE_SECURISE,
             onDismissRequest = { if (!envoi) modif = null },
             title = { Text(m.question) },
+            text = { MessageErreur(erreur) },
             confirmButton = {
                 TextButton(enabled = !envoi, modifier = Modifier.testTag("ndf-modifier-confirmer"), onClick = {
                     envoi = true
+                    erreur = null
                     portee.launch {
                         try {
                             modele.cles.executer(NotesFrais.intentionModifier(n.id, m.lignes)) { k -> client.modifierNoteFrais(n.id, m.lignes, k) }
                             onInfo("Note ${n.numero} : enregistrée.")
+                            modif = null
                             ajout = false
                             version++
                         } catch (e: ErreurApi.NonAuthentifie) {
@@ -495,8 +503,8 @@ private fun DetailNote(modele: AppModele, n: NoteFrais, aValider: Boolean, onRet
                         } catch (e: Exception) {
                             erreur = e.message
                         } finally {
+                            // Après un échec, le dialogue reste ouvert : la pièce déjà déposée n'est pas à photographier de nouveau.
                             envoi = false
-                            modif = null
                         }
                     }
                 }) { Text("Enregistrer") }

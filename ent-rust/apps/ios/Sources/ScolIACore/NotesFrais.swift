@@ -303,11 +303,11 @@ public enum NotesFrais {
     }
 
     /// Lignes d'une note existante renvoyées telles quelles : `PUT` remplace toutes les lignes. Un trajet repart sans montant (le barème
-    /// le recalcule, cumul compris) ; une dépense garde son montant, sa TVA, son compte et sa pièce.
+    /// le recalcule, cumul compris) ; une dépense garde son montant et sa TVA ; toutes gardent leur compte et leur pièce.
     public static func lignesEnCorps(_ lignes: [LigneNoteFrais]) -> [LigneNoteFraisBody] {
         lignes.map { l in
             if l.nature == natureKm {
-                return LigneNoteFraisBody(dateDepense: l.dateDepense, nature: l.nature, libelle: l.libelle, compteNumero: l.compteNumero, trajet: l.trajet, distanceKm: l.distanceKm, cvFiscaux: l.cvFiscaux)
+                return LigneNoteFraisBody(dateDepense: l.dateDepense, nature: l.nature, libelle: l.libelle, compteNumero: l.compteNumero, trajet: l.trajet, distanceKm: l.distanceKm, cvFiscaux: l.cvFiscaux, justificatifObjetId: l.justificatifObjetId)
             }
             return LigneNoteFraisBody(dateDepense: l.dateDepense, nature: l.nature, libelle: l.libelle, montantTtcCentimes: l.montantTtcCentimes, tvaBp: l.tvaBp,
                                       compteNumero: l.compteNumero, justificatifObjetId: l.justificatifObjetId)
@@ -370,7 +370,8 @@ public enum NotesFrais {
         "ndf-creer:\(b.objet):" + b.lignes.map { signature($0) }.joined(separator: ",")
     }
     public static func intentionModifier(_ id: String, _ lignes: [LigneNoteFraisBody]) -> String { "ndf-modifier:\(id):" + lignes.map { signature($0) }.joined(separator: ",") }
-    private static func signature(_ l: LigneNoteFraisBody) -> String { "\(l.libelle)/\(l.montantTtcCentimes ?? 0)/\(l.distanceKm ?? 0)/\(l.justificatifObjetId ?? "")" }
+    /// Toute la ligne fait partie de l'intention : corriger une date ou une TVA après une coupure est un autre envoi (autre clé).
+    private static func signature(_ l: LigneNoteFraisBody) -> String { String(describing: l) }
     public static func intentionDeposer(_ nom: String, _ taille: Int) -> String { "ndf-justificatif:\(nom):\(taille)" }
 }
 

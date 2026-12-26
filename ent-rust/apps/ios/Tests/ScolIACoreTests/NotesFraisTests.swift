@@ -115,7 +115,7 @@ final class NotesFraisTests: XCTestCase {
     }
 
     func testLeTrajetEstValideAvantEnvoi() {
-        func t(_ date: String = "2026-12-06", _ lib: String = "Visite", _ trajet: String = "Rouen - Caen", _ km: String = "120", _ cv: String = "5") -> LigneNoteFraisBody? {
+        func t(date: String = "2026-12-06", lib: String = "Visite", trajet: String = "Rouen - Caen", km: String = "120", cv: String = "5") -> LigneNoteFraisBody? {
             NotesFrais.ligneTrajet(date: date, libelle: lib, trajet: trajet, distanceKm: km, cvFiscaux: cv, aujourdhui: "2026-12-19")
         }
         XCTAssertNotNil(t())
@@ -129,6 +129,10 @@ final class NotesFraisTests: XCTestCase {
         XCTAssertNil(t(lib: ""))
         XCTAssertNil(NotesFrais.note(objet: "Objet", lignes: []))
         XCTAssertNil(NotesFrais.note(objet: " ", lignes: [t()!]))
+        // Corriger la date ou la puissance après une coupure est un autre envoi ; le même contenu garde sa clé.
+        func cle(_ l: LigneNoteFraisBody?) -> String { NotesFrais.intentionModifier("n1", [l!]) }
+        XCTAssertEqual(cle(t()), cle(t()))
+        XCTAssertEqual(Set([cle(t()), cle(t(date: "2026-12-07")), cle(t(cv: "6"))]).count, 3)
     }
 
     func testLaPieceSeJointALaBonneLigneDUneNoteOuverte() async throws {
@@ -146,6 +150,9 @@ final class NotesFraisTests: XCTestCase {
         XCTAssertEqual(lignes[1].tvaBp, 1000)
         XCTAssertNil(lignes[2].montantTtcCentimes)
         XCTAssertEqual(lignes[2].distanceKm, 120)
+        // La pièce jointe à un trajet sur le web n'est pas effacée par le remplacement des lignes.
+        let peage = LigneNoteFrais(id: "l9", dateDepense: "2026-12-06", nature: "kilometrique", libelle: "Visite", justificatifObjetId: "o9", trajet: "Rouen - Caen", distanceKm: 120, cvFiscaux: 5)
+        XCTAssertEqual(NotesFrais.lignesEnCorps([peage]).first?.justificatifObjetId, "o9")
         _ = try await c.modifierNoteFrais("n1", lignes: lignes, cle: "k9")
         let envoye = try XCTUnwrap(s.recues.last)
         XCTAssertEqual(envoye.methode, "PUT")

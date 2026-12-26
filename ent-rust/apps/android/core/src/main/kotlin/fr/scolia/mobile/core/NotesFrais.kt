@@ -254,10 +254,10 @@ object NotesFrais {
 
     /**
      * Lignes d'une note existante renvoyées telles quelles : `PUT` remplace toutes les lignes. Un trajet repart sans montant (le barème
-     * le recalcule, cumul compris) ; une dépense garde son montant, sa TVA, son compte et sa pièce.
+     * le recalcule, cumul compris) ; une dépense garde son montant et sa TVA ; toutes gardent leur compte et leur pièce.
      */
     fun lignesEnCorps(lignes: List<LigneNoteFrais>): List<LigneNoteFraisBody> = lignes.map { l ->
-        if (l.nature == NATURE_KM) LigneNoteFraisBody(l.dateDepense, l.nature, l.libelle, compteNumero = l.compteNumero, trajet = l.trajet, distanceKm = l.distanceKm, cvFiscaux = l.cvFiscaux)
+        if (l.nature == NATURE_KM) LigneNoteFraisBody(l.dateDepense, l.nature, l.libelle, compteNumero = l.compteNumero, trajet = l.trajet, distanceKm = l.distanceKm, cvFiscaux = l.cvFiscaux, justificatifObjetId = l.justificatifObjetId)
         else LigneNoteFraisBody(l.dateDepense, l.nature, l.libelle, l.montantTtcCentimes, l.tvaBp, l.compteNumero, justificatifObjetId = l.justificatifObjetId)
     }
 
@@ -304,9 +304,10 @@ object NotesFrais {
     const val MESSAGE_TROP_LOURD = "Ce fichier est trop lourd. Reprenez la photo ou choisissez un fichier plus léger."
 
     fun intention(geste: String, id: String, motif: String? = null) = "ndf-$geste:$id:${motif?.hashCode() ?: 0}"
-    fun intentionCreer(b: CreerNoteFraisBody) = "ndf-creer:${b.objet}:${b.lignes.joinToString { "${it.libelle}/${it.montantTtcCentimes}/${it.distanceKm}/${it.justificatifObjetId}" }}"
+    // Toute la ligne fait partie de l'intention : corriger une date ou une TVA après une coupure est un autre envoi (autre clé).
+    fun intentionCreer(b: CreerNoteFraisBody) = "ndf-creer:${b.objet}:${b.lignes}"
     fun intentionModifier(id: String, lignes: List<LigneNoteFraisBody>) =
-        "ndf-modifier:$id:${lignes.joinToString { "${it.libelle}/${it.montantTtcCentimes}/${it.distanceKm}/${it.justificatifObjetId}" }}"
+        "ndf-modifier:$id:$lignes"
     fun intentionDeposer(nom: String, taille: Int) = "ndf-justificatif:$nom:$taille"
 }
 

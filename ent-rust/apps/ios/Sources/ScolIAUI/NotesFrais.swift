@@ -222,7 +222,8 @@ private func aujourdhuiNdf() -> String {
 private struct FormulaireLigneNdf: View {
     let modele: AppModele
     let libelleAjout: String
-    let onLigne: (LigneNoteFraisBody) -> Void
+    /// Rend vrai si la saisie peut être vidée (faux tant que la ligne attend sa confirmation).
+    let onLigne: (LigneNoteFraisBody) -> Bool
     @State private var trajetMode = false
     @State private var date = aujourdhuiNdf()
     @State private var nature = "repas"
@@ -287,8 +288,9 @@ private struct FormulaireLigneNdf: View {
             if let e = erreur { MessageErreur(texte: e) }
             Button(libelleAjout) {
                 guard let l = ligne else { return }
-                onLigne(l)
-                libelle = ""; montant = ""; justificatif = nil; nomFichier = ""; trajet = ""; km = ""; erreur = nil
+                if onLigne(l) {
+                    libelle = ""; montant = ""; justificatif = nil; nomFichier = ""; trajet = ""; km = ""; erreur = nil
+                }
             }
             .disabled(ligne == nil || photoEnCours)
         }
@@ -337,7 +339,10 @@ private struct NouvelleNdf: View {
             }
         }
         Section("Ajouter une ligne") {
-            FormulaireLigneNdf(modele: modele, libelleAjout: "Ajouter à la note") { lignes.append($0) }
+            FormulaireLigneNdf(modele: modele, libelleAjout: "Ajouter à la note") { l in
+                lignes.append(l)
+                return true
+            }
         }
         Section {
             if let e = erreur { MessageErreur(texte: e) }
@@ -394,6 +399,8 @@ private struct DetailNdf: View {
     @State private var envoi = false
     @State private var erreur: String?
     @State private var modif: ModifNdf?
+    /// Modification qui n'a pas abouti : elle se renvoie telle quelle, sans reprendre la photo.
+    @State private var echec: ModifNdf?
     @State private var ajout = false
     @State private var pieceEnCours = false
 
@@ -422,16 +429,23 @@ private struct DetailNdf: View {
                                                  onErreur: { erreur = $0 })
                     }
                 }
+                if let m = echec {
+                    Text("Non enregistré : \(m.question)").font(.subheadline)
+                    Button("Réessayer l'enregistrement") { Task { await modifier(m) } }.disabled(envoi)
+                }
                 if pieceEnCours { Text("Envoi du justificatif…").accessibilityAddTraits(.updatesFrequently) }
                 if !aValider && NotesFrais.modifiable(x) {
                     Button(ajout ? "Fermer la saisie" : "Ajouter une dépense ou un trajet") { ajout.toggle() }
                     if ajout {
                         FormulaireLigneNdf(modele: modele, libelleAjout: "Ajouter à la note") { neuve in
+                            erreur = nil
                             if let lignes = NotesFrais.avecLigne(det.lignes, neuve) {
                                 modif = ModifNdf(question: "Ajouter « \(neuve.libelle) » (\(NotesFrais.resume(neuve))) à la note \(x.numero) ?", lignes: lignes)
                             } else {
                                 erreur = "Une note porte au plus \(NotesFrais.maxLignes) lignes."
                             }
+                            // La saisie et sa photo restent jusqu'à l'enregistrement, qui ferme le formulaire.
+                            return false
                         }
                     }
                 }
@@ -473,6 +487,7 @@ private struct DetailNdf: View {
     private func modifier(_ m: ModifNdf) async {
         envoi = true
         erreur = nil
+        echec = nil
         defer { envoi = false; modif = nil }
         do {
             let _: NoteFraisDetail = try await modele.cles.executer(NotesFrais.intentionModifier(note.id, m.lignes)) { (k: String) in
@@ -487,10 +502,10 @@ private struct DetailNdf: View {
             modele.miseAJourRequise = mm
         } catch ErreurApi.horsLigne {
             erreur = NotesFrais.messageCoupure
-            version += 1
+            echec = m
         } catch {
             erreur = error.localizedDescription
-            version += 1
+            echec = m
         }
     }
 
