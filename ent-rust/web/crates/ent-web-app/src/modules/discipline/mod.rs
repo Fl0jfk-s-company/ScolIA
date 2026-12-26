@@ -14,7 +14,11 @@
 
 pub mod accueil;
 pub mod commission;
+pub mod conseil;
+pub mod conseil_seance;
+pub mod conseil_suites;
 mod creation_retenues;
+pub mod effacement;
 pub mod execution;
 pub mod famille;
 pub mod fiche;
@@ -28,6 +32,7 @@ pub mod modele_d8;
 pub mod modele_d9;
 pub mod pilotage;
 pub mod procedure_actions;
+pub mod procedure_complements;
 pub mod procedures;
 pub mod punitions;
 pub mod quotidien;
@@ -63,6 +68,13 @@ use modele::{
 
 pub use accueil::PageAccueil;
 pub use commission::{PageCommission, PageSeanceCommission};
+pub use conseil::{PageConseil, PageMembresConseil, PagePlanifierSeance};
+pub use conseil_seance::PageSeanceConseil;
+pub use conseil_suites::{PageDossierMembre, PageProcedureConseil, PageRecoursSanction};
+pub use effacement::{
+    PageContestationsFaits, PageDossierDroits, PageEffacement, PageEffacementFamille,
+    PageSanctionExterne,
+};
 pub use execution::{PageExecution, PageExecutionSanction};
 pub use famille::PageProcedureFamille;
 pub use fiche::PageIncident;

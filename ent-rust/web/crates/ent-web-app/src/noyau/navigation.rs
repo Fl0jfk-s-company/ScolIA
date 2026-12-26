@@ -176,6 +176,12 @@ pub const OBSERVATIONS_DISCIPLINE: &str = "/web/discipline/observations";
 pub const EXCLUSIONS_DISCIPLINE: &str = "/web/discipline/exclusions";
 pub const CONFISCATIONS: &str = "/web/discipline/confiscations";
 pub const CONTESTATIONS: &str = "/web/discipline/contestations";
+/// Discipline (D5, D7, D13) : conseil de discipline, effacement et gels, droit d'accès, sanction hors ScolIA.
+pub const CONSEIL_DISCIPLINE: &str = "/web/discipline/conseil";
+pub const EFFACEMENT_DISCIPLINE: &str = "/web/discipline/effacement";
+pub const ACCES_DISCIPLINE: &str = "/web/discipline/droits-acces";
+pub const SANCTION_EXTERNE: &str = "/web/discipline/sanctions-enregistrees";
+pub const EFFACEMENT_FAMILLE: &str = "/web/discipline/mon-effacement";
 /// Discipline (D3) : procédures.
 /// Discipline (D10) : vigilance (tableau de bord, alertes, élèves suivis, règles).
 pub const VIGILANCE_DISCIPLINE: &str = "/web/discipline/vigilance";
@@ -746,6 +752,20 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel && moteur.a("discipline.gerer") {
         v.push(entree("Contestations", CONTESTATIONS, NomIcone::Annonce));
+    }
+    if droits.personnel && moteur.a("discipline.conseil.gerer") {
+        v.push(entree("Conseil de discipline", CONSEIL_DISCIPLINE, NomIcone::Ecole));
+    }
+    if droits.personnel && moteur.a("discipline.effacement.gerer") {
+        v.push(entree("Effacement et gels", EFFACEMENT_DISCIPLINE, NomIcone::Personne));
+    }
+    if droits.personnel
+        && (moteur.a("discipline.dossier.extraire") || moteur.a("discipline.archives.consulter"))
+    {
+        v.push(entree("Droit d'accès et archives", ACCES_DISCIPLINE, NomIcone::Personne));
+    }
+    if droits.personnel && moteur.a("sanctions.prononcer") {
+        v.push(entree("Sanction hors ScolIA", SANCTION_EXTERNE, NomIcone::Annonce));
     }
     if droits.personnel && moteur.a("discipline.retenues.gerer") {
         v.push(entree(

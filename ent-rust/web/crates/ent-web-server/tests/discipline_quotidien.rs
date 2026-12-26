@@ -55,3 +55,30 @@ async fn pages_du_quotidien_dans_la_coquille() {
         );
     }
 }
+
+#[tokio::test]
+async fn pages_conseil_et_effacement_dans_la_coquille() {
+    let base = demarrer().await;
+    let id = "6f1c3c80-0000-4000-8000-000000000615";
+    for chemin in [
+        "/web/discipline/conseil".to_string(),
+        "/web/discipline/conseil/membres".to_string(),
+        "/web/discipline/conseil/nouvelle".to_string(),
+        format!("/web/discipline/conseil/seances/{id}"),
+        format!("/web/discipline/conseil/seances/{id}/dossier/{id}"),
+        format!("/web/discipline/conseil/recours/{id}"),
+        format!("/web/discipline/procedures/{id}/conseil"),
+        format!("/web/discipline/procedures/{id}/contestations"),
+        "/web/discipline/effacement".to_string(),
+        "/web/discipline/droits-acces".to_string(),
+        "/web/discipline/sanctions-enregistrees".to_string(),
+        "/web/discipline/mon-effacement".to_string(),
+    ] {
+        let page = html(&base, &chemin).await;
+        assert!(
+            page.contains("Navigation principale"),
+            "{chemin} : coquille"
+        );
+        assert!(page.contains("Aller au contenu"), "{chemin} : accès direct");
+    }
+}

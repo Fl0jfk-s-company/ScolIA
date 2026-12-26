@@ -42,6 +42,7 @@ public enum RegistreModules {
             .cantine,
             .competences,
             .disciplineFamille,
+            .maDiscipline,
             .bourses,
             .bulletins,
             .conventionsStage,

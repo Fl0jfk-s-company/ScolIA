@@ -489,6 +489,18 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("discipline/retenues/:id") view=modules::discipline::PageSeanceRetenue/>
                         <Route path=path!("discipline/procedures") view=modules::discipline::PageProcedures/>
                         <Route path=path!("discipline/procedures/:id") view=modules::discipline::PageProcedure/>
+                        <Route path=path!("discipline/conseil") view=modules::discipline::PageConseil/>
+                        <Route path=path!("discipline/conseil/membres") view=modules::discipline::PageMembresConseil/>
+                        <Route path=path!("discipline/conseil/nouvelle") view=modules::discipline::PagePlanifierSeance/>
+                        <Route path=path!("discipline/conseil/seances/:id") view=modules::discipline::PageSeanceConseil/>
+                        <Route path=path!("discipline/conseil/seances/:id/dossier/:pid") view=modules::discipline::PageDossierMembre/>
+                        <Route path=path!("discipline/conseil/recours/:id") view=modules::discipline::PageRecoursSanction/>
+                        <Route path=path!("discipline/procedures/:id/conseil") view=modules::discipline::PageProcedureConseil/>
+                        <Route path=path!("discipline/procedures/:id/contestations") view=modules::discipline::PageContestationsFaits/>
+                        <Route path=path!("discipline/effacement") view=modules::discipline::PageEffacement/>
+                        <Route path=path!("discipline/droits-acces") view=modules::discipline::PageDossierDroits/>
+                        <Route path=path!("discipline/sanctions-enregistrees") view=modules::discipline::PageSanctionExterne/>
+                        <Route path=path!("discipline/mon-effacement") view=modules::discipline::PageEffacementFamille/>
                         <Route path=path!("discipline/remises") view=modules::discipline::PageRemises/>
                         <Route path=path!("discipline/famille") view=modules::discipline::PageProcedureFamille/>
                         <Route path=path!("discipline/saisines") view=modules::discipline::PageSaisines/>

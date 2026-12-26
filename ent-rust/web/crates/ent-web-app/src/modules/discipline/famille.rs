@@ -43,6 +43,7 @@ pub fn PageProcedureFamille() -> impl IntoView {
         />
         <p>
             <LienBouton href=SIGNALER_HARCELEMENT.to_string() variante=Variante::Secondaire>"Signaler une situation de harcèlement"</LienBouton>
+            <LienBouton href="/web/discipline/mon-effacement".to_string() variante=Variante::Secondaire>"Effacement et contestation"</LienBouton>
         </p>
         {move || match ctx.moi.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),

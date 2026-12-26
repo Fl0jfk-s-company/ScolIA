@@ -298,6 +298,19 @@ struct EcranAppel: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            // Exclusion non transmise : rappel affiché tant que le professeur n'a pas réessayé ou prévenu la vie scolaire.
+            ForEach(modele.exclusionsNonTransmises.sorted(by: { $0.value < $1.value }), id: \.key) { eleveId, nom in
+                VStack(alignment: .leading) {
+                    Text(ExclusionRepli.banniere(nom)).foregroundStyle(.red)
+                    Button(ExclusionRepli.prevenue) { modele.exclusionsNonTransmises[eleveId] = nil }
+                }.padding(.horizontal)
+            }
+            contenu
+        }
+    }
+
+    @ViewBuilder private var contenu: some View {
         if let a = appel {
             feuille(a)
         } else {

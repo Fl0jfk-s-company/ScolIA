@@ -94,4 +94,27 @@ final class RetenuesAedTests: XCTestCase {
             "exclusions": { _ = try await $0.exclusionsDuJour("2027-03-08") },
         ])
     }
+
+    func testPointageHorsLigneEnvoieSeulementCeQuiManque() throws {
+        var j = JournalRetenue()
+        j.noter("s1", PointerRetenueBody(lignes: ["p1", "p2", "p3", "p4"].map { PointageRetenue(punitionId: $0, presence: "present") }))
+        var relu = JournalRetenue()
+        try relu.importer(try j.exporter())
+        XCTAssertEqual(relu.nbEnAttente(), 4)
+        let lignes = [("p1", nil), ("p2", "present"), ("p3", "excuse")].map { (p: String, pr: String?) in
+            LigneRetenue(affectationId: "a\(p)", punitionId: p, eleveId: "e", eleveNom: "N", presence: pr)
+        }
+        let liste = ListeRetenue(seance: s("s1", "2027-03-08", "16:00:00"), lignes: lignes)
+        let traites = relu.enAttente("s1")
+        let corps = relu.aEnvoyer(liste)
+        XCTAssertEqual(corps?.lignes.map(\.punitionId), ["p1"])
+        XCTAssertEqual(relu.solder(liste, traites: traites, envoye: corps), BilanRetenue(envoyes: 1, dejaPointes: 1, abandonnes: 1))
+        XCTAssertEqual(relu.nbEnAttente(), 0)
+    }
+
+    func testExclusionNonTransmise() {
+        XCTAssertTrue(ExclusionRepli.nonTransmise(ErreurApi.horsLigne))
+        XCTAssertTrue(ExclusionRepli.nonTransmise(ErreurApi.serveur(503)))
+        XCTAssertFalse(ExclusionRepli.nonTransmise(ErreurApi.nonAuthentifie))
+    }
 }

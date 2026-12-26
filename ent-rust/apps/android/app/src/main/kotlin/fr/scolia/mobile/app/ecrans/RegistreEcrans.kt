@@ -47,6 +47,7 @@ object RegistreEcrans {
         ecranCantine,
         ecranCompetences,
         ecranDisciplineFamille,
+        ecranMaDiscipline,
         ecranBourses,
         ecranBulletins,
         ecranConventionsStage,
