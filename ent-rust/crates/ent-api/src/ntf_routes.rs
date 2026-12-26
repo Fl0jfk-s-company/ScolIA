@@ -7,10 +7,11 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use ent_db::ntf::acces::{AvisRecuVu, PourquoiVu};
 use ent_db::ntf::preuves::Accuse;
+use ent_db::ntf::reglages_nature::NatureVue;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -27,6 +28,12 @@ pub fn routes() -> Router<AppState> {
         .route("/notifications/avis/{id}/accuser", post(accuser))
         .route("/notifications/avis/{id}/pourquoi", get(pourquoi))
         .route("/notifications/tout-lu", post(tout_lu))
+        .route("/notifications/natures", get(natures))
+        .route("/notifications/natures/{code}", put(regler_nature))
+        .route(
+            "/notifications/briques/{brique}/bascule",
+            post(basculer_brique),
+        )
 }
 
 #[derive(Deserialize)]
@@ -122,5 +129,65 @@ async fn tout_lu(
         .ntf_tout_lu(se.etablissement_id, se.user_id, eleve)
         .await
         .map(|nombre| Json(ToutLuRep { nombre }))
+        .map_err(map_db)
+}
+
+// ----- Réglage par l'établissement (direction : `notifications.parametrer`) -----------------------------------------------
+
+async fn natures(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<NatureVue>>> {
+    s.ent
+        .ntf_natures_for_actor(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct ReglerNatureBody {
+    via_brique: Option<bool>,
+    desactivee: Option<bool>,
+}
+
+async fn regler_nature(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(code): Path<String>,
+    Json(b): Json<ReglerNatureBody>,
+) -> Res<Json<NatureVue>> {
+    s.ent
+        .ntf_regler_nature_for_actor(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            &code,
+            b.via_brique,
+            b.desactivee,
+        )
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct BasculeBody {
+    via_brique: bool,
+}
+
+async fn basculer_brique(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(brique): Path<String>,
+    Json(b): Json<BasculeBody>,
+) -> Res<Json<Vec<NatureVue>>> {
+    s.ent
+        .ntf_basculer_brique_for_actor(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            &brique,
+            b.via_brique,
+        )
+        .await
+        .map(Json)
         .map_err(map_db)
 }
