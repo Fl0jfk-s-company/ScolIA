@@ -125,6 +125,18 @@ pub fn libelle_service(id: Uuid, activites: &[ActiviteRepasDto]) -> String {
         .map_or_else(|| "Service inconnu".to_string(), |a| a.libelle.clone())
 }
 
+/// Code d'un nouveau service : le moment, suffixé si ce code est déjà pris (le serveur remplacerait).
+pub fn code_service_libre<'a>(moment: &str, pris: impl Iterator<Item = &'a str>) -> String {
+    let pris: Vec<&str> = pris.collect();
+    let mut code = moment.to_string();
+    let mut n = 1;
+    while pris.contains(&code.as_str()) {
+        n += 1;
+        code = format!("{moment}-{n}");
+    }
+    code
+}
+
 /// Libellé d'un point de service : le serveur le fournit, on borne seulement la saisie.
 pub fn valider_libelle_point(saisie: &str) -> Result<String, &'static str> {
     let l = saisie.trim();
@@ -331,6 +343,13 @@ pub fn valider_recherche(saisie: &str) -> Result<String, &'static str> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn un_nouveau_service_n_ecrase_pas_un_code_existant() {
+        let libre = |p: &[&str]| super::code_service_libre("midi", p.iter().copied());
+        assert_eq!(libre(&["soir"]), "midi");
+        assert_eq!(libre(&["midi", "midi-2"]), "midi-3");
+    }
+
     use super::*;
 
     fn act(id: u128, l: &str) -> ActiviteRepasDto {

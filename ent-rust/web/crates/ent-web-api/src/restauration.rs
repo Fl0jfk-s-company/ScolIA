@@ -191,6 +191,18 @@ impl ApiClient {
         self.appel(Methode::Get, "/repas/activites", None).await
     }
 
+    /// `POST /repas/activites` : nouveau service (midi, soir…). Un code déjà pris écraserait le service existant.
+    pub async fn creer_activite_repas(
+        &self,
+        code: &str,
+        libelle: &str,
+        kind: &str,
+    ) -> Result<ActiviteRepasDto, ApiError> {
+        let corps = serde_json::json!({ "code": code, "libelle": libelle, "kind": kind });
+        self.appel(Methode::Post, "/repas/activites", Some(corps))
+            .await
+    }
+
     /// `GET /repas/passages?jour=`.
     pub async fn passages_repas(&self, jour: NaiveDate) -> Result<Vec<PassageRepasDto>, ApiError> {
         self.appel(Methode::Get, &format!("/repas/passages?jour={jour}"), None)
