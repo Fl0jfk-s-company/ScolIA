@@ -211,6 +211,16 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         exiger_module_actif(&mut tx, etab).await?;
+        // Redéclarer ses heures remplace les siennes : une personne n'apparaît pas deux fois sur une même plage.
+        sqlx::query("DELETE FROM ent_cdi_responsable WHERE etablissement_id = $1 AND user_id = $2 AND jour = $3 AND debut < $5 AND $4 < fin")
+            .bind(etab)
+            .bind(acteur)
+            .bind(d.jour)
+            .bind(d.debut)
+            .bind(d.fin)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         sqlx::query("INSERT INTO ent_cdi_responsable (id, etablissement_id, user_id, jour, debut, fin) VALUES ($1,$2,$3,$4,$5,$6)")
             .bind(Uuid::new_v4())
             .bind(etab)
