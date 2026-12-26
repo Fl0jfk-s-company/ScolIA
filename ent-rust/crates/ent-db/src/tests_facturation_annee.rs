@@ -12,7 +12,8 @@ use crate::tests_paiements_p3::{
     annee_alea, compta, couple_n3, creancier_pret, d, famille, labo, midi, Famille, PARENT,
 };
 use chrono::{Duration, NaiveDate};
-use ent_types::finances::{AvoirBody, CompteFoyerDto, EmissionBody};
+use ent_types::finances::{AvoirBody, CompteFoyerDto, ConsommationBody, EmissionBody};
+use ent_types::finances_grilles::ArticleDepuisModeleBody;
 use ent_types::paiements_plans::{ProposerPlanBody, SignerPlanBody};
 use ent_types::paiements_prelevements::{PreparerLotBody, RemettreLotBody, RemiseCourrierBody};
 use ent_types::paiements_reglement::EncaisserBody;
@@ -255,7 +256,7 @@ async fn une_annee_de_facturation_garde_des_soldes_justes_a_chaque_etape() {
     let an = annee_alea();
     creancier_pret(&ent, &c, IBAN_CRED).await;
 
-    // 0. Le contrat : facture A de 600 € en deux échéances de 300 € (mars et avril), prélevées. Facture B : 900 € échus.
+    // 0. Le contrat : facture A de 600 € en deux échéances de 300 € (mars et avril), prélevées. Facture B : 900 € échus ; facture C : 500 €.
     let f = famille(
         &ent,
         &c,
@@ -264,18 +265,60 @@ async fn une_annee_de_facturation_garde_des_soldes_justes_a_chaque_etape() {
     )
     .await;
     let _b = facture_en_retard(&ent, &c, &f).await;
-    verifier(&ent, &c, &f, lea, "0. facturation", (150_000, 0), true).await;
+    // Facture C : 500 € de contribution facturés par le moteur (ligne, article), émise ; c'est elle qui recevra l'avoir.
+    let eleve: Uuid = sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_lien WHERE foyer_id = $1 LIMIT 1")
+        .bind(f.foyer)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let article = ent
+        .article_depuis_modele_for_actor(
+            etab,
+            gu,
+            gr,
+            &ArticleDepuisModeleBody {
+                modele_code: "CONTRIBUTION".into(),
+                code: Some(format!("AN-{}", &Uuid::new_v4().simple().to_string()[..8].to_uppercase())),
+                libelle: None,
+                compte_produit: None,
+            },
+        )
+        .await
+        .unwrap();
+    let conso = ent
+        .facturer_consommation_for_actor(
+            etab,
+            gu,
+            gr,
+            &ConsommationBody {
+                source: format!("annee:{}", Uuid::new_v4()),
+                eleve_id: eleve,
+                article_id: article.id,
+                libelle: "Contribution familiale".into(),
+                quantite: 1,
+                montant_unitaire_centimes: 50_000,
+                periode_debut: Some(aujourd_hui() - Duration::days(120)),
+                periode_fin: Some(aujourd_hui() - Duration::days(90)),
+            },
+        )
+        .await
+        .unwrap();
+    let facture_c = conso.factures[0];
+    ent.emettre_for_actor(etab, gu, gr, &EmissionBody { factures: vec![facture_c] })
+        .await
+        .unwrap();
+    verifier(&ent, &c, &f, lea, "0. facturation", (200_000, 0), true).await;
 
     // 1. Mars : prélèvement exécuté (constaté sans relevé à J+9) : 300 € de moins à payer.
     let jour_mars = d(an, 2, 10);
     let (lot_mars, _) = monter_lot(&ent, &c, &f, an, 3, jour_mars, true).await;
-    verifier(&ent, &c, &f, lea, "1a. lot de mars remis, pas encore exécuté", (150_000, 0), true).await;
+    verifier(&ent, &c, &f, lea, "1a. lot de mars remis, pas encore exécuté", (200_000, 0), true).await;
     let exec = ent
         .constater_lot(etab, vu, vr, lot_mars, jour_mars + Duration::days(40))
         .await
         .unwrap();
     assert_eq!((exec.executes, exec.montant_centimes), (1, 30_000));
-    verifier(&ent, &c, &f, lea, "1b. mars exécuté", (120_000, 0), true).await;
+    verifier(&ent, &c, &f, lea, "1b. mars exécuté", (170_000, 0), true).await;
 
     // 2. Avril : le prélèvement est rejeté (AM04) : rien n'a été encaissé, l'échéance est rouverte, le solde ne bouge pas.
     let jour_avril = d(an, 3, 10);
@@ -295,20 +338,20 @@ async fn une_annee_de_facturation_garde_des_soldes_justes_a_chaque_etape() {
     )
     .await
     .unwrap();
-    verifier(&ent, &c, &f, lea, "2. avril rejeté", (120_000, 0), true).await;
+    verifier(&ent, &c, &f, lea, "2. avril rejeté", (170_000, 0), true).await;
 
     // 3. Paiement partiel par chèque : 400 € de moins à payer, sur les plus anciennes pièces.
     ent.encaisser_for_actor(etab, gu, gr, &cheque(f.foyer, 40_000))
         .await
         .unwrap();
-    verifier(&ent, &c, &f, lea, "3. chèque partiel de 400 €", (80_000, 0), true).await;
+    verifier(&ent, &c, &f, lea, "3. chèque partiel de 400 €", (130_000, 0), true).await;
 
     // 4. Relances : la facture échue est relancée pour ce qu'elle doit, jamais plus que son reste ; rien ne part sans confirmation.
     let rap = ent.proposer_relances_for_actor(etab, gu, gr).await.unwrap();
     for r in rap.proposees.iter().filter(|r| r.foyer_id == f.foyer) {
-        assert!(r.montant_du_centimes > 0 && r.montant_du_centimes <= 80_000, "relance : {r:?}");
+        assert!(r.montant_du_centimes > 0 && r.montant_du_centimes <= 130_000, "relance : {r:?}");
     }
-    verifier(&ent, &c, &f, lea, "4. relances proposées", (80_000, 0), true).await;
+    verifier(&ent, &c, &f, lea, "4. relances proposées", (130_000, 0), true).await;
 
     // 5. Plan d'apurement sur l'exigible, signé par le payeur : le solde ne change pas, les relances s'arrêtent.
     let plan = ent
@@ -329,7 +372,7 @@ async fn une_annee_de_facturation_garde_des_soldes_justes_a_chaque_etape() {
         plan.total_centimes,
         "les mensualités du plan somment son total"
     );
-    assert!(plan.total_centimes > 0 && plan.total_centimes <= 80_000, "plan : {}", plan.total_centimes);
+    assert!(plan.total_centimes > 0 && plan.total_centimes <= 130_000, "plan : {}", plan.total_centimes);
     ent.signer_plan_famille(
         etab,
         lea,
@@ -341,15 +384,15 @@ async fn une_annee_de_facturation_garde_des_soldes_justes_a_chaque_etape() {
     )
     .await
     .unwrap();
-    verifier(&ent, &c, &f, lea, "5. plan signé", (80_000, 0), true).await;
+    verifier(&ent, &c, &f, lea, "5. plan signé", (130_000, 0), true).await;
 
-    // 6. Avoir de 120 € (fratrie) sur le contrat : le solde baisse de 120 €.
+    // 6. Avoir de 120 € (fratrie) sur la contribution : le solde baisse de 120 €.
     let avoir = ent
         .creer_avoir_for_actor(
             etab,
             gu,
             gr,
-            f.facture,
+            facture_c,
             &AvoirBody {
                 motif: "réduction fratrie".into(),
                 montant_centimes: Some(12_000),
@@ -367,10 +410,10 @@ async fn une_annee_de_facturation_garde_des_soldes_justes_a_chaque_etape() {
     )
     .await
     .unwrap();
-    verifier(&ent, &c, &f, lea, "6. avoir de 120 €", (68_000, 0), true).await;
+    verifier(&ent, &c, &f, lea, "6. avoir de 120 €", (118_000, 0), true).await;
 
-    // 7. Trop-perçu : un chèque de 880 € pour 680 € dus soldent le compte et laissent 200 € au crédit de la famille.
-    ent.encaisser_for_actor(etab, gu, gr, &cheque(f.foyer, 88_000))
+    // 7. Trop-perçu : un chèque de 1 380 € pour 1 180 € dus soldent le compte et laissent 200 € au crédit de la famille.
+    ent.encaisser_for_actor(etab, gu, gr, &cheque(f.foyer, 138_000))
         .await
         .unwrap();
     verifier(&ent, &c, &f, lea, "7. trop-perçu de 200 €", (0, 20_000), true).await;
@@ -386,7 +429,7 @@ async fn une_annee_de_facturation_garde_des_soldes_justes_a_chaque_etape() {
     rembourser(&ent, &c, credit.id).await;
     verifier(&ent, &c, &f, lea, "8. crédit remboursé", (0, 0), false).await;
 
-    // Bilan de l'année : 1 500 € facturés, 120 € d'avoir, donc 1 380 € encaissés net sur les factures ; rien n'est dû, rien n'est dû à la famille.
+    // Bilan de l'année : 2 000 € facturés, 120 € d'avoir, donc 1 880 € encaissés net sur les factures ; rien n'est dû, rien n'est dû à la famille.
     let (encaisse,): (i64,) = sqlx::query_as(
         "SELECT coalesce(sum(e.montant_centimes), 0)::BIGINT FROM ent_fac_encaissement e JOIN ent_fac_facture fa ON fa.id = e.facture_id WHERE fa.foyer_id = $1",
     )
@@ -394,7 +437,7 @@ async fn une_annee_de_facturation_garde_des_soldes_justes_a_chaque_etape() {
     .fetch_one(ent.pool_verif())
     .await
     .unwrap();
-    assert_eq!(encaisse, 150_000 - 12_000, "bilan : encaissé net = facturé − avoirs");
+    assert_eq!(encaisse, 200_000 - 12_000, "bilan : encaissé net = facturé − avoirs");
     let _ = jour_ouvre_suivant_ou_egal(jour_mars);
     let _ = midi;
 }
