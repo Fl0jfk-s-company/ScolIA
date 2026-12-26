@@ -167,8 +167,12 @@ public struct VersionDuPai: Decodable, Equatable, Sendable {
     public let creeLe: String
     public let signatures: [SignatureDuPai]
     public let manquantes: [String]
+    /// Ce que la signature engage (catalogue, jamais de contenu médical) ; l'empreinte est celle que le serveur compare.
+    public let sorties: String
+    public let empreinte: String
+    public let consignes: [ConsigneDuPai]
 
-    enum CodingKeys: String, CodingKey { case version, statut, ordonnanceRequise, creeLe, signatures, manquantes }
+    enum CodingKeys: String, CodingKey { case version, statut, ordonnanceRequise, creeLe, signatures, manquantes, sorties, empreinte, consignes }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -178,13 +182,24 @@ public struct VersionDuPai: Decodable, Equatable, Sendable {
         creeLe = try c.decodeIfPresent(String.self, forKey: .creeLe) ?? ""
         signatures = try c.decodeIfPresent([SignatureDuPai].self, forKey: .signatures) ?? []
         manquantes = try c.decodeIfPresent([String].self, forKey: .manquantes) ?? []
+        sorties = try c.decodeIfPresent(String.self, forKey: .sorties) ?? ""
+        empreinte = try c.decodeIfPresent(String.self, forKey: .empreinte) ?? ""
+        consignes = try c.decodeIfPresent([ConsigneDuPai].self, forKey: .consignes) ?? []
     }
 
     public init(version: Int, statut: String, ordonnanceRequise: Bool = false, creeLe: String = "",
-                signatures: [SignatureDuPai] = [], manquantes: [String] = []) {
+                signatures: [SignatureDuPai] = [], manquantes: [String] = [],
+                sorties: String = "", empreinte: String = "", consignes: [ConsigneDuPai] = []) {
         self.version = version; self.statut = statut; self.ordonnanceRequise = ordonnanceRequise
         self.creeLe = creeLe; self.signatures = signatures; self.manquantes = manquantes
+        self.sorties = sorties; self.empreinte = empreinte; self.consignes = consignes
     }
+}
+
+public struct ConsigneDuPai: Decodable, Equatable, Sendable {
+    public let code: String
+    public let libelle: String
+    public init(code: String = "", libelle: String = "") { self.code = code; self.libelle = libelle }
 }
 
 /// `GET /sante/eleves/{id}/pai-v2` : `nil` quand l'élève n'a pas de PAI. Aucun contenu médical en N-1.

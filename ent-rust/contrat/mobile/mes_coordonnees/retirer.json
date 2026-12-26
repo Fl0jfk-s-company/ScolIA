@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "POST /dossier/moi/coordonnees/{cid}/retirer",
+  "statut": 204
+}
