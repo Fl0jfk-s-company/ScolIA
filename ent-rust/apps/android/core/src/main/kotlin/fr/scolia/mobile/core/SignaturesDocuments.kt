@@ -101,6 +101,6 @@ suspend fun ApiClient.refuserSignature(signataireId: String, motif: String) =
 
 // ---------- Module (registre) : le parapheur de la direction ----------
 
-val MODULE_PARAPHEUR = Module("PARAPHEUR", "Parapheur", 206, "liste")
+val MODULE_PARAPHEUR = Module("PARAPHEUR", "Parapheur", 211, "liste")
 
 val DECLARATION_PARAPHEUR = declarer(MODULE_PARAPHEUR) { it.profil == Profil.PERSONNEL && it.aEtablissement("documents.signatures.gerer") }

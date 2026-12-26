@@ -28,7 +28,7 @@ public struct ParticipantConseil: Decodable, Equatable, Sendable {
     public let presence: String
 }
 
-public struct EleveConseil: Decodable, Equatable, Identifiable, Sendable {
+public struct EleveSeanceConseil: Decodable, Equatable, Identifiable, Sendable {
     public let eleveId: String
     public let nom: String
     public let moyenneGenerale: Double?
@@ -41,7 +41,7 @@ public struct EleveConseil: Decodable, Equatable, Identifiable, Sendable {
 public struct FicheConseil: Decodable, Equatable, Sendable {
     public let conseil: ConseilResume
     public let participants: [ParticipantConseil]
-    public let eleves: [EleveConseil]
+    public let eleves: [EleveSeanceConseil]
     public let mentions: [MentionConseil]
     public let peutPreparer: Bool
     public let preside: Bool
@@ -119,7 +119,7 @@ public enum ConseilsSeance {
     }
 
     /// « Moyenne 12,46 · 2 demi-journée(s) d'absence · 1 retard(s) »
-    public static func resumeEleve(_ e: EleveConseil) -> String {
+    public static func resumeEleve(_ e: EleveSeanceConseil) -> String {
         let moyenne = e.moyenneGenerale.map { "Moyenne " + String(format: "%.2f", $0).replacingOccurrences(of: ".", with: ",") }
             ?? "Pas de moyenne"
         return "\(moyenne) · \(e.absences) demi-journée(s) d'absence · \(e.retards) retard(s)"

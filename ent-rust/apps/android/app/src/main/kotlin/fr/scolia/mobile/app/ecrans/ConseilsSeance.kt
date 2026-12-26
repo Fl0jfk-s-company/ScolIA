@@ -35,7 +35,7 @@ import fr.scolia.mobile.core.AvisConseil
 import fr.scolia.mobile.core.AvisConseilBody
 import fr.scolia.mobile.core.ConseilResume
 import fr.scolia.mobile.core.ConseilsSeance
-import fr.scolia.mobile.core.EleveConseil
+import fr.scolia.mobile.core.EleveSeanceConseil
 import fr.scolia.mobile.core.EmargementConseilBody
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.ExamenConseil
@@ -184,7 +184,7 @@ private fun Emargement(modele: AppModele, id: String, fiche: FicheConseil, geste
 
 @Composable
 private fun Eleve(
-    modele: AppModele, id: String, fiche: FicheConseil, e: EleveConseil, avis: List<AvisConseil>, examen: ExamenConseil?, geste: Geste,
+    modele: AppModele, id: String, fiche: FicheConseil, e: EleveSeanceConseil, avis: List<AvisConseil>, examen: ExamenConseil?, geste: Geste,
 ) {
     val client = modele.client!!
     var deplie by rememberSaveable(e.eleveId) { mutableStateOf(false) }

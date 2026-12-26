@@ -360,7 +360,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("acc_differe", "conformite", Portee::Etablissement).perso(),
     t("acc_motif", "conformite", Portee::Etablissement),
     t("acc_nom_communique", "conformite", Portee::Etablissement).perso(),
-    t("acc_purge", "conformite", Portee::Technique).avec_etab(),
+    t("acc_purge", "conformite", Portee::Technique),
     t("acc_trace", "conformite", Portee::Etablissement).perso(),
     t("brs_aide_attribution", "finances", Portee::Etablissement).perso().export(),
     t("brs_aide_dispositif", "finances", Portee::Etablissement),
