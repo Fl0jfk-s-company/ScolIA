@@ -574,8 +574,8 @@ impl PgEnt {
         .map_err(db)?;
         // Des bulletins déjà générés ne portent pas ce que le conseil vient d'arrêter : la direction en est avertie.
         let (deja,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (SELECT 1 FROM ent_bulletin b WHERE b.etablissement_id = $1 AND b.periode_id = $2 \
-                AND EXISTS (SELECT 1 FROM ent_affectation a WHERE a.etablissement_id = b.etablissement_id \
+            "SELECT EXISTS (SELECT 1 FROM ent_bulletin b WHERE b.etablissement_id = $1 \
+                AND ent_periode_de_note_pour_classe($1, b.periode_id, $3) = $2 AND EXISTS (SELECT 1 FROM ent_affectation a WHERE a.etablissement_id = b.etablissement_id \
                       AND a.eleve_id = b.eleve_id AND a.classe_id = $3))",
         )
         .bind(etab)

@@ -800,10 +800,15 @@ pub fn rendre(
         d.texte(s, Police::Helvetica, 10.0, Align::Droite);
     }
     if !g.0.is_empty() {
-        d.sous_titre("Pour comprendre ce document");
-        for (t, s) in &g.0 {
-            d.texte(&format!("{t} : {s}"), Police::Helvetica, 8.5, Align::Gauche);
-        }
+        // En un seul bloc compact : la légende ne doit pas, à elle seule, faire passer le bulletin sur une 2e page.
+        let legende: Vec<String> = g.0.iter().map(|(t, s)| format!("{t} : {s}")).collect();
+        d.espace(8.0);
+        d.texte(
+            &format!("Pour comprendre ce document. {}", legende.join(" ")),
+            Police::Helvetica,
+            7.5,
+            Align::Gauche,
+        );
     }
 
     if let Some(p) = &b.phrase_pied {

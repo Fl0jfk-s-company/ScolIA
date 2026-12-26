@@ -917,8 +917,9 @@ impl PgEnt {
     // ───────────────────────── Participants (BUL-109) ─────────────────────────
 
     /// Calcule les participants depuis la structure : président, secrétaire, professeur principal et professeurs
-    /// de la classe (`ent_service_enseignement`). Rejouable : ajoute ce qui manque, ne retire rien. Les professeurs de
-    /// groupes, le CPE et les délégués viendront avec B2 et le socle 46.
+    /// de la classe et des groupes (spécialités, options, langues) où ses élèves sont affectés sur la période
+    /// (`ent_service_enseignement`). Rejouable : ajoute ce qui manque, ne retire rien. Le CPE et les délégués
+    /// viendront avec le socle 46.
     pub async fn calculer_participants_a(
         &self,
         etab: Uuid,
@@ -947,7 +948,12 @@ impl PgEnt {
             "SELECT s.prof_user_id, bool_or(s.professeur_principal) \
                FROM ent_service_enseignement s \
                JOIN ent_periode p ON p.id = $3 AND p.etablissement_id = s.etablissement_id AND p.annee_id = s.annee_id \
-              WHERE s.etablissement_id = $1 AND s.classe_id = $2 \
+              WHERE s.etablissement_id = $1 AND (s.classe_id = $2 \
+                 OR EXISTS (SELECT 1 FROM ent_affectation g \
+                      JOIN ent_affectation c ON c.etablissement_id = g.etablissement_id AND c.eleve_id = g.eleve_id \
+                     WHERE g.etablissement_id = $1 AND g.groupe_id = s.groupe_id AND c.classe_id = $2 \
+                       AND g.date_debut <= p.date_fin AND (g.date_fin IS NULL OR g.date_fin >= p.date_debut) \
+                       AND c.date_debut <= p.date_fin AND (c.date_fin IS NULL OR c.date_fin >= p.date_debut))) \
               GROUP BY s.prof_user_id ORDER BY s.prof_user_id",
         )
         .bind(etab)

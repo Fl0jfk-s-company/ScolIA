@@ -342,15 +342,27 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
+        // Le conseil porte sur une période de l'année, la moyenne se calcule sur la période de notes qui la sert.
+        let periode_de_notes: Option<Uuid> = sqlx::query_scalar(
+            "SELECT n.id FROM ent_note_periode n WHERE n.etablissement_id = $1 \
+                AND ent_periode_de_note_pour_classe($1, n.id, $2) = $3 \
+              ORDER BY (n.periode_id = $3) DESC, n.date_debut LIMIT 1",
+        )
+        .bind(etab)
+        .bind(classe_id)
+        .bind(periode_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
         drop(tx);
         let mut lignes = Vec::new();
-        if !eleves.is_empty() {
-            let calc = self.eva_calculer_classe(etab, classe_id, periode_id, true).await?;
+        if let Some(periode_de_notes) = periode_de_notes.filter(|_| !eleves.is_empty()) {
+            let calc = self.eva_calculer_classe(etab, classe_id, periode_de_notes, true).await?;
             let ids: Vec<Uuid> = eleves.iter().map(|e| e.0).collect();
             let compteurs = self
                 .eva_compteurs_vs(etab, &ids, calc.periode.date_debut, calc.periode.date_fin)
                 .await?;
-            for (eleve_id, nom) in eleves {
+            for (eleve_id, nom) in eleves.drain(..) {
                 let (absences, absences_non_justifiees, retards) =
                     compteurs.get(&eleve_id).copied().unwrap_or_default();
                 lignes.push(EleveConseilDto {
@@ -363,6 +375,14 @@ impl PgEnt {
                 });
             }
         }
+        lignes.extend(eleves.into_iter().map(|(eleve_id, nom)| EleveConseilDto {
+            eleve_id,
+            nom,
+            moyenne_generale: None,
+            absences: 0,
+            absences_non_justifiees: 0,
+            retards: 0,
+        }));
         self.cns_assurer_mentions(etab, maintenant).await?;
         let mentions = self.cns_mentions(etab).await?;
         let personnel = if peut_planifier || peut_deleguer {

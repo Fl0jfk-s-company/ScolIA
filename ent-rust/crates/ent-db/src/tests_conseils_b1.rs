@@ -944,6 +944,42 @@ async fn participants_et_invite_pour_un_cas() {
     .execute(ent.pool_verif())
     .await
     .unwrap();
+    // Un professeur de spécialité : il n'enseigne qu'à un groupe où se trouve un élève de la classe.
+    let specialiste = cast.psys[0].user_id;
+    let groupe = Uuid::new_v4();
+    sqlx::query("INSERT INTO ent_groupe (id, etablissement_id, annee_id, code, libelle) VALUES ($1, $2, $3, $4, $4)")
+        .bind(groupe)
+        .bind(etab)
+        .bind(annee)
+        .bind(format!("B1G{}", &groupe.simple().to_string()[..8]))
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_affectation (id, etablissement_id, eleve_id, classe_id, groupe_id, date_debut) \
+         SELECT $1, etablissement_id, eleve_id, NULL, $2, date_debut FROM ent_affectation \
+          WHERE etablissement_id = $3 AND classe_id = $4 LIMIT 1",
+    )
+    .bind(Uuid::new_v4())
+    .bind(groupe)
+    .bind(etab)
+    .bind(c.classes[0])
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ent_service_enseignement (id, etablissement_id, annee_id, prof_user_id, matiere_libelle, groupe_id, professeur_principal) \
+         VALUES ($1,$2,$3,$4,$5,$6,false)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(annee)
+    .bind(specialiste)
+    .bind(format!("Spé B1 {}", &groupe.simple().to_string()[..8]))
+    .bind(groupe)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
     let mut b = conseil(&c, 0, t(10, 17, 0), dir);
     b.secretaire_user_id = Some(cpe);
     let cn = ent
@@ -961,6 +997,7 @@ async fn participants_et_invite_pour_un_cas() {
             .any(|p| p.user_id == prof && (p.role == "professeur" || p.role == "pp")),
         "{l:?}"
     );
+    assert!(a(specialiste, "professeur"), "le professeur de spécialité est convoqué : {l:?}");
     // Rejouable : même résultat, aucun doublon.
     let l2 = ent
         .calculer_participants_a(etab, dir, DIR, cn.id, t(3, 8, 0))
