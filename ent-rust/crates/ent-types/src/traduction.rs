@@ -84,16 +84,70 @@ pub struct LibellesTraduction {
 
 pub fn libelles(langue: &str) -> LibellesTraduction {
     let [voir_original, voir_traduction, traduire, en_cours, signaler] = match langue {
-        "en" => ["See the original", "See the translation", "Translate", "Translating…", "This translation is wrong"],
-        "ar" => ["عرض النص الأصلي", "عرض الترجمة", "ترجمة", "الترجمة جارية…", "هذه الترجمة خاطئة"],
-        "es" => ["Ver el original", "Ver la traducción", "Traducir", "Traduciendo…", "Esta traducción es errónea"],
-        "pt" => ["Ver o original", "Ver a tradução", "Traduzir", "A traduzir…", "Esta tradução está errada"],
-        "tr" => ["Aslını gör", "Çeviriyi gör", "Çevir", "Çevriliyor…", "Bu çeviri yanlış"],
-        "ro" => ["Vezi originalul", "Vezi traducerea", "Tradu", "Se traduce…", "Traducerea este greșită"],
-        "uk" => ["Показати оригінал", "Показати переклад", "Перекласти", "Перекладаємо…", "Переклад неправильний"],
-        "ru" => ["Показать оригинал", "Показать перевод", "Перевести", "Переводим…", "Перевод неверен"],
+        "en" => [
+            "See the original",
+            "See the translation",
+            "Translate",
+            "Translating…",
+            "This translation is wrong",
+        ],
+        "ar" => [
+            "عرض النص الأصلي",
+            "عرض الترجمة",
+            "ترجمة",
+            "الترجمة جارية…",
+            "هذه الترجمة خاطئة",
+        ],
+        "es" => [
+            "Ver el original",
+            "Ver la traducción",
+            "Traducir",
+            "Traduciendo…",
+            "Esta traducción es errónea",
+        ],
+        "pt" => [
+            "Ver o original",
+            "Ver a tradução",
+            "Traduzir",
+            "A traduzir…",
+            "Esta tradução está errada",
+        ],
+        "tr" => [
+            "Aslını gör",
+            "Çeviriyi gör",
+            "Çevir",
+            "Çevriliyor…",
+            "Bu çeviri yanlış",
+        ],
+        "ro" => [
+            "Vezi originalul",
+            "Vezi traducerea",
+            "Tradu",
+            "Se traduce…",
+            "Traducerea este greșită",
+        ],
+        "uk" => [
+            "Показати оригінал",
+            "Показати переклад",
+            "Перекласти",
+            "Перекладаємо…",
+            "Переклад неправильний",
+        ],
+        "ru" => [
+            "Показать оригинал",
+            "Показать перевод",
+            "Перевести",
+            "Переводим…",
+            "Перевод неверен",
+        ],
         "zh" => ["查看原文", "查看译文", "翻译", "翻译中…", "译文有误"],
-        _ => ["Voir l'original", "Voir la traduction", "Traduire", "Traduction en cours…", "Cette traduction est fausse"],
+        _ => [
+            "Voir l'original",
+            "Voir la traduction",
+            "Traduire",
+            "Traduction en cours…",
+            "Cette traduction est fausse",
+        ],
     };
     LibellesTraduction {
         voir_original,
@@ -162,7 +216,11 @@ mod tests {
             assert_ne!(mention(l), mention("fr"), "{l}");
             assert_ne!(phrase_refus(l), phrase_refus("fr"), "{l}");
             assert_ne!(phrase_document(l), phrase_document("fr"), "{l}");
-            assert_ne!(libelles(l).voir_original, libelles("fr").voir_original, "{l}");
+            assert_ne!(
+                libelles(l).voir_original,
+                libelles("fr").voir_original,
+                "{l}"
+            );
         }
         assert_eq!(langue_de_base("fa-AF"), "fa");
         assert_eq!(langue_de_base("zh_Hans"), "zh");

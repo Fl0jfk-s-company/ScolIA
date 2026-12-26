@@ -21,8 +21,8 @@ use super::modele::{
     message_apres_envoi, nom_fichier_sur, ordonner_messages, taille_lisible, valider_dossier,
     valider_message, valider_priorite, IssuePiece, MIME_PIECES, PIECE_MAX_OCTETS,
 };
-use super::{focaliser, focaliser_si_perdu, traiter_echec};
 use super::traduction::{a_demander, CorpsTraduit};
+use super::{focaliser, focaliser_si_perdu, traiter_echec};
 use crate::noyau::coquille::use_droits;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
@@ -171,7 +171,10 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
             // Un refus ne gêne pas la lecture : l'original est déjà là.
             if let Ok(t) = issue {
                 detail.update(|d| {
-                    if let Some(m) = d.as_mut().and_then(|d| d.messages.iter_mut().find(|m| m.id == message)) {
+                    if let Some(m) = d
+                        .as_mut()
+                        .and_then(|d| d.messages.iter_mut().find(|m| m.id == message))
+                    {
                         m.traduction = (t.etat != "inutile").then_some(t);
                     }
                 });
@@ -187,15 +190,21 @@ fn Conversation(detail: RwSignal<Option<DetailFil>>, mon_id: Memo<Option<Uuid>>)
     let signaler = Callback::new(move |message: Uuid| {
         let Some(fid) = fil_id() else { return };
         spawn_local(async move {
-            if session::client().signaler_traduction(fid, message).await.is_ok() {
-                notifications.succes("Traduction signalée : elle est masquée.");
-                if let Ok(d) = session::client().detail_fil(fid).await {
-                    detail.set(Some(d));
+            match session::client().signaler_traduction(fid, message).await {
+                Ok(_) => {
+                    notifications.succes("Traduction signalée : elle est masquée.");
+                    if let Ok(d) = session::client().detail_fil(fid).await {
+                        detail.set(Some(d));
+                    }
+                }
+                Err(e) => {
+                    notifications.info(e.message_utilisateur());
                 }
             }
         });
     });
-    let langue_famille = Memo::new(move |_| detail.with(|d| d.as_ref().and_then(|d| d.langue_famille.clone())));
+    let langue_famille =
+        Memo::new(move |_| detail.with(|d| d.as_ref().and_then(|d| d.langue_famille.clone())));
 
     // --- Messages d'erreur d'actions (archivage, classement, téléchargement) -------------
     let erreur_action: RwSignal<Option<String>> = RwSignal::new(None);

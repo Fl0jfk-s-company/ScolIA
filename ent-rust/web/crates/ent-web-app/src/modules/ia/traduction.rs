@@ -120,7 +120,10 @@ fn Formulaire(r: ReglageTraductionDto, ecriture: Ecriture) -> impl IntoView {
         <Bouton variante=Variante::Primaire en_cours=occupe on_click=Callback::new(enregistrer)>"Enregistrer"</Bouton>
         <ChampTexte id="trad-contrat" libelle="Référence du contrat signé avec le fournisseur" valeur=contrat
             aide="Sans réutilisation des données, hébergement européen. Le fournisseur doit être branché." desactive=occupe/>
-        <Bouton variante=Variante::Secondaire en_cours=occupe on_click=Callback::new(enregistrer_contrat)>"Enregistrer le contrat"</Bouton>
+        // Une référence vide effacerait celle qui est enregistrée, que l'écran ne montre pas.
+        <Bouton variante=Variante::Secondaire en_cours=occupe
+            desactive=Signal::derive(move || contrat.get().trim().is_empty())
+            on_click=Callback::new(enregistrer_contrat)>"Enregistrer le contrat"</Bouton>
         <p>"L'analyse d'impact est attestée par la personne chargée de la protection des données."</p>
         <Bouton variante=Variante::Secondaire en_cours=occupe on_click=Callback::new(move |_| attester(true))>"J'atteste que l'analyse d'impact est faite"</Bouton>
         <Bouton variante=Variante::Discret en_cours=occupe on_click=Callback::new(move |_| attester(false))>"Retirer l'attestation"</Bouton>
