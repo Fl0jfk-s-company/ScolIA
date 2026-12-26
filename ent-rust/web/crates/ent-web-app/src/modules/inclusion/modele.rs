@@ -29,11 +29,13 @@ pub fn liens(acces: &AccesInclusion) -> Vec<(&'static str, &'static str)> {
         v.push(("Suivi des mesures", "/web/inclusion/suivi-mesures"));
         v.push(("Accompagnants", "/web/inclusion/accompagnants"));
         v.push(("Réunions", "/web/inclusion/reunions"));
+        v.push(("PPRE et tutorat", "/web/inclusion/ppre"));
     }
     if acces.gere() || acces.famille() || acces.eleve() {
         v.push(("Documents à signer", "/web/inclusion/a-signer"));
     }
     if acces.gere() || acces.coordonnateur_upe2a() {
+        v.push(("ULIS, UPE2A et SEGPA", "/web/inclusion/dispositifs"));
         v.push((
             "Modèles de documents traduits",
             "/web/inclusion/modeles-traduits",
@@ -42,6 +44,7 @@ pub fn liens(acces: &AccesInclusion) -> Vec<(&'static str, &'static str)> {
     if acces.lecture_mesures() {
         v.push(("Mes élèves à aménagement", "/web/inclusion/mes-eleves"));
         v.push(("Mes bilans à rédiger", "/web/inclusion/mes-bilans"));
+        v.push(("Mes tutorés", "/web/inclusion/mes-tutores"));
     }
     if acces.accompagnant() {
         v.push(("Mes accompagnés", "/web/inclusion/mes-accompagnes"));
@@ -86,12 +89,12 @@ mod tests {
             f(&mut d);
             AccesInclusion::new(d)
         };
-        // La gestion ouvre aussi les réglages ; le coordonnateur seul n'a que les modèles.
+        // La gestion ouvre aussi les réglages ; le coordonnateur seul a son dispositif et les modèles.
         assert_eq!(
             liens(&dto(|d| d.gestion = Some("referent".into()))).len(),
-            7
+            9
         );
-        assert!(liens(&dto(|d| d.coordonnateur_upe2a = true)).len() == 1);
+        assert!(liens(&dto(|d| d.coordonnateur_upe2a = true)).len() == 2);
         // La famille n'a pas les modèles traduits (ses écrans sont « mes aménagements » et « mes convocations »).
         assert!(!liens(&dto(|d| d.famille = true))
             .iter()
@@ -112,6 +115,7 @@ mod tests {
             vec![
                 ("Mes élèves à aménagement", "/web/inclusion/mes-eleves"),
                 ("Mes bilans à rédiger", "/web/inclusion/mes-bilans"),
+                ("Mes tutorés", "/web/inclusion/mes-tutores"),
             ]
         );
         let l = liens(&dto(|d| d.accompagnant = true));

@@ -98,8 +98,12 @@ impl ApiClient {
     pub async fn inclusion_synthese_application(
         &self,
     ) -> Result<Vec<SyntheseApplicationInclusion>, ApiError> {
-        self.appel(Methode::Get, "/inclusion/mesures/application/synthese", None)
-            .await
+        self.appel(
+            Methode::Get,
+            "/inclusion/mesures/application/synthese",
+            None,
+        )
+        .await
     }
 
     /// `statut` : `appliquee` (sans motif) ou `impossible` (avec motif).
@@ -127,7 +131,11 @@ impl ApiClient {
     ) -> Result<(), ApiError> {
         let corps = json!({ "eleve_id": eleve, "code": code });
         let _: Value = self
-            .appel(Methode::Post, "/inclusion/mesures/signalements", Some(corps))
+            .appel(
+                Methode::Post,
+                "/inclusion/mesures/signalements",
+                Some(corps),
+            )
             .await?;
         Ok(())
     }

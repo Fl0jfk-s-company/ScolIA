@@ -12,6 +12,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::dispositifs_modele::{libelle_bilan_objectif, libelle_nature_dispositif};
 use super::mes_amenagements_modele::{
     avis_proposes, lecteur, libelle_avis, peut_donner_avis, phrase_avis, Lecteur,
 };
@@ -22,7 +23,7 @@ use crate::noyau::acces_inclusion::AccesInclusion;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::date_heure_paris;
+use crate::noyau::temps::{date_heure_paris, date_longue};
 
 #[component]
 pub fn PageMesAmenagements() -> impl IntoView {
@@ -105,6 +106,7 @@ fn Mesures(eleve: Uuid, lecteur: Lecteur) -> impl IntoView {
                 Some(Ok(l)) => view! { <ListeMesures mesures=l eleve=eleve lecteur=lecteur liste=liste/> }.into_any(),
             }}
             <MesSignalements/>
+            <MonSuivi eleve=eleve/>
         </section>
     }
 }
@@ -230,6 +232,60 @@ fn MesSignalements() -> impl IntoView {
                         </li>
                     }).collect_view()}
                 </ul>
+            }.into_any(),
+        }}
+    }
+}
+
+/// PPRE, tutorat et dispositif de l'élève, en lecture ; rien n'est affiché quand il n'y a rien.
+#[component]
+fn MonSuivi(eleve: Uuid) -> impl IntoView {
+    let suivi = LocalResource::new(move || async move {
+        let c = session::client();
+        let ppre = c.inclusion_mon_ppre(eleve).await?;
+        let tutorats = c.inclusion_mon_tutorat(eleve).await?;
+        let dispositifs = c.inclusion_mon_dispositif(eleve).await?;
+        Ok::<_, ent_web_api::ApiError>((ppre, tutorats, dispositifs))
+    });
+    view! {
+        {move || match suivi.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| suivi.refetch())/> }.into_any(),
+            Some(Ok((ppre, tutorats, dispositifs))) => view! {
+                {(!ppre.is_empty()).then(|| view! {
+                    <h2 class="vs-section-titre">"Objectifs de réussite (PPRE)"</h2>
+                    <ul class="jvs-liste">
+                        {ppre.into_iter().flat_map(|p| p.objectifs).filter(|o| !o.retire).map(|o| view! {
+                            <li class="jvs-ligne">
+                                {format!("{} (avant le {}){}", o.texte, date_longue(o.echeance),
+                                    o.bilan.as_deref().map(|b| format!(" : {}", libelle_bilan_objectif(b).to_lowercase())).unwrap_or_default())}
+                            </li>
+                        }).collect_view()}
+                    </ul>
+                })}
+                {(!tutorats.is_empty()).then(|| view! {
+                    <h2 class="vs-section-titre">"Tutorat"</h2>
+                    <ul class="jvs-liste">
+                        {tutorats.into_iter().map(|t| view! {
+                            <li class="jvs-ligne">
+                                {format!("{}, depuis le {}{}, {} rencontre(s)", t.objectif, date_longue(t.du),
+                                    t.au.map(|a| format!(" jusqu'au {}", date_longue(a))).unwrap_or_default(), t.rencontres.len())}
+                            </li>
+                        }).collect_view()}
+                    </ul>
+                })}
+                {(!dispositifs.is_empty()).then(|| view! {
+                    <h2 class="vs-section-titre">"Dispositif"</h2>
+                    <ul class="jvs-liste">
+                        {dispositifs.into_iter().map(|d| view! {
+                            <li class="jvs-ligne">
+                                {format!("{} depuis le {}{}{}", libelle_nature_dispositif(&d.nature), date_longue(d.du),
+                                    d.au.map(|a| format!(" jusqu'au {}", date_longue(a))).unwrap_or_default(),
+                                    if d.matieres.is_empty() { String::new() } else { format!(". En classe pour : {}", d.matieres.join(", ")) })}
+                            </li>
+                        }).collect_view()}
+                    </ul>
+                })}
             }.into_any(),
         }}
     }

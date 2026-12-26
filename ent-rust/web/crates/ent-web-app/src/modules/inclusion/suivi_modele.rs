@@ -109,9 +109,14 @@ pub fn minutes_depuis_heures(saisie: &str) -> Result<i32, &'static str> {
 }
 
 /// Une plage saisie : (jour 1 à 7, début, fin), fin après début.
-pub fn plage(jour: &str, debut: &str, fin: &str) -> Result<(i16, NaiveTime, NaiveTime), &'static str> {
+pub fn plage(
+    jour: &str,
+    debut: &str,
+    fin: &str,
+) -> Result<(i16, NaiveTime, NaiveTime), &'static str> {
     let jour: i16 = jour.parse().map_err(|_| "Choisissez un jour.")?;
-    let heure = |s: &str| NaiveTime::parse_from_str(s, "%H:%M").map_err(|_| "Heure attendue (08:30).");
+    let heure =
+        |s: &str| NaiveTime::parse_from_str(s, "%H:%M").map_err(|_| "Heure attendue (08:30).");
     let (d, f) = (heure(debut)?, heure(fin)?);
     if f <= d {
         return Err("La fin doit être après le début.");
