@@ -46,6 +46,7 @@ mod cahier_c8;
 mod cahier_c9;
 mod cdi;
 mod cdi_lieu;
+mod cdi_manuels;
 mod cdi_stock;
 mod collegues;
 mod communication;

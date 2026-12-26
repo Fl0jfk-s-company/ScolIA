@@ -15,6 +15,7 @@ use ent_db::cdi_pret::{
 };
 use ent_db::EntDbError;
 use ent_types::cdi_lieu::*;
+use ent_types::cdi_manuels::*;
 use ent_types::cdi_stock::*;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -76,6 +77,15 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/lieu/venues/{id}/pointage", post(pointer_venue))
         .route("/cdi/pertes", get(pertes).post(constater_perte))
         .route("/cdi/pertes/{id}/issue", post(clore_perte))
+        .route("/cdi/manuels", get(manuels_reference))
+        .route("/cdi/manuels/titres", post(ajouter_titre_manuel))
+        .route("/cdi/manuels/titres/{id}/retrait", post(retirer_titre_manuel))
+        .route("/cdi/manuels/classes/{id}", get(manuels_classe))
+        .route("/cdi/manuels/remises", post(remettre_manuel))
+        .route("/cdi/manuels/retours", post(rendre_manuel))
+        .route("/cdi/manuels/remises/{id}/non-rendu", post(manuel_non_rendu))
+        .route("/cdi/manuels/remises/{id}/classement", post(classer_manuel))
+        .route("/cdi/manuels/suites", get(suites_manuels))
         .route("/cdi/recolements", get(recolements).post(ouvrir_recolement))
         .route("/cdi/recolements/{id}/scans", post(scanner))
         .route("/cdi/recolements/{id}/bilan", get(bilan_recolement))
@@ -415,6 +425,42 @@ async fn annuler_fermeture(
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
+}
+
+async fn manuels_reference(State(st): State<AppState>, s: EntSession) -> Res<Json<ReferenceManuelsDto>> {
+    json(st.ent.cdi_manuels_reference_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn ajouter_titre_manuel(State(st): State<AppState>, s: EntSession, Json(b): Json<NouveauTitreManuel>) -> Res<StatusCode> {
+    st.ent.cdi_manuel_titre_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn retirer_titre_manuel(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_manuel_titre_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn manuels_classe(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<ClasseDistributionDto>> {
+    json(st.ent.cdi_manuels_classe_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn remettre_manuel(State(st): State<AppState>, s: EntSession, Json(b): Json<RemettreManuel>) -> Res<Json<String>> {
+    json(st.ent.cdi_manuel_remettre_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
+}
+
+async fn rendre_manuel(State(st): State<AppState>, s: EntSession, Json(b): Json<RendreManuel>) -> Res<Json<bool>> {
+    json(st.ent.cdi_manuel_rendre_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
+}
+
+async fn manuel_non_rendu(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_manuel_non_rendu_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn classer_manuel(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<StatusCode> {
+    st.ent.cdi_manuel_classer_for_actor(s.etablissement_id, s.user_id, &s.role, id).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn suites_manuels(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<SuiteManuelDto>>> {
+    json(st.ent.cdi_manuels_suites_for_actor(s.etablissement_id, s.user_id, &s.role).await)
 }
 
 async fn ajouter_venues(
