@@ -3,7 +3,7 @@
 
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{header, HeaderValue, StatusCode};
-use axum::routing::{delete, get, post};
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine;
 use ent_db::publications_an5::{AjoutImage, ImagePublication, SignalementImage, SignalementOuvert};

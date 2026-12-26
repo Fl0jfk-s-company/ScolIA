@@ -460,14 +460,14 @@ pub(crate) async fn resoudre_audience_pub(
 }
 
 /// Les comptes du personnel désignés par les critères (inclusions − exclusions). Sans élève : chacun est informé en son
-/// nom. L'appartenance à l'établissement est relue à chaque calcul : un compte retiré n'est plus destinataire.
+/// nom. L'accès est relu à chaque calcul : un compte suspendu, fermé ou arrivé à sa date de fin n'est pas destinataire.
 async fn audience_personnels(
     conn: &mut sqlx::PgConnection,
     etab: Uuid,
     criteres: &[CritereAudience],
 ) -> Result<Audience, EntDbError> {
     let comptes: Vec<(Uuid, String)> =
-        sqlx::query_as("SELECT user_id, role FROM ent_membership WHERE etablissement_id = $1")
+        sqlx::query_as("SELECT user_id, role FROM ent_membership WHERE etablissement_id = $1 AND ent_acces_ouvert(user_id, etablissement_id)")
             .bind(etab)
             .fetch_all(&mut *conn)
             .await?;

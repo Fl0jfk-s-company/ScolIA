@@ -1173,7 +1173,7 @@ impl Expediteur {
             Default::default();
         for e in a_envoyer {
             // Les avis de publications reportés au soir sont toujours groupés, quelle que soit la préférence.
-            let resume = e.regroupable && e.canal != "sms" && (e.cle_dedup.starts_with("pub:") || {
+            let resume = e.regroupable && e.canal != "sms" && (e.cle_dedup.as_deref().is_some_and(|c| c.starts_with("pub:")) || {
                 let mut c = TenantTx::begin(&self.pool, e.etablissement_id).await.map_err(db)?;
                 preferences_de(&mut c, e.etablissement_id, e.destinataire_user_id)
                     .await?

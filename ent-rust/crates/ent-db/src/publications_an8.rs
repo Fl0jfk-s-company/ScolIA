@@ -137,7 +137,7 @@ async fn audience_rep(
 }
 
 impl PgEnt {
-    async fn exiger_direction_publications(&self, etab: Uuid, user: Uuid, role: &str) -> Result<(), EntDbError> {
+    async fn exiger_direction_mandats(&self, etab: Uuid, user: Uuid, role: &str) -> Result<(), EntDbError> {
         if !role_direction(role) || self.limite_publieur(etab, user, role).await?.is_some() {
             return Err(EntDbError::Forbidden);
         }
@@ -151,7 +151,7 @@ impl PgEnt {
     }
 
     pub async fn pub_mandats_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<Vec<MandatDto>, EntDbError> {
-        self.exiger_direction_publications(etab, user, role).await?;
+        self.exiger_direction_mandats(etab, user, role).await?;
         self.mandats(etab, None).await
     }
 
@@ -189,7 +189,7 @@ impl PgEnt {
         role: &str,
         b: MandatBody,
     ) -> Result<(), EntDbError> {
-        self.exiger_direction_publications(etab, user, role).await?;
+        self.exiger_direction_mandats(etab, user, role).await?;
         let organisation = plan_motif(&b.organisation).map_err(refus)?;
         if organisation.chars().count() > 80 {
             return Err(EntDbError::SaisieInvalide("organisation : 80 caractères au plus"));
@@ -241,7 +241,7 @@ impl PgEnt {
         role: &str,
         id: Uuid,
     ) -> Result<(), EntDbError> {
-        self.exiger_direction_publications(etab, user, role).await?;
+        self.exiger_direction_mandats(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let n = sqlx::query(
             "UPDATE ent_pub_mandat SET retire_le = now() WHERE etablissement_id = $1 AND id = $2 AND retire_le IS NULL",
@@ -457,7 +457,7 @@ impl PgEnt {
         tous: bool,
     ) -> Result<Vec<PublicationRepresentantDto>, EntDbError> {
         if tous {
-            self.exiger_direction_publications(etab, user, role).await?;
+            self.exiger_direction_mandats(etab, user, role).await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let rows: Vec<LigneRep> = sqlx::query_as(&format!(
@@ -483,7 +483,7 @@ impl PgEnt {
         id: Uuid,
         b: SuspensionBody,
     ) -> Result<(), EntDbError> {
-        self.exiger_direction_publications(etab, user, role).await?;
+        self.exiger_direction_mandats(etab, user, role).await?;
         if !matches!(
             b.limite.as_str(),
             "injure" | "diffamation" | "vie_privee" | "commercial" | "politique" | "laicite"
@@ -533,7 +533,7 @@ impl PgEnt {
         id: Uuid,
         suite: &str,
     ) -> Result<(), EntDbError> {
-        self.exiger_direction_publications(etab, user, role).await?;
+        self.exiger_direction_mandats(etab, user, role).await?;
         let (sql, acte) = match suite {
             "autorite" => (
                 "UPDATE ent_pub_suspension SET autorite_saisie_le = ent_aujourdhui_etab($1)
@@ -667,7 +667,7 @@ impl PgEnt {
         user: Uuid,
         role: &str,
     ) -> Result<(), EntDbError> {
-        self.exiger_direction_publications(etab, user, role).await?;
+        self.exiger_direction_mandats(etab, user, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let (public,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_cg_entite WHERE etablissement_id = $1 AND regime = 'public_eple')",
