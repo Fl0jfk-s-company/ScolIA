@@ -1068,6 +1068,7 @@ impl PgEnt {
         let (_, decider, _) = self.ins_personnel(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         dossier_visible_tx(&mut tx, etab, actor, id).await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id).await?;
         // Historique dans l'ordre de la **chaîne** des remplacements (règle 4), jamais d'un tri sur l'heure.
         let rows = sqlx::query_as::<_, LigneDecision>(&format!(
             "{CHAINE} SELECT {COLS_DECISION} FROM chaine ORDER BY rang_chaine"
@@ -1192,6 +1193,7 @@ impl PgEnt {
             .map_err(db)?
             .ok_or_else(introuvable)?;
         dossier_visible_tx(&mut tx, etab, actor, r.0).await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, r.0).await?;
         let (objet, corps) = rediger_courrier(
             &r.1,
             &r.2,
@@ -1294,6 +1296,7 @@ impl PgEnt {
         let (_, decider, _) = self.ins_personnel(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         dossier_visible_tx(&mut tx, etab, actor, id).await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id).await?;
         let rows: Vec<(Uuid, Uuid, Uuid, String, String, String, DateTime<Utc>, bool)> = sqlx::query_as(
             "SELECT a.id, a.dossier_id, a.auteur_id, a.contexte, a.sens, a.texte, a.cree_le,
                     EXISTS (SELECT 1 FROM ent_inscription_deport x
@@ -1340,6 +1343,7 @@ impl PgEnt {
         if !deporte {
             // Introuvable si le dossier n'est pas de l'établissement, ou si le lecteur en est écarté (lien).
             dossier_visible_tx(&mut tx, etab, actor, id).await?;
+            self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id).await?;
         }
         // Un lien avec le candidat est un déport **d'office** : la garde ci-dessus répond « introuvable » ; il n'y a
         // donc pas de « conflit possible » à suggérer (D-069 F8 : le champ est supprimé).
@@ -1367,6 +1371,7 @@ impl PgEnt {
             return Ok(DeportEtatDto { deporte: true });
         }
         dossier_visible_tx(&mut tx, etab, actor, id).await?;
+        self.exiger_dossier_montre_tx(&mut tx, etab, actor, role, id).await?;
         sqlx::query(
             "INSERT INTO ent_inscription_deport (id, etablissement_id, dossier_id, membre_id, motif)
              VALUES ($1,$2,$3,$4,$5) ON CONFLICT (dossier_id, membre_id) DO NOTHING",
@@ -1457,7 +1462,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         ajouter_dossiers_tx(&mut tx, etab, actor, id, b.campagne_id, &b.dossier_ids).await?;
-        let dto = commission_dto_tx(&mut tx, etab, actor, id).await?;
+        let mut dto = commission_dto_tx(&mut tx, etab, actor, id).await?;
+        self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut dto.dossiers, |d| d.dossier_id).await?;
         commit(tx).await?;
         Ok(dto)
     }
@@ -1472,7 +1478,9 @@ impl PgEnt {
         self.ins_exiger(etab, actor, role, Action::InscriptionsDecider)
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        commission_dto_tx(&mut tx, etab, actor, id).await
+        let mut dto = commission_dto_tx(&mut tx, etab, actor, id).await?;
+        self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut dto.dossiers, |d| d.dossier_id).await?;
+        Ok(dto)
     }
 
     pub async fn list_commissions_admission_for_actor(
@@ -1497,7 +1505,9 @@ impl PgEnt {
         .map_err(db)?;
         let mut out = Vec::with_capacity(ids.len());
         for id in ids {
-            out.push(commission_dto_tx(&mut tx, etab, actor, id).await?);
+            let mut dto = commission_dto_tx(&mut tx, etab, actor, id).await?;
+            self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut dto.dossiers, |d| d.dossier_id).await?;
+            out.push(dto);
         }
         Ok(out)
     }
@@ -1568,7 +1578,8 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        let dto = commission_dto_tx(&mut tx, etab, actor, id).await?;
+        let mut dto = commission_dto_tx(&mut tx, etab, actor, id).await?;
+        self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut dto.dossiers, |d| d.dossier_id).await?;
         commit(tx).await?;
         Ok(dto)
     }
@@ -1771,7 +1782,8 @@ impl PgEnt {
             Some(actor),
         )
         .await?;
-        let dto = commission_dto_tx(&mut tx, etab, actor, id).await?;
+        let mut dto = commission_dto_tx(&mut tx, etab, actor, id).await?;
+        self.taire_dossiers_caches(&mut tx, etab, actor, role, &mut dto.dossiers, |d| d.dossier_id).await?;
         commit(tx).await?;
         Ok(dto)
     }
@@ -1888,18 +1900,78 @@ pub(crate) async fn exiger_dossier_stable_famille_tx(
 }
 
 impl PgEnt {
-    /// Un membre du personnel déporté d'un dossier n'y fait plus rien : « introuvable » (INS-63).
+    /// Un membre du personnel déporté d'un dossier n'y fait plus rien : « introuvable » (INS-63). De même pour le dossier
+    /// d'un élève protégé qui lui est caché.
     pub(crate) async fn refuser_si_ecarte(
         &self,
         etab: Uuid,
         actor: Uuid,
+        role: &str,
         dossier: Uuid,
     ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        if ecarte_tx(&mut tx, etab, dossier, actor).await? {
+        if ecarte_tx(&mut tx, etab, dossier, actor).await?
+            || !self.dossiers_caches_tx(&mut tx, etab, actor, role, &[dossier]).await?.is_empty()
+        {
             return Err(introuvable());
         }
         Ok(())
+    }
+
+    /// Retire d'une liste (séance, liste d'attente) les dossiers d'élèves protégés cachés à ce membre du personnel.
+    pub(crate) async fn taire_dossiers_caches<T: Send>(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        liste: &mut Vec<T>,
+        dossier: impl Fn(&T) -> Uuid + Send,
+    ) -> Result<(), EntDbError> {
+        let ids: Vec<Uuid> = liste.iter().map(&dossier).collect();
+        let caches = self.dossiers_caches_tx(conn, etab, actor, role, &ids).await?;
+        liste.retain(|x| !caches.contains(&dossier(x)));
+        Ok(())
+    }
+
+    /// Second volet de `dossier_visible_tx` : le dossier d'un élève protégé reste introuvable.
+    pub(crate) async fn exiger_dossier_montre_tx(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        dossier: Uuid,
+    ) -> Result<(), EntDbError> {
+        if self.dossiers_caches_tx(conn, etab, actor, role, &[dossier]).await?.is_empty() {
+            Ok(())
+        } else {
+            Err(introuvable())
+        }
+    }
+
+    /// Parmi `dossiers`, ceux d'un élève protégé que ce membre du personnel n'a pas à voir. Pas de réglage : c'est la même
+    /// protection que la fiche de l'élève (direction, personnes habilitées et proches de l'élève passent).
+    pub(crate) async fn dossiers_caches_tx(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        dossiers: &[Uuid],
+    ) -> Result<std::collections::HashSet<Uuid>, EntDbError> {
+        let lignes: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT id, eleve_id FROM ent_inscription_dossier
+              WHERE etablissement_id = $1 AND id = ANY($2) AND eleve_id IS NOT NULL",
+        )
+        .bind(etab)
+        .bind(dossiers)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        let eleves: Vec<Uuid> = lignes.iter().map(|l| l.1).collect();
+        let caches = self.eleves_caches_au_tiers_conn(conn, etab, actor, role, &eleves).await?;
+        Ok(lignes.into_iter().filter(|l| caches.contains(&l.1)).map(|l| l.0).collect())
     }
 
     /// Applique la visibilité famille à des résumés de dossiers (espace et démarche de la famille).

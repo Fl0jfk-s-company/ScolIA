@@ -4355,6 +4355,11 @@ impl PgEnt {
     ) -> Result<ReductionDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationTarifs)
             .await?;
+        // Une réduction fratrie s'applique d'elle-même à toutes les familles : c'est une décision de la direction. Les autres ne
+        // valent qu'une fois accordées, sous le seuil de l'établissement (voir `accorder_reduction_for_actor`).
+        if b.nature == "fratrie" {
+            self.fin_exiger(etab, actor, role, Action::FacturationVoter).await?;
+        }
         let annee = annee_valide(&b.annee_scolaire)?;
         let code = texte(&b.code, 30, "code obligatoire (30 caractères)")?;
         let libelle = texte(&b.libelle, 120, "libellé obligatoire (120 caractères)")?;
@@ -4438,6 +4443,7 @@ impl PgEnt {
         })
     }
 
+    /// Au-delà du seuil de l'établissement (le même que pour un geste commercial, réglable), seule la direction accorde.
     pub async fn accorder_reduction_for_actor(
         &self,
         etab: Uuid,
@@ -4448,23 +4454,26 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationReductions)
             .await?;
+        let direction = self
+            .a_action_etablissement(etab, actor, role, Action::FacturationVoter)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let r: Option<(String,)> = sqlx::query_as(
-            "SELECT nature FROM ent_fin_reduction WHERE etablissement_id = $1 AND id = $2",
+        let r: Option<(String, String)> = sqlx::query_as(
+            "SELECT nature, annee_scolaire FROM ent_fin_reduction WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
         .bind(reduction)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (nature,) = r.ok_or_else(introuvable)?;
+        let (nature, annee) = r.ok_or_else(introuvable)?;
         if nature == "fratrie" {
             return Err(invalide("la réduction fratrie est automatique"));
         }
         eleve_facturable(&mut tx, etab, eleve)
             .await?
             .ok_or_else(introuvable)?;
-        sqlx::query(
+        let posee = sqlx::query(
             "INSERT INTO ent_fin_reduction_eleve (id, etablissement_id, reduction_id, eleve_id, created_by)
              VALUES ($1, $2, $3, $4, $5) ON CONFLICT (etablissement_id, reduction_id, eleve_id) DO NOTHING",
         )
@@ -4475,7 +4484,13 @@ impl PgEnt {
         .bind(actor)
         .execute(&mut *tx)
         .await
-        .map_err(db)?;
+        .map_err(db)?
+        .rows_affected();
+        if !direction && posee > 0 {
+            let baisse =
+                crate::finances_ajustements::baisse_des_reductions(&mut tx, etab, &annee, eleve).await?;
+            crate::finances_ajustements::exiger_sous_le_seuil(&mut tx, etab, baisse).await?;
+        }
         publier_finance(
             &mut tx,
             etab,

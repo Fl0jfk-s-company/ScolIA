@@ -86,6 +86,7 @@ pub fn libelle_statut(s: &str) -> &'static str {
         "remis" => "Remis : exécution à constater",
         "execute" => "Exécuté",
         "annule" => "Annulé",
+        "rejete" => "Rejeté par la banque : montant rendu au crédit",
         _ => "Inconnu",
     }
 }
@@ -168,6 +169,7 @@ pub fn ton_statut(s: &str) -> TonEtat {
     match s {
         "execute" => TonEtat::Ok,
         "annule" => TonEtat::Neutre,
+        "rejete" => TonEtat::Avertissement,
         "a_valider" | "attente_seconde_validation" => TonEtat::Avertissement,
         _ => TonEtat::Neutre,
     }
@@ -189,6 +191,7 @@ pub fn libelle_statut_famille(s: &str) -> &'static str {
         "remis" => "Envoyé à la banque, en attente d'exécution",
         "execute" => "Effectué",
         "annule" => "Annulé",
+        "rejete" => "Non abouti : le montant est de nouveau disponible",
         _ => "Inconnu",
     }
 }
@@ -231,6 +234,7 @@ mod tests {
             "remis",
             "execute",
             "annule",
+            "rejete",
         ] {
             assert_ne!(libelle_statut(s), "Inconnu");
             assert_ne!(libelle_statut_famille(s), "Inconnu");
@@ -273,6 +277,8 @@ mod tests {
             execute_le: None,
             execute_mention: None,
             motif_annulation: None,
+            rejete_le: None,
+            motif_rejet: None,
         }
     }
 
