@@ -647,18 +647,23 @@ pub async fn charger_premier_degre(
             let Some(&prof) = prof_de_classe.get(e["classe"]) else {
                 continue;
             };
-            ent.ecole_livret_positionner_for_actor(
-                etab,
-                "prof",
-                prof,
-                annee.id,
-                eleve_de[eleve],
-                periode,
-                positions,
-            )
-            .await
-            .map_err(etape("livret"))?;
-            r.positionnements += positions.len();
+            // Rejouable : un trimestre déjà visé n'est plus modifiable, on le laisse tel quel.
+            match ent
+                .ecole_livret_positionner_for_actor(
+                    etab,
+                    "prof",
+                    prof,
+                    annee.id,
+                    eleve_de[eleve],
+                    periode,
+                    positions,
+                )
+                .await
+            {
+                Ok(_) => r.positionnements += positions.len(),
+                Err(EntDbError::Refus(RefusMetier::Conflit, _)) => continue,
+                Err(e) => return Err(etape("livret")(e)),
+            }
             // La direction valide le trimestre : la famille le lit. Un livret incomplet reste en préparation.
             if periode != "T1" {
                 continue;
