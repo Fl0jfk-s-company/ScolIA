@@ -44,6 +44,8 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
                 <meta name="theme-color" content="#f5f5f7"/>
                 <AutoReload options=options.clone()/>
                 <HydrationScripts options/>
+                // Îlot média de la visio (D-343) : quelques Ko ; le client LiveKit n'est chargé qu'à l'entrée en salle.
+                <script src="/web/visio-lib/ilot.js" defer=true></script>
                 <MetaTags/>
             </head>
             <body>
@@ -399,6 +401,11 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("informations") view=modules::publications::PageInformations/>
                     <Route path=path!("rencontres") view=modules::rendez_vous::PageRencontres/>
                     <Route path=path!("rendez-vous") view=modules::rendez_vous::PageRendezVous/>
+                    // Socle 33 (visio), lot VI1 : rendez-vous à distance.
+                    <ParentRoute path=path!("visio") view=GroupeRoutes>
+                        <Route path=path!("") view=modules::visio::PageVisio/>
+                        <Route path=path!("rdv/:id") view=modules::visio::PageSalleVisio/>
+                    </ParentRoute>
                     <Route path=path!("formulaires") view=modules::formulaires::PageFormulaires/>
                     // Socle 18 (FO2, FO3) : moteur de formulaires.
                     <Route path=path!("frm") view=modules::frm::PageFrm/>

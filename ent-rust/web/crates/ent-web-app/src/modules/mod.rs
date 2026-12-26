@@ -222,4 +222,5 @@ pub mod transversaux;
 pub mod verification_documents;
 pub mod vie_scolaire;
 pub mod virements;
+pub mod visio;
 pub mod voyages;

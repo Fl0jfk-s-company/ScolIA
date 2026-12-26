@@ -147,6 +147,8 @@ pub use accords_famille::*;
 pub use accords_reglages::*;
 mod messagerie_boites;
 mod surete;
+mod visio;
+pub use visio::{EntreeVisio, FaitCreneauVisio};
 pub use espaces::*;
 mod caisse_guichet;
 mod orientation;

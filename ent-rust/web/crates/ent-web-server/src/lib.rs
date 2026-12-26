@@ -74,14 +74,40 @@ pub fn politique_csp(nonce: &str) -> String {
     let stockage = origine_stockage(|k| std::env::var(k).ok())
         .map(|o| format!(" {o}"))
         .unwrap_or_default();
+    let media = origines_media(|k| std::env::var(k).ok())
+        .map(|o| format!(" {o}"))
+        .unwrap_or_default();
     format!(
         "default-src 'self'; script-src 'self' 'nonce-{nonce}' 'wasm-unsafe-eval'; \
-style-src 'self'; img-src 'self' data:; connect-src 'self'{stockage}; object-src 'none'; \
+style-src 'self'; img-src 'self' data:; connect-src 'self'{stockage}{media}; object-src 'none'; \
 base-uri 'none'; frame-ancestors 'self'; form-action 'self'"
     )
 }
 
-/// Origine du stockage objet, seule destination extérieure autorisée en `connect-src` : l'envoi d'un fichier va droit au
+/// Serveur média de la visio (`ENT_LIVEKIT_URL`, D-343) : sa liaison WebSocket et l'adresse HTTP de même hôte. Sans
+/// variable, rien n'est ajouté ; en clair seulement vers la machine elle-même.
+fn origines_media(get: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let url = get("ENT_LIVEKIT_URL")?;
+    let (schema, reste) = url.trim().split_once("://")?;
+    let hote = reste.split('/').next().unwrap_or("");
+    let sur = !hote.is_empty()
+        && hote
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-.:".contains(c));
+    let chiffre = match schema.to_ascii_lowercase().as_str() {
+        "https" | "wss" => true,
+        "http" | "ws" => false,
+        _ => return None,
+    };
+    let local = matches!(hote.split(':').next(), Some("localhost" | "127.0.0.1"));
+    if !sur || (!chiffre && !local) {
+        return None;
+    }
+    let s = if chiffre { "s" } else { "" };
+    Some(format!("ws{s}://{hote} http{s}://{hote}"))
+}
+
+/// Origine du stockage objet, seule destination extérieure autorisée avec le serveur média en `connect-src` : l'envoi d'un fichier va droit au
 /// magasin par une adresse signée. Mêmes variables qu'`ent-object` ; sans seau configuré, rien n'est ajouté.
 fn origine_stockage(get: impl Fn(&str) -> Option<String>) -> Option<String> {
     let var = |k: &str| {
@@ -201,6 +227,17 @@ pub fn routeur_web(options: LeptosOptions) -> Router {
         .route(
             "/web/push-sw.js",
             axum::routing::get(|| async { script(include_str!("../static/push-sw.js")) }),
+        )
+        // Îlot média de la visio (D-343) et client LiveKit à version figée, servis par notre origine.
+        .route(
+            "/web/visio-lib/ilot.js",
+            axum::routing::get(|| async { script(include_str!("../static/visio.js")) }),
+        )
+        .route(
+            "/web/visio-lib/livekit-client-2.26.3.js",
+            axum::routing::get(|| async {
+                script(include_str!("../static/vendor/livekit-client-2.26.3.umd.js"))
+            }),
         )
         // Polices auto-hébergées et images de marque (copiées depuis `assets/` par cargo-leptos).
         // Fichiers non empreints : cache d'une semaine (les polices et logos changent rarement).
@@ -410,7 +447,24 @@ mod tests {
 
 #[cfg(test)]
 mod tests_stockage {
-    use super::origine_stockage;
+    use super::{origine_stockage, origines_media};
+
+    #[test]
+    fn seul_le_serveur_media_configure_entre_dans_la_csp() {
+        let de = |v: &str| origines_media(|k| (k == "ENT_LIVEKIT_URL").then(|| v.to_string()));
+        assert_eq!(
+            de("https://media.ex.fr/").as_deref(),
+            Some("wss://media.ex.fr https://media.ex.fr")
+        );
+        assert_eq!(
+            de("ws://127.0.0.1:7880").as_deref(),
+            Some("ws://127.0.0.1:7880 http://127.0.0.1:7880")
+        );
+        for non in ["ws://media.ex.fr", "wss://x; script-src *", "ftp://x", ""] {
+            assert_eq!(de(non), None, "{non}");
+        }
+        assert_eq!(origines_media(|_| None), None);
+    }
 
     fn avec(v: &[(&str, &str)]) -> Option<String> {
         origine_stockage(|k| v.iter().find(|(n, _)| *n == k).map(|(_, x)| x.to_string()))

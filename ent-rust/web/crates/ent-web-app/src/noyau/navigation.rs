@@ -368,6 +368,8 @@ pub const PUBLICATIONS: &str = "/web/publications";
 pub const INFORMATIONS: &str = "/web/informations";
 pub const RENCONTRES: &str = "/web/rencontres";
 pub const RENDEZ_VOUS: &str = "/web/rendez-vous";
+/// Socle 33 : « Aujourd'hui en visio » (rendez-vous à distance).
+pub const VISIO: &str = "/web/visio";
 /// Socle 30 : assistant IA (personnel) et ses réglages (`ia.parametrer`).
 pub const ASSISTANT: &str = "/web/assistant";
 pub const ASSISTANT_REGLAGES: &str = "/web/assistant/reglages";
@@ -1321,6 +1323,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // campagnes, rencontres et formulaires selon les droits effectifs du moteur.
     if droits.portail_famille || droits.mes_classes {
         v.push(entree("Rendez-vous", RENDEZ_VOUS, NomIcone::Agenda));
+        v.push(entree("Visio", VISIO, NomIcone::Agenda));
     }
     if droits.portail_famille || droits.mes_absences || moteur.peut_gerer_formulaires() {
         v.push(entree(
@@ -2017,6 +2020,7 @@ mod tests {
                 MES_REMPLACEMENTS,
                 EXAMENS_MES_SURVEILLANCES,
                 RENDEZ_VOUS,
+                VISIO,
                 FICHES_DIALOGUE,
                 MESSAGES_COLLEGUES,
                 MESSAGES
@@ -2146,6 +2150,7 @@ mod tests {
                 REPARTITION,
                 EXAMENS_MES_CONVOCATIONS,
                 RENDEZ_VOUS,
+                VISIO,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,
@@ -2742,6 +2747,7 @@ mod tests {
                 REPARTITION,
                 EXAMENS_MES_CONVOCATIONS,
                 RENDEZ_VOUS,
+                VISIO,
                 FORMULAIRES,
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,
