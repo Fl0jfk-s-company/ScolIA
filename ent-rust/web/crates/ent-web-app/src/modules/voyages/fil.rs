@@ -168,7 +168,8 @@ fn Redaction(id: Uuid, ecriture: Ecriture) -> impl IntoView {
     view! {
         <Selection id="voy-fil-nature" libelle="Type de publication" valeur=nature options=options/>
         <ZoneTexte id="voy-fil-texte" libelle="Nouvelle aux familles" valeur=texte/>
-        <div class="ui-champ">
+        // Le serveur refuse une photo sur un point de situation.
+        <div class="ui-champ" hidden=move || !nature.get().is_empty()>
             <label class="ui-champ__libelle" for="voy-fil-photo">"Photo (facultative)"</label>
             <input id="voy-fil-photo" class="ui-champ__controle" type="file" accept="image/jpeg,image/png" node_ref=champ
                 on:change=move |_| {
@@ -185,7 +186,7 @@ fn Redaction(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                     });
                 }/>
         </div>
-        {move || choisi.with(Option::is_some).then(|| view! {
+        {move || (choisi.with(Option::is_some) && nature.get().is_empty()).then(|| view! {
             <Case id="voy-fil-aucun" libelle="Aucun élève n'est identifiable sur la photo" coche=aucun/>
             {move || (!aucun.get()).then(|| view! {
                 <fieldset>
@@ -207,7 +208,7 @@ fn Redaction(id: Uuid, ecriture: Ecriture) -> impl IntoView {
         })}
         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
             let t = texte.get_untracked();
-            let photo = choisi.get_untracked();
+            let photo = choisi.get_untracked().filter(|_| nature.get_untracked().is_empty());
             if t.trim().is_empty() && photo.is_none() {
                 ecriture.erreur.set(Some("Écrivez un message ou choisissez une photo.".into()));
                 return;

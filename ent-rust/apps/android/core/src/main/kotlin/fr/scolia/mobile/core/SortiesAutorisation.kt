@@ -49,7 +49,7 @@ data class EtatEngagement(val etat: String = "")
 
 /** Logique d'écran pure (testée hors Android). Aucune règle métier : le serveur décide. */
 object SortiesAutorisation {
-    val MODULE = Module("SORTIES_AUTORISATION", "Sorties : autorisations", 177, "liste")
+    val MODULE = Module("SORTIES_AUTORISATION", "Sorties : autorisations", 174, "liste")
 
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.FAMILLE }
 
