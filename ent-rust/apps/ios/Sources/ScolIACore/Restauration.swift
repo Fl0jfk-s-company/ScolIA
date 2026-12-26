@@ -49,6 +49,34 @@ public struct LigneDroitRepas: Decodable, Equatable, Sendable {
     }
 }
 
+/// Une ligne du calendrier des repas (R4) : le serveur dit quels gestes sont encore possibles.
+public struct JourRepas: Decodable, Equatable, Sendable {
+    public let jour: String
+    public let activiteId: String
+    public let service: String
+    public let statut: String
+    public let explication: String
+    public let peutReserver: Bool
+    public let reservationId: String?
+    public let peutAnnulerReservation: Bool
+    public let peutPrevenir: Bool
+    public let dispenseId: String?
+    public let peutReprendre: Bool
+    public let limite: String?
+}
+
+public struct ResultatReservation: Decodable, Equatable, Sendable {
+    public let jour: String
+    public let reservee: Bool
+    public let motif: String?
+}
+
+public struct ReserverRepasBody: Encodable, Equatable, Sendable {
+    public let activiteId: String
+    public let jours: [String]
+    public init(activiteId: String, jours: [String]) { self.activiteId = activiteId; self.jours = jours }
+}
+
 public struct DispenseRepas: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
     public let eleveId: String
@@ -137,6 +165,18 @@ public extension ApiClient {
 
     func droitsRepas(_ eleveId: String, du: String, au: String) async throws -> [LigneDroitRepas] {
         try await get("/eleves/\(seg(eleveId))/repas/droits?du=\(q(du))&au=\(q(au))")
+    }
+
+    func calendrierRepas(_ eleveId: String, du: String, au: String) async throws -> [JourRepas] {
+        try await get("/eleves/\(seg(eleveId))/repas/calendrier?du=\(q(du))&au=\(q(au))")
+    }
+
+    func reserverRepas(_ eleveId: String, _ corps: ReserverRepasBody, cle: String? = nil) async throws -> [ResultatReservation] {
+        try decoder(try await envoyer("POST", "/eleves/\(seg(eleveId))/repas/reservations", corps: try Self.encodeur.encode(corps), cle: cle))
+    }
+
+    func annulerReservationRepas(_ eleveId: String, _ reservationId: String, cle: String? = nil) async throws {
+        _ = try await envoyer("POST", "/eleves/\(seg(eleveId))/repas/reservations/\(seg(reservationId))/annuler", corps: Data("{}".utf8), cle: cle)
     }
 
     func dispensesRepas(_ eleveId: String) async throws -> [DispenseRepas] { try await get("/eleves/\(seg(eleveId))/repas/dispenses") }
@@ -297,6 +337,27 @@ public enum Restauration {
     }
 
     /// `nil` : recevable.
+    public static func intentionReservation(_ eleveId: String, _ c: ReserverRepasBody) -> String {
+        "repas-reserve:\(eleveId)\u{1F}\(c.activiteId)\u{1F}\(c.jours.joined(separator: ","))"
+    }
+
+    public static func intentionAnnulationReservation(_ eleveId: String, _ id: String) -> String { "repas-reservation-annule:\(eleveId)\u{1F}\(id)" }
+
+    /// « 2026-09-03T18:00:00 » devient « Possible jusqu'au jeudi 03/09 à 18 h 00 ».
+    public static func libelleLimite(_ limite: String) -> String {
+        let jour = date(String(limite.prefix(10))).map(libelleJour) ?? String(limite.prefix(10))
+        let heure = limite.dropFirst(11)
+        return "Possible jusqu'au \(jour) à \(Int(heure.prefix(2)) ?? 0) h \(heure.dropFirst(3).prefix(2))"
+    }
+
+    /// Ce qui n'a pas été réservé, avec le motif du serveur ; `nil` quand tout est passé.
+    public static func refusReservation(_ r: [ResultatReservation]) -> String? {
+        let t = r.filter { !$0.reservee }
+            .map { "\(date($0.jour).map(libelleJour) ?? $0.jour) : \($0.motif ?? "")" }
+            .joined(separator: " ; ")
+        return t.isEmpty ? nil : t
+    }
+
     public static func erreurDispense(_ cause: String) -> String? { causesFamille.contains(cause) ? nil : "Cause inconnue." }
 
     public static func corpsDispense(_ activiteId: String, _ jour: String, _ cause: String) -> PoserDispenseBody {

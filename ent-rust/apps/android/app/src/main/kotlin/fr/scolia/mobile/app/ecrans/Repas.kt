@@ -32,23 +32,22 @@ import fr.scolia.mobile.app.ui.DIALOGUE_SECURISE
 import fr.scolia.mobile.app.ui.Ligne
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
-import fr.scolia.mobile.core.ActiviteRepas
 import fr.scolia.mobile.core.AllergenesMenu
 import fr.scolia.mobile.core.MenuCantine
-import fr.scolia.mobile.core.DispenseRepas
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.EtatConnexion
+import fr.scolia.mobile.core.JourRepas
 import fr.scolia.mobile.core.Lecture
-import fr.scolia.mobile.core.LigneDroitRepas
 import fr.scolia.mobile.core.Profil
+import fr.scolia.mobile.core.ReserverRepasBody
 import fr.scolia.mobile.core.Restauration
-import fr.scolia.mobile.core.activitesRepas
 import fr.scolia.mobile.core.allergenesMenus
 import fr.scolia.mobile.core.annulerDispenseRepas
-import fr.scolia.mobile.core.dispensesRepas
-import fr.scolia.mobile.core.droitsRepas
+import fr.scolia.mobile.core.annulerReservationRepas
+import fr.scolia.mobile.core.calendrierRepas
 import fr.scolia.mobile.core.menusCantine
 import fr.scolia.mobile.core.poserDispenseRepas
+import fr.scolia.mobile.core.reserverRepas
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
@@ -73,7 +72,7 @@ fun EcranRepas(modele: AppModele, c: EtatConnexion.Connecte) {
             OutlinedButton(onClick = { lundi = lundi.plusWeeks(1) }, modifier = Modifier.heightIn(min = 48.dp).testTag("semaine-suivante")) { Text("Semaine suivante") }
         }
         MenusDeLaSemaine(modele, lundi)
-        Titre("Mon droit au repas")
+        Titre("Mes repas")
         when (c.espace.profil) {
             Profil.ELEVE -> c.me.eleveId?.let { DroitDe(modele, it, lundi) } ?: Text("Compte élève non lié.")
             Profil.FAMILLE -> AvecEnfants(modele) { e -> DroitDe(modele, e.id, lundi) }
@@ -152,8 +151,6 @@ private fun MenusDeLaSemaine(modele: AppModele, lundi: LocalDate) {
     }
 }
 
-private data class DonneesDroit(val droits: List<LigneDroitRepas>, val dispenses: List<DispenseRepas>, val activites: List<ActiviteRepas>)
-
 @Composable
 private fun DroitDe(modele: AppModele, eleveId: String, lundi: LocalDate) {
     val client = modele.client!!
@@ -162,28 +159,35 @@ private fun DroitDe(modele: AppModele, eleveId: String, lundi: LocalDate) {
     Chargeur("droit-$eleveId-$lundi-$version", modele::sessionPerdue, {
         directRepas(
             try {
-                DonneesDroit(
-                    client.droitsRepas(eleveId, lundi.toString(), lundi.plusDays(4).toString()),
-                    client.dispensesRepas(eleveId),
-                    client.activitesRepas(),
-                )
+                client.calendrierRepas(eleveId, lundi.toString(), lundi.plusDays(4).toString())
             } catch (e: ErreurApi.Interdit) {
-                DonneesDroit(emptyList(), emptyList(), emptyList())
+                emptyList<JourRepas>()
             },
         )
-    }) { d, _ ->
+    }) { lignes, _ ->
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (d.droits.isEmpty()) Text("Aucun droit au repas à afficher pour cette semaine.")
-        d.droits.forEach { l ->
-            val activite = d.activites.firstOrNull { it.id == l.activiteId }?.libelle ?: "Repas"
-            val dispense = Restauration.dispenseDuJour(d.dispenses, l.activiteId, l.jour)
-            val jour = LocalDate.parse(l.jour.take(10))
-            Ligne("${Restauration.libelleJour(jour)} · $activite", l.explication.ifBlank { Restauration.libelleStatut(l.statut) }, Restauration.libelleStatut(l.statut))
-            if (dispense != null) {
-                Text("Dispense posée : ${Restauration.libelleCause(dispense.cause)}", style = MaterialTheme.typography.bodySmall)
-                AnnulerDispense(modele, eleveId, dispense) { message = it; version++ }
-            } else if (l.statut == "du" && jour >= aujourdhui()) {
-                PoserDispense(modele, eleveId, l, activite) { message = it; version++ }
+        if (lignes.isEmpty()) Text("Ni repas compté ni réservation possible cette semaine.")
+        lignes.forEach { l ->
+            val jour = LocalDate.parse(jour.take(10))
+            val etat = if (l.reservationId != null) "Réservé" else if (l.statut == "rien") "Non réservé" else Restauration.libelleStatut(l.statut)
+            Ligne("${Restauration.libelleJour(jour)} · ${l.service}", l.explication.ifBlank { etat }, etat)
+            l.limite?.let { Text(Restauration.libelleLimite(it), style = MaterialTheme.typography.bodySmall) }
+            val fin: (String?) -> Unit = { message = it; version++ }
+            if (l.peutReserver) Reserver(modele, eleveId, l, fin)
+            val reservation = l.reservationId
+            if (reservation != null && l.peutAnnulerReservation) {
+                Geste("Annuler la réservation", "annule-reservation-$reservation", modele, fin) {
+                    modele.cles.executer(Restauration.intentionAnnulationReservation(eleveId, reservation)) { k -> modele.client!!.annulerReservationRepas(eleveId, reservation, k) }
+                    null
+                }
+            }
+            if (l.peutPrevenir) PoserDispense(modele, eleveId, l.activiteId, l.jour, l.service, fin)
+            val dispense = l.dispenseId
+            if (dispense != null && l.peutReprendre) {
+                Geste("Finalement, mangera", "annule-$dispense", modele, fin) {
+                    modele.cles.executer(Restauration.intentionAnnulation(eleveId, dispense)) { k -> modele.client!!.annulerDispenseRepas(eleveId, dispense, k) }
+                    null
+                }
             }
             HorizontalDivider()
         }
@@ -191,20 +195,60 @@ private fun DroitDe(modele: AppModele, eleveId: String, lundi: LocalDate) {
     }
 }
 
+@Composable
+private fun Reserver(modele: AppModele, eleveId: String, l: JourRepas, termine: (String?) -> Unit) {
+    Geste("Réserver", "reserver-${l.jour}-${l.activiteId}", modele, termine) {
+        val corps = ReserverRepasBody(l.activiteId, listOf(jour.take(10)))
+        Restauration.refusReservation(
+            modele.cles.executer(Restauration.intentionReservation(eleveId, corps)) { k -> modele.client!!.reserverRepas(eleveId, corps, k) },
+        )
+    }
+}
+
+/** Bouton d'écriture : un seul envoi à la fois ; le message rendu (refus) est affiché au-dessus de la semaine. */
+@Composable
+private fun Geste(libelle: String, repere: String, modele: AppModele, termine: (String?) -> Unit, action: suspend () -> String?) {
+    var envoi by remember(repere) { mutableStateOf(false) }
+    val portee = rememberCoroutineScope()
+    OutlinedButton(
+        enabled = !envoi,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(repere),
+        onClick = {
+            envoi = true
+            portee.launch {
+                var retour: String? = null
+                try {
+                    retour = action()
+                } catch (e: ErreurApi.NonAuthentifie) {
+                    modele.sessionPerdue()
+                } catch (e: ErreurApi.AppliTropAncienne) {
+                    MiseAJour.exiger(e.message)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    retour = libelleErreur(e)
+                }
+                envoi = false
+                termine(retour)
+            }
+        },
+    ) { Text(libelle) }
+}
+
 private fun libelleErreur(e: Exception): String = e.message ?: "L'opération n'a pas abouti. Réessayez."
 
 @Composable
-private fun PoserDispense(modele: AppModele, eleveId: String, l: LigneDroitRepas, activite: String, termine: (String?) -> Unit) {
-    var dialogue by remember(l.jour, l.activiteId) { mutableStateOf(false) }
-    var cause by remember(l.jour, l.activiteId) { mutableStateOf<String?>(null) }
-    var envoi by remember(l.jour, l.activiteId) { mutableStateOf(false) }
+private fun PoserDispense(modele: AppModele, eleveId: String, activiteId: String, jour: String, activite: String, termine: (String?) -> Unit) {
+    var dialogue by remember(jour, activiteId) { mutableStateOf(false) }
+    var cause by remember(jour, activiteId) { mutableStateOf<String?>(null) }
+    var envoi by remember(jour, activiteId) { mutableStateOf(false) }
     val portee = rememberCoroutineScope()
-    OutlinedButton(onClick = { dialogue = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("dispense-${l.jour}-${l.activiteId}")) { Text("Ne mangera pas") }
+    OutlinedButton(onClick = { dialogue = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("dispense-$jour-$activiteId")) { Text("Ne mangera pas") }
     if (dialogue) {
         AlertDialog(
             properties = DIALOGUE_SECURISE,
             onDismissRequest = { if (!envoi) dialogue = false },
-            title = { Text("Dispense du ${Restauration.libelleJour(LocalDate.parse(l.jour.take(10)))}") },
+            title = { Text("Dispense du ${Restauration.libelleJour(LocalDate.parse(jour.take(10)))}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(activite)
@@ -223,7 +267,7 @@ private fun PoserDispense(modele: AppModele, eleveId: String, l: LigneDroitRepas
                         val c = cause ?: return@TextButton
                         envoi = true
                         portee.launch {
-                            val corps = Restauration.corpsDispense(l.activiteId, l.jour, c)
+                            val corps = Restauration.corpsDispense(activiteId, jour, c)
                             var retour: String? = null
                             try {
                                 modele.cles.executer(Restauration.intentionDispense(eleveId, corps)) { k -> modele.client!!.poserDispenseRepas(eleveId, corps, k) }
@@ -246,33 +290,4 @@ private fun PoserDispense(modele: AppModele, eleveId: String, l: LigneDroitRepas
             dismissButton = { TextButton(enabled = !envoi, onClick = { dialogue = false }) { Text("Annuler") } },
         )
     }
-}
-
-@Composable
-private fun AnnulerDispense(modele: AppModele, eleveId: String, d: DispenseRepas, termine: (String?) -> Unit) {
-    var envoi by remember(d.id) { mutableStateOf(false) }
-    val portee = rememberCoroutineScope()
-    OutlinedButton(
-        enabled = !envoi,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("annule-${d.id}"),
-        onClick = {
-            envoi = true
-            portee.launch {
-                var retour: String? = null
-                try {
-                    modele.cles.executer(Restauration.intentionAnnulation(eleveId, d.id)) { k -> modele.client!!.annulerDispenseRepas(eleveId, d.id, k) }
-                } catch (e: ErreurApi.NonAuthentifie) {
-                    modele.sessionPerdue()
-                } catch (e: ErreurApi.AppliTropAncienne) {
-                    MiseAJour.exiger(e.message)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    retour = libelleErreur(e)
-                }
-                envoi = false
-                termine(retour)
-            }
-        },
-    ) { Text("Annuler la dispense") }
 }

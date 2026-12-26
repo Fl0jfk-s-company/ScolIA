@@ -31,7 +31,7 @@ struct EcranRepas: View {
                 .buttonStyle(.bordered)
             }
             MenusDeLaSemaine(modele: modele, lundi: lundi)
-            Section("Mon droit au repas") {
+            Section("Mes repas") {
                 switch espace.profil {
                 case .eleve:
                     if let id = me.eleveId { DroitDe(modele: modele, eleveId: id, lundi: lundi) } else { Text("Compte élève non lié.") }
@@ -129,12 +129,6 @@ private struct AllergenesDuJour: View {
     }
 }
 
-private struct DonneesDroit {
-    let droits: [LigneDroitRepas]
-    let dispenses: [DispenseRepas]
-    let activites: [ActiviteRepas]
-}
-
 private struct DroitDe: View {
     let modele: AppModele
     let eleveId: String
@@ -144,83 +138,107 @@ private struct DroitDe: View {
 
     var body: some View {
         Chargeur(modele: modele, cle: "droit-\(eleveId)-\(Restauration.iso(lundi))#\(version)", charger: {
-            direct(try await ouvertSinon(DonneesDroit(droits: [], dispenses: [], activites: [])) {
-                let c = modele.client!
-                return DonneesDroit(droits: try await c.droitsRepas(eleveId, du: Restauration.iso(lundi), au: Restauration.iso(Restauration.ajouterJours(lundi, 4))),
-                                    dispenses: try await c.dispensesRepas(eleveId),
-                                    activites: try await c.activitesRepas())
+            direct(try await ouvertSinon([JourRepas]()) {
+                try await modele.client!.calendrierRepas(eleveId, du: Restauration.iso(lundi), au: Restauration.iso(Restauration.ajouterJours(lundi, 4)))
             })
-        }) { (d: DonneesDroit, _) in
+        }) { (lignes: [JourRepas], _) in
             if let m = message { MessageErreur(texte: m) }
-            if d.droits.isEmpty { Text("Aucun droit au repas à afficher pour cette semaine.") }
-            ForEach(Array(d.droits.enumerated()), id: \.offset) { _, l in
-                LigneDeDroit(modele: modele, eleveId: eleveId, ligne: l, donnees: d) { retour in message = retour; version += 1 }
+            if lignes.isEmpty { Text("Ni repas compté ni réservation possible cette semaine.") }
+            ForEach(Array(lignes.enumerated()), id: \.offset) { _, l in
+                LigneDeRepas(modele: modele, eleveId: eleveId, ligne: l) { retour in message = retour; version += 1 }
             }
             Text("L'heure limite et les règles sont celles de l'établissement : le serveur confirme chaque demande.").font(.footnote)
         }
     }
 }
 
-private struct LigneDeDroit: View {
+private struct LigneDeRepas: View {
     let modele: AppModele
     let eleveId: String
-    let ligne: LigneDroitRepas
-    let donnees: DonneesDroit
+    let ligne: JourRepas
     let termine: (String?) -> Void
     @State private var dialogue = false
     @State private var envoi = false
 
     var body: some View {
-        let activite = donnees.activites.first { $0.id == ligne.activiteId }?.libelle ?? "Repas"
-        let jour = Restauration.date(ligne.jour)
-        let dispense = Restauration.dispenseDuJour(donnees.dispenses, activiteId: ligne.activiteId, jour: ligne.jour)
+        let jour = Restauration.date(ligne.jour).map(Restauration.libelleJour) ?? ligne.jour
+        let etat = ligne.reservationId != nil ? "Réservé" : (ligne.statut == "rien" ? "Non réservé" : Restauration.libelleStatut(ligne.statut))
         VStack(alignment: .leading) {
-            Ligne(titre: "\(jour.map(Restauration.libelleJour) ?? ligne.jour) · \(activite)",
-                  detail: ligne.explication.isEmpty ? Restauration.libelleStatut(ligne.statut) : ligne.explication,
-                  droite: Restauration.libelleStatut(ligne.statut))
-            if let dispense {
-                Text("Dispense posée : \(Restauration.libelleCause(dispense.cause))").font(.footnote)
-                Button("Annuler la dispense") { annuler(dispense) }
+            Ligne(titre: "\(jour) · \(ligne.service)", detail: ligne.explication.isEmpty ? etat : ligne.explication, droite: etat)
+            if let l = ligne.limite { Text(Restauration.libelleLimite(l)).font(.footnote) }
+            if ligne.peutReserver {
+                Button("Réserver") { reserver() }
                     .buttonStyle(.bordered).disabled(envoi)
-                    .accessibilityIdentifier("annule-\(dispense.id)")
-            } else if ligne.statut == "du", let jour, Restauration.iso(jour) >= Restauration.iso(Date()) {
+                    .accessibilityIdentifier("reserver-\(ligne.jour)-\(ligne.activiteId)")
+            }
+            if let id = ligne.reservationId, ligne.peutAnnulerReservation {
+                Button("Annuler la réservation") { annulerReservation(id) }
+                    .buttonStyle(.bordered).disabled(envoi)
+                    .accessibilityIdentifier("annule-reservation-\(id)")
+            }
+            if ligne.peutPrevenir {
                 Button("Ne mangera pas") { dialogue = true }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.bordered).disabled(envoi)
                     .accessibilityIdentifier("dispense-\(ligne.jour)-\(ligne.activiteId)")
+            }
+            if let id = ligne.dispenseId, ligne.peutReprendre {
+                Button("Finalement, mangera") { reprendre(id) }
+                    .buttonStyle(.bordered).disabled(envoi)
+                    .accessibilityIdentifier("annule-\(id)")
             }
         }
         .sheet(isPresented: $dialogue) {
-            ChoixCause(titre: "Dispense du \(jour.map(Restauration.libelleJour) ?? ligne.jour)", activite: activite) { cause in
+            ChoixCause(titre: "Dispense du \(jour)", activite: ligne.service) { cause in
                 dialogue = false
                 if let cause { poser(cause) }
             }
         }
     }
 
-    private func poser(_ cause: String) {
+    private func ecrire(_ action: @escaping () async throws -> String?) {
         envoi = true
-        let corps = Restauration.corpsDispense(ligne.activiteId, ligne.jour, cause)
         Task { @MainActor in
-            let retour = await ecrireRepas(modele) {
-                _ = try await modele.cles.executer(Restauration.intentionDispense(eleveId, corps)) { k in
-                    try await modele.client!.poserDispenseRepas(eleveId, corps, cle: k)
-                }
-            }
+            var refus: String?
+            let erreur = await ecrireRepas(modele) { refus = try await action() }
             envoi = false
-            termine(retour)
+            termine(erreur ?? refus)
         }
     }
 
-    private func annuler(_ d: DispenseRepas) {
-        envoi = true
-        Task { @MainActor in
-            let retour = await ecrireRepas(modele) {
-                _ = try await modele.cles.executer(Restauration.intentionAnnulation(eleveId, d.id)) { k in
-                    try await modele.client!.annulerDispenseRepas(eleveId, d.id, cle: k)
-                }
+    private func reserver() {
+        let corps = ReserverRepasBody(activiteId: ligne.activiteId, jours: [String(ligne.jour.prefix(10))])
+        ecrire {
+            Restauration.refusReservation(try await modele.cles.executer(Restauration.intentionReservation(eleveId, corps)) { k in
+                try await modele.client!.reserverRepas(eleveId, corps, cle: k)
+            })
+        }
+    }
+
+    private func annulerReservation(_ id: String) {
+        ecrire {
+            try await modele.cles.executer(Restauration.intentionAnnulationReservation(eleveId, id)) { k in
+                try await modele.client!.annulerReservationRepas(eleveId, id, cle: k)
             }
-            envoi = false
-            termine(retour)
+            return nil
+        }
+    }
+
+    private func poser(_ cause: String) {
+        let corps = Restauration.corpsDispense(ligne.activiteId, ligne.jour, cause)
+        ecrire {
+            _ = try await modele.cles.executer(Restauration.intentionDispense(eleveId, corps)) { k in
+                try await modele.client!.poserDispenseRepas(eleveId, corps, cle: k)
+            }
+            return nil
+        }
+    }
+
+    private func reprendre(_ id: String) {
+        ecrire {
+            _ = try await modele.cles.executer(Restauration.intentionAnnulation(eleveId, id)) { k in
+                try await modele.client!.annulerDispenseRepas(eleveId, id, cle: k)
+            }
+            return nil
         }
     }
 }
