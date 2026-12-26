@@ -47,7 +47,7 @@ public struct EtatEngagement: Decodable, Equatable, Sendable {
 }
 
 public extension Module {
-    static let sortiesAutorisation = Module(id: "sortiesAutorisation", titre: "Sorties : autorisations", ordre: 177, symbole: "doc.text")
+    static let sortiesAutorisation = Module(id: "sortiesAutorisation", titre: "Sorties : autorisations", ordre: 174, symbole: "doc.text")
 }
 
 public extension ApiClient {
