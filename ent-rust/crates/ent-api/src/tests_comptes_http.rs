@@ -83,13 +83,14 @@ async fn la_politique_garde_le_delai_quand_il_n_est_pas_envoye() {
 
 #[tokio::test]
 async fn la_fiche_montre_l_acces_et_l_identite_garde_le_telephone() {
-    let Some((state, ent)) = etat().await else { return };
+    let Some((state, _)) = etat().await else { return };
     let app = app(state);
     let etab = Uuid::new_v4();
     let dir = inscrire(&app, etab, "direction").await;
     let prof = inscrire(&app, etab, "prof").await;
+    let base = sqlx::PgPool::connect(&crate::tests_l3::url_locale().expect("ENT_DATABASE_URL")).await.unwrap();
     let (agent, personne): (Uuid, Uuid) = {
-        let mut tx = ent_db::TenantTx::begin(ent.pool(), etab).await.unwrap();
+        let mut tx = ent_db::TenantTx::begin(&base, etab).await.unwrap();
         sqlx::query_as(
             "SELECT a.id, p.id FROM ent_agent a JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
               WHERE a.etablissement_id = $1 AND p.user_id = $2",
@@ -97,7 +98,7 @@ async fn la_fiche_montre_l_acces_et_l_identite_garde_le_telephone() {
         .bind(etab).bind(prof.id).fetch_one(&mut *tx).await.unwrap()
     };
     let telephone = || async {
-        let mut tx = ent_db::TenantTx::begin(ent.pool(), etab).await.unwrap();
+        let mut tx = ent_db::TenantTx::begin(&base, etab).await.unwrap();
         let (t,): (Option<String>,) = sqlx::query_as("SELECT telephone FROM ent_personne WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(personne).fetch_one(&mut *tx).await.unwrap();
         t

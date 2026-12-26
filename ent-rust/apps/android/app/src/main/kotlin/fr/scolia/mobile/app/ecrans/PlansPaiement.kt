@@ -32,6 +32,7 @@ import fr.scolia.mobile.app.ui.DIALOGUE_SECURISE
 import fr.scolia.mobile.app.ui.MessageErreur
 import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
+import fr.scolia.mobile.app.ui.dateFr
 import fr.scolia.mobile.core.AccordCredit
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.FacturesFamille
