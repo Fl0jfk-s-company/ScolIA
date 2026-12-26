@@ -137,7 +137,12 @@ fn Identite(personne: PersonneDto, recharger: Callback<()>) -> impl IntoView {
             <RetourEcriture ecriture=ecriture/>
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             <form class="pile" on:submit=envoyer novalidate>
-                <ChampTexte id="pers-civilite" libelle="Civilité" valeur=civilite autocomplete="off"/>
+                <Selection id="pers-civilite" libelle="Civilité" valeur=civilite options=vec![
+                    (String::new(), "Non renseignée".to_string()),
+                    ("mme".to_string(), "Madame".to_string()),
+                    ("m".to_string(), "Monsieur".to_string()),
+                    ("autre".to_string(), "Autre".to_string()),
+                ]/>
                 <ChampTexte id="pers-prenom" libelle="Prénom" valeur=prenom autocomplete="off"/>
                 <ChampTexte id="pers-nom" libelle="Nom" valeur=nom requis=true autocomplete="off"/>
                 <Selection id="pers-nature" libelle="Nature" valeur=nature options=vec![

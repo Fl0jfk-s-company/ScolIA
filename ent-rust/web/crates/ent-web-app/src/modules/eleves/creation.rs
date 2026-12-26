@@ -51,10 +51,20 @@ pub fn composer(s: &SaisieEleve) -> Result<NouvelEleve, String> {
     })
 }
 
-/// Recherche d'homonyme : « nom prénom » comparé sans tenir compte de la casse.
+/// Recherche d'homonyme, sans tenir compte de la casse. La liste montre le prénom d'usage : on compare donc le premier
+/// prénom, et un diminutif (« Cam » pour « Camille », trois lettres au moins) suffit à avertir. Ce n'est qu'un avertissement.
 pub fn est_homonyme(nom: &str, prenom: &str, autre_nom: &str, autre_prenom: &str) -> bool {
+    let premier = |p: &str| {
+        p.trim()
+            .split([' ', ','])
+            .next()
+            .unwrap_or_default()
+            .to_lowercase()
+    };
+    let (a, b) = (premier(prenom), premier(autre_prenom));
+    let diminutif = |court: &str, long: &str| court.chars().count() >= 3 && long.starts_with(court);
     nom.trim().to_lowercase() == autre_nom.trim().to_lowercase()
-        && prenom.trim().to_lowercase() == autre_prenom.trim().to_lowercase()
+        && (a == b || diminutif(&a, &b) || diminutif(&b, &a))
 }
 
 #[component]
@@ -190,5 +200,7 @@ mod tests {
         assert!(composer(&s).is_err());
         assert!(est_homonyme("DURAND", "léa", "Durand", "Léa"));
         assert!(!est_homonyme("Durand", "Léa", "Durand", "Léo"));
+        assert!(est_homonyme("Essai", "Camille", "Essai", "Cam"));
+        assert!(est_homonyme("Essai", "Camille", "Essai", "Camille, Claude"));
     }
 }
