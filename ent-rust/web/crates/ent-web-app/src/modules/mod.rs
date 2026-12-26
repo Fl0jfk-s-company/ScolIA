@@ -192,6 +192,7 @@ pub mod specialites;
 pub mod stages;
 pub mod structure_lieux;
 pub mod suivi_protection;
+pub mod surete;
 pub mod surendettement;
 pub mod transversaux;
 pub mod vie_scolaire;

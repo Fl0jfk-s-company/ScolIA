@@ -146,6 +146,7 @@ pub mod partenariats;
 pub mod periscolaire;
 pub mod messagerie_boites;
 pub mod personnels;
+pub mod sorties_portail;
 pub mod personnels_delegations;
 pub mod personnels_depart;
 pub mod personnels_equipes;
