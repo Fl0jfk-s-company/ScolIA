@@ -144,14 +144,8 @@ mod tests {
     #[test]
     fn une_decision_porte_au_moins_une_mesure() {
         assert!(mesures_saisies(&[]).is_err());
-        let v = mesures_saisies(&[(
-            "tiers".into(),
-            "fraction".into(),
-            true,
-            "1/3".into(),
-            false,
-        )])
-        .unwrap();
+        let v = mesures_saisies(&[("tiers".into(), "fraction".into(), true, "1/3".into(), false)])
+            .unwrap();
         assert_eq!(v[0].statut, "accordee");
     }
 }

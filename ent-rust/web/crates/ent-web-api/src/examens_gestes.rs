@@ -108,10 +108,7 @@ impl ApiClient {
         .await
     }
 
-    pub async fn examens_decision_enregistrer(
-        &self,
-        n: &NouvelleDecision,
-    ) -> Result<(), ApiError> {
+    pub async fn examens_decision_enregistrer(&self, n: &NouvelleDecision) -> Result<(), ApiError> {
         let corps = serde_json::to_value(n).map_err(|e| ApiError::Decodage(e.to_string()))?;
         self.appel::<Cree>(
             Methode::Post,
@@ -196,10 +193,7 @@ impl ApiClient {
         .await
     }
 
-    pub async fn examens_incidents(
-        &self,
-        epreuve: Uuid,
-    ) -> Result<Vec<IncidentExamen>, ApiError> {
+    pub async fn examens_incidents(&self, epreuve: Uuid) -> Result<Vec<IncidentExamen>, ApiError> {
         self.appel(
             Methode::Get,
             &format!("/examens/epreuves/{epreuve}/incidents"),

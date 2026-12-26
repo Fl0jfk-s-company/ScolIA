@@ -18,12 +18,12 @@ use super::gestes_modele::{
 };
 use super::modele::date_courte;
 use crate::composants_metier::recherche_eleve::RechercheEleve;
-use crate::noyau::temps::date_heure_paris;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::navigation;
 use crate::noyau::session as session_web;
 use crate::noyau::temps::aujourdhui;
+use crate::noyau::temps::date_heure_paris;
 
 #[component]
 pub fn PageAmenagementsExamens() -> impl IntoView {

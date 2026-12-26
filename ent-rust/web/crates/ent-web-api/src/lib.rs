@@ -373,13 +373,13 @@ pub use examens_centre::{
     ChaineEpreuveDto, IndicateursExamensDto, LigneTableauBordDto, OuvertureEnveloppesDto, PurgeDto,
     ReceptionSujetsDto, RemiseCopiesDto, SessionExamenDto, SuiviCentreDto, TableauBordExamensDto,
 };
-pub use examens_gestes::{
-    DecisionAmenagement, IncidentExamen, MesureDecision, MesureLue, MesuresCandidat, NouvelleDecision,
-    PaireASeparer,
-};
 pub use examens_certifs_ceremonie::{
     CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
     MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
+};
+pub use examens_gestes::{
+    DecisionAmenagement, IncidentExamen, MesureDecision, MesureLue, MesuresCandidat,
+    NouvelleDecision, PaireASeparer,
 };
 pub use examens_resultats::{
     BilanLotDto, DiplomeDto, LigneResultatDto, LotResultatsDto, MonResultatDto, RejetDto,
