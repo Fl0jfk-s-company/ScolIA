@@ -17,7 +17,7 @@ pub mod modele;
 
 use chrono::NaiveDate;
 use ent_web_api::restauration::{ActiviteRepasDto, FormuleRepasDto, PointServiceDto};
-use ent_web_api::FiltreListeEleves;
+use ent_web_api::{ApiError, FiltreListeEleves};
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, OptionSegment, Segmente,
     Selection, Squelette, Taille, Variante,
@@ -107,6 +107,7 @@ fn SectionServices() -> impl IntoView {
     }
 }
 
+/// Création d'un service : sans lui, ni horaires, ni formules, ni menus.
 #[component]
 fn PointsDeService(version: RwSignal<u32>) -> impl IntoView {
     let points = LocalResource::new(move || {
