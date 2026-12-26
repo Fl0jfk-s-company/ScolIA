@@ -12,6 +12,9 @@ use axum::{Json, Router};
 use ent_db::ntf::acces::{AvisRecuVu, PourquoiVu};
 use ent_db::ntf::preuves::Accuse;
 use ent_db::ntf::reglages_nature::NatureVue;
+use ent_db::ntf::urgence_db::{
+    ApercuUrgence, DemandeUrgence, ModeleVue, MonAlerte, SuiviUrgence, UrgenceVue,
+};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -34,6 +37,15 @@ pub fn routes() -> Router<AppState> {
             "/notifications/briques/{brique}/bascule",
             post(basculer_brique),
         )
+        // Urgence et crise (N10) : la direction prépare puis confirme ; chacun accuse réception de ses alertes.
+        .route("/notifications/urgence", get(urgence_liste))
+        .route("/notifications/urgence/modeles", get(urgence_modeles))
+        .route("/notifications/urgence/modeles/{code}", put(urgence_regler_modele))
+        .route("/notifications/urgence/preparer", post(urgence_preparer))
+        .route("/notifications/urgence/declencher", post(urgence_declencher))
+        .route("/notifications/urgence/mes-alertes", get(urgence_mes_alertes))
+        .route("/notifications/urgence/{id}/suivi", get(urgence_suivi))
+        .route("/notifications/urgence/{id}/accuser", post(urgence_accuser))
 }
 
 #[derive(Deserialize)]
@@ -190,4 +202,126 @@ async fn basculer_brique(
         .await
         .map(Json)
         .map_err(map_db)
+}
+
+// ----- Urgence et crise (N10) ------------------------------------------------------------------------------------------
+// Droits : `notifications.urgence.declencher` (déclencher, suivre) et `notifications.urgence.modeles.gerer` (modèles) ;
+// « mes alertes » et l'accusé de réception n'exigent que la session : chacun n'agit que sur les alertes qu'il a reçues.
+
+async fn urgence_liste(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<UrgenceVue>>> {
+    s.ent
+        .ntf_urgence_liste_for_actor(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn urgence_modeles(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<ModeleVue>>> {
+    s.ent
+        .ntf_urgence_modeles_for_actor(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct ModeleBody {
+    texte: String,
+    actif: bool,
+}
+
+async fn urgence_regler_modele(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(code): Path<String>,
+    Json(b): Json<ModeleBody>,
+) -> Res<Json<ModeleVue>> {
+    s.ent
+        .ntf_urgence_regler_modele_for_actor(
+            se.etablissement_id,
+            se.user_id,
+            &se.role,
+            &code,
+            &b.texte,
+            b.actif,
+        )
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn urgence_preparer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<DemandeUrgence>,
+) -> Res<Json<ApercuUrgence>> {
+    s.ent
+        .ntf_urgence_preparer_for_actor(se.etablissement_id, se.user_id, &se.role, b)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Deserialize)]
+struct DeclencherBody {
+    preparation_id: Uuid,
+}
+
+async fn urgence_declencher(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<DeclencherBody>,
+) -> Res<Json<UrgenceVue>> {
+    s.ent
+        .ntf_urgence_declencher_for_actor(se.etablissement_id, se.user_id, &se.role, b.preparation_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn urgence_suivi(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<SuiviUrgence>> {
+    match s
+        .ent
+        .ntf_urgence_suivi_for_actor(se.etablissement_id, se.user_id, &se.role, id)
+        .await
+        .map_err(map_db)?
+    {
+        Some(v) => Ok(Json(v)),
+        None => Err((StatusCode::NOT_FOUND, "alerte introuvable".into())),
+    }
+}
+
+async fn urgence_mes_alertes(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<MonAlerte>>> {
+    s.ent
+        .ntf_urgence_mes_alertes(se.etablissement_id, se.user_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+#[derive(Deserialize, Default)]
+struct AccuserBody {
+    canal: Option<String>,
+}
+
+async fn urgence_accuser(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    body: Option<Json<AccuserBody>>,
+) -> Res<StatusCode> {
+    let canal = body.and_then(|Json(b)| b.canal).unwrap_or_else(|| "inapp".into());
+    match s
+        .ent
+        .ntf_urgence_accuser(se.etablissement_id, se.user_id, id, &canal)
+        .await
+        .map_err(map_db)?
+    {
+        Some(_) => Ok(StatusCode::NO_CONTENT),
+        None => Err((StatusCode::NOT_FOUND, "alerte introuvable".into())),
+    }
 }

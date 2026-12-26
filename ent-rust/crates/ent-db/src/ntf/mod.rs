@@ -31,3 +31,5 @@ pub mod service;
 pub mod sms;
 pub mod sms_garde;
 pub mod traductions;
+pub mod urgence;
+pub mod urgence_db;
