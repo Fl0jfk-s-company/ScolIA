@@ -106,6 +106,7 @@ pub mod invitation_personnel;
 pub mod invitations;
 pub mod journee_vs;
 pub mod liens_en_attente;
+pub mod livret;
 pub mod mandats;
 pub mod materiel;
 pub mod matieres_offre;

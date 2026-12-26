@@ -194,6 +194,7 @@ pub mod inclusion_in5b;
 pub mod inclusion_in6;
 pub mod inclusion_in7a;
 pub mod inclusion_in7b;
+pub mod lsl;
 pub mod inclusion_in11b;
 pub mod inclusion_in8a;
 pub mod inclusion_in8d;
@@ -1708,6 +1709,8 @@ mod tests_examens_ex13;
 mod tests_inclusion_in7a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in7b;
+#[cfg(all(test, feature = "labo"))]
+mod tests_lsl;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in8a;
 #[cfg(all(test, feature = "labo"))]

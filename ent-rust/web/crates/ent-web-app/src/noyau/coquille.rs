@@ -278,11 +278,26 @@ pub fn AppCoquille() -> impl IntoView {
                     .is_ok_and(|l| !l.is_empty())
         }
     });
+    let livret = LocalResource::new(move || {
+        let d = droits.get();
+        async move {
+            let client = session::client();
+            if d.portail_famille || d.mes_absences {
+                client.lsl_moi().await.is_ok_and(|l| !l.is_empty())
+            } else if d.mes_classes {
+                client.lsl_classes().await.is_ok_and(|l| !l.is_empty())
+                    || client.lsl_mes_cours().await.is_ok_and(|l| !l.is_empty())
+            } else {
+                false
+            }
+        }
+    });
     let entrees = Signal::derive(move || {
         let mut base = navigation::entrees_avec_moteur(droits.get(), &moteur.get());
         if !ecole.get() {
             base = navigation::sans_premier_degre(base);
         }
+        let base = navigation::avec_livret(base, livret.get() == Some(true));
         navigation::avec_compteur_messages(
             navigation::avec_mon_bts(
                 navigation::avec_inclusion(base, &acces_inclusion.get()),

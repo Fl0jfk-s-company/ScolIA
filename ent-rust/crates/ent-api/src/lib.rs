@@ -134,6 +134,7 @@ mod structure_groupes;
 mod structure_offre;
 mod structure_periodes;
 mod comptabilite;
+mod lsl;
 mod comptabilite_reglementaire;
 mod comptabilite_achats;
 mod comptabilite_regie;

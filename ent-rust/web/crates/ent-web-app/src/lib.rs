@@ -329,6 +329,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("ma-commission") view=modules::bourses::PageMaCommission/>
                     <Route path=path!("orientation") view=modules::orientation::PageOrientation/>
                     <Route path=path!("fiches-dialogue") view=modules::fiches_dialogue::PageFichesDialogue/>
+                    <Route path=path!("livret") view=modules::livret::PageLivret/>
                     <Route path=path!("pilotage") view=modules::pilotage::PagePilotage/>
                     <Route path=path!("mes-mandats") view=modules::mandats::PageMandatsFamille/>
                     <Route path=path!("mandats") view=modules::mandats::PageMandatsPersonnel/>

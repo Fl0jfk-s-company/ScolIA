@@ -120,6 +120,7 @@ mod inscriptions_pieces;
 mod instances;
 mod invitations;
 mod journee_vs;
+mod lsl;
 mod materiel;
 mod mentions;
 pub use espaces::*;

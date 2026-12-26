@@ -362,6 +362,8 @@ pub const MES_FACTURES: &str = "/web/mes-factures";
 pub const ORIENTATION: &str = "/web/orientation";
 /// Socle 23 : fiches de dialogue d'orientation (famille, élève, professeur principal, établissement).
 pub const FICHES_DIALOGUE: &str = "/web/fiches-dialogue";
+/// Socle 23, lot B11 : livret scolaire du lycée.
+pub const LIVRET: &str = "/web/livret";
 /// Socle 47 : pilotage (droit `pilotage.lire`).
 pub const PILOTAGE: &str = "/web/pilotage";
 
@@ -1283,6 +1285,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Ecole,
         ));
     }
+    // Familles, élèves et professeurs : ajouté par `avec_livret` s'il y a un livret à voir.
+    if moteur.a_etablissement("lsl.viser")
+        || moteur.a_etablissement("lsl.engagements")
+        || moteur.a_etablissement("exports.officiels")
+    {
+        v.push(entree("Livret scolaire", LIVRET, NomIcone::Ecole));
+    }
     if droits.personnel {
         v.push(entree("Collègues", MESSAGES_COLLEGUES, NomIcone::Messages));
     }
@@ -1562,6 +1571,18 @@ pub fn sans_premier_degre(mut entrees: Vec<EntreeNav>) -> Vec<EntreeNav> {
     entrees.retain(|e| {
         ![APPEL_ECOLE, CAHIER_JOURNAL, LIVRET_ECOLE, EQUIPE_ECOLE].contains(&e.href.as_str())
     });
+    entrees
+}
+
+/// « Livret scolaire » pour les familles, les élèves et les professeurs concernés par une première ou une terminale.
+pub fn avec_livret(mut entrees: Vec<EntreeNav>, concerne: bool) -> Vec<EntreeNav> {
+    if concerne && !entrees.iter().any(|e| e.href == LIVRET) {
+        let i = entrees
+            .iter()
+            .position(|e| e.href == FICHES_DIALOGUE)
+            .map_or(entrees.len(), |i| i + 1);
+        entrees.insert(i, entree("Livret scolaire", LIVRET, NomIcone::Ecole));
+    }
     entrees
 }
 
