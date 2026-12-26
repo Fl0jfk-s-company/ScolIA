@@ -17,6 +17,7 @@ use ent_db::instances_dem0::{AjouterSiege, CreerInstance};
 use ent_db::materiel_m1::{BienSaisie, InterventionSaisie, PretSaisie};
 use ent_db::orientation_or2::NouvelleActivite;
 use ent_db::{Droit, FormuleSaisie, PgEnt, RoleSaisie};
+use ent_discipline::{ObjetConfisque, Origine, RemisePrevue, SensObservation};
 use ent_types::absences_personnels::DeclarerAbsenceBody;
 use ent_types::accueil::VisiteSaisieDto;
 use ent_types::comptabilite::ImporterReleveBody;
@@ -29,6 +30,7 @@ use ent_types::periscolaire::{
     AbonnerBody, ArretBody, CreerActiviteBody, CreerLigneBody, GenererSeancesBody, InscrireBody,
 };
 use ent_types::stages::{CreerPeriodeStageBody, CreerStageBody, PublicPeriodeDto};
+use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
 fn etape<E: std::fmt::Display>(nom: &'static str) -> impl FnOnce(E) -> ErreurDemo {
@@ -76,6 +78,9 @@ pub struct RapportServices {
     pub lots_prelevement: usize,
     pub signalements: usize,
     pub niveau_suivi_active: usize,
+    pub observations: usize,
+    pub confiscations: usize,
+    pub contestations: usize,
 }
 
 fn heure(h: u32, m: u32) -> NaiveTime {
@@ -130,6 +135,7 @@ pub async fn charger_services(
     lot_de_prelevements(ent, etab, direction, &mut r).await?;
     signalements(ent, jeu, etab, direction, &eleves, aujourd_hui, &mut r).await?;
     niveau_de_coordination(ent, jeu, etab, direction, aujourd_hui, &mut r).await?;
+    discipline_au_quotidien(ent, jeu, etab, &reels, &eleves, &mut r).await?;
     Ok(r)
 }
 
@@ -2196,6 +2202,176 @@ async fn niveau_de_coordination(
             .await
         {
             eprintln!("cercle veille : {e}");
+        }
+    }
+    Ok(())
+}
+
+/// Quelques gestes de vie scolaire : des observations et des objets confisqués saisis par le CPE, et une punition contestée
+/// par une famille. Les exclusions de cours naissent d'un appel et ne sont pas chargées.
+async fn discipline_au_quotidien(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    reels: &BTreeMap<String, Uuid>,
+    eleves: &[Eleve],
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    let Some((cpe, role_cpe)) = session_de(ent, jeu, etab, "cpe", 0).await? else {
+        return Ok(());
+    };
+    let Some(premier) = eleves.get(5) else {
+        return Ok(());
+    };
+    if !ent
+        .discipline_observations_eleve_for_actor(etab, cpe, &role_cpe, premier.id)
+        .await
+        .map_err(etape("observations"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    for (rang, sens, texte, visible) in [
+        (
+            5,
+            SensObservation::Positive,
+            "A aidé une camarade à rattraper son cours.",
+            true,
+        ),
+        (
+            38,
+            SensObservation::Positive,
+            "Participation remarquée depuis la rentrée.",
+            true,
+        ),
+        (
+            77,
+            SensObservation::Negative,
+            "Trois oublis de matériel cette semaine.",
+            true,
+        ),
+        (
+            121,
+            SensObservation::Negative,
+            "Agitation répétée en permanence.",
+            false,
+        ),
+    ] {
+        let Some(e) = eleves.get(rang) else {
+            continue;
+        };
+        match ent
+            .discipline_observer_for_actor(
+                etab,
+                cpe,
+                &role_cpe,
+                &[e.id],
+                sens,
+                None,
+                texte,
+                Some(visible),
+                None,
+                Origine::Ecran,
+            )
+            .await
+        {
+            Ok(v) => r.observations += v.len(),
+            Err(err) => eprintln!("observation refusée : {err}"),
+        }
+    }
+    for (rang, objet, remise) in [
+        (12, ObjetConfisque::Telephone, RemisePrevue::EleveFinJournee),
+        (64, ObjetConfisque::Telephone, RemisePrevue::Famille),
+        (
+            150,
+            ObjetConfisque::Ecouteurs,
+            RemisePrevue::EleveFinJournee,
+        ),
+    ] {
+        let Some(e) = eleves.get(rang) else {
+            continue;
+        };
+        match ent
+            .discipline_confisquer_for_actor(
+                etab,
+                cpe,
+                &role_cpe,
+                e.id,
+                objet,
+                None,
+                remise,
+                None,
+                Origine::Ecran,
+            )
+            .await
+        {
+            Ok(_) => r.confiscations += 1,
+            Err(err) => eprintln!("confiscation refusée : {err}"),
+        }
+    }
+    contester_des_punitions(ent, jeu, etab, (cpe, &role_cpe), reels, r).await
+}
+
+/// Deux familles contestent la punition de leur enfant : la direction a des réponses à rendre.
+async fn contester_des_punitions(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    cpe: (Uuid, &str),
+    reels: &BTreeMap<String, Uuid>,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    let liens = jeu
+        .tables
+        .get("12_liens_responsables")
+        .ok_or(ErreurDemo::Lecture("12_liens_responsables".into()))?;
+    let comptes = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (responsables, enfants) = (liens.colonne("responsable_id"), liens.colonne("eleve_id"));
+    let (sujets, courriels, mdps) = (
+        comptes.colonne("sujet_id"),
+        comptes.colonne("courriel"),
+        comptes.colonne("mot_de_passe_demo"),
+    );
+    let compte: HashMap<&str, usize> = sujets.iter().enumerate().map(|(i, s)| (*s, i)).collect();
+    // Les punitions datent du chargement de la vie scolaire : on parcourt les familles jusqu'à en trouver deux.
+    for (responsable, enfant) in responsables.iter().zip(&enfants).take(400) {
+        if r.contestations >= 2 {
+            break;
+        }
+        let (Some(&i), Some(&eleve)) = (compte.get(responsable), reels.get(*enfant)) else {
+            continue;
+        };
+        let donnees = ent
+            .discipline_punitions_eleve_for_actor(etab, cpe.0, cpe.1, eleve)
+            .await
+            .map_err(etape("punitions"))?;
+        if !donnees.is_empty() {
+            let session = ent
+                .login(courriels[i], mdps[i], etab)
+                .await
+                .map_err(etape("connexion d'une famille"))?;
+            let punitions = ent
+                .discipline_punitions_famille_for_actor(etab, session.user_id, &session.role, eleve)
+                .await
+                .unwrap_or_default();
+            if let Some(p) = punitions.iter().find(|p| p.contestable) {
+                match ent
+                    .discipline_contester_punition_for_actor(
+                        etab,
+                        session.user_id,
+                        &session.role,
+                        p.id,
+                        "Notre enfant dit ne pas avoir été à l'origine des faits (démonstration).",
+                    )
+                    .await
+                {
+                    Ok(_) => r.contestations += 1,
+                    Err(err) => eprintln!("contestation refusée : {err}"),
+                }
+            }
         }
     }
     Ok(())
