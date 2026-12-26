@@ -1788,6 +1788,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_ntf_avis_param", "communication_technique", Portee::Etablissement).exc(Exception::SansHorodatage, "paramètres typés d'un avis (identifiants), datés par l'avis"),
     t("ent_ntf_correction", "communication_technique", Portee::Etablissement).perso(),
     t("ent_ntf_destinataire", "communication_technique", Portee::Etablissement).perso(),
+    t("ent_ntf_diffusion", "communication_technique", Portee::Etablissement).perso(),
+    t("ent_ntf_diffusion_cible", "communication_technique", Portee::Etablissement).perso(),
     t("ent_ntf_gel", "communication_technique", Portee::Etablissement).perso(),
     t("ent_ntf_lien", "communication_technique", Portee::Etablissement).perso(),
     t("ent_ntf_nature_etab", "communication_technique", Portee::Etablissement),

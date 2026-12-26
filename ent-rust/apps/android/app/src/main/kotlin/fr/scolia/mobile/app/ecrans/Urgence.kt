@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,7 +55,7 @@ val ecranUrgence = EcranDeclare(Urgence.MODULE) { m, _, _ -> EcranUrgence(m) }
 private fun <T> directUrgence(v: T): Lecture<T> = Lecture(v, false, System.currentTimeMillis())
 
 /** Un geste : exécute, relit, rend un message ; la session perdue et l'appli trop ancienne sont traitées ici. */
-private fun agirUrgence(
+internal fun agirUrgence(
     modele: AppModele,
     portee: kotlinx.coroutines.CoroutineScope,
     succes: String?,
@@ -308,8 +309,38 @@ fun SectionAlertesRecues(modele: AppModele) {
     }
 }
 
+/**
+ * Accueil : une alerte en cours s'affiche **tout de suite**, avant tout le reste, avec le geste « J'ai pris connaissance ».
+ * Relue toutes les minutes tant que l'accueil est ouvert. Silencieux hors ligne ou en cas d'erreur : le push et la section
+ * « Mes notifications » restent les autres voies, et un bandeau en erreur ne doit jamais gêner l'accueil.
+ */
 @Composable
-private fun CarteAlerteRecue(modele: AppModele, a: AlerteRecue, portee: kotlinx.coroutines.CoroutineScope, fini: (String?) -> Unit) {
+fun BandeauAlerteEnCours(modele: AppModele) {
+    var version by remember { mutableIntStateOf(0) }
+    var alertes by remember { mutableStateOf<List<AlerteRecue>>(emptyList()) }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    val portee = rememberCoroutineScope()
+    LaunchedEffect(version) {
+        while (true) {
+            try {
+                alertes = Urgence.enCours(modele.client!!.mesAlertesUrgence())
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // On garde ce qui était affiché.
+            }
+            kotlinx.coroutines.delay(Urgence.RELECTURE_ACCUEIL_MS)
+        }
+    }
+    if (alertes.isEmpty()) return
+    Column(Modifier.testTag("bandeau-alerte"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        erreur?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        alertes.take(3).forEach { a -> CarteAlerteRecue(modele, a, portee) { erreur = it; version++ } }
+    }
+}
+
+@Composable
+fun CarteAlerteRecue(modele: AppModele, a: AlerteRecue, portee: kotlinx.coroutines.CoroutineScope, fini: (String?) -> Unit) {
     var envoi by remember(a.urgenceId) { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth().testTag("alerte-${a.urgenceId}")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

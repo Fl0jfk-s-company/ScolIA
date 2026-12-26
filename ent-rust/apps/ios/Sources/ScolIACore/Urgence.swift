@@ -188,6 +188,12 @@ public enum Urgence {
         }
     }
 
+    /// Relecture de l'accueil tant qu'il est ouvert.
+    public static let relectureAccueilNanos: UInt64 = 60_000_000_000
+
+    /// Alertes en cours seulement (pas les exercices terminés ni les alertes levées) : ce que l'accueil affiche tout de suite.
+    public static func enCours(_ l: [AlerteRecue]) -> [AlerteRecue] { trierRecues(l.filter { $0.statut == "en_cours" }) }
+
     public static func aConfirmer(_ l: [AlerteRecue]) -> Int { l.filter { $0.accuseLe == nil && $0.statut == "en_cours" }.count }
 
     /// En exercice, le texte porte déjà « EXERCICE » (posé par le serveur) ; le badge le répète sans rien changer.

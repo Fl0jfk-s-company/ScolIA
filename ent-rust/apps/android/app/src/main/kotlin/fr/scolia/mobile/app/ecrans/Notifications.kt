@@ -65,6 +65,7 @@ fun EcranNotifications(modele: AppModele) {
         Titre("Mes notifications")
         CeTelephone()
         SectionAlertesRecues(modele)
+        SectionDiffusionsRecues(modele)
         SectionAvisRecus(modele)
         Chargeur(version, modele::sessionPerdue, {
             Lecture(Triple(client.mesPreferencesNotif(), client.mesReglagesFinsNotif(), client.mesEnvoisNotif()), false, System.currentTimeMillis())

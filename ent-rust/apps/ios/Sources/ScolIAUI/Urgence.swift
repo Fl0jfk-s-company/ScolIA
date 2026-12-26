@@ -8,7 +8,7 @@ private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: fal
 
 /// Un geste : exécute et rend le message à afficher ; la session perdue et l'appli trop ancienne sont traitées ici.
 @MainActor
-private func gesteUrgence(_ modele: AppModele, succes: String?, _ bloc: () async throws -> Void) async -> String? {
+func gesteUrgence(_ modele: AppModele, succes: String?, _ bloc: () async throws -> Void) async -> String? {
     do {
         try await bloc()
         return succes
@@ -239,8 +239,6 @@ private struct SuiteUrgence: View {
 /// « Alertes reçues » : l'alerte en cours en premier, et le geste « J'ai pris connaissance ».
 struct SectionAlertesRecues: View {
     let modele: AppModele
-    @State private var erreur: String?
-    @State private var envoi = false
 
     var body: some View {
         Chargeur(modele: modele, cle: "alertes-recues", charger: {
@@ -248,38 +246,76 @@ struct SectionAlertesRecues: View {
         }) { l, recharger in
             if !l.isEmpty {
                 Section("Alertes reçues") {
-                    if let e = erreur { MessageErreur(texte: e) }
                     let n = Urgence.aConfirmer(l)
                     if n > 0 { Text(n == 1 ? "Une alerte attend votre confirmation." : "\(n) alertes attendent votre confirmation.").font(.headline) }
-                    ForEach(l.prefix(10)) { a in
-                        VStack(alignment: .leading, spacing: 6) {
-                            if let b = Urgence.badge(a.exercice) { Text(b).font(.title2.bold()).foregroundStyle(Color.accentColor) }
-                            Text(a.texte)
-                            Text(Urgence.libelleStatut(a.statut, exercice: a.exercice)).font(.footnote)
-                            if a.accuseLe == nil && a.statut == "en_cours" {
-                                Button("J'ai pris connaissance") { Task { await accuser(a, recharger) } }
-                                    .buttonStyle(.borderless).disabled(envoi)
-                                    .frame(minHeight: 44)
-                                    .accessibilityIdentifier("alerte-accuser-\(a.urgenceId)")
-                            } else if a.accuseLe != nil {
-                                Text("Pris en compte").font(.footnote)
-                            }
-                        }
+                    ForEach(l.prefix(10)) { a in CarteAlerteRecue(modele: modele, alerte: a, apres: recharger) }
+                }
+            }
+        }
+    }
+}
+
+/// Accueil : une alerte en cours s'affiche **tout de suite**, avant tout le reste, avec le geste « J'ai pris connaissance ».
+/// Relue toutes les minutes tant que l'accueil est ouvert. Silencieux hors ligne ou en cas d'erreur : le push et la section
+/// « Mes notifications » restent les autres voies, et un bandeau en erreur ne doit jamais gêner l'accueil.
+struct BandeauAlerteEnCours: View {
+    let modele: AppModele
+    @State private var alertes: [AlerteRecue] = []
+    @State private var version = 0
+
+    var body: some View {
+        Group {
+            if !alertes.isEmpty {
+                Section {
+                    ForEach(alertes.prefix(3)) { a in
+                        CarteAlerteRecue(modele: modele, alerte: a) { version += 1 }
                     }
                 }
+                .accessibilityIdentifier("bandeau-alerte")
+            }
+        }
+        .task(id: version) { @MainActor in
+            while !Task.isCancelled {
+                if let l = try? await modele.client?.mesAlertesUrgence() { alertes = Urgence.enCours(l) }
+                try? await Task.sleep(nanoseconds: Urgence.relectureAccueilNanos)
+            }
+        }
+    }
+}
+
+struct CarteAlerteRecue: View {
+    let modele: AppModele
+    let alerte: AlerteRecue
+    let apres: () -> Void
+    @State private var erreur: String?
+    @State private var envoi = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let b = Urgence.badge(alerte.exercice) { Text(b).font(.title2.bold()).foregroundStyle(Color.accentColor) }
+            Text(alerte.texte)
+            Text(Urgence.libelleStatut(alerte.statut, exercice: alerte.exercice)).font(.footnote)
+            if let e = erreur { MessageErreur(texte: e) }
+            if alerte.accuseLe == nil && alerte.statut == "en_cours" {
+                Button("J'ai pris connaissance") { Task { await accuser() } }
+                    .buttonStyle(.borderless).disabled(envoi)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("alerte-accuser-\(alerte.urgenceId)")
+            } else if alerte.accuseLe != nil {
+                Text("Pris en compte").font(.footnote)
             }
         }
     }
 
     @MainActor
-    private func accuser(_ a: AlerteRecue, _ recharger: () -> Void) async {
+    private func accuser() async {
         envoi = true
         defer { envoi = false }
         let r = await gesteUrgence(modele, succes: nil) {
-            try await modele.cles.executer(Urgence.intentionAccuser(a.urgenceId)) { (k: String) async throws -> Void in try await modele.client!.accuserAlerteUrgence(a.urgenceId, cle: k) }
+            try await modele.cles.executer(Urgence.intentionAccuser(alerte.urgenceId)) { (k: String) async throws -> Void in try await modele.client!.accuserAlerteUrgence(alerte.urgenceId, cle: k) }
         }
         erreur = r
-        recharger()
+        apres()
     }
 }
 #endif

@@ -1099,6 +1099,8 @@ impl Expediteur {
         // 0. Socle 8 N1 : avis échus (délai de confirmation écoulé), remis dans l'ENT ; les canaux externes sont
         // transmis à l'ancien moteur, expédié aux étapes suivantes du même passage.
         crate::ntf::expedition::expedier_avis_dus(&self.pool, etab, maintenant).await?;
+        // 0a. N9 : diffusions dont le délai d'annulation est écoulé.
+        crate::ntf::diffusion_db::executer_dues(&self.pool, etab, maintenant).await?;
         // 0b. N2 : personnes sans compte (e-mail direct, adresse lue dans leur fiche au dernier moment).
         let directes = crate::ntf::expedition::reserver_remises_sans_compte(
             &self.pool,

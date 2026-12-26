@@ -89,6 +89,8 @@ class UrgenceTest {
         )
         assertEquals(listOf("neuve", "close", "vieille"), Urgence.trierRecues(l).map { it.urgenceId })
         assertEquals(1, Urgence.aConfirmer(l))
+        // L'accueil n'affiche que les alertes en cours, celle à confirmer d'abord ; une alerte levée n'y a pas sa place.
+        assertEquals(listOf("neuve", "vieille"), Urgence.enCours(l).map { it.urgenceId })
     }
 
     @Test

@@ -374,6 +374,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_notification", &["id"]),
     d("ent_notification_envoi", &["id"]),
     d("ent_ntf_avis", &["id"]),
+    r("ent_ntf_diffusion_cible", &["id"], "personne jointe par une diffusion (socle 8, N9) : trace d'envoi datée, jamais déplacée ; reste sur la diffusion concernée"),
     r("ent_ntf_suivi_eleve", &["id"], "suivi d'un élève par un agent (socle 8, N12) : fenêtre datée de 93 jours au plus, close jamais supprimée ; reste sur la fiche concernée"),
     r("ent_ntf_urgence_cible", &["id"], "personne jointe lors d'une alerte (socle 8, N10) : trace de crise datée, jamais déplacée ; reste sur l'alerte concernée"),
     r("ent_ori_activite_public", &["id"], "cible individuelle du public d'une activité d'orientation : jamais déplacée automatiquement, la direction revoit après une fusion"),
