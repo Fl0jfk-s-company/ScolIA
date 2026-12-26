@@ -50,10 +50,12 @@ pub fn filigraner(pdf: &[u8], texte: &str) -> Result<Vec<u8>, ErreurSignatures> 
 
     let id_police = taille;
     let id_flux = taille + 1;
-    taille += 2;
+    let id_ouverture = taille + 2;
+    taille += 3;
 
     // Trois répétitions à 45°, pour qu'aucune découpe d'une partie de page ne l'efface.
-    let mut c: Vec<u8> = b"q /GSW gs 0.45 g\n".to_vec();
+    // Le contenu d'origine est isolé entre `q` et `Q` : une transformation laissée ouverte ne déplace pas la marque.
+    let mut c: Vec<u8> = b"Q q /GSW gs 0.45 g\n".to_vec();
     let octets = encoder_winansi(texte);
     for y in [HAUTEUR * 0.08, HAUTEUR * 0.33, HAUTEUR * 0.58] {
         c.extend_from_slice(
@@ -89,6 +91,11 @@ pub fn filigraner(pdf: &[u8], texte: &str) -> Result<Vec<u8>, ErreurSignatures> 
     flux.extend_from_slice(&c);
     flux.extend_from_slice(b"\nendstream");
     objet(&mut sortie, id_flux, &flux);
+    objet(
+        &mut sortie,
+        id_ouverture,
+        b"<< /Length 1 >>\nstream\nq\nendstream",
+    );
     for id in ids {
         let page = std::str::from_utf8(corps_objet(id).ok_or(err("page introuvable"))?)
             .map_err(|_| err("page illisible"))?;
@@ -101,7 +108,7 @@ pub fn filigraner(pdf: &[u8], texte: &str) -> Result<Vec<u8>, ErreurSignatures> 
             let f = reste.find(" R").ok_or(err("contenu illisible"))? + 2;
             (reste[..f].to_string(), c0 + f)
         };
-        let neuve = format!("{}[ {ancien} {id_flux} 0 R ]{}", &page[..c0], &page[fin..]);
+        let neuve = format!("{}[ {id_ouverture} 0 R {ancien} {id_flux} 0 R ]{}", &page[..c0], &page[fin..]);
         if !neuve.contains("/Resources <<") || !neuve.contains("/Font <<") {
             return Err(err("ressources de page inattendues"));
         }

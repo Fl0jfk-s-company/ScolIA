@@ -479,22 +479,29 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
 
         let nature = nature_de_lot(&code)?;
-        let a = Acteur {
-            etablissement_id: etab,
-            user_id: cree_par,
-            role: &cree_role,
-        };
-        // Les droits se lisent sur le rôle : un envoi programmé ne part pas au nom de quelqu'un qui a quitté l'établissement.
+        // Le profil est **relu** : un envoi programmé ne part pas au nom d'un compte retiré, suspendu ou fermé depuis, et suit
+        // un changement de profil.
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let (auteur_present,): (bool,) = sqlx::query_as(
-            "SELECT ent_acces_ouvert($2, $1)",
+        let profil: Option<(String,)> = sqlx::query_as(
+            "SELECT role FROM ent_membership
+              WHERE etablissement_id = $1 AND user_id = $2 AND ent_acces_ouvert($2, $1)",
         )
         .bind(etab)
         .bind(cree_par)
-        .fetch_one(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
+        let auteur_present = profil.is_some();
+        let role = profil.map(|(r,)| r).unwrap_or_default();
+        if role != cree_role {
+            tracing::info!(%etab, lot = %lot_id, "documents : le profil de l'auteur du lot a changé, droits relus");
+        }
+        let a = Acteur {
+            etablissement_id: etab,
+            user_id: cree_par,
+            role: &role,
+        };
         let mut bilan = BilanTraitement::default();
         let mut panne: Option<EntDbError> = None;
         for (rang, eleve) in pris {
@@ -577,6 +584,9 @@ impl PgEnt {
             .map_err(db)?;
             tx.commit().await.map_err(db)?;
         }
+        if let Some(e) = panne.filter(|_| bilan.emis + bilan.ecartes == 0) {
+            return Err(e);
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (restants,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM ent_doc_lot_element
@@ -600,10 +610,7 @@ impl PgEnt {
         }
         tx.commit().await.map_err(db)?;
         bilan.restants = restants;
-        match panne {
-            Some(e) if bilan.emis + bilan.ecartes == 0 => Err(e),
-            _ => Ok(bilan),
-        }
+        Ok(bilan)
     }
 
     /// « Envoyer maintenant » depuis l'écran : une tranche, à rappeler tant qu'il en reste.

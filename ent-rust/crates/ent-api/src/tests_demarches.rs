@@ -507,6 +507,38 @@ async fn envoi_par_lot_apercu_emission_et_plis() {
     );
     assert!(noms.iter().any(|n| n == "etiquettes.pdf"), "{noms:?}");
 
+    // Le compte qui a préparé un envoi est retiré : plus rien ne part en son nom.
+    let parti = inscrire(&app, etab, "direction").await;
+    let (st, b) = appel(
+        &app,
+        "POST",
+        "/documents/lots",
+        Some(&parti.jeton),
+        Some(json!({"nature_code": "eleve.certificat_scolarite", "eleve_ids": [eleves[1]]})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let orphelin = b["id"].as_str().unwrap().to_string();
+    sqlx::query("DELETE FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2")
+        .bind(etab)
+        .bind(parti.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, b) = appel(
+        &app,
+        "POST",
+        &format!("/documents/lots/{orphelin}/traitement"),
+        Some(&dir.jeton),
+        None,
+    )
+    .await;
+    assert_eq!(
+        (b["emis"].clone(), b["ecartes"].clone()),
+        (json!(0), json!(1)),
+        "{b}"
+    );
+
     // Un envoi programmé attend sa date.
     let (st, b) = appel(
         &app,
@@ -721,6 +753,19 @@ async fn acces_temporaire_filigrane_et_dossier_de_controle() {
         ent_db::documents_zip::lire_zip_stored(&zip).unwrap().len(),
         2
     );
+
+    // Un document annulé disparaît de l'accès : ni proposé ni consultable.
+    let (st, b) = appel(
+        &app,
+        "POST",
+        &format!("/documents/{doc}/annulation"),
+        Some(&dir.jeton),
+        Some(json!({"motif": "erreur de date"})),
+    )
+    .await;
+    assert!(st.is_success(), "{st} {b}");
+    let (_, b) = appel(&app, "GET", "/documents/acces", Some(&invite.jeton), None).await;
+    assert!(b[0]["documents"].as_array().unwrap().is_empty(), "{b}");
 
     let (st, _) = appel(
         &app,

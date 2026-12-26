@@ -231,7 +231,8 @@ impl PgEnt {
                 sqlx::query_as(
                     "SELECT d.id, d.titre FROM ent_doc_acces_document x
                        JOIN ent_doc_document d ON d.etablissement_id = x.etablissement_id AND d.id = x.document_id
-                      WHERE x.etablissement_id = $1 AND x.acces_id = $2 ORDER BY d.titre, d.id",
+                      WHERE x.etablissement_id = $1 AND x.acces_id = $2
+                        AND d.etat IN ('emis', 'depose', 'accepte') ORDER BY d.titre, d.id",
                 )
                 .bind(a.etablissement_id)
                 .bind(id)
