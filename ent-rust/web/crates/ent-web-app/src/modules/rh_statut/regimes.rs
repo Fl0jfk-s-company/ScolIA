@@ -184,7 +184,7 @@ fn Historique(
                     );
                 }
                 ecriture.lancer(async move {
-                    let c = complet.then(|| (r.as_str(), p.as_str(), t.as_str()));
+                    let c = complet.then_some((r.as_str(), p.as_str(), t.as_str()));
                     session::client()
                         .rhs_proposer_regime(engagement, du, c)
                         .await?;

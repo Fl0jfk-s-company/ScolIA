@@ -9,6 +9,7 @@ struct EcranMonEspaceRh: View {
     let modele: AppModele
     @State private var echeances: [MonEcheance]?
     @State private var visites: [MaVisite] = []
+    @State private var formations: [MaFormationObligatoire] = []
     @State private var sansDossier = false
     @State private var erreur: String?
 
@@ -36,7 +37,8 @@ struct EcranMonEspaceRh: View {
                     }
                     Text(PaieMoi.avisConfidentiel).font(.footnote)
                 }
-                SectionMesFormations(modele: modele)
+                // Rien à afficher tant que l'établissement n'exige aucune formation de moi.
+                if !formations.isEmpty { SectionMesFormations(formations: formations) }
                 SectionMonIban(modele: modele)
             } else {
                 ProgressView().accessibilityLabel("Chargement")
@@ -52,6 +54,8 @@ struct EcranMonEspaceRh: View {
         do {
             let e = try await client.paieMesEcheances()
             visites = try await client.paieMesVisites()
+            // Une liste de formations illisible ne masque pas le reste de l'écran.
+            formations = (try? await client.paieMesObligations()) ?? []
             echeances = e
         } catch ErreurApi.nonAuthentifie {
             modele.sessionPerdue()
@@ -67,35 +71,17 @@ struct EcranMonEspaceRh: View {
     }
 }
 
-/// « Mes formations obligatoires » : rien à afficher tant que l'établissement n'en exige aucune de moi.
+/// « Mes formations obligatoires ». Chargée par l'écran : une section vide ne lancerait jamais son propre chargement.
 private struct SectionMesFormations: View {
-    let modele: AppModele
-    @State private var formations: [MaFormationObligatoire] = []
+    let formations: [MaFormationObligatoire]
 
     var body: some View {
-        Group {
-            if !formations.isEmpty {
-                Section("Mes formations obligatoires") {
-                    ForEach(Array(formations.enumerated()), id: \.offset) { _, f in
-                        Ligne(titre: PaieMoi.libelleFormation(f.typeHabilitation),
-                              detail: PaieMoi.phraseFormation(f),
-                              droite: PaieMoi.libelleSituation(f.statut))
-                    }
-                }
+        Section("Mes formations obligatoires") {
+            ForEach(Array(formations.enumerated()), id: \.offset) { _, f in
+                Ligne(titre: PaieMoi.libelleFormation(f.typeHabilitation),
+                      detail: PaieMoi.phraseFormation(f),
+                      droite: PaieMoi.libelleSituation(f.statut))
             }
-        }
-        .task { @MainActor in await charger() }
-    }
-
-    @MainActor
-    private func charger() async {
-        guard let client = modele.client else { return }
-        do {
-            formations = try await client.paieMesObligations()
-        } catch ErreurApi.nonAuthentifie {
-            modele.sessionPerdue()
-        } catch {
-            formations = []
         }
     }
 }

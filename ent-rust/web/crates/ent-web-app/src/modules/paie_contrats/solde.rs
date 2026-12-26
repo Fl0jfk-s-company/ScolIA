@@ -113,8 +113,8 @@ pub(super) fn Soldes(
                                     <ul>{s.avertissements.into_iter().map(|a| view! { <li class="texte-attenue">{a}</li> }).collect_view()}</ul>
                                     {annuler.then(|| view! {
                                         <p class="rhe-actions">
-                                            <a href=ent_web_api::lien_certificat_travail(id) target="_blank" rel="external">"Certificat de travail (PDF)"</a>
-                                            <a href=ent_web_api::lien_recu_solde(id) target="_blank" rel="external">"Reçu pour solde de tout compte (PDF)"</a>
+                                            <a href=ent_web_api::lien_certificat_travail(id) target="_blank" rel="external noopener noreferrer">"Certificat de travail, PDF (nouvel onglet)"</a>
+                                            <a href=ent_web_api::lien_recu_solde(id) target="_blank" rel="external noopener noreferrer">"Reçu pour solde de tout compte, PDF (nouvel onglet)"</a>
                                         </p>
                                         <p class="texte-attenue">"Le reçu reprend le bulletin du mois de sortie : il faut qu'il soit validé."</p>
                                     })}
