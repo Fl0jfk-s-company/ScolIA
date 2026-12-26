@@ -626,9 +626,28 @@ async fn parcours_famille_de_bout_en_bout() {
     let liste = ent.invitations_a_renvoyer_for_actor(etab, d_inv, r_inv).await.unwrap();
     assert_eq!(liste.len(), 1, "{liste:?}");
     let avant = jeton_invitation_recu(&ent, &second_email);
+    // Le renvoi suit la durée de validité réglée par l'établissement, comme le premier envoi.
+    sqlx::query(
+        "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_entier, version, socle_proprietaire)
+         VALUES ($1, 'inscriptions.invitation_jours', 'entier', 30, 1, 3)",
+    )
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
     ent.renvoyer_invitation_for_actor(etab, d_inv, r_inv, liste[0].id, &Default::default())
         .await
         .unwrap();
+    let jours: i32 = sqlx::query_scalar(
+        "SELECT round(extract(epoch FROM (expire_le - now())) / 86400)::int FROM ent_inscription_invitation
+          WHERE dossier_id = $1 AND email = $2",
+    )
+    .bind(dossier.id)
+    .bind(&second_email)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(jours, 30);
     assert!(ent.invitations_a_renvoyer_for_actor(etab, d_inv, r_inv).await.unwrap().is_empty());
     ent.expedier_envois_inscriptions(100).await.unwrap();
     assert_eq!(jeton_invitation_recu(&ent, &second_email), avant, "même adresse : même lien");

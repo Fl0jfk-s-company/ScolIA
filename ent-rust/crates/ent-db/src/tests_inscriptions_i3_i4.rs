@@ -665,6 +665,25 @@ async fn i3_purge_des_non_aboutis() {
     // Délai non atteint : rien n'est purgé.
     let b = ent.purger_pieces_non_aboutis(etab, 3650).await.unwrap();
     assert_eq!((b.dossiers, b.fichiers_detruits), (0, 0));
+    // Délai réglé par l'établissement : la tâche horaire le lit et le respecte, même si son délai de lancement est nul.
+    sqlx::query(
+        "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_entier, version, socle_proprietaire)
+         VALUES ($1, 'inscriptions.purge_non_aboutis_jours', 'entier', 60, 1, 3)",
+    )
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    ent.purger_pieces_non_aboutis_tache(0).await.expect("la purge horaire lit le délai réglé");
+    let (deja,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM ent_inscription_piece WHERE etablissement_id = $1 AND dossier_id = $2 AND purgee_le IS NOT NULL",
+    )
+    .bind(etab)
+    .bind(refuse)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(deja, 0, "60 jours réglés : rien n'est encore détruit");
     // Délai atteint (le délai se passe en paramètre : aucune horloge).
     let b = ent.purger_pieces_non_aboutis(etab, 0).await.unwrap();
     assert_eq!(b.dossiers, 1);
