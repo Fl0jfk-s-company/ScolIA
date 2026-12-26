@@ -149,6 +149,17 @@ fn sans_accents(c: char) -> char {
     }
 }
 
+/// La mention d'exercice est posée par ScolIA seule : écrite à la main, elle ferait prendre une vraie alerte pour un
+/// exercice, ou l'inverse.
+pub const MENTION_EXERCICE_RESERVEE: &str =
+    "n'écrivez pas « exercice » : ScolIA l'ajoute d'office à un exercice, et jamais à une vraie alerte";
+
+pub fn parle_d_exercice(texte: &str) -> bool {
+    let t: String = texte.to_lowercase().chars().map(sans_accents).collect();
+    t.split(|c: char| !c.is_alphabetic())
+        .any(|mot| matches!(mot, "exercice" | "exercices"))
+}
+
 /// Phrase ajoutée par la direction : courte, sans coordonnée, sans nom ni information sur des victimes.
 pub fn phrase_valide(phrase: &str) -> Result<String, &'static str> {
     let p = phrase.trim();
@@ -175,6 +186,9 @@ pub fn phrase_valide(phrase: &str) -> Result<String, &'static str> {
         .any(|mot| MOTS_VICTIMES.contains(&mot))
     {
         return Err("aucune information sur des victimes n'est diffusée par ScolIA");
+    }
+    if parle_d_exercice(p) {
+        return Err(MENTION_EXERCICE_RESERVEE);
     }
     Ok(p.to_string())
 }
@@ -226,7 +240,7 @@ pub struct CibleFamille {
 }
 
 /// Fusionne les lignes de lien de tous les élèves : une personne n'est jointe qu'une fois. Une mesure de protection
-/// (interdiction, « ne pas solliciter », gel) l'emporte : si **un** de ses liens est concerné, la personne est exclue et
+/// (interdiction, « ne pas solliciter ») l'emporte, le gel d'un dossier non (un frère ou une sœur est peut-être présent) : si **un** de ses liens est concerné, la personne est exclue et
 /// comptée (la direction décide d'un contact individuel). Sinon elle est retenue dès qu'un lien l'est.
 pub fn fusionner_familles(entrees: Vec<(Uuid, Resolu)>) -> Vec<CibleFamille> {
     let mut ordre: Vec<Uuid> = Vec::new();
@@ -244,7 +258,7 @@ pub fn fusionner_familles(entrees: Vec<(Uuid, Resolu)>) -> Vec<CibleFamille> {
             let g = groupes.remove(&p)?;
             let sensible = g
                 .iter()
-                .find_map(|(_, r)| r.exclusion.filter(|e| exclusion::SENSIBLES.contains(e)));
+                .find_map(|(_, r)| r.exclusion.filter(|e| *e != exclusion::GEL && exclusion::SENSIBLES.contains(e)));
             let retenu = g.iter().find(|(_, r)| r.exclusion.is_none());
             let (eleve, resolu) = match (sensible, retenu) {
                 (None, Some((e, r))) => (*e, r),
@@ -342,6 +356,8 @@ mod tests {
         assert!(phrase_valide("Il y a des victimes").is_err());
         assert!(phrase_valide("Décès confirmé").is_err());
         assert!(phrase_valide("ligne\u{0007}").is_err());
+        assert!(phrase_valide("Ceci n'est pas un EXERCICE").is_err());
+        assert!(MODELES.iter().all(|m| !parle_d_exercice(m.texte)));
         // Un mot qui contient seulement « mort » n'est pas refusé.
         assert!(phrase_valide("Rendez-vous au Mortier.").is_ok());
     }
@@ -388,6 +404,14 @@ mod tests {
         assert_eq!(cibles.len(), 1);
         assert!(cibles[0].exclusion.is_none());
         assert_eq!(cibles[0].eleve_id, e2);
+        // Dossier d'un enfant gelé : le parent est joint pour l'autre enfant, jamais pour lui seul.
+        let gel = fusionner_familles(vec![
+            (e1, resolu(ligne(p, None), Some(exclusion::GEL))),
+            (e2, resolu(ligne(p, None), None)),
+        ]);
+        assert!(gel[0].exclusion.is_none() && gel[0].eleve_id == e2);
+        let gel = fusionner_familles(vec![(e1, resolu(ligne(p, None), Some(exclusion::GEL)))]);
+        assert_eq!(gel[0].exclusion.as_deref(), Some("gel"));
         // Aucun lien retenu : la raison du premier est gardée.
         let seule = fusionner_familles(vec![(e1, resolu(ligne(p, None), Some(exclusion::LIEN_HORS_DATES)))]);
         assert_eq!(seule[0].exclusion.as_deref(), Some("lien_hors_dates"));

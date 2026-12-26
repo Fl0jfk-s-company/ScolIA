@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS ent_ntf_urgence_preparation (
         CHECK (perimetre_type IN ('etablissement', 'site', 'batiment', 'ligne')),
     perimetre_ref TEXT CHECK (perimetre_ref IS NULL OR char_length(perimetre_ref) <= 80),
     suite_de UUID,
+    -- Texte montré dans l'aperçu : c'est lui qui part à la confirmation.
+    texte TEXT NOT NULL CHECK (char_length(texte) BETWEEN 10 AND 900),
     expire_le TIMESTAMPTZ NOT NULL,
     utilisee_le TIMESTAMPTZ,
     cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -57,6 +59,7 @@ CREATE TABLE IF NOT EXISTS ent_ntf_urgence (
     perimetre_ref TEXT CHECK (perimetre_ref IS NULL OR char_length(perimetre_ref) <= 80),
     -- Point de situation (NTF-139) ou fin d'alerte : rattaché à l'alerte d'origine, même audience.
     suite_de UUID,
+    -- Une suite garde 'en_cours' : son état est celui de l'alerte d'origine.
     statut TEXT NOT NULL DEFAULT 'en_cours' CHECK (statut IN ('en_cours', 'levee', 'annulee')),
     declenche_par UUID NOT NULL,
     declenche_le TIMESTAMPTZ NOT NULL DEFAULT now(),

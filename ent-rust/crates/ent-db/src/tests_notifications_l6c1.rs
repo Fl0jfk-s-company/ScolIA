@@ -134,6 +134,21 @@ async fn l6c1_alerte_reelle_suites_fin_et_correction() {
     assert_eq!(suivi.suites.len(), 2);
     assert!(ent.ntf_urgence_preparer_for_actor(etab, dir, role, fin).await.is_err());
 
+    // Les suites suivent l'état de l'alerte d'origine et ne servent pas elles-mêmes d'origine.
+    assert!(suivi.suites.iter().all(|s| s.statut == "levee"));
+    let mut sur_suite = demande("fin_alerte", false);
+    sur_suite.suite_de = Some(p.id);
+    assert!(ent.ntf_urgence_preparer_for_actor(etab, dir, role, sur_suite).await.is_err());
+    // Deux jours plus tard, plus rien de cette alerte ne reste affiché, message de fin compris.
+    sqlx::query("UPDATE ent_ntf_urgence SET declenche_le = declenche_le - interval '2 days' WHERE etablissement_id = $1 AND (id = $2 OR suite_de = $2)")
+        .bind(etab)
+        .bind(u.id)
+        .execute(ent.pool())
+        .await
+        .unwrap();
+    let vues = ent.ntf_urgence_mes_alertes(etab, cast.prof.user_id).await.unwrap();
+    assert!(vues.iter().all(|a| a.urgence_id != u.id && suivi.suites.iter().all(|s| s.id != a.urgence_id)));
+
     // « Envoyée par erreur » : le correctif part tout de suite, l'alerte est annulée.
     let ap = ent.ntf_urgence_preparer_for_actor(etab, dir, role, demande("sortie_retardee", false)).await.unwrap();
     let v = ent.ntf_urgence_declencher_for_actor(etab, dir, role, ap.preparation_id).await.unwrap();
@@ -155,7 +170,77 @@ async fn l6c1_alerte_reelle_suites_fin_et_correction() {
     assert!(m.personnalise && !m.revision_due);
     let ap = ent.ntf_urgence_preparer_for_actor(etab, dir, role, demande("intemperies", true)).await.unwrap();
     assert!(ap.texte.contains("Restez chez vous"));
+    // Le modèle change entre les deux gestes : c'est le texte de l'aperçu qui part.
+    let autre = "VIGILANCE — Intempéries. Un autre texte, écrit entre les deux gestes.";
+    ent.ntf_urgence_regler_modele_for_actor(etab, dir, role, "intemperies", autre, true).await.unwrap();
+    let envoyee = ent.ntf_urgence_declencher_for_actor(etab, dir, role, ap.preparation_id).await.unwrap();
+    assert_eq!(envoyee.texte, ap.texte);
+    assert!(envoyee.remise_simulee);
+    // Ni mention d'exercice dans un modèle, ni fin d'alerte désactivable.
+    assert!(ent
+        .ntf_urgence_regler_modele_for_actor(etab, dir, role, "confinement", "Ceci est un exercice de confinement.", true)
+        .await
+        .is_err());
+    assert!(ent
+        .ntf_urgence_regler_modele_for_actor(etab, dir, role, "fin_alerte", "L'alerte est levée, merci.", false)
+        .await
+        .is_err());
     ent.ntf_urgence_regler_modele_for_actor(etab, dir, role, "intemperies", texte, false).await.unwrap();
     assert!(ent.ntf_urgence_preparer_for_actor(etab, dir, role, demande("intemperies", true)).await.is_err());
     ent.ntf_urgence_regler_modele_for_actor(etab, dir, role, "intemperies", texte, true).await.unwrap();
+}
+
+/// Protections : un parent interdit et un agent dont l'accès est fermé ne reçoivent rien ; une interdiction posée pendant
+/// l'alerte vaut pour les suites.
+#[tokio::test]
+async fn l6c1_personnes_exclues() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, dir, role) = (cast.etablissement_id, cast.direction.user_id, cast.direction.role.as_str());
+    let (prof, lea, tom) = (cast.prof.user_id, cast.parent_lea.user_id, cast.parent_tom.user_id);
+    let interdire = |compte: Uuid, oui: bool| {
+        sqlx::query(
+            "INSERT INTO ent_personne_reserve (id, etablissement_id, personne_id, ne_pas_solliciter)
+             SELECT gen_random_uuid(), x.etablissement_id, x.personne_id, $3
+               FROM (SELECT DISTINCT l.etablissement_id, l.personne_id FROM ent_eleve_lien l
+              WHERE l.etablissement_id = $1 AND l.user_id = $2) x
+             ON CONFLICT (etablissement_id, personne_id) DO UPDATE SET ne_pas_solliciter = EXCLUDED.ne_pas_solliciter",
+        )
+        .bind(etab)
+        .bind(compte)
+        .bind(oui)
+    };
+    let acces = |etat: &'static str| {
+        sqlx::query("UPDATE ent_membership SET etat = $3 WHERE etablissement_id = $1 AND user_id = $2")
+            .bind(etab)
+            .bind(prof)
+            .bind(etat)
+    };
+    let recue = |alertes: Vec<crate::ntf::urgence_db::MonAlerte>, id: Uuid| alertes.iter().any(|a| a.urgence_id == id);
+    interdire(lea, true).execute(ent.pool()).await.unwrap();
+    interdire(tom, false).execute(ent.pool()).await.unwrap();
+    acces("ferme").execute(ent.pool()).await.unwrap();
+
+    let ap = ent.ntf_urgence_preparer_for_actor(etab, dir, role, demande("confinement", false)).await.unwrap();
+    assert!(ap.audience.exclus >= 1);
+    let u = ent.ntf_urgence_declencher_for_actor(etab, dir, role, ap.preparation_id).await.unwrap();
+    assert!(!recue(ent.ntf_urgence_mes_alertes(etab, lea).await.unwrap(), u.id), "parent protégé");
+    assert!(!recue(ent.ntf_urgence_mes_alertes(etab, prof).await.unwrap(), u.id), "agent parti");
+    assert!(recue(ent.ntf_urgence_mes_alertes(etab, tom).await.unwrap(), u.id), "parent ordinaire");
+    assert_eq!(ent.ntf_urgence_accuser(etab, lea, u.id, "inapp").await.unwrap(), None);
+
+    // Mesure posée pendant l'alerte : la suite ne part plus vers cette personne, qui est comptée parmi les exclus.
+    interdire(tom, true).execute(ent.pool()).await.unwrap();
+    let mut fin = demande("fin_alerte", false);
+    fin.suite_de = Some(u.id);
+    let ap = ent.ntf_urgence_preparer_for_actor(etab, dir, role, fin).await.unwrap();
+    assert!(ap.audience.exclus >= 1);
+    let f = ent.ntf_urgence_declencher_for_actor(etab, dir, role, ap.preparation_id).await.unwrap();
+    assert!(!recue(ent.ntf_urgence_mes_alertes(etab, tom).await.unwrap(), f.id));
+
+    acces("ouvert").execute(ent.pool()).await.unwrap();
+    for c in [lea, tom] {
+        interdire(c, false).execute(ent.pool()).await.unwrap();
+    }
 }

@@ -16,10 +16,11 @@ use chrono::{DateTime, Duration, NaiveDate, Utc};
 use ent_auth::Action;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 use super::contrat::DroitRequis;
-use super::destinataires::personnes_de_l_eleve;
+use super::destinataires::{exclusion, personnes_de_l_eleve, sujet_gele};
 use super::urgence::*;
 use crate::notifications::db;
 use crate::service::{EntDbError, PgEnt};
@@ -32,6 +33,9 @@ fn conflit(m: &'static str) -> EntDbError {
 fn invalide(m: &'static str) -> EntDbError {
     EntDbError::SaisieInvalide(m)
 }
+
+/// Aucun fournisseur branché : à passer à `false` avec l'envoi réel, en même temps que la passkey de confirmation.
+const REMISE_SIMULEE: bool = true;
 
 // ───────────────────────────── Vues ─────────────────────────────
 
@@ -81,6 +85,8 @@ pub struct ApercuUrgence {
     pub texte: String,
     pub exercice: bool,
     pub audience: AudienceVue,
+    /// `true` : aucun push, SMS ni e-mail ne part, l'alerte n'est visible que dans l'ENT. L'écran doit le dire.
+    pub remise_simulee: bool,
     pub expire_le: DateTime<Utc>,
 }
 
@@ -95,6 +101,8 @@ pub struct UrgenceVue {
     pub declenche_le: DateTime<Utc>,
     pub clos_le: Option<DateTime<Utc>>,
     pub audience: AudienceVue,
+    /// `true` : aucun push, SMS ni e-mail n'est parti ; joindre les personnes par un autre moyen.
+    pub remise_simulee: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Default, PartialEq, Eq)]
@@ -169,7 +177,8 @@ fn audience_de(cibles: &[CiblePrete]) -> AudienceVue {
     a
 }
 
-/// Personnels de l'établissement (tout profil sauf parent et élève), joignables sur leur compte.
+/// Personnels de l'établissement (tout profil sauf parent et élève) dont l'accès est ouvert aujourd'hui : un agent parti,
+/// suspendu ou en fin de contrat ne reçoit pas l'alerte.
 async fn personnels(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<CiblePrete>, EntDbError> {
     let lignes: Vec<(Uuid, Option<String>, Option<String>, bool)> = sqlx::query_as(
         "SELECT m.user_id, u.email, u.telephone,
@@ -179,6 +188,8 @@ async fn personnels(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<CiblePret
            FROM ent_membership m
            JOIN ent_user u ON u.id = m.user_id
           WHERE m.etablissement_id = $1 AND m.role NOT IN ('parent', 'eleve')
+            AND ent_acces_ouvert(m.user_id, m.etablissement_id)
+            AND NOT ent_agent_acces_suspendu(m.user_id, m.etablissement_id)
           ORDER BY m.user_id",
     )
     .bind(etab)
@@ -226,10 +237,15 @@ async fn familles(
     .map_err(db)?;
     let mut entrees = Vec::new();
     for eleve in eleves {
-        for r in personnes_de_l_eleve(conn, etab, eleve, DroitRequis::Lien, maintenant)
+        // Dossier gelé (décès de l'élève) : sa famille n'est pas jointe pour lui.
+        let gele = sujet_gele(conn, etab, "eleve", eleve).await.map_err(db)?;
+        for mut r in personnes_de_l_eleve(conn, etab, eleve, DroitRequis::Lien, maintenant)
             .await
             .map_err(db)?
         {
+            if gele && r.exclusion.is_none() {
+                r.exclusion = Some(exclusion::GEL);
+            }
             entrees.push((eleve, r));
         }
     }
@@ -255,17 +271,25 @@ async fn audience_neuve(
 ) -> Result<Vec<CiblePrete>, EntDbError> {
     let mut v = personnels(conn, etab).await?;
     if avec_familles {
-        v.extend(familles(conn, etab, maintenant).await?);
+        // Un personnel qui est aussi parent est joint une seule fois, avec les personnels.
+        let agents: HashSet<Uuid> = v.iter().filter_map(|c| c.compte_id).collect();
+        v.extend(
+            familles(conn, etab, maintenant)
+                .await?
+                .into_iter()
+                .filter(|c| c.compte_id.is_none_or(|id| !agents.contains(&id))),
+        );
     }
     Ok(v)
 }
 
-/// Une suite (point, fin, correction) rejoint **exactement** les personnes déjà jointes par l'alerte d'origine :
-/// elle n'élargit jamais l'audience et ne relit pas les mesures de protection (elles ont été appliquées une fois).
+/// Une suite (point, fin, correction) rejoint les personnes déjà jointes par l'alerte d'origine : elle n'élargit jamais
+/// l'audience. Les mesures de protection sont relues : une famille interdite depuis l'alerte est exclue et comptée.
 async fn audience_de_l_origine(
     conn: &mut PgConnection,
     etab: Uuid,
     origine: Uuid,
+    maintenant: DateTime<Utc>,
 ) -> Result<Vec<CiblePrete>, EntDbError> {
     let lignes: Vec<(i16, String, Option<Uuid>, Option<Uuid>, Option<Uuid>, String)> = sqlx::query_as(
         "SELECT vague, role, compte_id, personne_id, eleve_id, canaux
@@ -277,19 +301,39 @@ async fn audience_de_l_origine(
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
+    let proteges: HashMap<Uuid, String> = if lignes.iter().any(|l| l.1 == "famille") {
+        familles(conn, etab, maintenant)
+            .await?
+            .into_iter()
+            .filter_map(|c| {
+                let code = c.exclusion.filter(|e| exclusion::SENSIBLES.contains(&e.as_str()))?;
+                Some((c.personne_id?, code))
+            })
+            .collect()
+    } else {
+        HashMap::new()
+    };
     Ok(lignes
         .into_iter()
-        .map(|(vague, role, compte_id, personne_id, eleve_id, canaux)| CiblePrete {
-            vague,
-            role: if role == "personnel" { "personnel" } else { "famille" },
-            compte_id,
-            personne_id,
-            eleve_id,
-            exclusion: None,
-            canaux: ["inapp", "push", "sms", "email"]
-                .into_iter()
-                .filter(|c| canaux.split(',').any(|x| x == *c))
-                .collect(),
+        .map(|(vague, role, compte_id, personne_id, eleve_id, canaux)| {
+            let famille = role != "personnel";
+            let exclusion = personne_id.filter(|_| famille).and_then(|p| proteges.get(&p).cloned());
+            CiblePrete {
+                vague,
+                role: if famille { "famille" } else { "personnel" },
+                compte_id,
+                personne_id,
+                eleve_id,
+                canaux: if exclusion.is_some() {
+                    Vec::new()
+                } else {
+                    ["inapp", "push", "sms", "email"]
+                        .into_iter()
+                        .filter(|c| canaux.split(',').any(|x| x == *c))
+                        .collect()
+                },
+                exclusion,
+            }
         })
         .collect())
 }
@@ -376,6 +420,14 @@ impl PgEnt {
         if texte.chars().any(|c| c.is_control() && c != '\n') {
             return Err(invalide("le texte contient un caractère interdit"));
         }
+        if parle_d_exercice(texte) {
+            return Err(invalide(MENTION_EXERCICE_RESERVEE));
+        }
+        if !actif && m.genre == Genre::Suite {
+            return Err(invalide(
+                "le point de situation, la fin d'alerte et la correction restent disponibles : sans eux, une alerte ne pourrait plus être close",
+            ));
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         sqlx::query(
             "INSERT INTO ent_ntf_urgence_modele (etablissement_id, modele, texte, actif, revu_le, maj_par, maj_le)
@@ -440,7 +492,8 @@ impl PgEnt {
         let maintenant = Utc::now();
         let (cibles, exercice) = if let Some(origine) = d.suite_de {
             let o: Option<(bool, String)> = sqlx::query_as(
-                "SELECT exercice, statut FROM ent_ntf_urgence WHERE etablissement_id = $1 AND id = $2",
+                "SELECT exercice, statut FROM ent_ntf_urgence
+                  WHERE etablissement_id = $1 AND id = $2 AND suite_de IS NULL",
             )
             .bind(etab)
             .bind(origine)
@@ -453,7 +506,7 @@ impl PgEnt {
             if statut != "en_cours" {
                 return Err(conflit("cette alerte est déjà close"));
             }
-            (audience_de_l_origine(&mut tx, etab, origine).await?, exercice)
+            (audience_de_l_origine(&mut tx, etab, origine, maintenant).await?, exercice)
         } else {
             let familles = if d.exercice { d.avec_familles } else { m.familles };
             (audience_neuve(&mut tx, etab, familles, maintenant).await?, d.exercice)
@@ -467,8 +520,8 @@ impl PgEnt {
         sqlx::query(
             "INSERT INTO ent_ntf_urgence_preparation
                 (id, etablissement_id, acteur, modele, exercice, avec_familles, phrase, perimetre_type, perimetre_ref,
-                 suite_de, expire_le)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+                 suite_de, expire_le, texte)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
         )
         .bind(id)
         .bind(etab)
@@ -481,6 +534,7 @@ impl PgEnt {
         .bind(pref)
         .bind(d.suite_de)
         .bind(expire_le)
+        .bind(&texte)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -491,6 +545,7 @@ impl PgEnt {
             texte,
             exercice,
             audience: audience_de(&cibles),
+            remise_simulee: REMISE_SIMULEE,
             expire_le,
         })
     }
@@ -508,11 +563,12 @@ impl PgEnt {
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         // Usage unique, réservé à son auteur, valable quelques minutes : le deuxième geste ne se rejoue pas.
-        let prep: Option<(String, bool, bool, Option<String>, String, Option<String>, Option<Uuid>)> =
+        // Le texte envoyé est celui de l'aperçu, même si le modèle a été modifié entre les deux gestes.
+        let prep: Option<(String, bool, bool, Option<String>, String, Option<String>, Option<Uuid>, String)> =
             sqlx::query_as(
                 "UPDATE ent_ntf_urgence_preparation SET utilisee_le = now()
                   WHERE etablissement_id = $1 AND id = $2 AND acteur = $3 AND utilisee_le IS NULL AND expire_le > now()
-              RETURNING modele, exercice, avec_familles, phrase, perimetre_type, perimetre_ref, suite_de",
+              RETURNING modele, exercice, avec_familles, phrase, perimetre_type, perimetre_ref, suite_de, texte",
             )
             .bind(etab)
             .bind(preparation_id)
@@ -520,7 +576,7 @@ impl PgEnt {
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-        let Some((code, exercice, avec_familles, phrase, ptype, pref, suite_de)) = prep else {
+        let Some((code, exercice, avec_familles, phrase, ptype, pref, suite_de, texte)) = prep else {
             return Err(conflit("confirmation expirée, déjà utilisée ou introuvable : préparez à nouveau"));
         };
         let Some(m) = modele(&code) else {
@@ -540,14 +596,13 @@ impl PgEnt {
                 if statut.as_deref() != Some("en_cours") {
                     return Err(conflit("cette alerte est déjà close"));
                 }
-                audience_de_l_origine(&mut tx, etab, origine).await?
+                audience_de_l_origine(&mut tx, etab, origine, maintenant).await?
             }
             None => {
                 let familles = if exercice { avec_familles } else { m.familles };
                 audience_neuve(&mut tx, etab, familles, maintenant).await?
             }
         };
-        let texte = texte_final(&texte_du_modele(&mut tx, etab, m).await?, phrase.as_deref(), exercice);
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_ntf_urgence
@@ -728,12 +783,13 @@ impl PgEnt {
     pub async fn ntf_urgence_mes_alertes(&self, etab: Uuid, compte: Uuid) -> Result<Vec<MonAlerte>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let lignes: Vec<(Uuid, String, bool, String, String, DateTime<Utc>, Option<DateTime<Utc>>)> = sqlx::query_as(
-            "SELECT u.id, u.modele, u.exercice, u.texte, u.statut, u.declenche_le, c.accuse_le
+            "SELECT u.id, u.modele, u.exercice, u.texte, COALESCE(o.statut, u.statut), u.declenche_le, c.accuse_le
                FROM ent_ntf_urgence_cible c
                JOIN ent_ntf_urgence u ON u.etablissement_id = c.etablissement_id AND u.id = c.urgence_id
+               LEFT JOIN ent_ntf_urgence o ON o.etablissement_id = u.etablissement_id AND o.id = u.suite_de
               WHERE c.etablissement_id = $1 AND c.compte_id = $2 AND c.statut IN ('simule','envoye','a_envoyer')
                 AND c.envoi_prevu_le <= now() + interval '1 minute'
-                AND (u.statut = 'en_cours' OR u.declenche_le > now() - interval '24 hours')
+                AND (COALESCE(o.statut, u.statut) = 'en_cours' OR u.declenche_le > now() - interval '24 hours')
               ORDER BY u.declenche_le DESC LIMIT 20",
         )
         .bind(etab)
@@ -804,10 +860,14 @@ impl PgEnt {
     }
 }
 
+/// Une suite n'a pas d'état propre : elle suit l'alerte d'origine (en cours, levée, annulée).
 async fn vue_urgence(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Option<UrgenceVue>, EntDbError> {
     let u: Option<(String, bool, String, String, Option<Uuid>, DateTime<Utc>, Option<DateTime<Utc>>)> = sqlx::query_as(
-        "SELECT modele, exercice, texte, statut, suite_de, declenche_le, clos_le
-           FROM ent_ntf_urgence WHERE etablissement_id = $1 AND id = $2",
+        "SELECT u.modele, u.exercice, u.texte, COALESCE(o.statut, u.statut), u.suite_de, u.declenche_le,
+                COALESCE(o.clos_le, u.clos_le)
+           FROM ent_ntf_urgence u
+           LEFT JOIN ent_ntf_urgence o ON o.etablissement_id = u.etablissement_id AND o.id = u.suite_de
+          WHERE u.etablissement_id = $1 AND u.id = $2",
     )
     .bind(etab)
     .bind(id)
@@ -845,5 +905,6 @@ async fn vue_urgence(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Op
         declenche_le,
         clos_le,
         audience: a,
+        remise_simulee: REMISE_SIMULEE,
     }))
 }
