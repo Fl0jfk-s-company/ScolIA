@@ -13,6 +13,31 @@ use uuid::Uuid;
 use crate::communication::encoder_requete;
 use crate::{ApiClient, ApiError, Methode, PREFIXE_RELAIS};
 
+/// Saisie d'un nouvel élève (`POST /eleves`). Les champs vides ne sont pas envoyés.
+#[derive(Debug, Default, Clone, PartialEq, serde::Serialize)]
+pub struct NouvelEleve {
+    pub nom: String,
+    pub prenom: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ine: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sexe: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub date_naissance: Option<chrono::NaiveDate>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub classe: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub regime: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub date_entree: Option<chrono::NaiveDate>,
+}
+
+/// Ce que l'écran retient de l'élève créé.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct EleveCree {
+    pub id: Uuid,
+}
+
 /// Filtres de la liste des élèves. Une valeur vide n'est pas envoyée.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FiltreListeEleves {
@@ -82,6 +107,12 @@ impl ApiClient {
     }
 
     /// `GET /eleves/liste` : une page de la liste des élèves visibles du lecteur (personnel).
+    pub async fn creer_eleve(&self, e: &NouvelEleve) -> Result<EleveCree, ApiError> {
+        let corps = serde_json::to_value(e).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, "/eleves", Some(corps)).await
+    }
+
+    /// `GET /eleves/liste`.
     pub async fn eleves_liste(&self, f: &FiltreListeEleves) -> Result<EleveListeDto, ApiError> {
         self.appel(Methode::Get, &f.chemin(), None).await
     }

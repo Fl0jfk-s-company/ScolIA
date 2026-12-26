@@ -437,6 +437,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_san_pai", &["id"], "PAI v2 du registre de l'infirmerie, versions figées et signées : la santé ne suit pas une fusion (SD-16), l'infirmerie le reprend sur la fiche conservée"),
     r("ent_san_remise", &["id"], "remise contrôlée d'un élève par l'infirmerie, en ajout seul : un fait daté, il reste sur la fiche où il a eu lieu"),
     r("ent_san_sortie_pai_decision", &["id"], "décision de participation sous PAI pour une sortie (VOY-196), ajout seul : un fait daté, il reste sur la fiche où il a été pris ; la santé ne suit pas une fusion (SD-16)"),
+    r("ent_san_accident", &["id"], "fiche d'accident (registre), ajout seul : un fait daté, il reste sur la fiche où il a eu lieu"),
     r("ent_san_sortie_secours", &["id"], "premier secours saisi pendant une sortie (VOY-193), ajout seul : un fait daté, il reste sur la fiche où il a eu lieu"),
     r("ent_san_trousse", &["id"], "trousse d'élève tenue par l'infirmerie, journalisée : la santé ne suit pas une fusion (SD-16), l'infirmerie la réenregistre sur la fiche conservée"),
     r("ent_san_vaccination_admission", &["id"], "contrôle vaccinal à l'admission, constaté par l'infirmerie : la santé ne suit pas une fusion (SD-16), il reste sur la fiche où il a été constaté"),

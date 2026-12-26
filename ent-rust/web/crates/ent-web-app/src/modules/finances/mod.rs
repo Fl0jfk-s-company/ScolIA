@@ -265,7 +265,14 @@ fn TableFactures(
                             <td><Badge libelle=libelle_statut(&f.statut, &f.type_piece) ton=ton_statut(&f.statut)/></td>
                             <td class="fin-nombre">{euros(f.total_centimes)}</td>
                             <td class="fin-nombre">{euros(f.reste_centimes)}</td>
-                            <td><Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| detail.set(Some(id)))>"Ouvrir"</Bouton></td>
+                            <td>
+                                <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| detail.set(Some(id)))>"Ouvrir"</Bouton>
+                                {(!brouillon).then(|| view! {
+                                    " "
+                                    <a href=format!("/web/api/facturation/factures/{id}/pdf") download=format!("facture-{}.pdf", f.numero)
+                                        aria-label=format!("Télécharger {} en PDF", f.numero)>"PDF"</a>
+                                })}
+                            </td>
                         </tr>
                     }
                 }).collect_view()}

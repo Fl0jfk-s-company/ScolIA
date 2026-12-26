@@ -3,14 +3,17 @@
 //! suspension, révocation motivée, invitation à re-signer). Atteints depuis les pages « Factures » et « Comptabilité »,
 //! sans entrée de menu propre. Le serveur décide ; l'écran n'affiche jamais un IBAN complet.
 
+mod fichiers;
 mod modele;
 
-use ent_types::paiements_mandats::MandatDto;
+use base64::Engine;
+use ent_types::paiements_mandats::{MandatDto, ScanMandatBody};
 use ent_web_api::ApiError;
 use ent_web_ui::{
     Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette, Variante,
 };
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 use leptos_meta::Title;
 use uuid::Uuid;
 
@@ -136,6 +139,155 @@ pub fn PageMandatsPersonnel() -> impl IntoView {
             Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun mandat" message="Aucun mandat n'est enregistré."/> }.into_any(),
             Some(Ok(l)) => l.into_iter().map(|m| view! { <CarteMandat mandat=m ecriture=ecriture famille=false/> }).collect_view().into_any(),
         }}
+        <SaisiePapier ecriture=ecriture/>
+    }
+}
+
+/// Saisie par la comptabilité d'un mandat signé sur papier : scan obligatoire, puis second contrôle. L'IBAN saisi
+/// est effacé après l'envoi et n'est jamais réaffiché en clair.
+#[component]
+fn SaisiePapier(ecriture: Ecriture) -> impl IntoView {
+    let comptes = LocalResource::new(|| async { session::client().finances_comptes().await });
+    let foyer = RwSignal::new(String::new());
+    let payeur = RwSignal::new(String::new());
+    let iban = RwSignal::new(String::new());
+    let bic = RwSignal::new(String::new());
+    let titulaire = RwSignal::new(String::new());
+    let scan = RwSignal::new(None::<fichiers::Scan>);
+    // Scan déjà au coffre : (foyer, document). Un refus de la saisie ne le redépose pas.
+    let depose = RwSignal::new(None::<(Uuid, Uuid)>);
+    let invalide = RwSignal::new(None::<String>);
+    let champ = NodeRef::<leptos::html::Input>::new();
+    let payeurs = LocalResource::new(move || {
+        let f = foyer.get().parse::<Uuid>().ok();
+        async move {
+            match f {
+                Some(f) => Some(session::client().mandat_payeurs(f).await),
+                None => None,
+            }
+        }
+    });
+    Effect::new(move |_| {
+        foyer.track();
+        payeur.set(String::new());
+    });
+    let choisir = move |_| {
+        let Some(input) = champ.get() else { return };
+        scan.set(None);
+        depose.set(None);
+        spawn_local(async move {
+            match fichiers::lire_scan(&input).await {
+                Ok(s) => {
+                    invalide.set(None);
+                    scan.set(s);
+                }
+                Err(m) => {
+                    input.set_value("");
+                    invalide.set(Some(m));
+                }
+            }
+        });
+    };
+    let envoyer = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Ok(foyer_id) = foyer.get_untracked().parse::<Uuid>() else {
+            return invalide.set(Some("Choisissez le foyer.".into()));
+        };
+        let Ok(payeur_id) = payeur.get_untracked().parse::<Uuid>() else {
+            return invalide.set(Some("Choisissez le payeur.".into()));
+        };
+        let (i, b, t) = (
+            iban.get_untracked(),
+            bic.get_untracked().trim().to_string(),
+            titulaire.get_untracked(),
+        );
+        if let Err(e) = modele::saisie_recevable(&i, &t) {
+            return invalide.set(Some(e.to_string()));
+        }
+        let Some(piece) = scan.get_untracked() else {
+            return invalide.set(Some("Joignez le scan du mandat signé.".into()));
+        };
+        invalide.set(None);
+        ecriture.lancer(async move {
+            let client = session::client();
+            let document = match depose.get_untracked() {
+                Some((f, d)) if f == foyer_id => d,
+                _ => {
+                    let d = client
+                        .mandat_scan_deposer(&ScanMandatBody {
+                            foyer_id,
+                            nom: piece.nom.clone(),
+                            mime_type: piece.mime.clone(),
+                            contenu_base64: base64::engine::general_purpose::STANDARD
+                                .encode(&piece.octets),
+                        })
+                        .await?
+                        .document_id;
+                    depose.set(Some((foyer_id, d)));
+                    d
+                }
+            };
+            let bic_saisi = (!b.is_empty()).then_some(b.as_str());
+            let m = client
+                .mandat_papier(foyer_id, payeur_id, &i, bic_saisi, &t, document)
+                .await?;
+            for s in [iban, bic, titulaire, foyer] {
+                s.set(String::new());
+            }
+            scan.set(None);
+            depose.set(None);
+            if let Some(input) = champ.get_untracked() {
+                input.set_value("");
+            }
+            Ok(if m.statut == "en_attente_controle" {
+                format!(
+                    "Mandat {} saisi : une autre personne doit le contrôler.",
+                    m.rum
+                )
+            } else {
+                format!("Mandat {} saisi.", m.rum)
+            })
+        });
+    };
+    view! {
+        <section class="pile carte" aria-labelledby="mandat-papier">
+            <h2 id="mandat-papier" class="vs-section-titre">"Saisir un mandat papier"</h2>
+            {move || match comptes.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des foyers…"/> }.into_any(),
+                Some(Err(ApiError::Interdit(_))) => view! { <p class="texte-attenue">"La saisie est réservée à la comptabilité."</p> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| comptes.refetch())/> }.into_any(),
+                Some(Ok(l)) => {
+                    let mut options = modele::foyers_proposes(
+                        l.into_iter().map(|c| (c.foyer_id, c.libelle_facturation)),
+                    );
+                    options.insert(0, (String::new(), "Choisir le foyer…".to_string()));
+                    view! { <Selection id="mp-foyer" libelle="Foyer" valeur=foyer options=options requis=true/> }.into_any()
+                }
+            }}
+            {move || payeurs.get().flatten().map(|r| match r {
+                Err(e) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| payeurs.refetch())/> }.into_any(),
+                Ok(l) if l.is_empty() => view! {
+                    <Alerte niveau=Niveau::Info titre="Aucun payeur de ce foyer n'a de compte : le mandat ne peut pas être saisi.".to_string()/>
+                }.into_any(),
+                Ok(l) => {
+                    let mut options = vec![(String::new(), "Choisir le payeur…".to_string())];
+                    options.extend(l.into_iter().map(|p| (p.user_id.to_string(), p.nom)));
+                    view! { <Selection id="mp-payeur" libelle="Payeur signataire" valeur=payeur options=options requis=true/> }.into_any()
+                }
+            })}
+            <form class="pile" on:submit=envoyer novalidate>
+                <ChampTexte id="mp-iban" libelle="IBAN" valeur=iban requis=true autocomplete="off"/>
+                <ChampTexte id="mp-bic" libelle="BIC (facultatif)" valeur=bic autocomplete="off"/>
+                <ChampTexte id="mp-titulaire" libelle="Titulaire du compte" valeur=titulaire requis=true autocomplete="off"/>
+                <div class="ui-champ">
+                    <label class="ui-champ__libelle" for="mp-scan">"Scan du mandat signé (PDF ou image, 10 Mo au maximum)"</label>
+                    <input id="mp-scan" class="ui-champ__controle" type="file" accept="application/pdf,image/png,image/jpeg"
+                        node_ref=champ on:change=choisir/>
+                </div>
+                {move || invalide.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                <Bouton soumettre=true en_cours=Signal::derive(move || ecriture.en_cours.get())>"Enregistrer le mandat papier"</Bouton>
+            </form>
+        </section>
     }
 }
 

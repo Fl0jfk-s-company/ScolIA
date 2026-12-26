@@ -23,6 +23,7 @@ use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::aujourdhui;
 use modele::{
     capacite_atteinte, composer_fermeture, etat_groupe, filtrer_groupes, groupe_ferme,
     libelle_effectif, libelle_nature, message_fermeture, phrase_apercu, resume_groupes,
@@ -238,6 +239,14 @@ fn DialogueMembres(ouvert: RwSignal<bool>, cible: RwSignal<Option<GroupeDto>>) -
             })
         });
     });
+    let membres = Signal::derive(move || {
+        detail
+            .get()
+            .flatten()
+            .and_then(Result::ok)
+            .map(|d| d.membres.iter().map(|m| m.eleve_id).collect::<Vec<_>>())
+            .unwrap_or_default()
+    });
     view! {
         <Dialogue ouvert=ouvert titre="Composition du groupe" id="dlg-groupe-membres">
             <p>{move || cible.get().map(|g| format!("{} — {}", g.code, g.libelle)).unwrap_or_default()}</p>
@@ -293,10 +302,156 @@ fn DialogueMembres(ouvert: RwSignal<bool>, cible: RwSignal<Option<GroupeDto>>) -
             <h3>"Ajouter un élève"</h3>
             <ChampTexte id="grp-effet" libelle="À partir du (vide : aujourd'hui)" valeur=effet genre="date"/>
             <RechercheEleve id="grp-eleve" libelle="Nom de l'élève" action="Ajouter l'élève" on_choisir=ajouter/>
+            <AjoutParClasse cible=cible effet=effet ecriture=ecriture membres=membres/>
             <div class="ra-actions">
                 <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ouvert.set(false))>"Retour"</Bouton>
             </div>
         </Dialogue>
+    }
+}
+
+/// Ajout en une fois : toute une classe, ou les élèves cochés (les membres actuels sont exclus).
+#[component]
+fn AjoutParClasse(
+    cible: RwSignal<Option<GroupeDto>>,
+    effet: RwSignal<String>,
+    ecriture: Ecriture,
+    membres: Signal<Vec<Uuid>>,
+) -> impl IntoView {
+    let classe = RwSignal::new(String::new());
+    let choisis = RwSignal::new(Vec::<Uuid>::new());
+    // Changer de groupe remet la saisie à zéro.
+    Effect::new(move |_| {
+        cible.track();
+        classe.set(String::new());
+        choisis.set(Vec::new());
+    });
+    let classes = LocalResource::new(move || {
+        let annee = cible.get().map(|g| g.annee_id);
+        async move {
+            match annee {
+                Some(a) => Some(session::client().classes_annee(a, aujourdhui()).await),
+                None => None,
+            }
+        }
+    });
+    let eleves = LocalResource::new(move || {
+        let id = classe.get().parse::<Uuid>().ok();
+        async move {
+            match id {
+                Some(id) => Some(session::client().classe(id, aujourdhui()).await),
+                None => None,
+            }
+        }
+    });
+    // Toute la classe est cochée au chargement ; on décoche ceux qui n'entrent pas dans le groupe.
+    Effect::new(move |_| {
+        let deja = membres.get_untracked();
+        let tous = eleves
+            .get()
+            .flatten()
+            .and_then(Result::ok)
+            .map(|d| {
+                d.eleves
+                    .iter()
+                    .map(|e| e.id)
+                    .filter(|id| !deja.contains(id))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        choisis.set(tous);
+    });
+    let ajouter = Callback::new(move |_| {
+        let Some(g) = cible.get_untracked() else {
+            return;
+        };
+        let deja = membres.get_untracked();
+        let ids: Vec<Uuid> = choisis
+            .get_untracked()
+            .into_iter()
+            .filter(|id| !deja.contains(id))
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let jour = chrono::NaiveDate::parse_from_str(effet.get_untracked().trim(), "%Y-%m-%d").ok();
+        ecriture.lancer(async move {
+            let r = session::client()
+                .composer_groupe(g.id, &ids, &[], jour)
+                .await?;
+            let mut message = format!("{} élève(s) ajouté(s) au groupe", r.entrants.len());
+            if !r.deja_membres.is_empty() {
+                message.push_str(&format!(", {} déjà présent(s)", r.deja_membres.len()));
+            }
+            if !r.refuses.is_empty() {
+                message.push_str(&format!(
+                    ", {} refusé(s) (classe ou scolarité à vérifier)",
+                    r.refuses.len()
+                ));
+            }
+            if r.capacite_depassee {
+                message.push_str(" ; capacité du groupe dépassée");
+            }
+            message.push('.');
+            Ok(message)
+        });
+    });
+    view! {
+        <h3>"Ajouter une classe ou une sélection"</h3>
+        {move || match classes.get().flatten() {
+            None => view! { <Squelette lignes=1 libelle="Chargement des classes…"/> }.into_any(),
+            Some(Err(e)) => view! {
+                <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| classes.refetch())/>
+            }.into_any(),
+            Some(Ok(l)) => {
+                let mut options = vec![(String::new(), "Choisir une classe…".to_string())];
+                options.extend(l.into_iter().map(|c| (c.id.to_string(), c.code)));
+                view! { <Selection id="grp-classe" libelle="Classe" valeur=classe options=options/> }.into_any()
+            }
+        }}
+        {move || eleves.get().flatten().map(|r| match r {
+            Err(e) => view! {
+                <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| eleves.refetch())/>
+            }.into_any(),
+            Ok(d) => {
+                let deja = membres.get();
+                let proposes: Vec<_> = d.eleves.into_iter().filter(|e| !deja.contains(&e.id)).collect();
+                if proposes.is_empty() {
+                    return view! { <p class="texte-attenue">"Tous les élèves de cette classe sont déjà dans le groupe."</p> }.into_any();
+                }
+                let ids: Vec<Uuid> = proposes.iter().map(|e| e.id).collect();
+                view! {
+                    <div class="ra-actions">
+                        <Bouton variante=Variante::Discret
+                            on_click=Callback::new(move |_| choisis.set(ids.clone()))>"Tout cocher"</Bouton>
+                        <Bouton variante=Variante::Discret
+                            on_click=Callback::new(move |_| choisis.set(Vec::new()))>"Tout décocher"</Bouton>
+                    </div>
+                    <ul class="ui-liste">
+                        {proposes.into_iter().map(|e| {
+                            let id = e.id;
+                            view! {
+                                <li class="ui-liste__element">
+                                    <label>
+                                        <input type="checkbox"
+                                            prop:checked=move || choisis.with(|c| c.contains(&id))
+                                            on:change=move |_| choisis.update(|c| {
+                                                if let Some(i) = c.iter().position(|x| *x == id) { c.remove(i); } else { c.push(id); }
+                                            })/>
+                                        " " {format!("{} {}", e.prenom, e.nom)}
+                                    </label>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                    <Bouton variante=Variante::Secondaire
+                        desactive=Signal::derive(move || ecriture.en_cours.get() || choisis.with(Vec::is_empty))
+                        on_click=ajouter>
+                        {move || format!("Ajouter {} élève(s)", choisis.with(Vec::len))}
+                    </Bouton>
+                }.into_any()
+            }
+        })}
     }
 }
 

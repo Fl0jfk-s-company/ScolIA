@@ -181,7 +181,7 @@ pub fn alertes_ligne(l: &AppelLigneDto) -> Vec<&'static str> {
     v
 }
 
-/// Seul un appel ouvert se pointe depuis cet écran ; une correction d'un appel clos demande un motif et se fait ailleurs.
+/// Seul un appel ouvert se pointe en un geste ; clos ou validé, la ligne propose « Corriger » avec un motif.
 pub fn pointage_possible(etat: &str) -> bool {
     etat == "ouvert"
 }

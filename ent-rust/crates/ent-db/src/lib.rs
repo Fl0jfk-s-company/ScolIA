@@ -173,6 +173,7 @@ mod stages_convention_pdf;
 mod tests_mobile_mb0;
 mod evaluations_conseil;
 pub mod module_sante;
+pub mod sante_accidents;
 pub mod sante_s1;
 pub mod sante_s2;
 pub mod sante_s2b;
@@ -1627,6 +1628,8 @@ mod tests_sante_s8;
 mod tests_sante_s6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_sante_s10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_accidents;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in1;
 #[cfg(all(test, feature = "labo"))]

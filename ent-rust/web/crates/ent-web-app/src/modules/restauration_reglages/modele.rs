@@ -137,6 +137,55 @@ pub fn valider_libelle_point(saisie: &str) -> Result<String, &'static str> {
     Ok(l.to_string())
 }
 
+/// Libellé d'un repas ou d'une activité à créer.
+pub fn valider_libelle_activite(saisie: &str) -> Result<String, &'static str> {
+    let l = saisie.trim();
+    if l.is_empty() {
+        return Err("Saisissez le nom du repas ou de l'activité.");
+    }
+    if l.chars().count() > 80 {
+        return Err("Le nom est limité à 80 caractères.");
+    }
+    Ok(l.to_string())
+}
+
+/// Code interne tiré du nom (« Étude du soir » → « ETUDE-DU-SOIR »), distinct de ceux qui existent : le serveur exige un
+/// code unique par établissement et l'écran n'a pas à le faire saisir.
+pub fn code_activite(libelle: &str, existantes: &[ActiviteRepasDto]) -> String {
+    let mut base = String::new();
+    for c in libelle.trim().chars() {
+        let c = match c.to_lowercase().next().unwrap_or(c) {
+            'à' | 'â' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' => 'i',
+            'ô' | 'ö' => 'o',
+            'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            autre => autre,
+        };
+        if c.is_ascii_alphanumeric() {
+            base.push(c.to_ascii_uppercase());
+        } else if !base.is_empty() && !base.ends_with('-') {
+            base.push('-');
+        }
+    }
+    base.truncate(30);
+    let base = base.trim_end_matches('-').to_string();
+    let base = if base.is_empty() {
+        "SERVICE".to_string()
+    } else {
+        base
+    };
+    let pris = |c: &str| existantes.iter().any(|a| a.code.eq_ignore_ascii_case(c));
+    if !pris(&base) {
+        return base;
+    }
+    (2..)
+        .map(|n| format!("{base}-{n}"))
+        .find(|c| !pris(c))
+        .unwrap_or(base)
+}
+
 /// « HH:MM » saisi (champ `time` natif) vers « HH:MM:SS » pour le serveur ; vide = aucune heure.
 pub fn heure_optionnelle(saisie: &str) -> Result<Option<String>, &'static str> {
     let s = saisie.trim();
@@ -332,6 +381,20 @@ pub fn valider_recherche(saisie: &str) -> Result<String, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn code_d_activite_sans_accent_et_distinct() {
+        assert_eq!(code_activite(" Étude du soir ", &[]), "ETUDE-DU-SOIR");
+        assert_eq!(code_activite("!!!", &[]), "SERVICE");
+        let existante = ActiviteRepasDto {
+            id: Uuid::nil(),
+            code: "GARDERIE".into(),
+            libelle: "Garderie".into(),
+            kind: "garderie".into(),
+            actif: true,
+        };
+        assert_eq!(code_activite("Garderie", &[existante]), "GARDERIE-2");
+    }
 
     fn act(id: u128, l: &str) -> ActiviteRepasDto {
         ActiviteRepasDto {

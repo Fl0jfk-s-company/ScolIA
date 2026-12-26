@@ -24,6 +24,7 @@ pub fn routes() -> Router<AppState> {
         .route("/suivi/demandes", post(emettre))
         .route("/suivi/demandes/mes-demandes", get(mes_demandes))
         .route("/suivi/demandes/file", get(file))
+        .route("/suivi/demandes/reglage", get(reglage).put(regler))
         .route("/suivi/demandes/adultes", get(adultes))
         .route("/suivi/demandes/{id}", get(lire))
         .route("/suivi/demandes/{id}/prise", post(prendre))
@@ -47,6 +48,28 @@ async fn sans_cache(mut r: axum::response::Response) -> axum::response::Response
 
 fn json<T: Serialize>(r: Result<T, EntDbError>) -> Res<Json<T>> {
     r.map(Json).map_err(map_db)
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ReglageAvis {
+    avis_destinataire: bool,
+}
+
+async fn reglage(State(st): State<AppState>, s: EntSession) -> Res<Json<ReglageAvis>> {
+    json(
+        st.ent
+            .demande_reglage_lire(s.etablissement_id, s.user_id, &s.role)
+            .await
+            .map(|avis_destinataire| ReglageAvis { avis_destinataire }),
+    )
+}
+
+async fn regler(State(st): State<AppState>, s: EntSession, Json(r): Json<ReglageAvis>) -> Res<StatusCode> {
+    sans_contenu(
+        st.ent
+            .demande_reglage_ecrire(s.etablissement_id, s.user_id, &s.role, r.avis_destinataire)
+            .await,
+    )
 }
 
 fn sans_contenu(r: Result<(), EntDbError>) -> Res<StatusCode> {
