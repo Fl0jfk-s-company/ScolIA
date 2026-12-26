@@ -195,3 +195,148 @@ impl PgEnt {
         Ok((fiches, refusees))
     }
 }
+
+/// Au plus ce nombre de classes par impression de masques.
+pub const MASQUES_CLASSES_MAX: usize = 80;
+
+const MASQUES_PERIMETRE: &str = "Vous ne suivez qu'une partie des élèves : un masque serait incomplet. \
+    Demandez-le à la vie scolaire ou au secrétariat.";
+
+/// Les élèves d'une classe dans l'ordre des encoches ; `None` = élève non nommé (« Réservé »), placé à la fin pour que
+/// son rang dans l'alphabet ne le désigne pas.
+pub struct ClasseAMasquer {
+    pub classe: String,
+    pub eleves: Vec<Option<(String, String)>>,
+    pub non_nommes: usize,
+}
+
+pub struct MasquesPrepares {
+    pub modele: ent_pdf::ModeleBac,
+    pub jour: chrono::NaiveDate,
+    pub classes: Vec<ClasseAMasquer>,
+}
+
+impl PgEnt {
+    /// Mêmes droits que le trombinoscope, et aucun périmètre restreint. `classes` vide = toutes.
+    pub async fn masques_telephones_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        classes: &[String],
+    ) -> Result<MasquesPrepares, EntDbError> {
+        let parsed = ent_auth::Role::parse(role).ok_or(EntDbError::Forbidden)?;
+        if !(PgEnt::role_can_manage_eleves(role) || parsed.can_read_all_eleves() || parsed.can_faire_appel()) {
+            return Err(EntDbError::Forbidden);
+        }
+        if self.eleves_suivis_restreints(etab, acteur, role).await?.is_some() {
+            return Err(EntDbError::Refus(RefusMetier::Interdit, MASQUES_PERIMETRE));
+        }
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let mut modele = ent_pdf::ModeleBac::default();
+        for (cle, champ) in [
+            ("masques.colonnes", &mut modele.colonnes),
+            ("masques.rangees", &mut modele.rangees),
+            ("masques.encoche_largeur", &mut modele.encoche_largeur),
+            ("masques.encoche_hauteur", &mut modele.encoche_hauteur),
+            ("masques.ecart_horizontal", &mut modele.ecart_horizontal),
+            ("masques.ecart_vertical", &mut modele.ecart_vertical),
+            ("masques.bloc_largeur", &mut modele.bloc_largeur),
+            ("masques.bloc_hauteur", &mut modele.bloc_hauteur),
+        ] {
+            *champ = crate::structure_etab::structure::entier(&mut tx, etab, cle).await? as u32;
+        }
+        let mut noms: Vec<String> = classes
+            .iter()
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty())
+            .collect();
+        if noms.is_empty() {
+            noms = sqlx::query_scalar(
+                "SELECT DISTINCT p.valeur FROM ent_eleve_periode p
+                   JOIN ent_eleve e ON e.etablissement_id = p.etablissement_id AND e.id = p.eleve_id
+                  WHERE p.etablissement_id = $1 AND p.kind = 'classe' AND p.date_debut <= $2
+                    AND (p.date_fin IS NULL OR p.date_fin >= $2) AND e.fusionne_dans IS NULL
+                    AND (e.date_entree IS NULL OR e.date_entree <= $2) AND (e.date_sortie IS NULL OR e.date_sortie > $2)
+                  ORDER BY p.valeur",
+            )
+            .bind(etab)
+            .bind(jour)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        tx.commit().await.map_err(db)?;
+        noms.dedup();
+        if noms.len() > MASQUES_CLASSES_MAX {
+            return Err(EntDbError::SaisieInvalide("plus de 80 classes : choisissez-en moins"));
+        }
+        let mut out = Vec::with_capacity(noms.len());
+        for classe in noms {
+            let liste = self
+                .list_trombi_classe_brute(etab, &classe, jour)
+                .await?;
+            let ids: Vec<Uuid> = liste.iter().map(|e| e.0).collect();
+            let proteges = self.eleves_proteges_parmi(etab, &ids).await?;
+            let non_nommes = proteges.len();
+            let mut eleves: Vec<Option<(String, String)>> = liste
+                .into_iter()
+                .filter(|e| !proteges.contains(&e.0))
+                .map(|(_, nom, prenom)| Some((nom, prenom)))
+                .collect();
+            eleves.extend(std::iter::repeat_with(|| None).take(non_nommes));
+            out.push(ClasseAMasquer { classe, eleves, non_nommes });
+        }
+        Ok(MasquesPrepares { modele, jour, classes: out })
+    }
+
+    /// Identifiants et noms des élèves présents dans la classe ce jour-là, protégés compris : à n'utiliser que pour
+    /// compter les encoches, jamais pour écrire le nom d'un protégé.
+    async fn list_trombi_classe_brute(
+        &self,
+        etab: Uuid,
+        classe: &str,
+        jour: chrono::NaiveDate,
+    ) -> Result<Vec<(Uuid, String, String)>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query_as(
+            "SELECT DISTINCT e.id, e.nom, e.prenom FROM ent_eleve e
+               JOIN ent_eleve_periode p ON p.etablissement_id = e.etablissement_id AND p.eleve_id = e.id
+                    AND p.kind = 'classe' AND p.valeur = $2 AND p.date_debut <= $3
+                    AND (p.date_fin IS NULL OR p.date_fin >= $3)
+              WHERE e.etablissement_id = $1 AND e.fusionne_dans IS NULL
+                AND (e.date_entree IS NULL OR e.date_entree <= $3) AND (e.date_sortie IS NULL OR e.date_sortie > $3)
+              ORDER BY e.nom, e.prenom, e.id",
+        )
+        .bind(etab)
+        .bind(classe)
+        .bind(jour)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)
+    }
+
+    /// Une trace par classe imprimée, écrite avant que le document soit servi.
+    pub async fn tracer_masques_imprimes(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        classes: &[String],
+    ) -> Result<(), EntDbError> {
+        for classe in classes {
+            self.tracer_consultation(
+                etab,
+                acteur,
+                role,
+                None,
+                "masques_telephones",
+                &format!("Masques des boîtes à téléphones imprimés, classe {classe}"),
+                false,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+}

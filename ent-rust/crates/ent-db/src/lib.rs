@@ -864,6 +864,10 @@ pub mod personnels_import;
 pub mod remplacements_surveillants;
 /// Annuaire téléphonique « Qui appeler ? » (numéros professionnels).
 pub mod annuaire_telephones;
+/// Anniversaires du personnel et des élèves (jour et mois seulement).
+pub mod anniversaires;
+/// Simulateur d'effectifs et de moyens à trois à cinq ans (I-024).
+pub mod simulateur;
 pub mod personnels_suivi;
 pub mod personnels_delegations;
 pub mod paiements_caisse;
@@ -1473,6 +1477,8 @@ mod tests_periscolaire;
 mod tests_periscolaire_suites;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p15;
+#[cfg(all(test, feature = "labo"))]
+mod tests_lot_a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p16;
 #[cfg(all(test, feature = "labo"))]

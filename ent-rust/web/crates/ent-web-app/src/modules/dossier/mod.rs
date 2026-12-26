@@ -218,6 +218,10 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
 
         <ScolariteEleve eleve_id=eleve_id date_entree=date_entree/>
 
+        <Show when=move || moteur.with(|d| d.a("eleves.scolarite.gerer"))>
+            <crate::composants_metier::retrait_anniversaire::RetraitAnniversaire eleve_id=eleve_id/>
+        </Show>
+
         <section class="classe-section" aria-labelledby="fiche-responsables">
             <div class="fiche-section__tete">
                 <h2 id="fiche-responsables">"Responsables"</h2>

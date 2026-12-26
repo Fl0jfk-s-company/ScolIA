@@ -116,6 +116,8 @@ pub struct Document {
     pub(crate) pose: Option<Pose>,
     /// Première page de chaque document d'un fichier groupé : en-tête complet et pagination propre.
     pub(crate) sections: Vec<usize>,
+    /// Document à l'échelle (gabarit à découper) : ni en-tête, ni pied, et le lecteur PDF ne doit pas ajuster à la page.
+    pub(crate) taille_reelle: bool,
 }
 
 /// Coupe un texte WinAnsi aux mots pour tenir dans `max` points ; un mot trop long est tranché.
@@ -187,6 +189,7 @@ impl Document {
             y: HAUT_SANS_EN_TETE,
             pose: None,
             sections: vec![0],
+            taille_reelle: false,
         }
     }
 
@@ -238,7 +241,7 @@ impl Document {
         self.pages.last_mut().unwrap()
     }
 
-    fn nouvelle_page(&mut self) {
+    pub(crate) fn nouvelle_page(&mut self) {
         self.pages.push(Page {
             contenu: Vec::new(),
             images: Vec::new(),
@@ -750,6 +753,9 @@ impl Document {
         let pied = self.moteur.preparer(&self.pied.clone());
         // Habillage de chaque page : en-tête, filets, pied, numérotation.
         for i in 0..n {
+            if self.taille_reelle {
+                continue;
+            }
             if self.pose.is_some() {
                 self.habiller_page(i, n);
                 continue;
@@ -801,7 +807,11 @@ impl Document {
         let n_images = self.images.len();
         let id_images = 4 + self.moteur.nb_objets_polices();
         let premiere_page = id_images + n_images;
-        e.objet(b"<< /Type /Catalog /Pages 2 0 R >>");
+        if self.taille_reelle {
+            e.objet(b"<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>");
+        } else {
+            e.objet(b"<< /Type /Catalog /Pages 2 0 R >>");
+        }
         let kids: String = (0..n)
             .map(|i| format!("{} 0 R ", premiere_page + 2 * i))
             .collect();

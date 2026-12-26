@@ -1,0 +1,2 @@
+# Anniversaires du jour sur l'accueil du personnel : lecture seule, ni année ni âge. La saisie reste sur le web.
+GET /anniversaires

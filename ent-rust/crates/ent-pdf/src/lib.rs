@@ -28,6 +28,11 @@ pub use gabarit::{rendre_document, rendre_documents, Bloc, Contenu, Gabarit, Sig
 pub use habillage::{Couleur, Habillage, Style};
 pub mod inflate;
 mod jpeg;
+mod masque;
+pub use masque::{
+    ajuster_etiquette, position_encoche, rendre_masques, ClasseMasque, Etiquette, ModeleBac, Position,
+    RenduMasques,
+};
 mod normalise;
 pub mod piece;
 mod signatures;

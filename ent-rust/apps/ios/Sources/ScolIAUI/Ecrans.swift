@@ -167,6 +167,11 @@ struct Accueil: View {
                     Button { ouvrir(m) } label: { Label(m.titre, systemImage: m.symbole) }
                 }
             }
+            if espace.profil == .personnel {
+                Chargeur(modele: modele, cle: "anniversaires", charger: { direct(try await modele.client!.ligneAnniversaires()) }) { l, _ in
+                    if !l.isEmpty { Text(l) }
+                }
+            }
             if espace.enseigne {
                 Section("Mes cours du jour") {
                     Chargeur(modele: modele, cle: "cours", charger: { try await modele.lecteur!.lire(Chemins.mesCreneaux(aujourdHui()), [EdtCreneau].self) }) { cr, _ in

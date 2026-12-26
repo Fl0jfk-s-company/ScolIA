@@ -48,6 +48,7 @@ import fr.scolia.mobile.app.ui.MiseAJour
 import fr.scolia.mobile.app.ui.Titre
 import fr.scolia.mobile.app.ui.dateFr
 import fr.scolia.mobile.app.ui.note
+import fr.scolia.mobile.core.ligneAnniversaires
 import fr.scolia.mobile.core.Absence
 import fr.scolia.mobile.core.Appel
 import fr.scolia.mobile.core.AppelHorsLigne
@@ -125,6 +126,11 @@ private fun Accueil(modele: AppModele, c: EtatConnexion.Connecte, ouvrir: (Modul
                         Text(m.titre, Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
                     }
                 }
+            }
+        }
+        if (c.espace.profil == Profil.PERSONNEL) {
+            Chargeur("anniversaires-${aujourdHui()}", modele::sessionPerdue, { direct(modele.client!!.ligneAnniversaires()) }) { l, _ ->
+                if (l.isNotEmpty()) Text(l)
             }
         }
         if (c.espace.enseigne) {

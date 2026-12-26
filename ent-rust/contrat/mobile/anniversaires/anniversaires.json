@@ -1,0 +1,25 @@
+{
+  "corps": {
+    "jours": [
+      {
+        "date": "2026-03-02",
+        "eleves": [
+          {
+            "classe": "3A",
+            "nom": "Potter",
+            "prenom": "Harry"
+          }
+        ],
+        "personnels": [
+          {
+            "fonction": "Professeur",
+            "nom": "Rogue",
+            "prenom": "Severus"
+          }
+        ]
+      }
+    ]
+  },
+  "route": "GET /anniversaires",
+  "statut": 200
+}

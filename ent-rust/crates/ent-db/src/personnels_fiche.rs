@@ -1231,6 +1231,25 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
+        // Anniversaire et retrait : la fiche conservée garde les siens, sinon reprend ceux de la fiche absorbée.
+        sqlx::query(
+            "INSERT INTO ent_agent_anniversaire (etablissement_id, agent_id, jour, mois, saisi_par, maj_le)
+             SELECT etablissement_id, $3, jour, mois, saisi_par, maj_le FROM ent_agent_anniversaire
+              WHERE etablissement_id = $1 AND agent_id = $2
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(etab).bind(source.id).bind(cible.id).execute(&mut *tx).await.map_err(db)?;
+        sqlx::query(
+            "INSERT INTO ent_anniversaire_retrait (etablissement_id, agent_id, demande_par, cree_le)
+             SELECT etablissement_id, $3, demande_par, cree_le FROM ent_anniversaire_retrait
+              WHERE etablissement_id = $1 AND agent_id = $2
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(etab).bind(source.id).bind(cible.id).execute(&mut *tx).await.map_err(db)?;
+        for table in ["ent_agent_anniversaire", "ent_anniversaire_retrait"] {
+            sqlx::query(&format!("DELETE FROM {table} WHERE etablissement_id = $1 AND agent_id = $2"))
+                .bind(etab).bind(source.id).execute(&mut *tx).await.map_err(db)?;
+        }
         // Liste d'arrivée : ce qui était coché sur l'une ou l'autre fiche le reste.
         sqlx::query(
             "INSERT INTO ent_arrivee_fait (etablissement_id, agent_id, point_id, fait_le, fait_par)

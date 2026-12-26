@@ -12,6 +12,7 @@ pub mod nom_eleve;
 pub mod personnes_recuperation;
 pub mod recherche_eleve;
 pub mod recherche_personnel;
+pub mod retrait_anniversaire;
 pub mod sante;
 pub mod seances;
 pub mod tableau_vs;

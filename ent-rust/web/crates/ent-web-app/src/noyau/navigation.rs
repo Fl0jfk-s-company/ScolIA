@@ -26,6 +26,8 @@ pub const EDT_ABONNEMENTS: &str = "/web/edt/abonnements";
 pub const DELEGATIONS: &str = "/web/delegations";
 /// Annuaire du personnel (socle 6, P11a) : ouvert à tout le personnel.
 pub const ANNUAIRE_PERSONNEL: &str = "/web/personnels/annuaire";
+/// Anniversaires de la semaine, ouverts à tout le personnel (le serveur filtre les élèves).
+pub const ANNIVERSAIRES: &str = "/web/anniversaires";
 /// « Qui appeler ? » : numéros de l'établissement, ouverts à tout le personnel.
 pub const QUI_APPELER: &str = "/web/personnels/telephones";
 /// Planning de service des personnels et échanges.
@@ -362,6 +364,7 @@ pub const MES_FACTURES: &str = "/web/mes-factures";
 pub const ORIENTATION: &str = "/web/orientation";
 /// Socle 47 : pilotage (droit `pilotage.lire`).
 pub const PILOTAGE: &str = "/web/pilotage";
+pub const SIMULATEUR: &str = "/web/pilotage/simulateur";
 
 /// Socle 26 : gestion des bourses (droit `bourses.gerer`).
 pub const BOURSES: &str = "/web/bourses";
@@ -883,6 +886,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Personne,
         ));
         v.push(entree("Qui appeler ?", QUI_APPELER, NomIcone::Personne));
+        v.push(entree("Anniversaires", ANNIVERSAIRES, NomIcone::Personne));
         v.push(entree("Organigramme", ORGANIGRAMME, NomIcone::Personne));
         v.push(entree(
             "Planning de service",
@@ -1369,6 +1373,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if moteur.a_etablissement("pilotage.lire") {
         v.push(entree("Pilotage", PILOTAGE, NomIcone::Salle));
+        v.push(entree("Simulateur de moyens", SIMULATEUR, NomIcone::Salle));
     }
     if moteur.a_etablissement("orientation.gerer") {
         v.push(entree("Orientation", ORIENTATION, NomIcone::Salle));
@@ -1644,6 +1649,7 @@ mod tests {
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
+                ANNIVERSAIRES,
                 ORGANIGRAMME,
                 PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
@@ -1691,6 +1697,7 @@ mod tests {
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
+                ANNIVERSAIRES,
                 ORGANIGRAMME,
                 PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
@@ -1736,6 +1743,7 @@ mod tests {
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
+                ANNIVERSAIRES,
                 ORGANIGRAMME,
                 PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
@@ -1825,6 +1833,7 @@ mod tests {
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
                 QUI_APPELER,
+                ANNIVERSAIRES,
                 ORGANIGRAMME,
                 PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,

@@ -15,7 +15,7 @@
 use crate::portail_modes::{self as modes, AucuneAlerte, PortAlerte, Public};
 use crate::service::{EntDbError, PgEnt};
 use crate::structure_calendrier::{calendrier, Cible, Jour};
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use domain_eleve::EdtExceptionKind;
 use ent_auth::{Action, Role};
 use ent_types::afaire::MENTION_ABSENCES_EN_ATTENTE;
@@ -198,7 +198,7 @@ impl PgEnt {
             _ => {
                 // Personnels : chaque tuile est conditionnée par son droit (D-017), pas par le
                 // rôle fixe (DP-04) ; un service qui refuse retire la tuile.
-                let (journee, vs, accueil, inscriptions, propositions, protections, rh, messages, annonces) = tokio::join!(
+                let (journee, vs, accueil, inscriptions, propositions, protections, rh, messages, annonces, anniversaires) = tokio::join!(
                     avec_budget("edt.journee", "Ma journée", 8, self.tuile_prof_journee(e, u, r, jour)),
                     avec_budget("vs.jour", "Vie scolaire du jour", 8, self.tuile_vs_jour(e, u, r, maintenant)),
                     avec_budget("accueil.absence", "Accueil", 4, self.tuile_accueil(e, u, r)),
@@ -208,6 +208,7 @@ impl PgEnt {
                     avec_budget("personnels.absences", "Personnels absents", 4, self.tuile_absences_personnels(e, r, jour, base)),
                     avec_budget("messagerie.non_lus", "Messages", 4, self.tuile_messages(e, u, r)),
                     avec_budget("annonces.une", "À la une", 8, self.tuile_annonces_personnel(e, u, r)),
+                    avec_budget("anniversaires.semaine", "Anniversaires", 4, self.tuile_anniversaires(e, u, r, jour)),
                 );
                 // Pilotage (direction, comptabilité, secrétariat) : tuiles des modules récents, chacune sous
                 // le droit d'établissement de son module (`portail_direction.rs`).
@@ -232,7 +233,7 @@ impl PgEnt {
                 [vs, journee, accueil, inscriptions, propositions, protections, rh]
                     .into_iter()
                     .chain(pilotage)
-                    .chain([messages, annonces])
+                    .chain([messages, annonces, anniversaires])
                     .flatten()
                     .collect()
             }
@@ -317,6 +318,53 @@ impl PgEnt {
             t.action = action("Lire les informations", "/web/informations");
         }
         t
+    }
+
+    /// Anniversaires du jour puis de la semaine (le vendredi, le week-end suit) ; pas de tuile s'il n'y a rien.
+    async fn tuile_anniversaires(&self, e: Uuid, u: Uuid, r: &str, jour: NaiveDate) -> Source {
+        let rang = jour.weekday().num_days_from_monday();
+        let jours = if rang >= 4 { 7 - rang } else { 5 - rang };
+        let a = self.anniversaires_for_actor(e, u, r, Some(jour), jours).await?;
+        let (mut lignes, mut aujourd_hui) = (Vec::new(), 0i64);
+        for j in &a.jours {
+            let quand = match j.date.weekday().num_days_from_monday() {
+                _ if j.date == jour => None,
+                5 => Some("Ce week-end · samedi"),
+                6 => Some("Ce week-end · dimanche"),
+                1 => Some("Cette semaine · mardi"),
+                2 => Some("Cette semaine · mercredi"),
+                3 => Some("Cette semaine · jeudi"),
+                _ => Some("Cette semaine · vendredi"),
+            };
+            let personnes = j
+                .eleves
+                .iter()
+                .map(|x| (format!("{} {}", x.prenom, x.nom), Some(x.classe.clone())))
+                .chain(j.personnels.iter().map(|x| (format!("{} {}", x.prenom, x.nom), x.fonction.clone())));
+            for (nom, precision) in personnes {
+                if quand.is_none() {
+                    aujourd_hui += 1;
+                }
+                let mut l = LignePortail::simple(nom.trim().to_string());
+                let detail: Vec<String> = quand.map(str::to_string).into_iter().chain(precision).collect();
+                l.detail = (!detail.is_empty()).then(|| detail.join(" · "));
+                lignes.push(l);
+            }
+        }
+        if lignes.is_empty() {
+            return Ok(None);
+        }
+        let mut t = TuilePortail::nouvelle("anniversaires.semaine", "Anniversaires", 4);
+        t.etat = EtatTuile::Ok;
+        t.principal = Some(if aujourd_hui == 0 {
+            "Aucun aujourd'hui".to_string()
+        } else {
+            format!("{aujourd_hui} aujourd'hui")
+        });
+        lignes.truncate(MAX_LIGNES);
+        t.lignes = lignes;
+        t.action = action("Voir la semaine", "/web/anniversaires");
+        Ok(Some(t))
     }
 
     async fn tuile_annonces_personnel(&self, e: Uuid, u: Uuid, r: &str) -> Source {
