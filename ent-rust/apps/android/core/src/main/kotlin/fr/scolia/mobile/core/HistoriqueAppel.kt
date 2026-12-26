@@ -1,5 +1,8 @@
 package fr.scolia.mobile.core
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -31,6 +34,10 @@ object HistoriqueAppel {
         "present" -> "Présent"
         "absent" -> "Absent"
         "retard" -> "En retard"
+        "non_pointe" -> "Non pointé"
+        "localise" -> "Localisé"
+        "attendu_ailleurs" -> "Attendu ailleurs"
+        "present_dispense" -> "Présent, dispensé"
         else -> code
     }
 
@@ -47,16 +54,20 @@ object HistoriqueAppel {
             null -> null
             "saisie" -> "Saisie"
             "situation" -> "Situation connue"
+            "validation" -> "Validation de l'appel"
+            "neutralisation" -> "Appel neutralisé"
+            "correction_vie_scolaire" -> "Correction de la vie scolaire"
+            "exclusion_cours" -> "Exclusion du cours"
+            "arrivee_vie_scolaire" -> "Arrivée à la vie scolaire"
             else -> CorrectionAppel.MOTIFS.firstOrNull { it.first == code }?.second ?: code
         }
         return listOfNotNull(base, texte?.takeIf { it.isNotBlank() }).joinToString(" : ").ifBlank { null }
     }
 
-    /** « 10/12/2026 à 09:42 » à partir d'un horodatage ISO ; un format inattendu est rendu tel quel. */
-    fun quand(iso: String): String {
-        val j = iso.take(10).split("-")
-        return if (j.size == 3 && iso.length >= 16 && iso[10] == 'T') "${j[2]}/${j[1]}/${j[0]} à ${iso.substring(11, 16)}" else iso
-    }
+    private val MOMENT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy 'à' HH:mm")
+
+    /** « 10/12/2026 à 10:42 », heure de Paris de l'instant UTC envoyé par le serveur ; un format inattendu est rendu tel quel. */
+    fun quand(iso: String): String = runCatching { MOMENT.format(Instant.parse(iso).atZone(ZoneId.of("Europe/Paris"))) }.getOrDefault(iso)
 
     fun titre(l: LigneHistoriqueAppel): String =
         if (l.etatAvant == null) etat(l.etatApres) + (l.minutes?.let { " ($it min)" } ?: "")

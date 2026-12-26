@@ -106,7 +106,7 @@ private struct RevisionsEleve: View {
                         Text(r.message).font(.callout)
                         if let rep = r.reponse, !rep.isEmpty { Text("Réponse : \(rep)").font(.callout) }
                         if RevisionsNotes.retirable(r) {
-                            Button("Retirer la demande", role: .destructive) { retrait = r }.disabled(envoi)
+                            Button("Retirer la demande", role: .destructive) { retrait = r }.buttonStyle(.borderless).disabled(envoi)
                         }
                     }
                 }

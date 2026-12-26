@@ -69,18 +69,20 @@ fun EcranFicheRentree(modele: AppModele) {
                     try {
                         action()
                         message = ok
+                        correction = null
                         recharger()
                     } catch (e: ErreurApi.NonAuthentifie) {
                         modele.sessionPerdue()
                     } catch (e: ErreurApi.AppliTropAncienne) {
+                        correction = null
                         MiseAJour.exiger(e.message)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         message = e.message ?: "L'opération n'a pas abouti."
                     } finally {
+                        // Après un échec, la correction reste ouverte avec son texte : rien n'est à réécrire.
                         envoi = false
-                        correction = null
                     }
                 }
             }
@@ -104,7 +106,7 @@ fun EcranFicheRentree(modele: AppModele) {
                                     enabled = !envoi, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("fiche-inchange-${f.id}-${s.section}"),
                                     onClick = {
                                         agir(FicheRentreeMobile.REPONSE_ENREGISTREE) {
-                                            modele.cles.executer(FicheRentreeMobile.intention("repondre", "${f.id}:${s.section}:inchange")) { k ->
+                                            modele.cles.executer(FicheRentreeMobile.intentionRepondre(f.id, s.section, FicheRentreeMobile.INCHANGE), FicheRentreeMobile.familleRepondre(f.id, s.section)) { k ->
                                                 modele.client!!.repondreSectionFiche(f.id, s.section, FicheRentreeMobile.INCHANGE, k)
                                             }
                                         }
@@ -112,7 +114,7 @@ fun EcranFicheRentree(modele: AppModele) {
                                 ) { Text("Rien n'a changé") }
                                 OutlinedButton(
                                     enabled = !envoi, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("fiche-change-${f.id}-${s.section}"),
-                                    onClick = { texte = s.remarque.orEmpty(); correction = Correction(f.id, s.section) },
+                                    onClick = { message = null; texte = s.remarque.orEmpty(); correction = Correction(f.id, s.section) },
                                 ) { Text("Ça a changé") }
                             }
                         }
@@ -146,13 +148,14 @@ fun EcranFicheRentree(modele: AppModele) {
                                 supportingText = { Text(FicheRentreeMobile.AIDE_CHANGE) }, minLines = 3,
                                 modifier = Modifier.fillMaxWidth().testTag("fiche-remarque"),
                             )
+                            MessageErreur(message?.takeIf { it !in succes })
                         }
                     },
                     confirmButton = {
                         TextButton(enabled = !envoi && saisie != null, modifier = Modifier.testTag("fiche-enregistrer"), onClick = {
                             saisie?.let { corps ->
                                 agir(FicheRentreeMobile.REPONSE_ENREGISTREE) {
-                                    modele.cles.executer(FicheRentreeMobile.intention("repondre", "${c.ficheId}:${c.section}:modifie")) { k ->
+                                    modele.cles.executer(FicheRentreeMobile.intentionRepondre(c.ficheId, c.section, corps), FicheRentreeMobile.familleRepondre(c.ficheId, c.section)) { k ->
                                         modele.client!!.repondreSectionFiche(c.ficheId, c.section, corps, k)
                                     }
                                 }

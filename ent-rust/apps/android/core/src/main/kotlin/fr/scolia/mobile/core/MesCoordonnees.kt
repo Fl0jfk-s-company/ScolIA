@@ -112,6 +112,15 @@ object MesCoordonnees {
         if (usage in usages) usages - usage else usages + usage
 
     fun intention(verbe: String, cle: String): String = "mes-coordonnees-$verbe:$cle"
+
+    // Toute la saisie fait partie de l'intention : la corriger après un échec réseau est un autre geste (autre clé).
+    fun intentionAjouter(s: CoordonneeSaisie): String =
+        intention("ajouter", listOf(s.type, s.valeur, s.libelle.orEmpty(), s.usages.sorted().joinToString(",")).joinToString("\u001F"))
+
+    fun familleRemplacer(id: String): String = intention("remplacer", "$id:")
+    fun intentionRemplacer(id: String, r: CoordonneeRemplacement): String = familleRemplacer(id) + r.nature + "\u001F" + r.valeur
+    fun familleUsages(id: String): String = intention("usages", "$id:")
+    fun intentionUsages(id: String, u: CoordonneeUsages): String = familleUsages(id) + u.usages.sorted().joinToString(",") + "\u001F" + u.principal
 }
 
 suspend fun ApiClient.mesCoordonnees(): CoordonneesLues = get("/dossier/moi/coordonnees", CoordonneesLues.serializer())

@@ -48,19 +48,19 @@ import fr.scolia.mobile.core.proposerCorrection
 import fr.scolia.mobile.core.retirerProposition
 import kotlinx.coroutines.launch
 
-/** Déclaration de l'écran « Corriger le dossier de mon enfant » (une ligne dans [RegistreEcrans]). */
+/** Déclaration de l'écran « Corriger le dossier » (une ligne dans [RegistreEcrans]). */
 val ecranPropositionsDossier = EcranDeclare(PropositionsDossier.MODULE) { m, c, _ -> EcranPropositionsDossier(m, c) }
 
 // Famille (ou élève majeur) : proposer la correction d'une information du dossier. Une proposition, jamais une modification directe :
 // le secrétariat décide. Seuls les champs sans pièce se proposent ici (la pièce se dépose sur le web). Le texte reste à l'écran après
 // un échec ; rien en cache hors ligne.
 
-private data class Lu(val champs: List<ChampSignalable>, val demandes: List<PropositionDossier>)
+private data class Lu(val champs: List<ChampSignalable>, val libelles: Map<String, String>, val demandes: List<PropositionDossier>)
 
 @Composable
 fun EcranPropositionsDossier(modele: AppModele, c: EtatConnexion.Connecte) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Titre("Corriger le dossier de mon enfant")
+        Titre("Corriger le dossier")
         when (c.espace.profil) {
             Profil.ELEVE -> c.me.eleveId?.let { Proposer(modele, it) } ?: Text("Compte élève non lié.")
             else -> AvecEnfants(modele) { e -> Proposer(modele, e.id) }
@@ -82,11 +82,12 @@ private fun Proposer(modele: AppModele, eleveId: String) {
     var message by remember(eleveId) { mutableStateOf<String?>(null) }
 
     Chargeur("propositions-$eleveId", modele::sessionPerdue, {
-        val champs = try { PropositionsDossier.demandables(modele.client!!.champsSignalables(eleveId)) } catch (e: ErreurApi.Interdit) { emptyList() }
+        val champs = try { modele.client!!.champsSignalables(eleveId) } catch (e: ErreurApi.Interdit) { emptyList() }
         val demandes = try { PropositionsDossier.trier(modele.client!!.mesPropositionsDossier(eleveId)) } catch (e: ErreurApi.Interdit) { emptyList() }
-        Lecture(Lu(champs, demandes), false, System.currentTimeMillis())
+        // Les champs qui exigent une pièce ne se proposent pas ici, mais une demande faite sur le web garde leur libellé.
+        Lecture(Lu(PropositionsDossier.demandables(champs), champs.associate { it.code to it.libelle }, demandes), false, System.currentTimeMillis())
     }) { lu, recharger ->
-        val libelles = lu.champs.associate { it.code to it.libelle }
+        val libelles = lu.libelles
         val choisi = lu.champs.firstOrNull { it.code == champ }
 
         fun agir(ok: String, action: suspend () -> Unit) {

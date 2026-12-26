@@ -340,6 +340,8 @@ public struct CarnetEntree: Codable, Identifiable, Sendable {
     public let id: String
     public let dateEntree: String
     public let titre: String
+    /// Texte du mot : montré avant de signer.
+    public let corps: String?
 }
 
 public struct FamilleResume: Codable, Sendable {

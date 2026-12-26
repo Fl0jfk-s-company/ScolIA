@@ -147,4 +147,11 @@ public enum FicheRentreeMobile {
     }
 
     public static func intention(_ verbe: String, _ cle: String) -> String { "fiche-rentree-\(verbe):\(cle)" }
+
+    public static func familleRepondre(_ ficheId: String, _ section: String) -> String { intention("repondre", "\(ficheId):\(section):") }
+
+    /// La remarque fait partie de l'intention : la corriger après un échec réseau est une autre réponse (autre clé).
+    public static func intentionRepondre(_ ficheId: String, _ section: String, _ r: ReponseSectionSaisie) -> String {
+        familleRepondre(ficheId, section) + r.etat + "\u{1F}" + (r.remarque ?? "")
+    }
 }

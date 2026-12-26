@@ -15,10 +15,13 @@ final class HistoriqueAppelTests: XCTestCase {
         XCTAssertEqual(l.map(\.version), [2, 1])
         XCTAssertEqual(HistoriqueAppel.titre(l[0]), "Absent → En retard (12 min)")
         XCTAssertEqual(HistoriqueAppel.titre(l[1]), "Absent")
-        XCTAssertEqual(HistoriqueAppel.detail(l[0]), "10/12/2026 à 10:05 · appli, hors ligne · Erreur de saisie : Arrivé par l'accueil")
-        XCTAssertEqual(HistoriqueAppel.detail(l[1]), "10/12/2026 à 09:42 · web · Saisie")
+        XCTAssertEqual(HistoriqueAppel.detail(l[0]), "10/12/2026 à 11:05 · appli, hors ligne · Erreur de saisie : Arrivé par l'accueil")
+        XCTAssertEqual(HistoriqueAppel.detail(l[1]), "10/12/2026 à 10:42 · web · Saisie")
         XCTAssertNil(HistoriqueAppel.libelleMotif(nil, " "))
         XCTAssertEqual(HistoriqueAppel.quand("n'importe quoi"), "n'importe quoi")
+        // Horodatage à la microseconde, passage au lendemain à Paris.
+        XCTAssertEqual(HistoriqueAppel.quand("2027-06-30T22:30:00.123456Z"), "01/07/2027 à 00:30")
+        XCTAssertEqual(HistoriqueAppel.titre(LigneHistoriqueAppel(version: 1, etatAvant: "non_pointe", etatApres: "present_dispense")), "Non pointé → Présent, dispensé")
     }
 
     func testIncoherences() async throws {

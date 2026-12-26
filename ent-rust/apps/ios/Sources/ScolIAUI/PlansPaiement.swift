@@ -78,7 +78,7 @@ struct EcranPlansPaiement: View {
                 ForEach(lus.plans) { p in
                     Section("\(FacturesFamille.euros(p.totalCentimes)) en \(p.nbEcheances) mensualités — \(p.foyer)") {
                         Text(PlansPaiement.libelleStatut(p.statut))
-                        ForEach(p.echeances, id: \.rang) { e in Text("\(e.dateEcheance) : \(FacturesFamille.euros(e.montantCentimes))").font(.callout) }
+                        ForEach(p.echeances, id: \.rang) { e in Text("\(dateFr(e.dateEcheance)) : \(FacturesFamille.euros(e.montantCentimes))").font(.callout) }
                         if PlansPaiement.aSigner(p) {
                             Text(p.texte).font(.callout)
                             Text(PlansPaiement.mentionSignature).font(.footnote)

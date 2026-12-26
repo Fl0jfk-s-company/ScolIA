@@ -62,6 +62,11 @@ class MesCoordonneesTest {
         c.retirerCoordonnee("c3", "k4")
         assertEquals("POST", s.recues.last().methode)
         assertEquals("mes-coordonnees-retirer:c3", MesCoordonnees.intention("retirer", "c3"))
+        // Des usages différents sont un autre geste ; le même choix dans un autre ordre est le même.
+        fun usages(vararg u: String) = MesCoordonnees.intentionUsages("c3", CoordonneeUsages(u.toList()))
+        assertEquals(usages("urgence", "facturation"), usages("facturation", "urgence"))
+        assertTrue(usages("urgence") != usages("facturation") && usages("urgence").startsWith(MesCoordonnees.familleUsages("c3")))
+        assertTrue(MesCoordonnees.intentionRemplacer("c3", CoordonneeRemplacement("x")) != MesCoordonnees.intentionRemplacer("c3", CoordonneeRemplacement("x", "correction")))
     }
 
     @Test

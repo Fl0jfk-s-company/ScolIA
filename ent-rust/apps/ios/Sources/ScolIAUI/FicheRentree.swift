@@ -38,11 +38,13 @@ struct EcranFicheRentree: View {
                         Section(FicheRentreeMobile.libelleSection(c.section)) {
                             TextField("Qu'est-ce qui a changé ?", text: $texte, axis: .vertical).lineLimit(3...8)
                             Text(FicheRentreeMobile.aideChange).font(.footnote)
+                            if let e = erreur { MessageErreur(texte: e) }
                         }
                     }
                     .navigationTitle("Ça a changé")
+                    .interactiveDismissDisabled(envoi)
                     .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Retour") { correction = nil } }
+                        ToolbarItem(placement: .cancellationAction) { Button("Retour") { correction = nil }.disabled(envoi) }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Enregistrer") { Task { await modifie(c, recharger) } }
                                 .disabled(envoi || FicheRentreeMobile.modifie(texte) == nil)
@@ -60,8 +62,9 @@ struct EcranFicheRentree: View {
                                 Text(FicheRentreeMobile.libelleSection(s.section)).font(.headline)
                                 Text(FicheRentreeMobile.resumeSection(s)).font(.callout)
                                 if editable {
-                                    Button("Rien n'a changé") { Task { await inchange(f, s, recharger) } }.disabled(envoi)
-                                    Button("Ça a changé") { texte = s.remarque ?? ""; correction = Correction(ficheId: f.id, section: s.section) }.disabled(envoi)
+                                    // Deux boutons sur une même ligne de liste : sans ce style, un toucher les déclencherait tous les deux.
+                                    Button("Rien n'a changé") { Task { await inchange(f, s, recharger) } }.buttonStyle(.borderless).disabled(envoi)
+                                    Button("Ça a changé") { erreur = nil; message = nil; texte = s.remarque ?? ""; correction = Correction(ficheId: f.id, section: s.section) }.buttonStyle(.borderless).disabled(envoi)
                                 }
                             }
                         }
@@ -81,7 +84,7 @@ struct EcranFicheRentree: View {
     @MainActor
     private func inchange(_ f: FicheRentree, _ s: SectionFiche, _ recharger: () -> Void) async {
         await agir(FicheRentreeMobile.reponseEnregistree, recharger) {
-            _ = try await modele.cles.executer(FicheRentreeMobile.intention("repondre", "\(f.id):\(s.section):inchange")) { (k: String) async throws -> FicheRentree in
+            _ = try await modele.cles.executer(FicheRentreeMobile.intentionRepondre(f.id, s.section, FicheRentreeMobile.inchange), famille: FicheRentreeMobile.familleRepondre(f.id, s.section)) { (k: String) async throws -> FicheRentree in
                 try await modele.client!.repondreSectionFiche(f.id, s.section, FicheRentreeMobile.inchange, cle: k)
             }
         }
@@ -91,7 +94,7 @@ struct EcranFicheRentree: View {
     private func modifie(_ c: Correction, _ recharger: () -> Void) async {
         guard let corps = FicheRentreeMobile.modifie(texte) else { return }
         await agir(FicheRentreeMobile.reponseEnregistree, recharger) {
-            _ = try await modele.cles.executer(FicheRentreeMobile.intention("repondre", "\(c.ficheId):\(c.section):modifie")) { (k: String) async throws -> FicheRentree in
+            _ = try await modele.cles.executer(FicheRentreeMobile.intentionRepondre(c.ficheId, c.section, corps), famille: FicheRentreeMobile.familleRepondre(c.ficheId, c.section)) { (k: String) async throws -> FicheRentree in
                 try await modele.client!.repondreSectionFiche(c.ficheId, c.section, corps, cle: k)
             }
         }
@@ -111,14 +114,18 @@ struct EcranFicheRentree: View {
         envoi = true
         erreur = nil
         message = nil
-        defer { envoi = false; correction = nil }
+        // Après un échec, la correction reste ouverte avec son texte : rien n'est à réécrire.
+        defer { envoi = false }
         do {
             try await action()
             message = succes
+            correction = nil
             recharger()
         } catch ErreurApi.nonAuthentifie {
+            correction = nil
             modele.sessionPerdue()
         } catch ErreurApi.appliTropAncienne(let m) {
+            correction = nil
             modele.miseAJourRequise = m
         } catch {
             erreur = error.localizedDescription

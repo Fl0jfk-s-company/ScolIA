@@ -77,18 +77,20 @@ fun EcranMesCoordonnees(modele: AppModele) {
                     try {
                         action()
                         message = ok
+                        geste = null
                         recharger()
                     } catch (e: ErreurApi.NonAuthentifie) {
                         modele.sessionPerdue()
                     } catch (e: ErreurApi.AppliTropAncienne) {
+                        geste = null
                         MiseAJour.exiger(e.message)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         message = e.message ?: "L'opération n'a pas abouti."
                     } finally {
+                        // Après un échec, le dialogue reste ouvert avec la saisie : rien n'est à réécrire.
                         envoi = false
-                        geste = null
                     }
                 }
             }
@@ -101,36 +103,42 @@ fun EcranMesCoordonnees(modele: AppModele) {
             v.forEach { c ->
                 Ligne(MesCoordonnees.libelleType(c.type) + (c.libelle?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""), MesCoordonnees.libelleVerification(c), c.valeur)
                 if (c.usages.isNotEmpty()) Text(c.usages.joinToString(" · ") { MesCoordonnees.libelleUsage(it) }, style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(enabled = !envoi, onClick = { geste = GesteCoordonnee.Valeur(c) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coordonnee-modifier-${c.id}")) { Text("Modifier la valeur") }
-                OutlinedButton(enabled = !envoi, onClick = { geste = GesteCoordonnee.Usages(c) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coordonnee-usages-${c.id}")) { Text("Choisir les usages") }
-                OutlinedButton(enabled = !envoi, onClick = { geste = GesteCoordonnee.Retrait(c) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coordonnee-retirer-${c.id}")) { Text("Retirer") }
+                OutlinedButton(enabled = !envoi, onClick = { message = null; geste = GesteCoordonnee.Valeur(c) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coordonnee-modifier-${c.id}")) { Text("Modifier la valeur") }
+                OutlinedButton(enabled = !envoi, onClick = { message = null; geste = GesteCoordonnee.Usages(c) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coordonnee-usages-${c.id}")) { Text("Choisir les usages") }
+                OutlinedButton(enabled = !envoi, onClick = { message = null; geste = GesteCoordonnee.Retrait(c) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coordonnee-retirer-${c.id}")) { Text("Retirer") }
                 HorizontalDivider()
             }
-            Button(enabled = !envoi, onClick = { geste = GesteCoordonnee.Ajout }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coordonnee-ajouter")) { Text("Ajouter une coordonnée") }
+            Button(enabled = !envoi, onClick = { message = null; geste = GesteCoordonnee.Ajout }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("coordonnee-ajouter")) { Text("Ajouter une coordonnée") }
             Text(MesCoordonnees.MENTION_WEB, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+            val erreur = message?.takeIf { it !in succes }
             when (val g = geste) {
                 null -> Unit
-                is GesteCoordonnee.Ajout -> DialogueAjout(envoi, { geste = null }) { saisie ->
+                is GesteCoordonnee.Ajout -> DialogueAjout(envoi, erreur, { geste = null }) { saisie ->
                     agir(MesCoordonnees.AJOUTEE) {
-                        modele.cles.executer(MesCoordonnees.intention("ajouter", "${saisie.type}:${saisie.valeur}")) { k -> modele.client!!.ajouterCoordonnee(saisie, k) }
+                        modele.cles.executer(MesCoordonnees.intentionAjouter(saisie)) { k -> modele.client!!.ajouterCoordonnee(saisie, k) }
                     }
                 }
-                is GesteCoordonnee.Valeur -> DialogueValeur(g.c, envoi, { geste = null }) { corps ->
+                is GesteCoordonnee.Valeur -> DialogueValeur(g.c, envoi, erreur, { geste = null }) { corps ->
                     agir(MesCoordonnees.REMPLACEE) {
-                        modele.cles.executer(MesCoordonnees.intention("remplacer", "${g.c.id}:${corps.valeur}")) { k -> modele.client!!.remplacerCoordonnee(g.c.id, corps, k) }
+                        modele.cles.executer(MesCoordonnees.intentionRemplacer(g.c.id, corps), MesCoordonnees.familleRemplacer(g.c.id)) { k -> modele.client!!.remplacerCoordonnee(g.c.id, corps, k) }
                     }
                 }
-                is GesteCoordonnee.Usages -> DialogueUsages(g.c, envoi, { geste = null }) { corps ->
+                is GesteCoordonnee.Usages -> DialogueUsages(g.c, envoi, erreur, { geste = null }) { corps ->
                     agir(MesCoordonnees.USAGES_ENREGISTRES) {
-                        modele.cles.executer(MesCoordonnees.intention("usages", g.c.id), "mes-coordonnees-usages:${g.c.id}") { k -> modele.client!!.usagesCoordonnee(g.c.id, corps, k) }
+                        modele.cles.executer(MesCoordonnees.intentionUsages(g.c.id, corps), MesCoordonnees.familleUsages(g.c.id)) { k -> modele.client!!.usagesCoordonnee(g.c.id, corps, k) }
                     }
                 }
                 is GesteCoordonnee.Retrait -> AlertDialog(
                     properties = DIALOGUE_SECURISE,
                     onDismissRequest = { if (!envoi) geste = null },
                     title = { Text("Retirer cette coordonnée ?") },
-                    text = { Text("${MesCoordonnees.libelleType(g.c.type)} : ${g.c.valeur}. L'établissement ne pourra plus vous joindre par ce moyen.") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("${MesCoordonnees.libelleType(g.c.type)} : ${g.c.valeur}. L'établissement ne pourra plus vous joindre par ce moyen.")
+                            MessageErreur(erreur)
+                        }
+                    },
                     confirmButton = {
                         TextButton(enabled = !envoi, modifier = Modifier.testTag("coordonnee-confirmer-retrait"), onClick = {
                             agir(MesCoordonnees.RETIREE) {
@@ -146,7 +154,7 @@ fun EcranMesCoordonnees(modele: AppModele) {
 }
 
 @Composable
-private fun DialogueAjout(envoi: Boolean, fermer: () -> Unit, valider: (fr.scolia.mobile.core.CoordonneeSaisie) -> Unit) {
+private fun DialogueAjout(envoi: Boolean, erreur: String?, fermer: () -> Unit, valider: (fr.scolia.mobile.core.CoordonneeSaisie) -> Unit) {
     var type by remember { mutableStateOf("email") }
     var valeur by remember { mutableStateOf("") }
     var libelle by remember { mutableStateOf("") }
@@ -158,6 +166,7 @@ private fun DialogueAjout(envoi: Boolean, fermer: () -> Unit, valider: (fr.scoli
         title = { Text("Ajouter une coordonnée") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MessageErreur(erreur)
                 MesCoordonnees.TYPES.forEach { (code, nom) ->
                     FilterChip(selected = type == code, onClick = { type = code }, label = { Text(nom) }, modifier = Modifier.heightIn(min = 48.dp).testTag("coordonnee-type-$code"))
                 }
@@ -174,7 +183,7 @@ private fun DialogueAjout(envoi: Boolean, fermer: () -> Unit, valider: (fr.scoli
 }
 
 @Composable
-private fun DialogueValeur(c: Coordonnee, envoi: Boolean, fermer: () -> Unit, valider: (CoordonneeRemplacement) -> Unit) {
+private fun DialogueValeur(c: Coordonnee, envoi: Boolean, erreur: String?, fermer: () -> Unit, valider: (CoordonneeRemplacement) -> Unit) {
     var valeur by remember(c.id) { mutableStateOf(c.valeur) }
     var correction by remember(c.id) { mutableStateOf(false) }
     val v = MesCoordonnees.valeur(valeur)
@@ -184,6 +193,7 @@ private fun DialogueValeur(c: Coordonnee, envoi: Boolean, fermer: () -> Unit, va
         title = { Text("Modifier : ${MesCoordonnees.libelleType(c.type)}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MessageErreur(erreur)
                 OutlinedTextField(valeur, { valeur = it }, label = { Text("Nouvelle valeur") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("coordonnee-nouvelle-valeur"))
                 FilterChip(selected = correction, onClick = { correction = !correction }, label = { Text("Simple faute de frappe") }, modifier = Modifier.heightIn(min = 48.dp))
             }
@@ -198,7 +208,7 @@ private fun DialogueValeur(c: Coordonnee, envoi: Boolean, fermer: () -> Unit, va
 }
 
 @Composable
-private fun DialogueUsages(c: Coordonnee, envoi: Boolean, fermer: () -> Unit, valider: (CoordonneeUsages) -> Unit) {
+private fun DialogueUsages(c: Coordonnee, envoi: Boolean, erreur: String?, fermer: () -> Unit, valider: (CoordonneeUsages) -> Unit) {
     var usages by remember(c.id) { mutableStateOf(MesCoordonnees.usagesModifiables(c)) }
     AlertDialog(
         properties = DIALOGUE_SECURISE,
@@ -206,6 +216,7 @@ private fun DialogueUsages(c: Coordonnee, envoi: Boolean, fermer: () -> Unit, va
         title = { Text("Usages : ${MesCoordonnees.libelleType(c.type)}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MessageErreur(erreur)
                 MesCoordonnees.USAGES.forEach { (code, nom) ->
                     FilterChip(selected = code in usages, onClick = { usages = MesCoordonnees.basculer(usages, code) }, label = { Text(nom) }, modifier = Modifier.heightIn(min = 48.dp))
                 }

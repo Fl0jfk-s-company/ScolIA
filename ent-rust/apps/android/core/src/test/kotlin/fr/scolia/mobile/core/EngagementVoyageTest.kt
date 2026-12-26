@@ -13,7 +13,7 @@ class EngagementVoyageTest {
 
     private val liste = """[
       {"sortie_id":"s2","participant_id":"p2","titre":"Musée","debut":"2026-11-10T08:00:00Z","fin":"2026-11-10T17:00:00Z","point_rendez_vous":null,"enfant_prenom":"Tom","decision":"accepte","signable":false},
-      {"sortie_id":"s1","participant_id":"p1","titre":"Voyage à Rome","debut":"2027-03-01T06:00:00Z","fin":"2027-03-06T20:00:00Z","point_rendez_vous":"Parking du lycée","enfant_prenom":"Léa","decision":null,"signable":true}]"""
+      {"sortie_id":"s1","participant_id":"p1","titre":"Voyage à Rome","debut":"2027-02-28T23:00:00Z","fin":"2027-03-06T20:00:00Z","point_rendez_vous":"Parking du lycée","enfant_prenom":"Léa","decision":null,"signable":true}]"""
 
     @Test
     fun lecture_tri_et_phrases() = runTest {

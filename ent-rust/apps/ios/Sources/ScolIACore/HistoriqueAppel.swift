@@ -60,6 +60,10 @@ public enum HistoriqueAppel {
         case "present": return "Présent"
         case "absent": return "Absent"
         case "retard": return "En retard"
+        case "non_pointe": return "Non pointé"
+        case "localise": return "Localisé"
+        case "attendu_ailleurs": return "Attendu ailleurs"
+        case "present_dispense": return "Présent, dispensé"
         default: return code ?? "—"
         }
     }
@@ -80,6 +84,11 @@ public enum HistoriqueAppel {
         case nil: base = nil
         case "saisie": base = "Saisie"
         case "situation": base = "Situation connue"
+        case "validation": base = "Validation de l'appel"
+        case "neutralisation": base = "Appel neutralisé"
+        case "correction_vie_scolaire": base = "Correction de la vie scolaire"
+        case "exclusion_cours": base = "Exclusion du cours"
+        case "arrivee_vie_scolaire": base = "Arrivée à la vie scolaire"
         case "erreur_saisie": base = "Erreur de saisie"
         case "billet_entree": base = "Billet d'entrée à la vie scolaire"
         case "oubli": base = "Oubli"
@@ -90,14 +99,14 @@ public enum HistoriqueAppel {
         return s.isEmpty ? nil : s
     }
 
-    /// « 10/12/2026 à 09:42 » à partir d'un horodatage ISO ; un format inattendu est rendu tel quel.
+    /// « 10/12/2026 à 10:42 », heure de Paris de l'instant UTC envoyé par le serveur ; un format inattendu est rendu tel quel.
     public static func quand(_ iso: String) -> String {
-        let j = iso.prefix(10).split(separator: "-", omittingEmptySubsequences: false)
-        guard j.count == 3, iso.count >= 16 else { return iso }
-        let i = iso.index(iso.startIndex, offsetBy: 10)
-        guard iso[i] == "T" else { return iso }
-        let h = iso[iso.index(i, offsetBy: 1)..<iso.index(i, offsetBy: 6)]
-        return "\(j[2])/\(j[1])/\(j[0]) à \(h)"
+        guard let d = ColleCpge.instant(iso) else { return iso }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "Europe/Paris")
+        f.dateFormat = "dd/MM/yyyy 'à' HH:mm"
+        return f.string(from: d)
     }
 
     public static func titre(_ l: LigneHistoriqueAppel) -> String {

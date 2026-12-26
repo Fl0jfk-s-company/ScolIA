@@ -51,6 +51,11 @@ final class FicheRentreeTests: XCTestCase {
         let e = try await c.envoyerFicheRentree("f2", cle: "k2")
         XCTAssertEqual(e.etat, "envoyee")
         XCTAssertEqual(FicheRentreeMobile.intention("envoyer", "f2"), "fiche-rentree-envoyer:f2")
+        // Une remarque corrigée est une autre intention, de la même famille que « rien n'a changé ».
+        let cles = [FicheRentreeMobile.inchange, ReponseSectionSaisie(etat: "modifie", remarque: "a"), ReponseSectionSaisie(etat: "modifie", remarque: "b")]
+            .map { FicheRentreeMobile.intentionRepondre("f2", "adresse", $0) }
+        XCTAssertEqual(Set(cles).count, 3)
+        XCTAssertTrue(cles.allSatisfy { $0.hasPrefix(FicheRentreeMobile.familleRepondre("f2", "adresse")) })
     }
 
     func testLeModuleSeMontreAuxFamillesSeulement() {

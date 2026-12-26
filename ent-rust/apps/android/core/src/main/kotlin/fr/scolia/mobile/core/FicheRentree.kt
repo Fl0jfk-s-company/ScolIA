@@ -111,6 +111,12 @@ object FicheRentreeMobile {
         l.sortedWith(compareBy<FicheRentree> { !modifiable(it) }.thenByDescending { it.anneeScolaire }.thenBy { it.id })
 
     fun intention(verbe: String, cle: String): String = "fiche-rentree-$verbe:$cle"
+
+    fun familleRepondre(ficheId: String, section: String): String = intention("repondre", "$ficheId:$section:")
+
+    /** La remarque fait partie de l'intention : la corriger après un échec réseau est une autre réponse (autre clé). */
+    fun intentionRepondre(ficheId: String, section: String, r: ReponseSectionSaisie): String =
+        familleRepondre(ficheId, section) + r.etat + "\u001F" + r.remarque.orEmpty()
 }
 
 suspend fun ApiClient.mesFichesRentree(): List<FicheRentree> =

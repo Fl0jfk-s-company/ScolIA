@@ -112,7 +112,7 @@ public extension ApiClient {
 }
 
 public extension Module {
-    static let propositionsDossier = Module(id: "propositionsDossier", titre: "Corriger le dossier de mon enfant", ordre: 159, symbole: "pencil.circle")
+    static let propositionsDossier = Module(id: "propositionsDossier", titre: "Corriger le dossier", ordre: 159, symbole: "pencil.circle")
 }
 
 public enum PropositionsDossier {

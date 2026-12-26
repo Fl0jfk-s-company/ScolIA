@@ -24,13 +24,14 @@ struct EcranPropositionsDossier: View {
                 AvecEnfants(modele: modele) { e in Proposer(modele: modele, eleveId: e.id) }
             }
         }
-        .navigationTitle("Corriger le dossier de mon enfant")
+        .navigationTitle("Corriger le dossier")
         .masqueSiCapture()
     }
 }
 
 private struct ChampsEtDemandes {
     let champs: [ChampSignalable]
+    let libelles: [String: String]
     let demandes: [PropositionDossier]
 }
 
@@ -52,13 +53,17 @@ private struct Proposer: View {
             Chargeur(modele: modele, cle: "propositions-\(eleveId)", charger: {
                 var champs: [ChampSignalable] = []
                 var demandes: [PropositionDossier] = []
-                do { champs = PropositionsDossier.demandables(try await modele.client!.champsSignalables(eleveId)) } catch ErreurApi.interdit {}
+                do { champs = try await modele.client!.champsSignalables(eleveId) } catch ErreurApi.interdit {}
                 do { demandes = PropositionsDossier.trier(try await modele.client!.mesPropositionsDossier(eleveId)) } catch ErreurApi.interdit {}
-                return direct(ChampsEtDemandes(champs: champs, demandes: demandes))
+                // Les champs qui exigent une pièce ne se proposent pas ici, mais une demande faite sur le web garde leur libellé.
+                let libelles = Dictionary(champs.map { ($0.code, $0.libelle) }, uniquingKeysWith: { a, _ in a })
+                return direct(ChampsEtDemandes(champs: PropositionsDossier.demandables(champs), libelles: libelles, demandes: demandes))
             }) { lu, recharger in
-                let libelles = Dictionary(lu.champs.map { ($0.code, $0.libelle) }, uniquingKeysWith: { a, _ in a })
+                let libelles = lu.libelles
                 let choisi = lu.champs.first { $0.code == champ }
                 if let m = message { Section { Text(m).font(.headline) } }
+                // Sans champ choisi, le cadre de saisie n'est pas affiché : l'échec d'un retrait se dit ici.
+                if choisi == nil, let e = erreur { Section { MessageErreur(texte: e) } }
                 Section("Mes demandes") {
                     if lu.demandes.isEmpty { Text(PropositionsDossier.aucuneDemande) }
                     ForEach(lu.demandes) { p in
@@ -67,7 +72,7 @@ private struct Proposer: View {
                             Text(PropositionsDossier.detail(p)).font(.footnote).foregroundStyle(.secondary)
                             if let t = PropositionsDossier.precision(p) { Text(t).font(.footnote) }
                             if PropositionsDossier.retirable(p) {
-                                Button("Retirer ma demande", role: .destructive) { erreur = nil; aRetirer = p }.disabled(envoi)
+                                Button("Retirer ma demande", role: .destructive) { erreur = nil; aRetirer = p }.buttonStyle(.borderless).disabled(envoi)
                             }
                         }
                     }

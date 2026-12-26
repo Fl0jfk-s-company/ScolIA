@@ -141,4 +141,16 @@ public enum MesCoordonnees {
     }
 
     public static func intention(_ verbe: String, _ cle: String) -> String { "mes-coordonnees-\(verbe):\(cle)" }
+
+    // Toute la saisie fait partie de l'intention : la corriger après un échec réseau est un autre geste (autre clé).
+    public static func intentionAjouter(_ s: CoordonneeSaisie) -> String {
+        intention("ajouter", [s.type_, s.valeur, s.libelle ?? "", s.usages.sorted().joined(separator: ",")].joined(separator: "\u{1F}"))
+    }
+
+    public static func familleRemplacer(_ id: String) -> String { intention("remplacer", "\(id):") }
+    public static func intentionRemplacer(_ id: String, _ r: CoordonneeRemplacement) -> String { familleRemplacer(id) + r.nature + "\u{1F}" + r.valeur }
+    public static func familleUsages(_ id: String) -> String { intention("usages", "\(id):") }
+    public static func intentionUsages(_ id: String, _ u: CoordonneeUsages) -> String {
+        familleUsages(id) + u.usages.sorted().joined(separator: ",") + "\u{1F}\(u.principal)"
+    }
 }

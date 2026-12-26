@@ -53,6 +53,11 @@ class FicheRentreeTest {
         assertTrue(FicheRentreeMobile.peutEnvoyer(f))
         assertEquals("envoyee", c.envoyerFicheRentree("f2", "k2").etat)
         assertEquals("fiche-rentree-envoyer:f2", FicheRentreeMobile.intention("envoyer", "f2"))
+        // Une remarque corrigée est une autre intention, de la même famille que « rien n'a changé ».
+        val cles = listOf(FicheRentreeMobile.INCHANGE, ReponseSectionSaisie("modifie", "a"), ReponseSectionSaisie("modifie", "b"))
+            .map { FicheRentreeMobile.intentionRepondre("f2", "adresse", it) }
+        assertEquals(3, cles.toSet().size)
+        assertTrue(cles.all { it.startsWith(FicheRentreeMobile.familleRepondre("f2", "adresse")) })
     }
 
     @Test

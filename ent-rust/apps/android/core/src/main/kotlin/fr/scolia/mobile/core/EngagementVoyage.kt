@@ -1,5 +1,8 @@
 package fr.scolia.mobile.core
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -46,11 +49,10 @@ object EngagementVoyageEcran {
         else -> "En attente de votre réponse"
     }
 
-    /** « 12/10/2026 » à partir d'une date ISO (`AAAA-MM-JJ…`) ; un format inattendu est rendu tel quel. */
-    fun dateFr(iso: String): String {
-        val j = iso.take(10).split("-")
-        return if (j.size == 3 && j[0].length == 4) "${j[2]}/${j[1]}/${j[0]}" else iso
-    }
+    private val JOUR: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+
+    /** « 12/10/2026 », jour de Paris de l'instant UTC envoyé par le serveur ; un format inattendu est rendu tel quel. */
+    fun dateFr(iso: String): String = runCatching { JOUR.format(Instant.parse(iso).atZone(ZoneId.of("Europe/Paris"))) }.getOrDefault(iso)
 
     fun periode(e: EngagementVoyage): String {
         val d = dateFr(e.debut)

@@ -107,7 +107,7 @@ fun EcranPlansPaiement(modele: AppModele) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("${FacturesFamille.euros(p.totalCentimes)} en ${p.nbEcheances} mensualités — ${p.foyer}", style = MaterialTheme.typography.titleMedium)
                         Text(PlansPaiement.libelleStatut(p.statut))
-                        p.echeances.forEach { Text("${it.dateEcheance} : ${FacturesFamille.euros(it.montantCentimes)}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        p.echeances.forEach { Text("${dateFr(it.dateEcheance)} : ${FacturesFamille.euros(it.montantCentimes)}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         if (PlansPaiement.aSigner(p)) {
                             HorizontalDivider()
                             Text(p.texte, Modifier.testTag("plan-texte-${p.id}"), style = MaterialTheme.typography.bodyMedium)

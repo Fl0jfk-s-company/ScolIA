@@ -48,7 +48,7 @@ data class ResultatDepotProposition(
 data class DepotPropositionCorps(val champs: Map<String, JsonElement>, val commentaire: String? = null)
 
 object PropositionsDossier {
-    val MODULE = Module("PROPOSITIONS_DOSSIER", "Corriger le dossier de mon enfant", 159, "modifier")
+    val MODULE = Module("PROPOSITIONS_DOSSIER", "Corriger le dossier", 159, "modifier")
 
     /** Famille et élève ; le serveur refuse l'élève mineur et juge le lien. */
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.FAMILLE || c.profil == Profil.ELEVE }

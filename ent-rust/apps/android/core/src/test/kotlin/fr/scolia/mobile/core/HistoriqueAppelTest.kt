@@ -20,10 +20,13 @@ class HistoriqueAppelTest {
         assertEquals(listOf(2, 1), l.map { it.version })
         assertEquals("Absent → En retard (12 min)", HistoriqueAppel.titre(l[0]))
         assertEquals("Absent", HistoriqueAppel.titre(l[1]))
-        assertEquals("10/12/2026 à 10:05 · appli, hors ligne · Erreur de saisie : Arrivé par l'accueil", HistoriqueAppel.detail(l[0]))
-        assertEquals("10/12/2026 à 09:42 · web · Saisie", HistoriqueAppel.detail(l[1]))
+        assertEquals("10/12/2026 à 11:05 · appli, hors ligne · Erreur de saisie : Arrivé par l'accueil", HistoriqueAppel.detail(l[0]))
+        assertEquals("10/12/2026 à 10:42 · web · Saisie", HistoriqueAppel.detail(l[1]))
         assertNull(HistoriqueAppel.libelleMotif(null, " "))
         assertEquals("n'importe quoi", HistoriqueAppel.quand("n'importe quoi"))
+        // Horodatage à la microseconde, passage au lendemain à Paris.
+        assertEquals("01/07/2027 à 00:30", HistoriqueAppel.quand("2027-06-30T22:30:00.123456Z"))
+        assertEquals("Non pointé → Présent, dispensé", HistoriqueAppel.titre(LigneHistoriqueAppel(1, "non_pointe", "present_dispense")))
     }
 
     @Test

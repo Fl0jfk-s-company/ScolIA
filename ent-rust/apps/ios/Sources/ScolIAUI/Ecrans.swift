@@ -500,6 +500,7 @@ struct EcranAbsences: View {
                     Section("Carnet à signer") {
                         ForEach(r.carnetASigner) { c in
                             Ligne(titre: c.titre, detail: dateFr(c.dateEntree))
+                            if let t = c.corps, !t.isEmpty { Text(t).font(.callout) }
                             SignerCarnet(modele: modele, entreeId: c.id, titre: c.titre, recharger: { rechargement += 1 })
                         }
                     }

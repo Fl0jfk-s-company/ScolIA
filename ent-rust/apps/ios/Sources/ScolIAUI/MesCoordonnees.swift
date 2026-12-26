@@ -46,17 +46,18 @@ struct EcranMesCoordonnees: View {
                             Ligne(titre: MesCoordonnees.libelleType(c.type_) + (c.libelle.flatMap { $0.isEmpty ? nil : " · \($0)" } ?? ""),
                                   detail: MesCoordonnees.libelleVerification(c), droite: c.valeur)
                             if !c.usages.isEmpty { Text(c.usages.map(MesCoordonnees.libelleUsage).joined(separator: " · ")).font(.caption) }
-                            Button("Modifier la valeur") { geste = .valeur(c) }.disabled(envoi)
-                            Button("Choisir les usages") { geste = .usages(c) }.disabled(envoi)
-                            Button("Retirer", role: .destructive) { retrait = c }.disabled(envoi)
+                            // Trois boutons sur une même ligne de liste : sans ce style, un toucher les déclencherait tous.
+                            Button("Modifier la valeur") { ouvrir(.valeur(c)) }.buttonStyle(.borderless).disabled(envoi)
+                            Button("Choisir les usages") { ouvrir(.usages(c)) }.buttonStyle(.borderless).disabled(envoi)
+                            Button("Retirer", role: .destructive) { retrait = c }.buttonStyle(.borderless).disabled(envoi)
                         }
                     }
-                    Button("Ajouter une coordonnée") { geste = .ajout }.disabled(envoi)
+                    Button("Ajouter une coordonnée") { ouvrir(.ajout) }.disabled(envoi)
                 }
 
                 Section { Text(MesCoordonnees.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
                 .sheet(item: $geste) { g in
-                    FeuilleCoordonnee(modele: modele, geste: g, envoi: envoi) { ok, action in Task { await agir(ok, recharger, action) } }
+                    FeuilleCoordonnee(modele: modele, geste: g, envoi: envoi, erreur: erreur) { ok, action in Task { await agir(ok, recharger, action) } }
                 }
                 .confirmationDialog("Retirer cette coordonnée ?", isPresented: Binding(get: { retrait != nil }, set: { if !$0 { retrait = nil } }), titleVisibility: .visible) {
                     Button("Retirer", role: .destructive) {
@@ -79,19 +80,29 @@ struct EcranMesCoordonnees: View {
         .masqueSiCapture()
     }
 
+    private func ouvrir(_ g: Geste) {
+        erreur = nil
+        message = nil
+        geste = g
+    }
+
     @MainActor
     private func agir(_ succes: String, _ recharger: () -> Void, _ action: @escaping () async throws -> Void) async {
         envoi = true
         erreur = nil
         message = nil
-        defer { envoi = false; geste = nil; retrait = nil }
+        // Après un échec, la feuille reste ouverte avec la saisie : rien n'est à réécrire.
+        defer { envoi = false; retrait = nil }
         do {
             try await action()
             message = succes
+            geste = nil
             recharger()
         } catch ErreurApi.nonAuthentifie {
+            geste = nil
             modele.sessionPerdue()
         } catch ErreurApi.appliTropAncienne(let m) {
+            geste = nil
             modele.miseAJourRequise = m
         } catch {
             erreur = error.localizedDescription
@@ -104,6 +115,7 @@ private struct FeuilleCoordonnee: View {
     let modele: AppModele
     let geste: Geste
     let envoi: Bool
+    let erreur: String?
     let valider: (String, @escaping () async throws -> Void) -> Void
     @State private var type = "email"
     @State private var valeur = ""
@@ -114,6 +126,7 @@ private struct FeuilleCoordonnee: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let e = erreur { MessageErreur(texte: e) }
                 switch geste {
                 case .ajout:
                     Picker("Type", selection: $type) { ForEach(MesCoordonnees.types, id: \.code) { Text($0.libelle).tag($0.code) } }
@@ -129,8 +142,9 @@ private struct FeuilleCoordonnee: View {
                 }
             }
             .navigationTitle(titre)
+            .interactiveDismissDisabled(envoi)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Retour") { fermer() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Retour") { fermer() }.disabled(envoi) }
                 ToolbarItem(placement: .confirmationAction) { Button("Enregistrer") { enregistrer() }.disabled(envoi || !valide) }
             }
         }
@@ -164,7 +178,7 @@ private struct FeuilleCoordonnee: View {
         case .ajout:
             guard let s = MesCoordonnees.saisie(type: type, valeur: valeur, libelle: libelle, usages: usages) else { return }
             valider(MesCoordonnees.ajoutee) {
-                _ = try await client.cles.executer(MesCoordonnees.intention("ajouter", "\(s.type_):\(s.valeur)")) { (k: String) async throws -> Coordonnee in
+                _ = try await client.cles.executer(MesCoordonnees.intentionAjouter(s)) { (k: String) async throws -> Coordonnee in
                     try await client.client!.ajouterCoordonnee(s, cle: k)
                 }
             }
@@ -172,14 +186,14 @@ private struct FeuilleCoordonnee: View {
             guard let v = MesCoordonnees.valeur(valeur) else { return }
             let corps = CoordonneeRemplacement(valeur: v, nature: correction ? "correction" : "remplacement")
             valider(MesCoordonnees.remplacee) {
-                _ = try await client.cles.executer(MesCoordonnees.intention("remplacer", "\(c.id):\(v)")) { (k: String) async throws -> Coordonnee in
+                _ = try await client.cles.executer(MesCoordonnees.intentionRemplacer(c.id, corps), famille: MesCoordonnees.familleRemplacer(c.id)) { (k: String) async throws -> Coordonnee in
                     try await client.client!.remplacerCoordonnee(c.id, corps, cle: k)
                 }
             }
         case .usages(let c):
             let corps = CoordonneeUsages(usages: usages, principal: c.principal)
             valider(MesCoordonnees.usagesEnregistres) {
-                _ = try await client.cles.executer(MesCoordonnees.intention("usages", c.id), famille: "mes-coordonnees-usages:\(c.id)") { (k: String) async throws -> Coordonnee in
+                _ = try await client.cles.executer(MesCoordonnees.intentionUsages(c.id, corps), famille: MesCoordonnees.familleUsages(c.id)) { (k: String) async throws -> Coordonnee in
                     try await client.client!.usagesCoordonnee(c.id, corps, cle: k)
                 }
             }

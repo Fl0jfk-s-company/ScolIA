@@ -58,10 +58,14 @@ public enum EngagementVoyageEcran {
         }
     }
 
-    /// « 12/10/2026 » à partir d'une date ISO (`AAAA-MM-JJ…`) ; un format inattendu est rendu tel quel.
+    /// « 12/10/2026 », jour de Paris de l'instant UTC envoyé par le serveur ; un format inattendu est rendu tel quel.
     public static func dateFr(_ iso: String) -> String {
-        let j = iso.prefix(10).split(separator: "-", omittingEmptySubsequences: false)
-        return j.count == 3 && j[0].count == 4 ? "\(j[2])/\(j[1])/\(j[0])" : iso
+        guard let d = ColleCpge.instant(iso) else { return iso }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "Europe/Paris")
+        f.dateFormat = "dd/MM/yyyy"
+        return f.string(from: d)
     }
 
     public static func periode(_ e: EngagementVoyage) -> String {

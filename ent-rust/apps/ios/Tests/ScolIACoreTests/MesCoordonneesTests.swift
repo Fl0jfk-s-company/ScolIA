@@ -57,6 +57,11 @@ final class MesCoordonneesTests: XCTestCase {
         try await c.retirerCoordonnee("c3", cle: "k4")
         XCTAssertEqual(s.recues.last?.methode, "POST")
         XCTAssertEqual(MesCoordonnees.intention("retirer", "c3"), "mes-coordonnees-retirer:c3")
+        // Des usages différents sont un autre geste ; le même choix dans un autre ordre est le même.
+        func usages(_ u: [String]) -> String { MesCoordonnees.intentionUsages("c3", CoordonneeUsages(usages: u, principal: false)) }
+        XCTAssertEqual(usages(["urgence", "facturation"]), usages(["facturation", "urgence"]))
+        XCTAssertNotEqual(usages(["urgence"]), usages(["facturation"]))
+        XCTAssertTrue(usages(["urgence"]).hasPrefix(MesCoordonnees.familleUsages("c3")))
     }
 
     func testLeModuleSeMontreAuxFamillesEtAuxEleves() {
