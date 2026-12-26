@@ -70,6 +70,27 @@ pub struct RegleVue {
     pub valide_le: Option<DateTime<Utc>>,
     /// Une proposition plus récente attend validation alors qu'une règle validée est en vigueur.
     pub proposition_en_cours: bool,
+    /// Ce que dit cette proposition plus récente : on ne valide pas des durées qu'on n'a pas sous les yeux.
+    pub proposition: Option<PropositionVue>,
+    /// Durées légales connues : l'établissement ajuste entre ces bornes.
+    pub bornes: BornesVue,
+}
+
+/// Durées proposées en remplacement d'une règle validée.
+#[derive(Clone, Debug, Serialize)]
+pub struct PropositionVue {
+    pub utilite_mois: Option<i32>,
+    pub intermediaire_mois: Option<i32>,
+    pub motif: Option<String>,
+}
+
+/// Bornes légales, en mois.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct BornesVue {
+    pub utilite_min: Option<u16>,
+    pub utilite_max: Option<u16>,
+    pub intermediaire_min: Option<u16>,
+    pub intermediaire_max: Option<u16>,
 }
 
 /// La politique de conservation générée pour l'établissement.
@@ -167,7 +188,7 @@ const COLONNES_REGLE: &str =
      visa_exige, motif_ajustement, etat, valide_le";
 
 /// Profil et DPO de l'établissement (profil par défaut tant que rien n'est posé).
-async fn lire_gouvernance(
+pub(crate) async fn lire_gouvernance(
     c: &mut PgConnection,
     etab: Uuid,
 ) -> Result<(Profil, Gouvernance), EntDbError> {
@@ -235,13 +256,17 @@ fn vue(
     c: &Categorie,
     valide: Option<&LigneRegle>,
     ouverte: Option<&LigneRegle>,
-    dpo_nomme: bool,
+    gouv: &Gouvernance,
 ) -> RegleVue {
+    let b = bornes(
+        c.code,
+        Profil::parse(&gouv.profil).unwrap_or(Profil::PriveSousContrat),
+    );
     // La règle affichée est la validée en vigueur ; à défaut, la proposition ouverte.
     let retenue = valide.or(ouverte);
     let etat = if valide.is_some() {
         EtatAffichage::Validee
-    } else if dpo_nomme {
+    } else if gouv.dpo_nomme {
         EtatAffichage::AValider
     } else {
         EtatAffichage::EnAttenteDpo
@@ -267,6 +292,17 @@ fn vue(
         motif_ajustement: retenue.and_then(|r| r.motif_ajustement.clone()),
         valide_le: valide.and_then(|r| r.valide_le),
         proposition_en_cours: valide.is_some() && ouverte.is_some(),
+        proposition: valide.and(ouverte).map(|o| PropositionVue {
+            utilite_mois: o.utilite_mois,
+            intermediaire_mois: o.intermediaire_mois,
+            motif: o.motif_ajustement.clone(),
+        }),
+        bornes: BornesVue {
+            utilite_min: b.utilite_min,
+            utilite_max: b.utilite_max,
+            intermediaire_min: b.intermediaire_min,
+            intermediaire_max: b.intermediaire_max,
+        },
     }
 }
 
@@ -282,6 +318,51 @@ async fn regles_de(c: &mut PgConnection, etab: Uuid) -> Result<Vec<LigneRegle>, 
     Ok(rows.iter().map(LigneRegle::depuis).collect())
 }
 
+/// Crée une règle proposée pour chaque catégorie qui n'en a pas. Idempotent. L'appelant a contrôlé le droit.
+async fn charger_catalogue_tx(
+    c: &mut PgConnection,
+    etab: Uuid,
+    profil: Profil,
+    acteur: Uuid,
+    role: &str,
+) -> Result<usize, EntDbError> {
+    let mut crees = 0;
+    for cat in CATALOGUE {
+        let existe: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM cons_regle WHERE etablissement_id = $1 AND categorie_code = $2 LIMIT 1",
+        )
+        .bind(etab)
+        .bind(cat.code)
+        .fetch_optional(&mut *c)
+        .await
+        .map_err(db)?;
+        if existe.is_some() {
+            continue;
+        }
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO cons_regle (id, etablissement_id, categorie_code, version, utilite_mois, intermediaire_mois,
+                sort_final, visa_exige, version_catalogue, etat, propose_par_compte_id)
+             VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, 'proposee', $9)",
+        )
+        .bind(id)
+        .bind(etab)
+        .bind(cat.code)
+        .bind(cat.utilite_mois.map(i32::from))
+        .bind(cat.intermediaire_mois.map(i32::from))
+        .bind(cat.sort.code())
+        .bind(visa_exige(cat, profil))
+        .bind(VERSION_CATALOGUE)
+        .bind(acteur)
+        .execute(&mut *c)
+        .await
+        .map_err(db)?;
+        journaliser(&mut *c, etab, id, cat.code, "proposee", acteur, role).await?;
+        crees += 1;
+    }
+    Ok(crees)
+}
+
 fn construire_politique(profil: &Gouvernance, lignes: &[LigneRegle]) -> Politique {
     let mut regles = Vec::new();
     let mut non_chargees = Vec::new();
@@ -295,7 +376,7 @@ fn construire_politique(profil: &Gouvernance, lignes: &[LigneRegle]) -> Politiqu
         if valide.is_none() && ouverte.is_none() {
             non_chargees.push(c.code.to_string());
         }
-        regles.push(vue(c, valide, ouverte, profil.dpo_nomme));
+        regles.push(vue(c, valide, ouverte, profil));
     }
     let nb_validees = regles
         .iter()
@@ -325,7 +406,7 @@ fn construire_politique(profil: &Gouvernance, lignes: &[LigneRegle]) -> Politiqu
     }
 }
 
-fn texte_duree(m: Option<i32>) -> String {
+pub(crate) fn texte_duree(m: Option<i32>) -> String {
     match m {
         None => "non fixée".to_string(),
         Some(0) => "aucune".to_string(),
@@ -372,44 +453,10 @@ impl PgEnt {
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let (profil, _) = lire_gouvernance(&mut tx, etab).await?;
-        let mut crees = 0;
-        for c in CATALOGUE {
-            let existe: Option<(Uuid,)> = sqlx::query_as(
-                "SELECT id FROM cons_regle WHERE etablissement_id = $1 AND categorie_code = $2 LIMIT 1",
-            )
-            .bind(etab)
-            .bind(c.code)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
-            if existe.is_some() {
-                continue;
-            }
-            let id = Uuid::new_v4();
-            sqlx::query(
-                "INSERT INTO cons_regle (id, etablissement_id, categorie_code, version, utilite_mois, intermediaire_mois,
-                    sort_final, visa_exige, version_catalogue, etat, propose_par_compte_id)
-                 VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, 'proposee', $9)",
-            )
-            .bind(id)
-            .bind(etab)
-            .bind(c.code)
-            .bind(c.utilite_mois.map(i32::from))
-            .bind(c.intermediaire_mois.map(i32::from))
-            .bind(c.sort.code())
-            .bind(visa_exige(c, profil))
-            .bind(VERSION_CATALOGUE)
-            .bind(acteur)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-            journaliser(&mut tx, etab, id, c.code, "proposee", acteur, role).await?;
-            crees += 1;
-        }
+        let crees = charger_catalogue_tx(&mut tx, etab, profil, acteur, role).await?;
         tx.commit().await?;
         Ok(crees)
     }
-
     /// Ajuste les durées d'une catégorie dans leurs bornes, avec un motif (RGP-132). Crée une nouvelle
     /// version « proposée » ; la règle validée en vigueur reste appliquée jusqu'à validation (§8.2 point 4).
     /// Droit `conservation.regles.proposer`.
@@ -470,6 +517,7 @@ impl PgEnt {
                 }
             }
         }
+        charger_catalogue_tx(&mut tx, etab, profil, acteur, role).await?;
         // Un ajustement part de la règle en vigueur (validée), à défaut de la proposition ouverte.
         let lignes = regles_de(&mut tx, etab).await?;
         let valide = lignes
@@ -529,7 +577,7 @@ impl PgEnt {
             lignes
                 .iter()
                 .find(|l| l.categorie_code == code && l.etat == "proposee"),
-            gouv.dpo_nomme,
+            &gouv,
         );
         tx.commit().await?;
         Ok(v)
@@ -612,8 +660,22 @@ impl PgEnt {
                 lignes
                     .iter()
                     .find(|l| l.categorie_code == *code && l.etat == "proposee"),
-                gouv.dpo_nomme,
+                &gouv,
             ));
+        }
+        let lignes = regles_de(&mut tx, etab).await?;
+        if CATALOGUE.iter().all(|c| {
+            lignes
+                .iter()
+                .any(|l| l.categorie_code == c.code && l.etat == "validee")
+        }) {
+            crate::registre_rgpd::document_valide_tx(
+                &mut tx,
+                etab,
+                acteur,
+                "politique_conservation",
+            )
+            .await?;
         }
         tx.commit().await?;
         Ok(sortie)
@@ -670,7 +732,7 @@ impl PgEnt {
             lignes
                 .iter()
                 .find(|l| l.categorie_code == code && l.etat == "proposee"),
-            gouv.dpo_nomme,
+            &gouv,
         );
         let fin = match v.etat {
             EtatAffichage::Validee => format!("Règle validée : {}.", sort_en_clair(&v.sort_final)),
@@ -703,6 +765,48 @@ impl PgEnt {
             etat: v.etat,
             texte,
         })
+    }
+
+    /// Pose le statut de l'établissement : public, privé sous contrat ou privé hors contrat. Il fixe des bornes de durée et
+    /// l'obligation de visa des archives, reportée sur les règles déjà chargées. Droit `conformite.gerer`.
+    pub async fn definir_statut_etablissement(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        profil: &str,
+    ) -> Result<Gouvernance, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::ConformiteGerer)
+            .await?;
+        let p = Profil::parse(profil).ok_or(invalide("statut d'établissement inconnu"))?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        sqlx::query(
+            "INSERT INTO rgp_gouvernance (etablissement_id, profil) VALUES ($1, $2)
+             ON CONFLICT (etablissement_id) DO UPDATE SET profil = EXCLUDED.profil, modifie_le = now()",
+        )
+        .bind(etab)
+        .bind(p.code())
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        let visees: Vec<&str> = CATALOGUE
+            .iter()
+            .filter(|c| visa_exige(c, p))
+            .map(|c| c.code)
+            .collect();
+        sqlx::query(
+            "UPDATE cons_regle SET visa_exige = (categorie_code = ANY($2)), modifie_le = now()
+              WHERE etablissement_id = $1 AND etat IN ('proposee', 'validee')
+                AND visa_exige <> (categorie_code = ANY($2))",
+        )
+        .bind(etab)
+        .bind(&visees)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (_, g) = lire_gouvernance(&mut tx, etab).await?;
+        tx.commit().await?;
+        Ok(g)
     }
 
     /// Désigne le DPO de l'établissement (RGP-100). Droit `conformite.gerer`. Le DPO est **facultatif** :

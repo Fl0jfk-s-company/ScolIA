@@ -300,6 +300,35 @@ impl PgEnt {
         Ok(())
     }
 
+    /// Retire un sous-traitant propre à l'établissement (fin de contrat, erreur). Droit `soustraitants.gerer`.
+    pub async fn retirer_soustraitant_local(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        nom: &str,
+        service: &str,
+    ) -> Result<(), EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::SoustraitantsGerer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let n = sqlx::query(
+            "DELETE FROM rgp_soustraitant_local WHERE etablissement_id = $1 AND nom = $2 AND service = $3",
+        )
+        .bind(etab)
+        .bind(nom.trim())
+        .bind(service.trim())
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(EntDbError::Domain(DomainError::NotFound));
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Objecte à l'annonce d'un sous-traitant, tant que le délai d'objection court. Droit `soustraitants.gerer`.
     /// Une seule objection par établissement et par annonce.
     pub async fn objecter_annonce(
@@ -492,7 +521,7 @@ fn ligne_fiche(f: &FicheRegistre) -> Vec<String> {
     l
 }
 
-fn base_legale_texte(b: &str) -> &'static str {
+pub(crate) fn base_legale_texte(b: &str) -> &'static str {
     match b {
         "mission_interet_public" => "mission d'intérêt public",
         "obligation_legale" => "obligation légale",
@@ -610,6 +639,23 @@ impl PgEnt {
         self.mention_tx(&mut tx, etab, public).await
     }
 
+    /// Les mentions de tous les publics, telles qu'elles seraient publiées aujourd'hui. Droit `conformite.lire`.
+    pub async fn mentions_generees(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<Mention>, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::ConformiteLire)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await?;
+        let mut v = Vec::with_capacity(PUBLICS_MENTION.len());
+        for public in PUBLICS_MENTION {
+            v.push(self.mention_tx(&mut tx, etab, public).await?);
+        }
+        Ok(v)
+    }
+
     /// Publie une version de la mention d'un public. Droit `conformite.valider`. Exige que **toutes les fiches
     /// actives soient validées** : on ne publie pas un texte dont le registre est en cours de revue. Idempotent :
     /// republier un texte identique ne crée pas de version.
@@ -657,6 +703,17 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        let publies: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT public FROM rgp_mention WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        if PUBLICS_REQUIS.iter().all(|p| publies.iter().any(|x| x == p)) {
+            crate::registre_rgpd::document_valide_tx(&mut tx, etab, acteur, "mentions_information")
+                .await?;
+        }
         let m = self.mention_tx(&mut tx, etab, public).await?;
         tx.commit().await?;
         Ok(m)

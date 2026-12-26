@@ -735,7 +735,7 @@ impl PgEnt {
 
     /// Rédige l'AIPD assistée (RGP-207) : crée le brouillon, ou le **recalcule** s'il existe (critères du jour,
     /// mesures locales). Droit `conformite.gerer`. Refuse tant qu'une question qui fonde un critère est sans
-    /// réponse. `mesures_locales = None` **garde** les mesures déjà rédigées. À chaque rédaction, le brouillon
+    /// réponse. `mesures_locales = None` **garde** les mesures déjà rédigées, un texte vide les efface. À chaque rédaction, le brouillon
     /// est lié aux fiches concernées **initialisées** du registre (une fiche déjà liée le reste).
     pub async fn rediger_aipd(
         &self,
@@ -746,6 +746,8 @@ impl PgEnt {
     ) -> Result<EtatAipd, EntDbError> {
         self.exiger_action_etab(etab, acteur, role, Action::ConformiteGerer)
             .await?;
+        // Un texte vide efface les mesures ; `None` les garde.
+        let effacer = mesures_locales.is_some_and(|m| m.trim().is_empty());
         let mesures = mesures_locales.map(str::trim).filter(|m| !m.is_empty());
         if mesures.is_some_and(|m| {
             m.chars().count() > 4000 || m.chars().any(|c| c.is_control() && c != '\n')
@@ -764,7 +766,7 @@ impl PgEnt {
         let id = match &e.brouillon {
             Some(b) => {
                 sqlx::query(
-                    "UPDATE rgp_aipd SET empreinte_criteres = $3, mesures_locales = COALESCE($4, mesures_locales),
+                    "UPDATE rgp_aipd SET empreinte_criteres = $3, mesures_locales = CASE WHEN $5 THEN NULL ELSE COALESCE($4, mesures_locales) END,
                             modifie_le = now()
                       WHERE etablissement_id = $1 AND id = $2",
                 )
@@ -772,6 +774,7 @@ impl PgEnt {
                 .bind(b.id)
                 .bind(&empreinte)
                 .bind(mesures)
+                .bind(effacer)
                 .execute(&mut *tx)
                 .await
                 .map_err(db)?;
@@ -976,19 +979,7 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        sqlx::query(
-            "INSERT INTO rgp_document (id, etablissement_id, code, etat, modifie_par_compte_id)
-             VALUES ($1, $2, 'aipd', 'valide', $3)
-             ON CONFLICT (etablissement_id, code) DO UPDATE
-                SET etat = 'valide', sans_objet_raison = NULL,
-                    modifie_par_compte_id = EXCLUDED.modifie_par_compte_id, modifie_le = now()",
-        )
-        .bind(Uuid::new_v4())
-        .bind(etab)
-        .bind(acteur)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        crate::registre_rgpd::document_valide_tx(&mut tx, etab, acteur, "aipd").await?;
         let e = self.etat_aipd_tx(&mut tx, etab).await?;
         tx.commit().await?;
         Ok(e)

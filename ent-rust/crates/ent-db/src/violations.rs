@@ -2607,7 +2607,7 @@ impl PgEnt {
 }
 
 /// Instants écrits dans le fuseau de l'établissement, en une requête (« 12/03/2027 à 14 h 05 »).
-async fn instants_locaux(
+pub(crate) async fn instants_locaux(
     conn: &mut PgConnection,
     etab: Uuid,
     instants: &[DateTime<Utc>],
@@ -2634,7 +2634,7 @@ async fn instants_locaux(
         .collect())
 }
 
-async fn nom_etablissement(conn: &mut PgConnection, etab: Uuid) -> Result<String, EntDbError> {
+pub(crate) async fn nom_etablissement(conn: &mut PgConnection, etab: Uuid) -> Result<String, EntDbError> {
     let nom: Option<String> = sqlx::query_scalar("SELECT nom FROM ent_etablissement WHERE id = $1")
         .bind(etab)
         .fetch_optional(&mut *conn)
