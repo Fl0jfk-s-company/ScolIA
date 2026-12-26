@@ -1594,6 +1594,73 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        // Un écart vérifié est constaté en comptabilité, jamais corrigé en silence (R-CG29) : opération diverse en brouillard
+        // (manque : 658 au débit, 53 au crédit ; excédent : 53 au débit, 758 au crédit), à valider par la comptabilité, et
+        // régularisation du livre de caisse pour que le théorique rejoigne le compté.
+        if c.ecart_centimes != 0 {
+            let (caisse, numero): (Uuid, String) = sqlx::query_as(
+                "SELECT cm.caisse_id, k.numero FROM ent_cg_caisse_comptage cm \
+                   JOIN ent_cg_caisse ca ON ca.etablissement_id = cm.etablissement_id AND ca.id = cm.caisse_id \
+                   JOIN ent_cg_compte k ON k.etablissement_id = ca.etablissement_id AND k.id = ca.compte_id \
+                  WHERE cm.etablissement_id = $1 AND cm.id = $2",
+            )
+            .bind(etab)
+            .bind(comptage)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            let montant = c.ecart_centimes.abs();
+            let manque = c.ecart_centimes < 0;
+            let piece = format!("ECART-CAISSE-{}", c.date_comptage.format("%Y%m%d"));
+            let motif = c.motif_ecart.clone().unwrap_or_default();
+            let libelle = format!("Écart de caisse {} ({})", if manque { "en moins" } else { "en plus" }, motif.chars().take(120).collect::<String>());
+            let ligne = |compte: &str, debit: i64, credit: i64| LigneOdBody {
+                compte_numero: compte.to_string(),
+                section_activite_id: None,
+                tiers_id: None,
+                libelle: None,
+                debit_centimes: debit,
+                credit_centimes: credit,
+                echeance: None,
+            };
+            let lignes = if manque {
+                vec![ligne("658000", montant, 0), ligne(&numero, 0, montant)]
+            } else {
+                vec![ligne(&numero, montant, 0), ligne("758000", 0, montant)]
+            };
+            self.cg_saisir_od_tx(
+                &mut tx,
+                etab,
+                actor,
+                &SaisirOdBody {
+                    journal_code: None,
+                    date_ecriture: c.date_comptage,
+                    date_piece: Some(c.date_comptage),
+                    piece_ref: Some(piece.clone()),
+                    libelle,
+                    lignes,
+                },
+                maintenant,
+            )
+            .await?;
+            sqlx::query(
+                "INSERT INTO ent_cg_caisse_operation (id, etablissement_id, caisse_id, date_operation, sens, montant_centimes, libelle, piece_ref, \
+                                                      cree_par_user_id, cree_le) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etab)
+            .bind(caisse)
+            .bind(c.date_comptage)
+            .bind(if manque { "sortie" } else { "entree" })
+            .bind(montant)
+            .bind("Régularisation de l'écart de comptage")
+            .bind(&piece)
+            .bind(actor)
+            .bind(maintenant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
         geste(
             &mut tx,
             etab,
@@ -1609,6 +1676,52 @@ impl PgEnt {
             .remove(0);
         tx.commit().await.map_err(db)?;
         Ok(c)
+    }
+
+    /// Clôture une caisse (`tresorerie.gerer`) : solde théorique nul (le solde a été versé en banque par une sortie) et dernier
+    /// comptage vérifié par une autre personne. Une caisse close n'accepte plus d'opération ; son historique reste lisible.
+    pub async fn cg_cloturer_caisse_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        caisse: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<(), EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::TresorerieGerer).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let actif: bool = sqlx::query_scalar("SELECT actif FROM ent_cg_caisse WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(etab)
+            .bind(caisse)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(|| refus("caisse inconnue"))?;
+        if !actif {
+            return Err(conflit("caisse déjà close"));
+        }
+        let solde = solde_caisse(&mut tx, etab, caisse).await?;
+        if solde != 0 {
+            return Err(conflit("le solde de la caisse n'est pas nul : versez-le en banque (sortie) avant de la clôturer"));
+        }
+        let dernier = comptages(&mut tx, etab, Some(caisse), None).await?.into_iter().next();
+        match dernier {
+            None => return Err(conflit("aucun comptage : comptez la caisse (et faites vérifier le comptage) avant de la clôturer")),
+            Some(c) if c.verifie_par.is_none() => {
+                return Err(conflit("le dernier comptage n'est pas vérifié par une autre personne"));
+            }
+            Some(_) => {}
+        }
+        sqlx::query("UPDATE ent_cg_caisse SET actif = false WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(caisse)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        // Action déjà admise par la contrainte du journal des gestes (migration 2973) ; le détail dit la clôture.
+        geste(&mut tx, etab, actor, "caisse_operation", Some(caisse), Some("cloture"), maintenant).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
     }
 
     // ───────────────────────── Prévisionnel ─────────────────────────

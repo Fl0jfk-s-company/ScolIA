@@ -35,7 +35,7 @@ use modele::{
     composer_periode_faits, composer_section, contrepassable, libelle_anomalie,
     libelle_etat_periode, libelle_type_fait, ligne_ecriture, ligne_realise, phrase_fec,
     phrase_integrite, phrase_liste_ecritures, phrase_non_reparti, phrase_rapport_faits,
-    phrase_totaux, totaux_balance, LigneSaisie,
+    phrase_totaux, plus_anciens_brouillards, totaux_balance, LigneSaisie,
 };
 use reglementation::Reglementation;
 
@@ -253,6 +253,7 @@ fn Ecritures(
                 Some(Ok(l)) => {
                     let valider = moteur.get().a("comptabilite.valider");
                     let liste = l.clone();
+                    let l_tout = l.clone();
                     let total = l.len();
                     view! {
                         <p class="texte-attenue" role="status">{move || phrase_liste_ecritures(affichees.get(), total)}</p>
@@ -290,6 +291,20 @@ fn Ecritures(
                                     Ok(format!("{n} écriture(s) validée(s)."))
                                 })
                             })>"Valider la sélection"</Bouton>
+                        })}
+                        {valider.then(|| {
+                            let liste = l_tout.clone();
+                            view! {
+                                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                                    let ids = plus_anciens_brouillards(&liste);
+                                    if ids.is_empty() { return; }
+                                    ecriture.lancer(async move {
+                                        let n = ids.len();
+                                        session::client().cg_valider(ids).await?;
+                                        Ok(format!("{n} brouillard(s) validé(s), les plus anciens d'abord. Recommencez s'il en reste."))
+                                    })
+                                })>"Valider les 500 plus anciens brouillards"</Bouton>
+                            }
                         })}
                     }.into_any()
                 }

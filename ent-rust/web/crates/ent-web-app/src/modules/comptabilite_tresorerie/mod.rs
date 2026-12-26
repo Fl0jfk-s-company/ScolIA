@@ -505,6 +505,7 @@ fn Caisse(
     let theorique = c.solde_theorique_centimes;
     let texte = phrase_caisse(&c);
     let plafond = c.au_dessus_du_plafond;
+    let actif = c.actif;
     let operations = LocalResource::new(move || {
         let _ = version.get();
         async move { session::client().tre_operations(id).await }
@@ -578,6 +579,19 @@ fn Caisse(
             }.into_any(),
         }}
         {move || moteur.get().a("tresorerie.gerer").then(|| view! { <NouveauComptage caisse=id theorique=theorique ecriture=ecriture/> })}
+        {move || (actif && moteur.get().a("tresorerie.gerer")).then(|| view! {
+            <details>
+                <summary>"Clôturer la caisse"</summary>
+                <p class="texte-attenue">"Le solde doit être nul (versez-le en banque par une sortie) et le dernier comptage vérifié par une autre personne."</p>
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                    ecriture.lancer(async move {
+                        session::client().tre_cloturer_caisse(id).await?;
+                        Ok("Caisse clôturée.".to_string())
+                    })
+                })>"Clôturer la caisse"</Bouton>
+            </details>
+        })}
+        {(!actif).then(|| view! { <p class="texte-attenue">"Caisse clôturée : plus aucune opération."</p> })}
     }
 }
 
