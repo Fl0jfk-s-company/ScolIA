@@ -335,3 +335,26 @@ fn portail_aller_retour_et_champs_optionnels_omis() {
     );
     assert_eq!(serde_json::from_str::<PortailAujourdhui>(&json).unwrap(), p);
 }
+
+/// Les fixtures lues par les applis se relisent avec les types du serveur, sans champ perdu ni ajouté.
+#[test]
+fn fixtures_mobiles_aide_et_support_identiques_aux_types() {
+    fn verifier<T: serde::Serialize + serde::de::DeserializeOwned>(chemin: &str) {
+        let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/{chemin}.json"));
+        let brut = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{chemin} : {e}"));
+        let lu: serde_json::Value = serde_json::from_str(&brut).unwrap();
+        let t: T = serde_json::from_value(lu["corps"].clone())
+            .unwrap_or_else(|e| panic!("{chemin} : {e}"));
+        assert_eq!(
+            serde_json::to_value(&t).unwrap(),
+            lu["corps"],
+            "fixture {chemin}"
+        );
+    }
+    verifier::<crate::aide::AideVue>("aide/aide");
+    verifier::<Vec<crate::aide::FicheVue>>("aide/recherche");
+    verifier::<crate::etat_service::EtatService>("aide/etat_service");
+    verifier::<crate::support_editeur::SupportVue>("support/lire");
+    verifier::<crate::portail_perso::SessionPortail>("portail/session");
+}

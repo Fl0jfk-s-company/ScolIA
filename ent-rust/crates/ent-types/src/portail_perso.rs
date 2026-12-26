@@ -132,10 +132,7 @@ pub fn code_profil(p: ProfilPortail) -> &'static str {
 }
 
 pub fn profil_de_code(c: &str) -> Option<ProfilPortail> {
-    PROFILS
-        .iter()
-        .find(|(_, x, _)| *x == c)
-        .map(|(p, _, _)| *p)
+    PROFILS.iter().find(|(_, x, _)| *x == c).map(|(p, _, _)| *p)
 }
 
 pub fn libelle_profil(p: ProfilPortail) -> &'static str {
@@ -575,9 +572,7 @@ pub fn composer(
     };
     let mut v: Vec<TuilePortail> = tuiles
         .into_iter()
-        .filter(|t| {
-            !masquable(&t.code) || !choix.iter().any(|p| p.code == t.code && p.masquee)
-        })
+        .filter(|t| !masquable(&t.code) || !choix.iter().any(|p| p.code == t.code && p.masquee))
         .collect();
     v.sort_by_key(|t| rang(&t.code));
     v
@@ -727,12 +722,18 @@ mod tests {
         );
         rendre_discret(&mut page);
         assert!(!serde_json::to_string(&page).unwrap().contains("Léa"));
-        assert_eq!(page.tuiles[1].principal.as_deref(), Some("2 choses à faire"));
+        assert_eq!(
+            page.tuiles[1].principal.as_deref(),
+            Some("2 choses à faire")
+        );
     }
 
     #[test]
     fn un_ecran_ne_garde_jamais_un_identifiant() {
-        assert_eq!(ecran_sans_identifiant("/web/edt/semaine?jour=2026-11-12"), "edt/semaine");
+        assert_eq!(
+            ecran_sans_identifiant("/web/edt/semaine?jour=2026-11-12"),
+            "edt/semaine"
+        );
         assert_eq!(
             ecran_sans_identifiant("/web/eleves/3f0c5a52-0000-4000-8000-000000000001/notes"),
             "eleves"

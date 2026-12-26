@@ -63,28 +63,164 @@ const fn p(
     legal: bool,
     lien: Option<&'static str>,
 ) -> Prerequis {
-    Prerequis { code, porte, libelle, aide, mode, legal, lien }
+    Prerequis {
+        code,
+        porte,
+        libelle,
+        aide,
+        mode,
+        legal,
+        lien,
+    }
 }
 
 use ModePrerequis::{Atteste, Operateur, Verifie, VerifieOuAtteste};
 
 pub const PREREQUIS: &[Prerequis] = &[
-    p("accord_ecrit", DONNEES_REELLES, "Accord écrit de l'établissement", "Courrier ou contrat signé par le chef d'établissement.", Atteste, true, None),
-    p("dpo_designe", DONNEES_REELLES, "Délégué à la protection des données désigné", "Nom et contact saisis dans le registre.", VerifieOuAtteste, true, None),
-    p("aipd_validee", DONNEES_REELLES, "Analyse d'impact validée", "Ou décision motivée du délégué à la protection des données.", VerifieOuAtteste, true, None),
-    p("durees_validees", DONNEES_REELLES, "Durées de conservation validées", "Au moins une durée validée, et aucune proposition en attente.", VerifieOuAtteste, true, None),
-    p("procedures_rgpd", DONNEES_REELLES, "Procédures des demandes et des violations connues", "La direction sait qui répond à une demande et qui déclare une fuite.", Atteste, true, None),
-    p("sous_traitance", DONNEES_REELLES, "Contrat de sous-traitance signé", "Suivi par la plateforme, visible dans « Mon contrat ».", VerifieOuAtteste, true, Some("/web/direction/contrat")),
-    p("hebergement", DONNEES_REELLES, "Hébergement sécurisé", "Base fermée au réseau public, chiffrement, secrets protégés : attesté par la plateforme.", Operateur, true, None),
-    p("restauration", DONNEES_REELLES, "Restauration des sauvegardes testée", "Un exercice réussi depuis moins de douze mois, attesté par la plateforme.", Operateur, true, None),
-    p("annee_prete", OUVERT_PERSONNELS, "Année scolaire et classes prêtes", "Une année en cours et au moins une classe.", Verifie, false, Some("/web/parametres/etablissement")),
-    p("personnels_actives", OUVERT_PERSONNELS, "Comptes des personnels activés", "La part exigée se règle ci-dessous (80 % au départ).", Verifie, false, Some("/web/direction/activation")),
-    p("roles_revus", OUVERT_PERSONNELS, "Rôles et droits relus", "La direction a parcouru « Rôles et droits ».", Atteste, false, Some("/web/direction/roles")),
-    p("avis_absence_teste", OUVERT_PERSONNELS, "Avis d'absence testé de bout en bout", "Un avis d'essai envoyé et reçu depuis moins de 90 jours.", Verifie, false, None),
-    p("mentions_publiees", OUVERT_FAMILLES, "Mentions d'information publiées", "Celles des familles, dans la protection des données.", VerifieOuAtteste, true, None),
-    p("personnels_ouverts", OUVERT_FAMILLES, "ENT déjà ouvert aux personnels", "Les familles écriront à quelqu'un qui lit.", Verifie, false, None),
-    p("message_familles", OUVERT_FAMILLES, "Message d'activation relu par la direction", "Celui que recevront les familles.", Atteste, false, Some("/web/direction/activation")),
-    p("referent_support", OUVERT_FAMILLES, "Référent des familles désigné", "La personne qui répond aux difficultés de connexion.", Verifie, false, None),
+    p(
+        "accord_ecrit",
+        DONNEES_REELLES,
+        "Accord écrit de l'établissement",
+        "Courrier ou contrat signé par le chef d'établissement.",
+        Atteste,
+        true,
+        None,
+    ),
+    p(
+        "dpo_designe",
+        DONNEES_REELLES,
+        "Délégué à la protection des données désigné",
+        "Nom et contact saisis dans le registre.",
+        VerifieOuAtteste,
+        true,
+        None,
+    ),
+    p(
+        "aipd_validee",
+        DONNEES_REELLES,
+        "Analyse d'impact validée",
+        "Ou décision motivée du délégué à la protection des données.",
+        VerifieOuAtteste,
+        true,
+        None,
+    ),
+    p(
+        "durees_validees",
+        DONNEES_REELLES,
+        "Durées de conservation validées",
+        "Au moins une durée validée, et aucune proposition en attente.",
+        VerifieOuAtteste,
+        true,
+        None,
+    ),
+    p(
+        "procedures_rgpd",
+        DONNEES_REELLES,
+        "Procédures des demandes et des violations connues",
+        "La direction sait qui répond à une demande et qui déclare une fuite.",
+        Atteste,
+        true,
+        None,
+    ),
+    p(
+        "sous_traitance",
+        DONNEES_REELLES,
+        "Contrat de sous-traitance signé",
+        "Suivi par la plateforme, visible dans « Mon contrat ».",
+        VerifieOuAtteste,
+        true,
+        Some("/web/direction/contrat"),
+    ),
+    p(
+        "hebergement",
+        DONNEES_REELLES,
+        "Hébergement sécurisé",
+        "Base fermée au réseau public, chiffrement, secrets protégés : attesté par la plateforme.",
+        Operateur,
+        true,
+        None,
+    ),
+    p(
+        "restauration",
+        DONNEES_REELLES,
+        "Restauration des sauvegardes testée",
+        "Un exercice réussi depuis moins de douze mois, attesté par la plateforme.",
+        Operateur,
+        true,
+        None,
+    ),
+    p(
+        "annee_prete",
+        OUVERT_PERSONNELS,
+        "Année scolaire et classes prêtes",
+        "Une année en cours et au moins une classe.",
+        Verifie,
+        false,
+        Some("/web/parametres/etablissement"),
+    ),
+    p(
+        "personnels_actives",
+        OUVERT_PERSONNELS,
+        "Comptes des personnels activés",
+        "La part exigée se règle ci-dessous (80 % au départ).",
+        Verifie,
+        false,
+        Some("/web/direction/activation"),
+    ),
+    p(
+        "roles_revus",
+        OUVERT_PERSONNELS,
+        "Rôles et droits relus",
+        "La direction a parcouru « Rôles et droits ».",
+        Atteste,
+        false,
+        Some("/web/direction/roles"),
+    ),
+    p(
+        "avis_absence_teste",
+        OUVERT_PERSONNELS,
+        "Avis d'absence testé de bout en bout",
+        "Un avis d'essai envoyé et reçu depuis moins de 90 jours.",
+        Verifie,
+        false,
+        None,
+    ),
+    p(
+        "mentions_publiees",
+        OUVERT_FAMILLES,
+        "Mentions d'information publiées",
+        "Celles des familles, dans la protection des données.",
+        VerifieOuAtteste,
+        true,
+        None,
+    ),
+    p(
+        "personnels_ouverts",
+        OUVERT_FAMILLES,
+        "ENT déjà ouvert aux personnels",
+        "Les familles écriront à quelqu'un qui lit.",
+        Verifie,
+        false,
+        None,
+    ),
+    p(
+        "message_familles",
+        OUVERT_FAMILLES,
+        "Message d'activation relu par la direction",
+        "Celui que recevront les familles.",
+        Atteste,
+        false,
+        Some("/web/direction/activation"),
+    ),
+    p(
+        "referent_support",
+        OUVERT_FAMILLES,
+        "Référent des familles désigné",
+        "La personne qui répond aux difficultés de connexion.",
+        Verifie,
+        false,
+        None,
+    ),
 ];
 
 pub fn prerequis(code: &str) -> Option<&'static Prerequis> {
@@ -92,23 +228,98 @@ pub fn prerequis(code: &str) -> Option<&'static Prerequis> {
 }
 
 pub fn titre_porte(code: &str) -> &'static str {
-    PORTES.iter().find(|(c, _, _)| *c == code).map_or("Porte", |(_, t, _)| t)
+    PORTES
+        .iter()
+        .find(|(c, _, _)| *c == code)
+        .map_or("Porte", |(_, t, _)| t)
 }
 
 /// Étapes du paramétrage : `(code, titre, description, écran, vérifiée par le système)`.
 pub const ETAPES: &[(&str, &str, &str, &str, bool)] = &[
-    ("identite", "Identité et sites", "Nom, adresse, numéro de l'établissement.", "/web/parametres/etablissement", true),
-    ("annee", "Année scolaire et calendrier", "Dates, vacances, périodes de notes.", "/web/parametres/etablissement", true),
-    ("classes", "Classes", "Classes de l'année, une fois l'année ouverte.", "/web/classes", true),
-    ("personnels", "Personnels", "Fiches des professeurs et des services.", "/web/personnels/annuaire", true),
-    ("roles", "Rôles et droits", "Qui voit et fait quoi. Les réglages de départ conviennent souvent.", "/web/direction/roles", false),
-    ("eleves", "Élèves et familles", "Import SIECLE ou saisie.", "/web/imports/siecle", true),
-    ("emploi_du_temps", "Emploi du temps", "Import ou saisie des cours.", "/web/emploi-du-temps", true),
-    ("absences", "Appel et avis d'absence", "Seuils et textes des avis, puis avis d'essai.", "/web/assiduite", false),
-    ("documents", "Documents", "Logo, signature et modèles de courriers.", "/web/documents/identite", false),
-    ("conformite", "Protection des données", "Délégué, durées, mentions, analyse d'impact.", "/web/rgpd/demandes", true),
-    ("modules", "Modules", "Fermer ce que l'établissement n'utilise pas.", "/web/direction/modules", false),
-    ("comptes", "Comptes", "Inviter les personnels, puis les familles.", "/web/direction/activation", false),
+    (
+        "identite",
+        "Identité et sites",
+        "Nom, adresse, numéro de l'établissement.",
+        "/web/parametres/etablissement",
+        true,
+    ),
+    (
+        "annee",
+        "Année scolaire et calendrier",
+        "Dates, vacances, périodes de notes.",
+        "/web/parametres/etablissement",
+        true,
+    ),
+    (
+        "classes",
+        "Classes",
+        "Classes de l'année, une fois l'année ouverte.",
+        "/web/classes",
+        true,
+    ),
+    (
+        "personnels",
+        "Personnels",
+        "Fiches des professeurs et des services.",
+        "/web/personnels/annuaire",
+        true,
+    ),
+    (
+        "roles",
+        "Rôles et droits",
+        "Qui voit et fait quoi. Les réglages de départ conviennent souvent.",
+        "/web/direction/roles",
+        false,
+    ),
+    (
+        "eleves",
+        "Élèves et familles",
+        "Import SIECLE ou saisie.",
+        "/web/imports/siecle",
+        true,
+    ),
+    (
+        "emploi_du_temps",
+        "Emploi du temps",
+        "Import ou saisie des cours.",
+        "/web/emploi-du-temps",
+        true,
+    ),
+    (
+        "absences",
+        "Appel et avis d'absence",
+        "Seuils et textes des avis, puis avis d'essai.",
+        "/web/assiduite",
+        false,
+    ),
+    (
+        "documents",
+        "Documents",
+        "Logo, signature et modèles de courriers.",
+        "/web/documents/identite",
+        false,
+    ),
+    (
+        "conformite",
+        "Protection des données",
+        "Délégué, durées, mentions, analyse d'impact.",
+        "/web/rgpd/demandes",
+        true,
+    ),
+    (
+        "modules",
+        "Modules",
+        "Fermer ce que l'établissement n'utilise pas.",
+        "/web/direction/modules",
+        false,
+    ),
+    (
+        "comptes",
+        "Comptes",
+        "Inviter les personnels, puis les familles.",
+        "/web/direction/activation",
+        false,
+    ),
 ];
 
 pub fn etape_connue(code: &str) -> bool {
@@ -176,7 +387,12 @@ pub struct ReglageMiseEnService {
 
 impl Default for ReglageMiseEnService {
     fn default() -> Self {
-        Self { referent_numerique: None, referent_support: None, seuil_personnels: 80, relances_auto: true }
+        Self {
+            referent_numerique: None,
+            referent_support: None,
+            seuil_personnels: 80,
+            relances_auto: true,
+        }
     }
 }
 
@@ -250,54 +466,267 @@ pub struct ModuleConnu {
 
 macro_rules! m {
     ($c:literal, $t:literal, $d:literal, $f:literal, $a:expr, $w:expr) => {
-        ModuleConnu { code: $c, titre: $t, description: $d, fermable: $f, api: &$a, web: &$w }
+        ModuleConnu {
+            code: $c,
+            titre: $t,
+            description: $d,
+            fermable: $f,
+            api: &$a,
+            web: &$w,
+        }
     };
 }
 
 /// Modules qu'un établissement peut fermer ou mettre en doublon. Le cœur (élèves, structure, messagerie, droits) n'y est pas ; la santé
 /// garde son propre circuit (avis du délégué, hébergement certifié).
 pub const MODULES: &[ModuleConnu] = &[
-    m!("assiduite", "Appel et absences", "Appel, justificatifs, avis aux familles.", false,
-       ["appels", "assiduite", "absences"], ["/web/appel", "/web/assiduite", "/web/absences"]),
-    m!("evaluations", "Notes et bulletins", "Notes, moyennes, bulletins.", false,
-       ["eva", "evaluations", "devoirs", "note-periodes"], ["/web/evaluations", "/web/parametres/notes"]),
-    m!("discipline", "Discipline", "Punitions, retenues, sanctions.", true, ["discipline"], ["/web/discipline"]),
-    m!("cahier", "Cahier de textes", "Travail à faire et contenu des séances.", true,
-       ["cahier"], ["/web/cahier", "/web/cahier-journal"]),
-    m!("conseils", "Conseils de classe", "Préparation, séance, comptes rendus.", true,
-       ["conseils", "conseils-classe"], ["/web/conseils-classe"]),
-    m!("orientation", "Orientation", "Vœux, fiches de dialogue, parcours.", true,
-       ["orientation", "parcours"], ["/web/orientation", "/web/mon-orientation", "/web/fiches-dialogue"]),
-    m!("examens", "Examens", "Sessions, convocations, surveillances.", true, ["examens"], ["/web/examens"]),
-    m!("stages", "Stages", "Conventions, suivi, évaluations.", true,
-       ["stages", "conventions-stage", "signature-stage"], ["/web/stages"]),
-    m!("apprentissage", "Apprentissage", "Contrats, financeurs, suivi.", true, ["apprentissage"], ["/web/apprentissage"]),
-    m!("postbac", "Post-bac", "Colles, BTS, étudiants.", true, ["postbac"], ["/web/postbac"]),
-    m!("internat", "Internat", "Chambres, appels du soir, sorties.", true, ["internat"], ["/web/internat", "/web/famille/internat"]),
-    m!("restauration", "Restauration", "Menus, passages, régimes.", true,
-       ["repas"], ["/web/restauration", "/web/repas", "/web/menus-cantine"]),
-    m!("transports", "Transports", "Circuits et arrêts.", true, ["transports"], ["/web/transports"]),
-    m!("periscolaire", "Périscolaire", "Garderie, étude, activités.", true,
-       ["periscolaire"], ["/web/periscolaire", "/web/activites-enfant"]),
-    m!("voyages", "Sorties et voyages", "Projets, autorisations, budget.", true,
-       ["voyages", "voyages-familles", "voyages-programmation", "voyages-messages", "voyages-engagements"], ["/web/voyages"]),
-    m!("cdi", "CDI", "Catalogue, prêts, réservations.", true, ["cdi"], ["/web/cdi", "/web/famille/cdi"]),
-    m!("materiel", "Matériel", "Inventaire, prêts, maintenance.", true, ["materiel"], ["/web/materiel"]),
-    m!("salles", "Réservation de salles", "Demandes et planning des salles.", true, ["espaces"], ["/web/salles"]),
-    m!("rencontres", "Rencontres avec les parents", "Créneaux et rendez-vous.", true, ["rencontres"], ["/web/rencontres"]),
-    m!("partenariats", "Partenaires", "Offres et partenariats.", true,
-       ["partenariats", "offres-partenaires"], ["/web/partenariats", "/web/mes-partenariats"]),
-    m!("instances", "Instances et élections", "Conseils, scrutins, comptes rendus.", true, ["instances", "scrutins"], ["/web/instances", "/web/elections"]),
-    m!("bourses", "Bourses et aides", "Dossiers et fonds.", true, ["bourses"], ["/web/bourses", "/web/mes-bourses", "/web/ma-commission"]),
-    m!("facturation", "Facturation des familles", "Factures, paiements, prélèvements, relances.", true,
-       ["facturation", "finances", "paiements", "mandats", "repartitions"],
-       ["/web/mes-factures", "/web/mandats", "/web/prelevements", "/web/reglements", "/web/recouvrement", "/web/payeurs", "/web/plans-apurement",
-        "/web/mes-mandats", "/web/mes-ibans", "/web/mes-prelevements", "/web/mes-recus", "/web/comptes-debiteurs", "/web/porte-monnaie",
-        "/web/mon-porte-monnaie", "/web/rapprochement", "/web/pilotage-paiements", "/web/incidents-prelevement", "/web/lots-remboursement",
-        "/web/surendettement", "/web/journal-financier", "/web/repartition-payeurs", "/web/guichet"]),
-    m!("comptabilite", "Comptabilité", "Écritures, achats, trésorerie.", true, ["comptabilite"], ["/web/comptabilite"]),
-    m!("paie", "Paie", "Bulletins, déclarations sociales.", true, ["paie"], ["/web/paie"]),
-    m!("assistant", "Assistant", "Questions, résumés, aides à la rédaction.", true, ["ia"], ["/web/assistant"]),
+    m!(
+        "assiduite",
+        "Appel et absences",
+        "Appel, justificatifs, avis aux familles.",
+        false,
+        ["appels", "assiduite", "absences"],
+        ["/web/appel", "/web/assiduite", "/web/absences"]
+    ),
+    m!(
+        "evaluations",
+        "Notes et bulletins",
+        "Notes, moyennes, bulletins.",
+        false,
+        ["eva", "evaluations", "devoirs", "note-periodes"],
+        ["/web/evaluations", "/web/parametres/notes"]
+    ),
+    m!(
+        "discipline",
+        "Discipline",
+        "Punitions, retenues, sanctions.",
+        true,
+        ["discipline"],
+        ["/web/discipline"]
+    ),
+    m!(
+        "cahier",
+        "Cahier de textes",
+        "Travail à faire et contenu des séances.",
+        true,
+        ["cahier"],
+        ["/web/cahier", "/web/cahier-journal"]
+    ),
+    m!(
+        "conseils",
+        "Conseils de classe",
+        "Préparation, séance, comptes rendus.",
+        true,
+        ["conseils", "conseils-classe"],
+        ["/web/conseils-classe"]
+    ),
+    m!(
+        "orientation",
+        "Orientation",
+        "Vœux, fiches de dialogue, parcours.",
+        true,
+        ["orientation", "parcours"],
+        [
+            "/web/orientation",
+            "/web/mon-orientation",
+            "/web/fiches-dialogue"
+        ]
+    ),
+    m!(
+        "examens",
+        "Examens",
+        "Sessions, convocations, surveillances.",
+        true,
+        ["examens"],
+        ["/web/examens"]
+    ),
+    m!(
+        "stages",
+        "Stages",
+        "Conventions, suivi, évaluations.",
+        true,
+        ["stages", "conventions-stage", "signature-stage"],
+        ["/web/stages"]
+    ),
+    m!(
+        "apprentissage",
+        "Apprentissage",
+        "Contrats, financeurs, suivi.",
+        true,
+        ["apprentissage"],
+        ["/web/apprentissage"]
+    ),
+    m!(
+        "postbac",
+        "Post-bac",
+        "Colles, BTS, étudiants.",
+        true,
+        ["postbac"],
+        ["/web/postbac"]
+    ),
+    m!(
+        "internat",
+        "Internat",
+        "Chambres, appels du soir, sorties.",
+        true,
+        ["internat"],
+        ["/web/internat", "/web/famille/internat"]
+    ),
+    m!(
+        "restauration",
+        "Restauration",
+        "Menus, passages, régimes.",
+        true,
+        ["repas"],
+        ["/web/restauration", "/web/repas", "/web/menus-cantine"]
+    ),
+    m!(
+        "transports",
+        "Transports",
+        "Circuits et arrêts.",
+        true,
+        ["transports"],
+        ["/web/transports"]
+    ),
+    m!(
+        "periscolaire",
+        "Périscolaire",
+        "Garderie, étude, activités.",
+        true,
+        ["periscolaire"],
+        ["/web/periscolaire", "/web/activites-enfant"]
+    ),
+    m!(
+        "voyages",
+        "Sorties et voyages",
+        "Projets, autorisations, budget.",
+        true,
+        [
+            "voyages",
+            "voyages-familles",
+            "voyages-programmation",
+            "voyages-messages",
+            "voyages-engagements"
+        ],
+        ["/web/voyages"]
+    ),
+    m!(
+        "cdi",
+        "CDI",
+        "Catalogue, prêts, réservations.",
+        true,
+        ["cdi"],
+        ["/web/cdi", "/web/famille/cdi"]
+    ),
+    m!(
+        "materiel",
+        "Matériel",
+        "Inventaire, prêts, maintenance.",
+        true,
+        ["materiel"],
+        ["/web/materiel"]
+    ),
+    m!(
+        "salles",
+        "Réservation de salles",
+        "Demandes et planning des salles.",
+        true,
+        ["espaces"],
+        ["/web/salles"]
+    ),
+    m!(
+        "rencontres",
+        "Rencontres avec les parents",
+        "Créneaux et rendez-vous.",
+        true,
+        ["rencontres"],
+        ["/web/rencontres"]
+    ),
+    m!(
+        "partenariats",
+        "Partenaires",
+        "Offres et partenariats.",
+        true,
+        ["partenariats", "offres-partenaires"],
+        ["/web/partenariats", "/web/mes-partenariats"]
+    ),
+    m!(
+        "instances",
+        "Instances et élections",
+        "Conseils, scrutins, comptes rendus.",
+        true,
+        ["instances", "scrutins"],
+        ["/web/instances", "/web/elections"]
+    ),
+    m!(
+        "bourses",
+        "Bourses et aides",
+        "Dossiers et fonds.",
+        true,
+        ["bourses"],
+        ["/web/bourses", "/web/mes-bourses", "/web/ma-commission"]
+    ),
+    m!(
+        "facturation",
+        "Facturation des familles",
+        "Factures, paiements, prélèvements, relances.",
+        true,
+        [
+            "facturation",
+            "finances",
+            "paiements",
+            "mandats",
+            "repartitions"
+        ],
+        [
+            "/web/mes-factures",
+            "/web/mandats",
+            "/web/prelevements",
+            "/web/reglements",
+            "/web/recouvrement",
+            "/web/payeurs",
+            "/web/plans-apurement",
+            "/web/mes-mandats",
+            "/web/mes-ibans",
+            "/web/mes-prelevements",
+            "/web/mes-recus",
+            "/web/comptes-debiteurs",
+            "/web/porte-monnaie",
+            "/web/mon-porte-monnaie",
+            "/web/rapprochement",
+            "/web/pilotage-paiements",
+            "/web/incidents-prelevement",
+            "/web/lots-remboursement",
+            "/web/surendettement",
+            "/web/journal-financier",
+            "/web/repartition-payeurs",
+            "/web/guichet"
+        ]
+    ),
+    m!(
+        "comptabilite",
+        "Comptabilité",
+        "Écritures, achats, trésorerie.",
+        true,
+        ["comptabilite"],
+        ["/web/comptabilite"]
+    ),
+    m!(
+        "paie",
+        "Paie",
+        "Bulletins, déclarations sociales.",
+        true,
+        ["paie"],
+        ["/web/paie"]
+    ),
+    m!(
+        "assistant",
+        "Assistant",
+        "Questions, résumés, aides à la rédaction.",
+        true,
+        ["ia"],
+        ["/web/assistant"]
+    ),
 ];
 
 pub fn module(code: &str) -> Option<&'static ModuleConnu> {
@@ -319,7 +748,9 @@ pub fn module_d_ecran(chemin: &str) -> Option<&'static ModuleConnu> {
 /// Bandeau affiché sur chaque écran d'un module qui n'est pas en usage réel (R-MSE8).
 pub fn bandeau_regime(regime: &str) -> Option<&'static str> {
     match regime {
-        "doublon" => Some("Doublon : l'outil officiel fait foi. Ce qui est saisi ici sert à comparer."),
+        "doublon" => {
+            Some("Doublon : l'outil officiel fait foi. Ce qui est saisi ici sert à comparer.")
+        }
         "suivi" => Some("Suivi : ScolIA calcule pour information, sans effet officiel."),
         _ => None,
     }
@@ -495,7 +926,11 @@ mod tests {
     fn chaque_prerequis_vise_une_porte_connue_et_un_code_unique() {
         for (i, x) in PREREQUIS.iter().enumerate() {
             assert!(PORTES.iter().any(|(c, _, _)| *c == x.porte), "{}", x.code);
-            assert!(!PREREQUIS[..i].iter().any(|y| y.code == x.code), "{}", x.code);
+            assert!(
+                !PREREQUIS[..i].iter().any(|y| y.code == x.code),
+                "{}",
+                x.code
+            );
         }
         for (c, _, _) in PORTES {
             assert!(PREREQUIS.iter().any(|x| x.porte == c), "{c}");
@@ -507,8 +942,18 @@ mod tests {
         for (i, a) in MODULES.iter().enumerate() {
             for b in &MODULES[..i] {
                 assert_ne!(a.code, b.code);
-                assert!(!a.api.iter().any(|x| b.api.contains(x)), "{} et {}", a.code, b.code);
-                assert!(!a.web.iter().any(|x| b.web.contains(x)), "{} et {}", a.code, b.code);
+                assert!(
+                    !a.api.iter().any(|x| b.api.contains(x)),
+                    "{} et {}",
+                    a.code,
+                    b.code
+                );
+                assert!(
+                    !a.web.iter().any(|x| b.web.contains(x)),
+                    "{} et {}",
+                    a.code,
+                    b.code
+                );
             }
         }
         assert_eq!(module_de_route("/cdi/prets").unwrap().code, "cdi");
@@ -516,17 +961,26 @@ mod tests {
         assert_eq!(module_d_ecran("/web/cdi/mes-prets").unwrap().code, "cdi");
         assert!(module_d_ecran("/web/cdix").is_none());
         // Le cahier journal n'est pas pris pour une page du cahier de textes par un simple préfixe.
-        assert_eq!(module_d_ecran("/web/cahier-journal").unwrap().code, "cahier");
+        assert_eq!(
+            module_d_ecran("/web/cahier-journal").unwrap().code,
+            "cahier"
+        );
     }
 
     #[test]
     fn la_tva_s_arrondit_au_centime() {
-        assert_eq!((tva(100_00, 2000), tva(33, 2000), tva(0, 2000), tva(999, 0)), (20_00, 7, 0, 0));
+        assert_eq!(
+            (tva(100_00, 2000), tva(33, 2000), tva(0, 2000), tva(999, 0)),
+            (20_00, 7, 0, 0)
+        );
     }
 
     #[test]
     fn le_regime_reel_n_affiche_rien() {
         assert!(bandeau_regime("officiel").is_none());
-        assert!(REGIMES.iter().skip(1).all(|(c, _)| bandeau_regime(c).is_some()));
+        assert!(REGIMES
+            .iter()
+            .skip(1)
+            .all(|(c, _)| bandeau_regime(c).is_some()));
     }
 }

@@ -6,7 +6,7 @@
 //!   qu'écrivent les personnes (annonces, messages) ne sont jamais traduits ici.
 //! * Traductions d'aide, à faire relire par une personne de langue maternelle avant une ouverture large.
 
-use crate::afaire::{ActionTache, AFaire};
+use crate::afaire::{AFaire, ActionTache};
 use crate::portail::PortailAujourdhui;
 use crate::portail_perso::LangueDto;
 
@@ -254,7 +254,10 @@ mod tests {
 
     #[test]
     fn le_nombre_et_la_suite_sont_gardes() {
-        assert_eq!(traduire("en", "3 absences à justifier"), "3 absences to explain");
+        assert_eq!(
+            traduire("en", "3 absences à justifier"),
+            "3 absences to explain"
+        );
         assert_eq!(
             traduire("es", "Document à signer — Léa"),
             "Documento por firmar — Léa"
