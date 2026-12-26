@@ -277,7 +277,8 @@ impl PgEnt {
         let a = charger(&mut tx, etab, absence_id, false).await?;
         let mon_agent = agent_du_user_tx(&mut tx, etab, actor).await?;
         let suis_absent = mon_agent == Some(a.agent_id) || a.agent_user_id == Some(actor);
-        let valideur = match mon_agent {
+        // R-AP2 : jamais l'administrateur technique, même désigné au circuit.
+        let valideur = match mon_agent.filter(|_| r != Role::Admin) {
             Some(m) => {
                 let (b,): (bool,) = sqlx::query_as(
                     "SELECT EXISTS (SELECT 1 FROM ent_absp_circuit WHERE etablissement_id = $1 AND absence_id = $2

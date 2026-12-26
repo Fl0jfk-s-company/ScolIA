@@ -1117,7 +1117,7 @@ fn par_cheque(montant: Option<i64>) -> DemanderRemboursementBody {
 }
 
 /// Demandé par la comptabilité, validé et remis par la direction, constaté.
-async fn rembourser(ent: &PgEnt, c: &LaboCast, credit: Uuid) {
+pub(crate) async fn rembourser(ent: &PgEnt, c: &LaboCast, credit: Uuid) {
     let etab = c.etablissement_id;
     let (gu, gr) = compta(c);
     let (du, dr) = direction(c);

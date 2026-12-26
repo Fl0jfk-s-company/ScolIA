@@ -185,7 +185,7 @@ class EcoleTest {
     fun les_classes_et_le_detail_decodent_la_reponse_du_referentiel() = runTest {
         val s = FauxServeur(
             mapOf(
-                "GET /referentiel/mes-classes?jour=2026-12-19" to ReponseHttp(200,
+                "GET /referentiel/mes-classes?jour=2026-12-19&premier_degre=true" to ReponseHttp(200,
                     """[{"id":"c1","annee_id":"a1","code":"CE1-A","libelle":"CE1 A","niveau":"CE1","effectif":24,"professeur_principal_id":null}]"""),
                 "GET /referentiel/classes/c1?jour=2026-12-19" to ReponseHttp(200,
                     """{"classe":{"id":"c1","annee_id":"a1","code":"CE1-A","libelle":"CE1 A","niveau":"CE1","effectif":2},"jour":"2026-12-19",

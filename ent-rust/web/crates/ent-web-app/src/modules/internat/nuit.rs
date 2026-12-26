@@ -11,10 +11,11 @@ use ent_web_ui::{Badge, Bouton, EnTetePage, Squelette, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
+use super::modele_commun::nuit_en_cours;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
-use crate::noyau::temps::{aujourdhui, date_longue};
+use crate::noyau::temps::date_longue;
 
 use super::confirme::BoutonConfirme;
 use super::modele_demandes::{
@@ -26,7 +27,7 @@ use super::modele_demandes::{
 pub fn PageNuitInternat() -> impl IntoView {
     // La nuit est posée après l'hydratation : aucune date dans le HTML rendu côté serveur.
     let nuit = RwSignal::new(None::<NaiveDate>);
-    Effect::new(move |_| nuit.set(Some(aujourdhui())));
+    Effect::new(move |_| nuit.set(Some(nuit_en_cours(chrono::Local::now().naive_local()))));
     view! {
         <Title text="Internat : la nuit"/>
         <EnTetePage

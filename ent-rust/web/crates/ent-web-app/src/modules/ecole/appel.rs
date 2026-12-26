@@ -58,7 +58,7 @@ async fn ouvrir(cible: Cible, jour: NaiveDate) -> Result<Ouvert, ent_web_api::Ap
 pub fn PageAppelEcole() -> impl IntoView {
     let jour = aujourdhui();
     let classes =
-        LocalResource::new(move || async move { session::client().mes_classes(jour).await });
+        LocalResource::new(move || async move { session::client().mes_classes_ecole(jour).await });
     let classe_choisie = RwSignal::new(String::new());
     let demi = RwSignal::new(demi_journee_par_defaut(maintenant()).to_string());
     let cible = RwSignal::new(None::<Cible>);
