@@ -234,8 +234,8 @@ async fn transmettre(etat: &Etat, req: Request, chemin: &str, jeton: Option<&str
             nouvelle.headers_mut().append(nom.clone(), valeur.clone());
         }
     }
-    if let Some(v) = lire_cookie(&parties.headers, COOKIE_POSTE)
-        .and_then(|p| HeaderValue::from_str(&p).ok())
+    if let Some(v) =
+        lire_cookie(&parties.headers, COOKIE_POSTE).and_then(|p| HeaderValue::from_str(&p).ok())
     {
         nouvelle.headers_mut().insert(ENTETE_POSTE, v);
     }
