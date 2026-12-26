@@ -15,8 +15,10 @@
       "date_naissance": null,
       "etablissement_origine": null,
       "ine": null,
+      "lieu_naissance": null,
       "niveau_demande": null,
       "nom": "Granger",
+      "parcours_demande": null,
       "prenom": "Hermione",
       "regime_demande": "demi_pension",
       "sexe": null

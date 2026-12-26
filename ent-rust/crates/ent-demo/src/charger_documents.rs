@@ -32,12 +32,13 @@ const A_SIGNER: usize = 4;
 pub async fn charger_documents(
     ent: &PgEnt,
     etab: Uuid,
-    admin: Uuid,
+    direction: Uuid,
 ) -> Result<(usize, usize, Vec<String>), ErreurDemo> {
     let a = Acteur {
         etablissement_id: etab,
-        user_id: admin,
-        role: "admin",
+        user_id: direction,
+        // L'administrateur ne lit pas le registre des documents : la direction le fait.
+        role: "direction",
     };
     let deja = ent
         .registre_for_actor(
