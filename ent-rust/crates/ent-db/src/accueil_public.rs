@@ -190,6 +190,8 @@ impl PgEnt {
                 break;
             }
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            // Relu au moment de l'envoi : une interdiction posée depuis la mise en file retient le courriel.
+            crate::partenariats::retirer_envois_interdits(&mut tx, etab).await?;
             let lot: Vec<(Uuid, Uuid, String, String, String, Option<String>)> = sqlx::query_as(
                 "UPDATE ent_accueil_public_envoi
                     SET tentatives = tentatives + 1,
@@ -260,7 +262,7 @@ impl PgEnt {
     /// Efface ce qui a dépassé sa durée de conservation (réglée par direction et par édition), les liens périmés et
     /// les messages traités depuis plus de 30 jours. Le dossier d'inscription n'est pas touché.
     pub async fn purger_accueil_public(&self) -> Result<u64, EntDbError> {
-        const PURGES: [&str; 5] = [
+        const PURGES: [&str; 6] = [
             "DELETE FROM ent_rdv_insc r USING ent_rdv_insc_direction d
               WHERE r.etablissement_id = $1 AND d.etablissement_id = r.etablissement_id AND d.id = r.direction_id
                 AND r.fin < now() - make_interval(months => d.conservation_mois)",
@@ -277,6 +279,8 @@ impl PgEnt {
                         WHERE r.etablissement_id = j.etablissement_id AND r.id = j.objet_id))
                  OR (j.objet = 'visite' AND NOT EXISTS (SELECT 1 FROM ent_po_visite v
                         WHERE v.etablissement_id = j.etablissement_id AND v.id = j.objet_id)))",
+            "DELETE FROM ent_inv_evenement
+              WHERE etablissement_id = $1 AND fin < now() - make_interval(months => conservation_mois)",
             "DELETE FROM ent_accueil_public_envoi
               WHERE etablissement_id = $1 AND statut <> 'a_envoyer' AND cree_le < now() - interval '30 days'",
         ];
@@ -286,25 +290,16 @@ impl PgEnt {
             .await
             .map_err(db)?
         {
-            let r: Result<u64, EntDbError> = async {
-                let mut n = 0;
-                let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-                for requete in PURGES {
-                    n += sqlx::query(requete)
-                        .bind(etab)
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(db)?
-                        .rows_affected();
-                }
-                commit(tx).await?;
-                Ok(n)
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            for requete in PURGES {
+                total += sqlx::query(requete)
+                    .bind(etab)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?
+                    .rows_affected();
             }
-            .await;
-            match r {
-                Ok(n) => total += n,
-                Err(e) => tracing::warn!("purge des rendez-vous et visiteurs, établissement {etab} : {e}"),
-            }
+            commit(tx).await?;
         }
         Ok(total)
     }

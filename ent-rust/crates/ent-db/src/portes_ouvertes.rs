@@ -839,15 +839,6 @@ impl PgEnt {
         if n == 0 {
             return Err(invalide("créneau introuvable ou déjà réservé"));
         }
-        tracer(
-            &mut tx,
-            etab,
-            actor,
-            role,
-            "portes_ouvertes_creneau_retire",
-            "Créneau de portes ouvertes retiré",
-        )
-        .await?;
         commit(tx).await
     }
 
@@ -1013,15 +1004,6 @@ impl PgEnt {
         if b.prevenir {
             prevenir_visiteur(&mut tx, etab, visite, Avis::Confirmation).await?;
         }
-        tracer(
-            &mut tx,
-            etab,
-            actor,
-            role,
-            "portes_ouvertes_visiteur_modifie",
-            "Visiteur des portes ouvertes corrigé ou déplacé",
-        )
-        .await?;
         commit(tx).await
     }
 
@@ -1070,15 +1052,6 @@ impl PgEnt {
         if let Some(a) = avis {
             prevenir_visiteur(&mut tx, etab, visite, a).await?;
         }
-        tracer(
-            &mut tx,
-            etab,
-            actor,
-            role,
-            &format!("portes_ouvertes_visiteur_{action}"),
-            "Geste sur un visiteur des portes ouvertes",
-        )
-        .await?;
         commit(tx).await
     }
 

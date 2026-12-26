@@ -34,7 +34,7 @@ impl ClientAccueilPublic {
         }
     }
 
-    async fn appel<T: serde::de::DeserializeOwned>(
+    pub(crate) async fn appel<T: serde::de::DeserializeOwned>(
         &self,
         methode: Methode,
         chemin: &str,

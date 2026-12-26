@@ -56,6 +56,8 @@ pub struct ARepondre {
     pub eleve_id: Uuid,
     pub echeance: Option<DateTime<Utc>>,
     pub deja_repondu: bool,
+    /// Sondage anonyme : se répond par `POST /frm/{id}/repondre-anonyme` (sans élève), une seule participation par personne.
+    pub anonyme: bool,
 }
 
 fn conflit(m: &'static str) -> EntDbError {
@@ -122,11 +124,15 @@ impl PgEnt {
         user: Uuid,
     ) -> Result<Vec<ARepondre>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l: Vec<(Uuid, String, Uuid, Option<DateTime<Utc>>, bool)> = sqlx::query_as(
+        let l: Vec<(Uuid, String, Uuid, Option<DateTime<Utc>>, bool, bool)> = sqlx::query_as(
             "SELECT f.id, f.titre, c.eleve_id, f.echeance,
-                    EXISTS (SELECT 1 FROM ent_frm_soumission s
+                    CASE WHEN f.confidentialite = 'anonyme' THEN
+                        EXISTS (SELECT 1 FROM ent_frm_participation p
+                                 WHERE p.etablissement_id = f.etablissement_id AND p.formulaire_id = f.id AND p.user_id = $2)
+                    ELSE EXISTS (SELECT 1 FROM ent_frm_soumission s
                              WHERE s.etablissement_id = f.etablissement_id AND s.formulaire_id = f.id AND s.eleve_id = c.eleve_id
-                               AND s.repondant_user_id = $2 AND s.statut = 'envoyee')
+                               AND s.repondant_user_id = $2 AND s.statut = 'envoyee') END,
+                    f.confidentialite = 'anonyme'
                FROM ent_frm_formulaire f
                JOIN ent_frm_cible c ON c.etablissement_id = f.etablissement_id AND c.formulaire_id = f.id AND c.retire_le IS NULL
               WHERE f.etablissement_id = $1 AND f.statut = 'publie' AND (f.ouverture IS NULL OR f.ouverture <= now())
@@ -146,14 +152,18 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // Un sondage anonyme n'apparaît qu'une fois (la personne y participe, quel que soit l'élève).
+        let mut vus: HashSet<Uuid> = HashSet::new();
         Ok(l.into_iter()
+            .filter(|(id, _, _, _, _, anonyme)| !*anonyme || vus.insert(*id))
             .map(
-                |(formulaire_id, titre, eleve_id, echeance, deja_repondu)| ARepondre {
+                |(formulaire_id, titre, eleve_id, echeance, deja_repondu, anonyme)| ARepondre {
                     formulaire_id,
                     titre,
                     eleve_id,
                     echeance,
                     deja_repondu,
+                    anonyme,
                 },
             )
             .collect())
@@ -214,6 +224,11 @@ impl PgEnt {
         if cible.is_none() || !matches!(f.statut.as_str(), "publie" | "clos") {
             return Err(introuvable());
         }
+        if f.confidentialite == "anonyme" {
+            return Err(conflit(
+                "ce sondage est anonyme : répondez par la route des sondages anonymes",
+            ));
+        }
         let qualite = qualite_repondant(&mut tx, etab, user, r.eleve_id, &f.unite)
             .await?
             .ok_or_else(introuvable)?;
@@ -250,6 +265,12 @@ impl PgEnt {
         .map_err(db)?;
         match f.unite.as_str() {
             "eleve_un_titulaire" => {
+                // Deux titulaires différents se sérialisent sur l'élève, toujours après le verrou du répondant.
+                sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 19))")
+                    .bind(format!("eleve:{etab}:{formulaire_id}:{}", r.eleve_id))
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
                 let autre: Option<(i32,)> = sqlx::query_as(
                     "SELECT 1 FROM ent_frm_soumission
                       WHERE etablissement_id = $1 AND formulaire_id = $2 AND eleve_id = $3 AND statut = 'envoyee' AND repondant_user_id <> $4",

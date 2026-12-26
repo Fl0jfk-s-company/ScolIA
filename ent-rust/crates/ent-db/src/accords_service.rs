@@ -1091,7 +1091,7 @@ impl PgEnt {
     }
 
     /// Sujet de la décision : l'élève (objet d'élève) ou la personne du compte (objet `soi`).
-    async fn sujet_de(
+    pub(crate) async fn sujet_de(
         &self,
         conn: &mut PgConnection,
         etab: Uuid,
@@ -1135,6 +1135,22 @@ impl PgEnt {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn decider_dans_tx(
         &self,
+        tx: TenantTx<'static>,
+        etab: Uuid,
+        user: Uuid,
+        d: DecisionSaisie,
+        preuve_demandee: Preuve<'_>,
+        retrait: bool,
+        soumission_id: Option<Uuid>,
+    ) -> Result<(TenantTx<'static>, MaDecision), EntDbError> {
+        self.decider_dans_tx_ex(tx, etab, user, d, preuve_demandee, retrait, soumission_id, false).await
+    }
+
+    /// Comme [`PgEnt::decider_dans_tx`]. `renouvellement` : une décision **identique** à la dernière est tout de même
+    /// écrite (elle porte une date nouvelle, donc une validité nouvelle : renouvellement de rentrée, FO8).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn decider_dans_tx_ex(
+        &self,
         mut tx: TenantTx<'static>,
         etab: Uuid,
         user: Uuid,
@@ -1142,6 +1158,7 @@ impl PgEnt {
         preuve_demandee: Preuve<'_>,
         retrait: bool,
         soumission_id: Option<Uuid>,
+        renouvellement: bool,
     ) -> Result<(TenantTx<'static>, MaDecision), EntDbError> {
         if d.usages.is_empty() || d.usages.len() > 40 {
             return Err(EntDbError::SaisieInvalide("au moins un usage (40 au plus)"));
@@ -1217,7 +1234,7 @@ impl PgEnt {
         .map_err(db)?
         .into_iter()
         .collect();
-        let changes: Vec<&(Uuid, &str, bool)> = choix.iter().filter(|(id, _, acc)| dernieres.get(id) != Some(acc)).collect();
+        let changes: Vec<&(Uuid, &str, bool)> = choix.iter().filter(|(id, _, acc)| renouvellement || dernieres.get(id) != Some(acc)).collect();
         let usages_sortie: Vec<(String, bool)> = choix.iter().map(|(_, c, a)| (c.to_string(), *a)).collect();
         if changes.is_empty() {
             return Ok((
@@ -1339,7 +1356,7 @@ impl PgEnt {
             personne_sujet,
             user,
             Some(changes.len() as i32),
-            None,
+            renouvellement.then_some("renouvellement"),
         )
         .await?;
         let usages_changes: Vec<&str> = changes.iter().map(|(_, c, _)| *c).collect();

@@ -435,7 +435,7 @@ pub(crate) async fn journaliser(
     cible: &str,
     avant: Option<&str>,
     apres: Option<&str>,
-    user: Uuid,
+    user: impl Into<Option<Uuid>>,
 ) -> Result<(), RefusDemande> {
     sqlx::query(
         "INSERT INTO ent_dem_reglage_journal (id, etablissement_id, sujet, cible, avant, apres, par_user_id)
@@ -447,7 +447,7 @@ pub(crate) async fn journaliser(
     .bind(cible)
     .bind(avant)
     .bind(apres)
-    .bind(user)
+    .bind(user.into())
     .execute(conn)
     .await?;
     Ok(())
@@ -931,6 +931,11 @@ impl PgEnt {
     /// repli RH et quelques réponses types. **Idempotent** : une file qui existe déjà n'est pas touchée.
     pub async fn initialiser_files_defaut_for_actor(&self, etab: Uuid, user: Uuid, role: &str) -> Result<RapportInit, RefusDemande> {
         self.exiger_parametrer_demandes(etab, user, role).await?;
+        self.creer_files_defaut(etab, Some(user)).await
+    }
+
+    /// Cœur de la création des files par défaut ; `user` absent : mise en service automatique.
+    pub(crate) async fn creer_files_defaut(&self, etab: Uuid, user: Option<Uuid>) -> Result<RapportInit, RefusDemande> {
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let jour = jour_metier(&mut tx, etab).await?;
         let mut rapport = RapportInit::default();

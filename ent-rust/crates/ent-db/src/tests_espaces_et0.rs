@@ -309,6 +309,39 @@ async fn et0_envoi_de_70_mio_signe_1_mio_est_refuse() {
     assert_eq!(occupation(&ent, etab, espace).await, (0, 0));
 }
 
+/// ET0 : l'URL d'envoi reste valable après la finalisation : la clé définitive est neuve, réécrire la clé d'envoi ne
+/// change pas le fichier contrôlé.
+#[tokio::test]
+async fn et0_cle_definitive_distincte_de_la_cle_d_envoi() {
+    let Some((ent, cast)) = labo_espaces().await else { return };
+    let (etab, prof) = (cast.etablissement_id, &cast.prof);
+    let role = prof.role.as_str();
+    let espace = espace_neuf(&ent, etab, prof.user_id, role).await;
+    let v = pdf_unique(MIO);
+    let ReponseDepot::Autorise(a) =
+        ent.espaces_demander_depot(etab, prof.user_id, role, espace, demande("sain.pdf", v.len()), t0()).await.unwrap()
+    else {
+        panic!("autorisé attendu")
+    };
+    let cle_envoi = cle_reservee(&ent, etab, a.reservation_id).await;
+    ent.objects().put(&cle_envoi, &v).unwrap();
+    let r = ent.espaces_finaliser_depot(etab, prof.user_id, role, a.reservation_id, t0()).await.unwrap();
+    assert!(!ent.objects().existe(&cle_envoi).unwrap(), "l'objet d'envoi est effacé");
+    // Réécriture tardive avec l'URL encore valable.
+    ent.objects().put(&cle_envoi, &pdf(MIO)).unwrap();
+    let cle: String = sqlx::query_scalar(
+        "SELECT o.cle_objet FROM ent_espace_version v JOIN ent_objet o ON o.etablissement_id = v.etablissement_id AND o.id = v.objet_id
+          WHERE v.etablissement_id = $1 AND v.id = $2",
+    )
+    .bind(etab)
+    .bind(r.version_id)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_ne!(cle, cle_envoi);
+    assert_eq!(ent.lire_objet(etab, &cle).await.unwrap(), v, "le fichier contrôlé n'a pas bougé");
+}
+
 /// ET0 : envoi jamais reçu, envoi coupé : le quota est libéré à l'expiration (15 min, CET-18), l'objet tardif est effacé,
 /// et une finalisation tardive est refusée.
 #[tokio::test]

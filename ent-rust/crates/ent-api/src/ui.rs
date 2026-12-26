@@ -121,6 +121,14 @@ function anneeScolaireCibleN1() {
   return (nStart + 1) + '-' + (nStart + 2);
 }
 
+function precisionsAccordSortie(r) {
+  if (!r.autorisation) return '';
+  if (r.a_reconfirmer) return '<p class="bad">Accord à reconfirmer pour cette année : aucune sortie n’est permise d’ici là.</p>';
+  const noms = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi'];
+  const oui = noms.filter((_, i) => (r.jours ?? 127) & (1 << i));
+  return oui.length < 5 ? `<p>Jours retenus : ${oui.join(', ') || 'aucun'}.</p>` : '';
+}
+
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
@@ -8394,7 +8402,7 @@ function exportsStaffPageCjcTipDenseHtml(meta) {
   const effTile = `<button type="button" class="stat-tile bento-span-4" id="expCjcEffGo" style="cursor:pointer;text-align:left;border-color:var(--accent,#0071e3)">
       <strong>${nEff || '—'}</strong><span>Effectif ${cl} · aperçu CSV</span></button>`;
   const lslTile = `<button type="button" class="stat-tile bento-span-4" id="expCjcLslGo" style="cursor:pointer;text-align:left">
-      <strong>LSL</strong><span>Livret · Notanet · ONDE</span></button>`;
+      <strong>LSL</strong><span>Livret · notes de travail · ONDE</span></button>`;
   const lsunTile = `<button type="button" class="stat-tile bento-span-4" id="expCjcLsunGo" style="cursor:pointer;text-align:left">
       <strong>LSUN</strong><span>Préflight lignes · télécharger</span></button>`;
   const psTile = `<button type="button" class="stat-tile bento-span-4" id="expCjcPsGo" style="cursor:pointer;text-align:left">
@@ -8500,7 +8508,7 @@ function toastStaffCjcAction(kind, meta) {
     tiles = `<div class="stat-tile bento-span-4" style="border-color:var(--accent,#0071e3)">
         <strong>LSL</strong><span>Classe ${cl} · période notes</span>
       </div>
-      <div class="stat-tile bento-span-4"><strong class="muted">Notanet</strong><span>Brevet · même page</span></div>
+      <div class="stat-tile bento-span-4"><strong class="muted">Notes de travail</strong><span>Relevé non officiel · même page</span></div>
       <div class="stat-tile bento-span-4"><strong class="muted">CJ-C</strong><span>CSV local · pont national</span></div>`;
   } else if (k === 'lsun') {
     title = 'Export LSUN · préflight';
@@ -8519,7 +8527,7 @@ function toastStaffCjcAction(kind, meta) {
   } else if (k === 'page-open') {
     title = 'Module exports EN';
     tiles = `<div class="stat-tile bento-span-4" style="border-color:var(--accent,#0071e3)">
-        <strong>5</strong><span>Ponts · LSL LSUN Notanet …</span>
+        <strong>5</strong><span>Ponts · LSL LSUN notes de travail …</span>
       </div>
       <div class="stat-tile bento-span-4"><strong>${nFerm}/${nPer || '—'}</strong><span>Période(s) fermée(s)</span></div>
       <div class="stat-tile bento-span-4"><strong class="muted">CJ-C</strong><span>Page /app/exports</span></div>`;
@@ -16425,7 +16433,7 @@ function toastExportLsl(filename, opts) {
 }
 
 function toastExportNotanet(filename, opts) {
-  toastExportEnDense('Notanet', filename, opts);
+  toastExportEnDense('Relevé de notes de travail', filename, opts);
 }
 
 function toastExportLsun(filename, opts) {
@@ -16453,7 +16461,7 @@ function exportsEnPontsTipDenseHtml(opts) {
     : 'Choisir période notes';
   return `<div class="bento" style="margin:.15rem 0 .55rem">
     <div class="stat-tile bento-span-4" style="border-color:var(--accent,#0071e3)">
-      <strong>LSL · LSUN</strong><span>${pl} · Notanet</span>
+      <strong>LSL · LSUN</strong><span>${pl} · notes de travail</span>
     </div>
     <div class="stat-tile bento-span-4"><strong>${cl}</strong><span>${perHint} · préflight</span></div>
     <div class="stat-tile bento-span-4"><strong>${n || '—'}</strong><span>Élève(s) · LSL · ONDE</span></div>
@@ -25899,7 +25907,7 @@ async function bindEleveSorties() {
     const recap = await api('/eleves/' + eid + '/sorties');
     const a = recap.autorisation;
     let html = a
-      ? `<p>Permanent — matin ${a.matin ? 'oui' : 'non'} · midi ${a.midi ? 'oui' : 'non'} · soir ${a.soir ? 'oui' : 'non'}${a.interdit_etablissement ? ' · <span class="bad">interdit</span>' : ''}</p>`
+      ? `<p>Permanent — matin ${a.matin ? 'oui' : 'non'} · midi ${a.midi ? 'oui' : 'non'} · soir ${a.soir ? 'oui' : 'non'}${a.interdit_etablissement ? ' · <span class="bad">interdit</span>' : ''}</p>${precisionsAccordSortie(recap)}`
       : '<p class="empty">Pas d’autorisation permanente (réglée par la famille).</p>';
     if (!a || !a.interdit_etablissement) {
       html += `<div class="row">
@@ -26344,15 +26352,7 @@ function viewEleveSante() {
     </div>
     <div class="panel" id="eleve-sec-dispenses">
       <h2>Dispenses EPS</h2>
-      <p class="muted">Demander une dispense (sport) — traitée par la vie scolaire.</p>
-      <div class="row">
-        <label>Début <input id="eleveDvDebut" type="date" value="${today()}"/></label>
-        <label>Fin <input id="eleveDvFin" type="date" value="${today()}"/></label>
-        <label>Motif <select id="eleveDvMotif"><option value="eps" selected>EPS</option><option value="autre">Autre</option></select></label>
-        <label>Commentaire <input id="eleveDvCom" value="Demande élève" style="min-width:10rem"/></label>
-        <button type="button" class="primary" id="btnEleveDvPose">Demander</button>
-      </div>
-      <div id="eleveDvMsg" class="muted"></div>
+      <p class="muted">Pour demander une dispense (sport), adressez-vous à la vie scolaire.</p>
       <div id="eleveDispVsOut" class="muted" style="margin-top:.5rem">Chargement…</div>
     </div>
     <div class="panel" id="eleve-sec-infirmerie">
@@ -30083,13 +30083,7 @@ async function bindFamilleEnfant(id) {
     }
     html += `<h3>Dispenses VS (EPS)</h3>`;
     if (e.peut_voir_vs) {
-      html += `<div class="row">
-        <label>Début <input id="dvFamDebut" type="date" value="${today()}"/></label>
-        <label>Fin <input id="dvFamFin" type="date" value="${today()}"/></label>
-        <label>Commentaire <input id="dvFamCom" value="blessure légère" style="min-width:10rem"/></label>
-        <button type="button" class="primary" id="btnDvFamPose">Déclarer EPS</button>
-      </div>
-      <div id="dvFamMsg" class="muted"></div>`;
+      html += `<p class="muted">Pour demander une dispense, adressez-vous à la vie scolaire.</p>`;
     }
     html += `<div id="dvFamOut" class="muted">Chargement…</div>`;
     html += `<h3>Moyennes</h3><div id="moyFamOut" class="muted">Chargement…</div>`;
@@ -31172,7 +31166,7 @@ async function bindFamilleEnfant(id) {
         }
       }
       let sHtml = a
-        ? `<p>Permanent — matin ${a.matin ? 'oui' : 'non'} · midi ${a.midi ? 'oui' : 'non'} · soir ${a.soir ? 'oui' : 'non'}${a.interdit_etablissement ? ' · <span class="bad">interdit</span>' : ''}</p>`
+        ? `<p>Permanent — matin ${a.matin ? 'oui' : 'non'} · midi ${a.midi ? 'oui' : 'non'} · soir ${a.soir ? 'oui' : 'non'}${a.interdit_etablissement ? ' · <span class="bad">interdit</span>' : ''}</p>${precisionsAccordSortie(recap)}`
         : famSortiesAutorEmptyHtml(canSorties);
       if (canSorties && (!a || !a.interdit_etablissement)) {
         sHtml += `<div class="row">
@@ -43337,7 +43331,7 @@ function viewNotes() {
         <label>Année (Parcoursup) <input id="expAnnee" value="2026-2027" style="width:8rem"/></label>
         <button type="button" id="btnExpLsl">LSL</button>
         <button type="button" id="btnExpLsun">LSUN</button>
-        <button type="button" id="btnExpNotanet">Notanet</button>
+        <button type="button" id="btnExpNotanet">Notes de travail (non officiel)</button>
         <button type="button" id="btnExpParcoursup">Parcoursup</button>
         <button type="button" id="btnExpOnde">ONDE</button>
       </div>
@@ -47499,7 +47493,7 @@ function viewExportsEn() {
     <div class="bento" style="margin-top:1rem">
       <button type="button" class="stat-tile bento-span-4" id="btnExpEnLsl"><strong>LSL</strong><span>Livret scolaire lycée</span></button>
       <button type="button" class="stat-tile bento-span-4" id="btnExpEnLsun"><strong>LSUN</strong><span>Livret unique numérique</span></button>
-      <button type="button" class="stat-tile bento-span-4" id="btnExpEnNotanet"><strong>Notanet</strong><span>Notes brevet</span></button>
+      <button type="button" class="stat-tile bento-span-4" id="btnExpEnNotanet"><strong>Notes de travail</strong><span>Relevé non officiel, pas un fichier Notanet</span></button>
       <button type="button" class="stat-tile bento-span-6" id="btnExpEnParcoursup"><strong>Parcoursup</strong><span>Fichier orientation</span></button>
       <button type="button" class="stat-tile bento-span-6" id="btnExpEnOnde"><strong>ONDE</strong><span>Base élèves 1er degré</span></button>
     </div>`);
@@ -51192,7 +51186,7 @@ async function bindFamilleSorties() {
         });
       }
       let sHtml = a
-        ? `<p>Permanent — matin ${a.matin ? 'oui' : 'non'} · midi ${a.midi ? 'oui' : 'non'} · soir ${a.soir ? 'oui' : 'non'}${a.interdit_etablissement ? ' · <span class="bad">interdit</span>' : ''}</p>`
+        ? `<p>Permanent — matin ${a.matin ? 'oui' : 'non'} · midi ${a.midi ? 'oui' : 'non'} · soir ${a.soir ? 'oui' : 'non'}${a.interdit_etablissement ? ' · <span class="bad">interdit</span>' : ''}</p>${precisionsAccordSortie(recap)}`
         : famSortiesAutorEmptyHtml(can);
       if (can && (!a || !a.interdit_etablissement)) {
         sHtml += `<div class="row">

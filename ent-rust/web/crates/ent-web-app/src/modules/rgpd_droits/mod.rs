@@ -17,6 +17,7 @@
 //! que `/roles/mes-droits` n'a pas répondu ; aucune date du jour n'est rendue par le serveur (les échéances
 //! viennent du serveur, qui donne aussi son jour de référence).
 
+pub mod effacement;
 pub mod extrait;
 pub mod modele;
 pub mod modele_extrait;
@@ -121,6 +122,11 @@ pub fn PageGuichetDroits() -> impl IntoView {
             {move || moteur.get().peut_consulter_traces_acces().then(|| view! {
                 <LienBouton href="/web/rgpd/acces" variante=Variante::Secondaire>
                     "Accès aux dossiers"
+                </LienBouton>
+            })}
+            {move || moteur.get().peut_voir_sorties_acces().then(|| view! {
+                <LienBouton href="/web/conservation/sorties" variante=Variante::Secondaire>
+                    "Accès après la sortie"
                 </LienBouton>
             })}
         </EnTetePage>
@@ -693,6 +699,8 @@ fn Fiche(
 
         <extrait::SectionExtrait demande=id ouverte=ouverte/>
         <remise::SectionReponseRemise demande=id ouverte=ouverte/>
+        {droits_vus.iter().any(|d| d.droit == "effacement" && matches!(d.decision.as_str(), "accorde" | "partiel"))
+            .then(|| view! { <effacement::SectionEffacement demande=id ouverte=ouverte/> })}
         <crate::modules::acces_controle::SectionTracesDemande demande=id ouverte=ouverte/>
 
         <section class="classe-section" aria-labelledby="rgpd-droits-titre">
@@ -884,17 +892,18 @@ fn Gestes(
                         options=vec![
                             ("code_courriel".to_string(), "Code envoyé au courriel du dossier".to_string()),
                             ("piece".to_string(), "Pièce d'identité consultée".to_string()),
-                            ("mandat".to_string(), "Mandat".to_string()),
+                            ("mandat".to_string(), "Mandat écrit et pièce d'identité du mandataire".to_string()),
                             ("session_forte".to_string(), "Connexion de la personne".to_string()),
                         ]/>
                     <ChampTexte id="rgpd-g-note".to_string() libelle="Note de vérification (facultative)".to_string()
                         valeur=note_identite/>
                     <ChampTexte id="rgpd-g-piece".to_string()
-                        libelle="Référence de la pièce d'identité (mode « pièce »)".to_string()
+                        libelle="Référence de la pièce au coffre (pièce d'identité ou mandat)".to_string()
                         valeur=piece_ref
-                        aide="Identifiant de la pièce déposée au coffre de l'établissement (type « pièce d'identité »).".to_string()/>
+                        aide="Identifiant de la pièce déposée au coffre de l'établissement (type « pièce d'identité »). Pour un mandat, déposez ensemble l'écrit signé et la pièce d'identité du mandataire.".to_string()/>
                     <p class="texte-attenue">
-                        "Une pièce enregistrée ici est détruite à la clôture ; seule la mention de la vérification reste."
+                        "Une pièce enregistrée ici est détruite à la clôture ; seule la mention de la vérification reste. Sauf réglage contraire \
+                         de l'établissement, une autre personne assemblera ensuite l'extrait."
                     </p>
                     <Bouton variante=Variante::Secondaire
                         desactive=Signal::derive(move || ecriture.en_cours.get())
@@ -907,7 +916,7 @@ fn Gestes(
                                 mode: mode.get(),
                                 reussie: true,
                                 note: Some(note_identite.get()).filter(|n| n.trim().len() >= 3),
-                                piece_document_id: piece.filter(|_| mode.get() == "piece"),
+                                piece_document_id: piece.filter(|_| matches!(mode.get().as_str(), "piece" | "mandat")),
                             };
                             ecriture.lancer(async move {
                                 session::client().rgpd_verifier_identite(id, &b).await

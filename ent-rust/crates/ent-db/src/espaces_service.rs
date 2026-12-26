@@ -94,67 +94,58 @@ fn lire_espace_ligne(r: &sqlx::postgres::PgRow) -> EspaceLigne {
 }
 
 /// La personne (fiche de l'établissement) du compte. Un compte sans fiche dans cet établissement n'a pas d'espace.
+///
+/// Un élève est reconnu par son compte d'élève (`ent_eleve_compte`), **jamais par `ent_personne.user_id`** : cette colonne
+/// ouvre les routes « soi » des responsables et des personnels (coordonnées, consentements, accords personnels). Sa fiche ne
+/// porte donc pas de compte ; elle se crée à la première utilisation, une seule fois (index unique par élève).
 pub(crate) async fn personne_du_compte(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Uuid, EntDbError> {
-    let p: Option<Uuid> = sqlx::query_scalar(
-        "SELECT p.id FROM ent_personne p
-          WHERE p.etablissement_id = $1 AND p.user_id = $2 AND p.fusionnee_dans IS NULL",
+    const SANS_FICHE: &str = "Votre compte n'a pas de fiche de personnel dans cet établissement : contactez l'administrateur.";
+    let eleve: Option<Uuid> =
+        sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
+            .bind(etab)
+            .bind(user)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
+    let Some(eleve_id) = eleve else {
+        let p: Option<Uuid> = sqlx::query_scalar(
+            "SELECT p.id FROM ent_personne p
+              WHERE p.etablissement_id = $1 AND p.user_id = $2 AND p.fusionnee_dans IS NULL",
+        )
+        .bind(etab)
+        .bind(user)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+        return p.ok_or_else(|| interdit(SANS_FICHE));
+    };
+    const FICHE_ELEVE: &str =
+        "SELECT id FROM ent_personne WHERE etablissement_id = $1 AND eleve_id = $2 AND fusionnee_dans IS NULL";
+    let existante: Option<Uuid> =
+        sqlx::query_scalar(FICHE_ELEVE).bind(etab).bind(eleve_id).fetch_optional(&mut *conn).await.map_err(db)?;
+    if let Some(id) = existante {
+        return Ok(id);
+    }
+    // Deux premières ouvertures simultanées : la seconde attend la première et relit sa fiche.
+    sqlx::query(
+        "INSERT INTO ent_personne (id, etablissement_id, nom, prenom, eleve_id, source)
+         SELECT $3, e.etablissement_id, e.nom, e.prenom, e.id, 'compte' FROM ent_eleve e
+          WHERE e.etablissement_id = $1 AND e.id = $2
+         ON CONFLICT DO NOTHING",
     )
     .bind(etab)
-    .bind(user)
-    .fetch_optional(&mut *conn)
+    .bind(eleve_id)
+    .bind(Uuid::new_v4())
+    .execute(&mut *conn)
     .await
     .map_err(db)?;
-    if let Some(p) = p {
-        return Ok(p);
-    }
-    // Lot ET2b : un élève n'a pas de fiche « personne » tant qu'il n'est pas majeur payeur ; elle se crée à la première
-    // utilisation, d'après le compte d'élève du socle 2 (`ent_eleve_compte`), une seule fois (index unique par élève).
-    let eleve: Option<(Uuid, String, String)> = sqlx::query_as(
-        "SELECT e.id, e.nom, e.prenom FROM ent_eleve_compte c
-           JOIN ent_eleve e ON e.id = c.eleve_id AND e.etablissement_id = c.etablissement_id
-          WHERE c.etablissement_id = $1 AND c.user_id = $2",
-    )
-    .bind(etab)
-    .bind(user)
-    .fetch_optional(&mut *conn)
-    .await
-    .map_err(db)?;
-    if let Some((eleve_id, nom, prenom)) = eleve {
-        let existante: Option<Uuid> =
-            sqlx::query_scalar("SELECT id FROM ent_personne WHERE etablissement_id = $1 AND eleve_id = $2 AND fusionnee_dans IS NULL")
-                .bind(etab)
-                .bind(eleve_id)
-                .fetch_optional(&mut *conn)
-                .await
-                .map_err(db)?;
-        return match existante {
-            Some(id) => {
-                sqlx::query("UPDATE ent_personne SET user_id = $3 WHERE etablissement_id = $1 AND id = $2 AND user_id IS NULL")
-                    .bind(etab)
-                    .bind(id)
-                    .bind(user)
-                    .execute(&mut *conn)
-                    .await
-                    .map_err(db)?;
-                Ok(id)
-            }
-            None => {
-                let id = Uuid::new_v4();
-                sqlx::query("INSERT INTO ent_personne (id, etablissement_id, nom, prenom, user_id, eleve_id, source) VALUES ($1, $2, $3, $4, $5, $6, 'compte')")
-                    .bind(id)
-                    .bind(etab)
-                    .bind(nom)
-                    .bind(prenom)
-                    .bind(user)
-                    .bind(eleve_id)
-                    .execute(&mut *conn)
-                    .await
-                    .map_err(db)?;
-                Ok(id)
-            }
-        };
-    }
-    Err(interdit("Votre compte n'a pas de fiche de personnel dans cet établissement : contactez l'administrateur."))
+    sqlx::query_scalar(FICHE_ELEVE)
+        .bind(etab)
+        .bind(eleve_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?
+        .ok_or_else(|| interdit(SANS_FICHE))
 }
 
 /// Les commandes réservées aux personnels (annuaire des collègues, espace personnel d'un adulte) : un élève est refusé (les familles n'ont pas le droit `espaces.utiliser` : elles sont refusées avant)
@@ -399,7 +390,9 @@ pub(crate) async fn avertir_sur(
     canaux_voulus: &[&str],
 ) -> Result<(), EntDbError> {
     let user: Option<Uuid> = sqlx::query_scalar(
-        "SELECT user_id FROM ent_personne WHERE etablissement_id = $1 AND id = $2 AND user_id IS NOT NULL",
+        "SELECT COALESCE(p.user_id, c.user_id) FROM ent_personne p
+           LEFT JOIN ent_eleve_compte c ON c.etablissement_id = p.etablissement_id AND c.eleve_id = p.eleve_id
+          WHERE p.etablissement_id = $1 AND p.id = $2 AND COALESCE(p.user_id, c.user_id) IS NOT NULL",
     )
     .bind(etab)
     .bind(destinataire)

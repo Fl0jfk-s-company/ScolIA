@@ -8,7 +8,7 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use chrono::NaiveDate;
 use ent_types::finances_comptes::*;
@@ -35,6 +35,14 @@ pub fn routes() -> Router<AppState> {
         .route("/finances/mes-comptes", get(mes_comptes))
         // F2 : payeurs.
         .route("/finances/eleves/{id}/payeurs", get(payeurs))
+        .route("/finances/eleves/{id}/comptes-payeurs", get(comptes_de_l_eleve))
+        .route("/finances/comptes-incomplets", get(comptes_incomplets))
+        .route(
+            "/finances/comptes-debiteurs/{id}/tranche",
+            put(imposer_tranche).delete(retirer_tranche),
+        )
+        .route("/finances/comptes-debiteurs/{id}/mandat", put(designer_mandat))
+        .route("/finances/regle-fratrie", get(regle_fratrie).put(regler_fratrie))
         .route("/finances/eleves/{id}/designations", post(designer_payeurs))
         .route("/finances/eleves/{id}/payeur-majeur", post(payeur_majeur))
         .route("/finances/famille/designations-a-accepter", get(designations_a_accepter))
@@ -429,6 +437,100 @@ async fn abandonner_tache(
 ) -> Res<StatusCode> {
     st.ent
         .abandonner_tache_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b.motif)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize)]
+struct AnneeQuery {
+    annee_scolaire: String,
+}
+
+async fn comptes_de_l_eleve(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Query(q): Query<AnneeQuery>,
+) -> Res<Json<Vec<CompteEnfantDto>>> {
+    let r = st
+            .ent
+            .comptes_de_l_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, id, &q.annee_scolaire)
+            .await
+            .map_err(map_db)?;
+    tracer_acces(&st, &s, "facturation", "lecture", "Comptes payeurs d'un élève").await?;
+    Ok(Json(r))
+}
+
+async fn comptes_incomplets(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(q): Query<AnneeQuery>,
+) -> Res<Json<Vec<CompteIncompletDto>>> {
+    let r = st
+            .ent
+            .comptes_incomplets_for_actor(s.etablissement_id, s.user_id, &s.role, &q.annee_scolaire)
+            .await
+            .map_err(map_db)?;
+    tracer_acces(&st, &s, "facturation", "lecture", "Comptes payeurs incomplets").await?;
+    Ok(Json(r))
+}
+
+async fn imposer_tranche(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<TrancheImposeeBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .imposer_tranche_for_actor(s.etablissement_id, s.user_id, &s.role, id, &b)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn retirer_tranche(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Query(q): Query<AnneeQuery>,
+) -> Res<StatusCode> {
+    st.ent
+        .retirer_tranche_for_actor(s.etablissement_id, s.user_id, &s.role, id, &q.annee_scolaire)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn designer_mandat(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DesignationMandatBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .designer_mandat_for_actor(s.etablissement_id, s.user_id, &s.role, id, b.mandat_id)
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn regle_fratrie(State(st): State<AppState>, s: EntSession) -> Res<Json<RegleFratrieDto>> {
+    let par_foyer_de_vie = st
+        .ent
+        .regle_fratrie_for_actor(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(RegleFratrieDto { par_foyer_de_vie }))
+}
+
+async fn regler_fratrie(
+    State(st): State<AppState>,
+    s: EntSession,
+    Json(b): Json<RegleFratrieDto>,
+) -> Res<StatusCode> {
+    st.ent
+        .regler_fratrie_for_actor(s.etablissement_id, s.user_id, &s.role, b.par_foyer_de_vie)
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)

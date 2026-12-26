@@ -139,6 +139,8 @@ let ecransHistoriques: [EcranDeclare] = [
     EcranDeclare(.messagerie) { EcranMessagerie(modele: $0.modele) },
     EcranDeclare(.signaler) { EcranSignaler(modele: $0.modele) },
     EcranDeclare(.materiel) { EcranMateriel(modele: $0.modele) },
+    EcranDeclare(.invitations) { EcranInvitations(modele: $0.modele) },
+    EcranDeclare(.partenariats) { EcranPartenariats(modele: $0.modele) },
     EcranDeclare(.formulaires) { EcranFormulaires(modele: $0.modele) },
     EcranDeclare(.autorisations) { EcranAutorisations(modele: $0.modele) },
     EcranDeclare(.aesh) { EcranMesAccompagnes(modele: $0.modele) },
@@ -214,8 +216,52 @@ struct EcranAppel: View {
     /// AS10 : dernier bilan d'envoi des gestes gardés sur le téléphone.
     @State private var bilan: String?
 
-    private func noterLocalement(_ appelId: String, _ eleveId: String, _ etat: EtatAppel) {
-        modele.journalAppel.noter(appelId: appelId, eleveId: eleveId, etat: etat.rawValue, versionBase: nil)
+    /// Retard à préciser, ou ligne d'un appel validé à corriger : la saisie attend dans une feuille.
+    @State private var saisieLigne: SaisieLigneAppel?
+
+    private func majLigne(_ eleveId: String, _ etat: String) {
+        guard var copie = appel, let i = copie.lignes.firstIndex(where: { $0.eleveId == eleveId }) else { return }
+        copie.lignes[i].etat = etat
+        appel = copie
+    }
+
+    private func noterRetard(_ a: Appel, _ eleveId: String, _ minutes: Int) {
+        if !modele.journalAppel.enAttente(a.id).isEmpty {
+            noterLocalement(a.id, eleveId, .retard, minutes: minutes)
+            lancer { try await envoyerLot(a.id, valider: false) }
+            return
+        }
+        lancer {
+            do {
+                try await modele.cles.executer("marquer:\(a.id):\(eleveId):retard:\(minutes)", famille: "marquer:\(a.id):\(eleveId):") { k in _ = try await modele.client!.pointerRetard(appelId: a.id, eleveId: eleveId, minutes: minutes, cle: k) }
+                majLigne(eleveId, EtatAppel.retard.rawValue)
+            } catch ErreurApi.horsLigne {
+                noterLocalement(a.id, eleveId, .retard, minutes: minutes)
+                bilan = AppelHorsLigne.messageCoupure
+            }
+        }
+    }
+
+    private func corriger(_ a: Appel, _ eleveId: String, _ etat: EtatAppel, _ minutes: Int?, _ motif: String, _ texte: String?) {
+        lancer {
+            guard let ligne = try await modele.client!.appelDetail(a.id).lignes.first(where: { $0.eleveId == eleveId }) else {
+                erreur = "Cet élève n'est plus sur la feuille."
+                return
+            }
+            if ligne.etat != a.lignes.first(where: { $0.eleveId == eleveId })?.etat {
+                // Corrigée par quelqu'un d'autre depuis l'affichage : on montre, sans écraser.
+                majLigne(eleveId, ligne.etat)
+                bilan = CorrectionAppel.ligneChangee
+                return
+            }
+            let corps = CorrectionLigneBody(eleveId: eleveId, etat: etat.rawValue, minutes: minutes, motifCode: motif, motifTexte: texte, versionBase: ligne.version)
+            majLigne(eleveId, try await modele.client!.corrigerLigne(appelId: a.id, corps).etat)
+            bilan = "Correction enregistrée."
+        }
+    }
+
+    private func noterLocalement(_ appelId: String, _ eleveId: String, _ etat: EtatAppel, minutes: Int? = nil) {
+        modele.journalAppel.noter(appelId: appelId, eleveId: eleveId, etat: etat.rawValue, versionBase: nil, minutes: minutes)
         modele.enregistrerJournalAppel()
         guard var copie = appel, let i = copie.lignes.firstIndex(where: { $0.eleveId == eleveId }) else { return }
         copie.lignes[i].etat = etat.rawValue
@@ -293,7 +339,11 @@ struct EcranAppel: View {
                         get: { EtatAppel(rawValue: l.etat) },
                         set: { nouvel in
                             guard let e = nouvel else { return }
-                            if !modele.journalAppel.enAttente(a.id).isEmpty {
+                            if a.estClos {
+                                if l.etat != e.rawValue { saisieLigne = SaisieLigneAppel(eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève", etat: e, correction: true) }
+                            } else if e == .retard {
+                                saisieLigne = SaisieLigneAppel(eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève", etat: e, correction: false)
+                            } else if !modele.journalAppel.enAttente(a.id).isEmpty {
                                 // Des gestes attendent déjà : on garde l'ordre de saisie, tout part ensemble.
                                 noterLocalement(a.id, l.eleveId, e)
                                 lancer { try await envoyerLot(a.id, valider: false) }
@@ -314,7 +364,6 @@ struct EcranAppel: View {
                         ForEach(EtatAppel.allCases, id: \.self) { Text($0.libelle).tag(Optional($0)) }
                     }
                     .pickerStyle(.segmented)
-                    .disabled(a.estClos)
                 }
             }
         }
@@ -322,9 +371,15 @@ struct EcranAppel: View {
             ToolbarItem(placement: .cancellationAction) { Button("Retour") { appel = nil } }
             if !a.estClos { ToolbarItem(placement: .confirmationAction) { Button("Valider") { confirmer = true } } }
         }
+        .sheet(item: $saisieLigne) { s in
+            FeuilleLigneAppel(saisie: s) { minutes, motif, texte in
+                saisieLigne = nil
+                if s.correction { corriger(a, s.eleveId, s.etat, minutes, motif, texte) } else if let m = minutes { noterRetard(a, s.eleveId, m) }
+            } annuler: { saisieLigne = nil }
+        }
         // Action sensible : confirmation explicite.
         .confirmationDialog("Valider l'appel ?", isPresented: $confirmer, titleVisibility: .visible) {
-            Button("Valider l'appel") {
+            Button(a.coursAVenir == nil ? "Valider l'appel" : "Valider quand même") {
                 lancer {
                     // Des gestes attendent : l'appel est validé dans le même lot, après eux (AS10).
                     if !modele.journalAppel.enAttente(a.id).isEmpty { try await envoyerLot(a.id, valider: true) }
@@ -332,7 +387,53 @@ struct EcranAppel: View {
                 }
             }
         } message: {
-            Text("\(absents) absent(s), \(retards) retard(s). L'appel ne sera plus modifiable.")
+            Text("\(absents) absent(s), \(retards) retard(s). Les familles seront prévenues. Vous pourrez encore corriger une ligne aujourd'hui, avec un motif."
+                 + (a.coursAVenir.map { "\n\nCe cours n'a pas commencé (\($0)) : les familles des absents seraient prévenues avant même le début." } ?? ""))
+        }
+    }
+}
+
+/// Ce que la feuille de saisie doit demander pour une ligne.
+struct SaisieLigneAppel: Identifiable {
+    let eleveId: String
+    let nom: String
+    let etat: EtatAppel
+    let correction: Bool
+    var id: String { eleveId }
+}
+
+struct FeuilleLigneAppel: View {
+    let saisie: SaisieLigneAppel
+    let valider: (Int?, String, String?) -> Void
+    let annuler: () -> Void
+    @State private var minutes = ""
+    @State private var motif = CorrectionAppel.motifs[0].code
+    @State private var texte = ""
+
+    private var retard: Bool { saisie.etat == .retard }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if retard { TextField("Minutes de retard", text: $minutes).keyboardType(.numberPad) }
+                if saisie.correction {
+                    Picker("Motif", selection: $motif) {
+                        ForEach(CorrectionAppel.motifs, id: \.code) { Text($0.libelle).tag($0.code) }
+                    }
+                    TextField("Précision (facultatif)", text: $texte)
+                }
+            }
+            .navigationTitle(saisie.correction ? "Corriger : \(saisie.nom)" : "Retard de \(saisie.nom)")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Annuler", action: annuler) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saisie.correction ? "Corriger" : "Noter le retard") {
+                        let precision = String(texte.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
+                        valider(retard ? CorrectionAppel.minutes(minutes) : nil, motif, precision.isEmpty ? nil : precision)
+                    }
+                    .disabled(retard && CorrectionAppel.minutes(minutes) == nil)
+                }
+            }
         }
     }
 }

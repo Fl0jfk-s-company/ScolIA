@@ -25,6 +25,16 @@ pub fn lire_correspondances(corps: &str) -> Option<Vec<CorrespondanceAgentDto>> 
 }
 
 impl ApiClient {
+    /// `POST /personnels/import` : aperçu ou création depuis un tableau collé.
+    pub async fn importer_personnel(
+        &self,
+        b: &ent_types::personnels::ImportPersonnelBody,
+    ) -> Result<ent_types::personnels::ResultatImportPersonnelDto, ApiError> {
+        let corps = serde_json::to_value(b).map_err(|e| ApiError::Decodage(e.to_string()))?;
+        self.appel(Methode::Post, "/personnels/import", Some(corps))
+            .await
+    }
+
     /// `GET /personnels/fonctions` : catalogue des fonctions (fournies et propres à l'établissement).
     pub async fn fonctions_catalogue(&self) -> Result<Vec<FonctionCatalogueDto>, ApiError> {
         self.appel(Methode::Get, "/personnels/fonctions", None)

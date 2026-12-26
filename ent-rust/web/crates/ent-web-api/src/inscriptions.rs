@@ -51,6 +51,46 @@ impl ApiClient {
         .await
     }
 
+    /// Brouillon de l'année suivante, copié de cette campagne.
+    /// `GET /inscriptions/invitations/a-renvoyer`.
+    pub async fn invitations_a_renvoyer(&self) -> Result<Vec<InvitationARenvoyerDto>, ApiError> {
+        self.appel(Methode::Get, "/inscriptions/invitations/a-renvoyer", None)
+            .await
+    }
+
+    pub async fn renvoyer_invitation(
+        &self,
+        id: Uuid,
+        body: &RenvoiInvitationBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/invitations/{id}/renvoyer"),
+            Some(corps(body)?),
+        )
+        .await
+    }
+
+    pub async fn reprendre_campagne(&self, id: Uuid) -> Result<CampagneDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/campagnes/{id}/reprendre"),
+            None,
+        )
+        .await
+    }
+
+    /// `planifiee` programme l'ouverture et la fermeture aux dates de la campagne ; `brouillon`
+    /// annule la programmation.
+    pub async fn statut_campagne(&self, id: Uuid, statut: &str) -> Result<CampagneDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/campagnes/{id}/statut"),
+            Some(serde_json::json!({ "statut": statut })),
+        )
+        .await
+    }
+
     pub async fn fermer_campagne(&self, id: Uuid) -> Result<CampagneDto, ApiError> {
         self.appel(
             Methode::Post,
@@ -189,6 +229,95 @@ impl ApiClient {
         .await
     }
 
+    /// La famille revient sur son annonce de départ (avant confirmation).
+    pub async fn annuler_depart_eleve(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/famille/reinscriptions/{id}/depart/annuler"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn departs(&self) -> Result<Vec<DepartDto>, ApiError> {
+        self.appel(Methode::Get, "/departs", None).await
+    }
+
+    pub async fn confirmer_depart(
+        &self,
+        id: Uuid,
+        b: &DepartConfirmationBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/departs/{id}/confirmer"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn ecarter_depart(&self, id: Uuid, b: &DepartEcartBody) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/departs/{id}/ecarter"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn cocher_depart(
+        &self,
+        id: Uuid,
+        code: &str,
+        b: &DepartLigneBody,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/departs/{id}/lignes/{code}"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn dossiers_prets(&self, campagne: Uuid) -> Result<Vec<DossierPretDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/inscriptions/campagnes/{campagne}/prets"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn valider_lot(
+        &self,
+        campagne: Uuid,
+        b: &LotValidationBody,
+    ) -> Result<LotValidationDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inscriptions/campagnes/{campagne}/valider-lot"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    pub async fn relances_familles(&self) -> Result<Vec<RelanceFamilleDto>, ApiError> {
+        self.appel(Methode::Get, "/inscriptions/relances-familles", None)
+            .await
+    }
+
+    pub async fn relancer_familles(
+        &self,
+        b: &RelanceFamillesBody,
+    ) -> Result<RelanceFamillesDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/inscriptions/relances-familles",
+            Some(corps(b)?),
+        )
+        .await
+    }
+
     pub async fn previsualiser_import(&self, b: &ImportBody) -> Result<LotImportDto, ApiError> {
         self.appel(Methode::Post, "/imports/eleves", Some(corps(b)?))
             .await
@@ -201,6 +330,25 @@ impl ApiClient {
     ) -> Result<ApercuSiecleDto, ApiError> {
         self.appel(Methode::Post, "/imports/siecle", Some(corps(b)?))
             .await
+    }
+
+    pub async fn lot_import(&self, lot_id: Uuid) -> Result<LotImportDto, ApiError> {
+        self.appel(Methode::Get, &format!("/imports/{lot_id}"), None)
+            .await
+    }
+
+    /// Corrige une ligne du lot (rejet, ou classe d'un élève déjà présent).
+    pub async fn traiter_ligne_import(
+        &self,
+        ligne_id: Uuid,
+        b: &TraiterLigneBody,
+    ) -> Result<LigneImportDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/imports/lignes/{ligne_id}/traiter"),
+            Some(corps(b)?),
+        )
+        .await
     }
 
     pub async fn appliquer_import(&self, lot_id: Uuid) -> Result<LotImportDto, ApiError> {

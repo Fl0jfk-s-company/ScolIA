@@ -589,6 +589,7 @@ pub fn router() -> Router<AppState> {
         .route("/eleves/{id}/edt", get(list_edt_eleve))
         .route("/eleves/{id}/edt.ics", get(export_edt_eleve_ics))
         .route("/edt/mes-creneaux", get(list_mes_creneaux))
+        .route("/edt/mes-creneaux/appels-faits", get(list_mes_appels_faits))
         .route("/edt/mes-creneaux.ics", get(export_mes_creneaux_ics))
         .route(
             "/edt/calendrier-ab",
@@ -688,6 +689,7 @@ pub fn router() -> Router<AppState> {
         .route("/messages/fils/{id}/lu", post(marquer_fil_lu))
         // M7a : mots du carnet et prise de connaissance signée (§18).
         .route("/messages/mots", post(ecrire_mot))
+        .route("/messages/mots/classe", post(ecrire_mot_classe))
         // M9a : départ d'un personnel, redistribution de ses fils (MSG-182, direction).
         .route("/messagerie/departs/{user_id}/fils", get(proposer_redistribution_depart))
         .route("/messagerie/departs/{user_id}/redistribuer", post(redistribuer_fils_depart))
@@ -777,11 +779,34 @@ pub fn router() -> Router<AppState> {
         .route("/repas/consignes", get(consignes_du_jour_repas))
         // Socle 40, lot R1 : droit au repas (services, formules, non-repas, calendrier des droits).
         .route("/eleves/{id}/repas/droits", get(droits_repas_eleve))
+        .route("/ecoles", get(list_ecoles_e0).post(poser_ecole_e0))
+        .route("/ecoles/classes/{classe}/cahier-journal/{jour}", get(lire_cahier_journal_e2).put(ecrire_cahier_journal_e2))
+        .route("/ecoles/cahier-journal/{id}/viser", post(viser_cahier_journal_e2))
+        .route("/ecoles/cahier-journal/{id}/rouvrir", post(rouvrir_cahier_journal_e2))
+        .route("/ecoles/livret/{annee}/{eleve}/{periode}", get(lire_livret_e3))
+        .route("/ecoles/livret/{annee}/{eleve}/{periode}/positions", put(positionner_livret_e3))
+        .route("/ecoles/livret/{annee}/{eleve}/{periode}/appreciation", put(apprecier_livret_e3))
+        .route("/ecoles/livret/{annee}/{eleve}/{periode}/viser", post(viser_livret_e3))
+        .route("/ecoles/livret/{annee}/{eleve}/{periode}/rouvrir", post(rouvrir_livret_e3))
+        .route("/ecoles/onde/{site}/{nature}", get(exporter_onde_ecole_e4))
+        .route("/ecoles/classes/{classe}/equipe", get(lister_equipe_classe_e5).post(affecter_equipe_classe_e5))
+        .route("/ecoles/equipe/{id}/annuler", post(annuler_equipe_classe_e5))
+        .route("/ecoles/commune/{site}/convention", get(lire_convention_commune_e6).put(poser_convention_commune_e6))
+        .route("/ecoles/commune/{site}/liste", get(liste_commune_e6))
+        .route("/ecoles/appels", post(ouvrir_appel_ecole_e1))
+        .route("/ecoles/appels/{id}", get(lire_appel_ecole_e1))
+        .route("/ecoles/appels/{id}/lignes", post(saisir_appel_ecole_e1))
+        .route("/ecoles/appels/{id}/cloturer", post(cloturer_appel_ecole_e1))
+        .route("/ecoles/appels/{id}/rouvrir", post(rouvrir_appel_ecole_e1))
+        .route("/eleves/{id}/ecole/absences", get(absences_ecole_e1))
+        .route("/classes/{classe}/niveaux-ecole", get(list_classe_niveaux_e0).put(poser_classe_niveaux_e0))
         .route("/repas/points-service", get(list_points_service_repas).post(poser_point_service_repas))
         .route("/repas/services/{id}/horaires", post(poser_horaires_service_repas))
         .route("/repas/formules", get(list_formules_repas).post(poser_formule_repas))
         .route("/repas/non-repas", post(poser_non_repas))
         .route("/repas/non-repas/{id}/annuler", post(annuler_non_repas))
+        .route("/repas/retablir", post(retablir_repas))
+        .route("/repas/regime", get(ecarts_regime_repas).post(appliquer_regime_repas))
         .route(
             "/facturation/cantine/badge",
             get(apercu_cantine_badge).post(creer_facture_cantine_badge),
@@ -836,8 +861,13 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::materiel::routes());
     let r = r.merge(crate::messagerie_m3::routes());
     let r = r.merge(crate::messagerie_m2_m4::routes());
+    let r = r.merge(crate::messagerie_collegues::routes(
+        up.limite_corps_base64(ent_db::upload::UsageFichier::PieceMessage),
+    ));
     let r = r.merge(crate::internat::routes());
     let r = r.merge(crate::accueil::routes());
+    // Socle 4, lot A8 : fiche de rentrée des familles (`fiche_rentree.rs`).
+    let r = r.merge(crate::fiche_rentree::routes());
     // Socle 33, lot VI1c : visio, salle d'un rendez-vous (`visio.rs`).
     let r = r.merge(crate::visio::routes());
     // Socle 42, lot V0c : prestataires, devis, commandes, avenants, boîte de réception (`voyages_achats.rs`).
@@ -850,6 +880,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::voyages_v1::routes());
     // Socle 42, lot VE-A : engagement des familles dans leur espace (`voyages_engagement.rs`).
     let r = r.merge(crate::voyages_engagement::routes());
+    let r = r.merge(crate::voyages_appels::routes());
 
     // Socle 42, lot V2a : l'argent des sorties en mode suivi, sans facture (`voyages_argent.rs`).
     let r = r.merge(crate::voyages_argent::routes());
@@ -869,6 +900,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::vie_scolaire::routes());
     let r = r.merge(crate::assiduite::routes());
     let r = r.merge(crate::assiduite_familles::routes());
+    let r = r.merge(crate::sortie_autorisations::routes());
     // Socle 13, lot D1 : brique discipline (incidents à plusieurs personnes, file, retour au déclarant).
     let r = r.merge(crate::discipline::routes());
     // Socle 13, lot D2 : punitions, retenues, exclusions ponctuelles de cours, confiscations, contestations.
@@ -896,6 +928,8 @@ pub fn router() -> Router<AppState> {
     // Admissions, préinscriptions, inscriptions, imports (socle 2, S2-3 : `inscriptions.rs`).
     let r = r.merge(crate::inscriptions::routes());
     let r = r.merge(crate::accueil_public::routes());
+    let r = r.merge(crate::invitations::routes());
+    let r = r.merge(crate::partenariats::routes());
     let r = r.merge(crate::inscriptions_pieces::routes());
     let r = r.merge(crate::inscriptions_decisions::routes());
     // EDT, remplacements, délégations (S2-5, module séparé : `edt_s2.rs`).
@@ -947,6 +981,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::examens_ex14::routes());
     let r = r.merge(crate::examens_ex15::routes());
     let r = r.merge(crate::examens_ex16::routes());
+    let r = r.merge(crate::examens_ex13::routes());
+    let r = r.merge(crate::examens_errata::routes());
     let r = r.merge(crate::orientation_or1::routes());
     let r = r.merge(crate::orientation_or2::routes());
     let r = r.merge(crate::orientation_or3::routes());
@@ -962,6 +998,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::eleve_propositions::routes());
     // Socle 2, lot E6 : doublons et fusion de fiches (`eleve_fusion.rs`).
     let r = r.merge(crate::eleve_fusion::routes());
+    let r = r.merge(crate::competences_c5::routes());
     // Socle 2, lot E7 : confidentialité renforcée, photos, coordonnées propres, journal de
     // consultation (`eleve_protection.rs`) ; lot E8 : pastilles et synthèse (`eleve_synthese.rs`).
     let r = r.merge(crate::eleve_protection::routes());
@@ -974,10 +1011,14 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::publications_an3::routes());
     // Socle 18, lots FO0–FO1 : accords, autorisations et consentements (`accords_s18.rs`).
     let r = r.merge(crate::accords_s18::routes());
+    // Socle 30 (assistant IA) : état, réglages, coupe-circuit, fournisseur, lancement d'une tâche (`ia.rs`).
+    let r = r.merge(crate::ia::routes());
     // Socle 18, lots FO2–FO3 : nouveau moteur de formulaires (`/frm`), désaccords, dossier de preuve (`formulaires_s18.rs`).
     let r = r.merge(crate::formulaires_s18::routes());
     // Socle 27, lot G3a : guichet des demandes de droits (`rgpd_droits.rs`).
     let r = r.merge(crate::rgpd_droits::routes());
+    // Socle 27, G12 : effacements accordés et accès après la sortie (`rgpd_effacement.rs`).
+    let r = r.merge(crate::rgpd_effacement::routes());
     // Socle 27, lot G3b : extrait d'accès (`rgpd_extrait.rs`).
     let r = r.merge(crate::rgpd_extrait::routes());
     // Socle 27, lot G4-1 : traces d'accès, page « Consultations du dossier » (`acces_traces.rs`).
@@ -1001,6 +1042,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paie_rh::routes());
     let r = r.merge(crate::comptabilite_pieces::routes());
     let r = r.merge(crate::finances_grilles::routes());
+    let r = r.merge(crate::finances_auto::routes());
     // Santé et accompagnement (S2-11, module séparé : `sante.rs`).
     let r = r.merge(crate::sante::routes());
     let r = r.merge(crate::sante_s1::routes());
@@ -1010,6 +1052,9 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::sante_s3::routes());
     let r = r.merge(crate::sante_s4::routes());
     let r = r.merge(crate::sante_s7::routes());
+    let r = r.merge(crate::sante_s8::routes());
+    let r = r.merge(crate::sante_s6::routes());
+    let r = r.merge(crate::sante_s10::routes());
     let r = r.merge(crate::inclusion_in1::routes());
     let r = r.merge(crate::inclusion_in2::routes());
     let r = r.merge(crate::inclusion_in2b::routes());
@@ -1025,6 +1070,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::inclusion_in9::routes());
     let r = r.merge(crate::cdi::routes());
     let r = r.merge(crate::competences_c1::routes());
+    let r = r.merge(crate::instances_dem0::routes());
+    let r = r.merge(crate::elections_dem1::routes());
     let r = r.merge(crate::competences_c2::routes());
     let r = r.merge(crate::competences_c7::routes());
     let r = r.merge(crate::competences_c3::routes());
@@ -1038,6 +1085,14 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paie_rh7::routes());
     let r = r.merge(crate::paie_moi::routes());
     let r = r.merge(crate::paie_rh21::routes());
+    let r = r.merge(crate::paie_dsn::routes());
+    let r = r.merge(crate::paie_rh2c::routes());
+    let r = r.merge(crate::paie_rh23::routes());
+    let r = r.merge(crate::paie_rh24::routes());
+    let r = r.merge(crate::paie_rh25::routes());
+    let r = r.merge(crate::paie_rh26::routes());
+    let r = r.merge(crate::paie_rh8::routes());
+    let r = r.merge(crate::paie_rh9::routes());
     let r = r.merge(crate::inclusion_in11a::routes());
     let r = r.merge(crate::inclusion_in11b::routes());
     // Personnels : agents, engagements, fonctions, annuaire (socle 6, lot P1 : `personnels.rs`).
@@ -1064,8 +1119,10 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::personnels_revue::routes());
     // Départ guidé d'un agent (socle 6, lot P7 : `personnels_depart.rs`).
     let r = r.merge(crate::personnels_depart::routes());
+    let r = r.merge(crate::remplacements_surveillants::routes());
     // Automatismes (socle 31, lot AU2 : `automatismes.rs`).
     let r = r.merge(crate::automatismes::routes());
+    let r = r.merge(crate::transversaux::routes()).merge(crate::specialites::routes()).merge(crate::repartition::routes());
     // Périscolaire et transports (socle 43, lots P0 et T0 : `periscolaire.rs`).
     let r = r.merge(crate::periscolaire::routes());
     // Planning de service des personnels non enseignants (socle 6, lot P15a : `personnels_planning.rs`).
@@ -1076,18 +1133,52 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::personnels_repartition::routes());
     // Exports CSV des personnels (socle 6, lot P9 : `personnels_export.rs`).
     let r = r.merge(crate::personnels_export::routes());
+    // Relevés bancaires et rapprochement (socle 25, lots P5a et P5b : `paiements_banque.rs`).
+    let r = r.merge(crate::paiements_banque::routes());
+    // Pilotage agrégé des paiements (socle 25, lot P11 : `paiements_pilotage.rs`).
+    let r = r.merge(crate::paiements_pilotage::routes());
+    // Procédures de surendettement (socle 25, lot P13 : `paiements_surendettement.rs`).
+    let r = r.merge(crate::paiements_surendettement::routes());
+    // Établissement public : régie, transmission à l'agent comptable, organismes payeurs (socle 25, lot P14 : `paiements_public.rs`).
+    let r = r.merge(crate::paiements_public::routes());
+    // Caisses (socle 25, lot P1a : `paiements_caisse.rs`).
+    let r = r.merge(crate::paiements_caisse::routes());
+    // Règlements, reçus et quittances (socle 25, lot P1d : `paiements_reglement.rs`).
+    let r = r.merge(crate::paiements_reglement::routes());
+    // Porte-monnaie de cantine (P9) et attestations (P10).
+    let r = r.merge(crate::paiements_porte_monnaie::routes());
+    let r = r.merge(crate::paiements_attestation::routes());
     // Mandats SEPA électroniques et papier (socle 25, lot P2 : `paiements_mandats.rs`).
     let r = r.merge(crate::paiements_mandats::routes());
+    // Créancier, pré-notifications et lots de prélèvements (socle 25, lots P3a et P3b : `paiements_prelevements.rs`).
+    let r = r.merge(crate::paiements_prelevements::routes());
+    // R-transactions SEPA (socle 25, lot P4 : `paiements_rtransactions.rs`).
+    let r = r.merge(crate::paiements_rtransactions::routes());
+    // Situations de recouvrement, crédits et remboursements (socle 25, lots P6a et P7 : `paiements_recouvrement.rs`).
+    let r = r.merge(crate::paiements_recouvrement::routes());
+    // Plans d'apurement, dossiers de recouvrement, tableau des impayés (socle 25, lots P6b et P6c : `paiements_plans.rs`).
+    let r = r.merge(crate::paiements_plans::routes());
     // Stages (socle 39, lot ST1 (a) : `stages.rs`).
     let r = r.merge(crate::stages::routes());
+    // Stages, lot ST1 (c) : convention et signatures (dont les routes publiques du lien personnel).
+    let r = r.merge(crate::stages_convention::routes());
     // Socle 7, lot D3 : vérification publique des documents (routes SANS session, liste fermée de la matrice).
     let r = r.merge(crate::documents_verif::routes());
     // Socle 7, lot D12 (courrier) : registre du courrier.
     let r = r.merge(crate::documents_courrier::routes());
+    // Courriers, convocations et listes (`courriers.rs`).
+    let r = r.merge(crate::courriers::routes());
+    let r = r.merge(crate::courriers_imprimes::routes());
+    let r = r.merge(crate::parcours::routes());
     let r = r.merge(crate::documents_coffre::routes());
+    let r = r.merge(crate::documents_identite::routes());
     // Socle 51, lots PBA9 et PBA10 : suivi de l'apprenti, livret, dérogations de travaux réglementés (routes avec session).
     let r = r.merge(crate::apprentissage_suivi::routes());
+    // Socle 51, lot PBA12-M1 : taxe d'apprentissage et conseil de perfectionnement du CFA partenaire (routes avec session).
+    let r = r.merge(crate::apprentissage_qualite::routes());
     let r = r.merge(crate::apprentissage_contrats::routes());
+    let r = r.merge(crate::postbac_statut::routes());
+    let r = r.merge(crate::postbac_crous::routes());
     // Socle 51, PBA9 : routes PUBLIQUES du maître d'apprentissage (jeton de lien nominatif ; liste fermée de la matrice).
     let r = r.merge(crate::apprentissage_maitre::routes());
     // Socle 11, lot MB3a : associations de domaine des applis mobiles (production comprise).
@@ -2234,6 +2325,7 @@ fn appel_dto(appel: &Appel, lignes: &[AppelLigne]) -> AppelDto {
         statut: appel.statut.as_str().to_string(),
         creneau_id: appel.creneau_id,
         matiere_libelle: appel.matiere_libelle.clone(),
+        cours_a_venir: None,
         lignes: lignes
             .iter()
             .map(|l| AppelLigneDto {
@@ -2258,6 +2350,10 @@ async fn enrich_appel(
         .map_err(map_db)?;
     for l in &mut dto.lignes {
         l.eleve_label = labels.get(&l.eleve_id).cloned();
+    }
+    if !dto.est_clos() {
+        dto.cours_a_venir =
+            state.ent.cours_a_venir_appel(etablissement_id, dto.id).await.map_err(map_db)?;
     }
     Ok(dto)
 }
@@ -2876,6 +2972,7 @@ async fn upsert_oidc_provider(
         .ent
         .upsert_oidc_provider_for_actor(
             session.etablissement_id,
+            session.user_id,
             &session.role,
             ent_db::OidcProviderParams {
                 slug: body.slug,
@@ -3200,6 +3297,11 @@ struct RegisterPushDeviceBody {
     platform: String,
     token: String,
     app_id: Option<String>,
+    /// Notifications navigateur : clés de chiffrement de l'abonnement (`token` porte alors son adresse).
+    #[serde(default)]
+    web_p256dh: Option<String>,
+    #[serde(default)]
+    web_auth: Option<String>,
 }
 
 async fn register_push_device(
@@ -3207,6 +3309,22 @@ async fn register_push_device(
     session: EntSession,
     Json(body): Json<RegisterPushDeviceBody>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), (StatusCode, String)> {
+    // Abonnement navigateur : adresse d'un service connu et clés valides, sinon rien n'est inscrit.
+    let cles_web = if body.platform.eq_ignore_ascii_case("web") && body.web_p256dh.is_some() {
+        let (p256dh, auth) = (
+            body.web_p256dh.clone().unwrap_or_default(),
+            body.web_auth.clone().unwrap_or_default(),
+        );
+        if !ent_db::abonnement_web_admis(&body.token, &p256dh, &auth) {
+            return Err((
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "abonnement navigateur refusé".into(),
+            ));
+        }
+        Some((p256dh, auth))
+    } else {
+        None
+    };
     let device = state
         .ent
         .register_push_device_for_actor(
@@ -3225,6 +3343,19 @@ async fn register_push_device(
             }
             e => map_db(e),
         })?;
+    if let Some((p256dh, auth)) = cles_web {
+        state
+            .ent
+            .enregistrer_cles_web(
+                session.etablissement_id,
+                session.user_id,
+                device.id,
+                &p256dh,
+                &auth,
+            )
+            .await
+            .map_err(map_db)?;
+    }
     Ok((
         StatusCode::CREATED,
         Json(serde_json::json!({
@@ -6478,6 +6609,12 @@ async fn update_lien_eleve(
     Path((eleve_id, lien_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateLienBody>,
 ) -> Result<Json<EleveLienDto>, (StatusCode, String)> {
+    // Vérifié avant toute écriture : un lien d'un autre élève répond 404, sans événement.
+    state
+        .ent
+        .exiger_lien_de_eleve(&session.role, session.etablissement_id, eleve_id, lien_id)
+        .await
+        .map_err(map_db)?;
     let updated = state
         .ent
         .update_lien_for_actor(
@@ -6497,9 +6634,6 @@ async fn update_lien_eleve(
         )
         .await
         .map_err(map_db)?;
-    if updated.eleve_id != eleve_id {
-        return Err((StatusCode::BAD_REQUEST, "lien hors élève".into()));
-    }
     Ok(Json(EleveLienDto {
         id: updated.id,
         eleve_id: updated.eleve_id,
@@ -7494,9 +7628,14 @@ async fn get_recap_sortie(
         )
         .await
         .map_err(map_db)?;
+    let mut dto = RecapSortieDto::from(&recap);
+    (dto.a_reconfirmer, dto.jours) = state
+        .ent
+        .precisions_accord(session.etablissement_id, id)
+        .await
+        .map_err(map_db)?;
     Ok(Json(
-        enrich_recap_sortie(&state, session.etablissement_id, RecapSortieDto::from(&recap))
-            .await?,
+        enrich_recap_sortie(&state, session.etablissement_id, dto).await?,
     ))
 }
 
@@ -8527,6 +8666,24 @@ async fn list_mes_creneaux(
     Ok(Json(
         enrich_edt_creneaux(&state, session.etablissement_id, list.iter().map(VersDto::vers_dto).collect()).await?,
     ))
+}
+
+async fn list_mes_appels_faits(
+    State(state): State<AppState>,
+    session: EntSession,
+    Query(q): Query<VsAbsencesQuery>,
+) -> Result<Json<Vec<Uuid>>, (StatusCode, String)> {
+    session.require_faire_appel()?;
+    let jour = match q.jour {
+        Some(j) => j,
+        None => state.ent.aujourdhui_etablissement(session.etablissement_id).await.map_err(map_db)?,
+    };
+    state
+        .ent
+        .mes_appels_faits(session.etablissement_id, session.user_id, &session.role, jour)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn list_edt_exceptions(
@@ -10365,6 +10522,49 @@ struct EcrireMotBody {
     responsables_seulement: bool,
 }
 
+#[derive(Deserialize)]
+struct EcrireMotClasseBody {
+    eleve_ids: Vec<Uuid>,
+    #[serde(rename = "type")]
+    type_mot: String,
+    categorie: Option<String>,
+    corps: String,
+    #[serde(default)]
+    signature_requise: bool,
+    #[serde(default)]
+    signature_des_deux: bool,
+    #[serde(default)]
+    responsables_seulement: bool,
+}
+
+/// EQ097 : le même mot pour une classe ou un groupe, un mot par élève.
+async fn ecrire_mot_classe(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<EcrireMotClasseBody>,
+) -> Result<(StatusCode, Json<ent_db::MotDeClasse>), (StatusCode, String)> {
+    let bilan = state
+        .ent
+        .ecrire_mot_classe_for_actor(
+            &session.role,
+            ent_db::EcrireMot {
+                etablissement_id: session.etablissement_id,
+                eleve_id: Uuid::nil(),
+                actor_user_id: session.user_id,
+                type_mot: b.type_mot,
+                categorie: b.categorie,
+                corps: b.corps,
+                signature_requise: b.signature_requise,
+                signature_des_deux: b.signature_des_deux,
+                responsables_seulement: b.responsables_seulement,
+            },
+            &b.eleve_ids,
+        )
+        .await
+        .map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(bilan)))
+}
+
 /// MSG-241 : écrire un mot au carnet (un par foyer de l'élève). Droit « suivi.eleve » sur l'élève relu côté service.
 async fn ecrire_mot(
     State(state): State<AppState>,
@@ -11310,7 +11510,7 @@ pub(crate) fn attachment_response(
     attachment_response_dyn(bytes, filename, content_type)
 }
 
-fn attachment_response_dyn(
+pub(crate) fn attachment_response_dyn(
     bytes: Vec<u8>,
     filename: &str,
     content_type: &str,
@@ -11763,6 +11963,68 @@ async fn poser_non_repas(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Debug, serde::Deserialize)]
+struct RetablirRepasBody {
+    eleve_id: Uuid,
+    activite_id: Uuid,
+    jour: chrono::NaiveDate,
+}
+
+/// EQ035 : le secrétariat rétablit un repas retiré ; ce jour n'est plus jamais retiré tout seul.
+async fn retablir_repas(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<RetablirRepasBody>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state
+        .ent
+        .repas_retablir_for_actor(
+            session.etablissement_id, &session.role, session.user_id, b.eleve_id, b.activite_id, b.jour, Utc::now(),
+        )
+        .await
+        .map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct DateRegimeQuery {
+    date: Option<chrono::NaiveDate>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct AppliquerRegimeBody {
+    eleve_ids: Vec<Uuid>,
+    date: chrono::NaiveDate,
+}
+
+/// EQ007 : élèves dont les jours de repas ne vont pas avec leur régime.
+async fn ecarts_regime_repas(
+    State(state): State<AppState>,
+    session: EntSession,
+    Query(q): Query<DateRegimeQuery>,
+) -> Result<Json<Vec<ent_db::EcartRegimeRepas>>, (StatusCode, String)> {
+    let date = q.date.unwrap_or_else(|| Utc::now().date_naive());
+    let v = state
+        .ent
+        .repas_ecarts_regime_for_actor(session.etablissement_id, &session.role, date)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(v))
+}
+
+async fn appliquer_regime_repas(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<AppliquerRegimeBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let n = state
+        .ent
+        .repas_appliquer_regime_for_actor(session.etablissement_id, &session.role, session.user_id, b.eleve_ids, b.date)
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "eleves": n })))
+}
+
 async fn annuler_non_repas(
     State(state): State<AppState>,
     session: EntSession,
@@ -12101,12 +12363,18 @@ async fn pdf_facture(
         )
         .await
         .map_err(map_db)?;
-    let etab = state
+    let habillage = state
         .ent
-        .nom_etablissement_document(session.etablissement_id)
+        .habillage_finances(session.etablissement_id)
         .await
         .map_err(map_db)?;
-    let bytes = render_facture_pdf(&etab, &facture, &lignes, encaisse);
+    // La pièce vient d'être autorisée ci-dessus : les mentions ne sont lues qu'ensuite.
+    let mentions = state
+        .ent
+        .mentions_facture(session.etablissement_id, facture.id)
+        .await
+        .map_err(map_db)?;
+    let bytes = render_facture_pdf(&habillage, &facture, &lignes, encaisse, &mentions);
     pdf_response(bytes, &format!("facture-{}.pdf", facture.numero))
 }
 
@@ -12238,12 +12506,12 @@ async fn pdf_quittance(
         )
         .await
         .map_err(map_db)?;
-    let etab = state
+    let habillage = state
         .ent
-        .nom_etablissement_document(session.etablissement_id)
+        .habillage_finances(session.etablissement_id)
         .await
         .map_err(map_db)?;
-    let bytes = render_quittance_pdf(&etab, &q, &facture.numero);
+    let bytes = render_quittance_pdf(&habillage, &q, &facture.numero);
     pdf_response(bytes, &format!("quittance-{}.pdf", q.numero))
 }
 
@@ -13934,4 +14202,418 @@ async fn delete_etablissement_domaine(
     } else {
         Err((StatusCode::NOT_FOUND, "domaine introuvable".into()))
     }
+}
+
+// ── Socle 50 (premier degré), lot E50-0 : profil d'école et niveaux d'une classe ──────────────────────────────
+
+async fn list_ecoles_e0(
+    State(state): State<AppState>,
+    session: EntSession,
+) -> Result<Json<Vec<ent_db::EcoleProfil>>, (StatusCode, String)> {
+    Ok(Json(state.ent.ecoles_lister(session.etablissement_id, &session.role).await.map_err(map_db)?))
+}
+
+async fn poser_ecole_e0(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<ent_db::EcoleProfilSaisi>,
+) -> Result<Json<ent_db::EcoleProfil>, (StatusCode, String)> {
+    Ok(Json(
+        state.ent.ecole_profil_poser_for_actor(session.etablissement_id, &session.role, b).await.map_err(map_db)?,
+    ))
+}
+
+async fn list_classe_niveaux_e0(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<ent_db::ClasseNiveau>>, (StatusCode, String)> {
+    Ok(Json(state.ent.classe_niveaux_lister(session.etablissement_id, &session.role, id).await.map_err(map_db)?))
+}
+
+#[derive(Debug, Deserialize)]
+struct ClasseNiveauxBody {
+    niveau_ids: Vec<Uuid>,
+}
+
+async fn poser_classe_niveaux_e0(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<ClasseNiveauxBody>,
+) -> Result<Json<Vec<ent_db::ClasseNiveau>>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .classe_niveaux_poser_for_actor(session.etablissement_id, &session.role, id, &b.niveau_ids)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+// ── Socle 50, lot E50-1 : appel par demi-journée ─────────────────────────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+struct OuvrirAppelEcoleBody {
+    classe_id: Uuid,
+    jour: NaiveDate,
+    demi_journee: String,
+}
+
+async fn ouvrir_appel_ecole_e1(
+    State(state): State<AppState>,
+    session: EntSession,
+    Json(b): Json<OuvrirAppelEcoleBody>,
+) -> Result<Json<ent_db::AppelEcole>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_appel_ouvrir_for_actor(
+                session.etablissement_id,
+                &session.role,
+                session.user_id,
+                b.classe_id,
+                b.jour,
+                &b.demi_journee,
+            )
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn lire_appel_ecole_e1(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ent_db::AppelEcole>, (StatusCode, String)> {
+    Ok(Json(state.ent.ecole_appel_lire(session.etablissement_id, &session.role, id).await.map_err(map_db)?))
+}
+
+#[derive(Debug, Deserialize)]
+struct SaisirAppelEcoleBody {
+    lignes: Vec<ent_db::LigneAppelSaisie>,
+}
+
+async fn saisir_appel_ecole_e1(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<SaisirAppelEcoleBody>,
+) -> Result<Json<ent_db::AppelEcole>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_appel_saisir_for_actor(session.etablissement_id, &session.role, session.user_id, id, &b.lignes)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn cloturer_appel_ecole_e1(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ent_db::AppelEcole>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_appel_cloturer_for_actor(session.etablissement_id, &session.role, session.user_id, id)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct RouvrirAppelEcoleBody {
+    motif: String,
+}
+
+async fn rouvrir_appel_ecole_e1(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RouvrirAppelEcoleBody>,
+) -> Result<Json<ent_db::AppelEcole>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_appel_rouvrir_for_actor(session.etablissement_id, &session.role, session.user_id, id, &b.motif)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn absences_ecole_e1(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Query(q): Query<JourQuery>,
+) -> Result<Json<ent_db::CompteAbsences>, (StatusCode, String)> {
+    let jour = q.jour.unwrap_or_else(domain_eleve::horloge::jour_paris);
+    Ok(Json(state.ent.ecole_absences_compter(session.etablissement_id, &session.role, id, jour).await.map_err(map_db)?))
+}
+
+// ── Socle 50, lot E50-2 : cahier journal ─────────────────────────────────────────────────────────────────────
+
+async fn lire_cahier_journal_e2(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path((classe, jour)): Path<(Uuid, NaiveDate)>,
+) -> Result<Json<Option<ent_db::PageCahierJournal>>, (StatusCode, String)> {
+    Ok(Json(state.ent.ecole_cahier_journal_lire(session.etablissement_id, &session.role, session.user_id, classe, jour).await.map_err(map_db)?))
+}
+
+#[derive(Debug, Deserialize)]
+struct EcrireCahierJournalBody {
+    entrees: Vec<ent_db::EntreeCahierSaisie>,
+}
+
+async fn ecrire_cahier_journal_e2(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path((classe, jour)): Path<(Uuid, NaiveDate)>,
+    Json(b): Json<EcrireCahierJournalBody>,
+) -> Result<Json<ent_db::PageCahierJournal>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_cahier_journal_ecrire_for_actor(session.etablissement_id, &session.role, session.user_id, classe, jour, &b.entrees)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn viser_cahier_journal_e2(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ent_db::PageCahierJournal>, (StatusCode, String)> {
+    Ok(Json(
+        state.ent.ecole_cahier_journal_viser_for_actor(session.etablissement_id, &session.role, session.user_id, id).await.map_err(map_db)?,
+    ))
+}
+
+async fn rouvrir_cahier_journal_e2(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ent_db::PageCahierJournal>, (StatusCode, String)> {
+    Ok(Json(state.ent.ecole_cahier_journal_rouvrir_for_actor(session.etablissement_id, &session.role, id).await.map_err(map_db)?))
+}
+
+// ── Socle 50, lot E50-3 : livret scolaire du premier degré ───────────────────────────────────────────────────
+
+async fn lire_livret_e3(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path((annee, eleve, periode)): Path<(Uuid, Uuid, String)>,
+) -> Result<Json<ent_db::LivretPeriode>, (StatusCode, String)> {
+    Ok(Json(state.ent.ecole_livret_lire(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode).await.map_err(map_db)?))
+}
+
+#[derive(Debug, Deserialize)]
+struct PositionsLivretBody {
+    positions: Vec<ent_db::PositionLivret>,
+}
+
+async fn positionner_livret_e3(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path((annee, eleve, periode)): Path<(Uuid, Uuid, String)>,
+    Json(b): Json<PositionsLivretBody>,
+) -> Result<Json<ent_db::LivretPeriode>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_livret_positionner_for_actor(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode, &b.positions)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct AppreciationLivretBody {
+    appreciation: String,
+}
+
+async fn apprecier_livret_e3(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path((annee, eleve, periode)): Path<(Uuid, Uuid, String)>,
+    Json(b): Json<AppreciationLivretBody>,
+) -> Result<Json<ent_db::LivretPeriode>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_livret_apprecier_for_actor(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode, &b.appreciation)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn viser_livret_e3(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path((annee, eleve, periode)): Path<(Uuid, Uuid, String)>,
+) -> Result<Json<ent_db::LivretPeriode>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_livret_viser_for_actor(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn rouvrir_livret_e3(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path((annee, eleve, periode)): Path<(Uuid, Uuid, String)>,
+) -> Result<Json<ent_db::LivretPeriode>, (StatusCode, String)> {
+    Ok(Json(
+        state.ent.ecole_livret_rouvrir_for_actor(session.etablissement_id, &session.role, annee, eleve, &periode).await.map_err(map_db)?,
+    ))
+}
+
+// ── Socle 50, lot E50-4 : export ONDE ────────────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+struct OndeEcoleQuery {
+    du: Option<NaiveDate>,
+    au: Option<NaiveDate>,
+}
+
+/// Les admissions et radiations portent sur une période : sans date de début, un export d'un seul jour
+/// paraîtrait vide et sans anomalie. Les effectifs sont une photo à la date `au`.
+fn debut_export_onde(nature: &str, du: Option<NaiveDate>, au: NaiveDate) -> Result<NaiveDate, (StatusCode, String)> {
+    match du {
+        Some(du) => Ok(du),
+        None if nature == "effectifs" => Ok(au),
+        None => Err((StatusCode::BAD_REQUEST, "date de début « du » obligatoire pour les admissions et les radiations".into())),
+    }
+}
+
+#[cfg(test)]
+mod tests_export_onde {
+    use super::*;
+
+    #[test]
+    fn debut_obligatoire_pour_les_mouvements() {
+        let au = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap();
+        let du = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+        assert_eq!(debut_export_onde("effectifs", None, au), Ok(au));
+        assert_eq!(debut_export_onde("admissions", Some(du), au), Ok(du));
+        assert!(debut_export_onde("admissions", None, au).is_err());
+        assert!(debut_export_onde("radiations", None, au).is_err());
+    }
+}
+
+async fn exporter_onde_ecole_e4(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path((site, nature)): Path<(Uuid, String)>,
+    Query(q): Query<OndeEcoleQuery>,
+) -> Result<Json<ent_db::ExportOnde>, (StatusCode, String)> {
+    let au = q.au.unwrap_or_else(domain_eleve::horloge::jour_paris);
+    let du = debut_export_onde(&nature, q.du, au)?;
+    Ok(Json(
+        state
+            .ent
+            .ecole_onde_exporter_for_actor(session.etablissement_id, &session.role, session.user_id, site, &nature, du, au)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+// ── Socle 50, lot E50-5 : équipe d'une classe (portée « ma classe ») ─────────────────────────────────────────
+
+async fn lister_equipe_classe_e5(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(classe): Path<Uuid>,
+) -> Result<Json<Vec<ent_db::MembreEquipeClasse>>, (StatusCode, String)> {
+    Ok(Json(state.ent.ecole_equipe_lister(session.etablissement_id, &session.role, classe).await.map_err(map_db)?))
+}
+
+async fn affecter_equipe_classe_e5(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(classe): Path<Uuid>,
+    Json(b): Json<ent_db::MembreEquipeSaisi>,
+) -> Result<Json<ent_db::MembreEquipeClasse>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_equipe_affecter_for_actor(session.etablissement_id, &session.role, session.user_id, classe, b)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn annuler_equipe_classe_e5(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    state.ent.ecole_equipe_annuler_for_actor(session.etablissement_id, &session.role, session.user_id, id).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ── Socle 50, lot E50-6 : relation avec la commune ───────────────────────────────────────────────────────────
+
+async fn lire_convention_commune_e6(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(site): Path<Uuid>,
+) -> Result<Json<Option<ent_db::ConventionCommune>>, (StatusCode, String)> {
+    Ok(Json(state.ent.ecole_convention_lire(session.etablissement_id, &session.role, site).await.map_err(map_db)?))
+}
+
+#[derive(Debug, Deserialize)]
+struct ConventionCommuneBody {
+    libelle: String,
+    avec_naissance: bool,
+    avec_regime: bool,
+    actif: bool,
+}
+
+async fn poser_convention_commune_e6(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(site): Path<Uuid>,
+    Json(b): Json<ConventionCommuneBody>,
+) -> Result<Json<ent_db::ConventionCommune>, (StatusCode, String)> {
+    Ok(Json(
+        state
+            .ent
+            .ecole_convention_poser_for_actor(
+                session.etablissement_id,
+                &session.role,
+                ent_db::ConventionCommuneSaisie {
+                    site_id: site,
+                    libelle: b.libelle,
+                    avec_naissance: b.avec_naissance,
+                    avec_regime: b.avec_regime,
+                    actif: b.actif,
+                },
+            )
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn liste_commune_e6(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(site): Path<Uuid>,
+    Query(q): Query<JourQuery>,
+) -> Result<Json<ent_db::ListeCommune>, (StatusCode, String)> {
+    let au = q.jour.unwrap_or_else(domain_eleve::horloge::jour_paris);
+    Ok(Json(
+        state
+            .ent
+            .ecole_liste_commune_exporter_for_actor(session.etablissement_id, &session.role, session.user_id, site, au)
+            .await
+            .map_err(map_db)?,
+    ))
 }

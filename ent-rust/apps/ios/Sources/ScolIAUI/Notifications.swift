@@ -16,9 +16,11 @@ struct EcranNotifications: View {
             Chargeur(modele: modele, cle: "notifications", charger: {
                 let prefs = try await modele.client!.mesPreferencesNotif()
                 let envois = try await modele.client!.mesEnvoisNotif()
-                return direct((prefs, envois))
+                let fins = try await modele.client!.mesReglagesFinsNotif()
+                return direct((prefs, envois, fins))
             }) { donnees, _ in
                 Reglages(modele: modele, depart: donnees.0)
+                Sujets(modele: modele, depart: donnees.2)
                 Section("Mes derniers envois") {
                     if donnees.1.isEmpty { Text("Aucun envoi récent.") }
                     ForEach(donnees.1.prefix(30)) { e in
@@ -111,6 +113,79 @@ private struct Reglages: View {
             }
             base = p
             enregistre = true
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let m) {
+            modele.miseAJourRequise = m
+        } catch ErreurApi.horsLigne {
+            erreur = Notifications.messageCoupure
+        } catch {
+            erreur = error.localizedDescription
+        }
+    }
+}
+/// Réglages par sujet et heures calmes de fin de semaine. Les alertes de santé et de sécurité partent toujours.
+private struct Sujets: View {
+    let modele: AppModele
+    @State private var base: ReglagesFinsNotif
+    @State private var lignes: [LigneNotif]
+    @State private var debut: String
+    @State private var fin: String
+    @State private var envoi = false
+    @State private var erreur: String?
+
+    init(modele: AppModele, depart r: ReglagesFinsNotif) {
+        self.modele = modele
+        _base = State(initialValue: r)
+        _lignes = State(initialValue: r.lignes)
+        _debut = State(initialValue: r.calmeWeDebut.map(Notifications.heure) ?? "")
+        _fin = State(initialValue: r.calmeWeFin.map(Notifications.heure) ?? "")
+    }
+
+    private var erreurCalme: String? { Notifications.erreurCalme(debut: debut, fin: fin) }
+    private var nouveau: ReglagesFinsNotif {
+        let ok = erreurCalme == nil
+        return ReglagesFinsNotif(calmeWeDebut: ok ? Notifications.minutes(debut) : nil,
+                                 calmeWeFin: ok ? Notifications.minutes(fin) : nil, lignes: lignes)
+    }
+
+    var body: some View {
+        ForEach($lignes) { $l in
+            Section(Notifications.libelleSujet(l.ligne)) {
+                Toggle("Réglage particulier", isOn: $l.personnalise)
+                if l.personnalise {
+                    Toggle("E-mail", isOn: $l.email)
+                    Toggle("Téléphone", isOn: $l.push)
+                    Toggle("SMS", isOn: $l.sms)
+                    Toggle("Résumé chaque matin", isOn: $l.quotidien)
+                }
+            }
+            .disabled(envoi)
+        }
+        Section {
+            TextField("De (22:00)", text: $debut).keyboardType(.numbersAndPunctuation).disabled(envoi)
+            TextField("À (09:00)", text: $fin).keyboardType(.numbersAndPunctuation).disabled(envoi)
+            if let e = erreurCalme { Text(e).foregroundStyle(.red) }
+            if Notifications.sujetSansCanal(nouveau) { Text("Gardez au moins un canal sur chaque sujet.").foregroundStyle(.red) }
+            if let e = erreur { MessageErreur(texte: e) }
+            Button("Enregistrer les sujets") { Task { await enregistrer() } }
+                .disabled(envoi || erreurCalme != nil || Notifications.sujetSansCanal(nouveau) || nouveau == base)
+        } header: { Text("Samedi et dimanche") } footer: {
+            Text("Heures calmes propres à la fin de semaine ; vide : comme en semaine. Les alertes de santé et de sécurité partent toujours.")
+        }
+    }
+
+    @MainActor
+    private func enregistrer() async {
+        let r = nouveau
+        envoi = true
+        erreur = nil
+        defer { envoi = false }
+        do {
+            base = try await modele.cles.executer("notif-sujets:\(r)") { (k: String) async throws -> ReglagesFinsNotif in
+                try await modele.client!.definirReglagesFinsNotif(r, cle: k)
+            }
+            lignes = base.lignes
         } catch ErreurApi.nonAuthentifie {
             modele.sessionPerdue()
         } catch ErreurApi.appliTropAncienne(let m) {

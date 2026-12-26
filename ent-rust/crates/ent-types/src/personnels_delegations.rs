@@ -33,7 +33,7 @@ pub struct HabilitationDto {
     pub active: bool,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HabiliterBody {
     pub agent_id: Uuid,
     pub documents: Vec<String>,
@@ -77,7 +77,7 @@ pub struct DeleguerMissionBody {
     pub motif_code: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DeleguerSignatureBody {
     pub delegataire_agent_id: Uuid,
     pub documents: Vec<String>,
@@ -90,7 +90,7 @@ pub struct DeleguerSignatureBody {
     pub formule: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct OrganiserInterimBody {
     pub delegataire_agent_id: Uuid,
     #[serde(default)]

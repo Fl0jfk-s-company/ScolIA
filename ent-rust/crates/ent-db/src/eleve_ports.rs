@@ -646,5 +646,7 @@ pub async fn retirer_inscription_annuelle_prevue_tx(
     .execute(&mut *conn)
     .await
     .map_err(db)?;
+    // Le régime programmé par ce dossier tombe avec lui.
+    crate::bascule_regime::retirer_tx(conn, etab, eleve_id, dossier_id, None).await?;
     Ok(r.rows_affected() > 0)
 }

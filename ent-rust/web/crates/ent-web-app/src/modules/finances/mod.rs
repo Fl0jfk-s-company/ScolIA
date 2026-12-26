@@ -16,14 +16,15 @@ pub mod modele;
 pub use famille::PageFinancesFamille;
 
 use ent_web_api::types_finances::{
-    ArticleBody, AvoirBody, ExecutionBody, ExportComptableBody, ExportPrelevementsBody,
-    FactureDetailDto, FactureResumeDto, GenerationBody, ParametresFinancesBody, PreparationBody,
-    ReglementBody, TarifBody,
+    AjustementLotDto, ArticleBody, AvoirBody, ExecutionBody, ExportComptableBody,
+    ExportPrelevementsBody, FactureDetailDto, FactureResumeDto, FoyerEcarteDto, FoyerLotDto,
+    GenerationBody, ModePaiementBody, ParametresFinancesBody, PreparationBody, ReglementBody,
+    ReportLotBody, TarifBody,
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Niveau,
-    OptionSegment, Segmente, Selection, Squelette, Taille, TonEtat, Variante,
+    AccesRefuse, Alerte, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, LienBouton,
+    Niveau, OptionSegment, Segmente, Selection, Squelette, Taille, TonEtat, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -51,6 +52,26 @@ pub fn PageComptabilite() -> impl IntoView {
     view! {
         <Title text="Comptabilité"/>
         <EnTetePage titre="Comptabilité" sous_titre="Facturation des familles, prélèvements, relances et export comptable".to_string()/>
+        <p><a href="/web/comptabilite/suivi">"Ce qui attend votre validation : brouillons, relances, contrôles"</a></p>
+        <Show when=move || gestion.get()>
+            <p>
+                <LienBouton href=crate::modules::rapprochement::ADRESSE_RAPPROCHEMENT variante=Variante::Secondaire>
+                    "Relevés bancaires et rapprochement"
+                </LienBouton>
+                " "
+                <LienBouton href=crate::modules::pilotage_paiements::ADRESSE_PILOTAGE_PAIEMENTS variante=Variante::Secondaire>
+                    "Pilotage des paiements"
+                </LienBouton>
+                " "
+                <LienBouton href=crate::modules::surendettement::ADRESSE_SURENDETTEMENT variante=Variante::Secondaire>
+                    "Surendettement"
+                </LienBouton>
+                " "
+                <LienBouton href=crate::modules::regie_publique::ADRESSE_REGIE_PUBLIQUE variante=Variante::Secondaire>
+                    "Régie et agent comptable"
+                </LienBouton>
+            </p>
+        </Show>
         <Segmente nom="fin-onglet" legende="Rubrique" valeur=onglet options=vec![
             OptionSegment::new("factures", "Factures"),
             OptionSegment::new("prelevements", "Prélèvements"),
@@ -148,11 +169,17 @@ fn Generation(recharger: Callback<()>) -> impl IntoView {
                 .map(|a| format!("{} : {}", a.eleve, a.motif))
                 .collect();
             rapport.set(Some(if detail.is_empty() {
-                texte.clone()
+                texte
             } else {
                 format!("{texte} {}", detail.join(" ; "))
             }));
-            Ok(texte)
+            // Le compte rendu s'affiche une seule fois, dans l'encadré.
+            Ok(if r.apercu {
+                "Aperçu terminé."
+            } else {
+                "Génération terminée."
+            }
+            .to_string())
         });
     };
     view! {
@@ -266,9 +293,16 @@ fn DetailFacture(id: Uuid, gestion: Signal<bool>, recharger: Callback<()>) -> im
         detail.refetch();
         recharger.run(());
     });
+    // Le détail s'ouvre sous la liste : y amener l'écran et le clavier.
+    let titre = NodeRef::<leptos::html::H2>::new();
+    Effect::new(move |_| {
+        if let Some(h) = titre.get() {
+            let _ = h.focus();
+        }
+    });
     view! {
         <section class="pile carte" aria-labelledby="fin-detail">
-            <h2 id="fin-detail">"Détail de la pièce"</h2>
+            <h2 id="fin-detail" tabindex="-1" node_ref=titre>"Détail de la pièce"</h2>
             {move || match detail.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement du détail…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger_detail/> }.into_any(),
@@ -453,6 +487,65 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
     let format = RwSignal::new("pain008".to_string());
     let fichier = RwSignal::new(None::<(String, String)>);
     let ecriture = Ecriture::nouveau(recharger);
+    // Retraits et réductions montrés avant le fichier : un second clic les confirme.
+    let ecarts = RwSignal::new(Vec::<AjustementLotDto>::new());
+    let ecartes = RwSignal::new(Vec::<FoyerEcarteDto>::new());
+    let reprendre = Callback::new(move |foyer: Uuid| {
+        ecriture.lancer(async move {
+            let corps = ModePaiementBody {
+                mode: "prelevement".into(),
+                motif: Some("nouveau mandat après rejet".into()),
+            };
+            session::client()
+                .modifier_mode_paiement(foyer, &corps)
+                .await?;
+            ecartes.update(|l| l.retain(|e| e.foyer_id != foyer));
+            Ok("Foyer remis au prélèvement : relancez la préparation.".into())
+        });
+    });
+    // La liste vaut pour la date de l'aperçu : elle se vide dès que la date change.
+    let lot = RwSignal::new(Vec::<FoyerLotDto>::new());
+    let date_lot = RwSignal::new(None);
+    Effect::new(move |_| {
+        if date(&date_exec.get()) != date_lot.get_untracked() {
+            lot.set(Vec::new());
+        }
+    });
+    let apercu = Callback::new(move |_| {
+        let Some(d) = date(&date_exec.get_untracked()) else {
+            return ecriture
+                .erreur
+                .set(Some("Date d'exécution attendue.".into()));
+        };
+        ecriture.lancer(async move {
+            let r = session::client()
+                .apercu_prelevements(&PreparationBody { date_execution: d })
+                .await?;
+            date_lot.set(Some(d));
+            lot.set(r.lignes.clone());
+            ecartes.set(r.ecartes.clone());
+            Ok(format!(
+                "{} famille(s), {} à prélever. Rien n'est encore créé ni envoyé.",
+                r.lignes.len(),
+                euros(r.montant_centimes)
+            ))
+        });
+    });
+    let retirer = Callback::new(move |foyer: Uuid| {
+        let Some(d) = date_lot.get_untracked() else {
+            return;
+        };
+        ecriture.lancer(async move {
+            let corps = ReportLotBody {
+                foyer_id: foyer,
+                jusqu_au: d,
+                motif: "retiré de ce lot par la comptabilité".into(),
+            };
+            session::client().reporter_du_lot(&corps).await?;
+            lot.update(|l| l.retain(|x| x.foyer_id != foyer));
+            Ok("Famille retirée de ce lot.".into())
+        });
+    });
     let preparer = Callback::new(move |_| {
         let Some(d) = date(&date_exec.get_untracked()) else {
             return ecriture
@@ -460,7 +553,10 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
                 .set(Some("Date d'exécution attendue.".into()));
         };
         ecriture.lancer(async move {
+            // Le lot est créé : le retrait depuis l'aperçu n'a plus de sens.
+            lot.set(Vec::new());
             let r = session::client().preparer_prelevements(&PreparationBody { date_execution: d }).await?;
+            ecartes.set(r.ecartes.clone());
             Ok(format!(
                 "{} prélèvement(s) préparé(s) pour {}, {} pré-notification(s) envoyée(s) ; {} foyer(s) écarté(s).",
                 r.prelevements_crees, euros(r.montant_centimes), r.prenotifications, r.ecartes.len()
@@ -475,12 +571,21 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
         };
         let f = format.get_untracked();
         ecriture.lancer(async move {
-            let contenu = session::client()
-                .exporter_prelevements(&ExportPrelevementsBody {
-                    date_execution: d,
-                    format: Some(f.clone()),
-                })
-                .await?;
+            let demande = ExportPrelevementsBody {
+                date_execution: d,
+                format: Some(f.clone()),
+            };
+            let trouves = session::client().controler_lot(&demande).await?;
+            if trouves != ecarts.get_untracked() {
+                let n = trouves.len();
+                ecarts.set(trouves);
+                if n > 0 {
+                    return Ok(format!(
+                        "{n} ligne(s) à retirer ou réduire : vérifiez la liste, puis cliquez de nouveau sur « Exporter le fichier »."
+                    ));
+                }
+            }
+            let contenu = session::client().exporter_prelevements(&demande).await?;
             let (mime, ext) = if f == "csv" {
                 ("text/csv", "csv")
             } else {
@@ -524,11 +629,46 @@ fn OngletPrelevements(gestion: Signal<bool>) -> impl IntoView {
                     ("csv".to_string(), "CSV".to_string()),
                 ]/>
                 <div class="fin-rangee">
+                    <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=apercu>"Voir le lot"</Bouton>
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=preparer>"Préparer et pré-notifier"</Bouton>
                     <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=exporter>"Exporter le fichier"</Bouton>
                     <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=executer>"Constater l'exécution"</Bouton>
                 </div>
                 <RetourEcriture ecriture=ecriture/>
+                {move || (!lot.get().is_empty()).then(|| view! {
+                    <ul aria-label="Familles du lot">
+                        {lot.get().into_iter().map(|x| {
+                            let foyer = x.foyer_id;
+                            view! {
+                                <li>{format!("{} : {}", x.foyer, euros(x.montant_centimes))}
+                                    <Bouton taille=Taille::Compacte variante=Variante::Discret en_cours=ecriture.en_cours
+                                        on_click=Callback::new(move |_| retirer.run(foyer))>"Retirer de ce lot"</Bouton></li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                })}
+                {move || (!ecartes.get().is_empty()).then(|| view! {
+                    <ul aria-label="Foyers écartés du lot">
+                        {ecartes.get().into_iter().map(|e| {
+                            let foyer = e.foyer_id;
+                            view! {
+                                <li>{format!("{} : {}", e.foyer, e.motif)}{e.retour_propose.then(|| view! {
+                                    <Bouton taille=Taille::Compacte variante=Variante::Discret en_cours=ecriture.en_cours
+                                        on_click=Callback::new(move |_| reprendre.run(foyer))>"Remettre au prélèvement"</Bouton>
+                                })}</li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                })}
+                {move || (!ecarts.get().is_empty()).then(|| view! {
+                    <ul aria-label="Lignes retirées ou réduites">
+                        {ecarts.get().into_iter().map(|e| view! {
+                            <li>{format!("{}, facture {} : {} au lieu de {}", e.foyer, e.facture_numero,
+                                if e.nouveau_centimes == 0 { "retiré".to_string() } else { euros(e.nouveau_centimes) },
+                                euros(e.montant_centimes))}</li>
+                        }).collect_view()}
+                    </ul>
+                })}
                 {move || fichier.get().map(|(href, nom)| view! {
                     <p><a href=href download=nom.clone()>{format!("Enregistrer {nom}")}</a></p>
                 })}

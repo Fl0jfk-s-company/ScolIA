@@ -33,6 +33,20 @@ const ROUTES_DEMANDES_AUTORISEES: &[&str] = &[
     "/demandes/{id}",
     "/demandes/{id}/prendre",
     "/demandes/{id}/annuler",
+    "/demandes/registre-sst",
+    "/demandes/reglages",
+    "/demandes/reglages/registre",
+    "/demandes/reglages/registre/effet/{mois}",
+    "/demandes/{id}/mesures",
+    "/demandes/reglages/natures/{code}",
+    "/demandes/reglages/services",
+    "/demandes/reglages/services/{id}/membres",
+    "/demandes/reglages/regles/{id}/retirer",
+    "/demandes/{id}/dossier",
+    "/demandes/{id}/messages",
+    "/demandes/{id}/cloturer",
+    "/demandes/{id}/relacher",
+    "/demandes/{id}/fichiers/{fichier}/lien",
 ];
 
 fn routes_declarees() -> Vec<(String, String)> {

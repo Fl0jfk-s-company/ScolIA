@@ -6,8 +6,8 @@
 //! motif, ou ouvre un litige (la facture sort alors des échéances). Le **bon à payer** (`factures_fournisseurs.valider`) est donné par
 //! une autre personne que le déposant (R-CG23), puis par la direction (`budget.voter`, une troisième personne) au-delà du seuil. Au
 //! bon à payer final naît **une et une seule** écriture d'achat validée, l'engagement de la commande se consomme (ajusté et alerté en
-//! cas d'écart de prix) et la commande se solde quand elle est facturée en totalité. La fusion de fournisseurs rattache l'historique
-//! à la fiche qui absorbe l'autre.
+//! cas d'écart de prix) et la commande se solde quand elle est facturée en totalité. La fusion de fournisseurs est dans
+//! `comptabilite_fusions.rs`.
 
 use crate::comptabilite::{entite_id, geste, valider_une};
 use crate::comptabilite_commandes::{engagement_ajuster, engagement_consommer, solder};
@@ -1337,98 +1337,4 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
-
-    /// Fusionne deux fiches fournisseur (`fournisseurs.gerer`, motif obligatoire) : l'historique (demandes, commandes, contrats, factures,
-    /// catalogue) est rattaché à la fiche qui absorbe l'autre ; les écritures déjà passées restent sur le tiers d'origine.
-    pub async fn cg_fusionner_fournisseurs_a(
-        &self,
-        etab: Uuid,
-        actor: Uuid,
-        role: &str,
-        source: Uuid,
-        b: &FusionnerFournisseursBody,
-        maintenant: DateTime<Utc>,
-    ) -> Result<FusionFournisseursDto, EntDbError> {
-        self.fin_exiger(etab, actor, role, Action::FournisseursGerer).await?;
-        let _motif = motif_obligatoire(&Some(b.motif.clone()))?;
-        if source == b.cible_id {
-            return Err(refus("un fournisseur ne fusionne pas avec lui-même"));
-        }
-        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let entite = entite_id(&mut tx, etab).await?;
-        let mut ids = [source, b.cible_id];
-        ids.sort();
-        for i in ids {
-            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('cg_facture:' || $1::TEXT, 0))").bind(i).execute(&mut *tx).await.map_err(db)?;
-        }
-        let (num_s, etat_s) = fiche(&mut tx, etab, entite, source).await?;
-        let (num_c, etat_c) = fiche(&mut tx, etab, entite, b.cible_id).await?;
-        if etat_s == "fusionne" {
-            return Err(conflit("fiche déjà fusionnée"));
-        }
-        if etat_c != "actif" {
-            return Err(conflit("la fiche qui absorbe doit être active"));
-        }
-        let en_attente: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_cg_fournisseur_banque WHERE etablissement_id = $1 AND fournisseur_id = $2 AND etat = 'en_attente')")
-            .bind(etab)
-            .bind(source)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-        if en_attente {
-            return Err(conflit("un IBAN est en attente de validation sur la fiche : le refuser ou le valider d'abord"));
-        }
-        // Une facture approuvée l'a été pour ce fournisseur et son IBAN : la fusion attend son paiement.
-        let approuvee: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_cg_facture_fournisseur WHERE etablissement_id = $1 AND fournisseur_id = $2 AND etat IN ('bon_a_payer_1', 'bon_a_payer'))")
-            .bind(etab)
-            .bind(source)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
-        if approuvee {
-            return Err(conflit("des factures approuvées restent à payer sur cette fiche : les payer ou retirer leur bon à payer d'abord"));
-        }
-        sqlx::query("UPDATE ent_cg_fournisseur SET etat = 'fusionne', fusionne_dans_id = $3, fusionne_le = $4, maj_le = $4 WHERE etablissement_id = $1 AND id = $2")
-            .bind(etab)
-            .bind(source)
-            .bind(b.cible_id)
-            .bind(maintenant)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        let demandes = rattacher(&mut tx, "ent_cg_demande", etab, source, b.cible_id).await?;
-        let commandes = rattacher(&mut tx, "ent_cg_commande", etab, source, b.cible_id).await?;
-        let contrats = rattacher(&mut tx, "ent_cg_contrat", etab, source, b.cible_id).await?;
-        let factures = rattacher(&mut tx, "ent_cg_facture_fournisseur", etab, source, b.cible_id).await?;
-        let articles = rattacher(&mut tx, "ent_cg_catalogue_article", etab, source, b.cible_id).await?;
-        geste(&mut tx, etab, actor, "fournisseur_fusionne", Some(source), None, maintenant).await?;
-        tx.commit().await.map_err(db)?;
-        Ok(FusionFournisseursDto { source_numero: num_s, cible_numero: num_c, demandes, commandes, contrats, factures, articles })
-    }
-}
-
-async fn fiche(conn: &mut PgConnection, etab: Uuid, entite: Uuid, id: Uuid) -> Result<(String, String), EntDbError> {
-    sqlx::query_as("SELECT numero, etat FROM ent_cg_fournisseur WHERE etablissement_id = $1 AND id = $2 AND entite_id = $3 FOR UPDATE")
-        .bind(etab)
-        .bind(id)
-        .bind(entite)
-        .fetch_optional(conn)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)
-}
-
-/// Rattache à la fiche qui absorbe les lignes d'une table portant `fournisseur_id` ; rend leur nombre. Requêtes écrites en dur
-/// (aucun nom de table dynamique).
-async fn rattacher(conn: &mut PgConnection, table: &str, etab: Uuid, source: Uuid, cible: Uuid) -> Result<i64, EntDbError> {
-    let sql = match table {
-        "ent_cg_demande" => "UPDATE ent_cg_demande SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
-        "ent_cg_commande" => "UPDATE ent_cg_commande SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
-        "ent_cg_contrat" => "UPDATE ent_cg_contrat SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
-        "ent_cg_facture_fournisseur" => "UPDATE ent_cg_facture_fournisseur SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
-        "ent_cg_catalogue_article" => "UPDATE ent_cg_catalogue_article SET fournisseur_id = $3 WHERE etablissement_id = $1 AND fournisseur_id = $2",
-        _ => return Err(refus("table de rattachement inconnue")),
-    };
-    let n = sqlx::query(sql).bind(etab).bind(source).bind(cible).execute(conn).await.map_err(db)?.rows_affected();
-    Ok(i64::try_from(n).unwrap_or(i64::MAX))
 }

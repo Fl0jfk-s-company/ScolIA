@@ -33,7 +33,7 @@ NAT = {
     "plafond_ss_mensuel": 400500, "plafond_ss_horaire": 2600, "smic_horaire": 1202, "heures_temps_plein_mensuelles": 15167,
     "pss_multiple_t2": 8_000_000, "pss_multiple_chomage": 4_000_000, "pss_multiple_csg": 4_000_000,
     "rgdu_tmin": 20_000, "rgdu_tdelta_moins_50": 378_100, "rgdu_tdelta_50_et_plus": 382_100, "rgdu_puissance": 1_750_000,
-    "rgdu_seuil_smic": 3_000_000, "taux_csg_deductible": 68_000, "taux_csg_non_deductible": 24_000, "taux_crds": 5_000,
+    "rgdu_seuil_smic": 3_000_000, "rgdu_smic_horaire": 1202, "rgdu_at_mp_max": 4_900, "taux_csg_deductible": 68_000, "taux_csg_non_deductible": 24_000, "taux_crds": 5_000,
     "abattement_csg_crds": 17_500, "taux_vieillesse_plafonnee_sal": 69_000, "taux_vieillesse_plafonnee_pat": 85_500,
     "taux_vieillesse_deplafonnee_sal": 4_000, "taux_vieillesse_deplafonnee_pat": 20_200, "taux_maladie_pat": 70_000,
     "taux_maladie_pat_haut": 130_000, "seuil_maladie_pat_smic": 2_500_000, "taux_allocations_familiales_pat": 34_500,
@@ -71,11 +71,14 @@ def calcul(s, effectif):
     gains = [rnd(F(base) * s["presence"] / UN)]
     base_p = gains[0]
     h_abs = 0
+    reste_retenue = base_p
     for nat in ("non_remuneree", "arret", "conge"):
         h = sum(a[1] for a in s["abs"] if a[0] == nat)
         if h:
             h_abs += h
-            gains.append(-rnd(F(base) * h / ch))
+            r = min(rnd(F(base) * h / ch), reste_retenue)
+            reste_retenue -= r
+            gains.append(-r)
     if s["maintien"]:
         gains.append(s["maintien"])
     if not stag:
@@ -93,7 +96,7 @@ def calcul(s, effectif):
             gains.append(montant)
         else:
             non_soumis_primes += montant
-    maj = hs_tot = hmaj = 0
+    hs_tot = hmaj = 0
     for liste in (s["hs"], s["hc"]):
         for h, m in liste:
             if h == 0:
@@ -101,7 +104,6 @@ def calcul(s, effectif):
             amt = rnd(F(base) * h * (UN + m) / (ch * UN))
             gains.append(amt)
             hs_tot += amt
-            maj += amt - rnd(F(base) * h / ch)
             hmaj += h
     if s["avantages"]:
         gains.append(s["avantages"])
@@ -134,10 +136,10 @@ def calcul(s, effectif):
 
     plaf_ch = pm(plafond, N["pss_multiple_chomage"])
     if bp > 0 or bs > 0:
-        put("maladie", 0, bp, None, N["taux_maladie_pat"] if bp <= pm(smic_m, N["seuil_maladie_pat_smic"]) else N["taux_maladie_pat_haut"])
+        put("maladie", 0, bp, None, N["taux_maladie_pat_haut"])
         put("vp", s1, p1, N["taux_vieillesse_plafonnee_sal"], N["taux_vieillesse_plafonnee_pat"])
         put("vd", bs, bp, N["taux_vieillesse_deplafonnee_sal"], N["taux_vieillesse_deplafonnee_pat"])
-        put("af", 0, bp, None, N["taux_allocations_familiales_pat"] if bp <= pm(smic_m, N["seuil_allocations_familiales_smic"]) else N["taux_allocations_familiales_pat_haut"])
+        put("af", 0, bp, None, N["taux_allocations_familiales_pat_haut"])
         put("atmp", 0, bp, None, EMP["taux_at_mp"])
         if effectif < N["seuil_effectif_50"]:
             put("fnal", 0, p1, None, N["taux_fnal_moins_50"])
@@ -171,17 +173,19 @@ def calcul(s, effectif):
         red = min(pm(hs_tot, N["hs_reduction_sal_taux"]), cap)
         if red:
             sal["red_hs"], pat["red_hs"] = -red, 0
-    rem = max(0, bp - maj)
+    rem = max(0, bp)
+    smic_r = rnd(F(N["rgdu_smic_horaire"]) * heures / 100)
     rgdu = 0
-    if not stag and smic_m > 0 and 0 < rem < pm(smic_m, N["rgdu_seuil_smic"]):
+    if not stag and smic_r > 0 and 0 < rem < pm(smic_r, N["rgdu_seuil_smic"]):
         td = N["rgdu_tdelta_moins_50"] if effectif < N["seuil_effectif_50"] else N["rgdu_tdelta_50_et_plus"]
-        ratio = F(N["rgdu_seuil_smic"]) * smic_m / rem
+        ratio = F(N["rgdu_seuil_smic"]) * smic_r / rem
         x = min(max((ratio / UN - 1) / 2, F(0)), F(1))
         # coefficient exact (précision décimale de 60 chiffres) puis arrondi au dix-millième
         pw = puissance(x, N["rgdu_puissance"])
         exact = (Decimal(N["rgdu_tmin"]) + Decimal(td) * pw) / 100
         coef = int(exact.to_integral_value(rounding="ROUND_HALF_UP")) * 100
         cap = sum(pat.get(k, 0) for k in ("maladie", "vp", "vd", "af", "fnal", "csa", "chomage", "rc1", "rc2", "ceg1", "ceg2"))
+        cap += min(pat.get("atmp", 0), pm(rem, N["rgdu_at_mp_max"]))
         rgdu = min(pm(rem, coef), cap)
         if rgdu:
             sal["rgdu"], pat["rgdu"] = 0, -rgdu
@@ -195,7 +199,8 @@ def calcul(s, effectif):
     net_social = brut - t_sal
     exo = 0
     if hs_tot > 0 and not stag:
-        exo = min(hs_tot, max(0, N["hs_exoneration_ir_plafond"] - s["cumul_exo"]))
+        net_hs = hs_tot - rnd(F(t_sal - csgnd - crds) * hs_tot / brut)
+        exo = min(max(0, net_hs), max(0, N["hs_exoneration_ir_plafond"] - s["cumul_exo"]))
     net_imp = net_social + csgnd + crds + reint - exo
     non_soumis = non_soumis_primes + s["frais"]
     avant = net_social - s["avantages"] + non_soumis
@@ -284,6 +289,7 @@ add("non_cadre_complet", base=290_000, anc=7, prev=True, mutu=True, primes=[("pr
 add("cadre_complet", pop="cadre", base=720_000, anc=10, prev=True, mutu=True, primes=[("prime_b", 40_000, True)], frais=12_000,
     pas=110_000)
 add("absence_et_prime_et_hs", base=260_000, abs=[("arret", 2_400)], hs=[(300, 250_000)], primes=[("prime_p", 10_000, True)])
+add("absence_au_dela_horaire", base=250_000, abs=[("arret", 16_100)])
 add("centime_arrondi_1", base=199_999)
 add("centime_arrondi_2", base=200_001)
 add("centime_arrondi_3", base=123_457, abs=[("non_remuneree", 333)])

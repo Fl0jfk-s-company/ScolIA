@@ -1241,6 +1241,16 @@ impl PgEnt {
     ) -> Result<OuvertureCampagneDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
+        self.ouvrir_campagne(etab, actor, id).await
+    }
+
+    /// Ouverture, droits déjà vérifiés (geste direct ou programmation validée par une personne).
+    pub(crate) async fn ouvrir_campagne(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        id: Uuid,
+    ) -> Result<OuvertureCampagneDto, EntDbError> {
         let r = self.campagne_row(etab, id).await?;
         // Une campagne fermée ou archivée ne se rouvre pas (une nouvelle campagne se crée) ; une
         // campagne suspendue reprend sans republier l'ouverture.
@@ -1420,6 +1430,16 @@ impl PgEnt {
     ) -> Result<CampagneDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
+        self.fermer_campagne(etab, actor, id).await
+    }
+
+    /// Fermeture, droits déjà vérifiés.
+    pub(crate) async fn fermer_campagne(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        id: Uuid,
+    ) -> Result<CampagneDto, EntDbError> {
         let r = self.campagne_row(etab, id).await?;
         if !inscriptions_modele::transition_campagne_admise(&r.statut, "fermee") {
             return Err(conflit("seule une campagne ouverte ou suspendue peut être fermée"));
@@ -2024,9 +2044,29 @@ impl PgEnt {
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
+            let lie: bool = sqlx::query_scalar(&format!(
+                "SELECT {SQL_DEPOSANT_LIE} FROM ent_inscription_dossier d
+                  WHERE d.etablissement_id = $1 AND d.id = $2"
+            ))
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if !lie {
+                return Err(conflit(
+                    "relance impossible : le déposant n'a pas de lien autorisé avec l'enfant",
+                ));
+            }
             if protege {
                 return Err(conflit(
                     "relance impossible : le destinataire est marqué « ne pas solliciter »",
+                ));
+            }
+            // Élève connu : un responsable au lien suspendu ou interdit ne reçoit plus rien.
+            if crate::inscriptions_accords::lien_ferme_tx(&mut tx, etab, d.eleve_id, to).await? {
+                return Err(conflit(
+                    "relance impossible : le destinataire n'est plus habilité pour cet élève",
                 ));
             }
         }
@@ -2066,9 +2106,45 @@ impl PgEnt {
             Some(actor),
         )
         .await?;
+        // Les autres titulaires de l'autorité parentale, si l'établissement le veut ; jamais une personne
+        // « ne pas solliciter », ni un parent dont le lien est suspendu ou frappé d'une interdiction de communiquer.
+        let mut destinataires: Vec<String> = d.deposant_email.iter().map(|e| e.to_lowercase()).collect();
+        if crate::structure_etab::structure::booleen(&mut tx, etab, "inscriptions.messages_tous_responsables").await? {
+            let autres: Vec<String> = sqlx::query_scalar(
+                "SELECT DISTINCT lower(r.email) FROM ent_inscription_responsable r
+                   JOIN ent_inscription_dossier d ON d.etablissement_id = r.etablissement_id AND d.id = r.dossier_id
+                  WHERE r.etablissement_id = $1 AND r.dossier_id = $2 AND r.autorite_parentale
+                    AND r.email IS NOT NULL
+                    AND NOT EXISTS (
+                        SELECT 1 FROM ent_eleve_lien l
+                         WHERE l.etablissement_id = d.etablissement_id AND l.eleve_id = d.eleve_id AND l.personne_id = r.personne_id
+                           AND (l.suspendu_le IS NOT NULL OR EXISTS (
+                                 SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id, l.created_at) i
+                                  WHERE 'communication' = ANY (i.objet) OR i.fondement = 'ordonnance_protection')))
+                    AND NOT EXISTS (SELECT 1 FROM ent_inscription_responsable x
+                                     WHERE x.etablissement_id = $1 AND x.dossier_id = $2 AND x.ne_pas_solliciter
+                                       AND lower(x.email) = lower(r.email))
+                    AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
+                                      JOIN ent_personne p ON p.id = nps.personne_id
+                                       AND p.etablissement_id = nps.etablissement_id
+                                     WHERE nps.etablissement_id = $1 AND nps.ne_pas_solliciter
+                                       AND (p.id = r.personne_id OR lower(p.email) = lower(r.email)))
+                  ORDER BY 1",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?;
+            for e in autres {
+                if !destinataires.contains(&e) {
+                    destinataires.push(e);
+                }
+            }
+        }
         commit(tx).await?;
         // Envoi après validation : la relance reste tracée même si le mail échoue.
-        if let Some(to) = d.deposant_email.clone() {
+        for to in destinataires {
             let res = self
                 .mailer()
                 .send(OutgoingMail {
@@ -2381,6 +2457,37 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
                 source_ref: Some(id),
             },
             actor,
+        )
+        .await?;
+        // Réinscription : les options de l'année sont proposées pour la suivante, à valider.
+        if d.nature == "reinscription" {
+            let cible: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(
+                "SELECT an.id, (SELECT n.id FROM ent_niveau n WHERE n.etablissement_id = $1 AND n.code = $3)
+                   FROM ent_annee_scolaire an WHERE an.etablissement_id = $1 AND an.libelle = $2",
+            )
+            .bind(etab)
+            .bind(&campagne.0)
+            .bind(niveau.as_deref())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            if let Some((annee_id, niveau_id)) = cible {
+                crate::options_reconduites::reconduire_enseignements_tx(
+                    &mut tx, etab, eleve_id, annee_id, niveau_id, Some(actor),
+                )
+                .await?;
+            }
+        }
+        // Régime demandé différent : programmé au premier jour de l'année visée, avant la
+        // facturation (qui lit l'historique daté).
+        crate::bascule_regime::programmer_tx(
+            &mut tx,
+            etab,
+            eleve_id,
+            &campagne.0,
+            regime.as_deref(),
+            id,
+            Some(actor),
         )
         .await?;
         // Arrivée en cours d'année : affectation initiale par la commande du référentiel.
@@ -3523,7 +3630,11 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
             "SELECT ent_lien_debiteur(l.etablissement_id, l.id, l.foyer_id) FROM ent_inscription_responsable r
                JOIN ent_eleve_lien l ON l.personne_id = r.personne_id AND l.etablissement_id = r.etablissement_id
               WHERE r.etablissement_id = $1 AND r.dossier_id = $2 AND r.rang = 1
-                AND l.eleve_id = $3 AND l.foyer_id IS NOT NULL",
+                AND l.eleve_id = $3 AND l.foyer_id IS NOT NULL
+                -- Le mandat engage un payeur : dès qu'un payeur est désigné pour l'enfant, seul l'un d'eux peut signer.
+                AND (l.est_payeur OR NOT EXISTS (SELECT 1 FROM ent_eleve_lien p
+                      WHERE p.etablissement_id = l.etablissement_id AND p.eleve_id = l.eleve_id AND p.est_payeur
+                        AND p.suspendu_le IS NULL))",
         )
         .bind(etab)
         .bind(id)
@@ -3532,7 +3643,7 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         .await
         .map_err(db)?;
         let foyer = foyer
-            .ok_or(conflit("aucun foyer payeur pour ce dossier"))?
+            .ok_or(conflit("aucun foyer payeur pour ce dossier : le mandat se signe par un payeur de l'enfant"))?
             .0;
         let demande_id = Uuid::new_v4();
         let champs = ChampsSensibles::depuis_env();
@@ -4060,6 +4171,19 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
                 actions.push("confirmer".into());
                 actions.push("annoncer_depart".into());
             }
+            // Tant que le secrétariat n'a pas confirmé, la famille peut revenir sur son départ.
+            let depart_en_attente: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_depart
+                                 WHERE etablissement_id = $1 AND dossier_id = $2 AND statut = 'prepare')",
+            )
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *TenantTx::begin(self.pool(), etab).await?)
+            .await
+            .map_err(db)?;
+            if depart_en_attente && d.etat == "non_reinscription_famille" {
+                actions.push("annuler_depart".into());
+            }
             out.push(self.dossier_dto(etab, d, LecteurDossier::Famille(Some(actor)), actions).await?);
         }
         Ok(out)
@@ -4182,6 +4306,11 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
             &mut tx, etab, &d, "non_reinscription_famille", Cause::Etape, Some(motif), Some(actor),
         )
         .await?;
+        // La fiche de départ attend la confirmation du secrétariat (EQ029).
+        if let Some(e) = d.eleve_id {
+            crate::departs::preparer_tx(&mut tx, etab, e, "famille", b.date_depart, Some(motif), Some(id), actor)
+                .await?;
+        }
         // Motif hors de l'événement (texte libre, §4.1-3).
         publier(
             &mut tx,
@@ -4196,13 +4325,364 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         .await?;
         commit(tx).await?;
         let d = self.dossier_row(etab, id).await?;
+        if let Some(e) = d.eleve_id {
+            self.prevenir_autres_titulaires(
+                etab,
+                e,
+                Some(actor),
+                "Un autre responsable a annoncé à l'établissement le départ de votre enfant à la \
+rentrée. Si vous n'êtes pas d'accord, contactez le secrétariat.",
+            )
+            .await?;
+        }
         self.dossier_dto(etab, d, LecteurDossier::Famille(Some(actor)), Vec::new()).await
+    }
+}
+
+/// Une fiche de départ écartée par l'établissement rouvre la réinscription.
+pub(crate) async fn rouvrir_apres_depart_tx(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    dossier: Uuid,
+    actor: Uuid,
+) -> Result<bool, EntDbError> {
+    let d = dossier_tx(conn, etab, dossier).await?;
+    if d.etat != "non_reinscription_famille" {
+        return Ok(false);
+    }
+    transitionner_tx(
+        conn,
+        etab,
+        &d,
+        "a_confirmer",
+        Cause::Etape,
+        Some("Annonce de départ non retenue par l'établissement"),
+        Some(actor),
+    )
+    .await?;
+    Ok(true)
+}
+
+impl PgEnt {
+    /// La famille revient sur son annonce, avant toute confirmation du secrétariat.
+    pub async fn annuler_depart_famille(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
+        let d = self.dossier_row(etab, id).await?;
+        if d.nature != "reinscription" {
+            return Err(introuvable());
+        }
+        self.exiger_lien_famille(etab, actor, role, d.eleve_id).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let d = dossier_tx(&mut tx, etab, id).await?;
+        let en_attente = crate::departs::ecarter_du_dossier_tx(
+            &mut tx,
+            etab,
+            id,
+            "La famille est revenue sur son annonce",
+            actor,
+        )
+        .await?;
+        if d.etat != "non_reinscription_famille" || !en_attente {
+            return Err(conflit("ce départ ne s'annule plus : contactez l'établissement"));
+        }
+        transitionner_tx(
+            &mut tx,
+            etab,
+            &d,
+            "a_confirmer",
+            Cause::Etape,
+            Some("La famille est revenue sur son annonce de départ"),
+            Some(actor),
+        )
+        .await?;
+        commit(tx).await?;
+        if let Some(e) = d.eleve_id {
+            self.prevenir_autres_titulaires(
+                etab,
+                e,
+                Some(actor),
+                "Un autre responsable a annulé l'annonce de départ de votre enfant.",
+            )
+            .await?;
+        }
+        Ok(())
+    }
+}
+
+/// Vrai si le déposant du dossier `d` peut recevoir le nom de l'enfant et ses pièces : enfant pas
+/// encore connu (candidature), responsable avec un lien auquel l'établissement peut écrire, ou
+/// élève majeur lui-même. Ni interdiction de communication, ni personne sans autorité parentale.
+const SQL_DEPOSANT_LIE: &str = "(d.eleve_id IS NULL
+    OR EXISTS (SELECT 1 FROM ent_eleve_lien_famille_sollicitable l
+                 JOIN ent_personne pe ON pe.id = l.personne_id AND pe.etablissement_id = l.etablissement_id
+                 LEFT JOIN ent_user u ON u.id = l.user_id
+                WHERE l.etablissement_id = d.etablissement_id AND l.eleve_id = d.eleve_id AND l.autorite_parentale
+                  AND lower(d.deposant_email) IN (lower(pe.email), lower(u.email)))
+    OR EXISTS (SELECT 1 FROM ent_personne pe
+                 JOIN ent_eleve el ON el.id = pe.eleve_id AND el.etablissement_id = pe.etablissement_id
+                WHERE pe.etablissement_id = d.etablissement_id AND pe.eleve_id = d.eleve_id
+                  AND ent_eleve_est_majeur(el.date_naissance, el.date_naissance_precision, el.date_naissance_statut, ent_aujourdhui_etab(d.etablissement_id))
+                  AND lower(pe.email) = lower(d.deposant_email)))";
+
+/// Dossiers d'une relance : ceux dont il manque des pièces obligatoires, pas bloqués, pas
+/// relancés depuis [`RELANCE_DELAI_JOURS`] jours, et dont le déposant peut être sollicité.
+fn sql_a_relancer() -> String {
+    format!("SELECT lower(d.deposant_email) AS email, d.id,
+        btrim(d.eleve_prenom || ' ' || d.eleve_nom) AS eleve, p.libelle
+   FROM ent_inscription_dossier d
+   JOIN ent_inscription_campagne c ON c.id = d.campagne_id AND c.etablissement_id = d.etablissement_id
+   JOIN ent_inscription_piece p ON p.dossier_id = d.id AND p.etablissement_id = d.etablissement_id
+  WHERE d.etablissement_id = $1 AND c.statut = 'ouverte' AND d.deposant_email IS NOT NULL
+    AND d.etat <> 'bloque_desaccord'
+    AND d.statut IN ('deposee', 'en_instruction', 'incomplet', 'admis', 'brouillon')
+    AND p.applicable AND p.bloquante AND p.statut IN ('attendue', 'refusee')
+    AND (d.derniere_relance_le IS NULL OR d.derniere_relance_le < now() - make_interval(days => $2))
+    AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
+                      JOIN ent_personne pe ON pe.id = nps.personne_id AND pe.etablissement_id = nps.etablissement_id
+                     WHERE nps.etablissement_id = d.etablissement_id AND nps.ne_pas_solliciter
+                       AND lower(pe.email) = lower(d.deposant_email))
+    AND NOT EXISTS (SELECT 1 FROM ent_inscription_responsable r
+                     WHERE r.etablissement_id = d.etablissement_id AND r.dossier_id = d.id
+                       AND r.ne_pas_solliciter AND lower(r.email) = lower(d.deposant_email))
+    AND {SQL_DEPOSANT_LIE}
+  ORDER BY 1, 3, d.id, p.code")
+}
+
+/// Une famille à relancer : ses dossiers, et les pièces par enfant.
+struct Famille {
+    email: String,
+    dossiers: Vec<Uuid>,
+    enfants: Vec<(String, Vec<String>)>,
+}
+
+fn grouper(lignes: Vec<(String, Uuid, String, String)>) -> Vec<Famille> {
+    let mut familles: Vec<Famille> = Vec::new();
+    for (email, dossier, eleve, piece) in lignes {
+        if familles.last().is_none_or(|f| f.email != email) {
+            familles.push(Famille { email, dossiers: Vec::new(), enfants: Vec::new() });
+        }
+        let Some(f) = familles.last_mut() else { continue };
+        if !f.dossiers.contains(&dossier) {
+            f.dossiers.push(dossier);
+            f.enfants.push((eleve, Vec::new()));
+        }
+        if let Some(e) = f.enfants.last_mut() {
+            e.1.push(piece);
+        }
+    }
+    familles
+}
+
+impl PgEnt {
+    /// Réinscriptions confirmées, complètes et sans désaccord : rien n'est coché d'avance.
+    pub async fn dossiers_prets_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        campagne: Uuid,
+    ) -> Result<Vec<DossierPretDto>, EntDbError> {
+        self.ins_exiger(etab, actor, role, Action::InscriptionsValider).await?;
+        let voit_finances = self
+            .a_action_etablissement(etab, actor, role, Action::FacturationLire)
+            .await?;
+        let lignes: Vec<(Uuid, String, Option<String>, bool)> = sqlx::query_as(
+            "SELECT d.id, btrim(d.eleve_nom || ' ' || d.eleve_prenom), d.niveau_demande,
+                    EXISTS (SELECT 1 FROM ent_fac_facture f JOIN ent_fac_ligne l ON l.facture_id = f.id
+                             WHERE f.etablissement_id = d.etablissement_id AND l.eleve_id = d.eleve_id
+                               AND f.statut = 'emise' AND f.emise_at < now() - interval '30 days')
+               FROM ent_inscription_dossier d
+              WHERE d.etablissement_id = $1 AND d.campagne_id = $2 AND d.nature = 'reinscription'
+                AND d.etat = 'confirmee'
+                AND NOT EXISTS (SELECT 1 FROM ent_inscription_piece p
+                                 WHERE p.etablissement_id = d.etablissement_id AND p.dossier_id = d.id
+                                   AND p.applicable AND p.bloquante AND p.statut NOT IN ('acceptee', 'dispensee'))
+              ORDER BY d.niveau_demande NULLS LAST, 2",
+        )
+        .bind(etab)
+        .bind(campagne)
+        .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
+        .await
+        .map_err(db)?;
+        Ok(lignes
+            .into_iter()
+            .map(|(dossier_id, eleve, niveau, impaye)| DossierPretDto { dossier_id, eleve, niveau, impaye: impaye && voit_finances })
+            .collect())
+    }
+
+    /// Valide la liste cochée, dossier par dossier, avec les mêmes contrôles qu'à l'unité. Un
+    /// refus n'arrête pas les suivants ; il est rendu avec son motif.
+    pub async fn valider_lot_dossiers_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        campagne: Uuid,
+        b: &LotValidationBody,
+    ) -> Result<LotValidationDto, EntDbError> {
+        if b.dossiers.len() > 500 {
+            return Err(invalide("500 dossiers au plus par validation"));
+        }
+        let prets: std::collections::HashSet<Uuid> = self
+            .dossiers_prets_for_actor(etab, actor, role, campagne)
+            .await?
+            .into_iter()
+            .map(|d| d.dossier_id)
+            .collect();
+        let mut out = LotValidationDto::default();
+        for &id in &b.dossiers {
+            if !prets.contains(&id) {
+                out.refus.push(RefusLotDto { dossier_id: id, motif: "dossier plus prêt à valider".into() });
+                continue;
+            }
+            match self
+                .valider_inscription_for_actor(etab, actor, role, id, &ValidationBody::default())
+                .await
+            {
+                Ok(_) => out.valides += 1,
+                Err(e) => out.refus.push(RefusLotDto { dossier_id: id, motif: e.to_string() }),
+            }
+        }
+        Ok(out)
+    }
+
+    async fn familles_a_relancer(&self, etab: Uuid) -> Result<Vec<Famille>, EntDbError> {
+        let lignes: Vec<(String, Uuid, String, String)> = sqlx::query_as(&sql_a_relancer())
+            .bind(etab)
+            .bind(i32::try_from(RELANCE_DELAI_JOURS).unwrap_or(7))
+            .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
+            .await
+            .map_err(db)?;
+        Ok(grouper(lignes))
+    }
+
+    /// Une relance préparée par famille, tous enfants réunis. Rien ne part sans validation.
+    pub async fn relances_familles_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<RelanceFamilleDto>, EntDbError> {
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        Ok(self
+            .familles_a_relancer(etab)
+            .await?
+            .into_iter()
+            .map(|f| RelanceFamilleDto {
+                pieces: f.enfants.iter().map(|e| e.1.len() as i64).sum(),
+                enfants: f.enfants.into_iter().map(|e| e.0).collect(),
+                email: f.email,
+            })
+            .collect())
+    }
+
+    /// Envoie un seul message par famille retenue.
+    pub async fn relancer_familles_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &RelanceFamillesBody,
+    ) -> Result<RelanceFamillesDto, EntDbError> {
+        self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
+        self.exiger_secretariat_ouvert(etab).await?;
+        let mut out = RelanceFamillesDto::default();
+        for mut f in self.familles_a_relancer(etab).await? {
+            if !b.emails.iter().any(|e| e.eq_ignore_ascii_case(&f.email)) {
+                continue;
+            }
+            // Un dossier dont la personne est écartée (conflit d'intérêts) ne bloque pas les autres familles.
+            let mut suivis = Vec::new();
+            for (dossier, enfant) in f.dossiers.into_iter().zip(f.enfants) {
+                match self.refuser_si_ecarte(etab, actor, dossier).await {
+                    Ok(()) => suivis.push((dossier, enfant)),
+                    Err(EntDbError::Domain(domain_eleve::DomainError::NotFound)) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            if suivis.is_empty() {
+                continue;
+            }
+            (f.dossiers, f.enfants) = suivis.into_iter().unzip();
+            let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            for (dossier, (_, pieces)) in f.dossiers.iter().zip(&f.enfants) {
+                sqlx::query(
+                    "UPDATE ent_inscription_dossier SET derniere_relance_le = now(), updated_at = now()
+                      WHERE etablissement_id = $1 AND id = $2",
+                )
+                .bind(etab)
+                .bind(dossier)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+                suivi_tx(&mut tx, etab, *dossier, "relance", None, Some("Relance groupée des pièces manquantes"), true, Some(actor))
+                    .await?;
+                publier(
+                    &mut tx,
+                    etab,
+                    types::ADMISSION_RELANCE_ENVOYEE,
+                    AggregateKind::Admission,
+                    *dossier,
+                    None,
+                    json!({ "dossier_id": dossier, "pieces": pieces.len() }),
+                    Some(actor),
+                )
+                .await?;
+            }
+            commit(tx).await?;
+            out.familles += 1;
+            let detail = f
+                .enfants
+                .iter()
+                .map(|(nom, pieces)| {
+                    let liste = pieces.iter().map(|p| format!("- {p}")).collect::<Vec<_>>().join("\n");
+                    format!("{nom} :\n{liste}")
+                })
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            let res = self
+                .mailer()
+                .send(OutgoingMail {
+                    to: f.email.clone(),
+                    subject: "Pièces manquantes de vos dossiers d'inscription".into(),
+                    body_text: format!(
+                        "Bonjour,\n\nIl manque encore les pièces suivantes :\n\n{detail}\n\n\
+Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.\n"
+                    ),
+                    attachments: vec![],
+                })
+                .await;
+            if !matches!(&res, Ok(r) if matches!(r.status, ent_mail::MailSendStatus::Sent | ent_mail::MailSendStatus::DryRun)) {
+                out.echecs.push(f.email);
+            }
+        }
+        Ok(out)
     }
 }
 
 #[cfg(test)]
 mod tests_unitaires {
     use super::*;
+
+    #[test]
+    fn une_relance_par_famille() {
+        let (a, b, c) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let ligne = |e: &str, d, n: &str, p: &str| (e.to_string(), d, n.to_string(), p.to_string());
+        let f = grouper(vec![
+            ligne("a@x.fr", a, "Ada", "Photo"),
+            ligne("a@x.fr", a, "Ada", "Assurance"),
+            ligne("a@x.fr", b, "Bob", "Photo"),
+            ligne("b@x.fr", c, "Cléo", "Photo"),
+        ]);
+        assert_eq!(f.len(), 2);
+        assert_eq!(f[0].dossiers, vec![a, b]);
+        assert_eq!(f[0].enfants[0].1.len(), 2);
+    }
 
     #[test]
     fn masque_iban() {

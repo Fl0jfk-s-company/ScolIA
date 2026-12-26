@@ -20,6 +20,8 @@ impl PgEnt {
         role: &str,
     ) -> Result<CalculsPaieDto, EntDbError> {
         self.paie_exiger_montants(etab, actor, role).await?;
+        // R-RH58 : le net à payer révèle l'impôt, réservé à qui établit la paie.
+        let voit_impot = self.paie_voit_impot(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let employeurs: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT id, raison_sociale FROM ent_rh_employeur WHERE etablissement_id = $1 ORDER BY raison_sociale, id",
@@ -62,7 +64,7 @@ impl PgEnt {
                             etat,
                             nb_bulletins: nb as i32,
                             brut_total_centimes: brut,
-                            net_a_payer_total_centimes: net,
+                            net_a_payer_total_centimes: if voit_impot { net } else { 0 },
                             lance_par_moi: lance == actor,
                         }
                     },

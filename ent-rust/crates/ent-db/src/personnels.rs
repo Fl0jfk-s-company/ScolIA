@@ -942,6 +942,13 @@ impl PgEnt {
         }
     }
 
+    /// Une personne déjà connue pourrait-elle être celle que l'on veut créer ? Aucune écriture.
+    pub(crate) async fn personne_ressemblante(&self, etab: Uuid, b: &PersonneAgentBody) -> Result<bool, EntDbError> {
+        let saisie = saisie_de(b).normaliser()?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        Ok(!correspondances_tx(&mut tx, etab, &declaration_de_recherche(&saisie)).await?.is_empty())
+    }
+
     /// Port `personnels::agent_du_compte` : l'agent actif d'un compte à une date.
     pub async fn agent_du_compte(
         &self,

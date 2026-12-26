@@ -52,6 +52,7 @@ private struct FileDuMatinVue: View {
     let monId: String
     @State private var version = 0
     @State private var categorie: String?
+    @AppStorage("vs-tout-etablissement") private var toutEtablissement = false
     @State private var geste: GesteVs?
     @State private var envoi = false
     @State private var erreur: String?
@@ -59,10 +60,14 @@ private struct FileDuMatinVue: View {
 
     var body: some View {
         List {
-            Chargeur(modele: modele, cle: "file#\(version)", charger: { direct(try await modele.client!.fileDuMatin()) }) { f, recharger in
+            Chargeur(modele: modele, cle: "file#\(version)", charger: { direct(try await modele.client!.fileDuMatin()) }) { complete, recharger in
+                let f = VieScolaireJour.perimetre(complete, toutEtablissement: toutEtablissement)
                 let compteurs = VieScolaireJour.compteurs(f)
                 Section {
                     Text("Au \(dateFr(f.jour)) à \(Inclusion.heure(f.heureLocale)).").font(.footnote)
+                    if !complete.mesClasses.isEmpty {
+                        Toggle("Tout l'établissement", isOn: $toutEtablissement)
+                    }
                     Picker("Catégorie", selection: Binding(get: { categorie ?? "" }, set: { categorie = $0.isEmpty ? nil : $0 })) {
                         Text("Tout (\(f.entrees.count))").tag("")
                         ForEach(VieScolaireJour.categories.filter { (compteurs[$0] ?? 0) > 0 }, id: \.self) { c in

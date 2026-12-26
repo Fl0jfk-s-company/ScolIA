@@ -47,6 +47,13 @@ struct Cree {
     id: Uuid,
 }
 
+/// Accusé d'un signalement : `personne_prevenue` à faux renvoie l'émetteur vers le 119, sans la cause.
+#[derive(Debug, Serialize)]
+struct Accuse {
+    id: Uuid,
+    personne_prevenue: bool,
+}
+
 #[derive(Debug, Deserialize)]
 struct Signalement {
     eleve_id: Uuid,
@@ -87,10 +94,10 @@ async fn signaler(
     State(st): State<AppState>,
     s: EntSession,
     Json(p): Json<Signalement>,
-) -> Res<(StatusCode, Json<Cree>)> {
+) -> Res<(StatusCode, Json<Accuse>)> {
     let cercle = p.destinataire_cercle.as_deref().unwrap_or("protection");
     st.ent
-        .preoccupation_signaler(
+        .preoccupation_signaler_avec_accuse(
             s.etablissement_id,
             s.user_id,
             &s.role,
@@ -103,7 +110,9 @@ async fn signaler(
             &p.texte,
         )
         .await
-        .map(|id| (StatusCode::CREATED, Json(Cree { id })))
+        .map(|(id, personne_prevenue)| {
+            (StatusCode::CREATED, Json(Accuse { id, personne_prevenue }))
+        })
         .map_err(map_db)
 }
 

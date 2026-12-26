@@ -51,6 +51,81 @@ public final class AppModele {
     private func effacerJournalAppel() {
         journalAppel.toutEffacer()
         cache.effacer(Self.cleJournalAppel)
+        effacerVoyages()
+    }
+
+    /// Voyages (VOY-203, CV-41) : appels d'étape pris sans réseau et fiches d'appel, gardés chiffrés jusqu'à 14 jours (un séjour
+    /// sans réseau), effacés à la fin de la session.
+    public var journalAppelsVoyage = JournalAppelsVoyage()
+
+    public func enregistrerJournalAppelsVoyage() {
+        guard !journalAppelsVoyage.estVide(), let data = try? journalAppelsVoyage.exporter() else {
+            cache.effacer(AppelsVoyage.cleJournal)
+            return
+        }
+        let maintenant = Date()
+        cache.ecrire(AppelsVoyage.cleJournal, EntreeCache(json: data, horodatage: maintenant,
+                                                          expire: maintenant.addingTimeInterval(DureeCache.plafondVoyage),
+                                                          plafond: DureeCache.plafondVoyage))
+    }
+
+    private func relireJournalAppelsVoyage() {
+        guard let e = cache.lire(AppelsVoyage.cleJournal) else { return }
+        if e.echue(Date()) || (try? journalAppelsVoyage.importer(e.json)) == nil { cache.effacer(AppelsVoyage.cleJournal) }
+    }
+
+    /// Envoie les appels en attente de **toutes** les sorties, même terminées. Appelé à l'ouverture, au retour au premier plan
+    /// et par l'écran Voyages ; sur erreur, rien ne quitte le téléphone.
+    @MainActor @discardableResult
+    public func envoyerAppelsVoyage() async -> EnvoiAppels {
+        guard let c = client, case .connecte = etat, journalAppelsVoyage.nbEnAttente() > 0 else { return EnvoiAppels() }
+        let e = await envoyerAppelsEnAttente(
+            journal: { self.journalAppelsVoyage },
+            appliquer: { sortie, r in
+                let b = self.journalAppelsVoyage.appliquerReponse(sortieId: sortie, r)
+                self.enregistrerJournalAppelsVoyage()
+                return b
+            },
+            envoyer: { sortie, lot in try await c.envoyerAppelsEtape(sortie, lot) })
+        if case .nonAuthentifie? = e.erreur as? ErreurApi { sessionPerdue() }
+        if case .appliTropAncienne(let m)? = e.erreur as? ErreurApi { miseAJourRequise = m }
+        return e
+    }
+
+    /// Fiche d'appel en cache (hors ligne), `nil` si absente ou échue : la fiche et l'instant où elle a été prise.
+    public func ficheAppelEnCache(_ sortieId: String) -> (fiche: FicheAppelVoyage, prise: Date)? {
+        guard let e = cache.lire(AppelsVoyage.cleFiche(sortieId)) else { return nil }
+        if e.echue(Date()) { cache.effacer(AppelsVoyage.cleFiche(sortieId)); return nil }
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        guard let f = try? d.decode(FicheAppelVoyage.self, from: e.json) else {
+            cache.effacer(AppelsVoyage.cleFiche(sortieId))
+            return nil
+        }
+        return (f, e.horodatage)
+    }
+
+    public func garderFicheAppel(_ f: FicheAppelVoyage, brut: Data) {
+        let maintenant = Date()
+        cache.ecrire(AppelsVoyage.cleFiche(f.sortieId), AppelsVoyage.entreeFiche(f, brut: brut, maintenant: maintenant))
+        // Index des sorties dont la fiche est sur le téléphone : l'écran hors ligne n'a pas la liste du serveur.
+        var index = fichesAppelEnCache().filter { $0.id != f.sortieId }
+        index.append((id: f.sortieId, titre: f.titre))
+        cache.ecrire(AppelsVoyage.cleIndex, EntreeCache(json: AppelsVoyage.encoderIndex(Array(index.suffix(20))), horodatage: maintenant,
+                                                        expire: maintenant.addingTimeInterval(DureeCache.plafondVoyage),
+                                                        plafond: DureeCache.plafondVoyage))
+    }
+
+    /// Sorties dont la fiche d'appel est encore valide sur le téléphone : (identifiant, titre).
+    public func fichesAppelEnCache() -> [(id: String, titre: String)] {
+        guard let e = cache.lire(AppelsVoyage.cleIndex), !e.echue(Date()) else { return [] }
+        return AppelsVoyage.decoderIndex(e.json).filter { ficheAppelEnCache($0.id) != nil }
+    }
+
+    private func effacerVoyages() {
+        journalAppelsVoyage.toutEffacer()
+        cache.effacer(AppelsVoyage.cleJournal)
+        cache.effacer(AppelsVoyage.cleIndex)
     }
 
     @ObservationIgnored private var service: ServiceConnexion?
@@ -89,6 +164,7 @@ public final class AppModele {
         actif = liste.first { $0.id == defauts.string(forKey: "actif") } ?? liste.first
         // Après l'initialisation de toutes les propriétés stockées (appel de méthode sur `self`).
         relireJournalAppel()
+        relireJournalAppelsVoyage()
         if let a = actif {
             configurer(a)
             reprendre()
@@ -204,7 +280,10 @@ public final class AppModele {
     @ObservationIgnored private var reprise: Task<Void, Never>?
 
     /// Retour au premier plan : purge des lectures échues (minuit passé pendant l'arrière-plan, DA1).
-    public func auPremierPlan() { cache.purgerEchues(Date()) }
+    public func auPremierPlan() {
+        cache.purgerEchues(Date())
+        Task { @MainActor [self] in await envoyerAppelsVoyage() }
+    }
 
     /// Reprise de session ; annule une reprise en cours pour un autre établissement.
     public func reprendre() {
@@ -215,7 +294,10 @@ public final class AppModele {
         reprise = Task { @MainActor [self] in
             do {
                 let e = try await s?.reprendre() ?? .deconnecte
-                if !Task.isCancelled, actif?.id == cible { etat = e }
+                if !Task.isCancelled, actif?.id == cible {
+                    etat = e
+                    await envoyerAppelsVoyage()
+                }
             } catch ErreurApi.horsLigne {
                 erreur = "Pas de connexion au serveur. Réessayez quand le réseau revient."
             } catch ErreurApi.appliTropAncienne(let m) {
@@ -237,6 +319,9 @@ public final class AppModele {
     }
 
     public func secondFacteur(_ defi: PasskeyChallenge) { action { self.etat = try await self.service!.terminerPasskey(defi); self.verrouille = false } }
+
+    /// Signature d'un défi passkey du serveur (mandat SEPA) avec la passkey de l'appareil.
+    public func signerDefi(_ options: JSONValue) async throws -> [String: Any] { try await service!.signerDefi(options) }
 
     public func enroler(_ mdp: String) {
         action {

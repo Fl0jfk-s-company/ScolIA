@@ -69,6 +69,7 @@ async fn ex3_salles_placement_controle() {
     assert!(refus(ent.examens_salle_ajouter_for_actor(etab, adm, "administratif", ep, NouvelleSalle { salle_id: salles[1].0, capacite_utile: None, a_part: false, responsable_user_id: None }).await));
     assert!(introuvable(ent.examens_salle_ajouter_for_actor(etab, adm, "administratif", ep, NouvelleSalle { salle_id: Uuid::new_v4(), capacite_utile: Some(5), a_part: false, responsable_user_id: None }).await));
     assert!(refus(ent.examens_salle_ajouter_for_actor(etab, adm, "administratif", ep, NouvelleSalle { salle_id: salles[0].0, capacite_utile: Some(0), a_part: false, responsable_user_id: None }).await));
+    assert!(refus(ent.examens_salle_ajouter_for_actor(etab, adm, "administratif", ep, NouvelleSalle { salle_id: salles[0].0, capacite_utile: Some(5), a_part: false, responsable_user_id: Some(cast.parent_lea.user_id) }).await), "un parent n'est pas responsable de salle");
     // Deux salles de la moitié des candidats (arrondie au-dessus) : tout le monde est placé, aucune salle n'est pleine à craquer.
     let moitie = (n + 1) / 2;
     let s1 = ent.examens_salle_ajouter_for_actor(etab, adm, "administratif", ep, NouvelleSalle { salle_id: salles[0].0, capacite_utile: Some(moitie), a_part: false, responsable_user_id: Some(cast.prof.user_id) }).await.unwrap();
@@ -88,6 +89,19 @@ async fn ex3_salles_placement_controle() {
     let a2 = ent.examens_placement_appliquer_for_actor(etab, adm, "administratif", ep).await.unwrap();
     assert_eq!(a2.places.len(), a1.places.len(), "rejouable");
 
+    // EQ011 : appliquer un plan ne prévient personne ; l'envoi est un geste, puis rien ne part en double.
+    let envois = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'examens.convocation'")
+            .bind(etab).fetch_one(pool).await.unwrap()
+    };
+    assert_eq!(envois().await, 0);
+    assert!(interdit(ent.examens_convocations_envoyer_for_actor(etab, dir, "parent", ep).await));
+    assert_eq!(ent.examens_convocations_envoyer_for_actor(etab, adm, "administratif", ep).await.unwrap(), cands.len());
+    let partis = envois().await;
+    assert!(partis > 0);
+    ent.examens_convocations_envoyer_for_actor(etab, adm, "administratif", ep).await.unwrap();
+    assert_eq!(envois().await, partis);
+
     // Contrôle : la salle 2 n'a pas de responsable.
     let c1 = ent.examens_controle_for_actor(etab, dir, "direction", ep).await.unwrap();
     assert!(!c1.pret);
@@ -97,6 +111,7 @@ async fn ex3_salles_placement_controle() {
     ent.examens_salle_modifier_for_actor(etab, adm, "administratif", s2, ModifSalle { capacite_utile: moitie, responsable_user_id: Some(cast.cpe.user_id), fin_prevue: None }).await.unwrap();
     let c2 = ent.examens_controle_for_actor(etab, dir, "direction", ep).await.unwrap();
     assert!(c2.problemes.iter().all(|p| p.code == "salle_sans_surveillant"), "seules les surveillances manquent (lot EX4)");
+    assert!(refus(ent.examens_salle_modifier_for_actor(etab, adm, "administratif", s2, ModifSalle { capacite_utile: moitie, responsable_user_id: Some(cast.parent_lea.user_id), fin_prevue: None }).await), "un parent n'est pas responsable de salle");
     // La salle ne ferme pas avant la fin de l'épreuve ; la capacité ne passe pas sous les places occupées.
     assert!(refus(ent.examens_salle_modifier_for_actor(etab, adm, "administratif", s1, ModifSalle { capacite_utile: moitie, responsable_user_id: None, fin_prevue: Some(midi) }).await));
     let occupees_s1 = places.iter().filter(|p| p.salle_epreuve_id == s1).count() as i16;

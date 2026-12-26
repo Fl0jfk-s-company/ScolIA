@@ -285,7 +285,7 @@ async fn une_absence_n_est_jamais_un_zero_et_le_rattrapage_reste_possible() {
 
     // Réglage « absent = 0 » : refusé, même par la direction ; la règle se lit comme fausse.
     assert!(matches!(
-        ent.definir_regles_calcul_for_actor(etab, dir, "direction", &ReglesCalculDto { arrondi: "centieme".into(), absent_compte_zero: true }).await,
+        ent.definir_regles_calcul_for_actor(etab, dir, "direction", &ReglesCalculDto { arrondi: "centieme".into(), absent_compte_zero: true, ..Default::default() }).await,
         Err(EntDbError::SaisieInvalide(_))
     ));
     // Même forcé en base (ancienne donnée) : la contrainte l'interdit, et la lecture reste fausse.

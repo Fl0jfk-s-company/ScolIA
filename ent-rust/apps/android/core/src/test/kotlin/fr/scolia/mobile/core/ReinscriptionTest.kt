@@ -51,6 +51,8 @@ class ReinscriptionTest {
         assertTrue(Reinscription.peutAnnoncerDepart(dossier()))
         assertFalse(Reinscription.peutConfirmer(dossier("validee", emptyList())))
         assertFalse(Reinscription.peutAnnoncerDepart(dossier("validee", emptyList())))
+        assertTrue(Reinscription.peutAnnulerDepart(dossier("non_reinscription_famille", listOf("annuler_depart"))))
+        assertFalse(Reinscription.peutAnnulerDepart(dossier()))
         assertEquals("Confirmer la réinscription de Hermione Granger en régime « Interne » ? L'établissement en sera informé.", Reinscription.confirmation(dossier(), "interne"))
         assertEquals("Confirmer la réinscription de Hermione Granger ? L'établissement en sera informé.", Reinscription.confirmation(dossier(), null))
         assertEquals("reinscription-confirmer:d1:-", Reinscription.intentionConfirmer("d1", null))
