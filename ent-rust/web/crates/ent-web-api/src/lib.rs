@@ -13,6 +13,8 @@
 
 use serde::{Deserialize, Serialize};
 
+mod accords_famille;
+mod accords_reglages;
 mod stages;
 mod transport;
 
@@ -122,6 +124,8 @@ mod invitations;
 mod journee_vs;
 mod materiel;
 mod mentions;
+pub use accords_famille::*;
+pub use accords_reglages::*;
 pub use espaces::*;
 mod orientation;
 mod orientation_affelnet;
@@ -261,7 +265,8 @@ pub use voyages_cuisine::{
 };
 pub use voyages_equipe::{
     CarteAssistanceDto, CelluleSuiviDto, LigneSuiviSignaturesDto, MessageTransporteurDto,
-    PieceJointeDto, PiecesJointesDto, SuiviRelanceDto, SuiviSignaturesDto,
+    PieceJointeDto, PiecesJointesDto, RecapCommunesDto, SuiviRelanceDto, SuiviSignaturesDto,
+    TransmissionDto,
 };
 pub use voyages_urgence::{ContactsEleveDto, ContactsSortieDto, JoignableDto};
 
@@ -631,6 +636,9 @@ impl ApiError {
             ApiError::Interdit(_) if self.est_enrolement_requis() => {
                 "Vous devez d'abord enregistrer une passkey pour utiliser votre compte.".into()
             }
+            ApiError::Interdit(corps) if corps.to_lowercase().contains("mot de passe") => {
+                "Mot de passe incorrect : l'action n'a pas été enregistrée.".into()
+            }
             ApiError::Interdit(_) => {
                 "Vous n'avez pas les droits nécessaires pour cette action.".into()
             }
@@ -891,6 +899,16 @@ mod tests {
                 .est_enrolement_requis()
         );
         assert!(e.message_utilisateur().contains("passkey"));
+    }
+
+    #[test]
+    fn un_mot_de_passe_faux_est_dit_comme_tel() {
+        let e = ApiError::depuis_statut(403, "mot de passe actuel requis ou incorrect".into());
+        assert!(e
+            .message_utilisateur()
+            .starts_with("Mot de passe incorrect"));
+        let autre = ApiError::depuis_statut(403, "droit manquant".into());
+        assert!(autre.message_utilisateur().contains("droits nécessaires"));
     }
 
     #[test]

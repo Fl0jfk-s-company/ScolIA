@@ -296,14 +296,15 @@ jobs:
     permissions:
       contents: read
       actions: write
-    # 22-12 : avec ENT grossi, l'essai -j2 est souvent tué (mémoire) et la reprise à -j1 dure ~26 min par archive : à 80 min,
-    # des entrées saines sortaient de la file (run 51164396073). Essais bornés à 45 min, job à 130 min.
-    timeout-minutes: 130
+    # 26-12 : ent-db a encore grossi (paquet 11) : à -j2 les deux rustc se disputent la mémoire et échangent sans fin, et
+    # la reprise à -j1 bornée à 45 min n'avait plus le temps de finir (run 51915552986). Un seul essai par archive,
+    # directement à -j1 (comme le build serveur du frontend), borné à 130 min ; job à 280 min.
+    timeout-minutes: 280
     env:
       # Mémoire (2026-11-16) : à 4 compilations simultanées, l'archive « avec labo » dépasse la mémoire du
       # runner (16 Go) depuis que ent-db a grossi : job tué en ~3 min, sans journal (runs 308, 317, 318).
       # Reproduit en local (4 cœurs, 15 Go) : tué à -j4, passe en 4 min 10 s à -j2.
-      CARGO_BUILD_JOBS: "2"
+      CARGO_BUILD_JOBS: "1"
     defaults:
       run:
         working-directory: ent-rust
@@ -360,22 +361,14 @@ jobs:
           echo "earlyoom non lance : le plafond cgroup protege le runner"
       - name: Archive des binaires de test AVEC la feature labo (tous les paquets)
         run: |
-          # Un essai à -j2 borné à 45 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
           archive() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo nextest archive --locked --workspace --features ent-api/labo,ent-lab/labo --archive-file "$RUNNER_TEMP/labo.tar.zst"; }
           export -f archive
-          timeout 45m bash -c archive || {
-            echo "::warning::archive échouée ou bloquée, nouvel essai à -j1"
-            CARGO_BUILD_JOBS=1 timeout 45m bash -c archive
-          }
+          timeout 130m bash -c archive
       - name: Archive des binaires de test SANS la feature labo (ent-api, ent-db)
         run: |
-          # Un essai à -j2 borné à 45 min (le cas sain dure 12 min) ; blocage ou tué par earlyoom : un seul nouvel essai à -j1.
           archive() { $GITHUB_WORKSPACE/scripts/ci/plafond.sh cargo nextest archive --locked -p ent-api -p ent-db -p ent-db-noyau --archive-file "$RUNNER_TEMP/sans-labo.tar.zst"; }
           export -f archive
-          timeout 45m bash -c archive || {
-            echo "::warning::archive échouée ou bloquée, nouvel essai à -j1"
-            CARGO_BUILD_JOBS=1 timeout 45m bash -c archive
-          }
+          timeout 130m bash -c archive
       - name: Inventaire des tests (références du contrôle de couverture)
         env:
           TMPDIR: ${{ runner.temp }}   # nextest dépaquette l'archive dans TMPDIR : ne pas saturer /tmp
