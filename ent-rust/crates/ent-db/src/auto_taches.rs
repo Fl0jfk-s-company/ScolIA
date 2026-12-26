@@ -285,6 +285,13 @@ pub const TACHES: &[TacheDeclaree] = &[
     ),
     t("rdv.rappels", 19, "Rappels de rendez-vous", 300, true),
     t(
+        "regles.balayage",
+        31,
+        "Passage des règles de l'établissement",
+        3600,
+        false,
+    ),
+    t(
         "remplacements.purge",
         15,
         "Effacement des demandes de remplacement échues",

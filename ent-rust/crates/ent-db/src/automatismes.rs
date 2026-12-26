@@ -195,6 +195,15 @@ pub const AUTOMATISMES: &[AutomatismeDeclare] = &[
         Some("notifications.expedition"),
     ),
     a(
+        "regles.balayage",
+        31,
+        "Règles de l'établissement",
+        "Crée les tâches prévues par les règles que l'établissement a créées puis fait valider. Aucune règle par défaut.",
+        false,
+        Mode::Obligatoire,
+        Some("regles.balayage"),
+    ),
+    a(
         "rgpd.purges",
         27,
         "Purges de conservation",

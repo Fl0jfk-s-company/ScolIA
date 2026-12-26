@@ -903,6 +903,7 @@ mod journal_scolarite;
 mod repartition_calcul;
 pub mod regles_auto;
 pub mod regles_auto_db;
+pub mod regles_pilotage;
 pub mod periscolaire;
 pub mod periscolaire_suites;
 pub mod personnels_planning;
