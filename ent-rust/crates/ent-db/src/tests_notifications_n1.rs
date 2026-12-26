@@ -86,6 +86,21 @@ pub(crate) async fn basculer(ent: &PgEnt, etab: Uuid, nature: &str) {
     .unwrap();
 }
 
+/// Réglage de la direction « revenir à l'ancien chemin » pour ces natures (la vie scolaire passe par la brique par défaut).
+pub(crate) async fn ancien_chemin(ent: &PgEnt, etab: Uuid, natures: &[&str]) {
+    for nature in natures {
+        sqlx::query(
+            "INSERT INTO ent_ntf_nature_etab (etablissement_id, nature, via_brique) VALUES ($1, $2, false)
+             ON CONFLICT (etablissement_id, nature) DO UPDATE SET via_brique = false",
+        )
+        .bind(etab)
+        .bind(nature)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    }
+}
+
 pub(crate) async fn compter(ent: &PgEnt, sql: &str, etab: Uuid, id: Uuid) -> i64 {
     sqlx::query_scalar(sql).bind(etab).bind(id).fetch_one(ent.pool_verif()).await.unwrap()
 }
