@@ -431,6 +431,10 @@ async fn copilote_agrege_dans_la_portee_de_la_personne() {
     let inconnue = demander(&l, &m, prof, Role::Prof, "Combien d'élèves en 3Z ?").await;
     assert_eq!(hors.intention, "classe_introuvable");
     assert_eq!(hors.donnees, inconnue.donnees);
+    // L'avis se donne sur sa propre demande seulement (socle 30, CH10).
+    let jid = hors.journal_id.expect("demande journalisée");
+    l.ent.ia_retour_poser(m.etab, prof, Role::Prof.as_str(), jid, false, Some("incomplet")).await.unwrap();
+    assert!(l.ent.ia_retour_poser(m.etab, cast.admin.user_id, "admin", jid, true, None).await.is_err());
     assert_eq!(demander(&l, &m, prof, Role::Prof, "Combien d'élèves en 4e ?").await.intention, "classe_introuvable");
     // Absences : Zoé (3B) n'apparaît pas ; les chiffres ne couvrent que la 3A.
     let rep = demander(&l, &m, prof, Role::Prof, "absences non justifiées des 3e").await;

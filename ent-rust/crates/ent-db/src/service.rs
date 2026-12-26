@@ -20206,7 +20206,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let jour = self.aujourdhui_etablissement(etablissement_id).await?;
         // CH4c : une question qui lit des données passe par l'orchestrateur du cœur IA (tâche sans modèle restreinte à la capacité de
         // l'intention) ; l'aide, l'inconnu et le refus des besoins particuliers ne lisent rien et se calculent directement.
-        let (reponse, volume) = match crate::copilote_garde::capacite_de(&copilote::analyser(question)) {
+        let (mut reponse, volume) = match crate::copilote_garde::capacite_de(&copilote::analyser(question)) {
             Some(capacite) => {
                 self.copilote_via_orchestrateur(etablissement_id, actor_user_id, role, question, jour, capacite)
                     .await?
@@ -20257,10 +20257,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 entree.donnees = vec![(c.sensibilite, n)];
             }
         }
-        if let Err(e) = self.ia_tracer_entree(etablissement_id, &entree).await
-        {
+        match self.ia_tracer_entree(etablissement_id, &entree).await {
+            Ok(id) => reponse.journal_id = Some(id),
             // Le journal est une trace, pas une condition de la réponse : la panne est signalée à l'exploitation, jamais à la personne.
-            tracing::warn!(erreur = %e, "copilote : journal de l'IA non écrit");
+            Err(e) => tracing::warn!(erreur = %e, "copilote : journal de l'IA non écrit"),
         }
         Ok(reponse)
     }

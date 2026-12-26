@@ -241,6 +241,9 @@ pub struct ReponseCopilote {
     pub donnees: Value,
     /// `true` si le rôle de l'acteur ne permet pas cette question.
     pub refusee: bool,
+    /// Ligne du journal de l'IA, pour donner son avis (`POST /ia/retours`) ; absente si le journal n'a pas pu s'écrire.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal_id: Option<uuid::Uuid>,
 }
 
 impl ReponseCopilote {
@@ -256,6 +259,7 @@ impl ReponseCopilote {
             reponse: reponse.into(),
             donnees,
             refusee: false,
+            journal_id: None,
         }
     }
 
@@ -266,6 +270,7 @@ impl ReponseCopilote {
             reponse: "Votre rôle ne permet pas de consulter cette information.".to_string(),
             donnees: Value::Null,
             refusee: true,
+            journal_id: None,
         }
     }
 }

@@ -28,6 +28,11 @@ impl ApiClient {
         }
     }
 
+    /// `POST /ia/retours` : mon avis sur une de mes demandes (un seul par demande, le dernier remplace).
+    pub async fn ia_retour_poser(&self, b: &RetourIaBody) -> Result<(), ApiError> {
+        self.appel(Methode::Post, "/ia/retours", corps(b)?).await
+    }
+
     /// `GET /ia/journal` : journal de l'IA de l'établissement (`ia.journal.lire`), jamais de contenu.
     pub async fn ia_journal(
         &self,

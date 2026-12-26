@@ -2,13 +2,13 @@
 //! **sans modèle** : rien ne sort de l'ENT, et la question marche sans clé de fournisseur. Les droits sont ceux du serveur ; les
 //! exemples proposés suivent seulement les droits de la personne.
 
-use ent_web_api::ia_types::ReponseCopiloteDto;
+use ent_web_api::ia_types::{ReponseCopiloteDto, RetourIaBody};
 use ent_web_ui::{Alerte, Bouton, ChampTexte, Niveau, Variante};
 use leptos::prelude::*;
 
 use super::modele::{eleves_de_la_reponse, exemples_de_la_reponse, lien_de_la_reponse, suggestions, Portee};
 use crate::noyau::coquille::use_droits_moteur;
-use crate::noyau::ecriture::message_echec;
+use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::session;
 
 #[component]
@@ -77,6 +77,8 @@ pub fn QuestionEtablissement() -> impl IntoView {
 
 #[component]
 fn Reponse(reponse: ReponseCopiloteDto) -> impl IntoView {
+    let moteur = use_droits_moteur();
+    let journal = reponse.journal_id;
     let copie = RwSignal::new(false);
     let eleves = eleves_de_la_reponse(&reponse.donnees);
     let capacites = exemples_de_la_reponse(&reponse.donnees);
@@ -112,5 +114,44 @@ fn Reponse(reponse: ReponseCopiloteDto) -> impl IntoView {
         <Bouton variante=Variante::Secondaire on_click=Callback::new(copier)>
             {move || if copie.get() { "Réponse copiée" } else { "Copier la réponse" }}
         </Bouton>
+        {move || journal.filter(|_| moteur.with(|m| m.a("ia.utiliser"))).map(|id| view! { <Avis journal_id=id/> })}
     }
 }
+
+/// « Utile » ou « pas utile » avec un motif. La direction n'en voit que des comptes par fonction.
+#[component]
+fn Avis(journal_id: uuid::Uuid) -> impl IntoView {
+    let preciser = RwSignal::new(false);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| preciser.set(false)));
+    let poser = move |utile: bool, motif: Option<&'static str>| {
+        let b = RetourIaBody { journal_id, utile, motif: motif.map(String::from) };
+        ecriture.lancer(async move {
+            session::client()
+                .ia_retour_poser(&b)
+                .await
+                .map(|_| "Merci, votre avis est enregistré.".to_string())
+        });
+    };
+    view! {
+        <div class="ia-section" role="group" aria-label="Votre avis sur cette réponse">
+            <span class="ia-mention">"Cette réponse vous a-t-elle servi ?"</span>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| poser(true, None))>"Utile"</Bouton>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| preciser.set(true))>"Pas utile"</Bouton>
+            <Show when=move || preciser.get()>
+                <p>"Pourquoi ?"</p>
+                {MOTIFS_AVIS.iter().map(|&(code, libelle)| view! {
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| poser(false, Some(code)))>{libelle}</Bouton>
+                }).collect_view()}
+            </Show>
+            <RetourEcriture ecriture=ecriture/>
+        </div>
+    }
+}
+
+const MOTIFS_AVIS: [(&str, &str); 5] = [
+    ("inexact", "Réponse fausse"),
+    ("incomplet", "Réponse incomplète"),
+    ("inutilisable", "Pas ce que je demandais"),
+    ("sensible", "Montre ce qu'elle ne devrait pas"),
+    ("autre", "Autre raison"),
+];
