@@ -25,6 +25,7 @@ pub mod liens;
 pub mod preuves;
 pub mod personnels;
 pub mod reglages;
+pub mod reglages_nature;
 pub mod temps;
 pub mod service;
 pub mod sms;
