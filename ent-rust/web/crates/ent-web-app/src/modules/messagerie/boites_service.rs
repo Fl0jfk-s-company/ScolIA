@@ -93,6 +93,9 @@ fn File(
     view! {
         {move || match file.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement de la file…"/> }.into_any(),
+            Some(Err(ent_web_api::ApiError::Interdit(_))) => view! {
+                <p class="texte-attenue">"La file de cette boîte est réservée à ses membres."</p>
+            }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| file.refetch())/> }.into_any(),
             Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Rien à traiter" message="Aucun message dans cette file."/> }.into_any(),
             Some(Ok(l)) => view! {

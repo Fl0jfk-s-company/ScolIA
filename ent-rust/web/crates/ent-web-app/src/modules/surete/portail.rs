@@ -18,6 +18,14 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_longue, maintenant};
 
+fn libelle_verdict(v: &str) -> &'static str {
+    if v == "autorisee" {
+        "Sortie autorisée"
+    } else {
+        "Sortie refusée"
+    }
+}
+
 const CRENEAUX: [(&str, &str); 3] = [("matin", "Matin"), ("midi", "Midi"), ("soir", "Soir")];
 
 #[component]
@@ -79,13 +87,13 @@ fn Controle() -> impl IntoView {
                 <Bouton variante=Variante::Primaire on_click=Callback::new(controler)>"Contrôler"</Bouton>
             </div>
             {move || verdict.get().map(|(v, m)| view! {
-                <Alerte niveau=if v.starts_with("autoris") { Niveau::Succes } else { Niveau::Erreur } titre=v>{m}</Alerte>
+                <Alerte niveau=if v.starts_with("autoris") { Niveau::Succes } else { Niveau::Erreur } titre={libelle_verdict(&v).to_string()}>{m}</Alerte>
             })}
             {move || match du_jour.get() {
                 Some(Ok(l)) if !l.is_empty() => view! {
                     <h3>"Contrôles du jour"</h3>
                     <ul>{l.into_iter().map(|c| view! {
-                        <li>{format!("{} · {} · {}", c.eleve_label.unwrap_or_else(|| "Élève".into()), libelle(&CRENEAUX, &c.creneau), c.verdict)}</li>
+                        <li>{format!("{} · {} · {}", c.eleve_label.unwrap_or_else(|| "Élève".into()), libelle(&CRENEAUX, &c.creneau), libelle_verdict(&c.verdict))}</li>
                     }).collect_view()}</ul>
                 }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| du_jour.refetch())/> }.into_any(),

@@ -35,7 +35,7 @@ pub fn PageSurete() -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ouverte.refetch())/> }.into_any(),
             Some(Ok(None)) => view! { <Declencher ecriture=ecriture/> }.into_any(),
-            Some(Ok(Some(a))) => view! { <EnCours a=a ecriture=ecriture version=version/> }.into_any(),
+            Some(Ok(Some(a))) => view! { <EnCours a=a ecriture=ecriture/> }.into_any(),
         }}
     }
 }
@@ -76,8 +76,11 @@ fn Declencher(ecriture: Ecriture) -> impl IntoView {
 }
 
 #[component]
-fn EnCours(a: AlerteDto, ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+fn EnCours(a: AlerteDto, ecriture: Ecriture) -> impl IntoView {
     let id = a.id;
+    // Le pointage recharge les seuls comptages ; la levée, elle, recharge la page entière.
+    let version = RwSignal::new(0u32);
+    let pointage = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let presents = LocalResource::new(move || {
         let _ = version.get();
         async move {
@@ -103,12 +106,12 @@ fn EnCours(a: AlerteDto, ecriture: Ecriture, version: RwSignal<u32>) -> impl Int
     let eleve = RwSignal::new(None::<(Uuid, String)>);
     let pointer = move |statut: &'static str| {
         let Some((e, nom)) = eleve.get_untracked() else {
-            ecriture
+            pointage
                 .erreur
                 .set(Some("Choisissez l'élève à pointer.".into()));
             return;
         };
-        ecriture.lancer(async move {
+        pointage.lancer(async move {
             session::client().pointer_alerte(e, statut).await?;
             Ok(format!("{nom} pointé."))
         });
@@ -135,6 +138,7 @@ fn EnCours(a: AlerteDto, ecriture: Ecriture, version: RwSignal<u32>) -> impl Int
         </div>
         <section aria-labelledby="sur-pointer">
             <h2 id="sur-pointer" class="vs-section-titre">"Pointer un élève"</h2>
+            <RetourEcriture ecriture=pointage/>
             <ChoixEleve id="sur-eleve" choisi=eleve/>
             <div class="dis-actions">
                 <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| pointer("en_securite"))>"À l'abri"</Bouton>
