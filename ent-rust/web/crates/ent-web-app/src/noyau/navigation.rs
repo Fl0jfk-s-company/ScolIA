@@ -169,6 +169,11 @@ pub const DONNER_PUNITION: &str = "/web/discipline/punitions/donner";
 pub const MES_PUNITIONS: &str = "/web/discipline/punitions";
 pub const PUNITIONS_A_SUIVRE: &str = "/web/discipline/punitions/a-suivre";
 pub const PLANNING_RETENUES: &str = "/web/discipline/retenues";
+/// Discipline (D1, D2) : gestes du quotidien.
+pub const OBSERVATIONS_DISCIPLINE: &str = "/web/discipline/observations";
+pub const EXCLUSIONS_DISCIPLINE: &str = "/web/discipline/exclusions";
+pub const CONFISCATIONS: &str = "/web/discipline/confiscations";
+pub const CONTESTATIONS: &str = "/web/discipline/contestations";
 /// Discipline (D3) : procédures.
 /// Discipline (D10) : vigilance (tableau de bord, alertes, élèves suivis, règles).
 pub const VIGILANCE_DISCIPLINE: &str = "/web/discipline/vigilance";
@@ -684,6 +689,16 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Annonce,
         ));
         v.push(entree("Mes punitions", MES_PUNITIONS, NomIcone::Personne));
+    }
+    if droits.personnel && moteur.a("discipline.observer") {
+        v.push(entree("Observations", OBSERVATIONS_DISCIPLINE, NomIcone::Personne));
+    }
+    if droits.personnel && (moteur.a("punitions.donner") || moteur.a("discipline.retenues.gerer")) {
+        v.push(entree("Exclusions de cours", EXCLUSIONS_DISCIPLINE, NomIcone::Annonce));
+        v.push(entree("Objets confisqués", CONFISCATIONS, NomIcone::Personne));
+    }
+    if droits.personnel && moteur.a("discipline.gerer") {
+        v.push(entree("Contestations", CONTESTATIONS, NomIcone::Annonce));
     }
     if droits.personnel && moteur.a("discipline.retenues.gerer") {
         v.push(entree(

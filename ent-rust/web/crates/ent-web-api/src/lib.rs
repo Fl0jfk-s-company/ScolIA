@@ -446,6 +446,7 @@ pub use ent_types::cahier_c7 as cahier_c7_types;
 pub use ent_types::cahier_c8 as cahier_c8_types;
 pub use ent_types::cahier_c9 as cahier_c9_types;
 pub use ent_types::discipline_d1 as discipline_types;
+pub use discipline_d2::quotidien as discipline_quotidien;
 pub use ent_types::dossier::{
     ActionFicheDto, AdresseParqueeDto, AdresseProtegeeDto, AjoutResponsableBody,
     AlertesProtectionDto, ConfirmationGuichetDto, ContactBody, ContactUrgenceDto,

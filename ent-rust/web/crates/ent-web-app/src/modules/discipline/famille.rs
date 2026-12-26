@@ -10,6 +10,7 @@
 //! par clé d'accès : le serveur la demande et l'écran montre son refus tel quel. Rien n'est jugé côté écran.
 
 use ent_types::discipline_d3::{PieceFamilleDto, ProcedureFamilleDto};
+use ent_web_api::discipline_quotidien::PunitionFamilleDto;
 use ent_web_api::Enfant;
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, Dialogue, EnTetePage, EtatVide, LienBouton, Niveau,
@@ -82,6 +83,7 @@ fn VueFamille() -> impl IntoView {
                     view! {
                         <section class="dis-enfant" aria-label=etiquette>
                             <h2 class="dis-titre-section">{titre}</h2>
+                            <PunitionsFamille eleve_id=e.id/>
                             <ProceduresEleve eleve_id=e.id/>
                             <SuivisFamille eleve_id=e.id/>
                             <SituationsFamille eleve_id=e.id/>
@@ -90,6 +92,80 @@ fn VueFamille() -> impl IntoView {
                 }).collect_view()}
             }.into_any(),
         }}
+    }
+}
+
+/// Punitions de l'enfant, vues par son responsable légal, qui peut les contester dans le délai.
+#[component]
+fn PunitionsFamille(eleve_id: Uuid) -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async move {
+            session::client()
+                .discipline_punitions_famille(eleve_id)
+                .await
+        }
+    });
+    view! {
+        <h3>"Punitions"</h3>
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=2 libelle="Chargement des punitions…"/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) if l.is_empty() => view! {
+                <EtatVide titre="Aucune punition" message="Aucune punition n'est enregistrée."/>
+            }.into_any(),
+            Some(Ok(l)) => view! {
+                <ul class="dis-personnes">
+                    {l.into_iter().map(|p| view! { <CartePunition p=p version=version/> }).collect_view()}
+                </ul>
+            }.into_any(),
+        }}
+    }
+}
+
+#[component]
+fn CartePunition(p: PunitionFamilleDto, version: RwSignal<u32>) -> impl IntoView {
+    let id = p.id;
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let ouvert = RwSignal::new(false);
+    let texte = RwSignal::new(String::new());
+    let contester = move |_| {
+        let t = texte.get_untracked().trim().to_string();
+        if t.is_empty() {
+            ecriture
+                .erreur
+                .set(Some("Expliquez pourquoi vous contestez.".into()));
+            return;
+        }
+        ecriture.lancer(async move {
+            session::client()
+                .discipline_contester_punition(id, &t)
+                .await
+                .map(|_| "Votre contestation est transmise.".to_string())
+        });
+    };
+    view! {
+        <li class="dis-personne" aria-label=format!("Punition {}", p.numero)>
+            <strong>{format!("{} · {}", p.type_libelle, date_heure_paris(p.donnee_le))}</strong>
+            <p>{p.motif.clone()}</p>
+            {p.travail.clone().map(|t| view! { <p>{format!("Travail demandé : {t}")}</p> })}
+            {p.retenue_debut.map(|d| view! {
+                <p>{format!("Retenue : {}{}", date_heure_paris(d),
+                    p.retenue_lieu.clone().map(|l| format!(", {l}")).unwrap_or_default())}</p>
+            })}
+            <Badge libelle=p.etat_libelle.clone() ton=TonEtat::Info/>
+            <RetourEcriture ecriture=ecriture/>
+            {p.contestation_en_cours.then(|| view! { <p class="texte-attenue">"Votre contestation est à l'étude."</p> })}
+            {p.contestable.then(|| view! {
+                <Show when=move || ouvert.get() fallback=move || view! {
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(true))>"Contester"</Bouton>
+                }>
+                    <ZoneTexte id=format!("pun-cont-{id}") libelle="Votre contestation" valeur=texte requis=true/>
+                    <Bouton variante=Variante::Primaire on_click=Callback::new(contester)>"Envoyer la contestation"</Bouton>
+                </Show>
+            })}
+        </li>
     }
 }
 
