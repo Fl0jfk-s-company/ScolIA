@@ -52,6 +52,11 @@ public extension ApiClient {
         try await post(ConventionsStage.chemin(stageId, "lien"), [:])
     }
 
+    func alerterStage(_ stageId: String, type: String, motif: String) async throws {
+        let corps = try JSONEncoder().encode(["type_signalement": type, "motif": motif])
+        _ = try await envoyer("POST", ConventionsStage.chemin(stageId, "alerte"), corps: corps)
+    }
+
     func conventionStagePdf(_ stageId: String) async throws -> Data {
         try await envoyer("GET", ConventionsStage.chemin(stageId, "pdf"), corps: nil)
     }
@@ -69,6 +74,15 @@ public enum ConventionsStage {
     public static func detail(_ c: MaConvention) -> String {
         "\(c.organisme) · du \(MesMissions.jour(c.du)) au \(MesMissions.jour(c.au)) · \(etat(c))"
     }
+
+    /// `aide` pour tous, `protege` pour l'élève seul : le serveur le refuse à un responsable.
+    public static func motifsAlerte(estEleve: Bool) -> [(String, String)] {
+        var l = [("aide", "J'ai besoin d'aide sur mon stage")]
+        if estEleve { l.append(("protege", "Discrimination ou violence sexiste ou sexuelle")) }
+        return l
+    }
+
+    public static let urgence = "En cas de danger immédiat, appelez le 17 ou le 112."
 
     public static func compteRendu(_ e: EnvoisConvention) -> String {
         e.envoyes > 0

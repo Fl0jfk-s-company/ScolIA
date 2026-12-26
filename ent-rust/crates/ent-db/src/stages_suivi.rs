@@ -80,10 +80,15 @@ async fn dossier(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<Dossier> {
     Ok(Dossier { eleve_id, etat, du, au, referent, tuteur })
 }
 
+/// Nom de l'élève et de l'organisme.
+async fn charger_fiche(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> R<(String, String)> {
+    let f = charger(conn, etab, id).await?;
+    Ok((format!("{} {}", f.eleve_prenom, f.eleve_nom), f.organisme.unwrap_or_default()))
+}
+
 /// Le droit de l'appelant sur un dossier.
 #[derive(Clone, Copy)]
 struct Droits {
-    referent: bool,
     /// Référent ou `stages.preparer` : traite, envoie le lien, demande l'évaluation.
     suivre: bool,
     /// Référent ou direction (`stages.parametrer`) : valide l'évaluation, lit les signalements protégés.
@@ -271,7 +276,6 @@ impl PgEnt {
         fin(tx).await?;
         let referent = moi.is_some() && moi == d.referent;
         let droits = Droits {
-            referent,
             suivre: referent || preparer,
             valider: referent || direction,
             lire: referent || preparer || direction || lecteur,
@@ -612,8 +616,14 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(ecriture)?;
+        let fiche = charger_fiche(&mut tx, etab, stage).await?;
         fin(tx).await?;
         Ok(SuiviStageDto {
+            eleve: fiche.0,
+            organisme: fiche.1,
+            du: d.du,
+            au: d.au,
+            etat: d.etat.clone(),
             signalements: s,
             evaluation: eval,
             lien_envoye_le: envoye.map(|e| e.0),

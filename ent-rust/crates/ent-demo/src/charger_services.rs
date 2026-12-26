@@ -607,7 +607,7 @@ async fn internat(
     Ok(())
 }
 
-async fn annee_courante(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<Uuid, ErreurDemo> {
+pub(crate) async fn annee_courante(ent: &PgEnt, etab: Uuid, direction: Uuid) -> Result<Uuid, ErreurDemo> {
     let acteur = ent_db::Acteur {
         etablissement_id: etab,
         user_id: direction,

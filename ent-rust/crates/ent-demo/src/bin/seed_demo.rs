@@ -508,6 +508,13 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger_stages::charger_stages(&ent, etab, direction).await {
+                        Ok(n) => println!("stages : {n} convention(s) signée(s)"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     match ent_demo::charger_documents::charger_documents(&ent, etab, admin).await {
                         Ok((c, d, refus)) => {
                             println!("documents : {c} certificat(s) au coffre des familles, {d} signature(s) demandée(s)");

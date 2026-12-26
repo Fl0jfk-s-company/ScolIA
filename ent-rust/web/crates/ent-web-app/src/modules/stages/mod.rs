@@ -7,6 +7,8 @@
 //! | Fiche d'un dossier (exigences, horaires, activités, historique) | `/web/stages/dossiers/:id` | idem ; écrire : `stages.preparer` |
 //! | Mes conventions (télécharger, recevoir mon lien) | `/web/stages/mes-conventions` | élève, responsables |
 //! | Signature par lien personnel | `/web/signature-stage/:jeton` | toute partie, sans compte |
+//! | Suivi des stages (signalements, évaluation) | `/web/stages/suivis[/:id]` | référent, `stages.lire`, `stages.preparer` |
+//! | Lien du tuteur | `/web/suivi-stage/:jeton` | le tuteur, sans compte |
 //! | Fiche d'un organisme (adresse, état, sites, contacts) | `/web/stages/organismes/:id` | idem ; les contacts : `stages.organismes.gerer` seul |
 //!
 //! Règles d'écran : le serveur décide des droits, du verrou de version (un conflit est dit, jamais écrasé), des
@@ -26,6 +28,7 @@ mod organisme;
 mod periodes;
 mod reglages;
 mod signature_lien;
+mod suivi;
 
 /// Refus de saisie affiché dans la fenêtre : celui de la page resterait caché derrière elle.
 #[component]
@@ -48,6 +51,7 @@ pub use organisme::PageOrganisme;
 use periodes::SectionPeriodes;
 use reglages::SectionReglages;
 pub use signature_lien::PageSignatureLien;
+pub use suivi::{PageLienTuteur, PageSuivi, PageSuivis};
 
 use crate::noyau::coquille::use_droits_moteur;
 

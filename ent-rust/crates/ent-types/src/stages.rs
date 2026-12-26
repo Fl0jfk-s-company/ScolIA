@@ -937,6 +937,11 @@ pub struct EvaluerStageBody {
 /// Ce que le référent et l'établissement voient d'un dossier en cours.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SuiviStageDto {
+    pub eleve: String,
+    pub organisme: String,
+    pub du: Option<NaiveDate>,
+    pub au: Option<NaiveDate>,
+    pub etat: String,
     pub signalements: Vec<SignalementStageDto>,
     pub evaluation: Option<EvaluationStageDto>,
     /// Date du dernier envoi du lien au tuteur, s'il est encore valable.

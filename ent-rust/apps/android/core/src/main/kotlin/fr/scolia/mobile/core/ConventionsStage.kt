@@ -3,6 +3,8 @@ package fr.scolia.mobile.core
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 // ---------- Conventions de stage (socle 39, lot ST1 c) : élève et responsables ----------
 // Sources : `ent-types/src/stages.rs` (`MaConventionDto`, `EnvoisConventionDto`) et `ent-api` (`/stages/mes-conventions`).
@@ -44,6 +46,14 @@ object ConventionsStage {
 
     fun detail(c: MaConvention): String = "${c.organisme} · du ${MesMissions.jour(c.du)} au ${MesMissions.jour(c.au)} · ${etat(c)}"
 
+    /** `aide` pour tous, `protege` pour l'élève seul : le serveur le refuse à un responsable. */
+    fun motifsAlerte(estEleve: Boolean): List<Pair<String, String>> = buildList {
+        add("aide" to "J'ai besoin d'aide sur mon stage")
+        if (estEleve) add("protege" to "Discrimination ou violence sexiste ou sexuelle")
+    }
+
+    const val URGENCE = "En cas de danger immédiat, appelez le 17 ou le 112."
+
     fun compteRendu(e: EnvoisConvention): String =
         if (e.envoyes > 0) "Votre lien de signature est parti par courriel."
         else "Aucun courriel n'est connu pour vous : signez sur papier auprès de l'établissement."
@@ -56,3 +66,11 @@ suspend fun ApiClient.monLienConvention(stageId: String, cle: String? = null): E
     post(ConventionsStage.chemin(stageId, "lien"), "{}", EnvoisConvention.serializer(), cle = cle)
 
 suspend fun ApiClient.conventionStagePdf(stageId: String): ByteArray = getOctets(ConventionsStage.chemin(stageId, "pdf"))
+
+suspend fun ApiClient.alerterStage(stageId: String, type: String, motif: String) {
+    val corps = buildJsonObject {
+        put("type_signalement", type)
+        put("motif", motif)
+    }.toString()
+    postSansReponse(ConventionsStage.chemin(stageId, "alerte"), corps)
+}

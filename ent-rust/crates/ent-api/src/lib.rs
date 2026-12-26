@@ -60,6 +60,7 @@ mod absences_personnels_rattrapages;
 mod absences_personnels_greves;
 mod stages;
 mod stages_convention;
+mod stages_suivi;
 mod personnels_services;
 mod dto;
 pub mod http_garde;

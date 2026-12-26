@@ -105,6 +105,13 @@ fn FicheDossier(d: StageDto, ecriture: Ecriture) -> impl IntoView {
             <Alerte niveau=Niveau::Info titre="Le dossier est soumis ou figé : pour le modifier, il faut d'abord le renvoyer pour correction."/>
         })}
         <Gestes id=d.id version=d.version etat=d.etat.clone() ecriture=ecriture/>
+        {["signe", "en_cours", "interrompu", "termine", "evalue"].contains(&d.etat.as_str()).then(|| view! {
+            <div class="stg-actions">
+                <LienBouton href=format!("/web/stages/suivis/{}", d.id) variante=Variante::Secondaire>
+                    "Suivi pendant le stage"
+                </LienBouton>
+            </div>
+        })}
         <Convention d=d.clone() peut=Signal::derive(peut) ecriture=ecriture/>
         <section class="stg-groupe" aria-labelledby="stg-h-exigences">
             <h2 id="stg-h-exigences">"Avant de soumettre"</h2>

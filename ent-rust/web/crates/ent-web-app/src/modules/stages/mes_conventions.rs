@@ -7,6 +7,8 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 
 use super::convention::phrase_envois;
+use ent_types::stages::SignalerStageBody;
+use ent_web_ui::{Selection, ZoneTexte};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -75,6 +77,42 @@ fn Ligne(c: MaConventionDto, ecriture: Ecriture) -> impl IntoView {
                     <Bouton en_cours=ecriture.en_cours on_click=Callback::new(renvoyer)>"Recevoir mon lien de signature"</Bouton>
                 })}
             </div>
+            {(c.etat == "signee").then(|| view! { <Alerter id=id ecriture=ecriture/> })}
         </li>
+    }
+}
+
+/// « J'ai un problème » : le référent est prévenu tout de suite. Le signalement protégé n'est lu que de lui et de la
+/// direction ; le serveur le refuse à un responsable.
+#[component]
+fn Alerter(id: uuid::Uuid, ecriture: Ecriture) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    let quoi = RwSignal::new("aide".to_string());
+    let motif = RwSignal::new(String::new());
+    let envoyer = move |_| {
+        let b = SignalerStageBody {
+            type_signalement: quoi.get_untracked(),
+            jour: None,
+            heure: None,
+            motif: Some(motif.get_untracked()),
+        };
+        ecriture.lancer(async move {
+            session::client().stages_alerter(id, &b).await?;
+            Ok("Votre message est parti.".to_string())
+        });
+    };
+    view! {
+        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>
+            "J'ai un problème"
+        </Bouton>
+        {move || ouvert.get().then(|| view! {
+            <p class="texte-attenue">"En cas de danger immédiat, appelez le 17 ou le 112."</p>
+            <Selection id=format!("stg-quoi-{id}") libelle="De quoi s'agit-il ?" valeur=quoi options=vec![
+                ("aide".to_string(), "J'ai besoin d'aide sur mon stage".to_string()),
+                ("protege".to_string(), "Discrimination ou violence sexiste ou sexuelle (élève, lu par le référent et la direction)".to_string()),
+            ]/>
+            <ZoneTexte id=format!("stg-motif-{id}") libelle="Ce qui se passe" valeur=motif/>
+            <Bouton en_cours=ecriture.en_cours on_click=Callback::new(envoyer)>"Envoyer"</Bouton>
+        })}
     }
 }

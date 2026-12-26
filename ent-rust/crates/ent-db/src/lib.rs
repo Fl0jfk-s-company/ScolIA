@@ -1382,6 +1382,8 @@ mod tests_stages_st1b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_convention;
 #[cfg(all(test, feature = "labo"))]
+mod tests_stages_suivi;
+#[cfg(all(test, feature = "labo"))]
 mod tests_discipline_d1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_discipline_d2;

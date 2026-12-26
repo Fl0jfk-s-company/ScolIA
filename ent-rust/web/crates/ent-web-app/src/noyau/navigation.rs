@@ -178,6 +178,7 @@ pub const VIGILANCE_DISCIPLINE: &str = "/web/discipline/vigilance";
 /// Stages (socle 39, ST1a) : périodes, carnet d'organismes, réglages.
 pub const STAGES: &str = "/web/stages";
 pub const MES_CONVENTIONS_STAGE: &str = "/web/stages/mes-conventions";
+pub const SUIVI_STAGES: &str = "/web/stages/suivis";
 pub const PILOTAGE_DISCIPLINE: &str = "/web/discipline/pilotage";
 pub const PROCEDURES_DISCIPLINE: &str = "/web/discipline/procedures";
 pub const REMISES_DISCIPLINE: &str = "/web/discipline/remises";
@@ -754,6 +755,10 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             || moteur.a_etablissement("stages.parametrer"))
     {
         v.push(entree("Stages", STAGES, NomIcone::Ecole));
+    }
+    // Le référent est un professeur : il ne tient souvent aucun droit d'établissement sur les stages.
+    if droits.personnel && (moteur.a("appel.faire") || moteur.a_etablissement("stages.preparer")) {
+        v.push(entree("Suivi des stages", SUIVI_STAGES, NomIcone::Ecole));
     }
     if droits.personnel && moteur.a("discipline.pilotage.lire") {
         v.push(entree(

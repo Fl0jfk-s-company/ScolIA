@@ -1522,6 +1522,10 @@ const PUBLIQUES: &[(&str, &str)] = &[
     ("POST", "/signature-stage/{jeton}/code"),
     ("POST", "/signature-stage/{jeton}/signature"),
     ("POST", "/signature-stage/{jeton}/papier"),
+    // Socle 39 : lien du tuteur en entreprise (jeton, établissement par l'adresse, débit limité par IP).
+    ("GET", "/suivi-stage/{jeton}"),
+    ("POST", "/suivi-stage/{jeton}/signalements"),
+    ("POST", "/suivi-stage/{jeton}/evaluation"),
     ("GET", "/health"),
     ("GET", "/health/detail"), // supervision : 404 si métriques fermées, 401 sans jeton ; jamais de session
     ("GET", "/ready"),

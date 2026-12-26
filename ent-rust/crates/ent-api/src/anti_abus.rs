@@ -116,6 +116,10 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
             r("STAGE_LIEN_SIGNER", Some(Quota::new(30, 900)), None, None)
         }
         "/signature-stage/{jeton}/papier" => r("STAGE_LIEN_PAPIER", Some(Quota::new(10, 900)), None, None),
+        "/suivi-stage/{jeton}" => r("STAGE_SUIVI_LIRE", Some(Quota::new(60, 300)), None, None),
+        "/suivi-stage/{jeton}/signalements" | "/suivi-stage/{jeton}/evaluation" => {
+            r("STAGE_SUIVI_ECRIRE", Some(Quota::new(30, 900)), None, None)
+        }
         "/auth/passkey/login/start" => {
             r("PASSKEY_LOGIN_START", Some(Quota::new(30, 300)), None, None)
         }

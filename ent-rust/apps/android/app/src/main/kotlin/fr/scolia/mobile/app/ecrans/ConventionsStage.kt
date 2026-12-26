@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +35,8 @@ import fr.scolia.mobile.core.CoffreDocuments
 import fr.scolia.mobile.core.ConventionsStage
 import fr.scolia.mobile.core.Lecture
 import fr.scolia.mobile.core.MaConvention
+import fr.scolia.mobile.core.Profil
+import fr.scolia.mobile.core.alerterStage
 import fr.scolia.mobile.core.conventionStagePdf
 import fr.scolia.mobile.core.mesConventionsStage
 import fr.scolia.mobile.core.monLienConvention
@@ -47,7 +50,7 @@ import kotlinx.coroutines.withContext
  * lire la convention en PDF dans l'appli. La signature se fait depuis le lien reçu par courriel.
  */
 @Composable
-fun EcranConventionsStage(modele: AppModele) {
+fun EcranConventionsStage(modele: AppModele, estEleve: Boolean) {
     var ouvert by rememberSaveable { mutableStateOf<String?>(null) }
     val id = ouvert
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -63,7 +66,7 @@ fun EcranConventionsStage(modele: AppModele) {
         }) { liste, _ ->
             if (liste.isEmpty()) Text("Aucune convention de stage.", Modifier.testTag("conventions-vide"))
             liste.forEach { c ->
-                CarteConvention(modele, c) { ouvert = c.stageId }
+                CarteConvention(modele, c, estEleve) { ouvert = c.stageId }
                 HorizontalDivider()
             }
         }
@@ -71,7 +74,7 @@ fun EcranConventionsStage(modele: AppModele) {
 }
 
 @Composable
-private fun CarteConvention(modele: AppModele, c: MaConvention, lire: () -> Unit) {
+private fun CarteConvention(modele: AppModele, c: MaConvention, estEleve: Boolean, lire: () -> Unit) {
     val client = modele.client!!
     val portee = rememberCoroutineScope()
     var message by remember(c.stageId) { mutableStateOf<String?>(null) }
@@ -100,6 +103,52 @@ private fun CarteConvention(modele: AppModele, c: MaConvention, lire: () -> Unit
         ) { Text("Recevoir mon lien de signature") }
     }
     message?.let { Text(it, Modifier.testTag("convention-message")) }
+    MessageErreur(erreur)
+    if (c.etat == "signee") AlerteStage(modele, c.stageId, estEleve)
+}
+
+/** « J'ai un problème » : le référent est prévenu tout de suite. Rien n'est gardé sur l'appareil. */
+@Composable
+private fun AlerteStage(modele: AppModele, stageId: String, estEleve: Boolean) {
+    val client = modele.client!!
+    val portee = rememberCoroutineScope()
+    var ouvert by remember(stageId) { mutableStateOf(false) }
+    var type by remember(stageId) { mutableStateOf("aide") }
+    var motif by remember(stageId) { mutableStateOf("") }
+    var message by remember(stageId) { mutableStateOf<String?>(null) }
+    var erreur by remember(stageId) { mutableStateOf<String?>(null) }
+    var enCours by remember(stageId) { mutableStateOf(false) }
+    OutlinedButton({ ouvert = !ouvert }, Modifier.fillMaxWidth().testTag("convention-probleme")) { Text("J'ai un problème") }
+    if (!ouvert) return
+    Text(ConventionsStage.URGENCE)
+    ConventionsStage.motifsAlerte(estEleve).forEach { (code, libelle) ->
+        OutlinedButton({ type = code }, Modifier.fillMaxWidth().testTag("probleme-$code")) {
+            Text(if (type == code) "● $libelle" else libelle)
+        }
+    }
+    OutlinedTextField(motif, { motif = it }, Modifier.fillMaxWidth().testTag("probleme-texte"), label = { Text("Ce qui se passe") })
+    Button(
+        onClick = {
+            enCours = true
+            erreur = null
+            portee.launch {
+                try {
+                    client.alerterStage(stageId, type, motif)
+                    message = "Votre message est parti."
+                    motif = ""
+                    ouvert = false
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    erreur = e.message
+                }
+                enCours = false
+            }
+        },
+        enabled = !enCours && motif.isNotBlank(),
+        modifier = Modifier.fillMaxWidth().testTag("probleme-envoyer"),
+    ) { Text("Envoyer") }
+    message?.let { Text(it) }
     MessageErreur(erreur)
 }
 
@@ -133,4 +182,4 @@ private fun PdfConvention(modele: AppModele, id: String) {
     }
 }
 
-val ecranConventionsStage = EcranDeclare(ConventionsStage.MODULE) { m, _, _ -> EcranConventionsStage(m) }
+val ecranConventionsStage = EcranDeclare(ConventionsStage.MODULE) { m, c, _ -> EcranConventionsStage(m, c.espace.profil == Profil.ELEVE) }
