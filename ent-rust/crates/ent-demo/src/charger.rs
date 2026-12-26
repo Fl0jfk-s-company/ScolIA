@@ -4105,7 +4105,7 @@ pub async fn charger_caisse_guichet(
                 montant_centimes: Some(20_000),
                 reglement_id: None,
                 reference: None,
-                motif: None,
+                motif: Some("Fond de monnaie du matin".into()),
             },
         )
         .await

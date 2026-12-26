@@ -410,10 +410,9 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                     match ent_demo::charger_vie_scolaire::charger_accords(&ent, etab, admin).await {
                         Ok(true) => println!("autorisations : sortie d'internat publiée"),
                         Ok(false) => println!("autorisations : déjà en place"),
-                        Err(e) => {
-                            eprintln!("{e}");
-                            return ExitCode::from(1);
-                        }
+                        // Le compte « admin » n'a pas les droits `autorisations.*` (réservés à la direction) : la démo se charge sans
+                        // l'autorisation de sortie d'internat, qui s'active alors depuis le compte de la direction.
+                        Err(e) => eprintln!("autorisations ignorées (à activer par la direction) : {e}"),
                     }
                     // Voyage en dernier : ses versements exigent la facturation des familles.
                     match ent_demo::charger_voyages::charger_voyages(&ent, &jeu, etab, admin).await {
