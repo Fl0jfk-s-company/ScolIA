@@ -274,7 +274,8 @@ async fn demandes_tx(
         .collect())
 }
 
-/// Comptes rattachés à l'élève pour le livret : lui-même, et ses responsables tant qu'il est mineur.
+/// Comptes rattachés à l'élève pour le livret : lui-même, et ses responsables tant qu'il est mineur, si la rubrique
+/// « notes » leur est ouverte (interdiction, accès fermé ou droit retiré : rien, comme pour les bulletins).
 async fn mes_eleves_tx(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -283,7 +284,7 @@ async fn mes_eleves_tx(
 ) -> Result<Vec<EleveLigne>, EntDbError> {
     let filtre = match Role::parse(role) {
         Some(Role::Eleve) => "e.id IN (SELECT eleve_id FROM public.ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2)",
-        Some(Role::Parent) => "e.id IN (SELECT eleve_id FROM public.ent_eleve_lien_famille WHERE etablissement_id = $1 AND user_id = $2 AND autorite_parentale)
+        Some(Role::Parent) => "e.id IN (SELECT eleve_id FROM public.ent_eleve_lien_rubrique WHERE rubrique = 'notes' AND etablissement_id = $1 AND user_id = $2 AND autorite_parentale)
             AND NOT coalesce(e.date_naissance IS NOT NULL AND ent_eleve_est_majeur(e.date_naissance, e.date_naissance_precision, e.date_naissance_statut, ent_aujourdhui_etab($1)), false)",
         _ => return Err(EntDbError::Forbidden),
     };
@@ -435,7 +436,35 @@ impl PgEnt {
             }
         }
         tx.commit().await.map_err(db)?;
+        // Les fiches masquées à ce compte ne paraissent pas.
+        let ids: Vec<Uuid> = sortie
+            .iter()
+            .flat_map(|c| c.eleves.iter().map(|e| e.eleve_id))
+            .collect();
+        let caches = self.eva_v16_caches(etab, acteur, role, &ids).await?;
+        for c in &mut sortie {
+            c.eleves.retain(|e| !caches.contains(&e.eleve_id));
+        }
+        sortie.retain(|c| !c.eleves.is_empty());
         Ok(sortie)
+    }
+
+    /// Une fiche masquée à ce compte est introuvable, en lecture comme en écriture.
+    async fn lsl_eleve_visible(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<(), EntDbError> {
+        if self
+            .eva_v16_caches(etab, acteur, role, &[eleve])
+            .await?
+            .contains(&eleve)
+        {
+            return Err(introuvable());
+        }
+        Ok(())
     }
 
     /// Enregistre une appréciation annuelle (brouillon ou validée). Refusé après le visa.
@@ -453,6 +482,8 @@ impl PgEnt {
         {
             return Err(EntDbError::Forbidden);
         }
+        self.lsl_eleve_visible(etab, acteur, role, s.eleve_id)
+            .await?;
         let texte = texte_borne(
             &s.texte,
             1,
@@ -692,6 +723,7 @@ impl PgEnt {
         Ok(LslSuiviDto {
             classe_id: classe,
             libelle: c.libelle,
+            avis_attendu: c.niveau == "terminale",
             controle: droits.controle,
             peut_viser: droits.viser,
             peut_engagements: droits.engagements,
@@ -715,6 +747,7 @@ impl PgEnt {
         {
             return Err(EntDbError::Forbidden);
         }
+        self.lsl_eleve_visible(etab, acteur, role, eleve).await?;
         let libelle = texte_borne(libelle, 2, 200, "engagement de 2 à 200 caractères requis")?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let a = annee_tx(&mut tx, etab).await?;
@@ -784,6 +817,7 @@ impl PgEnt {
         {
             return Err(EntDbError::Forbidden);
         }
+        self.lsl_eleve_visible(etab, acteur, role, eleve).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let a = annee_tx(&mut tx, etab).await?;
         if classe_eleve_tx(&mut tx, etab, eleve, &a).await?.is_none() {
