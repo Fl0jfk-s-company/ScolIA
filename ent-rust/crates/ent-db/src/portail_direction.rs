@@ -356,7 +356,6 @@ impl PgEnt {
         )))
     }
 
-    /// Bourses : dossiers à instruire (demandés ou en instruction) sur les campagnes non closes.
     /// Bâtiment (I-026) : contrôles en retard et proches, en nombre seulement.
     pub(crate) async fn tuile_batiment(&self, e: Uuid, u: Uuid, r: &str, jour: NaiveDate) -> Source {
         if !self.a_droit(e, u, r, Action::BatimentLire).await? {
@@ -398,6 +397,7 @@ impl PgEnt {
         )))
     }
 
+    /// Bourses : dossiers à instruire (demandés ou en instruction) sur les campagnes non closes.
     pub(crate) async fn tuile_bourses(&self, e: Uuid, u: Uuid, r: &str) -> Source {
         if !self.a_droit(e, u, r, Action::BoursesGerer).await? {
             return Ok(None);

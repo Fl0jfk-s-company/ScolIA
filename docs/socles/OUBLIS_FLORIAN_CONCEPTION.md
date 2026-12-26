@@ -7,13 +7,13 @@ Date : 2026-12-26. Statut : **conçu, rien n'est codé**. Base lue : `claude/pro
 | # | Fonction | Migration | Lot |
 |---|---|---|---|
 | 1 | Masques des boîtes à téléphones | aucune | A |
-| 2 | Anniversaires | 7000 | A |
-| 3 | Échéances du bâtiment (I-026) | 7001 | B |
-| 4 | Copilote du calendrier annuel (I-029) | 7002 | B |
+| 2 | Anniversaires | 7040 | A |
+| 3 | Échéances du bâtiment (I-026) | 7041 | B |
+| 4 | Copilote du calendrier annuel (I-029) | 7042 | B |
 | 5 | Traduction des messages (I-015) | 7005 | C |
-| 6 | Simulateur d'effectifs et de moyens (I-024) | 7010 | A |
+| 6 | Simulateur d'effectifs et de moyens (I-024) | 7043 | A |
 
-**Numéros à réserver : 7000 à 7019** [R] (7003, 7004, 7006 à 7009, 7011 à 7019 en marge). Aucun fichier `7xxx` à quatre chiffres dans les branches distantes locales, ni dans `NUMEROS_MIGRATION.md` [F]. Le coordinateur inscrit la plage avant le lancement.
+**Numéros réservés : 7040 à 7049** (inscrits dans `NUMEROS_MIGRATION.md` ; 7000 à 7034 étaient déjà pris par d'autres fils). Utilisés : 7040 à 7043.
 
 ---
 
@@ -91,7 +91,7 @@ Quatrième document de `/web/documents/imprimes` : cases à cocher des classes (
 - ENT [F] : `ent_eleve.date_naissance` avec `_precision` et `_statut`. **Aucune date de naissance du personnel** : la migration 352 l'exclut volontairement de la fiche agent.
 - Accueil « Aujourd'hui » composé par le serveur : `ent-db/portail.rs`, tuiles `TuilePortail`.
 
-### 2.2 Migration 7000 `anniversaires`
+### 2.2 Migration 7040 `anniversaires`
 - `ent_agent_anniversaire` : `etablissement_id`, `agent_id` (clé primaire composée), `jour` 1–31, `mois` 1–12, contrôle du couple (29/02 admis), `saisi_par`, `maj_le`. **Jamais l'année** : l'âge ne peut pas fuiter. Purge avec la fiche agent.
 - `ent_anniversaire_retrait` : `etablissement_id`, `eleve_id` ou `agent_id` (exactement un), `demande_par`, `cree_le`. Sa présence masque la personne partout.
 
@@ -139,7 +139,7 @@ L'import accepte une date complète mais **ne garde que le jour et le mois** ; r
 - Modèle à suivre : échéances du personnel (`ent-db/paie_rh6.rs`, nature `rh.echeance_proche`, file `rh.echeances`).
 - Bâtiments : `ent_batiment` (migration 337).
 
-### 3.2 Migration 7001 `batiment_echeances`
+### 3.2 Migration 7041 `batiment_echeances`
 **`ent_bat_controle`** (ce qui revient) : `id`, `etablissement_id`, `batiment_id` nul = tout le site, `famille` (`incendie`, `electricite`, `ascenseur`, `gaz_chauffage`, `cuisine`, `eau`, `air`, `amiante_radon`, `aires_sport`, `commission`, `assurance`, `contrat`, `exercice`, `autre`), `modele_code` nul si ajouté à la main, `libelle` (1–160), `periodicite_mois` nul = une seule fois, `prochaine_le` nul = « à dater », `rappel_jours` (défaut 60, 0–365), `responsable_user_id`, `prestataire_libelle`, `cg_contrat_id`, `reference_texte`, `actif`, `version`, auteur et dates.
 
 **`ent_bat_passage`** (ce qui a été fait, **ajout seul**) : `controle_id`, `fait_le`, `resultat` (`conforme`, `reserves`, `non_conforme`, `avis_favorable`, `avis_defavorable`, `sans_objet`), `intervenant`, `reserves` (2 000 caractères), `prochaine_calculee`, `alerte_id` (lien vers un exercice), `corrige_passage_id`, auteur, date. Une erreur se corrige par un nouveau passage.
@@ -215,7 +215,7 @@ Calcul des dates (fin de mois, 29 février) ; états aux bornes ; passage ajout�
 - `ent-db/copilote.rs` est l'assistant de questions : ne pas réutiliser ce nom. Module : **`annee_jalons.rs`**. Titre à l'écran : « Calendrier de l'année ».
 - Dates déjà connues de la base : `cns_conseil.debut`, `ent_periode`, `ent_inscription_campagne`, `ent_annee_scolaire`, `ent_calendrier_evenement`.
 
-### 4.2 Migration 7002 `annee_jalons`
+### 4.2 Migration 7042 `annee_jalons`
 **`ent_jalon`** : `id`, `etablissement_id`, `annee_id`, `modele_code` nul si ajouté à la main, `libelle` (1–160), `consigne` (500), `lien` (chemin commençant par `/web/`), `date_echeance` nulle = « à dater », `date_origine` (`calculee`, `saisie`, `reconduite`), `avance_jours` (défaut 14, 0–120), `fonction` (`direction`, `secretariat`, `vie_scolaire`, `comptabilite`, `orientation`, `examens`), `responsable_user_id`, `actif`, `fait_le`, `fait_par`, `version`, dates. Unique `(etablissement_id, annee_id, modele_code)`.
 
 **`ent_jalon_etape`** : `jalon_id`, `rang`, `libelle`, `fait_le`, `fait_par` (« ce qui reste à faire », 15 au plus).
@@ -363,7 +363,7 @@ Langue du lecteur : `ent_personne_preference.langue` ramenée à sa base (`fa-AF
 - Pré-inscriptions : dossiers et offres du socle 3. Droits : `pilotage.lire` et `pilotage.parametrer`, direction seule par défaut [F].
 - Aucun simulateur dans l'ENT ; les deux simulateurs de main portent sur les tarifs et les fournitures.
 
-### 6.2 Migration 7010 `simulateur_moyens`
+### 6.2 Migration 7043 `simulateur_moyens`
 **`ent_sim_scenario`** : `id`, `etablissement_id`, `libelle`, `annee_base_id`, `horizon` (3 à 5), `reference` (vrai pour un seul), `note`, `heures_poste` (défaut 18, 1–40), `marge_heures_pct` (défaut 0), `archive_le`, `version`, auteur, dates.
 
 **`ent_sim_niveau`** (point de départ **figé** et hypothèses, par scénario et niveau) : `niveau_id`, `effectif_base`, `divisions_base`, `heures_base`, `niveau_suivant_id`, `taux_montee_bp`, `taux_redoublement_bp` (points de base ; somme ≤ 10 000), `entrants_annuels`, `eleves_par_division` (défaut 30), `heures_par_division`, `origine` (`calculee`, `defaut`, `saisie`).
@@ -421,8 +421,8 @@ Bandeau permanent : « Projection à partir de vos hypothèses, pas une prévisi
 
 | Lot | Contenu | Migrations | Taille | Dépend de |
 |---|---|---|---|---|
-| **A — Utile tout de suite** | 1 Masques, 2 Anniversaires, 6 Simulateur | 7000, 7010 | moyenne | rien |
-| **B — Échéances et calendrier** | 3 Bâtiment, puis 4 Calendrier annuel | 7001, 7002 | grande | rien ; B seul touche `afaire*.rs` |
+| **A — Utile tout de suite** | 1 Masques, 2 Anniversaires, 6 Simulateur | 7040, 7043 | moyenne | rien |
+| **B — Échéances et calendrier** | 3 Bâtiment, puis 4 Calendrier annuel | 7041, 7042 | grande | rien ; B seul touche `afaire*.rs` |
 | **C — Traduction** | 5, serveur puis web puis applis | 7005 | grande | contrat et analyse d'impact pour l'activer, pas pour le coder |
 
 A et B peuvent avancer en parallèle. Fichiers partagés à risque de conflit : `actions.rs` (B seul), `registre_donnees.rs`, `structure_etab.rs` (A seul), `web-app/lib.rs`, `navigation.rs`. C exige une contre-revue de sécurité ciblée.

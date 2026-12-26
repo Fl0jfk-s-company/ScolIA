@@ -3,12 +3,13 @@
 use base64::Engine;
 use ent_types::batiment::*;
 use ent_web_ui::{
-    Alerte, Bouton, Case, ChampTexte, Niveau, Selection, Squelette, Variante, ZoneTexte,
+    Alerte, Bouton, Case, ChampTexte, Confirmation, Niveau, Selection, Squelette, Variante,
+    ZoneTexte,
 };
 use leptos::prelude::*;
 use uuid::Uuid;
 
-use super::modele::{date_saisie, jour, periodicite};
+use super::modele::{corrigeables, date_saisie, jour, periodicite};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -54,17 +55,22 @@ fn Detail(
     let titre = d.controle.libelle.clone();
     let ecriture = Ecriture::nouveau(recharger);
     let controle = StoredValue::new(d.controle.clone());
+    let passages = StoredValue::new(corrigeables(&d.passages));
+    // Lever une réserve est définitif : une seule fenêtre de confirmation pour toute la fiche.
+    let a_lever = RwSignal::new(None::<Uuid>);
+    let confirmer = RwSignal::new(false);
     view! {
         <section class="classe-section" aria-label="Fiche du contrôle">
             <h2>{titre}</h2>
             {d.controle.reference_texte.clone().map(|r| view! { <p>{r}</p> })}
-            {gerer.then(|| view! { <Fait id=id exercice=exercice tableau=tableau recharger=recharger/> })}
+            {gerer.then(|| view! { <Fait id=id exercice=exercice passages=passages.get_value() tableau=tableau recharger=recharger/> })}
             <h3>"Passages"</h3>
             {d.passages.is_empty().then(|| view! { <p>"Aucun passage saisi."</p> })}
             <ul class="ui-liste">
                 {d.passages.into_iter().map(|p| {
                     let resume = format!("{} · {}{}", jour(p.fait_le), libelle_de(RESULTATS, &p.resultat),
                         p.intervenant.as_deref().map(|i| format!(" · {i}")).unwrap_or_default());
+                    let resume = if p.corrige { format!("{resume} (corrigé depuis)") } else { resume };
                     view! {
                         <li class="ui-liste__element">
                             <span class="ui-liste__principal">{resume}</span>
@@ -82,10 +88,10 @@ fn Detail(
                                     view! {
                                         <li>{texte}
                                             {(gerer && ouverte).then(|| view! {
-                                                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ecriture.lancer(async move {
-                                                    session::client().batiment_lever(rid).await?;
-                                                    Ok("Réserve levée.".to_string())
-                                                }))>"Lever la réserve"</Bouton>
+                                                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                                                    a_lever.set(Some(rid));
+                                                    confirmer.set(true);
+                                                })>"Lever la réserve"</Bouton>
                                             })}
                                             {(gerer && ouverte && !intervention).then(|| view! {
                                                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ecriture.lancer(async move {
@@ -102,6 +108,16 @@ fn Detail(
                     }
                 }).collect_view()}
             </ul>
+            <Confirmation ouvert=confirmer id="bat-lever" titre="Lever la réserve"
+                message="La réserve sera notée levée aujourd'hui. Ce geste ne s'annule pas."
+                libelle_confirmer="Lever la réserve"
+                on_confirmer=Callback::new(move |_| {
+                    let Some(rid) = a_lever.get_untracked() else { return };
+                    ecriture.lancer(async move {
+                        session::client().batiment_lever(rid).await?;
+                        Ok("Réserve levée.".to_string())
+                    });
+                })/>
             <h3>"Pièces"</h3>
             <ul class="ui-liste">
                 {d.pieces.into_iter().map(|p| view! { <Piece p=p gerer=gerer ecriture=ecriture/> }).collect_view()}
@@ -122,6 +138,7 @@ fn Detail(
 fn Piece(p: PieceDto, gerer: bool, ecriture: Ecriture) -> impl IntoView {
     let id = p.id;
     let demandee = RwSignal::new(false);
+    let confirmer = RwSignal::new(false);
     let fichier = LocalResource::new(move || {
         let d = demandee.get();
         async move {
@@ -140,10 +157,14 @@ fn Piece(p: PieceDto, gerer: bool, ecriture: Ecriture) -> impl IntoView {
                 None => view! { <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| demandee.set(true))>"Télécharger"</Bouton> }.into_any(),
             }}
             {gerer.then(|| view! {
-                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ecriture.lancer(async move {
-                    session::client().batiment_piece_retirer(id).await?;
-                    Ok("Pièce retirée.".to_string())
-                }))>"Retirer"</Bouton>
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| confirmer.set(true))>"Retirer"</Bouton>
+                <Confirmation ouvert=confirmer id=format!("bat-piece-{id}") titre="Retirer la pièce"
+                    message="Le fichier ne sera plus proposé sur cette fiche."
+                    libelle_confirmer="Retirer"
+                    on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                        session::client().batiment_piece_retirer(id).await?;
+                        Ok("Pièce retirée.".to_string())
+                    }))/>
             })}
         </li>
     }
@@ -198,6 +219,7 @@ fn Depot(controle: Uuid, recharger: Callback<()>) -> impl IntoView {
 fn Fait(
     id: Uuid,
     exercice: bool,
+    passages: Vec<PassageDto>,
     tableau: StoredValue<BatimentTableauDto>,
     recharger: Callback<()>,
 ) -> impl IntoView {
@@ -209,7 +231,33 @@ fn Fait(
     let lever_avant = RwSignal::new(String::new());
     let prochaine = RwSignal::new(String::new());
     let alerte = RwSignal::new(String::new());
+    let corrige = RwSignal::new(String::new());
     let ecriture = Ecriture::nouveau(recharger);
+    let mut options_corrige = vec![(
+        String::new(),
+        "Aucun : c'est un nouveau passage".to_string(),
+    )];
+    options_corrige.extend(passages.iter().map(|p| {
+        (
+            p.id.to_string(),
+            format!(
+                "{} · {}",
+                jour(p.fait_le),
+                libelle_de(RESULTATS, &p.resultat)
+            ),
+        )
+    }));
+    let a_corriger = StoredValue::new(passages);
+    // Corriger un passage reprend ce qui avait été saisi ; il ne reste qu'à changer l'erreur.
+    Effect::new(move |_| {
+        let c = corrige.get().parse::<Uuid>().ok();
+        if let Some(p) = a_corriger.with_value(|l| l.iter().find(|p| Some(p.id) == c).cloned()) {
+            date.set(p.fait_le.format("%Y-%m-%d").to_string());
+            resultat.set(p.resultat);
+            intervenant.set(p.intervenant.unwrap_or_default());
+            observations.set(p.observations.unwrap_or_default());
+        }
+    });
     let exercices = if exercice {
         tableau.with_value(|t| t.exercices.clone())
     } else {
@@ -241,7 +289,7 @@ fn Fait(
             observations: facultatif(observations),
             prochaine_le: date_saisie(&prochaine.get_untracked()),
             alerte_id: alerte.get_untracked().parse().ok(),
-            corrige_passage_id: None,
+            corrige_passage_id: corrige.get_untracked().parse().ok(),
             reserves: reserves
                 .get_untracked()
                 .lines()
@@ -272,6 +320,9 @@ fn Fait(
     view! {
         <details>
             <summary>"C'est fait"</summary>
+            {(options_corrige.len() > 1).then(|| view! {
+                <Selection id="bat-corrige" libelle="Corriger un passage déjà saisi" valeur=corrige options=options_corrige/>
+            })}
             {(!exercices.is_empty()).then(|| view! {
                 <Selection id="bat-exercice" libelle="Reprendre un exercice terminé" valeur=alerte options=options_exercice/>
             })}
@@ -282,7 +333,7 @@ fn Fait(
             <ZoneTexte id="bat-reserves" libelle="Réserves à lever, une par ligne" valeur=reserves/>
             <ChampTexte id="bat-lever-avant" libelle="À lever avant le" genre="date" valeur=lever_avant/>
             <ChampTexte id="bat-prochaine" libelle="Prochaine date (vide : calculée d'après la périodicité)" genre="date" valeur=prochaine/>
-            <Alerte niveau=Niveau::Info titre="Un passage ne se modifie pas : on le corrige par un nouveau passage."/>
+            <Alerte niveau=Niveau::Info titre="Un passage ne se modifie pas : on le corrige par un nouveau. Ses réserves encore ouvertes sont reprises."/>
             <Bouton en_cours=ecriture.en_cours on_click=Callback::new(valider)>"Enregistrer le passage"</Bouton>
             <RetourEcriture ecriture=ecriture/>
         </details>

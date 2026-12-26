@@ -1,4 +1,4 @@
-//! Échéances réglementaires du bâtiment (I-026, migration 7001). L'application **ne dit jamais « conforme »** : elle
+//! Échéances réglementaires du bâtiment (I-026, migration 7041). L'application **ne dit jamais « conforme »** : elle
 //! dit ce qui a été saisi et quand. Un passage ne se modifie pas (ajout seul) : on le corrige par un nouveau.
 
 use chrono::{Duration, NaiveDate};
@@ -532,18 +532,31 @@ impl PgEnt {
                 return Err(conflit("Cet exercice est déjà au registre."));
             }
         }
+        // Vrai si la prochaine date affichée vient du passage que l'on corrige.
+        let mut date_a_reprendre = false;
         if let Some(prec) = p.corrige_passage_id {
-            let vu: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM ent_bat_passage WHERE etablissement_id = $1 AND controle_id = $2 AND id = $3)",
+            let calculee: Option<Option<NaiveDate>> = sqlx::query_scalar(
+                "SELECT prochaine_calculee FROM ent_bat_passage WHERE etablissement_id = $1 AND controle_id = $2 AND id = $3",
             )
             .bind(etab)
             .bind(controle)
             .bind(prec)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            date_a_reprendre = calculee.ok_or_else(introuvable)? == c.prochaine_le;
+            let deja: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_bat_passage WHERE etablissement_id = $1 AND corrige_passage_id = $2)",
+            )
+            .bind(etab)
+            .bind(prec)
             .fetch_one(&mut *tx)
             .await
             .map_err(db)?;
-            if !vu {
-                return Err(introuvable());
+            if deja {
+                return Err(conflit(
+                    "Ce passage est déjà corrigé : corrigez le plus récent.",
+                ));
             }
         }
         let prochaine = p
@@ -588,19 +601,35 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        // Un passage saisi après coup (plus ancien que le dernier) ne recule pas la prochaine date.
-        let plus_recent: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM ent_bat_passage WHERE etablissement_id = $1 AND controle_id = $2
-                             AND fait_le > $3 AND id <> $4)",
+        // Les réserves encore ouvertes du passage corrigé passent sur le nouveau, avec leur demande d'intervention.
+        if let Some(prec) = p.corrige_passage_id {
+            sqlx::query(
+                "UPDATE ent_bat_reserve SET passage_id = $3
+                  WHERE etablissement_id = $1 AND passage_id = $2 AND etat = 'ouverte'",
+            )
+            .bind(etab)
+            .bind(prec)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        // Un passage saisi après coup (plus ancien que le dernier) ne recule pas la prochaine date. Un passage corrigé
+        // ne compte plus : la date vient alors du dernier passage encore valable.
+        let (dernier, prochaine): (Uuid, Option<NaiveDate>) = sqlx::query_as(
+            "SELECT p.id, p.prochaine_calculee FROM ent_bat_passage p
+              WHERE p.etablissement_id = $1 AND p.controle_id = $2
+                AND NOT EXISTS (SELECT 1 FROM ent_bat_passage q
+                                 WHERE q.etablissement_id = p.etablissement_id AND q.corrige_passage_id = p.id)
+              ORDER BY p.fait_le DESC, p.cree_le DESC, p.id = $3 DESC LIMIT 1",
         )
         .bind(etab)
         .bind(controle)
-        .bind(p.fait_le)
         .bind(id)
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        if !plus_recent {
+        if dernier == id || date_a_reprendre {
             sqlx::query(
                 "UPDATE ent_bat_controle SET prochaine_le = $3, version = version + 1, maj_le = now()
                   WHERE etablissement_id = $1 AND id = $2",
@@ -899,6 +928,9 @@ impl PgEnt {
                 if p.corrige_passage_id.is_some() {
                     notes.push("Corrige un passage précédent".into());
                 }
+                if p.corrige {
+                    notes.push("Saisie corrigée depuis".into());
+                }
                 t.lignes.push(Ligne::new(vec![
                     f(p.fait_le),
                     controle,
@@ -923,7 +955,9 @@ async fn passages_tx(
 ) -> Result<Vec<(String, PassageDto)>, EntDbError> {
     let l = sqlx::query(
         "SELECT p.id, p.fait_le, p.resultat, p.intervenant, p.observations, p.prochaine_calculee, p.alerte_id,
-                p.corrige_passage_id, c.libelle
+                p.corrige_passage_id, c.libelle,
+                EXISTS (SELECT 1 FROM ent_bat_passage q
+                         WHERE q.etablissement_id = p.etablissement_id AND q.corrige_passage_id = p.id)
            FROM ent_bat_passage p
            JOIN ent_bat_controle c ON c.etablissement_id = p.etablissement_id AND c.id = p.controle_id
           WHERE p.etablissement_id = $1 AND ($2::uuid IS NULL OR p.controle_id = $2)
@@ -959,6 +993,7 @@ async fn passages_tx(
                 prochaine_calculee: r.get(5),
                 alerte_id: r.get(6),
                 corrige_passage_id: r.get(7),
+                corrige: r.get(9),
                 reserves: reserves
                     .iter()
                     .filter(|x| x.get::<Uuid, _>(1) == id)

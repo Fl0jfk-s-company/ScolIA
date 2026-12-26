@@ -1,4 +1,4 @@
--- 7001 — Échéances réglementaires du bâtiment (I-026) : contrôles qui reviennent, passages (ajout seul), réserves et
+-- 7041 — Échéances réglementaires du bâtiment (I-026) : contrôles qui reviennent, passages (ajout seul), réserves et
 -- pièces. Additive et rejouable.
 CREATE UNIQUE INDEX IF NOT EXISTS ent_batiment_etab_id_uq ON ent_batiment (etablissement_id, id);
 CREATE UNIQUE INDEX IF NOT EXISTS ent_cg_contrat_etab_id_uq ON ent_cg_contrat (etablissement_id, id);

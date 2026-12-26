@@ -1,5 +1,5 @@
 //! Lot B des fonctions oubliées (`docs/socles/OUBLIS_FLORIAN_CONCEPTION.md` §3, §4) : échéances du bâtiment
-//! (migration 7001) et calendrier de l'année (7002). Dates fixes, très passées ou très lointaines : aucune attente
+//! (migration 7041) et calendrier de l'année (7042). Dates fixes, très passées ou très lointaines : aucune attente
 //! ne dépend du jour où le test tourne. Sans `ENT_DATABASE_URL` : ignorés en local et **en échec en CI**.
 
 use super::*;
@@ -296,6 +296,65 @@ async fn batiment_modeles_passage_tache_reserves_pieces_et_cloisonnement() {
 }
 
 #[tokio::test]
+async fn batiment_corriger_un_passage_reprend_la_date_et_les_reserves_ouvertes() {
+    let Some(ent) = connecter().await else { return };
+    let etab = Uuid::new_v4();
+    let dir = compte(&ent, etab, "direction").await;
+    let a = acteur(etab, dir, "direction");
+    let mut corps = controle("Ascenseur", None);
+    corps.periodicite_mois = Some(12);
+    let c = ent.batiment_creer_for_actor(&a, &corps).await.unwrap();
+    ent.batiment_passage_for_actor(&a, c.id, &passage(d(2020, 1, 15)))
+        .await
+        .unwrap();
+    // Année mal tapée : 2023 au lieu de 2021.
+    let mut faux = passage(d(2023, 1, 15));
+    faux.reserves = vec![ReserveSaisie {
+        libelle: "Porte palière".into(),
+        a_lever_le: None,
+    }];
+    let det = ent
+        .batiment_passage_for_actor(&a, c.id, &faux)
+        .await
+        .unwrap();
+    assert_eq!(det.controle.prochaine_le, Some(d(2024, 1, 15)));
+    let errone = det.passages[0].id;
+    let mut bon = passage(d(2021, 1, 15));
+    bon.corrige_passage_id = Some(errone);
+    let det = ent
+        .batiment_passage_for_actor(&a, c.id, &bon)
+        .await
+        .unwrap();
+    assert_eq!(det.controle.prochaine_le, Some(d(2022, 1, 15)));
+    assert_eq!(
+        det.controle.reserves_ouvertes, 1,
+        "ni perdue, ni comptée deux fois"
+    );
+    let vu = |id: Uuid| det.passages.iter().find(|p| p.id == id).unwrap();
+    assert!(vu(errone).corrige && vu(errone).reserves.is_empty());
+    let nouveau = det
+        .passages
+        .iter()
+        .find(|p| p.corrige_passage_id == Some(errone))
+        .unwrap();
+    assert!(!nouveau.corrige);
+    assert_eq!(nouveau.reserves[0].libelle, "Porte palière");
+    // Un passage ne se corrige qu'une fois ; ensuite, on corrige la correction.
+    assert!(ent
+        .batiment_passage_for_actor(&a, c.id, &bon)
+        .await
+        .is_err());
+    // Une correction plus ancienne que le dernier passage valable rend la main à celui-ci.
+    let mut encore = passage(d(2019, 1, 15));
+    encore.corrige_passage_id = Some(nouveau.id);
+    let det = ent
+        .batiment_passage_for_actor(&a, c.id, &encore)
+        .await
+        .unwrap();
+    assert_eq!(det.controle.prochaine_le, Some(d(2021, 1, 15)));
+}
+
+#[tokio::test]
 async fn batiment_exercice_reporte_une_seule_fois_et_batiment_ferme_signale() {
     let Some(ent) = connecter().await else { return };
     let etab = Uuid::new_v4();
@@ -479,6 +538,14 @@ async fn calendrier_dates_calculees_saisies_fenetre_automatisme_et_reconduction(
         taches_ouvertes(&ent, etab, "annee.dates_a_completer").await,
         0
     );
+
+    // Une année terminée depuis longtemps ne relance plus personne.
+    let an0 = annee(&ent, etab, "2018-2019", d(2018, 9, 1), d(2019, 7, 5)).await;
+    let mut vieux = saisie(jalon_de(&c, "affelnet"));
+    vieux.annee_id = Some(an0);
+    vieux.date_echeance = Some(d(2019, 5, 2));
+    ent.jalon_creer_for_actor(&a, &vieux).await.unwrap();
+    assert_eq!(taches_ouvertes(&ent, etab, "annee.jalon").await, 1);
 
     // Automatisme coupé : le calendrier reste, plus aucune tâche.
     let regler = |actif: bool| {
