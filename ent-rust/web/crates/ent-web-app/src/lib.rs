@@ -256,6 +256,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("cahier/adaptations/:id") view=modules::cahier::PageAdaptations/>
                     <Route path=path!("cahier/aesh") view=modules::cahier::PageAesh/>
                     <Route path=path!("cahier/visa") view=modules::cahier::PageTenueVisa/>
+                    <Route path=path!("cahier/banque") view=modules::cahier::PageBanque/>
                     <Route path=path!("cahier/chronologie") view=modules::cahier::PageChronologie/>
                     <Route path=path!("cahier/inspection") view=modules::cahier::PageInspection/>
                     <Route path=path!("cahier/inspection/lecture") view=modules::cahier::PageLectureInspection/>
