@@ -107,6 +107,8 @@ pub const MODULE_SANTE: &str = "/web/sante/module";
 /// Registre des mouvements et fermetures de l'infirmerie (socle 34, SW2) : cercle de soins et direction.
 pub const REGISTRE_SANTE: &str = "/web/sante/registre";
 pub const MES_DOCUMENTS: &str = "/web/mes-documents";
+/// Documents à signer, parapheur et suivi des signatures (socle 7, D6).
+pub const SIGNATURES: &str = "/web/signatures";
 /// Style, couleur et logo des documents (socle 7) : `documents.modeles.parametrer`.
 pub const IDENTITE_DOCUMENTS: &str = "/web/documents/identite";
 pub const AUTOMATISMES: &str = "/web/automatismes";
@@ -1160,6 +1162,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // Coffre de documents (socle 7, D12c) : chacun y retrouve ce qui lui est mis à disposition.
     if droits.personnel || droits.portail_famille || droits.mes_absences {
         v.push(entree("Mes documents", MES_DOCUMENTS, NomIcone::Messages));
+        v.push(entree("Signatures", SIGNATURES, NomIcone::Messages));
     }
     // Espaces de travail des personnels (socle 32) : fichiers personnels et partagés.
     if droits.personnel && moteur.a("espaces.utiliser") {
@@ -2004,6 +2007,7 @@ mod tests {
                 MES_SERVICES,
                 SERVICES_PERSONNEL,
                 MES_DOCUMENTS,
+                SIGNATURES,
                 SPECIALITES,
                 REPARTITION,
                 TRANSVERSAUX,
@@ -2053,6 +2057,7 @@ mod tests {
                 MES_SERVICES,
                 SERVICES_PERSONNEL,
                 MES_DOCUMENTS,
+                SIGNATURES,
                 SPECIALITES,
                 REPARTITION,
                 TRANSVERSAUX,
@@ -2099,6 +2104,7 @@ mod tests {
                 MES_SERVICES,
                 SERVICES_PERSONNEL,
                 MES_DOCUMENTS,
+                SIGNATURES,
                 SPECIALITES,
                 REPARTITION,
                 TRANSVERSAUX,
@@ -2129,6 +2135,7 @@ mod tests {
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,
+                SIGNATURES,
                 SPECIALITES,
                 REPARTITION,
                 EXAMENS_MES_CONVOCATIONS,
@@ -2194,6 +2201,7 @@ mod tests {
                 MES_SERVICES,
                 SERVICES_PERSONNEL,
                 MES_DOCUMENTS,
+                SIGNATURES,
                 SPECIALITES,
                 REPARTITION,
                 TRANSVERSAUX,
@@ -2226,6 +2234,7 @@ mod tests {
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,
+                SIGNATURES,
                 SPECIALITES,
                 EXAMENS_MES_CONVOCATIONS,
                 FORMULAIRES,
@@ -2720,6 +2729,7 @@ mod tests {
                 ABSENCES,
                 PROCEDURE_FAMILLE,
                 MES_DOCUMENTS,
+                SIGNATURES,
                 SPECIALITES,
                 REPARTITION,
                 EXAMENS_MES_CONVOCATIONS,

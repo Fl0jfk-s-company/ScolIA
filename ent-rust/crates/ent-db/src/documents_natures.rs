@@ -492,6 +492,29 @@ impl PgEnt {
                 return Err(EntDbError::Forbidden);
             }
         }
+        self.composer_attestation(a, n, eleve_id, moteur).await
+    }
+
+    /// Compose et émet une attestation dont le **droit a déjà été vérifié** par l'appelant : agent (`documents.emettre`)
+    /// ou famille en libre-service (lien qui reçoit les documents, `documents_demarches`).
+    pub(crate) async fn composer_attestation(
+        &self,
+        a: &Acteur<'_>,
+        n: &'static NatureDecl,
+        eleve_id: Uuid,
+        moteur: &Moteur<'_>,
+    ) -> Result<DocumentEmis, EntDbError> {
+        let demande = self.preparer_attestation(a, n, eleve_id).await?;
+        self.emettre_document_verifie(a, demande, moteur).await
+    }
+
+    /// Les données, les destinataires et le signataire d'une attestation du jour, prêts à émettre ou à réémettre.
+    pub(crate) async fn preparer_attestation(
+        &self,
+        a: &Acteur<'_>,
+        n: &'static NatureDecl,
+        eleve_id: Uuid,
+    ) -> Result<DemandeEmission, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
             .await
             .map_err(db)?;
@@ -554,22 +577,17 @@ impl PgEnt {
             _ => None,
         };
         let titre = format!("{} — {} {}", n.libelle, d.prenom, d.nom);
-        self.emettre_document_for_actor(
-            a,
-            DemandeEmission {
-                nature_code: n.code.to_string(),
-                sujet: SujetDoc::Eleve(eleve_id),
-                titre,
-                annee_scolaire_id: None,
-                donnees: d.en_donnees(),
-                destinataires,
-                source: None,
-                au_nom_de_agent_id: au_nom_de,
-                langue: "fr".to_string(),
-            },
-            moteur,
-        )
-        .await
+        Ok(DemandeEmission {
+            nature_code: n.code.to_string(),
+            sujet: SujetDoc::Eleve(eleve_id),
+            titre,
+            annee_scolaire_id: None,
+            donnees: d.en_donnees(),
+            destinataires,
+            source: None,
+            au_nom_de_agent_id: au_nom_de,
+            langue: "fr".to_string(),
+        })
     }
 
     /// Données figées d'une version, **rouvertes** (champs scellés) : sert la réémission et la vérification publique.

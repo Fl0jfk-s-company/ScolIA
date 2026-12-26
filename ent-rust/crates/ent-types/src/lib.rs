@@ -61,6 +61,7 @@ pub mod discipline_d9;
 pub mod documents_coffre;
 pub mod documents_courrier;
 pub mod documents_identite;
+pub mod documents_signature;
 pub mod dossier;
 pub mod dossier_droits_parents;
 pub mod dossier_foyers;

@@ -47,6 +47,7 @@ public enum RegistreModules {
             .conventionsStage,
             .aFaire,
             .documents,
+            .parapheur,
             .espaces,
             .ecrireFamille,
             .examens,
