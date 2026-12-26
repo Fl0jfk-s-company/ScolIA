@@ -80,6 +80,9 @@ fn ContenuCahier() -> impl IntoView {
             <LienBouton href=super::cours::ADRESSE_COURS variante=Variante::Secondaire taille=Taille::Compacte>
                 "Cahier du cours"
             </LienBouton>
+            <LienBouton href=super::ADRESSE_BANQUE variante=Variante::Secondaire taille=Taille::Compacte>
+                "Banque d'exercices"
+            </LienBouton>
             <LienBouton href=super::ADRESSE_CHARGE variante=Variante::Secondaire taille=Taille::Compacte>
                 "Charge des classes"
             </LienBouton>

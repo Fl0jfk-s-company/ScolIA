@@ -49,8 +49,6 @@ final class ContratClesTests: XCTestCase {
         "devoirs": { try await $0.devoirsClasse(periodeId: "p1", classe: "4B") },
         "eleves_devoirs": { try await $0.devoirsEleve("e1", periodeId: "p1") },
         "classes_effectif": { try await $0.effectif(classe: "4B", jour: "2027-03-08") },
-        "cahier_texte": { try await $0.cahierTexte(classe: "4B") },
-        "cahier_texte_eleve": { try await $0.cahierTexte(eleveId: "e1") },
         "messages_fils": { try await $0.fils() },
         "messages_fil": { try await $0.fil("f1") },
         "messages_repondre": { try await $0.repondre(filId: "f1", corps: "Merci") },

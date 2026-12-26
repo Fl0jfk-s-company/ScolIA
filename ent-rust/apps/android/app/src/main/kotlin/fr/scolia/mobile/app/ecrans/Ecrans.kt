@@ -513,13 +513,15 @@ private fun EcranNotes(modele: AppModele, c: EtatConnexion.Connecte) {
 // ---------- Cahier de textes ----------
 
 @Composable
-private fun ListeCahier(modele: AppModele, chemin: String) {
+private fun ListeCahier(modele: AppModele, chemin: String, classe: String? = null) {
     Chargeur(chemin, modele::sessionPerdue, { modele.lecteur!!.lire(chemin, Chemins.listeCahier) }) { liste, _ ->
-        val aVenir = liste.filter { it.pourLe >= aujourdHui() }.sortedBy { it.pourLe }
-        if (aVenir.isEmpty()) Text("Rien à faire pour les prochains jours.")
+        val saisies = liste.filter { (classe == null || it.classe == classe) && it.contenu != null }
+            .sortedByDescending { it.jour + it.heureDebut }
+        if (saisies.isEmpty()) Text("Aucune séance renseignée ces deux dernières semaines.")
         // Colonne simple : l'écran parent défile déjà (travaux à faire au-dessus).
-        aVenir.forEach { e ->
-            Ligne("${e.matiereLibelle} · pour le ${dateFr(e.pourLe)}", "${e.titre}\n${e.consigne}".trim())
+        saisies.forEach { s ->
+            val c = s.contenu ?: return@forEach
+            Ligne("${s.matiereLibelle} · ${dateFr(s.jour)}", listOf(c.contenu, c.ressources).filter { it.isNotBlank() }.joinToString("\n"))
             HorizontalDivider()
         }
     }
@@ -532,12 +534,12 @@ private fun EcranAgenda(modele: AppModele, c: EtatConnexion.Connecte) {
         Profil.ELEVE -> Column(Modifier.verticalScroll(rememberScrollState())) {
             TravauxAFaire(modele, null, peutCocher = true)
             Titre("Cahier de textes")
-            ListeCahier(modele, Chemins.cahier(c.me.eleveId))
+            ListeCahier(modele, Chemins.cahierEleve(c.me.eleveId, aujourdHui()))
         }
         Profil.FAMILLE -> Column(Modifier.verticalScroll(rememberScrollState())) { AvecEnfants(modele, "cahier") {
             TravauxAFaire(modele, it.id, peutCocher = false)
             Titre("Cahier de textes")
-            ListeCahier(modele, Chemins.cahier(it.id))
+            ListeCahier(modele, Chemins.cahierEleve(it.id, aujourdHui()))
         } }
         else -> AgendaPersonnel(modele)
     }
@@ -560,7 +562,7 @@ private fun AgendaPersonnel(modele: AppModele) {
                     }
                 }
             }
-            Column(Modifier.verticalScroll(rememberScrollState())) { ListeCahier(modele, Chemins.cahierClasse(classe)) }
+            Column(Modifier.verticalScroll(rememberScrollState())) { ListeCahier(modele, Chemins.cahierSeances(aujourdHui()), classe) }
         }
     }
 }

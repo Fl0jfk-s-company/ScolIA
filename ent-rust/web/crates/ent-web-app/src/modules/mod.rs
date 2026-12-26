@@ -32,6 +32,8 @@ pub mod classes;
 pub mod coffre_documents;
 pub mod collegues;
 pub mod competences;
+pub mod competences_attestations;
+pub mod competences_projets;
 pub mod competences_suivi;
 pub mod comptabilite;
 pub mod comptabilite_achats;

@@ -212,6 +212,7 @@ pub const RATTRAPAGES: &str = "/web/personnel/rattrapages";
 pub const GREVES: &str = "/web/personnel/greves";
 pub const CAHIER: &str = "/web/cahier";
 /// Lot C6 : reports proposés, élèves en continuité.
+pub const CAHIER_AESH: &str = "/web/cahier/aesh";
 pub const CONTINUITE: &str = "/web/cahier/continuite";
 /// Lot C9 : progressions (plan privé de l'année, partage, planification, reconduction).
 pub const PROGRESSIONS: &str = "/web/cahier/progressions";
@@ -267,6 +268,8 @@ pub const CORRECTIONS_NOTES: &str = "/web/evaluations/corrections";
 /// Référentiels de compétences et paramètres de l'année (socle 22, C1) : direction et administrateur ; le serveur reste juge.
 pub const COMPETENCES: &str = "/web/competences/referentiels";
 pub const COMPETENCES_ELEVES: &str = "/web/competences/eleves";
+pub const PROJETS_ANNEE: &str = "/web/competences/projets";
+pub const ATTESTATIONS_ELEVES: &str = "/web/competences/attestations";
 pub const MESSAGES: &str = "/web/messages";
 /// Messagerie entre collègues : tout le personnel.
 pub const MESSAGES_COLLEGUES: &str = "/web/collegues";
@@ -747,6 +750,14 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Personne,
         ));
     }
+    // Inclusion (C7) : l'AESH n'a aucun droit propre, ses élèves viennent de son affectation.
+    if droits.profil_de_base {
+        v.push(entree(
+            "Élèves accompagnés",
+            CAHIER_AESH,
+            NomIcone::Personne,
+        ));
+    }
     // Évaluations : personnel qui lit ou saisit des notes (moteur), familles, élèves.
     if (droits.personnel && (moteur.a("notes.saisir") || moteur.a("notes.lire")))
         || droits.portail_famille
@@ -826,6 +837,19 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Compétences des élèves",
             COMPETENCES_ELEVES,
+            NomIcone::Ecole,
+        ));
+    }
+    if droits.personnel && moteur.a("competences.evaluer") {
+        v.push(entree("Projets de l'année", PROJETS_ANNEE, NomIcone::Ecole));
+    }
+    if droits.personnel
+        && (moteur.a("competences.attestations_saisir")
+            || moteur.a("competences.attestations_corriger"))
+    {
+        v.push(entree(
+            "Attestations des élèves",
+            ATTESTATIONS_ELEVES,
             NomIcone::Ecole,
         ));
     }
@@ -1622,6 +1646,17 @@ mod tests {
         let a_la_page = |v: Vec<EntreeNav>| v.iter().any(|e| e.href == MON_BTS);
         assert!(a_la_page(avec_mon_bts(Vec::new(), true)));
         assert!(!a_la_page(avec_mon_bts(Vec::new(), false)));
+    }
+
+    #[test]
+    fn les_eleves_accompagnes_sont_proposes_au_profil_de_base() {
+        let a_la_page = |role: &str| {
+            entrees(droits_du_role(role))
+                .iter()
+                .any(|e| e.href == CAHIER_AESH)
+        };
+        assert!(a_la_page("personnel"));
+        assert!(!a_la_page("prof") && !a_la_page("parent"));
     }
 
     #[test]

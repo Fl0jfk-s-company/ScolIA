@@ -11,7 +11,12 @@
 //! remède est l'évaluation de remplacement, R-29) ; aucun identifiant n'est affiché ; aucune page n'est bloquée côté
 //! client sur l'absence d'un droit (le serveur répond 403, `ErreurChargement` l'affiche).
 
+mod eleve;
 pub mod modele;
+mod modele_eleve;
+
+pub use eleve::PageExternesEleve;
+pub use modele_eleve::points;
 
 use std::collections::HashMap;
 
@@ -41,9 +46,11 @@ fn periode_par_defaut(periodes: &[PeriodeNotesDto]) -> String {
     let jour = aujourdhui();
     periodes
         .iter()
+        .filter(|p| p.periode_annee_id.is_some())
         .find(|p| p.date_debut <= jour && jour <= p.date_fin)
-        .or_else(|| periodes.last())
-        .map(|p| p.id.to_string())
+        .or_else(|| periodes.iter().rev().find(|p| p.periode_annee_id.is_some()))
+        .and_then(|p| p.periode_annee_id)
+        .map(|id| id.to_string())
         .unwrap_or_default()
 }
 
@@ -97,9 +104,10 @@ fn Choix(
                     .map(|c| (c.id.to_string(), c.libelle.clone())),
             )
             .collect();
+    // Les routes V16 attendent la période de l'ANNÉE (`ent_periode`), pas la période de notes.
     let options_periodes: Vec<(String, String)> = periodes
         .iter()
-        .map(|p| (p.id.to_string(), p.libelle.clone()))
+        .filter_map(|p| Some((p.periode_annee_id?.to_string(), p.libelle.clone())))
         .collect();
     view! {
         <div class="eve-ligne">
@@ -127,6 +135,7 @@ pub fn PageExternes() -> impl IntoView {
             titre="Enseignements externes".to_string()
             sous_titre="Suivre les moyennes que les organismes doivent rendre (CNED, conservatoire, sport-études…) et relancer à temps.".to_string()
         />
+        <p><a href=eleve::ADRESSE>"Résultats et enseignements d'un élève venus d'ailleurs"</a></p>
         <p class="texte-attenue">
             "ScolIA n'écrit jamais à l'organisme : le message est préparé ici, relu et envoyé par vous avec votre messagerie \
              ou votre téléphone, puis tracé."

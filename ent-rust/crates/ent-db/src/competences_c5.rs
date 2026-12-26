@@ -86,6 +86,8 @@ pub struct HistoriqueVue {
 pub struct ARenouvelerVue {
     pub attestation_id: Uuid,
     pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
     pub type_code: String,
     pub type_libelle: String,
     pub valable_au: NaiveDate,
@@ -524,8 +526,9 @@ impl PgEnt {
         let limite = aujourdhui + chrono::Duration::days(jours);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows = sqlx::query(
-            "SELECT a.id, a.eleve_id, t.code, t.libelle, a.valable_au FROM cmp_attestation a
+            "SELECT a.id, a.eleve_id, e.nom, e.prenom, t.code, t.libelle, a.valable_au FROM cmp_attestation a
                JOIN cmp_attestation_type t ON t.etablissement_id = a.etablissement_id AND t.id = a.type_id
+               JOIN ent_eleve e ON e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id AND e.status = 'actif' 
               WHERE a.etablissement_id = $1 AND a.statut = 'obtenue' AND a.valable_au IS NOT NULL AND a.valable_au <= $2
               ORDER BY a.valable_au, a.id LIMIT 1000",
         )
@@ -538,7 +541,7 @@ impl PgEnt {
             .iter()
             .map(|r| {
                 let fin: NaiveDate = r.get("valable_au");
-                ARenouvelerVue { attestation_id: r.get("id"), eleve_id: r.get("eleve_id"), type_code: r.get("code"), type_libelle: r.get("libelle"), valable_au: fin, expiree: fin < aujourdhui }
+                ARenouvelerVue { attestation_id: r.get("id"), eleve_id: r.get("eleve_id"), nom: r.get("nom"), prenom: r.get("prenom"), type_code: r.get("code"), type_libelle: r.get("libelle"), valable_au: fin, expiree: fin < aujourdhui }
             })
             .collect())
     }

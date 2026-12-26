@@ -584,13 +584,25 @@ struct EcranNotes: View {
 struct ListeCahier: View {
     let modele: AppModele
     let chemin: String
+    var classe: String? = nil
     var body: some View {
         List {
-            Chargeur(modele: modele, cle: chemin, charger: { try await modele.lecteur!.lire(chemin, [CahierTexte].self) }) { liste, _ in
-                let aVenir = liste.filter { $0.pourLe >= aujourdHui() }.sorted { $0.pourLe < $1.pourLe }
-                if aVenir.isEmpty { Text("Rien à faire pour les prochains jours.") }
-                ForEach(aVenir) { e in Ligne(titre: "\(e.matiereLibelle) · pour le \(dateFr(e.pourLe))", detail: "\(e.titre)\n\(e.consigne)") }
+            Chargeur(modele: modele, cle: chemin, charger: { try await modele.lecteur!.lire(chemin, [SeanceCahier].self) }) { liste, _ in
+                SeancesSaisies(liste: liste, classe: classe)
             }
+        }
+    }
+}
+
+struct SeancesSaisies: View {
+    let liste: [SeanceCahier]
+    var classe: String? = nil
+    var body: some View {
+        let saisies = liste.filter { (classe == nil || $0.classe == classe) && $0.contenu != nil }
+            .sorted { ($0.jour + $0.heureDebut) > ($1.jour + $1.heureDebut) }
+        if saisies.isEmpty { Text("Aucune séance renseignée ces deux dernières semaines.") }
+        ForEach(saisies) { s in
+            Ligne(titre: "\(s.matiereLibelle) · \(dateFr(s.jour))", detail: [s.contenu?.contenu, s.contenu?.ressources].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n"))
         }
     }
 }
@@ -627,7 +639,7 @@ struct AgendaPersonnel: View {
                         .pickerStyle(.segmented)
                         .padding(.horizontal)
                     }
-                    ListeCahier(modele: modele, chemin: Chemins.cahierClasse(classe)).id(classe)
+                    ListeCahier(modele: modele, chemin: Chemins.cahierSeances(jour: aujourdHui()), classe: classe).id(classe)
                 }
             } else {
                 Text("Aucune classe dans vos séances du jour. Le cahier de textes complet est sur le web.")

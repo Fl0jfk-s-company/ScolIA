@@ -216,6 +216,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("competences/versions/:id") view=modules::competences::PageVersion/>
                         <Route path=path!("competences/parametres") view=modules::competences::PageParametres/>
                         // Socle 22, lots C2 et C3a : positionnements et synthèses de période d'un élève.
+                        <Route path=path!("competences/attestations") view=modules::competences_attestations::PageAttestations/>
+                        <Route path=path!("competences/projets") view=modules::competences_projets::PageProjets/>
                         <Route path=path!("competences/eleves") view=modules::competences_suivi::PageChoixEleve/>
                         <Route path=path!("competences/eleves/:id") view=modules::competences_suivi::PageSuiviEleve/>
                         // Socle 31 (AU2) : ce que ScolIA fait automatiquement.
@@ -256,6 +258,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("cahier/adaptations/:id") view=modules::cahier::PageAdaptations/>
                     <Route path=path!("cahier/aesh") view=modules::cahier::PageAesh/>
                     <Route path=path!("cahier/visa") view=modules::cahier::PageTenueVisa/>
+                    <Route path=path!("cahier/banque") view=modules::cahier::PageBanque/>
                     <Route path=path!("cahier/chronologie") view=modules::cahier::PageChronologie/>
                     <Route path=path!("cahier/inspection") view=modules::cahier::PageInspection/>
                     <Route path=path!("cahier/inspection/lecture") view=modules::cahier::PageLectureInspection/>
@@ -480,6 +483,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("evaluations/bareme-detaille") view=modules::evaluations_bareme::PageBaremeDetaille/>
                         // Socle 21, lot V16 : enseignements externes et contrôle du baccalauréat.
                         <Route path=path!("evaluations/externes") view=modules::evaluations_externes::PageExternes/>
+                        <Route path=path!("evaluations/externes/eleve") view=modules::evaluations_externes::PageExternesEleve/>
                         <Route path=path!("evaluations/controle-bac") view=modules::evaluations_externes::PageControleBac/>
                         <Route path=path!("referentiel") view=modules::referentiel_admin::PageReferentiel/>
                         <Route path=path!("referentiel/annees") view=modules::referentiel_admin::PageAnnees/>
