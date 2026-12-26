@@ -37,7 +37,8 @@ pub(crate) struct Ach {
     pub exercice: Uuid,
 }
 
-pub(crate) async fn vider_achats(ent: &PgEnt) {
+/// Base de test partagée : on ne vide que la comptabilité de l'établissement du test.
+pub(crate) async fn vider_achats(ent: &PgEnt, etab: Uuid) {
     let mut c = ent.pool_verif().acquire().await.unwrap();
     sqlx::query("SET session_replication_role = replica").execute(&mut *c).await.unwrap();
     for t in [
@@ -108,7 +109,7 @@ pub(crate) async fn vider_achats(ent: &PgEnt) {
         "ent_cg_geste",
         "ent_cg_entite",
     ] {
-        sqlx::query(&format!("DELETE FROM {t}")).execute(&mut *c).await.unwrap();
+        sqlx::query(&format!("DELETE FROM {t} WHERE etablissement_id = $1")).bind(etab).execute(&mut *c).await.unwrap();
     }
     sqlx::query("SET session_replication_role = DEFAULT").execute(&mut *c).await.unwrap();
 }
@@ -120,7 +121,7 @@ pub(crate) async fn cadre_achats(
     droits_dir: &[&str],
     droits_compta: &[&str],
 ) -> Ach {
-    vider_achats(ent).await;
+    vider_achats(ent, cast.etablissement_id).await;
     let etab = cast.etablissement_id;
     let (sec, compta, dir) = (cast.administratif.user_id, cast.compta.user_id, cast.direction.user_id);
     let mut s = vec!["comptabilite.parametrer", "comptabilite.saisir", "comptabilite.valider"];

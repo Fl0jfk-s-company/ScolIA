@@ -1,0 +1,19 @@
+{
+  "corps": {
+    "accueil": {
+      "bandeau_urgence": "En cas d'urgence, appelez le 15.",
+      "boite_id": "b1",
+      "delai_vise_jours": 2,
+      "horaires": [],
+      "libelle": "Vie scolaire",
+      "message_accueil": null,
+      "ouverte_maintenant": false
+    },
+    "fil_id": "f1",
+    "message_id": "m1",
+    "reponse_auto": "Le service est fermé, nous vous répondrons à la réouverture.",
+    "urgence": false
+  },
+  "route": "POST /messagerie/boites/{id}/fils",
+  "statut": 201
+}

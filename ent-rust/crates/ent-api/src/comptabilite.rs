@@ -209,6 +209,7 @@ pub fn routes() -> Router<AppState> {
             "/comptabilite/tresorerie/caisses/{id}/comptages",
             get(comptages_caisse).post(comptage_caisse),
         )
+        .route("/comptabilite/tresorerie/caisses/{id}/cloturer", post(cloturer_caisse))
         .route(
             "/comptabilite/tresorerie/operations/{id}/annuler",
             post(annuler_operation_caisse),
@@ -1209,6 +1210,14 @@ async fn comptage_caisse(
         .await
         .map_err(map_db)?;
     Ok((StatusCode::CREATED, Json(dto)))
+}
+
+async fn cloturer_caisse(State(st): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<serde_json::Value>> {
+    st.ent
+        .cg_cloturer_caisse_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "cloturee": true })))
 }
 
 async fn verifier_comptage(

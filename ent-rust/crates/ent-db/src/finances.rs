@@ -214,6 +214,7 @@ pub(crate) struct Params {
     pub frais_rejet_centimes: i64,
     pub rejets_avant_manuel: i16,
     pub seuil_absence_jours: i16,
+    pub delai_echeance_famille_jours: i16,
     pub crediteur_nom: Option<String>,
     pub crediteur_iban: Option<String>,
     pub crediteur_bic: Option<String>,
@@ -238,6 +239,7 @@ impl Default for Params {
             frais_rejet_centimes: 0,
             rejets_avant_manuel: 2,
             seuil_absence_jours: 15,
+            delai_echeance_famille_jours: 30,
             crediteur_nom: None,
             crediteur_iban: None,
             crediteur_bic: None,
@@ -268,6 +270,7 @@ struct ParamsRow {
     frais_rejet_centimes: i64,
     rejets_avant_manuel: i16,
     seuil_absence_jours: i16,
+    delai_echeance_famille_jours: i16,
     crediteur_nom: Option<String>,
     crediteur_iban: Option<String>,
     crediteur_bic: Option<String>,
@@ -285,7 +288,7 @@ const T_PARAMETRES: &str = "ent_fin_parametres";
 pub(crate) async fn params_tx(conn: &mut PgConnection, etab: Uuid) -> Result<Params, EntDbError> {
     let r: Option<ParamsRow> = sqlx::query_as(
         "SELECT id, mois_debut, nb_mois, jour_echeance, jours_prenotification, frais_rejet_centimes,
-                rejets_avant_manuel, seuil_absence_jours, crediteur_nom, crediteur_iban, crediteur_bic,
+                rejets_avant_manuel, seuil_absence_jours, delai_echeance_famille_jours, crediteur_nom, crediteur_iban, crediteur_bic,
                 crediteur_ics, compte_clients, compte_banque, compte_cheques, compte_caisse,
                 journal_ventes, journal_banque
            FROM ent_fin_parametres WHERE etablissement_id = $1",
@@ -310,6 +313,7 @@ pub(crate) async fn params_tx(conn: &mut PgConnection, etab: Uuid) -> Result<Par
             frais_rejet_centimes: r.frais_rejet_centimes,
             rejets_avant_manuel: r.rejets_avant_manuel,
             seuil_absence_jours: r.seuil_absence_jours,
+            delai_echeance_famille_jours: r.delai_echeance_famille_jours,
             crediteur_nom: r.crediteur_nom,
             crediteur_bic: r.crediteur_bic,
             crediteur_ics: r.crediteur_ics,
@@ -3760,6 +3764,7 @@ impl PgEnt {
         maj!(frais_rejet_centimes);
         maj!(rejets_avant_manuel);
         maj!(seuil_absence_jours);
+        maj!(delai_echeance_famille_jours);
         if !(1..=12).contains(&p.mois_debut) || !(1..=12).contains(&p.nb_mois) {
             return Err(invalide("mois de début et nombre de mois entre 1 et 12"));
         }
@@ -3779,6 +3784,9 @@ impl PgEnt {
         if !(1..=10).contains(&p.rejets_avant_manuel) || !(1..=365).contains(&p.seuil_absence_jours)
         {
             return Err(invalide("seuils hors bornes"));
+        }
+        if !(0..=365).contains(&p.delai_echeance_famille_jours) {
+            return Err(invalide("délai d'échéance des familles entre 0 et 365 jours"));
         }
         if b.crediteur_nom.is_some() {
             p.crediteur_nom = opt_texte(&b.crediteur_nom, 70)?;
@@ -3845,13 +3853,13 @@ impl PgEnt {
             "INSERT INTO ent_fin_parametres (etablissement_id, mois_debut, nb_mois, jour_echeance,
                     jours_prenotification, frais_rejet_centimes, rejets_avant_manuel, seuil_absence_jours,
                     crediteur_nom, crediteur_iban, crediteur_bic, crediteur_ics, compte_clients, compte_banque,
-                    journal_ventes, journal_banque, updated_by, updated_at, id)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, now(), $18)
+                    journal_ventes, journal_banque, updated_by, updated_at, id, delai_echeance_famille_jours)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, now(), $18, $19)
              ON CONFLICT (etablissement_id) DO UPDATE SET mois_debut = $2, nb_mois = $3, jour_echeance = $4,
                     jours_prenotification = $5, frais_rejet_centimes = $6, rejets_avant_manuel = $7,
                     seuil_absence_jours = $8, crediteur_nom = $9, crediteur_iban = $10, crediteur_bic = $11,
                     crediteur_ics = $12, compte_clients = $13, compte_banque = $14, journal_ventes = $15,
-                    journal_banque = $16, updated_by = $17, updated_at = now()",
+                    journal_banque = $16, updated_by = $17, updated_at = now(), delai_echeance_famille_jours = $19",
         )
         .bind(etab)
         .bind(p.mois_debut)
@@ -3871,6 +3879,7 @@ impl PgEnt {
         .bind(&p.journal_banque)
         .bind(actor)
         .bind(param_id)
+        .bind(p.delai_echeance_famille_jours)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -4355,6 +4364,11 @@ impl PgEnt {
     ) -> Result<ReductionDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationTarifs)
             .await?;
+        // Une réduction fratrie s'applique d'elle-même à toutes les familles : c'est une décision de la direction. Les autres ne
+        // valent qu'une fois accordées, sous le seuil de l'établissement (voir `accorder_reduction_for_actor`).
+        if b.nature == "fratrie" {
+            self.fin_exiger(etab, actor, role, Action::FacturationVoter).await?;
+        }
         let annee = annee_valide(&b.annee_scolaire)?;
         let code = texte(&b.code, 30, "code obligatoire (30 caractères)")?;
         let libelle = texte(&b.libelle, 120, "libellé obligatoire (120 caractères)")?;
@@ -4438,6 +4452,7 @@ impl PgEnt {
         })
     }
 
+    /// Au-delà du seuil de l'établissement (le même que pour un geste commercial, réglable), seule la direction accorde.
     pub async fn accorder_reduction_for_actor(
         &self,
         etab: Uuid,
@@ -4448,23 +4463,26 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationReductions)
             .await?;
+        let direction = self
+            .a_action_etablissement(etab, actor, role, Action::FacturationVoter)
+            .await?;
         let mut tx = self.fin_tx(etab).await?;
-        let r: Option<(String,)> = sqlx::query_as(
-            "SELECT nature FROM ent_fin_reduction WHERE etablissement_id = $1 AND id = $2",
+        let r: Option<(String, String)> = sqlx::query_as(
+            "SELECT nature, annee_scolaire FROM ent_fin_reduction WHERE etablissement_id = $1 AND id = $2",
         )
         .bind(etab)
         .bind(reduction)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (nature,) = r.ok_or_else(introuvable)?;
+        let (nature, annee) = r.ok_or_else(introuvable)?;
         if nature == "fratrie" {
             return Err(invalide("la réduction fratrie est automatique"));
         }
         eleve_facturable(&mut tx, etab, eleve)
             .await?
             .ok_or_else(introuvable)?;
-        sqlx::query(
+        let posee = sqlx::query(
             "INSERT INTO ent_fin_reduction_eleve (id, etablissement_id, reduction_id, eleve_id, created_by)
              VALUES ($1, $2, $3, $4, $5) ON CONFLICT (etablissement_id, reduction_id, eleve_id) DO NOTHING",
         )
@@ -4475,7 +4493,13 @@ impl PgEnt {
         .bind(actor)
         .execute(&mut *tx)
         .await
-        .map_err(db)?;
+        .map_err(db)?
+        .rows_affected();
+        if !direction && posee > 0 {
+            let baisse =
+                crate::finances_ajustements::baisse_des_reductions(&mut tx, etab, &annee, eleve).await?;
+            crate::finances_ajustements::exiger_sous_le_seuil(&mut tx, etab, baisse).await?;
+        }
         publier_finance(
             &mut tx,
             etab,
@@ -5425,6 +5449,7 @@ fn params_dto(p: &Params, paliers: Vec<PalierRelanceDto>) -> ParametresFinancesD
         frais_rejet_centimes: p.frais_rejet_centimes,
         rejets_avant_manuel: p.rejets_avant_manuel,
         seuil_absence_jours: p.seuil_absence_jours,
+        delai_echeance_famille_jours: p.delai_echeance_famille_jours,
         crediteur_nom: p.crediteur_nom.clone(),
         crediteur_iban: p.crediteur_iban.as_deref().map(masquer_iban),
         crediteur_bic: p.crediteur_bic.clone(),
@@ -5597,7 +5622,7 @@ async fn dates_echeancier_saisies(
 ///
 /// Échéancier d'une facture annuelle : dates à venir du calendrier de l'année
 /// (`ent_fin_echeancier_type`), sinon le jour paramétré de chaque mois restant ;
-/// autres factures : une échéance à 30 jours. Parts égales, reste sur la première.
+/// autres factures : une échéance après le délai de l'établissement (30 jours par défaut). Parts égales, reste sur la première.
 pub(crate) async fn emettre_piece_tx(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -5649,7 +5674,7 @@ pub(crate) async fn emettre_piece_tx(
             _ => Vec::new(),
         };
         if dates.is_empty() {
-            dates.push(today + Duration::days(30));
+            dates.push(today + Duration::days(p.delai_echeance_famille_jours.into()));
         }
         let n = (dates.len() as i64).min(f.total_centimes).max(1) as usize;
         for (i, (d, m)) in dates[..n]
@@ -5934,12 +5959,27 @@ impl PgEnt {
             s if s.is_empty() => compte.unwrap_or_default(),
             s => s,
         };
+        let params = params_tx(&mut tx, etab).await?;
+        // Mêmes règles que la préparation des prélèvements : mode du compte, mandat utilisable, rien ne suspend.
+        let suspendu: Option<String> = sqlx::query_scalar("SELECT public.ent_pay_prelevement_suspendu($1, $2)")
+            .bind(etab)
+            .bind(foyer)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        let preleve = suspendu.is_none()
+            && mode_paiement(&mut tx, etab, foyer).await? != "manuel"
+            && crate::facturation_comptes_eleve::mandat_a_prelever(&mut tx, etab, foyer).await?.is_ok();
+        let rempli = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
         Ok(domain_eleve::MentionsFacture {
             avoir: type_piece == "avoir",
             destinataire,
             adresse,
             echeances,
             avoirs_imputes_centimes: avoirs,
+            ordre_cheque: rempli(params.crediteur_nom),
+            iban: rempli(params.crediteur_iban),
+            preleve,
         })
     }
 }

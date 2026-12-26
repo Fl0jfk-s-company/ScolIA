@@ -152,7 +152,7 @@ public struct RemboursementCredit: Decodable, Equatable, Identifiable, Sendable 
     public let montantCentimes: Int64
     /// `virement` ou `cheque`.
     public let mode: String
-    /// `a_valider`, `attente_seconde_validation`, `valide`, `remis`, `execute`, `annule`.
+    /// `a_valider`, `attente_seconde_validation`, `valide`, `remis`, `execute`, `rejete`, `annule`.
     public let statut: String
     public let executeLe: String?
     public init(id: String, montantCentimes: Int64 = 0, mode: String = "", statut: String = "", executeLe: String? = nil) {
@@ -330,6 +330,7 @@ public enum Prelevements {
         case "valide": return "Validé, en cours d'envoi"
         case "remis": return "Envoyé à la banque, en attente d'exécution"
         case "execute": return "Effectué"
+        case "rejete": return "Refusé par la banque : le montant est de nouveau disponible"
         case "annule": return "Annulé"
         default: return ""
         }

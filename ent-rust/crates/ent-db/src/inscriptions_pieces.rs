@@ -908,7 +908,7 @@ impl PgEnt {
         dossier_id: Uuid,
     ) -> Result<Vec<PieceAttendueDto>, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
-        self.refuser_si_ecarte(etab, actor, dossier_id).await?;
+        self.refuser_si_ecarte(etab, actor, role, dossier_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r = pieces_dossier_tx(&mut tx, etab, dossier_id).await?;
         commit(tx).await?;
@@ -959,7 +959,7 @@ impl PgEnt {
         fichiers: Vec<Vec<u8>>,
     ) -> Result<DepotPieceDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
-        self.refuser_si_ecarte(etab, actor, dossier_id).await?;
+        self.refuser_si_ecarte(etab, actor, role, dossier_id).await?;
         self.deposer_core(etab, dossier_id, code, fichiers, (actor, "guichet"), Some((actor, role)), false)
             .await
     }
@@ -1147,8 +1147,8 @@ impl PgEnt {
         source_dossier_id: Uuid,
     ) -> Result<Vec<PieceAttendueDto>, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
-        self.refuser_si_ecarte(etab, actor, source_dossier_id).await?;
-        self.refuser_si_ecarte(etab, actor, dossier_id).await?;
+        self.refuser_si_ecarte(etab, actor, role, source_dossier_id).await?;
+        self.refuser_si_ecarte(etab, actor, role, dossier_id).await?;
         self.reutiliser_core(etab, dossier_id, code, source_dossier_id, actor, false).await
     }
 
@@ -1262,7 +1262,7 @@ impl PgEnt {
         b: &ControlePieceBody,
     ) -> Result<Vec<PieceAttendueDto>, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
-        self.refuser_si_ecarte(etab, actor, dossier_id).await?;
+        self.refuser_si_ecarte(etab, actor, role, dossier_id).await?;
         let motif = b.motif.as_deref().map(str::trim).filter(|m| !m.is_empty());
         let commentaire = b.commentaire.as_deref().map(str::trim).filter(|m| !m.is_empty());
         if commentaire.is_some_and(|c| c.chars().count() > 500) {
@@ -1446,7 +1446,7 @@ impl PgEnt {
         code: &str,
     ) -> Result<PieceLue, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
-        self.refuser_si_ecarte(etab, actor, dossier_id).await?;
+        self.refuser_si_ecarte(etab, actor, role, dossier_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         dossier_tx(&mut tx, etab, dossier_id).await?;
         synchroniser_dossier_tx(&mut tx, etab, dossier_id).await?;

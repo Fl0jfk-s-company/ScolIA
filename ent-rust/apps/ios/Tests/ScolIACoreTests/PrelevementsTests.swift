@@ -101,6 +101,7 @@ final class PrelevementsTests: XCTestCase {
         XCTAssertEqual(Prelevements.totalCredits(l), 2500)
         XCTAssertEqual(Prelevements.libelleRemboursement(l[0].remboursements[0].statut), "Demande reçue, en cours de validation")
         XCTAssertEqual(Prelevements.libelleRemboursement("execute"), "Effectué")
+        XCTAssertEqual(Prelevements.libelleRemboursement("rejete"), "Refusé par la banque : le montant est de nouveau disponible")
         XCTAssertFalse(Prelevements.libelleRemboursement("attente_seconde_validation").contains("seconde"))
     }
 

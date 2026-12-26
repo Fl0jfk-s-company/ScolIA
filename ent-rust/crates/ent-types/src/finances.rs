@@ -18,6 +18,10 @@ use uuid::Uuid;
 // Paramétrage (FIN-01, FIN-05, FIN-07)
 // ---------------------------------------------------------------------------
 
+fn delai_echeance_defaut() -> i16 {
+    30
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ParametresFinancesDto {
     pub mois_debut: i16,
@@ -27,6 +31,9 @@ pub struct ParametresFinancesDto {
     pub frais_rejet_centimes: i64,
     pub rejets_avant_manuel: i16,
     pub seuil_absence_jours: i16,
+    /// Délai de paiement d'une facture de famille hors facture annuelle, en jours après son émission.
+    #[serde(default = "delai_echeance_defaut")]
+    pub delai_echeance_famille_jours: i16,
     pub crediteur_nom: Option<String>,
     /// IBAN du créancier (établissement) **masqué** en lecture.
     pub crediteur_iban: Option<String>,
@@ -60,6 +67,8 @@ pub struct ParametresFinancesBody {
     pub frais_rejet_centimes: Option<i64>,
     pub rejets_avant_manuel: Option<i16>,
     pub seuil_absence_jours: Option<i16>,
+    #[serde(default)]
+    pub delai_echeance_famille_jours: Option<i16>,
     pub crediteur_nom: Option<String>,
     pub crediteur_iban: Option<String>,
     pub crediteur_bic: Option<String>,

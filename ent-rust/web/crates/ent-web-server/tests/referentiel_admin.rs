@@ -446,6 +446,7 @@ async fn droits_du_moteur_navigation_et_refus() {
             navigation::SANTE_ENFANT,
             navigation::ACTIVITES_ENFANT,
             navigation::VOYAGES,
+            navigation::AUTORISATIONS,
             navigation::INTERNAT_FAMILLE,
             navigation::CDI_FAMILLE,
             navigation::MESSAGES,
@@ -455,7 +456,9 @@ async fn droits_du_moteur_navigation_et_refus() {
             navigation::MES_FACTURES,
             navigation::REPARTITION_PAYEURS,
             navigation::MES_INFORMATIONS,
-            navigation::MES_COORDONNEES
+            navigation::MES_COORDONNEES,
+            navigation::MON_ORIENTATION,
+            navigation::MENUS_CANTINE
         ]
     );
 

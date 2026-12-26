@@ -1,0 +1,16 @@
+{
+  "corps": {
+    "cree_le": "2026-10-07T08:00:00Z",
+    "eleve_id": "00000000-0000-4000-8000-000000000021",
+    "etat": "ouverte",
+    "evaluation_id": "00000000-0000-4000-8000-000000000031",
+    "evaluation_titre": "Contrôle 1",
+    "id": "00000000-0000-4000-8000-000000000042",
+    "matiere_libelle": "Mathématiques",
+    "message": "Bonjour",
+    "repondue_le": null,
+    "reponse": null
+  },
+  "route": "POST /eva/v7/revisions",
+  "statut": 201
+}

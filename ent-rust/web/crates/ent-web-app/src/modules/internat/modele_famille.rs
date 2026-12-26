@@ -110,7 +110,7 @@ pub fn message_refus_famille(m: &str) -> String {
         return "pour un élève mineur, choisissez la personne qui vient le chercher".to_string();
     }
     if m.contains("autorisation annuelle") {
-        return "il faut l'autorisation annuelle de sortie signée par la famille, qui ne peut pas encore se signer en ligne : demandez-la à la vie scolaire".to_string();
+        return "il faut d'abord signer l'autorisation annuelle de sortie, dans « Autorisations à signer »".to_string();
     }
     let mut t = m.to_string();
     for debut in [" (socle ", " (R-", " (CIT-", " (C-"] {
@@ -384,7 +384,7 @@ mod tests {
         let m = message_refus_famille(
             "aucune autorisation annuelle valide (socle 18) : la famille la signe",
         );
-        assert!(!m.contains("socle") && m.contains("vie scolaire"));
+        assert!(!m.contains("socle") && m.contains("Autorisations à signer"));
         assert_eq!(
             message_refus_famille("une nuit ne s'annonce pas (CIT-37)"),
             "une nuit ne s'annonce pas"

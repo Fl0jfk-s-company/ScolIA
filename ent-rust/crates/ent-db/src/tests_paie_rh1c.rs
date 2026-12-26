@@ -4,6 +4,7 @@
 //! |---|---|
 //! | téléversement : droit `rh.dossier.gerer`, type réel du fichier, intitulé borné, version 1 au registre | `televersement_controles_et_liste` |
 //! | un document téléversé se rattache au dossier, puis n'est plus proposé | `document_televerse_rattachable_une_fois` |
+//! | un bulletin de paie n'est ni listé ni rattachable | `bulletin_de_paie_hors_documents_rh` |
 
 use super::*;
 use crate::cahier::FichierDepot;
@@ -174,4 +175,54 @@ async fn document_televerse_rattachable_une_fois() {
     .await
     .unwrap();
     assert_eq!(n, 1);
+}
+
+#[tokio::test]
+async fn bulletin_de_paie_hors_documents_rh() {
+    let Some((ent, cast)) = labo().await else {
+        return;
+    };
+    let c = cadre(&ent, &cast).await;
+    let agent = agent_de(&ent, c.etab, cast.prof.user_id).await;
+    let s = salarie(&ent, &c, agent).await;
+    // Un document déposé crée l'entité émettrice ; le bulletin la réutilise.
+    let d = ent
+        .rh_televerser_document_a(c.etab, c.gest, SEC, s.id, "RIB", fichier(PDF), t(7, 12))
+        .await
+        .unwrap();
+    let bulletin = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_doc_document (id, etablissement_id, nature_code, entite_id, sujet_type, sujet_id, agent_id, \
+                origine, sensibilite, domaine, titre, titre_neutre, etat, verification_publique, categorie_conservation) \
+         SELECT $1, $2, 'paie.bulletin', entite_id, 'agent', $3, $3, 'depose', 'C3', 'rh', 'Bulletin 2026-11', \
+                'Document au dossier', 'depose', 'aucune', 'paie_bulletin' FROM ent_doc_document WHERE id = $4",
+    )
+    .bind(bulletin)
+    .bind(c.etab)
+    .bind(agent)
+    .bind(d.id)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let l = ent
+        .rh_documents_agent_a(c.etab, c.gest, SEC, s.id, t(7, 13))
+        .await
+        .unwrap();
+    assert_eq!(l.iter().map(|x| x.id).collect::<Vec<_>>(), vec![d.id]);
+    invalide(
+        ent.rh_deposer_piece_a(
+            c.etab,
+            c.gest,
+            SEC,
+            s.id,
+            &DeposerPieceBody {
+                nature_piece: "rib".into(),
+                document_id: bulletin,
+                valide_du: None,
+                expire_le: None,
+            },
+            t(7, 13),
+        )
+        .await,
+    );
 }

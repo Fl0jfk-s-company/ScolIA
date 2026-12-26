@@ -646,6 +646,21 @@ async fn episode_ouvert_de_lea(ent: &PgEnt, cast: &LaboCast) -> EpisodeAsd {
     episodes(ent, cast, cast.eleve_lea_id).await.remove(0)
 }
 
+#[tokio::test]
+async fn as3_l_autre_responsable_n_apprend_pas_qu_une_piece_est_jointe() {
+    let Some((ent, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let (etab, parent, cpe) = (cast.etablissement_id, cast.parent_lea.user_id, cast.cpe.user_id);
+    let ep = episode_ouvert_de_lea(&ent, &cast).await;
+    let autre = crate::tests_agenda_ag0::second_parent_de_lea(&ent, &cast).await;
+    let dep = DepotJustificatif { texte: Some("Certificat joint".into()), medical: Some(false), vu_non_conserve: false };
+    let j = ent.deposer_justificatif_for_actor(etab, parent, "parent", ep.id, dep, Some(pdf())).await.unwrap();
+    // Le déposant voit son dépôt, la vie scolaire aussi ; l'autre responsable ne reçoit rien.
+    assert_eq!(ent.justificatifs_for_actor(etab, parent, "parent", ep.id).await.unwrap().len(), 1);
+    assert_eq!(ent.justificatifs_for_actor(etab, cpe, "cpe", ep.id).await.unwrap().len(), 1);
+    assert!(ent.justificatifs_for_actor(etab, autre, "parent", ep.id).await.unwrap().is_empty());
+    assert!(introuvable(ent.lien_justificatif_for_actor(etab, autre, "parent", ep.id, j.id).await));
+}
+
 fn pdf() -> FichierDepot {
     FichierDepot { nom: "certificat-medical-dr-martin.pdf".into(), mime_type: "application/pdf".into(), contenu: PDF.to_vec() }
 }

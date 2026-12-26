@@ -1224,7 +1224,7 @@ impl PgEnt {
         let Some(action) = action else {
             return Err(invalide("action de transition inconnue"));
         };
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let motif = b.motif.trim();
         if !(3..=1000).contains(&motif.chars().count()) {
             return Err(invalide("motif obligatoire (3 à 1000 caractères)"));
@@ -1290,7 +1290,7 @@ impl PgEnt {
             if b.bloquer { Action::InscriptionsGerer } else { Action::InscriptionsDecider },
         )
         .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let motif = b.motif.trim();
         if !(3..=1000).contains(&motif.chars().count()) {
             return Err(invalide("motif obligatoire (3 à 1000 caractères)"));
@@ -1423,7 +1423,7 @@ impl PgEnt {
         b: &NePasSolliciterBody,
     ) -> Result<NePasSolliciterDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsDecider).await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let motif = b.motif.trim();
         if !(3..=1000).contains(&motif.chars().count()) {
             return Err(invalide("motif obligatoire (3 à 1000 caractères)"));
@@ -1558,7 +1558,7 @@ impl PgEnt {
         b: &AnnulationValidationBody,
     ) -> Result<AnnulationValidationDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsDecider).await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let motif = b.motif.trim();
         if !(3..=1000).contains(&motif.chars().count()) {
             return Err(invalide("motif obligatoire (3 à 1000 caractères)"));

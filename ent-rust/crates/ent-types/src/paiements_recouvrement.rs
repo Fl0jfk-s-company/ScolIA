@@ -104,6 +104,14 @@ pub struct AnnulerRemboursementBody {
     pub motif: String,
 }
 
+/// `POST /paiements/remboursements/{id}/rejet` : la banque a rejeté le virement (ou le chèque est revenu).
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct RejeterRemboursementBody {
+    /// Date du rejet, lue sur le relevé.
+    pub rejete_le: NaiveDate,
+    pub motif: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CreditDto {
     pub id: Uuid,
@@ -129,7 +137,7 @@ pub struct RemboursementDto {
     pub foyer_id: Uuid,
     pub montant_centimes: i64,
     pub mode: String,
-    /// `a_valider`, `attente_seconde_validation`, `valide`, `remis`, `execute`, `annule`.
+    /// `a_valider`, `attente_seconde_validation`, `valide`, `remis`, `execute`, `annule`, `rejete` (par la banque).
     pub statut: String,
     /// IBAN du mandat, **masqué**.
     pub iban_masque: Option<String>,
@@ -154,6 +162,11 @@ pub struct RemboursementDto {
     pub execute_le: Option<NaiveDate>,
     pub execute_mention: Option<String>,
     pub motif_annulation: Option<String>,
+    /// Rejet de la banque : le montant est revenu au crédit.
+    #[serde(default)]
+    pub rejete_le: Option<NaiveDate>,
+    #[serde(default)]
+    pub motif_rejet: Option<String>,
 }
 
 /// Ce que la famille voit de ses crédits : le reste, ce qu'elle peut en faire, où en est un remboursement.

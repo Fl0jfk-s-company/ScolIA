@@ -187,12 +187,14 @@ struct LigneRemb {
     execute_le: Option<NaiveDate>,
     execute_mention: Option<String>,
     motif_annulation: Option<String>,
+    rejete_le: Option<NaiveDate>,
+    motif_rejet: Option<String>,
     second_regard_motif: Option<String>,
     remise_possible_le: Option<DateTime<Utc>>,
 }
 
 const SELECT_REMB: &str = "SELECT id, numero, credit_id, foyer_id, montant_centimes, mode, mandat_id, iban_saisi_id, lot_id, statut, seuil_seconde_validation_centimes,
-        demande_le, valide_1_le, valide_2_le, remis_le, reference_remise, execute_le, execute_mention, motif_annulation,
+        demande_le, valide_1_le, valide_2_le, remis_le, reference_remise, execute_le, execute_mention, motif_annulation, rejete_le, motif_rejet,
         second_regard_motif, remise_possible_le
    FROM ent_pay_remboursement";
 
@@ -448,7 +450,7 @@ async fn raison_seconde_validation(
     }
     let (autres,): (i64,) = sqlx::query_as(
         "SELECT COALESCE(sum(r.montant_centimes), 0)::BIGINT FROM ent_pay_remboursement r
-          WHERE r.etablissement_id = $1 AND r.id <> $2 AND r.statut NOT IN ('a_valider', 'annule')
+          WHERE r.etablissement_id = $1 AND r.id <> $2 AND r.statut NOT IN ('a_valider', 'annule', 'rejete')
             AND r.valide_1_le > now() - make_interval(days => $3)
             AND (r.foyer_id = $4 OR ($5::TEXT IS NOT NULL AND (r.mandat_empreinte = $5 OR EXISTS (
                  SELECT 1 FROM ent_pay_iban_saisi s WHERE s.etablissement_id = r.etablissement_id AND s.id = r.iban_saisi_id
@@ -538,6 +540,8 @@ async fn dto_remb(
         execute_le: l.execute_le,
         execute_mention: l.execute_mention,
         motif_annulation: l.motif_annulation,
+        rejete_le: l.rejete_le,
+        motif_rejet: l.motif_rejet,
     })
 }
 
@@ -1642,6 +1646,125 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
+
+    /// La banque a rejeté le virement (compte clos, IBAN refusé) ou le chèque est revenu : le montant revient au crédit et le
+    /// payeur est prévenu, pour qu'il vérifie son compte. Le lot, s'il y en a un, garde sa trace ; un nouvel envoi est une
+    /// nouvelle demande, avec ses propres validations.
+    pub async fn rejeter_remboursement_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        b: &RejeterRemboursementBody,
+    ) -> Result<RemboursementDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer)
+            .await?;
+        let motif = motif_valide(&b.motif)?;
+        if b.rejete_le > aujourd_hui() {
+            return Err(invalide("la date du rejet n'est pas dans le futur"));
+        }
+        let mut tx = self.fin_tx(etab).await?;
+        let (statut, credit, montant, foyer, remis): (String, Uuid, i64, Uuid, Option<NaiveDate>) = sqlx::query_as(
+            "SELECT statut, credit_id, montant_centimes, foyer_id, (remis_le AT TIME ZONE 'Europe/Paris')::date
+               FROM ent_pay_remboursement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        if !matches!(statut.as_str(), "remis" | "execute") {
+            return Err(conflit("seul un remboursement remis à la banque peut être rejeté par elle"));
+        }
+        if remis.is_some_and(|r| b.rejete_le < r) {
+            return Err(invalide("le rejet ne précède pas la remise à la banque"));
+        }
+        let (sorti,): (i64,) = sqlx::query_as("SELECT public.ent_pay_credit_sorties($1, $2)")
+            .bind(etab)
+            .bind(credit)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if sorti < montant {
+            return Err(conflit(
+                "ce crédit a déjà été repris à la famille (paiement d'origine impayé) : régularisez d'abord sa facture",
+            ));
+        }
+        sqlx::query("UPDATE ent_pay_remboursement SET statut = 'rejete', rejete_par = $3, rejete_le = $4, motif_rejet = $5 WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .bind(actor)
+            .bind(b.rejete_le)
+            .bind(&motif)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        restituer_au_credit(&mut tx, etab, actor, credit, montant, id).await?;
+        crate::finances::notifier_payeurs(
+            &mut tx,
+            etab,
+            foyer,
+            id,
+            "paiements.remboursement_rejete",
+            "Remboursement non abouti",
+            "La banque n'a pas pu exécuter votre remboursement. Le montant est de nouveau disponible dans vos crédits. Vérifiez votre compte bancaire, puis refaites votre demande.",
+        )
+        .await?;
+        evt(
+            &mut tx,
+            etab,
+            &format!("{EVT_REMBOURSEMENT}_rejete"),
+            id,
+            Some(actor),
+            &[],
+        )
+        .await?;
+        journaliser_tx(
+            &mut tx,
+            &Acte::new(
+                etab,
+                Some(actor),
+                role,
+                Chemin::Finances,
+                "remboursement.rejeter",
+                "remboursement",
+            )
+            .objet(id)
+            .foyer(foyer)
+            .montant(montant)
+            .motif(&motif),
+        )
+        .await?;
+        let d = charger_remb(&mut tx, etab, id).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(d)
+    }
+}
+
+async fn restituer_au_credit(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    actor: Uuid,
+    credit: Uuid,
+    montant: i64,
+    remboursement: Uuid,
+) -> Result<(), EntDbError> {
+    sqlx::query(
+        "INSERT INTO ent_pay_credit_mouvement (id, etablissement_id, credit_id, type, montant_centimes, remboursement_id, cree_par)
+         VALUES ($1, $2, $3, 'restitution', $4, $5, $6)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(etab)
+    .bind(credit)
+    .bind(montant)
+    .bind(remboursement)
+    .bind(actor)
+    .execute(conn)
+    .await
+    .map_err(db)?;
+    Ok(())
 }
 
 /// Annule un remboursement pas encore remis : le montant revient au crédit.
@@ -1679,19 +1802,7 @@ async fn annuler_remboursement_tx(
             .execute(&mut *conn)
             .await
             .map_err(db)?;
-    sqlx::query(
-            "INSERT INTO ent_pay_credit_mouvement (id, etablissement_id, credit_id, type, montant_centimes, remboursement_id, cree_par)
-             VALUES ($1, $2, $3, 'restitution', $4, $5, $6)",
-        )
-        .bind(Uuid::new_v4())
-        .bind(etab)
-        .bind(credit)
-        .bind(montant)
-        .bind(id)
-        .bind(actor)
-        .execute(&mut *conn)
-        .await
-        .map_err(db)?;
+    restituer_au_credit(conn, etab, actor, credit, montant, id).await?;
     evt(
         conn,
         etab,

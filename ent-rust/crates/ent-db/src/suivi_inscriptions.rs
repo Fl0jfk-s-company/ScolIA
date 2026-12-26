@@ -67,7 +67,7 @@ impl PgEnt {
             }
             let dossier: Uuid = l.get("dossier_id");
             // Un membre du personnel écarté d'un dossier (proche) ne le voit pas ici non plus.
-            if self.refuser_si_ecarte(etab, actor, dossier).await.is_err() {
+            if self.refuser_si_ecarte(etab, actor, role, dossier).await.is_err() {
                 continue;
             }
             let expire: chrono::DateTime<Utc> = l.get("expire_le");

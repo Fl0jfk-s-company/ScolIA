@@ -737,16 +737,30 @@ async fn vd_16_liste_nominative_champs_fermes_validation_direction_aucun_contact
     let e = autre.ent.voyage_transmission_demander(&autre.a(autre.dir, Role::Direction), s.id, saisie(&["nom"], "France", false)).await.unwrap_err();
     assert!(est_introuvable(&e), "{e:?}");
     // Décision : la DIRECTION seule ; refus motivé sans envoi.
-    assert!(est_forbidden(&c.ent.voyage_transmission_decider(&c.prof_a(), s.id, t.id, true, None).await.unwrap_err()));
-    let refusee = c.ent.voyage_transmission_decider(&c.dir_a(), s.id, hors.id, false, Some("Destinataire non couvert par le contrat")).await.unwrap();
+    assert!(est_forbidden(&c.ent.voyage_transmission_decider(&c.prof_a(), s.id, t.id, true, None, false).await.unwrap_err()));
+    let refusee = c.ent.voyage_transmission_decider(&c.dir_a(), s.id, hors.id, false, Some("Destinataire non couvert par le contrat"), false).await.unwrap();
     assert_eq!(refusee.statut, "refusee");
-    assert!(c.ent.voyage_transmission_decider(&c.dir_a(), s.id, hors.id, true, None).await.is_err(), "déjà décidée");
+    assert!(c.ent.voyage_transmission_decider(&c.dir_a(), s.id, hors.id, true, None, false).await.is_err(), "déjà décidée");
     assert_eq!(recus_vers(&c, &adresse), 0);
     // Un participant désisté n'est pas dans la liste.
     let p2 = c.participant(s.id, c.eleves[2]).await;
     c.ent.voyage_participant_desister(&c.prof_a(), s.id, p2, "famille", None).await.unwrap();
     // Validation : liste composée côté serveur, envoyée à l'adresse DE L'ANNUAIRE, sans contact ni INE.
-    let ok = c.ent.voyage_transmission_decider(&c.dir_a(), s.id, t.id, true, None).await.unwrap();
+    // Élève protégé dans la liste : la direction doit le confirmer expressément, rien ne part sans cela.
+    sqlx::query(
+        "INSERT INTO ent_eleve_confidentialite (id, etablissement_id, eleve_id, motif_scelle, du, decide_par)
+         VALUES ($1,$2,$3,'enc:v1:test', ent_aujourdhui_etab($2) - 1, $4)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(c.etab)
+    .bind(c.eleves[0])
+    .bind(c.dir)
+    .execute(c.ent.pool())
+    .await
+    .unwrap();
+    assert!(est_refus(&c.ent.voyage_transmission_decider(&c.dir_a(), s.id, t.id, true, None, false).await.unwrap_err()));
+    assert_eq!(recus_vers(&c, &adresse), 0);
+    let ok = c.ent.voyage_transmission_decider(&c.dir_a(), s.id, t.id, true, None, true).await.unwrap();
     assert_eq!(ok.statut, "validee");
     assert_eq!(recus_vers(&c, &adresse), 1);
     let cle: String = sqlx::query_scalar("SELECT cle_objet FROM ent_sortie_document WHERE sortie_id = $1 AND type = 'liste_nominative'").bind(s.id).fetch_one(c.ent.pool()).await.unwrap();

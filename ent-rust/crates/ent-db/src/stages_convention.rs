@@ -1080,6 +1080,31 @@ impl PgEnt {
 
     // ─────────────── Suivi, papier, PDF ───────────────
 
+    /// L'élève est devenu majeur et il ne manquait que ses responsables : la convention se clôt à l'ouverture du dossier, sans
+    /// être renvoyée. Sans effet dans tous les autres cas.
+    pub async fn clore_convention_eleve_majeur_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        ctx: &ContexteSignature<'_>,
+        stage_id: Uuid,
+        base_url: &str,
+    ) -> R<bool> {
+        let etab = a.etablissement_id;
+        self.dossier_stage_for_actor(etab, a.user_id, a.role, stage_id)
+            .await?;
+        let mut tx = tenant(self.pool(), etab).await?;
+        let c = convention_active(&mut tx, etab, stage_id).await?;
+        fin(tx).await?;
+        let Some(c) = c.filter(|c| c.etat == "a_signer") else {
+            return Ok(false);
+        };
+        if !self.clore_circuit_si_complet(a, ctx, c.circuit_id).await? {
+            return Ok(false);
+        }
+        self.suites_signature_stage(etab, c.circuit_id, base_url).await?;
+        Ok(true)
+    }
+
     /// STG-204 : la convention du dossier et l'état de chaque signature.
     pub async fn convention_stage_for_actor(
         &self,
@@ -1202,6 +1227,13 @@ impl PgEnt {
                 RefusMetier::Conflit,
                 "une des signatures cochées n'est plus attendue",
             ));
+        }
+        // Le réglage se lit avant tout dépôt, pour ne pas laisser le lot à moitié saisi.
+        if ent_auth::Role::parse(a.role) != Some(ent_auth::Role::Direction)
+            && tous.iter().any(|s| s.role == "etablissement" && b.signataires.contains(&s.id))
+        {
+            let mut tx = tenant(self.pool(), etab).await?;
+            crate::documents_signature_signer::exiger_papier_du_chef_permis(&mut tx, etab).await?;
         }
         for id in &b.signataires {
             self.deposer_papier_for_actor(a, *id, &octets).await?;

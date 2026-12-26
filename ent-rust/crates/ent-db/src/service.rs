@@ -5092,6 +5092,27 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         .await
     }
 
+    /// Le texte écrit par la famille se lit de la vie scolaire (`absences.lire_motif`) ; le reste du personnel ne le lit que si
+    /// l'établissement l'a choisi (`absences.professeur_lit_motif`), et la famille passe par la règle de l'auteur.
+    pub async fn lit_motif_famille(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+    ) -> Result<bool, EntDbError> {
+        if !Role::parse(role).is_some_and(Role::is_staff) {
+            return Ok(false);
+        }
+        if self
+            .a_action_etablissement(etablissement_id, actor_user_id, role, Action::AbsencesLireMotif)
+            .await?
+        {
+            return Ok(true);
+        }
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+        crate::structure_etab::structure::booleen(&mut tx, etablissement_id, "absences.professeur_lit_motif").await
+    }
+
     pub async fn list_absences_eleve(
         &self,
         etablissement_id: Uuid,
@@ -8149,6 +8170,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             let Some(eleve_id) = self.eleve_id_for_compte(etablissement_id, user_id).await? else {
                 return Err(EntDbError::Forbidden);
             };
+            if self.jour_sans_cours(etablissement_id, jour).await? {
+                return Ok(Vec::new());
+            }
             return self
                 .list_edt_eleve_jour_for_actor(
                     etablissement_id,
@@ -8161,6 +8185,10 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         }
         if !Self::role_can_faire_appel(role) {
             return Err(EntDbError::Forbidden);
+        }
+        // Vacances, fériés, journées banalisées : la grille hebdomadaire ne s'applique pas.
+        if self.jour_sans_cours(etablissement_id, jour).await? {
+            return Ok(Vec::new());
         }
         let exceptions = self.edt.list_exceptions_jour(etablissement_id, jour).await?;
         let annules: std::collections::HashSet<Uuid> = exceptions
@@ -8222,17 +8250,45 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         acteur_user_id: Uuid,
         supervision: bool,
     ) -> Result<Vec<Eleve>, EntDbError> {
-        let (groupe,): (Option<Uuid>,) = sqlx::query_as(
-            "SELECT groupe_id FROM ent_edt_creneau WHERE etablissement_id = $1 AND id = $2",
+        // Cours d'un groupe sans classe (spécialité, langue vivante) : le créneau n'en porte qu'une, choisie parmi
+        // celles des membres ; s'en tenir à elle laisserait les autres membres hors de l'appel.
+        let (groupe, plusieurs_classes): (Option<Uuid>, bool) = sqlx::query_as(
+            "SELECT c.groupe_id, co.id IS NOT NULL FROM ent_edt_creneau c
+               LEFT JOIN ent_cours co ON co.etablissement_id = c.etablissement_id AND co.id = c.cours_id
+                                     AND co.groupe_id = c.groupe_id AND co.classe_id IS NULL
+              WHERE c.etablissement_id = $1 AND c.id = $2",
         )
         .bind(creneau.etablissement_id)
         .bind(creneau.id)
         .fetch_one(&mut *TenantTx::begin(&self.pool, creneau.etablissement_id).await?)
         .await?;
-        let mut effectif = self
-            .eleves
-            .list_en_classe_au(creneau.etablissement_id, &creneau.classe, jour)
+        let mut classes = vec![creneau.classe.clone()];
+        if let (Some(g), true) = (groupe, plusieurs_classes) {
+            let autres: Vec<String> = sqlx::query_scalar(
+                "SELECT DISTINCT cl.code
+                   FROM ent_affectation ga
+                   JOIN ent_affectation a ON a.etablissement_id = ga.etablissement_id AND a.eleve_id = ga.eleve_id
+                    AND a.date_debut <= $3 AND (a.date_fin IS NULL OR a.date_fin >= $3)
+                   JOIN ent_classe cl ON cl.etablissement_id = a.etablissement_id AND cl.id = a.classe_id
+                  WHERE ga.etablissement_id = $1 AND ga.groupe_id = $2 AND cl.code <> $4
+                    AND ga.date_debut <= $3 AND (ga.date_fin IS NULL OR ga.date_fin >= $3)",
+            )
+            .bind(creneau.etablissement_id)
+            .bind(g)
+            .bind(jour)
+            .bind(&creneau.classe)
+            .fetch_all(&mut *TenantTx::begin(&self.pool, creneau.etablissement_id).await?)
             .await?;
+            classes.extend(autres);
+        }
+        let mut effectif = Vec::new();
+        for classe in &classes {
+            effectif.extend(self.eleves.list_en_classe_au(creneau.etablissement_id, classe, jour).await?);
+        }
+        if classes.len() > 1 {
+            effectif.sort_by(|a, b| (&a.nom, &a.prenom, a.id).cmp(&(&b.nom, &b.prenom, b.id)));
+            effectif.dedup_by_key(|e| e.id);
+        }
         if let Some(g) = groupe {
             let membres: Vec<(Uuid,)> = sqlx::query_as(
                 "SELECT a.eleve_id FROM ent_affectation a
@@ -8592,7 +8648,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .await?;
         // AS3 (§8.3) : la séance est aussi rattachée à un épisode (contiguïté, déclarations rapprochées),
         // dans la même transaction que l'ancien circuit.
-        self.episode_rattacher_seance_tx(tx, appel, eleve_id, absence.id, actor_user_id, publies)
+        self.episode_rattacher_seance_tx(
+            tx, etablissement_id, appel.id, appel.jour, eleve_id, absence.id, actor_user_id, publies,
+        )
             .await?;
         // AS5 (§14.1) : une absence est constatée à cette séance. Le consommateur `assiduite.familles` décide de
         // l'avis **par demi-journée** (un seul avis vivant par élève et demi-journée) ; l'événement n'est donc
@@ -9749,6 +9807,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             let bytes = stub(&doc);
             return Ok((doc, bytes));
         }
+        if let Some(bytes) = self
+            .bulletin_du_document_sans_accompagnements(etablissement_id, role, doc.id)
+            .await?
+        {
+            return Ok((doc, bytes));
+        }
         match self.lire_objet(doc.etablissement_id, key).await {
             Ok(bytes) => Ok((doc, bytes)),
             Err(EntDbError::Object(ObjectStoreError::NotFound(_))) => {
@@ -10761,6 +10825,74 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         maintenant: DateTime<Utc>,
         a_posteriori: Option<CausePassage>,
     ) -> Result<(PassageRepas, domain_eleve::Eleve, ConsignesPassage), EntDbError> {
+        let a_posteriori = Self::controle_saisie_passage(role, jour, maintenant, a_posteriori)?;
+        let eleve = match self.eleves.resoudre_badge(etablissement_id, badge).await? {
+            BadgeResolu::Eleve(e) => *e,
+            BadgeResolu::Conteste => return Err(refus_repas(RefusRepas::BadgeConteste)),
+            BadgeResolu::Inconnu => return Err(DomainError::BadgeRepasInconnu.into()),
+        };
+        let passage = self
+            .enregistrer_passage_self(
+                etablissement_id,
+                role,
+                &eleve,
+                empreinte_badge(etablissement_id, badge),
+                PassageSource::Badge,
+                kind,
+                jour,
+                actor_user_id,
+                a_posteriori,
+            )
+            .await?;
+        Ok((passage.0, eleve, passage.1))
+    }
+
+    /// Passage au self d'un élève **choisi par son nom** (badge oublié, pas de lecteur) : mêmes droits, mêmes contrôles
+    /// de jour, de droit au repas et de doublon qu'avec le badge. Une fiche protégée cachée à ce tiers est introuvable.
+    /// L'empreinte enregistrée ne vient d'aucun badge ; la source est « manuel ».
+    #[allow(clippy::too_many_arguments)]
+    pub async fn passage_repas_nominatif_for_actor(
+        &self,
+        etablissement_id: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+        kind: RepasActiviteKind,
+        jour: NaiveDate,
+        actor_user_id: Uuid,
+        maintenant: DateTime<Utc>,
+        a_posteriori: Option<CausePassage>,
+    ) -> Result<(PassageRepas, domain_eleve::Eleve, ConsignesPassage), EntDbError> {
+        let a_posteriori = Self::controle_saisie_passage(role, jour, maintenant, a_posteriori)?;
+        self.exiger_eleve_visible(etablissement_id, actor_user_id, role, eleve_id)
+            .await?;
+        let eleve = self
+            .eleves
+            .get(etablissement_id, eleve_id)
+            .await?
+            .ok_or(DomainError::NotFound)?;
+        let (passage, consignes) = self
+            .enregistrer_passage_self(
+                etablissement_id,
+                role,
+                &eleve,
+                empreinte_badge(etablissement_id, &format!("manuel:{eleve_id}")),
+                PassageSource::Manuel,
+                kind,
+                jour,
+                actor_user_id,
+                a_posteriori,
+            )
+            .await?;
+        Ok((passage, eleve, consignes))
+    }
+
+    /// Droit de saisir un passage ce jour-là (lot R0) ; rend la cause « a posteriori » à graver.
+    fn controle_saisie_passage(
+        role: &str,
+        jour: NaiveDate,
+        maintenant: DateTime<Utc>,
+        a_posteriori: Option<CausePassage>,
+    ) -> Result<Option<CausePassage>, EntDbError> {
         if !Self::role_can_scan_repas(role) {
             return Err(EntDbError::Forbidden);
         }
@@ -10774,12 +10906,22 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         )
         .map_err(refus_repas)?;
         // La cause « a posteriori » ne se grave que sur un jour réellement passé.
-        let a_posteriori = a_posteriori.filter(|_| jour < domain_eleve::horloge::date_paris(maintenant));
-        let eleve = match self.eleves.resoudre_badge(etablissement_id, badge).await? {
-            BadgeResolu::Eleve(e) => *e,
-            BadgeResolu::Conteste => return Err(refus_repas(RefusRepas::BadgeConteste)),
-            BadgeResolu::Inconnu => return Err(DomainError::BadgeRepasInconnu.into()),
-        };
+        Ok(a_posteriori.filter(|_| jour < domain_eleve::horloge::date_paris(maintenant)))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn enregistrer_passage_self(
+        &self,
+        etablissement_id: Uuid,
+        role: &str,
+        eleve: &domain_eleve::Eleve,
+        badge_empreinte: String,
+        source: PassageSource,
+        kind: RepasActiviteKind,
+        jour: NaiveDate,
+        actor_user_id: Uuid,
+        a_posteriori: Option<CausePassage>,
+    ) -> Result<(PassageRepas, ConsignesPassage), EntDbError> {
         if eleve.status != domain_eleve::EleveStatus::Actif
             || eleve.date_sortie.is_some_and(|d| d < jour)
             || eleve.date_entree.is_some_and(|d| d > jour)
@@ -10809,8 +10951,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 eleve_id: eleve.id,
                 activite_id: act.id,
                 jour,
-                badge_empreinte: empreinte_badge(etablissement_id, badge),
-                source: PassageSource::Badge,
+                badge_empreinte,
+                source,
                 a_posteriori,
                 actor_user_id: Some(actor_user_id.to_string()),
             },
@@ -10842,7 +10984,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let consignes = self
             .consignes_pour_passage(etablissement_id, role, actor_user_id, eleve.id)
             .await;
-        Ok((passage, eleve, consignes))
+        Ok((passage, consignes))
     }
 
     pub async fn list_passages_repas_jour_for_actor(
@@ -18266,6 +18408,20 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Err(EntDbError::FichierAbsent);
         }
         let (nom, mime) = nom_fichier_document(&doc);
+        // Bulletin dont ce lecteur ne doit pas lire la rubrique « accompagnements » : le lien vise une copie sans elle,
+        // détruite par le passage quotidien (`passages_quotidiens::COPIES_DOCUMENTS`).
+        let sans_rubrique = self
+            .bulletin_du_document_sans_accompagnements(etablissement_id, role, doc.id)
+            .await?;
+        let copie = match &sans_rubrique {
+            Some(octets) => {
+                let copie = ent_object::ObjectStore::key_for(etablissement_id, "documents-copies", Uuid::new_v4(), "pdf");
+                self.refleter_dans_magasin(etablissement_id, &copie, &mime, octets).await?;
+                Some(copie)
+            }
+            None => None,
+        };
+        let key = copie.as_deref().unwrap_or(key);
         let lien = self.emettre_lien(
             key,
             actor_user_id,
