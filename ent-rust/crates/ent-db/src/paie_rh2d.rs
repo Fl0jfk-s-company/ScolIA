@@ -51,9 +51,9 @@ impl PgEnt {
         let (etab, empreinte) = lire_jeton(jeton)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let r: Option<(String, String, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT e.nom, p.prenom, l.expire_le FROM ent_rh_embauche_lien l \
-               JOIN ent_etablissement e ON e.id = l.etablissement_id \
+            "SELECT e.raison_sociale, coalesce(p.prenom, ''), l.expire_le FROM ent_rh_embauche_lien l \
                JOIN ent_rh_salarie s ON s.etablissement_id = l.etablissement_id AND s.id = l.salarie_id \
+               JOIN ent_rh_employeur e ON e.etablissement_id = s.etablissement_id AND e.id = s.employeur_id \
                JOIN ent_agent a ON a.etablissement_id = s.etablissement_id AND a.id = s.agent_id \
                JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
               WHERE l.etablissement_id = $1 AND l.jeton_hash = $2 AND l.utilise_le IS NULL AND l.expire_le > $3",

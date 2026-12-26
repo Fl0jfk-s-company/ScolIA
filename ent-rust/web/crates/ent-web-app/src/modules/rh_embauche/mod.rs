@@ -16,7 +16,11 @@ fn prendre_jeton() -> String {
     {
         let jeton = window().location().hash().unwrap_or_default();
         if let Some(h) = web_sys::window().and_then(|w| w.history().ok()) {
-            let _ = h.replace_state_with_url(&leptos::wasm_bindgen::JsValue::NULL, "", Some("/web/embauche"));
+            let _ = h.replace_state_with_url(
+                &leptos::wasm_bindgen::JsValue::NULL,
+                "",
+                Some("/web/embauche"),
+            );
         }
         jeton.trim_start_matches('#').to_string()
     }
@@ -50,7 +54,9 @@ pub fn PageEmbauche() -> impl IntoView {
         if en_cours.get_untracked() {
             return;
         }
-        let Some(j) = jeton.get_untracked() else { return };
+        let Some(j) = jeton.get_untracked() else {
+            return;
+        };
         let v: [String; 5] = champs.map(|c| c.get_untracked());
         en_cours.set(true);
         erreur.set(None);
@@ -77,7 +83,7 @@ pub fn PageEmbauche() -> impl IntoView {
                     None => view! { <Squelette lignes=3 libelle="Vérification du lien…"/> }.into_any(),
                     Some(Err(_)) => view! { <p role="alert">"Ce lien est invalide, expiré ou déjà utilisé. Demandez-en un nouveau à votre établissement."</p> }.into_any(),
                     Some(Ok(a)) => view! {
-                        <p>{format!("Bonjour {}. {} vous demande vos coordonnées avant le {}. Un seul envoi est possible.", a.prenom, a.etablissement, a.expire_le.format("%d/%m/%Y"))}</p>
+                        <p>{format!("{}. {} vous demande vos coordonnées avant le {}. Un seul envoi est possible.", format!("Bonjour {}", a.prenom).trim_end(), a.etablissement, a.expire_le.format("%d/%m/%Y"))}</p>
                         <ChampTexte id="em-tel" libelle="Téléphone" valeur=telephone genre="tel" autocomplete="tel"/>
                         <ChampTexte id="em-mail" libelle="Courriel personnel" valeur=courriel genre="email" autocomplete="email"/>
                         <ChampTexte id="em-adr" libelle="Adresse" valeur=adresse autocomplete="street-address"/>

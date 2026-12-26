@@ -13,7 +13,8 @@ use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 
 fn date(s: &str) -> Result<chrono::NaiveDate, ApiError> {
-    chrono::NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").map_err(|_| ApiError::Invalide("Choisissez une date.".into()))
+    chrono::NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d")
+        .map_err(|_| ApiError::Invalide("Choisissez une date.".into()))
 }
 
 #[component]
@@ -41,13 +42,19 @@ fn Suivi(noms: Vec<(String, String)>) -> impl IntoView {
     let dpae = LocalResource::new(move || {
         let _ = version.get();
         // Jusqu'à deux mois à l'avance : la déclaration précède l'embauche.
-        async move { session::client().rh_dpae_manquantes(aujourdhui() + chrono::Duration::days(62)).await }
+        async move {
+            session::client()
+                .rh_dpae_manquantes(aujourdhui() + chrono::Duration::days(62))
+                .await
+        }
     });
     let titres = LocalResource::new(move || {
         let _ = version.get();
         async move { session::client().rh_titres_echeances(aujourdhui()).await }
     });
-    let alertes = LocalResource::new(move || async move { session::client().rh_requalification(aujourdhui()).await });
+    let alertes = LocalResource::new(move || async move {
+        session::client().rh_requalification(aujourdhui()).await
+    });
     let salarie = RwSignal::new(noms.first().map(|n| n.0.clone()).unwrap_or_default());
     let reponses = LocalResource::new(move || {
         let _ = version.get();
@@ -73,9 +80,16 @@ fn Suivi(noms: Vec<(String, String)>) -> impl IntoView {
     let attester = move |contrat: Uuid| {
         let (a, d) = (accuse.get_untracked(), le.get_untracked());
         ecriture.lancer(async move {
-            let r = session::client().rh_attester_dpae(contrat, date(&d)?, a.trim()).await?;
+            let r = session::client()
+                .rh_attester_dpae(contrat, date(&d)?, a.trim())
+                .await?;
             accuse.set(String::new());
-            Ok(if r.tardive { "DPAE attestée : déposée après le début du contrat." } else { "DPAE attestée." }.to_string())
+            Ok(if r.tardive {
+                "DPAE attestée : déposée après le début du contrat."
+            } else {
+                "DPAE attestée."
+            }
+            .to_string())
         });
     };
     let saisir_titre = Callback::new(move |_| {
@@ -86,15 +100,21 @@ fn Suivi(noms: Vec<(String, String)>) -> impl IntoView {
             expire.get_untracked(),
         );
         ecriture.lancer(async move {
-            let s: Uuid = s.parse().map_err(|_| ApiError::Invalide("Choisissez un salarié.".into()))?;
-            session::client().rh_saisir_titre(s, &t, date(&d)?, date(&x)?).await?;
+            let s: Uuid = s
+                .parse()
+                .map_err(|_| ApiError::Invalide("Choisissez un salarié.".into()))?;
+            session::client()
+                .rh_saisir_titre(s, &t, date(&d)?, date(&x)?)
+                .await?;
             Ok("Titre enregistré.".to_string())
         });
     });
     let creer_lien = Callback::new(move |_| {
         let s = salarie.get_untracked();
         ecriture.lancer(async move {
-            let s: Uuid = s.parse().map_err(|_| ApiError::Invalide("Choisissez un salarié.".into()))?;
+            let s: Uuid = s
+                .parse()
+                .map_err(|_| ApiError::Invalide("Choisissez un salarié.".into()))?;
             let l = session::client().rh_lien_embauche(s).await?;
             let origine = window().location().origin().unwrap_or_default();
             lien.set(Some(format!("{origine}/web/embauche#{}", l.jeton)));
@@ -105,10 +125,18 @@ fn Suivi(noms: Vec<(String, String)>) -> impl IntoView {
         let noms = StoredValue::new(noms.clone());
         move |id: Uuid| {
             let id = id.to_string();
-            noms.with_value(|n| n.iter().find(|x| x.0 == id).map(|x| x.1.clone()).unwrap_or_else(|| "Salarié".to_string()))
+            noms.with_value(|n| {
+                n.iter()
+                    .find(|x| x.0 == id)
+                    .map(|x| x.1.clone())
+                    .unwrap_or_else(|| "Salarié".to_string())
+            })
         }
     };
-    let types: Vec<(String, String)> = TYPES_TITRE.iter().map(|t| (t.to_string(), libelle_titre(t).to_string())).collect();
+    let types: Vec<(String, String)> = TYPES_TITRE
+        .iter()
+        .map(|t| (t.to_string(), libelle_titre(t).to_string()))
+        .collect();
     view! {
         <RetourEcriture ecriture=ecriture/>
         <section class="rhe-section" aria-labelledby="rr-dpae">

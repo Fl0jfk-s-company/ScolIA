@@ -966,7 +966,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Temps de travail RH", TEMPS_RH, NomIcone::Agenda));
     }
     if droits.personnel && moteur.peut_gerer_temps_rh() {
-        v.push(entree("Congés et compteurs RH", COMPTEURS_RH, NomIcone::Agenda));
+        v.push(entree(
+            "Congés et compteurs RH",
+            COMPTEURS_RH,
+            NomIcone::Agenda,
+        ));
     }
     if droits.personnel && moteur.peut_lire_salaries_rh() {
         v.push(entree(

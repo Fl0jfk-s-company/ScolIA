@@ -20,7 +20,13 @@ pub fn milli_depuis_saisie(s: &str) -> Option<i64> {
         None => (1, s),
     };
     let (entier, dec) = s.split_once('.').unwrap_or((s.as_str(), ""));
-    if entier.is_empty() || dec.len() > 3 || !entier.chars().chain(dec.chars()).all(|c| c.is_ascii_digit()) {
+    if entier.is_empty()
+        || dec.len() > 3
+        || !entier
+            .chars()
+            .chain(dec.chars())
+            .all(|c| c.is_ascii_digit())
+    {
         return None;
     }
     let e: i64 = entier.parse().ok()?;

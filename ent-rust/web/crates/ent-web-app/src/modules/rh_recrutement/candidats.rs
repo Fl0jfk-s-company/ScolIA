@@ -22,13 +22,21 @@ pub fn Candidats(poste: Uuid, ouvert: bool, on_ferme: Callback<()>) -> impl Into
     let prenom = RwSignal::new(String::new());
     let contact = RwSignal::new(String::new());
     let ajouter = Callback::new(move |_| {
-        let (n, p, c) = (nom.get_untracked(), prenom.get_untracked(), contact.get_untracked());
+        let (n, p, c) = (
+            nom.get_untracked(),
+            prenom.get_untracked(),
+            contact.get_untracked(),
+        );
         ecriture.lancer(async move {
             if n.trim().is_empty() || p.trim().is_empty() {
-                return Err(ApiError::Invalide("Nom et prénom sont obligatoires.".into()));
+                return Err(ApiError::Invalide(
+                    "Nom et prénom sont obligatoires.".into(),
+                ));
             }
             let c = Some(c.trim()).filter(|c| !c.is_empty());
-            session::client().rh_candidat_ajouter(poste, n.trim(), p.trim(), c, aujourdhui()).await?;
+            session::client()
+                .rh_candidat_ajouter(poste, n.trim(), p.trim(), c, aujourdhui())
+                .await?;
             nom.set(String::new());
             prenom.set(String::new());
             contact.set(String::new());
@@ -43,7 +51,9 @@ pub fn Candidats(poste: Uuid, ouvert: bool, on_ferme: Callback<()>) -> impl Into
     };
     let fermer = Callback::new(move |_| {
         ecriture.lancer(async move {
-            session::client().rh_poste_fermer(poste, aujourdhui()).await?;
+            session::client()
+                .rh_poste_fermer(poste, aujourdhui())
+                .await?;
             on_ferme.run(());
             Ok("Poste fermé.".to_string())
         });

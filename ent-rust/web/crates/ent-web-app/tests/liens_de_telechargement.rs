@@ -11,7 +11,7 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     // `data:` fabriquée sur place par `courriers/serie.rs::pdf`.
     "pdf(g)",
     "pdf(&d.pdf_base64)",
-    "lien_archive_mes_bulletins()", // préfixe du relais
+    "lien_archive_mes_bulletins()",            // préfixe du relais
     "lien",   // `data:` (FEC, grilles, virement) ou `lien_pdf_mon_bulletin`
     "href",   // `data:` (exports de la facturation)
     "export", // `lien_export_coffre`

@@ -18,7 +18,8 @@ use crate::noyau::session;
 use modele::{milli_depuis_saisie, phrase_milli};
 
 pub(crate) fn date_saisie(s: &str) -> Result<NaiveDate, ApiError> {
-    NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").map_err(|_| ApiError::Invalide("Choisissez une date.".into()))
+    NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d")
+        .map_err(|_| ApiError::Invalide("Choisissez une date.".into()))
 }
 
 #[component]
@@ -48,7 +49,10 @@ fn Reglages() -> impl IntoView {
         let _ = version.get();
         async move {
             let c = session::client();
-            Ok::<_, ApiError>((c.rh_types_compteur().await?, c.rh_regles_acquisition().await?))
+            Ok::<_, ApiError>((
+                c.rh_types_compteur().await?,
+                c.rh_regles_acquisition().await?,
+            ))
         }
     });
     let depuis = RwSignal::new(String::new());
@@ -60,7 +64,11 @@ fn Reglages() -> impl IntoView {
     let installer = Callback::new(move |_| {
         let d = depuis.get_untracked();
         ecriture.lancer(async move {
-            let d = if d.trim().is_empty() { None } else { Some(date_saisie(&d)?) };
+            let d = if d.trim().is_empty() {
+                None
+            } else {
+                Some(date_saisie(&d)?)
+            };
             session::client().rh_reglages_compteurs_defaut(d).await?;
             Ok("Compteurs et règle des congés payés en place.".to_string())
         });
@@ -74,10 +82,17 @@ fn Reglages() -> impl IntoView {
             source.get_untracked(),
         );
         ecriture.lancer(async move {
-            let invalide = || ApiError::Invalide("Quantité invalide (trois décimales au plus).".into());
+            let invalide =
+                || ApiError::Invalide("Quantité invalide (trois décimales au plus).".into());
             let q = milli_depuis_saisie(&q).ok_or_else(invalide)?;
-            let p = if p.trim().is_empty() { None } else { Some(milli_depuis_saisie(&p).ok_or_else(invalide)?) };
-            session::client().rh_definir_regle(&c, date_saisie(&d)?, q, p, &s).await?;
+            let p = if p.trim().is_empty() {
+                None
+            } else {
+                Some(milli_depuis_saisie(&p).ok_or_else(invalide)?)
+            };
+            session::client()
+                .rh_definir_regle(&c, date_saisie(&d)?, q, p, &s)
+                .await?;
             Ok("Règle enregistrée ; la précédente se termine la veille.".to_string())
         });
     });

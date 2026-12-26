@@ -12,8 +12,14 @@ pub fn libelle_type_contrat(code: &str) -> &'static str {
     }
 }
 
-pub const TYPES_TITRE: [&str; 6] =
-    ["carte_sejour", "carte_resident", "recepisse", "autorisation_travail", "visa_long_sejour", "autre"];
+pub const TYPES_TITRE: [&str; 6] = [
+    "carte_sejour",
+    "carte_resident",
+    "recepisse",
+    "autorisation_travail",
+    "visa_long_sejour",
+    "autre",
+];
 
 pub fn libelle_titre(code: &str) -> &'static str {
     match code {

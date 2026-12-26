@@ -185,7 +185,10 @@ fn Remise() -> impl IntoView {
         envoi.set(true);
         echec.set(None);
         leptos::task::spawn_local(async move {
-            match session::client().rh_definir_mon_opposition(opposition).await {
+            match session::client()
+                .rh_definir_mon_opposition(opposition)
+                .await
+            {
                 Ok(_) => choix.refetch(),
                 Err(e) => echec.set(Some(e.message_utilisateur())),
             }

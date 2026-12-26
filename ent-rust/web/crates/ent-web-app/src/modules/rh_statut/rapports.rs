@@ -98,6 +98,7 @@ fn vue_effectifs(r: RapportEffectifsDto, ecriture: Ecriture) -> impl IntoView {
     let sorties = ou_masque(r.sorties, |n| n.to_string());
     view! {
         <table class="rhe-tableau">
+            <caption>"Effectifs par type de contrat"</caption>
             <thead><tr><th scope="col">"Type de contrat"</th><th scope="col">"Effectif"</th></tr></thead>
             <tbody>
                 {lignes.into_iter().map(|l| view! { <tr><th scope="row">{l[0].clone()}</th><td>{l[1].clone()}</td></tr> }).collect_view()}
@@ -146,6 +147,7 @@ fn Masse(ecriture: Ecriture) -> impl IntoView {
                     let total = ou_masque(r.total_base_centimes, euros);
                     view! {
                         <table class="rhe-tableau">
+                            <caption>"Masse salariale de base par catégorie"</caption>
                             <thead><tr><th scope="col">"Catégorie"</th><th scope="col">"Effectif"</th><th scope="col">"Masse de base"</th></tr></thead>
                             <tbody>
                                 {lignes.into_iter().map(|l| view! { <tr><th scope="row">{l[0].clone()}</th><td>{l[1].clone()}</td><td>{l[2].clone()}</td></tr> }).collect_view()}
@@ -200,6 +202,7 @@ fn Comparaison(ecriture: Ecriture) -> impl IntoView {
                     let contenu = csv(&["Catégorie", "Effectif", "Minimum", "Médiane", "Maximum"], &lignes);
                     view! {
                         <table class="rhe-tableau">
+                            <caption>"Comparaison des salaires par catégorie"</caption>
                             <thead><tr><th scope="col">"Catégorie"</th><th scope="col">"Effectif"</th><th scope="col">"Minimum"</th><th scope="col">"Médiane"</th><th scope="col">"Maximum"</th></tr></thead>
                             <tbody>
                                 {lignes.into_iter().map(|l| view! { <tr><th scope="row">{l[0].clone()}</th><td>{l[1].clone()}</td><td>{l[2].clone()}</td><td>{l[3].clone()}</td><td>{l[4].clone()}</td></tr> }).collect_view()}
@@ -234,6 +237,7 @@ fn ParRegime(ecriture: Ecriture) -> impl IntoView {
                     let contenu = csv(&["Régime", "Traitement", "Effectif"], &lignes);
                     view! {
                         <table class="rhe-tableau">
+                            <caption>"Effectifs par régime"</caption>
                             <thead><tr><th scope="col">"Régime"</th><th scope="col">"Traitement"</th><th scope="col">"Effectif"</th></tr></thead>
                             <tbody>
                                 {lignes.into_iter().map(|l| view! { <tr><th scope="row">{l[0].clone()}</th><td>{l[1].clone()}</td><td>{l[2].clone()}</td></tr> }).collect_view()}

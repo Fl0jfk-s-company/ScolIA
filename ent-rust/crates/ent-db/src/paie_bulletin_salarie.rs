@@ -97,7 +97,7 @@ impl PgEnt {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let salarie = mon_salarie(&mut tx, etab, actor).await?;
         let n = sqlx::query(
-            "UPDATE ent_rh_salarie SET opposition_bulletin_electronique = $3, opposition_le = $4, modifie_le = $4 \
+            "UPDATE ent_rh_salarie SET opposition_bulletin_electronique = $3, opposition_le = CASE WHEN $3 THEN $4::timestamptz END, modifie_le = $4 \
              WHERE etablissement_id = $1 AND id = $2 AND opposition_bulletin_electronique <> $3",
         )
         .bind(etab)

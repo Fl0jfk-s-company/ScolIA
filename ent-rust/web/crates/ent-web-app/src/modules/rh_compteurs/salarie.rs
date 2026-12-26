@@ -27,15 +27,25 @@ pub fn Salaries() -> impl IntoView {
 }
 
 fn choisi(s: &str) -> Result<Uuid, ApiError> {
-    s.parse().map_err(|_| ApiError::Invalide("Choisissez un salarié.".into()))
+    s.parse()
+        .map_err(|_| ApiError::Invalide("Choisissez un salarié.".into()))
 }
 
 #[component]
 fn Fiche(liste: Vec<SalarieDto>) -> impl IntoView {
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
-    let options: Vec<(String, String)> =
-        liste.iter().map(|s| (s.id.to_string(), s.nom.clone().unwrap_or_else(|| format!("Matricule {}", s.matricule)))).collect();
+    let options: Vec<(String, String)> = liste
+        .iter()
+        .map(|s| {
+            (
+                s.id.to_string(),
+                s.nom
+                    .clone()
+                    .unwrap_or_else(|| format!("Matricule {}", s.matricule)),
+            )
+        })
+        .collect();
     let salarie = RwSignal::new(liste.first().map(|s| s.id.to_string()).unwrap_or_default());
     let soldes = LocalResource::new(move || {
         let _ = version.get();
@@ -76,9 +86,15 @@ fn Fiche(liste: Vec<SalarieDto>) -> impl IntoView {
             let q = milli_depuis_saisie(&q)
                 .ok_or_else(|| ApiError::Invalide("Quantité invalide (exemple : -1,5).".into()))?;
             let m = Some(m.trim()).filter(|m| !m.is_empty());
-            let r = session::client().rh_mouvement_compteur(choisi(&s)?, &c, &o, aujourdhui(), q, m).await?;
+            let r = session::client()
+                .rh_mouvement_compteur(choisi(&s)?, &c, &o, aujourdhui(), q, m)
+                .await?;
             quantite.set(String::new());
-            Ok(format!("Nouveau solde : {} {}.", phrase_milli(r.solde_milli), r.unite))
+            Ok(format!(
+                "Nouveau solde : {} {}.",
+                phrase_milli(r.solde_milli),
+                r.unite
+            ))
         });
     });
     let decider = move |id: Uuid, accepter: bool| {
@@ -87,18 +103,32 @@ fn Fiche(liste: Vec<SalarieDto>) -> impl IntoView {
             session::client()
                 .rh_decider_regularisation(id, accepter, Some(m.trim()).filter(|m| !m.is_empty()))
                 .await?;
-            Ok(if accepter { "Régularisation appliquée." } else { "Régularisation refusée." }.to_string())
+            Ok(if accepter {
+                "Régularisation appliquée."
+            } else {
+                "Régularisation refusée."
+            }
+            .to_string())
         });
     };
     let codes = vec![
         ("cp".to_string(), "Congés payés".to_string()),
         ("repos".to_string(), "Repos et récupération".to_string()),
-        ("heures_annualisees".to_string(), "Heures annualisées".to_string()),
+        (
+            "heures_annualisees".to_string(),
+            "Heures annualisées".to_string(),
+        ),
         ("cet".to_string(), "Compte épargne-temps".to_string()),
     ];
     let origines = vec![
-        ("correction".to_string(), "Correction (motif obligatoire)".to_string()),
-        ("reprise".to_string(), "Reprise d'un solde antérieur".to_string()),
+        (
+            "correction".to_string(),
+            "Correction (motif obligatoire)".to_string(),
+        ),
+        (
+            "reprise".to_string(),
+            "Reprise d'un solde antérieur".to_string(),
+        ),
     ];
     view! {
         <RetourEcriture ecriture=ecriture/>

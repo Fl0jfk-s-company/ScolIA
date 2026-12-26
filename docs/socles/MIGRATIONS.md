@@ -1124,3 +1124,6 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 Migrations 732 à 737 et 739 à 742 reprises telles quelles (la 738, inscription par candidature et tirage, est abandonnée) ; `731_sortie_programmation` (V10a) renumérotée **744_sortie_programmation** (le 731 était pris par `731_sortie_inscription_paiement`). La migration 743 (matériel M1) de la même PR n'est pas reprise : le socle 44 est déjà dans ENT sous d'autres identifiants.
 
 **3033** `postbac_pba3b_session_annulee` (socle 51, PBA3-b : le lien épreuve de BTS / épreuve d'examen reste en ajout seul, sauf quand la session d'examens est annulée, pour la préparer à nouveau). Aucune table nouvelle.
+
+## Mise à jour du 2026-12-26 (paie, lots RH16 et RH19)
+**3096** `paie_bulletin_fige_opposition` (table `ent_paie_bulletin_fige` : PDF du bulletin complet figé à la validation, ajout seul, RLS ; colonnes `adresse` et `code_ape` de `ent_rh_employeur` ; gestes de journal `bulletin_opposition_posee/levee`, `bulletins_archive_lue`, `employeur_mentions_definies`, `certificat_travail_edite`, `recu_solde_edite`). Compteurs : +1 table avec RLS ; registre des données +1. 3097 non utilisée.
