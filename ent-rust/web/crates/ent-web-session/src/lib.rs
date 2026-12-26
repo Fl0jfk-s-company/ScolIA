@@ -215,6 +215,11 @@ fn effacer_cookie(config: &Config, h: &mut HeaderMap) {
     h.append(header::SET_COOKIE, cookie(config, "", 0));
 }
 
+/// Témoin d'un poste partagé (socle 29, R-PO35) : il n'ouvre aucune session. Seul cookie transmis à l'API, sous forme
+/// d'en-tête ; un en-tête de ce nom venu du navigateur est écarté.
+const COOKIE_POSTE: &str = "scolia_poste_partage";
+const ENTETE_POSTE: &str = "x-ent-poste-partage";
+
 /// Appelle l'API existante (en mémoire, sans réseau) en gardant méthode, en-têtes utiles,
 /// corps et adresse du client (utilisée par l'anti-force brute d'ent-api).
 async fn transmettre(etat: &Etat, req: Request, chemin: &str, jeton: Option<&str>) -> Response {
@@ -225,9 +230,14 @@ async fn transmettre(etat: &Etat, req: Request, chemin: &str, jeton: Option<&str
         .body(corps)
         .expect("requête interne");
     for (nom, valeur) in parties.headers.iter() {
-        if nom != header::COOKIE && nom != header::AUTHORIZATION {
+        if nom != header::COOKIE && nom != header::AUTHORIZATION && nom != ENTETE_POSTE {
             nouvelle.headers_mut().append(nom.clone(), valeur.clone());
         }
+    }
+    if let Some(v) = lire_cookie(&parties.headers, COOKIE_POSTE)
+        .and_then(|p| HeaderValue::from_str(&p).ok())
+    {
+        nouvelle.headers_mut().insert(ENTETE_POSTE, v);
     }
     if let Some(j) = jeton {
         nouvelle.headers_mut().insert(

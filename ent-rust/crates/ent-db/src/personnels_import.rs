@@ -4,7 +4,7 @@
 
 use ent_types::personnels::{
     AgentFonctionBody,
-    CreerAgentBody, EngagementBody, ImportPersonnelBody, LigneImportDto, PersonneAgentBody,
+    CreerAgentBody, EngagementBody, ImportPersonnelBody, LigneImportDto, ModifierIdentiteBody, PersonneAgentBody,
     ResultatImportPersonnelDto,
 };
 use ent_auth::Action;
@@ -304,14 +304,21 @@ impl PgEnt {
             Err(e) => return ("erreur", motif(e)),
         };
         // La fiche retenue n'a ni adresse, ni téléphone : rien n'est écrasé.
-        let mut corps = identite(s);
-        corps.nom = fiche.identite.nom.clone();
-        corps.prenom = fiche.identite.prenom.clone();
-        corps.civilite = fiche.identite.civilite.clone();
+        let importe = identite(s);
+        let mut corps = ModifierIdentiteBody {
+            nom: fiche.identite.nom.clone(),
+            prenom: fiche.identite.prenom.clone(),
+            civilite: fiche.identite.civilite.clone(),
+            email: importe.email,
+            coordonnees_inchangees: importe.telephone.is_none() && importe.adresse.is_none(),
+            telephone: importe.telephone,
+            adresse: importe.adresse,
+        };
         let mut ecrit = self.modifier_identite_agent_for_actor(etab, actor, role, agent_id, &corps).await;
         // Le téléphone demande un droit de plus : l'adresse passe quand même.
         if matches!(ecrit, Err(EntDbError::Forbidden)) && corps.telephone.is_some() {
             corps.telephone = None;
+            corps.coordonnees_inchangees = true;
             ecrit = self.modifier_identite_agent_for_actor(etab, actor, role, agent_id, &corps).await;
         }
         if let Err(e) = ecrit {

@@ -257,7 +257,7 @@ struct Coquille: View {
             ForEach(espace.modules) { m in
                 NavigationStack {
                     EcranModule(module: m, modele: modele, me: me, espace: espace, ouvrir: { courant = $0 })
-                        .navigationTitle(m.titre)
+                        .navigationTitle(Portail.traduire(modele.dictionnaire, m.titre))
                         .safeAreaInset(edge: .top) {
                             VStack(spacing: 6) {
                                 ForEach(Avertissement.pour(me, appareilSansVerrou: modele.appareilSansVerrou), id: \.self) {
@@ -267,7 +267,7 @@ struct Coquille: View {
                             .padding(.horizontal)
                         }
                 }
-                .tabItem { Label(m.titre, systemImage: m.symbole) }
+                .tabItem { Label(Portail.traduire(modele.dictionnaire, m.titre), systemImage: m.symbole) }
                 .tag(m)
             }
         }

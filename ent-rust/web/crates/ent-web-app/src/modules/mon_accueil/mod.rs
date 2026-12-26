@@ -19,6 +19,7 @@ use leptos_meta::Title;
 
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::portail::use_portail;
 use crate::noyau::{navigation, session};
 
 /// Liste ordonnable au clavier : monter, descendre, et masquer quand `masquer` est vrai.
@@ -77,9 +78,12 @@ pub fn PageMonAccueil() -> impl IntoView {
         version.track();
         async { session::client().portail_preferences().await }
     });
+    let portail = use_portail();
     let recharger = Callback::new(move |_| {
         version.update(|v| *v += 1);
-        session::rafraichir_portail();
+        if let Some(p) = portail {
+            p.rafraichir();
+        }
     });
     view! {
         <Title text="Mon accueil"/>

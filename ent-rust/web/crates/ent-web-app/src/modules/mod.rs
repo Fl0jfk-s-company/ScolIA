@@ -125,6 +125,7 @@ pub mod mes_coordonnees;
 pub mod mes_files;
 pub mod messagerie;
 pub mod messagerie_suivi;
+pub mod mon_accueil;
 pub mod mot_de_passe;
 pub mod notifications;
 pub mod offre_gestion;

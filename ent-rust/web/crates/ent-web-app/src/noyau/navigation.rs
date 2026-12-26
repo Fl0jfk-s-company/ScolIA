@@ -328,6 +328,12 @@ pub const DEMANDES_FAMILLES: &str = "/web/demandes-familles";
 /// Assurance, identifiants, décès, désaccord (socle 4, A9 et A10).
 pub const SITUATIONS_ELEVE: &str = "/web/situations-eleve";
 /// Files des personnels (socle 29, lot P4) : « Mes files » et supervision par nombres.
+/// Socle 29 : régler son accueil, ses rappels, signaler un problème ; l'accueil proposé à chaque profil.
+pub const MON_ACCUEIL: &str = "/web/mon-accueil";
+pub const MES_RAPPELS: &str = "/web/mes-rappels";
+pub const SIGNALER: &str = "/web/signaler";
+pub const ACCUEILS: &str = "/web/direction/accueils";
+pub const RETOURS: &str = "/web/direction/retours";
 pub const MES_FILES: &str = "/web/mes-files";
 pub const SUPERVISION_FILES: &str = "/web/supervision-files";
 /// Recherche globale (socle 29, lot P5) et blocages anti-énumération (administrateur).
@@ -700,6 +706,23 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             v.push(entree("Équipe de classe", EQUIPE_ECOLE, NomIcone::Ecole));
         }
         v.push(entree("ONDE et commune", ECOLE_COMMUNE, NomIcone::Ecole));
+    }
+    // Socle 29 : accueil proposé à chaque profil, liens, postes partagés ; messages des utilisateurs.
+    if moteur.a_etablissement("portail.modeles.gerer")
+        || moteur.a_etablissement("portail.liens.gerer")
+    {
+        v.push(entree(
+            "Accueils des utilisateurs",
+            ACCUEILS,
+            NomIcone::Accueil,
+        ));
+    }
+    if moteur.a_etablissement("retours.traiter") {
+        v.push(entree(
+            "Messages des utilisateurs",
+            RETOURS,
+            NomIcone::Messages,
+        ));
     }
     if droits.personnel && moteur.peut_gerer_referentiel() {
         v.push(entree("Sites et salles", SITES_SALLES, NomIcone::Salle));
@@ -1875,6 +1898,7 @@ pub fn entrees_epinglees() -> Vec<String> {
 pub fn liens_compte() -> Vec<EntreeNav> {
     vec![
         entree("Compte", SECURITE, NomIcone::Passkey),
+        entree("Mon accueil", MON_ACCUEIL, NomIcone::Accueil),
         entree("Notifications", NOTIFICATIONS, NomIcone::Annonce),
     ]
 }
@@ -3172,13 +3196,14 @@ mod tests {
     #[test]
     fn le_compte_est_accessible_a_tous_les_profils() {
         let liens = liens_compte();
-        assert_eq!(liens.len(), 2);
+        assert_eq!(liens.len(), 3);
         assert_eq!(liens[0].href, SECURITE);
+        assert_eq!(liens[1].href, MON_ACCUEIL, "chacun règle son accueil");
         assert_eq!(
-            liens[1].href, NOTIFICATIONS,
+            liens[2].href, NOTIFICATIONS,
             "préférences de notification pour tous"
         );
-        assert_eq!(avec_espaces(liens_compte(), false).len(), 2);
+        assert_eq!(avec_espaces(liens_compte(), false).len(), 3);
         assert_eq!(avec_espaces(liens_compte(), true)[0].href, ESPACES);
         // Le lien « Compte » est actif sur ses sous-pages, pas sur la politique de l'établissement.
         assert!(ent_web_ui::lien_actif(SECURITE, "/web/securite"));

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -15,8 +16,11 @@ import fr.scolia.mobile.app.securite.PasskeyAndroid
 import fr.scolia.mobile.app.securite.SignataireKeystore
 import fr.scolia.mobile.core.ApiClient
 import fr.scolia.mobile.core.AppelsVoyage
+import fr.scolia.mobile.core.Dictionnaire
 import fr.scolia.mobile.core.DureeCache
 import fr.scolia.mobile.core.EnvoiAppels
+import fr.scolia.mobile.core.aFaire
+import fr.scolia.mobile.core.dictionnairePortail
 import fr.scolia.mobile.core.envoyerAppelsEtape
 import fr.scolia.mobile.core.envoyerEnAttente
 import fr.scolia.mobile.core.FicheAppelVoyage
@@ -31,11 +35,13 @@ import fr.scolia.mobile.core.InvitationAgentAcceptation
 import fr.scolia.mobile.core.InvitationAgentAcceptee
 import fr.scolia.mobile.core.InvitationAgentApercu
 import fr.scolia.mobile.core.LecteurRattachement
+import fr.scolia.mobile.core.mesurerPortail
 import fr.scolia.mobile.core.ParcoursInvitation
 import fr.scolia.mobile.core.PasskeyChallenge
 import fr.scolia.mobile.core.Rattachement
 import fr.scolia.mobile.core.ServiceConnexion
 import fr.scolia.mobile.core.TransportHttps
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -359,6 +365,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         fr.scolia.mobile.app.ui.MiseAJour.reinitialiser()
         actif = r
         prefs.actif = r.baseUrl
+        oublierPortail()
         etat = EtatConnexion.Deconnecte
         configurer(r)
         reprendre()
@@ -380,6 +387,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
         prefs.sauver(rattachements)
         if (actif?.baseUrl == r.baseUrl) {
             actif = rattachements.firstOrNull()
+            oublierPortail()
             etat = EtatConnexion.Deconnecte
             actif?.let { configurer(it) }
         }
@@ -427,6 +435,31 @@ class AppModele(app: Application) : AndroidViewModel(app) {
 
     fun ouvrirDepuisPush(cible: String) { cibleNotification = cible }
 
+    /** Phrases de l'interface dans la langue choisie (socle 29) ; `null` : français. Jamais gardé sur l'appareil. */
+    var dictionnaire by mutableStateOf<Dictionnaire?>(null)
+        private set
+
+    /** Change quand un réglage du portail est modifié : l'accueil se relit. */
+    var versionPortail by mutableIntStateOf(0)
+        private set
+
+    fun portailChange() { versionPortail++ }
+
+    /** Au mieux, après l'accueil : langue, nombre du widget, ouverture comptée. Une panne ici ne se voit pas. */
+    fun actualiserPortail() {
+        val c = client ?: return
+        viewModelScope.launch {
+            try { dictionnaire = c.dictionnairePortail() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            try { WidgetAccueil.ecrire(getApplication(), c.aFaire().compteur) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            try { c.mesurerPortail("accueil") } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        }
+    }
+
+    private fun oublierPortail() {
+        dictionnaire = null
+        WidgetAccueil.ecrire(getApplication(), null)
+    }
+
     /** Horodatage de mise en arrière-plan (survit aux recréations de l'activité). */
     var arrierePlanDepuis: Long = 0L
 
@@ -454,6 +487,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
 
     fun deconnexion() = action {
         effacerJournalAppel()
+        oublierPortail()
         service?.deconnexion()
         etat = EtatConnexion.Deconnecte
     }
@@ -461,6 +495,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
     /** Session refusée par le serveur (révocation à distance, expiration). */
     fun sessionPerdue() {
         effacerJournalAppel()
+        oublierPortail()
         service?.oublier()
         etat = EtatConnexion.Deconnecte
         erreur = "Votre session a pris fin. Reconnectez-vous."

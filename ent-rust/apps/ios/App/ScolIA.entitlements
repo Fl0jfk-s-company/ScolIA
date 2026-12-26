@@ -13,5 +13,10 @@
 	     `production` d'après le profil. Exige la capacité « Push Notifications » sur l'identifiant fr.scolia.mobile. -->
 	<key>aps-environment</key>
 	<string>development</string>
+	<!-- Widget « À faire » : le nombre partagé avec l'extension (aucune donnée d'élève). -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.fr.scolia.mobile</string>
+	</array>
 </dict>
 </plist>

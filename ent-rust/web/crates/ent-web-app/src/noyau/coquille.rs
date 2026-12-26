@@ -13,6 +13,7 @@ use super::droits::{droits_du_role, libelle_role, Droits};
 use super::droits_moteur::DroitsMoteur;
 use super::navigation;
 use super::non_lus::{self, NonLus};
+use super::portail;
 use super::portee::{self, Portee};
 use super::reconnexion::{self, BandeauExpiration, ReconnexionRapide};
 use super::session::{self, ContexteSession, SuiteDiffusion};
@@ -170,6 +171,13 @@ pub fn AppCoquille() -> impl IntoView {
             .map(|m| droits_du_role(&m.role))
             .unwrap_or_default()
     });
+    // Langue, poste partagé et mesure (socle 29) : une requête après l'identité.
+    let portail = {
+        let chemin = Memo::new(move |_| location.pathname.get());
+        let connue =
+            Signal::derive(move || moi.get().is_some_and(|m| m.is_ok()) && !en_enrolement.get());
+        portail::fournir(connue, chemin)
+    };
     // Droits effectifs (moteur D-017) : une requête après l'identité ; un échec laisse la
     // navigation du profil de base (le serveur reste l'autorité).
     let droits_res = LocalResource::new(move || {
@@ -299,13 +307,18 @@ pub fn AppCoquille() -> impl IntoView {
         if ecole_seule.get() {
             base = navigation::sans_second_degre(base);
         }
-        navigation::avec_compteur_messages(
+        let mut v = navigation::avec_compteur_messages(
             navigation::avec_mon_bts(
                 navigation::avec_inclusion(base, &acces_inclusion.get()),
                 dossiers_bts.get() == Some(true),
             ),
             total_non_lus.get(),
-        )
+        );
+        // Familles et élèves : le menu suit la langue choisie quand la phrase est connue du dictionnaire.
+        for e in &mut v {
+            e.libelle = portail.traduire(&e.libelle);
+        }
+        v
     });
     // Personnel et parent à la fois : « Changer d'espace » (PRS-29). Un compte de famille seul n'est pas interrogé.
     let securite = session::use_session().securite;
@@ -354,6 +367,7 @@ pub fn AppCoquille() -> impl IntoView {
         en_deconnexion.set(true);
         session::deconnecter(navigate.clone());
     });
+    portail::surveiller_inactivite(portail, deconnecter);
 
     // Pendant la révocation, toute l'interface est démontée : aucune donnée de la
     // personne ni aucun bouton ne reste dans la page (la CSP interdit les styles en

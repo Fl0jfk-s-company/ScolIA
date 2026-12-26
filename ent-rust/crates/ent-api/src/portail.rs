@@ -23,6 +23,7 @@ type Res<T> = Result<T, (StatusCode, String)>;
 
 /// Témoin d'un poste partagé : n'ouvre aucune session, dit seulement « ici, écran discret et fermeture rapide ».
 const COOKIE_POSTE: &str = "scolia_poste_partage";
+const ENTETE_POSTE: &str = "x-ent-poste-partage";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -48,12 +49,9 @@ pub fn routes() -> Router<AppState> {
         .route("/retours/{id}", put(retour_traiter))
 }
 
+/// Le relais web transmet le témoin en en-tête (il ne laisse passer aucun cookie).
 fn jeton_poste(h: &HeaderMap) -> Option<&str> {
-    h.get_all(header::COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(';'))
-        .find_map(|c| c.trim().strip_prefix(COOKIE_POSTE)?.strip_prefix('='))
+    h.get(ENTETE_POSTE)?.to_str().ok()
 }
 
 fn profil(code: &str) -> Res<ProfilPortail> {
@@ -457,20 +455,4 @@ async fn retour_traiter(
         .await
         .map_err(map_db)?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn le_temoin_du_poste_se_lit_parmi_les_autres_cookies() {
-        let mut h = HeaderMap::new();
-        assert_eq!(jeton_poste(&h), None);
-        h.insert(
-            header::COOKIE,
-            HeaderValue::from_static("a=1; scolia_poste_partage=abc; scolia_poste_partageur=x"),
-        );
-        assert_eq!(jeton_poste(&h), Some("abc"));
-    }
 }

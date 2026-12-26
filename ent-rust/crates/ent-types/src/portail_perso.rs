@@ -154,6 +154,9 @@ pub fn masquable(code: &str) -> bool {
     !ESSENTIELLES.contains(&code)
 }
 
+/// Mention d'accessibilité (R-PO32) : « non conforme » tant qu'aucun audit extérieur n'a eu lieu.
+pub const MENTION_ACCESSIBILITE: &str = "Accessibilité : non conforme";
+
 // ── Préférences de la personne ───────────────────────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

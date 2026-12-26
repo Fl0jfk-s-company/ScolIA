@@ -2,6 +2,9 @@
 import Foundation
 import Observation
 import ScolIACore
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
 
 /// État global : établissement actif, session, verrou.
 @MainActor
@@ -27,6 +30,31 @@ public final class AppModele {
     /// Clés d'idempotence gardées par intention pour les nouveaux essais (§5.5).
     @ObservationIgnored public let cles = ClesIntention()
     public private(set) var lecteur: LecteurHorsLigne?
+
+    /// Phrases de l'interface dans la langue choisie (socle 29) ; `nil` : français. Jamais gardé sur l'appareil.
+    public private(set) var dictionnaire: Dictionnaire?
+    /// Change quand un réglage du portail est modifié : l'accueil se relit.
+    public var versionPortail = 0
+
+    /// Au mieux, après l'accueil : langue, nombre du widget, ouverture comptée. Une panne ici ne se voit pas.
+    public func actualiserPortail() async {
+        guard let c = client else { return }
+        if let d = try? await c.dictionnairePortail() { dictionnaire = d }
+        if let l = try? await c.aFaire() { publierWidget(l.compteur ?? 0) }
+        try? await c.mesurerPortail("accueil")
+    }
+
+    private func publierWidget(_ nombre: Int?) {
+        Portail.ecrireWidget(nombre)
+        #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadAllTimelines()
+        #endif
+    }
+
+    private func oublierPortail() {
+        dictionnaire = nil
+        publierWidget(nil)
+    }
 
     /// AS10 : gestes d'appel pris sans réseau, gardés chiffrés sur le téléphone jusqu'à minuit, effacés à la fin de la session
     /// (R-AS32). Relu au démarrage, réécrit après chaque geste ou envoi.
@@ -253,6 +281,7 @@ public final class AppModele {
         // 426 : propre à un serveur ; changer d'établissement repart sans l'écran de mise à jour.
         miseAJourRequise = nil
         actif = r
+        oublierPortail()
         etat = .deconnecte
         sauver()
         configurer(r)
@@ -275,6 +304,7 @@ public final class AppModele {
         rattachements.removeAll { $0.id == r.id }
         if actif?.id == r.id {
             actif = rattachements.first
+            oublierPortail()
             etat = .deconnecte
             if let a = actif { configurer(a) }
         }
@@ -349,6 +379,7 @@ public final class AppModele {
         effacerJournalAppel()
         action {
             await self.service?.deconnexion()
+            self.oublierPortail()
             self.etat = .deconnecte
         }
     }
@@ -357,6 +388,7 @@ public final class AppModele {
     public func sessionPerdue() {
         effacerJournalAppel()
         service?.oublier()
+        oublierPortail()
         etat = .deconnecte
         erreur = "Votre session a pris fin. Reconnectez-vous."
     }

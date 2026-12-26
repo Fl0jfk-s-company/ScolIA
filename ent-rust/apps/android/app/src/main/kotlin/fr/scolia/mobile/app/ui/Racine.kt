@@ -71,6 +71,7 @@ import fr.scolia.mobile.app.ecrans.EcranModule
 import fr.scolia.mobile.core.Avertissement
 import fr.scolia.mobile.core.EtatConnexion
 import fr.scolia.mobile.core.Module
+import fr.scolia.mobile.core.Portail
 
 /** Aiguillage : rattachement → connexion → verrou → enrôlement → coquille selon le rôle. */
 @Composable
@@ -356,7 +357,7 @@ fun Coquille(modele: AppModele, connecte: EtatConnexion.Connecte) {
         }
     }
     Scaffold(
-        topBar = { TopAppBar(title = { Text(courant.titre) }) },
+        topBar = { TopAppBar(title = { Text(Portail.traduire(modele.dictionnaire, courant.titre)) }) },
         bottomBar = {
             NavigationBar {
                 espace.onglets.forEach { m ->
@@ -365,7 +366,7 @@ fun Coquille(modele: AppModele, connecte: EtatConnexion.Connecte) {
                         onClick = { courant = m },
                         modifier = Modifier.testTag("module-${m.name}"),
                         icon = { Icon(icone(m), contentDescription = null) },
-                        label = { Text(m.titre, maxLines = 1) },
+                        label = { Text(Portail.traduire(modele.dictionnaire, m.titre), maxLines = 1) },
                     )
                 }
                 if (espace.autres.isNotEmpty()) {
@@ -377,7 +378,7 @@ fun Coquille(modele: AppModele, connecte: EtatConnexion.Connecte) {
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 espace.autres.forEach { m ->
                                     DropdownMenuItem(
-                                        text = { Text(m.titre) },
+                                        text = { Text(Portail.traduire(modele.dictionnaire, m.titre)) },
                                         modifier = Modifier.testTag("module-${m.name}"),
                                         leadingIcon = { Icon(icone(m), contentDescription = null) },
                                         onClick = { courant = m; menu = false },
