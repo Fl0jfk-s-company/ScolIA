@@ -111,6 +111,32 @@ async fn appel_cycle_complet_droits_cloture_reouverture_et_journal() {
     assert!(sqlx::query("DELETE FROM ent_ecole_appel_journal WHERE appel_id = $1").bind(appel).execute(ent.pool_verif()).await.is_err());
 }
 
+/// Deux clôtures envoyées en même temps (double appui) : une seule passe, l'autre dit que l'appel est déjà clôturé.
+#[tokio::test]
+async fn double_cloture_simultanee_une_seule_passe() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, lea, tom) = (cast.etablissement_id, cast.eleve_lea_id, cast.eleve_tom_id);
+    let c = ecole_avec_deux_eleves(&ent, etab, lea, tom).await;
+    let user = Uuid::new_v4();
+    let a = ent.ecole_appel_ouvrir_for_actor(etab, "direction", user, c, lundi_passe(), "matin").await.unwrap();
+    ent.ecole_appel_saisir_for_actor(etab, "direction", user, a.id, &[ligne(lea, "absent", None, None), ligne(tom, "present", None, None)])
+        .await
+        .unwrap();
+    let (x, y) = tokio::join!(
+        ent.ecole_appel_cloturer_for_actor(etab, "direction", user, a.id),
+        ent.ecole_appel_cloturer_for_actor(etab, "direction", user, a.id),
+    );
+    assert_eq!([x.is_ok(), y.is_ok()].iter().filter(|o| **o).count(), 1);
+    let clotures: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_ecole_appel_journal WHERE appel_id = $1 AND action = 'cloture'")
+        .bind(a.id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(clotures, 1);
+}
+
 #[tokio::test]
 async fn compteur_d_absences_non_justifiees_et_seuil() {
     let Some((ent, cast)) = labo().await else {

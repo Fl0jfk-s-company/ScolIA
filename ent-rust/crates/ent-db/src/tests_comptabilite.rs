@@ -2027,6 +2027,19 @@ async fn tresorerie_caisse_et_previsionnel() {
         ent.cg_verifier_comptage_a(c.etab, c.sec, SEC, ok.id, t(9, 15))
             .await,
     );
+    // Un second compte de la même personne ne vaut pas une autre personne.
+    let (bis, _) = crate::tests_individu::compte(&ent, c.etab, COMPTA).await;
+    donner(&ent, c.etab, bis, &["tresorerie.signer"]).await;
+    let f_sec = crate::tests_individu::fiche_du_compte(&ent, c.etab, c.sec).await;
+    let f_bis = crate::tests_individu::fiche_du_compte(&ent, c.etab, bis).await;
+    let (relieur, _) = crate::tests_individu::compte(&ent, c.etab, SEC).await;
+    ent.individu_relier_for_actor(c.etab, relieur, SEC, f_sec, f_bis, "doublon_agent", false)
+        .await
+        .unwrap();
+    invalide(
+        ent.cg_verifier_comptage_a(c.etab, bis, COMPTA, ok.id, t(9, 15))
+            .await,
+    );
     assert_eq!(
         ent.cg_verifier_comptage_a(c.etab, c.compta, COMPTA, ok.id, t(9, 15))
             .await

@@ -593,7 +593,7 @@ impl PgEnt {
         if l.etat != "en_attente_second" {
             return Err(conflit("cette version n'attend pas de validation"));
         }
-        if l.propose_par == actor {
+        if crate::individu::meme_individu(&mut tx, etab, l.propose_par, actor).await? {
             return Err(conflit(
                 "la validation doit venir d'une autre personne que celle qui a proposé",
             ));

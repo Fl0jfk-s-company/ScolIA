@@ -1176,10 +1176,10 @@ impl PgEnt {
         if !self.note_a_droit(etab, actor, role, droit).await? {
             return Err(EntDbError::Forbidden);
         }
-        if actor == agent {
+        if crate::individu::meme_individu(&mut tx, etab, agent, actor).await? {
             return Err(conflit("personne ne valide sa propre note de frais (R-CG23)"));
         }
-        if etape == "direction" && Some(actor) == valide_1 {
+        if etape == "direction" && crate::individu::meme_individu_opt(&mut tx, etab, valide_1, actor).await? {
             return Err(conflit("la direction est une autre personne que le responsable (R-CG23)"));
         }
         if etape == "responsable" {
@@ -1254,7 +1254,7 @@ impl PgEnt {
         if !self.note_a_droit(etab, actor, role, droit).await? {
             return Err(EntDbError::Forbidden);
         }
-        if actor == agent {
+        if crate::individu::meme_individu(&mut tx, etab, agent, actor).await? {
             return Err(conflit("personne ne décide de sa propre note de frais (R-CG23)"));
         }
         let (nouvel_etat, decision, nom) =
@@ -1324,7 +1324,7 @@ impl PgEnt {
         if etat != "validee" {
             return Err(conflit("seule une note validée se comptabilise"));
         }
-        if actor == agent {
+        if crate::individu::meme_individu(&mut tx, etab, agent, actor).await? {
             return Err(conflit("personne ne comptabilise sa propre note de frais (R-CG23)"));
         }
         let n = note_dto(&mut tx, etab, id).await?;
@@ -1416,7 +1416,7 @@ impl PgEnt {
         if etat != "comptabilisee" {
             return Err(conflit("seule une note comptabilisée se règle"));
         }
-        if actor == agent {
+        if crate::individu::meme_individu(&mut tx, etab, agent, actor).await? {
             return Err(conflit("personne ne règle sa propre note de frais (R-CG23)"));
         }
         let n = note_dto(&mut tx, etab, id).await?;
