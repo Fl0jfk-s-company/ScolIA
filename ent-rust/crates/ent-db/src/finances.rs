@@ -5934,12 +5934,16 @@ impl PgEnt {
             s if s.is_empty() => compte.unwrap_or_default(),
             s => s,
         };
+        let params = params_tx(&mut tx, etab).await?;
+        let rempli = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
         Ok(domain_eleve::MentionsFacture {
             avoir: type_piece == "avoir",
             destinataire,
             adresse,
             echeances,
             avoirs_imputes_centimes: avoirs,
+            ordre_cheque: rempli(params.crediteur_nom),
+            iban: rempli(params.crediteur_iban),
         })
     }
 }

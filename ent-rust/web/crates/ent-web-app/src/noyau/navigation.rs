@@ -386,6 +386,8 @@ pub const ELEVES: &str = "/web/eleves";
 /// (`lien_actif` fonctionne par préfixe) ; atteints depuis la liste des élèves, sans entrée de menu propre.
 pub const FICHES_PROPOSITIONS: &str = "/web/fiches/propositions";
 pub const MES_COORDONNEES: &str = "/web/mes-coordonnees";
+/// Autorisations et consentements à signer (socle 18) : familles.
+pub const AUTORISATIONS: &str = "/web/autorisations";
 pub const NOTIFICATIONS_RECUES: &str = "/web/mes-notifications";
 pub const MES_INFORMATIONS: &str = "/web/mes-informations";
 pub const FICHES_DOUBLONS: &str = "/web/fiches/doublons";
@@ -1201,6 +1203,14 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a("voyages.annuaire") || droits.portail_famille || droits.mes_absences {
         v.push(entree("Sorties", VOYAGES, NomIcone::Agenda));
     }
+    // Socle 18 : autorisations que la famille (ou le majeur) signe, dont la sortie d'internat.
+    if droits.portail_famille || droits.mes_absences {
+        v.push(entree(
+            "Autorisations à signer",
+            AUTORISATIONS,
+            NomIcone::Messages,
+        ));
+    }
     // Socle 41 : appels de la nuit à l'internat.
     if moteur.a("internat.lire") || moteur.a("internat.appel") {
         v.push(entree("Internat", INTERNAT, NomIcone::Ecole));
@@ -1759,6 +1769,7 @@ mod tests {
                 SANTE_ENFANT,
                 ACTIVITES_ENFANT,
                 VOYAGES,
+                AUTORISATIONS,
                 INTERNAT_FAMILLE,
                 CDI_FAMILLE,
                 MESSAGES,
@@ -1846,6 +1857,7 @@ mod tests {
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,
                 VOYAGES,
+                AUTORISATIONS,
                 CDI_MES_PRETS,
                 PARLER,
                 MESSAGES,
@@ -2291,6 +2303,7 @@ mod tests {
                 SANTE_ENFANT,
                 ACTIVITES_ENFANT,
                 VOYAGES,
+                AUTORISATIONS,
                 INTERNAT_FAMILLE,
                 CDI_FAMILLE,
                 MESSAGES,

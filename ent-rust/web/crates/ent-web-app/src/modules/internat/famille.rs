@@ -19,6 +19,7 @@ use uuid::Uuid;
 
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::navigation::AUTORISATIONS;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 
@@ -292,6 +293,7 @@ fn Sorties(eleve: Uuid, interne: bool) -> impl IntoView {
         <section class="classe-section" aria-labelledby="fa-sor">
             <h2 id="fa-sor">"Sorties"</h2>
             {interne.then(|| view! {
+            <p><a href=AUTORISATIONS>"Signer les autorisations de sortie"</a></p>
             <p class="texte-attenue">"La demande est pour une sortie seule. Pour une personne qui vient chercher votre enfant, contactez l'établissement."</p>
             <form on:submit=envoyer novalidate=true>
                 <Selection id="fa-type" libelle="Type de sortie" valeur=genre options=types/>
