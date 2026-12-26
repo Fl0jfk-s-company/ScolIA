@@ -60,3 +60,87 @@ La question du fournisseur reste ouverte dans `docs/MOBILE.md` ; ce lot l'implé
 ## Reste hors de ce lot
 Pastille du nombre de notifications non lues, regroupement des avis, actions rapides depuis la notification, alertes sensibles (santé, sécurité) en priorité
 critique. Dans l'appli, le message touché n'est pas ouvert directement : la messagerie s'ouvre sur sa liste.
+
+---
+
+# Marche à suivre : créer les trois comptes (pour quelqu'un qui n'est pas développeur)
+
+Rien n'est envoyé tant que ces trois comptes n'existent pas : l'ENT fonctionne, les téléphones et les SMS restent simplement muets. **Tout le code
+est prêt** ; il ne manque que des « clés » (de longs textes secrets) à recopier à deux endroits : l'**environnement du serveur** (là où tourne
+ScolIA) et, pour Android, la **configuration de fabrication de l'appli**. Ne jamais envoyer une clé par e-mail ou par message, ni la coller dans
+le dépôt : on la donne directement à la personne qui gère le serveur, ou on la saisit soi-même dans l'outil d'hébergement.
+
+Les écrans des fournisseurs changent souvent : les intitulés ci-dessous sont ceux à chercher, pas des copies d'écran. En cas de doute, la
+documentation du fournisseur fait foi.
+
+## Essais sans compte (déjà possibles)
+Sans aucune clé, le serveur peut tourner en **mode simulation** : `ENT_PUSH_DRY_RUN=1` pour les notifications du téléphone et `ENT_SMS_DRY_RUN=1`
+pour les SMS. Rien ne part : les envois sont seulement notés dans le journal, ce qui permet de tester tout le parcours (réglages, heures calmes,
+« Ce que j'ai reçu ») avant de créer les comptes.
+
+## A. OVH : envoyer des SMS (environ 20 minutes, puis quelques jours si OVH demande des justificatifs)
+Prévoir : une carte bancaire, les informations légales de l'établissement (nom, adresse, numéro SIRET) et un numéro de téléphone mobile pour la
+double authentification.
+1. Aller sur **www.ovhcloud.com**, bouton « Créer un compte » : compte **entreprise ou association**, au nom de l'organisme qui paie.
+2. Dans l'espace client, onglet **Telecom → SMS**, commander un **compte SMS** (« Commander » puis choisir un pack de crédits). Un petit pack
+   suffit pour les essais.
+3. Dans ce compte SMS, rubrique **Expéditeurs** : créer un **expéditeur** (le nom qui s'affiche sur le téléphone, **11 caractères au plus**, lettres
+   et chiffres sans espace, par exemple `SCOLIA` ou le nom court de l'établissement). OVH le valide en quelques heures à quelques jours.
+4. Créer les **clés d'accès** : aller sur **api.ovh.com/createToken** (identifiants OVH). Choisir une durée **illimitée** et autoriser seulement les
+   accès aux SMS : `GET /sms/*` et `POST /sms/*`. OVH affiche trois valeurs : **Application Key**, **Application Secret**, **Consumer Key**. Les
+   noter tout de suite : le secret ne se réaffiche plus.
+5. Noter aussi le **nom du compte SMS** (de la forme `sms-ab12345-1`, visible en haut de la page du compte SMS).
+6. À donner à la personne qui gère le serveur, sous ces noms :
+   `ENT_SMS_OVH_APPLICATION_KEY`, `ENT_SMS_OVH_APPLICATION_SECRET`, `ENT_SMS_OVH_CONSUMER_KEY`, `ENT_SMS_OVH_SERVICE` (le nom du compte SMS),
+   `ENT_SMS_OVH_SENDER` (l'expéditeur), `ENT_SMS_OVH_ENDPOINT=ovh-eu` (Europe).
+7. Vérifier avec un envoi vers son propre téléphone depuis l'espace OVH avant de brancher ScolIA. Attention : la loi interdit les SMS de
+   démarchage la nuit et le dimanche ; ScolIA applique déjà ses heures calmes.
+
+## B. Google Firebase : notifications sur les téléphones Android (environ 30 minutes, gratuit)
+Prévoir : un compte Google (de préférence une adresse **de l'établissement ou de l'organisme**, pas une adresse personnelle, pour qu'elle
+survive aux changements de personne).
+1. Aller sur **console.firebase.google.com**, se connecter, cliquer **Créer un projet**, nom `ScolIA`, **désactiver** Google Analytics (inutile).
+2. Dans le projet : **Ajouter une application → Android**. Nom du package : `fr.scolia.mobile` (exactement). Surnom libre. Cliquer « Enregistrer
+   l'application », **ignorer** l'étape de téléchargement du fichier `google-services.json` (ScolIA n'en a pas besoin) et terminer.
+3. Roue crantée en haut à gauche → **Paramètres du projet → Général**. Noter : **ID du projet** (Project ID), **Clé API Web** (Web API Key),
+   **ID de l'application** (de la forme `1:123…:android:abc…`) et le **numéro de projet** (Project number, c'est le « numéro d'expéditeur »).
+   Ces quatre valeurs vont à la **personne qui fabrique l'appli Android** (options `scolia.fcm.projectId`, `scolia.fcm.apiKey`,
+   `scolia.fcm.appId`, `scolia.fcm.senderId`). Ce ne sont pas des secrets forts, mais on ne les publie pas.
+4. Même page, onglet **Comptes de service → Générer une nouvelle clé privée** : un fichier `.json` se télécharge. **C'est un vrai secret** : ne le
+   copier nulle part ailleurs que dans l'outil d'hébergement du serveur. Il contient trois informations que la personne qui gère le serveur
+   recopie : `project_id` → `ENT_FCM_PROJECT`, `client_email` → `ENT_FCM_CLIENT_EMAIL`, `private_key` → `ENT_FCM_PRIVATE_KEY`.
+5. Si Google demande d'activer l'**API Firebase Cloud Messaging** (« FCM API (V1) »), l'activer (Paramètres du projet → onglet Cloud Messaging).
+6. Pour les essais sur un téléphone en mode développeur, ajouter aussi l'application `fr.scolia.mobile.debug` (même démarche que l'étape 2).
+
+## C. Apple : notifications sur les iPhone (environ 1 heure, **99 € par an**, validation jusqu'à quelques jours)
+Prévoir : un **identifiant Apple** dédié à l'organisme (pas une adresse personnelle), la double authentification activée, une carte bancaire, le
+numéro **D-U-N-S** de l'organisme (gratuit, à demander sur developer.apple.com/enroll/duns-lookup si l'inscription se fait au nom d'une
+organisation ; compter plusieurs jours) et une personne habilitée à engager l'organisme.
+1. Aller sur **developer.apple.com/programs/enroll** et s'inscrire au **Apple Developer Program** comme **organisation** (recommandé : le compte
+   survit aux changements de personne) ; payer l'abonnement annuel. Attendre l'e-mail de validation d'Apple.
+2. Une fois validé, ouvrir **developer.apple.com/account → Certificates, Identifiers & Profiles → Identifiers → +** : choisir **App IDs → App**,
+   description `ScolIA`, **Bundle ID** « Explicit » : `fr.scolia.mobile` (exactement). Dans la liste des capacités, cocher **Push Notifications**
+   (et **Associated Domains**, déjà utilisée pour les passkeys), puis enregistrer.
+3. Même espace, **Keys → +** : nom `ScolIA notifications`, cocher **Apple Push Notifications service (APNs)**, continuer, enregistrer, puis
+   **Download** : un fichier `AuthKey_XXXXXXXXXX.p8` se télécharge **une seule fois** (le conserver en lieu sûr, c'est un secret).
+4. Noter : le **Key ID** (10 caractères, visible sur la page de la clé et dans le nom du fichier) et le **Team ID** (10 caractères, en haut à droite
+   de l'espace développeur ou dans « Membership details »).
+5. À donner à la personne qui gère le serveur : `ENT_APNS_KEY_ID` (Key ID), `ENT_APNS_TEAM_ID` (Team ID), `ENT_APNS_KEY` (le **contenu** du fichier
+   `.p8`, y compris les lignes `-----BEGIN PRIVATE KEY-----`), `ENT_APNS_TOPIC=fr.scolia.mobile`. Pour les essais sur un iPhone en mode
+   développeur, ajouter `ENT_APNS_SANDBOX=1` (à retirer en production).
+6. Pour **publier** l'appli (TestFlight puis App Store), la personne qui fabrique l'appli iPhone se connecte au même compte dans Xcode : la
+   signature automatique crée les profils nécessaires, et remplace le droit de notification « développement » par « production » (voir
+   `ios/App/ScolIA.entitlements`).
+
+## D. Dernière étape, côté serveur (personne qui gère l'hébergement)
+Poser les variables ci-dessus dans l'environnement du serveur (jamais dans le dépôt), puis `ENT_PUSH_LIVE=1`, **retirer** `ENT_PUSH_DRY_RUN` et
+`ENT_SMS_DRY_RUN`, et redémarrer. Vérifier d'abord avec **un seul compte de test** (le sien) : se connecter à l'appli, accepter les notifications,
+faire constater une absence de test, puis vérifier dans « Mes notifications → Ce que j'ai reçu » que l'avis est arrivé, avec le texte neutre
+« Message de l'établissement » sur l'écran verrouillé.
+
+## Récapitulatif : qui donne quoi, à qui
+| Compte | Coût | Délai | Valeurs à transmettre | À qui |
+|---|---|---|---|---|
+| OVH SMS | crédits SMS (quelques centimes le SMS) | de quelques heures à quelques jours (validation de l'expéditeur) | 3 clés, nom du compte SMS, expéditeur | gestionnaire du serveur |
+| Firebase | gratuit | 30 minutes | 4 valeurs (appli Android) + fichier de compte de service (serveur) | fabricant de l'appli Android ; gestionnaire du serveur |
+| Apple Developer | 99 € par an | de 1 jour à 2 semaines (D-U-N-S, validation) | Key ID, Team ID, fichier `.p8` | gestionnaire du serveur ; fabricant de l'appli iPhone |
