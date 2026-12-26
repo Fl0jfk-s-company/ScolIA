@@ -472,6 +472,10 @@ impl PgEnt {
         if statut == "perdu" || statut == "retire" {
             return Err(conflit("cet exemplaire est déjà déclaré perdu ou retiré"));
         }
+        // Un manuel entre les mains d'un élève se déclare « non rendu » depuis les manuels : sinon la remise resterait ouverte.
+        if perte {
+            crate::cdi::manuel_non_remis(&mut tx, etab, exemplaire).await?;
+        }
         let deja: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_cdi_perte WHERE etablissement_id = $1 AND exemplaire_id = $2 AND issue IS NULL)")
             .bind(etab)
             .bind(exemplaire)

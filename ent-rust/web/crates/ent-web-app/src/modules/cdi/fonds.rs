@@ -2,7 +2,9 @@
 //! catalogue. Rien n'est retiré ni déclaré perdu sans une décision (R-CDI12).
 
 use ent_types::cdi_stock::*;
-use ent_web_ui::{Bouton, Case, ChampTexte, EtatVide, Selection, Squelette, Variante, ZoneTexte};
+use ent_web_ui::{
+    Bouton, Case, ChampTexte, Confirmation, EtatVide, Selection, Squelette, Variante, ZoneTexte,
+};
 use leptos::prelude::*;
 use uuid::Uuid;
 
@@ -103,6 +105,7 @@ fn Campagne(id: Uuid, close: bool, ecriture: Ecriture, version: RwSignal<u32>) -
     });
     let code = RwSignal::new(String::new());
     let perdus = RwSignal::new(Vec::<Uuid>::new());
+    let confirmer = RwSignal::new(false);
     let scanner = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let code_barres = match nettoyer_code(&code.get_untracked()) {
@@ -177,7 +180,10 @@ fn Campagne(id: Uuid, close: bool, ecriture: Ecriture, version: RwSignal<u32>) -
                     }.into_any()
                 }
             }}
-            {(!close).then(|| view! { <Bouton variante=Variante::Primaire on_click=Callback::new(clore)>"Clore la campagne"</Bouton> })}
+            {(!close).then(|| view! { <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| confirmer.set(true))>"Clore la campagne"</Bouton> })}
+            <Confirmation ouvert=confirmer id=format!("cdi-clore-{id}") titre="Clore la campagne ?"
+                message="Les exemplaires cochés seront déclarés perdus. La campagne ne se rouvre pas." libelle_confirmer="Clore la campagne"
+                on_confirmer=Callback::new(clore)/>
         </div>
     }
 }

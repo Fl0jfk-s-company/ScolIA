@@ -228,6 +228,13 @@ impl PgEnt {
     pub async fn cdi_recolement_clore_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, c: CloreRecolementCdi) -> Result<(), EntDbError> {
         self.cdi_stock_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Deux clôtures simultanées : la seconde attend la première et la trouve close.
+        sqlx::query("SELECT 1 FROM ent_cdi_recolement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
+            .bind(etab)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
         let campagne = campagnes_tx(&mut tx, etab, Some(id)).await?.pop().ok_or_else(introuvable)?;
         if campagne.clos_le.is_some() {
             return Err(conflit("cette campagne est déjà close"));
