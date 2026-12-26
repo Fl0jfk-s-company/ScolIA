@@ -269,6 +269,7 @@ pub const CORRECTIONS_NOTES: &str = "/web/evaluations/corrections";
 pub const COMPETENCES: &str = "/web/competences/referentiels";
 pub const COMPETENCES_ELEVES: &str = "/web/competences/eleves";
 pub const PROJETS_ANNEE: &str = "/web/competences/projets";
+pub const PRE_CONTROLE_LSU: &str = "/web/competences/pre-controle";
 pub const ATTESTATIONS_ELEVES: &str = "/web/competences/attestations";
 pub const MESSAGES: &str = "/web/messages";
 /// Messagerie entre collègues : tout le personnel.
@@ -837,6 +838,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Compétences des élèves",
             COMPETENCES_ELEVES,
+            NomIcone::Ecole,
+        ));
+    }
+    if droits.personnel && moteur.a("exports.officiels") {
+        v.push(entree(
+            "Pré-contrôle LSU",
+            PRE_CONTROLE_LSU,
             NomIcone::Ecole,
         ));
     }
