@@ -7,15 +7,17 @@
 //! * L'établissement peut fermer le libre-service d'une nature (`libre_service_actif = false`) ; ouvert par défaut.
 //! * Une demande répétée le même jour ne crée **pas** un second document : celui du jour est rendu.
 
-use domain_eleve::RefusMetier;
 use ent_auth::Action;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::documents::{Correction, NatureDecl, ATTESTATION_INSCRIPTION, CERTIFICAT_SCOLARITE};
 use crate::documents_repo::{DemandeReemission, DocumentEmis, Moteur};
-use crate::service::{Acteur, EntDbError, PgEnt};
-use crate::tenant::TenantTx;
+use crate::documents_signature_signer::DefiCode;
+use crate::ref_commun::{db, introuvable, Acteur};
+use crate::service::{EntDbError, PgEnt, RefusMetier};
+use crate::stages_convention::PortCourriel;
+use crate::tenant_tx::TenantTx;
 
 /// Les natures qu'une famille peut obtenir seule : elles se produisent entièrement à partir des données.
 const LIBRE_SERVICE: [&NatureDecl; 2] = [&CERTIFICAT_SCOLARITE, &ATTESTATION_INSCRIPTION];
@@ -42,12 +44,8 @@ pub struct OffreLibreService {
     pub natures: Vec<ReglageLibreService>,
 }
 
-fn db(e: sqlx::Error) -> EntDbError {
-    EntDbError::Db(e)
-}
-
-fn refus(r: RefusMetier, m: &str) -> EntDbError {
-    EntDbError::Domain(domain_eleve::DomainError::Refus(r, m.to_string()))
+fn refus(r: RefusMetier, m: &'static str) -> EntDbError {
+    EntDbError::Refus(r, m)
 }
 
 fn attestation(code: &str) -> Option<&'static NatureDecl> {
@@ -68,7 +66,11 @@ async fn ouvert(conn: &mut PgConnection, etab: Uuid, code: &str) -> Result<bool,
 
 /// Les élèves que le compte peut demander : ceux dont il est titulaire qui reçoit les documents, et lui-même s'il est
 /// majeur.
-async fn demandables(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<Vec<EnfantDemandeur>, EntDbError> {
+async fn demandables(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    user: Uuid,
+) -> Result<Vec<EnfantDemandeur>, EntDbError> {
     let lignes: Vec<(Uuid, String, String)> = sqlx::query_as(
         "SELECT e.id, e.nom, e.prenom
            FROM ent_eleve e
@@ -96,19 +98,32 @@ async fn demandables(conn: &mut PgConnection, etab: Uuid, user: Uuid) -> Result<
     .map_err(db)?;
     Ok(lignes
         .into_iter()
-        .map(|(eleve_id, nom, prenom)| EnfantDemandeur { eleve_id, nom, prenom })
+        .map(|(eleve_id, nom, prenom)| EnfantDemandeur {
+            eleve_id,
+            nom,
+            prenom,
+        })
         .collect())
 }
 
 impl PgEnt {
     /// Ce que ce compte peut demander seul : ses élèves et les natures ouvertes. Vide pour le personnel.
-    pub async fn offre_libre_service_for_actor(&self, a: &Acteur<'_>) -> Result<OffreLibreService, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+    pub async fn offre_libre_service_for_actor(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<OffreLibreService, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let enfants = demandables(&mut tx, a.etablissement_id, a.user_id).await?;
         let mut natures = Vec::new();
         for n in LIBRE_SERVICE {
             if ouvert(&mut tx, a.etablissement_id, n.code).await? {
-                natures.push(ReglageLibreService { nature_code: n.code, libelle: n.libelle, ouvert: true });
+                natures.push(ReglageLibreService {
+                    nature_code: n.code,
+                    libelle: n.libelle,
+                    ouvert: true,
+                });
             }
         }
         tx.commit().await.map_err(db)?;
@@ -124,9 +139,20 @@ impl PgEnt {
         eleve_id: Uuid,
         moteur: &Moteur<'_>,
     ) -> Result<Uuid, EntDbError> {
-        let n = attestation(nature_code).ok_or_else(|| refus(RefusMetier::Invalide, "ce document ne se demande pas en ligne"))?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
-        if !demandables(&mut tx, a.etablissement_id, a.user_id).await?.iter().any(|e| e.eleve_id == eleve_id) {
+        let n = attestation(nature_code).ok_or_else(|| {
+            refus(
+                RefusMetier::Invalide,
+                "ce document ne se demande pas en ligne",
+            )
+        })?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
+        if !demandables(&mut tx, a.etablissement_id, a.user_id)
+            .await?
+            .iter()
+            .any(|e| e.eleve_id == eleve_id)
+        {
             return Err(EntDbError::Forbidden);
         }
         if !ouvert(&mut tx, a.etablissement_id, n.code).await? {
@@ -161,9 +187,15 @@ impl PgEnt {
     }
 
     /// Réglage (établissement) : quelles attestations les familles peuvent obtenir seules.
-    pub async fn reglages_libre_service_for_actor(&self, a: &Acteur<'_>) -> Result<Vec<ReglageLibreService>, EntDbError> {
-        self.exiger_action_documents(a, Action::DocumentsModelesParametrer).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+    pub async fn reglages_libre_service_for_actor(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<ReglageLibreService>, EntDbError> {
+        self.exiger_action_documents(a, Action::DocumentsModelesParametrer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let mut out = Vec::new();
         for n in LIBRE_SERVICE {
             out.push(ReglageLibreService {
@@ -182,9 +214,17 @@ impl PgEnt {
         nature_code: &str,
         actif: bool,
     ) -> Result<(), EntDbError> {
-        self.exiger_action_documents(a, Action::DocumentsModelesParametrer).await?;
-        let n = attestation(nature_code).ok_or_else(|| refus(RefusMetier::Invalide, "ce document ne se demande pas en ligne"))?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        self.exiger_action_documents(a, Action::DocumentsModelesParametrer)
+            .await?;
+        let n = attestation(nature_code).ok_or_else(|| {
+            refus(
+                RefusMetier::Invalide,
+                "ce document ne se demande pas en ligne",
+            )
+        })?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_doc_nature_param (etablissement_id, nature_code, libre_service_actif, maj_par)
              VALUES ($1,$2,$3,$4)
@@ -211,7 +251,9 @@ impl PgEnt {
         motif: &str,
         moteur: &Moteur<'_>,
     ) -> Result<DocumentEmis, EntDbError> {
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
         let ligne: Option<(String, Option<Uuid>)> = sqlx::query_as(
             "SELECT nature_code, eleve_id FROM ent_doc_document WHERE etablissement_id = $1 AND id = $2",
         )
@@ -221,7 +263,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let (code, eleve) = ligne.ok_or_else(|| refus(RefusMetier::Invalide, "document introuvable"))?;
+        let (code, eleve) = ligne.ok_or_else(introuvable)?;
         let (Some(n), Some(eleve_id)) = (attestation(&code), eleve) else {
             return Err(refus(
                 RefusMetier::Conflit,
@@ -248,5 +290,44 @@ impl PgEnt {
             moteur,
         )
         .await
+    }
+}
+
+impl PgEnt {
+    /// Le code à usage unique part sur le canal enregistré au dossier (SMS, à défaut courriel).
+    pub async fn demander_code_document_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        signataire_id: Uuid,
+    ) -> Result<DefiCode, EntDbError> {
+        self.demander_code_signature_for_actor(a, &PortCourriel(self), signataire_id)
+            .await
+    }
+
+    /// Les agents de direction, qui peuvent signer pour l'établissement. Réservé à qui gère les signatures.
+    pub async fn agents_signataires_for_actor(
+        &self,
+        a: &Acteur<'_>,
+    ) -> Result<Vec<(Uuid, String)>, EntDbError> {
+        self.exiger_action_documents(a, Action::DocumentsSignaturesGerer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+            .await
+            .map_err(db)?;
+        let l: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT ag.id, trim(concat_ws(' ', p.prenom, p.nom))
+               FROM ent_agent ag
+               JOIN ent_personne p ON p.etablissement_id = ag.etablissement_id AND p.id = ag.personne_id
+               JOIN ent_membership m ON m.etablissement_id = p.etablissement_id AND m.user_id = p.user_id
+              WHERE ag.etablissement_id = $1 AND m.role = 'direction' AND p.fusionnee_dans IS NULL
+              GROUP BY ag.id, p.nom, p.prenom
+              ORDER BY p.nom, p.prenom, ag.id",
+        )
+        .bind(a.etablissement_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l)
     }
 }

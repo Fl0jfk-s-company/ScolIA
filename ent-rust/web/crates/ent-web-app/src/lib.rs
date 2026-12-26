@@ -82,6 +82,9 @@ pub fn App() -> impl IntoView {
                 // Parcours famille sans compte (S2-3) : publics, hors coquille.
                 // Stages, lot ST1 (c) : signature d'une convention par lien personnel, sans compte.
                 <Route path=path!("/web/signature-stage/:jeton") view=modules::stages::PageSignatureLien/>
+                // Socle 7, lot D3 : vérification publique d'un document (QR code), sans compte.
+                <Route path=path!("/web/verifier") view=modules::verification_documents::PageVerifierDocument/>
+                <Route path=path!("/web/verifier/:code") view=modules::verification_documents::PageVerifierDocument/>
                 <Route path=path!("/web/preinscription") view=modules::inscriptions::PagePreinscription/>
                 <Route path=path!("/web/invitation") view=modules::inscriptions::PageInvitation/>
                 <Route path=path!("/web/rendez-vous-inscription") view=modules::accueil_public::PageRendezVousInscription/>
@@ -153,6 +156,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("personnels/repartition") view=modules::personnels_repartition::PageRepartition/>
                         <Route path=path!("personnels/revue-acces") view=modules::personnels_revue::PageRevueAcces/>
                         <Route path=path!("mes-documents") view=modules::coffre_documents::PageMesDocuments/>
+                        <Route path=path!("signatures") view=modules::signatures::PageSignatures/>
                         <Route path=path!("documents/courrier") view=modules::registre_courrier::PageRegistreCourrier/>
                         <Route path=path!("documents/identite") view=modules::identite_documents::PageIdentiteDocuments/>
                         <Route path=path!("documents/courriers") view=modules::courriers::PageCourriers/>

@@ -1175,6 +1175,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::courriers_imprimes::routes());
     let r = r.merge(crate::parcours::routes());
     let r = r.merge(crate::documents_coffre::routes());
+    // Socle 7 : libre-service, annulation, réémission, signatures et parapheur.
+    let r = r.merge(crate::documents_signatures::routes());
     let r = r.merge(crate::mentions::routes());
     let r = r.merge(crate::comptes_invitations::routes());
     let r = r.merge(crate::documents_identite::routes());

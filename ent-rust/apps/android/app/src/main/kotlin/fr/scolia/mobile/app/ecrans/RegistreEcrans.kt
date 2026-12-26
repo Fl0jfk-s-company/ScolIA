@@ -49,6 +49,7 @@ object RegistreEcrans {
         ecranConventionsStage,
         ecranAFaire,
         ecranDocuments,
+        ecranParapheur,
         ecranEcrireFamille,
         ecranEspaces,
         ecranExamens,

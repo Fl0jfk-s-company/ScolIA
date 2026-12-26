@@ -96,6 +96,7 @@ mod inscriptions;
 mod inscriptions_decisions;
 mod inscriptions_pieces;
 mod documents_coffre;
+mod documents_signatures;
 mod documents_identite;
 mod courriers;
 mod courriers_imprimes;
@@ -686,6 +687,8 @@ mod tests_messagerie_m3_http;
 mod tests_messagerie_m2_m4_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_certificat;
+#[cfg(all(test, feature = "labo"))]
+mod tests_demarches;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat;
 #[cfg(all(test, feature = "labo"))]

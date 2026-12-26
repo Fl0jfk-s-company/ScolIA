@@ -300,3 +300,67 @@ pub(crate) async fn envoyer_contenu(
 ) -> Result<u16, ApiError> {
     Err(ApiError::Indisponible)
 }
+
+/// `POST` d'un fichier brut (dépôt d'un PDF à vérifier) ; rend le statut et le corps de la réponse.
+#[cfg(target_arch = "wasm32")]
+pub(crate) async fn envoyer_fichier(
+    url: &str,
+    auth: Auth<'_>,
+    type_contenu: &str,
+    octets: Vec<u8>,
+) -> Result<(u16, Vec<u8>), ApiError> {
+    use gloo_net::http::Request;
+
+    let mut req = Request::post(url).header("Content-Type", type_contenu);
+    if let Auth::Cookie = auth {
+        req = req.header(EN_TETE_CSRF, "1");
+    }
+    let reponse = req
+        .body(js_sys::Uint8Array::from(octets.as_slice()))
+        .map_err(|e| ApiError::Reseau(e.to_string()))?
+        .send()
+        .await
+        .map_err(|e| ApiError::Reseau(e.to_string()))?;
+    let statut = reponse.status();
+    let corps = reponse
+        .binary()
+        .await
+        .map_err(|e| ApiError::Reseau(e.to_string()))?;
+    Ok((statut, corps))
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "natif"))]
+pub(crate) async fn envoyer_fichier(
+    url: &str,
+    auth: Auth<'_>,
+    type_contenu: &str,
+    octets: Vec<u8>,
+) -> Result<(u16, Vec<u8>), ApiError> {
+    let mut req = reqwest::Client::new()
+        .post(url)
+        .header("Content-Type", type_contenu)
+        .body(octets);
+    if let Auth::Cookie = auth {
+        req = req.header(EN_TETE_CSRF, "1");
+    }
+    let reponse = req
+        .send()
+        .await
+        .map_err(|e| ApiError::Reseau(e.to_string()))?;
+    let statut = reponse.status().as_u16();
+    let corps = reponse
+        .bytes()
+        .await
+        .map_err(|e| ApiError::Reseau(e.to_string()))?;
+    Ok((statut, corps.to_vec()))
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "natif")))]
+pub(crate) async fn envoyer_fichier(
+    _url: &str,
+    _auth: Auth<'_>,
+    _type_contenu: &str,
+    _octets: Vec<u8>,
+) -> Result<(u16, Vec<u8>), ApiError> {
+    Err(ApiError::Indisponible)
+}

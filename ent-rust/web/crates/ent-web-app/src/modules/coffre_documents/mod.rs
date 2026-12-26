@@ -8,6 +8,7 @@
 pub mod modele;
 
 use ent_types::documents_coffre::{AccuseDto, FiltreCoffreDto, LigneCoffreDto, NonOuvertDto};
+use ent_types::documents_signature::DemandeLibreServiceDto;
 use ent_web_api::{lien_export_coffre, lien_fichier_coffre};
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, Case, ChampTexte, Dialogue, EnTetePage, EtatVide, Niveau,
@@ -50,7 +51,7 @@ pub fn PageMesDocuments() -> impl IntoView {
             Some(Ok(_)) => {
                 let d = droits.get();
                 if d.personnel || d.portail_famille || d.mes_absences {
-                    view! { <Coffre famille=d.portail_famille/> }.into_any()
+                    view! { <Coffre famille=d.portail_famille demandeur={d.portail_famille || d.mes_absences}/> }.into_any()
                 } else {
                     view! { <AccesRefuse message="Cette page est réservée aux familles, aux élèves et au personnel."/> }.into_any()
                 }
@@ -60,7 +61,7 @@ pub fn PageMesDocuments() -> impl IntoView {
 }
 
 #[component]
-fn Coffre(famille: bool) -> impl IntoView {
+fn Coffre(famille: bool, demandeur: bool) -> impl IntoView {
     let moteur = use_droits_moteur();
     let (eleve, annee, fam) = (
         RwSignal::new(String::new()),
@@ -83,6 +84,7 @@ fn Coffre(famille: bool) -> impl IntoView {
         async move { session::client().coffre_liste(&f).await }
     });
     view! {
+        {demandeur.then(|| view! { <Demander apres=Callback::new(move |_| liste.refetch())/> })}
         <section aria-labelledby="cf-coffre">
             <h2 id="cf-coffre" class="vs-section-titre">"Mon coffre"</h2>
             <form class="ra-formulaire" novalidate on:submit=move |ev: leptos::ev::SubmitEvent| {
@@ -163,6 +165,53 @@ fn ListeCoffre(lignes: Vec<LigneCoffreDto>) -> impl IntoView {
                 }
             }).collect_view()}
         </ul>
+    }
+}
+
+/// Libre-service : la famille ou l'élève majeur obtient seul son attestation, qui arrive dans son coffre.
+#[component]
+fn Demander(apres: Callback<()>) -> impl IntoView {
+    let offre =
+        LocalResource::new(move || async move { session::client().libre_service_offre().await });
+    let ecriture = Ecriture::nouveau(apres);
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match offre.get() {
+            Some(Ok(o)) if !o.enfants.is_empty() && !o.natures.is_empty() => {
+                let natures = StoredValue::new(o.natures);
+                view! {
+                    <section aria-labelledby="cf-demander">
+                        <h2 id="cf-demander" class="vs-section-titre">"Obtenir une attestation"</h2>
+                        <ul class="ui-liste">
+                            {o.enfants.into_iter().map(|e| {
+                                let eleve_id = e.eleve_id;
+                                let nom = format!("{} {}", e.prenom, e.nom);
+                                view! {
+                                    <li class="ui-liste__element">
+                                        <span class="ui-liste__principal">{nom.clone()}</span>
+                                        {natures.get_value().into_iter().map(|n| {
+                                            let code = n.nature_code.clone();
+                                            let accessible = format!("{} pour {nom}", n.libelle);
+                                            view! {
+                                                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours libelle_accessible=accessible
+                                                    on_click=Callback::new(move |_| {
+                                                        let d = DemandeLibreServiceDto { nature_code: code.clone(), eleve_id };
+                                                        ecriture.lancer(async move {
+                                                            session::client().libre_service_demander(&d).await?;
+                                                            Ok("Le document est dans « Mon coffre ».".to_string())
+                                                        });
+                                                    })>{n.libelle.clone()}</Bouton>
+                                            }
+                                        }).collect_view()}
+                                    </li>
+                                }
+                            }).collect_view()}
+                        </ul>
+                    </section>
+                }.into_any()
+            }
+            _ => ().into_any(),
+        }}
     }
 }
 

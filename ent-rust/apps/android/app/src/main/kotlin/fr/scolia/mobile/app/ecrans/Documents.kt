@@ -67,6 +67,7 @@ fun EcranDocuments(modele: AppModele) {
     }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Documents")
+        SectionASigner(modele, parapheur = false)
         Chargeur("coffre-$version", modele::sessionPerdue, {
             val enfants = runCatching { client.mesEnfants() }.getOrDefault(emptyList())
             Lecture(CoffreDocuments.ordonner(client.coffre()) to enfants, false, System.currentTimeMillis())
