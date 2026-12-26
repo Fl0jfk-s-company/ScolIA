@@ -7,27 +7,39 @@ use crate::{ErreurDemo, Jeu};
 use chrono::{Duration, NaiveDate, NaiveTime, TimeZone, Utc};
 use domain_eleve::publication::{CreerPublication, CritereAudience, SensCritere, TypeCritere};
 use domain_eleve::{CreerRepasActivite, FormuleCode, JoursMasque, RepasActiviteKind};
+use ent_db::competences_c1::{AjouterElement, CreerReferentiel};
+use ent_db::competences_c2::Positionner;
 use ent_db::documents_courrier::SaisieArrivee;
+use ent_db::espaces::NouvelEspace;
+use ent_db::inclusion_in2::{NouveauBesoin, OuvrirDossier};
 use ent_db::instances_dem0::{AjouterSiege, CreerInstance};
 use ent_db::materiel_m1::{BienSaisie, InterventionSaisie, PretSaisie};
 use ent_db::orientation_or2::NouvelleActivite;
 use ent_db::{FormuleSaisie, PgEnt};
+use ent_types::absences_personnels::DeclarerAbsenceBody;
 use ent_types::accueil::VisiteSaisieDto;
+use ent_types::comptabilite_achats::{CreerDemandeBody, LigneDemandeBody};
+use ent_types::finances_grilles::{ArticleDepuisModeleBody, CreerGrilleBody, TarifGrilleBody};
+use ent_types::inscriptions::{CampagneBody, NiveauCampagneDto, PieceCampagneDto};
 use ent_types::internat::{AffectationSaisieDto, ChambreSaisieDto};
 use ent_types::periscolaire::{
     AbonnerBody, ArretBody, CreerActiviteBody, CreerLigneBody, GenererSeancesBody, InscrireBody,
 };
+use ent_types::stages::{CreerPeriodeStageBody, CreerStageBody, PublicPeriodeDto};
 use uuid::Uuid;
 
 fn etape<E: std::fmt::Display>(nom: &'static str) -> impl FnOnce(E) -> ErreurDemo {
     move |e| ErreurDemo::Ecriture(format!("{nom} : {e}"))
 }
 
+type LigneCar = (&'static str, &'static str, [(&'static str, u32, u32); 3]);
+
 /// Un élève du jeu, avec ce qui sert à peupler les services.
 struct Eleve {
     id: Uuid,
     regime: String,
     sexe: String,
+    niveau: String,
 }
 
 /// Ce qui a été créé, domaine par domaine (zéro : déjà présent).
@@ -47,6 +59,16 @@ pub struct RapportServices {
     pub courriers: usize,
     pub visites: usize,
     pub activites_orientation: usize,
+    pub periodes_stage: usize,
+    pub dossiers_stage: usize,
+    pub positionnements: usize,
+    pub absences_personnel: usize,
+    pub espaces: usize,
+    pub demandes_achat: usize,
+    pub tarifs: usize,
+    pub campagnes_inscription: usize,
+    pub dossiers_inclusion: usize,
+    pub demandes_eleves: usize,
 }
 
 fn heure(h: u32, m: u32) -> NaiveTime {
@@ -67,12 +89,14 @@ pub async fn charger_services(
         .get("11_eleves")
         .ok_or(ErreurDemo::Lecture("11_eleves".into()))?;
     let (ids, regimes, sexes) = (t.colonne("id"), t.colonne("regime"), t.colonne("sexe"));
+    let niveaux = t.colonne("niveau");
     let eleves: Vec<Eleve> = (0..ids.len())
         .filter_map(|i| {
             Some(Eleve {
                 id: *reels.get(ids[i])?,
                 regime: regimes[i].to_string(),
                 sexe: sexes[i].to_string(),
+                niveau: niveaux[i].to_string(),
             })
         })
         .collect();
@@ -87,6 +111,14 @@ pub async fn charger_services(
     courrier(ent, etab, direction, aujourd_hui, &mut r).await?;
     visiteurs(ent, etab, direction, &mut r).await?;
     orientation(ent, etab, direction, aujourd_hui, &mut r).await?;
+    stages(ent, etab, direction, &eleves, aujourd_hui, &mut r).await?;
+    competences(ent, etab, direction, &eleves, &mut r).await?;
+    absences_personnel(ent, jeu, etab, aujourd_hui, &mut r).await?;
+    espaces(ent, etab, direction, &mut r).await?;
+    achats(ent, jeu, etab, &mut r).await?;
+    grille(ent, etab, direction, &mut r).await?;
+    inscriptions(ent, etab, direction, aujourd_hui, &mut r).await?;
+    accompagnement(ent, jeu, etab, direction, &eleves, aujourd_hui, &mut r).await?;
     Ok(r)
 }
 
@@ -298,7 +330,7 @@ async fn transports(
     {
         return Ok(());
     }
-    let lignes: [(&str, &str, [(&str, u32, u32); 3]); 2] = [
+    let lignes: [LigneCar; 2] = [
         (
             "l12",
             "Ligne 12 : vallée des Aulnes",
@@ -944,5 +976,760 @@ async fn orientation(
             .map_err(etape("publication de l'activité d'orientation"))?;
         r.activites_orientation += 1;
     }
+    Ok(())
+}
+
+async fn stages(
+    ent: &PgEnt,
+    etab: Uuid,
+    direction: Uuid,
+    eleves: &[Eleve],
+    aujourd_hui: NaiveDate,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    let annee = annee_courante(ent, etab, direction).await?;
+    if !ent
+        .periodes_stage_for_actor(etab, direction, "direction", &Default::default())
+        .await
+        .map_err(etape("périodes de stage"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    let classes = ent
+        .referentiel_classes("direction", etab, None, aujourd_hui)
+        .await
+        .map_err(etape("classes"))?;
+    for (dispositif, libelle, prefixe, du, au) in [
+        (
+            "observation_college",
+            "Stage d'observation de 3e",
+            "3",
+            (2027, 1, 25),
+            (2027, 1, 29),
+        ),
+        (
+            "seconde_gt",
+            "Séquence d'observation de 2de",
+            "2",
+            (2027, 6, 14),
+            (2027, 6, 25),
+        ),
+    ] {
+        let publics: Vec<PublicPeriodeDto> = classes
+            .iter()
+            .filter(|c| c.code.starts_with(prefixe))
+            .map(|c| PublicPeriodeDto {
+                classe_id: Some(c.id),
+                groupe_id: None,
+                eleve_id: None,
+            })
+            .collect();
+        if publics.is_empty() {
+            continue;
+        }
+        ent.activer_dispositif_stage_for_actor(etab, direction, "direction", dispositif, true)
+            .await
+            .map_err(etape("dispositif de stage"))?;
+        let jour = |(a, m, j): (i32, u32, u32)| NaiveDate::from_ymd_opt(a, m, j).expect("date");
+        let p = ent
+            .creer_periode_stage_for_actor(
+                etab,
+                direction,
+                "direction",
+                CreerPeriodeStageBody {
+                    annee_id: annee,
+                    dispositif_code: dispositif.into(),
+                    libelle: libelle.into(),
+                    du: jour(du),
+                    au: jour(au),
+                    individuelle: false,
+                    motif: None,
+                    publics,
+                },
+            )
+            .await
+            .map_err(etape("période de stage"))?;
+        ent.publier_periode_stage_for_actor(etab, direction, "direction", p.id, p.version)
+            .await
+            .map_err(etape("publication de la période de stage"))?;
+        r.periodes_stage += 1;
+        // Des dossiers ouverts pour une partie des élèves concernés : « en recherche » d'un lieu.
+        let niveau = if prefixe == "3" { "3e" } else { "2nde" };
+        for e in eleves
+            .iter()
+            .filter(|e| e.niveau == niveau)
+            .step_by(7)
+            .take(8)
+        {
+            ent.creer_dossier_stage_for_actor(
+                etab,
+                direction,
+                "direction",
+                CreerStageBody {
+                    eleve_id: e.id,
+                    periode_id: Some(p.id),
+                    dispositif_code: None,
+                    entreprise_id: None,
+                    site_id: None,
+                    tuteur_contact_id: None,
+                    signataire_contact_id: None,
+                    referent_personne_id: None,
+                    du: None,
+                    au: None,
+                    suivi_mode: None,
+                    travaux_reglementes: false,
+                },
+            )
+            .await
+            .map_err(etape("dossier de stage"))?;
+            r.dossiers_stage += 1;
+        }
+    }
+    Ok(())
+}
+
+/// Un référentiel de compétences numériques, publié, et des positionnements pour une partie des élèves.
+async fn competences(
+    ent: &PgEnt,
+    etab: Uuid,
+    direction: Uuid,
+    eleves: &[Eleve],
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    if ent
+        .competences_referentiels_for_actor(etab, direction, "direction")
+        .await
+        .map_err(etape("référentiels"))?
+        .iter()
+        .any(|x| x.code == "numerique")
+    {
+        return Ok(());
+    }
+    let referentiel = ent
+        .competences_referentiel_creer_for_actor(
+            etab,
+            direction,
+            "direction",
+            CreerReferentiel {
+                code: "numerique".into(),
+                libelle: "Compétences numériques".into(),
+                matiere_id: None,
+                diplome_code: None,
+            },
+        )
+        .await
+        .map_err(etape("référentiel"))?;
+    // La création ouvre déjà le premier brouillon.
+    let version = referentiel
+        .versions
+        .first()
+        .map(|v| v.id)
+        .ok_or_else(|| ErreurDemo::Ecriture("référentiel : aucun brouillon".into()))?;
+    let ajouter = |parent: Option<Uuid>, nature: &str, code: &str, libelle: &str, ordre: i32| {
+        AjouterElement {
+            parent_id: parent,
+            nature: nature.into(),
+            code: code.into(),
+            libelle_officiel: libelle.into(),
+            libelle_famille: None,
+            composante: (nature != "bloc").then(|| "msi".into()),
+            ordre: Some(ordre),
+            niveaux: Vec::new(),
+        }
+    };
+    let mut items = Vec::new();
+    for (i, (bloc, libelles)) in [
+        (
+            "Informations et données",
+            [
+                "Mener une recherche et vérifier ses sources",
+                "Classer et retrouver ses fichiers",
+            ],
+        ),
+        (
+            "Communication et collaboration",
+            [
+                "Écrire un message adapté à son destinataire",
+                "Travailler à plusieurs sur un même document",
+            ],
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let b = ent
+            .competences_element_ajouter_for_actor(
+                etab,
+                direction,
+                "direction",
+                version,
+                ajouter(None, "bloc", &format!("B{}", i + 1), bloc, i as i32 + 1),
+            )
+            .await
+            .map_err(etape("bloc de compétences"))?;
+        for (j, libelle) in libelles.into_iter().enumerate() {
+            let e = ent
+                .competences_element_ajouter_for_actor(
+                    etab,
+                    direction,
+                    "direction",
+                    version,
+                    ajouter(
+                        Some(b.id),
+                        "item",
+                        &format!("B{}.{}", i + 1, j + 1),
+                        libelle,
+                        j as i32 + 1,
+                    ),
+                )
+                .await
+                .map_err(etape("compétence"))?;
+            items.push(e.id);
+        }
+    }
+    ent.competences_version_publier_for_actor(etab, direction, "direction", version)
+        .await
+        .map_err(etape("publication du référentiel"))?;
+    const NIVEAUX: [&str; 4] = ["satisfaisante", "tres_bonne", "fragile", "satisfaisante"];
+    for (n, e) in eleves.iter().step_by(4).take(60).enumerate() {
+        for (k, item) in items.iter().enumerate() {
+            let cree = ent
+                .competences_positionner_for_actor(
+                    etab,
+                    direction,
+                    "direction",
+                    Positionner {
+                        eleve_id: e.id,
+                        element_id: *item,
+                        date: None,
+                        statut: "positionne".into(),
+                        niveau: Some(NIVEAUX[(n + k) % NIVEAUX.len()].into()),
+                        motif: None,
+                    },
+                )
+                .await;
+            match cree {
+                Ok(_) => r.positionnements += 1,
+                // Un niveau sans échelle ou une période fermée pour cet élève : on passe au suivant.
+                Err(_) => break,
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Quelques absences à venir, déclarées par des professeurs eux-mêmes : la direction a des demandes à instruire.
+async fn absences_personnel(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    aujourd_hui: NaiveDate,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    let t = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (courriels, profils, mdps) = (
+        t.colonne("courriel"),
+        t.colonne("profil"),
+        t.colonne("mot_de_passe_demo"),
+    );
+    let profs: Vec<usize> = (0..profils.len())
+        .filter(|i| profils[*i] == "prof")
+        .collect();
+    for (i, (dans, duree, nature)) in [
+        (3, 1, "convenance"),
+        (10, 2, "formation"),
+        (18, 1, "convenance"),
+        (24, 3, "formation"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let Some(&c) = profs.get(5 + i * 9) else {
+            break;
+        };
+        let session = ent
+            .login(courriels[c], mdps[c], etab)
+            .await
+            .map_err(etape("connexion du professeur"))?;
+        // Déjà une absence déclarée par ce professeur : on ne la double pas à la seconde exécution.
+        if !ent
+            .mes_absences_for_actor(etab, session.user_id, &session.role)
+            .await
+            .map_err(etape("absences du professeur"))?
+            .is_empty()
+        {
+            continue;
+        }
+        let debut = aujourd_hui + Duration::days(dans);
+        let cree = ent
+            .declarer_absence_for_actor(
+                etab,
+                session.user_id,
+                &session.role,
+                &DeclarerAbsenceBody {
+                    agent_id: None,
+                    nature_code: Some(nature.into()),
+                    debut,
+                    fin: debut + Duration::days(duree - 1),
+                    ..Default::default()
+                },
+            )
+            .await;
+        match cree {
+            Ok(d) => r.absences_personnel += d.absences.len(),
+            Err(e) => eprintln!("absence non déclarée : {e}"),
+        }
+    }
+    Ok(())
+}
+
+async fn espaces(
+    ent: &PgEnt,
+    etab: Uuid,
+    direction: Uuid,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    if ent
+        .espaces_lister(etab, direction, "direction", Utc::now())
+        .await
+        .map_err(etape("espaces"))?
+        .iter()
+        .any(|e| e.libelle == "Équipe de direction")
+    {
+        return Ok(());
+    }
+    for (libelle, description, dossiers) in [
+        (
+            "Équipe de direction",
+            "Notes de rentrée, comptes rendus et calendrier.",
+            ["Comptes rendus", "Calendrier de l'année"],
+        ),
+        (
+            "Conseil pédagogique",
+            "Projet d'établissement et travaux par discipline.",
+            ["Projet d'établissement", "Progressions"],
+        ),
+        (
+            "Voyages et sorties",
+            "Modèles, devis et autorisations.",
+            ["Modèles", "Devis"],
+        ),
+    ] {
+        let espace = ent
+            .espaces_creer_libre(
+                etab,
+                direction,
+                "direction",
+                NouvelEspace {
+                    libelle: libelle.into(),
+                    description: Some(description.into()),
+                    couleur_code: None,
+                    icone_code: None,
+                    membres: Vec::new(),
+                },
+                Utc::now(),
+            )
+            .await
+            .map_err(etape("espace partagé"))?;
+        for nom in dossiers {
+            ent.espaces_dossier_creer(
+                etab,
+                direction,
+                "direction",
+                espace.id,
+                None,
+                nom,
+                Utc::now(),
+            )
+            .await
+            .map_err(etape("dossier d'espace"))?;
+        }
+        r.espaces += 1;
+    }
+    Ok(())
+}
+
+/// Des demandes d'achat déposées par la comptabilité et la direction, à valider par une autre personne.
+async fn achats(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    let t = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (courriels, profils, mdps) = (
+        t.colonne("courriel"),
+        t.colonne("profil"),
+        t.colonne("mot_de_passe_demo"),
+    );
+    let de = |profil: &str, rang: usize| {
+        (0..profils.len())
+            .filter(|i| profils[*i] == profil)
+            .nth(rang)
+    };
+    let demandeurs = [de("compta", 0), de("direction", 1), de("direction", 2)];
+    for (i, (objet, designation, quantite, prix)) in [
+        (
+            "Matériel de sciences pour les 4e",
+            "Lot de verrerie de laboratoire",
+            6,
+            4_500,
+        ),
+        (
+            "Ballons pour l'association sportive",
+            "Ballon de handball",
+            12,
+            1_800,
+        ),
+        (
+            "Livres pour le prix littéraire",
+            "Roman en format poche",
+            30,
+            790,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let Some(c) = demandeurs[i] else {
+            continue;
+        };
+        let session = ent
+            .login(courriels[c], mdps[c], etab)
+            .await
+            .map_err(etape("connexion du demandeur"))?;
+        if !ent
+            .cg_demandes_a(etab, session.user_id, &session.role, &Default::default())
+            .await
+            .map_err(etape("mes demandes d'achat"))?
+            .is_empty()
+        {
+            continue;
+        }
+        let d = ent
+            .cg_creer_demande_a(
+                etab,
+                session.user_id,
+                &session.role,
+                &CreerDemandeBody {
+                    objet: objet.into(),
+                    justification: Some("Besoin du second trimestre.".into()),
+                    lignes: vec![LigneDemandeBody {
+                        designation: Some(designation.into()),
+                        quantite,
+                        pu_ht_centimes: Some(prix),
+                        tva_bp: Some(2000),
+                        compte_numero: Some("606400".into()),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+                Utc::now(),
+            )
+            .await
+            .map_err(etape("demande d'achat"))?;
+        ent.cg_soumettre_demande_a(
+            etab,
+            session.user_id,
+            &session.role,
+            d.demande.id,
+            &Default::default(),
+            Utc::now(),
+        )
+        .await
+        .map_err(etape("soumission de la demande d'achat"))?;
+        r.demandes_achat += 1;
+    }
+    Ok(())
+}
+
+/// Un brouillon de grille tarifaire de l'année, à partir des articles types.
+async fn grille(
+    ent: &PgEnt,
+    etab: Uuid,
+    direction: Uuid,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    if !ent
+        .grilles_for_actor(etab, direction, "direction", None)
+        .await
+        .map_err(etape("grilles"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    let modeles = ent
+        .modeles_articles_for_actor(etab, direction, "direction")
+        .await
+        .map_err(etape("modèles d'articles"))?;
+    let existants = ent
+        .articles_qualifies_for_actor(etab, direction, "direction")
+        .await
+        .map_err(etape("articles"))?;
+    let grille = ent
+        .creer_grille_for_actor(
+            etab,
+            direction,
+            "direction",
+            &CreerGrilleBody {
+                annee_scolaire: "2026-2027".into(),
+                libelle: Some("Tarifs 2026-2027".into()),
+                copier_de: None,
+                reprendre_historique: None,
+            },
+        )
+        .await
+        .map_err(etape("grille tarifaire"))?;
+    for (modele, montant) in modeles
+        .iter()
+        .take(5)
+        .zip([168_000i64, 96_000, 4_500, 3_200, 12_000])
+    {
+        let article = match existants.iter().find(|a| a.code == modele.code) {
+            Some(a) => a.id,
+            None => {
+                ent.article_depuis_modele_for_actor(
+                    etab,
+                    direction,
+                    "direction",
+                    &ArticleDepuisModeleBody {
+                        modele_code: modele.code.clone(),
+                        code: None,
+                        libelle: None,
+                        compte_produit: None,
+                    },
+                )
+                .await
+                .map_err(etape("article"))?
+                .id
+            }
+        };
+        let tarif = ent
+            .ajouter_tarif_grille_for_actor(
+                etab,
+                direction,
+                "direction",
+                grille.id,
+                &TarifGrilleBody {
+                    article_id: article,
+                    niveau: None,
+                    regime: None,
+                    classe_id: None,
+                    mef_id: None,
+                    site_id: None,
+                    statut_apprenant: None,
+                    qf_min_centimes: None,
+                    qf_max_centimes: None,
+                    montant_annuel_centimes: montant,
+                    tarif_par_defaut: Some(true),
+                },
+            )
+            .await;
+        match tarif {
+            Ok(_) => r.tarifs += 1,
+            Err(e) => eprintln!("tarif non ajouté ({}) : {e}", modele.code),
+        }
+    }
+    Ok(())
+}
+
+/// Une campagne d'admission ouverte avec ses places, et la réinscription des élèves présents.
+async fn inscriptions(
+    ent: &PgEnt,
+    etab: Uuid,
+    direction: Uuid,
+    aujourd_hui: NaiveDate,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    if !ent
+        .list_campagnes_for_actor(etab, direction, "direction")
+        .await
+        .map_err(etape("campagnes"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    let pieces = vec![
+        PieceCampagneDto {
+            code: "bulletins".into(),
+            libelle: "Bulletins de l'année en cours".into(),
+            obligatoire: true,
+        },
+        PieceCampagneDto {
+            code: "justificatif_domicile".into(),
+            libelle: "Justificatif de domicile".into(),
+            obligatoire: true,
+        },
+    ];
+    let niveaux: [(&str, i32); 3] = [("6EME", 110), ("2NDE", 105), ("1RE", 30)];
+    for (nature, libelle) in [
+        ("admission", "Admissions 2027-2028"),
+        ("reinscription", "Réinscriptions 2027-2028"),
+    ] {
+        let campagne = ent
+            .creer_campagne_for_actor(
+                etab,
+                direction,
+                "direction",
+                &CampagneBody {
+                    nature: nature.into(),
+                    libelle: libelle.into(),
+                    annee_cible: "2027-2028".into(),
+                    date_ouverture: Some(aujourd_hui - Duration::days(10)),
+                    date_cloture: Some(aujourd_hui + Duration::days(90)),
+                    message_famille: Some(
+                        "Le secrétariat répond à vos questions au 02 00 00 00 00.".into(),
+                    ),
+                    niveaux: niveaux
+                        .iter()
+                        .map(|(code, capacite)| NiveauCampagneDto {
+                            code: (*code).into(),
+                            capacite: Some(*capacite),
+                        })
+                        .collect(),
+                    pieces: pieces.clone(),
+                    regles: None,
+                    motif_modification: None,
+                },
+            )
+            .await
+            .map_err(etape("campagne"))?;
+        match ent
+            .ouvrir_campagne_for_actor(etab, direction, "direction", campagne.id)
+            .await
+        {
+            Ok(o) => println!(
+                "campagne « {libelle} » : {} dossier(s) préparé(s)",
+                o.dossiers_prepares
+            ),
+            Err(e) => eprintln!("campagne « {libelle} » non ouverte : {e}"),
+        }
+        r.campagnes_inscription += 1;
+    }
+    Ok(())
+}
+
+/// Inclusion et suivi : des dossiers d'aménagement, puis des demandes d'élèves à la vie scolaire, à l'infirmerie et au
+/// psychologue. Les signalements de professeurs ne sont pas chargés : sans cercle composé, personne ne peut les lire.
+/// Les textes restent neutres : aucune situation personnelle n'est inventée.
+async fn accompagnement(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    direction: Uuid,
+    eleves: &[Eleve],
+    aujourd_hui: NaiveDate,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    if !ent
+        .inclusion_dossiers_for_actor(etab, direction, "direction", None, true)
+        .await
+        .map_err(etape("dossiers d'inclusion"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    for (i, piste) in ["pap", "pap", "ppre", "pap", "ppre"]
+        .into_iter()
+        .enumerate()
+    {
+        let Some(e) = eleves.get(17 + i * 53) else {
+            break;
+        };
+        ent.inclusion_dossier_ouvrir_for_actor(
+            etab,
+            direction,
+            "direction",
+            OuvrirDossier {
+                eleve_id: e.id,
+                piste: piste.into(),
+                echeance: Some(aujourd_hui + Duration::days(30 + i as i64 * 10)),
+                besoin_id: None,
+            },
+        )
+        .await
+        .map_err(etape("dossier d'inclusion"))?;
+        r.dossiers_inclusion += 1;
+    }
+    for i in 0..2 {
+        let Some(e) = eleves.get(29 + i * 61) else {
+            break;
+        };
+        ent.inclusion_besoin_signaler_for_actor(
+            etab,
+            direction,
+            "direction",
+            NouveauBesoin {
+                eleve_id: e.id,
+                texte: "Difficultés à copier au tableau : à regarder avec la famille (exemple de démonstration).".into(),
+            },
+        )
+        .await
+        .map_err(etape("besoin signalé"))?;
+    }
+
+    let t = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (courriels, profils, mdps) = (
+        t.colonne("courriel"),
+        t.colonne("profil"),
+        t.colonne("mot_de_passe_demo"),
+    );
+    let comptes = |profil: &str| {
+        (0..profils.len())
+            .filter(|i| profils[*i] == profil)
+            .collect::<Vec<usize>>()
+    };
+    let lyceens_et_collegiens = comptes("eleve");
+    for (i, (vers, message)) in [
+        (
+            "cpe",
+            "J'aimerais un rendez-vous au sujet de mon emploi du temps.",
+        ),
+        (
+            "infirmerie",
+            "Est-ce que je peux passer à l'infirmerie pour poser une question ?",
+        ),
+        (
+            "psy",
+            "Je voudrais parler de mon orientation avec quelqu'un.",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let Some(&c) = lyceens_et_collegiens.get(7 + i * 41) else {
+            break;
+        };
+        let session = ent
+            .login(courriels[c], mdps[c], etab)
+            .await
+            .map_err(etape("connexion de l'élève"))?;
+        match ent
+            .demande_emettre(
+                etab,
+                session.user_id,
+                &session.role,
+                vers,
+                None,
+                false,
+                Some(message),
+            )
+            .await
+        {
+            Ok(_) => r.demandes_eleves += 1,
+            Err(e) => eprintln!("demande d'élève non envoyée : {e}"),
+        }
+    }
+    // Sans membre dans le cercle, personne ne peut ouvrir un signalement : le psychologue est inscrit d'abord.
     Ok(())
 }
