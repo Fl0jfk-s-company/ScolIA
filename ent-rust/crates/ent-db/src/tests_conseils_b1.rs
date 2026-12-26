@@ -956,9 +956,9 @@ async fn participants_et_invite_pour_un_cas() {
         .await
         .unwrap();
     sqlx::query(
-        "INSERT INTO ent_affectation (id, etablissement_id, eleve_id, classe_id, groupe_id, date_debut) \
-         SELECT $1, etablissement_id, eleve_id, NULL, $2, date_debut FROM ent_affectation \
-          WHERE etablissement_id = $3 AND classe_id = $4 LIMIT 1",
+        "INSERT INTO ent_affectation (id, etablissement_id, annee_id, eleve_id, groupe_id, date_debut, source) \
+         SELECT $1, etablissement_id, annee_id, eleve_id, $2, date_debut, 'saisie' FROM ent_affectation \
+          WHERE etablissement_id = $3 AND classe_id = $4 AND date_debut <= '2026-12-01' LIMIT 1",
     )
     .bind(Uuid::new_v4())
     .bind(groupe)

@@ -231,6 +231,13 @@ async fn ouvrir_preparation(
     session: EntSession,
     Path(id): Path<Uuid>,
 ) -> Res<StatusCode> {
+    // La liste des professeurs est mise à jour à l'ouverture (rejouable, sans rien retirer), pour que personne ne
+    // soit oublié. Celui qui ouvre sans avoir le droit de convoquer garde la liste existante.
+    match s.ent.calculer_participants_a(session.etablissement_id, session.user_id, &session.role, id, Utc::now()).await {
+        Ok(_) | Err(ent_db::EntDbError::Forbidden) => {}
+        // Conseil qui n'est plus modifiable : l'ouverture dira elle-même pourquoi elle est refusée.
+        Err(e) => tracing::debug!(erreur = %e, "participants non recalculés"),
+    }
     svc!(s, session, ouvrir_preparation_a, id, Utc::now())?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -886,7 +886,13 @@ pub async fn charger_conseils(
             secretaire_user_id: Some(ids[1]).filter(|u| !u.is_nil()),
         };
         match ent.planifier_conseil_a(etab, admin, "admin", &b, now).await {
-            Ok(_) => n_c += 1,
+            // Les professeurs sont convoqués tout de suite : ils voient leurs conseils dès le premier jour.
+            Ok(c) => {
+                n_c += 1;
+                if let Err(e) = ent.calculer_participants_a(etab, admin, "admin", c.id, now).await {
+                    eprintln!("conseil {} {} sans participants : {e}", cl[i], pe[i]);
+                }
+            }
             Err(e) => eprintln!("conseil {} {} non planifié : {e}", cl[i], pe[i]),
         }
     }
