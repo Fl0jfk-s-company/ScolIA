@@ -7,6 +7,7 @@ use crate::{ErreurDemo, Jeu};
 use chrono::{Duration, NaiveDate, NaiveTime, TimeZone, Utc};
 use domain_eleve::publication::{CreerPublication, CritereAudience, SensCritere, TypeCritere};
 use domain_eleve::{CreerRepasActivite, FormuleCode, JoursMasque, RepasActiviteKind};
+use ent_auth::{Action, Portee};
 use ent_db::competences_c1::{AjouterElement, CreerReferentiel};
 use ent_db::competences_c2::Positionner;
 use ent_db::documents_courrier::SaisieArrivee;
@@ -15,13 +16,15 @@ use ent_db::inclusion_in2::{NouveauBesoin, OuvrirDossier};
 use ent_db::instances_dem0::{AjouterSiege, CreerInstance};
 use ent_db::materiel_m1::{BienSaisie, InterventionSaisie, PretSaisie};
 use ent_db::orientation_or2::NouvelleActivite;
-use ent_db::{FormuleSaisie, PgEnt};
+use ent_db::{Droit, FormuleSaisie, PgEnt, RoleSaisie};
 use ent_types::absences_personnels::DeclarerAbsenceBody;
 use ent_types::accueil::VisiteSaisieDto;
+use ent_types::comptabilite::ImporterReleveBody;
 use ent_types::comptabilite_achats::{CreerDemandeBody, LigneDemandeBody};
 use ent_types::finances_grilles::{ArticleDepuisModeleBody, CreerGrilleBody, TarifGrilleBody};
 use ent_types::inscriptions::{CampagneBody, NiveauCampagneDto, PieceCampagneDto};
 use ent_types::internat::{AffectationSaisieDto, ChambreSaisieDto};
+use ent_types::paiements_prelevements::{PreparerLotBody, RemiseCourrierBody};
 use ent_types::periscolaire::{
     AbonnerBody, ArretBody, CreerActiviteBody, CreerLigneBody, GenererSeancesBody, InscrireBody,
 };
@@ -69,6 +72,9 @@ pub struct RapportServices {
     pub campagnes_inscription: usize,
     pub dossiers_inclusion: usize,
     pub demandes_eleves: usize,
+    pub mouvements_bancaires: usize,
+    pub lots_prelevement: usize,
+    pub signalements: usize,
 }
 
 fn heure(h: u32, m: u32) -> NaiveTime {
@@ -119,6 +125,9 @@ pub async fn charger_services(
     grille(ent, etab, direction, &mut r).await?;
     inscriptions(ent, etab, direction, aujourd_hui, &mut r).await?;
     accompagnement(ent, jeu, etab, direction, &eleves, aujourd_hui, &mut r).await?;
+    tresorerie(ent, jeu, etab, &mut r).await?;
+    lot_de_prelevements(ent, etab, direction, &mut r).await?;
+    signalements(ent, jeu, etab, direction, &eleves, aujourd_hui, &mut r).await?;
     Ok(r)
 }
 
@@ -1617,7 +1626,7 @@ async fn inscriptions(
 }
 
 /// Inclusion et suivi : des dossiers d'aménagement, puis des demandes d'élèves à la vie scolaire, à l'infirmerie et au
-/// psychologue. Les signalements de professeurs ne sont pas chargés : sans cercle composé, personne ne peut les lire.
+/// psychologue.
 /// Les textes restent neutres : aucune situation personnelle n'est inventée.
 async fn accompagnement(
     ent: &PgEnt,
@@ -1730,6 +1739,293 @@ async fn accompagnement(
             Err(e) => eprintln!("demande d'élève non envoyée : {e}"),
         }
     }
-    // Sans membre dans le cercle, personne ne peut ouvrir un signalement : le psychologue est inscrit d'abord.
+    Ok(())
+}
+
+/// Session du premier compte du jeu ayant ce profil.
+async fn session_de(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    profil: &str,
+    rang: usize,
+) -> Result<Option<(Uuid, String)>, ErreurDemo> {
+    let t = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let (courriels, profils, mdps) = (
+        t.colonne("courriel"),
+        t.colonne("profil"),
+        t.colonne("mot_de_passe_demo"),
+    );
+    let Some(i) = (0..profils.len())
+        .filter(|i| profils[*i] == profil)
+        .nth(rang)
+    else {
+        return Ok(None);
+    };
+    let s = ent
+        .login(courriels[i], mdps[i], etab)
+        .await
+        .map_err(etape("connexion d'un compte"))?;
+    Ok(Some((s.user_id, s.role)))
+}
+
+/// Un relevé de banque de démonstration : les virements des familles se rapprochent seuls, le reste attend la comptabilité.
+async fn tresorerie(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    let Some((compta, role)) = session_de(ent, jeu, etab, "compta", 0).await? else {
+        return Ok(());
+    };
+    let Some(compte) = ent
+        .cg_comptes_bancaires_a(etab, compta, &role)
+        .await
+        .map_err(etape("comptes bancaires"))?
+        .into_iter()
+        .next()
+    else {
+        return Ok(());
+    };
+    if !ent
+        .cg_mouvements_a(etab, compta, &role, compte.id, None)
+        .await
+        .map_err(etape("mouvements bancaires"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    // Solde au 1er septembre : celui du point de départ du compte (250 000 €).
+    let releve = "#solde_initial;250000,00\n\
+        #solde_final;388951,60\n\
+        date;libelle;montant\n\
+        2026-09-15;VIR FAMILLES SCOLARITE SEPTEMBRE (demo);42000,00\n\
+        2026-09-30;FRAIS DE TENUE DE COMPTE (demo);-24,20\n\
+        2026-10-15;VIR FAMILLES SCOLARITE OCTOBRE (demo);42000,00\n\
+        2026-10-31;VIR SALAIRES OGEC OCTOBRE (demo);-18500,00\n\
+        2026-11-15;VIR FAMILLES SCOLARITE NOVEMBRE (demo);42000,00\n\
+        2026-11-28;PRLV ENERGIE (demo);-3184,20\n\
+        2026-12-15;VIR FAMILLES SCOLARITE DECEMBRE (demo);42000,00\n\
+        2026-12-16;PRLV RESTAURATION (demo);-7340,00\n";
+    let maintenant = Utc::now();
+    let lu = ent
+        .cg_importer_releve_a(
+            etab,
+            compta,
+            &role,
+            compte.id,
+            &ImporterReleveBody {
+                format: "csv".into(),
+                contenu: releve.into(),
+            },
+            maintenant,
+        )
+        .await
+        .map_err(etape("relevé bancaire"))?;
+    r.mouvements_bancaires = lu.nb_nouveaux as usize;
+    ent.cg_rapprocher_auto_a(etab, compta, &role, compte.id, maintenant)
+        .await
+        .map_err(etape("rapprochement automatique"))?;
+    Ok(())
+}
+
+/// Le lot de prélèvements du mois prochain, en brouillon. Le compte du créancier n'est utilisable que 24 h après sa validation :
+/// la préparation est datée de dans deux jours.
+async fn lot_de_prelevements(
+    ent: &PgEnt,
+    etab: Uuid,
+    direction: Uuid,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    if ent
+        .lots_for_actor(etab, direction, "direction")
+        .await
+        .map_err(etape("lots de prélèvements"))?
+        .iter()
+        .any(|l| l.statut != "annule")
+    {
+        return Ok(());
+    }
+    // Un prélèvement n'entre au lot qu'après une pré-notification prouvée : la démo les prépare et atteste une douzaine de
+    // remises par courrier, les autres restent « à remettre ».
+    let aujourd_hui = Utc::now().date_naive();
+    ent.preparer_prenotifications(etab, direction, "direction", None, aujourd_hui, Utc::now())
+        .await
+        .map_err(etape("pré-notifications"))?;
+    let a_remettre = ent
+        .prenotifications_for_actor(etab, direction, "direction", None)
+        .await
+        .map_err(etape("pré-notifications à remettre"))?;
+    for (i, p) in a_remettre
+        .iter()
+        .filter(|p| p.statut == "a_remettre")
+        .take(12)
+        .enumerate()
+    {
+        let body = RemiseCourrierBody {
+            jour: aujourd_hui,
+            reference: format!("COURRIER-DEMO-{:02}", i + 1),
+        };
+        if let Err(e) = ent
+            .remise_courrier(etab, direction, "direction", p.id, &body, aujourd_hui)
+            .await
+        {
+            eprintln!("remise par courrier non attestée : {e}");
+        }
+    }
+    let maintenant = Utc::now() + Duration::days(2);
+    let jour = maintenant.date_naive();
+    let mois = (jour + Duration::days(25)).format("%Y-%m").to_string();
+    let body = PreparerLotBody { mois, serie: None };
+    match ent
+        .preparer_lot(etab, direction, "direction", &body, jour, maintenant)
+        .await
+    {
+        Ok(_) => r.lots_prelevement = 1,
+        Err(e) => eprintln!("lot de prélèvements non préparé : {e}"),
+    }
+    Ok(())
+}
+
+/// Les cercles de suivi n'ont aucun membre par défaut (réglage de l'établissement). La démo compose les cercles psy et
+/// protection, puis deux professeurs signalent une préoccupation.
+async fn signalements(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    direction: Uuid,
+    eleves: &[Eleve],
+    aujourd_hui: NaiveDate,
+    r: &mut RapportServices,
+) -> Result<(), ErreurDemo> {
+    let Some((prof, role_prof)) = session_de(ent, jeu, etab, "prof", 0).await? else {
+        return Ok(());
+    };
+    if !ent
+        .preoccupations_mes_statuts(etab, prof, &role_prof)
+        .await
+        .map_err(etape("signalements du professeur"))?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    composer_les_cercles(ent, jeu, etab, direction, aujourd_hui).await?;
+    for (rang, rang_eleve, cercle, texte) in [
+        (
+            0,
+            41,
+            "psy",
+            "Élève très en retrait depuis la rentrée de novembre (exemple de démonstration).",
+        ),
+        (
+            1,
+            113,
+            "protection",
+            "Fatigue et absences répétées le lundi matin (exemple de démonstration).",
+        ),
+    ] {
+        let Some((qui, role)) = session_de(ent, jeu, etab, "prof", rang).await? else {
+            break;
+        };
+        let Some(e) = eleves.get(rang_eleve) else {
+            break;
+        };
+        match ent
+            .preoccupation_signaler(
+                etab, qui, &role, e.id, "direct", None, cercle, None, false, texte,
+            )
+            .await
+        {
+            Ok(_) => r.signalements += 1,
+            Err(err) => eprintln!("signalement non envoyé : {err}"),
+        }
+    }
+    Ok(())
+}
+
+async fn composer_les_cercles(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    direction: Uuid,
+    aujourd_hui: NaiveDate,
+) -> Result<(), ErreurDemo> {
+    const NOM: &str = "Composition des cercles de suivi";
+    // Les rôles se créent et s'attribuent par l'administrateur.
+    let Some((admin, _)) = session_de(ent, jeu, etab, "admin", 0).await? else {
+        return Ok(());
+    };
+    let roles = ent
+        .list_roles_for_actor(etab, admin, "admin")
+        .await
+        .map_err(etape("rôles"))?;
+    let role = match roles.iter().find(|r| r.nom == NOM) {
+        Some(r) => r.id,
+        None => {
+            let droits = [
+                Action::SuiviCerclesGerer,
+                Action::SuiviCelluleProtectionGerer,
+            ]
+            .into_iter()
+            .map(|action| Droit {
+                action,
+                portee: Portee::Etablissement,
+                cibles: vec![],
+            })
+            .collect();
+            ent.creer_role_for_actor(
+                etab,
+                admin,
+                "admin",
+                RoleSaisie {
+                    nom: NOM.into(),
+                    description: Some("Rôle de démonstration".into()),
+                    modele: None,
+                    droits,
+                },
+            )
+            .await
+            .map_err(etape("rôle des cercles de suivi"))?
+            .id
+        }
+    };
+    // Déjà attribué : refus de chevauchement, sans conséquence au rejeu.
+    let _ = ent
+        .attribuer_role_for_actor(etab, admin, "admin", role, direction, None)
+        .await;
+    for (profil, cercle, role_cercle) in [
+        ("psy", "psy", "titulaire"),
+        ("cpe", "protection", "titulaire"),
+        ("infirmerie", "protection", "delegue"),
+    ] {
+        let Some((user, _)) = session_de(ent, jeu, etab, profil, 0).await? else {
+            continue;
+        };
+        let Some(agent) = ent
+            .agent_du_compte(etab, user, aujourd_hui)
+            .await
+            .map_err(etape("fiche agent"))?
+        else {
+            eprintln!("cercle {cercle} : le compte « {profil} » n'a pas de fiche agent");
+            continue;
+        };
+        if let Err(e) = ent
+            .suivi_cercle_ajouter(
+                etab,
+                direction,
+                "direction",
+                cercle,
+                agent.agent_id,
+                role_cercle,
+            )
+            .await
+        {
+            eprintln!("cercle {cercle} : {e}");
+        }
+    }
     Ok(())
 }
