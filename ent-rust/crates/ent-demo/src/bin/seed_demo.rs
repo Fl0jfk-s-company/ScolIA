@@ -411,6 +411,14 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger_vie_scolaire::charger_accords(&ent, etab, admin).await {
+                        Ok(true) => println!("autorisations : sortie d'internat publiée"),
+                        Ok(false) => println!("autorisations : déjà en place"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     // « À faire » : les données écrites d'un bloc doivent être rapprochées, sinon l'accueil des familles dit « Rien à faire ».
                     match ent.rapprocher_afaire(etab, chrono::Utc::now()).await {
                         Ok(_) => println!("à faire : index rapproché"),

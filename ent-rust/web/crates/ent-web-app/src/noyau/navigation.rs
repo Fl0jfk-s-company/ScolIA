@@ -388,6 +388,8 @@ pub const FICHES_PROPOSITIONS: &str = "/web/fiches/propositions";
 pub const MES_COORDONNEES: &str = "/web/mes-coordonnees";
 /// Autorisations et consentements à signer (socle 18) : familles.
 pub const AUTORISATIONS: &str = "/web/autorisations";
+/// Autorisations demandées aux familles : direction (`autorisations.parametrer`).
+pub const REGLAGES_AUTORISATIONS: &str = "/web/autorisations/reglages";
 pub const NOTIFICATIONS_RECUES: &str = "/web/mes-notifications";
 pub const MES_INFORMATIONS: &str = "/web/mes-informations";
 pub const FICHES_DOUBLONS: &str = "/web/fiches/doublons";
@@ -1208,6 +1210,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Autorisations à signer",
             AUTORISATIONS,
+            NomIcone::Messages,
+        ));
+    }
+    if droits.personnel && moteur.a("autorisations.parametrer") {
+        v.push(entree(
+            "Autorisations des familles",
+            REGLAGES_AUTORISATIONS,
             NomIcone::Messages,
         ));
     }
