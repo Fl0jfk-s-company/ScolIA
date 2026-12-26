@@ -3,9 +3,9 @@
 //! leurs usages, en retire, et lit l'historique (qui a changé quoi, jamais les valeurs).
 //!
 //! Routes d'`ent-api` : `GET` et `POST /dossier/moi/coordonnees`, `PUT …/{id}`, `POST …/{id}/retirer`,
-//! `POST …/{id}/usages`, `GET …/historique`. **Le serveur décide de tout** (normalisation, doublons,
-//! preuve de possession) ; la vérification par code n'est pas encore branchée dans cet écran : une
-//! coordonnée « déclarée » est dite telle.
+//! `POST …/{id}/usages`, `GET …/historique`, `POST …/{id}/verification[/confirmer]`, préférences de contact
+//! et consentements (`composants_metier::contact_personne`). **Le serveur décide de tout** (normalisation,
+//! doublons, preuve de possession) ; une coordonnée non vérifiée est dite « déclarée ».
 
 pub mod modele;
 mod page;

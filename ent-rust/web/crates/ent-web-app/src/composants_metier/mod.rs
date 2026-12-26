@@ -6,6 +6,7 @@ pub mod champs_fiche;
 pub mod choix_enfant;
 pub mod classes;
 pub mod confirmation_detaillee;
+pub mod contact_personne;
 pub mod declaration;
 pub mod lien_sorties_internes;
 pub mod nom_eleve;

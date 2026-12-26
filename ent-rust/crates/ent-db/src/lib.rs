@@ -909,6 +909,8 @@ pub mod propositions;
 pub mod eleve_doublons;
 pub mod eleve_fusion;
 pub mod eleve_confidentialite;
+pub mod eleve_exports;
+pub mod organismes;
 pub mod eleve_indicateurs;
 pub mod eleve_photo;
 pub mod passages_quotidiens;

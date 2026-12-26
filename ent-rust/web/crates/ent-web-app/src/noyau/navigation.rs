@@ -289,6 +289,11 @@ pub const A_FAIRE: &str = "/web/a-faire";
 /// Fiche de rentrée (socle 4, lot A8) : la famille y arrive par sa tâche de l'à-faire ; le secrétariat par le menu.
 pub const FICHE_RENTREE: &str = "/web/fiche-rentree";
 pub const FICHE_RENTREE_SECRETARIAT: &str = "/web/fiche-rentree/secretariat";
+/// Demandes de changement (socle 4, A7) : la famille les dépose, le secrétariat décide.
+pub const SIGNALER_CHANGEMENT: &str = "/web/signaler-changement";
+pub const DEMANDES_FAMILLES: &str = "/web/demandes-familles";
+/// Assurance, identifiants, décès, désaccord (socle 4, A9 et A10).
+pub const SITUATIONS_ELEVE: &str = "/web/situations-eleve";
 /// Files des personnels (socle 29, lot P4) : « Mes files » et supervision par nombres.
 pub const MES_FILES: &str = "/web/mes-files";
 pub const SUPERVISION_FILES: &str = "/web/supervision-files";
@@ -309,6 +314,10 @@ pub const REGLAGES_DEMANDES: &str = "/web/demandes/reglages";
 pub const PROTECTIONS: &str = "/web/direction/protections";
 /// Fiches reliées (transverse « individu ») : `personnes.individu.relier` ; « Mes autres comptes » sous le compte.
 pub const FICHES_RELIEES: &str = "/web/direction/fiches-reliees";
+/// Fiches des personnes (socle 4, A2) : `personnes.gerer`.
+pub const PERSONNES: &str = "/web/personnes";
+/// Remettre un élève à l'accueil (socle 4, A5) : `accueil.remise`.
+pub const REMISE_ELEVE: &str = "/web/accueil-remise";
 pub const MES_COMPTES: &str = "/web/securite/mes-comptes";
 pub const ROLES: &str = "/web/direction/roles";
 pub const ROLES_NOUVEAU: &str = "/web/direction/roles/nouveau";
@@ -399,6 +408,9 @@ pub const REGLAGES_AUTORISATIONS: &str = "/web/autorisations/reglages";
 pub const NOTIFICATIONS_RECUES: &str = "/web/mes-notifications";
 pub const MES_INFORMATIONS: &str = "/web/mes-informations";
 pub const FICHES_DOUBLONS: &str = "/web/fiches/doublons";
+/// Fusion de fiches et réglages des champs (socle 2, E6 et E5) : mêmes écrans « Qualité des fiches ».
+pub const FICHES_FUSIONS: &str = "/web/fiches/fusions";
+pub const FICHES_REGLAGES: &str = "/web/fiches/reglages";
 /// Suivi de la messagerie (socle 16) : atteints depuis la boîte de messages, sans entrée de menu propre.
 pub const MESSAGES_NON_TRAITES: &str = "/web/messages/non-traites";
 pub const MESSAGES_LIENS: &str = "/web/messages/liens-a-verifier";
@@ -476,6 +488,20 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Fiche de rentrée",
             FICHE_RENTREE_SECRETARIAT,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.a("dossier_admin.propositions.traiter") {
+        v.push(entree(
+            "Demandes des familles",
+            DEMANDES_FAMILLES,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.a("personnes.gerer") {
+        v.push(entree(
+            "Situations et assurance",
+            SITUATIONS_ELEVE,
             NomIcone::Personne,
         ));
     }
@@ -1220,6 +1246,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.portail_famille {
         v.push(entree("Santé", SANTE_ENFANT, NomIcone::Personne));
         v.push(entree("Activités", ACTIVITES_ENFANT, NomIcone::Agenda));
+        v.push(entree(
+            "Signaler un changement",
+            SIGNALER_CHANGEMENT,
+            NomIcone::Personne,
+        ));
     }
     // Socle 42 : la liste minimale des sorties est ouverte au personnel (`voyages.annuaire`) ; les
     // familles et les élèves voient les sorties où l'enfant est inscrit.
@@ -1501,11 +1532,30 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Salle,
         ));
     }
+    if moteur.a_etablissement("personnes.gerer")
+        || moteur.a_etablissement("facturation.engagements")
+    {
+        v.push(entree("Organismes", "/web/organismes", NomIcone::Salle));
+    }
     if moteur.peut_gerer_repas() {
         v.push(entree(
             "Réglages de la restauration",
             REGLAGES_RESTAURATION,
             NomIcone::Salle,
+        ));
+    }
+    if droits.personnel && moteur.a("personnes.gerer") {
+        v.push(entree(
+            "Fiches des personnes",
+            PERSONNES,
+            NomIcone::Personne,
+        ));
+    }
+    if droits.personnel && moteur.a("accueil.remise") {
+        v.push(entree(
+            "Remettre un élève",
+            REMISE_ELEVE,
+            NomIcone::Personne,
         ));
     }
     // Transverse « individu » : relier les fiches d'une même personne (direction, secrétariat ; le serveur reste juge).
@@ -1805,6 +1855,7 @@ mod tests {
                 INFORMATIONS,
                 SANTE_ENFANT,
                 ACTIVITES_ENFANT,
+                SIGNALER_CHANGEMENT,
                 VOYAGES,
                 AUTORISATIONS,
                 INTERNAT_FAMILLE,
@@ -2339,6 +2390,7 @@ mod tests {
                 INFORMATIONS,
                 SANTE_ENFANT,
                 ACTIVITES_ENFANT,
+                SIGNALER_CHANGEMENT,
                 VOYAGES,
                 AUTORISATIONS,
                 INTERNAT_FAMILLE,

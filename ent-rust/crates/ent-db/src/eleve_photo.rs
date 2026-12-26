@@ -586,6 +586,36 @@ impl PgEnt {
         Ok(l.into_iter().map(PhotoVue::from).collect())
     }
 
+    /// Contenu d'une photo (proposée comprise), pour juger avant de valider : `eleves.photo.gerer` ; la photo d'un
+    /// élève protégé n'est servie qu'avec les données sensibles.
+    pub async fn photo_contenu_pour_acteur(
+        &self,
+        role: &str,
+        etab: Uuid,
+        acteur: Uuid,
+        photo: Uuid,
+    ) -> Result<Vec<u8>, EntDbError> {
+        self.exiger_gestion_photo(etab, acteur, role).await?;
+        let ligne: Option<(Uuid, String, bool)> = sqlx::query_as(
+            "SELECT eleve_id, object_key, ent_eleve_confidentiel($1, eleve_id) FROM ent_eleve_photo
+              WHERE etablissement_id = $1 AND id = $2 AND statut IN ('proposee', 'validee')",
+        )
+        .bind(etab)
+        .bind(photo)
+        .fetch_optional(&mut *TenantTx::begin(self.pool(), etab).await?)
+        .await?;
+        let Some((eleve, cle, protege)) = ligne else {
+            return Err(DomainError::NotFound.into());
+        };
+        self.exiger_eleve_visible(etab, acteur, role, eleve).await?;
+        if protege
+            && !self.profil_champs(etab, acteur, role).await?.ouvert_partout(domain_eleve::GroupeChamps::Sensible)
+        {
+            return Err(DomainError::NotFound.into());
+        }
+        self.lire_objet(etab, &cle).await
+    }
+
     /// File des photos à valider (les plus anciennes d'abord), élèves protégés exclus pour qui
     /// n'y a pas droit.
     pub async fn photos_a_valider_pour_acteur(

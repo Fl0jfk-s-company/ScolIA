@@ -238,8 +238,14 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("eleves/:id/enseignements") view=modules::enseignements_eleve::PageEnseignementsEleve/>
                     <Route path=path!("eleves/:id/documents") view=modules::documents_eleve::PageDocumentsEleve/>
                     <Route path=path!("eleves/:id/dossier") view=modules::dossier::PageFicheEleve/>
+                    <Route path=path!("eleves/:id/protection") view=modules::eleves_protection::PageProtectionEleve/>
+                    <Route path=path!("fiches/protection") view=modules::eleves_protection::PageSuiviProtection/>
+                    <Route path=path!("fiches/exports") view=modules::eleves_protection::PageExportsEleves/>
+                    <Route path=path!("organismes") view=modules::organismes::PageOrganismes/>
                     <Route path=path!("fiches/propositions") view=modules::eleves_qualite::PagePropositionsEleves/>
                     <Route path=path!("fiches/doublons") view=modules::eleves_qualite::PageDoublonsEleves/>
+                    <Route path=path!("fiches/fusions") view=modules::eleves_qualite::PageFusionsEleves/>
+                    <Route path=path!("fiches/reglages") view=modules::eleves_qualite::PageReglagesFiches/>
                     <Route path=path!("inscriptions") view=modules::inscriptions::PageInscriptions/>
                     <Route path=path!("reinscription") view=modules::inscriptions::PageReinscription/>
                     <Route path=path!("inscriptions/rendez-vous") view=modules::accueil_public::PageEquipeRendezVous/>
@@ -435,6 +441,9 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("evaluations/alertes") view=modules::evaluations_alertes::PageAlertes/>
                         <Route path=path!("evaluations/seances") view=modules::evaluations_seances::PageSeances/>
                         <Route path=path!("fiche-rentree") view=modules::fiche_rentree::PageFicheRentree/>
+                        <Route path=path!("signaler-changement") view=modules::demandes_famille::PageMesChangements/>
+                        <Route path=path!("demandes-familles") view=modules::demandes_famille::PageFileDemandes/>
+                        <Route path=path!("situations-eleve") view=modules::situations_eleve::PageSituations/>
                         <Route path=path!("fiche-rentree/secretariat") view=modules::fiche_rentree::PageFichesRentreeSecretariat/>
                         <Route path=path!("personnels/services") view=modules::personnels_services::PageServices/>
                         <Route path=path!("mes-services") view=modules::personnels_services::PageMesServices/>
@@ -562,6 +571,10 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("personnels/remplacements-surveillants") view=modules::remplacements_surveillants::PageRemplacementsSurveillants/>
                         <Route path=path!("mes-notifications") view=modules::centre_notifications::PageCentreNotifications/>
                         <Route path=path!("mes-coordonnees") view=modules::mes_coordonnees::PageMesCoordonnees/>
+                        <Route path=path!("personnes") view=modules::personnes::PagePersonnes/>
+                        <Route path=path!("personnes/:id") view=modules::personnes::PageFichePersonne/>
+                        <Route path=path!("eleves/:id/famille") view=modules::situation_familiale::PageSituationFamiliale/>
+                        <Route path=path!("accueil-remise") view=modules::remise_eleve::PageRemiseEleve/>
                         <Route path=path!("mes-informations") view=modules::eleves_famille::PageInformationsEnfant/>
                     </ParentRoute>
                     <ParentRoute path=path!("") view=GroupeRoutes>

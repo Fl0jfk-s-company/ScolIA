@@ -148,6 +148,9 @@ pub fn PageListeEleves() -> impl IntoView {
             </div>
             <DialogueNouvelEleve ouvert=nouvel_eleve/>
         </Show>
+        <Show when=move || droits.with(|d| d.a("eleves.parametrer"))>
+            <p class="eleves-aide"><a href=navigation::FICHES_REGLAGES>"Réglages des fiches élèves"</a></p>
+        </Show>
         <Show when=move || droits.with(|d| d.a("eleves.propositions.traiter") || d.a("eleves.identite.modifier") || d.a("eleves.fusionner"))>
             <nav class="eleves-aide" aria-label="Qualité des fiches">
                 "Qualité des fiches : "
@@ -155,6 +158,16 @@ pub fn PageListeEleves() -> impl IntoView {
                     <a href=navigation::FICHES_PROPOSITIONS>"propositions de modification"</a>" · "
                 </Show>
                 <a href=navigation::FICHES_DOUBLONS>"doublons probables"</a>
+            </nav>
+        </Show>
+        <Show when=move || droits.with(|d| ["eleves.exporter", "dossier_admin.exporter", "eleves.confidentiel.gerer", "eleves.photo.gerer"].iter().any(|a| d.a(a)))>
+            <nav class="eleves-aide" aria-label="Exports et protection">
+                <Show when=move || droits.with(|d| d.a("eleves.exporter") || d.a("dossier_admin.exporter"))>
+                    <a href="/web/fiches/exports">"Exports (listes, responsables, étiquettes)"</a>" · "
+                </Show>
+                <Show when=move || droits.with(|d| d.a("eleves.confidentiel.gerer") || d.a("eleves.photo.gerer"))>
+                    <a href="/web/fiches/protection">"Élèves protégés et photos"</a>
+                </Show>
             </nav>
         </Show>
         <section class="eleves-outils" aria-label="Recherche et filtres">

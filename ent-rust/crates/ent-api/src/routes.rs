@@ -866,6 +866,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::accueil::routes());
     // Socle 4, lot A8 : fiche de rentrée des familles (`fiche_rentree.rs`).
     let r = r.merge(crate::fiche_rentree::routes());
+    // Socle 4, lots A7 et A10 : demandes des familles, assurance, identifiants (`dossier_suivi.rs`).
+    let r = r.merge(crate::dossier_suivi::routes());
     // Socle 33, lot VI1c : visio, salle d'un rendez-vous (`visio.rs`).
     let r = r.merge(crate::visio::routes());
     // Socle 42, lot V0c : prestataires, devis, commandes, avenants, boîte de réception (`voyages_achats.rs`).
@@ -1002,6 +1004,7 @@ pub fn router() -> Router<AppState> {
     // Socle 2, lot E7 : confidentialité renforcée, photos, coordonnées propres, journal de
     // consultation (`eleve_protection.rs`) ; lot E8 : pastilles et synthèse (`eleve_synthese.rs`).
     let r = r.merge(crate::eleve_protection::routes());
+    let r = r.merge(crate::eleve_exports::routes()).merge(crate::organismes::routes());
     let r = r.merge(crate::eleve_synthese::routes());
     // Communication complète (S2-8, module séparé : `communication_s28.rs`).
     let r = r.merge(crate::communication_s28::routes());

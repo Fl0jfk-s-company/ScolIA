@@ -787,6 +787,10 @@ mod foyers;
 pub use foyers::foyer_du_jour_tx;
 #[path = "dossier_liens_juridiques.rs"]
 mod liens_juridiques;
+#[path = "dossier_demandes.rs"]
+mod demandes_famille;
+#[path = "dossier_identifiants.rs"]
+mod identifiants_personnes;
 #[path = "dossier_payeurs.rs"]
 mod payeurs;
 pub use payeurs::PayeurSaisi;

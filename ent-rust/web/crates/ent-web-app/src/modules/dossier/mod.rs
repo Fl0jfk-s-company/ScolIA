@@ -171,6 +171,11 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
                     "Ajouter un responsable"
                 </Bouton>
             })}
+            <Show when=move || moteur.with(|d| d.a("personnes.gerer") || d.a("liens.juridique.gerer") || d.a("remise.interdire"))>
+                <LienBouton href=format!("/web/eleves/{eleve_id}/famille") variante=Variante::Secondaire>
+                    "Situation familiale"
+                </LienBouton>
+            </Show>
         </EnTetePage>
         {(!alertes.is_empty()).then(|| view! {
             <Alerte niveau=Niveau::Avertissement titre="Points à vérifier">

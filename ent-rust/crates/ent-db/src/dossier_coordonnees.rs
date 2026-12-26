@@ -502,7 +502,7 @@ async fn promouvoir_suivant_tx(
 }
 
 /// Une adresse protégée attend la direction : aucune adresse en clair n'est écrite en attendant.
-async fn exiger_adresse_ecrivable_tx(
+pub(super) async fn exiger_adresse_ecrivable_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     personne_id: Uuid,

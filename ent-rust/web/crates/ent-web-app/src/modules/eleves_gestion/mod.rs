@@ -1,12 +1,15 @@
 //! **Gérer un élève** (`/web/eleves/{id}/gerer`) : les gestes du secrétariat et de l'internat.
 //!
-//! Identité, identifiant national, régime à une date d'effet, grille de repas, responsables
+//! Identité (correction, changement d'état civil, usage), identifiants et badge, régime à une date d'effet, grille de repas, responsables
 //! (coordonnées et adresse du foyer), sortie, et, pour l'internat, chambre. Chaque section ne
 //! s'affiche qu'à qui détient le droit correspondant ; le serveur juge ensuite chaque geste. Les
 //! groupes se composent depuis `/web/referentiel/groupes`.
 
 pub mod modele;
+pub mod modele_identite;
 
+mod etat_civil;
+mod identifiants;
 mod internat;
 mod responsables;
 
@@ -36,8 +39,10 @@ use modele::{
 };
 
 /// Droits qui ouvrent au moins une section.
-pub const ACTIONS_DE_GESTION: [&str; 6] = [
+pub const ACTIONS_DE_GESTION: [&str; 8] = [
     "eleves.identite.modifier",
+    "eleves.identifiants.gerer",
+    "eleves.badge.gerer",
     "eleves.scolarite.gerer",
     "eleves.gerer",
     "repas.gerer",
@@ -70,6 +75,8 @@ fn Gestion(eleve: Uuid) -> impl IntoView {
     let recharger = Callback::new(move |_| fiche.refetch());
     let a = move |action: &'static str| Signal::derive(move || moteur.get().a(action));
     let identite = a("eleves.identite.modifier");
+    let identifiants = a("eleves.identifiants.gerer");
+    let badge = a("eleves.badge.gerer");
     let scolarite = a("eleves.scolarite.gerer");
     let repas = a("repas.gerer");
     let sortie = a("eleves.gerer");
@@ -120,6 +127,9 @@ fn Gestion(eleve: Uuid) -> impl IntoView {
         }}
         {move || sorti.get().map(|parti| view! {
             {move || identite.get().then(|| view! { <Identite eleve=eleve recharger=recharger/> })}
+            {move || identite.get().then(|| view! { <etat_civil::ChangementEtatCivil eleve=eleve recharger=recharger/> })}
+            {move || identite.get().then(|| view! { <etat_civil::NomUsage eleve=eleve recharger=recharger/> })}
+            {move || (identifiants.get() || badge.get()).then(|| view! { <identifiants::Identifiants eleve=eleve/> })}
             {move || identite.get().then(|| view! { <EmailEleve eleve=eleve/> })}
             {move || (!parti && scolarite.get()).then(|| view! { <Regime eleve=eleve recharger=recharger/> })}
             {move || (!parti && repas.get()).then(|| view! { <Repas eleve=eleve/> })}
