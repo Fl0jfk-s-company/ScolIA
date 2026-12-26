@@ -63,6 +63,8 @@ fun EcranNotifications(modele: AppModele) {
     val version = 0
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Mes notifications")
+        CeTelephone()
+        SectionAvisRecus(modele)
         Chargeur(version, modele::sessionPerdue, {
             Lecture(Triple(client.mesPreferencesNotif(), client.mesReglagesFinsNotif(), client.mesEnvoisNotif()), false, System.currentTimeMillis())
         }) { (prefs, fins, envois), _ ->
@@ -77,6 +79,27 @@ fun EcranNotifications(modele: AppModele) {
                 }
             }
         }
+    }
+}
+
+/** Notifications sur ce téléphone : rien si l'appli n'est pas configurée pour (version de test), sinon l'état et le raccourci vers le réglage Android. */
+@Composable
+private fun CeTelephone() {
+    if (!fr.scolia.mobile.app.push.ConfigFcm.disponible()) return
+    val contexte = androidx.compose.ui.platform.LocalContext.current
+    val accordee = fr.scolia.mobile.app.push.Notifieur.permissionAccordee(contexte)
+    Text("Sur ce téléphone", style = MaterialTheme.typography.titleMedium)
+    if (accordee) {
+        Text("Les notifications sont activées. Elles n'affichent jamais le détail : ouvrez ScolIA pour lire.", Modifier.testTag("push-actif"))
+    } else {
+        Text("Les notifications sont désactivées sur ce téléphone.", Modifier.testTag("push-inactif"))
+        Button(onClick = {
+            contexte.startActivity(
+                android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, contexte.packageName)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }, Modifier.testTag("push-reglage")) { Text("Les activer") }
     }
 }
 

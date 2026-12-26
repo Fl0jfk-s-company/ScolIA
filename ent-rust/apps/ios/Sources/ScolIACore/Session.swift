@@ -140,6 +140,15 @@ public final class ServiceConnexion: @unchecked Sendable {
         memoirePush.effacer()
     }
 
+    /// Ré-inscrit l'appareil : jeton renouvelé par Apple, ou retour dans l'appli (le serveur n'envoie qu'aux appareils vus
+    /// récemment). Au mieux : sans session, le serveur refuse et rien ne change.
+    public func actualiserPush() async {
+        guard coffre.lire() != nil, let j = await push.jetonAppareil() else { return }
+        if let inscription = try? await client.enregistrerPush(plateforme: push.plateforme, jeton: j, appId: appId) {
+            memoirePush.ecrire(inscription.id)
+        }
+    }
+
     private func ouvrir(_ jeton: String) async throws -> EtatConnexion {
         coffre.ecrire(jeton)
         let etat = try await charger()
