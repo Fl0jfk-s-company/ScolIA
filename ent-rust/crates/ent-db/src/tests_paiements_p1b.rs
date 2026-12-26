@@ -94,3 +94,68 @@ async fn annulation_cloisonnement_et_gardes_sql() {
     assert!(sqlx::query("UPDATE ent_fin_enveloppe SET statut = 'annulee', annulee_par = recue_par, annulee_le = now(), motif_annulation = 'essai', depose_par = 'Autre' WHERE id = $1").bind(n.id).execute(pool).await.is_err());
     assert!(sqlx::query("UPDATE ent_fin_enveloppe SET montant_declare_centimes = 5 WHERE id = $1").bind(e.id).execute(pool).await.is_err());
 }
+
+/// Migration 6996 : l'enveloppe comptée se relie au règlement qui en découle, une fois, avec le même moyen et le même montant.
+#[tokio::test]
+async fn enveloppe_receptionnee_reliee_a_son_reglement() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (acc, compta) = (c.administratif.user_id, c.compta.user_id);
+    let (ra, rc) = (Role::Administratif.as_str(), Role::Compta.as_str());
+    let foyer = c.foyer_lea_id;
+    let regler = |moyen: &str, montant: i64| ent_types::paiements_reglement::EncaisserBody {
+        foyer_id: foyer,
+        moyen: moyen.into(),
+        montant_centimes: montant,
+        recu_le: None,
+        reference: None,
+        payeur_libelle: None,
+        imputations: None,
+        cle_idempotence: None,
+    };
+    let compter = |id: Uuid, v: i64| {
+        let ent = &ent;
+        async move {
+            ent.receptionner_enveloppe_for_actor(
+                etab,
+                compta,
+                rc,
+                id,
+                &ReceptionnerEnveloppeBody { montant_compte_centimes: v, motif_ecart: None },
+            )
+            .await
+            .expect("réception")
+        }
+    };
+    let e1 = ent.recevoir_enveloppe_for_actor(etab, acc, ra, &body("cheque", 31_100)).await.unwrap();
+    let e2 = ent.recevoir_enveloppe_for_actor(etab, acc, ra, &body("cheque", 31_100)).await.unwrap();
+    let r1 = ent.encaisser_for_actor(etab, compta, rc, &regler("cheque", 31_100)).await.expect("règlement").reglement_id;
+    let lier = |id: Uuid, r: Uuid| {
+        let ent = &ent;
+        async move { ent.rattacher_enveloppe_reglement_for_actor(etab, compta, rc, id, &RattacherReglementBody { reglement_id: r }).await }
+    };
+    // Pas avant la réception ; pas pour le guichet.
+    assert!(matches!(lier(e1.id, r1).await, Err(EntDbError::ConflitDossier(_))));
+    compter(e1.id, 31_100).await;
+    compter(e2.id, 31_100).await;
+    assert!(matches!(
+        ent.rattacher_enveloppe_reglement_for_actor(etab, acc, ra, e1.id, &RattacherReglementBody { reglement_id: r1 }).await,
+        Err(EntDbError::Forbidden)
+    ));
+    // Mauvais moyen, mauvais montant : refusés.
+    let virement = ent.encaisser_for_actor(etab, compta, rc, &regler("virement", 31_100)).await.unwrap().reglement_id;
+    assert!(matches!(lier(e1.id, virement).await, Err(EntDbError::SaisieInvalide(_))));
+    let autre_somme = ent.encaisser_for_actor(etab, compta, rc, &regler("cheque", 31_000)).await.unwrap().reglement_id;
+    assert!(matches!(lier(e1.id, autre_somme).await, Err(EntDbError::SaisieInvalide(_))));
+    // Le bon règlement : lien posé, redit sans effet ; un autre règlement ou une autre enveloppe ne le prennent pas.
+    let liee = lier(e1.id, r1).await.expect("lien");
+    assert_eq!(liee.reglement_id, Some(r1));
+    assert_eq!(lier(e1.id, r1).await.unwrap().reglement_id, Some(r1));
+    let r2 = ent.encaisser_for_actor(etab, compta, rc, &regler("cheque", 31_100)).await.unwrap().reglement_id;
+    assert!(matches!(lier(e1.id, r2).await, Err(EntDbError::ConflitDossier(_))));
+    assert!(matches!(lier(e2.id, r1).await, Err(EntDbError::ConflitDossier(_))));
+    assert_eq!(lier(e2.id, r2).await.unwrap().reglement_id, Some(r2));
+    // La garde SQL laisse le lien, jamais le reste de la ligne.
+    let r = sqlx::query("UPDATE ent_fin_enveloppe SET montant_compte_centimes = 1 WHERE id = $1").bind(e1.id).execute(ent.pool_verif()).await;
+    assert!(r.is_err(), "une enveloppe comptée ne se modifie plus");
+}

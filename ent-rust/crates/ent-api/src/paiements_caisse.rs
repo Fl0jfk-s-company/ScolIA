@@ -29,6 +29,7 @@ pub fn routes() -> Router<AppState> {
         .route("/paiements/remises/{id}", get(remise))
         .route("/paiements/enveloppes", get(enveloppes).post(recevoir_enveloppe))
         .route("/paiements/enveloppes/{id}/reception", post(receptionner_enveloppe))
+        .route("/paiements/enveloppes/{id}/reglement", post(rattacher_enveloppe))
         .route("/paiements/enveloppes/{id}/annulation", post(annuler_enveloppe))
 }
 
@@ -121,6 +122,19 @@ async fn receptionner_enveloppe(
     Json(b): Json<ReceptionnerEnveloppeBody>,
 ) -> Res<Json<EnveloppeDto>> {
     s.ent.receptionner_enveloppe_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b).await.map(Json).map_err(map_db)
+}
+
+async fn rattacher_enveloppe(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<RattacherReglementBody>,
+) -> Res<Json<EnveloppeDto>> {
+    s.ent
+        .rattacher_enveloppe_reglement_for_actor(se.etablissement_id, se.user_id, &se.role, id, &b)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn annuler_enveloppe(

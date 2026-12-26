@@ -505,9 +505,13 @@ fn LigneEnveloppe(e: EnveloppeDto, ecriture: Ecriture) -> impl IntoView {
     let motif_annulation = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let t = phrase_enveloppe(&e);
+    let saisie = adresse_saisie_reglement(&e);
     view! {
         <li class="voy-ligne">
             <span>{t}</span>
+            {move || saisie.clone().filter(|_| moteur.get().a("paiements.encaisser") || moteur.get().a("facturation.gerer")).map(|h| view! {
+                " " <a href=h>"Saisir le règlement"</a>
+            })}
             {move || (a_remettre && moteur.get().a("facturation.gerer")).then(|| view! {
                 <details>
                     <summary>"Réceptionner ou annuler"</summary>

@@ -19,6 +19,7 @@ use ent_web_ui::{
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
+use leptos_router::hooks::use_query_map;
 use uuid::Uuid;
 
 use crate::modules::finances::modele::{centimes_depuis_saisie, euros, MOYENS};
@@ -106,6 +107,46 @@ fn FormReglement(
             }
         }
     });
+    // Venu d'une enveloppe comptée à l'accueil (`?enveloppe=…`) : le moyen et le montant compté sont repris, et le règlement
+    // enregistré est relié à l'enveloppe (caisse de guichet, migration 6996).
+    let q = use_query_map();
+    let enveloppe_id = Memo::new(move |_| {
+        q.get()
+            .get("enveloppe")
+            .and_then(|v| Uuid::parse_str(&v).ok())
+    });
+    let enveloppe = LocalResource::new(move || {
+        let id = enveloppe_id.get();
+        async move {
+            match id {
+                Some(id) => Ok(session::client()
+                    .gch_enveloppes()
+                    .await
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find(|e| {
+                        e.id == id && e.statut == "receptionnee" && e.reglement_id.is_none()
+                    })),
+                None => Err(()),
+            }
+        }
+    });
+    Effect::new(move |_| {
+        if let Some(Ok(Some(e))) = enveloppe.get() {
+            if e.moyen != "autre" {
+                moyen.set(e.moyen.clone());
+            }
+            if let Some(c) = e.montant_compte_centimes {
+                montant.set(
+                    euros(c)
+                        .trim_end_matches('\u{a0}')
+                        .trim_end_matches('€')
+                        .trim()
+                        .to_string(),
+                );
+            }
+        }
+    });
     let options = comptes.options();
     let enregistrer = Callback::new(move |_| {
         let Ok(foyer_id) = Uuid::parse_str(&foyer.get_untracked()) else {
@@ -140,8 +181,20 @@ fn FormReglement(
             imputations,
             cle_idempotence: cle.courante().map(|c| format!("{foyer_id}-{c}")),
         };
+        let a_relier = enveloppe
+            .get_untracked()
+            .and_then(Result::ok)
+            .flatten()
+            .map(|e| e.id);
         ecriture.lancer(async move {
             let e = session::client().reglement_encaisser(&b).await?;
+            if let Some(eid) = a_relier {
+                // La clé d'envoi n'est pas renouvelée si le lien échoue : renvoyer rejoue le même règlement puis le lien.
+                session::client()
+                    .gch_relier_enveloppe(eid, e.reglement_id)
+                    .await
+                    .map_err(|err| ApiError::Conflit(format!("règlement enregistré, mais non relié à l'enveloppe ({err}) ; renvoyez pour réessayer le lien")))?;
+            }
             let mut recus = vec![e.recu.clone()];
             recus.extend(e.quittances.iter().cloned());
             recu_affiche.set(Some(recus));
@@ -165,6 +218,19 @@ fn FormReglement(
     view! {
         <section class="pile carte" aria-labelledby="reg-nouveau">
             <h2 id="reg-nouveau" class="vs-section-titre">"Saisir un règlement"</h2>
+            {move || match (enveloppe_id.get(), enveloppe.get()) {
+                (Some(_), Some(Ok(Some(e)))) => view! {
+                    <Alerte niveau=Niveau::Info titre=format!(
+                        "Règlement de l'enveloppe n° {} : {} comptés ; le moyen et le montant sont repris.",
+                        e.numero_recu,
+                        euros(e.montant_compte_centimes.unwrap_or(e.montant_declare_centimes))
+                    )/>
+                }.into_any(),
+                (Some(_), Some(_)) => view! {
+                    <Alerte niveau=Niveau::Avertissement titre="Enveloppe introuvable, pas encore comptée ou déjà réglée : le règlement s'enregistre seul."/>
+                }.into_any(),
+                _ => ().into_any(),
+            }}
             <form class="pile" on:submit=move |ev| { ev.prevent_default(); enregistrer.run(()); }>
                 <Selection id="reg-foyer" libelle="Foyer payeur" valeur=foyer options=options requis=true/>
                 <Selection id="reg-moyen" libelle="Moyen" valeur=moyen

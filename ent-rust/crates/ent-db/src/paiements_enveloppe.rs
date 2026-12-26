@@ -1,5 +1,5 @@
 //! Paiements, lot P1b : enveloppes de l'accueil (`25_PAIEMENTS.md` §8, §15.5 ; PAY-156, PAY-157 ; CF-62 ; R-P18 ;
-//! migrations 5501 et 6995).
+//! migrations 5501, 6995 et 6996).
 //!
 //! | Commande / lecture                              | Effet                                                              |
 //! |-------------------------------------------------|--------------------------------------------------------------------|
@@ -14,7 +14,7 @@
 //!
 //! Garanties : espèces ≤ 1 000 € (R-P18) ; un numéro de reçu continu par établissement ; une enveloppe ne change
 //! qu'une fois et ne se supprime jamais ; **aucun règlement n'est créé ici** (la comptabilité saisit ensuite le
-//! règlement imputé) ; l'événement d'écart ne porte aucun montant.
+//! règlement imputé, puis le relie à l'enveloppe : `rattacher_enveloppe_reglement_for_actor`) ; l'événement d'écart ne porte aucun montant.
 
 use ent_auth::Action;
 use ent_events::{types, AggregateKind};
@@ -40,6 +40,7 @@ struct Ligne {
     recue_le: chrono::DateTime<chrono::Utc>,
     montant_compte_centimes: Option<i64>,
     motif_ecart: Option<String>,
+    reglement_id: Option<Uuid>,
 }
 
 impl From<Ligne> for EnveloppeDto {
@@ -55,12 +56,13 @@ impl From<Ligne> for EnveloppeDto {
             recue_le: l.recue_le,
             montant_compte_centimes: l.montant_compte_centimes,
             motif_ecart: l.motif_ecart,
+            reglement_id: l.reglement_id,
         }
     }
 }
 
 const SELECT: &str = "SELECT id, moyen, montant_declare_centimes, numero_recu, compte_id, depose_par, statut, recue_le,
-        montant_compte_centimes, motif_ecart FROM ent_fin_enveloppe";
+        montant_compte_centimes, motif_ecart, reglement_id FROM ent_fin_enveloppe";
 
 fn motif(v: &str) -> Result<String, EntDbError> {
     let t = v.trim();
@@ -219,6 +221,83 @@ impl PgEnt {
             acte = acte.motif(t);
         }
         journaliser_tx(&mut tx, &acte).await?;
+        let l: Ligne = sqlx::query_as(&format!("{SELECT} WHERE etablissement_id = $1 AND id = $2"))
+            .bind(etab)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into())
+    }
+
+    /// La comptabilité relie une enveloppe **réceptionnée** au règlement qu'elle vient de saisir (migration 6996) : même moyen
+    /// (une enveloppe « autre » accepte tout moyen), même montant que le compté, règlement non annulé, un seul règlement par
+    /// enveloppe et une seule enveloppe par règlement. Redire le même lien est sans effet.
+    pub async fn rattacher_enveloppe_reglement_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        id: Uuid,
+        b: &RattacherReglementBody,
+    ) -> Result<EnveloppeDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let o: Ligne = sqlx::query_as(&format!("{SELECT} WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"))
+            .bind(etab)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
+        if o.statut != "receptionnee" {
+            return Err(conflit("Seule une enveloppe réceptionnée se relie à un règlement."));
+        }
+        if o.reglement_id == Some(b.reglement_id) {
+            tx.commit().await.map_err(db)?;
+            return Ok(o.into());
+        }
+        if o.reglement_id.is_some() {
+            return Err(conflit("Cette enveloppe est déjà reliée à un autre règlement."));
+        }
+        let r: Option<(i64, String, bool)> = sqlx::query_as(
+            "SELECT r.montant_centimes, r.moyen,
+                    EXISTS (SELECT 1 FROM ent_fin_reglement_annulation a
+                             WHERE a.etablissement_id = r.etablissement_id AND a.reglement_id = r.id)
+               FROM ent_fin_reglement r WHERE r.etablissement_id = $1 AND r.id = $2",
+        )
+        .bind(etab)
+        .bind(b.reglement_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (montant, moyen, annule) = r.ok_or_else(introuvable)?;
+        if annule {
+            return Err(conflit("Ce règlement est annulé."));
+        }
+        if o.moyen != "autre" && o.moyen != moyen {
+            return Err(invalide("Le moyen du règlement n'est pas celui de l'enveloppe."));
+        }
+        if Some(montant) != o.montant_compte_centimes {
+            return Err(invalide("Le montant du règlement n'est pas celui compté dans l'enveloppe."));
+        }
+        sqlx::query(
+            "UPDATE ent_fin_enveloppe SET reglement_id = $3, reglement_lie_le = now(), reglement_lie_par = $4
+              WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .bind(b.reglement_id)
+        .bind(actor)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| if crate::finances::est_doublon(&e) { conflit("Ce règlement vient déjà d'une autre enveloppe.") } else { db(e) })?;
+        journaliser_tx(
+            &mut tx,
+            &Acte::new(etab, Some(actor), role, Chemin::Finances, "enveloppe.relier_reglement", "enveloppe").objet(id),
+        )
+        .await?;
         let l: Ligne = sqlx::query_as(&format!("{SELECT} WHERE etablissement_id = $1 AND id = $2"))
             .bind(etab)
             .bind(id)
