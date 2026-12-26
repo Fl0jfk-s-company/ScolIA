@@ -66,7 +66,9 @@ fn Declencher(ecriture: Ecriture) -> impl IntoView {
                 <Case id="sur-exercice" libelle="Ceci est un exercice" coche=exercice/>
             </div>
             <div class="dis-actions">
-                <Bouton variante=Variante::Danger on_click=Callback::new(move |_| confirmer.set(true))>"Déclencher l'alerte"</Bouton>
+                <Bouton variante=Variante::Danger on_click=Callback::new(move |_| confirmer.set(true))>
+                    {move || if exercice.get() { "Déclencher un exercice" } else { "Déclencher une alerte réelle" }}
+                </Bouton>
             </div>
             <Confirmation ouvert=confirmer id="sur-confirmer" titre="Déclencher l'alerte ?"
                 message="Vérifiez la nature et la case « exercice » avant de confirmer."
@@ -128,6 +130,13 @@ fn EnCours(a: AlerteDto, ecriture: Ecriture) -> impl IntoView {
                     "{} élève(s) en classe, {} interne(s), {} visiteur(s), {} à l'abri, {} à chercher.",
                     p.eleves_en_classe, p.internes, p.visiteurs, p.en_securite, p.a_chercher.len()
                 )}</p>
+                // Au-delà de 200, ou hors de la portée du lecteur, les noms manquent : le dire, jamais raccourcir en silence.
+                {(noms.len() < p.a_chercher.len()).then(|| view! {
+                    <p role="status"><strong>{format!(
+                        "{} élève(s) à chercher ne sont pas nommés ci-dessous : demandez la liste complète à la vie scolaire.",
+                        p.a_chercher.len() - noms.len()
+                    )}</strong></p>
+                })}
                 <ul aria-label="Élèves à chercher">
                     {noms.into_iter().map(|n| view! { <li>{n.label}</li> }).collect_view()}
                 </ul>
