@@ -156,7 +156,7 @@ fn Corps(droits: DroitsReductions) -> impl IntoView {
         let a = charge.get();
         async move {
             match a {
-                Some(a) => session::client().reductions(&a).await.map(Some),
+                Some(a) => session::client().reductions_finances(&a).await.map(Some),
                 None => Ok(None),
             }
         }
