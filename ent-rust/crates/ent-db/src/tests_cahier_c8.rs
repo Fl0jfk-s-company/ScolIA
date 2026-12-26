@@ -4408,7 +4408,7 @@ async fn c8_visite_d_une_journee_liste_fermee_prevenue_tracee_et_close_seule() {
         .await
         .unwrap();
     assert!(lire("progression").await.unwrap().etapes.is_empty());
-    ent.cdt_c9_partager(&fx.prof(), p.id, PartageBody { cours_id: Some(cours), matiere_id: None }).await.unwrap();
+    ent.cdt_c9_partager(&fx.prof(), p.resume.id, PartageBody { cours_id: Some(cours), matiere_id: None }).await.unwrap();
     assert_eq!(lire("progression").await.unwrap().etapes.len(), 1);
 
     // Ni un autre compte, ni une lecture inconnue, ni un autre cours.
