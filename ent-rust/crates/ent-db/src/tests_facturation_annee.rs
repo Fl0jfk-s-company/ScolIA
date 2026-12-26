@@ -287,7 +287,7 @@ async fn une_annee_de_facturation_garde_des_soldes_justes_a_chaque_etape() {
             gr,
             &ArticleDepuisModeleBody {
                 modele_code: "CONTRIBUTION".into(),
-                code: Some(format!("AN-{}", &Uuid::new_v4().simple().to_string()[..8].to_uppercase())),
+                code: Some(format!("AN-{}", Uuid::new_v4().simple().to_string()[..8].to_uppercase())),
                 libelle: None,
                 compte_produit: None,
             },
