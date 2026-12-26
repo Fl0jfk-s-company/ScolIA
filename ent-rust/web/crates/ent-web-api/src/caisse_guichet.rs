@@ -130,6 +130,20 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /paiements/enveloppes/{id}/reglement` : relie une enveloppe réceptionnée au règlement saisi.
+    pub async fn gch_relier_enveloppe(
+        &self,
+        id: Uuid,
+        reglement_id: Uuid,
+    ) -> Result<EnveloppeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/paiements/enveloppes/{id}/reglement"),
+            Some(corps(&RattacherReglementBody { reglement_id })?),
+        )
+        .await
+    }
+
     /// `POST /paiements/enveloppes/{id}/annulation`.
     pub async fn gch_annuler_enveloppe(
         &self,

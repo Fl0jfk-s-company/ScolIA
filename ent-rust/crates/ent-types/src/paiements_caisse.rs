@@ -140,6 +140,15 @@ pub struct EnveloppeDto {
     pub recue_le: DateTime<Utc>,
     pub montant_compte_centimes: Option<i64>,
     pub motif_ecart: Option<String>,
+    /// Règlement saisi à partir de cette enveloppe, une fois la réception faite (migration 6996).
+    #[serde(default)]
+    pub reglement_id: Option<Uuid>,
+}
+
+/// `POST /paiements/enveloppes/{id}/reglement` : la comptabilité relie l'enveloppe comptée au règlement qu'elle vient de saisir.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RattacherReglementBody {
+    pub reglement_id: Uuid,
 }
 
 // ── Bordereaux de remise de chèques (lot P1c) ───────────────────────────────────────────────────────────────────────

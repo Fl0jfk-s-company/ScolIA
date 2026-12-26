@@ -388,6 +388,13 @@ pub const ACHATS_RECURRENTS: &str = "/web/comptabilite/recurrences";
 pub const TRESORERIE: &str = "/web/comptabilite/tresorerie";
 /// Socle 25 (P1a à P1c) : caisse de guichet, enveloppes de l'accueil et remises de chèques (droits `facturation.*`).
 pub const CAISSE_GUICHET: &str = "/web/comptabilite/caisse-guichet";
+/// Socle 25 (P2 à P7) : prélèvements, mandats, incidents, plans d'apurement, recouvrement, remboursements (droit `facturation.lire`).
+pub const PRELEVEMENTS: &str = "/web/prelevements";
+pub const MANDATS: &str = "/web/mandats";
+pub const INCIDENTS_PRELEVEMENT: &str = "/web/incidents-prelevement";
+pub const PLANS_APUREMENT: &str = "/web/plans-apurement";
+pub const RECOUVREMENT: &str = "/web/recouvrement";
+pub const LOTS_REMBOURSEMENT: &str = "/web/lots-remboursement";
 pub const MES_FACTURES: &str = "/web/mes-factures";
 /// Socle 37 : orientation (droit `orientation.gerer`).
 pub const ORIENTATION: &str = "/web/orientation";
@@ -1637,6 +1644,20 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.peut_lire_facturation() || moteur.a_etablissement("facturation.guichet") {
         v.push(entree("Caisse de guichet", CAISSE_GUICHET, NomIcone::Salle));
     }
+    // Socle 25 : le circuit comptable du prélèvement (mandats, lots SEPA, rejets, plans, relances, remboursements) n'avait
+    // aucune entrée de menu ; le serveur reste juge (`facturation.lire`).
+    if moteur.peut_lire_facturation() {
+        for (titre, href) in [
+            ("Prélèvements et lots SEPA", PRELEVEMENTS),
+            ("Mandats de prélèvement", MANDATS),
+            ("Rejets de prélèvement", INCIDENTS_PRELEVEMENT),
+            ("Plans d'apurement", PLANS_APUREMENT),
+            ("Relances et recouvrement", RECOUVREMENT),
+            ("Remboursements", LOTS_REMBOURSEMENT),
+        ] {
+            v.push(entree(titre, href, NomIcone::Salle));
+        }
+    }
     // Socle 24 : guichet (payeur présent) et payeurs d'un élève ; le serveur reste juge.
     if moteur.a_etablissement("facturation.guichet") || moteur.peut_lire_facturation() {
         v.push(entree(
@@ -1804,6 +1825,24 @@ pub fn ecran_de_saisie(chemin: &str) -> bool {
 mod tests {
     use super::*;
     use crate::noyau::droits::droits_du_role;
+
+    #[test]
+    fn circuit_du_prelevement_au_menu_de_la_comptabilite() {
+        let comptable = DroitsMoteur::new(vec![droit("facturation.lire", "etablissement")]);
+        let compta = adresses(droits_du_role("compta"), &comptable);
+        for h in [
+            PRELEVEMENTS,
+            MANDATS,
+            INCIDENTS_PRELEVEMENT,
+            PLANS_APUREMENT,
+            RECOUVREMENT,
+            LOTS_REMBOURSEMENT,
+        ] {
+            assert!(compta.iter().any(|x| x == h), "{h} absent du menu compta");
+        }
+        let prof = adresses(droits_du_role("prof"), &DroitsMoteur::default());
+        assert!(!prof.iter().any(|x| x == PRELEVEMENTS));
+    }
 
     #[test]
     fn mon_bts_seulement_avec_un_dossier() {

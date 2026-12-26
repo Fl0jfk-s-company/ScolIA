@@ -377,7 +377,16 @@ pub fn phrase_enveloppe(e: &EnveloppeDto) -> String {
     if let Some(m) = &e.motif_ecart {
         t.push_str(&format!(" · {m}"));
     }
+    if e.reglement_id.is_some() {
+        t.push_str(" · règlement saisi");
+    }
     t
+}
+
+/// Une enveloppe comptée attend son règlement : lien vers la saisie, qui reprend le moyen et le montant compté.
+pub fn adresse_saisie_reglement(e: &EnveloppeDto) -> Option<String> {
+    (e.statut == "receptionnee" && e.reglement_id.is_none())
+        .then(|| format!("/web/reglements?enveloppe={}", e.id))
 }
 
 pub fn phrase_remise(r: &RemiseDto) -> String {
@@ -406,6 +415,39 @@ pub fn phrase_reglement(r: &ReglementListeDto) -> String {
 mod tests {
     use super::*;
     use chrono::NaiveDate;
+
+    fn enveloppe(statut: &str, reglement: Option<Uuid>) -> EnveloppeDto {
+        EnveloppeDto {
+            id: Uuid::from_u128(5),
+            moyen: "cheque".into(),
+            montant_declare_centimes: 31_100,
+            numero_recu: 7,
+            compte_id: None,
+            depose_par: None,
+            statut: statut.into(),
+            recue_le: chrono::Utc::now(),
+            montant_compte_centimes: Some(31_100),
+            motif_ecart: None,
+            reglement_id: reglement,
+        }
+    }
+
+    #[test]
+    fn enveloppe_comptee_propose_la_saisie_du_reglement_une_seule_fois() {
+        let a_saisir = enveloppe("receptionnee", None);
+        assert_eq!(
+            adresse_saisie_reglement(&a_saisir).as_deref(),
+            Some("/web/reglements?enveloppe=00000000-0000-0000-0000-000000000005")
+        );
+        assert!(!phrase_enveloppe(&a_saisir).contains("règlement saisi"));
+        assert_eq!(
+            adresse_saisie_reglement(&enveloppe("a_remettre", None)),
+            None
+        );
+        let liee = enveloppe("receptionnee", Some(Uuid::from_u128(9)));
+        assert_eq!(adresse_saisie_reglement(&liee), None);
+        assert!(phrase_enveloppe(&liee).ends_with("règlement saisi"));
+    }
 
     fn reglement(n: u128) -> ReglementListeDto {
         ReglementListeDto {
