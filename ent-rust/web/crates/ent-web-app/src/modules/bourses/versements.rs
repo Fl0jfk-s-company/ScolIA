@@ -31,6 +31,18 @@ pub fn total_centimes(l: &[EcheanceBourse]) -> i64 {
     l.iter().map(|e| e.montant_centimes).sum()
 }
 
+/// Le serveur rend 500 lignes au plus : au-delà, on ne présente pas la somme affichée comme le total.
+pub fn resume(l: &[EcheanceBourse]) -> String {
+    let total = euros(total_centimes(l));
+    if l.len() >= LIMITE_LISTE {
+        format!("Les {LIMITE_LISTE} premiers versements seulement ({total} pour ceux affichés) : filtrez par trimestre.")
+    } else {
+        format!("{} versement(s), {total} au total.", l.len())
+    }
+}
+
+const LIMITE_LISTE: usize = 500;
+
 #[component]
 pub fn PageVersementsBourses() -> impl IntoView {
     let droits = use_droits();
@@ -98,7 +110,7 @@ fn Contenu() -> impl IntoView {
                 <EtatVide titre="Aucun versement" message="Aucun versement ne correspond à ce filtre."/>
             }.into_any(),
             Some(Ok(l)) => {
-                let resume = format!("{} versement(s), {} au total.", l.len(), euros(total_centimes(&l)));
+                let resume = resume(&l);
                 view! {
                     <p>{resume}</p>
                     {l.into_iter().map(|e| {
@@ -144,5 +156,8 @@ mod tests {
         assert_eq!(nom_eleve(&echeance(None, None, 1)), "Élève inconnu");
         let l = [echeance(None, None, 12_500), echeance(None, None, 500)];
         assert_eq!(total_centimes(&l), 13_000);
+        assert!(resume(&l).starts_with("2 versement(s)"));
+        let plein = vec![echeance(None, None, 100); 500];
+        assert!(resume(&plein).contains("filtrez par trimestre"));
     }
 }
