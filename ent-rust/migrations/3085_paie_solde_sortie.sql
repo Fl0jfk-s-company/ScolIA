@@ -58,7 +58,7 @@ WITH v (code, cle, valeur, unite, source_texte) AS (
     ('retraite_depart_mois', '15', 1000000, 'millioniemes', 'Départ volontaire à la retraite : un mois après 15 ans (service-public F36804, art. D1237-1).'),
     ('retraite_depart_mois', '20', 1500000, 'millioniemes', 'Départ volontaire à la retraite : un mois et demi après 20 ans (service-public F36804, art. D1237-1).'),
     ('retraite_depart_mois', '30', 2000000, 'millioniemes', 'Départ volontaire à la retraite : deux mois après 30 ans (service-public F36804, art. D1237-1).'),
-    ('indemnite_rupture_exoneration_max', '', 9612000, 'centimes', 'Exonération de cotisations des indemnités de rupture limitée à 96 120 € en 2026 (service-public F987).')
+    ('indemnite_rupture_exoneration_max', '', 9612000, 'centimes', 'Exonération de cotisations des indemnités de rupture limitée à 96 120 € en 2026 (service-public F987), Code de la sécurité sociale art. L242-1 à vérifier par l''expert paie.')
 )
 INSERT INTO public.ent_paie_parametre
     (id, code, cle, idcc, version, valeur, unite, du, au, source_texte, source_url, etat, saisi_par, saisi_le)

@@ -49,7 +49,9 @@ impl PgEnt {
         if operateur {
             return Ok(true);
         }
-        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_etablissement")
+        let n: i64 = sqlx::query_scalar(// Un établissement peut n'exister que par ses adhésions (voir `tenant_tx::etablissements_systeme`) : les deux comptent,
+        // sinon une instance à plusieurs établissements passerait pour mono-établissement.
+        "SELECT count(*) FROM (SELECT id FROM ent_etablissement UNION SELECT etablissement_id FROM ent_membership) e")
             .fetch_one(self.pool())
             .await
             .map_err(db)?;
