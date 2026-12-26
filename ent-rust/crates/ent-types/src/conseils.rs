@@ -337,3 +337,105 @@ pub struct SyntheseDelegueDto {
     /// À renvoyer à la validation : le président valide ce qu'il a relu, pas une version plus récente.
     pub modifie_le: DateTime<Utc>,
 }
+
+// ───────────────────────── Écrans : accueil et fiche d'un conseil ─────────────────────────
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChoixDto {
+    pub id: Uuid,
+    pub libelle: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConseilResumeDto {
+    pub id: Uuid,
+    pub classe: String,
+    pub periode: String,
+    pub debut: DateTime<Utc>,
+    /// `debut` à l'heure de l'établissement, pour l'affichage (`JJ/MM/AAAA HH:MM`).
+    pub debut_local: String,
+    pub salle: Option<String>,
+    pub president: String,
+    pub etat: String,
+}
+
+/// Page d'accueil des conseils. Les listes de choix ne sont remplies que pour qui planifie.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AccueilConseilsDto {
+    pub conseils: Vec<ConseilResumeDto>,
+    pub peut_planifier: bool,
+    pub peut_parametrer: bool,
+    pub classes: Vec<ChoixDto>,
+    pub periodes: Vec<ChoixDto>,
+    pub salles: Vec<ChoixDto>,
+    pub personnel: Vec<ChoixDto>,
+    pub mentions: Vec<MentionTypeDto>,
+}
+
+/// Planification saisie à l'heure de l'établissement.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlanifierBody {
+    pub classe_id: Uuid,
+    pub periode_id: Uuid,
+    pub jour: chrono::NaiveDate,
+    pub heure: chrono::NaiveTime,
+    #[serde(default)]
+    pub salle_id: Option<Uuid>,
+    pub president_user_id: Uuid,
+    #[serde(default)]
+    pub secretaire_user_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReporterBody {
+    pub jour: chrono::NaiveDate,
+    pub heure: chrono::NaiveTime,
+    #[serde(default)]
+    pub salle_id: Option<Uuid>,
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DelegationBody {
+    pub delegue_user_id: Uuid,
+    pub motif: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ParticipantNommeDto {
+    pub user_id: Uuid,
+    pub nom: String,
+    pub role: String,
+    pub presence: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EleveConseilDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    /// Moyenne générale de la période, telle que la classe la calcule (absente si aucune note publiée).
+    pub moyenne_generale: Option<f64>,
+    pub absences: i64,
+    pub absences_non_justifiees: i64,
+    pub retards: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FicheConseilDto {
+    pub conseil: ConseilResumeDto,
+    pub classe_id: Uuid,
+    pub periode_id: Uuid,
+    pub president_user_id: Uuid,
+    pub secretaire: Option<String>,
+    pub participants: Vec<ParticipantNommeDto>,
+    /// Vide pour qui n'est pas acteur du conseil (planification seule).
+    pub eleves: Vec<EleveConseilDto>,
+    pub mentions: Vec<MentionTypeDto>,
+    pub personnel: Vec<ChoixDto>,
+    pub peut_planifier: bool,
+    pub peut_deleguer: bool,
+    pub peut_preparer: bool,
+    pub preside: bool,
+    pub secretaire_de_seance: bool,
+    pub moi: Uuid,
+}

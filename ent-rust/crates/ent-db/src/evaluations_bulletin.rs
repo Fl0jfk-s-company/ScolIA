@@ -589,6 +589,33 @@ impl PgEnt {
         let type_classe = self.bul_type_classe(etab, calc.classe_id).await?;
         let r = self.bul_reglage(etab, &type_classe).await?;
         let choix = self.bul_matieres(etab, &type_classe).await?;
+        // Conseil de classe tenu (socle 23) : son appréciation et ses mentions remplacent celles de l'ancien écran pour
+        // les élèves qu'il a examinés ; la décision et l'avis d'orientation restent ceux saisis à l'ancien écran (une
+        // proposition du conseil n'est pas une décision, R-B7). Seules les mentions « imprimées » et cochées sortent.
+        let mut tx23 = TenantTx::begin(self.pool(), etab).await?;
+        let examens: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
+            "SELECT x.eleve_id, COALESCE(x.appreciation_conseil, ''),
+                    (SELECT string_agg(t.libelle, ', ' ORDER BY t.ordre, t.libelle)
+                       FROM cns_examen_mention m
+                       JOIN cns_mention_type t ON t.id = m.mention_type_id AND t.etablissement_id = m.etablissement_id
+                      WHERE m.etablissement_id = x.etablissement_id AND m.examen_id = x.id AND t.imprimee
+                        AND CASE WHEN t.nature = 'mise_en_garde' THEN $5 ELSE $4 END)
+               FROM cns_examen x
+               JOIN cns_conseil c ON c.id = x.conseil_id AND c.etablissement_id = x.etablissement_id
+              WHERE x.etablissement_id = $1 AND c.classe_id = $2 AND c.periode_id = $3
+                AND c.etat IN ('tenu', 'clos') AND x.etat = 'arrete'",
+        )
+        .bind(etab)
+        .bind(calc.classe_id)
+        .bind(calc.periode.id)
+        .bind(r.mentions)
+        .bind(r.mises_en_garde)
+        .fetch_all(&mut *tx23)
+        .await
+        .map_err(db)?;
+        drop(tx23);
+        let examens: HashMap<Uuid, (String, Option<String>)> =
+            examens.into_iter().map(|(e, a, m)| (e, (a, m))).collect();
         let complements = self.eva_complements_bulletin(etab, calc, &ids).await?;
         let rubriques = self
             .eva_rubriques_bulletin(etab, calc, &ids, complements.derniere_periode)
@@ -694,6 +721,20 @@ impl PgEnt {
                     decision_code: decision_code.clone().filter(|d| d != "aucune" && avis_visible),
                     avis_orientation: avis.clone().filter(|_| avis_visible),
                 });
+            let conseil = match examens.get(id) {
+                Some((appreciation, mention)) => {
+                    let mut c = conseil.unwrap_or(BulletinConseilDto {
+                        appreciation: String::new(),
+                        mention: None,
+                        decision_code: None,
+                        avis_orientation: None,
+                    });
+                    c.appreciation = if r.appreciation_generale { appreciation.clone() } else { String::new() };
+                    c.mention = mention.clone();
+                    Some(c)
+                }
+                None => conseil,
+            };
             let (abs, abs_nj, ret) = compteurs.get(id).copied().unwrap_or_default();
             out.push((
                 *id,
@@ -970,7 +1011,9 @@ impl PgEnt {
             .await?;
         let (conseil_tenu,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM ent_conseil_classe
-                             WHERE etablissement_id = $1 AND classe_id = $2 AND periode_id = $3 AND statut = 'tenu')",
+                             WHERE etablissement_id = $1 AND classe_id = $2 AND periode_id = $3 AND statut = 'tenu')
+                 OR EXISTS (SELECT 1 FROM cns_conseil
+                             WHERE etablissement_id = $1 AND classe_id = $2 AND periode_id = $3 AND etat IN ('tenu', 'clos'))",
         )
         .bind(etab)
         .bind(body.classe_id)

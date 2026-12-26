@@ -572,6 +572,29 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        // Des bulletins déjà générés ne portent pas ce que le conseil vient d'arrêter : la direction en est avertie.
+        let (deja,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM ent_bulletin b WHERE b.etablissement_id = $1 AND b.periode_id = $2 \
+                AND EXISTS (SELECT 1 FROM ent_affectation a WHERE a.etablissement_id = b.etablissement_id \
+                      AND a.eleve_id = b.eleve_id AND a.classe_id = $3))",
+        )
+        .bind(etab)
+        .bind(s.ctx.periode_id)
+        .bind(s.ctx.classe_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if deja {
+            crate::evaluations_bulletin::signaler_bulletins_a_refaire_tx(
+                &mut tx,
+                etab,
+                s.ctx.classe_id,
+                s.ctx.periode_id,
+                Some(actor),
+                maintenant,
+            )
+            .await?;
+        }
         publier(
             &mut tx,
             etab,

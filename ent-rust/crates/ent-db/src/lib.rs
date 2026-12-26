@@ -759,6 +759,7 @@ mod paie_rh16_pdf;
 mod paie_rh16c;
 mod conseils_b3;
 mod conseils_b4;
+mod conseils_ecran;
 mod accueil_ac1;
 mod accueil_ac2;
 mod accueil_ac4;

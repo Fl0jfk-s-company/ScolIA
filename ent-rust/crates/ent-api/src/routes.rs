@@ -940,6 +940,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::edt_t9::routes());
     // Socle 2, lot S2-7 : évaluations, conseils, bulletins, livrets.
     let r = r.merge(crate::evaluations::routes());
+    let r = r.merge(crate::conseils_s23::routes());
     let r = r.merge(crate::evaluations_v3::routes());
     let r = r.merge(crate::evaluations_v4::routes());
     // Socle 21, lot V4b : séances de rattrapage, sujets adaptés, partage avec l'AESH, conflits (`evaluations_v4b.rs`).
