@@ -91,7 +91,7 @@ data class RemboursementCredit(
     @SerialName("montant_centimes") val montantCentimes: Long = 0,
     /** `virement` ou `cheque`. */
     val mode: String = "",
-    /** `a_valider`, `attente_seconde_validation`, `valide`, `remis`, `execute`, `annule`. */
+    /** `a_valider`, `attente_seconde_validation`, `valide`, `remis`, `execute`, `rejete`, `annule`. */
     val statut: String = "",
     @SerialName("execute_le") val executeLe: String? = null,
 )
@@ -204,6 +204,7 @@ object Prelevements {
         "valide" -> "Validé, en cours d'envoi"
         "remis" -> "Envoyé à la banque, en attente d'exécution"
         "execute" -> "Effectué"
+        "rejete" -> "Refusé par la banque : le montant est de nouveau disponible"
         "annule" -> "Annulé"
         else -> ""
     }

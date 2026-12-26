@@ -89,6 +89,15 @@ pub fn piece_attendue(
         .any(|m| m.code == code && m.piece_demandee && jours > i64::from(m.sans_piece_jours))
 }
 
+/// Pièce d'un motif de santé : à déclarer médicale, sinon le secrétariat et l'administrateur technique la liraient
+/// (R-AS19). Le serveur ne peut pas le deviner tant que la vie scolaire n'a pas qualifié l'absence.
+pub fn piece_medicale(motifs: &[MotifAsdDto], code: &str) -> bool {
+    motifs.iter().any(|m| {
+        m.code == code
+            && (m.nature_code.starts_with("maladie_") || m.nature_code == "rendez_vous_medical")
+    })
+}
+
 /// Texte déposé : « Motif — précision ». Un motif est obligatoire ; « Autre » exige une précision.
 pub fn composer_motif(
     options: &[(String, String)],
@@ -211,12 +220,20 @@ pub fn SectionEpisodes(
                 return;
             }
         };
+        let medicale = piece.with_untracked(Option::is_some)
+            && piece_medicale(
+                &motifs
+                    .get_untracked()
+                    .and_then(Result::ok)
+                    .unwrap_or_default(),
+                &motif.get_untracked(),
+            );
         erreur.set(None);
         en_cours.set(true);
         spawn_local(async move {
             let depot = DeposerJustificatifBody {
                 texte: Some(texte),
-                medical: None,
+                medical: medicale.then_some(true),
                 vu_non_conserve: false,
             };
             let r = match piece.get_untracked() {
@@ -332,7 +349,7 @@ pub fn SectionEpisodes(
             />
             <div class="ui-champ">
                 <label class="ui-champ__libelle" for="abs-piece">"Pièce jointe (facultative)"</label>
-                <input id="abs-piece" class="ui-champ__controle" type="file" node_ref=champ
+                <input id="abs-piece" class="ui-champ__controle" type="file" accept="image/*,application/pdf" node_ref=champ
                     aria-describedby="abs-piece-aide" on:change=choisir/>
                 <p id="abs-piece-aide" class="ui-champ__aide">"Photo ou PDF, 10 Mo au maximum. Seule la vie scolaire la consulte."</p>
             </div>
@@ -403,6 +420,17 @@ mod tests {
             piece_demandee: false,
             sans_piece_jours: 0,
         }
+    }
+
+    #[test]
+    fn la_piece_d_un_motif_de_sante_est_declaree_medicale() {
+        let mut m = motif("sante", true, true);
+        assert!(piece_medicale(std::slice::from_ref(&m), "sante"));
+        assert!(!piece_medicale(std::slice::from_ref(&m), CODE_AUTRE));
+        m.nature_code = "rendez_vous_medical".into();
+        assert!(piece_medicale(std::slice::from_ref(&m), "sante"));
+        m.nature_code = "transport".into();
+        assert!(!piece_medicale(&[m], "sante"));
     }
 
     #[test]

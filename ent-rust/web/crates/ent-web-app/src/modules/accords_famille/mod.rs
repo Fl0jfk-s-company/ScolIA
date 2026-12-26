@@ -122,7 +122,7 @@ fn CarteAccord(
         <article class="pile carte">
             <h3>{accord.libelle.clone()}</h3>
             <p><Badge libelle=statut ton=ton/></p>
-            {(!accord.texte.is_empty()).then(|| view! { <p class="texte-attenue">{accord.texte.clone()}</p> })}
+            {(!accord.texte.is_empty()).then(|| view! { <p class="msg__corps">{accord.texte.clone()}</p> })}
             {champs}
             {move || manque.get().then(|| view! { <p class="ui-champ__erreur" role="alert">"Répondez à chaque ligne."</p> })}
             <div class="abs-carte__actions">

@@ -124,7 +124,7 @@ pub(crate) async fn exiger_sous_le_seuil(
     match baisse {
         Some(b) if b <= seuil => Ok(()),
         _ => Err(conflit(
-            "cette baisse dépasse le seuil de la direction (ou ne peut pas être mesurée) : la direction doit la saisir",
+            "cette baisse dépasse le seuil de la direction (ou ne peut pas être mesurée) : la direction doit l'accorder",
         )),
     }
 }
@@ -152,7 +152,48 @@ pub(crate) async fn baisse_de_l_eleve(
     let grille = annee_par_foyer(&mut sp, etab, annee, eleve).await?;
     sp.rollback().await.map_err(db)?;
     let apres = annee_par_foyer(conn, etab, annee, eleve).await?;
-    let (gestes,): (i64,) = sqlx::query_as(
+    let gestes = gestes_sans_direction(conn, etab, annee, eleve).await?;
+    Ok(grille.zip(apres).map(|(g, a)| {
+        (g.values().sum::<i64>() - a.values().sum::<i64>()).saturating_add(gestes)
+    }))
+}
+
+/// Baisse annuelle que représentent, pour un élève, les réductions du catalogue qui lui sont accordées (celle qu'on vient de
+/// poser comprise) et les gestes accordés sans la direction. Vide si elle ne se mesure pas (année sans tarif).
+pub(crate) async fn baisse_des_reductions(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    annee: &str,
+    eleve: Uuid,
+) -> Result<Option<i64>, EntDbError> {
+    let mut sp = conn.begin().await.map_err(db)?;
+    sqlx::query(
+        "DELETE FROM ent_fin_reduction_eleve b USING ent_fin_reduction r
+          WHERE b.etablissement_id = $1 AND b.eleve_id = $3
+            AND r.etablissement_id = $1 AND r.id = b.reduction_id AND r.annee_scolaire = $2",
+    )
+    .bind(etab)
+    .bind(annee)
+    .bind(eleve)
+    .execute(&mut *sp)
+    .await
+    .map_err(db)?;
+    let sans = annee_par_foyer(&mut sp, etab, annee, eleve).await?;
+    sp.rollback().await.map_err(db)?;
+    let avec = annee_par_foyer(conn, etab, annee, eleve).await?;
+    let gestes = gestes_sans_direction(conn, etab, annee, eleve).await?;
+    Ok(sans.zip(avec).map(|(s, a)| {
+        (s.values().sum::<i64>() - a.values().sum::<i64>()).saturating_add(gestes)
+    }))
+}
+
+async fn gestes_sans_direction(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    annee: &str,
+    eleve: Uuid,
+) -> Result<i64, EntDbError> {
+    sqlx::query_scalar(
         "SELECT COALESCE(sum(montant_centimes), 0)::bigint FROM ent_fin_exception
           WHERE etablissement_id = $1 AND annee_scolaire = $2 AND eleve_id = $3 AND statut = 'active' AND decide_par IS NULL",
     )
@@ -161,10 +202,7 @@ pub(crate) async fn baisse_de_l_eleve(
     .bind(eleve)
     .fetch_one(conn)
     .await
-    .map_err(db)?;
-    Ok(grille.zip(apres).map(|(g, a)| {
-        (g.values().sum::<i64>() - a.values().sum::<i64>()).saturating_add(gestes)
-    }))
+    .map_err(db)
 }
 
 /// Ce que l'année coûte à un foyer pour les élèves dont il est payeur.

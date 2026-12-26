@@ -250,3 +250,53 @@ async fn le_seuil_des_gestes_ne_se_contourne_pas() {
         .unwrap();
     assert_eq!(geste.statut, "a_valider");
 }
+
+/// Une réduction du catalogue suit le même seuil qu'un geste : au-delà, ou si elle ne se mesure pas, la direction accorde.
+#[tokio::test]
+async fn une_reduction_du_catalogue_au_dela_du_seuil_demande_la_direction() {
+    let Some((ent, c)) = labo().await else { return };
+    let (etab, u, r) = (c.etablissement_id, c.compta.user_id, Role::Compta.as_str());
+    let (du, dr) = (c.direction.user_id, Role::Direction.as_str());
+    const AN30: &str = "2030-2031";
+    crate::tests_finances_f3::etablissement_anterieur(&ent, etab).await;
+    let corps = |code: &str, nature: &str, taux: i32| ReductionBody {
+        annee_scolaire: AN30.into(),
+        code: code.into(),
+        libelle: format!("Réduction {code}"),
+        nature: nature.into(),
+        rang_min: (nature == "fratrie").then_some(2),
+        taux_bps: taux,
+        categories: vec!["scolarite".into()],
+    };
+    let fratrie = corps("FRAT", "fratrie", 1_000);
+    assert!(matches!(ent.creer_reduction_for_actor(etab, u, r, &fratrie).await, Err(EntDbError::Forbidden)));
+    ent.creer_reduction_for_actor(etab, du, dr, &fratrie).await.unwrap();
+    let totale = ent.creer_reduction_for_actor(etab, u, r, &corps("TOUT", "autre", 10_000)).await.unwrap().id;
+    let petite = ent.creer_reduction_for_actor(etab, u, r, &corps("PEU", "autre", 100)).await.unwrap().id;
+
+    let e = eleve(&ent, etab, "Reduit").await;
+    let f = foyer(&ent, etab, "Foyer réduit").await;
+    let compte = compte_du_foyer(&ent, etab, f).await;
+    lien_non_payeur(&ent, etab, e, f).await;
+    piece_accord(&ent, &c, e, "scolarite", vec![(compte, 10_000)], d(2030, 9, 1)).await;
+    let scol = article(&ent, &c, "SCOLR", "scolarite").await;
+    ent.creer_tarif_for_actor(etab, u, r, &TarifBody {
+        annee_scolaire: AN30.into(),
+        article_id: scol,
+        niveau: None,
+        regime: None,
+        qf_min_centimes: None,
+        qf_max_centimes: None,
+        montant_annuel_centimes: 100_000,
+    })
+    .await
+    .unwrap();
+    // 100 % de 1 000 € : refusé et rien n'est posé ; 1 % : sous les 150 € du seuil de départ.
+    let refus = ent.accorder_reduction_for_actor(etab, u, r, totale, e).await;
+    assert!(matches!(refus, Err(EntDbError::ConflitDossier(_))), "{refus:?}");
+    ent.accorder_reduction_for_actor(etab, u, r, petite, e).await.unwrap();
+    let posees = |l: Vec<ReductionDto>| l.into_iter().filter(|x| x.eleves.contains(&e)).map(|x| x.id).collect::<Vec<_>>();
+    assert_eq!(posees(ent.reductions_for_actor(etab, u, r, Some(AN30.into())).await.unwrap()), vec![petite]);
+    ent.accorder_reduction_for_actor(etab, du, dr, totale, e).await.unwrap();
+    assert_eq!(posees(ent.reductions_for_actor(etab, u, r, Some(AN30.into())).await.unwrap()).len(), 2);
+}
