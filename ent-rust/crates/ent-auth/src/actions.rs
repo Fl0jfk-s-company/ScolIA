@@ -652,6 +652,15 @@ pub enum Action {
     NotificationsAvisVoir,
     /// Socle 8 (N1) : régler les paramètres de l'établissement et la bascule par nature (heures calmes, délais).
     NotificationsParametrer,
+    /// Socle 8 (N10, NTF-87, NTF-139) : déclencher une alerte ou un exercice, publier un point de situation, lever
+    /// l'alerte, suivre les accusés. Action sensible : confirmation en deux gestes, tracée.
+    NotificationsUrgenceDeclencher,
+    /// Socle 8 (N10, NTF-85, NTF-141) : valider à froid les modèles d'urgence de l'établissement (revue annuelle).
+    NotificationsUrgenceModelesGerer,
+    /// Socle 8 (N9, NTF-45 à 57) : composer, prévisualiser, confirmer, annuler, arrêter et relancer une diffusion.
+    NotificationsDiffuser,
+    /// Socle 8 (N9, NTF-50) : valider une diffusion au-dessus du seuil « quatre yeux » (second responsable, jamais l'auteur).
+    NotificationsDiffusionValider,
     /// Ouvrir, réviser et clore les dispositifs d'accompagnement (PAP, PPS, PPRE, ULIS),
     /// définir les aménagements, affecter un AESH, réunir l'équipe (S2-11, ACC-01→05).
     AccompagnementGerer,
@@ -1321,6 +1330,10 @@ impl Action {
         NotificationsGerer,
         NotificationsAvisVoir,
         NotificationsParametrer,
+        NotificationsUrgenceDeclencher,
+        NotificationsUrgenceModelesGerer,
+        NotificationsDiffuser,
+        NotificationsDiffusionValider,
         AccompagnementGerer,
         AmenagementsLire,
         ContraintesLire,
@@ -2069,6 +2082,10 @@ impl Action {
             Self::NotificationsGerer => "notifications.gerer",
             Self::NotificationsAvisVoir => "notifications.avis_voir",
             Self::NotificationsParametrer => "notifications.parametrer",
+            Self::NotificationsUrgenceDeclencher => "notifications.urgence.declencher",
+            Self::NotificationsUrgenceModelesGerer => "notifications.urgence.modeles.gerer",
+            Self::NotificationsDiffuser => "notifications.diffuser",
+            Self::NotificationsDiffusionValider => "notifications.diffusion.valider",
             Self::AccompagnementGerer => "accompagnement.gerer",
             Self::AmenagementsLire => "amenagements.lire",
             Self::ContraintesLire => "contraintes.lire",
@@ -2583,6 +2600,12 @@ impl Action {
             Self::NotificationsGerer => "Régler les plafonds d'envoi et suivre les envois",
             Self::NotificationsAvisVoir => "Voir un avis, ses destinataires et l'état de ses remises",
             Self::NotificationsParametrer => "Régler les paramètres de notification de l'établissement",
+            Self::NotificationsUrgenceDeclencher => {
+                "Déclencher une alerte ou un exercice, publier un point de situation, lever l'alerte"
+            }
+            Self::NotificationsUrgenceModelesGerer => "Valider les modèles de message d'urgence de l'établissement",
+            Self::NotificationsDiffuser => "Diffuser un message à une audience (aperçu, confirmation, suivi, relance)",
+            Self::NotificationsDiffusionValider => "Valider une diffusion au-dessus du seuil quatre yeux",
             Self::AccompagnementGerer => {
                 "Gérer l'accompagnement : PAP, PPS, aménagements, AESH, équipe éducative"
             }
@@ -2905,6 +2928,10 @@ impl Action {
             | Self::NotificationsGerer
             | Self::NotificationsAvisVoir
             | Self::NotificationsParametrer
+            | Self::NotificationsUrgenceDeclencher
+            | Self::NotificationsUrgenceModelesGerer
+            | Self::NotificationsDiffuser
+            | Self::NotificationsDiffusionValider
             | Self::MessagerieFilsReserves
             | Self::MessagerieUrgenceHorsPlage
             | Self::VoyagesAnnuaire
@@ -4535,6 +4562,12 @@ fn socle_8_notifications(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if matches!(role, Role::Admin | Role::Direction) {
         d.push(etab(NotificationsParametrer));
+        d.push(etab(NotificationsUrgenceDeclencher));
+        d.push(etab(NotificationsUrgenceModelesGerer));
+        d.push(etab(NotificationsDiffusionValider));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Cpe) {
+        d.push(etab(NotificationsDiffuser));
     }
 }
 

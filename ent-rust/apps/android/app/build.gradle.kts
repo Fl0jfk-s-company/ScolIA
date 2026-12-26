@@ -45,6 +45,12 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Domaine des passkeys (D-013) et des établissements (D-012).
         buildConfigField("String", "DOMAINE_SCOLIA", "\"scolia.fr\"")
+        // Notifications push (FCM). Valeurs de la console Firebase, fournies au build par `-Pscolia.fcm.*` ou les variables
+        // d'environnement SCOLIA_FCM_* ; vides, l'appli fonctionne sans notification (rien n'est initialisé, aucune clé n'est versionnée).
+        for ((cle, nom) in listOf("API_KEY" to "apiKey", "APP_ID" to "appId", "PROJECT_ID" to "projectId", "SENDER_ID" to "senderId")) {
+            val valeur = (providers.gradleProperty("scolia.fcm.$nom").orNull ?: System.getenv("SCOLIA_FCM_$cle") ?: "").replace("\"", "")
+            buildConfigField("String", "FCM_$cle", "\"$valeur\"")
+        }
     }
 
     buildTypes {
@@ -141,6 +147,9 @@ dependencies {
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     // Visioconférence des rendez-vous (socle 33) : SDK LiveKit natif (Apache-2.0), version épinglée.
     implementation("io.livekit:livekit-android:2.32.0")
+    // Notifications push Android : Firebase Cloud Messaging (jeton + réception), initialisé à la main (sans google-services.json).
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-messaging")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation(kotlin("test"))

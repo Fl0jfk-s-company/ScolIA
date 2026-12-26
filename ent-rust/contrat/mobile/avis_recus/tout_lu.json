@@ -1,0 +1,7 @@
+{
+  "corps": {
+    "nombre": 3
+  },
+  "route": "POST /notifications/tout-lu",
+  "statut": 200
+}

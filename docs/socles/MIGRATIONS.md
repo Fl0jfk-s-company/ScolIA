@@ -1124,3 +1124,9 @@ Compteurs (règle 28) : tables avec RLS **+6** (`tests_rls.rs`), registre des do
 Migrations 732 à 737 et 739 à 742 reprises telles quelles (la 738, inscription par candidature et tirage, est abandonnée) ; `731_sortie_programmation` (V10a) renumérotée **744_sortie_programmation** (le 731 était pris par `731_sortie_inscription_paiement`). La migration 743 (matériel M1) de la même PR n'est pas reprise : le socle 44 est déjà dans ENT sous d'autres identifiants.
 
 **3033** `postbac_pba3b_session_annulee` (socle 51, PBA3-b : le lien épreuve de BTS / épreuve d'examen reste en ajout seul, sauf quand la session d'examens est annulée, pour la préparer à nouveau). Aucune table nouvelle.
+
+### Socle 8, lot N10 (urgence et crise, 2026-12-26)
+**3805** `ntf_urgence` (modèles d'urgence par établissement, gestes de préparation à usage unique, alertes et exercices, une ligne de suivi par personne jointe ou exclue ; RLS posée sur les quatre tables, aucune donnée semi-structurée ni tableau, D-036). Plage 3800–3899 : 3804 reste réservée aux diffusions (N9). Numéro de fichier présent dans le répertoire : prise en charge automatique par `build.rs` après les versées. Compteurs (règle 28) : registre des données **+4**, `TABLES_ELEVE` **+1** (`ent_ntf_urgence_cible`, « reste »), `Action::TOUTES` **+2**. Détail : `66_NOTIFICATIONS_URGENCE_LIVRAISON.md`.
+
+### Socle 8, lot N9 (diffusions, 2026-12-26)
+**3804** `ntf_diffusion` (une diffusion : texte, audience type + référence, canaux, aperçu et son empreinte, quatre yeux, délai d'annulation, relance liée ; une ligne de suivi par personne jointe ou exclue, lue ou non ; RLS posée sur les deux tables). Numéro réservé par la conception du socle 8 (§19), posé après 3805 dans l'ordre de dépôt : sans effet, chaque migration est autonome.

@@ -1,0 +1,21 @@
+{
+  "corps": {
+    "audience": {
+      "exclus": 2,
+      "familles": 480,
+      "non_joignables": 5,
+      "personnels": 12
+    },
+    "clos_le": null,
+    "declenche_le": "2026-12-26T10:00:00Z",
+    "exercice": false,
+    "id": "u1",
+    "modele": "confinement",
+    "remise_simulee": true,
+    "statut": "en_cours",
+    "suite_de": null,
+    "texte": "ALERTE — Confinement en cours à l'établissement."
+  },
+  "route": "POST /notifications/urgence/declencher",
+  "statut": 200
+}

@@ -303,7 +303,8 @@ async fn famille_declare_puis_rapprochement_a_l_appel() {
         compter(&ent, "SELECT count(*) FROM ent_absence_rapprochement WHERE declaration_id = $1", d.id).await,
         1
     );
-    // Réaction : la famille n'est notifiée que pour l'absence NON annoncée.
+    // Réaction (ancien chemin, choisi par la direction) : la famille n'est notifiée que pour l'absence NON annoncée.
+    crate::tests_notifications_n1::ancien_chemin(&ent, etab, &[crate::ntf::catalogue::ABSENCE_CONSTATEE.code]).await;
     distribuer(&ent, etab).await;
     assert_eq!(notifs(&ent, etab, parent.0, "absence_constatee").await, 1);
 

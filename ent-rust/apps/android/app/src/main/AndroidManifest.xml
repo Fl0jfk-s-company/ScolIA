@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- Notifications (Android 13+) : demandée une fois après la connexion. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Données d'élèves : pas de sauvegarde cloud ni de transfert d'appareil. -->
     <application
@@ -42,6 +44,22 @@
                 <data android:scheme="https" android:host="*.scolia.fr" android:pathPrefix="/rejoindre" />
             </intent-filter>
         </activity>
+
+        <!-- Notifications push : texte neutre, toucher = ouverture de l'appli (cible portée par les données du message). -->
+        <service
+            android:name=".push.ScolIAMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <!-- Aucun jeton demandé à Google avant la connexion : l'appli le demande elle-même. -->
+        <meta-data
+            android:name="firebase_messaging_auto_init_enabled"
+            android:value="false" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="scolia_general" />
 
         <!-- Photos prises par l'appli (ticket de note de frais, facture) : l'appareil photo écrit dans un fichier privé du cache,
              avec un accès temporaire à ce seul fichier. -->

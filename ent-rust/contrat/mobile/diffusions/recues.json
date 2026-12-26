@@ -1,0 +1,13 @@
+{
+  "corps": [
+    {
+      "diffusion_id": "d1",
+      "lu_le": null,
+      "recue_le": "2026-12-26T10:00:00Z",
+      "texte": "Réunion de rentrée mardi à 18 h, salle des fêtes.",
+      "titre": "Réunion de rentrée"
+    }
+  ],
+  "route": "GET /notifications/diffusions/recues",
+  "statut": 200
+}
