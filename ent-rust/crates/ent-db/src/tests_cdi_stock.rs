@@ -65,6 +65,11 @@ async fn importer_recoler_et_inventorier() {
         .unwrap();
     assert_eq!(statut, "perdu");
 
+    // Une campagne close ne bouge plus quand le fonds s'agrandit.
+    let ajout = format!("titre;auteur;isbn;nature;nombre;cote\nBeta {marque};;;livre;1;\n");
+    ent.cdi_importer_for_actor(etab, adm, "admin", ImportCatalogueCdi { csv: ajout, localisation_id: loc, apercu: false }).await.unwrap();
+    let relu = ent.cdi_recolement_bilan_for_actor(etab, adm, "admin", r.id).await.unwrap();
+    assert!(relu.manquants.is_empty(), "le manquant a été tranché, le nouveau n'en est pas un");
     assert!(ent.cdi_desherbage_for_actor(etab, adm, "admin", 5).await.unwrap().iter().all(|p| !codes.contains(&p.code_barres)), "acquis aujourd'hui");
     let annee = chrono::Datelike::year(&domain_eleve::horloge::jour_paris());
     let registre = ent.cdi_inventaire_csv_for_actor(etab, adm, "admin", annee).await.unwrap();
