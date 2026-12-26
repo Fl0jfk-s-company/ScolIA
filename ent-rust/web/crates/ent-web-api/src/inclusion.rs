@@ -260,8 +260,16 @@ impl ApiClient {
     }
 
     /// `GET /inclusion/dossiers?eleve=`.
-    pub async fn inclusion_dossiers_eleve(&self, eleve: Uuid) -> Result<Vec<DossierInclusion>, ApiError> {
-        self.appel(Methode::Get, &format!("/inclusion/dossiers?eleve={eleve}"), None).await
+    pub async fn inclusion_dossiers_eleve(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<DossierInclusion>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/inclusion/dossiers?eleve={eleve}"),
+            None,
+        )
+        .await
     }
 
     /// `POST /inclusion/dossiers`.
