@@ -19,7 +19,7 @@ use crate::modules::visites::RappelVisites;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
-use crate::noyau::navigation::MON_SERVICE;
+use crate::noyau::navigation::{MON_DOSSIER_ARRIVEE, MON_SERVICE};
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 use modele::{
@@ -47,6 +47,7 @@ pub fn PageMonEspace() -> impl IntoView {
             Some(Ok(moi)) => view! {
                 <RappelVisites/>
                 <p><LienBouton href=MON_SERVICE.to_string() variante=Variante::Secondaire>"Mon service : vœux, cours à venir, état à signer"</LienBouton></p>
+                <p><LienBouton href=MON_DOSSIER_ARRIVEE.to_string() variante=Variante::Secondaire>"Mon dossier : pièces à fournir, procès-verbal d'installation"</LienBouton></p>
                 <MonAgent user=moi.user_id/>
             }.into_any(),
         }}

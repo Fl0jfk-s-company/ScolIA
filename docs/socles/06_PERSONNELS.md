@@ -1747,4 +1747,21 @@ Le tableau de qualité (**PRS-100**) compte désormais aussi les invitations san
 
 **Décisions par défaut.** (1) Le contreseing revient à la direction qui envoie l'état, à défaut à la première personne de direction ayant une fiche. (2) Un état de service refusé ou remplacé avant signature est annulé ; signé, il reste au dossier. (3) Une proposition de coordinateur ne contient que les services de sa discipline.
 
-**Reste à faire** : mobile (casquette, « où est-il », équipe de mon enfant : P12), trames du procès-verbal d'installation et du dossier de l'arrivant (P16), correspondance explicite de classes entre deux années.
+**Reste à faire** : correspondance explicite de classes entre deux années. Le mobile (P12) et l'arrivée enrichie (P16) sont au §37.
+
+## 37. État du paquet L3, second morceau : mobile et arrivée enrichie (2026-12-26, branche `claude/project-thread-ngsacv-l3b`)
+
+**Niveau : implémenté + testé en local (serveur, web, cœur Android) ; cœur iOS écrit en miroir et non compilé ici ; non validé par Florian ; pas prêt pilote.** Migration **7023** (`ent_agent_installation`).
+
+| Besoin | Réalisation | Test |
+|---|---|---|
+| **PRS-29** changer d'espace (mobile) | « Mon compte » propose l'autre espace si le compte en a plusieurs ; la bascule relit l'identité et les droits, les lectures gardées sont purgées | `CasquettesTest`, `CasquettesTests` |
+| **PRS-70** équipe de mon enfant (mobile) | module « Les enseignants » pour les familles et les élèves : noms prévus pour les familles, matière ou mission, jamais de coordonnées | `EquipeEnfantTest`, `EquipeEnfantTests` |
+| « Est-il là ? » (mobile) | dans l'annuaire, à la demande, avec le droit `edt.maintenant_lire` : présence prévue d'après l'emploi du temps, jamais le lieu | `AnnuaireTest`, `AnnuaireTests` |
+| **PRS-116** prise de fonctions | `POST /personnels/engagements/{id}/installation` : date réelle, événement `personnel.installe`, procès-verbal facultatif signé par l'agent puis la direction ; une date corrigée annule un procès-verbal encore à signer | `tests_personnels_installation.rs`, `prise_de_fonctions_…` |
+| **PRS-117** dossier d'arrivée | `/web/personnels/dossier-arrivee` : pièces demandées, dépôt en PDF ou en photos, y compris avant le premier jour ; ce qui manque est dit en clair | idem, `dossier_d_arrivee_…` |
+| **PRS-118** vérification pièce par pièce | `/web/personnels/agents/{id}/dossier-arrivee` : demande (pièces habituelles cochées selon la nature d'engagement), acceptation, refus motivé, retrait ; personne ne contrôle sa propre pièce | idem |
+
+**Décisions par défaut.** (1) Le dossier d'arrivée n'a pas de table à lui : il compose les pièces du module Documents (quarantaine, antivirus, version désarmée), au lieu des tables `ent_agent_dossier_arrivee` et `ent_agent_dossier_piece` du §8.14, qui les auraient doublées. (2) Ni relevé bancaire ni carte Vitale (dossier de paie, socle 49), ni extrait de casier judiciaire (interdit par le catalogue du socle 7). (3) La pièce d'identité est effacée une fois vérifiée. (4) La gestion exige `personnels.gerer` (direction) et les droits du module Documents sur les dossiers des agents ; ouvrir la vérification au secrétariat se fait en accordant ces droits.
+
+**Reste à faire** : dépôt des pièces depuis l'appli mobile, PRS-119, 122, 123, 140 et 142.

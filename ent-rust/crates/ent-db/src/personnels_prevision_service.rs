@@ -290,7 +290,89 @@ async fn etats_tx(conn: &mut PgConnection, etab: Uuid, annee: Option<Uuid>, agen
     .map_err(db)
 }
 
+/// Qui contresigne pour la direction : la personne qui agit si elle est de direction, sinon la première fiche de direction. Jamais
+/// l'agent lui-même.
+pub(crate) async fn direction_contresignataire_tx(conn: &mut PgConnection, etab: Uuid, agent: Uuid, acteur: Uuid) -> Result<Uuid, EntDbError> {
+    let chef: Option<Uuid> = sqlx::query_scalar(
+        "SELECT ag.id FROM ent_agent ag
+           JOIN ent_personne p ON p.etablissement_id = ag.etablissement_id AND p.id = ag.personne_id
+           JOIN ent_membership m ON m.etablissement_id = p.etablissement_id AND m.user_id = p.user_id
+          WHERE ag.etablissement_id = $1 AND m.role = 'direction' AND p.fusionnee_dans IS NULL AND ag.id <> $2
+          ORDER BY (m.user_id = $3) DESC, p.nom, p.prenom, ag.id LIMIT 1",
+    )
+    .bind(etab)
+    .bind(agent)
+    .bind(acteur)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    chef.ok_or_else(|| conflit("Aucun chef d'établissement pour contresigner : créez la fiche d'un compte de direction."))
+}
+
 impl PgEnt {
+    /// Envoie un document à signer par l'agent, puis par la direction. Sans circuit, le document ne reste pas en vigueur.
+    pub(crate) async fn signer_agent_puis_direction(&self, a: &Acteur<'_>, document: Uuid, agent: Uuid, chef: Uuid) -> Result<Uuid, EntDbError> {
+        let mut direction = SignataireDemande::agent(RoleSignataire::Etablissement, chef);
+        direction.modes = Some(vec![ModeSignature::Passkey, ModeSignature::Papier]);
+        let lance = self
+            .lancer_circuit_service(
+                a,
+                DemandeCircuit {
+                    document_id: document,
+                    ordre: Some(Ordre::Sequentiel),
+                    echeance: None,
+                    titulaires_de_l_eleve: false,
+                    signataires: vec![SignataireDemande::agent(RoleSignataire::Agent, agent), direction],
+                },
+            )
+            .await;
+        match lance {
+            Ok(l) => Ok(l.circuit_id),
+            Err(e) => {
+                if let Err(x) = self.annuler_document_for_actor(a, document, "Envoi à la signature impossible").await {
+                    tracing::error!(error = %x, "document orphelin non annulé");
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// Le document d'un circuit, signé s'il l'est déjà.
+    pub(crate) async fn pdf_du_circuit(&self, etab: Uuid, circuit: Option<Uuid>) -> Result<Vec<u8>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let cle: Option<String> = sqlx::query_scalar(
+            "SELECT coalesce(c.pdf_signe_cle_objet, v.cle_objet) FROM ent_doc_circuit c
+               JOIN ent_doc_version v ON v.etablissement_id = c.etablissement_id AND v.id = c.version_id
+              WHERE c.etablissement_id = $1 AND c.id = $2",
+        )
+        .bind(etab)
+        .bind(circuit)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        drop(tx);
+        self.objet_get(&cle.ok_or_else(introuvable)?).await
+    }
+
+    /// Ma ligne de signature dans un circuit, si c'est mon tour.
+    pub(crate) async fn mon_signataire(&self, a: &Acteur<'_>, circuit: Option<Uuid>) -> Result<Uuid, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
+        let sid: Option<Uuid> = sqlx::query_scalar(
+            "SELECT s.id FROM ent_doc_signataire s
+               JOIN ent_agent ag ON ag.etablissement_id = s.etablissement_id AND ag.id = s.agent_id
+               JOIN ent_personne p ON p.etablissement_id = ag.etablissement_id AND p.id = ag.personne_id
+              WHERE s.etablissement_id = $1 AND s.circuit_id = $2 AND s.etat = 'invite' AND p.user_id = $3
+              ORDER BY s.role LIMIT 1",
+        )
+        .bind(a.etablissement_id)
+        .bind(circuit)
+        .bind(a.user_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        sid.ok_or_else(|| conflit("Ce document n'attend pas votre signature."))
+    }
+
     async fn services_dus(&self, conn: &mut PgConnection, etab: Uuid, annee: Uuid, agent: Option<Uuid>) -> Result<Vec<ServiceDuDto>, EntDbError> {
         let nom = nom_annee_tx(conn, etab, annee).await?;
         let jour = jour_de_calcul_tx(conn, etab, annee).await?;
@@ -461,20 +543,7 @@ impl PgEnt {
         }
         let cours = cours_tx(&mut tx, etab, annee, jour, agent).await?;
         let actuel = contenu(&nom_annee, &du, cours);
-        let chef: Option<Uuid> = sqlx::query_scalar(
-            "SELECT ag.id FROM ent_agent ag
-               JOIN ent_personne p ON p.etablissement_id = ag.etablissement_id AND p.id = ag.personne_id
-               JOIN ent_membership m ON m.etablissement_id = p.etablissement_id AND m.user_id = p.user_id
-              WHERE ag.etablissement_id = $1 AND m.role = 'direction' AND p.fusionnee_dans IS NULL AND ag.id <> $2
-              ORDER BY (m.user_id = $3) DESC, p.nom, p.prenom, ag.id LIMIT 1",
-        )
-        .bind(etab)
-        .bind(agent)
-        .bind(a.user_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
-        let chef = chef.ok_or_else(|| conflit("Aucun chef d'établissement pour contresigner : créez la fiche d'un compte de direction."))?;
+        let chef = direction_contresignataire_tx(&mut tx, etab, agent, a.user_id).await?;
         let derniere = etats_tx(&mut tx, etab, Some(annee), Some(agent), None).await?.pop();
         if let Some(e) = &derniere {
             if e.contenu == actuel && matches!(e.statut(), "a_signer" | "a_contresigner" | "signe") {
@@ -524,36 +593,13 @@ impl PgEnt {
                 &ctx.moteur,
             )
             .await?;
-        let mut direction = SignataireDemande::agent(RoleSignataire::Etablissement, chef);
-        direction.modes = Some(vec![ModeSignature::Passkey, ModeSignature::Papier]);
-        let lance = self
-            .lancer_circuit_service(
-                a,
-                DemandeCircuit {
-                    document_id: document.document_id,
-                    ordre: Some(Ordre::Sequentiel),
-                    echeance: None,
-                    titulaires_de_l_eleve: false,
-                    signataires: vec![SignataireDemande::agent(RoleSignataire::Agent, agent), direction],
-                },
-            )
-            .await;
-        let lance = match lance {
-            Ok(l) => l,
-            Err(e) => {
-                // Un document émis sans circuit ne doit pas rester en vigueur.
-                if let Err(x) = self.annuler_document_for_actor(a, document.document_id, "Envoi à la signature impossible").await {
-                    tracing::error!(error = %x, "état de service : document orphelin non annulé");
-                }
-                return Err(e);
-            }
-        };
+        let circuit = self.signer_agent_puis_direction(a, document.document_id, agent, chef).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query("UPDATE ent_etat_service SET document_id = $3, circuit_id = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab)
             .bind(id)
             .bind(document.document_id)
-            .bind(lance.circuit_id)
+            .bind(circuit)
             .execute(&mut *tx)
             .await
             .map_err(ecriture)?;
@@ -606,20 +652,7 @@ impl PgEnt {
 
     pub async fn etat_service_pdf_for_actor(&self, a: &Acteur<'_>, id: Uuid) -> Result<Vec<u8>, EntDbError> {
         let (e, _) = self.etat_lisible(a, id).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
-        let cle: String = sqlx::query_scalar(
-            "SELECT coalesce(c.pdf_signe_cle_objet, v.cle_objet) FROM ent_doc_circuit c
-               JOIN ent_doc_version v ON v.etablissement_id = c.etablissement_id AND v.id = c.version_id
-              WHERE c.etablissement_id = $1 AND c.id = $2",
-        )
-        .bind(a.etablissement_id)
-        .bind(e.circuit_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?
-        .ok_or_else(introuvable)?;
-        drop(tx);
-        self.objet_get(&cle).await
+        self.pdf_du_circuit(a.etablissement_id, e.circuit_id).await
     }
 
     /// PRS-131 : l'agent inscrit sa réserve, une fois, tant qu'il n'a pas signé. Elle ne bloque rien.
@@ -661,21 +694,7 @@ impl PgEnt {
     /// Ma ligne de signature dans le circuit : l'agent d'abord, la direction ensuite.
     async fn mon_signataire_etat(&self, a: &Acteur<'_>, id: Uuid) -> Result<(Uuid, LigneEtat), EntDbError> {
         let (e, _) = self.etat_lisible(a, id).await?;
-        let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await.map_err(db)?;
-        let sid: Option<Uuid> = sqlx::query_scalar(
-            "SELECT s.id FROM ent_doc_signataire s
-               JOIN ent_agent ag ON ag.etablissement_id = s.etablissement_id AND ag.id = s.agent_id
-               JOIN ent_personne p ON p.etablissement_id = ag.etablissement_id AND p.id = ag.personne_id
-              WHERE s.etablissement_id = $1 AND s.circuit_id = $2 AND s.etat = 'invite' AND p.user_id = $3
-              ORDER BY s.role LIMIT 1",
-        )
-        .bind(a.etablissement_id)
-        .bind(e.circuit_id)
-        .bind(a.user_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
-        Ok((sid.ok_or_else(|| conflit("Ce document n'attend pas votre signature."))?, e))
+        Ok((self.mon_signataire(a, e.circuit_id).await?, e))
     }
 
     pub async fn etat_service_defi_for_actor(&self, a: &Acteur<'_>, id: Uuid) -> Result<DefiPasskey, EntDbError> {

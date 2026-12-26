@@ -1118,7 +1118,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::personnels_delegations::routes());
     // Revue des accès du personnel et tableau de qualité (socle 6, lot P10 : `personnels_revue.rs`).
     let r = r.merge(crate::personnels_revue::routes());
-    let r = r.merge(crate::personnels_temporaires::routes()).merge(crate::personnels_prevision::routes());
+    let r = r.merge(crate::personnels_temporaires::routes()).merge(crate::personnels_prevision::routes()).merge(crate::personnels_installation::routes());
     // Départ guidé d'un agent (socle 6, lot P7 : `personnels_depart.rs`).
     let r = r.merge(crate::personnels_depart::routes());
     let r = r.merge(crate::remplacements_surveillants::routes());

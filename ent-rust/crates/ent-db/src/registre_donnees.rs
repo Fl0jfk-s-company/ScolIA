@@ -563,6 +563,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_agent_engagement_suspension", "personnels", Portee::Etablissement).perso().export(),
     t("ent_agent_fonction", "personnels", Portee::Etablissement).perso().export(),
     t("ent_agent_identifiant", "personnels", Portee::Etablissement).perso().export(),
+    t("ent_agent_installation", "personnels", Portee::Etablissement).perso().fichiers(Fichiers::Reference).export(),
     t("ent_agent_invitation", "personnels", Portee::Etablissement).perso().neutralise(N_AGINV),
     t("ent_agent_qualification", "personnels", Portee::Etablissement).perso().fichiers(Fichiers::Reference).export(),
     t("ent_agent_service_du", "personnels", Portee::Etablissement).perso().export(),

@@ -122,6 +122,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("examens/ceremonies") view=modules::examens_certifs::PageCeremonies/>
                         <Route path=path!("examens/mes-invitations") view=modules::examens_certifs::PageMesInvitations/>
                         <Route path=path!("delegations") view=modules::delegations::PageDelegations/>
+                        <Route path=path!("personnels/agents/:id/dossier-arrivee") view=modules::dossier_arrivee::PageDossierArriveeAgent/>
                         <Route path=path!("personnels/agents/:id/depart") view=modules::personnels_depart::PageDepartAgent/>
                         <Route path=path!("personnels/annuaire") view=modules::personnels_annuaire::PageAnnuaire/>
                         <Route path=path!("personnels/agents/:id") view=modules::personnels_annuaire::PageFicheAgent/>
@@ -555,6 +556,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("inscriptions/propositions") view=modules::inscriptions::PagePropositions/>
                         <Route path=path!("personnel/rattrapages") view=modules::absences_personnels::PageRattrapages/>
                         <Route path=path!("personnel/greves") view=modules::absences_personnels::PageGreves/>
+                        <Route path=path!("personnels/dossier-arrivee") view=modules::dossier_arrivee::PageMonDossierArrivee/>
                         <Route path=path!("personnels/arrivee") view=modules::personnels_arrivee::PageArriveeAgent/>
                         <Route path=path!("personnels/import") view=modules::personnels_import::PageImportPersonnel/>
                         <Route path=path!("personnels/telephones") view=modules::qui_appeler::PageQuiAppeler/>

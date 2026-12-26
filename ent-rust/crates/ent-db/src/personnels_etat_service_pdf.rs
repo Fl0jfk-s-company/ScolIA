@@ -16,7 +16,7 @@ fn toutes<'a>(d: &'a DemandeRendu<'_>, famille: &str) -> Vec<&'a str> {
         .collect()
 }
 
-fn une<'a>(d: &'a DemandeRendu<'_>, cle: &str) -> &'a str {
+pub(crate) fn une<'a>(d: &'a DemandeRendu<'_>, cle: &str) -> &'a str {
     d.donnees.iter().find(|x| x.cle == cle).map_or("", |x| x.valeur.as_str())
 }
 
@@ -33,10 +33,8 @@ fn tableau(entetes: &[(&str, f32)], lignes: Vec<Vec<String>>) -> Bloc {
     Bloc::Tableau(t)
 }
 
-pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
-    if une(d, "agent").is_empty() || une(d, "annee").is_empty() || une(d, "obligation").is_empty() {
-        return Err(ErreurRendu::Impossible("agent, année ou obligation absents de l'état de service".into()));
-    }
+/// Habillage de l'établissement ; à défaut, la charte simple au nom de l'entité.
+pub(crate) fn habillage(d: &DemandeRendu<'_>) -> Habillage {
     let mut h = match d.habillage {
         Some(h) => h.clone(),
         None => {
@@ -48,6 +46,14 @@ pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
         }
     };
     h.etablissement = d.entite_raison_sociale.to_string();
+    h
+}
+
+pub(crate) fn rendre(d: &DemandeRendu<'_>) -> Result<Vec<u8>, ErreurRendu> {
+    if une(d, "agent").is_empty() || une(d, "annee").is_empty() || une(d, "obligation").is_empty() {
+        return Err(ErreurRendu::Impossible("agent, année ou obligation absents de l'état de service".into()));
+    }
+    let h = habillage(d);
 
     let colonnes = |v: &str| v.split('|').map(str::to_string).collect::<Vec<_>>();
     let mut blocs = vec![Bloc::Champs(vec![

@@ -207,6 +207,7 @@ fn CorpsFiche(fiche: FicheAgentDto, ecriture: Ecriture) -> impl IntoView {
     let email_fiche = fiche.identite.email.clone();
     let nom_acces = nom.clone();
     let depart = format!("/web/personnels/agents/{id}/depart");
+    let arrivee = format!("/web/personnels/agents/{id}/dossier-arrivee");
     view! {
         <section class="anp-section" aria-labelledby="anp-identite">
             <h2 id="anp-identite" class="vs-section-titre">{nom}</h2>
@@ -219,8 +220,8 @@ fn CorpsFiche(fiche: FicheAgentDto, ecriture: Ecriture) -> impl IntoView {
             {fiche.matricule_interne.clone().map(|m| view! { <p class="texte-attenue">{format!("Matricule interne : {m}")}</p> })}
             {fiche.identite_restreinte_motif.clone().map(|m| view! { <p class="texte-attenue">{format!("Motif de l'identité restreinte : {m}")}</p> })}
             {move || moteur.get().peut_gerer_personnels().then(|| {
-                let depart = depart.clone();
-                view! { <div class="anp-actions"><LienBouton href=depart variante=Variante::Secondaire>"Planifier un départ"</LienBouton></div> }
+                let (depart, arrivee) = (depart.clone(), arrivee.clone());
+                view! { <div class="anp-actions"><LienBouton href=arrivee variante=Variante::Secondaire>"Dossier d'arrivée"</LienBouton><LienBouton href=depart variante=Variante::Secondaire>"Planifier un départ"</LienBouton></div> }
             })}
             {move || gere.get().then(|| view! {
                 <ModifierIdentite agent=id identite=identite.clone() mineur=mineur ecriture=ecriture/>

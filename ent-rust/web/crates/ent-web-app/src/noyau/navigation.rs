@@ -92,6 +92,8 @@ pub const REVUE_ACCES_PERSONNEL: &str = "/web/personnels/revue-acces";
 pub const VISITES: &str = "/web/personnels/visites";
 pub const PREPARATION_ANNEE: &str = "/web/personnels/prevision";
 pub const SERVICES_DUS: &str = "/web/personnels/service-du";
+/// Mon dossier d'arrivée : pièces demandées et procès-verbal d'installation.
+pub const MON_DOSSIER_ARRIVEE: &str = "/web/personnels/dossier-arrivee";
 pub const MON_SERVICE: &str = "/web/personnels/mon-service";
 /// Registre du courrier (socle 7, D12) : « Mon courrier » pour tout le personnel, registre selon `documents.courrier.gerer`.
 pub const REGISTRE_COURRIER: &str = "/web/documents/courrier";

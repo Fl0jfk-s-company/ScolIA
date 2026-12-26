@@ -891,6 +891,8 @@ pub mod personnels_planning;
 pub mod personnels_renouvellement;
 pub mod personnels_revue;
 mod personnels_etat_service_pdf;
+pub mod personnels_installation;
+mod personnels_installation_pdf;
 pub mod personnels_prevision;
 pub mod personnels_prevision_service;
 pub mod personnels_temporaires;
@@ -1488,6 +1490,8 @@ mod tests_personnels_p16;
 mod tests_personnels_p8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_prevision;
+#[cfg(test)]
+mod tests_personnels_installation;
 #[cfg(all(test, feature = "labo"))]
 mod tests_personnels_p9;
 #[cfg(all(test, feature = "labo"))]

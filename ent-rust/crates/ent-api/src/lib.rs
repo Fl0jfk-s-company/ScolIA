@@ -47,6 +47,7 @@ mod paiements_virements;
 mod paiements_rtransactions;
 mod personnels_repartition;
 mod personnels_revue;
+mod personnels_installation;
 mod personnels_prevision;
 mod personnels_temporaires;
 mod personnels_equipes;

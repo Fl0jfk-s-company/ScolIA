@@ -50,30 +50,7 @@ pub fn ton_etat(etat: &str) -> TonEtat {
     }
 }
 
-pub fn libelle_nature(code: &str) -> &'static str {
-    match code {
-        "titulaire" => "Titulaire",
-        "stagiaire" => "Stagiaire",
-        "contractuel" => "Contractuel",
-        "vacataire" => "Vacataire",
-        "maitre_contractuel" => "Maître contractuel",
-        "maitre_agree" => "Maître agréé",
-        "delegue_auxiliaire" => "Délégué auxiliaire",
-        "aed" => "Assistant d'éducation",
-        "aesh" => "AESH",
-        "assistant_langue" => "Assistant de langue",
-        "salarie_organisme" => "Salarié d'un organisme",
-        "agent_collectivite" => "Agent de collectivité",
-        "mis_a_disposition" => "Mis à disposition",
-        "intervenant" => "Intervenant",
-        "benevole" => "Bénévole",
-        "service_civique" => "Service civique",
-        "apprenti" => "Apprenti",
-        "stagiaire_ecole" => "Stagiaire d'école",
-        "a_preciser" => "Nature à préciser",
-        _ => "Nature inconnue",
-    }
-}
+pub use ent_types::personnels_installation::libelle_nature_engagement as libelle_nature;
 
 pub fn libelle_alerte(code: &str) -> &'static str {
     match code {

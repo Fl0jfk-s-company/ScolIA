@@ -148,6 +148,7 @@ pub mod personnels;
 pub mod personnels_delegations;
 pub mod personnels_depart;
 pub mod personnels_equipes;
+pub mod personnels_installation;
 pub mod personnels_missions;
 pub mod personnels_planning;
 pub mod personnels_prevision;

@@ -569,6 +569,8 @@ pub mod types {
     pub const SERVICE_REPARTITION_PROPOSEE: &str = "service.repartition_proposee";
     pub const SERVICE_REPARTITION_PUBLIEE: &str = "service.repartition_publiee";
     pub const PERSONNEL_SERVICE_DU_MODIFIE: &str = "personnel.service_du_modifie";
+    /// Socle 6, lot P16 (PRS-116) : prise de fonctions constatée (identifiants et date).
+    pub const PERSONNEL_INSTALLE: &str = "personnel.installe";
     pub const PERSONNEL_ETAT_SERVICE_SIGNE: &str = "personnel.etat_service_signe";
     pub const MISSION_REMUNERATION_MODIFIEE: &str = "mission.remuneration_modifiee";
     /// Socle 6, lot P9 : export CSV des personnels tracé (nature et nombre de lignes, jamais le contenu).

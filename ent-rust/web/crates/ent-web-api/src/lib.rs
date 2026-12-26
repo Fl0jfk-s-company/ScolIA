@@ -210,6 +210,7 @@ mod paie_rh_temps;
 mod periscolaire;
 mod personnels_depart;
 mod personnels_equipes;
+mod personnels_installation;
 mod personnels_missions;
 mod personnels_moi;
 mod personnels_prevision;
