@@ -31,7 +31,7 @@ pub mod types {
     pub const SUJET_COMPROMIS: &str = "examens.sujet_compromis";
 }
 
-const VARIANTES: [&str; 5] = ["standard", "agrandi", "police_adaptee", "braille", "secours"];
+const VARIANTES: [&str; 6] = ["standard", "agrandi", "police_adaptee", "braille", "secours", "corrige"];
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct NouveauSujet {
@@ -52,6 +52,20 @@ pub struct SujetVue {
     pub depose_le: DateTime<Utc>,
     pub valide_le: Option<DateTime<Utc>>,
     pub gele_le: Option<DateTime<Utc>>,
+    /// Publié aux élèves et aux titulaires (après l'épreuve).
+    pub publie_le: Option<DateTime<Utc>>,
+}
+
+/// Un sujet ou un corrigé publié, pour l'élève candidat ou ses titulaires.
+#[derive(Debug, Clone, Serialize)]
+pub struct SujetPublie {
+    pub eleve_id: Uuid,
+    pub epreuve_id: Uuid,
+    pub libelle: String,
+    pub variante: String,
+    pub fichier_ref: String,
+    pub empreinte: String,
+    pub publie_le: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -215,11 +229,61 @@ impl PgEnt {
     pub async fn examens_sujets_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, epreuve: Uuid) -> Result<Vec<SujetVue>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         self.exa_sujet_acces(&mut tx, etab, acteur, role, epreuve).await?;
-        let l: Vec<(Uuid, String, i32, String, Uuid, DateTime<Utc>, Option<DateTime<Utc>>, Option<DateTime<Utc>>)> = sqlx::query_as(
-            "SELECT id, variante, version, etat, depose_par, depose_le, valide_le, gele_le FROM ent_exa_sujet WHERE etablissement_id = $1 AND epreuve_id = $2 ORDER BY variante, version LIMIT 500")
+        let l: Vec<(Uuid, String, i32, String, Uuid, DateTime<Utc>, Option<DateTime<Utc>>, Option<DateTime<Utc>>, Option<DateTime<Utc>>)> = sqlx::query_as(
+            "SELECT id, variante, version, etat, depose_par, depose_le, valide_le, gele_le, publie_le FROM ent_exa_sujet WHERE etablissement_id = $1 AND epreuve_id = $2 ORDER BY variante, version LIMIT 500")
             .bind(etab).bind(epreuve).fetch_all(&mut *tx).await.map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(l.into_iter().map(|(id, variante, version, etat, depose_par, depose_le, valide_le, gele_le)| SujetVue { id, variante, version, etat, depose_par, depose_le, valide_le, gele_le }).collect())
+        Ok(l.into_iter().map(|(id, variante, version, etat, depose_par, depose_le, valide_le, gele_le, publie_le)| SujetVue { id, variante, version, etat, depose_par, depose_le, valide_le, gele_le, publie_le }).collect())
+    }
+
+    /// EXA-179 : publie (ou retire) un sujet ou un corrigé aux élèves. Au choix de l'auteur ou de la gestion, **après la fin
+    /// de l'épreuve** seulement (R-EX14).
+    pub async fn examens_sujet_publier_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, publier: bool) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let r: Option<(Uuid, String)> = sqlx::query_as("SELECT epreuve_id, etat FROM ent_exa_sujet WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE")
+            .bind(etab).bind(id).fetch_optional(&mut *tx).await.map_err(db)?;
+        let (epreuve, etat) = r.ok_or(EntDbError::Forbidden)?;
+        self.exa_sujet_acces(&mut tx, etab, acteur, role, epreuve).await?;
+        if publier {
+            if etat != "valide" && etat != "gele" {
+                return Err(refus(RefusMetier::Conflit, "Seule une version validée ou gelée se publie."));
+            }
+            let finie: bool = sqlx::query_scalar(
+                "SELECT ep.etat = 'prevue' AND now() >= COALESCE(
+                        (SELECT max(s.fin_prevue) FROM ent_exa_salle s WHERE s.etablissement_id = ep.etablissement_id AND s.epreuve_id = ep.id),
+                        ep.debut + make_interval(mins => ep.duree_minutes::int))
+                   FROM ent_exa_epreuve ep WHERE ep.etablissement_id = $1 AND ep.id = $2")
+                .bind(etab).bind(epreuve).fetch_one(&mut *tx).await.map_err(db)?;
+            if !finie {
+                return Err(refus(RefusMetier::Conflit, "La publication attend la fin de l'épreuve."));
+            }
+        }
+        sqlx::query("UPDATE ent_exa_sujet SET publie_par = CASE WHEN $3 THEN $4 END, publie_le = CASE WHEN $3 THEN COALESCE(publie_le, now()) END
+                      WHERE etablissement_id = $1 AND id = $2 AND etat <> 'compromis'")
+            .bind(etab).bind(id).bind(publier).bind(acteur).execute(&mut *tx).await.map_err(erreur_garde)?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    /// Les sujets et corrigés publiés des épreuves de l'élève connecté ou des enfants du titulaire.
+    pub async fn examens_mes_sujets_publies_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<SujetPublie>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let eleves: Vec<Uuid> = match ent_auth::Role::parse(role) {
+            Some(ent_auth::Role::Parent) => crate::examens_ex6::eleves_convoques_du_titulaire(&mut tx, etab, acteur).await?,
+            Some(ent_auth::Role::Eleve) => sqlx::query_scalar("SELECT eleve_id FROM ent_eleve_compte WHERE etablissement_id = $1 AND user_id = $2")
+                .bind(etab).bind(acteur).fetch_all(&mut *tx).await.map_err(db)?,
+            _ => return Err(EntDbError::Forbidden),
+        };
+        let l: Vec<(Uuid, Uuid, String, String, String, String, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT c.eleve_id, ep.id, ep.libelle, s.variante, s.fichier_ref, s.empreinte, s.publie_le
+               FROM ent_exa_candidat c
+               JOIN ent_exa_epreuve ep ON ep.etablissement_id = c.etablissement_id AND ep.id = c.epreuve_id AND ep.etat = 'prevue'
+               JOIN ent_exa_sujet s ON s.etablissement_id = ep.etablissement_id AND s.epreuve_id = ep.id AND s.publie_le IS NOT NULL AND s.etat <> 'compromis'
+              WHERE c.etablissement_id = $1 AND c.eleve_id = ANY($2) AND c.retire_le IS NULL AND c.statut = 'inscrit'
+              ORDER BY ep.debut DESC, s.variante, s.version DESC LIMIT 200")
+            .bind(etab).bind(&eleves).fetch_all(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter().map(|(eleve_id, epreuve_id, libelle, variante, fichier_ref, empreinte, publie_le)| SujetPublie { eleve_id, epreuve_id, libelle, variante, fichier_ref, empreinte, publie_le }).collect())
     }
 
     /// Ouvre ou télécharge un sujet : rend la référence du fichier et **journalise** l'accès (R-EX14). Jamais le contenu.

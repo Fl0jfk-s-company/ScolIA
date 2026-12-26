@@ -20,15 +20,16 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session as session_web;
 use crate::noyau::temps::date_heure_paris;
 
-const VARIANTES: [(&str, &str); 5] = [
+const VARIANTES: [(&str, &str); 6] = [
     ("standard", "Standard"),
     ("agrandi", "Agrandi"),
     ("police_adaptee", "Police adaptée"),
     ("braille", "Braille"),
     ("secours", "Secours"),
+    ("corrige", "Corrigé"),
 ];
 
-fn libelle_variante(code: &str) -> &str {
+pub(super) fn libelle_variante(code: &str) -> &str {
     VARIANTES
         .iter()
         .find(|(c, _)| *c == code)
@@ -142,13 +143,23 @@ fn LigneSujet(s: SujetExamen, ecriture: Ecriture) -> impl IntoView {
     };
     let etat = s.etat.clone();
     let compromis = etat == "compromis";
+    let publie = s.publie_le.is_some();
+    let publiable = matches!(etat.as_str(), "valide" | "gele");
     view! {
         <li class="jvs-ligne exa-ligne">
             <h3 class="exa-ligne__titre">{format!("{}, version {}", libelle_variante(&s.variante), s.version)}</h3>
             <Badge libelle=libelle_etat_sujet(&etat) ton=if compromis { TonEtat::Mal } else { TonEtat::Neutre }/>
             <p class="texte-attenue">{format!("Déposé le {}", date_heure_paris(s.depose_le))}</p>
+            {s.publie_le.map(|d| view! { <p>{format!("Publié aux élèves le {}", date_heure_paris(d))}</p> })}
             {move || reference.get().map(|r| view! { <p>{r}</p> })}
             <div class="exa-actions">
+                {publiable.then(|| view! {
+                    <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours
+                        on_click=Callback::new(move |_| ecriture.lancer(async move {
+                            session_web::client().examens_sujet_publication(id, !publie).await?;
+                            Ok(if publie { "Publication retirée." } else { "Publié aux élèves et à leurs responsables." }.to_string())
+                        }))>{if publie { "Retirer la publication" } else { "Publier aux élèves (après l'épreuve)" }}</Bouton>
+                })}
                 <Bouton variante=Variante::Secondaire on_click=Callback::new(ouvrir)>"Ouvrir (journalisé)"</Bouton>
                 {(etat == "depose").then(|| view! {
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours

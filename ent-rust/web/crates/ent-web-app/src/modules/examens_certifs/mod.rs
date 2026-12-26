@@ -478,6 +478,7 @@ fn LigneCeremonie(c: ent_web_api::CeremonieDto, ecriture: Ecriture) -> impl Into
     let etat = c.etat.clone();
     let liste = RwSignal::new(None::<Result<ent_web_api::ListeImprimableDto, String>>);
     let ajout = RwSignal::new(false);
+    let reponses = RwSignal::new(None::<Result<ent_web_api::ReponsesCeremonie, String>>);
     let ouvert_invites = !matches!(etat.as_str(), "tenue" | "annulee");
     view! {
         <li class="jvs-ligne">
@@ -504,6 +505,21 @@ fn LigneCeremonie(c: ent_web_api::CeremonieDto, ecriture: Ecriture) -> impl Into
                             session::client().examens_ceremonie_inviter(id, &[eleve]).await.map(|n| if n == 0 { format!("{nom} est déjà invité.") } else { format!("{nom} est invité.") })
                         });
                     })/>
+            })}
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+                leptos::task::spawn_local(async move {
+                    let r = session::client().examens_ceremonie_reponses(id).await.map_err(crate::noyau::ecriture::message_echec);
+                    reponses.set(Some(r));
+                });
+            })>"Voir les réponses"</Bouton>
+            {move || reponses.get().map(|r| match r {
+                Err(m) => view! { <Alerte niveau=Niveau::Erreur titre=m/> }.into_any(),
+                Ok(r) => view! {
+                    <ul>
+                        <li>{format!("{} présence(s) confirmée(s), {} absence(s) annoncée(s), {} sans réponse (sur {} invités).", r.confirmees, r.declinees, r.attendues, r.invites)}</li>
+                        <li>{format!("{} accord(s) de responsable manquant(s), {} opposition(s) au droit à l'image.", r.accords_manquants, r.oppositions)}</li>
+                    </ul>
+                }.into_any(),
             })}
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
                 leptos::task::spawn_local(async move {

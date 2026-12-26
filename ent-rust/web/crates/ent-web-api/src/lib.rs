@@ -388,6 +388,7 @@ pub use examens_conformite::{
     RubriqueDonneesExamens, SurveillantCentre,
 };
 pub use examens_gestes::{
+    ReponsesCeremonie, SujetPublie,
     AccesSujet, ComptageCopies, CopieExamen, DecisionAmenagement, IncidentExamen, LotImpression,
     MesCopiesEpreuve, MesureDecision, MesureLue, MesuresCandidat, NouvelleDecision, OuvertureSujet,
     PaireASeparer, SujetExamen,

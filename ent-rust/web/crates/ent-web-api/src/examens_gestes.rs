@@ -2,6 +2,7 @@
 //! rattrapage des oraux (EX10). Le serveur décide des droits.
 
 use chrono::{DateTime, NaiveDate, Utc};
+use ent_types::examens::ErratumExamenDto;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -91,6 +92,28 @@ pub struct SujetExamen {
     pub version: i32,
     pub etat: String,
     pub depose_le: DateTime<Utc>,
+    #[serde(default)]
+    pub publie_le: Option<DateTime<Utc>>,
+}
+
+/// Sujet ou corrigé publié après l'épreuve, pour l'élève et ses titulaires.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SujetPublie {
+    pub eleve_id: Uuid,
+    pub libelle: String,
+    pub variante: String,
+    pub fichier_ref: String,
+    pub empreinte: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ReponsesCeremonie {
+    pub invites: i64,
+    pub confirmees: i64,
+    pub declinees: i64,
+    pub attendues: i64,
+    pub accords_manquants: i64,
+    pub oppositions: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -552,5 +575,49 @@ impl ApiClient {
         )
         .await
         .map(|_| ())
+    }
+
+    pub async fn examens_sujet_publication(&self, id: Uuid, publier: bool) -> Result<(), ApiError> {
+        self.appel(
+            if publier {
+                Methode::Post
+            } else {
+                Methode::Delete
+            },
+            &format!("/examens/sujets/{id}/publication"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn examens_mes_sujets_publies(&self) -> Result<Vec<SujetPublie>, ApiError> {
+        self.appel(Methode::Get, "/examens/mes-sujets-publies", None)
+            .await
+    }
+
+    pub async fn examens_ceremonie_reponses(
+        &self,
+        id: Uuid,
+    ) -> Result<ReponsesCeremonie, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/ceremonies/{id}/reponses"),
+            None,
+        )
+        .await
+    }
+
+    /// Errata des épreuves où l'on surveille, les non lus d'abord.
+    pub async fn examens_mes_errata(&self) -> Result<Vec<ErratumExamenDto>, ApiError> {
+        self.appel(Methode::Get, "/examens/mes-errata", None).await
+    }
+
+    pub async fn examens_erratum_lu(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/errata/{id}/lu"),
+            Some(serde_json::json!({})),
+        )
+        .await
     }
 }

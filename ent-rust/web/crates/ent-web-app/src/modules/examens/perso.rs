@@ -2,13 +2,15 @@
 //! « Mes surveillances » (personnel, `/web/examens/mes-surveillances`). Le serveur ne renvoie que ce que la personne a le
 //! droit de voir (jamais la liste des candidats à un surveillant, jamais le motif d'une mesure).
 
-use ent_web_ui::{Alerte, Badge, EnTetePage, EtatVide, Niveau, Squelette, TonEtat};
+use ent_web_ui::{Alerte, Badge, Bouton, EnTetePage, EtatVide, Niveau, Squelette, TonEtat};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
 use super::commun::GardeExamens;
 use super::modele::{date_courte, debut_texte_utc, duree_texte, heure_texte_utc};
 use super::organisation_modele::{libelle_role, trier_convocations, trier_mes_surveillances};
+use super::sujets_copies::libelle_variante;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session as session_web;
 use crate::noyau::temps::a_paris;
@@ -27,6 +29,7 @@ pub fn PageMesConvocationsExamens() -> impl IntoView {
             " · "
             <a href="/web/examens/mes-invitations">"Cérémonie de remise"</a>
         </nav>
+        <SujetsPublies/>
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des convocations…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
@@ -59,6 +62,7 @@ pub fn PageMesSurveillances() -> impl IntoView {
         <Title text="Mes surveillances"/>
         <GardeExamens titre="Mes surveillances" sous_titre="Les salles où vous êtes affecté, avec le créneau et votre rôle.">
             <p><a href="/web/examens/mes-copies">"Mes copies d'examen à corriger"</a></p>
+            <ErrataRecus/>
             <Liste/>
         </GardeExamens>
     }
@@ -96,6 +100,73 @@ fn Liste() -> impl IntoView {
                     </ul>
                 }.into_any()
             }
+        }}
+    }
+}
+
+/// Errata publiés pour les épreuves que l'on surveille (EXA-422) : à lire et à signaler comme lus.
+#[component]
+fn ErrataRecus() -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let errata = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session_web::client().examens_mes_errata().await }
+    });
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match errata.get() {
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| errata.refetch())/> }.into_any(),
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section aria-labelledby="exa-errata-recus">
+                    <h2 id="exa-errata-recus" class="vs-section-titre">"Errata à annoncer en salle"</h2>
+                    <ul class="jvs-liste">
+                        {l.into_iter().map(|e| { let id = e.id; view! {
+                            <li class="jvs-ligne exa-ligne">
+                                <h3 class="exa-ligne__titre">{format!("{}, erratum n° {}", e.libelle_epreuve, e.numero)}</h3>
+                                <p>{e.texte.clone()}</p>
+                                {if e.lu {
+                                    view! { <Badge libelle="Lu" ton=TonEtat::Neutre/> }.into_any()
+                                } else {
+                                    view! {
+                                        <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                            session_web::client().examens_erratum_lu(id).await?;
+                                            Ok("Lecture enregistrée.".to_string())
+                                        }))>"J'ai lu"</Bouton>
+                                    }.into_any()
+                                }}
+                            </li>
+                        }}).collect_view()}
+                    </ul>
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
+    }
+}
+
+/// Sujets et corrigés publiés après l'épreuve (élève et titulaires).
+#[component]
+fn SujetsPublies() -> impl IntoView {
+    let publies =
+        LocalResource::new(|| async { session_web::client().examens_mes_sujets_publies().await });
+    view! {
+        {move || match publies.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section aria-labelledby="exa-publies">
+                    <h2 id="exa-publies" class="vs-section-titre">"Sujets et corrigés publiés"</h2>
+                    <ul class="jvs-liste">
+                        {l.into_iter().map(|s| view! {
+                            <li class="jvs-ligne exa-ligne">
+                                <h3 class="exa-ligne__titre">{format!("{} : {}", s.libelle, libelle_variante(&s.variante))}</h3>
+                                <p class="texte-attenue">{format!("Fichier : {} (empreinte {})", s.fichier_ref, s.empreinte)}</p>
+                            </li>
+                        }).collect_view()}
+                    </ul>
+                </section>
+            }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| publies.refetch())/> }.into_any(),
+            _ => ().into_any(),
         }}
     }
 }
