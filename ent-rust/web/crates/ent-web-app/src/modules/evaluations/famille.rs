@@ -61,6 +61,27 @@ fn Eleve(eleve: Uuid) -> impl IntoView {
         <Bulletins eleve=eleve/>
         <Orientation eleve=eleve/>
         <VenuDAilleurs eleve=eleve/>
+        <MesAttestations eleve=eleve/>
+    }
+}
+
+/// Attestations obtenues (socle 22, C5) : la section n'existe que s'il y en a.
+#[component]
+fn MesAttestations(eleve: Uuid) -> impl IntoView {
+    let liste =
+        LocalResource::new(move || async move { session::client().att_de_l_eleve(eleve).await });
+    view! {
+        {move || match liste.get() {
+            Some(Ok(l)) if !l.is_empty() => view! {
+                <section class="ra-section" aria-labelledby="fam-attestations">
+                    <h2 id="fam-attestations" class="vs-section-titre">"Attestations"</h2>
+                    <ul class="eva-notes">
+                        {l.into_iter().map(|a| view! { <li>{crate::modules::competences_attestations::modele::ligne(&a)}</li> }).collect_view()}
+                    </ul>
+                </section>
+            }.into_any(),
+            _ => ().into_any(),
+        }}
     }
 }
 
