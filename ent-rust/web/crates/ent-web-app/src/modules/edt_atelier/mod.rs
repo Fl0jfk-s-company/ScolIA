@@ -3,7 +3,7 @@
 //! Le serveur (`edt.gerer`) décide des droits et de ce qui est modifiable ; la publication se fait
 //! sur l'écran des publications.
 
-mod modele;
+pub mod modele;
 
 use ent_types::edt_t1::{NouveauPlacementBody, NouvelleVersionBody, PlacementEdtDto};
 use ent_types::referentiel_admin::{AnneeStatutDto, CreneauGrilleDto};
@@ -17,6 +17,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use crate::modules::edt_contraintes::modele::libelle_probleme;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -36,7 +37,10 @@ pub fn PageAtelierEdt() -> impl IntoView {
             titre="Construire une version".to_string()
             sous_titre="Préparez un brouillon sans toucher à l'emploi du temps en cours : placez les cours, corrigez les conflits, puis publiez.".to_string()
         />
-        <p><LienBouton href="/web/edt/publications".to_string() variante=Variante::Secondaire>"Contrôler et publier"</LienBouton></p>
+        <p>
+            <LienBouton href="/web/edt/publications".to_string() variante=Variante::Secondaire>"Contrôler et publier"</LienBouton>
+            <LienBouton href="/web/edt/contraintes".to_string() variante=Variante::Secondaire>"Contraintes"</LienBouton>
+        </p>
         {move || match ctx.moi.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
@@ -122,6 +126,7 @@ fn Versions(annee: Uuid) -> impl IntoView {
                             let brouillon = modifiable(&v.etat);
                             Some(view! {
                                 <Plan annee=annee version=id brouillon=brouillon/>
+                                <Diagnostic annee=annee version=id/>
                                 {brouillon.then(|| view! {
                                     <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(move |_| ecr.lancer(async move {
                                         session::client().abandonner_version_edt(id).await?;
@@ -139,6 +144,52 @@ fn Versions(annee: Uuid) -> impl IntoView {
             <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(reprendre)>"Reprendre l'emploi du temps importé"</Bouton>
             {move || bilan.get().into_iter().map(|l| view! { <p class="texte-attenue">{l}</p> }).collect_view()}
         </section>
+    }
+}
+
+/// Faisabilité de la version, à la demande (lot T7).
+#[component]
+fn Diagnostic(annee: Uuid, version: Uuid) -> impl IntoView {
+    let resultat = RwSignal::new(None::<(Vec<String>, Vec<String>)>);
+    let ecr = Ecriture::nouveau(Callback::new(|_| {}));
+    let verifier = move |_| {
+        ecr.lancer(async move {
+            let c = session::client();
+            let noms: Vec<(Uuid, String)> = c
+                .cours_structure(Some(annee), false, false)
+                .await?
+                .into_iter()
+                .map(|x| (x.id, format!("{} {}", x.cible_code, x.libelle)))
+                .chain(c.salles().await?.into_iter().map(|s| (s.id, s.libelle)))
+                .collect();
+            let d = c.diagnostic_version_edt(version).await?;
+            let dire = |l: &[ent_types::edt_t6::ProblemeDiagnosticDto]| {
+                l.iter()
+                    .map(|p| libelle_probleme(p, &noms))
+                    .collect::<Vec<_>>()
+            };
+            resultat.set(Some((dire(&d.bloquants), dire(&d.avertissements))));
+            Ok(if d.faisable {
+                "Aucun problème bloquant.".to_string()
+            } else {
+                format!("{} problème(s) bloquant(s).", d.bloquants.len())
+            })
+        });
+    };
+    let liste = |titre: &'static str, l: Vec<String>| {
+        (!l.is_empty()).then(|| {
+            view! {
+                <h3>{titre}</h3>
+                <ul class="ui-liste">
+                    {l.into_iter().map(|t| view! { <li class="ui-liste__element">{t}</li> }).collect_view()}
+                </ul>
+            }
+        })
+    };
+    view! {
+        <RetourEcriture ecriture=ecr/>
+        <Bouton variante=Variante::Secondaire en_cours=ecr.en_cours on_click=Callback::new(verifier)>"Vérifier la faisabilité"</Bouton>
+        {move || resultat.get().map(|(b, a)| view! { {liste("Bloquant", b)} {liste("À surveiller", a)} })}
     }
 }
 

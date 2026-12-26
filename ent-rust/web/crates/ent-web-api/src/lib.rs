@@ -84,6 +84,7 @@ mod edt_publication;
 mod edt_s2;
 mod edt_t1;
 mod edt_t13;
+mod edt_t6;
 mod eleves;
 mod eleves_gestion;
 mod eleves_qualite;
