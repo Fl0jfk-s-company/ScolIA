@@ -1708,7 +1708,12 @@ async fn commission_et_maintien_apres_appel() {
     .await
     .unwrap();
     let vue = || ent.orientation_dialogue_fiche_for_actor(etab, dir, DIR, c.fiche, t);
-    assert_eq!(vue().await.unwrap().appel.unwrap().membres.len(), 1);
+    let v = vue().await.unwrap();
+    assert!(
+        v.actions.juger_appel && v.actions.conduire_appel && !v.actions.decider,
+        "un appel ouvert se conduit et se juge, la décision ne se refait pas"
+    );
+    assert_eq!(v.appel.unwrap().membres.len(), 1);
     assert!(refus(
         ent.orientation_maintien_demander_for_actor(etab, p1, PAR, c.fiche, t)
             .await
@@ -1728,6 +1733,10 @@ async fn commission_et_maintien_apres_appel() {
     ent.orientation_maintien_demander_for_actor(etab, p1, PAR, c.fiche, t)
         .await
         .unwrap();
+    // Demandé et pas encore enregistré : la direction le voit et la montée attend.
+    let v = vue().await.unwrap();
+    assert_eq!(v.statut, "appel");
+    assert!(v.actions.juger_appel);
     ent.orientation_maintien_accorder_for_actor(etab, dir, DIR, c.fiche, t)
         .await
         .unwrap();

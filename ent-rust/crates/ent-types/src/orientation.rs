@@ -422,6 +422,12 @@ pub struct ActionsFicheDto {
     pub decider: bool,
     pub resoudre_conflit: bool,
     pub gerer: bool,
+    /// Conduire un appel : dossier, pièces, commission, transmission.
+    #[serde(default)]
+    pub conduire_appel: bool,
+    /// Enregistrer la décision de la commission, le maintien, puis clore l'appel.
+    #[serde(default)]
+    pub juger_appel: bool,
     /// La direction peut constater que le délai est passé sans réponse.
     #[serde(default)]
     pub constater: bool,
