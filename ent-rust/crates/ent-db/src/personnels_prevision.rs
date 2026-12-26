@@ -783,7 +783,7 @@ impl PgEnt {
                 heures_sup_acceptees: sup.get(&agent_id).copied().flatten(),
             })
             .collect();
-        charges.sort_by(|a, b| a.agent.to_lowercase().cmp(&b.agent.to_lowercase()));
+        charges.sort_by_key(|a| a.agent.to_lowercase());
         let matieres = match &s.discipline_code {
             Some(c) => Some(matieres_des_disciplines_tx(&mut tx, etab, std::slice::from_ref(c)).await?),
             None => None,
