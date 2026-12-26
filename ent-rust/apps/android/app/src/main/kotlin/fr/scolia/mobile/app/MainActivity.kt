@@ -15,7 +15,12 @@ import fr.scolia.mobile.app.ui.RacineScolIA
 import fr.scolia.mobile.app.ui.ThemeScolIA
 import kotlinx.coroutines.launch
 
-class ScolIAApplication : Application()
+class ScolIAApplication : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        fr.scolia.mobile.app.push.Notifieur.creerCanal(this)
+    }
+}
 
 /**
  * Activité unique. `FragmentActivity` pour `BiometricPrompt`.
@@ -30,7 +35,10 @@ class MainActivity : FragmentActivity() {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         // Pas de retraitement du lien à chaque recréation (rotation, thème…).
-        if (savedInstanceState == null) traiterLien(intent)
+        if (savedInstanceState == null) {
+            traiterLien(intent)
+            traiterPush(intent)
+        }
         setContent {
             ThemeScolIA { RacineScolIA(modele, onDeverrouiller = ::deverrouiller) }
         }
@@ -39,12 +47,14 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         traiterLien(intent)
+        traiterPush(intent)
     }
 
     override fun onResume() {
         super.onResume()
         ActiviteCourante.definir(this)
         modele.auPremierPlan()
+        demanderAutorisationNotifications()
         // M5 : recalculé à chaque reprise (connexion fraîche comprise, réglage changé entre-temps).
         modele.appareilSansVerrou = Verrou(this).etat() == Verrou.Etat.AUCUN_VERROU_CONFIGURE
         // `verrouille` vaut déjà true au démarrage ; ici : retour après plus de 5 min.
@@ -68,6 +78,27 @@ class MainActivity : FragmentActivity() {
             // Capteur indisponible, état inconnu : on reste verrouillé.
             Verrou.Etat.INDISPONIBLE -> modele.erreur = "Déverrouillage impossible pour le moment. Réessayez."
         }
+    }
+
+    private val autorisationNotifications =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+
+    /** Android 13+ : une seule demande, juste après la connexion (jamais à l'ouverture, avant de savoir à quoi elles servent). */
+    private fun demanderAutorisationNotifications() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
+        if (modele.etat !is fr.scolia.mobile.core.EtatConnexion.Connecte) return
+        if (fr.scolia.mobile.app.push.Notifieur.permissionAccordee(this)) return
+        val prefs = getSharedPreferences("scolia_prefs", MODE_PRIVATE)
+        if (prefs.getBoolean("notifications_demandees", false)) return
+        prefs.edit().putBoolean("notifications_demandees", true).apply()
+        autorisationNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    /** Toucher d'une notification : l'appli s'ouvre sur l'écran visé (`cible`), jamais sur un contenu du message. */
+    private fun traiterPush(intent: Intent?) {
+        val cible = intent?.getStringExtra(fr.scolia.mobile.core.OuverturePush.CLE) ?: return
+        modele.ouvrirDepuisPush(cible)
+        intent.removeExtra(fr.scolia.mobile.core.OuverturePush.CLE)
     }
 
     /** Lien d'invitation (App Link vérifié `https://<etab>.scolia.fr/rejoindre?invitation=…`). */

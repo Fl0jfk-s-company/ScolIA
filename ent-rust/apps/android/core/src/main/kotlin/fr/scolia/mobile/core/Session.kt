@@ -205,6 +205,14 @@ class ServiceConnexion(
         return EtatConnexion.Connecte(me, Capacites.espacePour(me, droits))
     }
 
+    /**
+     * Ré-inscrit l'appareil auprès du serveur : jeton renouvelé par Google ou Apple, ou retour dans l'appli
+     * (le serveur n'envoie qu'aux appareils vus récemment). Au mieux : sans session, le serveur refuse et rien ne change.
+     */
+    suspend fun actualiserPush() {
+        if (coffre.lire() != null) enregistrerPush()
+    }
+
     private suspend fun enregistrerPush() {
         val jeton = try {
             push.jetonAppareil()
