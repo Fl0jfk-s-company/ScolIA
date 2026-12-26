@@ -91,7 +91,7 @@ ALTER TABLE public.ent_dsn_declaration ADD COLUMN IF NOT EXISTS fait_le DATE;
 DROP INDEX IF EXISTS public.ent_dsn_declaration_rang_uq;
 CREATE UNIQUE INDEX IF NOT EXISTS ent_dsn_declaration_fait_uq ON public.ent_dsn_declaration
     (etablissement_id, annee, mois, nature, rang, environnement, employeur_id, salarie_id, fait_le) NULLS NOT DISTINCT
-    WHERE etat <> 'abandonnee';
+    WHERE etat NOT IN ('abandonnee', 'rejetee');
 
 -- Une DSN contrôlée mais jamais déposée se régénère après correction : elle devient « abandonnee ».
 CREATE OR REPLACE FUNCTION public.ent_trg_dsn_declaration_etat() RETURNS trigger AS $$

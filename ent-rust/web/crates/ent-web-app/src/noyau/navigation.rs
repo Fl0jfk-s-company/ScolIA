@@ -968,7 +968,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Calculs de paie", CALCULS_PAIE, NomIcone::Agenda));
     }
     if droits.personnel && (moteur.a("paie.payer") || moteur.a("paie.iban.valider")) {
-        v.push(entree("Virement des salaires", VIREMENTS_PAIE, NomIcone::Agenda));
+        v.push(entree(
+            "Virement des salaires",
+            VIREMENTS_PAIE,
+            NomIcone::Agenda,
+        ));
     }
     if droits.personnel && moteur.peut_parametrer_paie() {
         v.push(entree("Taux de paie", TAUX_PAIE, NomIcone::Agenda));

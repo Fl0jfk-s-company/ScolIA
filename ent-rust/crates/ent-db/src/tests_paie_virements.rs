@@ -129,6 +129,12 @@ async fn lot_des_nets() {
         ent.paie_lot_nets_valider_a(etab, prof, "prof", id, &mdp, t(8, 13))
             .await,
     );
+    // R-RH58 : le fichier porte le net de chacun, `paie.payer` seul ne suffit pas.
+    interdit(
+        ent.paie_lot_nets_fichier_a(etab, gest, SEC, id, t(8, 13))
+            .await,
+    );
+    donner(&ent, etab, gest, &["paie.calculer"]).await;
     en_conflit(
         ent.paie_lot_nets_fichier_a(etab, gest, SEC, id, t(8, 13))
             .await,
@@ -142,7 +148,9 @@ async fn lot_des_nets() {
         .paie_lot_nets_fichier_a(etab, gest, SEC, id, t(8, 15))
         .await
         .unwrap();
-    assert!(f.contenu.contains("pain.001.001.03") && f.contenu.contains("<CtrlSum>1520.00</CtrlSum>"));
+    assert!(
+        f.contenu.contains("pain.001.001.03") && f.contenu.contains("<CtrlSum>1520.00</CtrlSum>")
+    );
     assert!(f.contenu.contains("DE89370400440532013000"));
 
     // Un fichier téléchargé ne s'annule qu'avec la confirmation qu'il n'est pas parti.
@@ -221,9 +229,15 @@ async fn taux_nationaux_deux_personnes() {
         .rh_taux_saisir_a(c.etab, c.gest, SEC, &corps, t(9, 8))
         .await
         .unwrap();
-    en_conflit(ent.rh_taux_valider_a(c.etab, c.gest, SEC, id, t(9, 9)).await);
+    en_conflit(
+        ent.rh_taux_valider_a(c.etab, c.gest, SEC, id, t(9, 9))
+            .await,
+    );
     ent.rh_taux_valider_a(c.etab, c.valid, COMPTA, id, t(9, 9))
         .await
         .unwrap();
-    en_conflit(ent.rh_taux_retirer_a(c.etab, c.gest, SEC, id, t(9, 9)).await);
+    en_conflit(
+        ent.rh_taux_retirer_a(c.etab, c.gest, SEC, id, t(9, 9))
+            .await,
+    );
 }

@@ -55,10 +55,7 @@ pub fn valeur_saisie(texte: &str, unite: &str) -> Option<i64> {
         .collect();
     let (entier, frac) = t.split_once('.').unwrap_or((t.as_str(), ""));
     let chiffres = |s: &str| s.chars().all(|c| c.is_ascii_digit());
-    if entier.is_empty()
-        || !chiffres(entier)
-        || !chiffres(frac)
-        || frac.len() > decimales as usize
+    if entier.is_empty() || !chiffres(entier) || !chiffres(frac) || frac.len() > decimales as usize
     {
         return None;
     }

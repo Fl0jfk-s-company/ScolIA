@@ -147,7 +147,9 @@ fn Calculs() -> impl IntoView {
         ) {
             controle.set(Some((e, a, m)));
         } else {
-            ecriture.erreur.set(Some("Choisissez un employeur, un mois et une année.".into()));
+            ecriture.erreur.set(Some(
+                "Choisissez un employeur, un mois et une année.".into(),
+            ));
         }
     });
     view! {
@@ -278,12 +280,17 @@ async fn verifier_mois(employeur: Uuid, annee: i32, mois: u32) -> Result<Vec<Str
         }
     }));
     let periode = client.paie_periodes().await.ok().and_then(|ps| {
-        ps.into_iter()
-            .find(|x| x.employeur_id == employeur && x.mois.year() == annee && x.mois.month() == mois)
+        ps.into_iter().find(|x| {
+            x.employeur_id == employeur && x.mois.year() == annee && x.mois.month() == mois
+        })
     });
     match periode {
-        None => l.push("aucune période de variables pour ce mois : l'ouvrir puis l'arrêter".to_string()),
-        Some(x) if x.etat == "arretee" => l.extend(client.paie_apercu_periode(x.id).await?.blocages),
+        None => {
+            l.push("aucune période de variables pour ce mois : l'ouvrir puis l'arrêter".to_string())
+        }
+        Some(x) if x.etat == "arretee" => {
+            l.extend(client.paie_apercu_periode(x.id).await?.blocages)
+        }
         Some(_) => l.push("la période du mois n'est pas arrêtée".to_string()),
     }
     l.sort();

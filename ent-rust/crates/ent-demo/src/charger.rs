@@ -153,8 +153,17 @@ pub async fn charger_socle(
 
     // Une salle doit être liée à un site existant (garde SQL) : un site unique pour l'établissement fictif.
     // Identité de l'établissement : documents et bulletins la lisent dans le profil. Jamais réécrite si elle existe.
-    let acteur_profil = Acteur { etablissement_id: etab, user_id: admin, role: "admin" };
-    if ent.structure_profil(&acteur_profil).await.map_err(etape("profil de l'établissement"))?.is_none() {
+    let acteur_profil = Acteur {
+        etablissement_id: etab,
+        user_id: admin,
+        role: "admin",
+    };
+    if ent
+        .structure_profil(&acteur_profil)
+        .await
+        .map_err(etape("profil de l'établissement"))?
+        .is_none()
+    {
         let val = |c: &str| {
             etab_t
                 .colonnes
@@ -180,7 +189,11 @@ pub async fn charger_socle(
                 regime_local: None,
                 tutelle_libelle: val("organisme_gestion"),
                 adresse: val("adresse").map(|a| {
-                    format!("{a}, {} {}", val("code_postal").unwrap_or_default(), val("commune").unwrap_or_default())
+                    format!(
+                        "{a}, {} {}",
+                        val("code_postal").unwrap_or_default(),
+                        val("commune").unwrap_or_default()
+                    )
                 }),
                 telephone: val("telephone"),
                 courriel_contact: val("courriel"),
@@ -1276,7 +1289,8 @@ pub async fn charger_edt(
         poses += 1;
     }
     let codes: Vec<String> = grille.iter().map(|g| g.code.clone()).collect();
-    poses += crate::charger_edt_postbac::placer(ent, jeu, &acteur, annee.id, version.id, &codes).await?;
+    poses +=
+        crate::charger_edt_postbac::placer(ent, jeu, &acteur, annee.id, version.id, &codes).await?;
     publier_edt(ent, &acteur, version.id, annee.date_debut).await?;
     Ok((poses, groupes))
 }
@@ -1569,6 +1583,10 @@ pub async fn charger_roles_paie(
                 Action::RhEcheancesLire,
                 Action::RhRegistreLire,
                 Action::PaieRemunerationsGerer,
+                Action::PaieIbanValider,
+                Action::PaiePayer,
+                Action::PaieDsnDeposer,
+                Action::PaieDsnGenerer,
                 Action::PaieLireRemunerations,
                 Action::PaieVariablesGerer,
                 Action::PaieVariablesDecider,
@@ -1808,7 +1826,10 @@ pub async fn charger_compta_donnees(
                 // Encaissements des familles, rejets et paiements de fournisseurs : ces écritures naissent des faits (règlements
                 // comptabilisés, lots de paiement). Les saisir aussi les compterait deux fois : le 411 et le 401 ne diraient
                 // plus ce qui reste à encaisser ou à payer.
-                if idx.iter().any(|&i| cp[i].starts_with("401") || cp[i].starts_with("411")) {
+                if idx
+                    .iter()
+                    .any(|&i| cp[i].starts_with("401") || cp[i].starts_with("411"))
+                {
                     continue;
                 }
                 for &i in &idx {
@@ -2878,7 +2899,10 @@ pub async fn charger_achats_fournisseurs(
     }
 
     // Catalogue d'achat livré : sans lui, aucune demande d'achat ne peut être saisie.
-    if let Err(e) = ent.cg_initialiser_categories_achat_a(etab, admin, "admin", now).await {
+    if let Err(e) = ent
+        .cg_initialiser_categories_achat_a(etab, admin, "admin", now)
+        .await
+    {
         refus_vus.push(format!("catégories d'achat : {e}"));
     }
 
@@ -2976,7 +3000,10 @@ pub async fn charger_achats_fournisseurs(
             refus_vus.push(format!("contre-appel {} : {e}", fnom[i]));
             continue;
         }
-        if let Err(e) = ent.cg_valider_iban_a(etab, compta.user_id, &compta.role, banque, iban_le).await {
+        if let Err(e) = ent
+            .cg_valider_iban_a(etab, compta.user_id, &compta.role, banque, iban_le)
+            .await
+        {
             refus_vus.push(format!("validation de l'IBAN {} : {e}", fnom[i]));
         }
     }
@@ -3078,7 +3105,12 @@ pub async fn charger_achats_fournisseurs(
 
 /// L'export des prélèvements exige un créancier validé à deux : l'administrateur le propose, le comptable le valide.
 /// Daté d'avant-hier pour que le délai d'un nouveau compte soit passé. Rien à faire s'il existe déjà.
-async fn creancier_de_demo(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> Result<(), ErreurDemo> {
+async fn creancier_de_demo(
+    ent: &PgEnt,
+    jeu: &Jeu,
+    etab: Uuid,
+    admin: Uuid,
+) -> Result<(), ErreurDemo> {
     let deja = ent
         .creanciers_for_actor(etab, admin, "admin")
         .await
@@ -3086,7 +3118,10 @@ async fn creancier_de_demo(ent: &PgEnt, jeu: &Jeu, etab: Uuid, admin: Uuid) -> R
     if !deja.is_empty() {
         return Ok(());
     }
-    let comptes = jeu.tables.get("14_comptes").ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
+    let comptes = jeu
+        .tables
+        .get("14_comptes")
+        .ok_or(ErreurDemo::Lecture("14_comptes".into()))?;
     let (cm, cp, cw) = (
         comptes.colonne("courriel"),
         comptes.colonne("profil"),
@@ -3760,7 +3795,10 @@ pub async fn charger_facturation_familles(
                     etab,
                     admin,
                     role,
-                    &ExportPrelevementsBody { date_execution: execution, format: Some("csv".into()) },
+                    &ExportPrelevementsBody {
+                        date_execution: execution,
+                        format: Some("csv".into()),
+                    },
                 )
                 .await
             {

@@ -914,6 +914,10 @@ impl PgEnt {
         id: Uuid,
     ) -> Result<(String, Vec<u8>), EntDbError> {
         self.dsn_lire_ou_deposer(etab, actor, role).await?;
+        // R-RH58 : le fichier porte le NIR, le taux et l'impôt de chacun : réservé à qui établit la paie.
+        if !self.paie_voit_impot(etab, actor, role).await? {
+            return Err(EntDbError::Forbidden);
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (scelle, annee, mois, nature): (String, i32, i32, String) = sqlx::query_as(
             "SELECT f.contenu_chiffre, x.annee, x.mois, x.nature FROM ent_dsn_fichier f JOIN ent_dsn_declaration x \

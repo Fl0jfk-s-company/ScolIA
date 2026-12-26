@@ -1,9 +1,7 @@
 //! IBAN à valider (`paie.iban.valider`) et virement des nets (`paie.payer`).
 
 use ent_types::paie_virements::*;
-use ent_web_ui::{
-    AccesRefuse, Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, Variante,
-};
+use ent_web_ui::{AccesRefuse, Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
@@ -162,7 +160,11 @@ fn bloc_calcul(c: CalculAPayerDto, ecriture: Ecriture) -> impl IntoView {
     let id = c.calcul_id;
     let date = RwSignal::new(String::new());
     let titre = format!("{:02}/{} · {}", c.mois, c.annee, c.employeur);
-    let total = format!("{} virement(s), {}", c.a_payer.len(), euros(c.total_centimes));
+    let total = format!(
+        "{} virement(s), {}",
+        c.a_payer.len(),
+        euros(c.total_centimes)
+    );
     let payable = !c.a_payer.is_empty();
     let preparer = Callback::new(move |_| {
         let d = date.get_untracked();
@@ -170,10 +172,16 @@ fn bloc_calcul(c: CalculAPayerDto, ecriture: Ecriture) -> impl IntoView {
             let date_execution = if d.is_empty() {
                 None
             } else {
-                Some(d.parse().map_err(|_| ent_web_api::ApiError::Invalide("Date invalide.".into()))?)
+                Some(
+                    d.parse()
+                        .map_err(|_| ent_web_api::ApiError::Invalide("Date invalide.".into()))?,
+                )
             };
             session::client()
-                .paie_lot_nets_preparer(&PreparerLotNetsBody { calcul_id: id, date_execution })
+                .paie_lot_nets_preparer(&PreparerLotNetsBody {
+                    calcul_id: id,
+                    date_execution,
+                })
                 .await?;
             Ok("Lot préparé : une autre personne doit le valider.".to_string())
         });
@@ -187,7 +195,7 @@ fn bloc_calcul(c: CalculAPayerDto, ecriture: Ecriture) -> impl IntoView {
                     <p><strong>"Écartés du lot"</strong></p>
                     <ul class="rhe-liste">
                         {c.ecartes.iter().map(|x| view! {
-                            <li class="rhe-ligne">{format!("{} : {}, {}", x.salarie_nom, libelle_motif(x.motif.as_deref().unwrap_or("")), euros(x.montant_centimes))}</li>
+                            <li class="rhe-ligne">{format!("{} : {}, {}", x.salarie_nom, libelle_motif(x.motif.as_deref().unwrap_or("")), net_affiche(x.montant_centimes))}</li>
                         }).collect_view()}
                     </ul>
                 </div>
@@ -196,7 +204,7 @@ fn bloc_calcul(c: CalculAPayerDto, ecriture: Ecriture) -> impl IntoView {
                 {c.a_payer.iter().map(|x| view! {
                     <li class="rhe-ligne">
                         <strong>{x.salarie_nom.clone()}</strong>
-                        <span>{euros(x.montant_centimes)}</span>
+                        <span>{net_affiche(x.montant_centimes)}</span>
                         <span class="texte-attenue">{x.iban_masque.clone().unwrap_or_default()}</span>
                         {x.changement_en_attente.then(|| view! { <span>"changement d'IBAN en attente : l'IBAN validé actuel serait utilisé"</span> })}
                     </li>
@@ -245,7 +253,7 @@ fn ligne_lot(
             {move || detail.get().map(|d| view! {
                 <ul class="rhe-liste">
                     {d.lignes.into_iter().map(|x| view! {
-                        <li class="rhe-ligne">{format!("{} : {} ({})", x.salarie_nom, euros(x.montant_centimes), x.iban_masque.unwrap_or_default())}</li>
+                        <li class="rhe-ligne">{format!("{} : {} ({})", x.salarie_nom, net_affiche(x.montant_centimes), x.iban_masque.unwrap_or_default())}</li>
                     }).collect_view()}
                 </ul>
             })}
@@ -299,5 +307,14 @@ fn ligne_lot(
                 </details>
             })}
         </li>
+    }
+}
+
+/// Un montant à zéro est un montant réservé : le serveur le retire à qui n'établit pas la paie (R-RH58).
+fn net_affiche(centimes: i64) -> String {
+    if centimes == 0 {
+        "montant réservé à la paie".to_string()
+    } else {
+        euros(centimes)
     }
 }

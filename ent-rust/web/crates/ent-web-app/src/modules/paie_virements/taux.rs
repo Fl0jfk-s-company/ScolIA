@@ -53,8 +53,14 @@ fn Taux() -> impl IntoView {
 }
 
 fn vue_taux(v: TauxNationauxDto, ecriture: Ecriture) -> impl IntoView {
-    let TauxNationauxDto { peut_modifier, catalogue, valeurs, mes_saisies } = v;
-    let (a_valider, en_vigueur): (Vec<_>, Vec<_>) = valeurs.into_iter().partition(|p| p.etat == "saisi");
+    let TauxNationauxDto {
+        peut_modifier,
+        catalogue,
+        valeurs,
+        mes_saisies,
+    } = v;
+    let (a_valider, en_vigueur): (Vec<_>, Vec<_>) =
+        valeurs.into_iter().partition(|p| p.etat == "saisi");
     let code = RwSignal::new(String::new());
     let cle = RwSignal::new(String::new());
     let valeur = RwSignal::new(String::new());
@@ -62,7 +68,11 @@ fn vue_taux(v: TauxNationauxDto, ecriture: Ecriture) -> impl IntoView {
     let source = RwSignal::new(String::new());
     let url = RwSignal::new(String::new());
     let codes: Vec<(String, String)> = std::iter::once((String::new(), "Choisir…".to_string()))
-        .chain(catalogue.iter().map(|c| (c.code.clone(), c.code.replace('_', " "))))
+        .chain(
+            catalogue
+                .iter()
+                .map(|c| (c.code.clone(), c.code.replace('_', " "))),
+        )
         .collect();
     let catalogue = StoredValue::new(catalogue);
     let choisi = move |c: String| catalogue.with_value(|l| l.iter().find(|x| x.code == c).cloned());
@@ -83,7 +93,9 @@ fn vue_taux(v: TauxNationauxDto, ecriture: Ecriture) -> impl IntoView {
                 code: e.code,
                 cle: if e.cle_requise { cle_ } else { String::new() },
                 idcc: e.conventionnel.then(|| "3218".to_string()),
-                du: du_.parse().map_err(|_| invalide("Date d'effet invalide."))?,
+                du: du_
+                    .parse()
+                    .map_err(|_| invalide("Date d'effet invalide."))?,
                 au: None,
                 source_texte: source_,
                 source_url: (!url_.is_empty()).then_some(url_),
@@ -167,7 +179,11 @@ fn resume(p: ParametreDto) -> impl IntoView {
         format!("{}, {}", p.code.replace('_', " "), p.cle)
     };
     let periode = match p.au {
-        Some(au) => format!("du {} au {}", p.du.format("%d/%m/%Y"), au.format("%d/%m/%Y")),
+        Some(au) => format!(
+            "du {} au {}",
+            p.du.format("%d/%m/%Y"),
+            au.format("%d/%m/%Y")
+        ),
         None => format!("à partir du {}", p.du.format("%d/%m/%Y")),
     };
     view! {

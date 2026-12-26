@@ -240,6 +240,23 @@ impl PgEnt {
     }
 
     /// Calculs validés qui restent à payer (avec les écartés nommés) et lots (`paie.payer`).
+    /// R-RH58 : le net de chacun permet de retrouver son impôt. Sans `paie.calculer`, le lot montre les bénéficiaires, leurs IBAN
+    /// masqués et le total, pas les montants par personne (rendus à zéro).
+    async fn masquer_nets(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        lignes: &mut [LigneNetDto],
+    ) -> Result<(), EntDbError> {
+        if !self.paie_voit_impot(etab, actor, role).await? {
+            for l in lignes {
+                l.montant_centimes = 0;
+            }
+        }
+        Ok(())
+    }
+
     pub async fn paie_virements_nets_a(
         &self,
         etab: Uuid,
@@ -274,6 +291,8 @@ impl PgEnt {
                     Err(m) => ecartes.push(ligne_vue(&b, Some(m))),
                 }
             }
+            self.masquer_nets(etab, actor, role, &mut a_payer).await?;
+            self.masquer_nets(etab, actor, role, &mut ecartes).await?;
             calculs.push(CalculAPayerDto {
                 calcul_id,
                 annee,
@@ -307,7 +326,8 @@ impl PgEnt {
     ) -> Result<LotNetsDetailDto, EntDbError> {
         self.exiger_payer(etab, actor, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let d = detail(&mut tx, etab, actor, lot).await?;
+        let mut d = detail(&mut tx, etab, actor, lot).await?;
+        self.masquer_nets(etab, actor, role, &mut d.lignes).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
@@ -326,7 +346,9 @@ impl PgEnt {
         let date_execution = match corps.date_execution {
             Some(d) if d < aujourdhui => return Err(refus("date d'exécution passée")),
             Some(d) if jour_ouvre(d) != d => {
-                return Err(refus("date d'exécution : un jour ouvré (ni samedi ni dimanche)"))
+                return Err(refus(
+                    "date d'exécution : un jour ouvré (ni samedi ni dimanche)",
+                ))
             }
             Some(d) => d,
             None => jour_ouvre(aujourdhui + Duration::days(1)),
@@ -354,8 +376,8 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let emetteur =
-            emetteur.ok_or_else(|| conflit("compte émetteur non défini (comptabilité, paramétrage)"))?;
+        let emetteur = emetteur
+            .ok_or_else(|| conflit("compte émetteur non défini (comptabilité, paramétrage)"))?;
         let mut retenus = Vec::new();
         for b in bulletins(&mut tx, etab, corps.calcul_id).await? {
             if let Ok(iban) = iban_ou_motif(&b)? {
@@ -363,7 +385,9 @@ impl PgEnt {
             }
         }
         if retenus.is_empty() {
-            return Err(conflit("aucun net à virer : déjà prévu, ou aucun salarié avec un IBAN validé"));
+            return Err(conflit(
+                "aucun net à virer : déjà prévu, ou aucun salarié avec un IBAN validé",
+            ));
         }
         if retenus.len() > 1000 {
             return Err(refus("un lot compte 1000 paiements au plus"));
@@ -414,8 +438,18 @@ impl PgEnt {
             .await
             .map_err(db)?;
         }
-        journaliser(&mut tx, etab, actor, "virement_nets_prepare", None, Some(id), maintenant).await?;
-        let d = detail(&mut tx, etab, actor, id).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            actor,
+            "virement_nets_prepare",
+            None,
+            Some(id),
+            maintenant,
+        )
+        .await?;
+        let mut d = detail(&mut tx, etab, actor, id).await?;
+        self.masquer_nets(etab, actor, role, &mut d.lignes).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
@@ -454,7 +488,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
         if date_execution < maintenant.date_naive() {
-            return Err(conflit("la date d'exécution est passée : annuler le lot et le refaire"));
+            return Err(conflit(
+                "la date d'exécution est passée : annuler le lot et le refaire",
+            ));
         }
         #[derive(sqlx::FromRow)]
         struct Ligne {
@@ -584,8 +620,18 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        journaliser(&mut tx, etab, actor, "virement_nets_valide", None, Some(lot), maintenant).await?;
-        let d = detail(&mut tx, etab, actor, lot).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            actor,
+            "virement_nets_valide",
+            None,
+            Some(lot),
+            maintenant,
+        )
+        .await?;
+        let mut d = detail(&mut tx, etab, actor, lot).await?;
+        self.masquer_nets(etab, actor, role, &mut d.lignes).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
@@ -600,6 +646,10 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<FichierNetsDto, EntDbError> {
         self.exiger_payer(etab, actor, role).await?;
+        // Le fichier porte le net de chacun : réservé à qui établit la paie (R-RH58).
+        if !self.paie_voit_impot(etab, actor, role).await? {
+            return Err(EntDbError::Forbidden);
+        }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         verrou(&mut tx, etab).await?;
         let (etat, _) = etat_verrouille(&mut tx, etab, lot).await?;
@@ -624,7 +674,16 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser(&mut tx, etab, actor, "virement_nets_telecharge", None, Some(lot), maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            actor,
+            "virement_nets_telecharge",
+            None,
+            Some(lot),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(FichierNetsDto {
             nom: format!("virement-{numero}.xml"),
@@ -656,11 +715,21 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        let d = detail(&mut tx, etab, actor, lot).await?;
+        let mut d = detail(&mut tx, etab, actor, lot).await?;
+        self.masquer_nets(etab, actor, role, &mut d.lignes).await?;
         if d.lot.etat != "remis" {
             return Err(conflit("le fichier n'a pas été téléchargé"));
         }
-        journaliser(&mut tx, etab, actor, "virement_nets_remis", None, Some(lot), maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            actor,
+            "virement_nets_remis",
+            None,
+            Some(lot),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
@@ -710,8 +779,18 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser(&mut tx, etab, actor, "virement_nets_annule", None, Some(lot), maintenant).await?;
-        let d = detail(&mut tx, etab, actor, lot).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            actor,
+            "virement_nets_annule",
+            None,
+            Some(lot),
+            maintenant,
+        )
+        .await?;
+        let mut d = detail(&mut tx, etab, actor, lot).await?;
+        self.masquer_nets(etab, actor, role, &mut d.lignes).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
@@ -785,8 +864,18 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
-        journaliser(&mut tx, etab, actor, "virement_nets_comptabilise", None, Some(lot), maintenant).await?;
-        let d = detail(&mut tx, etab, actor, lot).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            actor,
+            "virement_nets_comptabilise",
+            None,
+            Some(lot),
+            maintenant,
+        )
+        .await?;
+        let mut d = detail(&mut tx, etab, actor, lot).await?;
+        self.masquer_nets(etab, actor, role, &mut d.lignes).await?;
         tx.commit().await.map_err(db)?;
         Ok(d)
     }
@@ -821,12 +910,14 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
             .map(
-                |(salarie_id, employeur, iban_masque, en_attente_masque, dernier_refus)| MonIbanDto {
-                    salarie_id,
-                    employeur,
-                    iban_masque,
-                    en_attente_masque,
-                    dernier_refus,
+                |(salarie_id, employeur, iban_masque, en_attente_masque, dernier_refus)| {
+                    MonIbanDto {
+                        salarie_id,
+                        employeur,
+                        iban_masque,
+                        en_attente_masque,
+                        dernier_refus,
+                    }
                 },
             )
             .collect())
@@ -883,7 +974,15 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
             .map(
-                |(id, salarie_id, salarie_nom, iban_masque, iban_actuel_masque, demande_le, par_le_salarie)| {
+                |(
+                    id,
+                    salarie_id,
+                    salarie_nom,
+                    iban_masque,
+                    iban_actuel_masque,
+                    demande_le,
+                    par_le_salarie,
+                )| {
                     IbanAValiderDto {
                         id,
                         salarie_id,
@@ -923,7 +1022,16 @@ impl PgEnt {
         let clair = coffre()
             .ouvrir(T_DEMANDE, "iban_chiffre", demande, &scelle)
             .map_err(EntDbError::Domain)?;
-        journaliser(&mut tx, etab, actor, "iban_lu", Some(salarie), Some(demande), maintenant).await?;
+        journaliser(
+            &mut tx,
+            etab,
+            actor,
+            "iban_lu",
+            Some(salarie),
+            Some(demande),
+            maintenant,
+        )
+        .await?;
         tx.commit().await.map_err(db)?;
         Ok(clair)
     }

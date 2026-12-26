@@ -147,11 +147,7 @@ impl ApiClient {
 
     pub async fn paie_taux_retirer(&self, id: Uuid) -> Result<(), ApiError> {
         let _: serde_json::Value = self
-            .appel(
-                Methode::Delete,
-                &format!("/paie/taux-nationaux/{id}"),
-                None,
-            )
+            .appel(Methode::Delete, &format!("/paie/taux-nationaux/{id}"), None)
             .await?;
         Ok(())
     }

@@ -40,7 +40,8 @@ pub(crate) fn mois_complets(depuis: NaiveDate, fin: NaiveDate) -> i32 {
     if lendemain <= depuis {
         return 0;
     }
-    let mut m = (lendemain.year() - depuis.year()) * 12 + lendemain.month() as i32 - depuis.month() as i32;
+    let mut m =
+        (lendemain.year() - depuis.year()) * 12 + lendemain.month() as i32 - depuis.month() as i32;
     if lendemain.day() < depuis.day() {
         m -= 1;
     }
@@ -77,7 +78,11 @@ pub(crate) fn compensatrice_periode(
     if restants_milli <= 0 {
         return 0;
     }
-    let total = paie::montant::rapport(brut_periode_centimes.max(0), taux_dixieme_pm.max(0), 1_000_000);
+    let total = paie::montant::rapport(
+        brut_periode_centimes.max(0),
+        taux_dixieme_pm.max(0),
+        1_000_000,
+    );
     let dixieme = paie::montant::rapport(total, restants_milli, acquis_milli.max(restants_milli));
     let maintien = paie::montant::rapport(
         salaire_mensuel_centimes.max(0),
@@ -202,10 +207,19 @@ impl PgEnt {
             .as_deref()
             .is_some_and(|x| !EXCLUSIONS.contains(&x))
         {
-            return Err(refus("motif d'exclusion de l'indemnité de fin de contrat inconnu"));
+            return Err(refus(
+                "motif d'exclusion de l'indemnité de fin de contrat inconnu",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        type K = (Uuid, String, NaiveDate, Option<NaiveDate>, Option<NaiveDate>, Option<String>);
+        type K = (
+            Uuid,
+            String,
+            NaiveDate,
+            Option<NaiveDate>,
+            Option<NaiveDate>,
+            Option<String>,
+        );
         let k: Option<K> = sqlx::query_as(
             "SELECT salarie_id, type_contrat, anciennete_du, au, fin_le, fin_motif FROM ent_rh_contrat \
               WHERE etablissement_id = $1 AND id = $2 AND etat IN ('signe', 'en_cours', 'rompu', 'termine') FOR UPDATE",
@@ -221,7 +235,9 @@ impl PgEnt {
             return Err(EntDbError::Forbidden);
         }
         let Some(fin) = [au, fin_le].into_iter().flatten().min() else {
-            return Err(conflit("ce contrat n'a pas de date de fin : l'enregistrer d'abord"));
+            return Err(conflit(
+                "ce contrat n'a pas de date de fin : l'enregistrer d'abord",
+            ));
         };
         let motif = match fin_motif {
             Some(m) if fin_le == Some(fin) => m,
@@ -517,7 +533,19 @@ pub(crate) async fn lignes_de_sortie(
     debut: NaiveDate,
 ) -> Result<Result<Vec<PrimeVariable>, String>, EntDbError> {
     let matricule = &charge.matricule;
-    type S = (bool, i64, bool, i64, i64, i64, i64, i64, i64, i64, NaiveDate);
+    type S = (
+        bool,
+        i64,
+        bool,
+        i64,
+        i64,
+        i64,
+        i64,
+        i64,
+        i64,
+        i64,
+        NaiveDate,
+    );
     let s: Option<S> = sqlx::query_as(
         "SELECT precarite_due, indemnite_rupture_centimes, indemnite_rupture_soumise, preavis_centimes, \
                 cp_jours_precedents_milli, cp_jours_en_cours_milli, cp_jours_acquis_en_cours_milli, brut_hors_scolia_centimes, \
@@ -529,7 +557,19 @@ pub(crate) async fn lignes_de_sortie(
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?;
-    let Some((precarite_due, rupture, soumise, preavis, j_prec, j_cours, j_acquis, hors, hors_cours, hors_prec, fin_solde)) = s
+    let Some((
+        precarite_due,
+        rupture,
+        soumise,
+        preavis,
+        j_prec,
+        j_cours,
+        j_acquis,
+        hors,
+        hors_cours,
+        hors_prec,
+        fin_solde,
+    )) = s
     else {
         return Ok(Err(format!(
             "salarié {matricule} : le contrat finit le {fin_contrat} : établir le solde de tout compte avant de calculer"
@@ -614,10 +654,9 @@ pub(crate) async fn lignes_de_sortie(
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
-    let mois_attendus = i64::from(
-        (debut.year() - du.year()) * 12 + debut.month() as i32 - du.month() as i32,
-    )
-    .max(0);
+    let mois_attendus =
+        i64::from((debut.year() - du.year()) * 12 + debut.month() as i32 - du.month() as i32)
+            .max(0);
 
     let v = |code: &str| r.get(code, "").map(|x| x.valeur);
     let mut lignes = Vec::new();
@@ -647,16 +686,28 @@ pub(crate) async fn lignes_de_sortie(
                 "salarié {matricule} : valeurs à valider au référentiel (cp_taux_dixieme, cp_jours_droit_annuel, cp_diviseur_jour_ouvrable, cp_precarite_dans_assiette)"
             )));
         };
-        let base_cours = en_cours + hors_cours + brut_mois + if inclus == 1 { precarite } else { 0 };
+        let base_cours =
+            en_cours + hors_cours + brut_mois + if inclus == 1 { precarite } else { 0 };
         let salaire = charge.entrees.salaire_base_centimes;
-        let montant = compensatrice_periode(
-            precedent + hors_prec,
-            taux,
-            j_prec,
-            droit * 1000,
-            salaire,
-            diviseur,
-        ) + compensatrice_periode(base_cours, taux, j_cours, j_acquis, salaire, diviseur);
+        // Jours acquis sur la période précédente : 2,5 jours par mois de contrat de cette période, dans la limite du droit annuel.
+        let entree = du.max(debut_prec);
+        let mois_prec = i64::from(
+            (debut_cours.year() - entree.year()) * 12 + debut_cours.month() as i32
+                - entree.month() as i32,
+        )
+        .clamp(0, 12);
+        let acquis_prec = (mois_prec * droit * 1000 / 12)
+            .min(droit * 1000)
+            .max(j_prec);
+        let montant =
+            compensatrice_periode(
+                precedent + hors_prec,
+                taux,
+                j_prec,
+                acquis_prec,
+                salaire,
+                diviseur,
+            ) + compensatrice_periode(base_cours, taux, j_cours, j_acquis, salaire, diviseur);
         lignes.push(("indemnite_conges_payes", montant, true));
     }
     lignes.push(("indemnite_rupture", rupture, soumise));
@@ -695,14 +746,26 @@ mod tests_purs {
             500_000 + 133_333
         );
         // 8 mois : 500 € × 8 / 12.
-        assert_eq!(indemnite_licenciement(200_000, 8, 250_000, 333_333, 10), 33_333);
+        assert_eq!(
+            indemnite_licenciement(200_000, 8, 250_000, 333_333, 10),
+            33_333
+        );
     }
 
     #[test]
     fn compensatrice_le_plus_favorable() {
         // 10 % de 20 000 € = 2 000 € pour 25 jours acquis, 5 restants = 400 € ; maintien 2 000 € / 26 × 5 = 384,62 €.
-        assert_eq!(compensatrice_periode(2_000_000, 100_000, 5_000, 25_000, 200_000, 26), 40_000);
-        assert_eq!(compensatrice_periode(0, 100_000, 5_000, 25_000, 200_000, 26), 38_462);
-        assert_eq!(compensatrice_periode(2_000_000, 100_000, 0, 25_000, 200_000, 26), 0);
+        assert_eq!(
+            compensatrice_periode(2_000_000, 100_000, 5_000, 25_000, 200_000, 26),
+            40_000
+        );
+        assert_eq!(
+            compensatrice_periode(0, 100_000, 5_000, 25_000, 200_000, 26),
+            38_462
+        );
+        assert_eq!(
+            compensatrice_periode(2_000_000, 100_000, 0, 25_000, 200_000, 26),
+            0
+        );
     }
 }
