@@ -434,10 +434,6 @@ pub const COMPTES_DEBITEURS: &str = "/web/comptes-debiteurs";
 pub const JOURNAL_FINANCIER: &str = "/web/journal-financier";
 /// Socle 25 (P1d) : règlements, reçus et quittances (droit `paiements.lire`) ; l'espace famille est `/web/mes-recus`.
 pub const REGLEMENTS: &str = "/web/reglements";
-/// Socle 25 : prélèvements SEPA (lots, pré-notifications), d'où partent mandats, incidents, plans et recouvrement
-/// (pages auparavant sans entrée de menu : inventaire du 2026-12-26).
-pub const PRELEVEMENTS: &str = "/web/prelevements";
-pub const MANDATS_PRELEVEMENT: &str = "/web/mandats";
 pub const PORTE_MONNAIE: &str = "/web/porte-monnaie";
 pub const ATTESTATIONS: &str = "/web/attestations";
 pub const REPARTITION_PAYEURS: &str = "/web/repartition-payeurs";
@@ -1756,19 +1752,6 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Salle,
         ));
     }
-    // Ces deux pages lisent la facturation : le secrétariat, qui encaisse sans la lire, y serait refusé.
-    if moteur.peut_lire_facturation() {
-        v.push(entree(
-            "Prélèvements et recouvrement",
-            PRELEVEMENTS,
-            NomIcone::Salle,
-        ));
-        v.push(entree(
-            "Mandats de prélèvement",
-            MANDATS_PRELEVEMENT,
-            NomIcone::Salle,
-        ));
-    }
     if moteur.a_etablissement("paiements.lire") || moteur.a_etablissement("paiements.attestation") {
         v.push(entree(
             "Attestations de paiement",
@@ -2275,11 +2258,11 @@ mod tests {
         let v = adresses(droits_du_role("administratif"), &secretariat);
         assert!(v.contains(&REGLEMENTS.to_string()));
         assert!(!v.contains(&PRELEVEMENTS.to_string()));
-        assert!(!v.contains(&MANDATS_PRELEVEMENT.to_string()));
+        assert!(!v.contains(&MANDATS.to_string()));
         let compta = DroitsMoteur::new(vec![droit("facturation.lire", "etablissement")]);
         let v = adresses(droits_du_role("compta"), &compta);
         assert!(v.contains(&PRELEVEMENTS.to_string()));
-        assert!(v.contains(&MANDATS_PRELEVEMENT.to_string()));
+        assert!(v.contains(&MANDATS.to_string()));
     }
 
     #[test]
