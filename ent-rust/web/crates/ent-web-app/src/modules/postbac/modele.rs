@@ -196,6 +196,28 @@ pub fn code_unite_valide(code: &str) -> bool {
             .all(|x| x.is_ascii_uppercase() || x.is_ascii_digit() || x == '-' || x == '_')
 }
 
+/// Résultats de concours proposés à la saisie (mêmes codes que le serveur).
+pub const RESULTATS_CONCOURS: [&str; 6] = [
+    "admissible",
+    "non_admissible",
+    "liste_complementaire",
+    "admis",
+    "non_admis",
+    "integre",
+];
+
+pub fn libelle_resultat_concours(code: &str) -> &'static str {
+    match code {
+        "admissible" => "Admissible",
+        "non_admissible" => "Non admissible",
+        "liste_complementaire" => "Sur liste complémentaire",
+        "admis" => "Admis",
+        "non_admis" => "Non admis",
+        "integre" => "Intégré",
+        _ => "Inconnu",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

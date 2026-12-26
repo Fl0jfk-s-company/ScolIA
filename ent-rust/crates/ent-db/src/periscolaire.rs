@@ -23,6 +23,7 @@ use uuid::Uuid;
 use crate::dossier_personnes::aujourdhui_tx;
 use crate::personnels::{agent_du_compte_tx, conflit, db, ecriture, introuvable, invalide};
 use crate::outbox::Publier;
+use crate::postbac_pba10::{atelier_exiger_tx, atelier_manques_tx, CibleAtelier};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
@@ -276,6 +277,7 @@ impl PgEnt {
             return Err(conflit("Les inscriptions ne sont pas ouvertes pour cette activité."));
         }
         eleve_existe_tx(&mut tx, etab, b.eleve_id).await?;
+        atelier_exiger_tx(&mut tx, etab, CibleAtelier::Activite(activite_id), b.eleve_id, jour).await?;
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_per_inscription (id, etablissement_id, activite_id, eleve_id, etat, autorisee_le, autorisation_source, demande_par)
@@ -311,6 +313,7 @@ impl PgEnt {
         if a.etat != "ouverte" {
             return Err(conflit("Les inscriptions ne sont pas ouvertes pour cette activité."));
         }
+        atelier_exiger_tx(&mut tx, etab, CibleAtelier::Activite(l.activite_id), l.eleve_id, jour).await?;
         sqlx::query("UPDATE ent_per_inscription SET autorisee_le = $3, autorisation_source = $4 WHERE etablissement_id = $1 AND id = $2")
             .bind(etab).bind(id).bind(b.autorisee_le).bind(&b.autorisation_source).execute(&mut *tx).await.map_err(ecriture)?;
         placer_tx(&mut tx, etab, &a, id, l.eleve_id).await?;
@@ -350,11 +353,20 @@ impl PgEnt {
             .bind(etab).bind(id).execute(&mut *tx).await.map_err(ecriture)?;
         let mut promues = Vec::new();
         if occupait && a.etat == "ouverte" {
-            let suivant: Option<(Uuid, Uuid)> = sqlx::query_as(
+            let file: Vec<(Uuid, Uuid)> = sqlx::query_as(
                 "SELECT id, eleve_id FROM ent_per_inscription WHERE etablissement_id = $1 AND activite_id = $2 AND etat = 'attente'
-                  ORDER BY rang_attente, created_at, id LIMIT 1",
+                  ORDER BY rang_attente, created_at, id",
             )
-            .bind(etab).bind(a.id).fetch_optional(&mut *tx).await.map_err(db)?;
+            .bind(etab).bind(a.id).fetch_all(&mut *tx).await.map_err(db)?;
+            // Atelier à travaux réglementés (R-PBA25) : un mineur dont le dossier n'est plus complet garde son rang, le suivant monte.
+            let jour = aujourdhui_tx(&mut tx, etab).await?;
+            let mut suivant = None;
+            for (sid, seleve) in file {
+                if atelier_manques_tx(&mut tx, etab, CibleAtelier::Activite(a.id), seleve, jour).await?.is_empty() {
+                    suivant = Some((sid, seleve));
+                    break;
+                }
+            }
             if let Some((sid, seleve)) = suivant {
                 placer_tx(&mut tx, etab, &a, sid, seleve).await?;
                 let payload = json!({ "inscription_id": sid, "activite_id": a.id, "etat": "inscrit", "promue": true });

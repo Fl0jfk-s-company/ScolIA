@@ -10,6 +10,9 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use uuid::Uuid;
 
+use super::bts_gestes::{
+    DecisionModeCandidat, ExigencesStage, RetraitCandidat, RetraitClasse, SessionsCcf,
+};
 use super::bts_suite::{
     deposer, ChampPiece, CreditsAttestations, Pilotage, PonderationSts, RattachementClasses,
     StagesBts,
@@ -79,12 +82,17 @@ pub fn libelle_etat(e: &str) -> &'static str {
 #[component]
 pub fn SectionsBts(unite: Uuid, refs: ReferencesPostbac) -> impl IntoView {
     let annee = refs.annee_courante_id;
+    let classes_maj = RwSignal::new(0_u32);
     view! {
         <Pilotage/>
         <Referentiels unite=unite/>
         <Habilitations unite=unite/>
-        <RattachementClasses unite=unite refs=refs/>
-        <Classes unite=unite/>
+        {move || {
+            let _ = classes_maj.get();
+            view! { <RattachementClasses unite=unite refs=refs.clone()/> }
+        }}
+        <Classes unite=unite maj=classes_maj/>
+        <SessionsCcf unite=unite annee=annee/>
         <CreditsAttestations unite=unite/>
         <StagesBts unite=unite/>
         <PonderationSts annee=annee/>
@@ -240,6 +248,7 @@ fn DetailReferentiel(id: Uuid, recharger: Callback<()>) -> impl IntoView {
                 let total = total_obligatoire(&d.epreuves);
                 let brouillon = d.referentiel.etat == "brouillon";
                 let publie = d.referentiel.etat == "publie";
+                let (stages, ep_stages) = (d.stages.clone(), d.epreuves.clone());
                 view! {
                     <p>
                         <strong>{d.referentiel.libelle.clone()}</strong>" · "
@@ -260,6 +269,7 @@ fn DetailReferentiel(id: Uuid, recharger: Callback<()>) -> impl IntoView {
                             </li>
                         }
                     }).collect_view()}</ul>
+                    <ExigencesStage referentiel=id brouillon=brouillon stages=stages epreuves=ep_stages ecriture=ecr/>
                     {brouillon.then(|| view! {
                         <details>
                             <summary>"Ajouter une épreuve"</summary>
@@ -443,11 +453,18 @@ fn Habilitations(unite: Uuid) -> impl IntoView {
 }
 
 #[component]
-fn Classes(unite: Uuid) -> impl IntoView {
-    let classes =
-        LocalResource::new(move || async move { session::client().bts_classes(unite).await });
+fn Classes(unite: Uuid, maj: RwSignal<u32>) -> impl IntoView {
+    let classes = LocalResource::new(move || {
+        let _ = maj.get();
+        async move { session::client().bts_classes(unite).await }
+    });
     let choisi = RwSignal::new(String::new());
+    let ecr = Ecriture::nouveau(Callback::new(move |_| {
+        choisi.set(String::new());
+        maj.update(|v| *v += 1);
+    }));
     view! {
+        <RetourEcriture ecriture=ecr/>
         <section class="fgc-section" aria-labelledby="bts-cl">
             <h2 id="bts-cl" class="vs-section-titre">"Classes et candidats"</h2>
             {move || match classes.get() {
@@ -461,9 +478,12 @@ fn Classes(unite: Uuid) -> impl IntoView {
                         <Selection id="bts-cl-choix" libelle="Classe" valeur=choisi options=o/>
                         {move || {
                             let c = choisi.get();
-                            refs_par_classe.iter().find(|(id, _)| *id == c).map(|(_, r)| {
+                            refs_par_classe.iter().find(|(id, _)| *id == c).map(|(cl, r)| {
                                 let r = *r;
-                                view! { <Candidats referentiel=r/> }
+                                view! {
+                                    <Candidats referentiel=r/>
+                                    {cl.parse::<Uuid>().ok().map(|cl| view! { <RetraitClasse classe_bts=cl ecriture=ecr/> })}
+                                }
                             })
                         }}
                     }.into_any()
@@ -492,11 +512,13 @@ fn Candidats(referentiel: Uuid) -> impl IntoView {
             Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun candidat" message="Les candidats de la session se créent depuis la classe."/> }.into_any(),
             Some(Ok(l)) => view! {
                 <ul>{l.into_iter().filter(|c| c.etat == "actif").map(|c| {
-                    let cid = c.id;
+                    let (cid, eid) = (c.id, c.eleve_id);
+                    let nom = c.eleve_nom.clone();
                     view! {
                         <li>
                             {format!("{} · session {} · {} · forme {}", c.eleve_nom, c.session, libelle_voie(&c.voie), if c.forme == "progressive" { "progressive" } else { "globale" })}
-                            <ApercuModes candidat=cid ecriture=ecr version=version/>
+                            <ApercuModes candidat=cid eleve=eid ecriture=ecr version=version/>
+                            <RetraitCandidat candidat=cid nom=nom ecriture=ecr/>
                         </li>
                     }
                 }).collect_view()}</ul>
@@ -506,7 +528,12 @@ fn Candidats(referentiel: Uuid) -> impl IntoView {
 }
 
 #[component]
-fn ApercuModes(candidat: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+fn ApercuModes(
+    candidat: Uuid,
+    eleve: Uuid,
+    ecriture: Ecriture,
+    version: RwSignal<u32>,
+) -> impl IntoView {
     let apercu = LocalResource::new(move || async move {
         let _ = version.get();
         session::client().bts_apercu_modes(candidat).await
@@ -517,6 +544,7 @@ fn ApercuModes(candidat: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> im
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| apercu.refetch())/> }.into_any(),
             Some(Ok(l)) => {
                 let a_changer = l.iter().any(|m| m.change && !m.verrouille);
+                let epreuves: Vec<(Uuid, String)> = l.iter().filter(|m| !m.verrouille).map(|m| (m.epreuve_id, m.epreuve_code.clone())).collect();
                 view! {
                     <ul>{l.into_iter().map(|m| view! {
                         <li>
@@ -533,6 +561,7 @@ fn ApercuModes(candidat: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> im
                             });
                         })>"Appliquer les modes proposés"</Bouton>
                     })}
+                    {(!epreuves.is_empty()).then(|| view! { <DecisionModeCandidat candidat=candidat eleve=eleve epreuves=epreuves ecriture=ecriture/> })}
                 }.into_any()
             }
         }}

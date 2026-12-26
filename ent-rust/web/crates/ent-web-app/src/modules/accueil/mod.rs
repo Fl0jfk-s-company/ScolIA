@@ -42,6 +42,7 @@ pub fn PageAccueil() -> impl IntoView {
             sous_titre="Voici votre journée.".to_string()
         />
         <crate::modules::postbac::LienMonBts/>
+        <crate::modules::postbac_crous_suivi::LienMaBourse/>
         {move || match portail.get() {
             None => view! {
                 <GrilleBento libelle="Tableau de bord">

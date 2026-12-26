@@ -2,7 +2,7 @@
 //! Le serveur juge les droits (`eleves.scolarite.gerer`, `eleves.lire`) et toutes les règles ; l'écran déclare. Une période n'est
 //! jamais réécrite : changer de statut ferme la période ouverte à la date du fait.
 
-use ent_web_api::{ApiError, PeriodeStatutApi};
+use ent_web_api::{ApercuMasseApi, ApiError, PeriodeStatutApi, SaisieMasse};
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
     Squelette, TonEtat, Variante,
@@ -84,7 +84,7 @@ pub fn PagePostbacStatut() -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
             Some(Ok(_)) if !droits.get().personnel => view! { <AccesRefuse message="Cette page est réservée au personnel."/> }.into_any(),
-            Some(Ok(_)) => view! { <Historique/><Reprise/> }.into_any(),
+            Some(Ok(_)) => view! { <Historique/><Masse/><Reprise/> }.into_any(),
         }}
     }
 }
@@ -209,6 +209,118 @@ fn FormStatut(eleve: Uuid, ecriture: Ecriture) -> impl IntoView {
     }
 }
 
+/// Libellé d'une ligne d'aperçu du changement en masse.
+pub fn texte_ligne_masse(action: &str, avant: Option<&str>, refus: Option<&str>) -> String {
+    match action {
+        "ouvrir" => "première période".to_string(),
+        "changer" => format!("remplace « {} »", avant.map_or("?", libelle_statut)),
+        _ => format!("non modifié : {}", refus.unwrap_or("refusé")),
+    }
+}
+
+/// PBA-271 : changement de statut en masse, aperçu puis confirmation. Toute modification des choix invalide l'aperçu.
+#[component]
+fn Masse() -> impl IntoView {
+    let groupes = LocalResource::new(|| async { session::client().postbac_statut_groupes().await });
+    let groupe = RwSignal::new(String::new());
+    let eleves = RwSignal::new(Vec::<(Uuid, String)>::new());
+    let statut = RwSignal::new("apprenti".to_string());
+    let source = RwSignal::new("decision".to_string());
+    let jour = RwSignal::new(aujourdhui().to_string());
+    let motif = RwSignal::new(String::new());
+    let apercu = RwSignal::new(None::<(SaisieMasse, ApercuMasseApi)>);
+    let erreur = RwSignal::new(None::<String>);
+    let ecr = Ecriture::nouveau(Callback::new(move |_| apercu.set(None)));
+    // Les choix courants ; lecture suivie, pour invalider l'aperçu à toute modification.
+    let saisie = move || -> Result<SaisieMasse, String> {
+        let m = motif.get();
+        Ok(SaisieMasse {
+            eleve_ids: eleves.get().iter().map(|e| e.0).collect(),
+            groupe_id: groupe.get().parse::<Uuid>().ok(),
+            statut: statut.get(),
+            date_effet: date_saisie(&jour.get())?,
+            source: source.get(),
+            motif: (!m.trim().is_empty()).then(|| m.trim().to_string()),
+        })
+    };
+    let previsualiser = move |_: ()| {
+        let s = match saisie() {
+            Ok(s) if s.groupe_id.is_none() && s.eleve_ids.is_empty() => {
+                return erreur.set(Some(
+                    "Choisissez un groupe ou ajoutez des élèves.".to_string(),
+                ))
+            }
+            Ok(s) => s,
+            Err(m) => return erreur.set(Some(m)),
+        };
+        erreur.set(None);
+        leptos::task::spawn_local(async move {
+            match session::client().postbac_masse_apercu(&s).await {
+                Ok(a) => apercu.set(Some((s, a))),
+                Err(e) => erreur.set(Some(e.message_utilisateur())),
+            }
+        });
+    };
+    let sources = SOURCES
+        .iter()
+        .filter(|s| !matches!(**s, "inscription" | "reprise"))
+        .map(|s| ((*s).to_string(), libelle_source(s).to_string()))
+        .collect::<Vec<_>>();
+    view! {
+        <RetourEcriture ecriture=ecr/>
+        <section class="fgc-section" aria-labelledby="ps-masse">
+            <h2 id="ps-masse" class="vs-section-titre">"Changer le statut de plusieurs élèves"</h2>
+            {move || match groupes.get() {
+                Some(Ok(l)) => {
+                    let mut o = vec![(String::new(), "Aucun".to_string())];
+                    o.extend(l.into_iter().map(|g| (g.id.to_string(), g.libelle)));
+                    view! { <Selection id="pm-groupe" libelle="Groupe ou classe" valeur=groupe options=o/> }.into_any()
+                }
+                _ => ().into_any(),
+            }}
+            <RechercheEleve
+                id="pm-eleve"
+                libelle="Ajouter un élève"
+                on_choisir=Callback::new(move |(u, l): (Uuid, String)| {
+                    eleves.update(|v| if !v.iter().any(|e| e.0 == u) { v.push((u, l)) });
+                })
+            />
+            {move || (!eleves.get().is_empty()).then(|| view! {
+                <p>"Élèves ajoutés : "{eleves.get().into_iter().map(|e| e.1).collect::<Vec<_>>().join(", ")}" "
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| eleves.set(Vec::new()))>"Vider"</Bouton></p>
+            })}
+            <Selection id="pm-statut" libelle="Nouveau statut" valeur=statut options=options_statut()/>
+            <Selection id="pm-source" libelle="Origine" valeur=source options=sources/>
+            <ChampTexte id="pm-jour" libelle="Date d'effet" valeur=jour aide="AAAA-MM-JJ" requis=true/>
+            <ChampTexte id="pm-motif" libelle="Motif" valeur=motif aide="Facultatif."/>
+            {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(previsualiser)>"Prévisualiser"</Bouton>
+            {move || {
+                let courante = saisie().ok();
+                apercu.get().filter(|(s, _)| Some(s) == courante.as_ref()).map(|(s, a)| {
+                    let n = a.lignes.iter().filter(|l| l.action != "refus").count();
+                    let empreinte = a.empreinte.clone();
+                    view! {
+                        <ul>{a.lignes.into_iter().map(|l| view! {
+                            <li>{l.libelle}" : "{texte_ligne_masse(&l.action, l.statut_avant.as_deref(), l.refus.as_deref())}</li>
+                        }).collect_view()}</ul>
+                        {(a.ignores > 0).then(|| view! { <p>{format!("{} élève(s) non accessible(s), non modifié(s).", a.ignores)}</p> })}
+                        {(n > 0).then(|| view! {
+                            <Bouton variante=Variante::Primaire en_cours=ecr.en_cours on_click=Callback::new(move |_| {
+                                let (s, e) = (s.clone(), empreinte.clone());
+                                ecr.lancer(async move {
+                                    let k = session::client().postbac_masse_appliquer(&s, &e).await?;
+                                    Ok(format!("{k} statut(s) modifié(s)."))
+                                });
+                            })>{format!("Confirmer le changement pour {n} élève(s)")}</Bouton>
+                        })}
+                    }
+                })
+            }}
+        </section>
+    }
+}
+
 #[component]
 fn Reprise() -> impl IntoView {
     let liste = LocalResource::new(|| async { session::client().postbac_statut_reprise().await });
@@ -259,6 +371,16 @@ fn Reprise() -> impl IntoView {
 mod tests {
     use super::*;
     use chrono::NaiveDate;
+
+    #[test]
+    fn ligne_d_apercu_en_masse() {
+        assert_eq!(texte_ligne_masse("ouvrir", None, None), "première période");
+        assert_eq!(
+            texte_ligne_masse("changer", Some("etudiant"), None),
+            "remplace « Étudiant »"
+        );
+        assert!(texte_ligne_masse("refus", None, Some("déjà en cours")).contains("déjà en cours"));
+    }
 
     #[test]
     fn libelles_de_statut_et_de_source() {

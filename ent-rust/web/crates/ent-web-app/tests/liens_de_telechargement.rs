@@ -8,6 +8,12 @@ use std::path::{Path, PathBuf};
 /// Expressions `href` admises sur un lien `download`, avec la raison : chacune donne une adresse sous `/web/api`
 /// (le contrôle 2 et les tests unitaires le vérifient) ou une adresse `data:` fabriquée dans le navigateur.
 const ADRESSES_VERIFIEES: &[&str] = &[
+    // Test de `ent-web-api::postbac_cpge`.
+    "adresse_liste_universite(unite, annee)",
+    "adresse_planning_colloscope(c.id, qui)",
+    "adresse_attestation_cpge(a.id)",
+    "adresse_mon_planning_cpge()",
+    "ent_web_api::adresse_mon_planning_colleur()",
     // `data:` fabriquée sur place par `courriers/serie.rs::pdf`.
     "pdf(g)",
     "pdf(&d.pdf_base64)",

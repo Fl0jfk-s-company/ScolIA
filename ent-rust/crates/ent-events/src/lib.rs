@@ -14,6 +14,10 @@ use uuid::Uuid;
 pub mod types {
     pub const ELEVE_CREATED: &str = "eleve.created";
     pub const ELEVE_STATUS_CHANGED: &str = "eleve.status_changed";
+    /// Socle 51, PBA1 : statut d'apprenant daté (charge : identifiants et codes seulement).
+    pub const ELEVE_STATUT_OUVERT: &str = "eleve.statut_ouvert";
+    pub const ELEVE_STATUT_CHANGE: &str = "eleve.statut_change";
+    pub const ELEVE_STATUT_ANNULE: &str = "eleve.statut_annule";
     pub const ELEVE_IDENTITY_CHANGED: &str = "eleve.identity_changed";
     /// Identifiant externe ajouté, confirmé, contesté, révoqué (système et statuts, jamais la valeur).
     pub const ELEVE_IDENTIFIANT_CHANGE: &str = "eleve.identifiant_change";

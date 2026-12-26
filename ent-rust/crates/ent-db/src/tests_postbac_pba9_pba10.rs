@@ -235,3 +235,54 @@ async fn pba10_derogation_aptitude_referents() {
     assert_eq!(h[0].au, Some(jour - Duration::days(1)));
     assert!(h[1].au.is_none());
 }
+
+#[tokio::test]
+async fn pba10_atelier_declare_bloque_l_inscription_d_un_mineur() {
+    let Some((ent, cast)) = labo().await else { return };
+    let etab = cast.etablissement_id;
+    let dir = cast.direction.user_id;
+    donner(&ent, etab, dir, &["apprentissage.derogations"]).await;
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let der = ent.derogation_declarer(etab, dir, "direction", "Atelier usinage", &["machines".into()], jour - Duration::days(30), Uuid::new_v4(), None).await.unwrap();
+    let act = ent
+        .creer_activite_for_actor(etab, dir, "direction", &ent_types::periscolaire::CreerActiviteBody {
+            code: format!("atelier_{}", &Uuid::new_v4().simple().to_string()[..8]),
+            libelle: "Atelier usinage".into(),
+            nature: "atelier".into(),
+            site_id: None,
+            responsable_agent_id: None,
+            places: None,
+            jours: vec![1, 2, 3, 4, 5],
+            heure_debut: chrono::NaiveTime::from_hms_opt(17, 0, 0).unwrap(),
+            heure_fin: chrono::NaiveTime::from_hms_opt(18, 0, 0).unwrap(),
+            du: jour - Duration::days(30),
+            au: jour + Duration::days(30),
+            tarif_centimes: None,
+        })
+        .await
+        .unwrap();
+    ent.changer_etat_activite_for_actor(etab, dir, "direction", act.id, "ouverte").await.unwrap();
+
+    assert!(ent.atelier_reglemente_declarer(etab, dir, "direction", der, None, None).await.is_err(), "une cible et une seule");
+    let atelier = ent.atelier_reglemente_declarer(etab, dir, "direction", der, None, Some(act.id)).await.unwrap();
+    assert!(ent.atelier_reglemente_declarer(etab, dir, "direction", der, None, Some(act.id)).await.is_err(), "déjà déclaré");
+
+    let mineur = apprenant(&ent, etab, jour - Duration::days(365 * 16)).await;
+    let inscription = ent_types::periscolaire::InscrireBody { eleve_id: mineur, autorisee_le: Some(jour), autorisation_source: Some("famille".into()) };
+    let refus = ent.inscrire_for_actor(etab, dir, "direction", act.id, &inscription).await.unwrap_err();
+    assert!(refus.to_string().contains("avis d'aptitude"), "message clair : {refus}");
+
+    let apt = ent.aptitude_enregistrer(etab, dir, "direction", mineur, der, jour - Duration::days(10), jour + Duration::days(300)).await.unwrap();
+    ent.formation_securite_enregistrer(etab, dir, "direction", apt, jour - Duration::days(5)).await.unwrap();
+    let encadrant = personne(&ent, etab, "Encadrant").await;
+    ent.encadrant_designer(etab, dir, "direction", apt, encadrant).await.unwrap();
+    ent.inscrire_for_actor(etab, dir, "direction", act.id, &inscription).await.unwrap();
+
+    let l = ent.atelier_inscrits_conformite(etab, dir, "direction", atelier).await.unwrap();
+    assert!(l.len() == 1 && l[0].mineur && l[0].manques.is_empty(), "{l:?}");
+    // Déclaration retirée : plus de contrôle.
+    ent.atelier_reglemente_retirer(etab, dir, "direction", atelier).await.unwrap();
+    let autre = apprenant(&ent, etab, jour - Duration::days(365 * 16)).await;
+    let inscription = ent_types::periscolaire::InscrireBody { eleve_id: autre, autorisee_le: Some(jour), autorisation_source: Some("famille".into()) };
+    ent.inscrire_for_actor(etab, dir, "direction", act.id, &inscription).await.unwrap();
+}

@@ -30,6 +30,7 @@ mod agenda;
 mod appel;
 mod apprentissage_calendrier;
 mod apprentissage_imports;
+mod apprentissage_mineurs;
 mod apprentissage_qualite;
 mod apprentissage_suivi;
 mod assiduite;
@@ -179,6 +180,8 @@ mod personnels_delegations;
 mod personnels_invitation;
 mod postbac;
 mod postbac_bts;
+mod postbac_cpge;
+mod postbac_crous;
 mod prevention;
 mod reglages;
 mod structure_lieux;
@@ -379,19 +382,18 @@ pub use examens_certifs_ceremonie::{
     CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
     MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
 };
-pub use examens_inscriptions::{
-    AnomalieInscription, ConfirmationNonSignee, CorrectionInscription, InscriptionExamen,
-    MonInscription, NouvelleInscription, OptionInscription, SignatureConfirmation,
-};
 pub use examens_conformite::{
     CandidatExterne, LectureAmenagement, LigneRegistreExamens, RapportPurge,
     RubriqueDonneesExamens, SurveillantCentre,
 };
 pub use examens_gestes::{
-    ReponsesCeremonie, SujetPublie,
     AccesSujet, ComptageCopies, CopieExamen, DecisionAmenagement, IncidentExamen, LotImpression,
     MesCopiesEpreuve, MesureDecision, MesureLue, MesuresCandidat, NouvelleDecision, OuvertureSujet,
-    PaireASeparer, SujetExamen,
+    PaireASeparer, ReponsesCeremonie, SujetExamen, SujetPublie,
+};
+pub use examens_inscriptions::{
+    AnomalieInscription, ConfirmationNonSignee, CorrectionInscription, InscriptionExamen,
+    MonInscription, NouvelleInscription, OptionInscription, SignatureConfirmation,
 };
 pub use examens_resultats::{
     BilanLotDto, DiplomeDto, LigneResultatDto, LotResultatsDto, MonResultatDto, RejetDto,
@@ -452,6 +454,10 @@ pub use accueil_public::{
 };
 pub use apprentissage_calendrier::{CalendrierAlternanceApi, JourAlternanceApi};
 pub use apprentissage_imports::{EcartImportApi, LigneImportApi, LigneImportEnvoi};
+pub use apprentissage_mineurs::{
+    AptitudeJeune, AtelierReglementeApi, CibleAtelierApi, ConformiteAtelier, InscritAtelierApi,
+    PersonneInterneApi,
+};
 pub use apprentissage_qualite::{
     BilanTaxeApi, ConvocationInstanceApi, HabilitationTaxeApi, ParticipantPerfectionnementApi,
     ReunionPerfectionnementApi, VersementTaxeApi,
@@ -566,8 +572,19 @@ pub use postbac::{
     ReferentielBts, SousPublic, Trinome, UnitePostbac,
 };
 pub use postbac_bts::{
-    AttestationBts, CreditBts, MonBts, MonCcfBts, MonCreditBts, MonModeBts, MonStageBts,
-    PonderationBts, PonderationLigneBts, StageControleBts, TableauBts,
+    AttestationBts, CreditBts, ExigenceStageBts, ModeBts, MonBts, MonCcfBts, MonCreditBts,
+    MonModeBts, MonStageBts, PonderationBts, PonderationLigneBts, SessionPrepareeBts,
+    StageControleBts, SynchroCcfBts, TableauBts,
+};
+pub use postbac_cpge::{
+    adresse_attestation_cpge, adresse_liste_universite, adresse_mon_planning_colleur,
+    adresse_mon_planning_cpge, adresse_planning_colloscope, ApercuMasseApi, AttestationCpgeApi,
+    ConcoursApi, LigneMasseApi, LigneUniversiteApi, ListeUniversiteApi, MaColleApi,
+    MonColloscopeApi, SaisieMasse, TransmissionApi,
+};
+pub use postbac_crous::{
+    BoursierSuiviApi, MaDemandeBourseApi, MonDossierBourseApi, MonInformationBourseApi,
+    PersonneBourseApi, ReglageBourseApi, ResumeListeCrousApi,
 };
 pub use suivi::{
     AAppliquerDto, AccesMajeurDto, AdulteProposableDto, BudgetFondsDto, CommunicationRecueDto,

@@ -307,6 +307,7 @@ mod bourses_b0;
 mod pilotage;
 mod postbac;
 mod postbac_bts;
+mod postbac_cpge_suite;
 mod paie_rh6;
 mod paie_moi;
 mod paie_rh7;
