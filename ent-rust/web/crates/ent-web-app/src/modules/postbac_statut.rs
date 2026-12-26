@@ -11,7 +11,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
-use crate::modules::apprentissage_cfa::uuid_saisi;
+use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::modules::apprentissage_suivi::date_saisie;
 use crate::noyau::coquille::use_droits;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -91,9 +91,8 @@ pub fn PagePostbacStatut() -> impl IntoView {
 
 #[component]
 fn Historique() -> impl IntoView {
-    let saisie = RwSignal::new(String::new());
     let eleve = RwSignal::new(None::<Uuid>);
-    let erreur = RwSignal::new(None::<String>);
+    let nom = RwSignal::new(String::new());
     let liste = LocalResource::new(move || async move {
         match eleve.get() {
             None => Ok(Vec::new()),
@@ -101,25 +100,19 @@ fn Historique() -> impl IntoView {
         }
     });
     let ecr = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
-    let afficher = move |ev: leptos::ev::SubmitEvent| {
-        ev.prevent_default();
-        match uuid_saisi(&saisie.get_untracked()) {
-            Ok(u) => {
-                erreur.set(None);
-                eleve.set(Some(u));
-            }
-            Err(m) => erreur.set(Some(m)),
-        }
-    };
     view! {
         <RetourEcriture ecriture=ecr/>
         <section class="fgc-section" aria-labelledby="ps-histo">
             <h2 id="ps-histo" class="vs-section-titre">"Historique d'un élève"</h2>
-            <form class="fgc-formulaire" on:submit=afficher novalidate=true>
-                <ChampTexte id="ps-eleve".to_string() libelle="Identifiant de l'élève" valeur=saisie aide="Copié depuis la fiche de l'élève." requis=true/>
-                {move || erreur.get().map(|m| view! { <p class="fgc-erreur" role="alert">{m}</p> })}
-                <div class="fgc-actions"><Bouton variante=Variante::Secondaire soumettre=true>"Afficher"</Bouton></div>
-            </form>
+            <RechercheEleve
+                id="ps-eleve"
+                libelle="Rechercher un élève"
+                on_choisir=Callback::new(move |(u, l)| {
+                    nom.set(l);
+                    eleve.set(Some(u));
+                })
+            />
+            {move || eleve.get().map(|_| view! { <p>"Élève affiché : "<strong>{nom.get()}</strong></p> })}
             {move || match (eleve.get(), liste.get()) {
                 (None, _) => ().into_any(),
                 (_, None) => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),

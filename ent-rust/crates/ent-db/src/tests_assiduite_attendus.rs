@@ -149,6 +149,14 @@ async fn voyage_pret_attendu_ailleurs() {
     assert_eq!(ligne(&ent, &cast, a).await, present());
     sql(&ent, &participant.replace("absent_depart", "parti"), etab, sortie).await;
     assert_eq!(ligne(&ent, &cast, a).await, attendu("attendu_ailleurs", "en sortie"));
+    // Rentré seul à 7 h 30 (fait écrit avant l'état du participant) : attendu en classe à 8 h.
+    sqlx::query("INSERT INTO ent_sortie_participant_fait (id, etablissement_id, participant_id, a, type, etat_avant, etat_apres)
+                 SELECT gen_random_uuid(), etablissement_id, id, ($3::date + time '07:30') AT TIME ZONE 'Europe/Paris', 'etat', 'parti', 'rentre'
+                   FROM ent_sortie_participant WHERE etablissement_id = $1 AND sortie_id = $2")
+        .bind(etab).bind(sortie).bind(jour).execute(ent.pool_verif()).await.expect("fait");
+    sql(&ent, &participant.replace("absent_depart", "rentre"), etab, sortie).await;
+    assert_eq!(ligne(&ent, &cast, a).await, present());
+    sql(&ent, &participant.replace("absent_depart", "parti"), etab, sortie).await;
     // Rentré : l'appel de 8 h encore ouvert garde la sortie, et le repas reste retiré.
     let midi = activite_midi(&ent, etab).await;
     sqlx::query("UPDATE ent_sortie SET etat = 'rentree', debut = ($3::date - 1 + time '07:00') AT TIME ZONE 'Europe/Paris',
@@ -156,6 +164,11 @@ async fn voyage_pret_attendu_ailleurs() {
                         rentree_le = ($3::date + time '09:00') AT TIME ZONE 'Europe/Paris' WHERE etablissement_id = $1 AND id = $2")
         .bind(etab).bind(sortie).bind(jour).execute(ent.pool_verif()).await.expect("retour");
     assert_eq!(ligne(&ent, &cast, a).await, attendu("attendu_ailleurs", "en sortie"));
+    let n: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ent_asd_situation x JOIN ent_sortie_participant p ON p.id = x.origine_ref_id WHERE x.etablissement_id = $1 AND p.sortie_id = $2",
+    )
+    .bind(etab).bind(sortie).fetch_one(ent.pool_verif()).await.unwrap();
+    assert_eq!(n, 1, "une seule situation par participant, quels que soient les changements");
     let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_repas_non_repas_v WHERE etablissement_id = $1 AND eleve_id = $2 AND jour = $3 AND activite_id = $4 AND cause = 'sortie_scolaire'")
         .bind(etab).bind(cast.eleve_lea_id).bind(jour - chrono::Duration::days(1)).bind(midi).fetch_one(ent.pool_verif()).await.unwrap();
     assert_eq!(n, 1, "voyage terminé : le repas de la veille ne revient pas sur le compte");

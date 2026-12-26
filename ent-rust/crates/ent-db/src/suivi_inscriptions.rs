@@ -18,7 +18,7 @@ pub(crate) const PREAVIS_JOURS: i64 = 3;
 
 /// Invitations non utilisées qui finissent bientôt ou ont expiré, jamais vers une personne « ne pas
 /// solliciter » ni visée par une interdiction de communiquer sur cet élève.
-const SQL_A_RENVOYER: &str = "SELECT i.id, i.dossier_id, btrim(d.eleve_prenom || ' ' || d.eleve_nom) AS eleve,
+const SQL_A_RENVOYER: &str = "SELECT i.id, i.dossier_id, d.eleve_id, btrim(d.eleve_prenom || ' ' || d.eleve_nom) AS eleve,
         btrim(coalesce(p.prenom, '') || ' ' || p.nom) AS responsable, i.email, i.expire_le
    FROM ent_inscription_invitation i
    JOIN ent_inscription_dossier d ON d.id = i.dossier_id AND d.etablissement_id = i.etablissement_id
@@ -35,8 +35,11 @@ const SQL_A_RENVOYER: &str = "SELECT i.id, i.dossier_id, btrim(d.eleve_prenom ||
                        AND (x.au IS NULL OR x.au >= ent_aujourdhui_etab(i.etablissement_id))
                        AND ('communication' = ANY (x.objet) OR x.fondement = 'ordonnance_protection'))
     AND NOT EXISTS (SELECT 1 FROM ent_eleve_lien l WHERE l.etablissement_id = i.etablissement_id
-                       AND l.eleve_id = d.eleve_id AND l.personne_id = i.personne_id AND l.suspendu_le IS NOT NULL)
-  ORDER BY i.expire_le, 3";
+                       AND l.eleve_id = d.eleve_id AND l.personne_id = i.personne_id
+                       AND (l.suspendu_le IS NOT NULL OR EXISTS (SELECT 1 FROM ent_lien_interdictions(
+                                l.etablissement_id, l.eleve_id, l.id, l.personne_id, l.created_at) k
+                             WHERE 'communication' = ANY (k.objet) OR k.fondement = 'ordonnance_protection')))
+  ORDER BY i.expire_le, eleve";
 
 impl PgEnt {
     pub async fn invitations_a_renvoyer_for_actor(
@@ -54,11 +57,17 @@ impl PgEnt {
             .await
             .map_err(db)?;
         drop(tx);
+        // Un élève protégé n'est pas nommé à un membre du personnel tiers.
+        let eleves: Vec<Uuid> = lignes.iter().filter_map(|l| l.get::<Option<Uuid>, _>("eleve_id")).collect();
+        let caches = self.eleves_caches_au_tiers(etab, actor, role, &eleves).await?;
         let mut out = Vec::new();
         for l in lignes {
+            if l.get::<Option<Uuid>, _>("eleve_id").is_some_and(|e| caches.contains(&e)) {
+                continue;
+            }
             let dossier: Uuid = l.get("dossier_id");
             // Un membre du personnel écarté d'un dossier (proche) ne le voit pas ici non plus.
-            if self.refuser_si_ecarte(etab, actor, dossier).await.is_err() {
+            if self.refuser_si_ecarte(etab, actor, role, dossier).await.is_err() {
                 continue;
             }
             let expire: chrono::DateTime<Utc> = l.get("expire_le");
@@ -243,7 +252,11 @@ impl PgEnt {
                                        AND ('communication' = ANY (x.objet) OR x.fondement = 'ordonnance_protection'))
                             OR EXISTS (SELECT 1 FROM ent_eleve_lien l
                                         WHERE l.etablissement_id = d.etablissement_id AND l.eleve_id = d.eleve_id
-                                          AND l.personne_id = pe.id AND l.suspendu_le IS NOT NULL)))",
+                                          AND l.personne_id = pe.id
+                                          AND (l.suspendu_le IS NOT NULL OR EXISTS (SELECT 1 FROM ent_lien_interdictions(
+                                                   l.etablissement_id, l.eleve_id, l.id, l.personne_id, l.created_at) k
+                                                WHERE 'communication' = ANY (k.objet)
+                                                   OR k.fondement = 'ordonnance_protection')))))",
         )
         .bind(etab)
         .bind(dossier)

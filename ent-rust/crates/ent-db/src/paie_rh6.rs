@@ -476,18 +476,7 @@ impl PgEnt {
             return Err(conflit("cette échéance n'est plus ouverte"));
         }
         if let Some(sal) = salarie {
-            let propre: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM ent_rh_salarie s \
-                   JOIN ent_agent a ON a.etablissement_id = s.etablissement_id AND a.id = s.agent_id \
-                   JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
-                  WHERE s.etablissement_id = $1 AND s.id = $2 AND p.user_id = $3)",
-            )
-            .bind(etab)
-            .bind(sal)
-            .bind(actor)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db)?;
+            let propre = crate::paie_rh3b::est_soi_meme(&mut tx, etab, sal, actor).await?;
             if propre {
                 return Err(EntDbError::Forbidden);
             }

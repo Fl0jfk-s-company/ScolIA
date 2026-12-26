@@ -219,6 +219,21 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.ia_incident_droit(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // L'auteur de la conversation (même sous un autre compte) ne lève pas lui-même le gel de l'incident qui le vise.
+        let proprio: Option<Uuid> = sqlx::query_scalar(
+            "SELECT proprietaire_user_id FROM ent_ia_incident WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(incident)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let Some(proprio) = proprio else {
+            return Err(introuvable());
+        };
+        if crate::individu::meme_individu(&mut tx, etab, proprio, acteur).await? {
+            return Err(EntDbError::Forbidden);
+        }
         let n = sqlx::query(
             "UPDATE ent_ia_incident SET etat = 'clos', clos_par = $3, clos_le = now() \
              WHERE etablissement_id = $1 AND id = $2 AND etat IN ('ouvert', 'valide')",

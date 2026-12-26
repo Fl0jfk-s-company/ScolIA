@@ -16,7 +16,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use chrono::{DateTime, Duration, Utc};
-use ent_auth::{Action, PublicKeyCredential};
+use ent_auth::{Action, PublicKeyCredential, Role};
 use ent_events::MetierEvent;
 use serde_json::json;
 use sqlx::{PgConnection, Row};
@@ -212,7 +212,7 @@ async fn preparer(
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(Prepare {
+    let p = Prepare {
         circuit,
         role: s.get("role"),
         libelle_role: s.get("libelle_role"),
@@ -221,7 +221,44 @@ async fn preparer(
         avertissement,
         eleve_id: eleve_sujet,
         personne_id: s.get("personne_id"),
-    })
+    };
+    // Toute nouvelle signature (ou dépôt de scan) relit le droit ; le refus d'un scan reste possible.
+    if etat_attendu == "invite" {
+        exiger_titulaire_en_droit(conn, a.etablissement_id, &p).await?;
+    }
+    Ok(p)
+}
+
+/// Convention de stage : l'élève majeur est partie seul, ses responsables ne le sont plus.
+pub(crate) async fn responsables_sortis(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    eleve: Uuid,
+    jour: chrono::NaiveDate,
+    nature: &str,
+) -> Result<bool, EntDbError> {
+    if nature != CONVENTION_STAGE.code {
+        return Ok(false);
+    }
+    let n: Option<(Option<chrono::NaiveDate>,)> =
+        sqlx::query_as("SELECT date_naissance FROM ent_eleve WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(eleve)
+            .fetch_optional(conn)
+            .await
+            .map_err(db)?;
+    Ok(n.and_then(|x| x.0).is_some_and(|n| crate::documents_natures::est_majeur(n, jour)))
+}
+
+async fn exiger_titulaire_en_droit(conn: &mut PgConnection, etab: Uuid, p: &Prepare) -> Result<(), EntDbError> {
+    if p.role != "titulaire" {
+        return Ok(());
+    }
+    let jour = jour_etab(conn, etab).await?;
+    match (p.personne_id, p.eleve_id) {
+        (Some(pe), Some(el)) if titulaire_en_droit(conn, etab, pe, el, jour, &p.circuit.nature_code).await? => Ok(()),
+        _ => Err(refus(RefusMetier::Conflit, "le lien de ce responsable avec l'élève ne permet plus de signer")),
+    }
 }
 
 /// Le signataire est-il bien la personne connectée, et son droit tient-il toujours aujourd'hui ?
@@ -386,7 +423,7 @@ async fn ecrire_signature(
         .await?,
     ];
     // Le circuit est-il complet ?
-    let complet = circuit_complet(conn, etab, circuit_id, &p.circuit.regle).await?;
+    let complet = circuit_complet(conn, etab, circuit_id, &p.circuit.regle, &p.circuit.nature_code).await?;
     if complet {
         evts.push(pg.finaliser_circuit(conn, a, ctx, &p.circuit).await?);
     } else {
@@ -408,11 +445,45 @@ async fn ecrire_signature(
     Ok((signature_id, complet, evts))
 }
 
+/// Réglage `signatures.papier_chef_par_secretariat` (ouvert par défaut).
+pub(crate) async fn exiger_papier_du_chef_permis(conn: &mut PgConnection, etab: Uuid) -> Result<(), EntDbError> {
+    if crate::structure_etab::structure::booleen(conn, etab, "signatures.papier_chef_par_secretariat").await? {
+        Ok(())
+    } else {
+        Err(refus(
+            RefusMetier::Conflit,
+            "dans cet établissement, seule la direction enregistre la signature papier du chef d'établissement",
+        ))
+    }
+}
+
+/// Le chef d'établissement apprend qu'un autre a enregistré sa signature papier (le scan et l'auteur sont conservés).
+async fn prevenir_le_chef(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    signataire_id: Uuid,
+    document_id: Uuid,
+) -> Result<(), EntDbError> {
+    let chef = crate::documents_signature_repo::compte_du_signataire(conn, etab, signataire_id).await?;
+    let avis = crate::notif_modules::Avis {
+        etablissement_id: etab,
+        kind: "documents.signature_papier_chef",
+        titre: "Votre signature papier a été enregistrée",
+        corps: "Le secrétariat a enregistré un document signé de votre main, avec son scan. Si vous ne l'avez pas signé, prévenez-le tout de suite.",
+        eleve_id: None,
+        objet_id: document_id,
+        cle: format!("signature_papier_chef:{signataire_id}"),
+    };
+    crate::notif_modules::notifier_comptes(conn, &avis, chef.as_slice()).await?;
+    Ok(())
+}
+
 async fn circuit_complet(
     conn: &mut PgConnection,
     etab: Uuid,
     circuit_id: Uuid,
     regle: &str,
+    nature: &str,
 ) -> Result<bool, EntDbError> {
     let jour = jour_etab(conn, etab).await?;
     // M1 : un élève mineur au circuit exige au moins un titulaire **signé**, quelle que soit la règle.
@@ -450,7 +521,11 @@ async fn circuit_complet(
     let signes_t: i64 = r.get("tit_signes");
     let total_t: i64 = r.get("tit_total");
     let signes: i64 = r.get("signes");
-    let tit_ok = if total_t == 0 {
+    // Convention de stage : élève devenu majeur en cours de route, il signe lui-même et ses responsables ne sont
+    // plus attendus.
+    let tit_ok = if nature == CONVENTION_STAGE.code && !naissances.is_empty() && !mineur {
+        true
+    } else if total_t == 0 {
         // E2 : un circuit sans titulaire (élève majeur seul, agents, externes) n'attend aucun titulaire.
         !mineur
     } else {
@@ -1204,6 +1279,12 @@ impl PgEnt {
         if signataire_est_l_individu(&mut tx, a.etablissement_id, signataire_id, a.user_id).await? {
             return Err(refus(RefusMetier::Conflit, "on ne contrôle pas son propre papier"));
         }
+        // Signature du chef d'établissement enregistrée par un autre que la direction : l'établissement peut la fermer.
+        let chef_par_tiers =
+            p.role == "etablissement" && Role::parse(a.role) != Some(Role::Direction);
+        if chef_par_tiers && matches!(decision, DecisionPapier::Valider) {
+            exiger_papier_du_chef_permis(&mut tx, a.etablissement_id).await?;
+        }
         let (cle,): (Option<String>,) = sqlx::query_as(
             "SELECT papier_cle_objet FROM ent_doc_signataire WHERE etablissement_id = $1 AND id = $2",
         )
@@ -1240,6 +1321,8 @@ impl PgEnt {
                 Ok(None)
             }
             DecisionPapier::Valider => {
+                // Le droit a pu tomber entre le dépôt du scan et son contrôle.
+                exiger_titulaire_en_droit(&mut tx, a.etablissement_id, &p).await?;
                 let (sha,): (String,) =
                     sqlx::query_as("SELECT sha256 FROM ent_objet WHERE etablissement_id = $1 AND cle_objet = $2")
                         .bind(a.etablissement_id)
@@ -1265,6 +1348,9 @@ impl PgEnt {
                     pr,
                 )
                 .await?;
+                if chef_par_tiers {
+                    prevenir_le_chef(&mut tx, a.etablissement_id, signataire_id, p.circuit.document_id).await?;
+                }
                 tx.commit().await.map_err(db)?;
                 self.diffuser_apres_commit(&evts);
                 if complet {
@@ -1278,6 +1364,29 @@ impl PgEnt {
                 }))
             }
         }
+    }
+
+    /// Clôt un circuit que plus rien ne retient sans qu'une signature vienne s'ajouter : convention de stage dont l'élève est
+    /// devenu majeur alors qu'il ne manquait que ses responsables. `true` si le circuit vient de se clore.
+    pub(crate) async fn clore_circuit_si_complet(
+        &self,
+        a: &Acteur<'_>,
+        ctx: &ContexteSignature<'_>,
+        circuit_id: Uuid,
+    ) -> Result<bool, EntDbError> {
+        let etab = a.etablissement_id;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let circuit = charger_circuit(&mut tx, etab, circuit_id, true).await?;
+        if circuit.etat != "ouvert"
+            || !circuit_complet(&mut tx, etab, circuit_id, &circuit.regle, &circuit.nature_code).await?
+        {
+            return Ok(false);
+        }
+        let evt = self.finaliser_circuit(&mut tx, a, ctx, &circuit).await?;
+        tx.commit().await.map_err(db)?;
+        self.diffuser_apres_commit(&[evt]);
+        let _ = self.horodater_circuit(etab, circuit_id, ctx.horodatage).await;
+        Ok(true)
     }
 
     // ─────────────── Lecture de ce qu'on signe ───────────────
@@ -1556,7 +1665,7 @@ impl PgEnt {
                 ligne.push_str(&format!(" — clé d'accès {}", p.chars().take(16).collect::<String>()));
             }
             if let Some(c) = l.get::<Option<String>, _>("code_canal_masque") {
-                ligne.push_str(&format!(" — code envoyé au {c}"));
+                ligne.push_str(&format!(" — code envoyé au {}", canal_sans_domaine(&c)));
             }
             if let Some(i) = l.get::<Option<String>, _>("identite_vue") {
                 ligne.push_str(&format!(" — identité vue : {i} ; confirmation : {}", l.get::<Option<String>, _>("confirmation").unwrap_or_default()));
@@ -1957,6 +2066,14 @@ pub(crate) async fn contact_du_signataire(
         })
 }
 
+/// Le PDF signé circule entre toutes les parties : le domaine d'une adresse (employeur, par exemple) n'y figure pas.
+fn canal_sans_domaine(canal: &str) -> String {
+    match canal.split_once('@') {
+        Some((debut, _)) => format!("{debut}@•••"),
+        None => canal.to_string(),
+    }
+}
+
 /// `marie.durand@exemple.fr` → `m•••@exemple.fr`.
 pub(crate) fn masquer_adresse(a: &str) -> String {
     let (local, domaine) = a.split_once('@').unwrap_or((a, ""));
@@ -1998,5 +2115,16 @@ async fn telephone_du_signataire(
     match tel.map(|t| t.trim().to_string()).filter(|t| t.chars().filter(char::is_ascii_digit).count() >= 8) {
         Some(t) => Ok(t),
         None => Err(refus(RefusMetier::Conflit, "aucun téléphone enregistré pour ce signataire : choisissez un autre mode")),
+    }
+}
+
+#[cfg(test)]
+mod tests_canal {
+    use super::canal_sans_domaine;
+
+    #[test]
+    fn le_domaine_n_est_pas_imprime_sur_le_pdf_signe() {
+        assert_eq!(canal_sans_domaine("m•••@employeur.example"), "m•••@•••");
+        assert_eq!(canal_sans_domaine("•••• 12"), "•••• 12");
     }
 }

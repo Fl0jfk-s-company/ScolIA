@@ -1015,7 +1015,7 @@ impl PgEnt {
         if etat != "calcule" {
             return Err(conflit("seul un calcul à l'état calculé se valide"));
         }
-        if lance_par == actor {
+        if crate::individu::meme_individu(&mut tx, etab, lance_par, actor).await? {
             return Err(refus(
                 "la paie est validée par une autre personne que celle qui a lancé le calcul",
             ));
@@ -1025,8 +1025,8 @@ impl PgEnt {
             "SELECT EXISTS (SELECT 1 FROM ent_paie_bulletin b \
                JOIN ent_rh_salarie s ON s.etablissement_id = b.etablissement_id AND s.id = b.salarie_id \
                JOIN ent_agent a ON a.etablissement_id = s.etablissement_id AND a.id = s.agent_id \
-               JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
-              WHERE b.etablissement_id = $1 AND b.calcul_id = $2 AND p.user_id = $3)",
+              WHERE b.etablissement_id = $1 AND b.calcul_id = $2 \
+                AND a.personne_id = ANY (public.ent_individu_personnes_du_compte($1, $3)))",
         )
         .bind(etab)
         .bind(calcul_id)

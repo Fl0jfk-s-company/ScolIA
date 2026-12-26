@@ -12,6 +12,8 @@ pub mod charger;
 pub mod charger_cdi_prets;
 pub mod charger_communication;
 pub mod charger_modules;
+mod charger_edt_postbac;
+pub mod charger_premier_degre;
 pub mod charger_vie;
 pub mod charger_voyages;
 pub mod charger_vie_scolaire;

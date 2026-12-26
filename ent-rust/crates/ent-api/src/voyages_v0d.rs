@@ -17,7 +17,8 @@ use ent_db::voyages_journal_repo::{JournalFamille, JournalVue, PhotoSaisie, Publ
 use ent_db::voyages_reprise_repo::{
     EcartVue, LigneBascule, ParamsReprise, ParticipantReprise, RapportReprise, SejourImport,
 };
-use ent_db::voyages_restauration_repo::{AttributionSaisie, AvisApercu, RepasSaisie, RepasVue};
+use ent_db::voyages_annulation::AnnulationApercu;
+use ent_db::voyages_restauration_repo::{AttributionSaisie, AvisApercu, CalculSaisie, RepasSaisie, RepasVue};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -40,6 +41,10 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/{id}/restauration/commande", post(repas_passer))
         .route("/voyages/{id}/restauration/avenants", post(repas_avenant))
         .route("/voyages/restauration/avis/traiter", post(repas_avis_traiter))
+        .route("/voyages/{id}/restauration/calcul", post(repas_calculer))
+        // Annulation : aperçu puis envoi confirmé des avis
+        .route("/voyages/{id}/annulation", get(annulation_apercu))
+        .route("/voyages/{id}/annulation/prevenir", post(annulation_prevenir))
         // Journal de voyage : gestion
         .route("/voyages/{id}/journal/publications", get(journal_lire))
         .route("/voyages/{id}/journal/activer", post(journal_activer))
@@ -167,6 +172,40 @@ async fn repas_avis_traiter(State(s): State<AppState>, session: EntSession) -> R
     s.ent.voyages_exiger_direction(&a).await.map_err(map_db)?;
     let n = s.ent.voyages_repas_avis_traiter(a.etablissement_id, 50).await.map_err(map_db)?;
     Ok(Json(serde_json::json!({ "partis": n })))
+}
+
+async fn repas_calculer(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<CalculSaisie>,
+) -> Res<Json<RepasVue>> {
+    Ok(Json(s.ent.voyage_repas_calculer(&acteur(&session), id, b).await.map_err(map_db)?))
+}
+
+// ───────────────────────── Annulation ─────────────────────────
+
+async fn annulation_apercu(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<AnnulationApercu>> {
+    Ok(Json(s.ent.voyage_annulation_apercu(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+#[derive(Deserialize)]
+struct PrevenirBody {
+    #[serde(default)]
+    confirme: bool,
+}
+
+async fn annulation_prevenir(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<PrevenirBody>,
+) -> Res<Json<AnnulationApercu>> {
+    Ok(Json(s.ent.voyage_annulation_prevenir(&acteur(&session), id, b.confirme).await.map_err(map_db)?))
 }
 
 // ───────────────────────── Journal de voyage : gestion ─────────────────────────

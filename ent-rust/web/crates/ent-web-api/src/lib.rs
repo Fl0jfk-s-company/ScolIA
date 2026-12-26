@@ -13,6 +13,8 @@
 
 use serde::{Deserialize, Serialize};
 
+mod accords_famille;
+mod accords_reglages;
 mod stages;
 mod transport;
 
@@ -59,6 +61,7 @@ mod comptabilite_recurrences;
 mod comptabilite_regie;
 mod comptabilite_reglementaire;
 mod comptabilite_tresorerie;
+mod comptes_invitations;
 mod courriers;
 mod demandes;
 mod discipline_d1;
@@ -83,6 +86,7 @@ mod edt_t13;
 mod eleves;
 mod eleves_gestion;
 mod eleves_qualite;
+mod espaces;
 mod evaluations;
 mod evaluations_v10;
 mod evaluations_v11;
@@ -119,6 +123,10 @@ mod instances;
 mod invitations;
 mod journee_vs;
 mod materiel;
+mod mentions;
+pub use accords_famille::*;
+pub use accords_reglages::*;
+pub use espaces::*;
 mod orientation;
 mod orientation_affelnet;
 mod orientation_devenir;
@@ -137,6 +145,7 @@ mod paiements_recouvrement;
 mod paiements_reglement;
 mod paiements_rtransactions;
 mod paiements_surendettement;
+mod paiements_virements;
 mod parcours;
 mod partenariats;
 mod personnels_annuaire;
@@ -168,6 +177,7 @@ pub use orientation_suivi::{ActionSuiviOri, ReorientationOri, SuiviOri};
 pub use personnels_invitation::SaisieAcceptation;
 mod absences_boursiers;
 mod alertes_suivi;
+mod annuaire_tel;
 mod appel_hors_ligne;
 mod automatismes;
 mod dispenses_presence;
@@ -186,6 +196,7 @@ pub mod internat_temps;
 mod internat_vie;
 mod internat_vigilances;
 mod mot_classe;
+mod paie_contrats;
 mod paie_rh;
 mod paie_rh12;
 mod paie_rh12c;
@@ -203,8 +214,10 @@ mod personnels_moi;
 mod personnels_repartition;
 mod personnels_revue;
 mod personnels_services;
+mod personnels_suivi;
 mod personnels_types_mission;
 pub mod pilotage;
+mod planning_service;
 mod portail;
 mod publications;
 mod referentiel;
@@ -235,8 +248,27 @@ mod structure_periodes;
 mod transversaux;
 mod vie_scolaire;
 mod voyages;
+mod voyages_achats;
+mod voyages_cuisine;
 mod voyages_engagement;
+mod voyages_equipe;
+mod voyages_fil;
+pub use voyages_fil::{FilDto, FilFamilleDto, NouvellePublication, PhotoFilDto, PublicationFilDto};
+mod voyages_familles;
+mod voyages_guichet;
 mod voyages_series;
+mod voyages_urgence;
+pub use voyages_achats::{ImageSignatureDto, ImagesSignatureDto, ReglageSortiesDto};
+pub use voyages_cuisine::{
+    AnnulationDto, ApercuRepasDto, AvisRepasDto, CommandeRepasDto, ExterneRepasDto, LigneRepasDto,
+    PanierDto, RepasDto, SansPanierDto,
+};
+pub use voyages_equipe::{
+    CarteAssistanceDto, CelluleSuiviDto, LigneSuiviSignaturesDto, MessageTransporteurDto,
+    PieceJointeDto, PiecesJointesDto, RecapCommunesDto, SuiviRelanceDto, SuiviSignaturesDto,
+    TransmissionDto,
+};
+pub use voyages_urgence::{ContactsEleveDto, ContactsSortieDto, JoignableDto};
 
 pub use absences_boursiers::{JoursInjustifiesBourse, ADRESSE_EXPORT_BOURSES_CSV};
 pub use absences_personnels::ActionDecision;
@@ -257,9 +289,10 @@ pub use communication::{
 };
 pub use communication_suivi::{FilNonTraite, LienAVerifier, NotificationRecue, ReglagePlageCalme};
 pub use courriers::{
-    ApercuCourrier, ApercuSerie, CasSerie, ChampCourrier, CibleCourrier, CourrierPrepare,
-    DemandeCourrier, DepotSerie, DestinataireCourrier, EcarteSerie, FichierSerie, LigneSerie,
-    LotSerie, ModeleCourrier, ProduitSerie, ReglageCourrier, SelectionSerie, TableCourrier,
+    ApercuCourrier, ApercuSerie, CasSerie, CertificatEmis, ChampCourrier, CibleCourrier,
+    CourrierPrepare, DemandeCourrier, DepotSerie, DestinataireCourrier, EcarteSerie, FichierSerie,
+    LigneSerie, LotSerie, ModeleCourrier, ProduitSerie, ReglageCourrier, SelectionSerie,
+    TableCourrier,
 };
 pub use dispenses_presence::{
     CibleDispensePresence, DemandeDispensePresence, DispensePresence, ADRESSE_DISPENSES,
@@ -603,6 +636,9 @@ impl ApiError {
             ApiError::Interdit(_) if self.est_enrolement_requis() => {
                 "Vous devez d'abord enregistrer une passkey pour utiliser votre compte.".into()
             }
+            ApiError::Interdit(corps) if corps.to_lowercase().contains("mot de passe") => {
+                "Mot de passe incorrect : l'action n'a pas été enregistrée.".into()
+            }
             ApiError::Interdit(_) => {
                 "Vous n'avez pas les droits nécessaires pour cette action.".into()
             }
@@ -863,6 +899,16 @@ mod tests {
                 .est_enrolement_requis()
         );
         assert!(e.message_utilisateur().contains("passkey"));
+    }
+
+    #[test]
+    fn un_mot_de_passe_faux_est_dit_comme_tel() {
+        let e = ApiError::depuis_statut(403, "mot de passe actuel requis ou incorrect".into());
+        assert!(e
+            .message_utilisateur()
+            .starts_with("Mot de passe incorrect"));
+        let autre = ApiError::depuis_statut(403, "droit manquant".into());
+        assert!(autre.message_utilisateur().contains("droits nécessaires"));
     }
 
     #[test]

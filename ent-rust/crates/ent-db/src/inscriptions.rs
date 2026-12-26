@@ -1790,14 +1790,10 @@ impl PgEnt {
             )
             .await?;
         let ids: Vec<Uuid> = liste.iter().map(|r| r.id).collect();
-        let ecartes = crate::inscriptions_decisions::ecartes_parmi(
-            &mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?,
-            etab,
-            actor,
-            &ids,
-        )
-        .await?;
-        liste.retain(|r| !ecartes.contains(&r.id));
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let ecartes = crate::inscriptions_decisions::ecartes_parmi(&mut tx, etab, actor, &ids).await?;
+        let caches = self.dossiers_caches_tx(&mut tx, etab, actor, role, &ids).await?;
+        liste.retain(|r| !ecartes.contains(&r.id) && !caches.contains(&r.id));
         Ok(liste)
     }
 
@@ -1810,17 +1806,7 @@ impl PgEnt {
     ) -> Result<DossierDto, EntDbError> {
         let (g, dec, val) = self.ins_personnel(etab, actor, role).await?;
         let d = self.dossier_row(etab, id).await?;
-        // Un membre du personnel déporté (conflit d'intérêts, INS-63) ne voit plus le dossier.
-        if crate::inscriptions_decisions::ecarte_tx(
-            &mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?,
-            etab,
-            id,
-            actor,
-        )
-        .await?
-        {
-            return Err(introuvable());
-        }
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let actions = actions_personnel(&d.nature, &d.statut, g, dec, val);
         let mut dto = self.dossier_dto(etab, d, LecteurDossier::Personnel, actions).await?;
         // Le motif interne de la décision est réservé à `inscriptions.decider` (D-069 M8).
@@ -1842,7 +1828,7 @@ impl PgEnt {
     ) -> Result<DossierDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let motif = opt(&b.motif);
         if motif.as_deref().is_some_and(|m| m.chars().count() > 1000) {
             return Err(invalide("motif trop long"));
@@ -1899,7 +1885,7 @@ impl PgEnt {
     ) -> Result<DossierDto, EntDbError> {
         // Règle 2 : le droit d'abord, puis l'existence (garde d'écart), puis la forme de la demande.
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let motif = opt(&b.motif);
         let controle = match b.statut.as_str() {
             "acceptee" => ent_types::inscriptions_pieces::ControlePieceBody {
@@ -1929,7 +1915,7 @@ impl PgEnt {
     ) -> Result<DossierDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let t = b.texte.trim();
         if t.is_empty() || t.chars().count() > 2000 {
             return Err(invalide("commentaire vide ou trop long (2000 caractères)"));
@@ -1962,7 +1948,7 @@ impl PgEnt {
     ) -> Result<i64, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer)
             .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         // Fermeture du secrétariat : les délais des familles sont suspendus, donc les relances aussi.
         self.exiger_secretariat_ouvert(etab).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -2188,7 +2174,7 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
     ) -> Result<DossierDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsDecider)
             .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         if !["admis", "liste_attente", "refuse"].contains(&b.decision.as_str()) {
             return Err(invalide("décision : admis, liste_attente ou refuse"));
         }
@@ -2247,7 +2233,7 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
     ) -> Result<ValidationDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsValider)
             .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let regime = regime_valide(&b.regime)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = dossier_tx(&mut tx, etab, id).await?;
@@ -2619,7 +2605,7 @@ Vous pouvez les déposer depuis l'espace de préinscription de l'établissement.
     ) -> Result<CorrespondancesDto, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsValider)
             .await?;
-        self.refuser_si_ecarte(etab, actor, id).await?;
+        self.refuser_si_ecarte(etab, actor, role, id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = dossier_tx(&mut tx, etab, id).await?;
         let responsables = Self::responsables_tx(&mut tx, etab, id).await?;
@@ -3811,8 +3797,8 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
                 let hash = ent_auth::hash_password(&mdp).map_err(ent_auth::AuthError::from)?;
                 let u = Uuid::new_v4();
                 sqlx::query(
-                    "INSERT INTO ent_user (id, email, password_hash, display_name, created_at, updated_at)
-                     VALUES ($1,$2,$3,$4,now(),now())",
+                    "INSERT INTO ent_user (id, email, password_hash, display_name, activation_attendue, created_at, updated_at)
+                     VALUES ($1,$2,$3,$4,true,now(),now())",
                 )
                 .bind(u)
                 .bind(&email)
@@ -4236,10 +4222,13 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
         if !matches!(d.statut.as_str(), "brouillon" | "deposee") {
             return Err(conflit("réinscription non modifiable"));
         }
+        // Le suivi lisible par les familles ne porte pas le motif : l'autre parent le lirait.
         transitionner_tx(
-            &mut tx, etab, &d, "non_reinscription_famille", Cause::Etape, Some(motif), Some(actor),
+            &mut tx, etab, &d, "non_reinscription_famille", Cause::Etape, Some(TEXTE_DEPART_FAMILLE), Some(actor),
         )
         .await?;
+        let note = format!("Motif du départ indiqué par la famille : {motif}");
+        suivi_tx(&mut tx, etab, id, "commentaire", None, Some(&note), false, Some(actor)).await?;
         // La fiche de départ attend la confirmation du secrétariat (EQ029).
         if let Some(e) = d.eleve_id {
             crate::departs::preparer_tx(&mut tx, etab, e, "famille", b.date_depart, Some(motif), Some(id), actor)
@@ -4272,6 +4261,9 @@ rentrée. Si vous n'êtes pas d'accord, contactez le secrétariat.",
         self.dossier_dto(etab, d, LecteurDossier::Famille(Some(actor)), Vec::new()).await
     }
 }
+
+/// Ligne de suivi d'un départ annoncé, lue par tous les responsables.
+pub(crate) const TEXTE_DEPART_FAMILLE: &str = "Départ à la rentrée annoncé par la famille";
 
 /// Une fiche de départ écartée par l'établissement rouvre la réinscription.
 pub(crate) async fn rouvrir_apres_depart_tx(
@@ -4425,11 +4417,12 @@ impl PgEnt {
         let voit_finances = self
             .a_action_etablissement(etab, actor, role, Action::FacturationLire)
             .await?;
-        let lignes: Vec<(Uuid, String, Option<String>, bool)> = sqlx::query_as(
+        let mut lignes: Vec<(Uuid, String, Option<String>, bool, Option<Uuid>)> = sqlx::query_as(
             "SELECT d.id, btrim(d.eleve_nom || ' ' || d.eleve_prenom), d.niveau_demande,
                     EXISTS (SELECT 1 FROM ent_fac_facture f JOIN ent_fac_ligne l ON l.facture_id = f.id
                              WHERE f.etablissement_id = d.etablissement_id AND l.eleve_id = d.eleve_id
-                               AND f.statut = 'emise' AND f.emise_at < now() - interval '30 days')
+                               AND f.statut = 'emise' AND f.emise_at < now() - interval '30 days'),
+                    d.eleve_id
                FROM ent_inscription_dossier d
               WHERE d.etablissement_id = $1 AND d.campagne_id = $2 AND d.nature = 'reinscription'
                 AND d.etat = 'confirmee'
@@ -4443,9 +4436,11 @@ impl PgEnt {
         .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
         .await
         .map_err(db)?;
+        self.retirer_eleves_caches(etab, actor, role, &mut lignes, |l| l.4.unwrap_or_default())
+            .await?;
         Ok(lignes
             .into_iter()
-            .map(|(dossier_id, eleve, niveau, impaye)| DossierPretDto { dossier_id, eleve, niveau, impaye: impaye && voit_finances })
+            .map(|(dossier_id, eleve, niveau, impaye, _)| DossierPretDto { dossier_id, eleve, niveau, impaye: impaye && voit_finances })
             .collect())
     }
 
@@ -4485,13 +4480,32 @@ impl PgEnt {
         Ok(out)
     }
 
-    async fn familles_a_relancer(&self, etab: Uuid) -> Result<Vec<Famille>, EntDbError> {
-        let lignes: Vec<(String, Uuid, String, String)> = sqlx::query_as(&sql_a_relancer())
+    async fn familles_a_relancer(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+    ) -> Result<Vec<Famille>, EntDbError> {
+        let mut lignes: Vec<(String, Uuid, String, String)> = sqlx::query_as(&sql_a_relancer())
             .bind(etab)
             .bind(i32::try_from(RELANCE_DELAI_JOURS).unwrap_or(7))
             .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
             .await
             .map_err(db)?;
+        // Les dossiers d'élèves protégés cachés à ce lecteur sortent de la liste et de l'envoi.
+        let dossiers: Vec<Uuid> = lignes.iter().map(|l| l.1).collect();
+        let eleves: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT id, eleve_id FROM ent_inscription_dossier
+              WHERE etablissement_id = $1 AND id = ANY($2) AND eleve_id IS NOT NULL",
+        )
+        .bind(etab)
+        .bind(&dossiers)
+        .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
+        .await
+        .map_err(db)?;
+        let ids: Vec<Uuid> = eleves.iter().map(|e| e.1).collect();
+        let caches = self.eleves_caches_au_tiers(etab, actor, role, &ids).await?;
+        lignes.retain(|l| !eleves.iter().any(|e| e.0 == l.1 && caches.contains(&e.1)));
         Ok(grouper(lignes))
     }
 
@@ -4504,7 +4518,7 @@ impl PgEnt {
     ) -> Result<Vec<RelanceFamilleDto>, EntDbError> {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
         Ok(self
-            .familles_a_relancer(etab)
+            .familles_a_relancer(etab, actor, role)
             .await?
             .into_iter()
             .map(|f| RelanceFamilleDto {
@@ -4526,14 +4540,14 @@ impl PgEnt {
         self.ins_exiger(etab, actor, role, Action::InscriptionsGerer).await?;
         self.exiger_secretariat_ouvert(etab).await?;
         let mut out = RelanceFamillesDto::default();
-        for mut f in self.familles_a_relancer(etab).await? {
+        for mut f in self.familles_a_relancer(etab, actor, role).await? {
             if !b.emails.iter().any(|e| e.eq_ignore_ascii_case(&f.email)) {
                 continue;
             }
             // Un dossier dont la personne est écartée (conflit d'intérêts) ne bloque pas les autres familles.
             let mut suivis = Vec::new();
             for (dossier, enfant) in f.dossiers.into_iter().zip(f.enfants) {
-                match self.refuser_si_ecarte(etab, actor, dossier).await {
+                match self.refuser_si_ecarte(etab, actor, role, dossier).await {
                     Ok(()) => suivis.push((dossier, enfant)),
                     Err(EntDbError::Domain(domain_eleve::DomainError::NotFound)) => {}
                     Err(e) => return Err(e),

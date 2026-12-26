@@ -26,6 +26,7 @@ pub fn composer_absence(
     du: &str,
     au: &str,
     motif: &str,
+    recupere_par: &str,
     aujourdhui: NaiveDate,
 ) -> Result<AbsenceAnnonceDto, &'static str> {
     let d = NaiveDate::parse_from_str(du.trim(), "%Y-%m-%d")
@@ -47,11 +48,78 @@ pub fn composer_absence(
         eleve_id: eleve,
         du_nuit: d,
         au_nuit: a,
-        recupere_par_personne_id: None,
+        recupere_par_personne_id: Uuid::parse_str(recupere_par).ok(),
         retour_prevu: None,
         regularisation,
         motif_texte: (!m.is_empty()).then(|| m.to_string()),
     })
+}
+
+/// Personnes qu'un responsable peut désigner pour venir chercher l'enfant : titulaires, tiers actifs et correspondants
+/// valides, sans doublon. Le serveur revérifie que la remise est permise ce jour-là.
+pub fn personnes_qui_recuperent(
+    titulaires: &[(Uuid, String)],
+    tiers: &[TiersDto],
+    correspondants: &[CorrespondantDto],
+) -> Vec<(String, String)> {
+    let mut v = vec![(String::new(), "Choisissez la personne".to_string())];
+    let autres = tiers
+        .iter()
+        .filter(|t| t.statut == "actif")
+        .map(|t| (t.personne_id, format!("{} {}", t.prenom, t.nom)))
+        .chain(
+            correspondants
+                .iter()
+                .filter(|c| c.statut == "valide")
+                .map(|c| (c.personne_id, format!("{} {}", c.prenom, c.nom))),
+        );
+    for (id, nom) in titulaires.iter().cloned().chain(autres) {
+        let id = id.to_string();
+        if !v.iter().any(|(i, _)| *i == id) {
+            v.push((id, nom));
+        }
+    }
+    v
+}
+
+/// Vrai seulement si la fiche dit clairement que l'élève n'est pas hébergé ; inconnu : le serveur jugera.
+pub fn est_non_interne(regime: Option<&str>) -> bool {
+    matches!(
+        regime.map(|r| r.trim().to_lowercase()).as_deref(),
+        Some(
+            "ext"
+                | "externe"
+                | "e"
+                | "dp"
+                | "demi_pension"
+                | "demi-pension"
+                | "demi_pensionnaire"
+                | "demi-pensionnaire"
+                | "1/2p"
+                | "1/2 p"
+                | "interne_externe"
+                | "interne externé"
+                | "ie"
+        )
+    )
+}
+
+/// Refus du serveur rendu lisible pour une famille : sans référence interne, avec la marche à suivre.
+pub fn message_refus_famille(m: &str) -> String {
+    if m.contains("indiquer la personne") {
+        return "pour un élève mineur, choisissez la personne qui vient le chercher".to_string();
+    }
+    if m.contains("autorisation annuelle") {
+        return "il faut d'abord signer l'autorisation annuelle de sortie, dans « Autorisations à signer »".to_string();
+    }
+    let mut t = m.to_string();
+    for debut in [" (socle ", " (R-", " (CIT-", " (C-"] {
+        while let Some(i) = t.find(debut) {
+            let Some(n) = t[i..].find(')') else { break };
+            t.replace_range(i..=i + n, "");
+        }
+    }
+    t
 }
 
 /// Demande de sortie : seul(e) (une personne qui récupère se précise avec l'établissement), début et fin à l'heure de Paris.
@@ -276,17 +344,51 @@ mod tests {
     fn annonce_d_absence() {
         let e = Uuid::from_u128(1);
         let auj = jour(12, 14);
-        assert!(composer_absence(e, "", "2026-12-16", "", auj).is_err());
-        assert!(composer_absence(e, "2026-12-16", "2026-12-15", "", auj).is_err());
-        assert!(composer_absence(e, "2026-12-16", "2026-12-16", &"x".repeat(301), auj).is_err());
-        let a = composer_absence(e, "2026-12-16", "2026-12-17", "", auj).unwrap();
+        assert!(composer_absence(e, "", "2026-12-16", "", "", auj).is_err());
+        assert!(composer_absence(e, "2026-12-16", "2026-12-15", "", "", auj).is_err());
+        assert!(
+            composer_absence(e, "2026-12-16", "2026-12-16", &"x".repeat(301), "", auj).is_err()
+        );
+        let a = composer_absence(e, "2026-12-16", "2026-12-17", "", "", auj).unwrap();
         assert!(!a.regularisation && a.motif_texte.is_none());
+        assert!(a.recupere_par_personne_id.is_none());
+        let qui = Uuid::from_u128(7);
+        let q = composer_absence(e, "2026-12-16", "2026-12-16", "", &qui.to_string(), auj).unwrap();
+        assert_eq!(q.recupere_par_personne_id, Some(qui));
         // Nuit passée : régularisation, motif exigé.
-        assert!(composer_absence(e, "2026-12-10", "2026-12-10", " ", auj).is_err());
-        let r =
-            composer_absence(e, "2026-12-10", "2026-12-10", " grippe d'un proche ", auj).unwrap();
+        assert!(composer_absence(e, "2026-12-10", "2026-12-10", " ", "", auj).is_err());
+        let r = composer_absence(
+            e,
+            "2026-12-10",
+            "2026-12-10",
+            " grippe d'un proche ",
+            "",
+            auj,
+        )
+        .unwrap();
         assert!(r.regularisation);
         assert_eq!(r.motif_texte.as_deref(), Some("grippe d'un proche"));
+    }
+
+    #[test]
+    fn qui_recupere_regime_et_refus_lisibles() {
+        let p = Uuid::from_u128(1);
+        let l = personnes_qui_recuperent(
+            &[(p, "Lily Potter".into()), (p, "Lily Potter".into())],
+            &[],
+            &[],
+        );
+        assert_eq!(l.len(), 2, "le choix vide puis la personne, une fois");
+        assert!(est_non_interne(Some("DP")) && est_non_interne(Some("externe")));
+        assert!(!est_non_interne(Some("interne")) && !est_non_interne(None));
+        let m = message_refus_famille(
+            "aucune autorisation annuelle valide (socle 18) : la famille la signe",
+        );
+        assert!(!m.contains("socle") && m.contains("Autorisations à signer"));
+        assert_eq!(
+            message_refus_famille("une nuit ne s'annonce pas (CIT-37)"),
+            "une nuit ne s'annonce pas"
+        );
     }
 
     #[test]

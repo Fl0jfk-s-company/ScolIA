@@ -486,6 +486,70 @@ async fn relances_automatiques_j21_j10_j5_idempotentes_et_rattrapees_sans_rafale
     assert_eq!(n, 0);
 }
 
+#[tokio::test]
+async fn relances_du_passage_quotidien_sauf_si_l_etablissement_les_coupe() {
+    let Some(c) = cadre().await else { return };
+    let s = c.facultative("Voyage").await;
+    let (u1, _) = c.titulaire_de(c.eleves[1]).await;
+    let (u2, t2) = c.titulaire_de(c.eleves[2]).await;
+    sqlx::query(
+        "INSERT INTO ent_eleve_interdiction (id, etablissement_id, eleve_id, personne_id, objet, fondement, consigne, du, decide_par)
+         VALUES ($1,$2,$3,$4,ARRAY['communication'],'decision_etablissement','Aucun contact', ent_aujourdhui_etab($2) - 1, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(c.etab)
+    .bind(c.eleves[2])
+    .bind(t2)
+    .bind(c.dir)
+    .execute(c.ent.pool())
+    .await
+    .unwrap();
+    c.campagne(s.id, false, false).await;
+    sqlx::query("UPDATE ent_sortie SET debut = now() + interval '10 days', fin = now() + interval '10 days 6 hours' WHERE id = $1")
+        .bind(s.id)
+        .execute(c.ent.pool())
+        .await
+        .unwrap();
+    let regler = |cle: &'static str, valeur: bool| {
+        sqlx::query(
+            "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_booleen, version, socle_proprietaire)
+             VALUES ($1, $2, 'booleen', $3, 1, 42)
+             ON CONFLICT (etablissement_id, cle) DO UPDATE SET valeur_booleen = EXCLUDED.valeur_booleen",
+        )
+        .bind(c.etab)
+        .bind(cle)
+        .bind(valeur)
+        .execute(c.ent.pool())
+    };
+    // Seules les relances des familles sont comptées ici.
+    regler("voyages.rappels_organisateur_auto", false).await.unwrap();
+    let destinataires = || async {
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT destinataire_user_id FROM ent_notification
+              WHERE kind = 'voyages_autorisation_relance' AND etablissement_id = $1",
+        )
+        .bind(c.etab)
+        .fetch_all(c.ent.pool())
+        .await
+        .unwrap()
+    };
+    // Relances coupées : rien ne part.
+    regler("voyages.relances_familles_automatiques", false).await.unwrap();
+    let b = c.ent.passages_quotidiens_etablissement(c.etab, None).await;
+    assert_eq!((b.voyages_rappels_relances, b.erreurs), (0, 0));
+    assert!(destinataires().await.is_empty());
+    // Rétablies : l'échéance encore fraîche part, un envoi par titulaire sollicitable, aucun sous interdiction.
+    regler("voyages.relances_familles_automatiques", true).await.unwrap();
+    let b = c.ent.passages_quotidiens_etablissement(c.etab, None).await;
+    assert_eq!(b.voyages_rappels_relances, 2);
+    let recus = destinataires().await;
+    assert_eq!(recus.len(), 2, "{recus:?}");
+    assert!(recus.contains(&c.parent) && recus.contains(&u1) && !recus.contains(&u2));
+    // La même échéance ne repart pas.
+    assert_eq!(c.ent.passages_quotidiens_etablissement(c.etab, None).await.voyages_rappels_relances, 0);
+    assert_eq!(destinataires().await.len(), 2);
+}
+
 // ═════════════════════════════ Attestation de reprise ═════════════════════════════
 
 #[tokio::test]
@@ -673,16 +737,30 @@ async fn vd_16_liste_nominative_champs_fermes_validation_direction_aucun_contact
     let e = autre.ent.voyage_transmission_demander(&autre.a(autre.dir, Role::Direction), s.id, saisie(&["nom"], "France", false)).await.unwrap_err();
     assert!(est_introuvable(&e), "{e:?}");
     // Décision : la DIRECTION seule ; refus motivé sans envoi.
-    assert!(est_forbidden(&c.ent.voyage_transmission_decider(&c.prof_a(), s.id, t.id, true, None).await.unwrap_err()));
-    let refusee = c.ent.voyage_transmission_decider(&c.dir_a(), s.id, hors.id, false, Some("Destinataire non couvert par le contrat")).await.unwrap();
+    assert!(est_forbidden(&c.ent.voyage_transmission_decider(&c.prof_a(), s.id, t.id, true, None, false).await.unwrap_err()));
+    let refusee = c.ent.voyage_transmission_decider(&c.dir_a(), s.id, hors.id, false, Some("Destinataire non couvert par le contrat"), false).await.unwrap();
     assert_eq!(refusee.statut, "refusee");
-    assert!(c.ent.voyage_transmission_decider(&c.dir_a(), s.id, hors.id, true, None).await.is_err(), "déjà décidée");
+    assert!(c.ent.voyage_transmission_decider(&c.dir_a(), s.id, hors.id, true, None, false).await.is_err(), "déjà décidée");
     assert_eq!(recus_vers(&c, &adresse), 0);
     // Un participant désisté n'est pas dans la liste.
     let p2 = c.participant(s.id, c.eleves[2]).await;
     c.ent.voyage_participant_desister(&c.prof_a(), s.id, p2, "famille", None).await.unwrap();
     // Validation : liste composée côté serveur, envoyée à l'adresse DE L'ANNUAIRE, sans contact ni INE.
-    let ok = c.ent.voyage_transmission_decider(&c.dir_a(), s.id, t.id, true, None).await.unwrap();
+    // Élève protégé dans la liste : la direction doit le confirmer expressément, rien ne part sans cela.
+    sqlx::query(
+        "INSERT INTO ent_eleve_confidentialite (id, etablissement_id, eleve_id, motif_scelle, du, decide_par)
+         VALUES ($1,$2,$3,'enc:v1:test', ent_aujourdhui_etab($2) - 1, $4)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(c.etab)
+    .bind(c.eleves[0])
+    .bind(c.dir)
+    .execute(c.ent.pool())
+    .await
+    .unwrap();
+    assert!(est_refus(&c.ent.voyage_transmission_decider(&c.dir_a(), s.id, t.id, true, None, false).await.unwrap_err()));
+    assert_eq!(recus_vers(&c, &adresse), 0);
+    let ok = c.ent.voyage_transmission_decider(&c.dir_a(), s.id, t.id, true, None, true).await.unwrap();
     assert_eq!(ok.statut, "validee");
     assert_eq!(recus_vers(&c, &adresse), 1);
     let cle: String = sqlx::query_scalar("SELECT cle_objet FROM ent_sortie_document WHERE sortie_id = $1 AND type = 'liste_nominative'").bind(s.id).fetch_one(c.ent.pool()).await.unwrap();
@@ -789,3 +867,11 @@ async fn schema_v1_sans_json_ni_bytea_et_avec_cles_composites() {
 #[cfg(test)]
 #[path = "tests_voyages_engagement.rs"]
 mod engagement;
+
+#[cfg(test)]
+#[path = "tests_passe_voyages.rs"]
+mod passe;
+
+#[cfg(test)]
+#[path = "tests_voyages_familles.rs"]
+mod familles;

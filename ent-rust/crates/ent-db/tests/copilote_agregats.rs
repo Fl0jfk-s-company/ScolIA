@@ -338,6 +338,10 @@ async fn copilote_agrege_l_effectif_par_niveau_cycle_et_etablissement() {
     let cycle4 = demander(&l, &m, adm, Role::Administratif, "Combien d'élèves en cycle 4 ?").await;
     assert!(cycle4.donnees["effectif"].as_i64().unwrap() < somme);
     assert!(cycle4.donnees["effectif"].as_i64().unwrap() >= 4 + q4b);
+    // Les élèves sans classe sont annoncés : la somme par niveau n'est pas l'effectif.
+    let total_reel = demander(&l, &m, adm, Role::Administratif, "Combien d'élèves au total ?").await.donnees["effectif"].as_i64().unwrap();
+    assert_eq!(rep.donnees["sans_classe"].as_i64(), Some(total_reel - somme), "{}", rep.reponse);
+    assert_eq!(rep.reponse.contains("sans classe"), total_reel > somme, "{}", rep.reponse);
     // Total établissement : jamais moins que les classes.
     let total = demander(&l, &m, adm, Role::Administratif, "Combien d'élèves au total ?").await;
     assert!(total.donnees["effectif"].as_i64().unwrap() >= somme);
@@ -356,6 +360,42 @@ async fn copilote_donne_l_effectif_a_la_vie_scolaire() {
     let rep = demander(&l, &m, cpe, Role::Cpe, "Combien d'élèves en 3e ?").await;
     assert!(!rep.refusee, "{}", rep.reponse);
     assert_eq!(rep.donnees["effectif"], 4, "{}", rep.reponse);
+}
+
+/// Les appels manquants suivent le droit de l'écran de vie scolaire (`appel.verifier`), et ne nomment aucun élève.
+#[tokio::test]
+async fn copilote_dit_les_appels_manquants_au_seul_droit_qui_les_voit() {
+    let Some((l, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&l, &cast).await;
+    let cpe = nouvel_utilisateur(&l, m.etab, Role::Cpe.as_str(), "CpeAppels").await;
+    let rep = demander(&l, &m, cpe, Role::Cpe, "Quels appels manquent aujourd'hui ?").await;
+    assert!(!rep.refusee, "{}", rep.reponse);
+    assert_eq!(rep.intention, "appels_manquants");
+    assert!(rep.donnees["total"].is_u64(), "{}", rep.donnees);
+    let refus = demander(&l, &m, cast.compta.user_id, Role::Compta, "Quels appels manquent aujourd'hui ?").await;
+    assert!(refus.refusee, "{}", refus.reponse);
+}
+
+#[tokio::test]
+async fn copilote_repond_aux_questions_du_quotidien_avec_les_droits_des_ecrans() {
+    let Some((l, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&l, &cast).await;
+    let cpe = nouvel_utilisateur(&l, m.etab, Role::Cpe.as_str(), "CpeQuotidien").await;
+    for (question, intention) in [
+        ("Emploi du temps de la 3A demain ?", "emploi_du_temps"),
+        ("Mes cours aujourd'hui ?", "emploi_du_temps"),
+        ("Quelles salles sont libres à 14h ?", "salles_libres"),
+        ("Qu'est-ce qu'on mange à la cantine demain ?", "menu_cantine"),
+        ("Quel est le programme de la semaine ?", "programme_semaine"),
+    ] {
+        let rep = demander(&l, &m, cpe, Role::Cpe, question).await;
+        assert_eq!(rep.intention, intention, "{question}");
+        assert!(!rep.refusee, "{question} : {}", rep.reponse);
+        // Un compte de famille n'obtient rien par le copilote.
+        let parent = nouvel_utilisateur(&l, m.etab, Role::Parent.as_str(), "ParentQuotidien").await;
+        let refus = demander(&l, &m, parent, Role::Parent, question).await;
+        assert!(refus.refusee, "{question} : {}", refus.reponse);
+    }
 }
 
 #[tokio::test]
@@ -419,6 +459,85 @@ async fn copilote_agrege_les_retards() {
     assert_eq!(rep.donnees["total"], 2);
     // La comptabilité ne lit pas l'assiduité.
     assert!(demander(&l, &m, cast.compta.user_id, Role::Compta, "retards des 3e").await.refusee);
+
+    // Le registre d'assiduité ne se lit qu'avec la vérification des appels : un professeur ne l'obtient pas par l'assistant.
+    sqlx::query(
+        "INSERT INTO ent_asd_retard (id, etablissement_id, eleve_id, jour, arrivee_heure, minutes, motif_code, cree_par)
+         SELECT $1, etablissement_id, id, $3, '08:10', 10, 'transport', $4 FROM ent_eleve
+          WHERE etablissement_id = $2 AND classe = '4B' AND prenom = 'Harry'",
+    )
+    .bind(Uuid::new_v4())
+    .bind(m.etab)
+    .bind(m.jour - Duration::days(1))
+    .bind(cpe)
+    .execute(l.pool_verif())
+    .await
+    .unwrap();
+    let rep = demander(&l, &m, cpe, Role::Cpe, "retards de la 4B").await;
+    assert_eq!(rep.donnees["total"], 1, "{}", rep.reponse);
+    let rep = demander(&l, &m, cast.prof.user_id, Role::Prof, "retards de la 4B").await;
+    assert_eq!(rep.donnees["total"], 0, "{}", rep.reponse);
+    assert!(rep.reponse.contains("notés à l'appel"), "{}", rep.reponse);
+}
+
+/// Questions nominatives du quotidien : absents du jour, liste d'une classe, équipe, « mes classes », chacune dans les droits.
+#[tokio::test]
+async fn copilote_repond_aux_questions_nominatives_dans_les_droits() {
+    let Some((l, cast)) = labo().await else { return eprintln!("skip: ENT_DATABASE_URL") };
+    let m = monde(&l, &cast).await;
+    let (cpe, prof) = (cast.cpe.user_id, cast.prof.user_id);
+
+    let rep = demander(&l, &m, cpe, Role::Cpe, "Liste des élèves de la 3A").await;
+    assert_eq!(rep.intention, "liste_eleves", "{}", rep.reponse);
+    assert_eq!(noms(&rep), ["Noé Bellamy", "Tom Garnier", "Alix Perrin"], "{}", rep.reponse);
+    // Le professeur de la 4B ne liste pas la 3A, et ses classes ne sont que les siennes.
+    let rep = demander(&l, &m, prof, Role::Prof, "Liste des élèves de la 3A").await;
+    assert!(noms(&rep).is_empty(), "{}", rep.reponse);
+    let rep = demander(&l, &m, prof, Role::Prof, "Liste des élèves de mes classes").await;
+    assert_eq!(noms(&rep).len(), 3, "{}", rep.reponse);
+    assert!(rep.donnees["eleves"].as_array().unwrap().iter().all(|e| e["classe"] == "4B"), "{}", rep.reponse);
+    let rep = demander(&l, &m, prof, Role::Prof, "Combien d'élèves dans ma classe ?").await;
+    assert_eq!(rep.donnees["effectif"], 3, "{}", rep.reponse);
+    // Qui voit tout l'établissement doit nommer la classe.
+    let rep = demander(&l, &m, cpe, Role::Cpe, "Combien d'élèves dans mes classes ?").await;
+    assert_eq!(rep.intention, "precision", "{}", rep.reponse);
+    let rep = demander(&l, &m, cpe, Role::Cpe, "Liste des élèves de 3e").await;
+    assert_eq!(rep.intention, "precision", "{}", rep.reponse);
+
+    sqlx::query(
+        "INSERT INTO ent_absence (id, etablissement_id, eleve_id, debut, fin, motif)
+         SELECT $1, $2, $3, $4, $4, motif FROM ent_absence WHERE etablissement_id = $2 LIMIT 1",
+    )
+    .bind(Uuid::new_v4())
+    .bind(m.etab)
+    .bind(m.tom)
+    .bind(m.jour)
+    .execute(l.pool_verif())
+    .await
+    .unwrap();
+    let rep = demander(&l, &m, cpe, Role::Cpe, "Qui est absent aujourd'hui ?").await;
+    assert_eq!(rep.intention, "absents_du_jour", "{}", rep.reponse);
+    assert!(noms(&rep).contains(&"Tom Garnier".to_string()), "{}", rep.reponse);
+    let rep = demander(&l, &m, prof, Role::Prof, "Qui est absent aujourd'hui ?").await;
+    assert!(!noms(&rep).contains(&"Tom Garnier".to_string()), "{}", rep.reponse);
+    assert!(demander(&l, &m, cast.compta.user_id, Role::Compta, "Qui est absent aujourd'hui ?").await.refusee);
+    // Finalement présent : l'absence annulée ne le fait plus figurer parmi les absents.
+    sqlx::query("UPDATE ent_absence SET statut = 'annulee_present' WHERE etablissement_id = $1 AND eleve_id = $2 AND debut = $3")
+        .bind(m.etab)
+        .bind(m.tom)
+        .bind(m.jour)
+        .execute(l.pool_verif())
+        .await
+        .unwrap();
+    let rep = demander(&l, &m, cpe, Role::Cpe, "Qui est absent aujourd'hui ?").await;
+    assert_eq!(rep.intention, "absents_du_jour", "{}", rep.reponse);
+    assert!(!noms(&rep).contains(&"Tom Garnier".to_string()), "{}", rep.reponse);
+
+    let rep = demander(&l, &m, cast.direction.user_id, Role::Direction, "Qui sont les professeurs de la 4B ?").await;
+    assert_eq!(rep.intention, "equipe_classe", "{}", rep.reponse);
+    for q in ["Liste des élèves de la 3A", "Qui est absent aujourd'hui ?", "Qui sont les professeurs de la 3A ?"] {
+        assert!(demander(&l, &m, cast.parent_lea.user_id, Role::Parent, q).await.refusee, "{q}");
+    }
 }
 
 /// §2 : situation financière, avec le périmètre « familles de 3e » : un compteur et un montant, aucun nom.

@@ -201,6 +201,33 @@ pub fn a_valider(ecritures: &[EcritureDto], cochees: &[Uuid]) -> Vec<Uuid> {
         .collect()
 }
 
+/// Nombre maximal d'écritures validées en une fois (limite du serveur).
+pub const LOT_VALIDATION: usize = 500;
+
+/// Les brouillards les plus anciens de la liste (date puis journal), au plus `LOT_VALIDATION` : pour valider un mois
+/// entier de faits comptabilisés sans cocher chaque ligne, dans l'ordre des dates.
+pub fn plus_anciens_brouillards(ecritures: &[EcritureDto]) -> Vec<Uuid> {
+    let mut b: Vec<&EcritureDto> = ecritures
+        .iter()
+        .filter(|e| e.etat == "brouillard")
+        .collect();
+    b.sort_by(|x, y| (x.date_ecriture, &x.journal_code).cmp(&(y.date_ecriture, &y.journal_code)));
+    b.into_iter().take(LOT_VALIDATION).map(|e| e.id).collect()
+}
+
+/// Plafond de la liste rendue par le serveur (les plus récentes d'abord).
+pub const PLAFOND_ECRITURES: usize = 2000;
+
+/// Dit ce que la liste montre, et ce qu'elle ne montre pas quand le plafond est atteint.
+pub fn phrase_liste_ecritures(affichees: usize, total: usize) -> String {
+    let n = affichees.min(total);
+    if total >= PLAFOND_ECRITURES {
+        format!("{n} écriture(s) affichée(s) sur les {total} plus récentes. Pour les plus anciennes, filtrez par état ou consultez le grand livre.")
+    } else {
+        format!("{n} écriture(s) affichée(s) sur {total}, les plus récentes d'abord.")
+    }
+}
+
 /// Une écriture validée se contrepasse une fois ; le serveur refuse la seconde et la contrepassation d'une contrepassation.
 pub fn contrepassable(e: &EcritureDto) -> bool {
     e.etat == "validee" && e.contrepasse_ecriture_id.is_none()
@@ -360,6 +387,13 @@ mod tests {
             debit: d.into(),
             credit: k.into(),
         }
+    }
+
+    #[test]
+    fn la_liste_dit_quand_elle_est_plafonnee() {
+        assert!(phrase_liste_ecritures(100, 42).starts_with("42 écriture(s) affichée(s) sur 42"));
+        let p = phrase_liste_ecritures(300, PLAFOND_ECRITURES);
+        assert!(p.starts_with("300 ") && p.contains("grand livre"));
     }
 
     #[test]
@@ -542,5 +576,39 @@ mod tests {
             libelle_anomalie("trou_numerotation"),
             "Trou dans la numérotation"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests_lot_validation {
+    use super::*;
+
+    fn ecr(n: u128, jour: u32, etat: &str) -> EcritureDto {
+        serde_json::from_value(serde_json::json!({
+            "id": Uuid::from_u128(n), "journal_code": "VT", "etat": etat, "numero": null,
+            "date_ecriture": format!("2026-09-{jour:02}"), "date_piece": null, "piece_ref": null,
+            "libelle": "x", "origine_type": null, "saisie_manuelle": false, "contrepasse_ecriture_id": null,
+            "total_centimes": 0, "empreinte": null, "valide_le": null, "lignes": []
+        }))
+        .expect("écriture de test")
+    }
+
+    #[test]
+    fn les_plus_anciens_brouillards_d_abord_sans_les_validees() {
+        let l = vec![
+            ecr(1, 20, "brouillard"),
+            ecr(2, 3, "validee"),
+            ecr(3, 5, "brouillard"),
+        ];
+        let ids = plus_anciens_brouillards(&l);
+        assert_eq!(ids, vec![l[2].id, l[0].id]);
+    }
+
+    #[test]
+    fn au_plus_un_lot() {
+        let l: Vec<EcritureDto> = (0..LOT_VALIDATION + 10)
+            .map(|i| ecr(i as u128, 1 + (i % 28) as u32, "brouillard"))
+            .collect();
+        assert_eq!(plus_anciens_brouillards(&l).len(), LOT_VALIDATION);
     }
 }

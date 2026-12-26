@@ -232,3 +232,71 @@ pub(crate) async fn envoyer_octets_post(
 ) -> Result<(u16, Vec<u8>), ApiError> {
     Err(ApiError::Indisponible)
 }
+
+/// `PUT` d'un fichier vers une adresse d'envoi signée (stockage objet, ou relais local en labo). Les en-têtes signés sont
+/// ceux remis avec l'adresse ; `Content-Length` est posé par le navigateur (il refuse qu'un script l'écrive).
+#[cfg(target_arch = "wasm32")]
+pub(crate) async fn envoyer_contenu(
+    url: &str,
+    auth: Auth<'_>,
+    en_tetes: &[(String, String)],
+    octets: &[u8],
+) -> Result<u16, ApiError> {
+    use gloo_net::http::Request;
+
+    let mut req = Request::put(url);
+    match auth {
+        Auth::Bearer(j) => req = req.header("Authorization", &format!("Bearer {j}")),
+        Auth::Cookie => req = req.header(EN_TETE_CSRF, "1"),
+        Auth::Preinscription(j) => req = req.header(EN_TETE_PREINSCRIPTION, j),
+        Auth::Aucun => {}
+    }
+    for (n, v) in en_tetes {
+        if !n.eq_ignore_ascii_case("content-length") {
+            req = req.header(n, v);
+        }
+    }
+    let reponse = req
+        .body(js_sys::Uint8Array::from(octets))
+        .map_err(|e| ApiError::Reseau(e.to_string()))?
+        .send()
+        .await
+        .map_err(|e| ApiError::Reseau(e.to_string()))?;
+    Ok(reponse.status())
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "natif"))]
+pub(crate) async fn envoyer_contenu(
+    url: &str,
+    auth: Auth<'_>,
+    en_tetes: &[(String, String)],
+    octets: &[u8],
+) -> Result<u16, ApiError> {
+    let mut req = reqwest::Client::new().put(url).body(octets.to_vec());
+    match auth {
+        Auth::Bearer(j) => req = req.bearer_auth(j),
+        Auth::Cookie => req = req.header(EN_TETE_CSRF, "1"),
+        Auth::Preinscription(j) => req = req.header(EN_TETE_PREINSCRIPTION, j),
+        Auth::Aucun => {}
+    }
+    for (n, v) in en_tetes {
+        if !n.eq_ignore_ascii_case("content-length") {
+            req = req.header(n.as_str(), v.as_str());
+        }
+    }
+    let r = req
+        .send()
+        .await
+        .map_err(|e| ApiError::Reseau(e.to_string()))?;
+    Ok(r.status().as_u16())
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "natif")))]
+pub(crate) async fn envoyer_contenu(
+    _url: &str,
+    _auth: Auth<'_>,
+    _en_tetes: &[(String, String)],
+    _octets: &[u8],
+) -> Result<u16, ApiError> {
+    Err(ApiError::Indisponible)
+}

@@ -40,6 +40,8 @@ pub struct MoiSecurite {
     #[serde(default)]
     pub eleve_id: Option<Uuid>,
     #[serde(default)]
+    pub eleve_majeur: bool,
+    #[serde(default)]
     pub passkey_count: i64,
     /// `complete` ou `enrolement` (passkey obligatoire à enrôler avant tout).
     #[serde(default = "portee_par_defaut")]
@@ -67,6 +69,7 @@ impl MoiSecurite {
             etablissement_id: self.etablissement_id,
             role: self.role.clone(),
             eleve_id: self.eleve_id,
+            eleve_majeur: self.eleve_majeur,
             passkey_count: self.passkey_count,
             portee: self.portee.clone(),
             assurance: self.assurance.clone(),

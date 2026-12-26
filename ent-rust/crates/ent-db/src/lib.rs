@@ -357,6 +357,8 @@ pub mod frm_reponse;
 mod accords_verifier;
 pub mod notifications;
 mod notif_modules;
+mod voyages_desaccord_avis;
+pub mod voyages_cloture;
 pub mod ntf;
 pub mod agenda;
 pub mod agenda_lieux;
@@ -386,6 +388,7 @@ pub fn question_besoins_particuliers(texte: &str) -> bool {
 }
 mod copilote_agregats;
 mod copilote_garde;
+mod copilote_quotidien;
 #[allow(unused_imports)]
 pub(crate) use ent_db_noyau::edt_repo;
 #[allow(unused_imports)]
@@ -652,6 +655,7 @@ mod conseils_b1;
 mod conseils_b2;
 mod paie_rh1;
 mod paie_rh1b;
+mod paie_rh1c;
 /// Socle 51, lot PBA5 : boursiers, dispenses, justificatifs et liste CROUS signée.
 pub mod postbac_pba5;
 /// Socle 51, lots PBA0 et PBA1 : statut d'apprenant daté (périodes, journal, projection, reprise).
@@ -849,6 +853,8 @@ pub mod paiements_lots;
 pub mod paiements_pain008;
 pub mod paiements_plans;
 pub mod paiements_recouvrement;
+pub mod paiements_virements;
+mod paiements_signature;
 pub mod paiements_rtransactions;
 pub mod personnels;
 pub mod personnels_acces;
@@ -857,6 +863,9 @@ mod personnels_fiche;
 pub mod personnels_import;
 // Remplacements de surveillants.
 pub mod remplacements_surveillants;
+/// Annuaire téléphonique « Qui appeler ? » (numéros professionnels).
+pub mod annuaire_telephones;
+pub mod personnels_suivi;
 pub mod personnels_delegations;
 pub mod paiements_caisse;
 pub mod paiements_enveloppe;
@@ -968,6 +977,8 @@ pub mod violations;
 pub mod violations_information;
 pub mod violations_plateforme;
 pub mod gouvernance_rgpd;
+pub mod mentions_publiques;
+pub mod comptes_invitations;
 pub mod registre_rgpd;
 pub mod reprise_rgpd;
 pub mod extrait_personne;
@@ -1083,21 +1094,27 @@ pub mod voyages_argent_v3;
 pub mod voyages_contournement;
 pub mod voyages_argent_repo;
 pub mod voyages_budget;
+pub mod voyages_bon_pour_accord;
 pub mod voyages_budget_repo;
 pub mod voyages_pdf;
 pub mod voyages_prestataires;
 pub mod voyages_prestataires_repo;
 pub mod voyages_courrier_ports;
 pub mod voyages_engagement;
+pub mod voyages_equipe;
+pub mod voyages_guichet_vue;
 pub mod voyages_exigences;
+pub mod voyages_familles;
 pub mod voyages_exigences_repo;
 pub mod voyages_missions_repo;
+pub mod voyages_passage;
 pub mod voyages_courrier_repo;
 pub mod voyages_journal_repo;
 pub mod voyages_appels_repo;
 pub mod voyages_rappels;
 pub mod voyages_reactions;
 pub mod materiel_m1;
+pub mod voyages_annulation;
 pub mod voyages_appel;
 pub mod voyages_appel_etape;
 pub mod voyages_ariane;
@@ -1111,6 +1128,7 @@ pub mod materiel_m3;
 pub mod materiel_m4;
 pub mod materiel_m5;
 pub mod voyages_repercussions;
+pub mod voyages_recap;
 pub mod voyages_reprise;
 pub mod voyages_reprise_repo;
 pub mod voyages_restauration;
@@ -1445,6 +1463,8 @@ mod tests_paiements_p4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p6a_p7;
 #[cfg(all(test, feature = "labo"))]
+mod tests_paiements_p7b;
+#[cfg(all(test, feature = "labo"))]
 mod tests_controle_remboursements;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p6bc;
@@ -1518,6 +1538,20 @@ mod tests_assiduite_as10;
 mod tests_assiduite_tableau;
 #[cfg(all(test, feature = "labo"))]
 mod tests_famille_restreinte;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_argent;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_courriers;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_ia;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_inscriptions;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_paie;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_rgpd;
+#[cfg(all(test, feature = "labo"))]
+mod tests_passe_stages;
 #[cfg(all(test, feature = "labo"))]
 mod tests_securite_attributions;
 #[cfg(all(test, feature = "labo"))]
@@ -1777,6 +1811,8 @@ mod tests_paie_rh1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh1b;
 #[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh1c;
+#[cfg(all(test, feature = "labo"))]
 mod tests_pilotage_pi1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_pilotage_pi2;
@@ -1919,6 +1955,8 @@ mod tests_internat_i4_suites2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i4_suites3;
 #[cfg(all(test, feature = "labo"))]
+mod tests_internat_sorties_avis;
+#[cfg(all(test, feature = "labo"))]
 mod tests_horloge_fuseau;
 #[cfg(all(test, feature = "labo"))]
 mod tests_semis_relatif;
@@ -1965,6 +2003,8 @@ mod tests_voyages_v0b;
 #[cfg(test)]
 mod tests_voyages_v0d;
 #[cfg(test)]
+mod tests_voyages_annulation;
+#[cfg(test)]
 mod tests_voyages_v1;
 #[cfg(test)]
 mod tests_voyages_v2a;
@@ -2002,6 +2042,8 @@ mod tests_voyages_v15;
 mod tests_voyages_v12;
 #[cfg(test)]
 mod tests_voyages_v0c;
+#[cfg(test)]
+mod tests_voyages_equipe;
 #[cfg(all(test, feature = "labo"))]
 mod tests_perf_seances_comptes;
 

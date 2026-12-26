@@ -23,6 +23,8 @@ pub mod motifs;
 pub mod pauses;
 pub mod permanence;
 pub mod registre;
+pub mod reglage_activites;
+pub mod regle;
 pub mod retards;
 pub mod signalements;
 pub mod statistiques;
@@ -88,6 +90,7 @@ pub fn PageAssiduite() -> impl IntoView {
             " · " <a href="/web/assiduite/permanence">"Permanence"</a>
             " · " <a href="/web/assiduite/sorties">"Autorisations de sortie"</a>
             " · " <a href="/web/assiduite/motifs">"Motifs d'absence"</a>
+            " · " <a href="/web/assiduite/regle">"Règle d'assiduité"</a>
             " · " <a href="/web/assiduite/boursiers">"Absences des boursiers"</a>
             " · " <a href="/web/assiduite/retards">"Retards et billets d'entrée"</a>
             " · " <a href="/web/signalements">"Signalements"</a>
@@ -219,8 +222,8 @@ fn TableEpisodes(
                         </th>
                         <th scope="col">"Élève"</th>
                         <th scope="col">"Période"</th>
-                        <th scope="col">"Séances"</th>
-                        <th scope="col">"État"</th>
+                        <th scope="col">"Séances et origine"</th>
+                        <th scope="col">"Signaux"</th>
                         <th scope="col"><span class="ui-sr">"Action"</span></th>
                     </tr>
                 </thead>
@@ -254,11 +257,13 @@ fn TableEpisodes(
                                     </td>
                                     <th scope="row">{nom}</th>
                                     <td>{periode}</td>
-                                    <td>{format!("{nb} · {}", libelle_source(&e.source))}</td>
+                                    <td>{format!("{nb} séance{} · {}", if nb > 1 { "s" } else { "" }, libelle_source(&e.source))}</td>
                                     <td>
                                         {e.prevenue.then(|| view! { <Badge libelle="Prévenue" ton=TonEtat::Info/> })}
                                         {(e.justificatifs > 0).then(|| view! { <Badge libelle=format!("{} justificatif(s)", e.justificatifs) ton=TonEtat::Avertissement/> })}
                                         {(e.propositions_en_attente > 0).then(|| view! { <Badge libelle="Proposition d'un AED"/> })}
+                                        {(!e.prevenue && e.justificatifs == 0 && e.propositions_en_attente == 0)
+                                            .then(|| view! { <span class="texte-attenue">"Aucun"</span> })}
                                     </td>
                                     <td>
                                         <Bouton
@@ -569,7 +574,7 @@ fn LigneJustificatif(episode: Uuid, j: JustificatifDto) -> impl IntoView {
         erreur.set(None);
         spawn_local(async move {
             match session::client().lien_justificatif(episode, jid).await {
-                Ok(l) => lien.set(Some(l.url)),
+                Ok(l) => lien.set(Some(session::client().adresse_signee(&l.url))),
                 Err(e) => erreur.set(Some(message_echec(e))),
             }
         });
@@ -593,7 +598,7 @@ fn LigneJustificatif(episode: Uuid, j: JustificatifDto) -> impl IntoView {
                     </Bouton>
                 })}
             {move || lien.get().map(|u| view! {
-                <a class="ui-btn ui-btn--primaire ui-btn--compact" href=u rel="noopener noreferrer">
+                <a class="ui-btn ui-btn--primaire ui-btn--compact" href=u rel="external noopener noreferrer">
                     "Télécharger la pièce (lien valable quelques minutes)"
                 </a>
             })}

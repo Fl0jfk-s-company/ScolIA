@@ -230,3 +230,81 @@ async fn parcours_comptabilite_et_famille_contre_le_backend() {
     let en_ligne = fam.paiement_en_ligne.expect("état du paiement en ligne");
     assert!(!en_ligne.actif);
 }
+
+/// IBAN allemand fictif à clé juste, neuf à chaque appel.
+fn iban_neuf() -> String {
+    let bban = format!("{:018}", uuid::Uuid::new_v4().as_u128() % 10u128.pow(18));
+    // Clé ISO 13616 : « DE » vaut 1314, suivi de « 00 ».
+    let reste = format!("{bban}131400")
+        .bytes()
+        .fold(0u32, |r, c| (r * 10 + u32::from(c - b'0')) % 97);
+    format!("DE{:02}{bban}", 98 - reste)
+}
+
+fn releve_camt(iban: &str) -> String {
+    let n = uuid::Uuid::new_v4().as_u128() % 90_000_000 + 1000;
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt><Stmt>
+<Id>S{n}</Id><ElctrncSeqNb>{n}</ElctrncSeqNb>
+<FrToDt><FrDtTm>2026-03-01T00:00:00</FrDtTm><ToDtTm>2026-03-31T23:59:59</ToDtTm></FrToDt>
+<Acct><Id><IBAN>{iban}</IBAN></Id></Acct>
+<Bal><Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">100.00</Amt><CdtDbtInd>CRDT</CdtDbtInd></Bal>
+<Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">150.00</Amt><CdtDbtInd>CRDT</CdtDbtInd></Bal>
+<Ntry><Amt Ccy="EUR">50.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>2026-03-10</Dt></BookgDt><ValDt><Dt>2026-03-10</Dt></ValDt>
+<NtryDtls><TxDtls><Refs><EndToEndId>E{n}</EndToEndId></Refs><RmtInf><Ustrd>VIREMENT {n}</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>
+</Stmt></BkToCstmrStmt></Document>"#
+    )
+}
+
+/// Un relevé d'un compte inconnu : l'écran reconnaît le refus, montre le compte masqué, et la confirmation suffit une fois.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn compte_bancaire_inconnu_a_confirmer() {
+    use ent_types::paiements_prelevements::AdresseCreancierDto;
+    use ent_web_app::modules::rapprochement::modele::compte_a_confirmer;
+    let Some(base) = demarrer().await else { return };
+    let l = labo::bootstrap(&base).await.expect("labo");
+    let compta = personnel(&base, &l, "compta").await;
+    let direction = personnel(&base, &l, "direction").await;
+
+    // Sans créancier enregistré, il n'y a rien à comparer : l'établissement de labo en propose un.
+    if compta.creanciers().await.expect("créanciers").is_empty() {
+        let adresse = AdresseCreancierDto {
+            rue: "Rue de l'École".into(),
+            numero: Some("1".into()),
+            code_postal: "75001".into(),
+            ville: "Paris".into(),
+            pays: None,
+        };
+        let (nom, ics) = ("OGEC de test", "FR12ZZZ123456");
+        let iban = iban_neuf();
+        if compta
+            .creancier_proposer(nom, ics, &iban, None, &adresse)
+            .await
+            .is_err()
+        {
+            direction
+                .creancier_proposer(nom, ics, &iban, None, &adresse)
+                .await
+                .expect("créancier");
+        }
+    }
+
+    let iban = iban_neuf();
+    let refus = compta
+        .releve_importer("camt", &releve_camt(&iban), None, false)
+        .await
+        .expect_err("compte inconnu");
+    let phrase = compte_a_confirmer(&refus).unwrap_or_else(|| panic!("à confirmer : {refus:?}"));
+    assert!(phrase.contains("••") && phrase.contains(&iban[18..]));
+    assert!(!phrase.replace(' ', "").contains(&iban[4..18]), "{phrase}");
+    let r = compta
+        .releve_importer("camt", &releve_camt(&iban), None, true)
+        .await
+        .expect("confirmé");
+    assert_eq!(r.lignes_nouvelles, 1);
+    compta
+        .releve_importer("camt", &releve_camt(&iban), None, false)
+        .await
+        .expect("déjà confirmé une fois");
+}

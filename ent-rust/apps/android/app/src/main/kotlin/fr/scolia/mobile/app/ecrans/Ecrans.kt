@@ -94,7 +94,7 @@ val ecransHistoriques: List<EcranDeclare> = listOf(
     EcranDeclare(Module.AGENDA) { m, c, _ -> EcranAgenda(m, c) },
     EcranDeclare(Module.SAISIE_NOTES) { m, _, _ -> EcranSaisieNotes(m) },
     EcranDeclare(Module.EDT) { m, c, _ -> EcranEdt(m, c) },
-    EcranDeclare(Module.MESSAGERIE) { m, _, _ -> EcranMessagerie(m) },
+    EcranDeclare(Module.MESSAGERIE) { m, c, _ -> EcranMessagerie(m, c.espace.profil, c.me.eleveId) },
     EcranDeclare(Module.SIGNALER) { m, _, _ -> EcranSignaler(m) },
     EcranDeclare(Module.MATERIEL) { m, _, _ -> EcranMateriel(m) },
     EcranDeclare(fr.scolia.mobile.core.Invitations.MODULE) { m, _, _ -> EcranInvitations(m) },
@@ -239,14 +239,17 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
         OutlinedButton(onClick = { appel = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retour") }
         if (!a.estClos) Button(onClick = { confirmer = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Valider l'appel") }
+        if (a.estClos) BoutonIncoherencesAppel(modele, a.id, a.lignes.associate { it.eleveId to (it.eleveLabel ?: "Élève") })
     }
     LazyColumn(Modifier.fillMaxWidth()) {
         items(a.lignes, key = { it.eleveId }) { l ->
             Column(Modifier.padding(vertical = 6.dp)) {
                 Text(l.eleveLabel ?: "Élève", style = MaterialTheme.typography.bodyLarge)
+                l.libelleCourt?.let { Text(it.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary) }
                 BoutonAmenagements(modele, l.eleveId, l.eleveLabel ?: "l'élève")
                 if (observe) BoutonObservation(modele, l.eleveId, l.eleveLabel ?: "l'élève")
                 if (punit || incident) BoutonSanctions(modele, a.id, l.eleveId, l.eleveLabel ?: "l'élève", punit, incident)
+                if (a.estClos) BoutonHistoriqueAppel(modele, a.id, l.eleveId, l.eleveLabel ?: "l'élève")
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     EtatAppel.entries.forEachIndexed { i, e ->
                         SegmentedButton(
@@ -437,8 +440,11 @@ private fun EcranAbsences(modele: AppModele) {
             if (!enfant.peutJustifierAbsence) Text("Votre compte n'a pas le droit de justifier les absences de cet enfant.")
             if (r.carnetASigner.isNotEmpty()) {
                 Titre("Carnet à signer")
-                r.carnetASigner.forEach { Ligne(it.titre, dateFr(it.dateEntree)) }
-                Text("La signature du carnet se fait sur le web pour le moment.", style = MaterialTheme.typography.bodySmall)
+                r.carnetASigner.forEach {
+                    Ligne(it.titre, dateFr(it.dateEntree))
+                    if (it.corps.isNotBlank()) Text(it.corps, style = MaterialTheme.typography.bodyMedium)
+                    SignerCarnet(modele, it.id, it.titre, recharger)
+                }
             }
             MessageErreur(erreur)
             val a = aJustifier

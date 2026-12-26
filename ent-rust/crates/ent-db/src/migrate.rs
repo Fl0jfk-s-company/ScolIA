@@ -246,6 +246,29 @@ const GARDES_DE_REJEU: &[(&str, &str)] = &[
         END IF;
     END $$",
     ),
+    // 6937 remplace `ent_sortie_document_type_v1_chk` par `…_v2_chk` (ajout de `bon_pour_accord`) : au rejeu, 648 recréerait
+    // la v1 (9 types) et refuserait un bon pour accord existant. Une v1 factice fait sauter le bloc de 648 ; 6937 la retire.
+    (
+        "648_sortie_exigences",
+        "DO $$ BEGIN
+        IF to_regclass('ent_sortie_document') IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_document_type_v1_chk') THEN
+            ALTER TABLE ent_sortie_document ADD CONSTRAINT ent_sortie_document_type_v1_chk CHECK (true);
+        END IF;
+    END $$",
+    ),
+    // 748 repose `ent_sortie_document_type_v3_chk` (sans `bon_pour_accord`) quand elle est absente, alors que 6937 l'a
+    // remplacée par la v2 : au rejeu, un bon pour accord existant serait refusé. Une v3 factice fait sauter le bloc de
+    // 748 ; 6937 la retire.
+    (
+        "748_sortie_cloture_liste",
+        "DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_document_type_v2_chk')
+           AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ent_sortie_document_type_v3_chk') THEN
+            ALTER TABLE ent_sortie_document ADD CONSTRAINT ent_sortie_document_type_v3_chk CHECK (true);
+        END IF;
+    END $$",
+    ),
     // 2824 recrée l'index unique d'appel sans complément que 2826 remplace (un second appel « soir » complémentaire,
     // M-1, est permis) : sur une base qui contient un tel appel, le rejeu de 2824 échouerait (doublon). Un index
     // provisoire de même nom, non unique, fait ignorer la création (`IF NOT EXISTS`) ; 2826 le supprime de nouveau.
@@ -438,10 +461,10 @@ pub async fn rejouer_liste(pool: &PgPool, liste: &[(&str, &str)]) -> Result<(), 
                 loop {
                     match apply_sql_files_rejeu_tx(pool, &sqls).await {
                         Err(MigrateError::Sqlx(sqlx::Error::Database(e)))
-                            if tentative < 4 && e.code().is_some_and(|c| c.starts_with("40")) =>
+                            if e.code().is_some_and(|c| a_reprendre(&c, tentative)) =>
                         {
                             tentative += 1;
-                            tokio::time::sleep(std::time::Duration::from_millis(200 * tentative)).await;
+                            tokio::time::sleep(std::time::Duration::from_millis(200 * tentative.min(10))).await;
                         }
                         r => break r?,
                     }
@@ -460,10 +483,10 @@ pub async fn rejouer_liste(pool: &PgPool, liste: &[(&str, &str)]) -> Result<(), 
             loop {
                 match apply_sql_file_rejeu(pool, sql).await {
                     Err(MigrateError::Sqlx(sqlx::Error::Database(e)))
-                        if tentative < 4 && e.code().is_some_and(|c| c.starts_with("40")) =>
+                        if e.code().is_some_and(|c| a_reprendre(&c, tentative)) =>
                     {
                         tentative += 1;
-                        tokio::time::sleep(std::time::Duration::from_millis(200 * tentative)).await;
+                        tokio::time::sleep(std::time::Duration::from_millis(200 * tentative.min(10))).await;
                     }
                     r => break r?,
                 }
@@ -478,6 +501,14 @@ pub async fn rejouer_liste(pool: &PgPool, liste: &[(&str, &str)]) -> Result<(), 
         restaurer_sentinelle(pool).await;
     }
     resultat
+}
+
+/// Tests : un fichier du rejeu est repris après un verrou mortel ou un conflit (40…, cinq essais), ou tant qu'un
+/// voisin tient un verrou attendu (55P03, soixante essais).
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
+fn a_reprendre(code: &str, tentative: u64) -> bool {
+    (code.starts_with("40") && tentative < 4) || (code == "55P03" && tentative < 60)
 }
 
 /// Tests : recrée la sentinelle des verrous d'offre (316, 317, 318 dans l'ordre), appelée quand un rejeu échoue. Un échec ici est
@@ -631,6 +662,8 @@ const REJEUX_GROUPES: &[&[&str]] = &[
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
 async fn apply_sql_files_rejeu_tx(pool: &PgPool, sqls: &[&str]) -> Result<(), MigrateError> {
     let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL lock_timeout = '2s'").execute(&mut *tx).await?;
+    sqlx::query("SET LOCAL statement_timeout = '10min'").execute(&mut *tx).await?;
     for sql in sqls {
         for stmt in ordres(sql) {
             sqlx::query("SAVEPOINT ent_rejeu_groupe").execute(&mut *tx).await?;
@@ -662,8 +695,13 @@ async fn apply_sql_files_rejeu_tx(pool: &PgPool, sqls: &[&str]) -> Result<(), Mi
 #[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))] // utilisé seulement par des tests réservés à la feature labo
 async fn apply_sql_file_rejeu(pool: &PgPool, sql: &str) -> Result<(), MigrateError> {
+    // Un ordre du rejeu qui attend un verrou exclusif fait la queue devant tous les tests voisins, qui échouent alors sur
+    // leur délai d'instruction (57014). Il n'attend donc que 2 s, rend la place, et le fichier est repris (55P03).
+    let mut c = pool.acquire().await?.detach();
+    sqlx::query("SET lock_timeout = '2s'").execute(&mut c).await?;
+    sqlx::query("SET statement_timeout = '10min'").execute(&mut c).await?;
     for stmt in ordres(sql) {
-        if let Err(e) = sqlx::query(&stmt).execute(pool).await {
+        if let Err(e) = sqlx::query(&stmt).execute(&mut c).await {
             let code = match &e {
                 sqlx::Error::Database(d) => d.code().map(|c| c.to_string()).unwrap_or_default(),
                 _ => String::new(),

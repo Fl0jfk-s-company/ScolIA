@@ -143,6 +143,7 @@ mod tests {
 
     fn membre(id: u128, fonction: &str, du: &str, au: Option<&str>) -> MembreEquipeClasseApi {
         MembreEquipeClasseApi {
+            nom: None,
             id: Uuid::from_u128(id),
             user_id: Uuid::from_u128(100 + id),
             fonction: fonction.into(),

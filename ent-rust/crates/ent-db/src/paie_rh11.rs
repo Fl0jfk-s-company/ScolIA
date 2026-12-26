@@ -708,7 +708,7 @@ impl PgEnt {
         if etat != "saisi" {
             return Err(conflit("cette valeur est déjà décidée"));
         }
-        if saisi == actor {
+        if crate::individu::meme_individu(&mut tx, etab, saisi, actor).await? {
             return Err(conflit(
                 "la validation est faite par une autre personne que la saisie",
             ));

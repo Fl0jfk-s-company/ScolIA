@@ -128,6 +128,9 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/rappels/traiter", post(rappels_traiter))
         .route("/voyages/apel", get(apel))
         .route("/voyages/apel.csv", get(apel_csv))
+        .route("/voyages/recap-communes", get(recap_communes))
+        .route("/voyages/recap-communes.csv", get(recap_communes_csv))
+        .merge(crate::voyages_equipe::routes())
 }
 
 async fn liste(
@@ -974,6 +977,31 @@ async fn apel(
             .voyages_synthese_apel(&acteur(&session), q.annee_id)
             .await
             .map_err(map_db)?,
+    ))
+}
+
+async fn recap_communes(
+    State(s): State<AppState>,
+    session: EntSession,
+    Query(q): Query<AnneeQuery>,
+) -> Res<impl IntoResponse> {
+    let r = s.ent.voyages_recap_communes(&acteur(&session), q.annee_id).await.map_err(map_db)?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(r)))
+}
+
+async fn recap_communes_csv(
+    State(s): State<AppState>,
+    session: EntSession,
+    Query(q): Query<AnneeQuery>,
+) -> Res<impl IntoResponse> {
+    let csv = s.ent.voyages_recap_communes_csv(&acteur(&session), q.annee_id).await.map_err(map_db)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"sorties-par-commune.csv\""),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        csv,
     ))
 }
 

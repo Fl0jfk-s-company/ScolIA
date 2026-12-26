@@ -188,19 +188,27 @@ pub fn preparer_fiche(s: &SaisieFiche, lue: Option<&ProfilDto>) -> Result<Profil
 /// Rubrique d'un paramètre d'après le début de sa clé.
 pub fn rubrique(cle: &str) -> &'static str {
     match cle.split('.').next().unwrap_or_default() {
-        "structure" => "Journée et salles",
+        "structure" | "salles" => "Journée et salles",
         "edt" => "Emploi du temps",
         "voyages" => "Sorties et voyages",
         "repas" => "Restauration",
         "suivi" => "Suivi social et protection",
         "appel" => "Appel",
-        "sorties" => "Sorties des élèves",
+        "sorties" | "accueil" => "Sorties des élèves",
+        "assiduite" | "absences" => "Absences",
+        "signatures" => "Signatures",
         "publications" => "Publications",
         "discipline" => "Discipline",
         "inscriptions" => "Inscriptions",
         "dossier" => "Dossier élève",
         "personnels" => "Personnels",
-        "rendezvous" => "Rendez-vous",
+        "rendezvous" | "rencontres" => "Rendez-vous",
+        "retards" => "Retards",
+        "dispense" => "Dispenses",
+        "evaluations" => "Notes et bulletins",
+        "conseils" => "Conseils de classe",
+        "afaire" => "Délais laissés aux familles",
+        "formulaires" => "Formulaires",
         _ => "Autres",
     }
 }

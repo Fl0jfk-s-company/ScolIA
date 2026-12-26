@@ -92,6 +92,57 @@ impl PgEnt {
                 }
             }
         }
+        // Inscriptions closes (date limite dépassée ou clôture anticipée) et signatures qui bloquent encore des élèves : une alerte,
+        // une seule fois par sortie (VE-A4). Les familles ne reçoivent rien d'ici.
+        let bloquees: Vec<(Uuid, i32)> = sqlx::query_as(
+            "SELECT s.id, ((s.debut AT TIME ZONE 'Europe/Paris')::date - ($2::timestamptz AT TIME ZONE 'Europe/Paris')::date)
+               FROM ent_sortie s
+              WHERE s.etablissement_id = $1 AND s.nature = 'facultative' AND s.etat IN ('ouverte', 'prete')
+                AND (s.debut AT TIME ZONE 'Europe/Paris')::date >= ($2::timestamptz AT TIME ZONE 'Europe/Paris')::date
+                AND (s.inscriptions_closes_le IS NOT NULL
+                     OR s.inscription_limite < ($2::timestamptz AT TIME ZONE 'Europe/Paris')::date)
+                AND EXISTS (SELECT 1 FROM ent_sortie_exigence x
+                              JOIN ent_sortie_participant p ON p.etablissement_id = x.etablissement_id AND p.id = x.participant_id
+                             WHERE x.etablissement_id = s.etablissement_id AND x.sortie_id = s.id
+                               AND x.code = 'autorisation_participation' AND x.etat IN ('attendue', 'a_revoir')
+                               AND p.etat IN ('inscrit', 'pret', 'bloque'))
+              ORDER BY s.debut, s.id",
+        )
+        .bind(etablissement_id)
+        .bind(maintenant)
+        .fetch_all(&mut *t)
+        .await
+        .map_err(db)?;
+        for (id, jours) in bloquees {
+            let cree: Option<(Uuid,)> = sqlx::query_as(
+                "INSERT INTO ent_sortie_rappel (id, etablissement_id, sortie_id, code, jour, jours_avant)
+                 VALUES ($1, $2, $3, 'signatures_en_attente', ($4::timestamptz AT TIME ZONE 'Europe/Paris')::date, $5)
+                 ON CONFLICT (sortie_id, code) DO NOTHING
+                 RETURNING id",
+            )
+            .bind(Uuid::new_v4())
+            .bind(etablissement_id)
+            .bind(id)
+            .bind(maintenant)
+            .bind(jours)
+            .fetch_optional(&mut *t)
+            .await
+            .map_err(db)?;
+            if cree.is_some() {
+                let ev = t
+                    .publier(MetierEventDraft {
+                        etablissement_id,
+                        type_name: "voyages.rappel_organisateur".to_string(),
+                        aggregate: AggregateKind::Voyage,
+                        aggregate_id: id,
+                        eleve_id: None,
+                        payload: json!({ "code": "signatures_en_attente", "jours_avant": jours }),
+                        actor_user_id: None,
+                    })
+                    .await?;
+                events.push(ev);
+            }
+        }
         t.commit().await.map_err(db)?;
         let n = events.len();
         self.diffuser_apres_commit(&events);

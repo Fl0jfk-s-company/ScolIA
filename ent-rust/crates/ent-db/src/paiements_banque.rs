@@ -664,12 +664,84 @@ impl PgEnt {
             prets.push((r, empreinte, emp, masque));
         }
 
+        // Une opération passée ne porte pas une date à venir : fichier faux, ou jour et mois inversés dans le profil CSV.
+        let jour = crate::finances::aujourd_hui();
+        if prets.iter().any(|(r, ..)| r.lignes.iter().any(|l| l.date_operation > jour)) {
+            return Err(invalide("une opération du relevé porte une date à venir : vérifier le fichier et le format de date"));
+        }
+        // Le fichier est déposé **avant** la transaction : un stockage lent ne retient ni le verrou ni une connexion. Déposé pour
+        // rien (relevé déjà connu, import refusé), il est retiré.
+        let fichier_connu = {
+            let mut tx = self.fin_tx(etab).await?;
+            let r: Option<(String,)> = sqlx::query_as("SELECT fichier_cle FROM ent_fin_releve WHERE etablissement_id = $1 AND fichier_sha256 = $2 LIMIT 1")
+                .bind(etab)
+                .bind(&fichier_sha)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+            r.map(|x| x.0)
+        };
+        let depose = match fichier_connu {
+            Some(_) => None,
+            None => {
+                let cle = ent_object::ObjectStore::key_for(etab, "releves-bancaires", Uuid::new_v4(), "txt");
+                Some(self.objet_put(&cle, b.contenu.as_bytes()).await?)
+            }
+        };
+        let r = self.enregistrer_releves(etab, actor, role, b.compte_confirme, &prets, &fichier_sha, fichier_connu, depose.as_ref(), profil_id).await;
+        if let (Some(info), Ok((_, _, false)) | Err(_)) = (&depose, &r) {
+            let _ = self.objet_supprimer(&info.key).await;
+        }
+        let (sorties, nouvelles, _) = r?;
+        let mut releves = Vec::new();
+        for (id, deja) in sorties {
+            let mut d = self.releves_filtre(etab, Some(id)).await?.into_iter().next().ok_or_else(introuvable)?;
+            d.deja_importe = deja;
+            releves.push(d);
+        }
+        Ok(ImportReleveDto { releves, lignes_nouvelles: nouvelles })
+    }
+
+    /// Le compte du relevé est-il connu : compte d'un créancier de l'établissement, ou compte d'un relevé déjà importé ?
+    /// Sans créancier enregistré, il n'y a rien à comparer.
+    async fn compte_releve_connu(conn: &mut PgConnection, etab: Uuid, empreinte: &str) -> Result<bool, EntDbError> {
+        let (connu,): (bool,) = sqlx::query_as(
+            "SELECT NOT EXISTS (SELECT 1 FROM ent_pay_creancier WHERE etablissement_id = $1)
+                 OR EXISTS (SELECT 1 FROM ent_pay_creancier WHERE etablissement_id = $1 AND iban_empreinte = $2)
+                 OR EXISTS (SELECT 1 FROM ent_fin_releve WHERE etablissement_id = $1 AND compte_empreinte = $2)",
+        )
+        .bind(etab)
+        .bind(empreinte)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+        Ok(connu)
+    }
+
+    /// Écritures d'un import, dans une transaction courte. Rend les relevés (et s'ils étaient déjà connus), le nombre de lignes
+    /// nouvelles, et si le fichier déposé est utilisé.
+    #[allow(clippy::too_many_arguments)]
+    async fn enregistrer_releves(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        compte_confirme: bool,
+        prets: &[(ReleveLu, String, Option<String>, Option<String>)],
+        fichier_sha: &str,
+        fichier_connu: Option<String>,
+        depose: Option<&ent_object::ObjectInfo>,
+        profil_id: Option<Uuid>,
+    ) -> Result<(Vec<(Uuid, bool)>, i64, bool), EntDbError> {
         let mut tx = self.fin_tx(etab).await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('ent_fin_releve:' || $1::TEXT, 0))").bind(etab).execute(&mut *tx).await.map_err(db)?;
         let mut sorties: Vec<(Uuid, bool)> = Vec::new();
-        let mut cle_fichier: Option<String> = None;
+        let mut cle_fichier = fichier_connu;
+        let mut fichier_utilise = false;
         let mut nouvelles = 0i64;
-        for (r, empreinte, compte_emp, masque) in &prets {
+        // Tous les comptes inconnus du fichier, masqués : la personne qui confirme voit ce qu'elle confirme.
+        let mut inconnus: Vec<String> = Vec::new();
+        for (r, empreinte, compte_emp, masque) in prets {
             let existant: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM ent_fin_releve WHERE etablissement_id = $1 AND empreinte = $2")
                 .bind(etab)
                 .bind(empreinte)
@@ -696,23 +768,20 @@ impl PgEnt {
                     return Err(conflit("un relevé de même numéro existe déjà avec un contenu différent : à arbitrer par la comptabilité"));
                 }
             }
-            if cle_fichier.is_none() {
-                let deja: Option<(String,)> =
-                    sqlx::query_as("SELECT fichier_cle FROM ent_fin_releve WHERE etablissement_id = $1 AND fichier_sha256 = $2 LIMIT 1")
-                        .bind(etab)
-                        .bind(&fichier_sha)
-                        .fetch_optional(&mut *tx)
-                        .await
-                        .map_err(db)?;
-                cle_fichier = Some(match deja {
-                    Some((k,)) => k,
-                    None => {
-                        let cle = ent_object::ObjectStore::key_for(etab, "releves-bancaires", Uuid::new_v4(), "txt");
-                        let info = self.objet_put(&cle, b.contenu.as_bytes()).await?;
-                        crate::objets::enregistrer_objet(&mut *tx, etab, &info, Some("text/plain")).await?;
-                        cle
+            if let Some(emp) = compte_emp {
+                if !compte_confirme && !Self::compte_releve_connu(&mut tx, etab, emp).await? {
+                    let compte = masque.as_deref().unwrap_or("numéro illisible");
+                    if !inconnus.iter().any(|c| c == compte) {
+                        inconnus.push(compte.to_string());
                     }
-                });
+                    continue;
+                }
+            }
+            if cle_fichier.is_none() {
+                let info = depose.ok_or_else(|| conflit("import interrompu : recommencer"))?;
+                crate::objets::enregistrer_objet(&mut *tx, etab, info, Some("text/plain")).await?;
+                cle_fichier = Some(info.key.clone());
+                fichier_utilise = true;
             }
             let id = Uuid::new_v4();
             sqlx::query(
@@ -736,7 +805,7 @@ impl PgEnt {
             .bind(r.solde_cloture_centimes)
             .bind(empreinte)
             .bind(cle_fichier.as_deref())
-            .bind(&fichier_sha)
+            .bind(fichier_sha)
             .bind(if r.format == FormatReleve::Csv { profil_id } else { None })
             .bind(actor)
             .execute(&mut *tx)
@@ -788,19 +857,27 @@ impl PgEnt {
                 &mut tx,
                 &Acte::new(etab, Some(actor), role, Chemin::Finances, "releve.importer", "releve")
                     .objet(id)
-                    .detail(&format!("{} {} lignes du {} au {}", r.format.code(), r.lignes.len(), r.du, r.au)),
+                    .detail(&format!(
+                        "{} {} lignes du {} au {}{}",
+                        r.format.code(),
+                        r.lignes.len(),
+                        r.du,
+                        r.au,
+                        if compte_confirme { " ; compte confirmé à la main" } else { "" }
+                    )),
             )
             .await?;
             sorties.push((id, false));
         }
-        tx.commit().await.map_err(db)?;
-        let mut releves = Vec::new();
-        for (id, deja) in sorties {
-            let mut d = self.releves_filtre(etab, Some(id)).await?.into_iter().next().ok_or_else(introuvable)?;
-            d.deja_importe = deja;
-            releves.push(d);
+        if !inconnus.is_empty() {
+            // Rien n'est importé : la transaction est abandonnée avec les autres relevés du fichier.
+            return Err(EntDbError::ConflitDossierDetail(format!(
+                "{COMPTE_RELEVE_INCONNU} ({}) : vérifier le fichier, puis confirmer le compte",
+                inconnus.join(", ")
+            )));
         }
-        Ok(ImportReleveDto { releves, lignes_nouvelles: nouvelles })
+        tx.commit().await.map_err(db)?;
+        Ok((sorties, nouvelles, fichier_utilise))
     }
 
     async fn releves_filtre(&self, etab: Uuid, id: Option<Uuid>) -> Result<Vec<ReleveDto>, EntDbError> {
@@ -913,7 +990,15 @@ impl PgEnt {
         self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
         // Un seul rapprochement à la fois par établissement (jusqu'à la fin de la passe).
         let mut garde = self.fin_tx(etab).await?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('ent_fin_rapprochement:' || $1::TEXT, 0))").bind(etab).execute(&mut *garde).await.map_err(db)?;
+        // Sans attendre : des demandes en file garderaient chacune une connexion pendant toute la passe.
+        let (libre,): (bool,) = sqlx::query_as("SELECT pg_try_advisory_xact_lock(hashtextextended('ent_fin_rapprochement:' || $1::TEXT, 0))")
+            .bind(etab)
+            .fetch_one(&mut *garde)
+            .await
+            .map_err(db)?;
+        if !libre {
+            return Err(conflit("un rapprochement est déjà en cours : attendre sa fin"));
+        }
         if let Some(r) = b.releve_id {
             let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM ent_fin_releve WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
@@ -1165,7 +1250,11 @@ impl PgEnt {
             version: 1,
             date_fait: l.date_operation,
             date_piece: Some(l.date_operation),
-            piece_ref: l.reference.clone().map(|r| r.chars().take(60).collect()),
+            // Pièce obligatoire (R-CG13) : sans référence de la banque, le relevé lui-même (date et ligne) fait pièce.
+            piece_ref: Some(match l.reference.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+                Some(r) => r.chars().take(60).collect(),
+                None => format!("FRAIS-{}-{}", l.date_operation.format("%Y%m%d"), &l.id.simple().to_string()[..8]),
+            }),
             libelle: format!("Frais bancaires du {}", l.date_operation),
             journal_code: None,
             parallele: false,

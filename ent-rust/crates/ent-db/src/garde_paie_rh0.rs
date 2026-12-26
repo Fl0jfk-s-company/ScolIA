@@ -58,6 +58,31 @@ pub(crate) const EXCEPTIONS: &[(&str, &str, &str)] = &[
         "empreinte de l'IBAN créancier de l'établissement (paiements, socle 25)",
     ),
     (
+        "ent_pay_iban_saisi",
+        "iban",
+        "IBAN scellé qu'un payeur déclare pour être remboursé (paiements, lot P7b) : famille, jamais un salarié",
+    ),
+    (
+        "ent_pay_iban_saisi",
+        "iban_empreinte",
+        "empreinte de l'IBAN de remboursement d'un payeur (paiements, lot P7b)",
+    ),
+    (
+        "ent_pay_iban_saisi",
+        "iban_masque",
+        "IBAN de remboursement masqué, montré au payeur (paiements, lot P7b)",
+    ),
+    (
+        "ent_pay_remboursement",
+        "iban_fige_empreinte",
+        "empreinte du compte du payeur, figée au lot de remboursements (paiements, lot P7b)",
+    ),
+    (
+        "ent_pay_remboursement",
+        "iban_saisi_id",
+        "référence vers l'IBAN de remboursement du payeur, sans l'IBAN (paiements, lot P7b)",
+    ),
+    (
         "ent_cg_virement_emetteur",
         "iban_chiffre",
         "IBAN scellé du compte émetteur de l'établissement (comptabilité)",

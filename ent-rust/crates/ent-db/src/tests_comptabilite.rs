@@ -428,6 +428,9 @@ async fn contrepassation_et_balance() {
     // Liste filtrée.
     let valides = ent.cg_ecritures_a(c.etab, c.compta, COMPTA, c.exercice, Some("validee"), Some("VT")).await.unwrap();
     assert_eq!(valides.len(), 2);
+    // Tous journaux confondus, les plus récentes d'abord.
+    let toutes = ent.cg_ecritures_a(c.etab, c.compta, COMPTA, c.exercice, None, None).await.unwrap();
+    assert!(toutes.len() >= 3 && toutes.windows(2).all(|p| p[0].date_ecriture >= p[1].date_ecriture));
     assert_eq!(ent.cg_ecritures_a(c.etab, c.compta, COMPTA, c.exercice, Some("brouillard"), None).await.unwrap().len(), 1);
     invalide(ent.cg_ecritures_a(c.etab, c.compta, COMPTA, c.exercice, Some("x"), None).await);
 }
@@ -2042,11 +2045,52 @@ async fn tresorerie_caisse_et_previsionnel() {
             .len(),
         1
     );
+    // Écart vérifié : une écriture équilibrée en brouillard, et le livre de caisse rejoint le compté.
+    let solde = || async { ent.cg_caisses_a(c.etab, c.sec, SEC).await.unwrap()[0].solde_theorique_centimes };
+    assert_eq!(solde().await, 39_000);
+    let od: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT k.numero, l.debit_centimes, l.credit_centimes FROM ent_cg_ecriture_ligne l JOIN ent_cg_ecriture e ON e.id = l.ecriture_id \
+           JOIN ent_cg_compte k ON k.id = l.compte_id WHERE e.etablissement_id = $1 AND e.piece_ref = 'ECART-CAISSE-20261209' \
+            AND e.etat = 'brouillard' ORDER BY l.debit_centimes DESC",
+    )
+    .bind(c.etab)
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(od.len(), 2);
+    assert_eq!((od[0].0.as_str(), od[0].1, od[1].2), ("658000", 1_000, 1_000));
+    assert!(od[1].0.starts_with("53"));
+    let regul = ent
+        .cg_operations_caisse_a(c.etab, c.sec, SEC, k.id)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|o| o.piece_ref.as_deref() == Some("ECART-CAISSE-20261209"))
+        .unwrap();
+    en_conflit(
+        ent.cg_annuler_operation_caisse_a(c.etab, c.sec, SEC, regul.id, &MotifTresorerieBody { motif: "erreur".into() }, t(9, 15))
+            .await,
+    );
+    // Deux comptages du même écart : une fois le premier régularisé, le second ne le compte pas de nouveau.
+    let premier = ent.cg_comptage_caisse_a(c.etab, c.sec, SEC, k.id, &cpt(38_500, Some("manque")), t(9, 15)).await.unwrap();
+    let second = ent.cg_comptage_caisse_a(c.etab, c.sec, SEC, k.id, &cpt(38_500, Some("manque")), t(9, 15)).await.unwrap();
+    ent.cg_verifier_comptage_a(c.etab, c.compta, COMPTA, second.id, t(9, 16)).await.unwrap();
+    en_conflit(ent.cg_verifier_comptage_a(c.etab, c.compta, COMPTA, premier.id, t(9, 17)).await);
+    assert_eq!(solde().await, 38_500);
+    // Clôture : jamais avec de l'argent en caisse.
+    en_conflit(ent.cg_cloturer_caisse_a(c.etab, c.sec, SEC, k.id, t(9, 17)).await);
     // Au-dessus du plafond : signalé.
     ent.cg_operation_caisse_a(c.etab, c.sec, SEC, k.id, &op("entree", 70_000, 9), t(9, 16))
         .await
         .unwrap();
     assert!(ent.cg_caisses_a(c.etab, c.sec, SEC).await.unwrap()[0].au_dessus_du_plafond);
+    // Vidée puis comptée par l'un et vérifiée par l'autre : elle se clôture, et ne reçoit plus rien.
+    ent.cg_operation_caisse_a(c.etab, c.sec, SEC, k.id, &op("sortie", 108_500, 9), t(9, 18)).await.unwrap();
+    let vide = ent.cg_comptage_caisse_a(c.etab, c.sec, SEC, k.id, &cpt(0, None), t(9, 19)).await.unwrap();
+    en_conflit(ent.cg_cloturer_caisse_a(c.etab, c.sec, SEC, k.id, t(9, 19)).await);
+    ent.cg_verifier_comptage_a(c.etab, c.compta, COMPTA, vide.id, t(9, 20)).await.unwrap();
+    ent.cg_cloturer_caisse_a(c.etab, c.sec, SEC, k.id, t(9, 21)).await.unwrap();
+    en_conflit(ent.cg_operation_caisse_a(c.etab, c.sec, SEC, k.id, &op("entree", 100, 9), t(9, 22)).await);
     assert!(sql_echoue(
         &ent,
         &format!(

@@ -87,7 +87,11 @@ fn Certificat(id: Uuid) -> impl IntoView {
                 format!("data:application/pdf;base64,{}", a.pdf_base64),
                 a.nom,
             )));
-            Ok("Certificat émis et déposé dans l'espace de la famille.".to_string())
+            Ok(if a.depose {
+                "Certificat émis et déposé dans l'espace de la famille.".to_string()
+            } else {
+                "Certificat émis. Aucun compte famille pour le recevoir : imprimez-le ou envoyez-le.".to_string()
+            })
         });
     });
     view! {

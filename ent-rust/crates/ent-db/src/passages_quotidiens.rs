@@ -22,9 +22,10 @@
 //!   son inscription au registre (une écriture encore en cours ou un commit lent ne sont jamais touchés) ;
 //! * **borné** : au plus [`LOT_BALAYAGE`] objets par famille, par établissement et par passage (le reste attend le
 //!   passage suivant) ;
-//! * **périmètre fermé** : seules deux familles de clés sont balayées, chacune avec sa table de référence — photos
-//!   d'élèves de forme immuable `{etab}/trombi/{eleve}/{uuid}.{ext}` (la forme historique n'est jamais touchée) et
-//!   exports `{etab}/voyages-argent/{uuid}.csv` ;
+//! * **périmètre fermé** : seules trois familles de clés sont balayées, chacune avec sa table de référence — photos
+//!   d'élèves de forme immuable `{etab}/trombi/{eleve}/{uuid}.{ext}` (la forme historique n'est jamais touchée),
+//!   exports `{etab}/voyages-argent/{uuid}.csv` et copies de bulletin faites pour un lien court
+//!   `{etab}/documents-copies/{uuid}.pdf` (jamais référencées : le lien expire en quelques minutes) ;
 //! * **jamais un objet référencé** : la requête exclut toute clé présente dans la table de référence ;
 //! * **journalisé** : une ligne de journal d'application par passage, par établissement et par famille (nombres
 //!   seulement, jamais de clé : celle d'une photo contient l'identifiant de l'élève) ; la trace durable de chaque
@@ -80,6 +81,17 @@ const EXPORTS_ARGENT: Famille = Famille {
            ORDER BY o.cree_le, o.id LIMIT $4",
 };
 
+/// Copies de bulletin sans la rubrique « accompagnements », écrites pour un seul lien court
+/// (`lien_document_for_actor`) : aucune ligne métier ne les référence, elles partent toutes après le délai de grâce.
+const COPIES_DOCUMENTS: Famille = Famille {
+    nom: "copies_documents",
+    sql: "SELECT o.id, o.cle_objet FROM ent_objet o
+           WHERE o.etablissement_id = $1 AND o.supprime_le IS NULL
+             AND o.cle_objet LIKE $1::text || '/documents-copies/%'
+             AND ent_aujourdhui_etab($1, o.cree_le) + $3::int <= COALESCE($2::date, ent_aujourdhui_etab($1, now()))
+           ORDER BY o.cree_le, o.id LIMIT $4",
+};
+
 /// Bilan d'un passage (tous établissements).
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct BilanPassagesQuotidiens {
@@ -94,6 +106,8 @@ pub struct BilanPassagesQuotidiens {
     pub photos_orphelines: usize,
     /// Objets d'export orphelins balayés.
     pub exports_orphelins: usize,
+    /// Copies de bulletin faites pour un lien court, détruites.
+    pub copies_documents: usize,
     /// Classes dont les notes ont été arrêtées automatiquement à la date d'arrêt de la période (socle 21, M8).
     pub periodes_arretees: usize,
     /// Évaluations publiées automatiquement (programmées ou au délai maximal) et rappels envoyés (socle 21, V3).
@@ -113,6 +127,8 @@ pub struct BilanPassagesQuotidiens {
     pub cdi_relances: usize,
     /// Relances de justificatifs de régie d'avances en retard (socle 48, CG4b ; CGA-187).
     pub regie_relances: usize,
+    /// Rappels à l'organisateur et relances d'autorisation aux familles des sorties (socle 42).
+    pub voyages_rappels_relances: usize,
     /// Étapes en échec (journalisées ; l'étape suivante et l'établissement suivant sont traités).
     pub erreurs: usize,
 }
@@ -124,6 +140,7 @@ impl BilanPassagesQuotidiens {
         self.journaux_voyage_purges += autre.journaux_voyage_purges;
         self.photos_orphelines += autre.photos_orphelines;
         self.exports_orphelins += autre.exports_orphelins;
+        self.copies_documents += autre.copies_documents;
         self.periodes_arretees += autre.periodes_arretees;
         self.publications_automatiques += autre.publications_automatiques;
         self.fin_de_periode += autre.fin_de_periode;
@@ -133,6 +150,7 @@ impl BilanPassagesQuotidiens {
         self.pilotage_calculs += autre.pilotage_calculs;
         self.cdi_relances += autre.cdi_relances;
         self.regie_relances += autre.regie_relances;
+        self.voyages_rappels_relances += autre.voyages_rappels_relances;
         self.erreurs += autre.erreurs;
     }
 }
@@ -251,6 +269,25 @@ impl PgEnt {
             Err(e) => {
                 b.erreurs += 1;
                 tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : purge du journal de voyage en échec");
+            }
+        }
+        // Socle 42 : rappels de l'organisateur et relances J-21, J-10, J-5 (jamais de rattrapage en masse).
+        let instant = match (maintenant, jour) {
+            (Some(m), _) => Ok(m),
+            (None, None) => Ok(Utc::now()),
+            (None, Some(j)) => self.fin_du_jour_etablissement(etab, j).await,
+        };
+        match instant {
+            Ok(m) => match self.voyages_rappels_et_relances_planifies(etab, m).await {
+                Ok(n) => b.voyages_rappels_relances += n,
+                Err(e) => {
+                    b.erreurs += 1;
+                    tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : rappels et relances des sorties en échec");
+                }
+            },
+            Err(e) => {
+                b.erreurs += 1;
+                tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : fin du jour de l'établissement illisible");
             }
         }
         // Arrêt automatique des notes à la date d'arrêt (réglage `arret_auto`), au jour de l'établissement.
@@ -373,7 +410,11 @@ impl PgEnt {
                 tracing::warn!(%etab, erreur = classe_erreur(&e), "passage quotidien : relances de la régie d'avances en échec");
             }
         }
-        for (famille, compteur) in [(&PHOTOS, &mut b.photos_orphelines), (&EXPORTS_ARGENT, &mut b.exports_orphelins)] {
+        for (famille, compteur) in [
+            (&PHOTOS, &mut b.photos_orphelines),
+            (&EXPORTS_ARGENT, &mut b.exports_orphelins),
+            (&COPIES_DOCUMENTS, &mut b.copies_documents),
+        ] {
             match self.balayer_objets_orphelins(etab, famille, jour).await {
                 Ok(n) => *compteur += n,
                 Err(e) => {

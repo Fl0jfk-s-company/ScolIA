@@ -29,18 +29,7 @@ pub(crate) async fn est_moi(
     actor: Uuid,
     salarie: Uuid,
 ) -> Result<bool, EntDbError> {
-    sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM ent_rh_salarie s \
-           JOIN ent_agent a ON a.etablissement_id = s.etablissement_id AND a.id = s.agent_id \
-           JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
-          WHERE s.etablissement_id = $1 AND s.id = $2 AND p.user_id = $3)",
-    )
-    .bind(etab)
-    .bind(salarie)
-    .bind(actor)
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(db)
+    crate::paie_rh3b::est_soi_meme(conn, etab, salarie, actor).await
 }
 
 /// Dernier salaire mensuel de base d'un salarié, lu sur son bulletin validé le plus récent jusqu'à `au`.

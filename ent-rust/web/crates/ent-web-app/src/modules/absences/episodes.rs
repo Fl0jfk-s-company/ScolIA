@@ -7,6 +7,7 @@
 //! Le serveur décide qui peut lire et qui peut justifier (lien du responsable, élève majeur) ; l'écran
 //! ne propose « Donner le motif » qu'à qui peut agir, et traite les refus.
 
+use base64::Engine as _;
 use ent_types::assiduite::{
     CommunicationFamilleDto, DeposerJustificatifBody, EpisodeVueFamilleDto, MotifAsdDto,
 };
@@ -21,6 +22,7 @@ use uuid::Uuid;
 
 use super::modele::CODE_AUTRE;
 use crate::composants_metier::absences::{libelle_periode, nombre_de_jours};
+use crate::modules::cahier::fichiers::{lire_fichier_choisi, FichierChoisi, Lecture};
 use crate::noyau::ecriture::message_echec;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -87,6 +89,15 @@ pub fn piece_attendue(
         .any(|m| m.code == code && m.piece_demandee && jours > i64::from(m.sans_piece_jours))
 }
 
+/// Pièce d'un motif de santé : à déclarer médicale, sinon le secrétariat et l'administrateur technique la liraient
+/// (R-AS19). Le serveur ne peut pas le deviner tant que la vie scolaire n'a pas qualifié l'absence.
+pub fn piece_medicale(motifs: &[MotifAsdDto], code: &str) -> bool {
+    motifs.iter().any(|m| {
+        m.code == code
+            && (m.nature_code.starts_with("maladie_") || m.nature_code == "rendez_vous_medical")
+    })
+}
+
 /// Texte déposé : « Motif — précision ». Un motif est obligatoire ; « Autre » exige une précision.
 pub fn composer_motif(
     options: &[(String, String)],
@@ -151,12 +162,35 @@ pub fn SectionEpisodes(
     let precision = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
     let en_cours = RwSignal::new(false);
+    let piece = RwSignal::new(None::<FichierChoisi>);
+    let champ = NodeRef::<leptos::html::Input>::new();
+    let choisir = move |_| {
+        let Some(input) = champ.get() else { return };
+        spawn_local(async move {
+            match lire_fichier_choisi(&input).await {
+                Lecture::Aucun => piece.set(None),
+                Lecture::Fichier(f) => {
+                    erreur.set(None);
+                    piece.set(Some(f));
+                }
+                Lecture::Refuse(m) => {
+                    piece.set(None);
+                    input.set_value("");
+                    erreur.set(Some(m));
+                }
+            }
+        });
+    };
 
     let options =
         Memo::new(move |_| options_motifs(&motifs.get().and_then(Result::ok).unwrap_or_default()));
     Effect::new(move |_| {
         if ouvert.get() {
             precision.set(String::new());
+            piece.set(None);
+            if let Some(input) = champ.get_untracked() {
+                input.set_value("");
+            }
             erreur.set(None);
             motif.set(
                 options
@@ -186,15 +220,31 @@ pub fn SectionEpisodes(
                 return;
             }
         };
+        let medicale = piece.with_untracked(Option::is_some)
+            && piece_medicale(
+                &motifs
+                    .get_untracked()
+                    .and_then(Result::ok)
+                    .unwrap_or_default(),
+                &motif.get_untracked(),
+            );
         erreur.set(None);
         en_cours.set(true);
         spawn_local(async move {
             let depot = DeposerJustificatifBody {
                 texte: Some(texte),
-                medical: None,
+                medical: medicale.then_some(true),
                 vu_non_conserve: false,
             };
-            let r = session::client().deposer_justificatif(e.id, &depot).await;
+            let r = match piece.get_untracked() {
+                None => session::client().deposer_justificatif(e.id, &depot).await,
+                Some(f) => {
+                    let contenu = base64::engine::general_purpose::STANDARD.encode(&f.octets);
+                    session::client()
+                        .deposer_piece_justificative(e.id, &depot, &f.nom, &f.mime, &contenu)
+                        .await
+                }
+            };
             en_cours.set(false);
             match r {
                 Ok(_) => {
@@ -204,9 +254,9 @@ pub fn SectionEpisodes(
                     annonce.set(t.to_string());
                     liste.refetch();
                 }
-                Err(ApiError::Interdit(_)) => erreur.set(Some(
-                    "Votre lien avec cet enfant ne vous permet pas de donner le motif.".into(),
-                )),
+                Err(ApiError::Interdit(_)) => {
+                    erreur.set(Some("Vous n'avez pas le droit de donner ce motif.".into()))
+                }
                 Err(e) => erreur.set(Some(message_echec(e))),
             }
         });
@@ -288,7 +338,7 @@ pub fn SectionEpisodes(
                     let liste = motifs.get().and_then(Result::ok).unwrap_or_default();
                     piece_attendue(&liste, &motif.get(), e.jour_debut, e.jour_fin)
                 });
-                attendue.then(|| view! { <p role="status">"Une pièce justificative est demandée pour ce motif. Gardez-la, la vie scolaire vous l'attend."</p> })
+                attendue.then(|| view! { <p role="status">"Une pièce justificative est demandée pour ce motif. Joignez-la ci-dessous, ou plus tard auprès de la vie scolaire."</p> })
             }}
             <ZoneTexte
                 id="abs-precision"
@@ -297,6 +347,12 @@ pub fn SectionEpisodes(
                 aide="Facultatif, sauf pour « Autre motif ». N'écrivez pas de détail médical : la vie scolaire demandera une pièce si besoin."
                 desactive=en_cours
             />
+            <div class="ui-champ">
+                <label class="ui-champ__libelle" for="abs-piece">"Pièce jointe (facultative)"</label>
+                <input id="abs-piece" class="ui-champ__controle" type="file" accept="image/*,application/pdf" node_ref=champ
+                    aria-describedby="abs-piece-aide" on:change=choisir/>
+                <p id="abs-piece-aide" class="ui-champ__aide">"Photo ou PDF, 10 Mo au maximum. Seule la vie scolaire la consulte."</p>
+            </div>
             {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
             <div class="ui-dialogue__actions">
                 <Bouton variante=Variante::Secondaire desactive=en_cours on_click=Callback::new(move |_| ouvert.set(false))>
@@ -364,6 +420,17 @@ mod tests {
             piece_demandee: false,
             sans_piece_jours: 0,
         }
+    }
+
+    #[test]
+    fn la_piece_d_un_motif_de_sante_est_declaree_medicale() {
+        let mut m = motif("sante", true, true);
+        assert!(piece_medicale(std::slice::from_ref(&m), "sante"));
+        assert!(!piece_medicale(std::slice::from_ref(&m), CODE_AUTRE));
+        m.nature_code = "rendez_vous_medical".into();
+        assert!(piece_medicale(std::slice::from_ref(&m), "sante"));
+        m.nature_code = "transport".into();
+        assert!(!piece_medicale(&[m], "sante"));
     }
 
     #[test]

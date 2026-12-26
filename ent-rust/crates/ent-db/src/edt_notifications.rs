@@ -165,6 +165,22 @@ fn motif_libelle(code: &str, texte: Option<&str>) -> String {
     }
 }
 
+/// Raison écrite à un destinataire : l'établissement peut taire l'absence du professeur aux familles et aux élèves
+/// (`edt.familles_motif_absence`) ; les intervenants la voient toujours.
+fn motif_pour<'a>(code: &str, motif: &'a str, dest: Dest, dire_absence: bool) -> &'a str {
+    if code == "absence_professeur" && dest != Dest::Intervenant && !dire_absence {
+        ""
+    } else {
+        motif
+    }
+}
+
+async fn dire_absence_professeur(conn: &mut PgConnection, etab: Uuid) -> Result<bool, String> {
+    crate::structure_etab::structure::booleen(conn, etab, "edt.familles_motif_absence")
+        .await
+        .map_err(|e| e.to_string())
+}
+
 fn jour_fr(j: NaiveDate) -> String {
     j.format("%d/%m/%Y").to_string()
 }
@@ -315,6 +331,25 @@ async fn horloge(
     .map_err(err)?;
     let veille = veille.unwrap_or_else(|| heure(HEURE_VEILLE_DEFAUT.0, HEURE_VEILLE_DEFAUT.1));
     Ok((local, veille))
+}
+
+/// Heure du rappel du matin réglée par l'établissement ; `None` : pas de rappel. Bornée entre 05:00 et 09:00.
+async fn heure_rappel(conn: &mut PgConnection, etab: Uuid) -> Result<Option<NaiveTime>, String> {
+    use crate::structure_etab::structure;
+    if !structure::booleen(&mut *conn, etab, "edt.rappel_matin")
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        return Ok(None);
+    }
+    let v = structure::parametre(conn, etab, "edt.heure_rappel_matin")
+        .await
+        .map_err(|e| e.to_string())?;
+    let h = v
+        .as_str()
+        .and_then(|s| NaiveTime::parse_from_str(s, "%H:%M").ok())
+        .unwrap_or_else(|| heure(HEURE_RAPPEL_MATIN.0, HEURE_RAPPEL_MATIN.1));
+    Ok(Some(h.clamp(heure(5, 0), heure(9, 0))))
 }
 
 /// Ce qui est modifié, tel que le notifieur le lit : la séance si elle est matérialisée, sinon le créneau du plan à la
@@ -670,6 +705,7 @@ async fn traiter_modification(
     };
     let maintenant = evt.event().created_at;
     let (local, veille) = horloge(&mut *conn, etab, maintenant).await?;
+    let rappel = heure_rappel(&mut *conn, etab).await?;
     // Jours concernés : le jour de la séance, et le jour d'arrivée d'un déplacement.
     let mut jours = vec![s.jour];
     if let Some(j) = m.apres_jour.filter(|j| *j != s.jour) {
@@ -707,6 +743,7 @@ async fn traiter_modification(
         None
     };
     let motif = motif_libelle(&m.motif_public_code, m.motif_public.as_deref());
+    let dire_absence = dire_absence_professeur(&mut *conn, etab).await?;
     let (kind, titre, corps) = if retablie {
         (
             "edt_retabli",
@@ -743,7 +780,25 @@ async fn traiter_modification(
                 continue;
             }
         }
-        let plan = planifier(local, debut, veille, d.dest, d.affecte_la_journee);
+        // Sans la raison : même message, motif retiré pour ce destinataire.
+        let sans_raison = (!retablie
+            && motif_pour(&m.motif_public_code, &motif, d.dest, dire_absence) != motif)
+            .then(|| {
+                message(
+                    &m.type_code,
+                    &s.matiere,
+                    s.jour,
+                    s.heure_debut,
+                    "",
+                    m.apres_jour,
+                    m.apres_debut,
+                    m.apres_salle_texte.as_deref(),
+                )
+                .2
+            });
+        let corps = sans_raison.as_ref().unwrap_or(&corps);
+        let mut plan = planifier(local, debut, veille, d.dest, d.affecte_la_journee);
+        plan.rappel_local = plan.rappel_local.zip(rappel).map(|(j, h)| j.date().and_time(h));
         // Le remplaçant désigné apprend qu'il assure le cours (jamais le motif de l'absence).
         if !retablie
             && m.type_code == "intervenant"
@@ -773,11 +828,11 @@ async fn traiter_modification(
             continue;
         }
         envoyer(
-            &mut *conn, etab, evt, &d, kind, &titre, &corps, &plan, maintenant, "",
+            &mut *conn, etab, evt, &d, kind, &titre, corps, &plan, maintenant, "",
         )
         .await?;
         rappeler(
-            &mut *conn, etab, evt, &d, kind, &titre, &corps, &plan, maintenant,
+            &mut *conn, etab, evt, &d, kind, &titre, corps, &plan, maintenant,
         )
         .await?;
     }
@@ -831,6 +886,7 @@ async fn traiter_lot(conn: &mut PgConnection, evt: &EvenementDistribue) -> Resul
     }
     let maintenant = evt.event().created_at;
     let (local, veille) = horloge(&mut *conn, etab, maintenant).await?;
+    let rappel = heure_rappel(&mut *conn, etab).await?;
     // Personnes et nombre de séances qui les concernent.
     let mut par_user: BTreeMap<Uuid, (Destinataire, i64)> = BTreeMap::new();
     for s in &seances {
@@ -861,11 +917,7 @@ async fn traiter_lot(conn: &mut PgConnection, evt: &EvenementDistribue) -> Resul
         format!("du {} au {}", jour_fr(du), jour_fr(au))
     };
     let motif = motif_libelle(&motif_code, motif_texte.as_deref());
-    let suffixe = if motif.is_empty() {
-        String::new()
-    } else {
-        format!(" ({motif})")
-    };
+    let dire_absence = dire_absence_professeur(&mut *conn, etab).await?;
     let debut = seances.iter().map(|s| s.debut_local).min().unwrap_or(local);
     let nature: String = p
         .get("nature")
@@ -878,6 +930,12 @@ async fn traiter_lot(conn: &mut PgConnection, evt: &EvenementDistribue) -> Resul
                 continue;
             }
         }
+        let raison = motif_pour(&motif_code, &motif, d.dest, dire_absence);
+        let suffixe = if raison.is_empty() {
+            String::new()
+        } else {
+            format!(" ({raison})")
+        };
         let (kind, titre, corps) = if levee {
             (
                 "edt_retabli",
@@ -915,7 +973,8 @@ async fn traiter_lot(conn: &mut PgConnection, evt: &EvenementDistribue) -> Resul
             )
         };
         // Un lot touche la journée de la famille : conservateur, le message part selon l'urgence du délai.
-        let plan = planifier(local, debut, veille, d.dest, true);
+        let mut plan = planifier(local, debut, veille, d.dest, true);
+        plan.rappel_local = plan.rappel_local.zip(rappel).map(|(j, h)| j.date().and_time(h));
         envoyer(
             &mut *conn, etab, evt, &d, kind, &titre, &corps, &plan, maintenant, "",
         )

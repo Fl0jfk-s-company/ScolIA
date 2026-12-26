@@ -39,7 +39,7 @@ pub fn rendre_cartes(
         .and_then(|o| lire_image(o).ok())
         .map(|j| {
             let taille = (j.largeur as f32, j.hauteur as f32);
-            d.images.push(j);
+            d.images.push(j.into());
             (d.images.len() - 1, taille)
         });
     for (n, page) in cartes.chunks(PAR_PAGE).enumerate() {
@@ -139,7 +139,7 @@ fn carte(
             let (l, ht) = (j.largeur as f32, j.hauteur as f32);
             let k = (pl / l).min(ph / ht);
             let (l, ht) = (l * k, ht * k);
-            d.images.push(j);
+            d.images.push(j.into());
             let idx = d.images.len() - 1;
             let page = d.pages.len() - 1;
             d.poser_image_page(page, idx, px + (pl - l) / 2.0, py + (ph - ht) / 2.0, l, ht);

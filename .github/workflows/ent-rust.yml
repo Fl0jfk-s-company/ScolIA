@@ -298,7 +298,9 @@ jobs:
       actions: write
     # 22-12 : avec ENT grossi, l'essai -j2 est souvent tué (mémoire) et la reprise à -j1 dure ~26 min par archive : à 80 min,
     # des entrées saines sortaient de la file (run 51164396073). Essais bornés à 45 min, job à 130 min.
-    timeout-minutes: 130
+    # 26-12 : cache froid, les deux archives ont chacune dépassé leur premier essai (71 + 47 min) puis l'inventaire
+    # a été coupé à 130 min. Le plafond couvre désormais les quatre essais de 45 min et l'inventaire.
+    timeout-minutes: 210
     env:
       # Mémoire (2026-11-16) : à 4 compilations simultanées, l'archive « avec labo » dépasse la mémoire du
       # runner (16 Go) depuis que ent-db a grossi : job tué en ~3 min, sans journal (runs 308, 317, 318).

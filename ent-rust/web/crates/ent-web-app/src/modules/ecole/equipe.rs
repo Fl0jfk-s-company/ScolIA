@@ -65,7 +65,7 @@ fn EquipeClasse(classe: Uuid) -> impl IntoView {
         version.track();
         async move { session::client().equipe_classe_ecole(classe).await }
     });
-    // Un refus de l'annuaire (droits) ne bloque pas l'écran : les noms se replient sur « Personne hors annuaire ».
+    // Un refus de l'annuaire (droits) ne bloque pas l'écran : l'équipe porte les noms de ses membres.
     let annuaire = LocalResource::new(|| async {
         session::client()
             .annuaire_personnel("", "actif,prevu,suspendu")
@@ -154,7 +154,7 @@ fn ListeEquipe(
                             };
                             view! {
                                 <tr>
-                                    <th scope="row">{nom_membre(&agents, m.user_id)}</th>
+                                    <th scope="row">{m.nom.clone().unwrap_or_else(|| nom_membre(&agents, m.user_id))}</th>
                                     <td>{libelle_fonction(&m.fonction)}</td>
                                     <td>{libelle_periode(&m)}</td>
                                     <td>{etat}</td>

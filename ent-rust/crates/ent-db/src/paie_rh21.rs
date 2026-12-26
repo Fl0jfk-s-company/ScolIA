@@ -297,7 +297,7 @@ impl PgEnt {
         let Some((redacteur, signe)) = l else {
             return Err(introuvable());
         };
-        if redacteur == actor {
+        if crate::individu::meme_individu(&mut tx, etab, redacteur, actor).await? {
             return Err(refus(
                 "une note est signée par une autre personne que son rédacteur",
             ));

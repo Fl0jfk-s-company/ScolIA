@@ -330,6 +330,35 @@ async fn seance_de_groupe_visible_seulement_du_groupe() {
 
 // ───────────────────────── CDT-02 / 05 : travaux, visibilité, échéances ─────────────────────────
 
+/// Devoir saisi par l'écran « Cahier » (ancienne route) : il suit jusqu'à « Mon cahier » de l'élève et du parent, une
+/// seule fois, comme dans « Travail à faire » ; la coche de l'élève fonctionne et un autre élève ne le voit pas.
+#[tokio::test]
+async fn travail_saisi_visible_dans_mon_cahier_de_la_famille() {
+    let Some(fx) = fixture().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let (du, au) = semaine();
+    let tc = fx.publier_travail(&fx.prof(), fx.cible_a(), |_| {}).await.unwrap();
+    let id = tc.travail.id;
+    let eleve = fx.eleve(&fx.x);
+    let parent = fx.parent(&fx.x);
+    for (acteur, enfant) in [(&eleve, None), (&parent, Some(fx.x.id))] {
+        let lignes = fx.ent.cdt_agenda(acteur, enfant, du, au).await.unwrap().lignes;
+        let l: Vec<_> = lignes.iter().filter(|l| l.id == id).collect();
+        assert_eq!(l.len(), 1, "une ligne et une seule");
+        assert_eq!((l[0].titre.as_str(), l[0].genre.as_str()), ("Exercices", "travail"));
+        assert_eq!(l[0].statut, None, "aucune remise attendue : pas de badge");
+    }
+    fx.ent.cdt_cocher(&eleve, id, true).await.unwrap();
+    let lignes = fx.ent.cdt_agenda(&eleve, None, du, au).await.unwrap().lignes;
+    assert_eq!(lignes.iter().find(|l| l.id == id).unwrap().fait, Some(true));
+    // Autre classe : ni visible ni cochable.
+    let autre = fx.eleve(&fx.y);
+    assert!(fx.ent.cdt_agenda(&autre, None, du, au).await.unwrap().lignes.iter().all(|l| l.id != id));
+    assert!(fx.ent.cdt_cocher(&autre, id, true).await.is_err());
+}
+
 #[tokio::test]
 async fn travail_visible_par_classe_et_par_groupe() {
     let Some(fx) = fixture().await else {

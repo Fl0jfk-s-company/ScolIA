@@ -1889,8 +1889,8 @@ impl PgEnt {
 
     /// Justificatifs d'un épisode. Le **personnel** voit ceux qu'il peut lire : `absences.justificatif_lire`
     /// (non médicaux) ou `absences.justificatif_medical_lire` (tous) ; les pièces médicales sont
-    /// **omises**, pas refusées, pour qui n'a pas le droit. La **famille** voit les dépôts de son enfant
-    /// sans contenu. Le professeur et tout autre acteur reçoivent « introuvable ».
+    /// **omises**, pas refusées, pour qui n'a pas le droit. La **famille** ne voit que ses propres dépôts,
+    /// sans contenu : l'autre responsable n'apprend pas qu'une pièce a été jointe. Le professeur et tout autre acteur reçoivent « introuvable ».
     pub async fn justificatifs_for_actor(
         &self,
         etab: Uuid,
@@ -1908,13 +1908,14 @@ impl PgEnt {
         }
         let rows: Vec<(Uuid, bool)> = sqlx::query_as(
             "SELECT id, medical FROM ent_asd_justificatif
-              WHERE etablissement_id = $1 AND absence_id = $2 AND ($3 OR NOT medical OR depose_par = $4)
+              WHERE etablissement_id = $1 AND absence_id = $2 AND (depose_par = $4 OR ($5 AND ($3 OR NOT medical)))
               ORDER BY cree_le, id",
         )
         .bind(etab)
         .bind(absence_id)
-        .bind(medical || famille)
+        .bind(medical)
         .bind(acteur)
+        .bind(lire || medical)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;

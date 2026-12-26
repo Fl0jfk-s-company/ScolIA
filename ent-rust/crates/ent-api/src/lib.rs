@@ -33,6 +33,8 @@ mod paiements_attestation;
 mod paiements_porte_monnaie;
 mod paiements_reglement;
 mod personnels_depart;
+mod annuaire_telephones;
+mod personnels_suivi;
 mod remplacements_surveillants;
 mod personnels_planning;
 mod personnels_renouvellement;
@@ -41,6 +43,7 @@ mod paiements_mandats;
 mod paiements_prelevements;
 mod paiements_plans;
 mod paiements_recouvrement;
+mod paiements_virements;
 mod paiements_rtransactions;
 mod personnels_repartition;
 mod personnels_revue;
@@ -140,6 +143,8 @@ mod comptabilite_recurrences;
 mod paie_rh;
 mod comptabilite_pieces;
 mod materiel;
+mod mentions;
+mod comptes_invitations;
 mod messagerie_collegues;
 mod messagerie_m2_m4;
 mod messagerie_m3;
@@ -147,7 +152,9 @@ mod voyages;
 mod voyages_achats;
 mod voyages_v0d;
 mod voyages_engagement;
+mod voyages_equipe;
 mod voyages_v1;
+mod voyages_familles;
 mod voyages_appels;
 mod voyages_argent;
 mod edt_s2;
@@ -678,6 +685,8 @@ mod tests_flux_m12;
 mod tests_messagerie_m3_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m2_m4_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_certificat;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat;
 #[cfg(all(test, feature = "labo"))]
