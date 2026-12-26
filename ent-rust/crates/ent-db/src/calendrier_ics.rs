@@ -150,10 +150,12 @@ impl PgEnt {
             });
             let etat = if au < annee.0 || p.du > annee.1 {
                 "hors_annee"
-            } else if existants
-                .iter()
-                .any(|e| e.du == p.du && e.libelle.to_lowercase() == p.libelle.to_lowercase())
-            {
+            } else if existants.iter().any(|e| {
+                // Même premier jour : des vacances déjà adoptées ou saisies sous un autre nom ne se doublent pas.
+                e.du == p.du
+                    && (matches!(e.type_evenement.as_str(), "vacances" | "pont")
+                        || e.libelle.to_lowercase() == p.libelle.to_lowercase())
+            }) {
                 "deja_la"
             } else {
                 "ajoutee"

@@ -41,6 +41,13 @@ async fn calendrier_officiel_depuis_le_fichier() {
         .await
         .unwrap();
     assert_eq!(encore.ajoutees, 0);
+    // Les mêmes vacances sous un autre nom (saisies ou adoptées) ne sont pas doublées.
+    let renomme = ICS.replace("Vacances de la Toussaint", "Vacances d'automne");
+    let autre = ent
+        .structure_calendrier_importer_ics(&dir, m.annee, &renomme, true)
+        .await
+        .unwrap();
+    assert_eq!(autre.ajoutees, 0);
     let prof = acteur_de(m.etab, &c.prof);
     assert!(ent
         .structure_calendrier_importer_ics(&prof, m.annee, ICS, false)
@@ -124,6 +131,12 @@ async fn maquette_dotation_et_exports() {
     assert_eq!(t.maquette.len(), 1);
     assert_eq!(t.maquette[0].structures, 2);
     assert!((t.besoin_total - 9.0).abs() < 1e-9 && (t.ecart + 1.0).abs() < 1e-9);
+    // Une ligne « tous les niveaux » ne recompte pas les classes du niveau qui a sa propre ligne.
+    ent.structure_maquette_definir(&dir, MaquetteSaisie { niveau_id: None, ..saisie(3.0) })
+        .await
+        .unwrap();
+    let t = ent.structure_heures(&dir, m.annee).await.unwrap();
+    assert!((t.besoin_total - 9.0).abs() < 1e-9, "{}", t.besoin_total);
     ent.structure_dotation_annuler(&dir, t.dotation[0].id).await.unwrap();
     assert!(ent.structure_heures(&dir, m.annee).await.unwrap().dotation.is_empty());
     let classes = ent.structure_export_csv(&dir, m.annee, "classes").await.unwrap();

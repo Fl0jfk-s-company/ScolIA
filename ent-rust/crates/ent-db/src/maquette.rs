@@ -121,8 +121,13 @@ impl PgEnt {
                     m.heures_eleve::float8 AS heures_eleve, m.heures_dedoublement::float8 AS heures_dedoublement,
                     CASE WHEN o.public_type = 'classe' THEN
                       (SELECT count(*) FROM ent_classe c
-                        WHERE c.etablissement_id = $1 AND c.annee_id = m.annee_id
-                          AND (m.niveau_id IS NULL OR c.niveau_id = m.niveau_id))
+                        WHERE c.etablissement_id = $1 AND c.annee_id = m.annee_id AND c.archivee_le IS NULL
+                          AND (m.niveau_id IS NULL OR c.niveau_id = m.niveau_id)
+                          -- La ligne « tous les niveaux » ne recompte pas un niveau qui a sa propre ligne.
+                          AND (m.niveau_id IS NOT NULL OR NOT EXISTS (
+                                SELECT 1 FROM ent_maquette_horaire p
+                                 WHERE p.etablissement_id = $1 AND p.annee_id = m.annee_id
+                                   AND p.offre_id = m.offre_id AND p.niveau_id = c.niveau_id)))
                     ELSE
                       (SELECT count(*) FROM ent_groupe g
                         WHERE g.etablissement_id = $1 AND g.annee_id = m.annee_id
@@ -133,7 +138,13 @@ impl PgEnt {
                           AND (m.niveau_id IS NULL OR EXISTS (
                                 SELECT 1 FROM ent_groupe_classe gc JOIN ent_classe c
                                     ON c.etablissement_id = gc.etablissement_id AND c.id = gc.classe_id
-                                 WHERE gc.etablissement_id = $1 AND gc.groupe_id = g.id AND c.niveau_id = m.niveau_id)))
+                                 WHERE gc.etablissement_id = $1 AND gc.groupe_id = g.id AND c.niveau_id = m.niveau_id))
+                          AND (m.niveau_id IS NOT NULL OR NOT EXISTS (
+                                SELECT 1 FROM ent_maquette_horaire p
+                                  JOIN ent_classe c ON c.etablissement_id = p.etablissement_id AND c.niveau_id = p.niveau_id
+                                  JOIN ent_groupe_classe gc ON gc.etablissement_id = c.etablissement_id AND gc.classe_id = c.id
+                                 WHERE p.etablissement_id = $1 AND p.annee_id = m.annee_id
+                                   AND p.offre_id = m.offre_id AND gc.groupe_id = g.id)))
                     END AS structures,
                     0::float8 AS besoin
                FROM ent_maquette_horaire m
@@ -245,6 +256,16 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         let mut t = tx(self, a).await?;
+        let annee: Uuid = sqlx::query_scalar(
+            "SELECT annee_id FROM ent_maquette_horaire WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        annee_ouverte(&mut t, a.etablissement_id, annee).await?;
         let n = sqlx::query("DELETE FROM ent_maquette_horaire WHERE etablissement_id = $1 AND id = $2")
             .bind(a.etablissement_id)
             .bind(id)
@@ -297,6 +318,16 @@ impl PgEnt {
     ) -> Result<(), EntDbError> {
         self.exiger_referentiel(a, Action::ReferentielGerer).await?;
         let mut t = tx(self, a).await?;
+        let annee: Uuid = sqlx::query_scalar(
+            "SELECT annee_id FROM ent_dotation WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(a.etablissement_id)
+        .bind(id)
+        .fetch_optional(&mut *t)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
+        annee_ouverte(&mut t, a.etablissement_id, annee).await?;
         let n = sqlx::query(
             "UPDATE ent_dotation SET annulee_le = now()
               WHERE etablissement_id = $1 AND id = $2 AND annulee_le IS NULL",
@@ -333,7 +364,8 @@ impl PgEnt {
                             AND (m.date_fin IS NULL OR m.date_fin >= ent_aujourdhui_etab($1)))::text
                    FROM ent_classe c LEFT JOIN ent_niveau n
                      ON n.etablissement_id = c.etablissement_id AND n.id = c.niveau_id
-                  WHERE c.etablissement_id = $1 AND c.annee_id = $2 ORDER BY c.code",
+                  WHERE c.etablissement_id = $1 AND c.annee_id = $2 AND c.archivee_le IS NULL
+                  ORDER BY c.code",
             ),
             "groupes" => (
                 "Code;Libellé;Nature;Effectif",
