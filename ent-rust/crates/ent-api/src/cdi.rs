@@ -70,6 +70,8 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/lieu/creneaux/{id}/retrait", post(retirer_creneau))
         .route("/cdi/lieu/fermetures", post(ajouter_fermeture))
         .route("/cdi/lieu/responsables", post(declarer_responsable))
+        .route("/cdi/lieu/responsables/{id}/retrait", post(retirer_responsable))
+        .route("/cdi/lieu/fermetures/{id}/annulation", post(annuler_fermeture))
         .route("/cdi/lieu/venues", post(ajouter_venues))
         .route("/cdi/lieu/venues/{id}/pointage", post(pointer_venue))
         .route("/cdi/pertes", get(pertes).post(constater_perte))
@@ -384,6 +386,32 @@ async fn declarer_responsable(
     state
         .ent
         .cdi_responsable_declarer_for_actor(s.etablissement_id, s.user_id, &s.role, b)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn retirer_responsable(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .cdi_responsable_retirer_for_actor(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+async fn annuler_fermeture(
+    State(state): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    state
+        .ent
+        .cdi_fermeture_annuler_for_actor(s.etablissement_id, s.user_id, &s.role, id)
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)

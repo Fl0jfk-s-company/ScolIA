@@ -37,7 +37,7 @@ async fn creneaux_tx(c: &mut PgConnection, etab: Uuid) -> Result<Vec<CreneauCdiD
 }
 
 async fn fermetures_tx(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Vec<FermetureCdiDto>, EntDbError> {
-    let l = sqlx::query("SELECT id, jour, debut, fin, motif FROM ent_cdi_fermeture WHERE etablissement_id = $1 AND jour = $2 ORDER BY debut")
+    let l = sqlx::query("SELECT id, jour, debut, fin, motif FROM ent_cdi_fermeture WHERE etablissement_id = $1 AND jour = $2 AND annulee_le IS NULL ORDER BY debut")
         .bind(etab)
         .bind(jour)
         .fetch_all(c)
@@ -50,7 +50,7 @@ async fn fermetures_tx(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Res
 
 async fn responsables_tx(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Vec<ResponsableCdiDto>, EntDbError> {
     let l = sqlx::query(
-        "SELECT COALESCE(NULLIF(trim(concat_ws(' ', p.prenom, p.nom)), ''), 'Agent'), r.debut, r.fin
+        "SELECT COALESCE(NULLIF(trim(concat_ws(' ', p.prenom, p.nom)), ''), 'Agent'), r.debut, r.fin, r.id
            FROM ent_cdi_responsable r
            LEFT JOIN ent_personne p ON p.etablissement_id = r.etablissement_id AND p.user_id = r.user_id
           WHERE r.etablissement_id = $1 AND r.jour = $2 ORDER BY r.debut",
@@ -60,7 +60,7 @@ async fn responsables_tx(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> R
     .fetch_all(c)
     .await
     .map_err(db)?;
-    Ok(l.iter().map(|r| ResponsableCdiDto { nom: r.get(0), debut: r.get(1), fin: r.get(2) }).collect())
+    Ok(l.iter().map(|r| ResponsableCdiDto { id: r.get(3), nom: r.get(0), debut: r.get(1), fin: r.get(2) }).collect())
 }
 
 async fn venues_tx(c: &mut PgConnection, etab: Uuid, jour: NaiveDate) -> Result<Vec<VenueCdiDto>, EntDbError> {
@@ -188,7 +188,7 @@ impl PgEnt {
             .await
             .map_err(db)?;
         sqlx::query(
-            "UPDATE ent_cdi_venue SET statut = 'annule'
+            "UPDATE ent_cdi_venue SET statut = 'annule', fermeture_id = $5
               WHERE etablissement_id = $1 AND jour = $2 AND statut = 'attendu'
                 AND ($3::time IS NULL OR (debut < $4 AND $3 < fin))",
         )
@@ -196,11 +196,72 @@ impl PgEnt {
         .bind(n.jour)
         .bind(n.debut)
         .bind(n.fin)
+        .bind(id)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(FermetureCdiDto { id, jour: n.jour, debut: n.debut, fin: n.fin, motif: motif.to_string() })
+    }
+
+    /// Fermeture saisie par erreur : elle est annulée (l'historique reste) et les venues qu'elle avait retirées
+    /// redeviennent attendues, sauf si une autre fermeture les couvre encore.
+    pub async fn cdi_fermeture_annuler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query("UPDATE ent_cdi_fermeture SET annulee_le = now(), annulee_par = $3 WHERE etablissement_id = $1 AND id = $2 AND annulee_le IS NULL")
+            .bind(etab)
+            .bind(id)
+            .bind(acteur)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?
+            .rows_affected();
+        if n == 0 {
+            return Err(introuvable());
+        }
+        // Une autre fermeture encore en vigueur reprend la venue à son compte.
+        sqlx::query(
+            "UPDATE ent_cdi_venue v SET fermeture_id = f.id FROM ent_cdi_fermeture f
+              WHERE v.etablissement_id = $1 AND v.fermeture_id = $2 AND f.etablissement_id = $1 AND f.jour = v.jour
+                AND f.annulee_le IS NULL AND (f.debut IS NULL OR (v.debut < f.fin AND f.debut < v.fin))",
+        )
+        .bind(etab)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        // Un élève inscrit à nouveau depuis garde sa nouvelle venue : l'ancienne reste annulée.
+        sqlx::query(
+            "UPDATE ent_cdi_venue v SET statut = 'attendu', fermeture_id = NULL
+              WHERE v.etablissement_id = $1 AND v.fermeture_id = $2
+                AND NOT EXISTS (SELECT 1 FROM ent_cdi_venue o WHERE o.etablissement_id = $1 AND o.eleve_id = v.eleve_id
+                                   AND o.jour = v.jour AND o.statut IN ('attendu', 'present'))",
+        )
+        .bind(etab)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)
+    }
+
+    /// Présence déclarée par erreur : on la retire (l'accueil se juge ensuite sans elle).
+    pub async fn cdi_responsable_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+        self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let n = sqlx::query("DELETE FROM ent_cdi_responsable WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?
+            .rows_affected();
+        tx.commit().await.map_err(db)?;
+        if n == 0 {
+            return Err(introuvable());
+        }
+        Ok(())
     }
 
     /// CDI-107 : l'agent de la session se déclare responsable présent.
