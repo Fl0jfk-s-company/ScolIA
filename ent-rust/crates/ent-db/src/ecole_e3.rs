@@ -32,7 +32,7 @@ pub struct PositionLivret {
 
 pub use ent_types::ecole::{LigneLivretFamilleDto as LigneLivretFamille, LivretFamilleDto as LivretFamille};
 
-fn libelle_domaine(code: &str) -> &str {
+pub(crate) fn libelle_domaine(code: &str) -> &str {
     match code {
         "langage" => "Langage oral et écrit",
         "francais" => "Français",
@@ -49,7 +49,7 @@ fn libelle_domaine(code: &str) -> &str {
     }
 }
 
-fn libelle_maitrise(code: &str) -> &str {
+pub(crate) fn libelle_maitrise(code: &str) -> &str {
     match code {
         "non_atteints" => "Objectifs non atteints",
         "partiellement_atteints" => "Partiellement atteints",
@@ -59,13 +59,14 @@ fn libelle_maitrise(code: &str) -> &str {
     }
 }
 
-fn libelle_periode(code: &str) -> &str {
+pub(crate) fn libelle_periode(code: &str) -> &str {
     match code {
         "T1" => "Trimestre 1",
         "T2" => "Trimestre 2",
         "T3" => "Trimestre 3",
         "S1" => "Semestre 1",
         "S2" => "Semestre 2",
+        "BF" => "Bilan de fin de cycle",
         autre => autre,
     }
 }
@@ -218,7 +219,7 @@ impl PgEnt {
     ) -> Result<LivretPeriode, EntDbError> {
         Self::exiger_livret_classe(role, Action::CompetencesEvaluer)?;
         if !periode_connue(periode) {
-            return Err(invalide("période : T1, T2, T3, S1 ou S2"));
+            return Err(invalide("période : T1, T2, T3, S1, S2 ou BF"));
         }
         if positions.is_empty() {
             return Err(invalide("aucune position à poser"));
@@ -275,7 +276,7 @@ impl PgEnt {
     ) -> Result<LivretPeriode, EntDbError> {
         Self::exiger_livret_classe(role, Action::CompetencesEvaluer)?;
         if !periode_connue(periode) {
-            return Err(invalide("période : T1, T2, T3, S1 ou S2"));
+            return Err(invalide("période : T1, T2, T3, S1, S2 ou BF"));
         }
         if !appreciation_valide(appreciation) {
             return Err(invalide("appréciation : 1 à 600 caractères"));
@@ -367,7 +368,7 @@ impl PgEnt {
     ) -> Result<LivretPeriode, EntDbError> {
         Self::exiger_livret_classe(role, Action::CompetencesLire)?;
         if !periode_connue(periode) {
-            return Err(invalide("période : T1, T2, T3, S1 ou S2"));
+            return Err(invalide("période : T1, T2, T3, S1, S2 ou BF"));
         }
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let classe = Self::classe_de_eleve(&mut tx, etablissement_id, annee_id, eleve_id).await?;
@@ -387,7 +388,7 @@ impl PgEnt {
     ) -> Result<LivretPeriode, EntDbError> {
         Self::exiger_livret(role, Action::CahierViser)?;
         if !periode_connue(periode) {
-            return Err(invalide("période : T1, T2, T3, S1 ou S2"));
+            return Err(invalide("période : T1, T2, T3, S1, S2 ou BF"));
         }
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let l = Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
@@ -429,7 +430,7 @@ impl PgEnt {
     ) -> Result<LivretPeriode, EntDbError> {
         Self::exiger_livret(role, Action::CahierViser)?;
         if !periode_connue(periode) {
-            return Err(invalide("période : T1, T2, T3, S1 ou S2"));
+            return Err(invalide("période : T1, T2, T3, S1, S2 ou BF"));
         }
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
         let l = Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;

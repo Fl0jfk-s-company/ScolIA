@@ -30,6 +30,11 @@ pub struct EcoleProfilDto {
     pub seuil_signalement: i16,
     /// `civil` ou `glissant`.
     pub mois_signalement: String,
+    /// Heures au-delà desquelles un appel non clôturé est signalé en retard.
+    #[serde(default)]
+    pub heure_limite_matin: Option<NaiveTime>,
+    #[serde(default)]
+    pub heure_limite_apres_midi: Option<NaiveTime>,
 }
 
 /// Une ligne de l'appel d'une demi-journée (`GET /ecoles/appels/{id}`).
@@ -191,6 +196,10 @@ pub struct EcoleProfilSaisiDto {
     pub jours: JoursEcoleDto,
     pub seuil_signalement: Option<i16>,
     pub mois_signalement: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heure_limite_matin: Option<NaiveTime>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heure_limite_apres_midi: Option<NaiveTime>,
 }
 
 /// Niveau posé sur une classe d'école (`GET /classes/{classe}/niveaux-ecole`).
@@ -200,4 +209,55 @@ pub struct ClasseNiveauDto {
     pub code: String,
     pub libelle: String,
     pub cycle: Option<i16>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TableauEcolesDto {
+    pub jour: NaiveDate,
+    pub ecoles: Vec<EcoleTableauDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EcoleTableauDto {
+    pub site_id: Uuid,
+    pub nom: String,
+    pub seuil: i16,
+    pub periode_du: NaiveDate,
+    pub periode_au: NaiveDate,
+    /// Motif quand l'école n'a pas classe ce jour-là.
+    pub sans_classe: Option<String>,
+    pub classes: Vec<ClasseTableauDto>,
+    /// Élèves dont les absences sans motif légitime atteignent le seuil sur la période.
+    pub alertes: Vec<AlerteEleveDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ClasseTableauDto {
+    pub classe_id: Uuid,
+    pub libelle: String,
+    pub effectif: i64,
+    /// `fait`, `en_cours`, `a_faire`, `en_retard` ou `sans_classe`.
+    pub matin: String,
+    pub apres_midi: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AlerteEleveDto {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub classe: String,
+    pub demi_journees: i64,
+}
+
+/// Convention de liste communale d'une école (`/ecoles/commune/{site}/convention`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConventionCommuneDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Uuid>,
+    pub site_id: Uuid,
+    pub libelle: String,
+    pub avec_naissance: bool,
+    pub avec_regime: bool,
+    pub actif: bool,
 }

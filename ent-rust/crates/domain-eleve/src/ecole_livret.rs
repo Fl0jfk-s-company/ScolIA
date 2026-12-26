@@ -2,7 +2,8 @@
 
 use crate::ecole::cycle_niveau;
 
-pub const PERIODES: [&str; 5] = ["T1", "T2", "T3", "S1", "S2"];
+/// `BF` : bilan de fin de cycle (GS, CE2, CM2), remis à la famille comme les autres périodes.
+pub const PERIODES: [&str; 6] = ["T1", "T2", "T3", "S1", "S2", "BF"];
 pub const MAITRISES: [&str; 4] = ["non_atteints", "partiellement_atteints", "atteints", "depasses"];
 pub const APPRECIATION_MAX: usize = 600;
 
@@ -74,7 +75,7 @@ mod tests {
         assert!(!domaine_du_niveau("CE2", "langage"));
         assert!(domaine_du_niveau("CM2", "histoire_geographie"));
         assert!(!domaine_du_niveau("6EME", "francais"));
-        assert!(periode_connue("T2") && !periode_connue("T4"));
+        assert!(periode_connue("T2") && periode_connue("BF") && !periode_connue("T4"));
         assert!(maitrise_connue("depasses") && !maitrise_connue("bien"));
         assert!(!appreciation_valide("  ") && appreciation_valide("Bon trimestre."));
     }

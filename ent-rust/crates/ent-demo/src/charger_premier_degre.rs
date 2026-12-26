@@ -328,6 +328,8 @@ pub async fn charger_premier_degre(
             },
             seuil_signalement: None,
             mois_signalement: None,
+            heure_limite_matin: None,
+            heure_limite_apres_midi: None,
         },
     )
     .await

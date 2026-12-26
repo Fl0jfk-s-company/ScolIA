@@ -399,6 +399,7 @@ pub use paie_rh16::{
     lien_archive_du_salarie, lien_archive_mes_bulletins, lien_certificat_travail,
     lien_pdf_mon_bulletin, lien_recu_solde,
 };
+pub use ecole::{lien_livret_ecole_pdf, lien_livret_famille_pdf};
 pub use paie_rh_suivi::lien_fichier_duerp;
 pub use parcours::{
     BilanParcours, CertificatParcours, LigneParcours, LigneSaisie, ListeParcours, Parcours,
@@ -494,6 +495,7 @@ pub use ent_types::dossier_droits_parents::{
 };
 pub use ent_types::ecole::{
     AppelEcoleDto as AppelEcoleApi, ClasseNiveauDto as ClasseNiveauApi,
+    ConventionCommuneDto as ConventionCommuneApi, TableauEcolesDto as TableauEcolesApi,
     EcoleProfilDto as EcoleProfilApi, EcoleProfilSaisiDto as EcoleProfilSaisiApi,
     EntreeCahierJournalDto as EntreeCahierJournalApi,
     EntreeCahierJournalSaisieDto as EntreeCahierJournalSaisieApi, ExportOndeDto as ExportOndeApi,

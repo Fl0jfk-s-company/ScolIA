@@ -54,6 +54,7 @@ pub const TAUX_PAIE: &str = "/web/paie/taux";
 /// Socle 4 : espace du premier degré.
 pub const ECOLES: &str = "/web/ecoles";
 pub const APPEL_ECOLE: &str = "/web/appel-ecole";
+pub const ECOLE_TABLEAU: &str = "/web/ecole-tableau";
 pub const CAHIER_JOURNAL: &str = "/web/cahier-journal";
 pub const LIVRET_ECOLE: &str = "/web/livret-ecole";
 pub const EQUIPE_ECOLE: &str = "/web/equipe-ecole";
@@ -670,6 +671,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.mes_classes {
         v.push(entree("Mes classes", MES_CLASSES, NomIcone::Ecole));
+        v.push(entree("Tableau de l'école", ECOLE_TABLEAU, NomIcone::Ecole));
         v.push(entree("Appel de l'école", APPEL_ECOLE, NomIcone::Ecole));
         v.push(entree("Cahier journal", CAHIER_JOURNAL, NomIcone::Ecole));
         v.push(entree("Livret scolaire", LIVRET_ECOLE, NomIcone::Ecole));
@@ -678,6 +680,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // La direction vise le cahier journal et le livret, et corrige l'appel : elle ouvre les mêmes écrans que le
     // professeur, sur toutes les classes.
     if !droits.mes_classes && droits.personnel && moteur.a("cahier.viser") {
+        v.push(entree("Tableau de l'école", ECOLE_TABLEAU, NomIcone::Ecole));
         v.push(entree("Appel de l'école", APPEL_ECOLE, NomIcone::Ecole));
         v.push(entree("Cahier journal", CAHIER_JOURNAL, NomIcone::Ecole));
         v.push(entree("Livret scolaire", LIVRET_ECOLE, NomIcone::Ecole));
@@ -1952,7 +1955,7 @@ pub fn niveau_premier_degre(niveau: Option<&str>) -> bool {
 /// refuserait (site sans profil d'école).
 pub fn sans_premier_degre(mut entrees: Vec<EntreeNav>) -> Vec<EntreeNav> {
     entrees.retain(|e| {
-        ![APPEL_ECOLE, CAHIER_JOURNAL, LIVRET_ECOLE, EQUIPE_ECOLE].contains(&e.href.as_str())
+        ![ECOLE_TABLEAU, APPEL_ECOLE, CAHIER_JOURNAL, LIVRET_ECOLE, EQUIPE_ECOLE].contains(&e.href.as_str())
     });
     entrees
 }
@@ -2052,6 +2055,7 @@ mod tests {
                 CONTINUITE,
                 PROGRESSIONS,
                 MES_CLASSES,
+                ECOLE_TABLEAU,
                 APPEL_ECOLE,
                 CAHIER_JOURNAL,
                 LIVRET_ECOLE,

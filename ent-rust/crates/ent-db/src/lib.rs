@@ -585,6 +585,8 @@ mod ecole_e3;
 mod ecole_e4;
 mod ecole_e5;
 mod ecole_e6;
+mod ecole_livret_pdf;
+mod ecole_tableau;
 #[cfg(all(test, feature = "labo"))]
 mod tests_messagerie_m0a;
 #[cfg(all(test, feature = "labo"))]
@@ -1268,6 +1270,7 @@ pub use ecole_e4::{AnomalieExportOnde, ExportOnde};
 pub use ecole_e3::{LigneLivretFamille, LivretFamille, LivretPeriode, PositionLivret};
 pub use ecole_e2::{EntreeCahierJournal, EntreeCahierSaisie, PageCahierJournal};
 pub use ecole_e1::{AppelEcole, CompteAbsences, LigneAppelEcole, LigneAppelSaisie};
+pub use ecole_tableau::TableauEcoles;
 pub use restauration_r0::{ConsigneAlimentaire, ConsignesPassage};
 pub use restauration_r2::{AppareilVue, BadgeEmis, BadgeVue};
 pub use restauration_r5::{PlatSaisi, PlatVue};

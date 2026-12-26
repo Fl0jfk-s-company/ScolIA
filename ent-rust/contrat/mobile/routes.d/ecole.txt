@@ -18,3 +18,6 @@ PUT /ecoles/livret/{annee}/{eleve}/{periode}/positions
 PUT /ecoles/livret/{annee}/{eleve}/{periode}/appreciation
 POST /ecoles/livret/{annee}/{eleve}/{periode}/viser
 GET /ecoles/classes/{classe}/equipe
+GET /ecoles/famille/livret/{eleve}/pdf
+GET /ecoles/livret/{annee}/{eleve}/{periode}/pdf
+GET /ecoles/tableau

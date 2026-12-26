@@ -4,7 +4,7 @@
 use chrono::NaiveDate;
 use ent_web_api::{ClasseApi, EleveClasseApi, LivretPeriodeApi, PageCahierJournalApi};
 use ent_web_ui::{
-    Alerte, Annonce, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
+    Alerte, Annonce, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, Selection, Squelette,
     TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
@@ -212,6 +212,39 @@ fn EditionPage(
             en_cours.set(false);
         });
     };
+    let reprendre = Callback::new(move |_| {
+        en_cours.set(true);
+        spawn_local(async move {
+            let Some(avant) = jour.checked_sub_days(chrono::Days::new(7)) else {
+                return;
+            };
+            match session::client().cahier_journal_ecole(classe, avant).await {
+                Ok(Some(p)) if !p.entrees.is_empty() => {
+                    let vues: Vec<EntreeVue> = p
+                        .entrees
+                        .into_iter()
+                        .map(|e| {
+                            let id = prochain.get_value();
+                            prochain.set_value(id.saturating_add(1));
+                            EntreeVue {
+                                id,
+                                demi: RwSignal::new(e.demi_journee),
+                                domaine: RwSignal::new(e.domaine),
+                                contenu: RwSignal::new(e.contenu),
+                            }
+                        })
+                        .collect();
+                    entrees.update(|v| v.extend(vues));
+                    message.set("Entrées reprises : relisez puis enregistrez.".into());
+                }
+                Ok(_) => erreur.set(Some(
+                    "Aucune page à reprendre le même jour de la semaine précédente.".into(),
+                )),
+                Err(e) => erreur.set(Some(message_echec(e))),
+            }
+            en_cours.set(false);
+        });
+    });
     let demis = vec![
         ("matin".to_string(), "Matin".to_string()),
         ("apres_midi".to_string(), "Après-midi".to_string()),
@@ -250,6 +283,7 @@ fn EditionPage(
         <div class="ui-barre-filtres">
             {(!visee).then(|| view! {
                 <Bouton variante=Variante::Secondaire on_click=ajouter>"Ajouter une entrée"</Bouton>
+                <Bouton variante=Variante::Discret en_cours=en_cours on_click=reprendre>"Reprendre la semaine précédente"</Bouton>
                 <Bouton en_cours=en_cours on_click=enregistrer>"Enregistrer"</Bouton>
             })}
             {page_id.map(|_| if visee {
@@ -475,6 +509,9 @@ fn FicheLivret(annee: Uuid, livret: LivretPeriodeApi, recharger: Callback<()>) -
                 {if vise { "Rouvrir le livret" } else { "Viser le livret" }}
             </Bouton>
         </div>
+        {vise.then(|| view! {
+            <p><a href=ent_web_api::lien_livret_ecole_pdf(annee, eleve, &periode) target="_blank" rel="external noopener noreferrer">"Cette période en PDF (nouvel onglet)"</a></p>
+        })}
     }
 }
 
@@ -556,6 +593,7 @@ pub fn PageCommuneOnde() -> impl IntoView {
                 }.into_any()
             }
         }}
+        <Convention site=site/>
         {move || onde.get().map(|r| match r {
             Err(m) => view! { <Alerte niveau=Niveau::Erreur titre=m/> }.into_any(),
             Ok(e) => view! {
@@ -581,5 +619,78 @@ pub fn PageCommuneOnde() -> impl IntoView {
                 <textarea class="ui-champ__controle" readonly rows="8" aria-label="Contenu de la liste communale">{c.csv}</textarea>
             }.into_any(),
         })}
+    }
+}
+
+/// Convention avec la commune de l'école choisie : sans convention active, la liste communale est refusée.
+#[component]
+fn Convention(site: RwSignal<String>) -> impl IntoView {
+    let notifications = ent_web_ui::use_notifications();
+    let convention = LocalResource::new(move || {
+        let s = Uuid::parse_str(&site.get()).ok();
+        async move {
+            match s {
+                None => None,
+                Some(s) => Some((s, session::client().convention_commune_ecole(s).await)),
+            }
+        }
+    });
+    let libelle = RwSignal::new(String::new());
+    let naissance = RwSignal::new(false);
+    let regime = RwSignal::new(false);
+    let actif = RwSignal::new(true);
+    let erreur = RwSignal::new(None::<String>);
+    let en_cours = RwSignal::new(false);
+    view! {
+        {move || match convention.get() {
+            None | Some(None) => ().into_any(),
+            Some(Some((_, Err(e)))) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| convention.refetch())/> }.into_any(),
+            Some(Some((s, Ok(c)))) => {
+                libelle.set(c.as_ref().map(|c| c.libelle.clone()).unwrap_or_default());
+                naissance.set(c.as_ref().is_some_and(|c| c.avec_naissance));
+                regime.set(c.as_ref().is_some_and(|c| c.avec_regime));
+                actif.set(c.as_ref().is_none_or(|c| c.actif));
+                let posee = c.is_some();
+                let enregistrer = Callback::new(move |_| {
+                    let texte = libelle.get_untracked().trim().to_string();
+                    if texte.is_empty() {
+                        erreur.set(Some("Indiquez le libellé de la convention (nom de la commune, date).".into()));
+                        return;
+                    }
+                    erreur.set(None);
+                    en_cours.set(true);
+                    let corps = ent_web_api::ConventionCommuneApi {
+                        id: None,
+                        site_id: s,
+                        libelle: texte,
+                        avec_naissance: naissance.get_untracked(),
+                        avec_regime: regime.get_untracked(),
+                        actif: actif.get_untracked(),
+                    };
+                    spawn_local(async move {
+                        match session::client().poser_convention_commune_ecole(&corps).await {
+                            Ok(_) => {
+                                notifications.succes("Convention enregistrée.");
+                                convention.refetch();
+                            }
+                            Err(e) => erreur.set(Some(message_echec(e))),
+                        }
+                        en_cours.set(false);
+                    });
+                });
+                view! {
+                    <section class="ui-carte">
+                        <h2 class="ui-titre-section">"Convention avec la commune"</h2>
+                        {(!posee).then(|| view! { <p>"Aucune convention : la liste communale reste refusée tant qu'elle n'est pas enregistrée."</p> })}
+                        {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                        <ChampTexte id="co-libelle" libelle="Libellé (commune, date)" valeur=libelle/>
+                        <Case id="co-naissance" libelle="Transmettre la date de naissance" coche=naissance/>
+                        <Case id="co-regime" libelle="Transmettre le régime (cantine)" coche=regime/>
+                        <Case id="co-actif" libelle="Convention en cours" coche=actif/>
+                        <Bouton en_cours=en_cours on_click=enregistrer>"Enregistrer la convention"</Bouton>
+                    </section>
+                }.into_any()
+            }
+        }}
     }
 }
