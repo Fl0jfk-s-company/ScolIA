@@ -110,10 +110,14 @@ fn ResumeFil(fil: Uuid) -> impl IntoView {
     let demander = move |_| {
         resume.set(None);
         ecriture.lancer(async move {
-            session::client().ia_resumer_fil(fil).await.map(|r| {
-                resume.set(Some(r.texte));
-                "Résumé prêt.".to_string()
-            })
+            session::client()
+                .ia_resumer_fil(fil)
+                .await
+                .map_err(crate::modules::ia::modele::erreur_assistant)
+                .map(|r| {
+                    resume.set(Some(r.texte));
+                    "Résumé prêt.".to_string()
+                })
         });
     };
     view! {

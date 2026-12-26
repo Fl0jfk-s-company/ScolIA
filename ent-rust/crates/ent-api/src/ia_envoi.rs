@@ -49,12 +49,9 @@ impl Fournisseur for ModeleSimule {
                 "message.preparer" => format!(
                     "Objet : Message d'essai\n\n{MARQUE_SIMULE}\nMadame, Monsieur,\n\nVoici à quoi ressemblera le message rédigé à partir de votre consigne.\n\nCordialement"
                 ),
-                "messagerie.fil_resumer" => format!(
-                    "{MARQUE_SIMULE}\nRésumé d'essai : les messages du fil ont été transmis au modèle ({caracteres} caractères)."
-                ),
-                _ => format!(
-                    "{MARQUE_SIMULE}\nVoici à quoi ressemblera la réponse du modèle ({caracteres} caractères lui auraient été transmis)."
-                ),
+                // Aucun chiffre dans ces textes : la validation des sorties rejette un nombre absent de ce qui a été envoyé.
+                "messagerie.fil_resumer" => format!("{MARQUE_SIMULE}\nRésumé d'essai : voici à quoi ressemblera le résumé du fil."),
+                _ => format!("{MARQUE_SIMULE}\nVoici à quoi ressemblera la réponse du modèle."),
             };
             Ok(ReponseModele {
                 // Estimation grossière (4 caractères par jeton) pour que le tableau des coûts ait des chiffres à montrer.
@@ -267,6 +264,25 @@ pub(crate) async fn envoyer_au_modele(
 
 #[cfg(test)]
 mod tests {
+    /// Les réponses du faux modèle passent la même validation que celles d'un vrai modèle.
+    #[tokio::test]
+    async fn les_reponses_simulees_sont_montrables() {
+        for code in ["messagerie.fil_resumer", "message.preparer", "texte.reformuler", "conversation.repondre"] {
+            let d = ent_ia::DemandeEnvoi {
+                tache: ent_ia::tache(code).unwrap(),
+                consigne: "Aide.",
+                historique: &[],
+                extraits: &[],
+                demande: "Merci de venir lundi.",
+                personnes: &[],
+                exclus: &[],
+                nonce: "0123456789abcdef0123456789abcdef",
+            };
+            let s = ent_ia::envoyer(&d, &super::ModeleSimule).await;
+            assert!(s.resultat.is_ok(), "{code} : {:?}", s.resultat);
+        }
+    }
+
     #[test]
     fn le_faux_modele_jamais_en_production() {
         use super::simulation_autorisee as s;
