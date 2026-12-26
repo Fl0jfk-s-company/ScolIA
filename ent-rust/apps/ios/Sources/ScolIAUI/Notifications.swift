@@ -15,6 +15,7 @@ struct EcranNotifications: View {
     var body: some View {
         Form {
             CeTelephone()
+            SectionAvisRecus(modele: modele)
             Chargeur(modele: modele, cle: "notifications", charger: {
                 let prefs = try await modele.client!.mesPreferencesNotif()
                 let envois = try await modele.client!.mesEnvoisNotif()
@@ -59,7 +60,11 @@ private struct CeTelephone: View {
                 Text("L'autorisation vous est demandée à la connexion.")
             }
         }
-        .task { statut = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
+        .task {
+            // Hors d'une appli (tests, captures : pas de bundle d'application), le centre de notifications n'existe pas.
+            guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+            statut = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        }
     }
 }
 

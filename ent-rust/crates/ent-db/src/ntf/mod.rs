@@ -12,6 +12,7 @@
 //! - `liens` : liens nominatifs (jeton haché, expirant, à ouvertures limitées).
 //! - `preuves` : états ouvert / lu / accusé, « lu partout », escalade, corrections, « pourquoi » et « ce que j'ai reçu » (lot N8).
 
+pub mod acces;
 pub mod assemblage;
 pub mod catalogue;
 pub mod consommateur;
