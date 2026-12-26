@@ -268,6 +268,7 @@ mod sante_module;
 mod sante_mouvements;
 mod sante_pai;
 mod sante_registre;
+mod sante_remise;
 mod securite;
 mod specialites;
 mod structure_calendrier;
@@ -426,6 +427,9 @@ pub use sante_pai::{
     VersionSaisie,
 };
 pub use sante_registre::{EtatFermetures, FermetureInfirmerie, LigneRegistre};
+pub use sante_remise::{
+    AppelFamilleVu, FamilleRemise, Joignable, PersonneInterditeSante, RemiseEleveVue, RemiseSaisie,
+};
 pub use securite::EtatSession;
 pub use securite::{
     AppareilSession, ChallengeEnrolement, MoiSecurite, PasskeyCompte, PolitiqueSecurite,

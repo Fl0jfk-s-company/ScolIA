@@ -49,6 +49,54 @@ fn libelle_dans(liste: &[(&str, &str)], code: &str, defaut: &'static str) -> Str
         .unwrap_or_else(|| defaut.to_string())
 }
 
+pub const RESULTATS_APPEL: [(&str, &str); 4] = [
+    ("joint", "Joint"),
+    ("messagerie", "Message laissé"),
+    ("sans_reponse", "Sans réponse"),
+    ("numero_errone", "Numéro erroné"),
+];
+pub const MODES_REMISE: [(&str, &str); 4] = [
+    ("famille", "Avec la famille"),
+    ("transport_famille", "Transport organisé par la famille"),
+    ("majeur_seul", "Élève majeur, seul"),
+    ("internat", "Retour à l'internat"),
+];
+pub const PREUVES: [(&str, &str); 2] = [
+    ("remis_a", "Coché « remis à »"),
+    ("signature_tablette", "Signature sur la tablette"),
+];
+pub const CAUSES_REFUS: [(&str, &str); 4] = [
+    ("interdite", "Personne interdite"),
+    ("non_autorisee", "Non autorisée à venir le chercher"),
+    ("inconnue", "Inconnue au dossier"),
+    ("piece_absente", "Pas de pièce d'identité"),
+];
+
+pub fn libelle_de(liste: &[(&str, &str)], code: &str) -> String {
+    libelle_dans(liste, code, "Inconnu")
+}
+
+/// « Molly Weasley (mère, responsable légal) · 06… · peut venir le chercher ».
+pub fn resume_joignable(j: &ent_web_api::Joignable) -> String {
+    let mut s = format!(
+        "{} ({}{})",
+        j.nom,
+        j.relation,
+        if j.titulaire {
+            ", responsable légal"
+        } else {
+            ""
+        }
+    );
+    for t in [&j.telephone, &j.telephone_2].into_iter().flatten() {
+        s.push_str(&format!(" · {t}"));
+    }
+    if j.peut_recuperer {
+        s.push_str(" · peut venir le chercher");
+    }
+    s
+}
+
 pub fn libelle_issue(code: &str) -> String {
     libelle_dans(&ISSUES, code, "Issue inconnue")
 }

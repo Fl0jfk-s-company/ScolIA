@@ -4,6 +4,7 @@
 //! n'en porte pas. Droits, cercle de soins, confidentialité et N-0 sont décidés par le serveur ; les données de
 //! santé ne sont affichées qu'à l'écran (jamais dans l'adresse ni le stockage du navigateur).
 
+mod famille;
 pub mod modele;
 
 use ent_web_api::{
@@ -300,6 +301,7 @@ fn Present(m: MouvementSante, ecriture: Ecriture) -> impl IntoView {
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=clore>"Clore le mouvement"</Bouton>
             </div>
             {move || erreur.get().map(|m| view! { <p class="smv-erreur" role="alert">{m}</p> })}
+            <famille::FamilleEtRemise mouvement=mouvement ecriture=ecriture/>
         </li>
     }
 }
