@@ -1201,6 +1201,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::paie_rh13b::routes());
     // Socle 49 (paie), RH13e : annualisation et régularisation : `paie_rh13e.rs`.
     let r = r.merge(crate::paie_rh13e::routes());
+    // Socle 49 (paie) : solde de tout compte : `paie_depart.rs`.
+    let r = r.merge(crate::paie_depart::routes());
     // Socle 49 (paie), RH19b : journal de paie, taxe sur les salaires : `paie_rh19b.rs`.
     let r = r.merge(crate::paie_rh19b::routes());
     // Socle 49 (paie), RH19c : écritures comptables en brouillard : `paie_rh19c.rs`.

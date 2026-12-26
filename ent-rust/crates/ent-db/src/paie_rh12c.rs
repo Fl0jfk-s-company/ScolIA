@@ -99,15 +99,16 @@ fn majorations_de(r: &paie::Referentiel) -> Result<Majorations, Vec<String>> {
 struct Cumul {
     hs_par_semaine: BTreeMap<(i32, u32), i64>,
     hc_centiemes: i64,
-    /// (traitement de paie, méthode, heures en centièmes, jours en millièmes)
-    absences: Vec<(String, paie::absences::MethodeRetenue, i64, i64)>,
+    /// (traitement de paie, méthode, heures en centièmes, jours en millièmes, mois du fait)
+    absences: Vec<(String, paie::absences::MethodeRetenue, i64, i64, NaiveDate)>,
     primes: Vec<PrimeVariable>,
     /// Retenues d'absence à rendre : (nature, mois d'origine, méthode, heures, jours), quantités en valeur absolue.
     rappels: Vec<(String, NaiveDate, paie::absences::MethodeRetenue, i64, i64)>,
     acomptes: i64,
     transport: i64,
-    /// Une absence d'une nature à maintien légal : le maintien du mois se calcule d'après les arrêts déclarés.
-    maintien: BTreeSet<String>,
+    /// Une absence d'une nature à maintien : (genre, mois du fait). Le maintien se calcule d'après les arrêts déclarés de ce mois,
+    /// même quand l'absence est connue après l'arrêté.
+    maintien: BTreeSet<(String, NaiveDate)>,
 }
 
 type LigneVariable = (
@@ -396,12 +397,12 @@ impl PgEnt {
         // Ce qui reste retenu par (salarié, rubrique, mois d'origine) jusqu'à cette période : jamais négatif, sinon on rendrait une
         // somme qui n'a pas été retenue ici.
         let sur_rendus: BTreeSet<(Uuid, String, NaiveDate)> = sqlx::query_as::<_, (Uuid, String, NaiveDate)>(
-            "SELECT v.salarie_id, r.code, v.mois_fait FROM ent_rh_variable v \
+            "SELECT v.salarie_id, replace(r.code, 'absp_regul_', 'absp_') AS code, v.mois_fait FROM ent_rh_variable v \
                JOIN ent_rh_rubrique r ON r.etablissement_id = v.etablissement_id AND r.id = v.rubrique_id \
                JOIN ent_rh_periode p ON p.etablissement_id = v.etablissement_id AND p.id = v.periode_id \
               WHERE v.etablissement_id = $1 AND p.employeur_id = $2 AND p.mois <= $3 AND v.etat = 'validee' \
                 AND r.origine = 'absence' \
-              GROUP BY v.salarie_id, r.code, v.mois_fait HAVING sum(v.quantite) < 0",
+              GROUP BY v.salarie_id, replace(r.code, 'absp_regul_', 'absp_'), v.mois_fait HAVING sum(v.quantite) < 0",
         )
         .bind(etab)
         .bind(employeur)
@@ -450,6 +451,8 @@ impl PgEnt {
                         .strip_prefix("absp_")
                         .and_then(|x| x.strip_suffix("_h").or_else(|| x.strip_suffix("_j")))
                         .unwrap_or(code);
+                    // Une régularisation du socle 15 suit le traitement et la règle de la nature qu'elle corrige.
+                    let nature = nature.strip_prefix("regul_").unwrap_or(nature);
                     let Some(traitement) = liaisons.get(nature) else {
                         a_lier.insert(nature.to_string());
                         continue;
@@ -475,9 +478,13 @@ impl PgEnt {
                             ));
                             continue;
                         }
-                        c.maintien.insert(r.1.clone());
+                        c.maintien.insert((r.1.clone(), *mois_fait));
                     }
-                    if *quantite < 0 && sur_rendus.contains(&(*salarie, code.clone(), *mois_fait)) {
+                    if *quantite < 0 && sur_rendus.contains(&(
+                            *salarie,
+                            code.replace("absp_regul_", "absp_"),
+                            *mois_fait,
+                        )) {
                         blocages.push(format!(
                             "salarié {} : régularisation négative de l'absence « {nature} » ({mois_fait}) supérieure à ce qui a été retenu : à vérifier",
                             salaries.get(salarie).map_or("", String::as_str)
@@ -505,7 +512,8 @@ impl PgEnt {
                         c.rappels
                             .push((nature.to_string(), *mois_fait, methode, h, j));
                     } else {
-                        c.absences.push((traitement.clone(), methode, h, j));
+                        c.absences
+                            .push((traitement.clone(), methode, h, j, *mois_fait));
                     }
                 }
                 "prime" => {
@@ -558,8 +566,57 @@ impl PgEnt {
             par_salarie.remove(&id);
         }
 
+        // Contrats qui finissent ce mois : le salarié entre au calcul même sans variable, son solde de tout compte est exigé.
+        let deux = crate::paie_rh12::salaries_a_deux_contrats(&mut tx, etab, employeur, debut, fin).await?;
+        let sorties = crate::paie_rh_depart::sorties_du_mois(&mut tx, etab, employeur, debut, fin).await?;
+        for (salarie, _, _) in &sorties {
+            if !deux.contains(salarie) {
+                par_salarie.entry(*salarie).or_default();
+            }
+        }
+        // Heures supplémentaires déjà payées : une semaine à cheval sur deux mois ne recommence pas à la première tranche.
+        let mut deja_payees: BTreeMap<(Uuid, (i32, u32)), i64> = BTreeMap::new();
+        let anciennes: Vec<(Uuid, NaiveDate, i64)> = sqlx::query_as(
+            "SELECT v.salarie_id, h.le, v.quantite FROM ent_rh_variable v \
+               JOIN ent_rh_rubrique r ON r.etablissement_id = v.etablissement_id AND r.id = v.rubrique_id \
+               JOIN ent_rh_periode p ON p.etablissement_id = v.etablissement_id AND p.id = v.periode_id \
+               JOIN ent_rh_heure h ON h.etablissement_id = v.etablissement_id AND h.id = v.source_id \
+              WHERE v.etablissement_id = $1 AND p.employeur_id = $2 AND p.mois < $3 AND h.le >= $3 - 62 AND v.etat = 'validee' \
+                AND v.source_type = 'rh_heure' AND r.code = 'rh_heure_supplementaire'",
+        )
+        .bind(etab)
+        .bind(employeur)
+        .bind(mois)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (salarie, le, milli) in anciennes {
+            let sem = le.iso_week();
+            *deja_payees
+                .entry((salarie, (sem.year(), sem.week())))
+                .or_default() += milli / 10;
+        }
+
         let mut corps = Vec::new();
         for (salarie, c) in par_salarie {
+            let autre_que_absence = !c.hs_par_semaine.is_empty()
+                || c.hc_centiemes > 0
+                || !c.primes.is_empty()
+                || !c.rappels.is_empty()
+                || c.acomptes != 0
+                || c.transport != 0;
+            if c.absences.is_empty() && autre_que_absence {
+                let matricule = salaries.get(&salarie).cloned().unwrap_or_default();
+                if matches!(
+                    charger(&mut tx, etab, salarie, &matricule, debut, fin).await?,
+                    Ok(None)
+                ) {
+                    blocages.push(format!(
+                        "salarié {matricule} : variables sans contrat ce mois-là (salarié parti ?) : les annuler et les régler hors de ScolIA"
+                    ));
+                    continue;
+                }
+            }
             let mut v = VariablesSalarie {
                 salarie_id: salarie,
                 absences: Vec::new(),
@@ -573,19 +630,44 @@ impl PgEnt {
                 let contrat = match charger(&mut tx, etab, salarie, &matricule, debut, fin).await? {
                     Ok(Some(ch)) => {
                         if !c.maintien.is_empty() {
-                            let kinds: Vec<&String> = c.maintien.iter().collect();
-                            let res = if kinds.len() > 1 {
-                                Ok(Err(format!(
+                            let genres: BTreeSet<&String> = c.maintien.iter().map(|m| &m.0).collect();
+                            let res: Result<i64, String> = if genres.len() > 1 {
+                                Err(format!(
                                     "salarié {} : maintien légal et conventionnel mêlés dans le même mois, à régler d'abord",
                                     ch.matricule
-                                )))
+                                ))
                             } else {
-                                maintien_du_mois(
-                                    &mut tx, etab, salarie, debut, fin, &ch, &r, kinds[0],
-                                )
-                                .await
+                                let mut total = Ok(0i64);
+                                for (genre, mois_fait) in &c.maintien {
+                                    let (d, f) = bornes_mois(mois_fait.year(), mois_fait.month())?;
+                                    let origine = match charger(&mut tx, etab, salarie, &matricule, d, f).await? {
+                                        Ok(Some(o)) => o,
+                                        Ok(None) => {
+                                            total = Err(format!(
+                                                "salarié {matricule} : absence à maintien sans contrat au mois du fait ({mois_fait})"
+                                            ));
+                                            break;
+                                        }
+                                        Err(motif) => {
+                                            total = Err(motif);
+                                            break;
+                                        }
+                                    };
+                                    match maintien_du_mois(
+                                        &mut tx, etab, salarie, d, f, &origine, &r, genre,
+                                    )
+                                    .await?
+                                    {
+                                        Ok(m) => total = total.map(|t| t + m),
+                                        Err(motif) => {
+                                            total = Err(motif);
+                                            break;
+                                        }
+                                    }
+                                }
+                                total
                             };
-                            match res? {
+                            match res {
                                 Ok(0) => {}
                                 Ok(montant) => {
                                     ajouter_prime(&mut v.primes, "maintien_legal", montant)
@@ -607,14 +689,15 @@ impl PgEnt {
                         continue;
                     }
                 };
-                let (ouvres, calendaires) =
-                    paie::absences::jours_du_mois(mois.year(), mois.month()).unwrap_or((1, 30));
-                let moisp = paie::absences::MoisPaie {
-                    contrat_heures_centiemes: contrat,
-                    jours_ouvres: ouvres,
-                    jours_calendaires: calendaires,
-                };
-                for (traitement, methode, h, j) in &c.absences {
+                for (traitement, methode, h, j, mois_fait) in &c.absences {
+                    let (ouvres, calendaires) =
+                        paie::absences::jours_du_mois(mois_fait.year(), mois_fait.month())
+                            .unwrap_or((1, 30));
+                    let moisp = paie::absences::MoisPaie {
+                        contrat_heures_centiemes: contrat,
+                        jours_ouvres: ouvres,
+                        jours_calendaires: calendaires,
+                    };
                     v.absences.push(AbsenceVariable {
                         nature: traitement.clone(),
                         heures_centiemes: paie::absences::heures_equivalentes(
@@ -660,8 +743,14 @@ impl PgEnt {
                 );
             }
             if let Some(m) = &maj {
-                let semaines: Vec<i64> = c.hs_par_semaine.values().copied().collect();
-                let (t1, t2) = paie::majorations::repartir_hs_hebdo(&semaines);
+                let (mut t1, mut t2) = (0, 0);
+                for (semaine, heures) in &c.hs_par_semaine {
+                    let avant = deja_payees.get(&(salarie, *semaine)).copied().unwrap_or(0);
+                    let (a1, a2) = paie::majorations::repartir_hs_hebdo(&[avant + heures]);
+                    let (b1, b2) = paie::majorations::repartir_hs_hebdo(&[avant]);
+                    t1 += a1 - b1;
+                    t2 += a2 - b2;
+                }
                 for (h, taux) in [(t1, m.hs1), (t2, m.hs2)] {
                     if h > 0 {
                         v.heures_supplementaires.push(HeuresVariable {
@@ -692,6 +781,28 @@ impl PgEnt {
                                 majoration_pm: taux,
                             });
                         }
+                    }
+                }
+            }
+            if let Some((_, _, fin_contrat)) = sorties.iter().find(|x| x.0 == salarie) {
+                let matricule = salaries.get(&salarie).cloned().unwrap_or_default();
+                let ch = match charger(&mut tx, etab, salarie, &matricule, debut, fin).await? {
+                    Ok(Some(ch)) => ch,
+                    Ok(None) => continue,
+                    Err(motif) => {
+                        blocages.push(motif);
+                        continue;
+                    }
+                };
+                match crate::paie_rh_depart::lignes_de_sortie(
+                    &mut tx, etab, &ch, *fin_contrat, &v, &r, debut,
+                )
+                .await?
+                {
+                    Ok(lignes) => v.primes.extend(lignes),
+                    Err(motif) => {
+                        blocages.push(motif);
+                        continue;
                     }
                 }
             }
@@ -738,18 +849,20 @@ async fn maintien_du_mois(
             "salarié {matricule} : valeurs du maintien {libelle} non validées au référentiel ({prefixe}_*)"
         )));
     };
-    let arrets: Vec<(NaiveDate, NaiveDate, bool)> = sqlx::query_as(
+    // Tous les arrêts jusqu'à la fin du mois : une prolongation continue le même arrêt (pas de nouvelle carence), et le maintien
+    // légal déjà accordé sur les douze mois précédents diminue les droits (art. D1226-4).
+    let tous: Vec<(NaiveDate, NaiveDate, bool)> = sqlx::query_as(
         "SELECT du, au, professionnel FROM ent_paie_arret WHERE etablissement_id = $1 AND salarie_id = $2 \
-            AND annule_le IS NULL AND du <= $4 AND au >= $3 ORDER BY du",
+            AND annule_le IS NULL AND du <= $3 ORDER BY du",
     )
     .bind(etab)
     .bind(salarie)
-    .bind(debut)
     .bind(fin)
     .fetch_all(&mut *tx)
     .await
     .map_err(db)?;
-    if arrets.is_empty() {
+    let chaines = chainer_arrets(&tous);
+    if !chaines.iter().any(|a| a.1 >= debut) {
         return Ok(Err(format!(
             "salarié {matricule} : absence à maintien (légal ou conventionnel) sans arrêt déclaré ce mois-là"
         )));
@@ -777,10 +890,18 @@ async fn maintien_du_mois(
     }
     let salaire_jour = paie::montant::rapport(charge.entrees.salaire_base_centimes, 1, 30);
     let mut total = 0i64;
-    for (du, au, professionnel) in arrets {
-        let (a, b) = (du.max(debut), au.min(fin));
-        let jours_mois = (b - a).num_days() + 1;
-        let jours_deja = (debut - du).num_days().max(0);
+    let anciennete = i64::from(charge.entrees.anciennete_annees);
+    let duree = paie::absences::duree_periode(&regle, anciennete);
+    let droits = droits_des_arrets(
+        &chaines,
+        debut,
+        fin,
+        regle.carence_jours,
+        duree,
+        // Les douze mois ne valent que pour le droit légal : la convention a ses règles.
+        genre != "conventionnel" && anciennete >= regle.anciennete_min_annees,
+    );
+    for (a, b, deja_indemnises, a_indemniser) in droits {
         let mut ijss_mois = 0i64;
         for (idu, iau, montant, _) in &ijss {
             let (c, d) = (a.max(*idu), b.min(*iau));
@@ -794,14 +915,109 @@ async fn maintien_du_mois(
         }
         let m = paie::absences::maintien_legal(
             &regle,
-            i64::from(charge.entrees.anciennete_annees),
-            !professionnel,
-            jours_deja,
-            jours_mois,
+            anciennete,
+            false,
+            deja_indemnises,
+            a_indemniser,
             salaire_jour,
             ijss_mois,
         );
         total += m.complement_centimes;
     }
     Ok(Ok(total))
+}
+
+/// Réunit les arrêts qui se suivent sans un jour entre eux (prolongations) ; l'origine est celle de l'arrêt initial.
+/// Les arrêts sont fournis triés par date de début.
+fn chainer_arrets(arrets: &[(NaiveDate, NaiveDate, bool)]) -> Vec<(NaiveDate, NaiveDate, bool)> {
+    let mut chaines: Vec<(NaiveDate, NaiveDate, bool)> = Vec::new();
+    for &(du, au, professionnel) in arrets {
+        match chaines.last_mut() {
+            Some(c) if c.2 == professionnel && c.1.succ_opt().is_some_and(|s| du <= s) => {
+                c.1 = c.1.max(au)
+            }
+            _ => chaines.push((du, au, professionnel)),
+        }
+    }
+    chaines
+}
+
+/// Pour chaque arrêt (prolongations réunies) qui touche le mois : (début et fin dans le mois, jours déjà indemnisés à compter,
+/// jours à indemniser ce mois). La carence ne court qu'une fois par arrêt ; les jours indemnisés des arrêts précédents dans les
+/// douze mois sont décomptés (art. D1226-4).
+fn droits_des_arrets(
+    chaines: &[(NaiveDate, NaiveDate, bool)],
+    debut: NaiveDate,
+    fin: NaiveDate,
+    carence_jours: i64,
+    duree: i64,
+    douze_mois: bool,
+) -> Vec<(NaiveDate, NaiveDate, i64, i64)> {
+    let il_y_a_un_an = debut
+        .checked_sub_months(chrono::Months::new(12))
+        .unwrap_or(debut);
+    let mut consommes = 0i64;
+    let mut sortie = Vec::new();
+    for &(du, au, professionnel) in chaines {
+        let carence = if professionnel { 0 } else { carence_jours };
+        if au < debut {
+            if douze_mois {
+                let premier = du + chrono::Duration::days(carence);
+                let dernier = au.min(premier + chrono::Duration::days((2 * duree - 1).max(0)));
+                let depuis = premier.max(il_y_a_un_an);
+                if dernier >= depuis {
+                    consommes += (dernier - depuis).num_days() + 1;
+                }
+            }
+            continue;
+        }
+        let (a, b) = (du.max(debut), au.min(fin));
+        let jours_mois = (b - a).num_days() + 1;
+        let jours_deja = (a - du).num_days().max(0);
+        let carence_du_mois = (carence - jours_deja).clamp(0, jours_mois);
+        sortie.push((
+            a,
+            b,
+            consommes + (jours_deja - carence).max(0),
+            jours_mois - carence_du_mois,
+        ));
+    }
+    sortie
+}
+
+#[cfg(test)]
+mod tests_purs {
+    use super::{chainer_arrets, droits_des_arrets};
+    use chrono::NaiveDate;
+
+    #[test]
+    fn une_prolongation_est_le_meme_arret() {
+        let d = |j| NaiveDate::from_ymd_opt(2026, 10, j).unwrap();
+        assert_eq!(
+            chainer_arrets(&[(d(1), d(5), false), (d(6), d(12), false), (d(20), d(22), false)]),
+            vec![(d(1), d(12), false), (d(20), d(22), false)]
+        );
+    }
+
+    #[test]
+    fn carence_une_fois_et_douze_mois() {
+        let d = |m, j| NaiveDate::from_ymd_opt(2026, m, j).unwrap();
+        // Arrêt du 28 septembre au 10 octobre : la carence (7 jours) est finie le 4 ; 6 jours indemnisables en octobre.
+        assert_eq!(
+            droits_des_arrets(&[(d(9, 28), d(10, 10), false)], d(10, 1), d(10, 31), 7, 30, true),
+            vec![(d(10, 1), d(10, 10), 0, 6)]
+        );
+        // Un arrêt de mars déjà indemnisé 13 jours : ils comptent ; le nouvel arrêt a sa carence.
+        assert_eq!(
+            droits_des_arrets(
+                &[(d(3, 1), d(3, 20), false), (d(10, 1), d(10, 20), false)],
+                d(10, 1),
+                d(10, 31),
+                7,
+                30,
+                true
+            ),
+            vec![(d(10, 1), d(10, 20), 13, 13)]
+        );
+    }
 }

@@ -78,7 +78,7 @@ fn Liste() -> impl IntoView {
             {move || match liste.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement des déclarations…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
-                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune DSN" message="Les déclarations générées à partir des bulletins validés apparaîtront ici."/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune DSN" message="ScolIA ne produit pas encore le fichier DSN : il reste établi et déposé par le logiciel de paie ou le cabinet."/> }.into_any(),
                 Some(Ok(l)) => view! {
                     <ul class="rhe-liste">
                         {l.into_iter().map(|d| {

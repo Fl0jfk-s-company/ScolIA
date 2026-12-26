@@ -21,6 +21,12 @@ pub const NATIONAUX: &[(&str, &str, &str)] = &[
     ("rgdu_smic_horaire", "centimes", ""),
     // Part maximale de la cotisation AT/MP sur laquelle la réduction s'impute (CSS, art. D241-2-4).
     ("rgdu_at_mp_max", "millioniemes", ""),
+    // Coefficient maximal de la réduction imputable sur la retraite complémentaire (6,01 %).
+    ("rgdu_retraite_compl_max", "millioniemes", ""),
+    // Apprentis sous contrat antérieur au 1er mars 2025.
+    ("apprenti_seuil_smic_anterieur", "millioniemes", ""),
+    // Exonération annuelle d'impôt des apprentis et stagiaires (SMIC annuel).
+    ("exoneration_ir_apprenti_plafond", "centimes", ""),
     ("taux_csg_deductible", "millioniemes", ""),
     ("taux_csg_non_deductible", "millioniemes", ""),
     ("taux_crds", "millioniemes", ""),

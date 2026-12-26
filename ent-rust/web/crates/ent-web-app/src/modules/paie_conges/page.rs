@@ -13,6 +13,7 @@ use super::modele::{
     jours_en_milli, lire_date, phrase_indemnite, phrase_jours, phrase_regularisation,
     pourcent_en_pm,
 };
+use crate::modules::paie_bulletins::modele::libelle_rubrique;
 use crate::modules::paie_variables::modele::{euros, libelle_salarie, montant_en_centimes};
 use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
@@ -597,7 +598,7 @@ fn Contenu() -> impl IntoView {
                     })}
                     <ul class="rh-liste">
                         {j.lignes.into_iter().map(|l| view! {
-                            <li class="rh-carte">{format!("{} ({}) : salarié {} · employeur {}", l.rubrique, l.nature, euros(l.montant_sal_centimes), euros(l.montant_pat_centimes))}</li>
+                            <li class="rh-carte">{format!("{} : salarié {} · employeur {}", libelle_rubrique(&l.rubrique), euros(l.montant_sal_centimes), euros(l.montant_pat_centimes))}</li>
                         }).collect_view()}
                     </ul>
                 }.into_any(),

@@ -24,8 +24,9 @@ fn mesure(b: &Bulletin) -> [i64; 9] {
     let rgdu = b
         .lignes
         .iter()
-        .find(|l| l.rubrique == catalogue::RGDU)
-        .map_or(0, |l| -l.montant_pat_centimes);
+        .filter(|l| l.rubrique == catalogue::RGDU || l.rubrique == catalogue::RGDU_RETRAITE)
+        .map(|l| -l.montant_pat_centimes)
+        .sum();
     [
         b.brut_centimes,
         b.total_cotisations_sal_centimes,

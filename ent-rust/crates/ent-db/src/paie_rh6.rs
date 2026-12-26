@@ -135,6 +135,19 @@ fn echeances_du_contrat(c: &LigneContrat) -> Vec<Calculee> {
     v
 }
 
+/// Signalement DSN de fin de contrat : dans les 5 jours ouvrés qui suivent la fin (service-public F23892).
+fn signalement_fin_contrat(contrat: Uuid, salarie: Uuid, fin: NaiveDate) -> Option<Calculee> {
+    let date = vers_date(fin).map(ech::signalement_dsn).and_then(vers_chrono)?;
+    Some(Calculee {
+        nature: ech::Nature::SignalementDsn,
+        cle: contrat.to_string(),
+        date,
+        salarie: Some(salarie),
+        contrat: Some(contrat),
+        retrospective_limitee: true,
+    })
+}
+
 #[derive(sqlx::FromRow)]
 struct Existante {
     id: Uuid,
@@ -212,6 +225,21 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let mut calculees: Vec<Calculee> = contrats.iter().flat_map(echeances_du_contrat).collect();
+        let finis: Vec<(Uuid, Uuid, NaiveDate)> = sqlx::query_as(
+            "SELECT id, salarie_id, fin_le FROM ent_rh_contrat \
+              WHERE etablissement_id = $1 AND etat IN ('rompu', 'termine') AND fin_le IS NOT NULL \
+                AND ($2::uuid IS NULL OR salarie_id = $2) ORDER BY fin_le, id",
+        )
+        .bind(etab)
+        .bind(salarie)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        calculees.extend(
+            finis
+                .into_iter()
+                .filter_map(|(id, sal, fin)| signalement_fin_contrat(id, sal, fin)),
+        );
         if salarie.is_none() {
             calculees.extend(dsn_mensuelles(&mut tx, etab, jour).await?);
         }
@@ -553,6 +581,14 @@ mod tests {
 
     fn natures(v: &[Calculee]) -> Vec<&'static str> {
         v.iter().map(|c| c.nature.code()).collect()
+    }
+
+    #[test]
+    fn fin_de_contrat_appelle_un_signalement_sous_cinq_jours_ouvres() {
+        // Fin le jeudi 31 décembre 2026 ; le 1er janvier est férié : 4, 5, 6, 7 et 8 janvier.
+        let c = signalement_fin_contrat(Uuid::nil(), Uuid::nil(), d(2026, 12, 31)).unwrap();
+        assert_eq!(c.nature.code(), "signalement_dsn");
+        assert_eq!(c.date, d(2027, 1, 8));
     }
 
     #[test]

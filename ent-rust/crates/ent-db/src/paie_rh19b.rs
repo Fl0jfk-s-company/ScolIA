@@ -3,9 +3,10 @@
 //! * **Journal de paie** d'un calcul validé : totaux par rubrique lus aux lignes des bulletins, jamais saisis ni conservés à part
 //!   (le journal égale les bulletins par construction) ; écarts de concordance listés. Pas d'écriture comptable ici : le schéma
 //!   comptable (comptes par rubrique) reste à faire valider par un expert-comptable avant la transmission au 48.
-//! * **Taxe sur les salaires** d'un employeur et d'une année : barème par tranches appliqué à la rémunération annuelle brute de chaque
-//!   salarié (bulletins validés), conservée agrégée en ajout seul. Taux, seuils et abattement lus au référentiel validé : une valeur
-//!   absente ou non validée refuse le calcul.
+//! * **Taxe sur les salaires** d'un employeur et d'une année : barème par tranches appliqué à l'assiette annuelle de chaque salarié
+//!   (assiette CSG sans abattement des bulletins validés, plus la part reprise de l'ancien logiciel), puis franchise, décote et
+//!   abattement ; conservée agrégée en ajout seul (« brut annuel » = assiette). Taux, seuils, franchise, décote et abattement lus au
+//!   référentiel validé : une valeur absente ou non validée refuse le calcul.
 
 use crate::internat_nuit::{conflit, db, refus};
 use crate::paie_rh1::journaliser_detail;
@@ -17,6 +18,7 @@ use domain_eleve::DomainError;
 use ent_auth::Action;
 use ent_paie as paie;
 use ent_types::paie_rh19b::*;
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 fn introuvable() -> EntDbError {
@@ -225,11 +227,28 @@ impl PgEnt {
                 "seuils de la taxe sur les salaires incohérents au référentiel",
             ));
         }
-        let bruts: Vec<i64> = sqlx::query_scalar(
-            "SELECT sum(b.brut_centimes)::BIGINT FROM ent_paie_bulletin b JOIN ent_paie_calcul k \
+        let (Some(franchise), Some(decote)) = (
+            v("taxe_salaires_franchise"),
+            v("taxe_salaires_decote_plafond"),
+        ) else {
+            return Err(conflit(
+                "franchise et décote de la taxe sur les salaires non saisies ou non validées au référentiel (taxe_salaires_franchise, taxe_salaires_decote_plafond)",
+            ));
+        };
+        // Assiette par salarié : bulletins validés (assiette CSG sans abattement), puis la part reprise de l'ancien logiciel
+        // (cumul « brut » de l'année, moins le brut des bulletins validés).
+        type B = (Uuid, i64, String, i64, i64, i64);
+        let bulletins: Vec<B> = sqlx::query_as(
+            "SELECT b.salarie_id, b.brut_centimes, b.population, \
+               COALESCE((SELECT sum(l.montant_pat_centimes) FROM ent_paie_bulletin_ligne l WHERE l.etablissement_id = b.etablissement_id \
+                 AND l.bulletin_id = b.id AND l.rubrique IN ('prevoyance', 'mutuelle')), 0)::BIGINT, \
+               COALESCE((SELECT sum(l.base_centimes) FROM ent_paie_bulletin_ligne l WHERE l.etablissement_id = b.etablissement_id \
+                 AND l.bulletin_id = b.id AND l.rubrique = 'csg_deductible'), 0)::BIGINT, \
+               COALESCE((SELECT max(r.valeur) FROM ent_paie_bulletin_reference r WHERE r.etablissement_id = b.etablissement_id \
+                 AND r.bulletin_id = b.id AND r.code = 'abattement_csg_crds'), 0)::BIGINT \
+             FROM ent_paie_bulletin b JOIN ent_paie_calcul k \
                ON k.etablissement_id = b.etablissement_id AND k.id = b.calcul_id \
-              WHERE b.etablissement_id = $1 AND k.employeur_id = $2 AND k.etat = 'valide' AND k.annee = $3 \
-              GROUP BY b.salarie_id",
+              WHERE b.etablissement_id = $1 AND k.employeur_id = $2 AND k.etat = 'valide' AND k.annee = $3",
         )
         .bind(etab)
         .bind(employeur)
@@ -237,13 +256,50 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let mut assiettes: BTreeMap<Uuid, i64> = BTreeMap::new();
+        let mut bruts_valides: BTreeMap<Uuid, i64> = BTreeMap::new();
+        for (sal, brut, population, prevoyance_sante, base_csg, abattement) in bulletins {
+            *bruts_valides.entry(sal).or_insert(0) += brut;
+            *assiettes.entry(sal).or_insert(0) += paie::taxes::assiette_bulletin(
+                brut,
+                prevoyance_sante,
+                base_csg,
+                abattement,
+                population == "apprenti" || population == "stagiaire",
+            );
+        }
+        let cumuls: Vec<(Uuid, i64)> = sqlx::query_as(
+            "SELECT c.salarie_id, c.montant_centimes FROM ent_paie_cumul c JOIN ent_rh_salarie s \
+               ON s.etablissement_id = c.etablissement_id AND s.id = c.salarie_id \
+              WHERE c.etablissement_id = $1 AND s.employeur_id = $2 AND c.annee = $3 AND c.code = 'brut'",
+        )
+        .bind(etab)
+        .bind(employeur)
+        .bind(s.annee)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for (sal, brut) in cumuls {
+            let repris = brut - bruts_valides.get(&sal).copied().unwrap_or(0);
+            if repris > 0 {
+                *assiettes.entry(sal).or_insert(0) += repris;
+            }
+        }
+        let bruts: Vec<i64> = assiettes.into_values().collect();
         if bruts.is_empty() {
             return Err(conflit(
                 "aucun bulletin validé cette année-là : taxe non calculable",
             ));
         }
-        let (base, brute, due) =
-            paie::taxes::taxe_salaires(&bruts, s.coefficient_pm, s1, s2, (t1, t2, t3), ab);
+        let (base, brute, due) = paie::taxes::taxe_salaires_avec_franchise(
+            &bruts,
+            s.coefficient_pm,
+            s1,
+            s2,
+            (t1, t2, t3),
+            (franchise, decote),
+            ab,
+        );
         let total: i64 = bruts.iter().sum();
         let nb = i32::try_from(bruts.len()).unwrap_or(i32::MAX);
         let id = Uuid::new_v4();

@@ -34,6 +34,9 @@ pub const CATALOGUE_NATIONAL: &[(&str, &str, bool, bool)] = &[
     ("rgdu_seuil_smic", "millioniemes", false, false),
     ("rgdu_smic_horaire", "centimes", false, false),
     ("rgdu_at_mp_max", "millioniemes", false, false),
+    ("rgdu_retraite_compl_max", "millioniemes", false, false),
+    ("apprenti_seuil_smic_anterieur", "millioniemes", false, false),
+    ("exoneration_ir_apprenti_plafond", "centimes", false, false),
     ("taux_csg_deductible", "millioniemes", false, false),
     ("taux_csg_non_deductible", "millioniemes", false, false),
     ("taux_crds", "millioniemes", false, false),
@@ -154,6 +157,17 @@ pub const CATALOGUE_NATIONAL: &[(&str, &str, bool, bool)] = &[
     ("taxe_salaires_seuil_1", "centimes", false, false),
     ("taxe_salaires_seuil_2", "centimes", false, false),
     ("taxe_salaires_abattement", "centimes", false, false),
+    ("taxe_salaires_franchise", "centimes", false, false),
+    ("taxe_salaires_decote_plafond", "centimes", false, false),
+    // Solde de tout compte (migration 3085) : lus par `paie_rh_depart`.
+    ("cdd_taux_precarite", "millioniemes", false, false),
+    ("cp_precarite_dans_assiette", "nombre", false, false),
+    ("licenciement_anciennete_min_mois", "nombre", false, false),
+    ("licenciement_fraction_1", "millioniemes", false, false),
+    ("licenciement_fraction_2", "millioniemes", false, false),
+    ("licenciement_palier_annees", "nombre", false, false),
+    ("retraite_depart_mois", "millioniemes", false, true),
+    ("indemnite_rupture_exoneration_max", "centimes", false, false),
 ];
 
 /// Paramètre de l'employeur connu : (code, unité).

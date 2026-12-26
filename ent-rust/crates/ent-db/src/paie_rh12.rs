@@ -324,6 +324,22 @@ fn anciennete_annees(depuis: NaiveDate, au: NaiveDate) -> u32 {
     a.max(0) as u32
 }
 
+/// Moyenne des salaires des périodes, pondérée par leurs jours dans `[du, au]` ; `None` si une seule période (ou aucune).
+fn salaire_pondere(segments: &[(NaiveDate, Option<NaiveDate>, i64)], du: NaiveDate, au: NaiveDate) -> Option<i64> {
+    if segments.len() < 2 {
+        return None;
+    }
+    let (mut somme, mut jours) = (0i64, 0i64);
+    for (d, f, montant) in segments {
+        let n = (f.map_or(au, |f| f.min(au)) - (*d).max(du)).num_days() + 1;
+        if n > 0 {
+            somme += montant * n;
+            jours += n;
+        }
+    }
+    (jours > 0).then(|| paie::montant::rapport(somme, 1, jours))
+}
+
 /// Charge le contrat vivant du mois, la rémunération à date et le profil ; `Ok(None)` : aucun contrat ce mois-là (rien à payer).
 /// `Err(motif)` : de quoi expliquer ce qui manque au dossier (le calcul entier est refusé).
 pub(crate) async fn charger(
@@ -410,6 +426,20 @@ pub(crate) async fn charger(
             "{matricule} : aucune rémunération de référence au {jour_paie}"
         )));
     };
+    // Rémunération (ou quotité payée) changée en cours de mois : le salaire de base est la moyenne des périodes, au prorata des
+    // jours calendaires de présence, comme la présence elle-même.
+    let segments: Vec<(NaiveDate, Option<NaiveDate>, i64)> = sqlx::query_as(
+        "SELECT du, au, salaire_base_mensuel_centimes FROM ent_rh_remuneration WHERE etablissement_id = $1 AND contrat_id = $2 \
+         AND du <= $4 AND (au IS NULL OR au >= $3) ORDER BY du",
+    )
+    .bind(etab)
+    .bind(contrat)
+    .bind(debut_eff)
+    .bind(fin_eff)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let salaire = salaire_pondere(&segments, debut_eff, fin_eff).unwrap_or(salaire);
     type P = (String, Option<String>, bool, bool);
     let p: Option<P> = sqlx::query_as(
         "SELECT population, classification, couvert_prevoyance, couvert_mutuelle FROM ent_paie_profil \
@@ -446,12 +476,19 @@ pub(crate) async fn charger(
     e.classification = classification;
     e.couvert_prevoyance = prev;
     e.couvert_mutuelle = mutu;
+    e.apprentissage_avant_mars_2025 = apprentissage_ancien(population, du);
     Ok(Ok(Some(Charge {
         salarie,
         matricule: matricule.to_string(),
         contrat,
         entrees: e,
     })))
+}
+
+/// Apprenti sous contrat antérieur au 1er mars 2025 (date de début du contrat).
+fn apprentissage_ancien(population: paie::Population, du: NaiveDate) -> bool {
+    population == paie::Population::Apprenti
+        && NaiveDate::from_ymd_opt(2025, 3, 1).is_some_and(|d| du < d)
 }
 
 /// Variables du mois → entrées du moteur (validation de forme ; les bornes sont celles du moteur).
@@ -1338,6 +1375,9 @@ async fn enregistrer(
     for (code, v) in &cumuls_avant.valeurs {
         variables.push(("cumul_avant", code.clone(), *v, None));
     }
+    for (code, v) in &b.cumuls.valeurs {
+        variables.push(("cumul_apres", code.clone(), *v, None));
+    }
     let mut rangs: BTreeMap<&str, i32> = BTreeMap::new();
     for (genre, code, valeur, valeur2) in variables {
         let rang = rangs.entry(genre).or_insert(0);
@@ -1440,7 +1480,17 @@ async fn relire(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Relu, E
     .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
+    let contrat_du: NaiveDate = sqlx::query_scalar(
+        "SELECT du FROM ent_rh_contrat WHERE etablissement_id = $1 AND id = $2",
+    )
+    .bind(etab)
+    .bind(row.try_get::<Uuid, _>("contrat_id").map_err(db)?)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    e.apprentissage_avant_mars_2025 = apprentissage_ancien(population, contrat_du);
     let mut cumuls = paie::Cumuls::vides(annee);
+    let mut apres = paie::Cumuls::vides(annee);
     for (genre, code, valeur, valeur2) in vars {
         match genre.as_str() {
             "absence" => e.absences.push(paie::Absence {
@@ -1461,6 +1511,9 @@ async fn relire(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Relu, E
                 montant_centimes: valeur,
                 soumise: valeur2 == Some(1),
             }),
+            "cumul_apres" => {
+                apres.valeurs.insert(code, valeur);
+            }
             _ => {
                 cumuls.valeurs.insert(code, valeur);
             }
@@ -1475,17 +1528,83 @@ async fn relire(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Relu, E
     .await
     .map_err(db)?;
     let mut r = paie::Referentiel::new();
+    let mut references = Vec::new();
     for (code, cle, valeur, version) in refs {
         r.inserer(&code, &cle, valeur, &version);
+        references.push(paie::ReferenceUtilisee {
+            code,
+            cle,
+            valeur,
+            version,
+        });
     }
-    // Le bulletin conservé : on le recalcule depuis l'instantané conservé et on vérifie que son empreinte est celle de la base.
-    let mut b = paie::calculer(&e, &r, &cumuls).map_err(erreur_calcul)?;
-    if b.empreinte != empreinte {
-        return Err(conflit(
-            "le bulletin conservé ne se rejoue plus à l'identique (empreinte différente)",
-        ));
-    }
-    b.empreinte = empreinte;
+    let b = if apres.valeurs.is_empty() {
+        // Bulletin antérieur à la conservation des cumuls d'arrivée : rejeu, empreinte vérifiée.
+        let b = paie::calculer(&e, &r, &cumuls).map_err(erreur_calcul)?;
+        if b.empreinte != empreinte {
+            return Err(conflit(
+                "le bulletin conservé ne se rejoue plus à l'identique (empreinte différente)",
+            ));
+        }
+        b
+    } else {
+        // Le bulletin conservé se lit depuis ses lignes enregistrées, sans recalcul.
+        type L = (i64, String, String, i64, Option<i64>, Option<i64>, i64, i64);
+        let l: Vec<L> = sqlx::query_as(
+            "SELECT ordre, rubrique, nature, base_centimes, taux_sal_pm, taux_pat_pm, montant_sal_centimes, montant_pat_centimes \
+             FROM ent_paie_bulletin_ligne WHERE etablissement_id = $1 AND bulletin_id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        let mut lignes = Vec::with_capacity(l.len());
+        for (ordre, rubrique, nature, base, ts, tp, ms, mp) in l {
+            lignes.push(paie::Ligne {
+                ordre: u32::try_from(ordre).map_err(|_| refus("ligne conservée illisible"))?,
+                rubrique,
+                nature: match nature.as_str() {
+                    "gain" => paie::Nature::Gain,
+                    "cotisation" => paie::Nature::Cotisation,
+                    "reduction" => paie::Nature::Reduction,
+                    "non_soumis" => paie::Nature::NonSoumis,
+                    "retenue" => paie::Nature::Retenue,
+                    _ => return Err(refus("ligne conservée illisible")),
+                },
+                base_centimes: base,
+                taux_sal_pm: ts,
+                taux_pat_pm: tp,
+                montant_sal_centimes: ms,
+                montant_pat_centimes: mp,
+            });
+        }
+        paie::reconstituer(paie::Bulletin {
+            salarie: e.salarie.clone(),
+            periode: e.periode,
+            population: e.population,
+            lignes,
+            brut_centimes: g("brut_centimes")?,
+            non_soumis_centimes: g("non_soumis_centimes")?,
+            assiette_plafonnee_centimes: g("assiette_plafonnee_centimes")?,
+            total_cotisations_sal_centimes: g("total_cotisations_sal_centimes")?,
+            total_cotisations_pat_centimes: g("total_cotisations_pat_centimes")?,
+            csg_crds_assiette_centimes: g("csg_crds_assiette_centimes")?,
+            net_social_centimes: g("net_social_centimes")?,
+            net_imposable_centimes: g("net_imposable_centimes")?,
+            pas_base_centimes: g("pas_base_centimes")?,
+            pas_taux_pm: g("pas_taux_pm")?,
+            pas_centimes: g("pas_centimes")?,
+            net_avant_pas_centimes: g("net_avant_pas_centimes")?,
+            net_a_payer_centimes: g("net_a_payer_centimes")?,
+            cout_employeur_centimes: g("cout_employeur_centimes")?,
+            heures_remunerees_centiemes: g("heures_remunerees_centiemes")?,
+            references,
+            cumuls: apres,
+            empreinte,
+        })
+        .map_err(|_| conflit("le bulletin conservé ne correspond plus à son empreinte"))?
+    };
     Ok(Relu {
         salarie,
         entrees: e,
@@ -1550,4 +1669,19 @@ async fn lire_calcul(
         etat,
         bulletins,
     })
+}
+
+#[cfg(test)]
+mod tests_salaire_pondere {
+    use super::salaire_pondere;
+    use chrono::NaiveDate;
+
+    #[test]
+    fn changement_en_cours_de_mois() {
+        let d = |j| NaiveDate::from_ymd_opt(2026, 9, j).unwrap();
+        // 3 000 € jusqu'au 15, puis 1 500 € : 2 250 € sur les 30 jours.
+        let l = [(d(1), Some(d(15)), 300_000), (d(16), None, 150_000)];
+        assert_eq!(salaire_pondere(&l, d(1), d(30)), Some(225_000));
+        assert_eq!(salaire_pondere(&l[..1], d(1), d(30)), None);
+    }
 }

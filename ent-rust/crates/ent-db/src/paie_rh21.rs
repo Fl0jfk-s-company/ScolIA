@@ -47,6 +47,27 @@ fn annee_ok(annee: i32) -> Result<(), EntDbError> {
     }
 }
 
+/// Paramètres revalorisés chaque année : une valeur de l'an passé restée ouverte (`au` vide) ne vaut pas pour l'année suivante,
+/// il faut une version datée de cette année.
+pub const ANNUELS: [&str; 10] = [
+    "plafond_ss_mensuel",
+    "plafond_ss_annuel",
+    "plafond_ss_horaire",
+    "smic_horaire",
+    "rgdu_smic_horaire",
+    "taxe_salaires_seuil_1",
+    "taxe_salaires_seuil_2",
+    "taxe_salaires_abattement",
+    "exoneration_ir_apprenti_plafond",
+    "grille_neutre_pas",
+];
+
+/// Une valeur validée en vigueur au 1er janvier de `annee`, à effet depuis `du`, vaut-elle pour cette année ?
+pub fn vaut_pour(code: &str, du: NaiveDate, annee: i32) -> bool {
+    use chrono::Datelike;
+    du.year() >= annee || !ANNUELS.contains(&code)
+}
+
 /// Date limite d'une étape pour la campagne de `annee`.
 pub fn echeance(annee: i32, mois: u32, jour: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(annee - 1, mois, jour).expect("date de campagne valide")
@@ -69,9 +90,9 @@ impl PgEnt {
     /// Codes de paramètres nationaux du catalogue sans valeur validée au 1er janvier de `annee`.
     async fn parametres_manquants(&self, annee: i32) -> Result<Vec<String>, EntDbError> {
         let d = NaiveDate::from_ymd_opt(annee, 1, 1).ok_or_else(|| refus("année invalide"))?;
-        let presents: Vec<(String, bool)> = sqlx::query_as(
-            "SELECT DISTINCT code, (idcc IS NOT NULL) FROM ent_paie_parametre \
-              WHERE etat = 'valide' AND du <= $1 AND (au IS NULL OR au >= $1)",
+        let presents: Vec<(String, bool, NaiveDate)> = sqlx::query_as(
+            "SELECT code, (idcc IS NOT NULL), max(du) FROM ent_paie_parametre \
+              WHERE etat = 'valide' AND du <= $1 AND (au IS NULL OR au >= $1) GROUP BY 1, 2",
         )
         .bind(d)
         .fetch_all(self.pool())
@@ -82,7 +103,7 @@ impl PgEnt {
             .filter(|(code, _, ccn, _)| {
                 !presents
                     .iter()
-                    .any(|(c, avec_idcc)| c == code && avec_idcc == ccn)
+                    .any(|(c, avec_idcc, du)| c == code && avec_idcc == ccn && vaut_pour(c, *du, annee))
             })
             .map(|(code, _, _, _)| (*code).to_string())
             .collect();
@@ -352,6 +373,17 @@ mod tests {
     fn echeances_en_decembre_de_l_annee_precedente() {
         assert_eq!(echeance(2027, 12, 1), d(2026, 12, 1));
         assert_eq!(echeance(2027, 12, 31), d(2026, 12, 31));
+    }
+
+    #[test]
+    fn une_valeur_annuelle_de_l_an_passe_ne_couvre_pas_l_annee_suivante() {
+        assert!(!vaut_pour("plafond_ss_annuel", d(2026, 1, 1), 2027));
+        assert!(!vaut_pour("smic_horaire", d(2026, 12, 1), 2027));
+        assert!(vaut_pour("smic_horaire", d(2027, 1, 1), 2027));
+        assert!(vaut_pour("taux_crds", d(2026, 1, 1), 2027));
+        assert!(ANNUELS
+            .iter()
+            .all(|a| CATALOGUE_NATIONAL.iter().any(|c| c.0 == *a)));
     }
 
     #[test]

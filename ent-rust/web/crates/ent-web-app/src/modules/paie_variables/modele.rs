@@ -76,11 +76,9 @@ pub fn libelle_source(code: &str) -> &'static str {
     }
 }
 
-/// Montant en centimes : « 12,50 € », « -30,00 € ».
+/// Montant en centimes : « 12,50 € », « -30,00 € », « 1 520,50 € ».
 pub fn euros(centimes: i64) -> String {
-    let signe = if centimes < 0 { "-" } else { "" };
-    let a = centimes.unsigned_abs();
-    format!("{signe}{},{:02} €", a / 100, a % 100)
+    crate::modules::paie_bulletins::modele::euros(centimes)
 }
 
 /// Quantité d'une variable selon son unité : `heure` et `jour` en millièmes, `centimes` en euros.
@@ -320,6 +318,7 @@ mod tests {
         assert_eq!(phrase_quantite("centimes", -3000), "-30,00 €");
         assert_eq!(phrase_quantite("heure", -250), "-0,25 h");
         assert_eq!(euros(5), "0,05 €");
+        assert_eq!(euros(123_456_78), "123\u{202f}456,78 €");
     }
 
     #[test]

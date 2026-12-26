@@ -285,7 +285,23 @@ impl PgEnt {
         if a.4 {
             return Err(conflit("cette période est annulée"));
         }
-        if a.3 > crate::paie_rh3b::jour_etab(&mut tx, etab, maintenant).await? {
+        // Un départ en cours de période la termine à la date de fin du contrat (régularisation à la sortie).
+        let sortie: Option<NaiveDate> = sqlx::query_scalar::<_, Option<NaiveDate>>(
+            "SELECT max(COALESCE(LEAST(au, fin_le), au, fin_le)) FROM ent_rh_contrat WHERE etablissement_id = $1 AND salarie_id = $2 \
+               AND etat IN ('signe', 'en_cours', 'rompu', 'termine') AND du <= $4 \
+               AND COALESCE(LEAST(au, fin_le), au, fin_le, $4) >= $3 \
+             HAVING bool_and(COALESCE(LEAST(au, fin_le), au, fin_le) IS NOT NULL)",
+        )
+        .bind(etab)
+        .bind(a.1)
+        .bind(a.2)
+        .bind(a.3)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .flatten();
+        let terme = sortie.map_or(a.3, |f| f.min(a.3));
+        if terme > crate::paie_rh3b::jour_etab(&mut tx, etab, maintenant).await? {
             return Err(conflit(
                 "la période d'annualisation n'est pas terminée : régularisation impossible",
             ));
@@ -298,7 +314,7 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        let (debut, fin) = bornes_mois(a.3.year(), a.3.month())?;
+        let (debut, fin) = bornes_mois(terme.year(), terme.month())?;
         let charge = match charger(&mut tx, etab, a.1, &matricule, debut, fin).await? {
             Ok(Some(c)) => c,
             Ok(None) => return Err(conflit("aucun contrat à la fin de la période")),
@@ -306,7 +322,7 @@ impl PgEnt {
                 return Err(EntDbError::ConflitDossierDetail(format!("dossier incomplet : {m}")))
             }
         };
-        let r = referentiel_a(&mut tx, etab, employeur, a.3).await?;
+        let r = referentiel_a(&mut tx, etab, employeur, terme).await?;
         let v = |code: &str, cle: &str| r.get(code, cle).map(|x| x.valeur);
         let (Some(annuelles), Some(plein), Some(maj)) = (
             v("annualisation_heures_annuelles", ""),
@@ -321,11 +337,30 @@ impl PgEnt {
         let dues = proratiser_periode(
             paie::annualisation::heures_dues(annuelles, contrat, plein),
             a.2,
-            a.3,
+            terme,
         );
+        // Les heures déjà payées au fil des mois ne se paient pas une seconde fois à la régularisation.
+        let payees: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(sum(v.quantite), 0)::BIGINT / 10 FROM ent_rh_variable v \
+               JOIN ent_rh_periode p ON p.etablissement_id = v.etablissement_id AND p.id = v.periode_id AND p.etat = 'arretee' \
+               JOIN ent_rh_heure h ON h.etablissement_id = v.etablissement_id AND h.id = v.source_id \
+              WHERE v.etablissement_id = $1 AND v.salarie_id = $2 AND v.source_type = 'rh_heure' AND v.etat = 'validee' \
+                AND h.le BETWEEN $3 AND $4",
+        )
+        .bind(etab)
+        .bind(a.1)
+        .bind(a.2)
+        .bind(terme)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
         let taux = paie::annualisation::taux_horaire(charge.entrees.salaire_base_centimes, contrat);
-        let (sens, ecart, montant) =
-            paie::annualisation::regularisation(s.heures_effectuees_centiemes, dues, taux, maj);
+        let (sens, ecart, montant) = paie::annualisation::regularisation(
+            (s.heures_effectuees_centiemes - payees).max(0),
+            dues,
+            taux,
+            maj,
+        );
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_paie_regularisation (id, etablissement_id, annualisation_id, heures_effectuees_centiemes, \

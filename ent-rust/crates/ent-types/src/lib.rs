@@ -111,6 +111,7 @@ pub mod internat_sorties;
 pub mod internat_vie;
 pub mod invitations;
 pub mod materiel;
+pub mod paie_depart;
 pub mod paie_moi;
 pub mod paie_rh;
 pub mod paie_rh12c;

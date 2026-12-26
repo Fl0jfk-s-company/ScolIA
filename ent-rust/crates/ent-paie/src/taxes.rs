@@ -22,6 +22,30 @@ pub fn taxe_remuneration(
     rapport(p1, taux_1, 1_000_000) + rapport(p2, taux_2, 1_000_000) + rapport(p3, taux_3, 1_000_000)
 }
 
+/// Assiette d'un bulletin (CGI, art. 231 : celle de la CSG, sans l'abattement de 1,75 %) : brut et contributions patronales de
+/// prévoyance et de santé. Apprenti ou stagiaire : la seule part soumise à la CSG, retrouvée depuis la base de la ligne CSG
+/// (0 sans ligne : entièrement exonérée).
+pub fn assiette_bulletin(
+    brut: i64,
+    prevoyance_sante_pat: i64,
+    base_csg: i64,
+    abattement_csg_pm: i64,
+    apprenti_ou_stagiaire: bool,
+) -> i64 {
+    if !apprenti_ou_stagiaire {
+        return (brut + prevoyance_sante_pat).max(0);
+    }
+    if base_csg <= 0 {
+        return 0;
+    }
+    let part = (base_csg - prevoyance_sante_pat).max(0);
+    rapport(
+        part,
+        1_000_000,
+        1_000_000 - abattement_csg_pm.clamp(0, 500_000),
+    ) + prevoyance_sante_pat
+}
+
 /// Résultat agrégé sans franchise ni décote : (base assujettie totale, taxe brute, taxe après abattement).
 pub fn taxe_salaires(
     bruts_annuels: &[i64],

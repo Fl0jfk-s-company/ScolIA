@@ -33,7 +33,8 @@ NAT = {
     "plafond_ss_mensuel": 400500, "plafond_ss_horaire": 2600, "smic_horaire": 1202, "heures_temps_plein_mensuelles": 15167,
     "pss_multiple_t2": 8_000_000, "pss_multiple_chomage": 4_000_000, "pss_multiple_csg": 4_000_000,
     "rgdu_tmin": 20_000, "rgdu_tdelta_moins_50": 378_100, "rgdu_tdelta_50_et_plus": 382_100, "rgdu_puissance": 1_750_000,
-    "rgdu_seuil_smic": 3_000_000, "rgdu_smic_horaire": 1202, "rgdu_at_mp_max": 4_900, "taux_csg_deductible": 68_000, "taux_csg_non_deductible": 24_000, "taux_crds": 5_000,
+    "rgdu_seuil_smic": 3_000_000, "rgdu_smic_horaire": 1202, "rgdu_at_mp_max": 4_900, "rgdu_retraite_compl_max": 60_100, "apprenti_seuil_smic_anterieur": 790_000,
+    "exoneration_ir_apprenti_plafond": 2_187_600, "taux_csg_deductible": 68_000, "taux_csg_non_deductible": 24_000, "taux_crds": 5_000,
     "abattement_csg_crds": 17_500, "taux_vieillesse_plafonnee_sal": 69_000, "taux_vieillesse_plafonnee_pat": 85_500,
     "taux_vieillesse_deplafonnee_sal": 4_000, "taux_vieillesse_deplafonnee_pat": 20_200, "taux_maladie_pat": 70_000,
     "taux_maladie_pat_haut": 130_000, "seuil_maladie_pat_smic": 2_500_000, "taux_allocations_familiales_pat": 34_500,
@@ -184,7 +185,8 @@ def calcul(s, effectif):
         pw = puissance(x, N["rgdu_puissance"])
         exact = (Decimal(N["rgdu_tmin"]) + Decimal(td) * pw) / 100
         coef = int(exact.to_integral_value(rounding="ROUND_HALF_UP")) * 100
-        cap = sum(pat.get(k, 0) for k in ("maladie", "vp", "vd", "af", "fnal", "csa", "chomage", "rc1", "rc2", "ceg1", "ceg2"))
+        cap = sum(pat.get(k, 0) for k in ("maladie", "vp", "vd", "af", "fnal", "csa", "chomage"))
+        cap += min(sum(pat.get(k, 0) for k in ("rc1", "rc2", "ceg1", "ceg2")), pm(rem, N["rgdu_retraite_compl_max"]))
         cap += min(pat.get("atmp", 0), pm(rem, N["rgdu_at_mp_max"]))
         rgdu = min(pm(rem, coef), cap)
         if rgdu:
@@ -201,7 +203,9 @@ def calcul(s, effectif):
     if hs_tot > 0 and not stag:
         net_hs = hs_tot - rnd(F(t_sal - csgnd - crds) * hs_tot / brut)
         exo = min(max(0, net_hs), max(0, N["hs_exoneration_ir_plafond"] - s["cumul_exo"]))
-    net_imp = net_social + csgnd + crds + reint - exo
+    net_imp = net_social + csgnd + crds + pat.get("mutu", 0) - exo
+    if (appr or stag) and net_imp > 0:
+        net_imp -= min(net_imp, N["exoneration_ir_apprenti_plafond"])
     non_soumis = non_soumis_primes + s["frais"]
     avant = net_social - s["avantages"] + non_soumis
     base_pas = max(0, net_imp)
@@ -382,6 +386,7 @@ def emet():
         out.append(f"                couvert_prevoyance: {str(s['prev']).lower()},")
         out.append(f"                couvert_mutuelle: {str(s['mutu']).lower()},")
         out.append(f"                taux_pas_pm: {rs(s['pas'])},")
+        out.append("                apprentissage_avant_mars_2025: false,")
         out.append("            },")
         out.append(f"            cumul_exo_hs: {s['cumul_exo']},")
         out.append("            attendu: [" + ", ".join(str(x) for x in att) + "],")

@@ -17,73 +17,76 @@ pub fn referentiel(effectif: i64) -> Referentiel {
     r.inserer("rgdu_seuil_smic", "", 3000000, "v-012");
     r.inserer("rgdu_smic_horaire", "", 1202, "v-013");
     r.inserer("rgdu_at_mp_max", "", 4900, "v-014");
-    r.inserer("taux_csg_deductible", "", 68000, "v-015");
-    r.inserer("taux_csg_non_deductible", "", 24000, "v-016");
-    r.inserer("taux_crds", "", 5000, "v-017");
-    r.inserer("abattement_csg_crds", "", 17500, "v-018");
-    r.inserer("taux_vieillesse_plafonnee_sal", "", 69000, "v-019");
-    r.inserer("taux_vieillesse_plafonnee_pat", "", 85500, "v-020");
-    r.inserer("taux_vieillesse_deplafonnee_sal", "", 4000, "v-021");
-    r.inserer("taux_vieillesse_deplafonnee_pat", "", 20200, "v-022");
-    r.inserer("taux_maladie_pat", "", 70000, "v-023");
-    r.inserer("taux_maladie_pat_haut", "", 130000, "v-024");
-    r.inserer("seuil_maladie_pat_smic", "", 2500000, "v-025");
-    r.inserer("taux_allocations_familiales_pat", "", 34500, "v-026");
-    r.inserer("taux_allocations_familiales_pat_haut", "", 52500, "v-027");
-    r.inserer("seuil_allocations_familiales_smic", "", 3500000, "v-028");
-    r.inserer("taux_chomage_pat", "", 40500, "v-029");
-    r.inserer("taux_ags_pat", "", 2500, "v-030");
-    r.inserer("taux_apec_sal", "", 240, "v-031");
-    r.inserer("taux_apec_pat", "", 360, "v-032");
-    r.inserer("taux_fnal_moins_50", "", 1000, "v-033");
-    r.inserer("taux_fnal_50_et_plus", "", 5000, "v-034");
-    r.inserer("taux_csa", "", 3000, "v-035");
-    r.inserer("taux_formation_moins_11", "", 5500, "v-036");
-    r.inserer("taux_formation_11_et_plus", "", 10000, "v-037");
-    r.inserer("taux_dialogue_social", "", 160, "v-038");
-    r.inserer("taux_cpf_cdd", "", 10000, "v-039");
-    r.inserer("seuil_effectif_11", "", 11, "v-040");
-    r.inserer("seuil_effectif_50", "", 50, "v-041");
-    r.inserer("apprenti_seuil_smic", "", 790000, "v-042");
-    r.inserer("stagiaire_taux_franchise", "", 150000, "v-043");
-    r.inserer("hs_reduction_sal_taux", "", 111310, "v-044");
-    r.inserer("hs_exoneration_ir_plafond", "", 750000, "v-045");
-    r.inserer("contingent_heures_sup", "", 22000, "v-046");
-    r.inserer("taux_retraite_compl_sal", "t1", 31500, "v-047");
-    r.inserer("taux_retraite_compl_sal", "t2", 86400, "v-048");
-    r.inserer("taux_retraite_compl_sal", "ceg_t1", 8600, "v-049");
-    r.inserer("taux_retraite_compl_sal", "ceg_t2", 10800, "v-050");
-    r.inserer("taux_retraite_compl_sal", "cet", 1400, "v-051");
-    r.inserer("taux_retraite_compl_pat", "t1", 47200, "v-052");
-    r.inserer("taux_retraite_compl_pat", "t2", 129500, "v-053");
-    r.inserer("taux_retraite_compl_pat", "ceg_t1", 12900, "v-054");
-    r.inserer("taux_retraite_compl_pat", "ceg_t2", 16200, "v-055");
-    r.inserer("taux_retraite_compl_pat", "cet", 2100, "v-056");
-    r.inserer("grille_neutre_pas", "0", 0, "v-057");
-    r.inserer("grille_neutre_pas", "1620", 5000, "v-058");
-    r.inserer("grille_neutre_pas", "1683", 13000, "v-059");
-    r.inserer("grille_neutre_pas", "1791", 21000, "v-060");
-    r.inserer("grille_neutre_pas", "1911", 29000, "v-061");
-    r.inserer("grille_neutre_pas", "2042", 35000, "v-062");
-    r.inserer("grille_neutre_pas", "2151", 41000, "v-063");
-    r.inserer("grille_neutre_pas", "2294", 53000, "v-064");
-    r.inserer("grille_neutre_pas", "2714", 75000, "v-065");
-    r.inserer("grille_neutre_pas", "2912", 99000, "v-066");
-    r.inserer("grille_neutre_pas", "3340", 119000, "v-067");
-    r.inserer("grille_neutre_pas", "4500", 150000, "v-068");
-    r.inserer("ccn_prime_anciennete", "3", 10000, "v-069");
-    r.inserer("ccn_prime_anciennete", "6", 20000, "v-070");
-    r.inserer("ccn_prime_anciennete", "9", 30000, "v-071");
-    r.inserer("ccn_minimum_hierarchique", "a1", 182500, "v-072");
-    r.inserer("ccn_minimum_hierarchique", "b2", 210000, "v-073");
-    r.inserer("taux_at_mp", "", 11000, "v-074");
-    r.inserer("versement_mobilite_taux", "", 17500, "v-075");
-    r.inserer("mutuelle_part_pat", "", 2500, "v-076");
-    r.inserer("mutuelle_montant_sal", "", 2500, "v-077");
-    r.inserer("prevoyance_taux_sal", "cadre", 8000, "v-078");
-    r.inserer("prevoyance_taux_sal", "non_cadre", 5000, "v-079");
-    r.inserer("prevoyance_taux_pat", "cadre", 15000, "v-080");
-    r.inserer("prevoyance_taux_pat", "non_cadre", 10000, "v-081");
+    r.inserer("rgdu_retraite_compl_max", "", 60100, "v-015");
+    r.inserer("apprenti_seuil_smic_anterieur", "", 790000, "v-016");
+    r.inserer("exoneration_ir_apprenti_plafond", "", 2187600, "v-017");
+    r.inserer("taux_csg_deductible", "", 68000, "v-018");
+    r.inserer("taux_csg_non_deductible", "", 24000, "v-019");
+    r.inserer("taux_crds", "", 5000, "v-020");
+    r.inserer("abattement_csg_crds", "", 17500, "v-021");
+    r.inserer("taux_vieillesse_plafonnee_sal", "", 69000, "v-022");
+    r.inserer("taux_vieillesse_plafonnee_pat", "", 85500, "v-023");
+    r.inserer("taux_vieillesse_deplafonnee_sal", "", 4000, "v-024");
+    r.inserer("taux_vieillesse_deplafonnee_pat", "", 20200, "v-025");
+    r.inserer("taux_maladie_pat", "", 70000, "v-026");
+    r.inserer("taux_maladie_pat_haut", "", 130000, "v-027");
+    r.inserer("seuil_maladie_pat_smic", "", 2500000, "v-028");
+    r.inserer("taux_allocations_familiales_pat", "", 34500, "v-029");
+    r.inserer("taux_allocations_familiales_pat_haut", "", 52500, "v-030");
+    r.inserer("seuil_allocations_familiales_smic", "", 3500000, "v-031");
+    r.inserer("taux_chomage_pat", "", 40500, "v-032");
+    r.inserer("taux_ags_pat", "", 2500, "v-033");
+    r.inserer("taux_apec_sal", "", 240, "v-034");
+    r.inserer("taux_apec_pat", "", 360, "v-035");
+    r.inserer("taux_fnal_moins_50", "", 1000, "v-036");
+    r.inserer("taux_fnal_50_et_plus", "", 5000, "v-037");
+    r.inserer("taux_csa", "", 3000, "v-038");
+    r.inserer("taux_formation_moins_11", "", 5500, "v-039");
+    r.inserer("taux_formation_11_et_plus", "", 10000, "v-040");
+    r.inserer("taux_dialogue_social", "", 160, "v-041");
+    r.inserer("taux_cpf_cdd", "", 10000, "v-042");
+    r.inserer("seuil_effectif_11", "", 11, "v-043");
+    r.inserer("seuil_effectif_50", "", 50, "v-044");
+    r.inserer("apprenti_seuil_smic", "", 790000, "v-045");
+    r.inserer("stagiaire_taux_franchise", "", 150000, "v-046");
+    r.inserer("hs_reduction_sal_taux", "", 111310, "v-047");
+    r.inserer("hs_exoneration_ir_plafond", "", 750000, "v-048");
+    r.inserer("contingent_heures_sup", "", 22000, "v-049");
+    r.inserer("taux_retraite_compl_sal", "t1", 31500, "v-050");
+    r.inserer("taux_retraite_compl_sal", "t2", 86400, "v-051");
+    r.inserer("taux_retraite_compl_sal", "ceg_t1", 8600, "v-052");
+    r.inserer("taux_retraite_compl_sal", "ceg_t2", 10800, "v-053");
+    r.inserer("taux_retraite_compl_sal", "cet", 1400, "v-054");
+    r.inserer("taux_retraite_compl_pat", "t1", 47200, "v-055");
+    r.inserer("taux_retraite_compl_pat", "t2", 129500, "v-056");
+    r.inserer("taux_retraite_compl_pat", "ceg_t1", 12900, "v-057");
+    r.inserer("taux_retraite_compl_pat", "ceg_t2", 16200, "v-058");
+    r.inserer("taux_retraite_compl_pat", "cet", 2100, "v-059");
+    r.inserer("grille_neutre_pas", "0", 0, "v-060");
+    r.inserer("grille_neutre_pas", "1620", 5000, "v-061");
+    r.inserer("grille_neutre_pas", "1683", 13000, "v-062");
+    r.inserer("grille_neutre_pas", "1791", 21000, "v-063");
+    r.inserer("grille_neutre_pas", "1911", 29000, "v-064");
+    r.inserer("grille_neutre_pas", "2042", 35000, "v-065");
+    r.inserer("grille_neutre_pas", "2151", 41000, "v-066");
+    r.inserer("grille_neutre_pas", "2294", 53000, "v-067");
+    r.inserer("grille_neutre_pas", "2714", 75000, "v-068");
+    r.inserer("grille_neutre_pas", "2912", 99000, "v-069");
+    r.inserer("grille_neutre_pas", "3340", 119000, "v-070");
+    r.inserer("grille_neutre_pas", "4500", 150000, "v-071");
+    r.inserer("ccn_prime_anciennete", "3", 10000, "v-072");
+    r.inserer("ccn_prime_anciennete", "6", 20000, "v-073");
+    r.inserer("ccn_prime_anciennete", "9", 30000, "v-074");
+    r.inserer("ccn_minimum_hierarchique", "a1", 182500, "v-075");
+    r.inserer("ccn_minimum_hierarchique", "b2", 210000, "v-076");
+    r.inserer("taux_at_mp", "", 11000, "v-077");
+    r.inserer("versement_mobilite_taux", "", 17500, "v-078");
+    r.inserer("mutuelle_part_pat", "", 2500, "v-079");
+    r.inserer("mutuelle_montant_sal", "", 2500, "v-080");
+    r.inserer("prevoyance_taux_sal", "cadre", 8000, "v-081");
+    r.inserer("prevoyance_taux_sal", "non_cadre", 5000, "v-082");
+    r.inserer("prevoyance_taux_pat", "cadre", 15000, "v-083");
+    r.inserer("prevoyance_taux_pat", "non_cadre", 10000, "v-084");
     r.inserer("effectif_moyen", "", effectif, "v-eff");
     r
 }
@@ -124,9 +127,10 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
-            attendu: [182304, 37994, 6610, 144310, 149505, 0, 144310, 188914, 72503],
+            attendu: [182304, 37994, 6611, 144310, 149505, 0, 144310, 188915, 72502],
         },
         Cas {
             nom: "non_cadre_1_2_smic",
@@ -154,6 +158,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [218765, 45591, 40549, 173174, 179407, 3768, 169406, 259314, 54385],
@@ -184,6 +189,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [273456, 56989, 82462, 216467, 224258, 9195, 207272, 355918, 36206],
@@ -214,6 +220,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [364608, 75984, 138756, 288624, 299012, 29602, 259022, 503364, 19470],
@@ -244,6 +251,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [455760, 94962, 186519, 360798, 373784, 44480, 316318, 642279, 12169],
@@ -274,6 +282,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [474000, 98573, 195156, 375427, 388933, 46283, 329144, 669156, 11471],
@@ -304,6 +313,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [546912, 113002, 227419, 433910, 449493, 53490, 380420, 774331, 10938],
@@ -334,6 +344,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [638064, 131041, 278022, 507023, 525203, 78780, 428243, 916086, 0],
@@ -364,6 +375,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [729216, 149080, 317686, 580136, 600913, 90137, 489999, 1046902, 0],
@@ -394,6 +406,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [1093824, 221235, 476349, 872589, 903754, 135563, 737026, 1570173, 0],
@@ -424,6 +437,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [2000000, 401248, 853567, 1598752, 1655939, 248391, 1350361, 2853567, 0],
@@ -454,6 +468,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [3500000, 671462, 1398058, 2828538, 2929225, 439384, 2389154, 4898058, 0],
@@ -484,9 +499,10 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
-            attendu: [182304, 38038, 6676, 144266, 149461, 0, 144266, 188980, 72503],
+            attendu: [182304, 38038, 6677, 144266, 149461, 0, 144266, 188981, 72502],
         },
         Cas {
             nom: "cadre_2_smic",
@@ -514,6 +530,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [364608, 76072, 138887, 288536, 298924, 29593, 258943, 503495, 19470],
@@ -544,6 +561,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [638064, 131194, 278252, 506870, 525050, 78758, 428112, 916316, 0],
@@ -574,6 +592,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [1093824, 221498, 476743, 872326, 903491, 135524, 736802, 1570567, 0],
@@ -604,6 +623,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [2000000, 401632, 854144, 1598368, 1655555, 248333, 1350035, 2854144, 0],
@@ -634,6 +654,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [4500000, 772846, 1642995, 3727154, 3856841, 578526, 3148628, 6142995, 0],
@@ -664,9 +685,10 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
-            attendu: [182304, 37994, 6610, 144310, 149505, 0, 144310, 188914, 73233],
+            attendu: [182304, 37994, 6611, 144310, 149505, 0, 144310, 188915, 73232],
         },
         Cas {
             nom: "effectif_60_2_smic",
@@ -694,6 +716,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [364608, 75984, 140068, 288624, 299012, 29602, 259022, 504676, 19616],
@@ -724,6 +747,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [364608, 75984, 130734, 288624, 299012, 29602, 259022, 495342, 19470],
@@ -754,6 +778,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [145843, 30393, 5287, 115450, 119605, 0, 115450, 151130, 58004],
@@ -784,6 +809,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [91152, 18996, 3306, 72156, 74753, 0, 72156, 94458, 36250],
@@ -814,6 +840,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [300000, 62593, 123756, 237407, 245955, 13036, 224371, 423756, 6540],
@@ -844,6 +871,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [120000, 25009, 31447, 94991, 98411, 0, 94991, 151447, 20628],
@@ -874,6 +902,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [175000, 36472, 45863, 138528, 143515, 0, 138528, 220863, 30083],
@@ -904,6 +933,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [192309, 40078, 50396, 152231, 157711, 0, 152231, 242705, 33058],
@@ -934,6 +964,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [180491, 37615, 47299, 142876, 148019, 0, 142876, 227790, 31026],
@@ -964,6 +995,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -994,6 +1026,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [217584, 45345, 77451, 172239, 178439, 2320, 169919, 295035, 16972],
@@ -1024,6 +1057,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [252500, 52623, 67383, 199877, 207071, 7247, 192630, 319883, 42193],
@@ -1054,6 +1088,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [257500, 53665, 71088, 203835, 211172, 7391, 196444, 328588, 40659],
@@ -1084,6 +1119,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [280000, 58353, 86957, 221647, 229625, 12170, 209477, 366957, 34552],
@@ -1114,6 +1150,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [250000, 52101, 65515, 197899, 205022, 7176, 202723, 327515, 42975],
@@ -1144,6 +1181,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [270000, 56269, 80044, 213731, 221424, 9078, 209653, 355044, 37125],
@@ -1174,6 +1212,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [266483, 53701, 71432, 212782, 206744, 7236, 205546, 337915, 44210],
@@ -1204,6 +1243,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [276373, 54661, 75605, 221712, 207679, 7269, 214443, 351978, 44330],
@@ -1234,6 +1274,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 700000,
             attendu: [332416, 60103, 94891, 272313, 231784, 12285, 260028, 427307, 49364],
@@ -1264,6 +1305,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [153776, 31164, 6222, 122612, 120442, 0, 122612, 159998, 60511],
@@ -1294,6 +1336,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [266483, 53701, 71432, 212782, 206744, 7236, 205546, 337915, 44210],
@@ -1324,6 +1367,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [259000, 53976, 72175, 205024, 212403, 7434, 188590, 331175, 40223],
@@ -1354,6 +1398,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [250000, 52101, 65515, 197899, 205022, 7176, 204723, 329515, 42975],
@@ -1384,6 +1429,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [250000, 52101, 65515, 197899, 205022, 7176, 120723, 315515, 42975],
@@ -1414,9 +1460,10 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
-            attendu: [182304, 37994, 6610, 144310, 149505, 0, -5690, 188914, 72503],
+            attendu: [182304, 37994, 6611, 144310, 149505, 0, -5690, 188915, 72502],
         },
         Cas {
             nom: "prevoyance_non_cadre",
@@ -1444,9 +1491,10 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: true,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
-            attendu: [250000, 53594, 68015, 196406, 206102, 7214, 189192, 318015, 42975],
+            attendu: [250000, 53594, 68015, 196406, 203602, 5904, 190502, 318015, 42975],
         },
         Cas {
             nom: "prevoyance_cadre",
@@ -1474,9 +1522,10 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: true,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
-            attendu: [500000, 107625, 213229, 392375, 412803, 49124, 343251, 713229, 10900],
+            attendu: [500000, 107625, 213229, 392375, 406795, 48409, 343966, 713229, 10900],
         },
         Cas {
             nom: "mutuelle",
@@ -1504,6 +1553,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: true,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [250000, 54844, 68015, 195156, 204852, 7170, 187986, 318015, 42975],
@@ -1534,9 +1584,10 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: true,
                 couvert_mutuelle: true,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
-            attendu: [600000, 130182, 270181, 469818, 495668, 74350, 395468, 870181, 0],
+            attendu: [600000, 130182, 270181, 469818, 489660, 73449, 396369, 870181, 0],
         },
         Cas {
             nom: "cdd",
@@ -1564,6 +1615,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [210000, 43765, 35041, 166235, 172219, 2239, 163996, 245041, 58191],
@@ -1594,6 +1646,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [100000, 20840, 8316, 79160, 82009, 0, 79160, 108316, 36080],
@@ -1624,6 +1677,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: Some(80000),
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [300000, 62521, 100188, 237479, 246027, 19682, 217797, 400188, 30000],
@@ -1654,6 +1708,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: Some(0),
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [300000, 62521, 100188, 237479, 246027, 0, 237479, 400188, 30000],
@@ -1684,6 +1739,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [900000, 182879, 392005, 717121, 742764, 111415, 605706, 1292005, 0],
@@ -1714,9 +1770,10 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
-            attendu: [182304, 37994, 6610, 144310, 149505, 0, 144310, 188914, 72503],
+            attendu: [182304, 37994, 6611, 144310, 149505, 0, 144310, 188915, 72502],
         },
         Cas {
             nom: "apprenti_50_smic",
@@ -1744,9 +1801,10 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
-            attendu: [110000, 0, 3989, 110000, 110000, 0, 110000, 113989, 43747],
+            attendu: [110000, 0, 3989, 110000, 0, 0, 110000, 113989, 43747],
         },
         Cas {
             nom: "apprenti_90_smic",
@@ -1774,9 +1832,10 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
-            attendu: [165000, 4371, 5983, 160629, 161227, 0, 160629, 170983, 65623],
+            attendu: [165000, 4371, 5983, 160629, 0, 0, 160629, 170983, 65623],
         },
         Cas {
             nom: "apprenti_120_smic",
@@ -1804,9 +1863,10 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
-            attendu: [220000, 15833, 41615, 204167, 206332, 7222, 196945, 261615, 53856],
+            attendu: [220000, 15833, 41615, 204167, 0, 0, 204167, 261615, 53856],
         },
         Cas {
             nom: "stagiaire_sous_franchise",
@@ -1834,9 +1894,10 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
-            attendu: [55000, 0, 0, 55000, 55000, 0, 55000, 55000, 0],
+            attendu: [55000, 0, 0, 55000, 0, 0, 55000, 55000, 0],
         },
         Cas {
             nom: "stagiaire_juste_au_dessus_franchise",
@@ -1864,9 +1925,10 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
-            attendu: [60000, 143, 281, 59857, 59881, 0, 59857, 60281, 0],
+            attendu: [60000, 143, 281, 59857, 0, 0, 59857, 60281, 0],
         },
         Cas {
             nom: "stagiaire_au_dessus_franchise",
@@ -1894,9 +1956,10 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
-            attendu: [120000, 10241, 20133, 109759, 111493, 0, 109759, 140133, 0],
+            attendu: [120000, 10241, 20133, 109759, 0, 0, 109759, 140133, 0],
         },
         Cas {
             nom: "stagiaire_temps_partiel",
@@ -1924,9 +1987,10 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
-            attendu: [70000, 7187, 14129, 62813, 64030, 0, 62813, 84129, 0],
+            attendu: [70000, 7187, 14129, 62813, 0, 0, 62813, 84129, 0],
         },
         Cas {
             nom: "non_cadre_complet",
@@ -1954,9 +2018,10 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: true,
                 couvert_mutuelle: true,
                 taux_pas_pm: Some(45000),
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
-            attendu: [330140, 71920, 121468, 258220, 261964, 11788, 229432, 459608, 27600],
+            attendu: [330140, 71920, 121468, 258220, 258663, 11640, 229580, 459608, 27600],
         },
         Cas {
             nom: "cadre_complet",
@@ -1984,9 +2049,10 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: true,
                 couvert_mutuelle: true,
                 taux_pas_pm: Some(110000),
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
-            attendu: [781600, 166163, 349271, 615437, 646461, 71111, 556326, 1142871, 0],
+            attendu: [781600, 166163, 349271, 615437, 640453, 70450, 556987, 1142871, 0],
         },
         Cas {
             nom: "absence_et_prime_et_hs",
@@ -2014,6 +2080,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [235286, 48318, 70835, 186968, 188381, 3956, 183012, 306121, 31270],
@@ -2044,6 +2111,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -2074,6 +2142,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [199999, 41680, 23852, 158319, 164017, 820, 157499, 223851, 62940],
@@ -2104,6 +2173,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [200001, 41681, 23852, 158320, 164019, 820, 157500, 223853, 62940],
@@ -2134,6 +2204,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [120746, 25162, 4377, 95584, 99024, 0, 95584, 125123, 48021],
@@ -2164,6 +2235,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -2194,6 +2266,7 @@ pub fn cas() -> Vec<Cas> {
                 couvert_prevoyance: false,
                 couvert_mutuelle: false,
                 taux_pas_pm: None,
+                apprentissage_avant_mars_2025: false,
             },
             cumul_exo_hs: 0,
             attendu: [1298899, 251126, 566059, 1047773, 1002186, 150328, 897445, 1864958, 0],

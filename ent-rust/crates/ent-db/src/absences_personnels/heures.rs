@@ -1440,10 +1440,12 @@ impl PgEnt {
                             .await
                             .map_err(db)?;
                     } else {
-                        sqlx::query("UPDATE ent_absp_element_paie SET quantite = $3::numeric / 100 WHERE etablissement_id = $1 AND id = $2")
+                        // L'unité suit : une absence d'une demi-journée prolongée ne reste pas comptée en demi-journées.
+                        sqlx::query("UPDATE ent_absp_element_paie SET quantite = $3::numeric / 100, unite = $4 WHERE etablissement_id = $1 AND id = $2")
                             .bind(etab)
                             .bind(id)
                             .bind(cible_centi)
+                            .bind(unite)
                             .execute(&mut *conn)
                             .await
                             .map_err(db)?;

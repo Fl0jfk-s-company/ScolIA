@@ -233,7 +233,8 @@ impl PgEnt {
         .map_err(db)?;
         // 2. Variables : un fait, une version, une rubrique (index unique ; ON CONFLICT en cas de concurrence).
         let faits: Vec<(Uuid, Uuid, NaiveDate, String, String, bool, String)> = sqlx::query_as(&format!(
-            "SELECT e.id, s.id, e.mois, e.nature_code, e.unite, e.absence_id IS NOT NULL, e.quantite::text \
+            "SELECT e.id, s.id, COALESCE((SELECT o.mois FROM ent_absp_element_paie o WHERE o.etablissement_id = e.etablissement_id \
+                    AND o.id = e.regularise_de_id), e.mois), e.nature_code, e.unite, e.absence_id IS NOT NULL, e.quantite::text \
              {ELEMENTS_A_COLLECTER} AND e.quantite <> 0 ORDER BY e.id"
         ))
         .bind(etab)
@@ -288,6 +289,79 @@ impl PgEnt {
             )
             .await?;
         }
+        // 2 bis. Une absence annulée ou raccourcie après la collecte : la variable de la période ouverte est remplacée ; ce qui est
+        // figé dans un mois arrêté se corrige par une variable de différence. Une variable annulée à la main reste annulée.
+        type Ecart = (Uuid, Uuid, Uuid, i64, i64, i32, NaiveDate);
+        let ecarts: Vec<Ecart> = sqlx::query_as(
+            "WITH c AS ( \
+                SELECT v.source_id, v.salarie_id, v.rubrique_id, \
+                       COALESCE(sum(v.quantite) FILTER (WHERE v.etat <> 'annulee' AND v.periode_id <> $3), 0)::BIGINT AS ailleurs, \
+                       COALESCE(sum(v.quantite) FILTER (WHERE v.etat <> 'annulee' AND v.periode_id = $3), 0)::BIGINT AS ouvert, \
+                       max(v.source_version) AS version, min(v.mois_fait) AS mois_fait \
+                  FROM ent_rh_variable v \
+                  JOIN ent_rh_periode p ON p.etablissement_id = v.etablissement_id AND p.id = v.periode_id \
+                 WHERE v.etablissement_id = $1 AND p.employeur_id = $2 AND v.source_type = 'absp_element' \
+                   AND NOT EXISTS (SELECT 1 FROM ent_rh_variable m WHERE m.etablissement_id = v.etablissement_id \
+                         AND m.source_type = v.source_type AND m.source_id = v.source_id AND m.etat = 'annulee' \
+                         AND m.motif IS DISTINCT FROM 'absence corrigée') \
+                 GROUP BY v.source_id, v.salarie_id, v.rubrique_id), \
+             d AS ( \
+                SELECT c.*, CASE \
+                         WHEN e.id IS NULL THEN 0 \
+                         WHEN e.regularise_de_id IS NULL AND a.etat = 'annulee' AND NOT EXISTS (SELECT 1 FROM ent_absp_element_paie g \
+                              WHERE g.etablissement_id = e.etablissement_id AND g.regularise_de_id = e.id) THEN 0 \
+                         ELSE round(e.quantite * CASE e.unite WHEN 'demi_jour' THEN 500 ELSE 1000 END)::BIGINT END AS cible \
+                  FROM c \
+                  LEFT JOIN ent_absp_element_paie e ON e.etablissement_id = $1 AND e.id = c.source_id \
+                  LEFT JOIN ent_absp_absence a ON a.etablissement_id = $1 AND a.id = e.absence_id) \
+             SELECT source_id, salarie_id, rubrique_id, ailleurs, cible, version, mois_fait FROM d \
+              WHERE ailleurs + ouvert <> cible ORDER BY source_id",
+        )
+        .bind(etab)
+        .bind(employeur)
+        .bind(periode)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut corrigees = 0u32;
+        for (source, salarie, rubrique, ailleurs, cible, version, mois_fait) in ecarts {
+            corrigees += sqlx::query(
+                "UPDATE ent_rh_variable SET etat = 'annulee', motif = 'absence corrigée', modifie_le = $5 \
+                  WHERE etablissement_id = $1 AND periode_id = $2 AND source_id = $3 AND rubrique_id = $4 \
+                    AND source_type = 'absp_element' AND etat <> 'annulee'",
+            )
+            .bind(etab)
+            .bind(periode)
+            .bind(source)
+            .bind(rubrique)
+            .bind(maintenant)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?
+            .rows_affected() as u32;
+            if cible != ailleurs {
+                creees += sqlx::query(
+                    "INSERT INTO ent_rh_variable (id, etablissement_id, periode_id, salarie_id, rubrique_id, quantite, mois_fait, \
+                            source_type, source_id, source_version, cree_par_user_id, cree_le, modifie_le) \
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, 'absp_element', $8, $9, $10, $11, $11)",
+                )
+                .bind(Uuid::new_v4())
+                .bind(etab)
+                .bind(periode)
+                .bind(salarie)
+                .bind(rubrique)
+                .bind(cible - ailleurs)
+                .bind(mois_fait)
+                .bind(source)
+                .bind(version + 1)
+                .bind(actor)
+                .bind(maintenant)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?
+                .rows_affected() as u32;
+            }
+        }
         // 3. Une heure annulée après collecte annule sa variable (jamais de suppression).
         let annulees = sqlx::query(
             "UPDATE ent_rh_variable v SET etat = 'annulee', motif = 'heure annulée', modifie_le = $3 \
@@ -301,7 +375,8 @@ impl PgEnt {
         .execute(&mut *tx)
         .await
         .map_err(db)?
-        .rows_affected() as u32;
+        .rows_affected() as u32
+            + corrigees;
         if creees + annulees > 0 {
             journaliser_detail(
                 &mut tx,

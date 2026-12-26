@@ -73,6 +73,7 @@ mod paie_rh12c;
 mod paie_rh13a;
 mod paie_rh13b;
 mod paie_rh13e;
+mod paie_depart;
 mod paie_rh16;
 mod paie_rh19b;
 mod paie_rh19c;

@@ -103,6 +103,8 @@ pub struct Entrees {
     pub couvert_mutuelle: bool,
     /// Taux de prélèvement à la source reçu (CRM) en millionièmes ; `None` : grille neutre.
     pub taux_pas_pm: Option<i64>,
+    /// Contrat d'apprentissage conclu avant le 1er mars 2025 (seuil et exonération de CSG de l'ancien régime).
+    pub apprentissage_avant_mars_2025: bool,
 }
 
 impl Entrees {
@@ -136,12 +138,14 @@ impl Entrees {
             couvert_prevoyance: false,
             couvert_mutuelle: false,
             taux_pas_pm: None,
+            apprentissage_avant_mars_2025: false,
         }
     }
 }
 
 /// Cumuls de l'année civile (`annee` fixe) : clés `brut`, `net_social`, `net_imposable`, `pas`, `base_plafonnee`, `heures`,
-/// `exoneration_ir_hs`, `cout_employeur`.
+/// `exoneration_ir_hs`, `exoneration_ir_apprenti`, `cout_employeur`, et le suivi des régularisations progressives `reg_plafond`,
+/// `reg_rem_sal`, `reg_rem_pat`, `reg_smic_rgdu`, `reg_rem_rgdu`, `reg_rgdu_cap`, `reg_rgdu`, `reg_rgdu_aa`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cumuls {
     pub annee: i32,

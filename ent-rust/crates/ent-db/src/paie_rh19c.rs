@@ -312,10 +312,24 @@ impl PgEnt {
             })
             .collect();
         let f = compte_de(&choix);
-        let (lignes, ecart) =
-            paie::ecritures::ecriture_paie(&source, j.net_a_payer_centimes, j.pas_centimes, &f);
         let mois = u32::try_from(j.mois).map_err(|_| refus("mois invalide"))?;
         let (_, fin) = crate::paie_rh12::bornes_mois(j.annee, mois)?;
+        let reduction: i64 = -j
+            .lignes
+            .iter()
+            .filter(|l| l.rubrique == paie::catalogue::RGDU)
+            .map(|l| l.montant_pat_centimes)
+            .sum::<i64>();
+        let part_retraite = self
+            .part_retraite_reduction_a_date(etab, calcul, reduction, fin)
+            .await?;
+        let (lignes, ecart) = paie::ecritures::ecriture_paie(
+            &source,
+            j.net_a_payer_centimes,
+            j.pas_centimes,
+            part_retraite,
+            &f,
+        );
         Ok((
             lignes,
             ecart,
@@ -327,6 +341,65 @@ impl PgEnt {
                 &calcul.to_string()[..8]
             ),
             format!("Paie {:02}/{}", j.mois, j.annee),
+        ))
+    }
+
+    /// Part de la réduction générale d'un calcul qui revient à la retraite complémentaire : taux patronaux de tranche 1 lus aux
+    /// bulletins, coefficient maximal (Tmin + Tdelta selon le FNAL appliqué) lu au référentiel à la date de l'écriture. Sans ces
+    /// valeurs, tout reste sur l'URSSAF.
+    async fn part_retraite_reduction_a_date(
+        &self,
+        etab: Uuid,
+        calcul: Uuid,
+        reduction: i64,
+        date: NaiveDate,
+    ) -> Result<i64, EntDbError> {
+        if reduction <= 0 {
+            return Ok(0);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let taux: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT l.rubrique, COALESCE(max(l.taux_pat_pm), 0)::BIGINT FROM ent_paie_bulletin_ligne l JOIN ent_paie_bulletin b \
+                 ON b.etablissement_id = l.etablissement_id AND b.id = l.bulletin_id \
+              WHERE b.etablissement_id = $1 AND b.calcul_id = $2 AND l.rubrique IN ($3, $4, $5) GROUP BY l.rubrique",
+        )
+        .bind(etab)
+        .bind(calcul)
+        .bind(paie::catalogue::RETRAITE_T1)
+        .bind(paie::catalogue::CEG_T1)
+        .bind(paie::catalogue::FNAL)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let retraite: i64 = taux
+            .iter()
+            .filter(|t| t.0 != paie::catalogue::FNAL)
+            .map(|t| t.1)
+            .sum();
+        let fnal = taux
+            .iter()
+            .find(|t| t.0 == paie::catalogue::FNAL)
+            .map_or(0, |t| t.1);
+        let mut valeurs = [0i64; 4];
+        for (i, code) in [
+            "rgdu_tmin",
+            "rgdu_tdelta_moins_50",
+            "rgdu_tdelta_50_et_plus",
+            "taux_fnal_50_et_plus",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let Some(p) = self.paie_parametre_a_date(code, "", None, date).await? else {
+                return Ok(0);
+            };
+            valeurs[i] = p.valeur;
+        }
+        let [tmin, moins, plus, fnal_50] = valeurs;
+        let total = tmin + if fnal >= fnal_50 { plus } else { moins };
+        Ok(paie::ecritures::part_retraite_reduction(
+            reduction, retraite, total,
         ))
     }
 

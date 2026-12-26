@@ -296,7 +296,12 @@ impl PgEnt {
                JOIN ent_rh_compteur_type t ON t.etablissement_id = s.etablissement_id AND t.code = 'cp' \
                LEFT JOIN ent_rh_compteur_mvt m ON m.etablissement_id = s.etablissement_id AND m.salarie_id = s.id \
                     AND m.type_id = t.id AND m.date_mvt <= $3 \
-              WHERE s.etablissement_id = $1 AND s.employeur_id = $2 GROUP BY s.id",
+              WHERE s.etablissement_id = $1 AND s.employeur_id = $2 \
+                AND NOT EXISTS (SELECT 1 FROM ent_paie_solde_sortie o WHERE o.etablissement_id = s.etablissement_id \
+                      AND o.salarie_id = s.id AND o.annule_le IS NULL AND o.fin_le <= $3 \
+                      AND NOT EXISTS (SELECT 1 FROM ent_rh_contrat n WHERE n.etablissement_id = s.etablissement_id \
+                            AND n.salarie_id = s.id AND n.du > o.fin_le AND n.etat IN ('signe', 'en_cours'))) \
+              GROUP BY s.id",
         )
         .bind(etab)
         .bind(employeur)

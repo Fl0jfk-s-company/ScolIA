@@ -75,6 +75,47 @@ pub(crate) async fn est_soi_meme(
 
 type LigneHeure = (Uuid, Uuid, NaiveDate, String, i32, String, bool);
 
+/// Jours du lundi au vendredi de `du`..=`au` qui sont fériés (code du territoire) ou marqués « ferie » au calendrier.
+async fn feries_en_semaine(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    du: NaiveDate,
+    au: NaiveDate,
+) -> Result<i64, EntDbError> {
+    use crate::structure_feries::{est_alsace_moselle, feries_entre, Territoire};
+    let profil: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT departement_code, regime_local FROM ent_etablissement_profil WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let (departement, regime) = profil.unwrap_or((None, None));
+    let mut jours: std::collections::BTreeSet<NaiveDate> = feries_entre(
+        du,
+        au,
+        Territoire::depuis_departement(departement.as_deref()),
+        est_alsace_moselle(regime.as_deref(), departement.as_deref()),
+    )
+    .into_iter()
+    .map(|f| f.date)
+    .collect();
+    let calendrier: Vec<NaiveDate> = sqlx::query_scalar(
+        "SELECT jour FROM ent_jour_calendrier WHERE etablissement_id = $1 AND kind = 'ferie' AND jour BETWEEN $2 AND $3",
+    )
+    .bind(etab)
+    .bind(du)
+    .bind(au)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    jours.extend(calendrier);
+    Ok(jours
+        .into_iter()
+        .filter(|j| jours_ouvres(*j, *j) == 1)
+        .count() as i64)
+}
+
 fn heure_dto(l: LigneHeure) -> HeureDto {
     HeureDto {
         id: l.0,
@@ -419,8 +460,9 @@ impl PgEnt {
             return Err(conflit("seule une absence validée se décompte"));
         }
         let au = dernier.max(du);
-        let jours = i64::from(jours_ouvres(du, au));
-        if jours == 0 {
+        // Un jour férié chômé n'est pas un jour de congé : fériés légaux du territoire et fériés posés au calendrier.
+        let jours = i64::from(jours_ouvres(du, au)) - feries_en_semaine(&mut tx, etab, du, au).await?;
+        if jours <= 0 {
             return Err(refus("aucun jour ouvré à décompter"));
         }
         let (type_id, libelle, unite): (Uuid, String, String) = sqlx::query_as(
