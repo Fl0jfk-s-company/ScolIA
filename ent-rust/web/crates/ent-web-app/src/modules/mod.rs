@@ -201,6 +201,7 @@ pub mod sante_famille;
 pub mod sante_inaptitudes;
 pub mod sante_module;
 pub mod sante_mouvements;
+pub mod sante_pai;
 pub mod sante_registre;
 pub mod securite;
 pub mod semaines_structure;

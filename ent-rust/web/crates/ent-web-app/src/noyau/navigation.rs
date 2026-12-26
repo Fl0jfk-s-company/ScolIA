@@ -192,6 +192,8 @@ pub const SIGNALER_HARCELEMENT: &str = "/web/discipline/signaler";
 pub const PROCEDURE_FAMILLE: &str = "/web/discipline/famille";
 /// Infirmerie (S2-11) : tableau du jour ; fiche d'un élève : `/web/infirmerie/eleves/{id}`.
 pub const INFIRMERIE: &str = "/web/infirmerie";
+/// PAI (socle 34, S3) : registre du cercle de soins, signature du chef d'établissement.
+pub const PAI: &str = "/web/sante/pai";
 /// Consignes de santé (socle 34, S2c) : liste du jour par audience, publication par le cercle de soins.
 pub const CONSIGNES_SANTE: &str = "/web/sante/consignes";
 /// Inaptitudes à l'EPS (socle 34, S4) : cercle de soins, direction, professeurs d'EPS.
@@ -946,6 +948,9 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if moteur.peut_lire_sante() {
         v.push(entree("Infirmerie", INFIRMERIE, NomIcone::Personne));
+    }
+    if moteur.peut_lire_sante() || moteur.a("sante.module.lire") {
+        v.push(entree("PAI", PAI, NomIcone::Personne));
     }
     if moteur.peut_lire_sante()
         || moteur.peut_saisir_sante()
