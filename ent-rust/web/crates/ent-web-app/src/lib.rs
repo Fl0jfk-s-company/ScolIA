@@ -198,6 +198,7 @@ pub fn App() -> impl IntoView {
                         // Socle 38, EX-W1 : examens (tableau, session, calendrier national, règles et référentiels).
                         <Route path=path!("examens") view=modules::examens::PageExamens/>
                         <Route path=path!("examens/calendrier") view=modules::examens::PageCalendrierExamens/>
+                        <Route path=path!("examens/amenagements") view=modules::examens::PageAmenagementsExamens/>
                         <Route path=path!("examens/reglages") view=modules::examens::PageReglagesExamens/>
                         <Route path=path!("examens/sessions/:id") view=modules::examens::PageSessionExamen/>
                         <Route path=path!("examens/epreuves/:id") view=modules::examens::PageEpreuveExamen/>

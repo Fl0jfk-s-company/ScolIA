@@ -108,6 +108,7 @@ mod evaluations_v8;
 mod examens;
 mod examens_centre;
 mod examens_certifs_ceremonie;
+mod examens_gestes;
 mod examens_resultats;
 mod examens_speciales;
 mod fiche_rentree;
@@ -338,6 +339,10 @@ pub use evaluations_v4::MatiereCatalogue;
 pub use examens_centre::{
     ChaineEpreuveDto, IndicateursExamensDto, LigneTableauBordDto, OuvertureEnveloppesDto, PurgeDto,
     ReceptionSujetsDto, RemiseCopiesDto, SessionExamenDto, SuiviCentreDto, TableauBordExamensDto,
+};
+pub use examens_gestes::{
+    DecisionAmenagement, IncidentExamen, MesureDecision, MesureLue, MesuresCandidat, NouvelleDecision,
+    PaireASeparer,
 };
 pub use examens_certifs_ceremonie::{
     CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,

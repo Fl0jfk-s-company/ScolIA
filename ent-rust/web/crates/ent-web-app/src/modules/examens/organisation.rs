@@ -16,6 +16,7 @@ use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
 use super::commun::GardeExamens;
+use super::gestes::{AmenagementsEpreuve, IncidentsEpreuve};
 use super::organisation_modele::{
     est_pret, libelle_role, options_role, phrase_place, places_de_salle, remplissage,
     resume_controle, suivi_lecture, valider_deplacement, valider_erratum, valider_modif_salle,
@@ -60,12 +61,16 @@ fn Contenu() -> impl IntoView {
                         OptionSegment::new("salles", "Salles"),
                         OptionSegment::new("placement", "Placement"),
                         OptionSegment::new("surveillances", "Surveillances"),
+                        OptionSegment::new("amenagements", "Aménagements"),
                         OptionSegment::new("controle", "Contrôle"),
+                        OptionSegment::new("incidents", "Incidents"),
                         OptionSegment::new("errata", "Errata"),
                     ]/>
                 {move || match section.get().as_str() {
                     "placement" => view! { <Placement epreuve=id/> }.into_any(),
                     "surveillances" => view! { <Surveillances epreuve=id/> }.into_any(),
+                    "amenagements" => view! { <AmenagementsEpreuve epreuve=id/> }.into_any(),
+                    "incidents" => view! { <IncidentsEpreuve epreuve=id/> }.into_any(),
                     "controle" => view! { <Controle epreuve=id/> }.into_any(),
                     "errata" => view! { <Errata epreuve=id/> }.into_any(),
                     _ => view! { <Salles epreuve=id/> }.into_any(),
