@@ -21,6 +21,7 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     "adresse_export_signalement(id, \"csv\")", // test de `ent-web-api`
     "move || lien_registre_pdf(&etat.get(), a_notifier.get())", // test de `modele`
     "lien_fiche_pdf(v.id)", // test de `modele`
+    "ent_web_api::lien_fichier_dsn(id)", // préfixe du relais, test de `ent-web-api`
     "chemin_fichier(dossier_id, &p.code)", // pièces d'inscription (contrôle 2)
 ];
 

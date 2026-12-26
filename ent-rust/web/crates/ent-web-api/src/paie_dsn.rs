@@ -75,3 +75,13 @@ impl ApiClient {
 pub fn lien_fichier_dsn(id: Uuid) -> String {
     format!("{PREFIXE_RELAIS}/paie/dsn/{id}/fichier")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_fichier_dsn_passe_par_le_relais() {
+        assert!(lien_fichier_dsn(Uuid::nil()).starts_with("/web/api/paie/dsn/"));
+    }
+}
