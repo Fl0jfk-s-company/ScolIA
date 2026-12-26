@@ -367,6 +367,7 @@ impl PgEnt {
         transmission: Uuid,
         accepter: bool,
         motif_refus: Option<&str>,
+        confirme_proteges: bool,
     ) -> Result<TransmissionVue, EntDbError> {
         let mut t = tx(self, a).await?;
         let (s, acces) = charger_avec_acces(self, &mut t, a, id, true).await?;
@@ -403,6 +404,22 @@ impl PgEnt {
             .map_err(db)?;
             journaliser(&mut t, a, id, Fait::simple("liste_nominative_refusee")).await?;
         } else {
+            // Un élève sous confidentialité renforcée ne sort de l'établissement que sur un accord exprès.
+            let proteges: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM ent_sortie_participant sp WHERE sp.etablissement_id = $1 AND sp.sortie_id = $2
+                    AND sp.etat IN ('inscrit', 'pret', 'parti') AND ent_eleve_confidentiel($1, sp.eleve_id)",
+            )
+            .bind(a.etablissement_id)
+            .bind(id)
+            .fetch_one(&mut *t)
+            .await
+            .map_err(db)?;
+            if proteges > 0 && !confirme_proteges {
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "La liste contient au moins un élève sous protection renforcée : cochez la confirmation après vérification.",
+                ));
+            }
             let champs: Vec<String> = sqlx::query_scalar(
                 "SELECT champ FROM ent_sortie_transmission_champ WHERE etablissement_id = $1 AND transmission_id = $2",
             )

@@ -5,6 +5,7 @@ pub mod absences;
 pub mod absences_personnels;
 pub mod acces_controle;
 pub mod accompagnement;
+pub mod accords_famille;
 pub mod accueil;
 pub mod accueil_public;
 pub mod afaire;

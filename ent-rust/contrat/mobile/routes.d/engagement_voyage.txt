@@ -1,0 +1,4 @@
+# « Autorisation de voyage » (famille) : accepter ou refuser, pour son enfant, l'engagement d'une sortie ou d'un voyage.
+# Fixtures dans `contrat/mobile/engagement_voyage/`, décodées par `EngagementVoyageTest` (Kotlin) et `EngagementVoyageTests` (Swift).
+GET /voyages-engagements
+POST /voyages/{id}/engagement/{participant}/signer

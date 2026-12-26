@@ -1,0 +1,8 @@
+{
+  "corps": {
+    "id": "c1",
+    "signe_at": "2026-12-25T10:00:00Z"
+  },
+  "route": "POST /carnet/{id}/signer",
+  "statut": 200
+}

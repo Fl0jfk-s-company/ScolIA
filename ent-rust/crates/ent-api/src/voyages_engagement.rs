@@ -40,6 +40,7 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/{id}/inscriptions", get(inscriptions_etat))
         .route("/voyages/{id}/inscriptions/cloture", post(inscriptions_cloturer))
         .route("/voyages/{id}/inscriptions/reouverture", post(inscriptions_rouvrir))
+        .route("/voyages/{id}/inscriptions/prevenir-comptabilite", post(prevenir_compta))
         .route("/voyages/{id}/liste-officielle/pdf", post(liste_officielle_pdf))
         .route("/voyages-messages/lus", post(messages_lus))
 }
@@ -138,6 +139,25 @@ async fn inscriptions_etat(State(s): State<AppState>, session: EntSession, Path(
 
 async fn inscriptions_cloturer(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<EtatInscriptions>> {
     Ok(Json(s.ent.voyage_inscriptions_cloturer(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+#[derive(serde::Deserialize)]
+struct PrevenirComptaBody {
+    #[serde(default)]
+    confirme: bool,
+}
+
+async fn prevenir_compta(
+    State(s): State<AppState>,
+    session: EntSession,
+    Path(id): Path<Uuid>,
+    Json(b): Json<PrevenirComptaBody>,
+) -> Res<Json<serde_json::Value>> {
+    if !b.confirme {
+        return Err((axum::http::StatusCode::BAD_REQUEST, "envoi non confirmé".into()));
+    }
+    let n = s.ent.voyage_cloture_prevenir_compta(&acteur(&session), id).await.map_err(map_db)?;
+    Ok(Json(serde_json::json!({ "comptes": n })))
 }
 
 async fn inscriptions_rouvrir(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<EtatInscriptions>> {

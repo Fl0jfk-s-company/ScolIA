@@ -1,0 +1,22 @@
+{
+  "corps": [
+    {
+      "autres_payeurs": 1,
+      "categorie": "scolarite",
+      "date_effet": "2026-10-01",
+      "eleve_id": "00000000-0000-4000-8000-000000000071",
+      "eleve_prenom": "Léa",
+      "groupe_id": "00000000-0000-4000-8000-000000000072",
+      "mes_parts": [
+        {
+          "compte_id": "00000000-0000-4000-8000-000000000073",
+          "libelle": "Compte Martin",
+          "part_bps": 5000,
+          "rang": 1
+        }
+      ]
+    }
+  ],
+  "route": "GET /finances/famille/designations-a-accepter",
+  "statut": 200
+}
