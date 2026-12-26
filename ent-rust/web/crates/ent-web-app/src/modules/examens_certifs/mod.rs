@@ -278,6 +278,7 @@ fn ListePassages(passages: Vec<ent_web_api::PassageDto>, ecriture: Ecriture) -> 
                             {annule.then(|| view! { <Badge libelle="Annulé" ton=TonEtat::Mal/> })}
                             <p>{format!("Passé le {}", date_longue(p.passe_le))}{p.niveau.clone().map(|n| format!(" · niveau {n}"))}</p>
                             {p.attestation_version.map(|v| view! { <p class="texte-attenue">{format!("Attestation, version {v}")}</p> })}
+                            {(!annule && p.resultat == "reussi").then(|| view! { <Attestation passage=id ecriture=ecriture/> })}
                             {(!annule).then(|| view! {
                                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| { motif.set(String::new()); erreur.set(None); annulant.set(Some(id)); })>"Annuler ce passage"</Bouton>
                             })}
@@ -306,6 +307,42 @@ fn ListePassages(passages: Vec<ent_web_api::PassageDto>, ecriture: Ecriture) -> 
                 }).collect_view()}
             </ul>
         </section>
+    }
+}
+
+/// Enregistre l'attestation d'une réussite : référence du PDF et son empreinte.
+#[component]
+fn Attestation(passage: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let reference = RwSignal::new(String::new());
+    let empreinte = RwSignal::new(String::new());
+    let erreur = RwSignal::new(None::<String>);
+    let soumettre = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let r = reference.get_untracked().trim().to_string();
+        let e = empreinte.get_untracked().trim().to_lowercase();
+        if r.is_empty() || e.len() != 64 || !e.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return erreur.set(Some(
+                "Indiquez la référence du PDF et son empreinte SHA-256 (64 caractères).".into(),
+            ));
+        }
+        erreur.set(None);
+        ecriture.lancer(async move {
+            session::client()
+                .examens_attestation(passage, &r, &e)
+                .await?;
+            Ok("Attestation enregistrée.".to_string())
+        });
+    };
+    view! {
+        <details>
+            <summary>"Enregistrer une attestation"</summary>
+            <form class="exa-formulaire" on:submit=soumettre novalidate=true>
+                <ChampTexte id=format!("exa-att-r-{passage}") libelle="Référence du PDF" valeur=reference requis=true/>
+                <ChampTexte id=format!("exa-att-e-{passage}") libelle="Empreinte SHA-256" valeur=empreinte requis=true/>
+                {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+                <Bouton variante=Variante::Secondaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer"</Bouton>
+            </form>
+        </details>
     }
 }
 

@@ -84,6 +84,82 @@ pub struct IncidentExamen {
     pub clos_le: Option<DateTime<Utc>>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SujetExamen {
+    pub id: Uuid,
+    pub variante: String,
+    pub version: i32,
+    pub etat: String,
+    pub depose_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct OuvertureSujet {
+    pub fichier_ref: String,
+    pub empreinte: String,
+    pub version: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AccesSujet {
+    pub version: i32,
+    pub variante: String,
+    pub user_id: Uuid,
+    pub nature: String,
+    pub acces_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LotImpression {
+    pub salle_epreuve_id: Uuid,
+    pub variante: String,
+    pub exemplaires: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct CopieExamen {
+    pub id: Uuid,
+    #[serde(default)]
+    pub numero_anonyme: Option<String>,
+    /// Absent tant que l'anonymat n'est pas levé.
+    #[serde(default)]
+    pub eleve_id: Option<Uuid>,
+    /// `ouverte`, `repartie`, `corrigee` ou `perdue`.
+    pub etat: String,
+    #[serde(default)]
+    pub correcteur_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ComptageCopies {
+    pub salle_epreuve_id: Uuid,
+    pub presents: i64,
+    pub copies: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MesCopiesEpreuve {
+    pub epreuve_id: Uuid,
+    pub libelle: String,
+    pub a_corriger: i64,
+    pub corrigees: i64,
+}
+
+#[derive(Deserialize)]
+struct Geles {
+    geles: i64,
+}
+
+#[derive(Deserialize)]
+struct Nombre {
+    nombre: i64,
+}
+
+#[derive(Deserialize)]
+struct Compromis {
+    secours_disponible: bool,
+}
+
 #[derive(Deserialize)]
 struct Compte {
     candidats_avec_mesures: i64,
@@ -209,6 +285,242 @@ impl ApiClient {
             Some(serde_json::json!({})),
         )
         .await
+    }
+
+    // ── Sujets (EX7) ──
+
+    pub async fn examens_sujets(&self, epreuve: Uuid) -> Result<Vec<SujetExamen>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/epreuves/{epreuve}/sujets"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn examens_sujet_deposer(
+        &self,
+        epreuve: Uuid,
+        variante: &str,
+        fichier_ref: &str,
+        empreinte: &str,
+    ) -> Result<(), ApiError> {
+        self.appel::<Cree>(
+            Methode::Post,
+            &format!("/examens/epreuves/{epreuve}/sujets"),
+            Some(serde_json::json!({ "variante": variante, "fichier_ref": fichier_ref, "empreinte": empreinte })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn examens_sujet_valider(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/sujets/{id}/validation"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    pub async fn examens_sujets_geler(&self, epreuve: Uuid) -> Result<i64, ApiError> {
+        self.appel::<Geles>(
+            Methode::Post,
+            &format!("/examens/epreuves/{epreuve}/sujets/gel"),
+            Some(serde_json::json!({})),
+        )
+        .await
+        .map(|g| g.geles)
+    }
+
+    /// `true` : une variante de secours validée peut remplacer le sujet.
+    pub async fn examens_sujet_compromettre(&self, id: Uuid) -> Result<bool, ApiError> {
+        self.appel::<Compromis>(
+            Methode::Post,
+            &format!("/examens/sujets/{id}/compromis"),
+            Some(serde_json::json!({})),
+        )
+        .await
+        .map(|c| c.secours_disponible)
+    }
+
+    /// Chaque ouverture est journalisée par le serveur.
+    pub async fn examens_sujet_ouvrir(&self, id: Uuid) -> Result<OuvertureSujet, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/sujets/{id}/ouverture"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    pub async fn examens_sujets_journal(&self, epreuve: Uuid) -> Result<Vec<AccesSujet>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/epreuves/{epreuve}/sujets/journal"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn examens_lot_impression(
+        &self,
+        epreuve: Uuid,
+    ) -> Result<Vec<LotImpression>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/epreuves/{epreuve}/sujets/lot-impression"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn examens_impression_tracer(
+        &self,
+        sujet: Uuid,
+        salle: Option<Uuid>,
+        exemplaires: i16,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/sujets/{sujet}/impression"),
+            Some(serde_json::json!({ "salle_epreuve_id": salle, "exemplaires": exemplaires })),
+        )
+        .await
+    }
+
+    pub async fn examens_sujet_auteur(
+        &self,
+        epreuve: Uuid,
+        user: Uuid,
+        retirer: bool,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            if retirer {
+                Methode::Delete
+            } else {
+                Methode::Post
+            },
+            &format!("/examens/epreuves/{epreuve}/sujets/auteurs/{user}"),
+            None,
+        )
+        .await
+    }
+
+    // ── Copies (EX8) ──
+
+    pub async fn examens_copies(&self, epreuve: Uuid) -> Result<Vec<CopieExamen>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/epreuves/{epreuve}/copies"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn examens_copies_ouvrir(&self, epreuve: Uuid) -> Result<i64, ApiError> {
+        self.appel::<Nombre>(
+            Methode::Post,
+            &format!("/examens/epreuves/{epreuve}/copies"),
+            Some(serde_json::json!({})),
+        )
+        .await
+        .map(|n| n.nombre)
+    }
+
+    pub async fn examens_copies_comptage(
+        &self,
+        epreuve: Uuid,
+    ) -> Result<Vec<ComptageCopies>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/epreuves/{epreuve}/copies/comptage"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn examens_copies_repartir(
+        &self,
+        epreuve: Uuid,
+        correcteurs: &[Uuid],
+    ) -> Result<i64, ApiError> {
+        self.appel::<Nombre>(
+            Methode::Post,
+            &format!("/examens/epreuves/{epreuve}/copies/repartition"),
+            Some(serde_json::json!({ "correcteurs": correcteurs })),
+        )
+        .await
+        .map(|n| n.nombre)
+    }
+
+    pub async fn examens_copie_reaffecter(
+        &self,
+        id: Uuid,
+        correcteur: Uuid,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/copies/{id}/correcteur"),
+            Some(serde_json::json!({ "correcteur_id": correcteur })),
+        )
+        .await
+    }
+
+    pub async fn examens_copie_perdue(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/copies/{id}/perdue"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    pub async fn examens_copie_corrigee(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/copies/{id}/corrigee"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    pub async fn examens_mes_copies(&self, epreuve: Uuid) -> Result<Vec<CopieExamen>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/examens/epreuves/{epreuve}/copies/mes-copies"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn examens_mes_copies_epreuves(&self) -> Result<Vec<MesCopiesEpreuve>, ApiError> {
+        self.appel(Methode::Get, "/examens/mes-copies", None).await
+    }
+
+    pub async fn examens_anonymat_lever(&self, epreuve: Uuid) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/examens/epreuves/{epreuve}/anonymat/levee"),
+            Some(serde_json::json!({})),
+        )
+        .await
+    }
+
+    /// Attestation d'une réussite : référence du PDF et son empreinte SHA-256.
+    pub async fn examens_attestation(
+        &self,
+        passage: Uuid,
+        fichier_ref: &str,
+        empreinte: &str,
+    ) -> Result<(), ApiError> {
+        self.appel::<Cree>(
+            Methode::Post,
+            &format!("/examens/certification-passages/{passage}/attestation"),
+            Some(serde_json::json!({ "fichier_ref": fichier_ref, "empreinte": empreinte })),
+        )
+        .await
+        .map(|_| ())
     }
 
     pub async fn examens_oral_question_deposer(

@@ -56,6 +56,7 @@ pub fn PageMesSurveillances() -> impl IntoView {
     view! {
         <Title text="Mes surveillances"/>
         <GardeExamens titre="Mes surveillances" sous_titre="Les salles où vous êtes affecté, avec le créneau et votre rôle.">
+            <p><a href="/web/examens/mes-copies">"Mes copies d'examen à corriger"</a></p>
             <Liste/>
         </GardeExamens>
     }

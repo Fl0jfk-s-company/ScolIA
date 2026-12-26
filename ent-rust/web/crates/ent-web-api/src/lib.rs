@@ -378,8 +378,9 @@ pub use examens_certifs_ceremonie::{
     MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
 };
 pub use examens_gestes::{
-    DecisionAmenagement, IncidentExamen, MesureDecision, MesureLue, MesuresCandidat,
-    NouvelleDecision, PaireASeparer,
+    AccesSujet, ComptageCopies, CopieExamen, DecisionAmenagement, IncidentExamen, LotImpression,
+    MesCopiesEpreuve, MesureDecision, MesureLue, MesuresCandidat, NouvelleDecision, OuvertureSujet,
+    PaireASeparer, SujetExamen,
 };
 pub use examens_resultats::{
     BilanLotDto, DiplomeDto, LigneResultatDto, LotResultatsDto, MonResultatDto, RejetDto,

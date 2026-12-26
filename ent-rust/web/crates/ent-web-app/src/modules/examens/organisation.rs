@@ -22,6 +22,7 @@ use super::organisation_modele::{
     resume_controle, suivi_lecture, valider_deplacement, valider_erratum, valider_modif_salle,
     valider_proposition, valider_salle, valider_surveillance,
 };
+use super::sujets_copies::{CopiesEpreuve, SujetsEpreuve};
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -64,6 +65,8 @@ fn Contenu() -> impl IntoView {
                         OptionSegment::new("amenagements", "Aménagements"),
                         OptionSegment::new("controle", "Contrôle"),
                         OptionSegment::new("incidents", "Incidents"),
+                        OptionSegment::new("sujets", "Sujets"),
+                        OptionSegment::new("copies", "Copies"),
                         OptionSegment::new("errata", "Errata"),
                     ]/>
                 {move || match section.get().as_str() {
@@ -71,6 +74,8 @@ fn Contenu() -> impl IntoView {
                     "surveillances" => view! { <Surveillances epreuve=id/> }.into_any(),
                     "amenagements" => view! { <AmenagementsEpreuve epreuve=id/> }.into_any(),
                     "incidents" => view! { <IncidentsEpreuve epreuve=id/> }.into_any(),
+                    "sujets" => view! { <SujetsEpreuve epreuve=id/> }.into_any(),
+                    "copies" => view! { <CopiesEpreuve epreuve=id/> }.into_any(),
                     "controle" => view! { <Controle epreuve=id/> }.into_any(),
                     "errata" => view! { <Errata epreuve=id/> }.into_any(),
                     _ => view! { <Salles epreuve=id/> }.into_any(),

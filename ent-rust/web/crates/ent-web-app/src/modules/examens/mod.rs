@@ -17,6 +17,7 @@ pub mod organisation_modele;
 pub mod perso;
 pub mod reglages;
 pub mod session;
+pub mod sujets_copies;
 
 pub use calendrier::PageCalendrierExamens;
 pub use gestes::PageAmenagementsExamens;
@@ -24,6 +25,7 @@ pub use organisation::PageEpreuveExamen;
 pub use perso::{PageMesConvocationsExamens, PageMesSurveillances};
 pub use reglages::PageReglagesExamens;
 pub use session::PageSessionExamen;
+pub use sujets_copies::PageMesCopies;
 
 use ent_types::examens::SessionExamenDto;
 use ent_web_ui::{
