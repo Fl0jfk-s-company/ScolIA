@@ -62,6 +62,14 @@ pub fn rang_niveau(code: &str) -> Option<u8> {
     }
 }
 
+/// Niveau du collège, du lycée ou du supérieur (6E, 3e, 2NDE, 1RE, TLE, CAP, BTS…). Un libellé propre à l'école (« CP-CE1 »,
+/// « ULIS ») n'en est pas un : dans le doute, une classe d'école reste proposée aux écrans de l'école.
+pub fn niveau_second_degre(code: &str) -> bool {
+    let c: String = code.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_uppercase();
+    rang_niveau(&c).is_none()
+        && (c.starts_with(|x: char| x.is_ascii_digit() || x == 'T') || ["CAP", "BTS", "BAC", "CPGE", "SECONDE", "PREMIERE"].iter().any(|p| c.starts_with(p)))
+}
+
 /// Cycle d'un niveau du premier degré : 1 (PS-GS), 2 (CP-CE2), 3 (CM1-CM2).
 pub fn cycle_niveau(code: &str) -> Option<u8> {
     rang_niveau(code).map(|r| match r {
@@ -128,6 +136,16 @@ pub fn valider_niveaux(type_ecole: TypeEcole, codes: &[&str]) -> Result<(), Refu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn le_second_degre_se_reconnait_sans_ecarter_les_libelles_d_ecole() {
+        for n in ["6E", "3ème", "2NDE", "1RE", "TLE", "TG", "CAP1", "BTS 2"] {
+            assert!(niveau_second_degre(n), "{n}");
+        }
+        for n in ["PS", "TPS", "GS", "CP", "CM2", "CP-CE1", "ULIS", "Maternelle"] {
+            assert!(!niveau_second_degre(n), "{n}");
+        }
+    }
 
     #[test]
     fn rangs_et_cycles() {

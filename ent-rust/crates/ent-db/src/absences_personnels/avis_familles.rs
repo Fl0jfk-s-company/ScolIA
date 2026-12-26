@@ -159,6 +159,10 @@ impl PgEnt {
         if !(3..=120).contains(&titre.chars().count()) || !(10..=1500).contains(&texte.chars().count()) {
             return Err(invalide("titre de 3 à 120 caractères et message de 10 à 1500 caractères"));
         }
+        // R-AP41 : aucun motif de santé ni assimilé ne part vers les familles.
+        if mot_exclu(titre).or_else(|| mot_exclu(texte)).is_some() {
+            return Err(invalide("retirez du message tout motif d'absence (santé, grossesse, grève…)"));
+        }
         let engagements = self.engagements_absence_for_actor(etab, actor, role, absence_id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let c = self.avis_cibles(&mut tx, etab, absence_id, &engagements).await?;

@@ -97,6 +97,9 @@ pub struct LigneMonteeDto {
     /// La famille n'a pas encore répondu à la réinscription.
     #[serde(default)]
     pub sans_reponse: bool,
+    /// Ce que dit la fiche de dialogue d'orientation de l'élève, le cas échéant.
+    #[serde(default)]
+    pub orientation: Option<String>,
 }
 
 /// Choix fait à la main pour un élève : classe d'arrivée, ou `None` pour ne pas le déplacer.

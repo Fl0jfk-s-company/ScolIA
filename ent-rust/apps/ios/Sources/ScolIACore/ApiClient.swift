@@ -283,9 +283,9 @@ public final class ApiClient: @unchecked Sendable {
 
     // MARK: Cahier de textes, messagerie, annonces
 
-    public func cahierTexte(eleveId: String?) async throws -> [CahierTexte] { try await get(Chemins.cahier(eleveId)) }
+    public func cahierEleve(eleveId: String?, jour: String) async throws -> [SeanceCahier] { try await get(Chemins.cahierEleve(eleveId, jour: jour)) }
     /// Personnel : cahier de textes d'une classe de son périmètre.
-    public func cahierTexte(classe: String) async throws -> [CahierTexte] { try await get(Chemins.cahierClasse(classe)) }
+    public func cahierSeances(jour: String) async throws -> [SeanceCahier] { try await get(Chemins.cahierSeances(jour: jour)) }
     public func fils() async throws -> [MsgFil] { try await get(Chemins.fils) }
     public func fil(_ id: String) async throws -> FilDetail { try await get("/messages/fils/\(seg(id))") }
     public func repondre(filId: String, corps: String, cle: String? = nil) async throws -> Message {
@@ -467,9 +467,18 @@ public final class ApiClient: @unchecked Sendable {
 public enum Chemins {
     public static func mesCreneaux(_ jour: String) -> String { "/edt/mes-creneaux?jour=\(q(jour))" }
     public static func edtEleve(_ id: String, _ jour: String) -> String { "/eleves/\(seg(id))/edt?jour=\(q(jour))" }
-    public static func cahier(_ eleveId: String?) -> String { "/cahier-texte" + (eleveId.map { "?eleve_id=\(q($0))" } ?? "") }
-    /// Personnel : le serveur exige la classe (périmètre à la date, C-D7) ; sans elle, 403 (trouvé par MB2).
-    public static func cahierClasse(_ classe: String) -> String { "/cahier-texte?classe=\(q(classe))" }
+    /// Séances du cahier de textes, de quatorze jours avant à quatorze jours après `jour`.
+    public static func cahierEleve(_ eleveId: String?, jour: String) -> String { "/cahier/mon-cahier?\(plageCahier(jour))" + (eleveId.map { "&eleve_id=\(q($0))" } ?? "") }
+    public static func cahierSeances(jour: String) -> String { "/cahier/seances?\(plageCahier(jour))" }
+    private static func plageCahier(_ jour: String) -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd"
+        guard let d = f.date(from: jour) else { return "du=\(q(jour))&au=\(q(jour))" }
+        return "du=\(f.string(from: d.addingTimeInterval(-14 * 86_400)))&au=\(f.string(from: d.addingTimeInterval(14 * 86_400)))"
+    }
     public static func notes(_ eleveId: String) -> String { "/eleves/\(seg(eleveId))/notes" }
     public static let fils = "/messages/fils"
     public static let enfants = "/famille/enfants"

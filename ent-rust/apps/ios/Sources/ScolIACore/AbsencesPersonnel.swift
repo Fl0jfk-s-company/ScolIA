@@ -23,6 +23,9 @@ public enum AbsencesPersonnel {
     /// Message après une erreur de transport : la réponse a pu se perdre **après** l'enregistrement.
     public static let messageCoupure = "La connexion a échoué : l'absence n'est peut-être pas partie. Renvoyez-la sans rien modifier (elle ne sera pas enregistrée deux fois)."
 
+    /// La reprise anticipée ne rétablit rien d'elle-même (le serveur le signale à la direction).
+    public static let avisReprise = "Les cours déjà annulés ou confiés à un collègue le restent : demandez à la direction de les rétablir."
+
     /// Fuseau d'affichage : jour de l'établissement (heure de Paris, §15 du socle 15).
     public static let fuseau = TimeZone(identifier: "Europe/Paris")!
 

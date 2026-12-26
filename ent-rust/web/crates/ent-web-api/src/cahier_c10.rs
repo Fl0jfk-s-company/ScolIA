@@ -74,4 +74,97 @@ impl ApiClient {
         )
         .await
     }
+
+    // ───────────── professeur : banque, versions, jonction, statistiques ─────────────
+
+    pub async fn c10_banque(&self) -> Result<BanqueDto, ApiError> {
+        self.appel(Methode::Get, "/cahier/c10/exercices", None)
+            .await
+    }
+
+    pub async fn c10_lire(&self, id: Uuid) -> Result<ExerciceDto, ApiError> {
+        self.appel(Methode::Get, &format!("/cahier/c10/exercices/{id}"), None)
+            .await
+    }
+
+    pub async fn c10_creer(&self, b: &ExerciceBody) -> Result<ExerciceDto, ApiError> {
+        self.appel(Methode::Post, "/cahier/c10/exercices", corps(b)?)
+            .await
+    }
+
+    /// Un exercice figé donne une **nouvelle version** (`nouvelle_version` de la réponse).
+    pub async fn c10_modifier(&self, id: Uuid, b: &ExerciceBody) -> Result<ExerciceDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/cahier/c10/exercices/{id}"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    pub async fn c10_archiver(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/cahier/c10/exercices/{id}/archiver"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn c10_copier(&self, id: Uuid) -> Result<ExerciceDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cahier/c10/exercices/{id}/copier"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn c10_corriger(
+        &self,
+        id: Uuid,
+        b: &CorrectionBody,
+    ) -> Result<CorrectionDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/cahier/c10/exercices/{id}/corriger"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    pub async fn c10_joints(&self, travail: Uuid) -> Result<Vec<ExerciceJointDto>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/cahier/c10/travaux/{travail}/exercices"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn c10_joindre(
+        &self,
+        travail: Uuid,
+        b: &JoindreBody,
+    ) -> Result<Vec<ExerciceJointDto>, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/cahier/c10/travaux/{travail}/exercices"),
+            corps(b)?,
+        )
+        .await
+    }
+
+    pub async fn c10_statistiques(
+        &self,
+        travail: Uuid,
+        exercice: Uuid,
+    ) -> Result<StatistiquesDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/cahier/c10/travaux/{travail}/exercices/{exercice}/statistiques"),
+            None,
+        )
+        .await
+    }
 }

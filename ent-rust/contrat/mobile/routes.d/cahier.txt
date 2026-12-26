@@ -1,0 +1,4 @@
+# Cahier de textes (socle 20, C11) : contenu des séances, élève et famille (mon-cahier) et professeur (séances). La
+# saisie du contenu reste sur le web (D-003).
+GET /cahier/mon-cahier
+GET /cahier/seances

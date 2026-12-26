@@ -102,8 +102,10 @@ impl PgEnt {
             Some(e) => e.to_lowercase(),
             None => v.email.clone(),
         };
-        let expire = Utc::now() + Duration::days(crate::inscriptions::INVITATION_TTL_JOURS);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Même durée de validité qu'au premier envoi : celle réglée par l'établissement.
+        let validite = crate::structure_etab::structure::entier(&mut tx, etab, "inscriptions.invitation_jours").await?;
+        let expire = Utc::now() + Duration::days(validite);
         let ancien: Option<(String, String)> = sqlx::query_as(
             "SELECT sujet, corps FROM ent_inscription_envoi
               WHERE etablissement_id = $1 AND invitation_id = $2 AND kind = 'invitation'

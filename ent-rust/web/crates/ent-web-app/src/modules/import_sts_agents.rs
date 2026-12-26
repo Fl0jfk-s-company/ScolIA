@@ -56,6 +56,9 @@ pub fn raison(l: &LigneStsDto) -> String {
             )
         });
     }
+    if r.is_empty() {
+        r.push("agent déjà rattaché à cet identifiant STS".to_string());
+    }
     r.join(" ; ")
 }
 

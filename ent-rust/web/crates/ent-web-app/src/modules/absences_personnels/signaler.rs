@@ -3,6 +3,7 @@
 //! l'agent est invité à confirmer (ABP-112). Le serveur n'annonce rien à l'extérieur tant que la
 //! personne n'a pas confirmé (R-AP46).
 
+use crate::modules::paie_conges::modele::AVIS_TEMPS_PARTIEL;
 use ent_types::absences_personnels::DeclarationDto;
 use ent_types::personnels::AgentResumeDto;
 use ent_web_api::ApiError;
@@ -122,6 +123,7 @@ fn Formulaire(agents: Vec<AgentResumeDto>) -> impl IntoView {
                             erreur=erreur_de("sig-fin")
                         />
                     </div>
+                    <p class="texte-attenue">{AVIS_TEMPS_PARTIEL}</p>
                     <div class="absp-dates">
                         <ChampTexte id="sig-heure-debut" libelle="À partir de (facultatif)" genre="time" valeur=heure_debut erreur=erreur_de("sig-heure-debut")/>
                         <ChampTexte id="sig-heure-fin" libelle="Jusqu'à (facultatif)" genre="time" valeur=heure_fin erreur=erreur_de("sig-heure-fin")/>

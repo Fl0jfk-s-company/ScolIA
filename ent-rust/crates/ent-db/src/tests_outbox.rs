@@ -24,6 +24,15 @@ async fn labo() -> Option<(PgEnt, LaboCast)> {
     let ent = PgEnt::connect(&url).await.expect("connect");
     ent.migrate().await.expect("migrate");
     let cast = ent.seed_labo_cast().await.expect("seed cast");
+    // Ces scénarios éprouvent le consommateur de l'ancien chemin (`reactions.rs`) : il ne sert la vie scolaire que
+    // si la direction y revient (par défaut, la brique de notifications prévient : tests_notifications_*).
+    use crate::ntf::catalogue::{ABSENCE_CONSTATEE, ABSENCE_JUSTIFIEE, RETARD_CONSTATE};
+    crate::tests_notifications_n1::ancien_chemin(
+        &ent,
+        cast.etablissement_id,
+        &[ABSENCE_CONSTATEE.code, ABSENCE_JUSTIFIEE.code, RETARD_CONSTATE.code],
+    )
+    .await;
     Some((ent, cast))
 }
 

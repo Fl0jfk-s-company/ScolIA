@@ -22,6 +22,7 @@ use super::modele::{
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::telechargement::enregistrer_telechargement;
 
 const MENTION: &str = "Vous échangez avec un assistant automatique. Vérifiez toujours ce qu'il vous répond avant de l'utiliser.";
 
@@ -83,6 +84,34 @@ fn Consommation(u: ConsommationIaDto) -> impl IntoView {
     }
 }
 
+/// Copie personnelle de toutes mes conversations (seule la personne les voit : le fichier part de son navigateur).
+#[component]
+fn Export() -> impl IntoView {
+    let ecriture = Ecriture::nouveau(Callback::new(|_| {}));
+    let exporter = move |_| {
+        ecriture.lancer(async move {
+            let c = session::client();
+            let mut tout = Vec::new();
+            for conv in c.ia_conversations().await? {
+                tout.push(c.ia_conversation(conv.id).await?);
+            }
+            let texte = super::modele::export_conversations(&tout);
+            enregistrer_telechargement(
+                "mes-conversations-assistant.txt",
+                "text/plain;charset=utf-8",
+                texte.as_bytes(),
+            )
+            .map_err(ent_web_api::ApiError::Decodage)?;
+            Ok("Fichier téléchargé. Il contient vos échanges : rangez-le en lieu sûr.".to_string())
+        });
+    };
+    view! {
+        <Bouton variante=Variante::Secondaire en_cours=Signal::derive(move || ecriture.en_cours.get())
+            on_click=Callback::new(exporter)>"Télécharger mes conversations"</Bouton>
+        <RetourEcriture ecriture=ecriture/>
+    }
+}
+
 #[component]
 fn ListeConversations(
     liste: Vec<ConversationIaDto>,
@@ -114,6 +143,7 @@ fn ListeConversations(
         <RetourEcriture ecriture=ecriture/>
         <section class="classe-section ia-section" aria-labelledby="ia-liste">
             <h2 id="ia-liste">"Conversations"</h2>
+            {(!liste.is_empty()).then(|| view! { <Export/> })}
             <ChampTexte id="ia-nouveau-titre".to_string() libelle="Titre (facultatif)".to_string() valeur=titre
                 aide="Pas de nom d'élève dans le titre.".to_string()/>
             <Bouton variante=Variante::Primaire en_cours=Signal::derive(move || ecriture.en_cours.get())
@@ -183,10 +213,16 @@ fn CorpsConversation(
         };
         texte.set(String::new());
         ecriture.lancer(async move {
-            session::client()
-                .ia_ajouter_message(id, &b)
-                .await
-                .map(|_| "Message enregistré.".to_string())
+            let r = session::client().ia_ajouter_message(id, &b).await;
+            // Le message est enregistré même quand la réponse est refusée : on le montre, pour qu'il ne soit pas ressaisi.
+            if let Err(e) = &r {
+                rechargement.update(|v| *v += 1);
+                // Rien n'a été enregistré : la saisie est rendue à la personne.
+                if super::modele::message_non_enregistre(e) {
+                    texte.set(b.texte.clone());
+                }
+            }
+            r.map(|v| super::modele::retour_message(&v, MENTION))
         });
     };
     let effacer = Ecriture::nouveau(Callback::new(move |_| {
@@ -209,7 +245,7 @@ fn CorpsConversation(
                 }).collect_view()}
             </ol>
             <ZoneTexte id="ia-message".to_string() libelle="Votre message".to_string() valeur=texte requis=true
-                aide=format!("{MESSAGE_IA_MAX} caractères au plus. Le message est enregistré dans cette conversation ; les réponses de l'assistant y apparaîtront à mesure que ses fonctions s'ouvrent.")/>
+                aide=format!("{MESSAGE_IA_MAX} caractères au plus. Le message est enregistré dans cette conversation ; l'assistant répond à la suite.")/>
             <Bouton variante=Variante::Primaire en_cours=Signal::derive(move || ecriture.en_cours.get())
                 on_click=Callback::new(envoyer)>"Enregistrer le message"</Bouton>
             <Bouton variante=Variante::Danger on_click=Callback::new(move |_| confirmer.set(true))>"Effacer la conversation"</Bouton>

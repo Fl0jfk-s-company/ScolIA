@@ -710,7 +710,7 @@ pub fn registre() -> Vec<DefinitionParam> {
         },
         DefinitionParam {
             cle: "appel.confirmation_avance_min",
-            libelle: "Minutes avant le cours à partir desquelles l'appel se valide sans confirmation",
+            libelle: "Appel fait en avance : aucune confirmation demandée jusqu'à ce nombre de minutes avant le début du cours",
             type_param: TypeParam::Entier,
             min: Some(0),
             max: Some(720),
@@ -791,7 +791,7 @@ pub fn registre() -> Vec<DefinitionParam> {
         },
         DefinitionParam {
             cle: "voyages.aide_seuil_seconde_validation_centimes",
-            libelle: "Aide ou report de voyage au-dessus duquel une seconde personne valide (centimes ; défaut 150 €)",
+            libelle: "Aide ou report de voyage au-dessus duquel une seconde personne valide (en euros)",
             type_param: TypeParam::Entier,
             min: Some(0),
             max: Some(10_000_000),
@@ -875,7 +875,7 @@ pub fn registre() -> Vec<DefinitionParam> {
         booleen("suivi.avis_danger_immediat", "En cas de danger immédiat signalé, envoyer à la cellule de protection un avis sans aucun détail", true, 36),
         booleen("repas.annulation_eleve_majeur", "Un élève majeur peut lui-même annuler ou remettre son repas", true, 40),
         booleen("repas.annulation_eleve_mineur", "Un élève mineur peut lui-même annuler ou remettre son repas", false, 40),
-        entier("publications.seuil_validation", "Nombre de personnes au-delà duquel une publication attend une seconde personne (0 : seulement pour tout l'établissement)", 0, 2000, 200, 17),
+        entier("publications.seuil_validation", "Une publication adressée à plus de ce nombre de personnes attend la validation d'une seconde personne (0 : seules celles adressées à tout l'établissement)", 0, 2000, 200, 17),
         entier("discipline.preavis_retenue_jours", "Jours ouvrés de préavis aux familles avant une retenue", 0, 10, 2, 13),
         booleen("inscriptions.messages_tous_responsables", "Messages d'inscription (décision, report de date, relance de pièces) envoyés à tous les titulaires de l'autorité parentale, et non au seul premier responsable", true, 3),
         entier("inscriptions.invitation_jours", "Durée de validité (jours) d'une invitation aux familles", 3, 60, 14, 3),

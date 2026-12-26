@@ -155,8 +155,6 @@ const LECTURES: &[Lecture] = &[
         "GET /classes/{classe}/effectif",
         "/classes/{classe}/effectif?jour={jour}",
     ),
-    lecture("GET /cahier-texte", "/cahier-texte?classe={classe}"),
-    lecture("GET /cahier-texte", "/cahier-texte?eleve_id={eleve}"),
     lecture("GET /messages/fils", "/messages/fils"),
     lecture("GET /messages/fils", "/messages/fils?eleve_id={eleve}"),
     lecture("GET /messages/fils/{id}", "/messages/fils/{fil}"),
@@ -757,25 +755,7 @@ fn lectures_meme_reponse_au_web_et_dans_l_appli_pour_douze_personas() {
                         if par_objet && !appli.est_refus() {
                             ecarts.push(format!("{cell} : {} au lieu d'un refus (objet d'une autre famille)", appli.statut));
                         }
-                        // Ancien constat PM-03, levé par la vérification du code (`list_cahier_texte_for_actor`) :
-                        // pour un élève, le paramètre `classe` est ignoré et seule **sa** classe (4B pour Harry) est
-                        // servie. Ce n'est donc pas une fuite ; le banc l'exige entrée par entrée, au web et dans
-                        // l'appli, au lieu de tolérer la cellule.
-                        let cahier_eleve = a == Acteur::Eleve && l.chemin == "/cahier-texte?classe={classe}";
-                        if cahier_eleve {
-                            for r in [&web, &appli] {
-                                let autres = r
-                                    .json
-                                    .as_array()
-                                    .into_iter()
-                                    .flatten()
-                                    .filter(|e| e["classe"] != "4B")
-                                    .count();
-                                if autres > 0 {
-                                    ecarts.push(format!("{cell} : {autres} entrée(s) du cahier d'une autre classe servie(s)"));
-                                }
-                            }
-                        } else if !par_objet && appli.statut.is_success() && !appli.est_vide() {
+                        if !par_objet && appli.statut.is_success() && !appli.est_vide() {
                             ecarts.push(format!("{cell} : classe d'une autre famille servie"));
                         }
                     }

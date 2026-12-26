@@ -459,7 +459,7 @@ object Ecole {
 // ---------- Appels ----------
 
 suspend fun ApiClient.mesClassesEcole(jour: String): List<ClasseEcole> =
-    get("/referentiel/mes-classes?jour=${ApiClient.q(jour)}", ListSerializer(ClasseEcole.serializer()))
+    get("/referentiel/mes-classes?jour=${ApiClient.q(jour)}&premier_degre=true", ListSerializer(ClasseEcole.serializer()))
 
 suspend fun ApiClient.classeEcole(id: String, jour: String): ClasseDetailEcole =
     get("/referentiel/classes/${ApiClient.seg(id)}?jour=${ApiClient.q(jour)}", ClasseDetailEcole.serializer())

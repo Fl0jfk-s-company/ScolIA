@@ -38,6 +38,17 @@ pub struct PeriodeDto {
     pub id: Uuid,
 }
 
+/// Une période existante (lecture, droit `pilotage.lire`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PeriodeLueDto {
+    pub id: Uuid,
+    pub annee_id: Uuid,
+    /// `jour`, `semaine`, `mois`, `trimestre`, `periode_evaluation` ou `annee`.
+    pub nature: String,
+    pub debut: NaiveDate,
+    pub fin: NaiveDate,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RecalculerBody {
     pub code: String,
