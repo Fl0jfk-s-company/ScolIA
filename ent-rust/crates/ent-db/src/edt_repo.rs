@@ -6,6 +6,21 @@ use sqlx::PgPool;
 use uuid::Uuid;
 use crate::tenant_tx::TenantTx;
 
+/// Les créneaux des classes d'une année close ne valent plus : sans ce filtre, l'emploi du temps de
+/// l'an passé bloquait l'import du nouveau et ouvrait aux professeurs les élèves de leurs anciennes
+/// classes. Lire un créneau par son identifiant (historique d'appel) passe toujours par la table.
+#[macro_export]
+macro_rules! creneaux_courants {
+    () => {
+        "(SELECT t.* FROM ent_edt_creneau t
+           WHERE NOT EXISTS (SELECT 1 FROM ent_classe kc
+                               JOIN ent_annee_scolaire ka
+                                 ON ka.id = kc.annee_id AND ka.etablissement_id = kc.etablissement_id
+                              WHERE kc.etablissement_id = t.etablissement_id AND kc.id = t.classe_id
+                                AND ka.cloturee_le IS NOT NULL))"
+    };
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EdtCreneau {
     pub id: Uuid,
@@ -90,13 +105,13 @@ impl PgEdtRepo {
     ) -> Result<Vec<EdtCreneau>, DomainError> {
         let js = jour_semaine_iso(jour);
         let rows = sqlx::query_as::<_, CreneauRow>(
-            r#"
+            concat!(r#"
             SELECT id, etablissement_id, classe, matiere_id, matiere_libelle,
                    prof_user_id, jour_semaine, heure_debut, heure_fin, salle, site, semaine_ab
-            FROM ent_edt_creneau
+            FROM "#, creneaux_courants!(), r#" AS creneaux
             WHERE etablissement_id = $1 AND jour_semaine = $2
             ORDER BY heure_debut, classe
-            "#,
+            "#),
         )
         .bind(etablissement_id)
         .bind(js)
@@ -171,13 +186,13 @@ impl PgEdtRepo {
         etablissement_id: Uuid,
     ) -> Result<Vec<EdtCreneau>, DomainError> {
         let rows = sqlx::query_as::<_, CreneauRow>(
-            r#"
+            concat!(r#"
             SELECT id, etablissement_id, classe, matiere_id, matiere_libelle,
                    prof_user_id, jour_semaine, heure_debut, heure_fin, salle, site, semaine_ab
-            FROM ent_edt_creneau
+            FROM "#, creneaux_courants!(), r#" AS creneaux
             WHERE etablissement_id = $1
             ORDER BY jour_semaine, heure_debut, classe
-            "#,
+            "#),
         )
         .bind(etablissement_id)
         .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
@@ -246,15 +261,15 @@ impl PgEdtRepo {
     ) -> Result<Vec<EdtCreneau>, DomainError> {
         let js = jour_semaine_iso(jour);
         let rows = sqlx::query_as::<_, CreneauRow>(
-            r#"
+            concat!(r#"
             SELECT id, etablissement_id, classe, matiere_id, matiere_libelle,
                    prof_user_id, jour_semaine, heure_debut, heure_fin, salle, site, semaine_ab
-            FROM ent_edt_creneau
+            FROM "#, creneaux_courants!(), r#" AS creneaux
             WHERE etablissement_id = $1
               AND prof_user_id = $2
               AND jour_semaine = $3
             ORDER BY heure_debut, classe
-            "#,
+            "#),
         )
         .bind(etablissement_id)
         .bind(prof_user_id)

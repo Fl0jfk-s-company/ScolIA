@@ -1326,6 +1326,8 @@ mod tests_stages_st0;
 #[cfg(all(test, feature = "labo"))]
 mod tests_imports_sts;
 #[cfg(all(test, feature = "labo"))]
+mod tests_rentree_complete;
+#[cfg(all(test, feature = "labo"))]
 mod tests_imports_epreuves_csv;
 #[cfg(all(test, feature = "labo"))]
 mod tests_stages_st1a;

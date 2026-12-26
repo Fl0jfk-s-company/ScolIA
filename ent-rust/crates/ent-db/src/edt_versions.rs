@@ -17,6 +17,7 @@
 //!   élève ne lit jamais un brouillon (aucun accès à ce module).
 //! * E1/E2/E3/E6/E10 : voir les migrations 441 et 442 ; tout passe par `TenantTx` (RLS).
 
+use ent_db_noyau::creneaux_courants;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
@@ -1084,14 +1085,14 @@ impl PgEnt {
             semaine_ab: String,
         }
         let sources: Vec<Src> = sqlx::query_as(
-            "SELECT c.id, c.cours_id, btrim(c.classe) AS classe, c.matiere_libelle, cl.site_id,
+            concat!("SELECT c.id, c.cours_id, btrim(c.classe) AS classe, c.matiere_libelle, cl.site_id,
                     c.jour_semaine, c.heure_debut, c.heure_fin, c.salle, c.semaine_ab
-               FROM ent_edt_creneau c
+               FROM ", creneaux_courants!(), " c
                JOIN ent_classe cl
                  ON cl.etablissement_id = c.etablissement_id AND cl.annee_id = $2
                 AND cl.code = btrim(c.classe) AND cl.archivee_le IS NULL
               WHERE c.etablissement_id = $1 AND NOT c.projete
-              ORDER BY c.id",
+              ORDER BY c.id"),
         )
         .bind(e)
         .bind(annee_id)

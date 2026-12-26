@@ -15,6 +15,7 @@
 //! personnel. `enseigne_a` est exposée mais **volontairement non branchée** sur les droits
 //! d'accès aux notes, absences ou fils (décision séparée).
 
+use ent_db_noyau::creneaux_courants;
 use std::collections::{HashMap, HashSet};
 
 use chrono::{Datelike, Duration, NaiveDate};
@@ -1421,20 +1422,20 @@ impl PgEnt {
 
         // 3. Services d'enseignement depuis l'emploi du temps.
         let r = sqlx::query(
-            "INSERT INTO ent_service_enseignement
+            concat!("INSERT INTO ent_service_enseignement
                (id, etablissement_id, annee_id, prof_user_id, matiere_id, matiere_libelle, classe_id)
              SELECT gen_random_uuid(), $1, $2, t.prof_user_id, t.matiere_id, t.matiere_libelle, t.classe_id
                FROM (SELECT DISTINCT c.prof_user_id, m.id AS matiere_id,
                             coalesce(m.libelle, c.matiere_libelle) AS matiere_libelle,
                             cl.id AS classe_id
-                       FROM ent_edt_creneau c
+                       FROM ", creneaux_courants!(), " c
                        JOIN ent_classe cl
                          ON cl.etablissement_id = c.etablissement_id AND cl.annee_id = $2
                         AND cl.code = btrim(c.classe)
                        LEFT JOIN ent_matiere m
                          ON m.id = c.matiere_id AND m.etablissement_id = c.etablissement_id
                       WHERE c.etablissement_id = $1) t
-             ON CONFLICT DO NOTHING",
+             ON CONFLICT DO NOTHING"),
         )
         .bind(etablissement_id)
         .bind(annee.id)

@@ -349,8 +349,9 @@ impl PgEnt {
             let Some(prof) = compte_de.get(&s.enseignant_id).copied() else {
                 dto.statut = "enseignant_non_rattache".into();
                 dto.detail = Some(
-                    "Aucun agent n'a cet identifiant STS : ajoutez-le dans la fiche de l'agent \
-                     (identifiants externes), puis relancez l'import."
+                    "Enseignant pas encore rattaché : importez les personnels de ce fichier (ou ajoutez \
+                     l'identifiant STS sur sa fiche), invitez-le, puis relancez l'import une fois son \
+                     compte activé."
                         .into(),
                 );
                 bilan.services_non_rattaches += 1;

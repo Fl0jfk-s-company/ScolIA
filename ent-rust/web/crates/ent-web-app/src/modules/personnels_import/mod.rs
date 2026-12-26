@@ -17,6 +17,8 @@ fn libelle_statut(s: &str) -> &'static str {
         "cree" => "Créé",
         "deja_present" => "Déjà présent",
         "a_verifier" => "À vérifier",
+        "a_completer" => "Adresse à ajouter",
+        "complete" => "Fiche complétée",
         _ => "Erreur",
     }
 }
@@ -48,7 +50,7 @@ pub fn PageImportPersonnel() -> impl IntoView {
         ecriture.lancer(async move {
             let r = session::client().importer_personnel(&corps).await?;
             let message = if r.applique {
-                format!("{} agent(s) créé(s).", r.crees)
+                format!("{} agent(s) créé(s), {} fiche(s) complétée(s).", r.crees, r.completes)
             } else {
                 "Aperçu prêt : rien n'a encore été créé.".to_string()
             };
@@ -74,9 +76,13 @@ pub fn PageImportPersonnel() -> impl IntoView {
             <Selection id="imp-employeur" libelle="Employeur" valeur=employeur options=employeurs/>
             <ChampTexte id="imp-du" libelle="À partir du (aujourd'hui par défaut)" genre="date" valeur=du/>
             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| lancer(false))>"Voir l'aperçu"</Bouton>
-            {move || resultat.get().filter(|r| !r.applique && r.crees > 0).map(|r| view! {
+            {move || resultat.get().filter(|r| !r.applique && r.crees + r.completes > 0).map(|r| view! {
                 <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| lancer(true))>
-                    {format!("Créer {} agent(s)", r.crees)}
+                    {match (r.crees, r.completes) {
+                        (c, 0) => format!("Créer {c} agent(s)"),
+                        (0, m) => format!("Compléter {m} fiche(s)"),
+                        (c, m) => format!("Créer {c} agent(s) et compléter {m} fiche(s)"),
+                    }}
                 </Bouton>
             })}
         </section>
@@ -84,7 +90,7 @@ pub fn PageImportPersonnel() -> impl IntoView {
             <section class="classe-section" aria-labelledby="imp-resultat">
                 <h2 id="imp-resultat">"Résultat ligne par ligne"</h2>
                 <p class="texte-attenue">
-                    {format!("{} à créer ou créés, {} déjà présents, {} à vérifier, {} en erreur.", r.crees, r.deja_presents, r.a_verifier, r.erreurs)}
+                    {format!("{} à créer ou créés, {} fiches à compléter ou complétées, {} déjà présents, {} à vérifier, {} en erreur.", r.crees, r.completes, r.deja_presents, r.a_verifier, r.erreurs)}
                 </p>
                 <ul class="ui-liste">
                     {r.lignes.into_iter().map(|l| view! {

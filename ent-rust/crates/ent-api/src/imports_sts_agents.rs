@@ -12,7 +12,7 @@ use axum::Json;
 use base64::Engine as _;
 use ent_echanges::sts::{controler_uai, decoder_xml, homonymes, lire, IndividuSts, RefusIdentite};
 use ent_types::personnels::{
-    ApercuStsDto, AvertissementStsDto, CorrespondanceAgentDto, CreerAgentBody, ImportStsBody, LigneStsDto,
+    ApercuStsDto, AvertissementStsDto, CorrespondanceAgentDto, CreerAgentBody, IdentifiantAgentBody, ImportStsBody, LigneStsDto,
     PersonneAgentBody, RapportStsDto, ResultatImportStsDto, TypeStsDto,
 };
 
@@ -234,7 +234,14 @@ pub async fn appliquer(
     let naissance = sous_nom_de_naissance(&state, &s, &e.individus).await?;
     let (mut crees, mut a_trancher, mut echecs) = (0, 0, 0);
     for (i, deja) in e.individus.iter().zip(naissance) {
-        if e.homonymes.contains(&i.id_sts) || !deja.is_empty() {
+        // Déjà rattaché à cet identifiant STS (réimport, nom changé depuis) : jamais un doublon.
+        let connu = state
+            .ent
+            .agent_par_identifiant(s.etablissement_id, "sts", &i.id_sts)
+            .await
+            .map_err(crate::routes::map_db)?
+            .is_some();
+        if connu || e.homonymes.contains(&i.id_sts) || !deja.is_empty() {
             a_trancher += 1;
             continue;
         }
@@ -248,7 +255,29 @@ pub async fn appliquer(
             .creer_agent_for_actor(s.etablissement_id, s.user_id, &s.role, &corps)
             .await
         {
-            Ok(ResultatCreationAgent::Cree(_)) => crees += 1,
+            Ok(ResultatCreationAgent::Cree(cree)) => {
+                crees += 1;
+                // Sans cet identifiant, l'import de la structure ne retrouve pas l'enseignant et
+                // il faudrait le saisir à la main sur chaque fiche.
+                let identifiant = IdentifiantAgentBody {
+                    systeme: "sts".into(),
+                    valeur: i.id_sts.clone(),
+                };
+                if state
+                    .ent
+                    .ajouter_identifiant_agent_for_actor(
+                        s.etablissement_id,
+                        s.user_id,
+                        &s.role,
+                        cree.agent_id,
+                        &identifiant,
+                    )
+                    .await
+                    .is_err()
+                {
+                    echecs += 1;
+                }
+            }
             Ok(ResultatCreationAgent::AConfirmer(_)) => a_trancher += 1,
             Err(ent_db::EntDbError::Forbidden) => {
                 return Err((StatusCode::FORBIDDEN, "accès refusé".into()))

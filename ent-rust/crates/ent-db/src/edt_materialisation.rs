@@ -21,6 +21,7 @@
 //!   encore (l'état `non_assuree` est posé par les réactions aux événements du socle 6, non faites) — ils sont comptés
 //!   dans `RapportSeances::non_projetes` et listés par le contrôle de publication.
 
+use ent_db_noyau::creneaux_courants;
 use std::collections::{HashMap, HashSet};
 
 use chrono::{NaiveDate, NaiveTime};
@@ -292,10 +293,10 @@ async fn creneaux_de_reprise(
     version_id: Uuid,
 ) -> Result<Vec<CreneauSource>, EntDbError> {
     sqlx::query_as(
-        "SELECT c.id, btrim(c.classe) AS classe, cl.id AS classe_id, cl.site_id,
+        concat!("SELECT c.id, btrim(c.classe) AS classe, cl.id AS classe_id, cl.site_id,
                 c.prof_user_id, c.matiere_id, c.matiere_libelle, c.jour_semaine,
                 c.heure_debut, c.heure_fin, c.salle, c.semaine_ab, s.id AS service_id
-           FROM ent_edt_creneau c
+           FROM ", creneaux_courants!(), " c
            JOIN ent_classe cl
              ON cl.etablissement_id = c.etablissement_id AND cl.annee_id = $2
             AND cl.code = btrim(c.classe) AND cl.archivee_le IS NULL
@@ -303,7 +304,7 @@ async fn creneaux_de_reprise(
              ON s.id = c.service_id AND s.etablissement_id = c.etablissement_id AND s.annee_id = $2
           WHERE c.etablissement_id = $1 AND NOT c.projete
             AND EXISTS (SELECT 1 FROM ent_edt_placement p
-                         WHERE p.etablissement_id = c.etablissement_id AND p.version_id = $3 AND p.creneau_id = c.id)",
+                         WHERE p.etablissement_id = c.etablissement_id AND p.version_id = $3 AND p.creneau_id = c.id)"),
     )
     .bind(etab)
     .bind(annee_id)
@@ -461,10 +462,10 @@ pub(crate) async fn sources_du_plan(
     }
     // Créneaux historiques sans cours : jamais devinés, mais ils produisent leurs séances comme avant (M1).
     let sans_cours: Vec<CreneauSource> = sqlx::query_as(
-        "SELECT c.id, btrim(c.classe) AS classe, cl.id AS classe_id, cl.site_id,
+        concat!("SELECT c.id, btrim(c.classe) AS classe, cl.id AS classe_id, cl.site_id,
                 c.prof_user_id, c.matiere_id, c.matiere_libelle, c.jour_semaine,
                 c.heure_debut, c.heure_fin, c.salle, c.semaine_ab, s.id AS service_id
-           FROM ent_edt_creneau c
+           FROM ", creneaux_courants!(), " c
            JOIN ent_classe cl
              ON cl.etablissement_id = c.etablissement_id AND cl.annee_id = $2
             AND cl.code = btrim(c.classe) AND cl.archivee_le IS NULL
@@ -475,7 +476,7 @@ pub(crate) async fn sources_du_plan(
                              WHERE p.etablissement_id = c.etablissement_id AND p.creneau_id = c.id)
             AND (c.cours_id IS NULL
                  OR NOT EXISTS (SELECT 1 FROM ent_cours k
-                                 WHERE k.etablissement_id = c.etablissement_id AND k.annee_id = $2 AND k.id = c.cours_id))",
+                                 WHERE k.etablissement_id = c.etablissement_id AND k.annee_id = $2 AND k.id = c.cours_id))"),
     )
     .bind(etab)
     .bind(annee_id)

@@ -208,7 +208,7 @@ pub fn lire_csv(contenu: &str) -> Result<Vec<(i32, BTreeMap<String, String>)>, E
         }
         if !COLONNES.contains(&c.as_str()) {
             return Err(invalide(
-                "colonne inconnue dans l'en-tête (voir le format scolia_eleves_v1)",
+                "colonne inconnue dans l'en-tête (colonnes séparées par des points-virgules ; voir le format scolia_eleves_v1)",
             ));
         }
         if entete[..i].contains(c) {
@@ -627,7 +627,11 @@ impl PgEnt {
     ) -> Result<(Vec<String>, Option<i32>), EntDbError> {
         use chrono::Datelike;
         let uai: Vec<(String,)> = sqlx::query_as(
-            "SELECT uai FROM ent_site WHERE etablissement_id = $1 AND actif AND uai IS NOT NULL AND btrim(uai) <> ''",
+            // L'UAI saisie à la création de l'établissement vaut aussi : sans site renseigné,
+            // le fichier d'un autre établissement passait.
+            "SELECT uai FROM ent_site WHERE etablissement_id = $1 AND actif AND uai IS NOT NULL AND btrim(uai) <> ''
+             UNION
+             SELECT uai FROM ent_etablissement_profil WHERE etablissement_id = $1 AND uai IS NOT NULL AND btrim(uai) <> ''",
         )
         .bind(etab)
         .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await.map_err(db)?)

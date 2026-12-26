@@ -17,6 +17,7 @@
 //!   cercle vie scolaire et direction) ; l'alerte d'inaptitude de plus de trois mois et le reflet du socle 34 attendent le
 //!   lot S2 de la santé ; la portée « activité » (natation) se pose pour l'instant comme un cours ou une matière.
 
+use ent_db_noyau::creneaux_courants;
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Row};
@@ -415,11 +416,11 @@ impl PgEnt {
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
         let rows = sqlx::query(
-            "SELECT c.id, c.matiere_id, c.matiere_libelle, c.jour_semaine, c.heure_debut, c.heure_fin
-               FROM ent_edt_creneau c
+            concat!("SELECT c.id, c.matiere_id, c.matiere_libelle, c.jour_semaine, c.heure_debut, c.heure_fin
+               FROM ", creneaux_courants!(), " c
                JOIN ent_eleve e ON e.etablissement_id = c.etablissement_id AND e.classe = c.classe
               WHERE e.etablissement_id = $1 AND e.id = $2
-              ORDER BY c.matiere_libelle, c.jour_semaine, c.heure_debut, c.id",
+              ORDER BY c.matiere_libelle, c.jour_semaine, c.heure_debut, c.id"),
         )
         .bind(etab)
         .bind(eleve)

@@ -250,7 +250,7 @@ pub async fn correspondances_tx(
     let email = opt(&d.email).map(|e| e.to_lowercase());
     let rows: Vec<(Uuid, String, Option<String>, Option<String>, bool, bool)> = sqlx::query_as(
         "SELECT p.id, p.nom, p.prenom, p.email, (p.user_id IS NOT NULL),
-                ($2::text IS NOT NULL AND lower(p.email) = $2) AS par_email
+                COALESCE(lower(p.email) = $2, false) AS par_email
            FROM ent_personne p
           WHERE p.etablissement_id = $1 AND p.fusionnee_dans IS NULL AND p.eleve_id IS NULL
             AND (($2::text IS NOT NULL AND lower(p.email) = $2)

@@ -337,8 +337,16 @@ impl PgEnt {
                 date_fin,
             })
             .collect();
-        if classes == 0 || verifier_couverture(&saisies, debut, fin).is_err() {
-            return Err(invalide());
+        if classes == 0 {
+            return Err(EntDbError::SaisieInvalide(
+                "la nouvelle année n'a aucune classe : créez-les (ou reconduisez celles de l'année en cours) avant de l'ouvrir",
+            ));
+        }
+        if verifier_couverture(&saisies, debut, fin).is_err() {
+            return Err(EntDbError::SaisieInvalide(
+                "les périodes de notes de la nouvelle année (trimestres ou semestres) manquent ou ne couvrent \
+                 pas toute l'année : définissez-les avant de l'ouvrir",
+            ));
         }
         // Ancienne courante : mêmes contrôles que la clôture directe (périodes de notes).
         let ouvertes: i64 = sqlx::query_scalar(

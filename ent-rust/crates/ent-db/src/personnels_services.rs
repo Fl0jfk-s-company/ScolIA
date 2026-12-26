@@ -32,6 +32,7 @@
 
 #![allow(clippy::type_complexity)] // lignes de requête SQL lues sous forme de tuples
 
+use ent_db_noyau::creneaux_courants;
 use std::collections::{HashMap, HashSet};
 
 use chrono::{Duration, NaiveDate};
@@ -1819,11 +1820,11 @@ impl PgEnt {
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let rows: Vec<(Uuid, String, String, i16, String, String, Option<Uuid>)> = sqlx::query_as(
-            "SELECT c.id, c.classe, c.matiere_libelle, c.jour_semaine,
+            concat!("SELECT c.id, c.classe, c.matiere_libelle, c.jour_semaine,
                     to_char(c.heure_debut, 'HH24:MI'), to_char(c.heure_fin, 'HH24:MI'), c.agent_id
-               FROM ent_edt_creneau c
+               FROM ", creneaux_courants!(), " c
               WHERE c.etablissement_id = $1 AND c.service_id IS NULL
-              ORDER BY c.jour_semaine, c.heure_debut, c.classe LIMIT 500",
+              ORDER BY c.jour_semaine, c.heure_debut, c.classe LIMIT 500"),
         )
         .bind(etab)
         .fetch_all(&mut *tx)

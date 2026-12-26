@@ -12,6 +12,7 @@
 //! classe ne sont pas en conflit (demi-groupes, options) ; la classe entière l'est avec chacun
 //! de ses groupes. Une salle n'est comparée qu'à l'intérieur d'un même site.
 
+use ent_db_noyau::creneaux_courants;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime};
@@ -303,13 +304,13 @@ impl LigneConflit {
 }
 
 const SELECT_ADMIN: &str =
-    "SELECT c.id, btrim(c.classe) AS classe, c.classe_id, c.groupe_id, g.code AS groupe,
+    concat!("SELECT c.id, btrim(c.classe) AS classe, c.classe_id, c.groupe_id, g.code AS groupe,
         c.matiere_libelle, c.prof_user_id,
         coalesce(nullif(btrim(u.display_name), ''), u.email) AS prof_nom,
         c.jour_semaine, c.heure_debut, c.heure_fin, c.salle, c.site, c.semaine_ab
-   FROM ent_edt_creneau c
+   FROM ", creneaux_courants!(), " c
    LEFT JOIN ent_groupe g ON g.id = c.groupe_id AND g.etablissement_id = c.etablissement_id
-   LEFT JOIN ent_user u ON u.id = c.prof_user_id";
+   LEFT JOIN ent_user u ON u.id = c.prof_user_id");
 
 fn est_personnel(role: &str) -> bool {
     Role::parse(role).is_some_and(|r| r.is_staff())
@@ -361,9 +362,9 @@ impl PgEnt {
 
     async fn creneaux_conflit(&self, etab: Uuid) -> Result<Vec<CreneauConflit>, EntDbError> {
         let rows: Vec<LigneConflit> = sqlx::query_as(
-            "SELECT id, btrim(classe) AS classe, groupe_id, prof_user_id, salle, site,
+            concat!("SELECT id, btrim(classe) AS classe, groupe_id, prof_user_id, salle, site,
                     jour_semaine, heure_debut, heure_fin, semaine_ab
-               FROM ent_edt_creneau WHERE etablissement_id = $1",
+               FROM ", creneaux_courants!(), " AS creneaux WHERE etablissement_id = $1"),
         )
         .bind(etab)
         .fetch_all(&mut *TenantTx::begin(self.pool(), etab).await?)
@@ -527,9 +528,9 @@ impl PgEnt {
             .map_err(db)?;
         // Revérification sous verrou : deux créations simultanées ne passent pas toutes les deux.
         let rows: Vec<LigneConflit> = sqlx::query_as(
-            "SELECT id, btrim(classe) AS classe, groupe_id, prof_user_id, salle, site,
+            concat!("SELECT id, btrim(classe) AS classe, groupe_id, prof_user_id, salle, site,
                     jour_semaine, heure_debut, heure_fin, semaine_ab
-               FROM ent_edt_creneau WHERE etablissement_id = $1",
+               FROM ", creneaux_courants!(), " AS creneaux WHERE etablissement_id = $1"),
         )
         .bind(etab)
         .fetch_all(&mut *tx)
@@ -613,9 +614,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
         let rows: Vec<LigneConflit> = sqlx::query_as(
-            "SELECT id, btrim(classe) AS classe, groupe_id, prof_user_id, salle, site,
+            concat!("SELECT id, btrim(classe) AS classe, groupe_id, prof_user_id, salle, site,
                     jour_semaine, heure_debut, heure_fin, semaine_ab
-               FROM ent_edt_creneau WHERE etablissement_id = $1",
+               FROM ", creneaux_courants!(), " AS creneaux WHERE etablissement_id = $1"),
         )
         .bind(etab)
         .fetch_all(&mut *tx)
@@ -824,17 +825,17 @@ impl PgEnt {
         for (annee_id, debut, fin) in annees {
             let (d1, d2) = (du.max(debut), au.min(fin));
             let rows: Vec<CreneauSourceG> = sqlx::query_as(
-                "SELECT c.id, btrim(c.classe) AS classe, cl.id AS classe_id, cl.site_id,
+                concat!("SELECT c.id, btrim(c.classe) AS classe, cl.id AS classe_id, cl.site_id,
                         c.prof_user_id, c.matiere_id, c.matiere_libelle, c.jour_semaine,
                         c.heure_debut, c.heure_fin, c.salle, c.semaine_ab, s.id AS service_id,
                         c.groupe_id
-                   FROM ent_edt_creneau c
+                   FROM ", creneaux_courants!(), " c
                    JOIN ent_classe cl
                      ON cl.etablissement_id = c.etablissement_id AND cl.annee_id = $2
                     AND cl.code = btrim(c.classe) AND cl.archivee_le IS NULL
                    LEFT JOIN ent_service_enseignement s
                      ON s.id = c.service_id AND s.etablissement_id = c.etablissement_id AND s.annee_id = $2
-                  WHERE c.etablissement_id = $1",
+                  WHERE c.etablissement_id = $1"),
             )
             .bind(etab)
             .bind(annee_id)

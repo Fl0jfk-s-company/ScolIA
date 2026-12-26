@@ -7833,7 +7833,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                     found
                 };
                 let Some(prof_user_id) = uid else {
-                    return Err(EdtImportParseError::ProfEmail.into());
+                    return Err(EdtImportParseError::ProfInconnu(line.prof_email.clone()).into());
                 };
                 resolved.push(EdtImportLigne {
                     index: line.index,
@@ -7851,6 +7851,21 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         } else {
             parse_edt_import_csv(csv)?
         };
+        // Une classe inconnue serait créée sans bruit par la base (« 6 A » à côté de « 6A ») :
+        // refusée dès que l'année courante a ses classes.
+        let classes: Vec<String> = sqlx::query_scalar(
+            "SELECT c.code FROM ent_classe c
+               JOIN ent_annee_scolaire a ON a.id = c.annee_id AND a.etablissement_id = c.etablissement_id
+              WHERE c.etablissement_id = $1 AND a.courante AND c.archivee_le IS NULL",
+        )
+        .bind(etablissement_id)
+        .fetch_all(&mut *TenantTx::begin(self.pool(), etablissement_id).await?)
+        .await?;
+        if !classes.is_empty() {
+            if let Some(l) = lines.iter().find(|l| !classes.contains(&l.classe)) {
+                return Err(EdtImportParseError::ClasseInconnue(l.classe.clone()).into());
+            }
+        }
         // D9 (socle 10 T0) : chaque professeur importé est membre de CET établissement.
         let profs: Vec<Uuid> = lines.iter().map(|l| l.prof_user_id).collect();
         self.exiger_membres_etablissement(etablissement_id, &profs)

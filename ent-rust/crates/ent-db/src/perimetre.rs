@@ -20,6 +20,7 @@
 //! Les autres personnels (direction, administratif, CPE…) gardent leur périmètre
 //! d'établissement ; seuls les professeurs sont restreints ici.
 
+use ent_db_noyau::creneaux_courants;
 use chrono::NaiveDate;
 use uuid::Uuid;
 
@@ -69,10 +70,10 @@ impl PgEnt {
             return Ok(true);
         }
         let (ok,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (
+            concat!("SELECT EXISTS (
                SELECT 1
                  FROM ent_eleve e
-                 JOIN ent_edt_creneau c
+                 JOIN ", creneaux_courants!(), " c
                    ON c.etablissement_id = e.etablissement_id AND c.classe = e.classe
                 WHERE e.etablissement_id = $1 AND e.id = $3
                   AND (e.date_sortie IS NULL OR e.date_sortie > $4)
@@ -107,7 +108,7 @@ impl PgEnt {
                              AND fy.date_debut <= $4 AND fy.date_fin >= $4
                              AND fa.date_debut <= $4
                              AND (fa.date_fin IS NULL OR fa.date_fin >= $4))
-                                OR EXISTS (SELECT 1 FROM ent_public_cours_jour(c.etablissement_id, $4, NULL, c.prof_user_id, e.id))))))",
+                                OR EXISTS (SELECT 1 FROM ent_public_cours_jour(c.etablissement_id, $4, NULL, c.prof_user_id, e.id))))))"),
         )
         .bind(etablissement_id)
         .bind(prof_user_id)
@@ -163,11 +164,11 @@ impl PgEnt {
         jour: NaiveDate,
     ) -> Result<Vec<Uuid>, EntDbError> {
         let rows: Vec<(Uuid,)> = sqlx::query_as(
-            "SELECT p.eleve_id FROM ent_public_cours_jour($1, $3, NULL, $2, NULL) p
+            concat!("SELECT p.eleve_id FROM ent_public_cours_jour($1, $3, NULL, $2, NULL) p
              UNION
              SELECT e.id
                FROM ent_eleve e
-               JOIN ent_edt_creneau c
+               JOIN ", creneaux_courants!(), " c
                  ON c.etablissement_id = e.etablissement_id AND c.classe = e.classe
               WHERE e.etablissement_id = $1
                 AND (e.date_sortie IS NULL OR e.date_sortie > $3)
@@ -202,7 +203,7 @@ impl PgEnt {
                              AND fy.date_debut <= $3 AND fy.date_fin >= $3
                              AND fa.date_debut <= $3
                              AND (fa.date_fin IS NULL OR fa.date_fin >= $3))
-                              OR EXISTS (SELECT 1 FROM ent_public_cours_jour(c.etablissement_id, $3, NULL, c.prof_user_id, e.id)))))",
+                              OR EXISTS (SELECT 1 FROM ent_public_cours_jour(c.etablissement_id, $3, NULL, c.prof_user_id, e.id)))))"),
         )
         .bind(etablissement_id)
         .bind(prof_user_id)

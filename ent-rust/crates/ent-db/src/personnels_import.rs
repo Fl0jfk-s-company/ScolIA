@@ -3,6 +3,7 @@
 //! jamais tranchée d'office : la ligne reste « à vérifier ». Aucune invitation n'est envoyée.
 
 use ent_types::personnels::{
+    AgentFonctionBody,
     CreerAgentBody, EngagementBody, ImportPersonnelBody, LigneImportDto, PersonneAgentBody,
     ResultatImportPersonnelDto,
 };
@@ -55,8 +56,8 @@ fn sans_accents(s: &str) -> String {
             'é' | 'è' | 'ê' | 'ë' => 'e',
             'à' | 'â' => 'a',
             'î' | 'ï' => 'i',
-            'ô' => 'o',
-            'ù' | 'û' => 'u',
+            'ô' | 'ö' => 'o',
+            'ù' | 'û' | 'ü' => 'u',
             'ç' => 'c',
             c => c,
         })
@@ -107,6 +108,23 @@ fn lire(contenu: &str) -> Result<Vec<(u32, Saisie)>, &'static str> {
     }
     Ok(v)
 }
+
+/// Libellés courants des fichiers d'établissement qui ne sont pas ceux du catalogue. Seulement les
+/// cas sans ambiguïté (« secrétaire » seul reste à préciser : direction ou scolarité).
+const SYNONYMES_FONCTION: &[(&str, &str)] = &[
+    ("professeur", "enseignant"),
+    ("professeure", "enseignant"),
+    ("prof", "enseignant"),
+    ("professeur des ecoles", "enseignant"),
+    ("enseignante", "enseignant"),
+    ("infirmiere", "infirmier"),
+    ("surveillante", "surveillant"),
+    ("directrice d'ecole", "directeur_ecole"),
+    ("conseillere principale d'education", "cpe"),
+    ("assistante d'education", "aed"),
+];
+
+const A_COMPLETER: &str = "Fiche existante sans adresse : l'adresse du fichier y sera ajoutée.";
 
 const A_VERIFIER: &str = "Ressemble à une personne déjà connue : à créer depuis « Accueillir un agent ».";
 
@@ -166,7 +184,10 @@ impl PgEnt {
             let code = if s.fonction.is_empty() {
                 Ok(None)
             } else {
-                let cherche = sans_accents(&s.fonction);
+                let mut cherche = sans_accents(&s.fonction);
+                if let Some((_, code)) = SYNONYMES_FONCTION.iter().find(|(l, _)| *l == cherche) {
+                    cherche = (*code).to_string();
+                }
                 fonctions
                     .iter()
                     .find(|(c, l)| sans_accents(c) == cherche || sans_accents(l) == cherche)
@@ -189,7 +210,13 @@ impl PgEnt {
             } else if deja {
                 ("deja_present", "Déjà dans le personnel.".to_string())
             } else if let Ok(code) = &code {
-                if body.appliquer {
+                if let Some(agent_id) = self.agent_a_completer(etab, &s).await? {
+                    if body.appliquer {
+                        self.completer_une_ligne(etab, actor, role, agent_id, &s, code.clone()).await
+                    } else {
+                        ("a_completer", A_COMPLETER.to_string())
+                    }
+                } else if body.appliquer {
                     self.importer_une_ligne(etab, actor, role, body, &s, code.clone()).await
                 } else {
                     self.apercu_une_ligne(etab, &s).await
@@ -202,6 +229,7 @@ impl PgEnt {
                 "a_creer" | "cree" => r.crees += 1,
                 "deja_present" => r.deja_presents += 1,
                 "a_verifier" => r.a_verifier += 1,
+                "a_completer" | "complete" => r.completes += 1,
                 _ => r.erreurs += 1,
             }
             r.lignes.push(LigneImportDto {
@@ -215,6 +243,72 @@ impl PgEnt {
         }
         r.applique = body.appliquer;
         Ok(r)
+    }
+
+    /// La fiche que cette ligne vient compléter : un seul agent de même nom et prénom, sans adresse
+    /// ni compte (créé par l'import STS-web, par exemple). Deux candidats : rien n'est deviné.
+    async fn agent_a_completer(&self, etab: Uuid, s: &Saisie) -> Result<Option<Uuid>, EntDbError> {
+        if s.email.is_empty() || s.prenom.is_empty() {
+            return Ok(None);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(crate::personnels::db)?;
+        let lignes: Vec<(Uuid, String, Option<String>, bool)> = sqlx::query_as(
+            "SELECT a.id, p.nom, p.prenom,
+                    (p.email IS NULL AND p.user_id IS NULL AND p.telephone IS NULL AND p.adresse IS NULL)
+               FROM ent_agent a
+               JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
+              WHERE a.etablissement_id = $1 AND a.fusionne_dans_agent_id IS NULL
+                AND p.fusionnee_dans IS NULL",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(crate::personnels::db)?;
+        let cle = sans_accents(&format!("{} {}", s.nom, s.prenom));
+        let mut memes = lignes.into_iter().filter(|(_, nom, prenom, _)| {
+            sans_accents(&format!("{nom} {}", prenom.as_deref().unwrap_or(""))) == cle
+        });
+        Ok(match (memes.next(), memes.next()) {
+            (Some((id, _, _, true)), None) => Some(id),
+            _ => None,
+        })
+    }
+
+    /// Ajoute l'adresse (et ce qui manque : téléphone, fonction) à la fiche existante.
+    async fn completer_une_ligne(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        agent_id: Uuid,
+        s: &Saisie,
+        fonction_code: Option<String>,
+    ) -> (&'static str, String) {
+        let fiche = match self.fiche_agent_for_actor(etab, actor, role, agent_id).await {
+            Ok(f) => f,
+            Err(e) => return ("erreur", motif(e)),
+        };
+        // La fiche retenue n'a ni adresse, ni téléphone : rien n'est écrasé.
+        let mut corps = identite(s);
+        corps.nom = fiche.identite.nom.clone();
+        corps.prenom = fiche.identite.prenom.clone();
+        corps.civilite = fiche.identite.civilite.clone();
+        let mut ecrit = self.modifier_identite_agent_for_actor(etab, actor, role, agent_id, &corps).await;
+        // Le téléphone demande un droit de plus : l'adresse passe quand même.
+        if matches!(ecrit, Err(EntDbError::Forbidden)) && corps.telephone.is_some() {
+            corps.telephone = None;
+            ecrit = self.modifier_identite_agent_for_actor(etab, actor, role, agent_id, &corps).await;
+        }
+        if let Err(e) = ecrit {
+            return ("erreur", motif(e));
+        }
+        if let Some(fonction_code) = fonction_code.filter(|_| fiche.fonctions.is_empty()) {
+            let f = AgentFonctionBody { fonction_code, principale: true, du: None, au: None };
+            if let Err(e) = self.ajouter_fonction_agent_for_actor(etab, actor, role, agent_id, &f).await {
+                return ("complete", format!("Adresse ajoutée, fonction à saisir : {}", motif(e)));
+            }
+        }
+        ("complete", "Adresse ajoutée à la fiche existante.".to_string())
     }
 
     /// Ce que ferait la création de cette ligne, sans rien écrire : la même recherche de ressemblances.
