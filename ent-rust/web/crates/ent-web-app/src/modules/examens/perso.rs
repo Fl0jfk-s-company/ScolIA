@@ -21,6 +21,8 @@ pub fn PageMesConvocationsExamens() -> impl IntoView {
         <Title text="Mes convocations aux examens"/>
         <EnTetePage titre="Mes convocations" sous_titre="Les épreuves à venir : jour, heure, salle, table, matériel."/>
         <nav class="exa-liens" aria-label="Autres pages d'examens">
+            <a href="/web/examens/mes-inscriptions">"Mes inscriptions (à signer)"</a>
+            " · "
             <a href="/web/examens/mes-certifications">"Mes certifications (Pix, ASSR, PSC1…)"</a>
             " · "
             <a href="/web/examens/mes-invitations">"Cérémonie de remise"</a>

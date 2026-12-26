@@ -45,13 +45,13 @@ fn libelle_etat_sujet(code: &str) -> &'static str {
     }
 }
 
-fn empreinte_valide(e: &str) -> bool {
+pub(super) fn empreinte_valide(e: &str) -> bool {
     e.len() == 64
         && e.bytes()
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
-async fn personnel() -> Vec<(Uuid, String)> {
+pub(crate) async fn personnel() -> Vec<(Uuid, String)> {
     let mut v: Vec<(Uuid, String)> = session_web::client()
         .annuaire_personnel("", "actif")
         .await
@@ -63,13 +63,13 @@ async fn personnel() -> Vec<(Uuid, String)> {
     v
 }
 
-fn options_personnel(l: &[(Uuid, String)]) -> Vec<(String, String)> {
+pub(super) fn options_personnel(l: &[(Uuid, String)]) -> Vec<(String, String)> {
     std::iter::once((String::new(), "Choisir une personne".to_string()))
         .chain(l.iter().map(|(u, n)| (u.to_string(), n.clone())))
         .collect()
 }
 
-fn nom_de(l: &[(Uuid, String)], id: Uuid) -> String {
+pub(crate) fn nom_de(l: &[(Uuid, String)], id: Uuid) -> String {
     l.iter()
         .find(|(u, _)| *u == id)
         .map_or_else(|| "Personne non listée".to_string(), |(_, n)| n.clone())

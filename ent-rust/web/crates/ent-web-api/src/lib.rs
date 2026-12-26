@@ -117,7 +117,9 @@ mod evaluations_v8;
 mod examens;
 mod examens_centre;
 mod examens_certifs_ceremonie;
+mod examens_conformite;
 mod examens_gestes;
+mod examens_inscriptions;
 mod examens_resultats;
 mod examens_speciales;
 mod fiche_rentree;
@@ -376,6 +378,14 @@ pub use examens_centre::{
 pub use examens_certifs_ceremonie::{
     CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
     MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
+};
+pub use examens_inscriptions::{
+    AnomalieInscription, ConfirmationNonSignee, CorrectionInscription, InscriptionExamen,
+    MonInscription, NouvelleInscription, OptionInscription, SignatureConfirmation,
+};
+pub use examens_conformite::{
+    CandidatExterne, LectureAmenagement, LigneRegistreExamens, RapportPurge,
+    RubriqueDonneesExamens, SurveillantCentre,
 };
 pub use examens_gestes::{
     AccesSujet, ComptageCopies, CopieExamen, DecisionAmenagement, IncidentExamen, LotImpression,

@@ -10,9 +10,10 @@
 
 pub mod modele;
 
+use ent_web_api::{CandidatExterne, SurveillantCentre};
 use ent_web_ui::{
     AccesRefuse, Alerte, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Niveau, Selection,
-    Squelette, TonEtat, Variante,
+    Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -24,8 +25,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::{date_heure_paris, date_longue};
 use modele::{
-    libelle_etape, libelle_probleme, prochaine_action, sessions_centre, ton_etape, trier_tableau,
-    valider_bordereau, valider_ouverture, valider_reception,
+    libelle_etape, libelle_probleme, lire_liste, prochaine_action, sessions_centre, ton_etape,
+    trier_tableau, valider_bordereau, valider_ouverture, valider_reception,
 };
 
 /// Garde « personnel » : le serveur décide du droit ; un refus est dit à l'écran.
@@ -182,12 +183,73 @@ fn SuiviSession(session: Uuid) -> impl IntoView {
                             }))>"Purger les listes reçues (après la session)"</Bouton>
                         }.into_any()
                     }}
+                    {(!s.purgee).then(|| view! { <ListesRecues session=session ecriture=ecriture version=version/> })}
                     <ul class="jvs-liste">
                         {s.epreuves.into_iter().map(|e| view! { <LigneEpreuve e=e ecriture=ecriture/> }).collect_view()}
                     </ul>
                 </section>
             }.into_any(),
         }}
+    }
+}
+
+/// Listes de candidats et de surveillants reçues de l'autorité organisatrice (collées depuis son fichier).
+#[component]
+fn ListesRecues(session: Uuid, ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let listes = LocalResource::new(move || {
+        let _ = version.get();
+        async move {
+            let c = session::client();
+            Ok::<_, ent_web_api::ApiError>((
+                c.examens_centre_candidats(session).await?,
+                c.examens_centre_surveillants(session).await?,
+            ))
+        }
+    });
+    let candidats = RwSignal::new(String::new());
+    let surveillants = RwSignal::new(String::new());
+    view! {
+        <details>
+            <summary>"Listes reçues de l'autorité"</summary>
+            {move || match listes.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des listes…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| listes.refetch())/> }.into_any(),
+                Some(Ok((c, s))) => view! {
+                    <h3>{format!("Candidats extérieurs ({})", c.len())}</h3>
+                    <ul>{c.into_iter().map(|x| view! { <li>{format!("{} : {} {}", x.numero, x.prenom, x.nom)}</li> }).collect_view()}</ul>
+                    <h3>{format!("Surveillants convoqués ({})", s.len())}</h3>
+                    <ul>{s.into_iter().map(|x| view! { <li>{format!("{} {}", x.prenom, x.nom)}</li> }).collect_view()}</ul>
+                }.into_any(),
+            }}
+            <ZoneTexte id="exa-centre-candidats" libelle="Ajouter des candidats : numéro ; nom ; prénom (une personne par ligne)" valeur=candidats/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let l = match lire_liste(&candidats.get_untracked(), 3) {
+                    Ok(l) => l,
+                    Err(e) => return ecriture.erreur.set(Some(e)),
+                };
+                let l: Vec<CandidatExterne> = l.into_iter()
+                    .map(|c| CandidatExterne { numero: c[0].clone(), nom: c[1].clone(), prenom: c[2].clone() })
+                    .collect();
+                ecriture.lancer(async move {
+                    let n = session::client().examens_centre_candidats_recevoir(session, &l).await?;
+                    Ok(format!("{n} candidat(s) ajouté(s)."))
+                });
+            })>"Ajouter les candidats"</Bouton>
+            <ZoneTexte id="exa-centre-surveillants" libelle="Ajouter des surveillants : nom ; prénom (une personne par ligne)" valeur=surveillants/>
+            <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                let l = match lire_liste(&surveillants.get_untracked(), 2) {
+                    Ok(l) => l,
+                    Err(e) => return ecriture.erreur.set(Some(e)),
+                };
+                let l: Vec<SurveillantCentre> = l.into_iter()
+                    .map(|c| SurveillantCentre { user_id: None, nom: c[0].clone(), prenom: c[1].clone() })
+                    .collect();
+                ecriture.lancer(async move {
+                    let n = session::client().examens_centre_surveillants_recevoir(session, &l).await?;
+                    Ok(format!("{n} surveillant(s) ajouté(s)."))
+                });
+            })>"Ajouter les surveillants"</Bouton>
+        </details>
     }
 }
 
