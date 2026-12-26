@@ -2200,6 +2200,25 @@ impl PgEnt {
                  le reporter sur la fiche conservée, puis le retirer ici",
             ));
         }
+        // Identifiants officiels et demandes en attente ne suivent pas (encore) la fusion : la refuser
+        // plutôt que les laisser orphelins sur la fiche absorbée.
+        let orphelins: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_personne_identifiant
+                             WHERE etablissement_id = $1 AND personne_id = $2 AND revoque_le IS NULL)
+                 OR EXISTS (SELECT 1 FROM ent_dossier_proposition
+                             WHERE etablissement_id = $1 AND personne_id = $2 AND statut = 'en_attente')",
+        )
+        .bind(etab)
+        .bind(source.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if orphelins {
+            return Err(EntDbError::ConflitDossier(
+                "fusion impossible : la fiche en double porte un identifiant officiel ou une demande en attente ; \
+                 traiter la demande, ou retirer l'identifiant pour le reporter sur la fiche conservée",
+            ));
+        }
         let fusion_id = Uuid::new_v4();
         let liens_supprimes: Vec<(Uuid,)> = sqlx::query_as(
             "WITH sup AS (

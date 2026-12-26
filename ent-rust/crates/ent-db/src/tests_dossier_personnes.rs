@@ -799,3 +799,42 @@ async fn chronologie_filtree_par_les_droits() {
         .await
         .is_err());
 }
+
+/// Contre-revue L1 : le droit du demandeur se relit à la décision, et un identifiant actif
+/// bloque la fusion de la fiche qui le porte.
+#[tokio::test]
+async fn demande_refusee_apres_suspension_du_demandeur() {
+    let Some((ent, cast)) = labo().await else {
+        eprintln!("skip: ENT_DATABASE_URL");
+        return;
+    };
+    let etab = cast.etablissement_id;
+    let (d, r) = dir(&cast);
+    let harry = cast.eleve_lea_id;
+    let parent = cast.parent_lea.user_id;
+    let id = ent
+        .deposer_demande_famille(etab, parent, Role::Parent.as_str(), &ent_types::dossier_suivi::DemandeFamilleBody {
+            eleve_id: harry,
+            cible: "contact_urgence".into(),
+            champs: ent_types::dossier_suivi::ChampsDemandeDto {
+                nom: Some("Voisin".into()),
+                prenom: Some("Paul".into()),
+                telephone: Some("06 00 00 00 02".into()),
+                relation: Some("voisin".into()),
+                ..Default::default()
+            },
+        })
+        .await
+        .unwrap();
+    let resp = ent.responsables_eleve_for_actor(etab, d, r, harry).await.unwrap();
+    let lien_mere = resp.iter().find(|x| x.personne.user_id == Some(parent)).unwrap().lien_id;
+    ent.suspendre_lien_for_actor(etab, d, r, lien_mere, "Ordonnance du juge", None).await.unwrap();
+    let contacts = "SELECT count(*) FROM ent_eleve_contact_urgence WHERE eleve_id = $1";
+    let avant = compter(&ent, contacts, harry).await;
+    assert!(matches!(
+        ent.decider_demande_famille(etab, d, r, id, true, None).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    assert_eq!(compter(&ent, contacts, harry).await, avant);
+    ent.decider_demande_famille(etab, d, r, id, false, Some("Droits suspendus")).await.unwrap();
+}
