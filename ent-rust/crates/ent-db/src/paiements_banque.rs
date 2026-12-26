@@ -1251,7 +1251,10 @@ impl PgEnt {
             date_fait: l.date_operation,
             date_piece: Some(l.date_operation),
             // Pièce obligatoire (R-CG13) : sans référence de la banque, le relevé lui-même (date et ligne) fait pièce.
-            piece_ref: Some(l.reference.clone().map(|r| r.chars().take(60).collect()).unwrap_or_else(|| format!("FRAIS-{}-{}", l.date_operation.format("%Y%m%d"), l.id.simple().to_string().chars().take(8).collect::<String>()))),
+            piece_ref: Some(match l.reference.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+                Some(r) => r.chars().take(60).collect(),
+                None => format!("FRAIS-{}-{}", l.date_operation.format("%Y%m%d"), &l.id.simple().to_string()[..8]),
+            }),
             libelle: format!("Frais bancaires du {}", l.date_operation),
             journal_code: None,
             parallele: false,

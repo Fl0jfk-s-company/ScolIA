@@ -332,6 +332,11 @@ fn Deposer(ecriture: Ecriture) -> impl IntoView {
             }
         }
     });
+    // Autre commande : les lignes ne restent pas rattachées à la précédente (le serveur les refuserait).
+    Effect::new(move |_| {
+        commande.track();
+        lignes.with_untracked(|v| v.iter().for_each(|l| l.ligne_commande.set(String::new())));
+    });
     view! {
         <section aria-labelledby="ff-deposer">
             <h2 id="ff-deposer" class="vs-section-titre">"Déposer une facture"</h2>
