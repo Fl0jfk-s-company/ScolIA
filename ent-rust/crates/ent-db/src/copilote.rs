@@ -397,8 +397,15 @@ pub fn analyser(question: &str) -> Intention {
         return if autre_jour || moment { Intention::Inconnu } else { Intention::SallesLibres { demain, heure, places: extraire_places(&q) } };
     }
 
-    if contient_un(&q, &["on mange", "menu de la cantine", "menu a la cantine", "menu du jour", "menu de demain", "menu cantine", "au menu"]) || mots.contains(&"menu") {
-        return if autre_jour { Intention::Inconnu } else { Intention::MenuCantine { demain } };
+    // « C'est quoi le menu ? », mais pas « où est le menu des réglages ? ».
+    let menu_seul = mots.contains(&"menu")
+        && seulement(&mots, &[
+            "c", "est", "quoi", "quel", "le", "menu", "de", "du", "la", "a", "ce", "ces", "midi", "soir", "jour", "aujourd", "hui", "demain",
+            "cantine", "semaine", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche", "hier", "il", "y",
+        ]);
+    if contient_un(&q, &["on mange", "menu de la cantine", "menu a la cantine", "menu du jour", "menu de demain", "menu cantine", "au menu"]) || menu_seul {
+        // La réponse ne porte que sur un jour : jamais le menu du jour pour « le menu de la semaine ».
+        return if autre_jour || autre_semaine { Intention::Inconnu } else { Intention::MenuCantine { demain } };
     }
 
     if q.contains("feuille de semaine") || (q.contains("programme") && q.contains("semaine")) {
@@ -1302,6 +1309,10 @@ mod tests {
         assert!(matches!(analyser("Absences à justifier"), Intention::AbsencesNonJustifiees { .. }));
         assert!(matches!(analyser("Absences à traiter"), Intention::AbsencesNonJustifiees { .. }));
         c4("C'est quoi le menu ?", Intention::MenuCantine { demain: false });
+        c4("Le menu de demain", Intention::MenuCantine { demain: true });
+        c4("Le menu de la semaine", Intention::Inconnu);
+        c4("Le menu de la cantine de la semaine", Intention::Inconnu);
+        c4("Où est le menu des réglages ?", Intention::Inconnu);
         c4("Il reste des appels à faire ?", Intention::AppelsManquants);
         c4("Une salle libre cet après-midi ?", Intention::Inconnu);
         assert!(matches!(analyser("Une salle libre à midi ?"), Intention::SallesLibres { heure: Some(720), .. }));
