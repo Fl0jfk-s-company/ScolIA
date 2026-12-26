@@ -14,6 +14,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::documents::{Correction, NatureDecl, ATTESTATION_INSCRIPTION, CERTIFICAT_SCOLARITE};
+use crate::documents_coffre::{jour_etab, majeurs_parmi};
 use crate::documents_repo::{journaliser, DemandeReemission, DocumentEmis, Moteur};
 use crate::documents_signature_signer::DefiCode;
 use crate::ref_commun::{db, introuvable, Acteur};
@@ -66,41 +67,43 @@ async fn ouvert(conn: &mut PgConnection, etab: Uuid, code: &str) -> Result<bool,
     Ok(r.is_none_or(|(active, libre)| active && libre != Some(false)))
 }
 
-/// Les élèves que le compte peut demander : ceux dont il est titulaire qui reçoit les documents, et lui-même s'il est
-/// majeur.
+/// Les élèves que le compte peut demander : ceux, **mineurs**, dont il est titulaire qui reçoit les documents, et
+/// lui-même s'il est majeur. Les documents d'un élève majeur lui sont adressés (règle du coffre) : ses parents n'en
+/// demandent plus, ils ne pourraient pas les ouvrir.
 async fn demandables(
     conn: &mut PgConnection,
     etab: Uuid,
     user: Uuid,
 ) -> Result<Vec<EnfantDemandeur>, EntDbError> {
-    let lignes: Vec<(Uuid, String, String)> = sqlx::query_as(
-        "SELECT e.id, e.nom, e.prenom
-           FROM ent_eleve e
-          WHERE e.etablissement_id = $1
-            AND e.id IN (
-                SELECT l.eleve_id FROM ent_eleve_lien_documents l
+    let lignes: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
+        "SELECT e.id, e.nom, e.prenom, bool_or(x.soi) AS soi
+           FROM (
+                SELECT l.eleve_id, false AS soi FROM ent_eleve_lien_documents l
                   JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
                  WHERE l.etablissement_id = $1 AND p.user_id = $2 AND p.fusionnee_dans IS NULL
                    AND l.autorite_parentale AND l.suspendu_le IS NULL
                    AND (l.date_debut IS NULL OR l.date_debut <= ent_aujourdhui_etab($1))
                    AND (l.date_fin IS NULL OR l.date_fin >= ent_aujourdhui_etab($1))
-                UNION
-                SELECT p.eleve_id FROM ent_personne p
-                  JOIN ent_eleve_identite i ON i.etablissement_id = p.etablissement_id AND i.eleve_id = p.eleve_id
-                       AND i.remplacee_par IS NULL AND i.effet_du <= ent_aujourdhui_etab($1)
+                UNION ALL
+                SELECT p.eleve_id, true FROM ent_personne p
                  WHERE p.etablissement_id = $1 AND p.user_id = $2 AND p.eleve_id IS NOT NULL AND p.fusionnee_dans IS NULL
-                   AND i.date_naissance <= (ent_aujourdhui_etab($1) - INTERVAL '18 years')::date
-            )
+            ) x
+           JOIN ent_eleve e ON e.etablissement_id = $1 AND e.id = x.eleve_id
+          GROUP BY e.id, e.nom, e.prenom
           ORDER BY e.prenom, e.nom, e.id",
     )
     .bind(etab)
     .bind(user)
-    .fetch_all(conn)
+    .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
+    let ids: Vec<Uuid> = lignes.iter().map(|l| l.0).collect();
+    let jour = jour_etab(conn, etab).await?;
+    let majeurs = majeurs_parmi(conn, etab, &ids, jour).await?;
     Ok(lignes
         .into_iter()
-        .map(|(eleve_id, nom, prenom)| EnfantDemandeur {
+        .filter(|(id, _, _, soi)| majeurs.contains(id) == *soi)
+        .map(|(eleve_id, nom, prenom, _)| EnfantDemandeur {
             eleve_id,
             nom,
             prenom,
