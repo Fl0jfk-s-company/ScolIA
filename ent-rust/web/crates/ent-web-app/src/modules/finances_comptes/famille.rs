@@ -154,7 +154,13 @@ fn DemandeRepartition() -> impl IntoView {
         Ok(b) => {
             let b: SaisieDemandeRepartition = b;
             ecriture.lancer(async move {
-                    session::client().finances_demander_repartition(&b).await?;
+                    session::client()
+                        .finances_demander_repartition(&b)
+                        .await
+                        .map_err(|e| match e {
+                            ApiError::Introuvable(_) => ApiError::Invalide("cette demande est réservée à la personne qui paie cette facture pour l'enfant".into()),
+                            autre => autre,
+                        })?;
                     Ok("Demande envoyée au secrétariat. Rien ne change tant qu'elle n'est pas traitée.".to_string())
                 });
         }

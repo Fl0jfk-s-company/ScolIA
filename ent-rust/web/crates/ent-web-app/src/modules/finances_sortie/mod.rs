@@ -62,8 +62,12 @@ fn Apercu() -> impl IntoView {
         };
         en_cours.set(true);
         leptos::task::spawn_local(async move {
-            resultat.set(Some(session::client().apercu_sortie(id, d).await));
-            en_cours.set(false);
+            let r = session::client().apercu_sortie(id, d).await;
+            // Un autre élève choisi pendant le calcul : ce résultat n'est plus le sien.
+            if eleve.try_get_untracked().flatten().map(|e| e.0) == Some(id) {
+                resultat.try_set(Some(r));
+            }
+            en_cours.try_set(false);
         });
     };
     view! {
