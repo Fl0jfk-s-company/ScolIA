@@ -204,6 +204,8 @@ smoke() {
   export DEMO_DIR="${DEMO_DIR:-$ICI}" # le service seed n'est pas lancé ; le montage n'a pas besoin d'exister
   info "Démarrage à vide (étiquette ${DEMO_TAG})"
   compose up -d --wait --wait-timeout 420 reseau db web || { diagnostic; echec "la pile ne devient pas saine"; }
+  # L'antivirus démarre à part : la démo reste utilisable sans lui (les fichiers déposés attendent en quarantaine).
+  compose up -d clamav || echo "Antivirus indisponible : les fichiers déposés resteront en quarantaine." >&2
   local base="http://127.0.0.1:${DEMO_PORT}" code ok=1
   for chemin in /health /pkg/ent-web.js /pkg/ent-web.css; do
     code="$(curl -s -o /dev/null -w '%{http_code}' "$base$chemin")"
