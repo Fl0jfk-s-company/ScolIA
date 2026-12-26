@@ -891,7 +891,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         ));
         v.push(entree("Qui appeler ?", QUI_APPELER, NomIcone::Personne));
         v.push(entree("Anniversaires", ANNIVERSAIRES, NomIcone::Personne));
-        v.push(entree("Calendrier de l'année", CALENDRIER_ANNEE, NomIcone::Salle));
+        v.push(entree(
+            "Calendrier de l'année",
+            CALENDRIER_ANNEE,
+            NomIcone::Salle,
+        ));
         v.push(entree("Organigramme", ORGANIGRAMME, NomIcone::Personne));
         v.push(entree(
             "Planning de service",

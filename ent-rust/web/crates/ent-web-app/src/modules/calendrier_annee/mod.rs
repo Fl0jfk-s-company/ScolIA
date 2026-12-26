@@ -94,14 +94,14 @@ fn Contenu(
         {move || {
             let seulement = miennes.get();
             let d = donnees.get_value();
-            let sans_date = a_dater(&d.jalons, seulement);
-            let gerer = d.peut_gerer;
+            // Un jalon désactivé et sans date reste visible de qui peut le réactiver.
+            let sans_date = a_dater(&d.jalons, seulement, d.peut_gerer);
             view! {
                 {(!sans_date.is_empty()).then(|| view! {
                     <section class="classe-section" aria-label="À dater">
                         <h2>"À dater"</h2>
                         <ul class="ui-liste">
-                            {sans_date.into_iter().map(|j| view! { <Dater j=j gerer=gerer ecriture=ecriture/> }).collect_view()}
+                            {sans_date.into_iter().map(|j| view! { <Dater j=j donnees=donnees ecriture=ecriture recharger=recharger/> }).collect_view()}
                         </ul>
                     </section>
                 })}
@@ -139,10 +139,20 @@ pub(crate) fn corps_de(j: &JalonDto) -> JalonBody {
 }
 
 #[component]
-fn Dater(j: JalonDto, gerer: bool, ecriture: Ecriture) -> impl IntoView {
+fn Dater(
+    j: JalonDto,
+    donnees: StoredValue<CalendrierAnneeDto>,
+    ecriture: Ecriture,
+    recharger: Callback<()>,
+) -> impl IntoView {
+    let gerer = donnees.with_value(|d| d.peut_gerer);
     let date = RwSignal::new(String::new());
     let id = j.id;
-    let libelle = j.libelle.clone();
+    let libelle = if j.actif {
+        j.libelle.clone()
+    } else {
+        format!("{} (désactivé)", j.libelle)
+    };
     let rappel = j.ancienne_date.map(|a| format!("L'an passé : {}", jour(a)));
     let j = StoredValue::new(j);
     view! {
@@ -163,6 +173,10 @@ fn Dater(j: JalonDto, gerer: bool, ecriture: Ecriture) -> impl IntoView {
                         Ok("Date enregistrée.".to_string())
                     });
                 })>"Dater"</Bouton>
+                <details>
+                    <summary>"Modifier"</summary>
+                    <gestion::Formulaire jalon=Some(j.get_value()) donnees=donnees recharger=recharger/>
+                </details>
             })}
         </li>
     }

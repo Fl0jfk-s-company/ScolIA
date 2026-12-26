@@ -26,12 +26,14 @@ fn visibles(l: &[JalonDto], miennes: bool) -> impl Iterator<Item = &JalonDto> {
     l.iter().filter(move |j| !miennes || j.mienne)
 }
 
-/// Jalons actifs sans date, à dater directement.
-pub fn a_dater(l: &[JalonDto], miennes: bool) -> Vec<JalonDto> {
-    visibles(l, miennes)
-        .filter(|j| j.actif && j.date_echeance.is_none())
+/// Jalons sans date, à dater directement ; les désactivés viennent après, et seulement sur demande.
+pub fn a_dater(l: &[JalonDto], miennes: bool, desactives: bool) -> Vec<JalonDto> {
+    let mut v: Vec<JalonDto> = visibles(l, miennes)
+        .filter(|j| (j.actif || desactives) && j.date_echeance.is_none())
         .cloned()
-        .collect()
+        .collect();
+    v.sort_by_key(|j| !j.actif);
+    v
 }
 
 /// Jalons datés groupés par mois, dans l'ordre chronologique (de la rentrée à l'été).
@@ -115,8 +117,17 @@ mod tests {
         ];
         let f: Vec<_> = frise(&l, false).into_iter().map(|g| g.0).collect();
         assert_eq!(f, ["Septembre 2026", "Juin 2027"]);
-        assert_eq!(a_dater(&l, false).len(), 1);
+        assert_eq!(a_dater(&l, false, false).len(), 1);
         assert_eq!(frise(&l, true).len(), 1);
-        assert!(a_dater(&l, true).is_empty());
+        assert!(a_dater(&l, true, true).is_empty());
+        let mut eteint = j("éteint", None, false);
+        eteint.actif = false;
+        let l = vec![eteint, j("sans", None, false)];
+        assert_eq!(a_dater(&l, false, false).len(), 1);
+        let tous: Vec<_> = a_dater(&l, false, true)
+            .into_iter()
+            .map(|j| j.libelle)
+            .collect();
+        assert_eq!(tous, ["sans", "éteint"]);
     }
 }

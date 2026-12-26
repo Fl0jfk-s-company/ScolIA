@@ -1,4 +1,4 @@
--- 7000 — Anniversaires : jour et mois seulement pour le personnel (jamais l'année), et retrait à la demande pour les élèves
+-- 7040 — Anniversaires : jour et mois seulement pour le personnel (jamais l'année), et retrait à la demande pour les élèves
 -- comme pour les agents. Additive et rejouable.
 CREATE TABLE IF NOT EXISTS ent_agent_anniversaire (
     etablissement_id UUID NOT NULL

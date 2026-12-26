@@ -1,7 +1,7 @@
 //! Logique d'écran pure du bâtiment : compteurs, regroupement, libellés.
 
 use chrono::NaiveDate;
-use ent_types::batiment::{libelle_de, ControleDto, FAMILLES};
+use ent_types::batiment::{libelle_de, ControleDto, PassageDto, FAMILLES};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Compteurs {
@@ -35,6 +35,11 @@ pub fn par_famille(l: Vec<ControleDto>) -> Vec<(&'static str, Vec<ControleDto>)>
             (!v.is_empty()).then_some((*libelle, v))
         })
         .collect()
+}
+
+/// Passages que l'on peut encore corriger : un passage déjà corrigé ne l'est pas deux fois.
+pub fn corrigeables(l: &[PassageDto]) -> Vec<PassageDto> {
+    l.iter().filter(|p| !p.corrige).cloned().collect()
 }
 
 pub fn libelle_etat(etat: &str) -> &'static str {

@@ -268,7 +268,8 @@ impl PgEnt {
             .map_err(db)?;
         }
         tx.commit().await.map_err(db)?;
-        noms.dedup();
+        let mut vues = std::collections::HashSet::new();
+        noms.retain(|n| vues.insert(n.clone()));
         if noms.len() > MASQUES_CLASSES_MAX {
             return Err(EntDbError::SaisieInvalide("plus de 80 classes : choisissez-en moins"));
         }

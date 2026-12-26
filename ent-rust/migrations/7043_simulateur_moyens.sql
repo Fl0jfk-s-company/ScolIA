@@ -1,4 +1,4 @@
--- 7010 — Simulateur d'effectifs et de moyens : scénarios, point de départ figé par niveau et par matière, ajustements
+-- 7043 — Simulateur d'effectifs et de moyens : scénarios, point de départ figé par niveau et par matière, ajustements
 -- et estimation d'argent. Aucun nom ni identifiant d'élève ou de professeur. Le résultat n'est pas stocké.
 -- Effectifs en élèves entiers, heures hebdomadaires en centièmes, taux en points de base. Additive et rejouable.
 CREATE UNIQUE INDEX IF NOT EXISTS ent_niveau_etab_id_uq ON ent_niveau (etablissement_id, id);

@@ -1,5 +1,5 @@
 //! Lot A des fonctions oubliées (`docs/socles/OUBLIS_FLORIAN_CONCEPTION.md` §1, §2, §6) : masques des boîtes à
-//! téléphones, anniversaires (migration 7000) et simulateur d'effectifs (7010). Dates fixes, aucune horloge dans les
+//! téléphones, anniversaires (migration 7040) et simulateur d'effectifs (7043). Dates fixes, aucune horloge dans les
 //! attentes. Sans `ENT_DATABASE_URL` : ignorés en local et **en échec en CI**.
 
 use super::*;

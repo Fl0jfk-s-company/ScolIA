@@ -139,6 +139,9 @@ pub struct PassageDto {
     pub prochaine_calculee: Option<NaiveDate>,
     pub alerte_id: Option<Uuid>,
     pub corrige_passage_id: Option<Uuid>,
+    /// Un passage plus récent le corrige : il reste au registre, mais ne fixe plus la prochaine date.
+    #[serde(default)]
+    pub corrige: bool,
     pub reserves: Vec<ReserveDto>,
 }
 

@@ -1,4 +1,4 @@
-//! Calendrier de l'année (I-029, migration 7002). **Il n'exécute aucune action** (ni campagne, ni envoi) : il
+//! Calendrier de l'année (I-029, migration 7042). **Il n'exécute aucune action** (ni campagne, ni envoi) : il
 //! rappelle. Une date saisie à la main n'est jamais déplacée.
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
@@ -981,8 +981,11 @@ pub(crate) async fn jalons_a_rappeler(
                   WHERE a.etablissement_id = $1 AND p.user_id = j.responsable_user_id AND a.fusionne_dans_agent_id IS NULL
                     AND ent_agent_etat(a.etablissement_id, a.id, $2) = 'actif' LIMIT 1)
            FROM ent_jalon j
+           JOIN ent_annee_scolaire an ON an.etablissement_id = j.etablissement_id AND an.id = j.annee_id
           WHERE j.etablissement_id = $1 AND j.actif AND j.fait_le IS NULL AND j.date_echeance IS NOT NULL
             AND j.date_echeance - j.avance_jours <= $2
+            -- L'été laissé pour finir ; au-delà, une année passée ne relance plus personne.
+            AND GREATEST(an.date_fin, j.date_echeance) + 62 >= $2
             AND NOT EXISTS (SELECT 1 FROM ent_auto_reglage r WHERE r.etablissement_id = $1
                              AND r.automatisme_code = 'annee.jalons' AND NOT r.actif)
           ORDER BY j.date_echeance, j.id LIMIT 500",

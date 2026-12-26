@@ -1,4 +1,4 @@
--- 7002 — Calendrier de l'année (I-029) : échéances de l'établissement, leurs étapes et un journal en ajout seul.
+-- 7042 — Calendrier de l'année (I-029) : échéances de l'établissement, leurs étapes et un journal en ajout seul.
 -- Additive et rejouable.
 CREATE UNIQUE INDEX IF NOT EXISTS ent_annee_scolaire_etab_id_uq ON ent_annee_scolaire (etablissement_id, id);
 
