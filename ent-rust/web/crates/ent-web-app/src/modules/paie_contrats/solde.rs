@@ -56,9 +56,9 @@ pub(super) fn Solde(
         <section class="rhe-preuve" aria-label="Solde de tout compte">
             <strong>"Établir le solde de tout compte"</strong>
             <p>"Saisissez les jours de congés restants (0 s'il n'y en a pas). Les montants laissés vides sont calculés ou restent à zéro."</p>
-            <ChampTexte id="sol-prec" libelle="Congés non pris de la période précédente (jours ouvrables)" valeur=j_prec requis=true/>
-            <ChampTexte id="sol-cours" libelle="Congés restant à prendre de la période en cours (jours)" valeur=j_cours requis=true/>
-            <ChampTexte id="sol-acquis" libelle="Congés acquis sur la période en cours (jours)" valeur=j_acquis requis=true/>
+            <ChampTexte id="sol-prec" libelle="Congés non pris de la période précédente (jours, comme au compteur)" valeur=j_prec requis=true/>
+            <ChampTexte id="sol-cours" libelle="Congés restant à prendre de la période en cours (jours, comme au compteur)" valeur=j_cours requis=true/>
+            <ChampTexte id="sol-acquis" libelle="Congés acquis sur la période en cours (jours, comme au compteur)" valeur=j_acquis requis=true/>
             <Selection id="sol-exclusion" libelle="Indemnité de fin de CDD non due parce que" valeur=exclusion options=options/>
             <Case id="sol-faute" libelle="Faute grave ou lourde" coche=faute/>
             <Case id="sol-retraite" libelle="Mise à la retraite par l'employeur" coche=retraite/>
