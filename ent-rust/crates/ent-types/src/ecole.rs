@@ -145,8 +145,11 @@ pub struct ListeCommuneDto {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MembreEquipeClasseDto {
     pub id: Uuid,
-    /// Compte de la personne (le nom se lit à l'annuaire du personnel).
+    /// Compte de la personne.
     pub user_id: Uuid,
+    /// Nom à afficher ; absent si l'identité est restreinte (le nom se lit alors à l'annuaire du personnel).
+    #[serde(default)]
+    pub nom: Option<String>,
     /// `titulaire`, `remplacant`, `decloisonne`, `decharge` ou `atsem`.
     pub fonction: String,
     pub du: NaiveDate,

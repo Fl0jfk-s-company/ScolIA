@@ -8205,17 +8205,45 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         acteur_user_id: Uuid,
         supervision: bool,
     ) -> Result<Vec<Eleve>, EntDbError> {
-        let (groupe,): (Option<Uuid>,) = sqlx::query_as(
-            "SELECT groupe_id FROM ent_edt_creneau WHERE etablissement_id = $1 AND id = $2",
+        // Cours d'un groupe sans classe (spécialité, langue vivante) : le créneau n'en porte qu'une, choisie parmi
+        // celles des membres ; s'en tenir à elle laisserait les autres membres hors de l'appel.
+        let (groupe, plusieurs_classes): (Option<Uuid>, bool) = sqlx::query_as(
+            "SELECT c.groupe_id, co.id IS NOT NULL FROM ent_edt_creneau c
+               LEFT JOIN ent_cours co ON co.etablissement_id = c.etablissement_id AND co.id = c.cours_id
+                                     AND co.groupe_id = c.groupe_id AND co.classe_id IS NULL
+              WHERE c.etablissement_id = $1 AND c.id = $2",
         )
         .bind(creneau.etablissement_id)
         .bind(creneau.id)
         .fetch_one(&mut *TenantTx::begin(&self.pool, creneau.etablissement_id).await?)
         .await?;
-        let mut effectif = self
-            .eleves
-            .list_en_classe_au(creneau.etablissement_id, &creneau.classe, jour)
+        let mut classes = vec![creneau.classe.clone()];
+        if let (Some(g), true) = (groupe, plusieurs_classes) {
+            let autres: Vec<String> = sqlx::query_scalar(
+                "SELECT DISTINCT cl.code
+                   FROM ent_affectation ga
+                   JOIN ent_affectation a ON a.etablissement_id = ga.etablissement_id AND a.eleve_id = ga.eleve_id
+                    AND a.date_debut <= $3 AND (a.date_fin IS NULL OR a.date_fin >= $3)
+                   JOIN ent_classe cl ON cl.etablissement_id = a.etablissement_id AND cl.id = a.classe_id
+                  WHERE ga.etablissement_id = $1 AND ga.groupe_id = $2 AND cl.code <> $4
+                    AND ga.date_debut <= $3 AND (ga.date_fin IS NULL OR ga.date_fin >= $3)",
+            )
+            .bind(creneau.etablissement_id)
+            .bind(g)
+            .bind(jour)
+            .bind(&creneau.classe)
+            .fetch_all(&mut *TenantTx::begin(&self.pool, creneau.etablissement_id).await?)
             .await?;
+            classes.extend(autres);
+        }
+        let mut effectif = Vec::new();
+        for classe in &classes {
+            effectif.extend(self.eleves.list_en_classe_au(creneau.etablissement_id, classe, jour).await?);
+        }
+        if classes.len() > 1 {
+            effectif.sort_by(|a, b| (&a.nom, &a.prenom, a.id).cmp(&(&b.nom, &b.prenom, b.id)));
+            effectif.dedup_by_key(|e| e.id);
+        }
         if let Some(g) = groupe {
             let membres: Vec<(Uuid,)> = sqlx::query_as(
                 "SELECT a.eleve_id FROM ent_affectation a

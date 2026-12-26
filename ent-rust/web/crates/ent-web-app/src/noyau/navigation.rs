@@ -1507,6 +1507,13 @@ pub fn sans_premier_degre(mut entrees: Vec<EntreeNav>) -> Vec<EntreeNav> {
     entrees
 }
 
+/// Retire l'appel par séance et le cahier de textes au professeur des écoles (toutes ses classes sont du premier
+/// degré) : il a « Appel de l'école » et « Cahier journal », les deux paires se confondent.
+pub fn sans_second_degre(mut entrees: Vec<EntreeNav>) -> Vec<EntreeNav> {
+    entrees.retain(|e| ![APPEL, CAHIER].contains(&e.href.as_str()));
+    entrees
+}
+
 /// Texte du compteur de messages non lus (rien à zéro, « 99+ » au-delà de 99).
 pub fn libelle_compteur(n: i64) -> Option<String> {
     match n {
@@ -2610,5 +2617,16 @@ mod tests_inclusion {
         // Chemins disjoints : l'inclusion ne s'allume pas sur l'accompagnement ni l'inverse.
         assert!(!ent_web_ui::lien_actif(ACCOMPAGNEMENT, INCLUSION));
         assert!(!ent_web_ui::lien_actif(INCLUSION, ACCOMPAGNEMENT));
+    }
+
+    #[test]
+    fn le_professeur_des_ecoles_garde_les_seuls_ecrans_de_l_ecole() {
+        let e = |h: &str| entree("x", h, NomIcone::Ecole);
+        let reste: Vec<String> =
+            sans_second_degre(vec![e(APPEL), e(APPEL_ECOLE), e(CAHIER), e(CAHIER_JOURNAL)])
+                .into_iter()
+                .map(|e| e.href)
+                .collect();
+        assert_eq!(reste, [APPEL_ECOLE, CAHIER_JOURNAL]);
     }
 }

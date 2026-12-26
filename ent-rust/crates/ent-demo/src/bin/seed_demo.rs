@@ -411,6 +411,18 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    // École maternelle et primaire en tout dernier : ses élèves n'entrent dans aucun traitement du second degré.
+                    match ent_demo::charger_premier_degre::charger_premier_degre(&ent, &jeu, etab, admin).await {
+                        Ok(r) => println!(
+                            "école : {} classe(s), {} élève(s), {} compte(s) famille, {} appel(s), {} page(s) de cahier, {} positionnement(s)",
+                            r.classes, r.eleves, r.comptes_famille, r.appels, r.pages_cahier, r.positionnements
+                        ),
+                        Err(ent_demo::ErreurDemo::Lecture(f)) => println!("  fichier absent du jeu ({f}) : étape ignorée"),
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     // « À faire » : les données écrites d'un bloc doivent être rapprochées, sinon l'accueil des familles dit « Rien à faire ».
                     match ent.rapprocher_afaire(etab, chrono::Utc::now()).await {
                         Ok(_) => println!("à faire : index rapproché"),
