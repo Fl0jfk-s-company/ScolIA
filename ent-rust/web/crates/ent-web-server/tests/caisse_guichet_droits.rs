@@ -78,6 +78,7 @@ fn enveloppe(moyen: &str, montant: i64) -> RecevoirEnveloppeBody {
         moyen: moyen.into(),
         montant_declare_centimes: montant,
         compte_id: None,
+        depose_par: Some("Famille Test".into()),
     }
 }
 
