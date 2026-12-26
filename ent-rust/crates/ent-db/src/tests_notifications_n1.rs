@@ -216,13 +216,14 @@ async fn n1_absence_de_bout_en_bout() {
     assert_eq!(notifications_legacy(&ent, etab, parent, "absence_constatee").await, 1);
 }
 
-/// Sans bascule : l'ancien chemin prévient seul, la brique ne crée aucun avis.
+/// Établissement revenu à l'ancien chemin : il prévient seul, la brique ne crée aucun avis.
 #[tokio::test]
 async fn n1_sans_bascule_l_ancien_chemin_seul() {
     let Some((ent, cast)) = labo().await else {
         return eprintln!("skip: ENT_DATABASE_URL");
     };
     let (etab, eleve, parent) = (cast.etablissement_id, cast.eleve_lea_id, cast.parent_lea.user_id);
+    ancien_chemin(&ent, etab, &[ABSENCE_CONSTATEE.code]).await;
     let evt = publier(&ent, absence_appel(etab, eleve)).await;
     distribuer(&ent, etab).await;
     assert_eq!(notifications_legacy(&ent, etab, parent, "absence_constatee").await, 1);

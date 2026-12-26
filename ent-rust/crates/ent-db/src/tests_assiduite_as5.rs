@@ -366,6 +366,7 @@ async fn as5_sans_bascule_l_ancien_circuit_previent_seul() {
         cast.eleve_lea_id,
         cast.parent_lea.user_id,
     );
+    ancien_chemin(&ent, etab, &[ABSENCE_CONSTATEE.code]).await;
     let jour = aujourdhui(&ent, &cast).await;
     appel(&ent, &cast, jour, (8, 0), (9, 0), &[lea]).await;
     distribuer(&ent, etab).await;
