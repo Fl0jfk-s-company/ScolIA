@@ -8,7 +8,10 @@ use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
-use ent_db::suivi_so6::{AAppliquer, BudgetLigne, DemandeNominative, DossierAnonyme, MonAide};
+use ent_db::suivi_so6::{
+    AAppliquer, BudgetLigne, CommissionLigne, DemandeNominative, DossierAnonyme, MonAide,
+    UrgenceARatifier,
+};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -31,7 +34,14 @@ pub fn routes() -> Router<AppState> {
             "/suivi/fonds-social/demandes/{id}/instruction",
             post(instruire),
         )
-        .route("/suivi/fonds-social/commissions", post(commission))
+        .route(
+            "/suivi/fonds-social/commissions",
+            post(commission).get(commissions),
+        )
+        .route(
+            "/suivi/fonds-social/urgences-a-ratifier",
+            get(urgences_a_ratifier),
+        )
         .route(
             "/suivi/fonds-social/commissions/{id}/inscription",
             post(inscrire),
@@ -237,6 +247,28 @@ async fn commission(
         .await
         .map(|id| (StatusCode::CREATED, Json(Cree { id })))
         .map_err(map_db)
+}
+
+async fn commissions(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<CommissionLigne>>> {
+    json(
+        st.ent
+            .so6_commissions(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
+}
+
+async fn urgences_a_ratifier(
+    State(st): State<AppState>,
+    s: EntSession,
+) -> Res<Json<Vec<UrgenceARatifier>>> {
+    json(
+        st.ent
+            .so6_urgences_a_ratifier(s.etablissement_id, s.user_id, &s.role)
+            .await,
+    )
 }
 
 async fn inscrire(

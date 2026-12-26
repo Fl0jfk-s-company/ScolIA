@@ -44,6 +44,12 @@ fn erreur_ecriture(e: sqlx::Error) -> EntDbError {
 }
 
 /// Un entretien tenu (sans note).
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
+pub struct TitulaireLigne {
+    pub user_id: Uuid,
+    pub nom: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct EntretienLigne {
     pub id: Uuid,
@@ -132,6 +138,41 @@ impl PgEnt {
     }
 
     /// Vrai si l'utilisateur est un titulaire à autorité parentale active de l'élève.
+    /// Les comptes titulaires de l'autorité parentale d'un élève (pour recueillir un accord ou écrire).
+    async fn psy_titulaires_de(
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        eleve: Uuid,
+    ) -> Result<Vec<TitulaireLigne>, EntDbError> {
+        sqlx::query_as::<_, TitulaireLigne>(
+            "SELECT DISTINCT u.id AS user_id, u.display_name AS nom FROM ent_eleve_lien_famille l \
+               JOIN ent_user u ON u.id = l.user_id \
+              WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.autorite_parentale ORDER BY 2, 1",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)
+    }
+
+    /// Titulaires d'un élève, pour le psychologue (lecture tracée).
+    pub async fn so5_titulaires(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<Vec<TitulaireLigne>, EntDbError> {
+        let mut tx = self
+            .psy_ouvrir(etab, acteur, role, Action::SuiviPsySaisir)
+            .await?;
+        let l = Self::psy_titulaires_de(&mut tx, etab, eleve).await?;
+        Self::suivi_tracer(&mut tx, etab, acteur, role, CERCLE, "titulaires_lus", Some(eleve), None).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(l)
+    }
+
     pub(crate) async fn psy_titulaire(
         conn: &mut sqlx::PgConnection,
         etab: Uuid,

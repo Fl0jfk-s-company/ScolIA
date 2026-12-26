@@ -108,6 +108,7 @@ fn ContenuPsychologue() -> impl IntoView {
                 }.into_any(),
             }}
         </section>
+        <super::accords_psy::AccordsPsy/>
         <section aria-labelledby="psy-liste-titre">
             <h2 id="psy-liste-titre">"Mes derniers entretiens"</h2>
             {move || match entretiens.get() {

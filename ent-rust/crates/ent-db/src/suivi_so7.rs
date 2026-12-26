@@ -78,7 +78,100 @@ pub struct PointReunion {
     pub decision_code: String,
 }
 
+/// Une action d'une situation (codée : aucune donnée clinique).
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
+pub struct ActionLigne {
+    pub id: Uuid,
+    pub action_code: String,
+    pub responsable_user_id: Uuid,
+    pub echeance: NaiveDate,
+    pub faite_le: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
+pub struct ReunionLigne {
+    pub id: Uuid,
+    pub prevue_le: NaiveDate,
+    pub tenue_le: Option<DateTime<Utc>>,
+    pub points: i64,
+}
+
 impl PgEnt {
+    /// Les titulaires de l'élève suivi, pour informer la famille.
+    pub async fn so7_titulaires(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        situation: Uuid,
+    ) -> Result<Vec<crate::suivi_so5::TitulaireLigne>, EntDbError> {
+        let mut tx = self
+            .vei_ouvrir(etab, acteur, role, Action::SuiviVeilleInscrire)
+            .await?;
+        let l = sqlx::query_as::<_, crate::suivi_so5::TitulaireLigne>(
+            "SELECT DISTINCT u.id AS user_id, u.display_name AS nom FROM ent_sui_veille_situation s \
+               JOIN ent_eleve_lien_famille l ON l.etablissement_id = s.etablissement_id AND l.eleve_id = s.eleve_id AND l.autorite_parentale \
+               JOIN ent_user u ON u.id = l.user_id \
+              WHERE s.etablissement_id = $1 AND s.id = $2 ORDER BY 2, 1",
+        )
+        .bind(etab)
+        .bind(situation)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Self::suivi_tracer(&mut tx, etab, acteur, role, "veille", "titulaires_lus", Some(situation), None).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(l)
+    }
+
+    /// Les actions d'une situation, les ouvertes d'abord.
+    pub async fn so7_actions(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        situation: Uuid,
+    ) -> Result<Vec<ActionLigne>, EntDbError> {
+        let mut tx = self
+            .vei_ouvrir(etab, acteur, role, Action::SuiviVeilleLire)
+            .await?;
+        let l = sqlx::query_as::<_, ActionLigne>(
+            "SELECT id, action_code, responsable_user_id, echeance, faite_le FROM ent_sui_veille_action \
+              WHERE etablissement_id = $1 AND situation_id = $2 ORDER BY (faite_le IS NOT NULL), echeance, id",
+        )
+        .bind(etab)
+        .bind(situation)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        Self::suivi_tracer(&mut tx, etab, acteur, role, "veille", "veille_actions_lues", Some(situation), None).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(l)
+    }
+
+    /// Les réunions de la cellule, la plus récente d'abord.
+    pub async fn so7_reunions(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<ReunionLigne>, EntDbError> {
+        let mut tx = self
+            .vei_ouvrir(etab, acteur, role, Action::SuiviVeilleLire)
+            .await?;
+        let l = sqlx::query_as::<_, ReunionLigne>(
+            "SELECT r.id, r.prevue_le, r.tenue_le, \
+                    (SELECT count(*) FROM ent_sui_veille_reunion_point p WHERE p.etablissement_id = r.etablissement_id AND p.reunion_id = r.id) AS points \
+               FROM ent_sui_veille_reunion r WHERE r.etablissement_id = $1 ORDER BY r.prevue_le DESC, r.id LIMIT 50",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l)
+    }
+
     /// Droit, niveau 1 actif, appartenance au cercle « veille » : la porte de toutes les opérations du lot.
     async fn vei_ouvrir(
         &self,

@@ -33,6 +33,7 @@ pub fn routes() -> Router<AppState> {
             "/suivi/psy/consentements/{id}/retrait",
             post(so5_consentement_retirer),
         )
+        .route("/suivi/psy/titulaires/{id}", get(titulaires))
         .route("/suivi/psy/oppositions", post(opposition))
         .route("/suivi/psy/oppositions/eleve/{id}", get(oppositions))
         .route(
@@ -229,6 +230,18 @@ async fn so5_consentement_retirer(
             .so5_consentement_retirer(s.etablissement_id, s.user_id, &s.role, id)
             .await,
     )
+}
+
+async fn titulaires(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ent_db::suivi_so5::TitulaireLigne>>> {
+    st.ent
+        .so5_titulaires(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn opposition(

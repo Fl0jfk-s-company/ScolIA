@@ -71,7 +71,9 @@ fn ContenuVeille() -> impl IntoView {
                 None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| tableau.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune situation" message="La cellule ne suit aucun élève."/> }.into_any(),
-                Some(Ok(l)) => view! {
+                Some(Ok(l)) => {
+                    let toutes = l.clone();
+                    view! {
                     <ul class="jvs-liste">{l.into_iter().map(|s| {
                         let id = s.id;
                         view! {
@@ -79,17 +81,26 @@ fn ContenuVeille() -> impl IntoView {
                                 <p>{format!("{} · depuis le {}", libelle_motif_veille(&s.motif_code), date_heure_paris(s.ouverte_le))}</p>
                                 <p>{format!("{} action(s) ouverte(s)", s.actions_ouvertes)}
                                     {(s.actions_en_retard > 0).then(|| view! { " " <Badge libelle=format!("{} en retard", s.actions_en_retard) ton=TonEtat::Avertissement/> })}</p>
-                                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
-                                    ecriture.lancer(async move {
-                                        session::client().suivi_veille_clore(id, "objectifs_atteints").await
-                                            .map(|()| "Situation close (objectifs atteints).".to_string())
-                                    });
-                                })>"Clore : objectifs atteints"</Bouton>
+                                <Detail situation=id ecriture=ecriture/>
                             </li>
                         }
                     }).collect_view()}</ul>
-                }.into_any(),
+                    <super::veille_suite::Reunions situations=toutes/>
+                }.into_any()
+                }
             }}
         </section>
+        <super::veille_suite::Agregats/>
+    }
+}
+
+#[component]
+fn Detail(situation: uuid::Uuid, ecriture: Ecriture) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    view! {
+        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>
+            {move || if ouvert.get() { "Fermer" } else { "Actions, référent, famille, clôture" }}
+        </Bouton>
+        {move || ouvert.get().then(|| view! { <super::veille_suite::SuiviSituation situation=situation ecriture=ecriture/> })}
     }
 }

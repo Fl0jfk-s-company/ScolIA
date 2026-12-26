@@ -2,12 +2,14 @@
 //! (le gestionnaire voit l'identité à ce seul moment). `/web/suivi/aides` : les demandes d'aide de la famille et leur état.
 //! La commission ne travaille que sur des dossiers anonymes (serveur). Le serveur décide des droits ; un refus s'affiche tel quel.
 
-use ent_web_ui::{Bouton, EnTetePage, EtatVide, Squelette, Variante};
+use ent_web_ui::{Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
 use super::modele::{etat_aide_libelle, libelle_nature_aide, montant_euros};
+use super::modele_social::{centimes, NATURES};
 use super::GardePersonnel;
+use crate::composants_metier::choix_enfant::{enfant_choisi, ChoixEnfant};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -55,6 +57,7 @@ fn ContenuFonds() -> impl IntoView {
                 }.into_any(),
             }}
         </section>
+        <super::fonds_gestion::FondsGestion version=version ecriture=ecriture/>
         <section aria-labelledby="fs-appliquer-titre">
             <h2 id="fs-appliquer-titre">"Décisions à appliquer"</h2>
             {move || match a_appliquer.get() {
@@ -85,10 +88,21 @@ fn ContenuFonds() -> impl IntoView {
 /// Les demandes d'aide de la famille connectée.
 #[component]
 pub fn PageMesAides() -> impl IntoView {
-    let liste = LocalResource::new(|| async { session::client().suivi_fonds_mes_aides().await });
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async { session::client().suivi_fonds_mes_aides().await }
+    });
+    let enfants = LocalResource::new(|| async { session::client().enfants_famille().await });
     view! {
         <Title text="Mes demandes d'aide"/>
         <EnTetePage titre="Mes demandes d'aide".to_string()/>
+        <RetourEcriture ecriture=ecriture/>
+        {move || match enfants.get() {
+            Some(Ok(l)) if !l.is_empty() => view! { <Demander enfants=l ecriture=ecriture/> }.into_any(),
+            _ => ().into_any(),
+        }}
         {move || match liste.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
@@ -103,5 +117,47 @@ pub fn PageMesAides() -> impl IntoView {
                 }).collect_view()}</ul>
             }.into_any(),
         }}
+    }
+}
+
+/// Demande d'aide d'un responsable pour son enfant ; le serveur vérifie l'autorité parentale et l'exercice ouvert.
+#[component]
+fn Demander(enfants: Vec<ent_web_api::Enfant>, ecriture: Ecriture) -> impl IntoView {
+    let choisi = RwSignal::new(
+        enfant_choisi(&enfants, None)
+            .map(|i| i.to_string())
+            .unwrap_or_default(),
+    );
+    let nature = RwSignal::new("cantine".to_string());
+    let montant = RwSignal::new(String::new());
+    let envoyer = move |_| {
+        let Ok(eleve) = uuid::Uuid::parse_str(&choisi.get_untracked()) else {
+            ecriture.erreur.set(Some("Choisissez l'enfant.".into()));
+            return;
+        };
+        match centimes(&montant.get_untracked()) {
+            Ok(m) if m > 0 => {
+                let n = nature.get_untracked();
+                ecriture.lancer(async move {
+                    let numero = session::client().suivi_fonds_deposer(eleve, &n, m).await?;
+                    montant.try_set(String::new());
+                    Ok(format!("Demande {numero} envoyée à l'assistante sociale."))
+                });
+            }
+            Ok(_) => ecriture
+                .erreur
+                .set(Some("Le montant doit être positif.".into())),
+            Err(m) => ecriture.erreur.set(Some(m)),
+        }
+    };
+    view! {
+        <section aria-labelledby="aide-demander-titre">
+            <h2 id="aide-demander-titre">"Demander une aide"</h2>
+            <ChoixEnfant enfants=enfants choisi=choisi/>
+            <Selection id="aide-nature" libelle="Pour" valeur=nature
+                options={NATURES.iter().map(|c| (c.to_string(), libelle_nature_aide(c).to_string())).collect::<Vec<_>>()}/>
+            <ChampTexte id="aide-montant" libelle="Montant demandé (euros)" valeur=montant requis=true/>
+            <Bouton variante=Variante::Primaire on_click=Callback::new(envoyer)>"Envoyer la demande"</Bouton>
+        </section>
     }
 }

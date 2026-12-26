@@ -8,7 +8,7 @@ use axum::http::{header, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
 use chrono::NaiveDate;
-use ent_db::suivi_so7::{PointReunion, SituationLigne};
+use ent_db::suivi_so7::{ActionLigne, PointReunion, ReunionLigne, SituationLigne};
 use ent_db::EntDbError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -23,12 +23,18 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/suivi/veille/situations", post(inscrire).get(tableau))
         .route("/suivi/veille/situations/{id}/referent", post(referent))
-        .route("/suivi/veille/situations/{id}/actions", post(action))
-        .route("/suivi/veille/situations/{id}/famille", post(famille))
+        .route(
+            "/suivi/veille/situations/{id}/actions",
+            post(action).get(actions),
+        )
+        .route(
+            "/suivi/veille/situations/{id}/famille",
+            post(famille).get(titulaires),
+        )
         .route("/suivi/veille/situations/{id}/cloture", post(clore))
         .route("/suivi/veille/actions/{id}/faite", post(action_faite))
         .route("/suivi/veille/famille/{id}/opposition", post(opposition))
-        .route("/suivi/veille/reunions", post(reunion))
+        .route("/suivi/veille/reunions", post(reunion).get(reunions))
         .route(
             "/suivi/veille/reunions/{id}/points",
             post(point).get(releve),
@@ -121,6 +127,38 @@ async fn inscrire(
 async fn tableau(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<SituationLigne>>> {
     st.ent
         .so7_tableau(s.etablissement_id, s.user_id, &s.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn titulaires(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ent_db::suivi_so5::TitulaireLigne>>> {
+    st.ent
+        .so7_titulaires(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn actions(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<ActionLigne>>> {
+    st.ent
+        .so7_actions(s.etablissement_id, s.user_id, &s.role, id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn reunions(State(st): State<AppState>, s: EntSession) -> Res<Json<Vec<ReunionLigne>>> {
+    st.ent
+        .so7_reunions(s.etablissement_id, s.user_id, &s.role)
         .await
         .map(Json)
         .map_err(map_db)

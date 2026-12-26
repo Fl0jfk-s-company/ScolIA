@@ -104,7 +104,85 @@ pub struct MonAide {
     pub montant_accorde_centimes: Option<i64>,
 }
 
+/// Une séance de la commission, pour choisir celle où inscrire ou décider.
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
+pub struct CommissionLigne {
+    pub id: Uuid,
+    pub exercice_id: Uuid,
+    pub annee: i32,
+    pub tenue_le: NaiveDate,
+    pub dossiers: i64,
+}
+
+/// Une décision d'urgence qui attend le regard de la commission (aucune identité).
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
+pub struct UrgenceARatifier {
+    pub decision_id: Uuid,
+    pub numero_anonyme: String,
+    pub nature_code: String,
+    pub montant_accorde_centimes: i64,
+}
+
 impl PgEnt {
+    /// Séances de la commission, la plus récente d'abord (gestion ou commissaire).
+    pub async fn so6_commissions(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<CommissionLigne>, EntDbError> {
+        let gere = self
+            .a_action_etablissement(etab, acteur, role, Action::SuiviFondsGerer)
+            .await?;
+        let action = if gere {
+            Action::SuiviFondsGerer
+        } else {
+            Action::SuiviFondsDecider
+        };
+        let mut tx = self.psy_ouvrir(etab, acteur, role, action).await?;
+        if !gere && !Self::fs_commissaire(&mut tx, etab, acteur).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let l = sqlx::query_as::<_, CommissionLigne>(
+            "SELECT c.id, c.exercice_id, x.annee, c.tenue_le, \
+                    (SELECT count(*) FROM ent_fs_commission_demande d WHERE d.etablissement_id = c.etablissement_id AND d.commission_id = c.id) AS dossiers \
+               FROM ent_fs_commission c JOIN ent_fs_exercice x ON x.etablissement_id = c.etablissement_id AND x.id = c.exercice_id \
+              WHERE c.etablissement_id = $1 ORDER BY c.tenue_le DESC, c.id LIMIT 50",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l)
+    }
+
+    /// Les décisions d'urgence non ratifiées (commissaires).
+    pub async fn so6_urgences_a_ratifier(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<UrgenceARatifier>, EntDbError> {
+        let mut tx = self
+            .psy_ouvrir(etab, acteur, role, Action::SuiviFondsDecider)
+            .await?;
+        if !Self::fs_commissaire(&mut tx, etab, acteur).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let l = sqlx::query_as::<_, UrgenceARatifier>(
+            "SELECT c.id AS decision_id, d.numero_anonyme, c.nature_code, c.montant_accorde_centimes \
+               FROM ent_fs_decision c JOIN ent_fs_demande d ON d.etablissement_id = c.etablissement_id AND d.id = c.demande_id \
+              WHERE c.etablissement_id = $1 AND c.urgence AND c.ratifiee_le IS NULL ORDER BY d.numero_anonyme LIMIT 100",
+        )
+        .bind(etab)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l)
+    }
+
     pub(crate) async fn fs_membre(
         conn: &mut sqlx::PgConnection,
         etab: Uuid,

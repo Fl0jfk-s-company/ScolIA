@@ -162,6 +162,7 @@ mod postbac_bts;
 mod reglages;
 mod structure_lieux;
 mod suivi;
+mod suivi_social;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,
     LigneNiveauOri, LigneSuiviOri, ParticipantOri, PlanNiveauOri, RencontreOri, SaisieActiviteOri,
@@ -180,6 +181,7 @@ pub use orientation_parcoursup::{
 };
 pub use orientation_suivi::{ActionSuiviOri, ReorientationOri, SuiviOri};
 pub use personnels_invitation::SaisieAcceptation;
+pub use suivi_social::*;
 mod absences_boursiers;
 mod alertes_suivi;
 mod annuaire_tel;
@@ -201,6 +203,7 @@ mod internat_sorties;
 pub mod internat_temps;
 mod internat_vie;
 mod internat_vigilances;
+pub mod menus_cantine;
 mod mot_classe;
 mod paie_contrats;
 mod paie_rh;
@@ -231,7 +234,6 @@ mod referentiel_admin;
 mod registre_statistiques;
 mod remplacements_surveillants;
 mod repartition;
-pub mod menus_cantine;
 pub mod restauration;
 mod retards;
 mod rgpd_droits;
