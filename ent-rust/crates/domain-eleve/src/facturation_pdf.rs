@@ -32,6 +32,8 @@ pub struct MentionsFacture {
     /// Réglages de l'établissement : ordre des chèques et IBAN des virements. Absents : rien n'est écrit.
     pub ordre_cheque: Option<String>,
     pub iban: Option<String>,
+    /// Compte prélevé (mandat utilisable) : ni chèque ni virement à envoyer, la facture serait payée deux fois.
+    pub preleve: bool,
 }
 
 fn iban_par_quatre(iban: &str) -> String {
@@ -118,7 +120,10 @@ pub fn render_facture_pdf(
         );
         let a_regler = facture.statut == FactureStatut::Emise
             && reste_a_payer(facture.total_centimes, regle) > 0;
-        if a_regler && (mentions.ordre_cheque.is_some() || mentions.iban.is_some()) {
+        if a_regler && mentions.preleve {
+            d.sous_titre("Comment régler");
+            d.paragraphe("Cette facture est réglée par prélèvement sur votre compte bancaire : n'envoyez ni chèque ni virement.");
+        } else if a_regler && (mentions.ordre_cheque.is_some() || mentions.iban.is_some()) {
             d.sous_titre("Comment régler");
             if let Some(o) = &mentions.ordre_cheque {
                 d.paragraphe(&format!("Chèque à l'ordre de : {o}"));
@@ -238,6 +243,14 @@ mod tests {
         });
         assert!(t.contains("OGEC Test"), "{t}");
         assert!(t.contains("FR76 3000 6000 0112 3456 7890 189"), "{t}");
+        // Compte prélevé : donner l'IBAN ferait payer deux fois.
+        let t = pdf(&MentionsFacture {
+            ordre_cheque: Some("OGEC Test".into()),
+            iban: Some("FR7630006000011234567890189".into()),
+            preleve: true,
+            ..Default::default()
+        });
+        assert!(t.contains("prélèvement") && !t.contains("OGEC Test") && !t.contains("FR76"), "{t}");
     }
 
     #[test]

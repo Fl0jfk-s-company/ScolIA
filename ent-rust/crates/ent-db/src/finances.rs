@@ -5935,6 +5935,16 @@ impl PgEnt {
             s => s,
         };
         let params = params_tx(&mut tx, etab).await?;
+        // Mêmes règles que la préparation des prélèvements : mode du compte, mandat utilisable, rien ne suspend.
+        let suspendu: Option<String> = sqlx::query_scalar("SELECT public.ent_pay_prelevement_suspendu($1, $2)")
+            .bind(etab)
+            .bind(foyer)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        let preleve = suspendu.is_none()
+            && mode_paiement(&mut tx, etab, foyer).await? != "manuel"
+            && crate::facturation_comptes_eleve::mandat_a_prelever(&mut tx, etab, foyer).await?.is_ok();
         let rempli = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
         Ok(domain_eleve::MentionsFacture {
             avoir: type_piece == "avoir",
@@ -5944,6 +5954,7 @@ impl PgEnt {
             avoirs_imputes_centimes: avoirs,
             ordre_cheque: rempli(params.crediteur_nom),
             iban: rempli(params.crediteur_iban),
+            preleve,
         })
     }
 }

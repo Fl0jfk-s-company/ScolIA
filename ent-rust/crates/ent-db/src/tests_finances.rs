@@ -941,6 +941,13 @@ async fn sepa_rejets_reglements_relances_export() {
     .await
     .unwrap();
 
+    // La facture imprimée porte l'ordre et l'IBAN de l'établissement ; le compte prélevé est signalé (sinon payé deux fois).
+    for (id, preleve) in [(factures[0], true), (factures[1], false)] {
+        let m = ent.mentions_facture(etab, id).await.unwrap();
+        assert_eq!(m.preleve, preleve);
+        assert_eq!((m.ordre_cheque.as_deref(), m.iban.as_deref()), (Some("Lycée de test"), Some("FR1420041010050500013M02606")));
+    }
+
     // Délai de pré-notification : refusé à J+3.
     let trop_tot = domain_eleve::horloge::jour_paris() + Duration::days(3);
     assert!(matches!(
