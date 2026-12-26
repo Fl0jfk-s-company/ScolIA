@@ -2,6 +2,7 @@
 //! (EQ031). Rien n'est écrit sans validation : l'aperçu lit, l'application ne crée que les
 //! affectations proposées ou choisies à la main, et n'écrase jamais une affectation existante.
 
+use crate::orientation_fiches::{passages_de_l_annee, Passage};
 use std::collections::{HashMap, HashSet};
 
 use ent_auth::Action;
@@ -21,6 +22,26 @@ use crate::tenant_tx::TenantTx;
 const ETATS_DEPART: &str =
     "('non_reinscription_famille','non_reinscription_etablissement','desiste','non_presente')";
 
+/// La fiche de dialogue d'orientation l'emporte sur la proposition du conseil : passage acquis, redoublement ou départ
+/// quand la décision est définitive ; sinon la situation reste à décider à la main (lot B10).
+fn selon_fiche(passage: Option<Passage>) -> Option<&'static str> {
+    passage.map(|p| match p {
+        Passage::EnAttente => "attente",
+        Passage::Passe => "passage",
+        Passage::Maintien => "redoublement",
+        Passage::Depart => "depart",
+    })
+}
+
+fn libelle_passage(p: Passage) -> &'static str {
+    match p {
+        Passage::EnAttente => "Décision d'orientation non définitive",
+        Passage::Passe => "Passage décidé (fiche de dialogue)",
+        Passage::Maintien => "Redoublement décidé (fiche de dialogue)",
+        Passage::Depart => "Départ décidé (fiche de dialogue)",
+    }
+}
+
 /// Range un élève d'après sa situation (fonction pure). `decision` : dernière décision du conseil
 /// de l'année ; `conseil_decide` : le conseil a rendu des décisions pour sa classe. Une terminale sans
 /// classe d'arrivée quitte l'établissement ; une classe choisie à l'écran l'emporte.
@@ -37,6 +58,8 @@ fn situer(
     }
     match decision {
         Some("redoublement") => (SituationMontee::Redouble, redoublement),
+        Some("depart") => (SituationMontee::Part, None),
+        Some("attente") => (SituationMontee::ADecider, None),
         Some("orientation" | "reserve") => (SituationMontee::ADecider, None),
         None if conseil_decide => (SituationMontee::ADecider, None),
         _ => match arrivee {
@@ -155,6 +178,8 @@ impl PgEnt {
         .map_err(db)?
         .into_iter()
         .collect();
+        // Les fiches de dialogue de l'année : leur décision définitive prime sur le conseil.
+        let passages = passages_de_l_annee(&mut tx, e, source_id, chrono::Utc::now()).await?;
         let dossiers: Vec<(Uuid, bool, bool)> = sqlx::query_as(&format!(
             "SELECT d.eleve_id, bool_or(d.etat IN {ETATS_DEPART}),
                     bool_or(d.etat IN ('a_confirmer','sans_reponse'))
@@ -191,7 +216,8 @@ impl PgEnt {
             .map(|(id, nom, prenom, classe, code, sorti)| {
                 let (situation, classe_proposee_id) = situer(
                     sorti || partants.contains(&id),
-                    decisions.get(&id).map(String::as_str),
+                    selon_fiche(passages.get(&id).copied())
+                        .or_else(|| decisions.get(&id).map(String::as_str)),
                     decidees.contains(&classe),
                     arrivees.get(&classe).copied(),
                     redoublement.get(&classe).copied().flatten(),
@@ -206,6 +232,7 @@ impl PgEnt {
                     situation,
                     classe_proposee_id,
                     deja_affecte_id: deja.get(&id).copied(),
+                    orientation: passages.get(&id).map(|p| libelle_passage(*p).to_string()),
                     sans_reponse: sans_reponse.contains(&id),
                 }
             })
@@ -448,6 +475,11 @@ mod tests {
         assert_eq!(situer(false, None, false, a, r, false), (SituationMontee::Monte, a));
         assert_eq!(situer(false, Some("passage"), true, a, r, false), (SituationMontee::Monte, a));
         assert_eq!(situer(false, Some("redoublement"), true, a, r, false), (SituationMontee::Redouble, r));
+        // La fiche de dialogue : départ décidé, puis décision encore en attente.
+        let fiche = |p| selon_fiche(Some(p));
+        assert_eq!(situer(false, fiche(Passage::Depart), true, a, r, false), (SituationMontee::Part, None));
+        assert_eq!(situer(false, fiche(Passage::EnAttente), false, a, r, false), (SituationMontee::ADecider, None));
+        assert_eq!(situer(false, fiche(Passage::Maintien), false, a, r, false), (SituationMontee::Redouble, r));
         assert_eq!(situer(false, None, true, a, r, false), (SituationMontee::ADecider, None));
         assert_eq!(situer(false, Some("orientation"), true, a, r, false), (SituationMontee::ADecider, None));
         assert_eq!(situer(true, Some("passage"), true, a, r, false), (SituationMontee::Part, None));

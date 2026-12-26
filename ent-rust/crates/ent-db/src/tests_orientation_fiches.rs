@@ -1422,6 +1422,34 @@ async fn appel_retire_sur_papier() {
         .await
         .unwrap();
     assert!(vu().await.unwrap().appel.is_none_or(|a| a.etat == "retire"));
+    // La montée attend tant que l'autre responsable n'a pas répondu, puis suit la décision.
+    let annee: Uuid = sqlx::query_scalar("SELECT annee_id FROM orn_campagne WHERE id = $1")
+        .bind(c.campagne)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    let passage = || async {
+        let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab)
+            .await
+            .unwrap();
+        crate::orientation_fiches::passages_de_l_annee(&mut tx, etab, annee, t)
+            .await
+            .unwrap()
+            .get(&c.eleve)
+            .copied()
+    };
+    use crate::orientation_fiches::Passage;
+    assert_eq!(passage().await, Some(Passage::EnAttente));
+    let p2_accepte = ReponsePapierDto {
+        titulaire: p2,
+        accepte: true,
+        motif: None,
+        piece: PDF.into(),
+    };
+    ent.orientation_reponse_papier_for_actor(etab, adm, ADM, c.fiche, p2_accepte, t)
+        .await
+        .unwrap();
+    assert_eq!(passage().await, Some(Passage::Passe));
 }
 
 /// Un modèle crée destinations, questions et calendrier ; un redoublement exige dialogue, avis et accompagnement.

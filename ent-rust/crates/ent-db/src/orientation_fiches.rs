@@ -504,6 +504,84 @@ pub(crate) async fn charger_fiche(
         .ok_or_else(introuvable)
 }
 
+/// Ce que la fiche de dialogue dit du passage d'un élève, pour la montée (lot B10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Passage {
+    /// Une fiche existe mais la décision n'est pas définitive (réponse, appel ou conseil attendus).
+    EnAttente,
+    Passe,
+    Maintien,
+    Depart,
+}
+
+/// Passage de chaque élève ayant une fiche dans une campagne ouverte, gelée ou close de l'année `annee`.
+/// S'il a plusieurs fiches, la plus contraignante l'emporte (attente, puis maintien, puis départ).
+pub(crate) async fn passages_de_l_annee(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    annee: Uuid,
+    maintenant: DateTime<Utc>,
+) -> Result<std::collections::HashMap<Uuid, Passage>, EntDbError> {
+    let sql = format!(
+        "{SQL_FICHE} AND c.annee_id = $2 AND c.etat IN ('active', 'gelee', 'close') AND f.retiree_le IS NULL"
+    );
+    let fiches: Vec<Fiche> = sqlx::query_as(&sql)
+        .bind(etab)
+        .bind(annee)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+    let faits = Faits::lire(conn, etab, &fiches).await?;
+    let natures: Vec<(Uuid, String, bool)> = sqlx::query_as(
+        "SELECT id, nature, interne FROM orn_destination WHERE etablissement_id = $1",
+    )
+    .bind(etab)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    // Réformations en appel : la destination de la commission remplace celle de la décision.
+    let reformes: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT fiche_id, destination_id FROM orn_appel WHERE etablissement_id = $1 AND fiche_id = ANY($2) \
+          AND issue = 'reformation' AND destination_id IS NOT NULL",
+    )
+    .bind(etab)
+    .bind(fiches.iter().map(|f| f.id).collect::<Vec<_>>())
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut sortie = std::collections::HashMap::new();
+    for f in &fiches {
+        let destination = reformes
+            .iter()
+            .find(|r| r.0 == f.id)
+            .map(|r| r.1)
+            .or_else(|| faits.decision(f.id).map(|d| d.2));
+        let passage = match (faits.statut(f, maintenant).0, destination) {
+            ("definitive", Some(d)) => match natures.iter().find(|n| n.0 == d) {
+                Some(n) if n.1 == "maintien" => Passage::Maintien,
+                Some(n) if !n.2 => Passage::Depart,
+                _ => Passage::Passe,
+            },
+            _ => Passage::EnAttente,
+        };
+        let rang = |p: Passage| match p {
+            Passage::EnAttente => 3,
+            Passage::Maintien => 2,
+            Passage::Depart => 1,
+            Passage::Passe => 0,
+        };
+        sortie
+            .entry(f.eleve_id)
+            .and_modify(|p| {
+                if rang(passage) > rang(*p) {
+                    *p = passage
+                }
+            })
+            .or_insert(passage);
+    }
+    Ok(sortie)
+}
+
 /// Comptes à qui l'établissement écrit pour cet élève : l'élève majeur, sinon les responsables sollicitables.
 async fn destinataires(
     conn: &mut PgConnection,

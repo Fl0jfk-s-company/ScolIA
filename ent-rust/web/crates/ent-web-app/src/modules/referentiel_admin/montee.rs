@@ -101,6 +101,7 @@ pub fn ListeSituations(lignes: LignesChoix, cibles: Vec<ClasseApi>) -> impl Into
                             .map(|(l, v)| {
                                 let mention = [
                                     l.sans_reponse.then_some("famille sans réponse"),
+                                    l.orientation.as_deref(),
                                     l.deja_affecte_id.map(|_| "déjà affecté : non modifié"),
                                 ]
                                 .into_iter()
