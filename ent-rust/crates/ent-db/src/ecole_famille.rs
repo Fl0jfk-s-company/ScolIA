@@ -39,11 +39,20 @@ impl PgEnt {
         appel: &AppelEcole,
         acteur: Uuid,
     ) -> Result<(), EntDbError> {
-        let absents: Vec<Uuid> =
-            appel.lignes.iter().filter(|l| l.statut == "absent").map(|l| l.eleve_id).collect();
-        let retards: Vec<Uuid> =
-            appel.lignes.iter().filter(|l| l.statut == "retard").map(|l| l.eleve_id).collect();
-        self.ecole_retirer_absences_tx(tx, etab, appel, &absents, acteur).await?;
+        let absents: Vec<Uuid> = appel
+            .lignes
+            .iter()
+            .filter(|l| l.statut == "absent")
+            .map(|l| l.eleve_id)
+            .collect();
+        let retards: Vec<Uuid> = appel
+            .lignes
+            .iter()
+            .filter(|l| l.statut == "retard")
+            .map(|l| l.eleve_id)
+            .collect();
+        self.ecole_retirer_absences_tx(tx, etab, appel, &absents, acteur)
+            .await?;
         sqlx::query(
             "DELETE FROM ent_retard
               WHERE etablissement_id = $1 AND source_appel_id = $2 AND NOT (eleve_id = ANY($3))",
@@ -133,12 +142,23 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let (debut, fin) = bornes(&appel.demi_journee);
-        let prevenue = !crate::vie_scolaire::rapprocher_seance_tx(tx, etab, eleve, seance, appel.jour, debut, fin)
-            .await?
-            .is_empty();
+        let prevenue = !crate::vie_scolaire::rapprocher_seance_tx(
+            tx, etab, eleve, seance, appel.jour, debut, fin,
+        )
+        .await?
+        .is_empty();
         let mut publies = Vec::new();
-        self.episode_rattacher_seance_tx(tx, etab, appel.id, appel.jour, eleve, absence, &acteur_texte, &mut publies)
-            .await?;
+        self.episode_rattacher_seance_tx(
+            tx,
+            etab,
+            appel.id,
+            appel.jour,
+            eleve,
+            absence,
+            &acteur_texte,
+            &mut publies,
+        )
+        .await?;
         tx.publier(MetierEventDraft {
             etablissement_id: etab,
             type_name: crate::assiduite_as5::types_as5::ABSENCE_OUVERTE.to_string(),
@@ -198,7 +218,8 @@ impl PgEnt {
         .await
         .map_err(db)?;
         for (eleve, absence) in corriges {
-            self.episode_retirer_appel_tx(tx, etab, appel.id, eleve, "correction", Some(acteur)).await?;
+            self.episode_retirer_appel_tx(tx, etab, appel.id, eleve, "correction", Some(acteur))
+                .await?;
             sqlx::query(
                 "UPDATE ent_absence SET statut = 'annulee_present', decision_at = now()
                   WHERE etablissement_id = $1 AND id = $2 AND statut = 'a_traiter'
