@@ -380,6 +380,29 @@ pub fn pieces_depuis_texte(t: &str) -> Result<Vec<PieceCampagneDto>, String> {
     Ok(v)
 }
 
+/// Lien d'accord reçu par e-mail (`?d=<demande>&t=<jeton>`) : les deux, ou rien.
+pub fn lien_accord(demande: Option<String>, jeton: Option<String>) -> Option<(Uuid, String)> {
+    let demande = Uuid::parse_str(demande?.trim()).ok()?;
+    let jeton = jeton_de_requete(&format!("jeton={}", jeton?))?;
+    Some((demande, jeton))
+}
+
+/// Ce que la page d'accord propose selon l'état de la demande.
+pub fn phrase_etat_accord(etat: &str) -> Option<&'static str> {
+    match etat {
+        "envoyee" => None,
+        "repondue" => {
+            Some("Votre réponse est déjà enregistrée. L'établissement vous tiendra informé(e).")
+        }
+        "expiree" => {
+            Some("Ce lien a expiré. Demandez à l'établissement de vous en envoyer un nouveau.")
+        }
+        _ => {
+            Some("Cette demande n'est plus d'actualité. Contactez l'établissement en cas de doute.")
+        }
+    }
+}
+
 /// Jeton d'invitation lu dans la chaîne de requête (`?jeton=…`), borné.
 pub fn jeton_de_requete(requete: &str) -> Option<String> {
     requete
@@ -909,5 +932,19 @@ mod tests {
         assert_eq!(filiere_retenue(&f, "6EME", "euro"), "");
         f.filiere = false;
         assert!(filieres_du_niveau(&f, "2NDE").is_empty());
+    }
+
+    #[test]
+    fn lien_d_accord_complet_ou_rien() {
+        let d = Uuid::from_u128(7);
+        assert_eq!(
+            lien_accord(Some(d.to_string()), Some("ab12".into())),
+            Some((d, "ab12".into()))
+        );
+        assert_eq!(lien_accord(Some(d.to_string()), None), None);
+        assert_eq!(lien_accord(Some("x".into()), Some("ab12".into())), None);
+        assert_eq!(lien_accord(Some(d.to_string()), Some("<b>".into())), None);
+        assert!(phrase_etat_accord("envoyee").is_none());
+        assert!(phrase_etat_accord("expiree").is_some());
     }
 }

@@ -395,9 +395,9 @@ pub use ent_types::discipline_d1 as discipline_types;
 pub use ent_types::dossier::{
     ActionFicheDto, AdresseParqueeDto, AdresseProtegeeDto, AjoutResponsableBody,
     AlertesProtectionDto, ConfirmationGuichetDto, ContactBody, ContactUrgenceDto,
-    EntreeChronologieDto, FicheEleveDto, InterdictionDto, LienBody, LienEnAttenteDto,
-    LienEnAttenteEleveDto, MasquageDto, MonLienEnAttenteDto, PayeurPartDto, PayeursBody,
-    PersonneBody, PersonneDto, ProtectionADeclarerDto, ProtectionFicheDto,
+    EntreeChronologieDto, FicheEleveDto, InterdictionBody, InterdictionDto, LienBody,
+    LienEnAttenteDto, LienEnAttenteEleveDto, MasquageDto, MonLienEnAttenteDto, PayeurPartDto,
+    PayeursBody, PersonneBody, PersonneDto, ProtectionADeclarerDto, ProtectionFicheDto,
     ReglageResponsableInterditBody, ReglageResponsableInterditDto, ReponseLienBody, ResponsableDto,
     ResumeSectionsDto, SectionsDto,
 };

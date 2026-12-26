@@ -11,17 +11,23 @@
 //! (droits `inscriptions.gerer` / `inscriptions.decider`, transitions, effets de la
 //! validation) ; l'écran n'affiche que les actions annoncées par le dossier.
 
+mod accord;
+mod avis;
+mod commission;
 mod decisions;
 mod departs;
 mod famille;
 mod invitations;
 mod lot;
 pub mod modele;
+pub mod modele_commission;
 pub mod modele_decisions;
 pub mod modele_pieces;
 pub(crate) mod pieces;
 mod validation;
 
+pub use accord::PageAccord;
+pub use commission::PageCommissions;
 pub use decisions::PagePropositions;
 pub use famille::{PageInvitation, PagePreinscription};
 
@@ -72,6 +78,7 @@ pub fn PageInscriptions() -> impl IntoView {
         <Title text="Inscriptions"/>
         <EnTetePage titre="Inscriptions" sous_titre="Campagnes d'admission et de réinscription, instruction des dossiers".to_string()>
             <LienBouton href="/web/inscriptions/propositions" variante=Variante::Secondaire>"Places proposées"</LienBouton>
+            <LienBouton href="/web/inscriptions/commissions" variante=Variante::Secondaire>"Commissions et liste d'attente"</LienBouton>
         </EnTetePage>
         {move || match campagnes.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement des campagnes…"/> }.into_any(),
@@ -562,6 +569,10 @@ fn DetailDossier(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView 
             })}
         </div>
         {a("pieces").then(|| view! { <pieces::PanneauPieces dossier_id=id recharger=recharger/> <pieces::PanneauAccords dossier_id=id recharger=recharger/> })}
+        {(dossier.nature == "admission").then(|| view! {
+            <avis::PanneauAvis dossier_id=id/>
+            <avis::PanneauConditions dossier_id=id recharger=recharger/>
+        })}
         // Lecture : le serveur refuse qui n'a pas le droit ; l'écriture suit le moteur, dans le panneau.
         {(dossier.nature == "admission").then(|| view! {
             <decisions::PanneauDecisions dossier_id=id etat=dossier.etat.clone() recharger=recharger/>

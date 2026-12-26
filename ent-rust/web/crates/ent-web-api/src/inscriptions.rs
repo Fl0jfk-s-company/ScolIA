@@ -9,6 +9,9 @@
 //!   (même origine) avec le jeton remis après vérification, **gardé en mémoire seulement**.
 
 use ent_types::inscriptions::*;
+use ent_types::inscriptions_pieces::{
+    AccordPublicDto, CodeEnvoyeDto, JetonAccordBody, ReponseAccordBody, ReponseEnregistreeDto,
+};
 use uuid::Uuid;
 
 use crate::{transport, ApiClient, ApiError, Methode};
@@ -537,6 +540,50 @@ impl ClientPreinscription {
         self.appel(
             Methode::Post,
             &format!("/preinscription/dossiers/{id}/proposition/repondre"),
+            Some(corps(b)?),
+        )
+        .await
+    }
+
+    /// Accord du second responsable, sans compte : ce que dit le lien reçu par e-mail.
+    pub async fn accord_consulter(
+        &self,
+        demande: Uuid,
+        jeton: &str,
+    ) -> Result<AccordPublicDto, ApiError> {
+        let b = JetonAccordBody {
+            jeton: jeton.into(),
+        };
+        self.appel(
+            Methode::Post,
+            &format!("/accords/{demande}/consulter"),
+            Some(corps(&b)?),
+        )
+        .await
+    }
+
+    /// Fait envoyer un code à l'adresse connue du dossier (réponse toujours identique).
+    pub async fn accord_code(&self, demande: Uuid, jeton: &str) -> Result<CodeEnvoyeDto, ApiError> {
+        let b = JetonAccordBody {
+            jeton: jeton.into(),
+        };
+        self.appel(
+            Methode::Post,
+            &format!("/accords/{demande}/code"),
+            Some(corps(&b)?),
+        )
+        .await
+    }
+
+    /// Enregistre l'accord ou le désaccord, code à l'appui.
+    pub async fn accord_repondre(
+        &self,
+        demande: Uuid,
+        b: &ReponseAccordBody,
+    ) -> Result<ReponseEnregistreeDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/accords/{demande}/repondre"),
             Some(corps(b)?),
         )
         .await
