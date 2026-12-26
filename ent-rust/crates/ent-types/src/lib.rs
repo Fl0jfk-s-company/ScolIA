@@ -160,6 +160,8 @@ pub mod personnels_suivi;
 pub mod personnels_temporaires;
 pub mod pilotage;
 pub mod portail;
+pub mod portail_langue;
+pub mod portail_perso;
 pub mod propositions;
 pub mod publications;
 pub mod recherche;

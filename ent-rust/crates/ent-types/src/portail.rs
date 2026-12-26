@@ -94,7 +94,7 @@ pub enum ModePortail {
     #[default]
     Ordinaire,
     Rentree,
-    /// Période des conseils (socle 23) : pas encore calculé.
+    /// Un conseil de classe du professeur approche (socle 23).
     VeilleConseil,
     Vacances,
     Examens,
@@ -102,9 +102,9 @@ pub enum ModePortail {
     JourneeModifiee,
     /// Alerte PPMS (socle 14) : la page entière est la page d'alerte.
     Alerte,
-    /// Bascule d'année en cours (socle 5) : pas encore calculé.
+    /// Bascule d'année en cours (socle 5) : l'année passée reste consultable.
     Bascule,
-    /// An 1 du pilote, notes dans Charlemagne (D-032) : pas encore calculé.
+    /// Notes tenues dans un autre logiciel, bulletins distribués ici (D-032).
     Cohabitation,
 }
 
@@ -135,6 +135,9 @@ pub struct Bandeau {
 /// Un élève dont la personne est responsable maintenant (page d'alerte, personnels seulement).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EleveEnCharge {
+    /// Présent seulement si la personne peut le pointer elle-même.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eleve_id: Option<uuid::Uuid>,
     /// Libellé minimal (« DUPONT Léa — 4B »).
     pub libelle: String,
     /// Dernier état de présence connu (« présent », « absent », « non pointé »).
@@ -148,7 +151,7 @@ pub struct PageAlerte {
     pub consigne: String,
     #[serde(default)]
     pub eleves_en_charge: Vec<EleveEnCharge>,
-    /// « Je suis en sécurité avec … » (POR-227) : appartient au socle 14, absent tant qu'il n'existe pas.
+    /// « Je suis en sécurité avec … » (POR-227) : seulement pour un personnel qui a des élèves en charge maintenant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action_securite: Option<ActionPortail>,
 }
@@ -172,6 +175,50 @@ pub struct PortailAujourdhui {
     /// Présente seulement en mode `alerte` (alors `tuiles` est vide).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alerte: Option<PageAlerte>,
+    /// Raccourcis choisis par l'établissement pour ce profil (lot P10).
+    #[serde(default)]
+    pub raccourcis: Vec<ActionPortail>,
+    /// Liens externes de l'établissement, https seulement (lot P10).
+    #[serde(default)]
+    pub liens: Vec<ActionPortail>,
+    /// Vrai : les lignes qui peuvent nommer quelqu'un ont été retirées par le serveur (§14.5).
+    #[serde(default)]
+    pub mode_discret: bool,
+    /// Langue dans laquelle la page est rendue (`fr` par défaut).
+    #[serde(default = "francais")]
+    pub langue: String,
+    /// Poste partagé reconnu : la session s'y ferme après une inactivité courte.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poste: Option<crate::portail_perso::PosteReconnu>,
+    /// « Voir comme » : la page ne contient que des données inventées.
+    #[serde(default)]
+    pub fictif: bool,
+}
+
+fn francais() -> String {
+    "fr".into()
+}
+
+impl PortailAujourdhui {
+    /// Une page ordinaire, sans bandeau ni réglage.
+    pub fn vide(profil: ProfilPortail, jour: NaiveDate, tuiles: Vec<TuilePortail>) -> Self {
+        Self {
+            profil,
+            jour,
+            prenom: None,
+            tuiles,
+            mode: ModePortail::Ordinaire,
+            bandeaux: Vec::new(),
+            bandeaux_replies: Vec::new(),
+            alerte: None,
+            raccourcis: Vec::new(),
+            liens: Vec::new(),
+            mode_discret: false,
+            langue: francais(),
+            poste: None,
+            fictif: false,
+        }
+    }
 }
 
 impl TuilePortail {
