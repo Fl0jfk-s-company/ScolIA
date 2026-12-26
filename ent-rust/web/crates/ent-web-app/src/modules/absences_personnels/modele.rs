@@ -274,7 +274,7 @@ pub fn detail_journal(
             _ => None,
         }
     };
-    match (avant.and_then(&lisible), apres.and_then(&lisible)) {
+    match (avant.and_then(lisible), apres.and_then(lisible)) {
         (Some(a), Some(b)) => Some(format!("{a} → {b}")),
         (None, b) => b,
         (Some(_), None) => None,
