@@ -173,6 +173,7 @@ mod stages_convention_pdf;
 mod tests_mobile_mb0;
 mod evaluations_conseil;
 pub mod module_sante;
+pub mod sante_accidents;
 pub mod sante_s1;
 pub mod sante_s2;
 pub mod sante_s2b;

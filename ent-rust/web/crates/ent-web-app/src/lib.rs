@@ -114,6 +114,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("emploi-du-temps") view=modules::edt::PageEmploiDuTemps/>
                         <Route path=path!("edt/semaine") view=modules::edt_semaine::PageSemaineEdt/>
                         <Route path=path!("edt/remplacements") view=modules::remplacements::PageRemplacements/>
+                        <Route path=path!("edt/cours") view=modules::edt_admin::PageCoursEdt/>
                         <Route path=path!("changements-edt") view=modules::changements_edt::PageChangementsEdt/>
                         <Route path=path!("examens/centre") view=modules::examens_centre::PageCentreExamen/>
                         <Route path=path!("examens/tableau-de-bord") view=modules::examens_centre::PageTableauBordExamens/>
@@ -402,6 +403,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("rh/recrutement") view=modules::rh_recrutement::PageRecrutement/>
                         <Route path=path!("rh/entretiens") view=modules::rh_entretiens::PageEntretiens/>
                         <Route path=path!("paie/dsn") view=modules::paie_dsn::PageDsn/>
+                        <Route path=path!("sante/accidents") view=modules::sante_accidents::PageAccidents/>
+                        <Route path=path!("sante/module") view=modules::sante_module::PageModuleSante/>
                         <Route path=path!("sante/mouvements") view=modules::sante_mouvements::PageMouvementsSante/>
                         <Route path=path!("sante/registre") view=modules::sante_registre::PageRegistreSante/>
                         <Route path=path!("ecoles") view=modules::ecole::PageEcoles/>

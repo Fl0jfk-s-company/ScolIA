@@ -44,6 +44,7 @@ pub fn PageClassesAdmin() -> impl IntoView {
         <RetourEcriture ecriture=ecriture/>
         <section class="ra-section" aria-labelledby="ra-classes">
             <h2 id="ra-classes" class="vs-section-titre">"Classes de l'année courante"</h2>
+            <NouvelleClasse ecriture=ecriture/>
             {move || match classes.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement des classes…"/> }.into_any(),
                 Some(Err(e)) => view! {
@@ -71,6 +72,54 @@ pub fn PageClassesAdmin() -> impl IntoView {
                 }
             }}
         </section>
+    }
+}
+
+#[component]
+fn NouvelleClasse(ecriture: Ecriture) -> impl IntoView {
+    let gerer = peut_gerer();
+    let ouvert = RwSignal::new(false);
+    let (code, libelle, niveau) = (
+        RwSignal::new(String::new()),
+        RwSignal::new(String::new()),
+        RwSignal::new(String::new()),
+    );
+    let creer = Callback::new(move |_| {
+        let c = code.get_untracked().trim().to_string();
+        if c.is_empty() {
+            ecriture
+                .erreur
+                .set(Some("Le code de la classe est obligatoire.".to_string()));
+            return;
+        }
+        let facultatif =
+            |v: RwSignal<String>| Some(v.get_untracked()).filter(|v| !v.trim().is_empty());
+        let (l, n) = (facultatif(libelle), facultatif(niveau));
+        ouvert.set(false);
+        ecriture.lancer(async move {
+            session::client()
+                .creer_classe(&c, l.as_deref(), n.as_deref())
+                .await?;
+            code.set(String::new());
+            libelle.set(String::new());
+            Ok(format!("Classe {c} créée."))
+        });
+    });
+    view! {
+        {move || gerer.get().then(|| view! {
+            <div class="ra-actions">
+                <Bouton on_click=Callback::new(move |_| ouvert.set(true))>"Ajouter une classe"</Bouton>
+            </div>
+            <Dialogue ouvert=ouvert titre="Ajouter une classe" id="dlg-classe-nouvelle">
+                <ChampTexte id="nc-code" libelle="Code (par exemple 6A)" valeur=code requis=true/>
+                <ChampTexte id="nc-libelle" libelle="Libellé (le code si vide)" valeur=libelle/>
+                <ChampTexte id="nc-niveau" libelle="Niveau (déduit du code si vide)" valeur=niveau/>
+                <div class="ra-actions">
+                    <Bouton on_click=creer desactive=ecriture.en_cours>"Créer la classe"</Bouton>
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.set(false))>"Annuler"</Bouton>
+                </div>
+            </Dialogue>
+        })}
     }
 }
 

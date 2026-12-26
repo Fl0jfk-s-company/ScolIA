@@ -137,6 +137,19 @@ pub const MODELES: &[ModeleRole] = &[
             ("suivi.eleve", "etablissement"),
         ],
     },
+    // Santé (socle 34, SAN-102) : seul ce rôle atteste l'avis du DPO. La direction ne détient pas ce droit, et
+    // personne ne se l'attribue à soi-même (secret professionnel).
+    ModeleRole {
+        id: "dpo_sante",
+        nom: "Délégué à la protection des données (santé)",
+        description: "Atteste son avis sur le module santé et lit le journal des accès, sans aucune donnée de santé.",
+        profil: None,
+        droits: &[
+            ("sante.module.lire", "etablissement"),
+            ("sante.module.attester", "etablissement"),
+            ("sante.journal.lire", "etablissement"),
+        ],
+    },
 ];
 
 /// Modèle par identifiant.

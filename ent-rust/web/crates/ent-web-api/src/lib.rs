@@ -233,14 +233,17 @@ mod rgpd_extrait;
 mod rgpd_violations;
 mod roles;
 mod sante;
+mod sante_accidents;
 mod sante_consignes;
 mod sante_inaptitudes;
+mod sante_module;
 mod sante_mouvements;
 mod sante_registre;
 mod securite;
 mod specialites;
 mod structure_calendrier;
 mod structure_cours;
+pub use structure_cours::NouveauCours;
 mod structure_enseignements;
 mod structure_groupes;
 mod structure_offre;
@@ -305,13 +308,14 @@ pub use dossier_annuel::{
 };
 pub use droits_moteur::DroitEffectif;
 pub use edt_publication::bloquants_de;
+pub use edt_s2::RapportImportEdtApi;
 pub use edt_s2::{
     chemin_semaine, conflits_de, AbsenceRhApi, CibleSemaine, DeclarationAbsenceRh, SalleApi,
 };
 pub use edt_t13::{
     AbonnementApi, AbonnementCreeApi, ConflitDemandeApi, DemandeApi, ResultatDemandeApi,
 };
-pub use eleves::{adresse_photo_eleve, FiltreListeEleves};
+pub use eleves::{adresse_photo_eleve, EleveCree, FiltreListeEleves, NouvelEleve};
 pub use eleves_gestion::{AffectationDuJour, CompositionRecue, GrilleRepasEleve, JoursGrille};
 pub use eleves_qualite::chemin_propositions;
 pub use ent_types::assiduite as assiduite_types;
@@ -364,11 +368,16 @@ pub use roles::{
     ActionCatalogue, CatalogueRoles, ConfirmationRecuperation, DroitApi, PersonnelApi,
     PorteeCatalogue, RoleApi, SaisieRole,
 };
+pub use sante_accidents::{AccidentEleve, SaisieAccidentEleve};
 pub use sante_consignes::{
     ConsigneSante, ConsignesDuJour, ConsignesEleveSante, EntreeConsigne, LigneConsignesDuJour,
     SaisieConsigne, TrousseConsigne,
 };
 pub use sante_inaptitudes::{InaptitudeEps, ResultatInaptitudeEps, SaisieInaptitude};
+pub use sante_module::{
+    AttestationSante, DossierAvisDpoSante, DroitSanteParRole, EtatModuleSante, LigneJournalSante,
+    MembreCercleSante,
+};
 pub use sante_mouvements::{
     EleveSignale, EnvoiSuivi, EtatInfirmerie, FileInfirmerie, MouvementSante, VueVieScolaireSante,
 };

@@ -1047,6 +1047,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::sante::routes());
     let r = r.merge(crate::sante_s1::routes());
     let r = r.merge(crate::sante_s2::routes());
+    let r = r.merge(crate::sante_accidents::routes());
     let r = r.merge(crate::sante_s2b::routes());
     let r = r.merge(crate::sante_s2c::routes());
     let r = r.merge(crate::sante_s3::routes());
@@ -3475,6 +3476,18 @@ async fn create_eleve(
         })
         .await
         .map_err(map_db)?;
+    // La classe saisie inscrit aussi l'élève dans la classe du référentiel (appel, effectifs), comme un changement de classe.
+    // Fait ici et non dans le service : le semis et la reprise construisent le référentiel à leur manière. Un échec est
+    // journalisé sans défaire la fiche.
+    if let (Some(classe), Some(entree)) = (eleve.classe.as_deref(), eleve.date_entree) {
+        if let Err(e) = state
+            .ent
+            .sync_affectation_classe(session.etablissement_id, eleve.id, classe, entree)
+            .await
+        {
+            tracing::warn!(error = %e, "synchronisation du référentiel après création d'un élève");
+        }
+    }
     Ok((StatusCode::CREATED, Json(EleveDto::from(&eleve))))
 }
 
@@ -11794,20 +11807,42 @@ async fn scan_badge_repas(
             (StatusCode::UNPROCESSABLE_ENTITY, "cause a posteriori inconnue".to_string())
         })?),
     };
-    let (passage, eleve, consignes) = state
-        .ent
-        .scan_badge_repas_for_actor(
-            session.etablissement_id,
-            &session.role,
-            &body.badge,
-            kind,
-            jour,
-            session.user_id,
-            chrono::Utc::now(),
-            a_posteriori,
-        )
-        .await
-        .map_err(map_db)?;
+    let (passage, eleve, consignes) = match body.eleve_id {
+        Some(_) if !body.badge.trim().is_empty() => {
+            return Err((StatusCode::BAD_REQUEST, "badge ou élève, pas les deux".into()));
+        }
+        Some(eleve_id) => {
+            state
+                .ent
+                .passage_repas_nominatif_for_actor(
+                    session.etablissement_id,
+                    &session.role,
+                    eleve_id,
+                    kind,
+                    jour,
+                    session.user_id,
+                    chrono::Utc::now(),
+                    a_posteriori,
+                )
+                .await
+        }
+        None => {
+            state
+                .ent
+                .scan_badge_repas_for_actor(
+                    session.etablissement_id,
+                    &session.role,
+                    &body.badge,
+                    kind,
+                    jour,
+                    session.user_id,
+                    chrono::Utc::now(),
+                    a_posteriori,
+                )
+                .await
+        }
+    }
+    .map_err(map_db)?;
     let mut dto = PassageRepasDto::from(&passage);
     dto.eleve_nom = Some(eleve.nom);
     dto.eleve_prenom = Some(eleve.prenom);

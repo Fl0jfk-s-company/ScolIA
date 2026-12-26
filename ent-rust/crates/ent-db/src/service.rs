@@ -10816,6 +10816,74 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         maintenant: DateTime<Utc>,
         a_posteriori: Option<CausePassage>,
     ) -> Result<(PassageRepas, domain_eleve::Eleve, ConsignesPassage), EntDbError> {
+        let a_posteriori = Self::controle_saisie_passage(role, jour, maintenant, a_posteriori)?;
+        let eleve = match self.eleves.resoudre_badge(etablissement_id, badge).await? {
+            BadgeResolu::Eleve(e) => *e,
+            BadgeResolu::Conteste => return Err(refus_repas(RefusRepas::BadgeConteste)),
+            BadgeResolu::Inconnu => return Err(DomainError::BadgeRepasInconnu.into()),
+        };
+        let passage = self
+            .enregistrer_passage_self(
+                etablissement_id,
+                role,
+                &eleve,
+                empreinte_badge(etablissement_id, badge),
+                PassageSource::Badge,
+                kind,
+                jour,
+                actor_user_id,
+                a_posteriori,
+            )
+            .await?;
+        Ok((passage.0, eleve, passage.1))
+    }
+
+    /// Passage au self d'un élève **choisi par son nom** (badge oublié, pas de lecteur) : mêmes droits, mêmes contrôles
+    /// de jour, de droit au repas et de doublon qu'avec le badge. Une fiche protégée cachée à ce tiers est introuvable.
+    /// L'empreinte enregistrée ne vient d'aucun badge ; la source est « manuel ».
+    #[allow(clippy::too_many_arguments)]
+    pub async fn passage_repas_nominatif_for_actor(
+        &self,
+        etablissement_id: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+        kind: RepasActiviteKind,
+        jour: NaiveDate,
+        actor_user_id: Uuid,
+        maintenant: DateTime<Utc>,
+        a_posteriori: Option<CausePassage>,
+    ) -> Result<(PassageRepas, domain_eleve::Eleve, ConsignesPassage), EntDbError> {
+        let a_posteriori = Self::controle_saisie_passage(role, jour, maintenant, a_posteriori)?;
+        self.exiger_eleve_visible(etablissement_id, actor_user_id, role, eleve_id)
+            .await?;
+        let eleve = self
+            .eleves
+            .get(etablissement_id, eleve_id)
+            .await?
+            .ok_or(DomainError::NotFound)?;
+        let (passage, consignes) = self
+            .enregistrer_passage_self(
+                etablissement_id,
+                role,
+                &eleve,
+                empreinte_badge(etablissement_id, &format!("manuel:{eleve_id}")),
+                PassageSource::Manuel,
+                kind,
+                jour,
+                actor_user_id,
+                a_posteriori,
+            )
+            .await?;
+        Ok((passage, eleve, consignes))
+    }
+
+    /// Droit de saisir un passage ce jour-là (lot R0) ; rend la cause « a posteriori » à graver.
+    fn controle_saisie_passage(
+        role: &str,
+        jour: NaiveDate,
+        maintenant: DateTime<Utc>,
+        a_posteriori: Option<CausePassage>,
+    ) -> Result<Option<CausePassage>, EntDbError> {
         if !Self::role_can_scan_repas(role) {
             return Err(EntDbError::Forbidden);
         }
@@ -10829,12 +10897,22 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         )
         .map_err(refus_repas)?;
         // La cause « a posteriori » ne se grave que sur un jour réellement passé.
-        let a_posteriori = a_posteriori.filter(|_| jour < domain_eleve::horloge::date_paris(maintenant));
-        let eleve = match self.eleves.resoudre_badge(etablissement_id, badge).await? {
-            BadgeResolu::Eleve(e) => *e,
-            BadgeResolu::Conteste => return Err(refus_repas(RefusRepas::BadgeConteste)),
-            BadgeResolu::Inconnu => return Err(DomainError::BadgeRepasInconnu.into()),
-        };
+        Ok(a_posteriori.filter(|_| jour < domain_eleve::horloge::date_paris(maintenant)))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn enregistrer_passage_self(
+        &self,
+        etablissement_id: Uuid,
+        role: &str,
+        eleve: &domain_eleve::Eleve,
+        badge_empreinte: String,
+        source: PassageSource,
+        kind: RepasActiviteKind,
+        jour: NaiveDate,
+        actor_user_id: Uuid,
+        a_posteriori: Option<CausePassage>,
+    ) -> Result<(PassageRepas, ConsignesPassage), EntDbError> {
         if eleve.status != domain_eleve::EleveStatus::Actif
             || eleve.date_sortie.is_some_and(|d| d < jour)
             || eleve.date_entree.is_some_and(|d| d > jour)
@@ -10864,8 +10942,8 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 eleve_id: eleve.id,
                 activite_id: act.id,
                 jour,
-                badge_empreinte: empreinte_badge(etablissement_id, badge),
-                source: PassageSource::Badge,
+                badge_empreinte,
+                source,
                 a_posteriori,
                 actor_user_id: Some(actor_user_id.to_string()),
             },
@@ -10897,7 +10975,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         let consignes = self
             .consignes_pour_passage(etablissement_id, role, actor_user_id, eleve.id)
             .await;
-        Ok((passage, eleve, consignes))
+        Ok((passage, consignes))
     }
 
     pub async fn list_passages_repas_jour_for_actor(

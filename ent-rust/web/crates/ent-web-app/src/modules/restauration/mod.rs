@@ -23,6 +23,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -80,6 +81,8 @@ fn SectionScan(jour: RwSignal<Option<NaiveDate>>, version: RwSignal<u32>) -> imp
     let erreur_badge = RwSignal::new(None::<String>);
     let erreur_cause = RwSignal::new(None::<String>);
     let dernier = RwSignal::new(None::<PassageRepasDto>);
+    // Élève choisi par son nom (badge oublié) : le passage n'est envoyé qu'après le bouton de confirmation.
+    let choisi = RwSignal::new(None::<(Uuid, String)>);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
     let gerer = move || moteur.get().peut_gerer_repas();
 
@@ -118,6 +121,32 @@ fn SectionScan(jour: RwSignal<Option<NaiveDate>>, version: RwSignal<u32>) -> imp
         });
     });
 
+    let pointer_nom = Callback::new(move |_: ()| {
+        let Some((eleve, _)) = choisi.get_untracked() else {
+            return;
+        };
+        let c = match cause_a_posteriori(&cause.get_untracked()) {
+            Ok(c) => c,
+            Err(m) => {
+                erreur_cause.set(Some(m.to_string()));
+                return;
+            }
+        };
+        erreur_cause.set(None);
+        let k = kind.get_untracked();
+        let j = jour.get_untracked();
+        dernier.set(None);
+        ecriture.lancer(async move {
+            let p = session::client()
+                .pointer_repas_eleve(eleve, &k, j, c.as_deref())
+                .await?;
+            let message = format!("Passage enregistré : {}.", nom_eleve(&p));
+            choisi.set(None);
+            dernier.set(Some(p));
+            Ok(message)
+        });
+    });
+
     view! {
         <section class="classe-section" aria-labelledby="repas-scan-titre">
             <h2 id="repas-scan-titre">"Passage au self"</h2>
@@ -141,6 +170,17 @@ fn SectionScan(jour: RwSignal<Option<NaiveDate>>, version: RwSignal<u32>) -> imp
                     "Enregistrer le passage"
                 </Bouton>
             </form>
+            <h3>"Sans badge : choisir l'élève par son nom"</h3>
+            <p class="texte-attenue">"Le service et la saisie après coup choisis ci-dessus s'appliquent aussi."</p>
+            <RechercheEleve id="repas-eleve" libelle="Nom de l'élève"
+                on_choisir=Callback::new(move |e| choisi.set(Some(e)))/>
+            {move || choisi.get().map(|(_, libelle)| view! {
+                <Bouton variante=Variante::Primaire
+                    en_cours=Signal::derive(move || ecriture.en_cours.get())
+                    on_click=pointer_nom>
+                    {format!("Enregistrer le passage de {libelle}")}
+                </Bouton>
+            })}
             <RetourEcriture ecriture=ecriture/>
             {move || dernier.get().map(|p| {
                 let consignes = p.consignes.as_ref().and_then(lecture_consignes);

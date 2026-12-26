@@ -120,6 +120,7 @@ fn Gestion(eleve: Uuid) -> impl IntoView {
         }}
         {move || sorti.get().map(|parti| view! {
             {move || identite.get().then(|| view! { <Identite eleve=eleve recharger=recharger/> })}
+            {move || identite.get().then(|| view! { <EmailEleve eleve=eleve/> })}
             {move || (!parti && scolarite.get()).then(|| view! { <Regime eleve=eleve recharger=recharger/> })}
             {move || (!parti && repas.get()).then(|| view! { <Repas eleve=eleve/> })}
             {move || (!parti && internat.get()).then(|| view! { <internat::Chambre eleve=eleve/> })}
@@ -223,6 +224,114 @@ fn Identite(eleve: Uuid, recharger: Callback<()>) -> impl IntoView {
     }
 }
 
+/// Adresse e-mail **propre** de l'élève (coordonnée du dossier, droit `eleves.identite.modifier`) :
+/// modifier = enregistrer la nouvelle, puis retirer l'ancienne (qui reste à l'historique).
+#[component]
+fn EmailEleve(eleve: Uuid) -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let liste = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().coordonnees_eleve(eleve).await }
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let adresse = RwSignal::new(String::new());
+    let remplacer = RwSignal::new(true);
+    let notifications = RwSignal::new(true);
+    let erreur = RwSignal::new(None::<String>);
+    let emails = Signal::derive(move || {
+        liste
+            .get()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|c| c.type_ == "email" && (c.statut == "active" || c.statut == "proposee"))
+            .collect::<Vec<_>>()
+    });
+    let enregistrer = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        erreur.set(None);
+        let valeur = adresse.get_untracked().trim().to_string();
+        if !valeur.contains('@') {
+            return erreur.set(Some("Saisissez une adresse e-mail complète.".into()));
+        }
+        let usages: Vec<String> = if notifications.get_untracked() {
+            vec!["notifications".into()]
+        } else {
+            Vec::new()
+        };
+        let anciennes: Vec<Uuid> = if remplacer.get_untracked() {
+            emails
+                .get_untracked()
+                .iter()
+                .filter(|c| c.statut == "active")
+                .map(|c| c.id)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        ecriture.lancer(async move {
+            let client = session::client();
+            // La nouvelle d'abord : une adresse refusée ne fait pas perdre l'ancienne.
+            client.ajouter_email_eleve(eleve, &valeur, &usages).await?;
+            for id in anciennes {
+                client.retirer_coordonnee_eleve(id, "remplacee").await?;
+            }
+            adresse.set(String::new());
+            Ok("Adresse e-mail enregistrée.".to_string())
+        });
+    };
+    view! {
+        <section class="classe-section" aria-labelledby="g-email">
+            <h2 id="g-email">"E-mail de l'élève"</h2>
+            <p class="texte-attenue">
+                "Adresse propre de l'élève (pas celle des responsables). Elle reste « non vérifiée » tant que le code envoyé n'est pas confirmé. L'identifiant de connexion du compte n'est pas modifié ici."
+            </p>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des coordonnées…"/> }.into_any(),
+                Some(Err(e)) => view! {
+                    <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/>
+                }.into_any(),
+                Some(Ok(_)) if emails.get().is_empty() => view! { <p>"Aucune adresse enregistrée."</p> }.into_any(),
+                Some(Ok(_)) => view! {
+                    <ul class="ui-liste">
+                        {emails.get().into_iter().map(|c| {
+                            let id = c.id;
+                            let etat = if c.statut == "proposee" {
+                                "proposée par la famille"
+                            } else if c.verifiee_le.is_some() {
+                                "vérifiée"
+                            } else {
+                                "non vérifiée"
+                            };
+                            let libelle = format!("Retirer l'adresse {}", c.valeur);
+                            view! {
+                                <li class="ui-liste__element">
+                                    <span class="ui-liste__titre">{c.valeur.clone()}</span>
+                                    <span class="texte-attenue">{etat}</span>
+                                    <Bouton variante=Variante::Discret libelle_accessible=libelle
+                                        desactive=Signal::derive(move || ecriture.en_cours.get())
+                                        on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                            session::client().retirer_coordonnee_eleve(id, "erreur_de_saisie").await?;
+                                            Ok("Adresse retirée.".to_string())
+                                        }))>"Retirer"</Bouton>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+            {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+            <form class="pile" on:submit=enregistrer novalidate>
+                <ChampTexte id="em-adresse" libelle="Nouvelle adresse e-mail" valeur=adresse genre="email" autocomplete="off"/>
+                <Case id="em-remplacer" libelle="Remplacer l'adresse actuelle" coche=remplacer/>
+                <Case id="em-notifications" libelle="Utiliser pour les notifications" coche=notifications/>
+                <Bouton soumettre=true en_cours=Signal::derive(move || ecriture.en_cours.get())>"Enregistrer l'adresse"</Bouton>
+            </form>
+        </section>
+    }
+}
+
 #[component]
 fn Regime(eleve: Uuid, recharger: Callback<()>) -> impl IntoView {
     let regime = RwSignal::new(String::new());
@@ -293,6 +402,7 @@ fn Regime(eleve: Uuid, recharger: Callback<()>) -> impl IntoView {
 
 #[component]
 fn Repas(eleve: Uuid) -> impl IntoView {
+    let moteur = use_droits_moteur();
     let version = RwSignal::new(0u32);
     let grilles = LocalResource::new(move || {
         let _ = version.get();
@@ -380,6 +490,11 @@ fn Repas(eleve: Uuid) -> impl IntoView {
                         <Selection id="rp-activite" libelle="Repas ou activité" valeur=activite options=o requis=true/>
                         {vide.then(|| view! {
                             <p class="texte-attenue">"Aucun repas ni activité n'est encore défini dans l'établissement."</p>
+                        })}
+                        {(vide && moteur.get().peut_gerer_repas()).then(|| view! {
+                            <LienBouton href=navigation::REGLAGES_RESTAURATION.to_string() variante=Variante::Secondaire>
+                                "Créer les repas et activités"
+                            </LienBouton>
                         })}
                     }
                 }}

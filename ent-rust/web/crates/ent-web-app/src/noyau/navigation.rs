@@ -11,6 +11,8 @@ pub const ACCUEIL: &str = "/web";
 pub const EMPLOI_DU_TEMPS: &str = "/web/emploi-du-temps";
 /// EDT de la semaine (personnel, classe, salle, élève) : S2-5.
 pub const EDT_SEMAINE: &str = "/web/edt/semaine";
+/// Création, modification et import des cours de l'emploi du temps (`edt.gerer`).
+pub const EDT_COURS: &str = "/web/edt/cours";
 /// Absences de personnel et remplacements (`edt.gerer`) : S2-5.
 pub const REMPLACEMENTS: &str = "/web/edt/remplacements";
 /// Publication des versions d'emploi du temps (socle 10, T5) : réservée à `edt.publication_lire`.
@@ -98,6 +100,10 @@ pub const PARCOURS: &str = "/web/documents/parcours";
 /// Coffre de documents (socle 7, D12c) : famille, élève et agent ; chemin disjoint du registre du courrier.
 /// Mouvements de l'infirmerie (socle 34, SW1) : envois, file, présents ; selon `sante.envoyer`, `sante.registre.saisir`, `sante.mouvements.lire`.
 pub const MOUVEMENTS_SANTE: &str = "/web/sante/mouvements";
+/// Registre des accidents d'élèves (socle 34) : infirmerie, vie scolaire, direction.
+pub const ACCIDENTS_ELEVES: &str = "/web/sante/accidents";
+/// Ouverture du module santé (socle 34, S1) : avis du DPO, activation, cercle de soins (`sante.module.lire`).
+pub const MODULE_SANTE: &str = "/web/sante/module";
 /// Registre des mouvements et fermetures de l'infirmerie (socle 34, SW2) : cercle de soins et direction.
 pub const REGISTRE_SANTE: &str = "/web/sante/registre";
 pub const MES_DOCUMENTS: &str = "/web/mes-documents";
@@ -845,6 +851,20 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Personne,
         ));
     }
+    if moteur.a("sante.registre.lire") || moteur.a("sante.mouvements.lire") {
+        v.push(entree(
+            "Accidents d'élèves",
+            ACCIDENTS_ELEVES,
+            NomIcone::Personne,
+        ));
+    }
+    if moteur.a("sante.module.lire") {
+        v.push(entree(
+            "Ouverture du module santé",
+            MODULE_SANTE,
+            NomIcone::Personne,
+        ));
+    }
     if moteur.peut_lire_registre_sante() || moteur.peut_fermer_infirmerie() {
         v.push(entree(
             "Registre de l'infirmerie",
@@ -863,6 +883,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Discipline", PROCEDURE_FAMILLE, NomIcone::Ecole));
     }
     if moteur.peut_gerer_edt() {
+        v.push(entree("Cours (EDT)", EDT_COURS, NomIcone::Agenda));
         v.push(entree("Remplacements", REMPLACEMENTS, NomIcone::Personne));
     }
     if droits.personnel && moteur.peut_lire_publications_edt() {
