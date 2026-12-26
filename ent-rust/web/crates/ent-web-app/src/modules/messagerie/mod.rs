@@ -8,6 +8,7 @@ mod boite;
 pub(crate) mod fichiers;
 mod fil;
 pub mod modele;
+mod traduction;
 mod mot_classe;
 mod nouveau;
 

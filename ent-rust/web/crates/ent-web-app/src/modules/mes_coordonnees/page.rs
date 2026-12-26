@@ -1,6 +1,7 @@
 //! Page « Mes coordonnées » : liste, ajout, remplacement, usages, retrait, historique.
 
-use ent_types::dossier::{CoordonneeDto, CoordonneeRetraitBody};
+use ent_types::dossier::{CoordonneeDto, CoordonneeRetraitBody, PreferencesDto};
+use ent_types::traduction::LANGUES_TRADUCTION;
 use ent_web_ui::{
     Alerte, Annonce, Badge, Bouton, Case, ChampTexte, Dialogue, EnTetePage, EtatVide, Niveau,
     Selection, Squelette, Variante,
@@ -87,6 +88,7 @@ pub fn PageMesCoordonnees() -> impl IntoView {
                     .into_any()
             }
         }}
+        <LangueDesMessages/>
         <section aria-labelledby="mc-ajout">
             <h2 id="mc-ajout">"Ajouter une coordonnée"</h2>
             <FormulaireAjout ecriture=ecriture/>
@@ -341,5 +343,47 @@ fn ConfirmationRetrait(
                 "Retirer"
             </Bouton>
         </div>
+    }
+}
+
+/// Langue dans laquelle la personne veut lire les messages de l'établissement (I-015). Les noms sont écrits dans leur
+/// langue. Sans fiche personne, la section n'apparaît pas.
+#[component]
+fn LangueDesMessages() -> impl IntoView {
+    let prefs = LocalResource::new(|| async { session::client().mes_preferences_contact().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| prefs.refetch()));
+    view! {
+        {move || prefs.get().and_then(Result::ok).map(|p| view! { <ChoixLangue p=p ecriture=ecriture/> })}
+    }
+}
+
+#[component]
+fn ChoixLangue(p: PreferencesDto, ecriture: Ecriture) -> impl IntoView {
+    let actuelle = p.langue.clone().unwrap_or_else(|| "fr".to_string());
+    let mut options: Vec<(String, String)> =
+        LANGUES_TRADUCTION.iter().map(|(c, n)| ((*c).to_string(), (*n).to_string())).collect();
+    if !options.iter().any(|(c, _)| *c == actuelle) {
+        options.push((actuelle.clone(), actuelle.clone()));
+    }
+    let choix = RwSignal::new(actuelle);
+    let base = StoredValue::new(p);
+    let occupe = Signal::derive(move || ecriture.en_cours.get());
+    let enregistrer = move |_| {
+        let mut nouvelles = base.get_value();
+        nouvelles.langue = Some(choix.get_untracked());
+        ecriture.lancer(async move {
+            session::client()
+                .definir_mes_preferences_contact(&nouvelles)
+                .await
+                .map(|_| "Langue enregistrée.".to_string())
+        });
+    };
+    view! {
+        <section aria-labelledby="mc-langue">
+            <h2 id="mc-langue">"Langue des messages"</h2>
+            <Selection id="mc-langue-choix" libelle="Langue des messages" valeur=choix options=options desactive=occupe
+                aide="Les messages de l'établissement peuvent vous être traduits. Le message d'origine reste visible et fait foi."/>
+            <Bouton variante=Variante::Secondaire en_cours=occupe on_click=Callback::new(enregistrer)>"Enregistrer la langue"</Bouton>
+        </section>
     }
 }

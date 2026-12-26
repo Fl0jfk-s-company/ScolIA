@@ -106,6 +106,9 @@ pub struct MessageFil {
     pub nb_accuses: i64,
     #[serde(default)]
     pub pieces: Vec<PieceMessage>,
+    /// Traduction pour la langue du lecteur ; `corps` reste l'original.
+    #[serde(default)]
+    pub traduction: Option<ent_types::traduction::TraductionDto>,
 }
 
 /// `GET /messages/fils/{id}` (et réponses de création) : le fil et ses messages.
@@ -114,6 +117,9 @@ pub struct DetailFil {
     pub fil: FilBoite,
     #[serde(default)]
     pub messages: Vec<MessageFil>,
+    /// Personnel : langue d'une famille du fil qui n'est pas le français.
+    #[serde(default)]
+    pub langue_famille: Option<String>,
 }
 
 /// Modèle de message du personnel (`MsgModeleDto`).

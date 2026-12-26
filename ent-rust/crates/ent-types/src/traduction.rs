@@ -73,12 +73,43 @@ pub fn phrase_document(langue: &str) -> &'static str {
     }
 }
 
+/// Libellés des boutons, écrits d'avance.
+pub struct LibellesTraduction {
+    pub voir_original: &'static str,
+    pub voir_traduction: &'static str,
+    pub traduire: &'static str,
+    pub en_cours: &'static str,
+    pub signaler: &'static str,
+}
+
+pub fn libelles(langue: &str) -> LibellesTraduction {
+    let [voir_original, voir_traduction, traduire, en_cours, signaler] = match langue {
+        "en" => ["See the original", "See the translation", "Translate", "Translating…", "This translation is wrong"],
+        "ar" => ["عرض النص الأصلي", "عرض الترجمة", "ترجمة", "الترجمة جارية…", "هذه الترجمة خاطئة"],
+        "es" => ["Ver el original", "Ver la traducción", "Traducir", "Traduciendo…", "Esta traducción es errónea"],
+        "pt" => ["Ver o original", "Ver a tradução", "Traduzir", "A traduzir…", "Esta tradução está errada"],
+        "tr" => ["Aslını gör", "Çeviriyi gör", "Çevir", "Çevriliyor…", "Bu çeviri yanlış"],
+        "ro" => ["Vezi originalul", "Vezi traducerea", "Tradu", "Se traduce…", "Traducerea este greșită"],
+        "uk" => ["Показати оригінал", "Показати переклад", "Перекласти", "Перекладаємо…", "Переклад неправильний"],
+        "ru" => ["Показать оригинал", "Показать перевод", "Перевести", "Переводим…", "Перевод неверен"],
+        "zh" => ["查看原文", "查看译文", "翻译", "翻译中…", "译文有误"],
+        _ => ["Voir l'original", "Voir la traduction", "Traduire", "Traduction en cours…", "Cette traduction est fausse"],
+    };
+    LibellesTraduction {
+        voir_original,
+        voir_traduction,
+        traduire,
+        en_cours,
+        signaler,
+    }
+}
+
 /// Traduction d'un message pour le lecteur. Le corps du message reste toujours l'original.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TraductionDto {
     /// Langue du lecteur.
     pub langue: String,
-    /// `a_faire`, `en_cours`, `traduite`, `refusee` ou `echec`.
+    /// `a_faire`, `en_cours`, `traduite`, `refusee`, `echec` ; `inutile` en réponse d'un `POST` (rien à montrer).
     pub etat: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub texte: Option<String>,
@@ -131,6 +162,7 @@ mod tests {
             assert_ne!(mention(l), mention("fr"), "{l}");
             assert_ne!(phrase_refus(l), phrase_refus("fr"), "{l}");
             assert_ne!(phrase_document(l), phrase_document("fr"), "{l}");
+            assert_ne!(libelles(l).voir_original, libelles("fr").voir_original, "{l}");
         }
         assert_eq!(langue_de_base("fa-AF"), "fa");
         assert_eq!(langue_de_base("zh_Hans"), "zh");

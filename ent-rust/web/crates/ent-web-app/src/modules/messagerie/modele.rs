@@ -445,6 +445,7 @@ mod tests {
             lu_par_moi: false,
             nb_accuses: 0,
             pieces: vec![],
+            traduction: None,
         }
     }
 
