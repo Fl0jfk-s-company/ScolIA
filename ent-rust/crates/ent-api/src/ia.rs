@@ -903,6 +903,40 @@ repères comme ELEVE_1 ou PROF_2.";
 /// Longueur envoyée au plus : les messages les plus récents d'abord.
 const FIL_CARACTERES_MAX: usize = 12_000;
 
+/// Les messages du fil (du plus ancien au plus récent) prêts pour le modèle, et `true` si une partie n'y est pas. Chaque
+/// correspondant garde le même numéro : à plusieurs, le résumé ne mélange pas qui a dit quoi.
+fn extraits_du_fil<'a>(moi: uuid::Uuid, messages: impl Iterator<Item = (uuid::Uuid, &'a str)>) -> (Vec<String>, bool) {
+    let mut autres: Vec<uuid::Uuid> = Vec::new();
+    let mut omis = false;
+    let mut tous = Vec::new();
+    for (auteur, corps) in messages {
+        let qui = if auteur == moi {
+            "Moi".to_string()
+        } else {
+            let rang = autres.iter().position(|a| *a == auteur).unwrap_or_else(|| {
+                autres.push(auteur);
+                autres.len() - 1
+            });
+            format!("Correspondant {}", rang + 1)
+        };
+        let coupe: String = corps.chars().take(TEXTE_MAX).collect();
+        tous.push((format!("{qui} : {coupe}"), coupe.len() < corps.len()));
+    }
+    let mut extraits = Vec::new();
+    let mut total = 0;
+    for (texte, coupe) in tous.into_iter().rev() {
+        total += texte.chars().count();
+        if total > FIL_CARACTERES_MAX && !extraits.is_empty() {
+            omis = true;
+            break;
+        }
+        omis |= coupe;
+        extraits.push(texte);
+    }
+    extraits.reverse();
+    (extraits, omis)
+}
+
 /// Résume un fil que la personne a le droit de lire (la messagerie en juge, comme à l'écran).
 async fn resumer_fil(
     State(s): State<AppState>,
@@ -920,31 +954,32 @@ async fn resumer_fil(
     if decision.mode != Mode::AvecModele {
         return Err(refus_http(Refus::ModeleIndisponible));
     }
-    let (_, mut messages) = s
+    let (fil, mut messages) = s
         .ent
         .list_messages_for_actor(se.etablissement_id, se.user_id, &se.role, id)
         .await
         .map_err(map_db)?;
     messages.sort_by_key(|m| m.message.created_at);
-    let mut extraits = Vec::new();
-    let mut total = 0;
-    for m in messages.iter().rev() {
-        let corps: String = m.message.corps.chars().take(TEXTE_MAX).collect();
-        total += corps.chars().count();
-        if total > FIL_CARACTERES_MAX && !extraits.is_empty() {
-            break;
-        }
-        let qui = if m.message.auteur_user_id == se.user_id { "Moi" } else { "Correspondant" };
-        extraits.push(format!("{qui} : {corps}"));
-    }
-    extraits.reverse();
+    let (extraits, omis) = extraits_du_fil(
+        se.user_id,
+        messages.iter().map(|m| (m.message.auteur_user_id, m.message.corps.as_str())),
+    );
     if extraits.is_empty() {
         return Err((StatusCode::UNPROCESSABLE_ENTITY, "Ce fil ne contient aucun message à résumer.".into()));
     }
-    if extraits
+    // Le fil lui-même peut être confidentiel (infirmerie, psychologue, assistante sociale) ou concerner un élève « hors IA »,
+    // même si aucun mot ni aucun nom ne le dit.
+    let refus = if s.ent.ia_fil_hors_ia(se.etablissement_id, fil.id).await.map_err(map_db)? {
+        Some("Ce fil est confidentiel, ou l'élève concerné est marqué « hors IA » : rien n'a été envoyé à l'assistant.")
+    } else if extraits
         .iter()
         .any(|x| ent_ia::parle_de_sante(x) || ent_db::question_besoins_particuliers(x))
     {
+        Some("Ce fil parle de santé ou de besoins particuliers : rien n'a été envoyé à l'assistant.")
+    } else {
+        None
+    };
+    if let Some(motif) = refus {
         let e = ent_db::ia_journal::EntreeJournal::simple(
             se.user_id,
             profil,
@@ -952,10 +987,7 @@ async fn resumer_fil(
             ent_db::ia_journal::DecisionJournal::RefuseSensibilite,
         );
         s.ent.ia_tracer_entree(se.etablissement_id, &e).await.map_err(map_db)?;
-        return Err((
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "Ce fil parle de santé ou de besoins particuliers : rien n'a été envoyé à l'assistant.".into(),
-        ));
+        return Err((StatusCode::UNPROCESSABLE_ENTITY, motif.into()));
     }
     let demande = Demande {
         tache: t.code,
@@ -968,7 +1000,11 @@ async fn resumer_fil(
         Issue::Texte(texte) => Ok(Json(ReponseTacheIaDto {
             tache: t.code.to_string(),
             mode: "avec_modele".to_string(),
-            texte,
+            texte: if omis {
+                format!("Fil long : seuls les derniers messages sont résumés.\n\n{texte}")
+            } else {
+                texte
+            },
             mention: MENTION.to_string(),
         })),
         Issue::Indisponible => Err(refus_http(Refus::ModeleIndisponible)),
@@ -2003,5 +2039,36 @@ mod tests_628 {
             booleen: None,
         };
         assert!(zero.en_parametre().is_err());
+    }
+}
+
+#[cfg(test)]
+mod tests_fil {
+    use super::{extraits_du_fil, FIL_CARACTERES_MAX, TEXTE_MAX};
+    use uuid::Uuid;
+
+    #[test]
+    fn chaque_correspondant_garde_son_numero() {
+        let (moi, a, b) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let l = [(a, "Bonjour"), (moi, "Merci"), (b, "D'accord"), (a, "À lundi")];
+        let (x, omis) = extraits_du_fil(moi, l.into_iter());
+        assert_eq!(x, ["Correspondant 1 : Bonjour", "Moi : Merci", "Correspondant 2 : D'accord", "Correspondant 1 : À lundi"]);
+        assert!(!omis);
+    }
+
+    #[test]
+    fn un_fil_long_garde_les_derniers_et_le_dit() {
+        let moi = Uuid::from_u128(1);
+        let long = "é".repeat(TEXTE_MAX);
+        let mut l = vec![(moi, "le premier")];
+        l.extend(std::iter::repeat_n((moi, long.as_str()), FIL_CARACTERES_MAX / TEXTE_MAX));
+        l.push((moi, "le dernier"));
+        let (x, omis) = extraits_du_fil(moi, l.into_iter());
+        assert!(omis);
+        assert_eq!(x.last().unwrap(), "Moi : le dernier");
+        assert!(!x.iter().any(|t| t.contains("premier")));
+        // Un seul message trop long : coupé, et dit.
+        let tres_long = "a".repeat(TEXTE_MAX + 1);
+        assert!(extraits_du_fil(moi, [(moi, tres_long.as_str())].into_iter()).1);
     }
 }

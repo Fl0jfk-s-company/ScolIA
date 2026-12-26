@@ -48,7 +48,12 @@ pub fn PageJournalIa() -> impl IntoView {
 
 #[component]
 fn TableauCouts(couts: CoutsIaDto) -> impl IntoView {
-    let CoutsIaDto { lignes, total_estime_centimes, plafond_mensuel_centimes, simule } = couts;
+    let CoutsIaDto {
+        lignes,
+        total_estime_centimes,
+        plafond_mensuel_centimes,
+        simule,
+    } = couts;
     let plafond = u32::try_from(plafond_mensuel_centimes).unwrap_or(0);
     let total = u32::try_from(total_estime_centimes).unwrap_or(u32::MAX);
     view! {

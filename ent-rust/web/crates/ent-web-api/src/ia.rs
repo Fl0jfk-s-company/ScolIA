@@ -35,12 +35,14 @@ impl ApiClient {
 
     /// `POST /ia/fils/{id}/resume` : résumé d'un fil que la personne peut lire.
     pub async fn ia_resumer_fil(&self, fil: uuid::Uuid) -> Result<ReponseTacheIaDto, ApiError> {
-        self.appel(Methode::Post, &format!("/ia/fils/{fil}/resume"), None).await
+        self.appel(Methode::Post, &format!("/ia/fils/{fil}/resume"), None)
+            .await
     }
 
     /// `GET /ia/consommation/etablissement` : tableau des coûts du mois.
     pub async fn ia_couts(&self) -> Result<CoutsIaDto, ApiError> {
-        self.appel(Methode::Get, "/ia/consommation/etablissement", None).await
+        self.appel(Methode::Get, "/ia/consommation/etablissement", None)
+            .await
     }
 
     /// `GET /ia/journal` : journal de l'IA de l'établissement (`ia.journal.lire`), jamais de contenu.

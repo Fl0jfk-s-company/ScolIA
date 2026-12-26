@@ -37,7 +37,6 @@ pub struct ConsommationIa {
 const JOUR_PARIS: &str = "(now() AT TIME ZONE 'Europe/Paris')::date";
 const DEBUT_MOIS_PARIS: &str = "date_trunc('month', now() AT TIME ZONE 'Europe/Paris')::date";
 
-/// Lit la consommation (appels du jour de `acteur`, jetons du mois de l'établissement).
 /// Une ligne du tableau des coûts : une fonction de l'assistant sur le mois.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct LigneCoutIa {
@@ -47,6 +46,7 @@ pub struct LigneCoutIa {
     pub jetons_sortie: i64,
 }
 
+/// Lit la consommation (appels du jour de `acteur`, jetons du mois de l'établissement).
 async fn lire_consommation(
     conn: &mut PgConnection,
     etab: Uuid,
