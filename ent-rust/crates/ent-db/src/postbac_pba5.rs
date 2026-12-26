@@ -377,8 +377,9 @@ impl PgEnt {
         self.crous_exiger(etab, acteur, role, false).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query(
-            "UPDATE ent_postbac_justificatif_demande SET repondu_le = now(), objet_id = $3 \
-              WHERE etablissement_id = $1 AND id = $2 AND issue IS NULL AND repondu_le IS NULL",
+            "UPDATE ent_postbac_justificatif_demande SET repondu_le = COALESCE(repondu_le, now()), objet_id = $3 \
+              WHERE etablissement_id = $1 AND id = $2 AND issue IS NULL \
+                AND (repondu_le IS NULL OR (objet_id IS NULL AND $3::uuid IS NOT NULL))",
         )
         .bind(etab)
         .bind(demande)

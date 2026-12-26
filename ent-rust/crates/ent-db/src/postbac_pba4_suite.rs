@@ -314,6 +314,15 @@ impl PgEnt {
                 "aucune convention avec une université en vigueur pour cette CPGE",
             ));
         };
+        let annee_ici: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2)")
+            .bind(etab)
+            .bind(annee)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        if !annee_ici {
+            return Err(introuvable());
+        }
         let toutes: Vec<LigneTransmission> = sqlx::query_as(
             "SELECT e.id AS eleve_id, e.nom, COALESCE(e.prenom, '') AS prenom, e.date_naissance, e.ine, i.numero_etudiant, i.inscrit_le \
              FROM ( SELECT DISTINCT a.eleve_id FROM ent_affectation a \
@@ -341,6 +350,8 @@ impl PgEnt {
                 lignes.push(l);
             }
         }
+        self.tracer_consultation(etab, acteur, role, None, "cpge_liste_universite", "Liste des étudiants de CPGE pour l'université (identité et INE)", false)
+            .await?;
         let csv = csv_liste(&lignes);
         let empreinte = empreinte_texte(&csv);
         let exclus = total - lignes.len();

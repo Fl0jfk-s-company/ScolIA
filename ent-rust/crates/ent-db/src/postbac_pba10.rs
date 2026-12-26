@@ -620,8 +620,10 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let ids: Vec<Uuid> = eleves.iter().map(|x| x.0).collect();
+        let caches = self.eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, &ids).await?;
         let mut res = Vec::with_capacity(eleves.len());
-        for (eleve_id, nom, prenom) in eleves {
+        for (eleve_id, nom, prenom) in eleves.into_iter().filter(|x| !caches.contains(&x.0)) {
             let c = conformite_tx(&mut tx, etab, eleve_id, derogation, jour).await?;
             res.push(InscritAtelier { eleve_id, nom, prenom: prenom.unwrap_or_default(), mineur: c.mineur, manques: c.manques });
         }

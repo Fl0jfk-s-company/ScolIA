@@ -370,6 +370,9 @@ impl PgEnt {
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
+        // Élève protégé : un tiers, même gestionnaire, ne le voit pas dans la liste.
+        let ids: Vec<Uuid> = lignes.iter().map(|x| x.eleve_id).collect();
+        let caches = self.eleves_caches_au_tiers_conn(&mut conn, etab, acteur, role, &ids).await?;
         drop(conn);
         self.tracer_consultation(
             etab,
@@ -383,6 +386,7 @@ impl PgEnt {
         .await?;
         let mut v: Vec<BoursierSuivi> = lignes
             .into_iter()
+            .filter(|x| !caches.contains(&x.eleve_id))
             .map(|x| {
                 let sous = sous_le_seuil(x.attendues, x.manquees, r.seuil_presence_pct);
                 BoursierSuivi {
@@ -505,7 +509,7 @@ impl PgEnt {
                 id,
                 j,
                 "Bourse : une information à lire",
-                "Une information sur votre assiduité d'étudiant boursier vous attend. Ouvrez « Mon assiduité de boursier » avant la date indiquée.",
+                "Une information sur votre assiduité d'étudiant boursier vous attend. L'étudiant répond depuis « Mon assiduité de boursier » avant la date indiquée ; le secrétariat peut vous renseigner.",
             )
             .await?;
         }
