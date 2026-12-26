@@ -1,0 +1,27 @@
+{
+  "corps": [
+    {
+      "champs": [
+        {
+          "champ": "nom_usage",
+          "decision": null,
+          "propose": "Martin"
+        }
+      ],
+      "cible": "identite",
+      "commentaire": null,
+      "cree_le": "2026-12-20T10:00:00Z",
+      "decide_le": null,
+      "decision_code": null,
+      "decision_motif": null,
+      "eleve_id": "e1",
+      "expire_le": null,
+      "id": "p1",
+      "piece_document_id": null,
+      "source": "famille",
+      "statut": "en_attente"
+    }
+  ],
+  "route": "GET /eleves/{id}/propositions",
+  "statut": 200
+}

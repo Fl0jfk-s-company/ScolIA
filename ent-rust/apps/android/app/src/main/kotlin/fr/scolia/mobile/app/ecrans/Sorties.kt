@@ -28,8 +28,9 @@ import fr.scolia.mobile.core.detailSortieFamille
 import fr.scolia.mobile.core.sortiesFamille
 
 /**
- * Sorties et voyages (socle 42), en lecture seule : dates, destination, point de rendez-vous et situation de chaque
- * enfant inscrit. L'inscription, les autorisations et les paiements se font sur le web. Rien en cache hors ligne.
+ * Sorties et voyages (socle 42) : dates, destination, point de rendez-vous et situation de chaque enfant inscrit, puis
+ * l'espace famille de la sortie (panier-repas, téléphone, documents : `VoyagesGestes.kt`). L'inscription et les paiements
+ * se font sur le web. Rien en cache hors ligne.
  */
 @Composable
 fun EcranSorties(modele: AppModele) {
@@ -77,6 +78,11 @@ private fun DetailSortie(modele: AppModele, id: String, retour: () -> Unit) {
                 d.etapes.forEach { Text(Sorties.ligneEtape(it)) }
             }
         }
+        var espace by rememberSaveable(id) { mutableStateOf(false) }
+        OutlinedButton({ espace = !espace }, Modifier.testTag("sortie-espace")) {
+            Text(if (espace) "Masquer l'espace de la sortie" else "Informations, panier et documents")
+        }
+        if (espace) EspaceFamilleDeLaSortie(modele, id)
         Text(Sorties.MENTION_WEB, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

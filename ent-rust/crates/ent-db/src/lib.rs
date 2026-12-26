@@ -1127,6 +1127,7 @@ pub mod materiel_m3;
 pub mod materiel_m4;
 pub mod materiel_m5;
 pub mod voyages_repercussions;
+pub mod voyages_recap;
 pub mod voyages_reprise;
 pub mod voyages_reprise_repo;
 pub mod voyages_restauration;

@@ -5092,6 +5092,27 @@ Ce dernier lien reste valable {} h après cette date. Une connexion réussie par
         .await
     }
 
+    /// Le texte écrit par la famille se lit de la vie scolaire (`absences.lire_motif`) ; le reste du personnel ne le lit que si
+    /// l'établissement l'a choisi (`absences.professeur_lit_motif`), et la famille passe par la règle de l'auteur.
+    pub async fn lit_motif_famille(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        role: &str,
+    ) -> Result<bool, EntDbError> {
+        if !Role::parse(role).is_some_and(Role::is_staff) {
+            return Ok(false);
+        }
+        if self
+            .a_action_etablissement(etablissement_id, actor_user_id, role, Action::AbsencesLireMotif)
+            .await?
+        {
+            return Ok(true);
+        }
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await?;
+        crate::structure_etab::structure::booleen(&mut tx, etablissement_id, "absences.professeur_lit_motif").await
+    }
+
     pub async fn list_absences_eleve(
         &self,
         etablissement_id: Uuid,
@@ -8242,17 +8263,45 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         acteur_user_id: Uuid,
         supervision: bool,
     ) -> Result<Vec<Eleve>, EntDbError> {
-        let (groupe,): (Option<Uuid>,) = sqlx::query_as(
-            "SELECT groupe_id FROM ent_edt_creneau WHERE etablissement_id = $1 AND id = $2",
+        // Cours d'un groupe sans classe (spécialité, langue vivante) : le créneau n'en porte qu'une, choisie parmi
+        // celles des membres ; s'en tenir à elle laisserait les autres membres hors de l'appel.
+        let (groupe, plusieurs_classes): (Option<Uuid>, bool) = sqlx::query_as(
+            "SELECT c.groupe_id, co.id IS NOT NULL FROM ent_edt_creneau c
+               LEFT JOIN ent_cours co ON co.etablissement_id = c.etablissement_id AND co.id = c.cours_id
+                                     AND co.groupe_id = c.groupe_id AND co.classe_id IS NULL
+              WHERE c.etablissement_id = $1 AND c.id = $2",
         )
         .bind(creneau.etablissement_id)
         .bind(creneau.id)
         .fetch_one(&mut *TenantTx::begin(&self.pool, creneau.etablissement_id).await?)
         .await?;
-        let mut effectif = self
-            .eleves
-            .list_en_classe_au(creneau.etablissement_id, &creneau.classe, jour)
+        let mut classes = vec![creneau.classe.clone()];
+        if let (Some(g), true) = (groupe, plusieurs_classes) {
+            let autres: Vec<String> = sqlx::query_scalar(
+                "SELECT DISTINCT cl.code
+                   FROM ent_affectation ga
+                   JOIN ent_affectation a ON a.etablissement_id = ga.etablissement_id AND a.eleve_id = ga.eleve_id
+                    AND a.date_debut <= $3 AND (a.date_fin IS NULL OR a.date_fin >= $3)
+                   JOIN ent_classe cl ON cl.etablissement_id = a.etablissement_id AND cl.id = a.classe_id
+                  WHERE ga.etablissement_id = $1 AND ga.groupe_id = $2 AND cl.code <> $4
+                    AND ga.date_debut <= $3 AND (ga.date_fin IS NULL OR ga.date_fin >= $3)",
+            )
+            .bind(creneau.etablissement_id)
+            .bind(g)
+            .bind(jour)
+            .bind(&creneau.classe)
+            .fetch_all(&mut *TenantTx::begin(&self.pool, creneau.etablissement_id).await?)
             .await?;
+            classes.extend(autres);
+        }
+        let mut effectif = Vec::new();
+        for classe in &classes {
+            effectif.extend(self.eleves.list_en_classe_au(creneau.etablissement_id, classe, jour).await?);
+        }
+        if classes.len() > 1 {
+            effectif.sort_by(|a, b| (&a.nom, &a.prenom, a.id).cmp(&(&b.nom, &b.prenom, b.id)));
+            effectif.dedup_by_key(|e| e.id);
+        }
         if let Some(g) = groupe {
             let membres: Vec<(Uuid,)> = sqlx::query_as(
                 "SELECT a.eleve_id FROM ent_affectation a
@@ -9767,6 +9816,12 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 "storage_key non conforme : lecture du magasin refusée (stub)"
             );
             let bytes = stub(&doc);
+            return Ok((doc, bytes));
+        }
+        if let Some(bytes) = self
+            .bulletin_du_document_sans_accompagnements(etablissement_id, role, doc.id)
+            .await?
+        {
             return Ok((doc, bytes));
         }
         match self.lire_objet(doc.etablissement_id, key).await {
@@ -18286,6 +18341,20 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Err(EntDbError::FichierAbsent);
         }
         let (nom, mime) = nom_fichier_document(&doc);
+        // Bulletin dont ce lecteur ne doit pas lire la rubrique « accompagnements » : le lien vise une copie sans elle,
+        // détruite par le passage quotidien (`passages_quotidiens::COPIES_DOCUMENTS`).
+        let sans_rubrique = self
+            .bulletin_du_document_sans_accompagnements(etablissement_id, role, doc.id)
+            .await?;
+        let copie = match &sans_rubrique {
+            Some(octets) => {
+                let copie = ent_object::ObjectStore::key_for(etablissement_id, "documents-copies", Uuid::new_v4(), "pdf");
+                self.refleter_dans_magasin(etablissement_id, &copie, &mime, octets).await?;
+                Some(copie)
+            }
+            None => None,
+        };
+        let key = copie.as_deref().unwrap_or(key);
         let lien = self.emettre_lien(
             key,
             actor_user_id,

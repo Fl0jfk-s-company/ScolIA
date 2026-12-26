@@ -242,6 +242,18 @@ impl ApiClient {
         .await
     }
 
+    /// `POST /comptabilite/tresorerie/caisses/{id}/cloturer` : solde nul et dernier comptage vérifié exigés par le serveur.
+    pub async fn tre_cloturer_caisse(&self, caisse: Uuid) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &format!("/comptabilite/tresorerie/caisses/{caisse}/cloturer"),
+                Some(json!({})),
+            )
+            .await?;
+        Ok(())
+    }
+
     pub async fn tre_verifier_comptage(
         &self,
         comptage: Uuid,

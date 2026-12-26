@@ -1,0 +1,7 @@
+{
+  "corps": {
+    "etat": "accepte"
+  },
+  "route": "POST /voyages/{id}/engagement/{participant}/signer",
+  "statut": 200
+}

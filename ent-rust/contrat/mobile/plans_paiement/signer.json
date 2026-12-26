@@ -1,0 +1,27 @@
+{
+  "corps": {
+    "cree_le": "2026-10-01T08:00:00Z",
+    "echeances": [
+      {
+        "date_echeance": "2026-11-05",
+        "manquee_le": null,
+        "montant_centimes": 10000,
+        "rang": 1
+      }
+    ],
+    "foyer": "Martin",
+    "foyer_id": "00000000-0000-4000-8000-000000000061",
+    "id": "00000000-0000-4000-8000-000000000062",
+    "motif_cloture": null,
+    "nb_echeances": 3,
+    "numero": 1,
+    "origine": "famille",
+    "signe_le": null,
+    "statut": "propose",
+    "texte": "Je m engage a payer 3 mensualites.",
+    "texte_sha256": "abc123",
+    "total_centimes": 30000
+  },
+  "route": "POST /paiements/mes-plans/{id}/signature",
+  "statut": 200
+}

@@ -70,6 +70,31 @@ impl PgEnt {
             return Ok(true);
         }
         let (ok,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (
+               SELECT 1
+                 FROM ent_ecole_classe_equipe q
+                 JOIN ent_affectation a ON a.etablissement_id = q.etablissement_id AND a.classe_id = q.classe_id
+                  AND a.date_debut <= $4 AND (a.date_fin IS NULL OR a.date_fin >= $4)
+                 JOIN ent_eleve e ON e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id
+                  AND (e.date_sortie IS NULL OR e.date_sortie > $4)
+                 JOIN ent_classe cl ON cl.etablissement_id = q.etablissement_id AND cl.id = q.classe_id
+                 JOIN ent_annee_scolaire y ON y.etablissement_id = cl.etablissement_id AND y.id = cl.annee_id
+                  AND y.date_debut <= $4 AND y.date_fin >= $4
+                WHERE q.etablissement_id = $1 AND q.user_id = $2 AND a.eleve_id = $3 AND q.annule_le IS NULL
+                  AND q.fonction IN ('titulaire', 'remplacant', 'decloisonne', 'decharge')
+                  AND q.du <= $4 AND (q.au IS NULL OR q.au >= $4))",
+        )
+        .bind(etablissement_id)
+        .bind(prof_user_id)
+        .bind(eleve_id)
+        .bind(jour)
+        .fetch_one(&mut *TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?)
+        .await
+        .map_err(db)?;
+        if ok {
+            return Ok(true);
+        }
+        let (ok,): (bool,) = sqlx::query_as(
             concat!("SELECT EXISTS (
                SELECT 1
                  FROM ", creneaux_courants!(), " c
@@ -164,7 +189,30 @@ impl PgEnt {
         jour: NaiveDate,
     ) -> Result<Vec<Uuid>, EntDbError> {
         let rows: Vec<(Uuid,)> = sqlx::query_as(
-            concat!("SELECT p.eleve_id FROM ent_public_cours_jour($1, $3, NULL, $2, NULL) p
+            // Rapidité (appel, notes) : les cours du professeur sont retenus une fois chacun, puis leur public ; passer le
+            // professeur à `ent_public_cours_jour` évaluait ses services pour chaque couple cours × élève.
+            concat!("SELECT p.eleve_id
+               FROM (SELECT c.id FROM ent_cours c
+                      WHERE c.etablissement_id = $1
+                        AND NOT (c.source = 'reprise' AND c.a_verifier)
+                        AND ent_prof_sur_cours($1, c.id, $2, $3, false)) k
+              CROSS JOIN LATERAL ent_public_cours_jour($1, $3, k.id, NULL, NULL) p
+             UNION
+             -- Premier degré : sans cours à l'emploi du temps, le professeur des écoles suit les élèves de la classe
+             -- dont il tient l'équipe (ATSEM exclu), comme à l'appel et au livret de l'école (E50-5), pendant l'année
+             -- de la classe et tant que l'élève n'est pas sorti.
+             SELECT a.eleve_id
+               FROM ent_ecole_classe_equipe q
+               JOIN ent_affectation a ON a.etablissement_id = q.etablissement_id AND a.classe_id = q.classe_id
+                AND a.date_debut <= $3 AND (a.date_fin IS NULL OR a.date_fin >= $3)
+               JOIN ent_eleve e ON e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id
+                AND (e.date_sortie IS NULL OR e.date_sortie > $3)
+               JOIN ent_classe cl ON cl.etablissement_id = q.etablissement_id AND cl.id = q.classe_id
+               JOIN ent_annee_scolaire y ON y.etablissement_id = cl.etablissement_id AND y.id = cl.annee_id
+                AND y.date_debut <= $3 AND y.date_fin >= $3
+              WHERE q.etablissement_id = $1 AND q.user_id = $2 AND q.annule_le IS NULL
+                AND q.fonction IN ('titulaire', 'remplacant', 'decloisonne', 'decharge')
+                AND q.du <= $3 AND (q.au IS NULL OR q.au >= $3)
              UNION
              SELECT e.id
                FROM ", creneaux_courants!(), " c
@@ -172,13 +220,18 @@ impl PgEnt {
                  ON c.etablissement_id = e.etablissement_id AND c.classe = e.classe
               WHERE e.etablissement_id = $1
                 AND (e.date_sortie IS NULL OR e.date_sortie > $3)
+                -- Condition commune aux deux cas ci-dessous : seuls ses créneaux (titulaire ou remplaçant) sont joints.
+                AND (c.prof_user_id = $2 OR EXISTS (
+                          SELECT 1 FROM ent_edt_exception xr
+                           WHERE xr.etablissement_id = c.etablissement_id AND xr.creneau_id = c.id
+                             AND xr.remplacant_user_id = $2))
                 AND (c.groupe_id IS NULL OR EXISTS (
                           SELECT 1 FROM ent_affectation ga
                            WHERE ga.etablissement_id = e.etablissement_id
                              AND ga.groupe_id = c.groupe_id AND ga.eleve_id = e.id
                              AND ga.date_debut <= $3
                              AND (ga.date_fin IS NULL OR ga.date_fin >= $3)))
-                AND ((ent_repli_texte_actif(c.etablissement_id) AND NOT EXISTS (
+                AND (((SELECT ent_repli_texte_actif($1)) AND NOT EXISTS (
                           SELECT 1 FROM ent_affectation fa
                             JOIN ent_annee_scolaire fy
                               ON fy.id = fa.annee_id AND fy.etablissement_id = fa.etablissement_id

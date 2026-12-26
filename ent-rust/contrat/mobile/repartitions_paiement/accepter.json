@@ -1,0 +1,9 @@
+{
+  "corps": {
+    "consequences_proposees": 0,
+    "groupe_id": "00000000-0000-4000-8000-000000000072",
+    "statut": "en_attente"
+  },
+  "route": "POST /finances/designations/{groupe}/accepter",
+  "statut": 200
+}

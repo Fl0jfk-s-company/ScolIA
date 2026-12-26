@@ -384,3 +384,78 @@ async fn d022_exports_officiels_refuses_au_professeur() {
         );
     }
 }
+
+/// Cours d'un groupe à cheval sur deux classes : le créneau n'en porte qu'une, l'appel porte sur tous les membres.
+#[tokio::test]
+async fn appel_d_un_groupe_de_plusieurs_classes_porte_sur_tous_ses_membres() {
+    let Some(url) = crate::url_guard::url_labo_ou_echec() else { return };
+    let (ent, cast) = crate::tests_rls_stricte::labo_selon_mode(&url, |_e| {}).await;
+    let etab = cast.etablissement_id;
+    let adm = Role::Administratif.as_str();
+    let m = mixte(&ent, &cast).await;
+    let annee = ent.referentiel_annee_courante_assuree(etab).await.expect("année");
+    let suffixe = Uuid::new_v4().simple().to_string()[..6].to_string();
+    let autre = ent
+        .referentiel_creer_classe(adm, etab, Some(annee.id), &format!("AUT{suffixe}"), None, None)
+        .await
+        .expect("seconde classe");
+    let ailleurs = ent
+        .create_eleve(CreateEleve {
+            etablissement_id: etab,
+            nom: "Ailleurs".into(),
+            prenom: "D022".into(),
+            ine: None,
+            sexe: None,
+            date_naissance: None,
+            numero_badge: None,
+            redoublant: false,
+            classe: Some(autre.code.clone()),
+            regime: None,
+            mef: None,
+            site: None,
+            date_entree: Some(today_utc() - chrono::Duration::days(30)),
+            date_sortie: None,
+            motif_sortie: None,
+            actor_user_id: Some("d022".into()),
+        })
+        .await
+        .expect("élève")
+        .id;
+    ent.referentiel_affecter_eleve_classe(adm, etab, autre.id, ailleurs, None).await.ok();
+    let groupe = ent
+        .referentiel_creer_groupe(adm, etab, None, &format!("SPE{suffixe}"), None, None)
+        .await
+        .expect("groupe de spécialité");
+    for e in [m.all[0], ailleurs] {
+        ent.referentiel_affecter_eleve_groupe(adm, etab, groupe.id, e, None).await.unwrap();
+    }
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let h = |h| chrono::NaiveTime::from_hms_opt(h, 0, 0).unwrap();
+    let creneau = ent
+        .seed_creneau_du_jour(etab, &m.classe_texte, "NSI", m.prof_all, jour, h(8), h(9), None)
+        .await
+        .expect("créneau");
+    let cours = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ent_cours (id, etablissement_id, annee_id, libelle, groupe_id, ouvert_le) VALUES ($1,$2,$3,'NSI',$4,$5)",
+    )
+    .bind(cours)
+    .bind(etab)
+    .bind(annee.id)
+    .bind(groupe.id)
+    .bind(annee.date_debut)
+    .execute(ent.pool_verif())
+    .await
+    .expect("cours");
+    sqlx::query("UPDATE ent_edt_creneau SET groupe_id = $3, cours_id = $4 WHERE etablissement_id = $1 AND id = $2")
+        .bind(etab)
+        .bind(creneau.id)
+        .bind(groupe.id)
+        .bind(cours)
+        .execute(ent.pool_verif())
+        .await
+        .expect("créneau du groupe");
+    let attendus: Vec<Uuid> =
+        ent.effectif_cours(&creneau, jour, m.prof_all, true).await.expect("effectif").iter().map(|e| e.id).collect();
+    assert_eq!(ensemble(&attendus), ensemble(&[m.all[0], ailleurs]));
+}

@@ -859,6 +859,7 @@ fn OngletParametrage(gestion: Signal<bool>) -> impl IntoView {
                         <li>{format!("Année facturée : {} mois à partir du mois {}", p.nb_mois, p.mois_debut)}</li>
                         <li>{format!("Pré-notification : {} jours avant le prélèvement", p.jours_prenotification)}</li>
                         <li>{format!("Frais de rejet : {} ; retour au paiement manuel après {} rejet(s)", euros(p.frais_rejet_centimes), p.rejets_avant_manuel)}</li>
+                        <li>{format!("Facture ponctuelle : à payer {} jours après l'émission", p.delai_echeance_famille_jours)}</li>
                         <li>{format!("Remise d'ordre : absence justifiée de {} jours ou plus", p.seuil_absence_jours)}</li>
                         <li>{format!("Créancier SEPA : {} — {} — ICS {}", p.crediteur_nom.clone().unwrap_or_else(|| "non renseigné".into()),
                             p.crediteur_iban.clone().unwrap_or_else(|| "IBAN non renseigné".into()), p.crediteur_ics.clone().unwrap_or_default())}</li>
@@ -917,6 +918,7 @@ fn FormCrediteur(recharger: Callback<()>) -> impl IntoView {
     let bic = RwSignal::new(String::new());
     let ics = RwSignal::new(String::new());
     let frais = RwSignal::new(String::new());
+    let delai = RwSignal::new(String::new());
     let ecriture = Ecriture::nouveau(recharger);
     let enregistrer = Callback::new(move |_| {
         let opt = |s: RwSignal<String>| {
@@ -930,7 +932,19 @@ fn FormCrediteur(recharger: Callback<()>) -> impl IntoView {
                 Err(e) => return ecriture.erreur.set(Some(e)),
             },
         };
+        let delai_echeance_famille_jours = match opt(delai) {
+            None => None,
+            Some(d) => match d.trim().parse::<i16>() {
+                Ok(j) if (0..=365).contains(&j) => Some(j),
+                _ => {
+                    return ecriture.erreur.set(Some(
+                        "Délai de paiement : un nombre de jours entre 0 et 365.".into(),
+                    ))
+                }
+            },
+        };
         let b = ParametresFinancesBody {
+            delai_echeance_famille_jours,
             crediteur_nom: opt(nom),
             crediteur_iban: opt(iban),
             crediteur_bic: opt(bic),
@@ -945,13 +959,15 @@ fn FormCrediteur(recharger: Callback<()>) -> impl IntoView {
     });
     view! {
         <details class="pile">
-            <summary>"Modifier le créancier SEPA et les frais"</summary>
+            <summary>"Modifier le créancier SEPA, les frais et le délai de paiement"</summary>
             <form class="pile" on:submit=move |ev| { ev.prevent_default(); enregistrer.run(()); }>
                 <ChampTexte id="fin-cr-nom" libelle="Nom du créancier" valeur=nom/>
                 <ChampTexte id="fin-cr-iban" libelle="IBAN de l'établissement" valeur=iban aide="Jamais réaffiché en clair."/>
                 <ChampTexte id="fin-cr-bic" libelle="BIC" valeur=bic/>
                 <ChampTexte id="fin-cr-ics" libelle="Identifiant créancier SEPA (ICS)" valeur=ics/>
                 <ChampTexte id="fin-cr-frais" libelle="Frais par rejet" valeur=frais inputmode="decimal"/>
+                <ChampTexte id="fin-cr-delai" libelle="Délai de paiement d'une facture ponctuelle (jours)" valeur=delai inputmode="numeric"
+                    aide="Vaut pour les prochaines factures ; la facture annuelle suit son échéancier. Laissé vide : inchangé."/>
                 <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer"</Bouton>
             </form>
             <RetourEcriture ecriture=ecriture/>

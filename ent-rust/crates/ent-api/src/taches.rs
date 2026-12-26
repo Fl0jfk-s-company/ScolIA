@@ -525,6 +525,7 @@ pub async fn pendant<F: std::future::Future>(state: &AppState, travail: F) -> F:
                                 + b.exports_purges
                                 + b.photos_orphelines
                                 + b.exports_orphelins
+                                + b.copies_documents
                                 + b.periodes_arretees
                                 + b.publications_automatiques
                                 + b.fin_de_periode
