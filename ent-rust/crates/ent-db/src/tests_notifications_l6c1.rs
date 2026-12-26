@@ -1,7 +1,6 @@
 //! Socle 8, lot N10 : urgence et crise (alerte, exercice, deux gestes, accusés, suites, fin d'alerte, correction).
 //! Sans `ENT_DATABASE_URL`, les scénarios sont ignorés. Remise simulée : aucun envoi externe.
 
-use super::*;
 use crate::ntf::urgence_db::DemandeUrgence;
 use crate::tests_notifications_n1::labo;
 use uuid::Uuid;
