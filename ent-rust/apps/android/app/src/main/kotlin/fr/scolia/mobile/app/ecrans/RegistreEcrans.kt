@@ -112,6 +112,7 @@ object RegistreEcrans {
         ecranDemandesAchat,
         EcranDeclare(Apprentissage.MODULE) { m, c, _ -> EcranApprentissage(m, c.espace.profil) },
         EcranDeclare(Instances.MODULE) { m, _, _ -> EcranInstances(m) },
+        EcranDeclare(Instances.MODULE_MES) { m, _, _ -> EcranMesInstances(m) },
         ecranRevisionsNotes,
         ecranMesCoordonnees,
         ecranPlansPaiement,

@@ -101,7 +101,12 @@ pub fn PageInstances() -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ctx.moi.refetch())/> }.into_any(),
             Some(Ok(_)) if !droits.get().personnel => view! { <AccesRefuse message="Cette page est réservée au personnel."/> }.into_any(),
             Some(Ok(_)) => view! {
-                <p><a href=ADRESSE_CAMPAGNE_DELEGUES>"Campagne d'élection des délégués de classe"</a></p>
+                <ul class="jvs-liste">
+                    <li><a href=ADRESSE_CAMPAGNE_DELEGUES>"Campagne d'élection des délégués de classe"</a></li>
+                    <li><a href=crate::modules::instances_l28::ADRESSE_ELECTIONS>"Élections au conseil d'administration et internes"</a></li>
+                    <li><a href=crate::modules::instances_l28::ADRESSE_SEANCES>"Séances et ordres du jour"</a></li>
+                    <li><a href=crate::modules::instances_l28::ADRESSE_ACTES>"Délibérations et actes"</a></li>
+                </ul>
                 <ListeInstances/>
                 <MesMandats/>
             }.into_any(),

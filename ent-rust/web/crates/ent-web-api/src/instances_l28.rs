@@ -1,0 +1,247 @@
+//! Socle 46, lots DEM2 à DEM6 : élections au conseil d'administration et internes, séances, votes, délibérations.
+//! Lectures typées ; les écritures passent par [`ApiClient::post_json`] (le serveur juge droits et règles).
+
+use chrono::NaiveDate;
+use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::{ApiClient, ApiError, Methode};
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ElectionCa {
+    pub id: Uuid,
+    pub instance_id: Uuid,
+    pub instance_libelle: String,
+    pub categorie: String,
+    pub libelle: String,
+    pub college_code: Option<String>,
+    pub mode_code: String,
+    pub sieges_titulaires: i16,
+    pub date_scrutin: NaiveDate,
+    pub liste_le: NaiveDate,
+    pub candidatures_le: NaiveDate,
+    pub urne: bool,
+    pub correspondance: bool,
+    pub etat: String,
+    pub empreinte: Option<String>,
+    pub explication: Option<String>,
+    pub recours_jusqu_au: Option<NaiveDate>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Electeur {
+    pub id: Uuid,
+    pub personne_id: Uuid,
+    pub nom: String,
+    pub anomalie: Option<String>,
+    pub retire: bool,
+    pub emarge: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct CandidatListe {
+    pub nom: String,
+    pub rang: i16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ListeElection {
+    pub id: Uuid,
+    pub numero: i16,
+    pub libelle: String,
+    pub profession_foi: Option<String>,
+    pub etat: String,
+    pub candidats: Vec<CandidatListe>,
+    pub voix: Option<i32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Elu {
+    pub qualite: String,
+    pub rang: i16,
+    pub nom: String,
+    pub liste_libelle: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Reclamation {
+    pub id: Uuid,
+    pub personne_nom: String,
+    pub objet: String,
+    pub decision: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Recours {
+    pub id: Uuid,
+    pub depose_par: String,
+    pub objet: String,
+    pub depose_le: NaiveDate,
+    pub decision: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Depouillement {
+    pub inscrits: i32,
+    pub votants: i32,
+    pub blancs: i32,
+    pub nuls: i32,
+    pub exprimes: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ElectionDetail {
+    pub election: ElectionCa,
+    pub inscrits: u32,
+    pub emarges: u32,
+    pub anomalies: u32,
+    pub listes: Vec<ListeElection>,
+    pub saisies: Vec<i16>,
+    pub depouillement: Option<Depouillement>,
+    pub elus: Vec<Elu>,
+    pub reclamations: Vec<Reclamation>,
+    pub recours: Vec<Recours>,
+    pub a_departager: Vec<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MonElection {
+    pub election: ElectionCa,
+    pub listes: Vec<ListeElection>,
+    pub elus: Vec<Elu>,
+    pub depouillement: Option<Depouillement>,
+    pub ma_reclamation: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Seance {
+    pub id: Uuid,
+    pub instance_libelle: String,
+    pub numero: i32,
+    pub date_seance: NaiveDate,
+    pub heure: String,
+    pub lieu: Option<String>,
+    pub etat: String,
+    pub quorum_requis: Option<i32>,
+    pub pv_etat: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct VoteSeance {
+    pub mode: String,
+    pub pour: i32,
+    pub contre: i32,
+    pub abstentions: i32,
+    pub refus: i32,
+    pub adopte: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PointSeance {
+    pub id: Uuid,
+    pub ordre: i16,
+    pub intitule: String,
+    pub nature: String,
+    pub projet_texte: Option<String>,
+    pub vote: Option<VoteSeance>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MembreSeance {
+    pub mandat_id: Uuid,
+    pub nom: String,
+    pub voix: String,
+    pub statut: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SeanceDetail {
+    pub seance: Seance,
+    pub points: Vec<PointSeance>,
+    pub membres: Vec<MembreSeance>,
+    pub comptes: u32,
+    pub quorum_atteint: Option<bool>,
+    pub pv_texte: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Deliberation {
+    pub id: Uuid,
+    pub instance_libelle: String,
+    pub reference: String,
+    pub intitule: String,
+    pub texte: String,
+    pub objet_type: String,
+    pub nominative: bool,
+    pub etat: String,
+    pub adoptee: bool,
+    pub transmise_le: Option<NaiveDate>,
+    pub executoire_le: Option<NaiveDate>,
+    pub applicable: bool,
+    pub publiee_le: Option<NaiveDate>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DelaiActe {
+    pub objet_type: String,
+    pub delai_jours: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ProcesVerbal {
+    pub texte: String,
+}
+
+impl ApiClient {
+    pub async fn elections_ca(&self) -> Result<Vec<ElectionCa>, ApiError> {
+        self.appel(Methode::Get, "/elections-ca", None).await
+    }
+
+    pub async fn election_ca(&self, id: Uuid) -> Result<ElectionDetail, ApiError> {
+        self.appel(Methode::Get, &format!("/elections-ca/{id}"), None)
+            .await
+    }
+
+    pub async fn election_electeurs(&self, id: Uuid) -> Result<Vec<Electeur>, ApiError> {
+        self.appel(Methode::Get, &format!("/elections-ca/{id}/electeurs"), None)
+            .await
+    }
+
+    pub async fn election_pv(&self, id: Uuid) -> Result<ProcesVerbal, ApiError> {
+        self.appel(Methode::Get, &format!("/elections-ca/{id}/pv"), None)
+            .await
+    }
+
+    pub async fn mes_elections(&self) -> Result<Vec<MonElection>, ApiError> {
+        self.appel(Methode::Get, "/mes-instances/elections", None)
+            .await
+    }
+
+    pub async fn mes_seances(&self) -> Result<Vec<SeanceDetail>, ApiError> {
+        self.appel(Methode::Get, "/mes-instances/seances", None)
+            .await
+    }
+
+    pub async fn seances(&self) -> Result<Vec<Seance>, ApiError> {
+        self.appel(Methode::Get, "/seances", None).await
+    }
+
+    pub async fn seance(&self, id: Uuid) -> Result<SeanceDetail, ApiError> {
+        self.appel(Methode::Get, &format!("/seances/{id}"), None)
+            .await
+    }
+
+    pub async fn deliberations(&self) -> Result<Vec<Deliberation>, ApiError> {
+        self.appel(Methode::Get, "/deliberations", None).await
+    }
+
+    pub async fn deliberations_publiees(&self) -> Result<Vec<Deliberation>, ApiError> {
+        self.appel(Methode::Get, "/deliberations/publiees", None)
+            .await
+    }
+
+    pub async fn actes_delais(&self) -> Result<Vec<DelaiActe>, ApiError> {
+        self.appel(Methode::Get, "/deliberations/delais", None)
+            .await
+    }
+}

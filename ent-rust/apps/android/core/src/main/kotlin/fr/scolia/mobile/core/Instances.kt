@@ -62,6 +62,26 @@ object Instances {
         c.profil == Profil.PERSONNEL && c.aEtablissement("instances.lire")
     }
 
+    val MODULE_MES = Module("MES_INSTANCES", "Mes instances", 154, "liste")
+
+    /** Familles et élèves : leurs élections et leurs séances (le personnel les trouve dans « Instances »). */
+    val DECLARATION_MES: DeclarationModule = declarer(MODULE_MES) { c -> c.profil != Profil.PERSONNEL }
+
+    fun libelleEtatElection(e: String) = when (e) {
+        "liste_figee" -> "Candidatures ouvertes"
+        "candidatures_arretees" -> "Vote en cours"
+        "close", "saisie", "ecart", "departage_requis" -> "Dépouillement"
+        "calculee" -> "Résultats à proclamer"
+        "proclamee" -> "Résultats proclamés"
+        else -> "État à préciser"
+    }
+
+    fun libellePoint(p: PointMobile) = when (p.vote?.adopte) {
+        true -> "${p.intitule} : adopté"
+        false -> "${p.intitule} : rejeté"
+        null -> p.intitule
+    }
+
     fun libelleQualite(q: String) = when (q) {
         "titulaire" -> "Titulaire"
         "suppleant" -> "Suppléant"
@@ -85,6 +105,54 @@ object Instances {
     }
 }
 
+// ---------- Élections et séances (lots DEM2 à DEM6), lecture seule pour les électeurs et les élus ----------
+
+@Serializable
+data class ElectionMobile(
+    val id: String,
+    val libelle: String,
+    @SerialName("date_scrutin") val dateScrutin: String,
+    val etat: String,
+)
+
+@Serializable
+data class CandidatMobile(val nom: String)
+
+@Serializable
+data class ListeMobile(val libelle: String, val candidats: List<CandidatMobile> = emptyList())
+
+@Serializable
+data class EluMobile(val nom: String)
+
+/** `GET /mes-instances/elections` : les élections où la personne est électrice. */
+@Serializable
+data class MonElectionMobile(
+    val election: ElectionMobile,
+    val listes: List<ListeMobile> = emptyList(),
+    val elus: List<EluMobile> = emptyList(),
+)
+
+@Serializable
+data class SeanceMobile(
+    val id: String,
+    @SerialName("instance_libelle") val instanceLibelle: String,
+    val numero: Int,
+    @SerialName("date_seance") val dateSeance: String,
+    val heure: String,
+    val lieu: String? = null,
+    val etat: String,
+)
+
+@Serializable
+data class VoteMobile(val adopte: Boolean)
+
+@Serializable
+data class PointMobile(val intitule: String, val vote: VoteMobile? = null)
+
+/** `GET /mes-instances/seances` : les séances des instances où la personne siège. */
+@Serializable
+data class MaSeanceMobile(val seance: SeanceMobile, val points: List<PointMobile> = emptyList())
+
 // ---------- Appels (lecture seule) ----------
 
 suspend fun ApiClient.anneeCouranteInstances(): AnneeCouranteMobile? =
@@ -98,3 +166,9 @@ suspend fun ApiClient.compositionInstance(instance: String, date: String): Compo
 
 suspend fun ApiClient.mesMandatsInstances(): List<MandatMobile> =
     get("/mandats/mes", ListSerializer(MandatMobile.serializer()))
+
+suspend fun ApiClient.mesElections(): List<MonElectionMobile> =
+    get("/mes-instances/elections", ListSerializer(MonElectionMobile.serializer()))
+
+suspend fun ApiClient.mesSeances(): List<MaSeanceMobile> =
+    get("/mes-instances/seances", ListSerializer(MaSeanceMobile.serializer()))

@@ -107,6 +107,7 @@ public enum RegistreModules {
             DemandesAValider.declaration,
             PeriodesStage.declaration,
             Instances.declaration,
+            Instances.declarationMes,
             Invitations.declaration,
             Partenariats.declaration,
             RevisionsNotes.declaration,

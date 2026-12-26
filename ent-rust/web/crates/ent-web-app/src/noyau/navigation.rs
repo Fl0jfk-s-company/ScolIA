@@ -146,6 +146,8 @@ pub const POSTBAC_STATUT: &str = "/web/postbac/statut";
 pub const POSTBAC_CROUS: &str = "/web/postbac/crous";
 /// Socle 46 : instances, mandats et élection des délégués (droit `instances.lire`, accordé au personnel qui lit les notes).
 pub const INSTANCES: &str = "/web/instances";
+/// Électeurs et élus : élections, séances et actes publiés.
+pub const MES_INSTANCES: &str = "/web/mes-instances";
 pub const MES_CLASSES: &str = "/web/mes-classes";
 pub const VIE_SCOLAIRE: &str = "/web/vie-scolaire";
 pub const JOURNEE: &str = "/web/journee";
@@ -1882,6 +1884,14 @@ pub fn sans_premier_degre(mut entrees: Vec<EntreeNav>) -> Vec<EntreeNav> {
     entrees.retain(|e| {
         ![APPEL_ECOLE, CAHIER_JOURNAL, LIVRET_ECOLE, EQUIPE_ECOLE].contains(&e.href.as_str())
     });
+    entrees
+}
+
+/// « Mes instances » pour qui est électeur ou membre d'une instance (familles, élèves, personnels).
+pub fn avec_mes_instances(mut entrees: Vec<EntreeNav>, concerne: bool) -> Vec<EntreeNav> {
+    if concerne && !entrees.iter().any(|e| e.href == MES_INSTANCES) {
+        entrees.push(entree("Mes instances", MES_INSTANCES, NomIcone::Personne));
+    }
     entrees
 }
 

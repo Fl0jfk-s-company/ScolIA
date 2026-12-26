@@ -305,6 +305,14 @@ pub fn AppCoquille() -> impl IntoView {
             }
         }
     });
+    let mes_instances = LocalResource::new(move || {
+        droits.track();
+        async move {
+            let client = session::client();
+            client.mes_elections().await.is_ok_and(|l| !l.is_empty())
+                || client.mes_seances().await.is_ok_and(|l| !l.is_empty())
+        }
+    });
     let entrees = Signal::derive(move || {
         let mut base = navigation::entrees_avec_moteur(droits.get(), &moteur.get());
         if !ecole.get() {
@@ -314,6 +322,7 @@ pub fn AppCoquille() -> impl IntoView {
             base = navigation::sans_second_degre(base);
         }
         let base = navigation::avec_livret(base, livret.get() == Some(true));
+        let base = navigation::avec_mes_instances(base, mes_instances.get() == Some(true));
         navigation::avec_compteur_messages(
             navigation::avec_mon_bts(
                 navigation::avec_inclusion(base, &acces_inclusion.get()),
