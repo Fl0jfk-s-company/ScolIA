@@ -271,14 +271,17 @@ impl PgEnt {
         .await
         .map_err(db)?
         .ok_or_else(introuvable)?;
-        // Le document doit être celui de CET agent, du domaine « rh », ni brouillon, ni annulé, ni éliminé, ni refusé.
+        // Le document doit être celui de CET agent, du domaine « rh », ni brouillon, ni annulé, ni éliminé, ni refusé,
+        // et jamais un bulletin de paie (il n'est pas une pièce du dossier d'embauche).
         let ok: Option<bool> = sqlx::query_scalar(
             "SELECT true FROM ent_doc_document WHERE etablissement_id = $1 AND id = $2 AND sujet_type = 'agent' \
-                AND agent_id = $3 AND domaine = 'rh' AND etat IN ('emis', 'depose', 'accepte', 'verse')",
+                AND agent_id = $3 AND domaine = 'rh' AND etat IN ('emis', 'depose', 'accepte', 'verse') \
+                AND nature_code <> $4",
         )
         .bind(etab)
         .bind(saisie.document_id)
         .bind(agent)
+        .bind(crate::documents::PAIE_BULLETIN.code)
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
