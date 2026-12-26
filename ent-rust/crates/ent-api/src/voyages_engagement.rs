@@ -10,6 +10,8 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use ent_db::voyages_budget_repo::DocumentVue;
+use ent_db::voyages_cloture::EtatInscriptions;
 use ent_db::voyages_engagement::{ApercuEngagement, EngagementFamille, LigneSuiviEngagement};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -33,6 +35,13 @@ pub fn routes() -> Router<AppState> {
         .route("/voyages/{id}/engagement/{participant}", get(lire))
         .route("/voyages/{id}/engagement/{participant}/calendrier", get(calendrier))
         .route("/voyages/{id}/engagement/{participant}/signer", post(signer))
+        .route("/voyages/{id}/engagement/{participant}/opposition", post(opposer))
+        // Lot VE-A4 : clôture des inscriptions, liste officielle, messages de séjour lus
+        .route("/voyages/{id}/inscriptions", get(inscriptions_etat))
+        .route("/voyages/{id}/inscriptions/cloture", post(inscriptions_cloturer))
+        .route("/voyages/{id}/inscriptions/reouverture", post(inscriptions_rouvrir))
+        .route("/voyages/{id}/liste-officielle/pdf", post(liste_officielle_pdf))
+        .route("/voyages-messages/lus", post(messages_lus))
 }
 
 async fn apercu(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<ApercuEngagement>> {
@@ -96,6 +105,9 @@ async fn calendrier(State(s): State<AppState>, session: EntSession, Path((id, pa
 struct SigneBody {
     /// `accepte` ou `refuse`.
     decision: String,
+    /// Prix affiché à la famille, exigé pour accepter une sortie dont le prix est annoncé.
+    #[serde(default)]
+    prix_centimes: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -109,6 +121,41 @@ async fn signer(
     Path((id, participant)): Path<(Uuid, Uuid)>,
     Json(b): Json<SigneBody>,
 ) -> Res<Json<Etat>> {
-    let etat = s.ent.voyage_engagement_signer(&acteur(&session), id, participant, &b.decision).await.map_err(map_db)?;
+    let etat = s.ent.voyage_engagement_signer(&acteur(&session), id, participant, &b.decision, b.prix_centimes).await.map_err(map_db)?;
     Ok(Json(Etat { etat }))
+}
+
+/// Un titulaire s'oppose depuis son espace, tant qu'il n'a pas signé : la direction tranche. Aucun titulaire
+/// n'est informé de la position de l'autre.
+async fn opposer(State(s): State<AppState>, session: EntSession, Path((id, participant)): Path<(Uuid, Uuid)>) -> Res<StatusCode> {
+    s.ent.voyage_engagement_opposer(&acteur(&session), id, participant).await.map_err(map_db)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn inscriptions_etat(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<EtatInscriptions>> {
+    Ok(Json(s.ent.voyage_inscriptions_etat(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+async fn inscriptions_cloturer(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<EtatInscriptions>> {
+    Ok(Json(s.ent.voyage_inscriptions_cloturer(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+async fn inscriptions_rouvrir(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<Json<EtatInscriptions>> {
+    Ok(Json(s.ent.voyage_inscriptions_rouvrir(&acteur(&session), id).await.map_err(map_db)?))
+}
+
+async fn liste_officielle_pdf(State(s): State<AppState>, session: EntSession, Path(id): Path<Uuid>) -> Res<(StatusCode, Json<DocumentVue>)> {
+    let d = s.ent.voyage_liste_officielle_pdf(&acteur(&session), id).await.map_err(map_db)?;
+    Ok((StatusCode::CREATED, Json(d)))
+}
+
+#[derive(Serialize)]
+struct MessagesLus {
+    marques: u64,
+}
+
+/// « Tout marquer comme lu » : les messages de séjour de la personne connectée seulement.
+async fn messages_lus(State(s): State<AppState>, session: EntSession) -> Res<Json<MessagesLus>> {
+    let n = s.ent.voyages_messages_marquer_lus(&acteur(&session)).await.map_err(map_db)?;
+    Ok(Json(MessagesLus { marques: n }))
 }

@@ -1,0 +1,199 @@
+//! Le cookie de session web n'est lu que sous `/web/api` : un lien de téléchargement qui vise directement une route
+//! d'`ent-api` part sans session et échoue. Ce test relit les sources et refuse :
+//! 1. tout `<a … download>` dont l'adresse n'a pas été vérifiée ici (liste ci-dessous) ;
+//! 2. toute adresse écrite en dur vers un fichier sans le préfixe `/web/api`.
+
+use std::path::{Path, PathBuf};
+
+/// Expressions `href` admises sur un lien `download`, avec la raison : chacune donne une adresse sous `/web/api`
+/// (le contrôle 2 et les tests unitaires le vérifient) ou une adresse `data:` fabriquée dans le navigateur.
+const ADRESSES_VERIFIEES: &[&str] = &[
+    // `data:` fabriquée sur place par `courriers/serie.rs::pdf`.
+    "pdf(g)",
+    "pdf(&d.pdf_base64)",
+    "lien",   // `data:` (FEC, grilles, virement) ou `lien_pdf_mon_bulletin`
+    "href",   // `data:` (exports de la facturation)
+    "export", // `lien_export_coffre`
+    "ics",    // littéral `/web/api/agenda/…` (contrôle 2)
+    "ADRESSE_EXPORT_BOURSES_CSV", // `/web/api/assiduite/export/…`
+    "adresse_export_employeur(id, d, f)", // test de `ent-web-api`
+    "adresse_export_signalement(id, \"pdf\")", // test de `ent-web-api`
+    "adresse_export_signalement(id, \"csv\")", // test de `ent-web-api`
+    "move || lien_registre_pdf(&etat.get(), a_notifier.get())", // test de `modele`
+    "lien_fiche_pdf(v.id)", // test de `modele`
+    "chemin_fichier(dossier_id, &p.code)", // pièces d'inscription (contrôle 2)
+];
+
+/// Une adresse écrite sur place sous `/web/api`, ou un contenu `data:`, se vérifie d'elle-même.
+fn adresse_evidente(h: &str) -> bool {
+    [
+        "\"/web/api/",
+        "format!(\"/web/api/",
+        "move || format!(\"/web/api/",
+        "format!(\"data:",
+    ]
+    .iter()
+    .any(|d| h.starts_with(d))
+}
+
+fn sources(racine: &Path, sortie: &mut Vec<PathBuf>) {
+    for entree in std::fs::read_dir(racine).expect("dossier des sources") {
+        let chemin = entree.expect("entrée").path();
+        if chemin.is_dir() {
+            sources(&chemin, sortie);
+        } else if chemin.extension().is_some_and(|e| e == "rs") {
+            sortie.push(chemin);
+        }
+    }
+}
+
+fn toutes_les_sources() -> Vec<PathBuf> {
+    let app = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut v = Vec::new();
+    for dossier in ["src", "../ent-web-api/src", "../ent-web-ui/src"] {
+        sources(&app.join(dossier), &mut v);
+    }
+    v
+}
+
+/// Les balises `<a …>` d'un source de vue, jusqu'au `>` qui les ferme (hors chaînes, parenthèses et accolades).
+fn balises_a(source: &str) -> Vec<&str> {
+    let mut v = Vec::new();
+    for (debut, _) in source.match_indices("<a ") {
+        let (mut profondeur, mut chaine, mut echappe) = (0i32, false, false);
+        for (i, c) in source[debut..].char_indices() {
+            match c {
+                _ if echappe => echappe = false,
+                '\\' if chaine => echappe = true,
+                '"' => chaine = !chaine,
+                '(' | '{' | '[' if !chaine => profondeur += 1,
+                ')' | '}' | ']' if !chaine => profondeur -= 1,
+                '>' if !chaine && profondeur == 0 && i > 0 => {
+                    v.push(&source[debut..debut + i]);
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
+    v
+}
+
+/// Valeur de l'attribut `href` : jusqu'au premier blanc hors chaînes et parenthèses (ou `move || expr(...)`).
+fn href(balise: &str) -> Option<String> {
+    let reste = &balise[balise.find("href=")? + 5..];
+    let (mut profondeur, mut chaine) = (0i32, false);
+    let prefixe = if reste.starts_with("move || ") { 8 } else { 0 };
+    for (i, c) in reste.char_indices().skip(prefixe) {
+        match c {
+            '"' => chaine = !chaine,
+            '(' | '{' if !chaine => profondeur += 1,
+            ')' | '}' if !chaine => profondeur -= 1,
+            c if c.is_whitespace() && !chaine && profondeur == 0 => {
+                return Some(reste[..i].to_string())
+            }
+            _ => {}
+        }
+    }
+    Some(reste.to_string())
+}
+
+#[test]
+fn tout_lien_de_telechargement_a_une_adresse_verifiee() {
+    let mut refus = Vec::new();
+    let mut vus = 0;
+    for f in toutes_les_sources() {
+        let source = std::fs::read_to_string(&f).expect("source lisible");
+        for balise in balises_a(&source) {
+            // Attribut `download` seul ou avec valeur, pas le mot dans un libellé (il est après `>`).
+            if !balise
+                .split_whitespace()
+                .any(|m| m == "download" || m.starts_with("download="))
+            {
+                continue;
+            }
+            vus += 1;
+            match href(balise) {
+                Some(h) if adresse_evidente(&h) || ADRESSES_VERIFIEES.contains(&h.as_str()) => {}
+                h => refus.push(format!("{} : href={h:?}", f.display())),
+            }
+        }
+    }
+    assert!(vus >= 15, "le test ne voit plus les liens ({vus})");
+    assert!(
+        refus.is_empty(),
+        "lien(s) de téléchargement non vérifié(s) : l'adresse doit commencer par /web/api (ou être `data:`), \
+         puis s'ajouter à ADRESSES_VERIFIEES.\n{}",
+        refus.join("\n")
+    );
+}
+
+/// Une adresse de fichier écrite en dur (`"/…​.csv"`, `.pdf`, `.zip`, `.ics`, `/ics`, `/pdf`, `/fichier`) doit passer
+/// par le relais. Les appels de l'API (`self.appel(…)`, `self.url(…)`) ajoutent eux-mêmes le préfixe : ignorés.
+#[test]
+fn aucune_adresse_de_fichier_en_dur_hors_du_relais() {
+    const FINS: [&str; 8] = [
+        ".csv", ".pdf", ".zip", ".ics", ".xlsx", "/ics", "/pdf", "/fichier",
+    ];
+    let mut refus = Vec::new();
+    for f in toutes_les_sources() {
+        let source = std::fs::read_to_string(&f).expect("source lisible");
+        // Les modules de test comparent des chemins : ils ne sont pas des liens.
+        let code = source.split("#[cfg(test)]").next().unwrap_or_default();
+        let lignes: Vec<&str> = code.lines().collect();
+        for (n, ligne) in lignes.iter().enumerate() {
+            let avant = lignes[n.saturating_sub(3)..=n].join(" ");
+            if ligne.trim_start().starts_with("//")
+                || [
+                    "self.",
+                    "appel",
+                    "Methode::",
+                    "absp_csv",
+                    "adresse_complete",
+                    "calendrier",
+                ]
+                .iter()
+                .any(|m| avant.contains(m))
+            {
+                continue;
+            }
+            for (i, morceau) in ligne.split('"').enumerate() {
+                let chemin = morceau.split('?').next().unwrap_or_default();
+                if i % 2 == 1
+                    && chemin.starts_with('/')
+                    && !chemin.starts_with("/web/api/")
+                    && FINS.iter().any(|fin| chemin.ends_with(fin))
+                {
+                    refus.push(format!("{}:{} : {morceau}", f.display(), n + 1));
+                }
+            }
+        }
+    }
+    assert!(
+        refus.is_empty(),
+        "adresse(s) de fichier sans /web/api :\n{}",
+        refus.join("\n")
+    );
+}
+
+/// Une adresse rendue par le serveur (lien signé court) est relative à `ent-api` : sans `adresse_signee`, elle part sans
+/// le préfixe `/web/api`, donc sans session (401). Les deux contrôles ci-dessus ne voyaient pas ces adresses, qui ne sont
+/// ni des `<a download>` ni des chaînes écrites en dur.
+#[test]
+fn aucune_adresse_rendue_par_le_serveur_ouverte_sans_le_relais() {
+    let mut refus = Vec::new();
+    for f in toutes_les_sources() {
+        let source = std::fs::read_to_string(&f).expect("source lisible");
+        for (n, ligne) in source.lines().enumerate() {
+            let ouvre = ligne.contains("ouvrir_adresse(") || ligne.contains("lien.set(Some(");
+            if ouvre && ligne.contains(".url)") && !ligne.contains("adresse_signee") {
+                refus.push(format!("{}:{} : {}", f.display(), n + 1, ligne.trim()));
+            }
+        }
+    }
+    assert!(
+        refus.is_empty(),
+        "adresse(s) du serveur ouverte(s) sans `adresse_signee` :\n{}",
+        refus.join("\n")
+    );
+}

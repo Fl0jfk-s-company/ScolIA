@@ -13,22 +13,29 @@
 mod episodes;
 pub mod modele;
 
-use ent_web_api::{ApiError, Enfant, Moi, Retard};
+use ent_web_api::{ApiError, DeclarationAbsence, Enfant, Moi, Retard};
 use ent_web_ui::{
-    use_notifications, AccesRefuse, Alerte, Annonce, Badge, Bouton, EnTetePage, EtatVide, Niveau,
-    OptionSegment, Segmente, Selection, Squelette,
+    use_notifications, AccesRefuse, Alerte, Annonce, Badge, Bouton, Confirmation, EnTetePage,
+    EtatVide, Niveau, OptionSegment, Segmente, Selection, Squelette, Taille, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::composants_metier::absences::{libelle_periode, libelle_retard};
-use crate::composants_metier::declaration::{DialogueDeclaration, Origine};
+use crate::composants_metier::declaration::{
+    libelle_periode_declaration, libelle_source, options_motifs_declaration, DialogueDeclaration,
+    Origine,
+};
 use crate::noyau::coquille::use_droits;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::temps::aujourdhui;
 use episodes::{SectionCommunications, SectionEpisodes};
-use modele::{acces, enfant_choisi, message_sans_droit_de_justifier, nom_enfant, Acces};
+use modele::{
+    acces, declarations_en_cours, enfant_choisi, message_sans_droit_de_justifier, nom_enfant, Acces,
+};
 
 #[component]
 pub fn PageAbsences() -> impl IntoView {
@@ -147,7 +154,9 @@ fn FicheEnfant(enfant: Enfant) -> impl IntoView {
     // Déclaration d'absence (S2-4) : possible pour un lien qui peut justifier ; le serveur revérifie.
     let decl_ouvert = RwSignal::new(false);
     let decl_eleve = nom_enfant(&enfant);
+    let version_declarations = RwSignal::new(0u32);
     let declaree = Callback::new(move |_| {
+        version_declarations.update(|v| *v += 1);
         let t = "Absence déclarée : la vie scolaire est prévenue.";
         notifications.succes(t);
         annonce.set(t.to_string());
@@ -193,6 +202,9 @@ fn FicheEnfant(enfant: Enfant) -> impl IntoView {
             Acces::Complet => ().into_any(),
         }}
 
+        {(niveau == Acces::Complet)
+            .then(|| view! { <SectionDeclarations eleve_id=id peut_agir=peut_agir version=version_declarations/> })}
+
         {(niveau != Acces::Aucun)
             .then(|| view! { <SectionEpisodes eleve_id=id peut_agir=peut_agir/> })}
 
@@ -204,6 +216,70 @@ fn FicheEnfant(enfant: Enfant) -> impl IntoView {
                 </section>
                 <SectionCommunications eleve_id=id/>
             })}
+    }
+}
+
+/// Absences annoncées à l'avance et toujours actives : elles restent visibles après un rechargement, et la famille peut
+/// annuler les siennes (le serveur revérifie).
+#[component]
+fn SectionDeclarations(eleve_id: Uuid, peut_agir: bool, version: RwSignal<u32>) -> impl IntoView {
+    let liste: LocalResource<Result<Vec<DeclarationAbsence>, ApiError>> =
+        LocalResource::new(move || {
+            let _ = version.get();
+            async move { session::client().declarations_eleve(eleve_id).await }
+        });
+    let motifs = LocalResource::new(|| async { session::client().motifs_absence().await });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        {move || match liste.get() {
+            None => ().into_any(),
+            Some(Err(ApiError::Interdit(_))) => ().into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) => {
+                let actives = declarations_en_cours(l, aujourdhui());
+                let libelles = options_motifs_declaration(&motifs.get().and_then(Result::ok).unwrap_or_default());
+                (!actives.is_empty()).then(|| view! {
+                    <section class="abs-section" aria-labelledby="decl-titre">
+                        <h2 id="decl-titre" class="vs-section-titre">"Absences annoncées"</h2>
+                        <ul class="abs-liste">
+                            {actives.into_iter().map(|d| {
+                                let id = d.id;
+                                let periode = libelle_periode_declaration(&d);
+                                let motif = libelles.iter().find(|(c, _)| *c == d.motif).map_or_else(|| d.motif.clone(), |(_, l)| l.clone());
+                                let annulable = peut_agir && d.source == "famille";
+                                let ouvert = RwSignal::new(false);
+                                let accessible = format!("Annuler l'absence annoncée {periode}");
+                                view! {
+                                    <li class="abs-carte">
+                                        <div class="abs-carte__tete">
+                                            <p class="abs-carte__periode">{format!("Absence {periode}")}</p>
+                                            <Badge libelle=format!("Annoncée · {}", libelle_source(&d.source))/>
+                                        </div>
+                                        <p class="abs-carte__detail">{format!("Motif : {motif}")}</p>
+                                        {annulable.then(|| view! {
+                                            <div class="abs-carte__actions">
+                                                <Bouton variante=Variante::Secondaire taille=Taille::Compacte libelle_accessible=accessible
+                                                    on_click=Callback::new(move |_| ouvert.set(true))>
+                                                    "Annuler cette absence"
+                                                </Bouton>
+                                            </div>
+                                            <Confirmation ouvert=ouvert id=format!("decl-annuler-{id}") titre="Annuler l'absence annoncée"
+                                                message="La vie scolaire ne tiendra plus compte de cette annonce. Continuer ?"
+                                                libelle_confirmer="Annuler l'absence" libelle_annuler="Retour" danger=true
+                                                on_confirmer=Callback::new(move |_| ecriture.lancer(async move {
+                                                    session::client().annuler_declaration(id).await?;
+                                                    Ok("Absence annoncée annulée.".to_string())
+                                                }))/>
+                                        })}
+                                    </li>
+                                }
+                            }).collect_view()}
+                        </ul>
+                    </section>
+                }).into_any()
+            }
+        }}
     }
 }
 
@@ -256,9 +332,40 @@ fn VueEleve(moi: Moi) -> impl IntoView {
     };
     let retards: LocalResource<Result<Vec<Retard>, ApiError>> =
         LocalResource::new(move || async move { session::client().retards_eleve(eleve_id).await });
+    // Élève majeur : il donne lui-même le motif et peut prévenir (le serveur revérifie).
+    let majeur = moi.eleve_majeur;
+    let notifications = use_notifications();
+    let annonce = RwSignal::new(String::new());
+    let decl_ouvert = RwSignal::new(false);
+    let version_declarations = RwSignal::new(0u32);
+    let declaree = Callback::new(move |_| {
+        version_declarations.update(|v| *v += 1);
+        let t = "Absence déclarée : la vie scolaire est prévenue.";
+        notifications.succes(t);
+        annonce.set(t.to_string());
+    });
     view! {
-        <SectionEpisodes eleve_id=eleve_id peut_agir=false/>
-        <p class="vs-note">"Vos responsables légaux donnent le motif des absences ; vous les consultez ici."</p>
+        <Annonce message=Signal::derive(move || annonce.get())/>
+        {majeur
+            .then(|| view! {
+                <div class="abs-declarer">
+                    <Bouton on_click=Callback::new(move |_| decl_ouvert.set(true))>
+                        "Déclarer une absence"
+                    </Bouton>
+                </div>
+                <DialogueDeclaration
+                    ouvert=decl_ouvert
+                    origine=Origine::Famille
+                    eleve=Signal::derive(move || Some((eleve_id, "vous-même".to_string())))
+                    on_fait=declaree
+                />
+            })}
+        {majeur.then(|| view! { <SectionDeclarations eleve_id=eleve_id peut_agir=true version=version_declarations/> })}
+        <SectionEpisodes eleve_id=eleve_id peut_agir=majeur/>
+        {(!majeur)
+            .then(|| view! {
+                <p class="vs-note">"Vos responsables légaux donnent le motif des absences ; vous les consultez ici."</p>
+            })}
         <section class="abs-section" aria-labelledby="ret-titre">
             <h2 id="ret-titre" class="vs-section-titre">"Mes retards"</h2>
             <SectionRetards retards=retards/>

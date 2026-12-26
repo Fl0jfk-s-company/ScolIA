@@ -1026,6 +1026,37 @@ async fn f1_alias_de_lecture_fac_vers_facturation() {
 
 /// Droits fins : émettre exige `facturation.emettre`, les avoirs `facturation.avoirs`, le créancier et les
 /// paramètres `facturation.parametrer` ; `gerer` seul ne suffit plus (R-F23).
+/// Les formulaires de la comptabilité font choisir le foyer dans une liste : au-delà de 500 comptes, aucun ne manque.
+#[tokio::test]
+async fn f2_la_liste_de_choix_des_foyers_n_est_pas_coupee() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let (cu, cr) = compta(&c);
+    let mut tx = crate::tenant_tx::TenantTx::begin(ent.pool(), etab).await.unwrap();
+    let crees: i64 = sqlx::query_scalar(
+        "WITH f AS (INSERT INTO ent_foyer (id, etablissement_id, libelle)
+                    SELECT gen_random_uuid(), $1, 'Foyer ' || lpad(n::text, 4, '0') FROM generate_series(1, 510) n
+                    RETURNING id, libelle),
+              k AS (INSERT INTO ent_fin_compte (id, etablissement_id, entite_facturation_id, type_debiteur, foyer_id,
+                                                libelle_facturation, origine)
+                    SELECT gen_random_uuid(), $1, ent_fin_entite_par_defaut($1), 'foyer', id, libelle, 'manuel' FROM f
+                    RETURNING 1)
+         SELECT count(*) FROM k",
+    )
+    .bind(etab)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(crees, 510);
+    let lire = ent.comptes_for_actor(etab, cu, cr, &ComptesFiltre::default()).await.unwrap();
+    assert_eq!(lire.len(), 500);
+    let choix = ComptesFiltre { pour_choix: true, ..Default::default() };
+    let choix = ent.comptes_for_actor(etab, cu, cr, &choix).await.unwrap();
+    assert!(choix.len() >= 510);
+    assert!(choix.iter().any(|k| k.libelle_facturation == "Foyer 0510"));
+}
+
 #[tokio::test]
 async fn f1_droits_fins_sur_les_commandes() {
     let Some((ent, c)) = labo().await else { return };

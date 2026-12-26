@@ -95,7 +95,7 @@ object InternatInstallation {
     const val FENETRE_FERMEE = "La réservation des créneaux n'est pas ouverte."
     const val COMPLET = "Aucun créneau libre : contactez l'internat."
     const val MENTION_WEB =
-        "Les vœux de cohabitation et les demandes de séparation se gèrent sur le web."
+        "Les demandes de séparation et l'acceptation de chambre se gèrent sur le web."
     const val RESERVE = "Le créneau est réservé."
     const val ANNULE = "La réservation est annulée."
 

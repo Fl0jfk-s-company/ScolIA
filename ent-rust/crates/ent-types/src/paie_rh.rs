@@ -137,6 +137,28 @@ pub struct DeposerPieceBody {
     pub expire_le: Option<NaiveDate>,
 }
 
+/// Corps de `POST /rh/salaries/{id}/documents` : téléverse un fichier comme document RH de l'agent (socle 7, domaine « rh »).
+/// Le fichier voyage en base64 (même convention que les autres dépôts) ; le serveur en contrôle le type par signature binaire.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TeleverserDocumentBody {
+    /// Intitulé lisible par le gestionnaire (1 à 200 caractères) ; jamais le nom du fichier.
+    pub titre: String,
+    pub fichier: crate::cahier::FichierDepotBody,
+}
+
+/// Un document RH d'un agent, tel que le liste `GET /rh/salaries/{id}/documents` (sans contenu ni nom de fichier).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentRhDto {
+    pub id: Uuid,
+    pub titre: String,
+    /// `emis`, `depose`, `accepte` ou `verse`.
+    pub etat: String,
+    pub depose_le: DateTime<Utc>,
+    /// Nature de la pièce active du dossier qui s'appuie sur ce document, s'il y en a une.
+    pub nature_piece: Option<String>,
+}
+
 /// Une pièce active du dossier.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PieceDeposeeDto {

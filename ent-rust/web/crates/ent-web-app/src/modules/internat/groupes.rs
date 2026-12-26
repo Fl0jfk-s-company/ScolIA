@@ -4,10 +4,11 @@
 //! confirmation. Le serveur décide des droits, des accords des titulaires et de l'encadrement.
 
 use crate::composants_metier::personnes_recuperation::SelecteurTitulaire;
+use crate::composants_metier::recherche_personnel::RecherchePersonnel;
 use chrono::Duration;
 use ent_types::internat_vie::{
     AnnulationGroupeDto, AppelGroupeDto, ClotureGroupeDto, DecisionGroupeDto, ElevesAjoutDto,
-    SortieGroupeDto,
+    ResultatRelanceDto, SortieGroupeDto,
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
@@ -25,7 +26,7 @@ use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 
 use super::confirme::BoutonConfirme;
-use super::modele_demandes::{nom_eleve, options_eleves, quand};
+use super::modele_demandes::{nom_eleve, quand};
 use super::modele_groupes::{
     composer_accord_hors_ligne, composer_groupe, eleves_a_pointer, en_options, gestes_groupe,
     libelle_etat_participant, libelle_statut_groupe, resume_resultats, ton_etat_participant,
@@ -40,6 +41,10 @@ pub fn adresse_groupe(id: Uuid) -> String {
 #[component]
 pub fn PageGroupesInternat() -> impl IntoView {
     let version = RwSignal::new(0u32);
+    let preparation = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().internat_preparation_groupe().await }
+    });
     let liste = LocalResource::new(move || {
         let _ = version.get();
         async move {
@@ -56,7 +61,15 @@ pub fn PageGroupesInternat() -> impl IntoView {
             titre="Sorties de groupe".to_string()
             sous_titre="Du mois dernier aux quatre prochains mois. Un brouillon se prépare, se soumet, puis la direction décide.".to_string()
         />
-        <FormGroupe version=version/>
+        {move || match preparation.get() {
+            Some(Ok(p)) if p.peut_preparer => view! {
+                <FormGroupe version=version/>
+                {p.peut_regler.then(|| view! { <ReglageProfesseurs autorise=p.professeurs_peuvent_creer version=version/> })}
+            }.into_any(),
+            Some(Ok(_)) => view! { <p class="texte-attenue">"La préparation des sorties est réservée à l'internat (l'établissement peut l'ouvrir aux professeurs)."</p> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| preparation.refetch())/> }.into_any(),
+            None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
+        }}
         <section class="classe-section" aria-labelledby="gr-liste">
             <h2 id="gr-liste">"Les sorties"</h2>
             {move || match liste.get() {
@@ -88,6 +101,32 @@ pub fn PageGroupesInternat() -> impl IntoView {
                     </ul>
                 }.into_any(),
             }}
+        </section>
+    }
+}
+
+/// Réglage d'établissement : les professeurs peuvent préparer des sorties d'internes (ils ne gèrent que les leurs).
+#[component]
+fn ReglageProfesseurs(autorise: bool, version: RwSignal<u32>) -> impl IntoView {
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    view! {
+        <section class="classe-section" aria-labelledby="gr-reg">
+            <h2 id="gr-reg">"Professeurs"</h2>
+            <p class="texte-attenue">
+                {if autorise {
+                    "Les professeurs peuvent préparer des sorties d'internes. Chacun ne gère que les siennes ; la direction décide."
+                } else {
+                    "Seule l'équipe de l'internat prépare des sorties."
+                }}
+            </p>
+            <Bouton variante=Variante::Secondaire desactive=Signal::derive(move || ecriture.en_cours.get())
+                on_click=Callback::new(move |_| ecriture.lancer(async move {
+                    session::client().internat_regler_groupes(!autorise).await?;
+                    Ok("Réglage enregistré.".to_string())
+                }))>
+                {if autorise { "Réserver à l'internat" } else { "Ouvrir aux professeurs" }}
+            </Bouton>
+            <RetourEcriture ecriture=ecriture/>
         </section>
     }
 }
@@ -298,7 +337,51 @@ fn VueGroupe(g: SortieGroupeDto, version: RwSignal<u32>) -> impl IntoView {
             })}
         </section>
 
-        {gestes.inviter.then(|| view! { <InviterEleves id=id ecriture=ecriture/> })}
+        {matches!(g.statut.as_str(), "soumise" | "acceptee").then(|| {
+            let sans_reponse = g.participants.iter().filter(|p| p.etat == "en_attente").count();
+            let soumise = g.statut == "soumise";
+            view! {
+                <section class="classe-section" aria-labelledby="gv-rel">
+                    <h2 id="gv-rel">"Relances"</h2>
+                    <p class="texte-attenue">{format!("{sans_reponse} élève(s) sans réponse. Les familles sont aussi rappelées automatiquement deux jours avant.")}</p>
+                    {(sans_reponse > 0).then(|| view! {
+                        <Bouton variante=Variante::Secondaire desactive=desactive
+                            on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                let r = session::client().internat_relancer_groupe(id, "familles").await?;
+                                Ok(resume_relance(&r))
+                            }))>
+                            "Relancer les familles"
+                        </Bouton>
+                    })}
+                    {soumise.then(|| view! {
+                        <Bouton variante=Variante::Secondaire desactive=desactive
+                            on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                let r = session::client().internat_relancer_groupe(id, "direction").await?;
+                                Ok(if r.destinataires == 0 { "La direction a déjà été relancée aujourd'hui.".to_string() }
+                                   else { "La direction a été relancée.".to_string() })
+                            }))>
+                            "Relancer la direction"
+                        </Bouton>
+                    })}
+                </section>
+            }
+        })}
+
+        {gestes.inviter.then(|| view! {
+            <section class="classe-section" aria-labelledby="gv-acc">
+                <h2 id="gv-acc">{format!("Accompagnateurs ({})", g.encadrants.len())}</h2>
+                <RecherchePersonnel id="gv-acc-rech" libelle="Ajouter un accompagnateur" action="Ajouter"
+                    on_choisir=Callback::new(move |(user, nom): (Uuid, String)| ecriture.lancer(async move {
+                        session::client().internat_ajouter_accompagnateur(id, user).await?;
+                        Ok(format!("{nom} accompagne la sortie."))
+                    }))/>
+            </section>
+        })}
+
+        {gestes.inviter.then(|| view! {
+            <InviterEleves id=id ecriture=ecriture
+                deja={g.participants.iter().map(|p| p.eleve_id).collect::<Vec<_>>()}/>
+        })}
 
         <section class="classe-section" aria-labelledby="gv-part">
             <h2 id="gv-part">{format!("Participants ({})", g.participants.len())}</h2>
@@ -325,11 +408,14 @@ fn VueGroupe(g: SortieGroupeDto, version: RwSignal<u32>) -> impl IntoView {
     }
 }
 
-/// Inviter un élève de l'internat (liste des présents de la nuit) : une demande d'accord part aux titulaires.
+/// Inviter un interne : une demande d'accord part aussitôt aux titulaires si la sortie est soumise.
 #[component]
-fn InviterEleves(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+fn InviterEleves(id: Uuid, ecriture: Ecriture, deja: Vec<Uuid>) -> impl IntoView {
+    let deja = StoredValue::new(deja);
     let eleves =
-        LocalResource::new(move || async move { session::client().internat_presents().await });
+        LocalResource::new(
+            move || async move { session::client().internat_preparation_groupe().await },
+        );
     view! {
         <section class="classe-section" aria-labelledby="gv-inv">
             <h2 id="gv-inv">"Inviter un élève"</h2>
@@ -339,7 +425,17 @@ fn InviterEleves(id: Uuid, ecriture: Ecriture) -> impl IntoView {
                 Some(Ok(p)) => {
                     let choix = RwSignal::new(String::new());
                     let mut options = vec![(String::new(), "Choisir…".to_string())];
-                    options.extend(options_eleves(&p));
+                    options.extend(p.internes.iter()
+                        .filter(|i| !deja.with_value(|d| d.contains(&i.eleve_id)))
+                        .map(|i| (i.eleve_id.to_string(), i.nom_affiche.clone())));
+                    if options.len() == 1 {
+                        let message = if p.internes.is_empty() {
+                            "Aucun interne n'est enregistré : il n'y a personne à inviter."
+                        } else {
+                            "Tous les internes sont déjà invités."
+                        };
+                        return view! { <p class="texte-attenue">{message}</p> }.into_any();
+                    }
                     view! {
                         <Selection id="gv-inv-eleve" libelle="Élève" valeur=choix options=options
                             aide="Une demande d'accord part aux titulaires ; l'élève ne part qu'avec leur accord."/>
@@ -359,6 +455,21 @@ fn InviterEleves(id: Uuid, ecriture: Ecriture) -> impl IntoView {
             }}
         </section>
     }
+}
+
+fn resume_relance(r: &ResultatRelanceDto) -> String {
+    let mut s = if r.destinataires == 0 && r.deja_relances > 0 {
+        "Les familles ont déjà été relancées aujourd'hui.".to_string()
+    } else {
+        format!("{} parent(s) relancé(s).", r.destinataires)
+    };
+    if r.eleves_sans_destinataire > 0 {
+        s.push_str(&format!(
+            " {} élève(s) sans parent ayant un compte : les joindre autrement.",
+            r.eleves_sans_destinataire
+        ));
+    }
+    s
 }
 
 /// Accord ou refus reçu hors ligne (téléphone, papier, en personne) : saisi par le personnel pour le titulaire qui a

@@ -41,7 +41,7 @@ pub use orchestrateur::{executer_tache, Executeur, Garde, Origine, SortieTache, 
 pub use politique::{decider, Acteur, Decision, Etat, Mode, Ouverture, Refus, Reglage};
 pub use pseudonymisation::{Categorie, Pseudonymiseur, PERSONNE_INCONNUE};
 pub use registre::{capacite, REGISTRE};
-pub use tache::{tache, valider_taches, Tache, ViolationTache, TACHES};
+pub use tache::{tache, valider_taches, Tache, ViolationTache, TACHES, TACHES_A_VENIR, TACHES_PORTEE_FILTREE};
 pub use vocab::{
     fournisseur_autorise, ClasseTraitement, Genre, NiveauConfirmation, PorteeCible, Profil,
     Reversibilite, Sensibilite, FOURNISSEURS_AUTORISES,

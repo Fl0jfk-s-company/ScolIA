@@ -204,11 +204,12 @@ impl PgEnt {
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
+        let caches = self.eleves_caches_au_tiers_conn(&mut conn, etab, acteur, role, &eleves).await?;
         drop(conn);
         let portee = self.eleves_autorises(etab, acteur, role, Action::AutorisationsLire).await?;
         let visibles: Vec<&(Uuid, String, String)> = noms
             .iter()
-            .filter(|(id, _, _)| portee.as_ref().is_none_or(|p| p.contains(id)))
+            .filter(|(id, _, _)| portee.as_ref().is_none_or(|p| p.contains(id)) && !caches.contains(id))
             .collect();
         if visibles.is_empty() && portee.as_ref().is_some_and(|p| p.is_empty()) {
             return Err(EntDbError::Forbidden);

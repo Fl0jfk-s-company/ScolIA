@@ -3,8 +3,8 @@
 //! cloisonnement.
 
 use ent_types::voyages::{
-    ApercuEngagementDto, EngagementFamilleDto, EtatEngagementDto, LigneSuiviEngagementDto,
-    RevoqueesDto,
+    ApercuEngagementDto, DocumentDto, EngagementFamilleDto, EtatEngagementDto, EtatInscriptionsDto,
+    LigneSuiviEngagementDto, MessagesLusDto, RevoqueesDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -31,17 +31,19 @@ impl ApiClient {
         .await
     }
 
-    /// `POST /voyages/{id}/engagement/{participant}/signer` : `accepte` ou `refuse`.
+    /// `POST /voyages/{id}/engagement/{participant}/signer` : `accepte` ou `refuse`, avec le prix affiché
+    /// (le serveur refuse un accord donné sur un prix qui a changé).
     pub async fn voyage_engagement_signer(
         &self,
         id: Uuid,
         participant: Uuid,
         decision: &str,
+        prix_centimes: Option<i64>,
     ) -> Result<EtatEngagementDto, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/voyages/{id}/engagement/{participant}/signer"),
-            Some(json!({ "decision": decision })),
+            Some(json!({ "decision": decision, "prix_centimes": prix_centimes })),
         )
         .await
     }
@@ -121,5 +123,70 @@ impl ApiClient {
             Some(json!({ "participant_id": participant })),
         )
         .await
+    }
+
+    /// `POST …/opposition` : je m'oppose (l'autre responsable a déjà accepté) ; la direction tranche.
+    pub async fn voyage_engagement_opposer(
+        &self,
+        id: Uuid,
+        participant: Uuid,
+    ) -> Result<(), ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/engagement/{participant}/opposition"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    /// `GET /voyages/{id}/inscriptions` : état de la clôture.
+    pub async fn voyage_inscriptions_etat(
+        &self,
+        id: Uuid,
+    ) -> Result<EtatInscriptionsDto, ApiError> {
+        self.appel(Methode::Get, &format!("/voyages/{id}/inscriptions"), None)
+            .await
+    }
+
+    /// `POST /voyages/{id}/inscriptions/cloture` : clôture anticipée.
+    pub async fn voyage_inscriptions_cloturer(
+        &self,
+        id: Uuid,
+    ) -> Result<EtatInscriptionsDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/inscriptions/cloture"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/inscriptions/reouverture`.
+    pub async fn voyage_inscriptions_rouvrir(
+        &self,
+        id: Uuid,
+    ) -> Result<EtatInscriptionsDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/inscriptions/reouverture"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/liste-officielle/pdf` : liste officielle rendue en PDF par le serveur.
+    pub async fn voyage_liste_officielle_pdf(&self, id: Uuid) -> Result<DocumentDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/liste-officielle/pdf"),
+            Some(json!({})),
+        )
+        .await
+    }
+
+    /// `POST /voyages-messages/lus` : « tout marquer comme lu » pour les messages de séjour.
+    pub async fn voyages_messages_marquer_lus(&self) -> Result<MessagesLusDto, ApiError> {
+        self.appel(Methode::Post, "/voyages-messages/lus", Some(json!({})))
+            .await
     }
 }

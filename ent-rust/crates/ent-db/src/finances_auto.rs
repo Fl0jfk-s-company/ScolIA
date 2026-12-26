@@ -355,6 +355,41 @@ async fn cible_par_foyer(
         .collect())
 }
 
+/// Poids d'un taux face au seuil de direction. Tant que la facture de l'année n'est pas posée sur ce poste, ce qui est
+/// déjà facturé (un frais, quelques repas) ne dit rien de ce que le taux retirera : poids maximal, donc à valider.
+async fn poids_du_taux(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    annee: &str,
+    s: &Source,
+) -> Result<i64, EntDbError> {
+    let (connue,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM ent_fac_ligne l
+                          JOIN ent_fac_facture f ON f.etablissement_id = l.etablissement_id AND f.id = l.facture_id
+                          LEFT JOIN ent_fin_article ar ON ar.etablissement_id = l.etablissement_id AND ar.id = l.article_id
+                         WHERE l.etablissement_id = $1 AND f.annee_scolaire = $2 AND f.statut <> 'annulee'
+                           AND ($3::uuid IS NULL OR l.eleve_id = $3) AND ($4::uuid IS NULL OR f.foyer_id = $4)
+                           AND l.source_cle LIKE 'annuel:%'
+                           AND ($5 = 'toutes' OR COALESCE(ar.categorie, l.categorie) = $5))",
+    )
+    .bind(etab)
+    .bind(annee)
+    .bind(s.eleve)
+    .bind(s.foyer)
+    .bind(&s.categorie)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    if !connue {
+        return Ok(i64::MAX);
+    }
+    let p = params_tx(conn, etab).await?;
+    Ok(match cible_par_foyer(conn, etab, &p, annee, s).await?.values().sum::<i64>() {
+        0 => i64::MAX,
+        n => n,
+    })
+}
+
 /// Ce que chaque foyer doit pour l'année, bourses et avoirs déduits, avant gestes et aides.
 async fn nets_par_foyer(
     conn: &mut PgConnection,
@@ -840,6 +875,9 @@ async fn credits_tx(
                    'Trop-perçu du ' || to_char(r.recu_le, 'DD/MM/YYYY') AS libelle,
                    r.non_impute_centimes AS disponible, r.recu_le::timestamptz AS depuis
               FROM ent_fin_reglement r WHERE r.etablissement_id = $1 AND r.non_impute_centimes > 0
+               -- un règlement annulé n'a plus d'argent à déduire
+               AND NOT EXISTS (SELECT 1 FROM ent_fin_reglement_annulation a
+                    WHERE a.etablissement_id = r.etablissement_id AND a.reglement_id = r.id)
             UNION ALL
             SELECT f.foyer_id, 'avoir', f.id, 'Avoir ' || f.numero,
                    (-f.total_centimes - COALESCE((SELECT sum(x.montant_centimes) FROM ent_fin_lettrage x
@@ -1003,6 +1041,18 @@ impl PgEnt {
             return Err(invalide("jour de préparation du lot entre 1 et 28"));
         }
         let mut tx = self.fin_tx(etab).await?;
+        let (seuil_avant,): (i64,) = sqlx::query_as(
+            "SELECT COALESCE((SELECT exception_seuil_direction_centimes FROM ent_fin_parametres WHERE etablissement_id = $1), 15000)",
+        )
+        .bind(etab)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        // Qui saisit les gestes ne relève pas lui-même le seuil qui les fait valider.
+        if r.exception_seuil_direction_centimes != seuil_avant {
+            self.fin_exiger(etab, actor, role, Action::FacturationVoter)
+                .await?;
+        }
         sqlx::query(
             "INSERT INTO ent_fin_parametres (etablissement_id, relances_nocturnes, ecart_a_verifier_bps,
                     exception_seuil_direction_centimes, aides_deduites, updated_by, accord_payeur_credit, lot_prelevement_jour)
@@ -1030,7 +1080,11 @@ impl PgEnt {
                 Chemin::Finances,
                 "reglages_auto.modifier",
                 "parametres",
-            ),
+            )
+            .detail(&format!(
+                "seuil de validation des gestes : {seuil_avant} -> {} centimes",
+                r.exception_seuil_direction_centimes
+            )),
         )
         .await?;
         tx.commit().await.map_err(db)?;
@@ -1215,7 +1269,7 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        // Poids du geste : le montant, ou ce que le taux représente sur ce qui est déjà facturé (à défaut : à valider).
+        // Poids du geste : le montant, ou ce que le taux représente sur l'année facturée (inconnue : à valider).
         let poids = match b.montant_centimes {
             Some(m) => m,
             None => {
@@ -1231,15 +1285,7 @@ impl PgEnt {
                     libelle: String::new(),
                     retiree: false,
                 };
-                let p = params_tx(&mut tx, etab).await?;
-                match cible_par_foyer(&mut tx, etab, &p, &annee, &s)
-                    .await?
-                    .values()
-                    .sum::<i64>()
-                {
-                    0 => i64::MAX,
-                    n => n,
-                }
+                poids_du_taux(&mut tx, etab, &annee, &s).await?
             }
         };
         // Plusieurs petits gestes au même élève ou au même foyer comptent ensemble : le seuil ne se contourne pas en les découpant.
@@ -1273,8 +1319,7 @@ impl PgEnt {
                         libelle: String::new(),
                         retiree: false,
                     };
-                    let p = params_tx(&mut tx, etab).await?;
-                    cible_par_foyer(&mut tx, etab, &p, &annee, &s).await?.values().sum()
+                    poids_du_taux(&mut tx, etab, &annee, &s).await?
                 }
             });
         }

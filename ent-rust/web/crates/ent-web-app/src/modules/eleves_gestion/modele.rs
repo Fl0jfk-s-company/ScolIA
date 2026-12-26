@@ -39,6 +39,18 @@ pub const MOTIFS_CHAMBRE: [(&str, &str); 7] = [
     ("autre", "Autre"),
 ];
 
+/// Libellé d'un régime, y compris l'ancienne écriture « demi_pensionnaire » ; un code inconnu
+/// (régime propre à l'établissement) est rendu tel quel.
+pub fn libelle_regime(code: &str) -> &str {
+    match code {
+        "demi_pensionnaire" => "Demi-pensionnaire",
+        _ => REGIMES
+            .iter()
+            .find(|(c, _)| *c == code)
+            .map_or(code, |(_, l)| l),
+    }
+}
+
 /// Choix pour une liste déroulante, avec une première ligne vide.
 pub fn options(vide: &str, liste: &[(&str, &str)]) -> Vec<(String, String)> {
     let mut o = vec![(String::new(), vide.to_string())];
@@ -129,6 +141,13 @@ mod tests {
     #[test]
     fn rien_a_corriger_est_refuse() {
         assert!(champs_identite(&SaisieIdentite::default()).is_err());
+    }
+
+    #[test]
+    fn regimes_en_clair() {
+        assert_eq!(libelle_regime("demi_pensionnaire"), "Demi-pensionnaire");
+        assert_eq!(libelle_regime("demi_pension"), "Demi-pensionnaire");
+        assert_eq!(libelle_regime("autre_regime"), "autre_regime");
     }
 
     #[test]

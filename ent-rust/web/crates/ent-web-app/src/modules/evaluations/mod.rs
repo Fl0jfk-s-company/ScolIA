@@ -105,7 +105,15 @@ pub fn ChoixPeriode(valeur: RwSignal<String>, periodes: Vec<PeriodeNotesDto>) ->
         .chain(periodes.iter().map(|p| {
             (
                 p.id.to_string(),
-                format!("{} ({})", p.libelle, libelle_statut_periode(&p.statut)),
+                format!(
+                    "{} ({})",
+                    p.libelle,
+                    if p.statut == "ouverte" && p.date_debut > aujourdhui() {
+                        "À venir"
+                    } else {
+                        libelle_statut_periode(&p.statut)
+                    }
+                ),
             )
         }))
         .collect();

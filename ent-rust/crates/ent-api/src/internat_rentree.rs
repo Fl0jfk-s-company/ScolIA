@@ -45,6 +45,10 @@ pub fn routes() -> Router<AppState> {
         .route("/internat/installation/reservations/{id}/ics", get(ics))
         .route("/internat/rentree/voeux", get(voeux).put(saisir_voeux))
         .route(
+            "/internat/rentree/voeux/famille/annees",
+            get(voeux_annees_famille),
+        )
+        .route(
             "/internat/rentree/voeux/famille",
             get(voeux_famille).put(saisir_voeux_famille),
         )
@@ -220,6 +224,19 @@ async fn saisir_voeux(
 struct ParAnneeEleve {
     annee_id: Option<Uuid>,
     eleve_id: Uuid,
+}
+
+/// Années de répartition ouvertes aux vœux, par enfant interne : l'identifiant d'année que l'API famille ne portait pas.
+async fn voeux_annees_famille(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<VoeuxAnneeFamilleDto>>> {
+    Ok(Json(
+        s.ent
+            .voeux_annees_famille_a(se.etablissement_id, se.user_id, &se.role, Utc::now())
+            .await
+            .map_err(map_db)?,
+    ))
 }
 
 async fn voeux_famille(

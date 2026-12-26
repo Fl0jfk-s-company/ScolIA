@@ -375,7 +375,7 @@ fn DetailNote(
                                 <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
                                     ecriture.lancer(async move {
                                         let lien = session::client().cg_lien_justificatif(id, ligne).await?;
-                                        ouvrir_adresse(&lien.url).map_err(ApiError::Invalide)?;
+                                        ouvrir_adresse(&session::client().adresse_signee(&lien.url)).map_err(ApiError::Invalide)?;
                                         Ok("Justificatif ouvert : le lien expire dans quelques minutes.".to_string())
                                     });
                                 })>"Voir le justificatif"</Bouton>
@@ -407,7 +407,7 @@ fn DetailNote(
 #[component]
 fn ActionNote(id: Uuid, action: &'static str, ecriture: Ecriture) -> impl IntoView {
     let libelle = libelle_action(action);
-    let message = format!("Note de frais : {}.", libelle.to_lowercase());
+    let message = confirmation_action(action).to_string();
     if motif_requis(action) {
         view! {
             <ActionMotif id=format!("nf-{action}-{id}") libelle_bouton=libelle libelle_motif="Motif" ecriture=ecriture

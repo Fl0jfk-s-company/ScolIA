@@ -26,6 +26,14 @@ pub const EDT_ABONNEMENTS: &str = "/web/edt/abonnements";
 pub const DELEGATIONS: &str = "/web/delegations";
 /// Annuaire du personnel (socle 6, P11a) : ouvert à tout le personnel.
 pub const ANNUAIRE_PERSONNEL: &str = "/web/personnels/annuaire";
+/// « Qui appeler ? » : numéros de l'établissement, ouverts à tout le personnel.
+pub const QUI_APPELER: &str = "/web/personnels/telephones";
+/// Planning de service des personnels et échanges.
+pub const PLANNING_SERVICE: &str = "/web/personnels/planning";
+/// Habilitations et arrivées, pour qui gère les personnels.
+pub const SUIVI_AGENTS: &str = "/web/personnels/suivi";
+/// Organigramme calculé à partir de l'annuaire.
+pub const ORGANIGRAMME: &str = "/web/personnels/organigramme";
 /// Mon espace du personnel (socle 6, P11f) : notifications, photo, contacts d'urgence.
 pub const MON_ESPACE_PERSONNEL: &str = "/web/personnels/mon-espace";
 /// Mon espace salarié (socle 49, RH-W1) : dossier, contrats et compteurs de l'agent ; lecture seule.
@@ -58,6 +66,7 @@ pub const MES_VARIABLES_PAIE: &str = "/web/rh/mes-variables";
 /// Temps de travail du personnel (socle 49, RH3b) : heures complémentaires et supplémentaires.
 pub const TEMPS_RH: &str = "/web/rh/temps";
 pub const ECHEANCES_RH: &str = "/web/rh/echeances";
+pub const SALARIES_RH: &str = "/web/rh/salaries";
 /// Recrutement, DPAE et registre unique du personnel (socle 49, RH2c) : `rh.recruter`.
 pub const RECRUTEMENT_RH: &str = "/web/rh/recrutement";
 /// Entretiens professionnels (socle 49, RH8) : `rh.entretiens.gerer`.
@@ -137,6 +146,8 @@ pub const ACCUEIL_ELEVE: &str = "/web/assiduite/accueil";
 pub const REFERENTIEL: &str = "/web/referentiel";
 /// Sites, bâtiments et salles (socle 5, S2) : proposés à qui gère le référentiel.
 pub const SITES_SALLES: &str = "/web/structure/salles";
+/// Réservation de salles (socle 19, lot AG3).
+pub const SALLES: &str = "/web/salles";
 /// Page centrale des réglages de l'établissement (`referentiel.gerer`).
 pub const REGLAGES_ETABLISSEMENT: &str = "/web/parametres/etablissement";
 /// Règles de calcul et coefficients (`periodes.verrouiller`, `matieres.gerer`).
@@ -220,6 +231,10 @@ pub const VOYAGES: &str = "/web/voyages";
 pub const MATERIEL: &str = "/web/materiel";
 /// Socle 45 : CDI du personnel (catalogue, comptoir, séries, réglages) selon le moteur de droits.
 pub const CDI: &str = "/web/cdi";
+/// Socle 36 : l'élève demande à parler à un adulte.
+pub const PARLER: &str = "/web/suivi/parler";
+/// La file des demandes d'élèves, pour ceux à qui elles sont adressées (`suivi.demande.traiter`).
+pub const DEMANDES_ELEVES: &str = "/web/suivi/demandes";
 /// Socle 45 : mes prêts du CDI (élève) et le CDI de mon enfant (famille).
 pub const CDI_MES_PRETS: &str = "/web/cdi/mes-prets";
 pub const CDI_FAMILLE: &str = "/web/famille/cdi";
@@ -257,6 +272,12 @@ pub const MESSAGES: &str = "/web/messages";
 pub const MESSAGES_COLLEGUES: &str = "/web/collegues";
 pub const SECURITE: &str = "/web/securite";
 pub const POLITIQUE_SECURITE: &str = "/web/direction/securite";
+/// Mentions légales et page sur les données (pages publiques), réglées par la direction (`referentiel.gerer`).
+pub const MENTIONS_REGLAGE: &str = "/web/direction/mentions-legales";
+/// Espaces de travail des personnels (`espaces.utiliser`).
+pub const DOCUMENTS: &str = "/web/documents";
+/// Invitation en une fois des comptes en attente (`referentiel.gerer`, serveur : gestion des élèves).
+pub const COMPTES_A_INVITER: &str = "/web/direction/invitations";
 /// Confirmation des liens de responsabilité déclarés par l'établissement (tous les profils connectés).
 pub const MES_LIENS: &str = "/web/mes-liens";
 /// À-faire unifié (socle 29, lot P3) : familles et élèves majeurs.
@@ -384,6 +405,15 @@ fn entree(libelle: &str, href: &str, icone: NomIcone) -> EntreeNav {
         icone,
         badge: None,
     }
+}
+
+/// « Mon BTS » : proposé à l'étudiant (et aux titulaires d'un étudiant mineur) qui a un dossier de BTS. Le serveur dit s'il
+/// y en a un ; la page reste contrôlée par lui.
+pub fn avec_mon_bts(mut entrees: Vec<EntreeNav>, a_un_dossier: bool) -> Vec<EntreeNav> {
+    if a_un_dossier {
+        entrees.push(entree("Mon BTS", MON_BTS, NomIcone::Ecole));
+    }
+    entrees
 }
 
 /// Entrées visibles pour le profil de base seul (avant la réponse du moteur de droits).
@@ -564,6 +594,16 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // reste accessible à tout le personnel par « Classes » ; l'adresse directe consulte sans écrire.
     if moteur.peut_gerer_referentiel() {
         v.push(entree("Référentiel", REFERENTIEL, NomIcone::Salle));
+        v.push(entree(
+            "Mentions légales",
+            MENTIONS_REGLAGE,
+            NomIcone::Ecole,
+        ));
+        v.push(entree(
+            "Comptes à inviter",
+            COMPTES_A_INVITER,
+            NomIcone::Personne,
+        ));
         v.push(entree("Réglages", REGLAGES_ETABLISSEMENT, NomIcone::Ecole));
         v.push(entree("Écoles", ECOLES, NomIcone::Ecole));
         if !droits.mes_classes {
@@ -851,6 +891,16 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             ANNUAIRE_PERSONNEL,
             NomIcone::Personne,
         ));
+        v.push(entree("Qui appeler ?", QUI_APPELER, NomIcone::Personne));
+        v.push(entree("Organigramme", ORGANIGRAMME, NomIcone::Personne));
+        v.push(entree(
+            "Planning de service",
+            PLANNING_SERVICE,
+            NomIcone::Agenda,
+        ));
+        if moteur.peut_gerer_personnels() {
+            v.push(entree("Suivi des agents", SUIVI_AGENTS, NomIcone::Personne));
+        }
         v.push(entree("Missions", MISSIONS_PERSONNEL, NomIcone::Personne));
         v.push(entree(
             "Mon espace",
@@ -908,6 +958,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel && (moteur.peut_gerer_temps_rh() || moteur.peut_valider_temps_rh()) {
         v.push(entree("Temps de travail RH", TEMPS_RH, NomIcone::Agenda));
+    }
+    if droits.personnel && moteur.peut_lire_salaries_rh() {
+        v.push(entree(
+            "Salariés et contrats",
+            SALARIES_RH,
+            NomIcone::Agenda,
+        ));
     }
     if droits.personnel && moteur.peut_lire_echeances_rh() {
         v.push(entree("Échéances RH", ECHEANCES_RH, NomIcone::Agenda));
@@ -967,6 +1024,10 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     // Coffre de documents (socle 7, D12c) : chacun y retrouve ce qui lui est mis à disposition.
     if droits.personnel || droits.portail_famille || droits.mes_absences {
         v.push(entree("Mes documents", MES_DOCUMENTS, NomIcone::Messages));
+    }
+    // Espaces de travail des personnels (socle 32) : fichiers personnels et partagés.
+    if droits.personnel && moteur.a("espaces.utiliser") {
+        v.push(entree("Documents", DOCUMENTS, NomIcone::Messages));
     }
     // Registre du courrier (socle 7, D12) : visible de qui tient le registre ; « Mon courrier » s'ouvre par le lien.
     if droits.personnel && moteur.peut_gerer_courrier() {
@@ -1107,7 +1168,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Rendez-vous", RENDEZ_VOUS, NomIcone::Agenda));
     }
     if droits.portail_famille || droits.mes_absences || moteur.peut_gerer_formulaires() {
-        v.push(entree("Formulaires", FORMULAIRES, NomIcone::Annonce));
+        v.push(entree(
+            "Autorisations et consentements",
+            FORMULAIRES,
+            NomIcone::Annonce,
+        ));
     }
     // Socle 18 : créer et suivre des formulaires (le serveur borne l'audience selon la portée) ; la famille et l'élève
     // répondent depuis « Formulaires à remplir ».
@@ -1162,6 +1227,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     // Socle 44 : tout le personnel signale un problème ; le gestionnaire voit l'inventaire (le serveur reste juge).
     if moteur.a("agenda.lieux.lire") {
+        v.push(entree("Salles", SALLES, NomIcone::Salle));
         v.push(entree("Matériel", MATERIEL, NomIcone::Ecole));
     }
     if moteur.a("ia.utiliser") {
@@ -1203,6 +1269,15 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.mes_absences {
         v.push(entree("Mes prêts du CDI", CDI_MES_PRETS, NomIcone::Ecole));
+        // Élève : demander de l'aide, toujours proposé (le compte élève est le seul à avoir `mes_absences`).
+        v.push(entree("Parler à quelqu'un", PARLER, NomIcone::Personne));
+    }
+    if moteur.a("suivi.demande.traiter") {
+        v.push(entree(
+            "Demandes d'élèves",
+            DEMANDES_ELEVES,
+            NomIcone::Personne,
+        ));
     }
     if droits.portail_famille {
         v.push(entree("CDI de mon enfant", CDI_FAMILLE, NomIcone::Ecole));
@@ -1450,12 +1525,43 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     v
 }
 
+/// Entrées qui restent dans la barre du téléphone quand le profil les a ; les autres s'ouvrent par « Plus ».
+pub fn entrees_epinglees() -> Vec<String> {
+    [ACCUEIL, A_FAIRE, EMPLOI_DU_TEMPS, APPEL, MESSAGES]
+        .map(String::from)
+        .to_vec()
+}
+
 /// Liens du pied de navigation, communs à tous les profils : le compte de la personne.
 pub fn liens_compte() -> Vec<EntreeNav> {
     vec![
         entree("Compte", SECURITE, NomIcone::Passkey),
         entree("Notifications", NOTIFICATIONS, NomIcone::Annonce),
     ]
+}
+
+/// Niveau du premier degré (maternelle, élémentaire) ; un niveau absent reste admis (classe multiniveaux).
+pub fn niveau_premier_degre(niveau: Option<&str>) -> bool {
+    niveau.is_none_or(|n| {
+        let c: String = n
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+            .to_uppercase();
+        matches!(
+            c.as_str(),
+            "" | "TPS" | "PS" | "MS" | "GS" | "CP" | "CE1" | "CE2" | "CM1" | "CM2"
+        )
+    })
+}
+
+/// Retire les écrans de l'école à l'enseignant dont aucune classe n'est du premier degré : le serveur les
+/// refuserait (site sans profil d'école).
+pub fn sans_premier_degre(mut entrees: Vec<EntreeNav>) -> Vec<EntreeNav> {
+    entrees.retain(|e| {
+        ![APPEL_ECOLE, CAHIER_JOURNAL, LIVRET_ECOLE, EQUIPE_ECOLE].contains(&e.href.as_str())
+    });
+    entrees
 }
 
 /// Texte du compteur de messages non lus (rien à zéro, « 99+ » au-delà de 99).
@@ -1484,6 +1590,13 @@ pub fn ecran_de_saisie(chemin: &str) -> bool {
 mod tests {
     use super::*;
     use crate::noyau::droits::droits_du_role;
+
+    #[test]
+    fn mon_bts_seulement_avec_un_dossier() {
+        let a_la_page = |v: Vec<EntreeNav>| v.iter().any(|e| e.href == MON_BTS);
+        assert!(a_la_page(avec_mon_bts(Vec::new(), true)));
+        assert!(!a_la_page(avec_mon_bts(Vec::new(), false)));
+    }
 
     #[test]
     fn entrees_selon_le_profil() {
@@ -1517,6 +1630,9 @@ mod tests {
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
+                QUI_APPELER,
+                ORGANIGRAMME,
+                PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
@@ -1561,6 +1677,9 @@ mod tests {
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
+                QUI_APPELER,
+                ORGANIGRAMME,
+                PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
@@ -1603,6 +1722,9 @@ mod tests {
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
+                QUI_APPELER,
+                ORGANIGRAMME,
+                PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
@@ -1688,6 +1810,9 @@ mod tests {
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
+                QUI_APPELER,
+                ORGANIGRAMME,
+                PLANNING_SERVICE,
                 MISSIONS_PERSONNEL,
                 MON_ESPACE_PERSONNEL,
                 MON_ESPACE_SALARIE,
@@ -1735,6 +1860,7 @@ mod tests {
                 INFORMATIONS,
                 VOYAGES,
                 CDI_MES_PRETS,
+                PARLER,
                 MESSAGES,
                 MES_CONVENTIONS_STAGE
             ]
@@ -2122,6 +2248,17 @@ mod tests {
     }
 
     #[test]
+    fn les_demandes_d_eleves_ont_leur_entree_pour_qui_les_traite() {
+        let droit_traiter =
+            DroitsMoteur::new(vec![droit("suivi.demande.traiter", "etablissement")]);
+        assert!(
+            adresses(droits_du_role("psy"), &droit_traiter).contains(&DEMANDES_ELEVES.to_string())
+        );
+        let sans = adresses(droits_du_role("psy"), &DroitsMoteur::default());
+        assert!(!sans.contains(&DEMANDES_ELEVES.to_string()));
+    }
+
+    #[test]
     fn le_cdi_suit_le_moteur_et_le_profil() {
         // Personnel : l'entrée « CDI » n'existe que si le moteur accorde la lecture du catalogue.
         let lecture = DroitsMoteur::new(vec![droit("cdi.lire", "etablissement")]);
@@ -2234,6 +2371,40 @@ mod tests {
         // La gestion des rencontres exige la portée établissement.
         let r = DroitsMoteur::new(vec![droit("rencontres.gerer", "mes_classes")]);
         assert!(!adresses(droits_du_role("prof"), &r).contains(&RENCONTRES.to_string()));
+    }
+
+    #[test]
+    fn les_deux_entrees_de_formulaires_ont_des_libelles_distincts() {
+        for role in ["parent", "eleve"] {
+            let v = entrees(droits_du_role(role));
+            let libelle = |h: &str| v.iter().find(|e| e.href == h).map(|e| e.libelle.clone());
+            assert_eq!(
+                libelle(FORMULAIRES).as_deref(),
+                Some("Autorisations et consentements"),
+                "{role}"
+            );
+            assert_eq!(
+                libelle(FORMULAIRES_A_REPONDRE).as_deref(),
+                Some("Formulaires à remplir"),
+                "{role}"
+            );
+        }
+    }
+
+    #[test]
+    fn accueil_et_messages_restent_dans_la_barre_du_telephone() {
+        let epingles = entrees_epinglees();
+        for role in ["parent", "eleve"] {
+            let barre: Vec<String> = entrees(droits_du_role(role))
+                .into_iter()
+                .map(|e| e.href)
+                .filter(|h| epingles.contains(h))
+                .collect();
+            assert!(barre.contains(&ACCUEIL.to_string()), "{role}");
+            assert!(barre.contains(&MESSAGES.to_string()), "{role}");
+            // Quatre onglets au plus, à côté de « Plus », sur 390 px.
+            assert!(barre.len() <= 4, "{role} : {barre:?}");
+        }
     }
 
     #[test]

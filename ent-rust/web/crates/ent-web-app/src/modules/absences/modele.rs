@@ -4,7 +4,7 @@
 //! Les droits réels (lien parent, drapeaux `peut_voir_vs` / `peut_justifier_absence`)
 //! sont vérifiés par le serveur à chaque requête ; ici on décide seulement quoi proposer.
 
-use ent_web_api::{Absence, Enfant, MotifAbsence};
+use ent_web_api::{Absence, DeclarationAbsence, Enfant, MotifAbsence};
 use uuid::Uuid;
 
 use crate::composants_metier::absences::StatutAbsence;
@@ -78,6 +78,16 @@ pub fn a_justifier(absences: &[Absence]) -> usize {
 pub fn recentes_d_abord(mut absences: Vec<Absence>) -> Vec<Absence> {
     absences.sort_by(|a, b| b.debut.cmp(&a.debut).then(b.fin.cmp(&a.fin)));
     absences
+}
+
+/// Déclarations encore actives et non terminées, la plus proche d'abord.
+pub fn declarations_en_cours(
+    mut v: Vec<DeclarationAbsence>,
+    aujourdhui: chrono::NaiveDate,
+) -> Vec<DeclarationAbsence> {
+    v.retain(|d| d.statut == "active" && d.fin_jour >= aujourdhui);
+    v.sort_by_key(|d| (d.debut_jour, d.debut_heure));
+    v
 }
 
 /// Message quand le lien ne permet pas de justifier.
@@ -224,6 +234,34 @@ mod tests {
         assert!(!peut_justifier(&sans, &libre));
         assert!(!peut_retirer(&sans, &attente));
         assert_eq!(a_justifier(&[libre, attente, decidee, refusee]), 1);
+    }
+
+    #[test]
+    fn seules_les_declarations_actives_a_venir_restent() {
+        let d = |n: u128, jour: &str, statut: &str| DeclarationAbsence {
+            id: Uuid::from_u128(n),
+            eleve_id: Uuid::nil(),
+            source: "famille".into(),
+            debut_jour: jour.parse().unwrap(),
+            debut_heure: None,
+            fin_jour: jour.parse().unwrap(),
+            fin_heure: None,
+            motif: "maladie".into(),
+            commentaire: None,
+            declarant_nom: None,
+            declarant_qualite: None,
+            statut: statut.into(),
+        };
+        let l = declarations_en_cours(
+            vec![
+                d(1, "2026-12-30", "active"),
+                d(2, "2026-12-01", "active"),
+                d(3, "2026-12-26", "annulee"),
+                d(4, "2026-12-25", "active"),
+            ],
+            "2026-12-25".parse().unwrap(),
+        );
+        assert_eq!(l.iter().map(|x| x.id.as_u128()).collect::<Vec<_>>(), [4, 1]);
     }
 
     #[test]

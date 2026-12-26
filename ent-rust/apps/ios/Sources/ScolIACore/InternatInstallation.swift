@@ -123,7 +123,7 @@ public enum InternatInstallation {
     public static let aucunBilan = "Aucun bilan de la semaine n'a encore été publié."
     public static let fenetreFermee = "La réservation des créneaux n'est pas ouverte."
     public static let complet = "Aucun créneau libre : contactez l'internat."
-    public static let mentionWeb = "Les vœux de cohabitation et les demandes de séparation se gèrent sur le web."
+    public static let mentionWeb = "Les demandes de séparation et l'acceptation de chambre se gèrent sur le web."
     public static let reserve = "Le créneau est réservé."
     public static let annule = "La réservation est annulée."
 

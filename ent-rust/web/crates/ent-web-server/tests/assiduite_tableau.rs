@@ -13,7 +13,7 @@
 use std::net::SocketAddr;
 
 use chrono::NaiveTime;
-use ent_types::assiduite::PreferencePanneauDto;
+use ent_types::assiduite::{ActiviteAppeleeDto, PreferencePanneauDto};
 use ent_web_api::{ApiClient, ApiError};
 use ent_web_app::composants_metier::tableau_vs::modele::{
     disposition, moment, regrouper, vers_preference, Moment, Panneau,
@@ -342,4 +342,38 @@ async fn tableau_exclus_du_jour_et_file_du_matin() {
         prof.confirmer_arrivee_vs(ouvert.id, harry).await,
         Err(ApiError::Interdit(_)) | Err(ApiError::Introuvable(_))
     ));
+}
+
+/// La case « réservé à la vie scolaire » : lue par le CPE, réglée par la direction seulement, relue telle quelle.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reglage_des_activites_appelees() {
+    let Some(base) = demarrer().await else { return };
+    let l = labo::bootstrap(&base).await.expect("labo");
+    let (dir, prof) = (
+        personnel(&base, &l, "direction").await,
+        personnel(&base, &l, "prof").await,
+    );
+    let lire = || async {
+        dir.activites_appelees()
+            .await
+            .expect("activités")
+            .into_iter()
+            .find(|a| a.type_activite == "permanence")
+            .expect("permanence")
+    };
+    assert_eq!(dir.activites_appelees().await.unwrap().len(), 5);
+    let depart = lire().await;
+    let autre = ActiviteAppeleeDto {
+        reserve_vie_scolaire: !depart.reserve_vie_scolaire,
+        ..depart.clone()
+    };
+    assert!(matches!(
+        prof.regler_activite_appelee(&autre).await,
+        Err(ApiError::Interdit(_))
+    ));
+    assert_eq!(lire().await, depart, "un refus ne change rien");
+    dir.regler_activite_appelee(&autre).await.expect("réglage");
+    assert_eq!(lire().await, autre);
+    dir.regler_activite_appelee(&depart).await.expect("remise");
+    assert_eq!(lire().await, depart);
 }

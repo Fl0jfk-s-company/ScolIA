@@ -402,6 +402,9 @@ pub struct ParamsCommande {
     pub empreinte: Option<String>,
     #[serde(default)]
     pub confirme: Option<bool>,
+    /// `signer-devis` : accord exprès pour signer un devis dont la date de validité est passée.
+    #[serde(default)]
+    pub accepte_perime: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -646,6 +649,8 @@ fn commandes_disponibles(s: &SortieLigne, acces: &Acces) -> Vec<CommandeDispo> {
         ajoute("passer-finances", "Passer à l'étape suivante", false, false);
     }
     if etat == "a_signer" && acces.a(Action::VoyagesAutoriser) {
+        // Le devis, sa version et l'empreinte lue accompagnent la commande (écran des achats).
+        ajoute("signer-devis", "Signer le devis", false, false);
         ajoute(
             "passer-finances",
             "Passer aux finances sans devis signé",
@@ -868,15 +873,26 @@ pub(crate) async fn journaliser(
     sortie: Uuid,
     f: Fait<'_>,
 ) -> Result<(), EntDbError> {
+    journaliser_par(conn, a.etablissement_id, Some(a.user_id), sortie, f).await
+}
+
+/// Comme [`journaliser`], avec un auteur facultatif : sans auteur quand le journal ne doit pas le nommer.
+pub(crate) async fn journaliser_par(
+    conn: &mut PgConnection,
+    etablissement_id: Uuid,
+    acteur: Option<Uuid>,
+    sortie: Uuid,
+    f: Fait<'_>,
+) -> Result<(), EntDbError> {
     sqlx::query(
         "INSERT INTO ent_sortie_journal
              (id, etablissement_id, sortie_id, acteur_user_id, action, etat_avant, etat_apres, champ, avant, apres, motif)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
     )
     .bind(Uuid::new_v4())
-    .bind(a.etablissement_id)
+    .bind(etablissement_id)
     .bind(sortie)
-    .bind(a.user_id)
+    .bind(acteur)
     .bind(f.action)
     .bind(f.etat_avant)
     .bind(f.etat_apres)
@@ -3371,12 +3387,15 @@ impl PgEnt {
         let v = sqlx::query_as::<_, JournalVue>(
             "SELECT j.a, j.action, j.etat_avant, j.etat_apres, j.champ, j.avant, j.apres, j.motif,
                     (SELECT trim(coalesce(p.prenom || ' ', '') || p.nom) FROM ent_personne p
-                      WHERE p.etablissement_id = j.etablissement_id AND p.user_id = j.acteur_user_id LIMIT 1) AS acteur_nom
+                      WHERE p.etablissement_id = j.etablissement_id AND p.user_id = j.acteur_user_id
+                        AND ($3 OR j.action NOT LIKE 'desaccord%') LIMIT 1) AS acteur_nom
                FROM ent_sortie_journal j
               WHERE j.etablissement_id = $1 AND j.sortie_id = $2 ORDER BY j.a, j.id",
         )
         .bind(a.etablissement_id)
         .bind(id)
+        // Les lignes d'opposition ne nomment leur auteur qu'à la direction (lignes déjà écrites comprises).
+        .bind(acces.a(Action::VoyagesAutoriser))
         .fetch_all(&mut *t)
         .await
         .map_err(db)?;
@@ -3459,7 +3478,9 @@ impl PgEnt {
         let mut t = tx(self, a).await?;
         let v = sqlx::query_as::<_, VoyageFamille>(
             "SELECT s.id AS sortie_id, s.titre, s.debut, s.fin, s.destination, s.destination_libelle,
-                    s.point_rendez_vous, s.etat, e.prenom AS enfant_prenom, sp.etat AS etat_participant
+                    s.point_rendez_vous, s.etat, e.prenom AS enfant_prenom,
+                    -- « prêt » ou « bloqué » dirait à un titulaire ce que l'autre a signé ou refusé.
+                    CASE WHEN sp.etat IN ('pret','bloque') THEN 'inscrit' ELSE sp.etat END AS etat_participant
                FROM ent_sortie_participant sp
                JOIN ent_sortie s ON s.etablissement_id = sp.etablissement_id AND s.id = sp.sortie_id
                JOIN ent_eleve e ON e.etablissement_id = sp.etablissement_id AND e.id = sp.eleve_id

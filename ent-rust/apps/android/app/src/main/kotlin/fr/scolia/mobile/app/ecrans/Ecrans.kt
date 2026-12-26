@@ -94,7 +94,7 @@ val ecransHistoriques: List<EcranDeclare> = listOf(
     EcranDeclare(Module.AGENDA) { m, c, _ -> EcranAgenda(m, c) },
     EcranDeclare(Module.SAISIE_NOTES) { m, _, _ -> EcranSaisieNotes(m) },
     EcranDeclare(Module.EDT) { m, c, _ -> EcranEdt(m, c) },
-    EcranDeclare(Module.MESSAGERIE) { m, _, _ -> EcranMessagerie(m) },
+    EcranDeclare(Module.MESSAGERIE) { m, c, _ -> EcranMessagerie(m, c.espace.profil, c.me.eleveId) },
     EcranDeclare(Module.SIGNALER) { m, _, _ -> EcranSignaler(m) },
     EcranDeclare(Module.MATERIEL) { m, _, _ -> EcranMateriel(m) },
     EcranDeclare(fr.scolia.mobile.core.Invitations.MODULE) { m, _, _ -> EcranInvitations(m) },
@@ -244,6 +244,7 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
         items(a.lignes, key = { it.eleveId }) { l ->
             Column(Modifier.padding(vertical = 6.dp)) {
                 Text(l.eleveLabel ?: "Élève", style = MaterialTheme.typography.bodyLarge)
+                l.libelleCourt?.let { Text(it.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary) }
                 BoutonAmenagements(modele, l.eleveId, l.eleveLabel ?: "l'élève")
                 if (observe) BoutonObservation(modele, l.eleveId, l.eleveLabel ?: "l'élève")
                 if (punit || incident) BoutonSanctions(modele, a.id, l.eleveId, l.eleveLabel ?: "l'élève", punit, incident)

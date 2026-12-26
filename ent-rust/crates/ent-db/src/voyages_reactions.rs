@@ -14,6 +14,7 @@
 //! | `voyages.a_completer` | `voyages_a_completer` | porteur |
 //! | `voyages.refusee` | `voyages_refusee` | porteur |
 //! | `voyages.autorisee` | `voyages_validee` | porteur |
+//! | `voyages.annulee` | `voyages_annulee` | porteur (les envois externes sont confirmés à la main : `voyages_annulation.rs`) |
 //! | `voyages.rappel_organisateur` | `voyages_rappel_organisateur` | porteur |
 //! | `voyages.acompte_echeance` | `voyages_acompte_echeance` | comptabilité, direction (`voyages.argent`) |
 //! | `voyages.bordereau_signale` | `voyages_bordereau_signale` | comptabilité, direction (`voyages.argent`) |
@@ -38,6 +39,7 @@ const TYPES_VOYAGES: &[&str] = &[
     "voyages.a_completer",
     "voyages.refusee",
     "voyages.autorisee",
+    "voyages.annulee",
     "voyages.rappel_organisateur",
     "voyages.acompte_echeance",
     "voyages.bordereau_signale",
@@ -119,6 +121,13 @@ fn message_pour(type_name: &str, payload: &serde_json::Value, titre_sortie: &str
             cible: Cible::Porteur,
             titre: "Sortie validée".into(),
             corps: format!("« {titre_sortie} » est autorisée."),
+        },
+        // Rien ne part tout seul aux familles ni aux prestataires : le porteur est invité à les prévenir.
+        "voyages.annulee" => Message {
+            nature: "voyages_annulee",
+            cible: Cible::Porteur,
+            titre: "Sortie annulée : prévenir les personnes concernées".into(),
+            corps: format!("« {titre_sortie} » est annulée. Familles, encadrants, cuisine et transporteur ne sont pas encore prévenus : confirmez l'envoi depuis le dossier."),
         },
         "voyages.rappel_organisateur" => {
             let code = payload.get("code").and_then(|v| v.as_str()).unwrap_or("");

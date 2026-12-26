@@ -46,13 +46,34 @@ pub fn Coquille(
     /// Liens du pied de navigation, avant « Se déconnecter » (ex. « Compte »).
     #[prop(optional, into)]
     liens_pied: Signal<Vec<EntreeNav>>,
+    /// Adresses gardées visibles dans la barre du téléphone ; les autres s'ouvrent par « Plus ».
+    /// Liste vide : toute la navigation reste affichée.
+    #[prop(optional, into)]
+    epingles: Signal<Vec<String>>,
     on_deconnexion: Callback<()>,
     children: Children,
 ) -> impl IntoView {
+    // Menu complet du téléphone, refermé à chaque changement de page.
+    let ouvert = RwSignal::new(false);
+    Effect::new(move |_| {
+        courant.track();
+        ouvert.set(false);
+    });
+    let repliable = move || epingles.with(|e| !e.is_empty());
     view! {
         <div class="ui-coquille" class:ui-coquille--rail=move || rail.get()>
             <a class="lien-evitement" href="#contenu">"Aller au contenu"</a>
-            <nav class="ui-coquille__nav" aria-label="Navigation principale">
+            <nav
+                class="ui-coquille__nav"
+                class:ui-coquille__nav--repliable=repliable
+                class:ui-coquille__nav--ouvert=move || ouvert.get()
+                aria-label="Navigation principale"
+                on:keydown=move |ev| {
+                    if ev.key() == "Escape" {
+                        ouvert.set(false);
+                    }
+                }
+            >
                 <div class="ui-coquille__marque">
                     <span class="ui-coquille__logo"><img src="/marque/s-clair.svg" alt="" width="20" height="20"/></span>
                     <span class="ui-coquille__nom">
@@ -60,7 +81,26 @@ pub fn Coquille(
                         <span class="ui-coquille__etab">{move || etablissement.get()}</span>
                     </span>
                 </div>
-                <ul class="ui-coquille__liens">
+                {move || {
+                    repliable()
+                        .then(|| {
+                            view! {
+                                <button
+                                    type="button"
+                                    class="ui-coquille__lien ui-coquille__lien--bouton ui-coquille__plus"
+                                    aria-controls="ui-coquille-liens"
+                                    aria-expanded=move || if ouvert.get() { "true" } else { "false" }
+                                    on:click=move |_| ouvert.update(|o| *o = !*o)
+                                >
+                                    <span aria-hidden="true">"···"</span>
+                                    <span class="ui-coquille__libelle">
+                                        {move || if ouvert.get() { "Fermer" } else { "Plus" }}
+                                    </span>
+                                </button>
+                            }
+                        })
+                }}
+                <ul class="ui-coquille__liens" id="ui-coquille-liens" on:click=move |_| ouvert.set(false)>
                     <For
                         each=move || entrees.get()
                         key=|e| (e.href.clone(), e.badge.clone())
@@ -68,8 +108,9 @@ pub fn Coquille(
                             let href = e.href.clone();
                             let libelle = e.libelle.clone();
                             let titre = e.libelle.clone();
+                            let adresse = e.href.clone();
                             view! {
-                                <li>
+                                <li class:ui-coquille__epingle=move || epingles.with(|p| p.contains(&adresse))>
                                     <a
                                         class="ui-coquille__lien"
                                         href=e.href.clone()

@@ -1103,6 +1103,34 @@ impl PgEnt {
         Ok(rows.into_iter().map(|r| r.vue(sante)).collect())
     }
 
+    /// Contraintes d'un élève lues à l'écran : la trace est écrite avant de servir (R-S8). Le passage au self, qui a son
+    /// propre journal, appelle directement la lecture.
+    pub async fn consulter_contraintes_eleve_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+        audience: Option<Audience>,
+    ) -> Result<Vec<ContraintePubliee>, EntDbError> {
+        let v = self.contraintes_eleve_for_actor(etab, acteur, role, eleve_id, audience).await?;
+        self.tracer_acces_sante(etab, acteur, role, Some(eleve_id), "consignes").await?;
+        Ok(v)
+    }
+
+    /// Même trace pour la liste d'une audience.
+    pub async fn consulter_contraintes_liste_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        audience: Audience,
+    ) -> Result<Vec<ContraintesEleve>, EntDbError> {
+        let v = self.contraintes_liste_for_actor(etab, acteur, role, audience).await?;
+        self.tracer_acces_sante(etab, acteur, role, None, "consignes").await?;
+        Ok(v)
+    }
+
     /// Liste des élèves ayant une contrainte pour l'audience (cantine, sorties,
     /// professeurs : ceux dont l'acteur a la charge).
     pub async fn contraintes_liste_for_actor(

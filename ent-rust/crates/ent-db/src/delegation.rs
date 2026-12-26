@@ -370,7 +370,7 @@ impl PgEnt {
             }
         }
         // Anti-escalade : on ne délègue que ce que l'on détient (délégations reçues comprises).
-        self.exiger_couverture(etab, a.user_id, a.role, &droits)
+        self.exiger_couverture_periode(etab, a.user_id, a.role, &droits, Some(debut), Some(s.fin))
             .await?;
         let id = Uuid::new_v4();
         let stock: Vec<DroitDelegue> = s

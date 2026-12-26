@@ -82,6 +82,43 @@ pub fn sous_titre(mode: ModePortail) -> &'static str {
     }
 }
 
+/// Réservations de salle du jour non terminées : (salle, horaire et objet), « En cours » en tête de détail.
+pub fn salles_du_jour(
+    reservations: &[ent_types::agenda::ReservationVue],
+    jour: chrono::NaiveDate,
+    maintenant: chrono::NaiveTime,
+) -> Vec<(String, String)> {
+    let mut l: Vec<_> = reservations
+        .iter()
+        .filter(|r| {
+            r.jour == jour
+                && r.heure_fin > maintenant
+                && matches!(r.statut.as_str(), "demandee" | "confirmee")
+        })
+        .collect();
+    l.sort_by_key(|r| r.heure_debut);
+    l.into_iter()
+        .map(|r| {
+            let etat = if r.statut == "demandee" {
+                " · à valider"
+            } else if r.heure_debut <= maintenant {
+                " · en cours"
+            } else {
+                ""
+            };
+            (
+                r.salle_libelle.clone(),
+                format!(
+                    "{}–{} · {}{etat}",
+                    r.heure_debut.format("%H:%M"),
+                    r.heure_fin.format("%H:%M"),
+                    r.intitule
+                ),
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,5 +170,48 @@ mod tests {
     fn seul_le_professeur_a_le_bloc_appel() {
         assert!(est_professeur(ProfilPortail::Professeur));
         assert!(!est_professeur(ProfilPortail::Famille));
+    }
+
+    #[test]
+    fn mes_salles_du_jour() {
+        let h = |h| chrono::NaiveTime::from_hms_opt(h, 0, 0).unwrap();
+        let jour = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let r = |debut, statut: &str| ent_types::agenda::ReservationVue {
+            id: Default::default(),
+            salle_id: Default::default(),
+            salle_libelle: "B12".into(),
+            jour,
+            heure_debut: h(debut),
+            heure_fin: h(debut + 1),
+            intitule: "Atelier".into(),
+            motif_categorie: "autre".into(),
+            demandeur_nom: None,
+            pour_nom: None,
+            statut: statut.into(),
+            effectif: None,
+            mise_en_place: None,
+            commentaire: None,
+            je_suis_demandeur: true,
+            serie_id: None,
+            motif_decision: None,
+            matiere: None,
+            classe: None,
+            pour_user_id: None,
+            modifiable: true,
+            concerne: true,
+        };
+        let l = salles_du_jour(
+            &[
+                r(16, "confirmee"),
+                r(8, "confirmee"),
+                r(14, "confirmee"),
+                r(17, "refusee"),
+            ],
+            jour,
+            chrono::NaiveTime::from_hms_opt(14, 30, 0).unwrap(),
+        );
+        assert_eq!(l.len(), 2, "{l:?}");
+        assert!(l[0].1.ends_with("en cours"));
+        assert!(!l[1].1.contains("en cours"));
     }
 }
