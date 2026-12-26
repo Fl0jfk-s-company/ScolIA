@@ -6,7 +6,7 @@
 use domain_eleve::{livret_complet, 
     appreciation_valide, domaine_du_niveau, domaines_livret, maitrise_connue, periode_connue, cycle_niveau,
 };
-use ent_auth::Action;
+use ent_auth::{Action, Role};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use uuid::Uuid;
@@ -28,6 +28,46 @@ fn db(e: sqlx::Error) -> EntDbError {
 pub struct PositionLivret {
     pub domaine: String,
     pub maitrise: String,
+}
+
+pub use ent_types::ecole::{LigneLivretFamilleDto as LigneLivretFamille, LivretFamilleDto as LivretFamille};
+
+fn libelle_domaine(code: &str) -> &str {
+    match code {
+        "langage" => "Langage oral et écrit",
+        "francais" => "Français",
+        "mathematiques" => "Mathématiques",
+        "langues_vivantes" => "Langues vivantes",
+        "eps" => "Éducation physique et sportive",
+        "arts" => "Arts",
+        "emc" => "Enseignement moral et civique",
+        "sciences" => "Sciences et technologie",
+        "histoire_geographie" => "Histoire et géographie",
+        "explorer_le_monde" => "Explorer le monde",
+        "numerique" => "Numérique",
+        autre => autre,
+    }
+}
+
+fn libelle_maitrise(code: &str) -> &str {
+    match code {
+        "non_atteints" => "Objectifs non atteints",
+        "partiellement_atteints" => "Partiellement atteints",
+        "atteints" => "Objectifs atteints",
+        "depasses" => "Objectifs dépassés",
+        autre => autre,
+    }
+}
+
+fn libelle_periode(code: &str) -> &str {
+    match code {
+        "T1" => "Trimestre 1",
+        "T2" => "Trimestre 2",
+        "T3" => "Trimestre 3",
+        "S1" => "Semestre 1",
+        "S2" => "Semestre 2",
+        autre => autre,
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -264,6 +304,56 @@ impl PgEnt {
         let r = Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, periode).await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
+    }
+
+    /// Livret lu par la famille (responsable ou élève) : les seules périodes **visées**, avec les droits de
+    /// lecture des bulletins du second degré (rubrique « notes », interdictions, ancien élève). Une période
+    /// rouverte par la direction disparaît jusqu'à son nouveau visa.
+    pub async fn ecole_livret_famille_for_actor(
+        &self,
+        etablissement_id: Uuid,
+        acteur: Uuid,
+        role: &str,
+        eleve_id: Uuid,
+    ) -> Result<Vec<LivretFamille>, EntDbError> {
+        // Le personnel lit le livret par sa classe (`ecole_livret_lire`), jamais par cette porte.
+        if !matches!(Role::parse(role), Some(Role::Parent | Role::Eleve)) {
+            return Err(EntDbError::Forbidden);
+        }
+        self.eva_acces_bulletins(etablissement_id, acteur, role, eleve_id).await?;
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let periodes: Vec<(Uuid, String, String, Option<String>, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+            "SELECT p.annee_id, a.libelle, p.periode, p.appreciation, p.visa_le
+               FROM public.ent_ecole_livret_periode p
+               JOIN public.ent_annee_scolaire a ON a.etablissement_id = p.etablissement_id AND a.id = p.annee_id
+              WHERE p.etablissement_id = $1 AND p.eleve_id = $2 AND p.visa_le IS NOT NULL
+              ORDER BY a.libelle DESC, p.periode DESC",
+        )
+        .bind(etablissement_id)
+        .bind(eleve_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut sortie = Vec::with_capacity(periodes.len());
+        for (annee_id, annee, periode, appreciation, vise_le) in periodes {
+            let l = Self::livret_lire_tx(&mut tx, etablissement_id, annee_id, eleve_id, &periode).await?;
+            let domaines = l
+                .positions
+                .into_iter()
+                .map(|p| LigneLivretFamille {
+                    domaine: libelle_domaine(&p.domaine).to_string(),
+                    maitrise: libelle_maitrise(&p.maitrise).to_string(),
+                })
+                .collect();
+            sortie.push(LivretFamille {
+                annee,
+                periode: libelle_periode(&periode).to_string(),
+                vise_le: vise_le.date_naive(),
+                domaines,
+                appreciation,
+            });
+        }
+        Ok(sortie)
     }
 
     pub async fn ecole_livret_lire(

@@ -1271,7 +1271,7 @@ impl PgEnt {
                FROM ent_asd_absence a
                JOIN ent_asd_absence_seance s
                  ON s.etablissement_id = a.etablissement_id AND s.absence_id = a.id AND s.jour = $2
-                AND s.retiree_le IS NULL AND s.kind = 'seance'
+                AND s.retiree_le IS NULL AND (s.kind = 'seance' OR s.appel_id IS NOT NULL)
                JOIN ent_eleve e ON e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id
               WHERE a.etablissement_id = $1 AND a.etat IN ('ouvert', 'a_qualifier') AND a.qualification = 'en_attente'
                 AND a.prevenue = false AND a.motif_id IS NULL AND a.nature_code IS NULL

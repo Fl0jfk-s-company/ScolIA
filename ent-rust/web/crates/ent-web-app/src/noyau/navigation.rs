@@ -11,6 +11,8 @@ pub const ACCUEIL: &str = "/web";
 pub const EMPLOI_DU_TEMPS: &str = "/web/emploi-du-temps";
 /// EDT de la semaine (personnel, classe, salle, élève) : S2-5.
 pub const EDT_SEMAINE: &str = "/web/edt/semaine";
+/// Création, modification et import des cours de l'emploi du temps (`edt.gerer`).
+pub const EDT_COURS: &str = "/web/edt/cours";
 /// Absences de personnel et remplacements (`edt.gerer`) : S2-5.
 pub const REMPLACEMENTS: &str = "/web/edt/remplacements";
 /// Publication des versions d'emploi du temps (socle 10, T5) : réservée à `edt.publication_lire`.
@@ -98,6 +100,10 @@ pub const PARCOURS: &str = "/web/documents/parcours";
 /// Coffre de documents (socle 7, D12c) : famille, élève et agent ; chemin disjoint du registre du courrier.
 /// Mouvements de l'infirmerie (socle 34, SW1) : envois, file, présents ; selon `sante.envoyer`, `sante.registre.saisir`, `sante.mouvements.lire`.
 pub const MOUVEMENTS_SANTE: &str = "/web/sante/mouvements";
+/// Registre des accidents d'élèves (socle 34) : infirmerie, vie scolaire, direction.
+pub const ACCIDENTS_ELEVES: &str = "/web/sante/accidents";
+/// Ouverture du module santé (socle 34, S1) : avis du DPO, activation, cercle de soins (`sante.module.lire`).
+pub const MODULE_SANTE: &str = "/web/sante/module";
 /// Registre des mouvements et fermetures de l'infirmerie (socle 34, SW2) : cercle de soins et direction.
 pub const REGISTRE_SANTE: &str = "/web/sante/registre";
 pub const MES_DOCUMENTS: &str = "/web/mes-documents";
@@ -111,6 +117,8 @@ pub const REPARTITION: &str = "/web/repartition";
 pub const PERISCOLAIRE: &str = "/web/periscolaire";
 pub const ACTIVITES_ENFANT: &str = "/web/activites-enfant";
 pub const TRANSPORTS: &str = "/web/transports";
+/// Socle 43 (PS6) : mise en facturation des activités et attestations de présence.
+pub const FACTURATION_PERISCOLAIRE: &str = "/web/periscolaire/facturation";
 /// Inclusion (socle 35) : accueil du module, selon `GET /inclusion/mes-acces` (entrée proposée à qui a une capacité).
 pub const INCLUSION: &str = "/web/inclusion";
 /// Examens (socle 38, EX-W1) : tableau des sessions (`examens.session_gerer` ou `examens.parametrer`) ; calendrier
@@ -349,6 +357,8 @@ pub const FORMULAIRES_A_REPONDRE: &str = "/web/frm/a-repondre";
 /// Finances (S2-9) : comptabilité (personnel) et factures des payeurs (familles).
 pub const COMPTABILITE: &str = "/web/comptabilite";
 pub const GRILLES_TARIFAIRES: &str = "/web/comptabilite/grilles";
+/// Socle 24 (F8) : réductions de fratrie, de personnel et autres.
+pub const REDUCTIONS: &str = "/web/comptabilite/reductions";
 pub const RESTAURATION: &str = "/web/restauration";
 pub const MENUS_CUISINE: &str = "/web/repas/menus";
 pub const MENUS_CANTINE: &str = "/web/menus-cantine";
@@ -394,6 +404,10 @@ pub const COMPTES_DEBITEURS: &str = "/web/comptes-debiteurs";
 pub const JOURNAL_FINANCIER: &str = "/web/journal-financier";
 /// Socle 25 (P1d) : règlements, reçus et quittances (droit `paiements.lire`) ; l'espace famille est `/web/mes-recus`.
 pub const REGLEMENTS: &str = "/web/reglements";
+/// Socle 25 : prélèvements SEPA (lots, pré-notifications), d'où partent mandats, incidents, plans et recouvrement
+/// (pages auparavant sans entrée de menu : inventaire du 2026-12-26).
+pub const PRELEVEMENTS: &str = "/web/prelevements";
+pub const MANDATS_PRELEVEMENT: &str = "/web/mandats";
 pub const PORTE_MONNAIE: &str = "/web/porte-monnaie";
 pub const ATTESTATIONS: &str = "/web/attestations";
 pub const REPARTITION_PAYEURS: &str = "/web/repartition-payeurs";
@@ -862,6 +876,20 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Personne,
         ));
     }
+    if moteur.a("sante.registre.lire") || moteur.a("sante.mouvements.lire") {
+        v.push(entree(
+            "Accidents d'élèves",
+            ACCIDENTS_ELEVES,
+            NomIcone::Personne,
+        ));
+    }
+    if moteur.a("sante.module.lire") {
+        v.push(entree(
+            "Ouverture du module santé",
+            MODULE_SANTE,
+            NomIcone::Personne,
+        ));
+    }
     if moteur.peut_lire_registre_sante() || moteur.peut_fermer_infirmerie() {
         v.push(entree(
             "Registre de l'infirmerie",
@@ -880,6 +908,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree("Discipline", PROCEDURE_FAMILLE, NomIcone::Ecole));
     }
     if moteur.peut_gerer_edt() {
+        v.push(entree("Cours (EDT)", EDT_COURS, NomIcone::Agenda));
         v.push(entree("Remplacements", REMPLACEMENTS, NomIcone::Personne));
     }
     if droits.personnel && moteur.peut_lire_publications_edt() {
@@ -1092,6 +1121,13 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel && moteur.peut_lire_periscolaire() {
         v.push(entree("Périscolaire", PERISCOLAIRE, NomIcone::Agenda));
+    }
+    if droits.personnel && moteur.peut_gerer_periscolaire() && moteur.peut_gerer_facturation() {
+        v.push(entree(
+            "Facturation périscolaire",
+            FACTURATION_PERISCOLAIRE,
+            NomIcone::Agenda,
+        ));
     }
     if droits.personnel && moteur.peut_lire_transports() {
         v.push(entree("Transports", TRANSPORTS, NomIcone::Agenda));
@@ -1445,6 +1481,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             GRILLES_TARIFAIRES,
             NomIcone::Salle,
         ));
+        v.push(entree("Réductions", REDUCTIONS, NomIcone::Salle));
     }
     // Socle 40 : restauration (self, consignes, volumes) selon le moteur de droits.
     if moteur.peut_scanner_repas() {
@@ -1461,7 +1498,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.mes_absences || droits.portail_famille {
         v.push(entree("Mon orientation", MON_ORIENTATION, NomIcone::Salle));
-        v.push(entree("Menus de la cantine", MENUS_CANTINE, NomIcone::Salle));
+        v.push(entree(
+            "Menus de la cantine",
+            MENUS_CANTINE,
+            NomIcone::Salle,
+        ));
     }
     // Le professeur principal (droits de mission sur son périmètre) suit les élèves de sa classe.
     if moteur.a_etablissement("orientation.gerer")
@@ -1558,6 +1599,19 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Porte-monnaie de cantine",
             PORTE_MONNAIE,
+            NomIcone::Salle,
+        ));
+    }
+    // Ces deux pages lisent la facturation : le secrétariat, qui encaisse sans la lire, y serait refusé.
+    if moteur.peut_lire_facturation() {
+        v.push(entree(
+            "Prélèvements et recouvrement",
+            PRELEVEMENTS,
+            NomIcone::Salle,
+        ));
+        v.push(entree(
+            "Mandats de prélèvement",
+            MANDATS_PRELEVEMENT,
             NomIcone::Salle,
         ));
     }
@@ -1995,6 +2049,20 @@ mod tests {
             .into_iter()
             .map(|e| e.href)
             .collect()
+    }
+
+    /// Le secrétariat encaisse sans lire la facturation : pas d'entrée vers une page qui lui serait refusée.
+    #[test]
+    fn prelevements_et_mandats_suivent_la_lecture_de_la_facturation() {
+        let secretariat = DroitsMoteur::new(vec![droit("paiements.encaisser", "etablissement")]);
+        let v = adresses(droits_du_role("administratif"), &secretariat);
+        assert!(v.contains(&REGLEMENTS.to_string()));
+        assert!(!v.contains(&PRELEVEMENTS.to_string()));
+        assert!(!v.contains(&MANDATS_PRELEVEMENT.to_string()));
+        let compta = DroitsMoteur::new(vec![droit("facturation.lire", "etablissement")]);
+        let v = adresses(droits_du_role("compta"), &compta);
+        assert!(v.contains(&PRELEVEMENTS.to_string()));
+        assert!(v.contains(&MANDATS_PRELEVEMENT.to_string()));
     }
 
     #[test]

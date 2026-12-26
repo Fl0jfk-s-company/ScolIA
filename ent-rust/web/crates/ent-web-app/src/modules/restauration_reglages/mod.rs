@@ -17,7 +17,7 @@ pub mod modele;
 
 use chrono::NaiveDate;
 use ent_web_api::restauration::{ActiviteRepasDto, FormuleRepasDto, PointServiceDto};
-use ent_web_api::{ApiError, FiltreListeEleves};
+use ent_web_api::FiltreListeEleves;
 use ent_web_ui::{
     Alerte, Badge, Bouton, Case, ChampTexte, EnTetePage, EtatVide, Niveau, OptionSegment, Segmente,
     Selection, Squelette, Taille, Variante,
@@ -32,12 +32,14 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_longue};
 
+use crate::modules::restauration::modele::{libelle_kind, options_kinds};
+
 use modele::{
-    cause_de_ligne, code_service_libre, droits_par_jour, fenetre_droits, heure_pour_champ,
+    cause_de_ligne, code_activite, droits_par_jour, fenetre_droits, heure_pour_champ,
     libelle_formule, libelle_service, libelle_statut_droit, options_causes_non_repas,
     options_formules, options_services, resume_formule, ton_statut_droit, valider_formule,
-    valider_horaires, valider_libelle_point, valider_non_repas, valider_recherche, ChampsFormule,
-    JOURS_SEMAINE, MAX_RESULTATS_ELEVES,
+    valider_horaires, valider_libelle_activite, valider_libelle_point, valider_non_repas,
+    valider_recherche, ChampsFormule, JOURS_SEMAINE, MAX_RESULTATS_ELEVES,
 };
 
 /// Page « Réglages de la restauration » : `/web/repas/reglages`.
@@ -87,7 +89,7 @@ fn SectionServices() -> impl IntoView {
     });
     view! {
         <PointsDeService version=version/>
-        <NouveauService version=version activites=activites/>
+        <RepasEtActivites version=version/>
         {move || match activites.get() {
             None => view! { <Squelette lignes=3 libelle="Chargement des services…"/> }.into_any(),
             Some(Err(e)) => view! {
@@ -95,65 +97,13 @@ fn SectionServices() -> impl IntoView {
             }.into_any(),
             Some(Ok(acts)) if acts.is_empty() => view! {
                 <EtatVide titre="Aucun service"
-                    message="Aucun service de restauration n'est défini pour cet établissement."/>
+                    message="Aucun repas ni activité n'est défini : créez-en un ci-dessus pour pouvoir remplir la grille des élèves."/>
             }.into_any(),
             Some(Ok(acts)) => view! {
                 <Horaires activites=acts.clone()/>
                 <Formules activites=acts/>
             }.into_any(),
         }}
-    }
-}
-
-/// Création d'un service : sans lui, ni horaires, ni formules, ni menus.
-#[component]
-fn NouveauService(
-    version: RwSignal<u32>,
-    activites: LocalResource<Result<Vec<ActiviteRepasDto>, ApiError>>,
-) -> impl IntoView {
-    let libelle = RwSignal::new(String::new());
-    let kind = RwSignal::new("midi".to_string());
-    let erreur = RwSignal::new(None::<String>);
-    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
-    let ajouter = Callback::new(move |ev: leptos::ev::SubmitEvent| {
-        ev.prevent_default();
-        // Tant que la liste n'est pas connue, on ne choisit pas de code : il pourrait écraser un service.
-        let Some(Ok(existants)) = activites.get_untracked() else {
-            return;
-        };
-        let l = libelle.get_untracked().trim().to_string();
-        if l.is_empty() {
-            erreur.set(Some("Donnez un nom au service.".to_string()));
-            return;
-        }
-        erreur.set(None);
-        let k = kind.get_untracked();
-        let code = code_service_libre(&k, existants.iter().map(|a| a.code.as_str()));
-        ecriture.lancer(async move {
-            session::client()
-                .creer_activite_repas(&code, &l, &k)
-                .await?;
-            libelle.set(String::new());
-            Ok(format!("Service « {l} » créé."))
-        });
-    });
-    view! {
-        <section class="classe-section" aria-labelledby="repas-service-titre">
-            <h2 id="repas-service-titre">"Nouveau service"</h2>
-            <form on:submit=move |ev| ajouter.run(ev) novalidate=true>
-                <Selection id="repas-service-moment" libelle="Moment" valeur=kind
-                    options={[("midi", "Déjeuner"), ("soir", "Dîner"), ("etude", "Étude"),
-                        ("garderie", "Garderie"), ("autre", "Autre")]
-                        .iter().map(|(v, l)| (v.to_string(), l.to_string())).collect::<Vec<_>>()}/>
-                <ChampTexte id="repas-service-libelle" libelle="Nom du service" valeur=libelle
-                    requis=true erreur=Signal::derive(move || erreur.get())/>
-                <Bouton soumettre=true variante=Variante::Primaire
-                    en_cours=Signal::derive(move || ecriture.en_cours.get())>
-                    "Créer le service"
-                </Bouton>
-            </form>
-            <RetourEcriture ecriture=ecriture/>
-        </section>
     }
 }
 
@@ -242,6 +192,93 @@ fn PointsDeService(version: RwSignal<u32>) -> impl IntoView {
                 <Bouton soumettre=true variante=Variante::Primaire
                     en_cours=Signal::derive(move || ecriture.en_cours.get())>
                     "Ajouter le point de service"
+                </Bouton>
+            </form>
+            <RetourEcriture ecriture=ecriture/>
+        </section>
+    }
+}
+
+/// Repas et activités de l'établissement : sans eux, aucune grille d'élève ne peut être remplie. Cette section a sa
+/// propre lecture pour rester montée (et garder son message) quand la liste change.
+#[component]
+fn RepasEtActivites(version: RwSignal<u32>) -> impl IntoView {
+    let activites = LocalResource::new(move || {
+        let _ = version.get();
+        async { session::client().activites_repas().await }
+    });
+    let libelle = RwSignal::new(String::new());
+    let kind = RwSignal::new("midi".to_string());
+    let erreur = RwSignal::new(None::<String>);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+
+    let ajouter = Callback::new(move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let l = match valider_libelle_activite(&libelle.get_untracked()) {
+            Ok(l) => l,
+            Err(m) => {
+                erreur.set(Some(m.to_string()));
+                return;
+            }
+        };
+        // Sans la liste, on ne peut pas choisir un code libre.
+        let Some(Ok(existantes)) = activites.get_untracked() else {
+            erreur.set(Some(
+                "La liste n'est pas encore chargée : réessayez.".to_string(),
+            ));
+            return;
+        };
+        erreur.set(None);
+        let code = code_activite(&l, &existantes);
+        let k = kind.get_untracked();
+        ecriture.lancer(async move {
+            session::client()
+                .creer_activite_repas(&code, &l, &k)
+                .await?;
+            libelle.set(String::new());
+            Ok(format!("« {l} » ajouté."))
+        });
+    });
+
+    view! {
+        <section class="classe-section" aria-labelledby="repas-activites-titre">
+            <h2 id="repas-activites-titre">"Repas et activités"</h2>
+            <p class="texte-attenue">"Ce qu'un élève peut suivre chaque jour : repas du midi ou du soir, étude, garderie… Sa grille se remplit ensuite depuis sa fiche."</p>
+            {move || match activites.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des repas et activités…"/> }.into_any(),
+                Some(Err(e)) => view! {
+                    <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| activites.refetch())/>
+                }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! {
+                    <p class="texte-attenue">"Aucun repas ni activité pour l'instant."</p>
+                }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="ui-liste">
+                        {l.into_iter().map(|a| {
+                            let detail = if a.actif {
+                                libelle_kind(&a.kind).to_string()
+                            } else {
+                                format!("{} · désactivé", libelle_kind(&a.kind))
+                            };
+                            view! {
+                                <li class="ui-liste__element">
+                                    <div class="ui-liste__principal">
+                                        <span class="ui-liste__titre">{a.libelle}</span>
+                                        <span class="ui-liste__detail">{detail}</span>
+                                    </div>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+            <form on:submit=move |ev| ajouter.run(ev) novalidate=true>
+                <ChampTexte id="repas-activite-libelle" libelle="Nom" valeur=libelle requis=true
+                    erreur=Signal::derive(move || erreur.get())/>
+                <Selection id="repas-activite-kind" libelle="Nature" valeur=kind options=options_kinds()/>
+                <Bouton soumettre=true variante=Variante::Primaire
+                    en_cours=Signal::derive(move || ecriture.en_cours.get())>
+                    "Ajouter"
                 </Bouton>
             </form>
             <RetourEcriture ecriture=ecriture/>

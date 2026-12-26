@@ -275,6 +275,32 @@ impl PgEnt {
             if vues.contains(seance) {
                 continue;
             }
+            // Reprise anticipée ou annulation : un cours à venir déjà annulé ou confié à un autre le reste tant
+            // qu'on ne le rétablit pas. L'impact est gardé « à revoir », sinon plus aucun écran ne le signale.
+            let reste: Option<(bool, bool)> = sqlx::query_as(
+                "SELECT s.etat = 'annulee' AND e.ici,
+                        (s.remplacant_user_id IS NOT NULL AND s.remplacant_user_id <> s.prof_user_id) AND e.ici
+                   FROM ent_edt_seance s
+                  CROSS JOIN LATERAL (
+                        -- Seulement l'exception posée pour cette absence (ou à la main), jamais une fermeture,
+                        -- une grève ou une autre absence : « Rétablir le cours » la lèverait.
+                        SELECT EXISTS (SELECT 1 FROM ent_edt_exception x
+                                        WHERE x.etablissement_id = $1 AND x.creneau_id = s.creneau_id AND x.jour = s.jour
+                                          AND (x.absence_rh_id = $3 OR (x.absence_rh_id IS NULL AND x.lot_id IS NULL))) AS ici
+                        ) e
+                  WHERE s.etablissement_id = $1 AND s.id = $2 AND s.jour >= ent_jour_etablissement($1)
+                    AND s.etat <> 'retiree'
+                    AND NOT EXISTS (SELECT 1 FROM ent_absp_plage p
+                                     WHERE p.etablissement_id = $1 AND p.absence_id = $3 AND p.retiree_le IS NULL
+                                       AND $4 AND p.debut < s.fin_utc AND p.fin > s.debut_utc)",
+            )
+            .bind(etab)
+            .bind(seance)
+            .bind(absence_id)
+            .bind(touche_l_organisation(&a.etat))
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
             // Plus de séance touchée (absence annulée ou écourtée, plage retirée) : une demande encore **ouverte**
             // n'a plus d'objet. Elle est close (cause « absence_annulee »), le remplaçant ne peut plus l'accepter ;
             // un remplacement **déjà appliqué** n'est jamais levé ici (§8.3 : « proposé », pas levé seul).
@@ -300,7 +326,31 @@ impl PgEnt {
             .fetch_one(&mut *conn)
             .await
             .map_err(db)?;
-            if reponse.is_none() && !a_reponse && matches!(etat.as_str(), "a_traiter" | "non_assure" | "sans_objet") {
+            let pose = matches!(etat.as_str(), "annule" | "remplace");
+            if let Some((annulee, _)) = reste.filter(|r| r.0 || r.1) {
+                sqlx::query(
+                    "UPDATE ent_absp_impact SET etat = $3, a_revoir = true, calcule_le = now()
+                      WHERE etablissement_id = $1 AND id = $2",
+                )
+                .bind(etab)
+                .bind(id)
+                .bind(if annulee { "annule" } else { "remplace" })
+                .execute(&mut *conn)
+                .await
+                .map_err(db)?;
+                a_revoir += 1;
+            } else if reste.is_some() && pose {
+                // Le cours a été rétabli : il n'y a plus rien à revoir.
+                sqlx::query(
+                    "UPDATE ent_absp_impact SET etat = 'sans_objet', a_revoir = false, calcule_le = now()
+                      WHERE etablissement_id = $1 AND id = $2",
+                )
+                .bind(etab)
+                .bind(id)
+                .execute(&mut *conn)
+                .await
+                .map_err(db)?;
+            } else if reponse.is_none() && !a_reponse && matches!(etat.as_str(), "a_traiter" | "non_assure" | "sans_objet") {
                 sqlx::query("DELETE FROM ent_absp_impact WHERE etablissement_id = $1 AND id = $2")
                     .bind(etab)
                     .bind(id)

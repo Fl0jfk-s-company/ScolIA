@@ -21,10 +21,11 @@ use leptos_meta::Title;
 use leptos_router::hooks::use_params_map;
 use uuid::Uuid;
 
+use super::creation_retenues::CreationRetenues;
 use super::modele_d2::{
     choix_initial, fenetre_planning, fenetre_valide, libelle_etat_seance, libelle_presence,
-    libelle_seance, lien_seance, motif_recevable, places, pointages, sans_presence,
-    seances_proposables, ChoixLigne, PRESENCES,
+    libelle_seance, lien_seance, motif_recevable, places, pointage_ouvert, pointages,
+    sans_presence, seances_proposables, ChoixLigne, PRESENCES,
 };
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -99,6 +100,7 @@ pub fn PagePlanningRetenues() -> impl IntoView {
             }.into_any(),
             Some(Ok(Some(l))) => view! { <TableSeances lignes=l/> }.into_any(),
         }}
+        <CreationRetenues apres=Callback::new(move |_| planning.refetch())/>
     }
 }
 
@@ -169,6 +171,7 @@ fn FicheSeance(l: ListeRetenueDto, version: RwSignal<u32>) -> impl IntoView {
     let seance = l.seance.clone();
     let id = seance.id;
     let ouverte = seance.etat == "planifiee";
+    let pointable = ouverte && pointage_ouvert(seance.debut, chrono::Utc::now());
     let choix = RwSignal::new(
         l.lignes
             .iter()
@@ -222,12 +225,19 @@ fn FicheSeance(l: ListeRetenueDto, version: RwSignal<u32>) -> impl IntoView {
             view! {
                 <ul class="dis-personnes" aria-label="Élèves de la séance">
                     {l.lignes.into_iter().enumerate().map(|(i, ligne)| view! {
-                        <LignePointage i=i ligne=ligne choix=choix modifiable=ouverte/>
+                        <LignePointage i=i ligne=ligne choix=choix modifiable=pointable/>
                     }).collect_view()}
                 </ul>
             }.into_any()
         }}
-        {ouverte.then(|| view! {
+        {(ouverte && !pointable).then(|| view! {
+            <p class="texte-attenue" role="status">"Le pointage ouvre quinze minutes avant le début de la séance."</p>
+            <div class="dis-actions">
+                <Bouton variante=Variante::Discret on_click=Callback::new(move |_| annulation.set(true))>"Annuler la séance"</Bouton>
+            </div>
+            <AnnulerSeance id=id ouvert=annulation ecriture=ecriture/>
+        })}
+        {pointable.then(|| view! {
             <p class="texte-attenue" role="status">
                 {move || {
                     let n = manquantes();

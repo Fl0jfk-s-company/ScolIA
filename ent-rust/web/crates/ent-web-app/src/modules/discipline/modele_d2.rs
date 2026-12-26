@@ -5,10 +5,11 @@
 //! par le serveur (`ent-discipline`). L'écran prépare les corps, borne ce que le serveur refuserait de toute façon et
 //! dit les états en mots simples.
 
-use chrono::{DateTime, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use ent_types::discipline_d2::{
-    DonnerPunitionsBody, EleveMotifBody, LigneListeRetenueDto, PointageBody, PunitionDto,
-    SeanceRetenueDto,
+    BilanGenerationRetenueDto, DonnerPunitionsBody, EleveMotifBody, GabaritRetenueDto,
+    LigneListeRetenueDto, NouveauGabaritRetenueBody, NouvelleSeanceRetenueBody, PointageBody,
+    PunitionDto, SeanceRetenueDto,
 };
 use uuid::Uuid;
 
@@ -327,9 +328,157 @@ pub fn lien_seance(id: Uuid) -> String {
     format!("/web/discipline/retenues/{id}")
 }
 
+// ── Créer des séances ───────────────────────────────────────────────────────────────────────
+
+pub const JOURS: [&str; 7] = [
+    "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche",
+];
+
+fn horaires(debut: &str, fin: &str) -> Result<(NaiveTime, NaiveTime), String> {
+    let lire = |v: &str, nom: &str| {
+        NaiveTime::parse_from_str(v.trim(), "%H:%M")
+            .map_err(|_| format!("{nom} : indiquez une heure."))
+    };
+    let (d, f) = (lire(debut, "Début")?, lire(fin, "Fin")?);
+    if f <= d {
+        return Err("La fin doit suivre le début.".to_string());
+    }
+    Ok((d, f))
+}
+
+fn places_saisies(brut: &str) -> Result<i16, String> {
+    brut.trim()
+        .parse::<i16>()
+        .ok()
+        .filter(|n| *n > 0)
+        .ok_or_else(|| "Les places sont un nombre positif.".to_string())
+}
+
+/// La base exige un lieu (ou une salle) sur chaque séance.
+fn lieu_requis(brut: &str) -> Result<Option<String>, String> {
+    facultatif(brut)
+        .map(Some)
+        .ok_or_else(|| "Indiquez le lieu de la retenue.".to_string())
+}
+
+fn facultatif(brut: &str) -> Option<String> {
+    Some(brut.trim().to_string()).filter(|t| !t.is_empty())
+}
+
+/// Le pointage ouvre quinze minutes avant le début (même règle que le serveur).
+pub fn pointage_ouvert(debut: DateTime<Utc>, maintenant: DateTime<Utc>) -> bool {
+    maintenant >= debut - Duration::minutes(15)
+}
+
+pub fn corps_seance_retenue(
+    jour: &str,
+    debut: &str,
+    fin: &str,
+    lieu: &str,
+    capacite: &str,
+) -> Result<NouvelleSeanceRetenueBody, String> {
+    let jour = NaiveDate::parse_from_str(jour.trim(), "%Y-%m-%d")
+        .map_err(|_| "Jour : indiquez une date.".to_string())?;
+    let (heure_debut, heure_fin) = horaires(debut, fin)?;
+    Ok(NouvelleSeanceRetenueBody {
+        jour,
+        heure_debut,
+        heure_fin,
+        salle_id: None,
+        lieu_texte: lieu_requis(lieu)?,
+        surveillant_user_id: None,
+        capacite: places_saisies(capacite)?,
+    })
+}
+
+pub fn corps_gabarit(
+    libelle: &str,
+    jour_semaine: &str,
+    debut: &str,
+    fin: &str,
+    lieu: &str,
+    capacite: &str,
+) -> Result<NouveauGabaritRetenueBody, String> {
+    let libelle =
+        facultatif(libelle).ok_or_else(|| "Donnez un nom à cette retenue.".to_string())?;
+    let jour_semaine = jour_semaine
+        .parse::<i16>()
+        .ok()
+        .filter(|j| (1..=7).contains(j))
+        .ok_or_else(|| "Choisissez le jour de la semaine.".to_string())?;
+    let (heure_debut, heure_fin) = horaires(debut, fin)?;
+    Ok(NouveauGabaritRetenueBody {
+        libelle,
+        jour_semaine,
+        heure_debut,
+        heure_fin,
+        salle_id: None,
+        lieu_texte: lieu_requis(lieu)?,
+        surveillant_user_id: None,
+        capacite: places_saisies(capacite)?,
+    })
+}
+
+pub fn libelle_gabarit(g: &GabaritRetenueDto) -> String {
+    let jour = usize::try_from(g.jour_semaine - 1)
+        .ok()
+        .and_then(|i| JOURS.get(i))
+        .copied()
+        .unwrap_or("Jour inconnu");
+    let lieu = g
+        .lieu_texte
+        .as_deref()
+        .map(|l| format!(" · {l}"))
+        .unwrap_or_default();
+    format!(
+        "{jour} de {} à {} · {} places{lieu}",
+        g.heure_debut.format("%H:%M"),
+        g.heure_fin.format("%H:%M"),
+        g.capacite
+    )
+}
+
+pub fn bilan_generation(b: &BilanGenerationRetenueDto) -> String {
+    let mut m = format!("{} séance(s) créée(s)", b.creees);
+    if b.deja_presentes > 0 {
+        m.push_str(&format!(", {} déjà là", b.deja_presentes));
+    }
+    if !b.ignorees.is_empty() {
+        m.push_str(&format!(
+            ", {} écartée(s) (jour férié ou salle prise)",
+            b.ignorees.len()
+        ));
+    }
+    m.push('.');
+    m
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn le_pointage_ouvre_un_quart_d_heure_avant() {
+        let debut = Utc.with_ymd_and_hms(2026, 12, 9, 13, 30, 0).unwrap();
+        assert!(!pointage_ouvert(debut, debut - Duration::minutes(16)));
+        assert!(pointage_ouvert(debut, debut - Duration::minutes(15)));
+    }
+
+    #[test]
+    fn seance_et_modele_de_retenue_sont_controles_avant_l_envoi() {
+        assert!(corps_seance_retenue("2026-12-09", "13:30", "15:30", "Perm", "20").is_ok());
+        assert!(corps_seance_retenue("2026-12-09", "13:30", "15:30", " ", "20").is_err());
+        assert!(corps_seance_retenue("2026-12-09", "15:30", "13:30", "Perm", "20").is_err());
+        assert!(corps_seance_retenue("2026-12-09", "13:30", "15:30", "Perm", "0").is_err());
+        assert!(corps_gabarit("", "3", "13:30", "15:30", "", "20").is_err());
+        assert!(corps_gabarit("Mercredi", "8", "13:30", "15:30", "", "20").is_err());
+        assert_eq!(
+            corps_gabarit("Mercredi", "3", "13:30", "15:30", "Perm", "20")
+                .unwrap()
+                .jour_semaine,
+            3
+        );
+    }
     use chrono::{NaiveTime, TimeZone};
 
     fn eleve(n: u128) -> (Uuid, String) {

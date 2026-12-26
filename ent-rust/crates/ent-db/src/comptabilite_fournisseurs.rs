@@ -956,7 +956,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let par = par.ok_or_else(|| conflit("fournisseur inconnu ou non bloqué"))?;
-        if par == Some(actor) {
+        if crate::individu::meme_individu_opt(&mut tx, etab, par, actor).await? {
             return Err(conflit("le blocage se lève par une autre personne que celle qui l'a posé"));
         }
         sqlx::query(
@@ -1441,7 +1441,7 @@ impl PgEnt {
         if etat != "en_attente" {
             return Err(conflit("seul un IBAN en attente se valide"));
         }
-        if propose_par == actor {
+        if crate::individu::meme_individu(&mut tx, etab, propose_par, actor).await? {
             return Err(conflit("l'IBAN se valide par une autre personne que celle qui l'a proposé (R-CG23)"));
         }
         if contre_appel.is_none() {

@@ -173,6 +173,7 @@ mod stages_convention_pdf;
 mod tests_mobile_mb0;
 mod evaluations_conseil;
 pub mod module_sante;
+pub mod sante_accidents;
 pub mod sante_s1;
 pub mod sante_s2;
 pub mod sante_s2b;
@@ -570,6 +571,7 @@ mod tests_agenda_ag4;
 mod tests_agenda_ag5;
 mod ecole_e0;
 mod ecole_e1;
+mod ecole_famille;
 mod ecole_e2;
 mod ecole_e3;
 mod ecole_e4;
@@ -1230,7 +1232,7 @@ pub use ecole_e0::{ClasseNiveau, EcoleProfil, EcoleProfilSaisi};
 pub use ecole_e6::{ConventionCommune, ConventionCommuneSaisie, ListeCommune};
 pub use ecole_e5::{MembreEquipeClasse, MembreEquipeSaisi};
 pub use ecole_e4::{AnomalieExportOnde, ExportOnde};
-pub use ecole_e3::{LivretPeriode, PositionLivret};
+pub use ecole_e3::{LigneLivretFamille, LivretFamille, LivretPeriode, PositionLivret};
 pub use ecole_e2::{EntreeCahierJournal, EntreeCahierSaisie, PageCahierJournal};
 pub use ecole_e1::{AppelEcole, CompteAbsences, LigneAppelEcole, LigneAppelSaisie};
 pub use restauration_r0::{ConsigneAlimentaire, ConsignesPassage};
@@ -1466,6 +1468,8 @@ mod tests_paiements_p6a_p7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p7b;
 #[cfg(all(test, feature = "labo"))]
+mod tests_facturation_annee;
+#[cfg(all(test, feature = "labo"))]
 mod tests_controle_remboursements;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p6bc;
@@ -1627,6 +1631,8 @@ mod tests_sante_s8;
 mod tests_sante_s6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_sante_s10;
+#[cfg(all(test, feature = "labo"))]
+mod tests_sante_accidents;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in1;
 #[cfg(all(test, feature = "labo"))]

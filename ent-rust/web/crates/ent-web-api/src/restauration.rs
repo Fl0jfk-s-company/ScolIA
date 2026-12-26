@@ -191,16 +191,19 @@ impl ApiClient {
         self.appel(Methode::Get, "/repas/activites", None).await
     }
 
-    /// `POST /repas/activites` : nouveau service (midi, soir…). Un code déjà pris écraserait le service existant.
+    /// `POST /repas/activites` : crée un repas ou une activité (midi, soir, étude, garderie, autre).
     pub async fn creer_activite_repas(
         &self,
         code: &str,
         libelle: &str,
         kind: &str,
     ) -> Result<ActiviteRepasDto, ApiError> {
-        let corps = serde_json::json!({ "code": code, "libelle": libelle, "kind": kind });
-        self.appel(Methode::Post, "/repas/activites", Some(corps))
-            .await
+        self.appel(
+            Methode::Post,
+            "/repas/activites",
+            Some(serde_json::json!({ "code": code, "libelle": libelle, "kind": kind })),
+        )
+        .await
     }
 
     /// `GET /repas/passages?jour=`.
@@ -226,6 +229,24 @@ impl ApiClient {
         .map_err(|e| ApiError::Decodage(e.to_string()))?;
         self.appel(Methode::Post, "/repas/passages/scan", Some(corps))
             .await
+    }
+
+    /// `POST /repas/passages/scan` avec un élève choisi par son nom : mêmes contrôles qu'avec le badge.
+    pub async fn pointer_repas_eleve(
+        &self,
+        eleve: Uuid,
+        kind: &str,
+        jour: Option<NaiveDate>,
+        cause_a_posteriori: Option<&str>,
+    ) -> Result<PassageRepasDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/repas/passages/scan",
+            Some(serde_json::json!({
+                "eleve_id": eleve, "kind": kind, "jour": jour, "cause_a_posteriori": cause_a_posteriori
+            })),
+        )
+        .await
     }
 
     /// `POST /repas/passages/{id}/annuler` : fait correctif avec cause codée.

@@ -41,7 +41,7 @@ fn options_domaines() -> Vec<(String, String)> {
 #[component]
 pub fn PageCahierJournalEcole() -> impl IntoView {
     let classes =
-        LocalResource::new(|| async { session::client().mes_classes(aujourdhui()).await });
+        LocalResource::new(|| async { session::client().mes_classes_ecole(aujourdhui()).await });
     let classe = RwSignal::new(String::new());
     let jour = RwSignal::new(aujourdhui().to_string());
     let cible = RwSignal::new(None::<(Uuid, NaiveDate)>);
@@ -266,7 +266,7 @@ fn EditionPage(
 #[component]
 pub fn PageLivretEcole() -> impl IntoView {
     let classes =
-        LocalResource::new(|| async { session::client().mes_classes(aujourdhui()).await });
+        LocalResource::new(|| async { session::client().mes_classes_ecole(aujourdhui()).await });
     let classe = RwSignal::new(String::new());
     let periode = RwSignal::new("T1".to_string());
     let eleve = RwSignal::new(String::new());
