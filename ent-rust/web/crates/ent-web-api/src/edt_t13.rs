@@ -36,6 +36,9 @@ pub struct DemandeApi {
     #[serde(default)]
     pub auto: bool,
     pub cree_le: DateTime<Utc>,
+    /// Lignes en clair du serveur : qui demande, quelle séance, quelle salle.
+    #[serde(default)]
+    pub precisions: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
