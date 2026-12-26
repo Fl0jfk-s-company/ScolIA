@@ -106,6 +106,8 @@ pub struct MonStageBts {
 pub struct MonBts {
     pub candidat_id: Uuid,
     #[serde(default)]
+    pub eleve_id: Uuid,
+    #[serde(default)]
     pub eleve_nom: String,
     pub specialite: String,
     pub session: i16,
