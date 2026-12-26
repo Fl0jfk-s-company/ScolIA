@@ -682,7 +682,8 @@ impl PgEnt {
         if !est_payeur_du_foyer(&mut tx, etab, b.foyer_id, b.payeur_user_id).await? {
             return Err(invalide("le mandat est celui d'un payeur du foyer (R-P4)"));
         }
-        let (scan,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_doc_document WHERE etablissement_id = $1 AND id = $2)")
+        let (scan,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM ent_doc_document WHERE etablissement_id = $1 AND id = $2 \
+                                                AND nature_code = 'financier.mandat_papier')")
             .bind(etab)
             .bind(b.scan_document_id)
             .fetch_one(&mut *tx)
@@ -799,6 +800,9 @@ impl PgEnt {
                 &fichier.contenu,
             )
             .map_err(EntDbError::Fichier)?;
+        if valide.mime != "application/pdf" && !valide.mime.starts_with("image/") {
+            return Err(invalide("le scan du mandat est un PDF ou une image"));
+        }
         let maintenant = Utc::now();
         let mut tx = self.fin_tx(etab).await?;
         if comptes_payeurs(&mut tx, etab, foyer).await?.is_empty() {

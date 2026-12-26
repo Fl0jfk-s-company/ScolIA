@@ -6,7 +6,8 @@
 //!   complément sont scellés.
 //! * Ajout seul : corriger ou annuler ajoute une version ; la dernière fait foi.
 //! * Droits (actions existantes) : lire `sante.registre.lire` ou `sante.mouvements.lire` (infirmerie du cercle, vie
-//!   scolaire, direction) ; saisir `sante.registre.saisir`, `sante.premiers_secours` ou `sante.module.gerer`.
+//!   scolaire, direction) ; saisir `sante.registre.saisir`, `sante.premiers_secours` ou `sante.module.gerer`. Sans `sante.lire`, un élève
+//!   protégé n'apparaît ni dans la liste ni dans l'export.
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use domain_eleve::csv_travail::cellule_csv;
@@ -25,6 +26,7 @@ pub const SOINS: [&str; 8] = ["surveillance", "desinfection_pansement", "froid",
     "appel_15", "secours_sur_place", "aucun"];
 pub const SUITES: [&str; 5] = ["en_classe", "retour_domicile", "medecin", "hopital", "a_preciser"];
 pub const DECLARATIONS: [&str; 3] = ["a_faire", "faite", "sans_objet"];
+/// Au-delà, on refuse au lieu de tronquer : un registre ou un export d'assurance incomplet ne se voit pas.
 const LIGNES_MAX: i64 = 1000;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -109,6 +111,9 @@ fn controler(s: &SaisieAccident, maintenant: DateTime<Utc>) -> Result<(), EntDbE
     }
     if s.declaration_le.is_some_and(|d| d < s.survenu_le.date_naive() - Duration::days(1)) {
         return Err(invalide("la déclaration ne précède pas l'accident"));
+    }
+    if s.declaration_le.is_some_and(|d| d > maintenant.date_naive() + Duration::days(1)) {
+        return Err(invalide("la date de déclaration est future"));
     }
     if s.declaration_reference.as_deref().is_some_and(|r| r.chars().count() > 80 || r.contains(['\r', '\n'])) {
         return Err(invalide("référence de déclaration trop longue"));
@@ -248,11 +253,19 @@ impl PgEnt {
         .bind(etab)
         .bind(du)
         .bind(au)
-        .bind(LIGNES_MAX)
+        .bind(LIGNES_MAX + 1)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        if lignes.len() as i64 > LIGNES_MAX {
+            return Err(invalide("trop d'accidents sur la période : réduisez-la"));
+        }
+        let sante = self.a_action_etablissement_conn(&mut tx, etab, acteur, role, Action::SanteLire).await?;
         tx.commit().await.map_err(db)?;
+        // Élève protégé : retiré de la liste et de l'export d'un tiers sans santé, comme « présents à l'infirmerie ».
+        if !sante {
+            self.retirer_eleves_caches(etab, acteur, role, &mut lignes, |x| x.eleve_id).await?;
+        }
         let coffre = self.infirmerie_repo();
         for l in &mut lignes {
             l.circonstances = coffre.champs().ouvrir(TABLE, "circonstances", l.id, &l.circonstances)?;

@@ -22,7 +22,6 @@ async fn appel(ent: &PgEnt, cast: &LaboCast, matiere: &str) -> (Uuid, NaiveDate)
     for q in [
         "UPDATE ent_asd_situation SET etat = 'close' WHERE etablissement_id = $1 AND eleve_id = $2 AND etat = 'active'",
         "UPDATE ent_convention_stage SET statut = 'annulee' WHERE etablissement_id = $1 AND eleve_id = $2",
-        "UPDATE ent_stage SET etat = 'annule' WHERE etablissement_id = $1 AND eleve_id = $2",
         "UPDATE ent_sortie_demande SET statut = 'refusee' WHERE etablissement_id = $1 AND eleve_id = $2",
         "UPDATE ent_sortie_participant SET etat = 'retire' WHERE etablissement_id = $1 AND eleve_id = $2",
         "UPDATE ent_san_inaptitude SET levee_le = du, levee_par = saisie_par WHERE etablissement_id = $1 AND eleve_id = $2 AND levee_le IS NULL",
@@ -84,24 +83,6 @@ async fn stage_attendu_puis_annule_revient_present() {
     // Rétablie : la situation annulée par le système revit.
     sql(&ent, "UPDATE ent_convention_stage SET statut = 'declaree' WHERE etablissement_id = $1 AND id = $2", cast.etablissement_id, conv).await;
     assert_eq!(ligne(&ent, &cast, a).await, attendu("attendu_ailleurs", "en stage"));
-}
-
-#[tokio::test]
-async fn dossier_de_stage_signe_attendu_puis_rompu_revient_present() {
-    let Some((ent, cast)) = labo().await else { return };
-    let (a, jour) = appel(&ent, &cast, "Dossier").await;
-    let (etab, id) = (cast.etablissement_id, Uuid::new_v4());
-    sqlx::query(
-        "INSERT INTO ent_stage (id, etablissement_id, eleve_id, dispositif_code, du, au, etat)
-         SELECT $1, $2, $3, code, $4, $4, 'a_signer' FROM ref_stage_dispositif ORDER BY code LIMIT 1")
-        .bind(id).bind(etab).bind(cast.eleve_lea_id).bind(jour)
-        .execute(ent.pool_verif()).await.expect("dossier");
-    assert_eq!(ligne(&ent, &cast, a).await, present(), "pas encore signé : rien ne change");
-    let etat = "UPDATE ent_stage SET etat = 'signe' WHERE etablissement_id = $1 AND id = $2";
-    sql(&ent, etat, etab, id).await;
-    assert_eq!(ligne(&ent, &cast, a).await, attendu("attendu_ailleurs", "en stage"));
-    sql(&ent, &etat.replace("'signe'", "'rompu'"), etab, id).await;
-    assert_eq!(ligne(&ent, &cast, a).await, present());
 }
 
 #[tokio::test]

@@ -71,6 +71,10 @@ En N-1, l'infirmerie tient un **registre des mouvements et urgences** sans motif
 3. **MIG-7** : reprise des passages hérités (`ent_infirmerie_passage`) dans le registre et vues de compatibilité ; l'UI historique continue d'écrire l'ancienne table.
 4. Urgence en classe (SAN-308), déclaration d'accident (SAN-137), événements de l'outbox (`sante.arrivee`, `sante.issue`…), écrans Leptos et mobile.
 
+## Registre des accidents d'élèves (proposé, 2026-12-26)
+
+Livré ensuite (SAN-137, migration 6991). Choix proposés, à confirmer à la démo : la vie scolaire et la direction lisent et saisissent, car ce sont elles qui déclarent à l'assurance ; ces droits réutilisent ceux des mouvements (`sante.mouvements.lire`, `sante.premiers_secours`, `sante.module.gerer`). Des droits propres au registre des accidents restent à créer si un établissement veut les séparer. Toute correction ajoute une version, rien n'est effacé.
+
 ## Contre-revue indépendante (2026-11-30)
 
 Relecture indépendante ciblée sécurité et correction, sans accès au raisonnement de l'auteur. Aucun contournement d'autorisation, aucune fuite inter-établissement, aucun trou du journal d'accès. Constats et suites :
