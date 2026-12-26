@@ -1,6 +1,5 @@
 //! Paquet L4 : calendrier officiel par fichier, référentiels globaux, maquette et dotation, exports.
 
-use super::*;
 use crate::maquette::{DotationSaisie, MaquetteSaisie};
 use crate::structure_offre::OffreSaisie;
 use crate::tests_d022_bis::labo;
