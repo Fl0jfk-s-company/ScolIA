@@ -1,0 +1,41 @@
+{
+  "corps": {
+    "cible_id": "00000000-0000-4000-8000-000000000001",
+    "discipline_code": null,
+    "jour": "2026-12-05",
+    "membres": [
+      {
+        "agent_id": "00000000-0000-4000-8000-000000000002",
+        "fonction_code": null,
+        "nom": "M. Rogue",
+        "raisons": [
+          {
+            "code": "titulaire",
+            "libelle": "Potions",
+            "ref_id": "00000000-0000-4000-8000-000000000003"
+          }
+        ]
+      },
+      {
+        "agent_id": "00000000-0000-4000-8000-000000000004",
+        "fonction_code": null,
+        "nom": "Mme McGonagall",
+        "raisons": [
+          {
+            "code": "titulaire",
+            "libelle": "Métamorphose",
+            "ref_id": "00000000-0000-4000-8000-000000000005"
+          },
+          {
+            "code": "mission",
+            "libelle": "Professeur principal",
+            "ref_id": "00000000-0000-4000-8000-000000000006"
+          }
+        ]
+      }
+    ],
+    "nature": "eleve"
+  },
+  "route": "GET /personnels/equipes/calculee",
+  "statut": 200
+}

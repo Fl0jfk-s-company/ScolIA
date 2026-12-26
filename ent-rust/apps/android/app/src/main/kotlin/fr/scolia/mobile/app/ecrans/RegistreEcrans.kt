@@ -29,6 +29,7 @@ object RegistreEcrans {
         ecranPhotoFacture,
         ecranAnnuaire,
         ecranQuiAppeler,
+        ecranEquipeEnfant,
         ecranPlanningService,
         ecranAssistantIa,
         ecranCdi,

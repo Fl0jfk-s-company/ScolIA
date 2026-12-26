@@ -20,6 +20,8 @@ data class Espace(
     val punit: Boolean = false,
     /** Droit `incidents.declarer` : déclarer un incident depuis la ligne d'appel (affichage seulement). */
     val incident: Boolean = false,
+    /** Droit `edt.maintenant_lire` : demander dans l'annuaire si un collègue est là (affichage seulement, le serveur juge). */
+    val presence: Boolean = false,
 ) {
     /** Onglets de la barre du bas (4 au plus + « Plus »). */
     val onglets: List<Module> get() = modules.take(4)
@@ -55,7 +57,8 @@ object Capacites {
         val observe = profil == Profil.PERSONNEL && droits.any { it.action == "discipline.observer" }
         val punit = profil == Profil.PERSONNEL && droits.any { it.action == "punitions.donner" }
         val incident = profil == Profil.PERSONNEL && droits.any { it.action == "incidents.declarer" }
-        return Espace(profil, ordreNavigation(visibles.toList()), false, enseigne, observe, punit, incident)
+        val presence = profil == Profil.PERSONNEL && droits.any { it.action == "edt.maintenant_lire" }
+        return Espace(profil, ordreNavigation(visibles.toList()), false, enseigne, observe, punit, incident, presence)
     }
 
     /** Élève (compte lié à un élève) ou parent ; tout autre compte est du personnel. */
