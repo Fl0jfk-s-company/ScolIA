@@ -441,6 +441,39 @@ impl ApiClient {
         .await
     }
 
+    pub async fn fdo_commission_ajouter(
+        &self,
+        id: Uuid,
+        nom: &str,
+        qualite: &str,
+    ) -> Result<(), ApiError> {
+        self.fdo_post(
+            format!("{BASE}/fiches/{id}/appel/membres"),
+            serde_json::json!({ "nom": nom, "qualite": qualite }),
+        )
+        .await
+    }
+
+    pub async fn fdo_commission_retirer(&self, id: Uuid, membre: Uuid) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Delete,
+                &format!("{BASE}/fiches/{id}/appel/membres/{membre}"),
+                None,
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn fdo_maintien(&self, id: Uuid, accorder: bool) -> Result<(), ApiError> {
+        let suite = if accorder { "/accord" } else { "" };
+        self.fdo_post(
+            format!("{BASE}/fiches/{id}/maintien{suite}"),
+            serde_json::json!({}),
+        )
+        .await
+    }
+
     pub async fn fdo_appel_decider(
         &self,
         id: Uuid,
@@ -458,6 +491,22 @@ impl ApiClient {
     pub async fn fdo_document(&self, id: Uuid, sorte: &str) -> Result<Vec<u8>, ApiError> {
         let (statut, octets) = crate::transport::envoyer_octets(
             &self.url(&format!("{BASE}/fiches/{id}/documents/{sorte}")),
+            self.auth(),
+        )
+        .await?;
+        if (200..300).contains(&statut) {
+            Ok(octets)
+        } else {
+            Err(ApiError::depuis_statut(
+                statut,
+                String::from_utf8_lossy(&octets).into_owned(),
+            ))
+        }
+    }
+
+    pub async fn fdo_tableur(&self, campagne: Uuid) -> Result<Vec<u8>, ApiError> {
+        let (statut, octets) = crate::transport::envoyer_octets(
+            &self.url(&format!("{BASE}/campagnes/{campagne}/tableur")),
             self.auth(),
         )
         .await?;

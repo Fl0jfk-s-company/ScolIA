@@ -375,6 +375,27 @@ pub struct AppelDto {
     pub destination: Option<String>,
     pub observations: Option<String>,
     pub pieces: Vec<PieceAppelDto>,
+    /// Membres de la commission (équipe seulement).
+    #[serde(default)]
+    pub membres: Vec<MembreCommissionDto>,
+    /// Maintien dans la classe d'origine (D. 331-37) : demandé, puis accordé.
+    #[serde(default)]
+    pub maintien_demande_le: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub maintien_accorde_le: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MembreCommissionDto {
+    pub id: Uuid,
+    pub nom: String,
+    pub qualite: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MembreSaisieDto {
+    pub nom: String,
+    pub qualite: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -393,11 +414,20 @@ pub struct ActionsFicheDto {
     pub avis_eleve: bool,
     pub repondre_decision: bool,
     pub retirer_appel: bool,
+    /// La famille peut demander le maintien dans la classe d'origine.
+    #[serde(default)]
+    pub demander_maintien: bool,
     pub preparer_avis: bool,
     pub publier_avis: bool,
     pub decider: bool,
     pub resoudre_conflit: bool,
     pub gerer: bool,
+    /// Conduire un appel : dossier, pièces, commission, transmission.
+    #[serde(default)]
+    pub conduire_appel: bool,
+    /// Enregistrer la décision de la commission, le maintien, puis clore l'appel.
+    #[serde(default)]
+    pub juger_appel: bool,
     /// La direction peut constater que le délai est passé sans réponse.
     #[serde(default)]
     pub constater: bool,

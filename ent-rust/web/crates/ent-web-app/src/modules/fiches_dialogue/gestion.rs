@@ -13,6 +13,7 @@ use ent_web_ui::{
     Badge, Bouton, Case, ChampTexte, EtatVide, Selection, Squelette, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 use uuid::Uuid;
 
 use super::fiche::Fiche;
@@ -20,9 +21,10 @@ use super::modele::{
     bornes_etape, code_de, facultatif, libelle_etape, libelle_etat_campagne, libelle_statut,
     lignes, NATURES_ETAPE,
 };
-use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+use crate::noyau::telechargement::enregistrer_telechargement;
 
 #[derive(Clone)]
 struct Referentiels {
@@ -543,6 +545,9 @@ fn Suivi(id: Uuid, actif: bool, gelee: bool) -> impl IntoView {
                         })>"Décider les demandes conformes à la proposition"</Bouton>
                     })}
                 </div>
+                <div class="fgc-actions">
+                    <Bouton variante=Variante::Discret on_click=Callback::new(move |_| telecharger_tableur(id, local.erreur))>"Exporter le suivi (tableur)"</Bouton>
+                </div>
                 <Selection id="fdo-filtre" libelle="Afficher" valeur=filtre options=filtres()/>
                 {move || match tableau.get() {
                     None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
@@ -553,6 +558,7 @@ fn Suivi(id: Uuid, actif: bool, gelee: bool) -> impl IntoView {
                         view! {
                             <p role="status">{format!("{total} fiche(s)")}</p>
                             <table class="fgc-table">
+                                <caption class="ui-sr">"Suivi des fiches de dialogue"</caption>
                                 <thead><tr><th scope="col">"Élève"</th><th scope="col">"Classe"</th><th scope="col">"Vœu n°1"</th><th scope="col">"Où ça en est"</th><th scope="col">"Fiche"</th></tr></thead>
                                 <tbody>
                                     {l.into_iter().map(|x| {
@@ -614,6 +620,23 @@ fn publier(e: Ecriture, id: Uuid, moment: &'static str) {
     e.lancer(async move {
         let n = session::client().fdo_avis_publier(id, moment, None).await?;
         Ok(format!("{n} avis communiqué(s)."))
+    });
+}
+
+fn telecharger_tableur(id: Uuid, erreur: RwSignal<Option<String>>) {
+    spawn_local(async move {
+        match session::client().fdo_tableur(id).await {
+            Ok(octets) => {
+                if let Err(m) = enregistrer_telechargement(
+                    "fiches-orientation.csv",
+                    "text/csv;charset=utf-8",
+                    &octets,
+                ) {
+                    erreur.set(Some(m));
+                }
+            }
+            Err(e) => erreur.set(Some(message_echec(e))),
+        }
     });
 }
 
