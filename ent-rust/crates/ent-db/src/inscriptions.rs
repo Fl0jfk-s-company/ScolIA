@@ -3295,7 +3295,7 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n"
                     .resumes(
                         etab,
                         "AND d.deposant_email = $3 AND ($2::uuid IS NULL)",
-                        (None, Some(v.email)),
+                        (None, Some(v.email.clone())),
                     )
                     .await?;
                 self.masquer_resumes_famille(etab, &mut l).await?;
