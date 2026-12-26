@@ -339,8 +339,8 @@ impl PgEnt {
                     };
                     let e = self.cg_comptabiliser_conn(&mut sp, etab, actor, &fait, false, maintenant).await?;
                     if !avoir {
-                        // Échéance de la créance : la première échéance de l'échéancier de la facture ou, à défaut, un délai réglable
-                        // par établissement après la date de la facture. Le prévisionnel de trésorerie la lit sur la ligne 411.
+                        // Échéance de la créance : la première de l'échéancier posé à l'émission ou, à défaut (pièce reprise), le délai de
+                        // l'établissement. Le prévisionnel de trésorerie répartit ensuite la créance sur tout l'échéancier.
                         sqlx::query(
                             "UPDATE ent_cg_ecriture_ligne l SET echeance = COALESCE( \
                                     (SELECT min(x.date_echeance) FROM ent_fac_echeance x \

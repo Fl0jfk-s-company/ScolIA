@@ -5607,7 +5607,7 @@ async fn dates_echeancier_saisies(
 ///
 /// Échéancier d'une facture annuelle : dates à venir du calendrier de l'année
 /// (`ent_fin_echeancier_type`), sinon le jour paramétré de chaque mois restant ;
-/// autres factures : une échéance à 30 jours. Parts égales, reste sur la première.
+/// autres factures : une échéance après le délai de l'établissement (30 jours par défaut). Parts égales, reste sur la première.
 pub(crate) async fn emettre_piece_tx(
     conn: &mut PgConnection,
     etab: Uuid,
@@ -5659,7 +5659,7 @@ pub(crate) async fn emettre_piece_tx(
             _ => Vec::new(),
         };
         if dates.is_empty() {
-            dates.push(today + Duration::days(30));
+            dates.push(today + Duration::days(p.delai_echeance_famille_jours.into()));
         }
         let n = (dates.len() as i64).min(f.total_centimes).max(1) as usize;
         for (i, (d, m)) in dates[..n]

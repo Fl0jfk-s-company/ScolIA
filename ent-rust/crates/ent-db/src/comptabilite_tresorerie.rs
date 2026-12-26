@@ -1899,7 +1899,8 @@ impl PgEnt {
     }
 
     /// Prévisionnel sur `semaines` semaines (1 à 52) : solde comptable des banques actives à ce jour, échéances clients (411) et
-    /// fournisseurs (401) non lettrées (le retard tombe dans la première semaine), prévisions saisies.
+    /// fournisseurs (401) non lettrées (le retard tombe dans la première semaine), prévisions saisies. Une facture de famille suit son
+    /// échéancier ; un règlement pas encore lettré, déjà dans le solde de la banque, éteint les plus anciennes échéances de son tiers.
     pub async fn cg_previsionnel_a(
         &self,
         etab: Uuid,
@@ -1930,26 +1931,13 @@ impl PgEnt {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        let echeances: Vec<(NaiveDate, String, i64)> = sqlx::query_as(
-            "SELECT l.echeance, c.numero, (l.debit_centimes - l.credit_centimes)::BIGINT FROM ent_cg_ecriture_ligne l \
+        let lignes: Vec<LigneOuverte> = sqlx::query_as(
+            "SELECT c.numero, l.tiers_id, l.echeance, (l.debit_centimes - l.credit_centimes)::BIGINT AS montant, \
+                    CASE WHEN e.origine_type = 'facture_famille' AND l.debit_centimes > 0 THEN e.origine_id END AS facture_id \
+               FROM ent_cg_ecriture_ligne l \
                JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id AND e.etat = 'validee' \
                JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id \
-                    AND c.numero LIKE '401%' \
-              WHERE l.etablissement_id = $1 AND l.lettrage_code IS NULL AND l.echeance IS NOT NULL AND l.echeance < $2 \
-                AND NOT EXISTS (SELECT 1 FROM ent_cg_exercice x WHERE x.etablissement_id = e.etablissement_id \
-                                   AND x.id = e.exercice_id AND x.etat = 'clos')",
-        )
-        .bind(etab)
-        .bind(fin)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
-        // Créances des familles : les règlements comptabilisés par la facturation ne sont pas lettrés avec leurs factures ; ils
-        // s'imputent ici, par famille, sur les échéances les plus anciennes. Un crédit daté (avance, à-nouveau) garde sa date.
-        let creances: Vec<(Option<Uuid>, Option<NaiveDate>, i64)> = sqlx::query_as(
-            "SELECT l.tiers_id, l.echeance, (l.debit_centimes - l.credit_centimes)::BIGINT FROM ent_cg_ecriture_ligne l \
-               JOIN ent_cg_ecriture e ON e.etablissement_id = l.etablissement_id AND e.id = l.ecriture_id AND e.etat = 'validee' \
-               JOIN ent_cg_compte c ON c.etablissement_id = l.etablissement_id AND c.id = l.compte_id AND c.numero LIKE '411%' \
+                    AND (c.numero LIKE '411%' OR c.numero LIKE '401%') \
               WHERE l.etablissement_id = $1 AND l.lettrage_code IS NULL \
                 AND NOT EXISTS (SELECT 1 FROM ent_cg_exercice x WHERE x.etablissement_id = e.etablissement_id \
                                    AND x.id = e.exercice_id AND x.etat = 'clos')",
@@ -1958,6 +1946,20 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        let factures: Vec<Uuid> = lignes.iter().filter_map(|l| l.facture_id).collect();
+        let tranches: Vec<(Uuid, NaiveDate, i64)> = sqlx::query_as(
+            "SELECT facture_id, date_echeance, montant_centimes FROM ent_fac_echeance \
+              WHERE etablissement_id = $1 AND facture_id = ANY($2) ORDER BY facture_id, date_echeance, rang",
+        )
+        .bind(etab)
+        .bind(&factures)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut echeanciers: BTreeMap<Uuid, Vec<(NaiveDate, i64)>> = BTreeMap::new();
+        for (f, date, montant) in tranches {
+            echeanciers.entry(f).or_default().push((date, montant));
+        }
         let manuelles: Vec<(NaiveDate, i64)> = sqlx::query_as(
             "SELECT date_prevue, montant_centimes FROM ent_cg_prevision \
               WHERE etablissement_id = $1 AND retiree_le IS NULL AND date_prevue >= $2 AND date_prevue < $3",
@@ -1979,36 +1981,15 @@ impl PgEnt {
             })
             .collect();
         let rang = |d: NaiveDate| (((d - debut).num_days()).max(0) / 7) as usize;
-        for (d, numero, m) in echeances {
+        for (d, client, m) in echeances_attendues(&lignes, &echeanciers) {
+            if d >= fin {
+                continue;
+            }
             let s = &mut sem[rang(d)];
-            if numero.starts_with("411") {
+            if client {
                 s.encaissements_clients_centimes += m;
             } else {
                 s.decaissements_fournisseurs_centimes += m;
-            }
-        }
-        let mut par_tiers: std::collections::HashMap<Option<Uuid>, (i64, Vec<(NaiveDate, i64)>)> = std::collections::HashMap::new();
-        for (tiers, date, net) in creances {
-            let e = par_tiers.entry(tiers).or_default();
-            match date {
-                None if net < 0 => e.0 += -net,
-                None => {}
-                Some(d) => e.1.push((d, net)),
-            }
-        }
-        for (_, (mut regle, mut lignes)) in par_tiers {
-            lignes.sort();
-            for (d, net) in lignes {
-                let reste = if net > 0 {
-                    let impute = regle.min(net);
-                    regle -= impute;
-                    net - impute
-                } else {
-                    net
-                };
-                if reste != 0 && d < fin {
-                    sem[rang(d)].encaissements_clients_centimes += reste;
-                }
             }
         }
         for (d, m) in manuelles {
@@ -2034,6 +2015,74 @@ impl PgEnt {
 }
 
 // ───────────────────────── Aides ─────────────────────────
+
+/// Ligne 411 ou 401 validée et non lettrée ; `montant` = débit − crédit.
+#[derive(sqlx::FromRow)]
+struct LigneOuverte {
+    numero: String,
+    tiers_id: Option<Uuid>,
+    echeance: Option<NaiveDate>,
+    montant: i64,
+    facture_id: Option<Uuid>,
+}
+
+/// Échéances encore attendues : (date, client ?, montant signé). Par compte et par tiers, les lignes de sens contraire (règlements,
+/// avoirs) éteignent les échéances les plus anciennes, celles sans date d'abord ; un avoir daté qui dépasse la dette garde sa date.
+fn echeances_attendues(
+    lignes: &[LigneOuverte],
+    echeanciers: &BTreeMap<Uuid, Vec<(NaiveDate, i64)>>,
+) -> Vec<(NaiveDate, bool, i64)> {
+    let mut groupes: BTreeMap<(&str, Option<Uuid>), Vec<&LigneOuverte>> = BTreeMap::new();
+    for l in lignes {
+        groupes.entry((l.numero.as_str(), l.tiers_id)).or_default().push(l);
+    }
+    let mut attendues = Vec::new();
+    for ((numero, _), lignes) in groupes {
+        let client = numero.starts_with("411");
+        let signe = if client { 1 } else { -1 };
+        let mut dues: Vec<(NaiveDate, i64)> = Vec::new();
+        let mut contraires: Vec<(NaiveDate, i64)> = Vec::new();
+        let mut sans_date = 0;
+        for l in lignes {
+            let montant = l.montant * signe;
+            let Some(echeance) = l.echeance else {
+                sans_date += montant;
+                continue;
+            };
+            if montant < 0 {
+                contraires.push((echeance, -montant));
+                continue;
+            }
+            match l.facture_id.and_then(|f| echeanciers.get(&f)) {
+                Some(t) if t.iter().map(|x| x.1).sum::<i64>() == montant => dues.extend(t),
+                _ => dues.push((echeance, montant)),
+            }
+        }
+        dues.sort_unstable();
+        contraires.sort_unstable();
+        let mut regle = (-sans_date).max(0);
+        let mut contraires = contraires.into_iter().peekable();
+        for (date, mut du) in dues {
+            let pris = regle.min(du);
+            regle -= pris;
+            du -= pris;
+            while du > 0 {
+                let Some((_, reste)) = contraires.peek_mut() else { break };
+                let pris = du.min(*reste);
+                du -= pris;
+                *reste -= pris;
+                if *reste == 0 {
+                    contraires.next();
+                }
+            }
+            if du > 0 {
+                attendues.push((date, client, du * signe));
+            }
+        }
+        attendues.extend(contraires.map(|(date, reste)| (date, client, -reste * signe)));
+    }
+    attendues
+}
 
 async fn comptes(
     c: &mut PgConnection,
@@ -2320,4 +2369,45 @@ async fn comptages(
             verifie_par: r.7,
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn j(mois: u32, jour: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2027, mois, jour).unwrap()
+    }
+
+    fn ligne(numero: &str, tiers: Uuid, echeance: Option<NaiveDate>, montant: i64) -> LigneOuverte {
+        LigneOuverte { numero: numero.into(), tiers_id: Some(tiers), echeance, montant, facture_id: None }
+    }
+
+    #[test]
+    fn facture_suit_son_echeancier_et_le_reglement_eteint_les_premieres() {
+        let (famille, autre, facture) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let mut f = ligne("411000", famille, Some(j(1, 5)), 300);
+        f.facture_id = Some(facture);
+        let echeanciers = BTreeMap::from([(facture, vec![(j(1, 5), 100), (j(2, 5), 100), (j(3, 5), 100)])]);
+        // 150 réglés, pas encore lettrés ; l'autre famille n'en profite pas.
+        let lignes = [f, ligne("411000", famille, None, -150), ligne("411000", autre, Some(j(1, 9)), 40)];
+        let mut a = echeances_attendues(&lignes, &echeanciers);
+        a.sort_unstable();
+        assert_eq!(a, vec![(j(1, 9), true, 40), (j(2, 5), true, 50), (j(3, 5), true, 100)]);
+    }
+
+    #[test]
+    fn reglement_annule_et_avoir_plus_grand_que_la_dette() {
+        let t = Uuid::from_u128(1);
+        let vide = BTreeMap::new();
+        // Règlement puis son annulation : la facture reste due en entier.
+        let lignes = [ligne("411000", t, Some(j(1, 5)), 100), ligne("411000", t, None, -100), ligne("411000", t, None, 100)];
+        assert_eq!(echeances_attendues(&lignes, &vide), vec![(j(1, 5), true, 100)]);
+        // Fournisseur : l'avoir de 70 éteint la facture de 50 ; il reste 20 à recevoir, à la date de l'avoir.
+        let lignes = [ligne("401000", t, Some(j(1, 5)), -50), ligne("401000", t, Some(j(2, 5)), 70)];
+        assert_eq!(echeances_attendues(&lignes, &vide), vec![(j(2, 5), false, 20)]);
+        // Payée d'avance : plus rien d'attendu.
+        let lignes = [ligne("401000", t, Some(j(1, 5)), -50), ligne("401000", t, None, 80)];
+        assert!(echeances_attendues(&lignes, &vide).is_empty());
+    }
 }
