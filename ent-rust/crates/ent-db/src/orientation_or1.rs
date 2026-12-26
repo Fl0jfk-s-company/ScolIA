@@ -13,7 +13,7 @@
 //! `orientation.parametrer` (direction) pour les réglages de l'année et les référentiels de la fiche Avenir.
 
 use chrono::{NaiveDate, NaiveTime};
-use ent_auth::Action;
+use ent_auth::{Action, Role};
 use ent_events::{AggregateKind, MetierEventDraft};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -386,7 +386,12 @@ impl PgEnt {
     // ── Catalogue des formations (ORI-103) ──
 
     pub async fn orientation_formations_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, avec_archivees: bool) -> Result<Vec<FormationVue>, EntDbError> {
-        self.ori_gestion(etab, acteur, role).await?;
+        // La famille et le professeur principal saisissent des vœux : ils lisent le catalogue en service, jamais les archives.
+        let avec_archivees = match self.ori_gestion(etab, acteur, role).await {
+            Ok(()) => avec_archivees,
+            Err(e) if !matches!(Role::parse(role), Some(Role::Parent | Role::Prof)) => return Err(e),
+            Err(_) => false,
+        };
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         type L = (Uuid, String, Option<String>, Option<String>, String, Option<String>, String, Option<String>, bool, bool);
         let l: Vec<L> = sqlx::query_as(

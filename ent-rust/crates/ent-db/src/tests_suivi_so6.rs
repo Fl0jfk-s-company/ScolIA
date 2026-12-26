@@ -110,6 +110,9 @@ async fn fonds_social_anonyme_decision_urgence_credits_et_application() {
         .unwrap();
     assert_eq!(dossiers.len(), 1);
     assert_eq!(dossiers[0].numero_anonyme, numero);
+    let seances = ent.so6_commissions(etab, membre, "cpe").await.unwrap();
+    assert!(seances.iter().any(|c| c.id == seance && c.dossiers == 1));
+    assert!(ent.so6_commissions(etab, parent, "parent").await.is_err());
     let json = serde_json::to_string(&dossiers).unwrap();
     assert!(
         !json.contains(&cast.eleve_lea_id.to_string()),
@@ -172,6 +175,8 @@ async fn fonds_social_anonyme_decision_urgence_credits_et_application() {
         .execute(ent.pool_verif())
         .await
         .unwrap();
+    let a_ratifier = ent.so6_urgences_a_ratifier(etab, membre, "cpe").await.unwrap();
+    assert!(a_ratifier.iter().any(|u| u.decision_id == urgente && u.montant_accorde_centimes == 1_000));
     let r = ent.so6_ratifier(etab, direction, "direction", urgente).await;
     assert!(
         matches!(r, Err(crate::service::EntDbError::Refus(crate::service::RefusMetier::Conflit, _))),

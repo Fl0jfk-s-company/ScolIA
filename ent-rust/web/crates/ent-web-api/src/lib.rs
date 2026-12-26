@@ -137,6 +137,7 @@ mod orientation_devenir;
 mod orientation_fiches;
 mod orientation_param;
 mod orientation_parcoursup;
+mod orientation_suite;
 mod orientation_suivi;
 mod paiements_attestation;
 mod paiements_banque;
@@ -162,6 +163,7 @@ mod postbac_bts;
 mod reglages;
 mod structure_lieux;
 mod suivi;
+pub use orientation_suite::*;
 mod suivi_social;
 pub use orientation::{
     ActiviteOri, CampagneOri, CommentaireCarnetOri, EntreeCarnetOri, EntretienOri, EvenementFilOri,

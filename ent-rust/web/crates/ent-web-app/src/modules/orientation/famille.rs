@@ -11,6 +11,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
+use super::gestes::{Admission, Affectation, Consentements, ReorientationDemande};
 use super::modele::{
     libelle_etat_entretien, libelle_etat_rencontre, libelle_nature_carnet,
     libelle_visibilite_carnet, plage_fr,
@@ -33,7 +34,7 @@ pub fn PageMonOrientation() -> impl IntoView {
             None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
             Some(m) if m.role == "parent" => view! { <Enfants/> }.into_any(),
             Some(m) => match m.eleve_id {
-                Some(id) => view! { <Dossier eleve=id famille=false/> }.into_any(),
+                Some(id) => view! { <Dossier eleve=id famille=false/> <ReorientationDemande eleve=id/> <Admission/> <Consentements/> }.into_any(),
                 None => view! { <EtatVide titre="Rien à afficher" message="Aucun dossier d'élève n'est rattaché à ce compte."/> }.into_any(),
             },
         }}
@@ -52,6 +53,8 @@ fn Enfants() -> impl IntoView {
                 <section class="fgc-section">
                     <h2 class="vs-section-titre">{format!("{} {}", e.prenom, e.nom)}</h2>
                     <Dossier eleve=e.id famille=true/>
+                    <Affectation eleve=e.id famille=true/>
+                    <ReorientationDemande eleve=e.id/>
                 </section>
             }).collect_view().into_any(),
         }}

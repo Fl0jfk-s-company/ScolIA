@@ -10,6 +10,7 @@ use ent_web_ui::{
 use leptos::prelude::*;
 use uuid::Uuid;
 
+use super::gestes::{CopieAnnee, Reconduction};
 use super::modele::date_fr;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -67,7 +68,10 @@ fn date_saisie(s: &str) -> Option<NaiveDate> {
 
 #[component]
 pub fn Parametrage() -> impl IntoView {
+    let copie = Ecriture::nouveau(Callback::new(|_| {}));
     view! {
+        <RetourEcriture ecriture=copie/>
+        <CopieAnnee quoi=Reconduction::Referentiels ecriture=copie/>
         <Alerte niveau=Niveau::Info titre="Ce paramétrage est réservé à la direction (droit « orientation.parametrer »). Chaque date nationale cite sa source ; une nouvelle date remplace la précédente sans l'effacer."/>
         <Reglages/>
         <Calendrier/>

@@ -6,6 +6,7 @@ use ent_web_ui::{
 };
 use leptos::prelude::*;
 
+use super::gestes::{CopieAnnee, Reconduction, SansActivite};
 use super::modele::libelle_couverture;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
@@ -19,6 +20,7 @@ pub fn Plan() -> impl IntoView {
         <RetourEcriture ecriture=ecriture/>
         <section class="fgc-section" aria-labelledby="ori-plan">
             <h2 id="ori-plan" class="vs-section-titre">"Plan d'orientation de l'année"</h2>
+            <CopieAnnee quoi=Reconduction::Plan ecriture=ecriture/>
             <Alerte niveau=Niveau::Info titre="Pour chaque niveau : les objectifs et le nombre de demi-journées d'orientation prévues. Un niveau sans activité prévue est signalé à combler."/>
             {move || match plan.get() {
                 None => view! { <Squelette lignes=4 libelle="Chargement du plan…"/> }.into_any(),
@@ -63,6 +65,7 @@ fn Ligne(n: PlanNiveauOri, ecriture: Ecriture) -> impl IntoView {
                     <Bouton variante=Variante::Primaire soumettre=true en_cours=ecriture.en_cours>"Enregistrer"</Bouton>
                 </div>
             </form>
+            <SansActivite niveau=niveau/>
         </details>
     }
 }

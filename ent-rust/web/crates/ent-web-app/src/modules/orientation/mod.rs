@@ -8,6 +8,7 @@ pub(crate) mod choix;
 mod devenir;
 mod entretiens;
 mod famille;
+mod gestes;
 pub use famille::PageMonOrientation;
 pub mod modele;
 mod parametrage;
@@ -79,7 +80,7 @@ fn Sections() -> impl IntoView {
             "activites" => view! { <activites::Activites/> }.into_any(),
             "rencontres" => view! { <rencontres::Rencontres/> }.into_any(),
             "entretiens" => view! { <entretiens::Entretiens/> }.into_any(),
-            "affelnet" => view! { <affelnet::Affelnet/> }.into_any(),
+            "affelnet" => view! { <affelnet::Affelnet/> <gestes::AffectationDossier/> }.into_any(),
             "sans_solution" => view! { <sans_solution::SansSolution/> }.into_any(),
             "suivi" => view! { <suivi::Suivi/> }.into_any(),
             "parcoursup" => view! { <parcoursup::Parcoursup/> }.into_any(),
