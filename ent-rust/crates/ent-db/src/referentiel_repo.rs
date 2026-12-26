@@ -15,6 +15,7 @@
 //! personnel. `enseigne_a` est exposée mais **volontairement non branchée** sur les droits
 //! d'accès aux notes, absences ou fils (décision séparée).
 
+use ent_db_noyau::creneaux_courants;
 use std::collections::{HashMap, HashSet};
 
 use chrono::{Datelike, Duration, NaiveDate};
@@ -1097,6 +1098,19 @@ impl PgEnt {
         Ok(n)
     }
 
+    /// Classe saisie à la création d'une fiche : inscrit dès l'entrée, mais jamais dans une année passée (un élève
+    /// entré il y a des années est à inscrire dans l'année en cours, sinon il manque à l'appel).
+    pub async fn inscrire_classe_a_la_creation(
+        &self,
+        etablissement_id: Uuid,
+        eleve_id: Uuid,
+        classe: &str,
+        date_entree: NaiveDate,
+    ) -> Result<(), EntDbError> {
+        let effet = date_entree.max(bornes_annee(today_utc()).0);
+        self.sync_affectation_classe(etablissement_id, eleve_id, classe, effet).await
+    }
+
     /// Reflète dans le référentiel un changement de classe (texte) d'un élève :
     /// appelée par `change_classe`. Une classe vide clôt simplement l'affectation en cours ;
     /// une classe inconnue est créée dans l'année concernée.
@@ -1322,12 +1336,12 @@ impl PgEnt {
 
         // 1. Classes.
         let codes: Vec<(String,)> = sqlx::query_as(
-            "SELECT DISTINCT btrim(classe) FROM ent_eleve
+            concat!("SELECT DISTINCT btrim(classe) FROM ent_eleve
               WHERE etablissement_id = $1 AND classe IS NOT NULL AND btrim(classe) <> ''
                 AND (date_sortie IS NULL OR date_sortie > $2)
              UNION
-             SELECT DISTINCT btrim(classe) FROM ent_edt_creneau
-              WHERE etablissement_id = $1 AND btrim(classe) <> ''",
+             SELECT DISTINCT btrim(classe) FROM ", creneaux_courants!(), " AS creneaux
+              WHERE etablissement_id = $1 AND btrim(classe) <> ''"),
         )
         .bind(etablissement_id)
         .bind(jour)
@@ -1421,20 +1435,20 @@ impl PgEnt {
 
         // 3. Services d'enseignement depuis l'emploi du temps.
         let r = sqlx::query(
-            "INSERT INTO ent_service_enseignement
+            concat!("INSERT INTO ent_service_enseignement
                (id, etablissement_id, annee_id, prof_user_id, matiere_id, matiere_libelle, classe_id)
              SELECT gen_random_uuid(), $1, $2, t.prof_user_id, t.matiere_id, t.matiere_libelle, t.classe_id
                FROM (SELECT DISTINCT c.prof_user_id, m.id AS matiere_id,
                             coalesce(m.libelle, c.matiere_libelle) AS matiere_libelle,
                             cl.id AS classe_id
-                       FROM ent_edt_creneau c
+                       FROM ", creneaux_courants!(), " c
                        JOIN ent_classe cl
                          ON cl.etablissement_id = c.etablissement_id AND cl.annee_id = $2
                         AND cl.code = btrim(c.classe)
                        LEFT JOIN ent_matiere m
                          ON m.id = c.matiere_id AND m.etablissement_id = c.etablissement_id
                       WHERE c.etablissement_id = $1) t
-             ON CONFLICT DO NOTHING",
+             ON CONFLICT DO NOTHING"),
         )
         .bind(etablissement_id)
         .bind(annee.id)

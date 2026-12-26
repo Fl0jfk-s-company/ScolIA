@@ -94,6 +94,28 @@ async fn demande_d_explication_droits_refus_et_trace() {
     .await
     .unwrap();
 
+    // Demandes coupées par l'établissement : la liste le dit (bouton masqué) et la demande est refusée.
+    let coupe = |oui: bool| {
+        sqlx::query(
+            "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_booleen, version, socle_proprietaire)
+             VALUES ($1, 'evaluations.demandes_explication', 'booleen', $2, 1, 15)
+             ON CONFLICT (etablissement_id, cle) DO UPDATE SET valeur_booleen = $2",
+        )
+        .bind(etab)
+        .bind(!oui)
+        .execute(ent.pool_verif())
+    };
+    coupe(true).await.unwrap();
+    let liste = ent.bulletins_eleve_for_actor(etab, lea, "parent", a).await.unwrap();
+    assert!(!liste.is_empty() && liste.iter().all(|x| !x.explication_possible));
+    assert!(ent
+        .demander_explication_bulletin_a(etab, lea, "parent", bul_a, &saisie("mention", "Pourquoi ?"))
+        .await
+        .is_err());
+    coupe(false).await.unwrap();
+    let liste = ent.bulletins_eleve_for_actor(etab, lea, "parent", a).await.unwrap();
+    assert!(liste.iter().all(|x| x.explication_possible));
+
     // Le personnel n'écrit pas ici ; objet inconnu et message vide refusés.
     assert!(matches!(
         ent.demander_explication_bulletin_a(

@@ -98,11 +98,11 @@ impl PgEnt {
         if !(1..=PLAFOND_ENCAISSE_MAX).contains(&b.plafond_encaisse_centimes) {
             return Err(invalide("plafond d'encaisse entre 0,01 € et 1 000 000 €"));
         }
-        if b.regisseur_id == actor {
-            return Err(invalide("l'agent comptable qui agrée ne peut pas être le régisseur"));
-        }
         let mut tx = self.fin_tx(etab).await?;
         exiger_public(&mut tx, etab).await?;
+        if crate::individu::meme_individu(&mut tx, etab, b.regisseur_id, actor).await? {
+            return Err(invalide("l'agent comptable qui agrée ne peut pas être le régisseur"));
+        }
         let role_candidat: Option<String> =
             sqlx::query_scalar("SELECT role FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2 AND etat = 'ouvert'")
                 .bind(etab)

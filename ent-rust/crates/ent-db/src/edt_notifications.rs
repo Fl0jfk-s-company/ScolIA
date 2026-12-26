@@ -36,6 +36,7 @@ use crate::edt_modif::{
     EVT_LOT_MODIFICATIONS, EVT_SEANCE_AJOUTEE, EVT_SEANCE_ANNULEE, EVT_SEANCE_MODIFIEE,
     EVT_SEANCE_RETABLIE,
 };
+use crate::edt_reactions::{deja_avertis, familles_a_prevenir};
 use crate::notifications::{notifier_personne, EnvoiAPlanifier};
 use crate::outbox::{Consommateur, EvenementDistribue, FutureTraitement};
 
@@ -165,6 +166,22 @@ fn motif_libelle(code: &str, texte: Option<&str>) -> String {
     }
 }
 
+/// Raison écrite à un destinataire : l'établissement peut taire l'absence du professeur aux familles et aux élèves
+/// (`edt.familles_motif_absence`) ; les intervenants la voient toujours.
+fn motif_pour<'a>(code: &str, motif: &'a str, dest: Dest, dire_absence: bool) -> &'a str {
+    if code == "absence_professeur" && dest != Dest::Intervenant && !dire_absence {
+        ""
+    } else {
+        motif
+    }
+}
+
+async fn dire_absence_professeur(conn: &mut PgConnection, etab: Uuid) -> Result<bool, String> {
+    crate::structure_etab::structure::booleen(conn, etab, "edt.familles_motif_absence")
+        .await
+        .map_err(|e| e.to_string())
+}
+
 fn jour_fr(j: NaiveDate) -> String {
     j.format("%d/%m/%Y").to_string()
 }
@@ -265,11 +282,13 @@ struct ModifEvt {
     motif_public: Option<String>,
     passe: bool,
     levee: bool,
+    lot_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, FromRow)]
 struct SeanceEvt {
     id: Uuid,
+    creneau_id: Option<Uuid>,
     classe: String,
     cours_id: Option<Uuid>,
     classe_id: Option<Uuid>,
@@ -339,6 +358,7 @@ async fn heure_rappel(conn: &mut PgConnection, etab: Uuid) -> Result<Option<Naiv
 /// Ce qui est modifié, tel que le notifieur le lit : la séance si elle est matérialisée, sinon le créneau du plan à la
 /// date (une exception historique peut porter sur un jour dont la séance n'a pas encore été générée).
 const SELECT_CIBLE: &str = "SELECT coalesce(s.id, '00000000-0000-0000-0000-000000000000'::uuid) AS id,
+        m.creneau_id AS creneau_id,
         coalesce(s.classe, btrim(c.classe), '') AS classe, coalesce(s.cours_id, c.cours_id) AS cours_id,
         coalesce(s.classe_id, (SELECT cl.id FROM ent_classe cl
                                  JOIN ent_annee_scolaire an ON an.id = cl.annee_id AND an.etablissement_id = cl.etablissement_id
@@ -667,7 +687,7 @@ async fn traiter_modification(
     let m: Option<ModifEvt> = sqlx::query_as(
         "SELECT id, seance_id, creneau_id, seance_arrivee_id, jour, type AS type_code, avant_etat, apres_jour, apres_debut,
                 apres_salle_texte, apres_remplacant_user_id, motif_public_code, motif_public, passe,
-                (levee_le IS NOT NULL) AS levee
+                (levee_le IS NOT NULL) AS levee, lot_id
            FROM ent_edt_modification WHERE etablissement_id = $1 AND id = $2",
     )
     .bind(etab)
@@ -697,36 +717,19 @@ async fn traiter_modification(
     }
     let en_plus: Vec<Uuid> = m.apres_remplacant_user_id.into_iter().collect();
     let tous = destinataires(&mut *conn, etab, &s, &jours, &en_plus).await?;
-    // Rétablissement : seulement ceux qui avaient été prévenus de cette modification.
-    let prevenus: Option<BTreeSet<Uuid>> = if retablie {
+    // Rétablissement : seulement ceux qui avaient été prévenus de cette modification. RH01, interrupteur éteint : une
+    // correction n'atteint, hors intervenants, que ceux déjà avertis.
+    let familles = familles_a_prevenir(&mut *conn, etab).await?;
+    let prevenus: Option<BTreeSet<Uuid>> = if retablie || !familles {
         // Ceux qui avaient été prévenus d'un changement de CE créneau à CE jour (la modification levée ou une
         // décision antérieure qu'elle avait remplacée) et que personne n'a déjà rétablis depuis : la levée d'un
         // remplacement, devenu annulation jamais annoncée, doit quand même dire « le cours a lieu normalement ».
-        let v: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT DISTINCT a.destinataire_user_id
-               FROM ent_notification a
-               JOIN ent_metier_event ea ON ea.id = a.source_event_id AND ea.etablissement_id = a.etablissement_id
-              WHERE a.etablissement_id = $1 AND a.kind <> 'edt_retabli' AND ea.type <> $4
-                AND ea.payload->>'creneau_id' = $2 AND ea.payload->>'jour' = $3
-                AND NOT EXISTS (
-                    SELECT 1 FROM ent_notification r
-                      JOIN ent_metier_event er ON er.id = r.source_event_id AND er.etablissement_id = r.etablissement_id
-                     WHERE r.etablissement_id = a.etablissement_id AND r.destinataire_user_id = a.destinataire_user_id
-                       AND r.kind = 'edt_retabli' AND r.created_at > a.created_at
-                       AND er.payload->>'creneau_id' = $2 AND er.payload->>'jour' = $3)",
-        )
-        .bind(etab)
-        .bind(m.creneau_id.map(|c| c.to_string()).unwrap_or_default())
-        .bind(m.jour.to_string())
-        .bind(EVT_SEANCE_RETABLIE)
-        .fetch_all(&mut *conn)
-        .await
-        .map_err(err)?;
-        Some(v.into_iter().collect())
+        Some(deja_avertis(&mut *conn, etab, m.creneau_id, m.jour, m.lot_id).await?)
     } else {
         None
     };
     let motif = motif_libelle(&m.motif_public_code, m.motif_public.as_deref());
+    let dire_absence = dire_absence_professeur(&mut *conn, etab).await?;
     let (kind, titre, corps) = if retablie {
         (
             "edt_retabli",
@@ -759,10 +762,27 @@ async fn traiter_modification(
     let _ = (m.avant_etat, m.seance_arrivee_id);
     for d in tous {
         if let Some(pre) = &prevenus {
-            if !pre.contains(&d.user_id) {
+            if !pre.contains(&d.user_id) && (retablie || d.dest != Dest::Intervenant) {
                 continue;
             }
         }
+        // Sans la raison : même message, motif retiré pour ce destinataire.
+        let sans_raison = (!retablie
+            && motif_pour(&m.motif_public_code, &motif, d.dest, dire_absence) != motif)
+            .then(|| {
+                message(
+                    &m.type_code,
+                    &s.matiere,
+                    s.jour,
+                    s.heure_debut,
+                    "",
+                    m.apres_jour,
+                    m.apres_debut,
+                    m.apres_salle_texte.as_deref(),
+                )
+                .2
+            });
+        let corps = sans_raison.as_ref().unwrap_or(&corps);
         let mut plan = planifier(local, debut, veille, d.dest, d.affecte_la_journee);
         plan.rappel_local = plan.rappel_local.zip(rappel).map(|(j, h)| j.date().and_time(h));
         // Le remplaçant désigné apprend qu'il assure le cours (jamais le motif de l'absence).
@@ -794,11 +814,11 @@ async fn traiter_modification(
             continue;
         }
         envoyer(
-            &mut *conn, etab, evt, &d, kind, &titre, &corps, &plan, maintenant, "",
+            &mut *conn, etab, evt, &d, kind, &titre, corps, &plan, maintenant, "",
         )
         .await?;
         rappeler(
-            &mut *conn, etab, evt, &d, kind, &titre, &corps, &plan, maintenant,
+            &mut *conn, etab, evt, &d, kind, &titre, corps, &plan, maintenant,
         )
         .await?;
     }
@@ -855,8 +875,21 @@ async fn traiter_lot(conn: &mut PgConnection, evt: &EvenementDistribue) -> Resul
     let rappel = heure_rappel(&mut *conn, etab).await?;
     // Personnes et nombre de séances qui les concernent.
     let mut par_user: BTreeMap<Uuid, (Destinataire, i64)> = BTreeMap::new();
+    // RH01 : interrupteur éteint, la pose d'un lot n'atteint, hors intervenants, que ceux déjà avertis d'un changement
+    // de la séance. La levée suit, elle, ceux avertis à la pose.
+    let familles = familles_a_prevenir(&mut *conn, etab).await?;
     for s in &seances {
+        let avertis = if levee || familles {
+            None
+        } else {
+            Some(deja_avertis(&mut *conn, etab, s.creneau_id, s.jour, None).await?)
+        };
         for d in destinataires(&mut *conn, etab, s, &[s.jour], &[]).await? {
+            if d.dest != Dest::Intervenant
+                && avertis.as_ref().is_some_and(|a| !a.contains(&d.user_id))
+            {
+                continue;
+            }
             let e = par_user.entry(d.user_id).or_insert((d, 0));
             e.1 += 1;
         }
@@ -883,11 +916,7 @@ async fn traiter_lot(conn: &mut PgConnection, evt: &EvenementDistribue) -> Resul
         format!("du {} au {}", jour_fr(du), jour_fr(au))
     };
     let motif = motif_libelle(&motif_code, motif_texte.as_deref());
-    let suffixe = if motif.is_empty() {
-        String::new()
-    } else {
-        format!(" ({motif})")
-    };
+    let dire_absence = dire_absence_professeur(&mut *conn, etab).await?;
     let debut = seances.iter().map(|s| s.debut_local).min().unwrap_or(local);
     let nature: String = p
         .get("nature")
@@ -900,6 +929,12 @@ async fn traiter_lot(conn: &mut PgConnection, evt: &EvenementDistribue) -> Resul
                 continue;
             }
         }
+        let raison = motif_pour(&motif_code, &motif, d.dest, dire_absence);
+        let suffixe = if raison.is_empty() {
+            String::new()
+        } else {
+            format!(" ({raison})")
+        };
         let (kind, titre, corps) = if levee {
             (
                 "edt_retabli",

@@ -2472,6 +2472,9 @@ async fn faible_geste_antidate_et_retour_sur_une_nuit_passee() {
 #[tokio::test]
 async fn faible_doublons_d_absence_refuses_par_la_base_meme_en_concurrence() {
     let Some(b) = banc().await else { return };
+    // Aucun rejeu de migrations pendant les deux annonces simultanées : son DDL en formait un verrou mortel (40P01),
+    // rendu en « Réessayer » à la place du refus attendu. Prise après le semis, qui la prend déjà lui-même.
+    let garde = crate::migrate::garde_rejeu_partagee(b.ent.pool_verif()).await;
     let (eleve, maintenant) = (b.a[0], paris(avril(14), 9, 0));
     let (pa, _) = parent(&b, eleve, true).await;
     let (pb, _) = parent(&b, eleve, true).await;
@@ -2494,6 +2497,7 @@ async fn faible_doublons_d_absence_refuses_par_la_base_meme_en_concurrence() {
     .await
     .unwrap_err();
     assert!(matches!(&e, sqlx::Error::Database(d) if d.code().as_deref() == Some("23P01")), "{e:?}");
+    garde.liberer().await;
 }
 
 /// Faible — liste de remise : un élève protégé caché au personnel tiers n'est pas nommé et on ne montre ni ses titulaires

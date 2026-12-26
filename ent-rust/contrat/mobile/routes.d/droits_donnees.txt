@@ -1,0 +1,4 @@
+# Mes droits sur mes données (RGPD), famille et élève : suivre mes demandes et en déposer une.
+# Fixtures dans `contrat/mobile/droits_donnees/`, décodées par `DroitsDonneesTest` (Kotlin) et `DroitsDonneesTests` (Swift).
+GET /rgpd/mes-demandes
+POST /rgpd/mes-demandes

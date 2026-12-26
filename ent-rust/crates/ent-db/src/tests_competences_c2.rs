@@ -22,7 +22,7 @@ fn item(code: &str, composante: &str) -> AjouterElement {
 }
 
 /// Référentiel publié de deux éléments ; renvoie (élément 1, élément 2).
-async fn referentiel(ent: &PgEnt, etab: Uuid, dir: Uuid) -> (Uuid, Uuid) {
+pub(crate) async fn referentiel(ent: &PgEnt, etab: Uuid, dir: Uuid) -> (Uuid, Uuid) {
     let code = format!("P{}", &Uuid::new_v4().simple().to_string()[..6]);
     let r = ent
         .competences_referentiel_creer_for_actor(etab, dir, "direction", CreerReferentiel { code, libelle: "Positionnements".into(), matiere_id: None, diplome_code: None })

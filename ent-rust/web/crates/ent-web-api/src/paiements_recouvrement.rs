@@ -133,6 +133,21 @@ impl ApiClient {
         .await
     }
 
+    /// Rejet constaté sur le relevé : le montant revient au crédit de la famille.
+    pub async fn remboursement_rejeter(
+        &self,
+        id: Uuid,
+        rejete_le: &str,
+        motif: &str,
+    ) -> Result<RemboursementDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/paiements/remboursements/{id}/rejet"),
+            Some(serde_json::json!({ "rejete_le": rejete_le, "motif": motif })),
+        )
+        .await
+    }
+
     /// `GET /paiements/mes-credits` : mes crédits (payeur), IBAN masqué.
     pub async fn mes_credits(&self) -> Result<Vec<CreditFamilleDto>, ApiError> {
         self.appel(Methode::Get, "/paiements/mes-credits", None)

@@ -1,0 +1,223 @@
+//! Direction : choisir les autorisations demandées aux familles (`/web/autorisations/reglages`). Activer, lire le
+//! texte, le publier. Sans publication, aucune famille n'a rien à signer.
+
+use ent_web_api::{ApiError, AutorisationCatalogue, VersionTexteAccord};
+use ent_web_ui::{
+    AccesRefuse, Badge, Bouton, Case, Confirmation, EnTetePage, Squelette, TonEtat, Variante,
+    ZoneTexte,
+};
+use leptos::prelude::*;
+use leptos_meta::Title;
+
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+
+/// Ce que l'écran sait d'une autorisation : publiée un jour (la réactiver la redemande aussitôt).
+type Liste = Vec<(AutorisationCatalogue, bool)>;
+
+#[component]
+pub fn PageReglagesAutorisations() -> impl IntoView {
+    let liste: LocalResource<Result<Liste, ApiError>> = LocalResource::new(|| async {
+        let catalogue = session::client().accords_catalogue_etablissement().await?;
+        let objets = session::client().accords_objets_etablissement().await?;
+        Ok(catalogue
+            .into_iter()
+            .map(|a| {
+                let publiee = objets
+                    .iter()
+                    .any(|o| o.code == a.code && o.version_publiee.is_some());
+                (a, publiee)
+            })
+            .collect())
+    });
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| liste.refetch()));
+    view! {
+        <Title text="Autorisations demandées aux familles"/>
+        <EnTetePage titre="Autorisations demandées aux familles".to_string()
+            sous_titre="Activez celles dont vous avez besoin, relisez le texte, puis publiez-le.".to_string()/>
+        <RetourEcriture ecriture=ecriture/>
+        {move || match liste.get() {
+            None => view! { <Squelette lignes=4 libelle="Chargement…"/> }.into_any(),
+            Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Cet écran est réservé à la direction."/> }.into_any(),
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+            Some(Ok(l)) => l.into_iter().map(|(a, publiee)| view! { <Carte autorisation=a deja_publiee=publiee ecriture=ecriture/> }).collect_view().into_any(),
+        }}
+    }
+}
+
+#[component]
+fn Carte(
+    autorisation: AutorisationCatalogue,
+    deja_publiee: bool,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let AutorisationCatalogue {
+        code,
+        libelle,
+        active,
+    } = autorisation;
+    if !active {
+        let c = code.clone();
+        let activer = Callback::new(move |_: ()| {
+            let c = c.clone();
+            ecriture.lancer(async move {
+                session::client().accords_activer(&c).await?;
+                Ok(
+                    "Activée. Si son texte n'est pas encore publié, relisez-le puis publiez-le."
+                        .to_string(),
+                )
+            });
+        });
+        let confirmer = RwSignal::new(false);
+        return view! {
+            <article class="pile carte">
+                <h2 class="vs-section-titre">{libelle.clone()}</h2>
+                <p><Badge libelle="Non demandée"/></p>
+                <div class="abs-carte__actions">
+                    <Bouton variante=Variante::Secondaire libelle_accessible=format!("Activer : {libelle}")
+                        on_click=Callback::new(move |_| {
+                            if deja_publiee {
+                                confirmer.set(true);
+                            } else {
+                                activer.run(());
+                            }
+                        })>"Activer"</Bouton>
+                </div>
+                <Confirmation ouvert=confirmer id=format!("reactiver-{code}") titre="La redemander aux familles ?"
+                    message="Son texte est déjà publié : les familles concernées la verront et pourront y répondre tout de suite."
+                    libelle_confirmer="Réactiver" libelle_annuler="Retour" on_confirmer=activer/>
+            </article>
+        }
+        .into_any();
+    }
+    let versions = {
+        let code = code.clone();
+        LocalResource::new(move || {
+            let code = code.clone();
+            async move { session::client().accords_versions(&code).await }
+        })
+    };
+    let arreter = RwSignal::new(false);
+    let id_arreter = format!("arreter-{code}");
+    let arret = {
+        let c = code.clone();
+        Callback::new(move |_| {
+            let c = c.clone();
+            ecriture.lancer(async move {
+                session::client().accords_desactiver(&c).await?;
+                Ok("Cette autorisation n'est plus demandée.".to_string())
+            });
+        })
+    };
+    view! {
+        <article class="pile carte">
+            <h2 class="vs-section-titre">{libelle}</h2>
+            {move || versions.get().map(|r| match r {
+                Err(e) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| versions.refetch())/> }.into_any(),
+                Ok(v) => view! { <Texte code=code.clone() versions=v ecriture=ecriture/> }.into_any(),
+            })}
+            <div class="abs-carte__actions">
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| arreter.set(true))>"Ne plus demander"</Bouton>
+            </div>
+            <Confirmation ouvert=arreter id=id_arreter titre="Ne plus demander ?"
+                message="Les familles ne la verront plus et l'ENT n'en tiendra plus compte : ce qui demande cet accord sera refusé. Les réponses déjà données sont conservées."
+                libelle_confirmer="Ne plus demander" libelle_annuler="Retour" danger=true on_confirmer=arret/>
+        </article>
+    }
+    .into_any()
+}
+
+/// Le texte d'une autorisation active : le lire, le modifier (brouillon), le publier.
+#[component]
+fn Texte(code: String, versions: Vec<VersionTexteAccord>, ecriture: Ecriture) -> impl IntoView {
+    let mut v = versions;
+    v.sort_by_key(|x| x.numero);
+    let Some(derniere) = v.pop() else {
+        return ().into_any();
+    };
+    let publiee = derniere.publiee_le.is_some();
+    // Une version antérieure est publiée : c'est elle que les familles lisent tant que le brouillon ne l'est pas.
+    let en_vigueur = publiee || v.iter().any(|x| x.publiee_le.is_some());
+    let relue = derniere.texte_relu_le.is_some();
+    let numero = derniere.numero;
+    let texte = derniere.texte;
+    let usages = derniere.usages;
+    let modifie = RwSignal::new(false);
+    let saisie = RwSignal::new(texte.clone());
+    let correction = RwSignal::new(false);
+    let publier = RwSignal::new(false);
+    let publication = {
+        let c = code.clone();
+        Callback::new(move |_| {
+            let c = c.clone();
+            let forme = en_vigueur && correction.get_untracked();
+            ecriture.lancer(async move {
+                session::client().accords_publier(&c, forme).await?;
+                Ok("Texte publié : les familles le voient.".to_string())
+            });
+        })
+    };
+    let enregistrer = {
+        let c = code.clone();
+        Callback::new(move |_| {
+            let c = c.clone();
+            let usages = usages.clone();
+            let t = saisie.get_untracked();
+            ecriture.lancer(async move {
+                session::client().accords_rediger(&c, &t, &usages).await?;
+                Ok("Brouillon enregistré. Publiez-le pour que les familles le voient.".to_string())
+            });
+        })
+    };
+    let relire = {
+        let c = code.clone();
+        Callback::new(move |_| {
+            let c = c.clone();
+            ecriture.lancer(async move {
+                session::client().accords_relire(&c, numero).await?;
+                Ok("Texte marqué comme relu.".to_string())
+            });
+        })
+    };
+    let etat = match (publiee, en_vigueur) {
+        (true, _) => ("Demandée aux familles", TonEtat::Ok),
+        (false, true) => ("Modification à publier", TonEtat::Avertissement),
+        (false, false) => ("Texte à publier", TonEtat::Avertissement),
+    };
+    let (id_champ, id_case, id_publier) = (
+        format!("texte-{code}"),
+        format!("correction-{code}"),
+        format!("publier-{code}"),
+    );
+    view! {
+        <p><Badge libelle=etat.0 ton=etat.1/></p>
+        {move || if modifie.get() {
+            view! {
+                <ZoneTexte id=id_champ.clone() libelle="Texte lu par les familles" valeur=saisie/>
+                <div class="abs-carte__actions">
+                    <Bouton on_click=enregistrer>"Enregistrer le brouillon"</Bouton>
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| modifie.set(false))>"Annuler"</Bouton>
+                </div>
+            }.into_any()
+        } else {
+            view! { <p class="texte-attenue">{texte.clone()}</p> }.into_any()
+        }}
+        {(!publiee && en_vigueur).then(|| view! {
+            <Case id=id_case libelle="Simple correction : les familles qui ont répondu ne sont pas resollicitées" coche=correction/>
+        })}
+        <div class="abs-carte__actions">
+            {(!publiee).then(|| view! { <Bouton on_click=Callback::new(move |_| publier.set(true))>"Publier ce texte"</Bouton> })}
+            {(publiee && !relue).then(|| view! {
+                <Bouton variante=Variante::Secondaire on_click=relire>"J'ai relu ce texte"</Bouton>
+            })}
+            {move || (!modifie.get()).then(|| view! {
+                <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| modifie.set(true))>"Modifier le texte"</Bouton>
+            })}
+        </div>
+        <Confirmation ouvert=publier id=id_publier titre="Publier ce texte ?"
+            message="Les familles concernées le liront. Sauf simple correction, celles qui avaient répondu devront répondre de nouveau."
+            libelle_confirmer="Publier" libelle_annuler="Retour" on_confirmer=publication/>
+    }
+    .into_any()
+}

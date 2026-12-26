@@ -67,7 +67,7 @@ impl PgEnt {
             }
             let dossier: Uuid = l.get("dossier_id");
             // Un membre du personnel écarté d'un dossier (proche) ne le voit pas ici non plus.
-            if self.refuser_si_ecarte(etab, actor, dossier).await.is_err() {
+            if self.refuser_si_ecarte(etab, actor, role, dossier).await.is_err() {
                 continue;
             }
             let expire: chrono::DateTime<Utc> = l.get("expire_le");
@@ -102,8 +102,10 @@ impl PgEnt {
             Some(e) => e.to_lowercase(),
             None => v.email.clone(),
         };
-        let expire = Utc::now() + Duration::days(crate::inscriptions::INVITATION_TTL_JOURS);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        // Même durée de validité qu'au premier envoi : celle réglée par l'établissement.
+        let validite = crate::structure_etab::structure::entier(&mut tx, etab, "inscriptions.invitation_jours").await?;
+        let expire = Utc::now() + Duration::days(validite);
         let ancien: Option<(String, String)> = sqlx::query_as(
             "SELECT sujet, corps FROM ent_inscription_envoi
               WHERE etablissement_id = $1 AND invitation_id = $2 AND kind = 'invitation'

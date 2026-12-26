@@ -8,7 +8,7 @@
 use super::*;
 use crate::ref_commun::Acteur;
 use crate::structure_calendrier::EvenementSaisie;
-use chrono::{Duration, NaiveDate, NaiveTime};
+use chrono::{Datelike, Duration, NaiveDate, NaiveTime};
 use domain_eleve::DeclareAbsence;
 use uuid::Uuid;
 
@@ -1289,4 +1289,23 @@ async fn as4_requalifier_apres_l_arret_inscrit_la_rectification() {
         (r[1].avant_non_justifiees, r[1].apres_non_justifiees),
         (0, 1)
     );
+}
+
+#[tokio::test]
+async fn as4_le_mois_fini_attend_le_jour_regle_avant_d_etre_arrete() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    sqlx::query(
+        "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_entier, version, socle_proprietaire)
+         VALUES ($1, 'assiduite.arret_mois_jour', 'entier', 15, 1, 12)",
+    )
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    let jour = ent.aujourdhui_etablissement(etab).await.unwrap();
+    let attendus = if jour.day() >= 15 { 3 } else { 2 };
+    assert_eq!(ent.arreter_mois_systeme(etab).await.unwrap(), attendus, "au {jour}");
 }

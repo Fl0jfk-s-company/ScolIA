@@ -781,6 +781,7 @@ pub fn router() -> Router<AppState> {
         .route("/ecoles/classes/{classe}/cahier-journal/{jour}", get(lire_cahier_journal_e2).put(ecrire_cahier_journal_e2))
         .route("/ecoles/cahier-journal/{id}/viser", post(viser_cahier_journal_e2))
         .route("/ecoles/cahier-journal/{id}/rouvrir", post(rouvrir_cahier_journal_e2))
+        .route("/ecoles/famille/livret/{eleve}", get(livret_famille_e3))
         .route("/ecoles/livret/{annee}/{eleve}/{periode}", get(lire_livret_e3))
         .route("/ecoles/livret/{annee}/{eleve}/{periode}/positions", put(positionner_livret_e3))
         .route("/ecoles/livret/{annee}/{eleve}/{periode}/appreciation", put(apprecier_livret_e3))
@@ -864,8 +865,12 @@ pub fn router() -> Router<AppState> {
     ));
     let r = r.merge(crate::internat::routes());
     let r = r.merge(crate::accueil::routes());
+    // Socle 40, lot R5 : catalogue des plats et menus versionnés (`repas_menus.rs`).
+    let r = r.merge(crate::repas_menus::routes());
     // Socle 4, lot A8 : fiche de rentrée des familles (`fiche_rentree.rs`).
     let r = r.merge(crate::fiche_rentree::routes());
+    // Socle 4, lots A7 et A10 : demandes des familles, assurance, identifiants (`dossier_suivi.rs`).
+    let r = r.merge(crate::dossier_suivi::routes());
     // Socle 33, lot VI1c : visio, salle d'un rendez-vous (`visio.rs`).
     let r = r.merge(crate::visio::routes());
     // Socle 42, lot V0c : prestataires, devis, commandes, avenants, boîte de réception (`voyages_achats.rs`).
@@ -916,6 +921,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::discipline_d8::routes());
     let r = r.merge(crate::discipline_d9::routes());
     let r = r.merge(crate::discipline_d10::routes());
+    let r = r.merge(crate::prevention::routes());
     let r = r.merge(crate::discipline_d13::routes());
     let r = r.merge(crate::espaces::routes());
     let r = r.merge(crate::assiduite_verification::routes());
@@ -940,6 +946,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::edt_t9::routes());
     // Socle 2, lot S2-7 : évaluations, conseils, bulletins, livrets.
     let r = r.merge(crate::evaluations::routes());
+    let r = r.merge(crate::conseils_s23::routes());
     let r = r.merge(crate::evaluations_v3::routes());
     let r = r.merge(crate::evaluations_v4::routes());
     // Socle 21, lot V4b : séances de rattrapage, sujets adaptés, partage avec l'AESH, conflits (`evaluations_v4b.rs`).
@@ -992,6 +999,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::orientation_or8::routes());
     let r = r.merge(crate::orientation_or9::routes());
     let r = r.merge(crate::orientation_or10::routes());
+    let r = r.merge(crate::orientation_fiches::routes());
     // Socle 21, lot V15 : secrétariat des bulletins (`evaluations_v15.rs`).
     let r = r.merge(crate::evaluations_v15::routes());
     // Socle 2, lot E5 : propositions et paramétrage des champs (`eleve_propositions.rs`).
@@ -999,12 +1007,16 @@ pub fn router() -> Router<AppState> {
     // Socle 2, lot E6 : doublons et fusion de fiches (`eleve_fusion.rs`).
     let r = r.merge(crate::eleve_fusion::routes());
     let r = r.merge(crate::competences_c5::routes());
+    let r = r.merge(crate::competences_c2b::routes());
+    let r = r.merge(crate::competences_c8a::routes());
     // Socle 2, lot E7 : confidentialité renforcée, photos, coordonnées propres, journal de
     // consultation (`eleve_protection.rs`) ; lot E8 : pastilles et synthèse (`eleve_synthese.rs`).
     let r = r.merge(crate::eleve_protection::routes());
+    let r = r.merge(crate::eleve_exports::routes()).merge(crate::organismes::routes());
     let r = r.merge(crate::eleve_synthese::routes());
     // Communication complète (S2-8, module séparé : `communication_s28.rs`).
     let r = r.merge(crate::communication_s28::routes());
+    let r = r.merge(crate::ntf_routes::routes());
     // Socle 17, lot AN1a : publications de l'établissement (`publications_an1a.rs`).
     let r = r.merge(crate::publications_an1a::routes());
     let r = r.merge(crate::publications_an2a::routes());
@@ -1047,6 +1059,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::sante::routes());
     let r = r.merge(crate::sante_s1::routes());
     let r = r.merge(crate::sante_s2::routes());
+    let r = r.merge(crate::sante_accidents::routes());
     let r = r.merge(crate::sante_s2b::routes());
     let r = r.merge(crate::sante_s2c::routes());
     let r = r.merge(crate::sante_s3::routes());
@@ -1175,6 +1188,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::courriers_imprimes::routes());
     let r = r.merge(crate::parcours::routes());
     let r = r.merge(crate::documents_coffre::routes());
+    // Socle 7 : libre-service, annulation, réémission, signatures et parapheur.
+    let r = r.merge(crate::documents_signatures::routes());
     let r = r.merge(crate::mentions::routes());
     let r = r.merge(crate::comptes_invitations::routes());
     let r = r.merge(crate::documents_identite::routes());
@@ -3475,6 +3490,18 @@ async fn create_eleve(
         })
         .await
         .map_err(map_db)?;
+    // La classe saisie inscrit aussi l'élève dans la classe du référentiel (appel, effectifs), comme un changement de classe.
+    // Fait ici et non dans le service : le semis et la reprise construisent le référentiel à leur manière. Un échec est
+    // journalisé sans défaire la fiche.
+    if let (Some(classe), Some(entree)) = (eleve.classe.as_deref(), eleve.date_entree) {
+        if let Err(e) = state
+            .ent
+            .inscrire_classe_a_la_creation(session.etablissement_id, eleve.id, classe, entree)
+            .await
+        {
+            tracing::warn!(error = %e, "synchronisation du référentiel après création d'un élève");
+        }
+    }
     Ok((StatusCode::CREATED, Json(EleveDto::from(&eleve))))
 }
 
@@ -4607,12 +4634,16 @@ async fn list_absences(
         .list_absences_eleve(session.etablissement_id, id)
         .await
         .map_err(map_db)?;
-    let personnel = session.role_parsed().is_some_and(ent_auth::Role::is_staff);
+    let lit_motif = state
+        .ent
+        .lit_motif_famille(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
     Ok(Json(
         list.iter()
             .map(|a| {
                 let mut d = AbsenceDto::from(a);
-                if !personnel {
+                if !lit_motif {
                     d.motif_justif =
                         motif_pour_famille(d.motif_justif, a.justifie_par_user_id, session.user_id);
                 }
@@ -4622,8 +4653,8 @@ async fn list_absences(
     ))
 }
 
-/// R-AS22 : le texte libre d'une justification n'est relu que par son auteur ; l'autre responsable sait
-/// seulement qu'un motif a été transmis.
+/// R-AS22 : le texte libre d'une justification n'est relu que par son auteur et par la vie scolaire ; l'autre responsable,
+/// et le professeur sauf réglage contraire, savent seulement qu'un motif a été transmis.
 fn motif_pour_famille(motif: Option<String>, auteur: Option<Uuid>, lecteur: Uuid) -> Option<String> {
     motif.map(|m| {
         if auteur == Some(lecteur) {
@@ -4798,6 +4829,20 @@ async fn list_absences_a_traiter(
         .map_err(map_db)?;
     if let Some(suivis) = eleves_suivis_si_prof(&state, &session).await? {
         list.retain(|a| suivis.contains(&a.eleve_id));
+    }
+    let lit_motif = state
+        .ent
+        .lit_motif_famille(session.etablissement_id, session.user_id, &session.role)
+        .await
+        .map_err(map_db)?;
+    if !lit_motif {
+        for a in &mut list {
+            a.motif_justif = motif_pour_famille(
+                a.motif_justif.take(),
+                a.justifie_par_user_id,
+                session.user_id,
+            );
+        }
     }
     Ok(Json(
         enrich_absences_eleve(
@@ -11776,20 +11821,42 @@ async fn scan_badge_repas(
             (StatusCode::UNPROCESSABLE_ENTITY, "cause a posteriori inconnue".to_string())
         })?),
     };
-    let (passage, eleve, consignes) = state
-        .ent
-        .scan_badge_repas_for_actor(
-            session.etablissement_id,
-            &session.role,
-            &body.badge,
-            kind,
-            jour,
-            session.user_id,
-            chrono::Utc::now(),
-            a_posteriori,
-        )
-        .await
-        .map_err(map_db)?;
+    let (passage, eleve, consignes) = match body.eleve_id {
+        Some(_) if !body.badge.trim().is_empty() => {
+            return Err((StatusCode::BAD_REQUEST, "badge ou élève, pas les deux".into()));
+        }
+        Some(eleve_id) => {
+            state
+                .ent
+                .passage_repas_nominatif_for_actor(
+                    session.etablissement_id,
+                    &session.role,
+                    eleve_id,
+                    kind,
+                    jour,
+                    session.user_id,
+                    chrono::Utc::now(),
+                    a_posteriori,
+                )
+                .await
+        }
+        None => {
+            state
+                .ent
+                .scan_badge_repas_for_actor(
+                    session.etablissement_id,
+                    &session.role,
+                    &body.badge,
+                    kind,
+                    jour,
+                    session.user_id,
+                    chrono::Utc::now(),
+                    a_posteriori,
+                )
+                .await
+        }
+    }
+    .map_err(map_db)?;
     let mut dto = PassageRepasDto::from(&passage);
     dto.eleve_nom = Some(eleve.nom);
     dto.eleve_prenom = Some(eleve.prenom);
@@ -14492,6 +14559,14 @@ async fn lire_livret_e3(
     Path((annee, eleve, periode)): Path<(Uuid, Uuid, String)>,
 ) -> Result<Json<ent_db::LivretPeriode>, (StatusCode, String)> {
     Ok(Json(state.ent.ecole_livret_lire(session.etablissement_id, &session.role, session.user_id, annee, eleve, &periode).await.map_err(map_db)?))
+}
+
+async fn livret_famille_e3(
+    State(state): State<AppState>,
+    session: EntSession,
+    Path(eleve): Path<Uuid>,
+) -> Result<Json<Vec<ent_db::LivretFamille>>, (StatusCode, String)> {
+    Ok(Json(state.ent.ecole_livret_famille_for_actor(session.etablissement_id, session.user_id, &session.role, eleve).await.map_err(map_db)?))
 }
 
 #[derive(Debug, Deserialize)]

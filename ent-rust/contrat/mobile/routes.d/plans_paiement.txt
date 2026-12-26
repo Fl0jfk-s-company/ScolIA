@@ -1,0 +1,6 @@
+# « Plan de paiement » (socle 25, P6b, famille) : demander un paiement en mensualités, lire, signer (empreinte du texte lu) ou refuser le plan proposé.
+# Fixtures dans `contrat/mobile/plans_paiement/`, décodées par `PlansPaiementTest` (Kotlin) et `PlansPaiementTests` (Swift).
+GET /paiements/mes-plans
+POST /paiements/mes-plans/demande
+POST /paiements/mes-plans/{id}/signature
+POST /paiements/mes-plans/{id}/refus

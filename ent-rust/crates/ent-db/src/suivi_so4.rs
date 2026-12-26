@@ -2,7 +2,8 @@
 //! `docs/socles/36_SUIVI_SOCIAL.md` §14.4 (SOC-150 à SOC-160) ; R-SOC7, R-SOC11 ; CSOC-28, CSOC-29, CSOC-36.
 //!
 //! * L'élève demande à parler à quelqu'un (psychologue, assistant social, infirmerie, CPE ou adulte de confiance), pour lui ou pour un
-//!   camarade, **sans motif** ; un message libre facultatif est scellé. Aucun avis aux parents, aucune notification (R-SOC6).
+//!   camarade, **sans motif** ; un message libre facultatif est scellé. Aucun avis aux parents. Seul le destinataire reçoit un
+//!   avis **neutre** (ni nom, ni type, ni contenu), que l'établissement peut couper (activé par défaut ; R-SOC6 amendé).
 //! * Le destinataire (selon sa fonction, son appartenance au cercle social, ou sa désignation comme adulte de confiance) prend en
 //!   charge, répond, redirige ou clôt. Tout est en ajout seul ; chaque lecture du message est tracée (R-SOC17).
 //! * L'élève voit ses demandes, la prise en compte et les réponses ; jamais le détail interne (redirections).
@@ -292,7 +293,111 @@ impl PgEnt {
         .await
         .map_err(erreur_ecriture)?;
         tx.commit().await.map_err(db)?;
+        // Après la validation, dans sa propre transaction : un avis en échec ne fait jamais perdre la demande.
+        if let Err(e) = self.demande_aviser(etab, id, destinataire_type, destinataire_agent_id).await {
+            tracing::error!(error = %e, "suivi : avis au destinataire non envoyé");
+        }
         Ok(id)
+    }
+
+    /// Avis neutre au destinataire d'une nouvelle demande, si l'établissement ne l'a pas coupé.
+    async fn demande_aviser(
+        &self,
+        etab: Uuid,
+        demande: Uuid,
+        destinataire_type: &str,
+        destinataire_agent_id: Option<Uuid>,
+    ) -> Result<(), EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        if !Self::dem_avis_actif(&mut tx, etab).await? {
+            return Ok(());
+        }
+        let comptes: Vec<Uuid> = match destinataire_type {
+            "adulte_confiance" => match destinataire_agent_id {
+                Some(a) => crate::notif_modules::compte_de_agent(&mut tx, etab, a)
+                    .await?
+                    .into_iter()
+                    .collect(),
+                None => Vec::new(),
+            },
+            "social" => sqlx::query_scalar(
+                "SELECT p.user_id FROM ent_sui_cercle_membre c \
+                   JOIN ent_agent a ON a.etablissement_id = c.etablissement_id AND a.id = c.agent_id \
+                   JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id \
+                  WHERE c.etablissement_id = $1 AND c.cercle = 'social' AND c.au IS NULL AND p.user_id IS NOT NULL",
+            )
+            .bind(etab)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?,
+            // « psy », « infirmerie », « cpe » : la fonction est le profil du compte (comme la file des demandes).
+            profil => sqlx::query_scalar(
+                "SELECT user_id FROM ent_membership WHERE etablissement_id = $1 AND role = $2",
+            )
+            .bind(etab)
+            .bind(profil)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db)?,
+        };
+        let avis = crate::notif_modules::Avis {
+            etablissement_id: etab,
+            kind: "suivi.demande_recue",
+            titre: "Nouvelle demande à consulter",
+            corps: "Une nouvelle demande vous attend dans l'ENT. Connectez-vous pour la consulter.",
+            eleve_id: None,
+            objet_id: demande,
+            cle: format!("suivi.demande_recue|{demande}"),
+        };
+        crate::notif_modules::notifier_comptes(&mut tx, &avis, &comptes).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
+    }
+
+    async fn dem_avis_actif(conn: &mut sqlx::PgConnection, etab: Uuid) -> Result<bool, EntDbError> {
+        let r: Option<bool> = sqlx::query_scalar(
+            "SELECT avis_destinataire FROM ent_sui_demande_reglage WHERE etablissement_id = $1",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+        Ok(r.unwrap_or(true))
+    }
+
+    /// Réglage de l'avis au destinataire (`suivi.parametrer`).
+    pub async fn demande_reglage_lire(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<bool, EntDbError> {
+        self.dem_exiger(etab, acteur, role, Action::SuiviParametrer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let actif = Self::dem_avis_actif(&mut tx, etab).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(actif)
+    }
+
+    pub async fn demande_reglage_ecrire(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        avis_destinataire: bool,
+    ) -> Result<(), EntDbError> {
+        self.dem_exiger(etab, acteur, role, Action::SuiviParametrer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        sqlx::query(
+            "INSERT INTO ent_sui_demande_reglage (etablissement_id, avis_destinataire, modifie_par) VALUES ($1, $2, $3) \
+             ON CONFLICT (etablissement_id) DO UPDATE SET avis_destinataire = EXCLUDED.avis_destinataire, \
+                 modifie_par = EXCLUDED.modifie_par, modifie_le = now()",
+        )
+        .bind(etab)
+        .bind(avis_destinataire)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(())
     }
 
     /// Liste des adultes de confiance que l'élève peut choisir (SOC-108, SOC-150).

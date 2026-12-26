@@ -1,0 +1,28 @@
+{
+  "corps": [
+  {
+    "annee_scolaire": "2026-2027",
+    "cloture_prevue_le": "2026-09-15",
+    "enfants": [
+      {
+        "eleve_id": "00000000-0000-4000-8000-000000000081",
+        "prenom": "Léa"
+      }
+    ],
+    "envoyee_le": null,
+    "etat": "en_cours",
+    "id": "00000000-0000-4000-8000-000000000082",
+    "message": "Merci de vérifier.",
+    "sections": [
+      {
+        "etat": "inchange",
+        "remarque": null,
+        "repondue_le": null,
+        "section": "adresse"
+      }
+    ]
+  }
+  ],
+  "route": "GET /fiche-rentree/mes-fiches",
+  "statut": 200
+}

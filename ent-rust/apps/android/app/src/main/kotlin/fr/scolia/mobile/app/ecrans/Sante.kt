@@ -257,7 +257,7 @@ private fun PaiDe(modele: AppModele, eleveId: String) {
     val client = modele.client!!
     Chargeur(eleveId, modele::sessionPerdue, {
         directSante(try { client.paiDeLEleve(eleveId) } catch (e: ErreurApi.Interdit) { null } catch (e: ErreurApi.Introuvable) { null })
-    }) { pai: PaiDeLEleve?, _ ->
+    }) { pai: PaiDeLEleve?, recharger ->
         if (pai == null) {
             Text("Aucun PAI à afficher.")
         } else {
@@ -269,8 +269,9 @@ private fun PaiDe(modele: AppModele, eleveId: String) {
                 v.signatures.forEach { s -> Ligne(Sante.libellePartie(s.partie), if (s.moi) "signé par vous" else "signé", dateFr(s.signeLe)) }
                 val manque = Sante.manquantes(v)
                 if (manque.isNotEmpty()) Text("Signatures attendues : ${manque.joinToString(", ")}.", modifier = Modifier.padding(top = 4.dp))
+                SignerPai(modele, pai, v, recharger)
             }
-            Text("La signature et le contenu détaillé se consultent sur le web.", style = MaterialTheme.typography.bodySmall)
+            Text("Le contenu détaillé se consulte sur le web.", style = MaterialTheme.typography.bodySmall)
         }
     }
 }

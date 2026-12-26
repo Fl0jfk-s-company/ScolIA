@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "POST /eva/v7/revisions/{id}/retirer",
+  "statut": 204
+}

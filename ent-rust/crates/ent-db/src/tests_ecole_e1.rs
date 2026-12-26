@@ -111,6 +111,32 @@ async fn appel_cycle_complet_droits_cloture_reouverture_et_journal() {
     assert!(sqlx::query("DELETE FROM ent_ecole_appel_journal WHERE appel_id = $1").bind(appel).execute(ent.pool_verif()).await.is_err());
 }
 
+/// Deux clôtures envoyées en même temps (double appui) : une seule passe, l'autre dit que l'appel est déjà clôturé.
+#[tokio::test]
+async fn double_cloture_simultanee_une_seule_passe() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, lea, tom) = (cast.etablissement_id, cast.eleve_lea_id, cast.eleve_tom_id);
+    let c = ecole_avec_deux_eleves(&ent, etab, lea, tom).await;
+    let user = Uuid::new_v4();
+    let a = ent.ecole_appel_ouvrir_for_actor(etab, "direction", user, c, lundi_passe(), "matin").await.unwrap();
+    ent.ecole_appel_saisir_for_actor(etab, "direction", user, a.id, &[ligne(lea, "absent", None, None), ligne(tom, "present", None, None)])
+        .await
+        .unwrap();
+    let (x, y) = tokio::join!(
+        ent.ecole_appel_cloturer_for_actor(etab, "direction", user, a.id),
+        ent.ecole_appel_cloturer_for_actor(etab, "direction", user, a.id),
+    );
+    assert_eq!([x.is_ok(), y.is_ok()].iter().filter(|o| **o).count(), 1);
+    let clotures: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_ecole_appel_journal WHERE appel_id = $1 AND action = 'cloture'")
+        .bind(a.id)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(clotures, 1);
+}
+
 #[tokio::test]
 async fn compteur_d_absences_non_justifiees_et_seuil() {
     let Some((ent, cast)) = labo().await else {
@@ -166,4 +192,174 @@ async fn un_eleve_sorti_dont_l_affectation_reste_ouverte_n_est_pas_attendu() {
     assert!(a.attendus.contains(&lea) && !a.attendus.contains(&tom));
     ent.ecole_appel_saisir_for_actor(etab, "direction", user, a.id, &[ligne(lea, "present", None, None)]).await.unwrap();
     assert!(ent.ecole_appel_cloturer_for_actor(etab, "direction", user, a.id).await.unwrap().cloture);
+}
+
+#[tokio::test]
+async fn la_famille_voit_les_absences_de_l_ecole_et_une_correction_les_retire() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, lea, tom) = (cast.etablissement_id, cast.eleve_lea_id, cast.eleve_tom_id);
+    let c = ecole_avec_deux_eleves(&ent, etab, lea, tom).await;
+    let (user, lundi) = (cast.cpe.user_id, lundi_passe());
+    let parent = cast.parent_lea.user_id;
+
+    let mut appels = Vec::new();
+    for dj in ["matin", "apres_midi"] {
+        let a = ent.ecole_appel_ouvrir_for_actor(etab, "direction", user, c, lundi, dj).await.unwrap();
+        ent.ecole_appel_saisir_for_actor(
+            etab,
+            "direction",
+            user,
+            a.id,
+            &[ligne(lea, "absent", None, None), ligne(tom, "retard", None, NaiveTime::from_hms_opt(9, 5, 0))],
+        )
+        .await
+        .unwrap();
+        ent.ecole_appel_cloturer_for_actor(etab, "direction", user, a.id).await.unwrap();
+        appels.push(a.id);
+    }
+
+    // Matin et après-midi d'un même jour : un seul épisode, à justifier, que seule la famille de Léa voit.
+    let vue = ent.episodes_famille_for_actor(etab, parent, "parent", lea).await.unwrap();
+    assert_eq!(vue.len(), 1, "{vue:?}");
+    assert!(vue[0].a_justifier);
+    let demi: Vec<(String, String)> = sqlx::query_as(
+        "SELECT kind, periode FROM ent_asd_absence_seance WHERE eleve_id = $1 ORDER BY periode DESC",
+    )
+    .bind(lea)
+    .fetch_all(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!(demi, [("demi_journee".into(), "matin".into()), ("demi_journee".into(), "apres_midi".into())]);
+    assert!(ent.episodes_famille_for_actor(etab, cast.parent_tom.user_id, "parent", lea).await.is_err());
+    let retards: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_retard WHERE eleve_id = $1")
+        .bind(tom)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(retards, 2);
+    assert_eq!(ent.ecole_absences_compter(etab, "direction", lea, lundi).await.unwrap().non_justifiees, 2);
+
+    // Erreur de saisie : les deux demi-journées repassent en présent, et Tom à l'heure le matin.
+    for (i, appel) in appels.iter().enumerate() {
+        ent.ecole_appel_rouvrir_for_actor(etab, "direction", user, *appel, "erreur_saisie").await.unwrap();
+        ent.ecole_appel_saisir_for_actor(
+            etab,
+            "direction",
+            user,
+            *appel,
+            &[ligne(lea, "present", None, None), ligne(tom, "present", None, None)],
+        )
+        .await
+        .unwrap();
+        ent.ecole_appel_cloturer_for_actor(etab, "direction", user, *appel).await.unwrap();
+        let reste = ent.episodes_famille_for_actor(etab, parent, "parent", lea).await.unwrap().len();
+        assert_eq!(reste, 1 - i, "l'épisode reste tant qu'une demi-journée est absente");
+    }
+    let statuts: Vec<String> = sqlx::query_scalar("SELECT statut FROM ent_absence WHERE eleve_id = $1 AND debut = $2")
+        .bind(lea)
+        .bind(lundi)
+        .fetch_all(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(statuts, ["annulee_present"]);
+    let retards: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_retard WHERE eleve_id = $1")
+        .bind(tom)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert_eq!(retards, 0);
+    assert_eq!(ent.ecole_absences_compter(etab, "direction", lea, lundi).await.unwrap().non_justifiees, 0);
+}
+
+#[tokio::test]
+async fn une_absence_d_ecole_expliquee_annoncee_apres_coup_puis_corrigee() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, lea, tom) = (cast.etablissement_id, cast.eleve_lea_id, cast.eleve_tom_id);
+    let c = ecole_avec_deux_eleves(&ent, etab, lea, tom).await;
+    let (user, lundi) = (cast.cpe.user_id, lundi_passe());
+    let a = ent.ecole_appel_ouvrir_for_actor(etab, "direction", user, c, lundi, "matin").await.unwrap().id;
+    let cloturer = |statut: &'static str, motif: Option<&'static str>| {
+        let ent = &ent;
+        async move {
+            let lignes = [ligne(lea, statut, motif, None), ligne(tom, "present", None, None)];
+            ent.ecole_appel_saisir_for_actor(etab, "direction", user, a, &lignes).await.unwrap();
+            ent.ecole_appel_cloturer_for_actor(etab, "direction", user, a).await.unwrap();
+        }
+    };
+    let rouvrir = || async { ent.ecole_appel_rouvrir_for_actor(etab, "direction", user, a, "information_tardive").await.unwrap() };
+    let sans_nouvelles = || async {
+        let f = ent.file_du_matin_for_actor(etab, user, "cpe", Some(lundi), chrono::Utc::now()).await.unwrap();
+        f.entrees.iter().any(|x| x.eleve_id == Some(lea) && x.categorie == "sans_nouvelles")
+    };
+    let nature = || async {
+        sqlx::query_scalar::<_, Option<String>>("SELECT nature_code FROM ent_asd_absence WHERE etablissement_id = $1 AND eleve_id = $2 AND etat <> 'retire'")
+            .bind(etab)
+            .bind(lea)
+            .fetch_one(ent.pool_verif())
+            .await
+            .unwrap()
+    };
+
+    // Sans motif : l'école est sans nouvelles, comme au second degré.
+    cloturer("absent", None).await;
+    assert!(sans_nouvelles().await);
+    assert_eq!(nature().await, None);
+
+    // La famille téléphone après l'appel : la demi-journée constatée devient « prévenue ».
+    ent.declarer_absence_accueil(user, "cpe", crate::DeclarerAbsence {
+        etablissement_id: etab,
+        eleve_id: lea,
+        debut_jour: lundi,
+        debut_heure: None,
+        fin_jour: lundi,
+        fin_heure: None,
+        motif: "maladie".into(),
+        commentaire: None,
+        declarant_nom: Some("Mme Granger".into()),
+        declarant_qualite: Some("mère".into()),
+        piece_document_id: None,
+    })
+    .await
+    .unwrap();
+    let prevenue: bool = sqlx::query_scalar("SELECT prevenue FROM ent_absence_seance WHERE etablissement_id = $1 AND appel_id = $2 AND eleve_id = $3")
+        .bind(etab)
+        .bind(a)
+        .bind(lea)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(prevenue);
+
+    // Le motif ajouté à une nouvelle clôture suit l'épisode : plus de relance ni de « sans nouvelles ».
+    rouvrir().await;
+    cloturer("absent", Some("maladie")).await;
+    assert_eq!(nature().await.as_deref(), Some("maladie_enfant"));
+    assert!(!sans_nouvelles().await);
+
+    // Corrigée alors qu'elle était déjà justifiée : annulée, et l'événement qui ferme « justifier l'absence » part.
+    sqlx::query("UPDATE ent_absence SET statut = 'justifiee' WHERE etablissement_id = $1 AND eleve_id = $2 AND debut = $3")
+        .bind(etab)
+        .bind(lea)
+        .bind(lundi)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    rouvrir().await;
+    cloturer("present", None).await;
+    let (statut, evts): (String, i64) = sqlx::query_as(
+        "SELECT a.statut, (SELECT count(*) FROM ent_outbox o WHERE o.etablissement_id = a.etablissement_id
+                              AND o.aggregate_id = a.id AND o.type = 'eleve.absence_annulee_present')
+           FROM ent_absence a WHERE a.etablissement_id = $1 AND a.eleve_id = $2 AND a.debut = $3",
+    )
+    .bind(etab)
+    .bind(lea)
+    .bind(lundi)
+    .fetch_one(ent.pool_verif())
+    .await
+    .unwrap();
+    assert_eq!((statut.as_str(), evts), ("annulee_present", 1));
 }

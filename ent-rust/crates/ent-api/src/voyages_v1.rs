@@ -249,6 +249,8 @@ struct DecisionBody {
     accepter: bool,
     #[serde(default)]
     motif_refus: Option<String>,
+    #[serde(default)]
+    confirme_proteges: bool,
 }
 
 async fn transmission_decider(
@@ -258,6 +260,6 @@ async fn transmission_decider(
     Json(b): Json<DecisionBody>,
 ) -> Res<Json<TransmissionVue>> {
     Ok(Json(
-        s.ent.voyage_transmission_decider(&acteur(&session), id, tid, b.accepter, b.motif_refus.as_deref()).await.map_err(map_db)?,
+        s.ent.voyage_transmission_decider(&acteur(&session), id, tid, b.accepter, b.motif_refus.as_deref(), b.confirme_proteges).await.map_err(map_db)?,
     ))
 }

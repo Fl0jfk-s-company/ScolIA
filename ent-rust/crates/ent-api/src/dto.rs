@@ -1824,7 +1824,11 @@ pub struct CantineBadgeApercuDto {
 
 #[derive(Debug, Deserialize)]
 pub struct ScanBadgeRepasBody {
+    #[serde(default)]
     pub badge: String,
+    /// Élève choisi par son nom (badge oublié) : jamais en même temps qu'un badge.
+    #[serde(default)]
+    pub eleve_id: Option<Uuid>,
     #[serde(default = "default_midi_kind")]
     pub kind: String,
     pub jour: Option<NaiveDate>,

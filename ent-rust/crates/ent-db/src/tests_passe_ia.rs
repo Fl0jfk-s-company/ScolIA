@@ -57,6 +57,16 @@ async fn les_accompagnements_du_bulletin_sont_retires_au_professeur() {
     let (_, pdf_dir) = ent.bulletin_pdf_for_actor(etab, dir, "direction", id).await.unwrap();
     let (_, pdf_prof) = ent.bulletin_pdf_for_actor(etab, prof, "prof", id).await.unwrap();
     assert!(pdf_dir != pdf_prof, "le PDF du professeur est recomposé sans la rubrique");
+
+    // Le bulletin publié se range au dossier de l'élève : la règle est la même par cette porte.
+    ent.publier_bulletins_for_actor(etab, dir, "direction", &PublierBulletinsBody { classe_id: m.classe, periode_id: m.periode })
+        .await
+        .unwrap();
+    let doc: Uuid = sqlx::query_scalar("SELECT document_id FROM ent_bulletin WHERE id = $1").bind(id).fetch_one(ent.pool_verif()).await.unwrap();
+    assert!(ent.bulletin_du_document_sans_accompagnements(etab, "direction", doc).await.unwrap().is_none());
+    assert!(ent.bulletin_du_document_sans_accompagnements(etab, "parent", doc).await.unwrap().is_none());
+    let recompose = ent.bulletin_du_document_sans_accompagnements(etab, "administratif", doc).await.unwrap();
+    assert!(recompose.is_some_and(|p| p != pdf_dir));
 }
 
 /// Un élève protégé ne se lit ni ne s'inscrit par les certificats de parcours d'un tiers.

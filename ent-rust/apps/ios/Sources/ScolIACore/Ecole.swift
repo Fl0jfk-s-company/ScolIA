@@ -563,7 +563,7 @@ public enum Ecole {
 // MARK: Appels
 
 public extension ApiClient {
-    func mesClassesEcole(_ jour: String) async throws -> [ClasseEcole] { try await get("/referentiel/mes-classes?jour=\(q(jour))") }
+    func mesClassesEcole(_ jour: String) async throws -> [ClasseEcole] { try await get("/referentiel/mes-classes?jour=\(q(jour))&premier_degre=true") }
 
     func classeEcole(_ id: String, jour: String) async throws -> ClasseDetailEcole { try await get("/referentiel/classes/\(seg(id))?jour=\(q(jour))") }
 

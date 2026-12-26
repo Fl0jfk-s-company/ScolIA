@@ -278,7 +278,7 @@ private struct PaiDe: View {
 
     var body: some View {
         List {
-            Chargeur(modele: modele, cle: "sante-pai-\(eleveId)", charger: { direct(try await ouvertSinon(PaiDeLEleve?.none) { try await modele.client!.paiDeLEleve(eleveId) }) }) { (pai: PaiDeLEleve?, _) in
+            Chargeur(modele: modele, cle: "sante-pai-\(eleveId)", charger: { direct(try await ouvertSinon(PaiDeLEleve?.none) { try await modele.client!.paiDeLEleve(eleveId) }) }) { (pai: PaiDeLEleve?, recharger) in
                 if let pai {
                     let periode = [pai.du.map { "depuis le \(dateFr($0))" }, pai.echeance.map { "à renouveler avant le \(dateFr($0))" }].compactMap { $0 }.joined(separator: " · ")
                     Ligne(titre: Sante.libelleEtatPai(pai.etat), detail: periode.isEmpty ? nil : periode)
@@ -292,8 +292,9 @@ private struct PaiDe: View {
                             let manque = Sante.manquantes(v)
                             if !manque.isEmpty { Text("Signatures attendues : \(manque.joined(separator: ", ")).") }
                         }
+                        SignerPai(modele: modele, pai: pai, version: v, recharger: recharger)
                     }
-                    Text("La signature et le contenu détaillé se consultent sur le web.").font(.footnote)
+                    Text("Le contenu détaillé se consulte sur le web.").font(.footnote)
                 } else {
                     Text("Aucun PAI à afficher.")
                 }

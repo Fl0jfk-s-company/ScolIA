@@ -1,0 +1,10 @@
+{
+  "corps": [
+    {
+      "code": "absent_puis_present",
+      "eleve_id": "e1"
+    }
+  ],
+  "route": "GET /appels/{id}/incoherences",
+  "statut": 200
+}

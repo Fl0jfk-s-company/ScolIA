@@ -142,3 +142,44 @@ async fn un_eleve_protege_n_est_pas_nomme_par_la_montee_ni_le_controle() {
     let controle = ent.ref_controle_ouverture(&secretariat, suivante.id).await.unwrap();
     assert!(controle.points.iter().all(|p| !p.exemples.contains(&nom)), "{controle:?}");
 }
+
+/// Le dossier d'un élève protégé est introuvable pour le secrétariat, par la liste comme par le lien ; la direction le garde.
+#[tokio::test]
+async fn le_dossier_d_inscription_d_un_eleve_protege_est_cache_au_secretariat() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let ((d, dr), (a, ar)) = (dir(&c), adm(&c));
+    let camp = ent.creer_campagne_for_actor(etab, d, dr, &campagne("reinscription", None)).await.unwrap();
+    ent.ouvrir_campagne_for_actor(etab, d, dr, camp.id).await.unwrap();
+    let vu = |l: Vec<ent_types::inscriptions::DossierResumeDto>| l.into_iter().find(|x| x.eleve_id == Some(c.eleve_lea_id)).map(|x| x.id);
+    let dossier = vu(ent.list_dossiers_for_actor(etab, a, ar, Some(camp.id), None).await.unwrap()).expect("contrôle positif");
+    assert!(ent.dossier_for_actor(etab, a, ar, dossier).await.is_ok());
+    proteger(&ent, &c, c.eleve_lea_id, &[]).await;
+    assert_eq!(vu(ent.list_dossiers_for_actor(etab, a, ar, Some(camp.id), None).await.unwrap()), None);
+    assert!(ent.dossier_for_actor(etab, a, ar, dossier).await.is_err());
+    assert!(ent.decisions_dossier_for_actor(etab, a, ar, dossier).await.is_err());
+    assert_eq!(vu(ent.list_dossiers_for_actor(etab, d, dr, Some(camp.id), None).await.unwrap()), Some(dossier));
+    assert!(ent.dossier_for_actor(etab, d, dr, dossier).await.is_ok());
+}
+
+/// Le professeur ne lit le motif écrit par la famille que si l'établissement l'a choisi ; la vie scolaire le lit toujours.
+#[tokio::test]
+async fn le_motif_de_la_famille_n_est_lu_du_professeur_que_sur_reglage() {
+    let Some((ent, c)) = labo().await else { return };
+    let etab = c.etablissement_id;
+    let prof = (c.prof.user_id, Role::Prof.as_str());
+    let (d, dr) = dir(&c);
+    assert!(ent.lit_motif_famille(etab, d, dr).await.unwrap());
+    assert!(!ent.lit_motif_famille(etab, prof.0, prof.1).await.unwrap());
+    sqlx::query(
+        "INSERT INTO ent_parametre (etablissement_id, cle, type_param, valeur_booleen, version, socle_proprietaire)
+         VALUES ($1, 'absences.professeur_lit_motif', 'booleen', true, 1, 12)
+         ON CONFLICT (etablissement_id, cle) DO UPDATE SET valeur_booleen = true",
+    )
+    .bind(etab)
+    .execute(ent.pool_verif())
+    .await
+    .unwrap();
+    assert!(ent.lit_motif_famille(etab, prof.0, prof.1).await.unwrap());
+    assert!(!ent.lit_motif_famille(etab, c.parent_lea.user_id, Role::Parent.as_str()).await.unwrap());
+}

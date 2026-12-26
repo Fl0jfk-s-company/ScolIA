@@ -16,6 +16,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use std::time::Duration;
 
+use super::creation::DialogueNouvelEleve;
 use super::modele::{
     designation, libelle_statut, message_liste_vide, message_portee, ouvre_la_recherche,
     page_precedente, page_suivante, recherche_a_envoyer, resume_page, teinte_gravite, ton_statut,
@@ -42,6 +43,7 @@ pub fn PageListeEleves() -> impl IntoView {
     let classes_connues = RwSignal::new(Vec::<String>::new());
     let annonce = RwSignal::new(String::new());
     let droits = use_droits_moteur();
+    let nouvel_eleve = RwSignal::new(false);
 
     // La recherche part après une pause de frappe ; une seule lettre ne cherche rien.
     Effect::new(move |_| {
@@ -140,6 +142,15 @@ pub fn PageListeEleves() -> impl IntoView {
             sous_titre="Retrouvez un élève, puis ouvrez sa fiche. Vous ne voyez que ce que vos droits permettent.".to_string()
         />
         <Annonce message=annonce/>
+        <Show when=move || droits.with(|d| d.a("eleves.gerer"))>
+            <div class="eleves-aide">
+                <Bouton on_click=Callback::new(move |_| nouvel_eleve.set(true))>"Ajouter un élève"</Bouton>
+            </div>
+            <DialogueNouvelEleve ouvert=nouvel_eleve/>
+        </Show>
+        <Show when=move || droits.with(|d| d.a("eleves.parametrer"))>
+            <p class="eleves-aide"><a href=navigation::FICHES_REGLAGES>"Réglages des fiches élèves"</a></p>
+        </Show>
         <Show when=move || droits.with(|d| d.a("eleves.propositions.traiter") || d.a("eleves.identite.modifier") || d.a("eleves.fusionner"))>
             <nav class="eleves-aide" aria-label="Qualité des fiches">
                 "Qualité des fiches : "
@@ -147,6 +158,16 @@ pub fn PageListeEleves() -> impl IntoView {
                     <a href=navigation::FICHES_PROPOSITIONS>"propositions de modification"</a>" · "
                 </Show>
                 <a href=navigation::FICHES_DOUBLONS>"doublons probables"</a>
+            </nav>
+        </Show>
+        <Show when=move || droits.with(|d| ["eleves.exporter", "dossier_admin.exporter", "eleves.confidentiel.gerer", "eleves.photo.gerer"].iter().any(|a| d.a(a)))>
+            <nav class="eleves-aide" aria-label="Exports et protection">
+                <Show when=move || droits.with(|d| d.a("eleves.exporter") || d.a("dossier_admin.exporter"))>
+                    <a href="/web/fiches/exports">"Exports (listes, responsables, étiquettes)"</a>" · "
+                </Show>
+                <Show when=move || droits.with(|d| d.a("eleves.confidentiel.gerer") || d.a("eleves.photo.gerer"))>
+                    <a href="/web/fiches/protection">"Élèves protégés et photos"</a>
+                </Show>
             </nav>
         </Show>
         <section class="eleves-outils" aria-label="Recherche et filtres">

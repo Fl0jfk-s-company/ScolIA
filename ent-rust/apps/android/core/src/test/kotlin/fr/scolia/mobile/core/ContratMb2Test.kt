@@ -69,8 +69,6 @@ class ContratMb2Test {
         "devoirs" to { c -> c.devoirsClasse("p1", "4B") },
         "eleves_devoirs" to { c -> c.devoirsEleve("e1", "p1") },
         "classes_effectif" to { c -> c.effectif("4B", "2027-03-08") },
-        "cahier_texte" to { c -> c.cahierTexte(classe = "4B") },
-        "cahier_texte_eleve" to { c -> c.cahierTexte(eleveId = "e1") },
         "messages_fils" to { c -> c.fils() },
         "messages_fil" to { c -> c.fil("f1") },
         "messages_repondre" to { c -> c.repondre("f1", "Merci") },
@@ -163,7 +161,7 @@ class ContratMb2Test {
             "etablissementDeLAdresse", "login", "passkeyLoginStart", "me", "mesDroits", "sessions", "revoquerSession", "logout",
             "enregistrerPush", "desinscrirePush", "mesCreneaux", "edtEleve", "ouvrirAppel", "appel", "marquer", "clore",
             "mesEnfants", "resumeEnfant", "justifierAbsence", "absencesATraiter", "periodesNotes", "notes", "moyennes",
-            "devoirsClasse", "devoirsEleve", "effectif", "cahierTexte", "fils", "fil", "repondre",
+            "devoirsClasse", "devoirsEleve", "effectif", "cahierEleve", "cahierSeances", "fils", "fil", "repondre",
             "annonces", "annoncesEleve", "notifications",
             "evaEnseignements", "evaPeriodes", "evaGrille", "creerEvaluation", "saisirNotes", "publierEvaluation",
             "declarerIncident", "mesDeclarations",
@@ -191,8 +189,8 @@ class ContratMb2Test {
         runCatching { c.post("/auth/passkey/register/finish", "{}", kotlinx.serialization.json.JsonElement.serializer()) }
         // Chemins mis en cache hors ligne (Chemins de Session) : lus par getBrut.
         for (chemin in listOf(
-            Chemins.mesCreneaux("2027-03-08"), Chemins.edtEleve("e1", "2027-03-08"), Chemins.cahierClasse("4B"),
-            Chemins.cahier("e1"), Chemins.notes("e1"), Chemins.FILS, Chemins.ENFANTS,
+            Chemins.mesCreneaux("2027-03-08"), Chemins.edtEleve("e1", "2027-03-08"), Chemins.cahierSeances("2027-03-08"),
+            Chemins.cahierEleve("e1", "2027-03-08"), Chemins.notes("e1"), Chemins.FILS, Chemins.ENFANTS,
         )) runCatching { c.getBrut(chemin) }
         assertEquals(13, s.recues.size)
         val hors = s.recues.filterNot { dansLaListe(it, liste) }.map { "${it.methode} ${it.url}" }

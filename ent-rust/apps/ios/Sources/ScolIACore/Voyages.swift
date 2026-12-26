@@ -2,8 +2,8 @@ import Foundation
 
 // Voyages et sorties (socle 42 ; mobile famille et encadrant), miroir de `Voyages.kt`. Sources : `voyages_repo.rs`
 // (`SortieResume`, `SortieDetail` ; la liste famille est dans `Sorties.swift`), `voyages_argent_repo.rs` (`MaPart`), `voyages_journal_repo.rs`
-// (`JournalFamille`). Le serveur décide de tout. Le mobile **lit** : l'autorisation parentale, l'argent, la validation et
-// les pièces restent sur le web. Les photos du journal ne sont pas rapatriées. Rien n'est gardé hors ligne (`/voyages/`).
+// (`JournalFamille`). Le serveur décide de tout. L'argent et la validation restent sur le web ; les gestes portés sur
+// mobile (fil, carte d'assistance, espace famille, signatures) sont dans `VoyagesGestes.swift`. Rien n'est gardé hors ligne.
 
 public struct EcheanceVoyage: Decodable, Equatable, Sendable {
     public let date: String
@@ -77,8 +77,11 @@ public struct PublicationJournal: Decodable, Equatable, Identifiable, Sendable {
     public let texte: String
     public let publieeLe: String
     public let photos: [PhotoJournal]
+    /// Vue de l'équipe seulement.
+    public let retiree: Bool?
+    public let photosMasquees: Int?
 
-    enum CodingKeys: String, CodingKey { case id, type, naturePoint, texte, publieeLe, photos }
+    enum CodingKeys: String, CodingKey { case id, type, naturePoint, texte, publieeLe, photos, retiree, photosMasquees }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -88,6 +91,8 @@ public struct PublicationJournal: Decodable, Equatable, Identifiable, Sendable {
         texte = try c.decodeIfPresent(String.self, forKey: .texte) ?? ""
         publieeLe = try c.decodeIfPresent(String.self, forKey: .publieeLe) ?? ""
         photos = try c.decodeIfPresent([PhotoJournal].self, forKey: .photos) ?? []
+        retiree = try c.decodeIfPresent(Bool.self, forKey: .retiree)
+        photosMasquees = try c.decodeIfPresent(Int.self, forKey: .photosMasquees)
     }
 }
 
@@ -194,14 +199,18 @@ public struct SortieVoyage: Decodable, Equatable, Sendable {
     }
 }
 
+private struct AccesVoyage: Decodable { let participants: Bool? }
+
 /// `GET /voyages/{id}` (lecture : le mobile n'envoie aucune commande d'état).
 public struct DetailVoyage: Decodable, Equatable, Sendable {
     public let sortie: SortieVoyage
     public let porteurNom: String
     public let encadrants: [EncadrantVoyage]
     public let nbInscrits: Int64
+    /// Affichage seulement : le suivi des signatures et la relance ; le serveur revérifie.
+    public let peutSuivreSignatures: Bool
 
-    enum CodingKeys: String, CodingKey { case sortie, porteurNom, encadrants, nbInscrits }
+    enum CodingKeys: String, CodingKey { case sortie, porteurNom, encadrants, nbInscrits, acces }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -209,6 +218,7 @@ public struct DetailVoyage: Decodable, Equatable, Sendable {
         porteurNom = try c.decodeIfPresent(String.self, forKey: .porteurNom) ?? ""
         encadrants = try c.decodeIfPresent([EncadrantVoyage].self, forKey: .encadrants) ?? []
         nbInscrits = try c.decodeIfPresent(Int64.self, forKey: .nbInscrits) ?? 0
+        peutSuivreSignatures = try c.decodeIfPresent(AccesVoyage.self, forKey: .acces)?.participants ?? false
     }
 }
 
@@ -303,11 +313,6 @@ public enum Voyages {
     public static func prochaineEcheance(_ p: MaPartVoyage, aujourdhui: String) -> EcheanceVoyage? {
         if p.resteCentimes <= 0 { return nil }
         return p.echeances.sorted { $0.date < $1.date }.first { $0.date >= aujourdhui }
-    }
-
-    /// Publications lisibles : texte seulement ; les photos se comptent, elles ne se téléchargent pas ici.
-    public static func libellePhotos(_ p: PublicationJournal) -> String? {
-        p.photos.isEmpty ? nil : "\(p.photos.count) photo\(p.photos.count > 1 ? "s" : "") : à voir sur le web"
     }
 
     /// Voyages que je porte ou que j'encadre, d'abord.
