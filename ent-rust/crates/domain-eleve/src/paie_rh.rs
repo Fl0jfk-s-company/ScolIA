@@ -161,6 +161,60 @@ pub fn acquisition_mois(
     q.max(0)
 }
 
+/// Jours de congé, en millièmes, couverts par des intervalles [début, fin[ en heure locale : jours du lundi au vendredi hors
+/// `chomes`. Un jour couvert seulement à partir de midi, ou seulement jusqu'à 13 h, compte pour une demi-journée.
+pub fn conge_millis(
+    intervalles: &[(chrono::NaiveDateTime, chrono::NaiveDateTime)],
+    chomes: &std::collections::BTreeSet<chrono::NaiveDate>,
+) -> i64 {
+    use chrono::{Datelike, Duration, Timelike};
+    let mut jours: std::collections::BTreeMap<chrono::NaiveDate, (bool, bool)> = std::collections::BTreeMap::new();
+    for &(debut, fin) in intervalles {
+        let mut j = debut.date();
+        while j.and_time(chrono::NaiveTime::MIN) < fin {
+            let zero = j.and_time(chrono::NaiveTime::MIN);
+            let de = debut.max(zero);
+            let a = fin.min(zero + Duration::days(1));
+            if de < a && j.weekday().number_from_monday() <= 5 && !chomes.contains(&j) {
+                let apres_midi = de.hour() >= 12;
+                let matin = a <= zero + Duration::hours(13);
+                let e = jours.entry(j).or_insert((true, true));
+                e.0 &= apres_midi;
+                e.1 &= matin;
+            }
+            match j.succ_opt() {
+                Some(x) => j = x,
+                None => break,
+            }
+        }
+    }
+    jours.values().map(|&(apres_midi, matin)| if apres_midi || matin { 500 } else { 1000 }).sum()
+}
+
+#[cfg(test)]
+mod tests_conge_millis {
+    use super::conge_millis;
+    use chrono::NaiveDate;
+
+    fn h(j: u32, heure: u32) -> chrono::NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 11, j).unwrap().and_hms_opt(heure, 0, 0).unwrap()
+    }
+
+    #[test]
+    fn demi_journees_plages_et_jours_chomes() {
+        let rien = Default::default();
+        // Lundi 2 novembre : après-midi seule, matin seul, journée entière.
+        assert_eq!(conge_millis(&[(h(2, 13), h(2, 18))], &rien), 500);
+        assert_eq!(conge_millis(&[(h(2, 8), h(2, 12))], &rien), 500);
+        assert_eq!(conge_millis(&[(h(2, 8), h(2, 12)), (h(2, 14), h(2, 18))], &rien), 1000);
+        // Plages du lundi seulement : la semaine entre deux plages n'est pas débitée.
+        assert_eq!(conge_millis(&[(h(2, 0), h(3, 0)), (h(9, 0), h(10, 0))], &rien), 2000);
+        // Du lundi au lundi suivant inclus, le mercredi 11 férié en moins.
+        let chomes = [NaiveDate::from_ymd_opt(2026, 11, 11).unwrap()].into();
+        assert_eq!(conge_millis(&[(h(9, 0), h(17, 0))], &chomes), 5000);
+    }
+}
+
 /// Nombre de jours ouvrés (lundi à vendredi) d'un intervalle inclusif ; sert à décompter un congé pris.
 pub fn jours_ouvres(du: chrono::NaiveDate, au: chrono::NaiveDate) -> u32 {
     use chrono::Datelike;

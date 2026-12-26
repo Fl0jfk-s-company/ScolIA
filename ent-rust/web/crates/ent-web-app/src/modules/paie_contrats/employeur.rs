@@ -2,6 +2,7 @@
 //! Sans eux, aucun salarié de l'employeur ne se calcule.
 
 use ent_types::paie_rh::{DeclarerEmployeurBody, EmployeurDto};
+use ent_types::paie_rh16::MentionsEmployeurBody;
 use ent_web_api::ApiError;
 use ent_web_ui::{Bouton, ChampTexte, EtatVide, Selection, Squelette, Variante};
 use leptos::prelude::*;
@@ -56,7 +57,10 @@ pub(super) fn Employeurs() -> impl IntoView {
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=declarer>"Déclarer"</Bouton>
                 </div>
             </section>
-            {move || choisi.get().map(|id| view! { <Parametres employeur=id version=version ecriture=ecriture/> })}
+            {move || choisi.get().map(|id| view! {
+                <Mentions employeur=id version=version ecriture=ecriture/>
+                <Parametres employeur=id version=version ecriture=ecriture/>
+            })}
         </section>
     }
 }
@@ -75,12 +79,61 @@ fn ListeEmployeurs(liste: Vec<EmployeurDto>, choisi: RwSignal<Option<Uuid>>) -> 
                         <strong>{e.raison_sociale}</strong>
                         <span class="texte-attenue">{format!("SIRET {}", e.siret)}</span>
                         <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| choisi.set(Some(id)))>"Paramètres de paie"</Bouton>
+                        <span class="texte-attenue">{match (&e.adresse, &e.code_ape) {
+                            (Some(_), Some(c)) => format!("APE {c}"),
+                            _ => "Adresse et code APE à saisir pour le bulletin".to_string(),
+                        }}</span>
                     </li>
                 }
             }).collect_view()}
         </ul>
     }
     .into_any()
+}
+
+/// Adresse et code APE, portés au bulletin de paie (`paie.calculer` : le serveur décide).
+#[component]
+fn Mentions(employeur: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
+    let adresse = RwSignal::new(String::new());
+    let ape = RwSignal::new(String::new());
+    let actuel = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().rh_employeurs().await }
+    });
+    // Rempli une seule fois : un rechargement de la section n'écrase pas une saisie en cours.
+    let rempli = StoredValue::new(false);
+    Effect::new(move |_| {
+        if let Some(Ok(l)) = actuel.get() {
+            if let Some(e) = l
+                .into_iter()
+                .find(|e| e.id == employeur && !rempli.get_value())
+            {
+                rempli.set_value(true);
+                adresse.set(e.adresse.unwrap_or_default());
+                ape.set(e.code_ape.unwrap_or_default());
+            }
+        }
+    });
+    let enregistrer = Callback::new(move |_| {
+        let corps = MentionsEmployeurBody {
+            adresse: adresse.get_untracked(),
+            code_ape: ape.get_untracked().trim().to_uppercase(),
+        };
+        ecriture.lancer(async move {
+            session::client().paie_definir_mentions_employeur(employeur, &corps).await?;
+            Ok("Adresse et code APE enregistrés : ils figurent sur les bulletins validés à partir de maintenant.".to_string())
+        });
+    });
+    view! {
+        <section class="rhe-preuve" aria-label="Mentions de l'employeur au bulletin">
+            <strong>"Mentions portées au bulletin"</strong>
+            <ChampTexte id="emp-adresse" libelle="Adresse de l'employeur" valeur=adresse/>
+            <ChampTexte id="emp-ape" libelle="Code APE (par exemple 85.31Z)" valeur=ape/>
+            <div class="rhe-actions">
+                <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=enregistrer>"Enregistrer"</Bouton>
+            </div>
+        </section>
+    }
 }
 
 #[component]

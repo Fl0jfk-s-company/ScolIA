@@ -273,6 +273,8 @@ impl PgEnt {
             logiciel_paie: logiciel.to_string(),
             gestionnaire_etablissement: saisie.gestionnaire_etablissement.unwrap_or(true),
             cree_le: maintenant,
+            adresse: None,
+            code_ape: None,
             conges_mode: "ouvrables".to_string(),
             feries_travailles: Vec::new(),
         })
@@ -294,10 +296,11 @@ impl PgEnt {
                 .await?;
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l: Vec<(Uuid, String, String, Option<String>, String, bool, DateTime<Utc>, String, Vec<String>)> = sqlx::query_as(
+        #[allow(clippy::type_complexity)]
+        let l: Vec<(Uuid, String, String, Option<String>, String, bool, DateTime<Utc>, String, Vec<String>, Option<String>, Option<String>)> = sqlx::query_as(
             "SELECT id, raison_sociale, siret, idcc, logiciel_paie, gestionnaire_etablissement, cree_le, conges_mode, \
                     ARRAY(SELECT f.code FROM ent_rh_ferie_travaille f WHERE f.etablissement_id = e.etablissement_id \
-                             AND f.employeur_id = e.id AND f.retire_le IS NULL ORDER BY f.code) \
+                             AND f.employeur_id = e.id AND f.retire_le IS NULL ORDER BY f.code), adresse, code_ape \
                FROM ent_rh_employeur e WHERE etablissement_id = $1 ORDER BY raison_sociale, id",
         )
         .bind(etab)
@@ -317,6 +320,8 @@ impl PgEnt {
                     cree_le,
                     conges_mode,
                     feries_travailles,
+                    adresse,
+                    code_ape,
                 )| EmployeurDto {
                     id,
                     raison_sociale,
@@ -325,6 +330,8 @@ impl PgEnt {
                     logiciel_paie,
                     gestionnaire_etablissement,
                     cree_le,
+                    adresse,
+                    code_ape,
                     conges_mode,
                     feries_travailles,
                 },
@@ -805,6 +812,14 @@ impl PgEnt {
             maintenant,
         )
         .await?;
+        if !decision.accepter {
+            let avis = crate::paie_rh_avis::Avis {
+                kind: "rh_iban_refuse",
+                titre: "Votre demande de changement d'IBAN n'est pas retenue",
+                corps: "Le motif est dans « Mon espace salarié ».",
+            };
+            crate::paie_rh_avis::avertir_salarie(&mut tx, etab, salarie, avis, demande, maintenant).await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(DemandeIbanDto {
             id: demande,

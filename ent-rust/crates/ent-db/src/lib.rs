@@ -757,9 +757,14 @@ mod paie_rh24;
 mod paie_rh25;
 mod paie_rh9;
 mod paie_rh8;
+mod paie_rh8_obligations;
+mod paie_rh_avis;
 mod paie_rh26;
+mod paie_rh_listes;
 mod paie_rh3;
 mod paie_rh3b;
+mod paie_rh3c;
+mod paie_rh2d;
 mod paie_rh4;
 mod paie_rh4b;
 mod paie_rh22;
@@ -784,6 +789,9 @@ mod paie_rh16;
 mod paie_rh12_liste;
 mod paie_rh16_depot;
 mod paie_rh16_pdf;
+mod paie_bulletin_fige;
+mod paie_bulletin_salarie;
+mod paie_depart_documents;
 mod paie_rh16c;
 mod conseils_b3;
 mod conseils_b4;
@@ -1965,11 +1973,15 @@ mod tests_paie_rh23;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh2c;
 #[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh8_obligations;
+#[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh8;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh9;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh26;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_rh_listes;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh24;
 #[cfg(all(test, feature = "labo"))]

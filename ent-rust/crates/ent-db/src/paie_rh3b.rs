@@ -24,7 +24,7 @@ use crate::structure_feries::{est_alsace_moselle, feries, Territoire};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use domain_eleve::paie_rh::{
-    acquisition_mois, conges_pris_milli, convertir_conges, ecart_annualisation, jours_ouvres,
+    acquisition_mois, conge_millis, conges_pris_milli, convertir_conges, ecart_annualisation,
     CONGES_OUVRABLES, CONGES_OUVRES,
 };
 use domain_eleve::DomainError;
@@ -196,6 +196,59 @@ async fn jours_chomes(
             .filter(|j| !legaux.iter().any(|(d, c)| d == j && travaille(c))),
     );
     Ok(chomes)
+}
+
+type Intervalle = (NaiveDateTime, NaiveDateTime);
+
+/// Congés payés à décompter pour les intervalles d'une absence (heure locale), dans le mode de l'employeur. Les plages qui
+/// se suivent sans demi-journée travaillée entre elles forment un bloc ; chaque bloc
+/// se compte selon `conges_pris_milli`, les demi-journées en moins aux extrémités.
+fn decompte_cp(
+    intervalles: &[Intervalle],
+    mode: &str,
+    chomes: &std::collections::BTreeSet<NaiveDate>,
+) -> i64 {
+    let dernier = |i: &Intervalle| (i.1 - chrono::Duration::hours(3)).date().max(i.0.date());
+    let mut blocs: Vec<Vec<Intervalle>> = Vec::new();
+    // Le jour même, ou le lendemain sans demi-journée travaillée entre les deux (fin l'après-midi, reprise le matin).
+    let suit = |b: &[Intervalle], i: &Intervalle| {
+        b.iter()
+            .map(|x| (dernier(x), x.1))
+            .max()
+            .is_some_and(|(jour, fin)| {
+                let soir = fin.date() > jour
+                    || fin.time() > NaiveTime::from_hms_opt(13, 0, 0).unwrap_or_default();
+                let matin = i.0.time() < NaiveTime::from_hms_opt(12, 0, 0).unwrap_or_default();
+                i.0.date() <= jour
+                    || (i.0.date() == jour + chrono::Duration::days(1) && soir && matin)
+            })
+    };
+    for i in intervalles {
+        match blocs.last_mut() {
+            Some(b) if suit(b, i) => b.push(*i),
+            _ => blocs.push(vec![*i]),
+        }
+    }
+    blocs
+        .iter()
+        .map(|b| {
+            let du = b[0].0.date();
+            let au = b.iter().map(dernier).max().unwrap_or(du);
+            let presents = conge_millis(b, chomes);
+            if du == au && presents == 500 {
+                return 500;
+            }
+            // Une absence qui s'achève en matinée : reprise le jour même, rien n'est compté après.
+            let fin = b.iter().map(|x| x.1).max().unwrap_or(b[0].1);
+            let matinee = fin.date() == au
+                && fin.time() > NaiveTime::from_hms_opt(3, 0, 0).unwrap_or_default()
+                && fin.time() <= NaiveTime::from_hms_opt(13, 0, 0).unwrap_or_default();
+            let q = conges_pris_milli(du, au, mode, matinee, &|j| chomes.contains(&j));
+            // Demi-journées aux extrémités : départ à midi ou après, retour avant 13 h.
+            let apres_midi = b[0].0.time() >= NaiveTime::from_hms_opt(12, 0, 0).unwrap_or_default();
+            (q - i64::from(apres_midi) * 500 - i64::from(matinee) * 500).max(0)
+        })
+        .sum()
 }
 
 fn heure_dto(l: LigneHeure) -> HeureDto {
@@ -404,17 +457,30 @@ impl PgEnt {
     ) -> Result<AcquisitionMoisDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::RhTempsGerer)
             .await?;
+        self.rh_acquerir_mois_interne(etab, Some(actor), mois, maintenant)
+            .await
+    }
+
+    /// Acquisition d'un mois sans contrôle de droit : `actor` absent (tâche planifiée), les mouvements portent le compte qui
+    /// a décidé la règle appliquée.
+    pub(crate) async fn rh_acquerir_mois_interne(
+        &self,
+        etab: Uuid,
+        actor: Option<Uuid>,
+        mois: NaiveDate,
+        maintenant: DateTime<Utc>,
+    ) -> Result<AcquisitionMoisDto, EntDbError> {
         let debut = premier_du_mois(mois);
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         if debut > jour_etab(&mut tx, etab, maintenant).await? {
             return Err(refus("l'acquisition d'un mois futur est refusée"));
         }
         // Règles en vigueur le premier du mois (une règle qui commence en cours de mois s'applique au mois suivant).
-        let regles: Vec<(Uuid, i64, Option<i64>, String, String)> = sqlx::query_as(
-            "SELECT r.type_id, r.quantite_mensuelle_milli, r.plafond_milli, t.code, r.conges_mode \
+        let regles: Vec<(Uuid, i64, Option<i64>, String, String, Uuid)> = sqlx::query_as(
+            "SELECT r.type_id, r.quantite_mensuelle_milli, r.plafond_milli, t.code, r.conges_mode, r.decide_par_user_id \
                FROM ent_rh_regle_acquisition r \
                JOIN ent_rh_compteur_type t ON t.etablissement_id = r.etablissement_id AND t.id = r.type_id \
-              WHERE r.etablissement_id = $1 AND r.du <= $2 AND (r.au IS NULL OR r.au >= $2)",
+              WHERE r.etablissement_id = $1 AND r.du <= $2 AND (r.au IS NULL OR r.au >= $2) ORDER BY r.type_id",
         )
         .bind(etab)
         .bind(debut)
@@ -451,7 +517,7 @@ impl PgEnt {
                 .map_err(db)?;
             // Lu après le verrou du salarié : un changement de mode concurrent est déjà visible.
             let (_, mode) = mode_conges(&mut tx, etab, salarie).await?;
-            for (type_id, mensuel, plafond, code, mode_regle) in &regles {
+            for (type_id, mensuel, plafond, code, mode_regle, decideur) in &regles {
                 let dans_le_mode = |v: i64| {
                     if code == "cp" {
                         convertir_conges(v, mode_regle, &mode)
@@ -461,7 +527,11 @@ impl PgEnt {
                 };
                 let deja_fait: bool = sqlx::query_scalar(
                     "SELECT EXISTS (SELECT 1 FROM ent_rh_compteur_mvt WHERE etablissement_id = $1 AND type_id = $2 \
-                        AND origine = 'acquisition' AND source_id = md5($3::uuid::text || $2::uuid::text || $4::date::text)::uuid)",
+                        AND origine = 'acquisition' AND source_id = md5($3::uuid::text || $2::uuid::text || $4::date::text)::uuid) \
+                     OR EXISTS (SELECT 1 FROM ent_rh_acquisition_faite WHERE etablissement_id = $1 AND type_id = $2 \
+                        AND salarie_id = $3 AND mois = $4) \
+                     OR EXISTS (SELECT 1 FROM ent_rh_compteur_mvt WHERE etablissement_id = $1 AND type_id = $2 \
+                        AND salarie_id = $3 AND origine = 'reprise' AND date_mvt > $4)",
                 )
                 .bind(etab)
                 .bind(type_id)
@@ -491,6 +561,19 @@ impl PgEnt {
                     courant,
                     plafond.map(dans_le_mode),
                 );
+                sqlx::query(
+                    "INSERT INTO ent_rh_acquisition_faite (id, etablissement_id, salarie_id, type_id, mois, traite_le) \
+                     VALUES ($1, $2, $3, $4, $5, $6)",
+                )
+                .bind(Uuid::new_v4())
+                .bind(etab)
+                .bind(salarie)
+                .bind(type_id)
+                .bind(debut)
+                .bind(maintenant)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
                 if q == 0 {
                     sans_effet += 1;
                     continue;
@@ -506,7 +589,7 @@ impl PgEnt {
                 .bind(type_id)
                 .bind(debut)
                 .bind(q)
-                .bind(actor)
+                .bind(actor.unwrap_or(*decideur))
                 .bind(maintenant)
                 .execute(&mut *tx)
                 .await
@@ -514,17 +597,21 @@ impl PgEnt {
                 creees += 1;
             }
         }
-        journaliser_detail(
-            &mut tx,
-            etab,
-            actor,
-            "acquisition_mensuelle",
-            None,
-            None,
-            Some(&debut.format("%Y-%m").to_string()),
-            maintenant,
-        )
-        .await?;
+        // La tâche planifiée ne journalise que ce qu'elle a réellement crédité.
+        let auteur = actor.or_else(|| (creees > 0).then(|| regles.first().map(|r| r.5)).flatten());
+        if let Some(auteur) = auteur {
+            journaliser_detail(
+                &mut tx,
+                etab,
+                auteur,
+                "acquisition_mensuelle",
+                None,
+                None,
+                Some(&debut.format("%Y-%m").to_string()),
+                maintenant,
+            )
+            .await?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(AcquisitionMoisDto {
             mois: debut,
@@ -548,6 +635,22 @@ impl PgEnt {
     ) -> Result<SoldeDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::RhTempsGerer)
             .await?;
+        self.rh_decompter_interne(etab, actor, true, salarie, code, absence, maintenant)
+            .await
+    }
+
+    /// Décompte sans contrôle de droit. `geste` vrai : un compte agit (jamais sur ses propres compteurs) ; faux : tâche
+    /// planifiée, `actor` n'est que le compte porté par le mouvement.
+    pub(crate) async fn rh_decompter_interne(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        geste: bool,
+        salarie: Uuid,
+        code: &str,
+        absence: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<SoldeDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_scalar::<_, bool>(
             "SELECT true FROM ent_rh_salarie WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -559,11 +662,11 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         // Personne n'agit sur son propre temps de travail ni sur ses compteurs (R-RH41).
-        if est_soi_meme(&mut tx, etab, salarie, actor).await? {
+        if geste && est_soi_meme(&mut tx, etab, salarie, actor).await? {
             return Err(EntDbError::Forbidden);
         }
         // Dates à l'heure de l'établissement. La fin reculée de trois heures tombe sur le dernier jour d'absence.
-        let (debut, fin, etat): (NaiveDateTime, NaiveDateTime, String) = sqlx::query_as(
+        let (debut, _fin, etat): (NaiveDateTime, NaiveDateTime, String) = sqlx::query_as(
             "SELECT a.debut AT TIME ZONE z.fuseau, a.fin AT TIME ZONE z.fuseau, a.etat FROM ent_absp_absence a \
                CROSS JOIN LATERAL (SELECT COALESCE((SELECT p.fuseau FROM ent_etablissement_parametre p \
                     WHERE p.etablissement_id = a.etablissement_id), 'Europe/Paris') AS fuseau) z \
@@ -580,9 +683,30 @@ impl PgEnt {
         if !["validee", "prise_en_compte", "traitee", "close", "passee"].contains(&etat.as_str()) {
             return Err(conflit("seule une absence validée se décompte"));
         }
-        let du = debut.date();
-        // L'intervalle est [début, fin[ : une journée entière finit à minuit, le lendemain de la dernière journée absente.
-        let au = (fin - chrono::Duration::hours(3)).date().max(du);
+        // Absence discontinue : seules ses plages comptent. Heures locales de l'établissement, pour les demi-journées.
+        let intervalles: Vec<(chrono::NaiveDateTime, chrono::NaiveDateTime)> = sqlx::query_as(
+            "WITH f AS (SELECT COALESCE((SELECT p.fuseau FROM ent_etablissement_parametre p WHERE p.etablissement_id = $1), \
+                               'Europe/Paris') AS z) \
+             SELECT x.debut AT TIME ZONE f.z, x.fin AT TIME ZONE f.z FROM f, ( \
+                 SELECT debut, fin FROM ent_absp_plage WHERE etablissement_id = $1 AND absence_id = $2 AND retiree_le IS NULL \
+                 UNION ALL \
+                 SELECT debut, fin FROM ent_absp_absence a WHERE a.etablissement_id = $1 AND a.id = $2 \
+                    AND NOT EXISTS (SELECT 1 FROM ent_absp_plage WHERE etablissement_id = $1 AND absence_id = $2 AND retiree_le IS NULL) \
+             ) x ORDER BY 1",
+        )
+        .bind(etab)
+        .bind(absence)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        // L'intervalle est [début, fin[ : la fin reculée de trois heures tombe sur le dernier jour d'absence.
+        let du = intervalles.first().map_or(debut.date(), |i| i.0.date());
+        let au = intervalles
+            .iter()
+            .map(|i| (i.1 - chrono::Duration::hours(3)).date())
+            .max()
+            .unwrap_or(du)
+            .max(du);
         let (type_id, libelle, unite): (Uuid, String, String) = sqlx::query_as(
             "SELECT id, libelle, unite FROM ent_rh_compteur_type WHERE etablissement_id = $1 AND code = $2",
         )
@@ -599,17 +723,9 @@ impl PgEnt {
         let (employeur, mode) = mode_conges(&mut tx, etab, salarie).await?;
         let chomes = jours_chomes(&mut tx, etab, employeur, du, au).await?;
         let quantite = if code == "cp" {
-            // Une absence qui s'achève en matinée : reprise le jour même, rien n'est compté après.
-            let matinee = fin.date() == au
-                && fin.time() > NaiveTime::from_hms_opt(3, 0, 0).unwrap_or_default()
-                && fin.time() <= NaiveTime::from_hms_opt(13, 0, 0).unwrap_or_default();
-            conges_pris_milli(du, au, &mode, matinee, &|j| chomes.contains(&j))
+            decompte_cp(&intervalles, &mode, &chomes)
         } else {
-            du.iter_days()
-                .take_while(|j| *j <= au)
-                .filter(|j| jours_ouvres(*j, *j) == 1 && !chomes.contains(j))
-                .count() as i64
-                * 1000
+            conge_millis(&intervalles, &chomes)
         };
         if quantite == 0 {
             return Err(refus("aucun jour à décompter"));
@@ -679,6 +795,21 @@ impl PgEnt {
     ) -> Result<SoldeDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::RhTempsGerer)
             .await?;
+        self.rh_recrediter_interne(etab, actor, true, salarie, code, absence, maintenant)
+            .await
+    }
+
+    /// Recrédit sans contrôle de droit (voir [`Self::rh_decompter_interne`]).
+    pub(crate) async fn rh_recrediter_interne(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        geste: bool,
+        salarie: Uuid,
+        code: &str,
+        absence: Uuid,
+        maintenant: DateTime<Utc>,
+    ) -> Result<SoldeDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         sqlx::query_scalar::<_, bool>(
             "SELECT true FROM ent_rh_salarie WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
@@ -690,7 +821,7 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(introuvable)?;
         // Personne n'agit sur son propre temps de travail ni sur ses compteurs (R-RH41).
-        if est_soi_meme(&mut tx, etab, salarie, actor).await? {
+        if geste && est_soi_meme(&mut tx, etab, salarie, actor).await? {
             return Err(EntDbError::Forbidden);
         }
         let etat: String = sqlx::query_scalar(
@@ -1418,4 +1549,91 @@ async fn solde_du(
     .fetch_one(conn)
     .await
     .map_err(db)
+}
+
+/// Cas calculés à la main (calendrier 2026-2027).
+#[cfg(test)]
+mod tests_decompte_cp {
+    use super::*;
+
+    fn h(a: i32, m: u32, j: u32, heure: u32) -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(a, m, j)
+            .unwrap()
+            .and_hms_opt(heure, 0, 0)
+            .unwrap()
+    }
+    fn nov(j: u32, de: u32, a: u32) -> Intervalle {
+        (h(2026, 11, j, de), h(2026, 11, j, a))
+    }
+    /// (ouvrables, ouvrés), fériés chômés : 11/11, 15/8, 25/12, 1/1.
+    fn compte(i: &[Intervalle]) -> (i64, i64) {
+        let chomes = [(2026, 8, 15), (2026, 11, 11), (2026, 12, 25), (2027, 1, 1)]
+            .into_iter()
+            .map(|(a, m, j)| NaiveDate::from_ymd_opt(a, m, j).unwrap())
+            .collect();
+        (
+            decompte_cp(i, CONGES_OUVRABLES, &chomes),
+            decompte_cp(i, CONGES_OUVRES, &chomes),
+        )
+    }
+
+    #[test]
+    fn semaines_vendredis_et_feries() {
+        // Lundi 2 au vendredi 6 : reprise le 9, samedi compté en ouvrables.
+        assert_eq!(
+            compte(&[(h(2026, 11, 2, 0), h(2026, 11, 7, 0))]),
+            (6000, 5000)
+        );
+        assert_eq!(
+            compte(&[(h(2026, 11, 9, 0), h(2026, 11, 14, 0))]),
+            (5000, 4000)
+        );
+        assert_eq!(compte(&[nov(6, 8, 18)]), (2000, 1000));
+        // Férié un samedi : en ouvrés, jamais plus que les 5/6 des ouvrables.
+        assert_eq!(
+            compte(&[(h(2026, 8, 10, 0), h(2026, 8, 15, 0))]),
+            (5000, 4166)
+        );
+        // Noël et jour de l'an : 10 ouvrables, 8 ouvrés.
+        assert_eq!(
+            compte(&[(h(2026, 12, 21, 0), h(2027, 1, 2, 0))]),
+            (10000, 8000)
+        );
+    }
+
+    #[test]
+    fn demi_journees_aux_extremites() {
+        assert_eq!(compte(&[nov(2, 13, 18)]), (500, 500));
+        assert_eq!(
+            compte(&[(h(2026, 11, 5, 13), h(2026, 11, 6, 18))]),
+            (2500, 1500)
+        );
+        assert_eq!(
+            compte(&[(h(2026, 11, 2, 8), h(2026, 11, 4, 12))]),
+            (2500, 2500)
+        );
+        assert_eq!(
+            compte(&[(h(2026, 11, 6, 13), h(2026, 11, 9, 18))]),
+            (2500, 1500)
+        );
+        assert_eq!(compte(&[nov(2, 8, 12), nov(2, 14, 18)]), (1000, 1000));
+    }
+
+    #[test]
+    fn plages_discontinues() {
+        assert_eq!(compte(&[nov(2, 8, 18), nov(5, 8, 18)]), (2000, 2000));
+        assert_eq!(compte(&[nov(6, 8, 18), nov(9, 8, 18)]), (3000, 2000));
+        assert_eq!(
+            compte(&(2..=6).map(|j| nov(j, 8, 18)).collect::<Vec<_>>()),
+            (6000, 5000)
+        );
+        // Demi-journées de jours qui se suivent : seules les demi-journées prises comptent.
+        assert_eq!(
+            compte(&[nov(2, 8, 12), nov(3, 8, 12), nov(4, 8, 12)]),
+            (1500, 1500)
+        );
+        assert_eq!(compte(&[nov(2, 14, 18), nov(3, 14, 18)]), (1000, 1000));
+        assert_eq!(compte(&[nov(2, 8, 18), nov(3, 8, 12)]), (1500, 1500));
+        assert_eq!(compte(&[nov(2, 14, 18), nov(3, 8, 18)]), (1500, 1500));
+    }
 }

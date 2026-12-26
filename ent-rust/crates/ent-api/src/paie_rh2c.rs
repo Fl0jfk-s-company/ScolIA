@@ -33,6 +33,10 @@ pub fn routes() -> Router<AppState> {
         .route("/rh/requalification/alertes", get(h_rh_alertes_requalification_a))
         .route("/rh/registre-unique", get(h_rh_registre_unique_a))
         .route("/rh/salaries/{id}/lien-embauche", post(h_rh_creer_lien_embauche_a))
+        .route("/rh/salaries/{id}/embauche-reponses", get(h_rh_embauche_reponses_a))
+        // Routes publiques : le jeton du lien, dans le corps (jamais dans l'adresse), fait foi ; débit limité.
+        .route("/public/rh/embauche/consulter", post(h_embauche_consulter))
+        .route("/public/rh/embauche/repondre", post(h_embauche_repondre))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -364,5 +368,42 @@ async fn h_rh_creer_lien_embauche_a(
         )
         .await
         .map(|v| (StatusCode::CREATED, Json(v)))
+        .map_err(map_db)
+}
+
+/// `POST /public/rh/embauche/consulter` : sans session ; ne consomme pas le lien.
+async fn h_embauche_consulter(
+    State(st): State<AppState>,
+    Json(b): Json<JetonEmbaucheBody>,
+) -> Res<Json<EmbaucheAccueilDto>> {
+    st.ent
+        .rh_embauche_consulter(&b.jeton, Utc::now())
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+/// `POST /public/rh/embauche/repondre` : sans session ; consomme le lien (usage unique).
+async fn h_embauche_repondre(
+    State(st): State<AppState>,
+    Json(b): Json<EmbaucheReponseBody>,
+) -> Res<StatusCode> {
+    st.ent
+        .rh_embauche_repondre(&b, Utc::now())
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+/// `GET /rh/salaries/{id}/embauche-reponses`
+async fn h_rh_embauche_reponses_a(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<Json<Vec<EmbaucheReponseDto>>> {
+    st.ent
+        .rh_embauche_reponses_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+        .await
+        .map(Json)
         .map_err(map_db)
 }

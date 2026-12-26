@@ -30,7 +30,10 @@ pub fn PageMonEspaceSalarie() -> impl IntoView {
             sous_titre="Mon dossier, mes contrats et mes compteurs.".to_string()
         />
         {move || if droits.get().personnel {
-            view! { <Contenu/> }.into_any()
+            view! {
+                <p><a href="/web/rh/mes-engagements">"Mes engagements et mon état de service"</a></p>
+                <Contenu/>
+            }.into_any()
         } else {
             view! { <AccesRefuse message="Cette page est réservée au personnel de l'établissement."/> }.into_any()
         }}
@@ -66,6 +69,7 @@ fn Contenu() -> impl IntoView {
                     }}
                 </section>
                 <MonIban/>
+                <crate::modules::rh_entretiens::MonSuivi/>
                 <section class="rh-section" aria-labelledby="rh-compteurs">
                     <h2 id="rh-compteurs" class="vs-section-titre">"Mes compteurs"</h2>
                     {move || match compteurs.get() {

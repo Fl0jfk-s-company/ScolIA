@@ -197,3 +197,20 @@ pub struct AffichageEtatDto {
     pub conforme: Option<bool>,
     pub note: Option<String>,
 }
+
+/// Un salarié à choisir dans un formulaire de santé et sécurité ou de suivi : identité minimale, rien d'autre.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SalarieChoixDto {
+    pub id: Uuid,
+    pub matricule: String,
+    #[serde(default)]
+    pub nom: Option<String>,
+}
+
+/// Corps de `POST /rh/sst/duerp/fichier` (`rh.sst.gerer`) : nouvelle version du DUERP avec son fichier (base64).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TeleverserDuerpBody {
+    pub date_effet: NaiveDate,
+    pub fichier: crate::cahier::FichierDepotBody,
+}

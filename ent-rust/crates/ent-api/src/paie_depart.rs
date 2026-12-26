@@ -20,6 +20,8 @@ pub fn routes() -> Router<AppState> {
         .route("/paie/contrats/{id}/solde", post(etablir))
         .route("/paie/salaries/{id}/soldes", get(soldes))
         .route("/paie/soldes/{id}/annuler", post(annuler))
+        .route("/paie/soldes/{id}/certificat-travail", get(certificat))
+        .route("/paie/soldes/{id}/recu", get(recu))
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -69,4 +71,53 @@ async fn annuler(
         .await
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(map_db)
+}
+
+fn pdf(octets: Vec<u8>, nom: &'static str) -> axum::response::Response {
+    let mut r = axum::response::Response::new(axum::body::Body::from(octets));
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("application/pdf"),
+    );
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        header::HeaderValue::from_static("nosniff"),
+    );
+    h.insert(
+        header::CONTENT_DISPOSITION,
+        header::HeaderValue::from_static(nom),
+    );
+    r
+}
+
+/// `GET /paie/soldes/{id}/certificat-travail` (`paie.calculer`) : PDF.
+async fn certificat(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<axum::response::Response> {
+    let o = st
+        .ent
+        .paie_certificat_travail_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(pdf(o, "attachment; filename=\"certificat-de-travail.pdf\""))
+}
+
+/// `GET /paie/soldes/{id}/recu` (`paie.calculer`) : le reçu pour solde de tout compte, PDF.
+async fn recu(
+    State(st): State<AppState>,
+    s: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<axum::response::Response> {
+    let o = st
+        .ent
+        .paie_recu_solde_a(s.etablissement_id, s.user_id, &s.role, id, Utc::now())
+        .await
+        .map_err(map_db)?;
+    Ok(pdf(
+        o,
+        "attachment; filename=\"recu-solde-de-tout-compte.pdf\"",
+    ))
 }
