@@ -49,7 +49,7 @@ SELECT ent_rls_poser(ARRAY['ent_paie_solde_sortie']);
 WITH v (code, cle, valeur, unite, source_texte) AS (
     VALUES
     ('cdd_taux_precarite', '', 100000, 'millioniemes', 'Code du travail, art. L1243-8 : indemnité de fin de contrat d''au moins 10 % de la rémunération brute totale.'),
-    ('cp_precarite_dans_assiette', '', 1, 'nombre', 'À CONFIRMER : indemnité de fin de CDD comprise dans la base de l''indemnité compensatrice de congés (1 = oui, 0 = non).'),
+    ('cp_precarite_dans_assiette', '', 1, 'nombre', 'À CONFIRMER : indemnité de fin de CDD comprise dans la base de l''indemnité compensatrice de congés (1 = oui, 0 = non), Code du travail art. L3141-24 à vérifier par l''expert paie.'),
     ('licenciement_anciennete_min_mois', '', 8, 'nombre', 'Code du travail, art. L1234-9 : 8 mois d''ancienneté ininterrompus (service-public F987).'),
     ('licenciement_fraction_1', '', 250000, 'millioniemes', 'Code du travail, art. R1234-2 : un quart de mois par année jusqu''à dix ans.'),
     ('licenciement_fraction_2', '', 333333, 'millioniemes', 'Code du travail, art. R1234-2 : un tiers de mois par année au-delà de dix ans.'),

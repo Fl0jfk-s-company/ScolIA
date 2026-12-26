@@ -127,6 +127,29 @@ fn Calculs() -> impl IntoView {
         }
         None => {}
     });
+    // Ce qui manque pour le mois choisi : dossiers nommés, valeurs du référentiel, blocages des variables arrêtées.
+    let controle = RwSignal::new(None::<(Uuid, i32, u32)>);
+    let manques = LocalResource::new(move || {
+        let demande = controle.get();
+        let _ = version.get();
+        async move {
+            match demande {
+                Some((e, a, m)) => Some(verifier_mois(e, a, m).await),
+                None => None,
+            }
+        }
+    });
+    let verifier = Callback::new(move |_| {
+        if let (Ok(e), Ok(a), Ok(m)) = (
+            employeur.get_untracked().parse::<Uuid>(),
+            annee.get_untracked().trim().parse::<i32>(),
+            mois.get_untracked().parse::<u32>(),
+        ) {
+            controle.set(Some((e, a, m)));
+        } else {
+            ecriture.erreur.set(Some("Choisissez un employeur, un mois et une année.".into()));
+        }
+    });
     view! {
         <RetourEcriture ecriture=ecriture/>
         {move || moteur.get().peut_calculer_paie().then(|| view! {
@@ -144,12 +167,29 @@ fn Calculs() -> impl IntoView {
                             <ChampTexte id="pc-annee" libelle="Année" valeur=annee requis=true/>
                             <div class="rhe-actions">
                                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=lancer>"Calculer la paie"</Bouton>
+                                <Bouton variante=Variante::Secondaire on_click=verifier>"Vérifier les dossiers"</Bouton>
                             </div>
                         }.into_any()
                     }
                     // L'erreur est montrée par la liste des calculs, plus bas.
                     Some(Err(_)) => ().into_any(),
                     None => view! { <Squelette lignes=2 libelle="Chargement des employeurs…"/> }.into_any(),
+                }}
+            </section>
+        })}
+        {move || controle.get().map(|_| view! {
+            <section class="rhe-preuve" aria-label="Dossiers à compléter" aria-live="polite">
+                <strong>"Vérification du mois"</strong>
+                {move || match manques.get() {
+                    None | Some(None) => view! { <Squelette lignes=2 libelle="Vérification des dossiers…"/> }.into_any(),
+                    Some(Some(Err(e))) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| manques.refetch())/> }.into_any(),
+                    Some(Some(Ok(l))) if l.is_empty() => view! { <p>"Rien ne manque dans les dossiers : le calcul peut être lancé."</p> }.into_any(),
+                    Some(Some(Ok(l))) => view! {
+                        <p>"Aucun bulletin n'est calculé tant que ces points ne sont pas réglés (un seul calcul par mois et par employeur). Les dossiers se complètent dans « Salariés et contrats »."</p>
+                        <ul class="rhe-liste">
+                            {l.into_iter().map(|x| view! { <li class="rhe-ligne">{x}</li> }).collect_view()}
+                        </ul>
+                    }.into_any(),
                 }}
             </section>
         })}
@@ -223,6 +263,32 @@ fn Calculs() -> impl IntoView {
             </section>
         })}
     }
+}
+
+/// Dossiers incomplets (nommés), valeurs absentes du référentiel et blocages de la période du mois.
+async fn verifier_mois(employeur: Uuid, annee: i32, mois: u32) -> Result<Vec<String>, ApiError> {
+    let client = session::client();
+    let p = client.paie_precontrole(employeur, annee, mois).await?;
+    let mut l = p.manques;
+    l.extend(p.parametres_absents.into_iter().map(|x| {
+        if x.cle.is_empty() {
+            format!("valeur absente du référentiel : {}", x.code)
+        } else {
+            format!("valeur absente du référentiel : {} ({})", x.code, x.cle)
+        }
+    }));
+    let periode = client.paie_periodes().await.ok().and_then(|ps| {
+        ps.into_iter()
+            .find(|x| x.employeur_id == employeur && x.mois.year() == annee && x.mois.month() == mois)
+    });
+    match periode {
+        None => l.push("aucune période de variables pour ce mois : l'ouvrir puis l'arrêter".to_string()),
+        Some(x) if x.etat == "arretee" => l.extend(client.paie_apercu_periode(x.id).await?.blocages),
+        Some(_) => l.push("la période du mois n'est pas arrêtée".to_string()),
+    }
+    l.sort();
+    l.dedup();
+    Ok(l)
 }
 
 fn ligne(

@@ -127,6 +127,7 @@ pub mod paie_contrats;
 pub mod paie_dsn;
 pub mod paie_echeances;
 pub mod paie_mon_espace;
+pub mod paie_virements;
 pub mod paie_recette;
 pub mod paie_sante_securite;
 pub mod paie_variables;

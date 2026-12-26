@@ -577,6 +577,19 @@ impl PgEnt {
     ) -> Result<DemandeIbanDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::RhDossierGerer)
             .await?;
+        self.rh_enregistrer_demande_iban(etab, actor, salarie, saisie, maintenant)
+            .await
+    }
+
+    /// Le corps d'une demande d'IBAN ; l'appelant a vérifié le droit (gestionnaire, ou le salarié pour sa propre fiche).
+    pub(crate) async fn rh_enregistrer_demande_iban(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        salarie: Uuid,
+        saisie: &DemanderIbanBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<DemandeIbanDto, EntDbError> {
         let iban = iban_valide(&saisie.iban).map_err(refus)?;
         let id = Uuid::new_v4();
         let scelle = coffre()

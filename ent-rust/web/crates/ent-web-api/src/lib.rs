@@ -197,6 +197,8 @@ mod internat_vie;
 mod internat_vigilances;
 mod mot_classe;
 mod paie_contrats;
+mod paie_dsn;
+mod paie_dossier;
 mod paie_rh;
 mod paie_rh12;
 mod paie_rh12c;
@@ -206,6 +208,7 @@ mod paie_rh22;
 mod paie_rh6;
 mod paie_rh_suite;
 mod paie_rh_temps;
+mod paie_virements;
 mod periscolaire;
 mod personnels_depart;
 mod personnels_equipes;
@@ -349,6 +352,7 @@ pub use examens_speciales::{
 };
 pub use imprimes::Imprime;
 pub use mot_classe::{BilanMotDeClasse, MotDeClasseBody};
+pub use paie_dsn::lien_fichier_dsn;
 pub use paie_rh16::lien_pdf_mon_bulletin;
 pub use parcours::{
     BilanParcours, CertificatParcours, LigneParcours, LigneSaisie, ListeParcours, Parcours,

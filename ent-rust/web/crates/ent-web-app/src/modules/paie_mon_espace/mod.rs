@@ -1,16 +1,17 @@
 //! « Mon espace salarié » (socle 49, lot RH-W1) : `/web/rh/mon-espace`. Mon dossier, mes contrats et avenants,
-//! mes compteurs de congés, repos et heures. Lecture seule : aucune rémunération, aucun NIR ni IBAN n'est affiché.
+//! mes compteurs de congés, repos et heures. Le dossier est en lecture ; seul l'IBAN (masqué) se demande ici. Aucune rémunération ni NIR n'est affiché.
 //! Un agent sans fiche de salarié reçoit 404 du serveur : l'écran l'explique, ce n'est pas une panne.
 
 pub mod modele;
 
 use ent_types::paie_rh::{ContratDto, DossierDto, SoldeDto};
 use ent_web_api::ApiError;
-use ent_web_ui::{AccesRefuse, EnTetePage, EtatVide, Squelette};
+use ent_web_ui::{AccesRefuse, Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
 
 use crate::noyau::coquille::use_droits;
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use modele::{
@@ -64,6 +65,7 @@ fn Contenu() -> impl IntoView {
                         Some(Ok(l)) => vue_contrats(l).into_any(),
                     }}
                 </section>
+                <MonIban/>
                 <section class="rh-section" aria-labelledby="rh-compteurs">
                     <h2 id="rh-compteurs" class="vs-section-titre">"Mes compteurs"</h2>
                     {move || match compteurs.get() {
@@ -74,6 +76,56 @@ fn Contenu() -> impl IntoView {
                 </section>
             }.into_any(),
         }}
+    }
+}
+
+/// « Mon IBAN » : je demande, une autre personne valide ; seuls des masques sont affichés.
+#[component]
+fn MonIban() -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let ibans = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().rh_mes_ibans().await }
+    });
+    view! {
+        <section class="rh-section" aria-labelledby="rh-iban">
+            <h2 id="rh-iban" class="vs-section-titre">"Mon IBAN"</h2>
+            <RetourEcriture ecriture=ecriture/>
+            {move || match ibans.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement de l'IBAN…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| ibans.refetch())/> }.into_any(),
+                Some(Ok(l)) => l.into_iter().map(|i| {
+                    let salarie = i.salarie_id;
+                    let iban = RwSignal::new(String::new());
+                    let mdp = RwSignal::new(String::new());
+                    let demander = Callback::new(move |_| {
+                        let (v, m) = (iban.get_untracked(), mdp.get_untracked());
+                        mdp.set(String::new());
+                        ecriture.lancer(async move {
+                            session::client().rh_demander_mon_iban(salarie, &v, &m).await?;
+                            Ok("Demande envoyée : votre gestionnaire doit la valider.".to_string())
+                        });
+                    });
+                    view! {
+                        <div class="rh-carte">
+                            <strong>{i.employeur.clone()}</strong>
+                            <span>{format!("IBAN utilisé : {}", i.iban_masque.clone().unwrap_or_else(|| "aucun, votre salaire ne peut pas être viré".into()))}</span>
+                            {i.en_attente_masque.clone().map(|a| view! { <span role="status">{format!("En attente de validation : {a}")}</span> })}
+                            {i.dernier_refus.clone().map(|m| view! { <span>{format!("Dernière demande refusée : {}", m.replace('_', " "))}</span> })}
+                            <details>
+                                <summary>"Demander un changement d'IBAN"</summary>
+                                <ChampTexte id=format!("iban-{salarie}") libelle="Nouvel IBAN" valeur=iban requis=true/>
+                                <ChampTexte id=format!("iban-mdp-{salarie}") libelle="Votre mot de passe" valeur=mdp genre="password" autocomplete="current-password" requis=true/>
+                                <div class="rh-actions">
+                                    <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=demander>"Envoyer la demande"</Bouton>
+                                </div>
+                            </details>
+                        </div>
+                    }
+                }).collect_view().into_any(),
+            }}
+        </section>
     }
 }
 

@@ -80,6 +80,7 @@ mod paie_depart;
 mod paie_rh16;
 mod paie_rh19b;
 mod paie_rh19c;
+mod paie_virements;
 mod paie_rh22;
 mod paie_rh_temps;
 mod ical;
@@ -758,6 +759,8 @@ mod tests_paie_rh;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh12c;
 #[cfg(all(test, feature = "labo"))]
+mod tests_paie_dossier;
+#[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh13a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh13b;
@@ -767,6 +770,8 @@ mod tests_paie_rh13e;
 mod tests_paie_rh19b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh19c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_virements;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh22;
 #[cfg(all(test, feature = "labo"))]

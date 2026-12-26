@@ -58,9 +58,10 @@ pub(crate) fn indemnite_licenciement(
     let palier = palier_annees.max(0) * 12;
     let avant = anciennete_mois.clamp(0, palier);
     let apres = (anciennete_mois - palier).max(0);
-    let un = paie::montant::rapport(reference_centimes.max(0), fraction_1_pm.max(0), 1_000_000);
-    let deux = paie::montant::rapport(reference_centimes.max(0), fraction_2_pm.max(0), 1_000_000);
-    paie::montant::rapport(un, avant, 12) + paie::montant::rapport(deux, apres, 12)
+    // Un seul arrondi par fraction : arrondir d'abord le montant annuel puis le multiplier déforme le total.
+    let reference = reference_centimes.max(0);
+    paie::montant::rapport(reference, fraction_1_pm.max(0) * avant, 12_000_000)
+        + paie::montant::rapport(reference, fraction_2_pm.max(0) * apres, 12_000_000)
 }
 
 /// Indemnité compensatrice d'une période de référence : la plus favorable du dixième (au prorata des jours restants sur les jours

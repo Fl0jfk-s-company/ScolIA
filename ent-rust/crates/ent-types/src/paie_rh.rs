@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// Corps de `POST /rh/employeurs` (RHP-100).
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeclarerEmployeurBody {
     pub raison_sociale: String,
@@ -597,8 +597,8 @@ pub struct MotiverAnomalieBody {
 
 // ───────────────────────── RH11 : référentiels datés et sourcés (R-RH51 à R-RH53) ─────────────────────────
 
-/// Saisie d'un paramètre de plateforme (national ou convention EPNL) : appel système, jamais une route utilisateur.
-#[derive(Clone, Debug, Deserialize)]
+/// Saisie d'un paramètre de plateforme (national ou convention EPNL) : appel système, ou route gardée (`paie_taux.rs`).
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SaisirParametreBody {
     pub code: String,
@@ -618,7 +618,7 @@ pub struct SaisirParametreBody {
 }
 
 /// Saisie d'un paramètre propre à l'employeur (`rh.parametrer`, RHP-282).
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SaisirParamEmployeurBody {
     pub employeur_id: Uuid,
@@ -1361,8 +1361,27 @@ pub struct ExportCollectiviteDto {
 
 // ───────────────────────── Lot RH12b : profils de cotisation, calcul de la paie ─────────────────────────
 
+/// Proposition de profil à confirmer par la gestionnaire : jamais enregistrée d'office.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PropositionProfilDto {
+    pub du: NaiveDate,
+    pub population: String,
+    pub classification: Option<String>,
+    pub couvert_prevoyance: bool,
+    pub couvert_mutuelle: bool,
+    /// Pourquoi ces valeurs sont proposées, et ce qu'il faut vérifier.
+    pub motif: String,
+}
+
+/// `GET /rh/contrats/{id}/profil` (`paie.calculer`) : les profils du contrat ; une proposition tant qu'il n'y en a pas.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProfilsContratDto {
+    pub profils: Vec<ProfilDto>,
+    pub proposition: Option<PropositionProfilDto>,
+}
+
 /// Corps de `PUT /rh/contrats/{id}/profil` (RHP-283, `paie.calculer`) : profil de cotisation à partir de `du`.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AffecterProfilBody {
     pub du: NaiveDate,

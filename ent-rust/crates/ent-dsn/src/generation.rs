@@ -51,6 +51,16 @@ impl Ecrivain {
     fn m(&mut self, numero: &str, centimes: i64) {
         self.r(numero, decimal(centimes));
     }
+    fn cotisation(&mut self, k: &CotisationIndividuelle) {
+        self.r("S21.G00.81.001", &k.code);
+        self.r("S21.G00.81.002", &k.organisme);
+        self.m("S21.G00.81.003", k.assiette_centimes);
+        self.m("S21.G00.81.004", k.montant_centimes);
+        if let Some(t) = k.taux_centiemes {
+            self.m("S21.G00.81.005", t);
+        }
+        self.r("S21.G00.81.006", &k.contrat);
+    }
     fn adresse(&mut self, prefixe: &str, a: &Adresse, voie: &str, cp: &str, loc: &str) {
         self.r(&format!("{prefixe}.{voie}"), &a.voie);
         self.r(&format!("{prefixe}.{cp}"), &a.code_postal);
@@ -191,22 +201,40 @@ pub(crate) fn rubriques(d: &Declaration) -> Vec<(String, String)> {
             w.r("S21.G00.40.017", &c.convention_collective);
             w.r("S21.G00.40.018", &c.regime_maladie);
             w.r("S21.G00.40.020", &c.regime_vieillesse);
-            for b in i.bases.iter().filter(|b| b.contrat == c.numero) {
+            // chaque cotisation suit la base à laquelle elle se rattache ; les autres ferment la liste
+            let mut reste: Vec<&CotisationIndividuelle> = i
+                .cotisations
+                .iter()
+                .filter(|k| k.contrat == c.numero)
+                .collect();
+            let bases: Vec<&Base> = i.bases.iter().filter(|b| b.contrat == c.numero).collect();
+            let parent = |k: &CotisationIndividuelle| -> Option<usize> {
+                let prefs = crate::codes::bases_de(&k.code);
+                // vieillesse : la base dont le montant est l'assiette de la ligne, sinon la première préférée
+                bases
+                    .iter()
+                    .position(|b| prefs.contains(&b.code.as_str()) && b.montant_centimes == k.assiette_centimes)
+                    .or_else(|| {
+                        prefs
+                            .iter()
+                            .find_map(|p| bases.iter().position(|b| b.code == *p))
+                    })
+            };
+            for (rang, b) in bases.iter().enumerate() {
                 w.r("S21.G00.78.001", &b.code);
                 w.d("S21.G00.78.002", b.debut);
                 w.d("S21.G00.78.003", b.fin);
                 w.m("S21.G00.78.004", b.montant_centimes);
                 w.r("S21.G00.78.005", &b.contrat);
-            }
-            for k in i.cotisations.iter().filter(|k| k.contrat == c.numero) {
-                w.r("S21.G00.81.001", &k.code);
-                w.r("S21.G00.81.002", &k.organisme);
-                w.m("S21.G00.81.003", k.assiette_centimes);
-                w.m("S21.G00.81.004", k.montant_centimes);
-                if let Some(t) = k.taux_centiemes {
-                    w.m("S21.G00.81.005", t);
+                let (ici, autres): (Vec<_>, Vec<_>) =
+                    reste.into_iter().partition(|k| parent(k) == Some(rang));
+                reste = autres;
+                for k in ici {
+                    w.cotisation(k);
                 }
-                w.r("S21.G00.81.006", &k.contrat);
+            }
+            for k in reste {
+                w.cotisation(k);
             }
         }
         for (n, v) in i.versements.iter().enumerate() {

@@ -341,8 +341,36 @@ fn salaire_pondere(segments: &[(NaiveDate, Option<NaiveDate>, i64)], du: NaiveDa
 }
 
 /// Charge le contrat vivant du mois, la rémunération à date et le profil ; `Ok(None)` : aucun contrat ce mois-là (rien à payer).
-/// `Err(motif)` : de quoi expliquer ce qui manque au dossier (le calcul entier est refusé).
+/// `Err(motif)` : de quoi expliquer ce qui manque au dossier (le calcul entier est refusé) ; le motif nomme le salarié.
 pub(crate) async fn charger(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    salarie: Uuid,
+    matricule: &str,
+    debut: NaiveDate,
+    fin: NaiveDate,
+) -> Result<Result<Option<Charge>, String>, EntDbError> {
+    let motif = match charger_dossier(&mut *conn, etab, salarie, matricule, debut, fin).await? {
+        Ok(c) => return Ok(Ok(c)),
+        Err(m) => m,
+    };
+    let nom: Option<Option<String>> = sqlx::query_scalar(concat!(
+        "SELECT ",
+        crate::paie_rh1::sql_nom_salarie!(),
+        " FROM ent_rh_salarie s WHERE s.etablissement_id = $1 AND s.id = $2"
+    ))
+    .bind(etab)
+    .bind(salarie)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)?;
+    Ok(Err(match nom.flatten() {
+        Some(n) => motif.replacen(matricule, &format!("{n} ({matricule})"), 1),
+        None => motif,
+    }))
+}
+
+async fn charger_dossier(
     conn: &mut PgConnection,
     etab: Uuid,
     salarie: Uuid,
@@ -605,8 +633,9 @@ impl PgEnt {
         let Some((etat, salarie)) = contrat else {
             return Err(introuvable());
         };
-        if !matches!(etat.as_str(), "signe" | "en_cours") {
-            return Err(refus("le profil se fixe sur un contrat signé et en cours"));
+        // Un contrat court peut être fini avant que le profil soit fixé : sans lui, la paie de l'employeur resterait bloquée.
+        if !matches!(etat.as_str(), "signe" | "en_cours" | "rompu" | "termine") {
+            return Err(refus("le profil se fixe sur un contrat signé"));
         }
         // Personne ne fixe son propre profil de cotisation.
         if crate::paie_rh3b::est_soi_meme(&mut tx, etab, salarie, actor).await? {
@@ -679,6 +708,103 @@ impl PgEnt {
             classification: classification.map(str::to_string),
             couvert_prevoyance: s.couvert_prevoyance,
             couvert_mutuelle: s.couvert_mutuelle,
+        })
+    }
+
+    /// Profils d'un contrat signé et, s'il n'en a aucun, la proposition à confirmer (`paie.calculer`). Jamais pour soi.
+    pub async fn paie_profils_contrat_a(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        contrat_id: Uuid,
+    ) -> Result<ProfilsContratDto, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::PaieCalculer)
+            .await?;
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let k: Option<(Uuid, String, NaiveDate)> = sqlx::query_as(
+            "SELECT salarie_id, type_contrat, du FROM ent_rh_contrat WHERE etablissement_id = $1 AND id = $2 \
+             AND etat IN ('signe', 'en_cours', 'rompu', 'termine')",
+        )
+        .bind(etab)
+        .bind(contrat_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let (salarie, type_contrat, debut) = k.ok_or_else(introuvable)?;
+        if crate::paie_rh3b::est_soi_meme(&mut tx, etab, salarie, actor).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        type L = (Uuid, NaiveDate, Option<NaiveDate>, String, Option<String>, bool, bool);
+        let lignes: Vec<L> = sqlx::query_as(
+            "SELECT id, du, au, population, classification, couvert_prevoyance, couvert_mutuelle FROM ent_paie_profil \
+             WHERE etablissement_id = $1 AND contrat_id = $2 ORDER BY du DESC",
+        )
+        .bind(etab)
+        .bind(contrat_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let proposition = if !lignes.is_empty() {
+            None
+        } else if type_contrat == "alternance" {
+            Some(PropositionProfilDto {
+                du: debut,
+                population: "apprenti".into(),
+                classification: None,
+                couvert_prevoyance: true,
+                couvert_mutuelle: true,
+                motif: "contrat en alternance : proposé « apprenti » ; pour un contrat de professionnalisation, choisir non cadre \
+                        ou cadre"
+                    .into(),
+            })
+        } else {
+            let precedent: Option<(String, Option<String>, bool, bool)> = sqlx::query_as(
+                "SELECT p.population, p.classification, p.couvert_prevoyance, p.couvert_mutuelle FROM ent_paie_profil p \
+                   JOIN ent_rh_contrat k ON k.etablissement_id = p.etablissement_id AND k.id = p.contrat_id \
+                  WHERE p.etablissement_id = $1 AND k.salarie_id = $2 AND p.population IN ('cadre', 'non_cadre') \
+                  ORDER BY p.du DESC LIMIT 1",
+            )
+            .bind(etab)
+            .bind(salarie)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            Some(match precedent {
+                Some((population, classification, couvert_prevoyance, couvert_mutuelle)) => PropositionProfilDto {
+                    du: debut,
+                    population,
+                    classification,
+                    couvert_prevoyance,
+                    couvert_mutuelle,
+                    motif: "repris du profil du contrat précédent de ce salarié : à vérifier".into(),
+                },
+                None => PropositionProfilDto {
+                    du: debut,
+                    population: "non_cadre".into(),
+                    classification: None,
+                    couvert_prevoyance: true,
+                    couvert_mutuelle: true,
+                    motif: "proposé « non cadre » : choisir « cadre » si le contrat ou la classification le prévoit".into(),
+                },
+            })
+        };
+        tx.commit().await.map_err(db)?;
+        Ok(ProfilsContratDto {
+            profils: lignes
+                .into_iter()
+                .map(|(id, du, au, population, classification, couvert_prevoyance, couvert_mutuelle)| ProfilDto {
+                    id,
+                    contrat_id,
+                    du,
+                    au,
+                    population,
+                    classification,
+                    couvert_prevoyance,
+                    couvert_mutuelle,
+                })
+                .collect(),
+            proposition,
         })
     }
 

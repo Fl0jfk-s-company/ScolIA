@@ -506,7 +506,6 @@ impl PgEnt {
     }
 
     /// **Appel système** : retire une valeur saisie et pas encore validée.
-    #[cfg_attr(not(all(test, feature = "labo")), allow(dead_code))]
     pub(crate) async fn paie_parametre_retirer(&self, id: Uuid) -> Result<(), EntDbError> {
         let r = sqlx::query("DELETE FROM ent_paie_parametre WHERE id = $1 AND etat = 'saisi'")
             .bind(id)

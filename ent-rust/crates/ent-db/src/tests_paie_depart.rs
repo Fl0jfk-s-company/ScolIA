@@ -16,10 +16,13 @@ fn jour(m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2026, m, d).unwrap()
 }
 
-/// Valide les valeurs légales déposées « saisies » par les migrations (déjà validées par un autre essai : sans effet).
+/// Reprend les valeurs légales déposées « saisies » par les migrations en versions d'essai validées à compter de juillet. Les lignes
+/// d'origine restent « saisies » : le référentiel est commun à tous les essais, et d'autres vérifient qu'elles ne sont pas validées
+/// (et qu'avant juillet rien n'est calculable).
 async fn valider_legales(ent: &PgEnt) {
-    let ids: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM ent_paie_parametre WHERE etat = 'saisi' AND (code LIKE 'licenciement\\_%' OR code IN \
+    let lignes: Vec<(String, String, Option<String>, i64)> = sqlx::query_as(
+        "SELECT code, cle, idcc, valeur FROM ent_paie_parametre WHERE saisi_par = 'ScolIA - reprise des valeurs légales' \
+          AND (code LIKE 'licenciement\\_%' OR code IN \
          ('cdd_taux_precarite', 'cp_precarite_dans_assiette', 'retraite_depart_mois', 'indemnite_rupture_exoneration_max', \
           'cp_taux_dixieme', 'cp_jours_droit_annuel', 'cp_diviseur_jour_ouvrable', 'majoration_hs', 'majoration_hc', \
           'plafond_hc_legal', 'annualisation_heures_annuelles', 'heures_temps_plein_mensuelles'))",
@@ -27,7 +30,27 @@ async fn valider_legales(ent: &PgEnt) {
     .fetch_all(ent.pool_verif())
     .await
     .unwrap();
-    for id in ids {
+    for (code, cle, idcc, valeur) in lignes {
+        // Déjà reprise par un autre essai : la saisie est refusée, sans effet.
+        let Ok(id) = ent
+            .paie_parametre_saisir(
+                &SaisirParametreBody {
+                    code,
+                    cle,
+                    idcc,
+                    valeur,
+                    du: jour(7, 1),
+                    au: None,
+                    source_texte: "Valeur d'essai (départs)".into(),
+                    source_url: None,
+                },
+                "Équipe paie A",
+                t(9, 8),
+            )
+            .await
+        else {
+            continue;
+        };
         let _ = ent.paie_parametre_valider(id, "Équipe paie B", t(9, 9)).await;
     }
 }

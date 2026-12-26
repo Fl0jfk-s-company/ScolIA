@@ -45,6 +45,10 @@ pub const POUVOIRS_SIGNATURE: &str = "/web/personnels/signature";
 pub const CAMPAGNE_PAIE: &str = "/web/paie/campagne";
 /// Calculs de paie (socle 49, RH12b) : `paie.calculer` ou `paie.valider`.
 pub const CALCULS_PAIE: &str = "/web/paie/calculs";
+/// IBAN à valider et virement des nets (RH19d) : `paie.payer` ou `paie.iban.valider`.
+pub const VIREMENTS_PAIE: &str = "/web/paie/virements";
+/// Taux et paramètres nationaux (RH11) : `rh.parametrer`.
+pub const TAUX_PAIE: &str = "/web/paie/taux";
 /// Socle 4 : espace du premier degré.
 pub const ECOLES: &str = "/web/ecoles";
 pub const APPEL_ECOLE: &str = "/web/appel-ecole";
@@ -962,6 +966,12 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if droits.personnel && moteur.peut_voir_montants_paie() {
         v.push(entree("Calculs de paie", CALCULS_PAIE, NomIcone::Agenda));
+    }
+    if droits.personnel && (moteur.a("paie.payer") || moteur.a("paie.iban.valider")) {
+        v.push(entree("Virement des salaires", VIREMENTS_PAIE, NomIcone::Agenda));
+    }
+    if droits.personnel && moteur.peut_parametrer_paie() {
+        v.push(entree("Taux de paie", TAUX_PAIE, NomIcone::Agenda));
     }
     if droits.personnel && moteur.peut_parametrer_paie() {
         v.push(entree("Campagne de paie", CAMPAGNE_PAIE, NomIcone::Agenda));

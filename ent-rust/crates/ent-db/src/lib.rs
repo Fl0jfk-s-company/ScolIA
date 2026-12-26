@@ -748,6 +748,7 @@ mod paie_moi;
 mod paie_rh7;
 mod paie_rh21;
 mod paie_dsn;
+mod paie_dsn_generation;
 mod paie_rh11;
 mod paie_rh12;
 mod paie_rh12c;
@@ -757,6 +758,8 @@ mod paie_rh13e;
 mod paie_rh_depart;
 mod paie_rh19b;
 mod paie_rh19c;
+mod paie_taux;
+mod paie_virements;
 mod paie_rh16;
 mod paie_rh12_liste;
 mod paie_rh16_depot;
@@ -1925,6 +1928,8 @@ mod tests_paie_rh13a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_depart;
 #[cfg(all(test, feature = "labo"))]
+mod tests_paie_dossier;
+#[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh13b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh13e;
@@ -1936,6 +1941,8 @@ mod tests_paie_rh16c;
 mod tests_paie_rh19b;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paie_rh19c;
+#[cfg(all(test, feature = "labo"))]
+mod tests_paie_virements;
 #[cfg(all(test, feature = "labo"))]
 mod tests_internat_i5;
 #[cfg(all(test, feature = "labo"))]

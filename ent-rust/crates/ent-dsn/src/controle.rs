@@ -418,6 +418,7 @@ pub fn controler_declaration(d: &Declaration) -> Vec<Anomalie> {
     let dans_le_mois = |x: &Date| x.annee == d.annee && x.mois == d.mois;
 
     // organismes
+    let mut sans_detail = false;
     let mut ids = HashSet::new();
     for o in &d.organismes {
         if !ids.insert(o.identifiant.clone()) {
@@ -435,6 +436,9 @@ pub fn controler_declaration(d: &Declaration) -> Vec<Anomalie> {
             );
         }
         for b in &o.bordereaux {
+            if b.cotisations.is_empty() {
+                sans_detail = true;
+            }
             if b.fin < b.debut {
                 bloque(
                     "BORDEREAU_DATES",
@@ -442,7 +446,9 @@ pub fn controler_declaration(d: &Declaration) -> Vec<Anomalie> {
                     "période de bordereau inversée",
                 );
             }
-            if somme(b.cotisations.iter().map(|c| &c.montant_centimes)) != b.montant_centimes {
+            if !b.cotisations.is_empty()
+                && somme(b.cotisations.iter().map(|c| &c.montant_centimes)) != b.montant_centimes
+            {
                 bloque(
                     "BORDEREAU_INCOHERENT",
                     "S21.G00.22.005",
@@ -648,6 +654,12 @@ pub fn controler_declaration(d: &Declaration) -> Vec<Anomalie> {
         }
     }
     for (cle, individuel) in &agrege_individuel {
+        // organisme déclaré au total seulement : rien à rapprocher, l'avertissement ci-dessous le dit
+        if d.organismes.iter().any(|o| {
+            o.identifiant == cle.0 && o.bordereaux.iter().all(|b| b.cotisations.is_empty())
+        }) {
+            continue;
+        }
         match agrege.get(cle) {
             Some(a) if a == individuel => {}
             _ => bloque(
@@ -656,6 +668,15 @@ pub fn controler_declaration(d: &Declaration) -> Vec<Anomalie> {
                 "une cotisation agrégée ne correspond pas à la somme des cotisations individuelles",
             ),
         }
+    }
+    if sans_detail {
+        avertit.push(anomalie(
+            "BORDEREAU_SANS_DETAIL",
+            Gravite::NonBloquante,
+            "S21.G00.23.001",
+            None,
+            "les cotisations agrégées (codes types de personnel URSSAF compris) ne sont pas produites : à compléter ou vérifier avant tout dépôt réel",
+        ));
     }
     an.extend(avertit);
     an

@@ -65,8 +65,17 @@ fn code_anomalie_ok(c: &str) -> bool {
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
 }
 
+/// Fichier produit par le serveur, enregistré dans la même transaction que la déclaration.
+pub(crate) struct PieceDsn<'a> {
+    /// Date du fait d'un signalement.
+    pub(crate) fait_le: Option<NaiveDate>,
+    pub(crate) texte: &'a str,
+    /// Libellés des anomalies, dans l'ordre du corps.
+    pub(crate) messages: Vec<String>,
+}
+
 impl PgEnt {
-    async fn dsn_lire_ou_deposer(
+    pub(crate) async fn dsn_lire_ou_deposer(
         &self,
         etab: Uuid,
         actor: Uuid,
@@ -90,6 +99,19 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
         s: &EnregistrerDsnBody,
+        maintenant: DateTime<Utc>,
+    ) -> Result<DsnDto, EntDbError> {
+        self.dsn_enregistrer_piece(etab, actor, role, s, None, maintenant)
+            .await
+    }
+
+    pub(crate) async fn dsn_enregistrer_piece(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        s: &EnregistrerDsnBody,
+        piece: Option<PieceDsn<'_>>,
         maintenant: DateTime<Utc>,
     ) -> Result<DsnDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::PaieDsnGenerer)
@@ -209,7 +231,7 @@ impl PgEnt {
         sqlx::query(
             "UPDATE ent_dsn_declaration SET etat = 'abandonnee' WHERE etablissement_id = $1 AND annee = $2 AND mois = $3 AND nature = $4 \
              AND rang = $5 AND environnement = $6 AND employeur_id IS NOT DISTINCT FROM $7 AND salarie_id IS NOT DISTINCT FROM $8 \
-             AND etat = 'generee'",
+             AND fait_le IS NOT DISTINCT FROM $9 AND (etat = 'generee' OR ($10 AND etat = 'controlee'))",
         )
         .bind(etab)
         .bind(s.annee)
@@ -219,14 +241,16 @@ impl PgEnt {
         .bind(&s.environnement)
         .bind(employeur_id)
         .bind(s.salarie_id)
+        .bind(piece.as_ref().and_then(|p| p.fait_le))
+        .bind(piece.is_some())
         .execute(&mut *tx)
         .await
         .map_err(db)?;
         sqlx::query(
             "INSERT INTO ent_dsn_declaration (id, etablissement_id, annee, mois, nature, type_declaration, norme, rang, annule_remplace_id, \
              objet_id, empreinte, controle_bloquants, controle_non_bloquants, etat, environnement, generee_par_user_id, generee_le, \
-             employeur_id, salarie_id) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)",
+             employeur_id, salarie_id, fait_le) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)",
         )
         .bind(id)
         .bind(etab)
@@ -247,6 +271,7 @@ impl PgEnt {
         .bind(maintenant)
         .bind(employeur_id)
         .bind(s.salarie_id)
+        .bind(piece.as_ref().and_then(|p| p.fait_le))
         .execute(&mut *tx)
         .await
         .map_err(|e| match e {
@@ -255,9 +280,10 @@ impl PgEnt {
             }
             e => db(e),
         })?;
-        for a in &s.anomalies {
+        for (rang, a) in s.anomalies.iter().enumerate() {
             sqlx::query(
-                "INSERT INTO ent_dsn_anomalie (id, etablissement_id, declaration_id, code, gravite, rubrique) VALUES ($1,$2,$3,$4,$5,$6)",
+                "INSERT INTO ent_dsn_anomalie (id, etablissement_id, declaration_id, code, gravite, rubrique, message) \
+                 VALUES ($1,$2,$3,$4,$5,$6,$7)",
             )
             .bind(Uuid::new_v4())
             .bind(etab)
@@ -265,6 +291,21 @@ impl PgEnt {
             .bind(&a.code)
             .bind(&a.gravite)
             .bind(&a.rubrique)
+            .bind(piece.as_ref().and_then(|p| p.messages.get(rang)))
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        if let Some(p) = &piece {
+            let scelle = crate::champs_chiffres::ChampsSensibles::depuis_env()
+                .sceller("ent_dsn_fichier", "contenu_chiffre", id, p.texte)
+                .map_err(EntDbError::Domain)?;
+            sqlx::query(
+                "INSERT INTO ent_dsn_fichier (etablissement_id, declaration_id, contenu_chiffre) VALUES ($1,$2,$3)",
+            )
+            .bind(etab)
+            .bind(id)
+            .bind(scelle)
             .execute(&mut *tx)
             .await
             .map_err(db)?;

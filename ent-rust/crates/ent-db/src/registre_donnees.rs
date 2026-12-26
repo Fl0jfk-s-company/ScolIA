@@ -1085,8 +1085,13 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_doc_version_donnee", "documents", Portee::Etablissement).perso().export(),
     t("ent_document_grant", "dossier_eleve", Portee::Etablissement).perso(),
     t("ent_dsn_anomalie", "paie_rh", Portee::Etablissement).exc(Exception::SansHorodatage, "ligne fille de la déclaration DSN (ajout seul sauf motivation), datée par sa déclaration"),
+    t("ent_dsn_code", "paie_rh", Portee::Etablissement),
     t("ent_dsn_declaration", "paie_rh", Portee::Etablissement),
+    t("ent_dsn_employeur", "paie_rh", Portee::Etablissement),
+    t("ent_dsn_fichier", "paie_rh", Portee::Etablissement).perso(),
     t("ent_dsn_retour", "paie_rh", Portee::Etablissement),
+    t("ent_dsn_salarie", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_dsn_telechargement", "paie_rh", Portee::Etablissement),
     // Socle 9, lot X1b : moteur d'échanges (paramétrage, réception, lots, enregistrements, rejets) ; aucune valeur personnelle
     // (clés de la source, compteurs, codes). Le fichier brut vit dans le socle 7.
     t("ent_ech_canal", "echanges", Portee::Etablissement),
@@ -1890,6 +1895,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_paie_solde_sortie", "paie_rh", Portee::Etablissement).perso(),
     t("ent_paie_taux_pas", "paie_rh", Portee::Etablissement).perso().exc(Exception::SansHorodatage, "taux reçu (ajout seul), daté par sa date d'effet et le retour DSN qui le porte"),
     t("ent_paie_taxe_salaires", "paie_rh", Portee::Etablissement),
+    t("ent_paie_virement_ligne", "paie_rh", Portee::Etablissement).perso(),
+    t("ent_paie_virement_lot", "paie_rh", Portee::Etablissement),
     t("ent_param_eleve_champ", "structure_scolaire", Portee::Etablissement),
     t("ent_param_eleve_fuseau", "structure_scolaire", Portee::Etablissement),
     t("ent_param_eleve_numero", "structure_scolaire", Portee::Etablissement),
