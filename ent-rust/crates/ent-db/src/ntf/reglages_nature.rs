@@ -114,10 +114,13 @@ impl PgEnt {
                 "cette nature ne peut pas être désactivée",
             ));
         }
+        // Premier réglage de cette nature : le champ que la direction n'a pas touché garde le réglage par défaut (taire
+        // une nature de la vie scolaire ne la fait pas repasser par l'ancien chemin).
+        let defaut = super::service::reglage_par_defaut(n.code);
         let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
         sqlx::query(
             "INSERT INTO ent_ntf_nature_etab (etablissement_id, nature, via_brique, desactivee, maj_par, maj_le)
-             VALUES ($1, $2, COALESCE($3, false), COALESCE($4, false), $5, now())
+             VALUES ($1, $2, COALESCE($3, $6), COALESCE($4, $7), $5, now())
              ON CONFLICT (etablissement_id, nature) DO UPDATE SET
                 via_brique = COALESCE($3, ent_ntf_nature_etab.via_brique),
                 desactivee = COALESCE($4, ent_ntf_nature_etab.desactivee),
@@ -128,6 +131,8 @@ impl PgEnt {
         .bind(via_brique)
         .bind(desactivee)
         .bind(acteur)
+        .bind(defaut.via_brique)
+        .bind(defaut.desactivee)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
