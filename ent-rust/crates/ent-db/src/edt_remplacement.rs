@@ -1255,9 +1255,14 @@ impl PgEnt {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        // Les cours sont déjà écartés ci-dessus (sans compter la séance elle-même) : ici, les indisponibilités.
+        let debut = jour.and_time(plan.plan.heure_debut);
+        let fin = jour.and_time(plan.plan.heure_fin);
         if self
-            .edt_occupe(a, salle_id.0, jour, plan.plan.heure_debut, plan.plan.heure_fin)
+            .indisponibilites_lieu_locales(etab, salle_id.0, jour, jour)
             .await?
+            .iter()
+            .any(|(d, f)| *d < fin && debut < *f)
         {
             return Err(conflit());
         }
