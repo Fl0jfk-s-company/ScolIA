@@ -558,6 +558,9 @@ pub fn libelle_acte(a: &str) -> &'static str {
         "affichage_regle" => "Période d'affichage réglée",
         "corrigee" => "Corrigée",
         "retiree" => "Retirée",
+        "modifiee_par_valideur" => "Modifiée par le valideur, accord demandé",
+        "accord_auteur" => "Accord de l'auteur",
+        "avis_retrait" => "Avis de retrait envoyé",
         _ => "Acte",
     }
 }

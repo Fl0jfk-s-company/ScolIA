@@ -34,6 +34,7 @@ mod assiduite_as14;
 mod assiduite_as6;
 pub mod accueil_public;
 pub mod invitations;
+pub mod evenements_invitations;
 pub mod partenariats;
 pub mod portes_ouvertes;
 pub mod rdv_inscription;
@@ -152,8 +153,14 @@ pub mod courriers_serie;
 pub mod parcours;
 pub mod documents_courrier;
 pub mod publications;
+pub mod publications_an12;
+pub mod publications_an8;
 pub mod publications_an2a;
 pub mod publications_an3;
+pub mod publications_an2b;
+pub mod publications_an6;
+pub mod publications_an5;
+pub mod publications_an7;
 /// Archive ZIP « stored » écrite à la main (export du coffre).
 pub mod competences_c5;
 pub mod documents_zip;
@@ -292,6 +299,12 @@ mod tests_publications_an1a;
 mod tests_publications_an2a;
 #[cfg(all(test, feature = "labo"))]
 mod tests_publications_an3;
+#[cfg(all(test, feature = "labo"))]
+mod tests_publications_an8;
+#[cfg(all(test, feature = "labo"))]
+mod tests_publications_an6;
+#[cfg(all(test, feature = "labo"))]
+mod tests_publications_an5_an7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_competences_c5;
 #[cfg(all(test, feature = "labo"))]
@@ -1566,6 +1579,8 @@ mod tests_securite_lectures;
 mod tests_accueil_public;
 #[cfg(all(test, feature = "labo"))]
 mod tests_invitations;
+#[cfg(all(test, feature = "labo"))]
+mod tests_evenements_invitations;
 #[cfg(all(test, feature = "labo"))]
 mod tests_partenariats;
 #[cfg(all(test, feature = "labo"))]

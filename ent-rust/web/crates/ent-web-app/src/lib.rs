@@ -91,6 +91,8 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/web/offres-partenaires/:slug") view=modules::partenariats::PageOffrePublique/>
                 // Socle 27, lot G3a (F7) : dépôt d'une demande de droits sans compte, public, hors coquille.
                 <Route path=path!("/web/demande-droits") view=modules::rgpd_droits::PageDemandeDroitsPublique/>
+                // Socle 17, AN12 : écran du hall, sans session (jeton d'appareil dans le fragment).
+                <Route path=path!("/web/ecran") view=modules::publications::ecran::PageEcranHall/>
                 <ParentRoute path=path!("/web") view=noyau::coquille::AppCoquille>
                     <Route path=path!("") view=modules::accueil::PageAccueil/>
                     // Le macro `view!` plafonne à 256 enfants directs par groupe : les routes les plus anciennes vivent
@@ -250,6 +252,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("partenariats") view=modules::partenariats::PageEquipePartenariats/>
                     <Route path=path!("mes-partenariats") view=modules::partenariats::PageMesPartenariats/>
                     <Route path=path!("invitations-evenements") view=modules::invitations::PageEquipeInvitations/>
+                    <Route path=path!("evenements-invitations") view=modules::evenements_invitations::PageEvenementsInvitations/>
+                    <Route path=path!("mes-invitations-evenements") view=modules::evenements_invitations::PageMesInvitationsEvenements/>
                     <Route path=path!("portes-ouvertes-equipe") view=modules::accueil_public::PageEquipePortesOuvertes/>
                     <Route path=path!("cahier") view=modules::cahier::PageCahier/>
                     <Route path=path!("cahier/travaux/:id") view=modules::cahier::PageCopies/>
@@ -374,6 +378,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("campagnes") view=modules::campagnes::PageCampagnes/>
                     <Route path=path!("publications") view=modules::publications::PagePublications/>
                     <Route path=path!("informations") view=modules::publications::PageInformations/>
+                    <Route path=path!("publications/representants") view=modules::publications::representants::PageRepresentants/>
+                    <Route path=path!("publications/ecrans") view=modules::publications::ecran::PageEcrans/>
                     <Route path=path!("rencontres") view=modules::rendez_vous::PageRencontres/>
                     <Route path=path!("rendez-vous") view=modules::rendez_vous::PageRendezVous/>
                     <Route path=path!("formulaires") view=modules::formulaires::PageFormulaires/>

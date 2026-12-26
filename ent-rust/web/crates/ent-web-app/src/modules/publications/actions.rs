@@ -4,7 +4,7 @@
 
 use ent_types::publications::PublicationDto;
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, EtatVide, Selection, Squelette, Taille, TonEtat, Variante, ZoneTexte,
+    Badge, Bouton, Case, ChampTexte, EtatVide, Selection, Squelette, Taille, TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use uuid::Uuid;
@@ -32,12 +32,19 @@ pub fn RetraitPublication(p: PublicationDto, ecriture: Ecriture) -> impl IntoVie
     let brouillon = p.statut == "brouillon";
     let motif = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
+    let audience = RwSignal::new(false);
+    let publiee = p.statut == "publiee";
     let retirer = Callback::new(move |_| match motif_valide(&motif.get_untracked()) {
         Err(m) => erreur.set(Some(m)),
         Ok(m) => {
             erreur.set(None);
+            let erreur_audience = audience.get_untracked();
             ecriture.lancer(async move {
-                session::client().retirer_publication(id, &m).await?;
+                if erreur_audience {
+                    session::client().retirer_publication_erreur_audience(id, &m).await?;
+                } else {
+                    session::client().retirer_publication(id, &m).await?;
+                }
                 Ok(if brouillon {
                     "Brouillon abandonné : rien n'a été publié.".to_string()
                 } else {
@@ -61,6 +68,13 @@ pub fn RetraitPublication(p: PublicationDto, ecriture: Ecriture) -> impl IntoVie
                 valeur=motif
                 requis=true
             />
+            {publiee.then(|| view! {
+                <Case
+                    id=format!("pub-retrait-audience-{id}")
+                    libelle="Envoyée aux mauvaises personnes : n'avertir que l'auteur et la direction"
+                    coche=audience
+                />
+            })}
             {erreur_locale(erreur)}
             <Bouton variante=Variante::Danger taille=Taille::Compacte en_cours=ecriture.en_cours on_click=retirer>
                 {if brouillon { "Abandonner le brouillon" } else { "Retirer la publication" }}

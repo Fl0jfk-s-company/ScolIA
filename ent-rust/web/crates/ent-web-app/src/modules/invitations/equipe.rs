@@ -48,6 +48,7 @@ pub fn PageEquipeInvitations() -> impl IntoView {
     view! {
         <Title text="Invitations"/>
         <EnTetePage titre="Invitations à un événement" sous_titre="Réponses des familles sans compte".to_string()/>
+        <p><a href="/web/evenements-invitations">"Inviter les participants d'un événement de l'agenda"</a></p>
         {move || match liste.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement des événements…"/> }.into_any(),
             Some(Err(ApiError::Interdit(_))) => view! { <AccesRefuse message="Réservé à l'équipe qui publie les événements."/> }.into_any(),

@@ -161,6 +161,7 @@ pub mod postbac_statut;
 pub mod prelevements;
 pub mod protections;
 pub mod publications;
+pub mod evenements_invitations;
 pub mod qui_appeler;
 pub mod rapprochement;
 pub mod recherche;

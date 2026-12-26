@@ -89,6 +89,7 @@ mod eleves_gestion;
 mod eleves_qualite;
 mod espaces;
 mod evaluations;
+mod evenements_invitations;
 mod evaluations_v10;
 mod evaluations_v11;
 mod evaluations_v14;
@@ -228,6 +229,9 @@ pub mod pilotage;
 mod planning_service;
 mod portail;
 mod publications;
+mod publications_an6;
+mod publications_an8;
+mod publications_medias;
 mod referentiel;
 mod referentiel_admin;
 mod registre_statistiques;
@@ -379,6 +383,9 @@ pub use parcours::{
 };
 pub use personnels_arrivee::{lire_correspondances, ResultatCreationAgent};
 pub use publications::lien_preuve_diffusion;
+pub use publications_medias::{
+    adresse_image_publication, lien_courriers_publication, ImagePublicationDto, SignalementImageDto, TraductionDto,
+};
 pub use registre_statistiques::{
     adresse_export_employeur, adresse_registre_csv, LigneRegistreAppel, StatClasseAssiduite,
     StatJourAssiduite, StatNiveauAssiduite, StatistiquesAssiduite,
@@ -489,6 +496,7 @@ pub use ent_types::inscriptions as types_inscriptions;
 pub use ent_types::inscriptions_decisions as types_inscriptions_decisions;
 pub use ent_types::inscriptions_pieces as types_inscriptions_pieces;
 pub use ent_types::invitations as types_invitations;
+pub use ent_types::evenements_invitations as types_evenements_invitations;
 pub use ent_types::partenariats as types_partenariats;
 pub use ent_types::portail as types_portail;
 pub use ent_types::referentiel::{
@@ -524,6 +532,7 @@ pub use instances::{
     ScrutinDetailApi, SiegeInstance, TypeInstance,
 };
 pub use invitations::adresse_export_invitation;
+pub use evenements_invitations::adresse_export_invites;
 pub use partenariats::adresse_export_partenariat;
 pub use postbac::{
     AnneeCrousApi, BeneficeBts, CandidatBts, CandidatProposeBts, CfaPartenaire, Choix, ClasseBts,

@@ -270,6 +270,8 @@ pub fn regle(gabarit: &str) -> Option<Regle> {
         "/apprentissage/maitre/{jeton}/visites/{id}/confirmer" => r("MAITRE_VISITE_CONFIRMER", Some(Quota::new(30, 300)), None, None),
         "/apprentissage/maitre/{jeton}/entretiens" => r("MAITRE_ENTRETIENS", Some(Quota::new(60, 300)), None, None),
         "/apprentissage/maitre/{jeton}/entretiens/{id}/signer" => r("MAITRE_ENTRETIEN_SIGNER", Some(Quota::new(30, 300)), None, None),
+        // Écran du hall (socle 17, AN12) : relu chaque minute par quelques appareils, souvent derrière une même IP.
+        "/affichage/flux" => r("ECRAN_HALL", Some(Quota::new(300, 900)), None, None),
         _ => return None,
     })
 }

@@ -256,6 +256,13 @@ pub const TACHES: &[TacheDeclaree] = &[
         true,
     ),
     t(
+        "publications.resume",
+        17,
+        "Résumé hebdomadaire des publications non lues",
+        900,
+        true,
+    ),
+    t(
         "rcd.remontees",
         15,
         "Remontées hebdomadaires du remplacement de courte durée",

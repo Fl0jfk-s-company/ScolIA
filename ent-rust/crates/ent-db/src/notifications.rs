@@ -1172,13 +1172,14 @@ impl Expediteur {
         let mut groupes: std::collections::BTreeMap<(Uuid, Uuid, String), Vec<EnvoiReclame>> =
             Default::default();
         for e in a_envoyer {
-            let resume = e.regroupable && e.canal != "sms" && {
+            // Les avis de publications reportés au soir sont toujours groupés, quelle que soit la préférence.
+            let resume = e.regroupable && e.canal != "sms" && (e.cle_dedup.starts_with("pub:") || {
                 let mut c = TenantTx::begin(&self.pool, e.etablissement_id).await.map_err(db)?;
                 preferences_de(&mut c, e.etablissement_id, e.destinataire_user_id)
                     .await?
                     .resume
                     == "quotidien"
-            };
+            });
             if resume {
                 groupes
                     .entry((e.etablissement_id, e.destinataire_user_id, e.canal.clone()))
