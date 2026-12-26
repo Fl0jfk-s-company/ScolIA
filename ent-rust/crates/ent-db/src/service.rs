@@ -7986,6 +7986,9 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
                 self.edt.insert(&c).await?;
                 applied += 1;
             }
+            let mut tx = TenantTx::begin(self.pool(), etablissement_id).await?;
+            crate::edt_versions::lier_creneaux_aux_cours(&mut tx, etablissement_id).await?;
+            tx.commit().await?;
         }
         let import_id = Uuid::new_v4();
         let report_json = json!({

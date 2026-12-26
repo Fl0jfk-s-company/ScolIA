@@ -305,6 +305,62 @@ fn est_personnel(role: &str) -> bool {
     Role::parse(role).is_some_and(|r| r.is_staff())
 }
 
+/// Rattache aux cours de l'année les créneaux qui n'en ont pas (emploi du temps importé) : même
+/// classe et même nom de matière (sans accents ni majuscules), et un seul cours possible. Rien n'est
+/// deviné au-delà : les autres restent listés à la reprise.
+pub(crate) async fn lier_creneaux_aux_cours(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+) -> Result<(), EntDbError> {
+    let creneaux: Vec<(Uuid, String, String)> = sqlx::query_as(concat!(
+        "SELECT c.id, btrim(c.classe), c.matiere_libelle FROM ",
+        creneaux_courants!(),
+        " c WHERE c.etablissement_id = $1 AND c.cours_id IS NULL AND NOT c.projete"
+    ))
+    .bind(etab)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    if creneaux.is_empty() {
+        return Ok(());
+    }
+    let cours: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT co.id, cl.code, m.libelle FROM ent_cours co
+           JOIN ent_annee_scolaire a ON a.id = co.annee_id AND a.etablissement_id = co.etablissement_id
+           JOIN ent_classe cl ON cl.id = co.classe_id AND cl.etablissement_id = co.etablissement_id
+           JOIN ent_matiere m ON m.id = co.matiere_id AND m.etablissement_id = co.etablissement_id
+          WHERE co.etablissement_id = $1 AND a.courante AND co.ferme_le IS NULL",
+    )
+    .bind(etab)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut possibles: HashMap<(String, String), Vec<Uuid>> = HashMap::new();
+    let cle = |classe: &str, matiere: &str| {
+        (
+            classe.to_string(),
+            crate::copilote::normaliser(matiere.trim()),
+        )
+    };
+    for (id, classe, matiere) in cours {
+        possibles.entry(cle(&classe, &matiere)).or_default().push(id);
+    }
+    for (creneau, classe, matiere) in creneaux {
+        if let Some([cours_id]) = possibles.get(&cle(&classe, &matiere)).map(Vec::as_slice) {
+            sqlx::query(
+                "UPDATE ent_edt_creneau SET cours_id = $3 WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(creneau)
+            .bind(cours_id)
+            .execute(&mut *conn)
+            .await
+            .map_err(db)?;
+        }
+    }
+    Ok(())
+}
+
 // ───────────────────────────── Service ─────────────────────────────
 
 impl PgEnt {
@@ -970,6 +1026,21 @@ impl PgEnt {
     ) -> Result<RapportReprise, EntDbError> {
         self.exiger_edt(a, Action::EdtGerer).await?;
         let mut tx = TenantTx::begin(self.pool(), a.etablissement_id).await?;
+        // Tant qu'aucune version construite dans l'application n'a été publiée, les créneaux importés
+        // sans cours sont rattachés ; ensuite l'ancien emploi du temps ne bouge plus.
+        let remplace: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_edt_version
+                             WHERE etablissement_id = $1 AND annee_id = $2 AND origine <> 'reprise'
+                               AND publiee_le IS NOT NULL)",
+        )
+        .bind(a.etablissement_id)
+        .bind(annee_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if !remplace {
+            lier_creneaux_aux_cours(&mut tx, a.etablissement_id).await?;
+        }
         let Some(rapport) = Self::reprendre_creneaux_tx(&mut tx, a, annee_id).await? else {
             return Err(conflit()); // une autre version de base est déjà publiée sur l'année
         };

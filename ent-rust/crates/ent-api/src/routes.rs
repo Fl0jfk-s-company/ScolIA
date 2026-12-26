@@ -936,6 +936,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::edt_s2::routes());
     let r = r.merge(crate::edt_t5::routes());
     let r = r.merge(crate::edt_t6::routes());
+    let r = r.merge(crate::edt_t1::routes());
     let r = r.merge(crate::edt_t13::routes());
     let r = r.merge(crate::edt_t9::routes());
     // Socle 2, lot S2-7 : évaluations, conseils, bulletins, livrets.

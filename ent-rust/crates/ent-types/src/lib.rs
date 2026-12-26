@@ -68,6 +68,7 @@ pub mod dossier_liens_juridiques;
 pub mod ecole;
 pub mod edt;
 pub mod edt_s2;
+pub mod edt_t1;
 pub mod edt_t5;
 pub mod eleve_protection;
 pub mod eleve_synthese;
