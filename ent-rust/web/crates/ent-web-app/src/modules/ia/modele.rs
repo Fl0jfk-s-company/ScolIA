@@ -265,15 +265,15 @@ const SUGGESTIONS: &[(Portee, &[&str], &str)] = {
             "Quels élèves ont le plus de retards ?",
         ),
         (E, &["notes.lire"], "Quelle est la moyenne par niveau ?"),
-        (
-            E,
-            &["notes.lire"],
-            "Quels élèves sont en difficulté ?",
-        ),
+        (E, &["notes.lire"], "Quels élèves sont en difficulté ?"),
         (E, &["facturation.lire"], "Factures impayées ?"),
         (E, &["absences.lire"], "Qui est absent aujourd'hui ?"),
         (E, &["eleves.annuaire"], "Liste des élèves de la 4B"),
-        (E, &["personnels.services.lire"], "Qui sont les professeurs de la 4B ?"),
+        (
+            E,
+            &["personnels.services.lire"],
+            "Qui sont les professeurs de la 4B ?",
+        ),
         (E, &["eleves.gerer"], "Combien d'élèves sans compte ?"),
         (E, &["discipline.alertes.lire"], "Alertes CPE ouvertes ?"),
         (E, &["ia.utiliser"], "Mes cours aujourd'hui ?"),
@@ -323,7 +323,10 @@ pub fn erreur_assistant(e: ent_web_api::ApiError) -> ent_web_api::ApiError {
 
 /// Page que la réponse propose d'ouvrir, interne à l'ENT web seulement, avec son intitulé.
 pub fn lien_de_la_reponse(donnees: &serde_json::Value) -> Option<(String, &'static str)> {
-    let l = donnees.get("lien").and_then(|v| v.as_str()).filter(|l| l.starts_with("/web/"))?;
+    let l = donnees
+        .get("lien")
+        .and_then(|v| v.as_str())
+        .filter(|l| l.starts_with("/web/"))?;
     let libelle = match l {
         "/web/assistant/message" => "Préparer un message",
         "/web/eleves" => "Ouvrir la liste des élèves",
@@ -334,14 +337,29 @@ pub fn lien_de_la_reponse(donnees: &serde_json::Value) -> Option<(String, &'stat
     Some((l.to_string(), libelle))
 }
 
+/// Un message refusé avant d'être enregistré (session, saisie, réseau) ; après un refus de l'assistant, il est dans la conversation.
+pub fn message_non_enregistre(e: &ent_web_api::ApiError) -> bool {
+    use ent_web_api::ApiError as E;
+    matches!(
+        e,
+        E::NonConnecte | E::Introuvable(_) | E::Invalide(_) | E::Reseau(_) | E::Indisponible
+    )
+}
+
 /// Retour d'un message de conversation : sans réponse, on dit pourquoi au lieu d'un simple « enregistré ».
 pub fn retour_message(v: &serde_json::Value, mention_habituelle: &str) -> String {
     if !v["reponse"].is_null() {
         return "Message enregistré.".to_string();
     }
-    match v["mention"].as_str().filter(|m| !m.is_empty() && *m != mention_habituelle) {
+    match v["mention"]
+        .as_str()
+        .filter(|m| !m.is_empty() && *m != mention_habituelle)
+    {
         Some(pourquoi) => format!("Message enregistré, sans réponse. {pourquoi}"),
-        None => "Message enregistré, sans réponse : l'assistant ne peut pas répondre pour le moment.".to_string(),
+        None => {
+            "Message enregistré, sans réponse : l'assistant ne peut pas répondre pour le moment."
+                .to_string()
+        }
     }
 }
 
@@ -441,7 +459,11 @@ pub fn export_conversations(conversations: &[ConversationCompleteIaDto]) -> Stri
             c.conversation.effacer_apres.format("%d/%m/%Y")
         ));
         for m in &c.messages {
-            texte.push_str(&format!("\n{} :\n{}\n", auteur_lisible(&m.auteur), m.contenu));
+            texte.push_str(&format!(
+                "\n{} :\n{}\n",
+                auteur_lisible(&m.auteur),
+                m.contenu
+            ));
         }
     }
     texte
@@ -594,6 +616,15 @@ mod tests_questions {
 #[cfg(test)]
 mod tests_export {
     use super::*;
+
+    #[test]
+    fn la_saisie_est_rendue_quand_rien_n_est_enregistre() {
+        use ent_web_api::ApiError as E;
+        assert!(message_non_enregistre(&E::Reseau("coupure".into())));
+        assert!(message_non_enregistre(&E::Invalide("trop long".into())));
+        assert!(!message_non_enregistre(&E::Interdit("quota".into())));
+        assert!(!message_non_enregistre(&E::Conflit("refus".into())));
+    }
 
     #[test]
     fn export_reprend_titre_auteurs_et_messages() {

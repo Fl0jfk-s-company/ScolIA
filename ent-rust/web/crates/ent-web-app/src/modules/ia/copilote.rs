@@ -6,7 +6,9 @@ use ent_web_api::ia_types::{ReponseCopiloteDto, RetourIaBody};
 use ent_web_ui::{Alerte, Bouton, ChampTexte, Niveau, Variante};
 use leptos::prelude::*;
 
-use super::modele::{eleves_de_la_reponse, exemples_de_la_reponse, lien_de_la_reponse, suggestions, Portee};
+use super::modele::{
+    eleves_de_la_reponse, exemples_de_la_reponse, lien_de_la_reponse, suggestions, Portee,
+};
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::session;
@@ -124,7 +126,11 @@ fn Avis(journal_id: uuid::Uuid) -> impl IntoView {
     let preciser = RwSignal::new(false);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| preciser.set(false)));
     let poser = move |utile: bool, motif: Option<&'static str>| {
-        let b = RetourIaBody { journal_id, utile, motif: motif.map(String::from) };
+        let b = RetourIaBody {
+            journal_id,
+            utile,
+            motif: motif.map(String::from),
+        };
         ecriture.lancer(async move {
             session::client()
                 .ia_retour_poser(&b)

@@ -203,9 +203,11 @@ impl ApiClient {
         .await
     }
 
-    /// `GET /ia/conversations` : mes conversations.
+    /// `GET /ia/conversations` : toutes mes conversations (500 au plus ; elles s'effacent en 30 jours), pour que
+    /// la liste et la copie personnelle ne s'arrêtent pas aux 50 dernières.
     pub async fn ia_conversations(&self) -> Result<Vec<ConversationIaDto>, ApiError> {
-        self.appel(Methode::Get, "/ia/conversations", None).await
+        self.appel(Methode::Get, "/ia/conversations?limite=500", None)
+            .await
     }
 
     /// `POST /ia/conversations` : ouvre une conversation ; renvoie son identifiant.

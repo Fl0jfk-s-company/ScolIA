@@ -96,8 +96,12 @@ fn Export() -> impl IntoView {
                 tout.push(c.ia_conversation(conv.id).await?);
             }
             let texte = super::modele::export_conversations(&tout);
-            enregistrer_telechargement("mes-conversations-assistant.txt", "text/plain;charset=utf-8", texte.as_bytes())
-                .map_err(ent_web_api::ApiError::Decodage)?;
+            enregistrer_telechargement(
+                "mes-conversations-assistant.txt",
+                "text/plain;charset=utf-8",
+                texte.as_bytes(),
+            )
+            .map_err(ent_web_api::ApiError::Decodage)?;
             Ok("Fichier téléchargé. Il contient vos échanges : rangez-le en lieu sûr.".to_string())
         });
     };
@@ -211,8 +215,12 @@ fn CorpsConversation(
         ecriture.lancer(async move {
             let r = session::client().ia_ajouter_message(id, &b).await;
             // Le message est enregistré même quand la réponse est refusée : on le montre, pour qu'il ne soit pas ressaisi.
-            if r.is_err() {
+            if let Err(e) = &r {
                 rechargement.update(|v| *v += 1);
+                // Rien n'a été enregistré : la saisie est rendue à la personne.
+                if super::modele::message_non_enregistre(e) {
+                    texte.set(b.texte.clone());
+                }
             }
             r.map(|v| super::modele::retour_message(&v, MENTION))
         });
