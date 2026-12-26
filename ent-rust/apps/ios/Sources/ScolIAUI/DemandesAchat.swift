@@ -54,7 +54,7 @@ struct EcranDemandesAchat: View {
                     } else {
                         let portee = vue == .mes ? "mes" : "a_valider"
                         Chargeur(modele: modele, cle: "achats#\(portee)#\(version)", charger: { direct(DemandesAchat.ordonner(try await modele.client!.demandesAchat(portee: portee))) }) { l, recharger in
-                            if l.isEmpty { Text(vue == .mes ? "Aucune demande." : "Aucune demande à valider.").font(.subheadline) }
+                            if l.isEmpty { Text(vue == .mes ? "Aucune demande." : "Aucune demande à valider.").font(Academie.police(.subheadline)) }
                             ForEach(l) { x in
                                 Button { info = nil; choisie = x } label: { Ligne(titre: DemandesAchat.titre(x), detail: DemandesAchat.detail(x)) }
                                     .buttonStyle(.plain)
@@ -96,8 +96,8 @@ private struct NouvelleDemandeAchat: View {
             TextField("Quantité", text: $quantite).keyboardType(.numberPad)
             TextField("Prix HT unitaire (€)", text: $prix).keyboardType(.decimalPad)
             Chargeur(modele: modele, cle: "achats-categories", charger: { direct(DemandesAchat.categoriesChoisissables(try await modele.client!.categoriesAchat())) }) { cats, _ in
-                Text("Catégorie d'achat").font(.headline)
-                if cats.isEmpty { Text("Aucune catégorie d'achat n'est configurée : demandez à la comptabilité.").font(.footnote) }
+                Text("Catégorie d'achat").font(Academie.police(.headline))
+                if cats.isEmpty { Text("Aucune catégorie d'achat n'est configurée : demandez à la comptabilité.").font(Academie.police(.footnote)) }
                 ForEach(cats) { c in
                     Button { categorie = c.code } label: { Ligne(titre: (categorie == c.code ? "● " : "○ ") + c.libelle, detail: c.code) }.buttonStyle(.plain)
                 }
@@ -105,7 +105,7 @@ private struct NouvelleDemandeAchat: View {
             TextField("Fournisseur suggéré (facultatif)", text: $fournisseur)
             TextField("Lieu de livraison (facultatif)", text: $lieu)
             TextField("Justification (facultatif)", text: $justification, axis: .vertical).lineLimit(2...6)
-            Text("Une demande plus détaillée (plusieurs articles, devis, pièces) se complète sur le web.").font(.footnote)
+            Text("Une demande plus détaillée (plusieurs articles, devis, pièces) se complète sur le web.").font(Academie.police(.footnote))
             if let e = erreur { MessageErreur(texte: e) }
             Button("Créer la demande") { erreur = nil; confirmer = true }.disabled(corps == nil || envoi)
         }
@@ -157,24 +157,24 @@ private struct DetailAchat: View {
             Chargeur(modele: modele, cle: "achat-detail#\(demande.id)#\(version)", charger: { direct(try await modele.client!.demandeAchat(demande.id)) }) { det, recharger in
                 let x = det.demande
                 Ligne(titre: DemandesAchat.titre(x), detail: DemandesAchat.detail(x))
-                if let m = x.motifDecision { Text("Motif : \(m)").font(.subheadline) }
-                if let f = x.fournisseurSuggere { Text("Fournisseur suggéré : \(f)").font(.subheadline) }
-                if let l = x.lieuLivraison { Text("Livraison : \(l)").font(.subheadline) }
-                if let j = x.justification { Text("Justification : \(j)").font(.subheadline) }
-                Text("Lignes").font(.headline).accessibilityAddTraits(.isHeader)
+                if let m = x.motifDecision { Text("Motif : \(m)").font(Academie.police(.subheadline)) }
+                if let f = x.fournisseurSuggere { Text("Fournisseur suggéré : \(f)").font(Academie.police(.subheadline)) }
+                if let l = x.lieuLivraison { Text("Livraison : \(l)").font(Academie.police(.subheadline)) }
+                if let j = x.justification { Text("Justification : \(j)").font(Academie.police(.subheadline)) }
+                Text("Lignes").font(Academie.police(.headline)).accessibilityAddTraits(.isHeader)
                 ForEach(Array(det.lignes.enumerated()), id: \.offset) { _, l in
                     Ligne(titre: l.designation, detail: "\(l.quantite) × \(DemandesAchat.euros(l.puHtCentimes)) HT", droite: DemandesAchat.euros(l.totalHtCentimes))
                 }
                 let alertes = DemandesAchat.alertes(det.controles)
                 if !alertes.isEmpty {
-                    Text("Contrôles").font(.headline).accessibilityAddTraits(.isHeader)
-                    ForEach(alertes, id: \.self) { Text($0).foregroundStyle(.red).font(.subheadline) }
+                    Text("Contrôles").font(Academie.police(.headline)).accessibilityAddTraits(.isHeader)
+                    ForEach(alertes, id: \.self) { Text($0).foregroundStyle(.red).font(Academie.police(.subheadline)) }
                 }
                 ForEach(det.controles.disponibles.filter { $0.budgete }, id: \.compteNumero) {
                     Ligne(titre: "Compte \($0.compteNumero)", detail: $0.compteLibelle, droite: DemandesAchat.euros($0.disponibleApresCentimes))
                 }
                 if !det.validations.isEmpty {
-                    Text("Historique").font(.headline).accessibilityAddTraits(.isHeader)
+                    Text("Historique").font(Academie.police(.headline)).accessibilityAddTraits(.isHeader)
                     ForEach(Array(det.validations.enumerated()), id: \.offset) { _, v in
                         let e = DemandesAchat.libelleEtape(v.etape)
                         Ligne(titre: (e.isEmpty ? v.etape : e) + " · " + v.decision, detail: v.motif)

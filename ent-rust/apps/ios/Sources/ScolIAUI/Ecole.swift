@@ -56,7 +56,7 @@ struct EcranEcole: View {
                             }
                             .pickerStyle(.menu)
                         } else {
-                            Text(Ecole.titreClasse(classe)).font(.headline)
+                            Text(Ecole.titreClasse(classe)).font(Academie.police(.headline))
                         }
                         Picker("Section", selection: $section) {
                             ForEach(sections, id: \.0) { Text($0.1).tag($0.0) }
@@ -169,10 +169,10 @@ private struct SectionAppelEcole: View {
             if let a = appel {
                 let attendus = a.attendusListe
                 Section {
-                    Text(Ecole.resume(attendus, saisies)).font(.headline).accessibilityIdentifier("ecole-resume")
+                    Text(Ecole.resume(attendus, saisies)).font(Academie.police(.headline)).accessibilityIdentifier("ecole-resume")
                     if let m = message { Text(m) }
                     if a.estCloture {
-                        Text("Appel clôturé.").font(.subheadline)
+                        Text("Appel clôturé.").font(Academie.police(.subheadline))
                     } else {
                         Button("Tous présents") { saisies = Ecole.toutPresent(attendus, saisies); message = nil }
                             .disabled(envoi)
@@ -181,7 +181,7 @@ private struct SectionAppelEcole: View {
                 Section("Élèves") {
                     ForEach(Ecole.elevesTries(eleves, attendus: attendus)) { e in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("\(e.prenom) \(e.nom)").font(.body)
+                            Text("\(e.prenom) \(e.nom)").font(Academie.police(.body))
                             Picker("Statut de \(e.prenom)", selection: statutBinding(e.id)) {
                                 Text("Présent").tag("present")
                                 Text("Absent").tag("absent")
@@ -200,7 +200,7 @@ private struct SectionAppelEcole: View {
                                     .keyboardType(.numbersAndPunctuation)
                                     .disabled(envoi || a.estCloture)
                                 if let s = saisies[e.id], let err = Ecole.erreurHeure(s), !s.heure.isEmpty {
-                                    Text(err).font(.footnote).foregroundStyle(.red)
+                                    Text(err).font(Academie.police(.footnote)).foregroundStyle(.red)
                                 }
                             }
                         }
@@ -266,7 +266,7 @@ private struct SectionCahierEcole: View {
             HStack {
                 Button("◀ Veille") { jour = AbsencesPersonnel.jourDecale(jour, -1) ?? jour }
                 Spacer()
-                Text(dateFr(jour)).font(.headline)
+                Text(dateFr(jour)).font(Academie.police(.headline))
                 Spacer()
                 Button("Lendemain ▶") { jour = AbsencesPersonnel.jourDecale(jour, 1) ?? jour }
             }
@@ -499,9 +499,9 @@ private struct LivretFicheEcole: View {
                     .lineLimit(3...10)
                     .disabled(livret.estVise || envoi)
                 if let e = Ecole.erreurAppreciation(appreciation) {
-                    Text(e).font(.footnote).foregroundStyle(.red)
+                    Text(e).font(Academie.police(.footnote)).foregroundStyle(.red)
                 } else {
-                    Text("\(appreciation.trimmingCharacters(in: .whitespacesAndNewlines).count)/\(Ecole.appreciationMax)").font(.footnote)
+                    Text("\(appreciation.trimmingCharacters(in: .whitespacesAndNewlines).count)/\(Ecole.appreciationMax)").font(Academie.police(.footnote))
                 }
             }
             if let e = erreur { Section { MessageErreur(texte: e) } }
@@ -511,7 +511,7 @@ private struct LivretFicheEcole: View {
                     Button("Viser le livret (direction)") { confirmerVisa = true }
                         .disabled(envoi || !Ecole.visaPossible(livret, choix, appreciation))
                     if Ecole.aDesChangements(livret, choix, appreciation) {
-                        Text("Enregistrez vos changements avant de viser.").font(.footnote)
+                        Text("Enregistrez vos changements avant de viser.").font(Academie.police(.footnote))
                     }
                 }
             }
@@ -546,7 +546,7 @@ private struct SectionEquipeEcole: View {
                     }
                 }
                 Section {
-                    Text("Les affectations (titulaire, remplaçant, décloisonnement, décharge, ATSEM) se gèrent sur le web.").font(.footnote)
+                    Text("Les affectations (titulaire, remplaçant, décloisonnement, décharge, ATSEM) se gèrent sur le web.").font(Academie.police(.footnote))
                 }
             }
         }

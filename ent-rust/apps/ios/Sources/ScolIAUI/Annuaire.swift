@@ -30,13 +30,13 @@ struct EcranAnnuaire: View {
                     ForEach(liste) { a in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(Annuaire.ligne(a))
-                            if let e = a.email { Text(e).font(.footnote).foregroundStyle(.secondary) }
+                            if let e = a.email { Text(e).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                         }
                         .frame(minHeight: 44, alignment: .leading)
                         .accessibilityElement(children: .combine)
                     }
                     if liste.count >= Annuaire.limite {
-                        Text("Seuls les \(Annuaire.limite) premiers sont affichés : précisez la recherche.").font(.footnote)
+                        Text("Seuls les \(Annuaire.limite) premiers sont affichés : précisez la recherche.").font(Academie.police(.footnote))
                     }
                 }
             }
@@ -53,7 +53,7 @@ struct EcranMonService: View {
         List {
             Chargeur(modele: modele, cle: "mon-service", charger: { direct(try await modele.client!.mesServices()) }) { m, _ in
                 Section {
-                    Text(Annuaire.bilanHeures(m)).font(.headline).accessibilityIdentifier("service-bilan")
+                    Text(Annuaire.bilanHeures(m)).font(Academie.police(.headline)).accessibilityIdentifier("service-bilan")
                 }
                 Section("Services") {
                     if m.services.isEmpty { Text("Aucun service enregistré pour vous cette année.") }

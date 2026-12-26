@@ -37,7 +37,7 @@ struct EcranFicheRentree: View {
                     Form {
                         Section(FicheRentreeMobile.libelleSection(c.section)) {
                             TextField("Qu'est-ce qui a changé ?", text: $texte, axis: .vertical).lineLimit(3...8)
-                            Text(FicheRentreeMobile.aideChange).font(.footnote)
+                            Text(FicheRentreeMobile.aideChange).font(Academie.police(.footnote))
                             if let e = erreur { MessageErreur(texte: e) }
                         }
                     }
@@ -56,11 +56,11 @@ struct EcranFicheRentree: View {
                     let editable = FicheRentreeMobile.modifiable(f)
                     Section("Rentrée \(f.anneeScolaire)") {
                         Text("Pour : \(FicheRentreeMobile.libelleEnfants(f.enfants)). État : \(FicheRentreeMobile.libelleEtat(f.etat)).")
-                        if let m = f.message, !m.isEmpty { Text(m).font(.callout) }
+                        if let m = f.message, !m.isEmpty { Text(m).font(Academie.police(.callout)) }
                         ForEach(f.sections, id: \.section) { s in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(FicheRentreeMobile.libelleSection(s.section)).font(.headline)
-                                Text(FicheRentreeMobile.resumeSection(s)).font(.callout)
+                                Text(FicheRentreeMobile.libelleSection(s.section)).font(Academie.police(.headline))
+                                Text(FicheRentreeMobile.resumeSection(s)).font(Academie.police(.callout))
                                 if editable {
                                     // Deux boutons sur une même ligne de liste : sans ce style, un toucher les déclencherait tous les deux.
                                     Button("Rien n'a changé") { Task { await inchange(f, s, recharger) } }.buttonStyle(.borderless).disabled(envoi)
@@ -69,7 +69,7 @@ struct EcranFicheRentree: View {
                             }
                         }
                         if editable {
-                            Text(FicheRentreeMobile.resumeRestant(f)).font(.callout)
+                            Text(FicheRentreeMobile.resumeRestant(f)).font(Academie.police(.callout))
                             Button("Envoyer la fiche") { Task { await envoyer(f, recharger) } }
                                 .disabled(envoi || !FicheRentreeMobile.peutEnvoyer(f))
                         }

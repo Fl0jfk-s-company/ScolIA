@@ -18,7 +18,7 @@ struct EcranCompetences: View {
                         Ligne(titre: p.elementLibelle, detail: CompetencesFamille.detail(p), droite: CompetencesFamille.resultat(p))
                     }
                 }
-                Section { Text(CompetencesFamille.mention).font(.footnote).foregroundStyle(.secondary) }
+                Section { Text(CompetencesFamille.mention).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
             }
         }
         .navigationTitle("Compétences")

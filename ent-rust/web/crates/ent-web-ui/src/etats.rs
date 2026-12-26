@@ -32,6 +32,36 @@ pub fn Squelette(
     }
 }
 
+/// La grue de la charte (planche « Chargements ») : une grue de bâtisseurs hisse un bloc de marbre.
+const GRUE: &str = include_str!("grue.svg");
+
+/// Attente longue (ouverture, import, génération) : squelette tout de suite, puis, après deux secondes
+/// (règle de la charte, en CSS : aucune minuterie), la grue, ce qui se passe et une citation sourcée.
+#[component]
+pub fn ChargementLong(
+    #[prop(into)] libelle: String,
+    #[prop(default = 4)] lignes: usize,
+    /// Rang de la citation (le jour de l'année, en général).
+    #[prop(default = 0)]
+    rang: usize,
+) -> impl IntoView {
+    let cite = crate::citations::citation(rang);
+    view! {
+        <div class="ui-attente" role="status" aria-live="polite">
+            <span class="ui-sr">{libelle.clone()}</span>
+            <div class="ui-squelette ui-attente__court" aria-hidden="true">
+                {(0..lignes).map(|_| view! { <div class="ui-squelette__ligne"></div> }).collect_view()}
+            </div>
+            <figure class="ui-attente__long">
+                <div aria-hidden="true" inner_html=GRUE></div>
+                <p class="ui-attente__libelle" aria-hidden="true">{libelle}</p>
+                <blockquote>{format!("« {} »", cite.texte)}</blockquote>
+                <figcaption>{format!("{}, {}", cite.auteur, cite.reference)}</figcaption>
+            </figure>
+        </div>
+    }
+}
+
 /// État vide (aucun résultat, aucune séance…).
 #[component]
 pub fn EtatVide(

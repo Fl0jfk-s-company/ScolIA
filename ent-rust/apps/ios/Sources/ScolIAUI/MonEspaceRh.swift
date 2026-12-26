@@ -20,7 +20,7 @@ struct EcranMonEspaceRh: View {
                 Section { Text(PaieMoi.sansDossier) }
             } else if let echeances {
                 Section("Mes échéances") {
-                    if echeances.isEmpty { Text(PaieMoi.aucuneEcheance).font(.footnote) }
+                    if echeances.isEmpty { Text(PaieMoi.aucuneEcheance).font(Academie.police(.footnote)) }
                     ForEach(Array(PaieMoi.trierEcheances(echeances).enumerated()), id: \.offset) { _, e in
                         Ligne(titre: PaieMoi.libelleNature(e.nature),
                               detail: "\(PaieMoi.date(e.le)) · \(PaieMoi.phraseDelai(e.joursRestants))",
@@ -28,13 +28,13 @@ struct EcranMonEspaceRh: View {
                     }
                 }
                 Section("Mes visites") {
-                    if visites.isEmpty { Text(PaieMoi.aucuneVisite).font(.footnote) }
+                    if visites.isEmpty { Text(PaieMoi.aucuneVisite).font(Academie.police(.footnote)) }
                     ForEach(Array(visites.enumerated()), id: \.offset) { _, v in
                         Ligne(titre: PaieMoi.libelleMotif(v.motif),
                               detail: PaieMoi.detailVisite(v),
                               droite: PaieMoi.libelleEtat(v.etat))
                     }
-                    Text(PaieMoi.avisConfidentiel).font(.footnote)
+                    Text(PaieMoi.avisConfidentiel).font(Academie.police(.footnote))
                 }
             } else {
                 ProgressView().accessibilityLabel("Chargement")

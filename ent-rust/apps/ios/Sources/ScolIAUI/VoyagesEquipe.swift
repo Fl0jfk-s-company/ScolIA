@@ -220,7 +220,7 @@ struct EcranSuiviSignatures: View {
                 if let a = apercu {
                     Text(VoyagesGestes.texteApercu(a))
                     if a.destinatairesSansCompte > 0 {
-                        Text("\(a.destinatairesSansCompte) responsable(s) sans compte : à relancer par courrier.").font(.footnote)
+                        Text("\(a.destinatairesSansCompte) responsable(s) sans compte : à relancer par courrier.").font(Academie.police(.footnote))
                     }
                     if a.destinatairesComptes > 0 {
                         Button("Confirmer la relance") { Task { await relancer() } }.disabled(envoi)

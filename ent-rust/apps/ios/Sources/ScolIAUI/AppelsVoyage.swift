@@ -22,7 +22,7 @@ struct AppelsEtapeVoyage: View {
             if charge && !sorties.isEmpty {
                 Section("Appel d'étape") {
                     if horsLigne {
-                        Text("Hors ligne : la fiche gardée sur le téléphone sert à faire l'appel.").font(.footnote)
+                        Text("Hors ligne : la fiche gardée sur le téléphone sert à faire l'appel.").font(Academie.police(.footnote))
                     }
                     ForEach(sorties) { s in
                         NavigationLink {
@@ -87,7 +87,7 @@ private struct AppelEtapeVue: View {
         List {
             if let e = erreur { MessageErreur(texte: e) }
             let enAttente = modele.journalAppelsVoyage.enAttente(sortieId).count
-            if enAttente > 0 || fiche == nil { Text(AppelsVoyage.libelleEnAttente(enAttente)).font(.footnote) }
+            if enAttente > 0 || fiche == nil { Text(AppelsVoyage.libelleEnAttente(enAttente)).font(Academie.police(.footnote)) }
             if let b = bilan { Text(b).accessibilityAddTraits(.updatesFrequently) }
             ForEach(modele.journalAppelsVoyage.refuses(sortieId), id: \.saisie.cleClient) { g in
                 VStack(alignment: .leading) {
@@ -108,7 +108,7 @@ private struct AppelEtapeVue: View {
             }
             if let f = fiche {
                 if let p = prise {
-                    Label("Hors ligne : fiche du \(p.formatted(date: .abbreviated, time: .shortened)).", systemImage: "wifi.slash").font(.footnote)
+                    Label("Hors ligne : fiche du \(p.formatted(date: .abbreviated, time: .shortened)).", systemImage: "wifi.slash").font(Academie.police(.footnote))
                 }
                 if !aRetrouver.isEmpty {
                     Text("À retrouver tout de suite : " + aRetrouver.joined(separator: ", "))
@@ -143,7 +143,7 @@ private struct AppelEtapeVue: View {
                                     if !ici {
                                         ForEach(Array(p.contacts.enumerated()), id: \.offset) { _, c in
                                             Text("\(c.relation) : \(c.prenom ?? "") \(c.nom) \(c.telephone ?? "")")
-                                                .font(.footnote).foregroundStyle(.secondary)
+                                                .font(Academie.police(.footnote)).foregroundStyle(.secondary)
                                         }
                                     }
                                 }

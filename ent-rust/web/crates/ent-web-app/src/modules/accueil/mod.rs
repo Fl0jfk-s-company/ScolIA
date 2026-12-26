@@ -12,13 +12,17 @@ use ent_web_api::types_portail::{
 };
 use ent_web_api::{ApiError, Creneau};
 use ent_web_ui::{
-    Alerte, Bouton, EnTetePage, EtatVide, GrilleBento, Largeur, LienBouton, Squelette, Tuile,
-    Variante,
+    Alerte, Badge, Bouton, ChargementLong, EnTetePage, EtatVide, GrilleBento, Largeur, LienBouton,
+    Squelette, TonEtat, Tuile, Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
 
-use crate::composants_metier::seances::{libelle_moment, lien_appel, prochaine, trier, Moment};
+use chrono::Datelike;
+
+use crate::composants_metier::seances::{
+    libelle_moment, lien_appel, moment, prochaine, trier, Moment,
+};
 use crate::composants_metier::tableau_vs::modele::{
     reduire_tuile_vie_scolaire, CODE_TUILE_VIE_SCOLAIRE,
 };
@@ -41,12 +45,13 @@ pub fn PageAccueil() -> impl IntoView {
             titre="Bonjour".to_string()
             sous_titre="Voici votre journée.".to_string()
         />
+        <div class="accueil-veine" aria-hidden="true"></div>
         <crate::modules::postbac::LienMonBts/>
         {move || match portail.get() {
             None => view! {
                 <GrilleBento libelle="Tableau de bord">
                     <Tuile id="chargement" largeur=Largeur::Douze>
-                        <Squelette lignes=4 libelle="Chargement de votre journée…"/>
+                        <ChargementLong libelle="Chargement de votre journée…" rang=jour.ordinal() as usize/>
                     </Tuile>
                 </GrilleBento>
             }
@@ -209,7 +214,83 @@ fn BlocProchainCours(jour: chrono::NaiveDate) -> impl IntoView {
         LocalResource::new(
             move || async move { session::client().mes_creneaux(jour).await.map(trier) },
         );
-    view! { <TuileProchainCours creneaux=creneaux jour=jour/> }
+    // Séances déjà appelées : `None` si on ne le sait pas, l'écran n'affirme alors rien.
+    let faits =
+        LocalResource::new(
+            move || async move { session::client().mes_appels_faits(jour).await.ok() },
+        );
+    view! {
+        <TuileProchainCours creneaux=creneaux jour=jour/>
+        {move || match (creneaux.get(), faits.get()) {
+            (Some(Ok(list)), Some(f)) if !list.is_empty() => Some(view! {
+                <TuilesJournee creneaux=list faits=f jour=jour/>
+            }),
+            _ => None,
+        }}
+    }
+}
+
+/// « Appels du jour » (avancement) et « Séances du jour » (maquette Accueil), tirés des mêmes lectures.
+#[component]
+fn TuilesJournee(
+    creneaux: Vec<Creneau>,
+    faits: Option<Vec<uuid::Uuid>>,
+    jour: chrono::NaiveDate,
+) -> impl IntoView {
+    let heure = maintenant();
+    let etats: Option<Vec<_>> = faits.as_ref().map(|f| {
+        creneaux
+            .iter()
+            .map(|c| modele::AvancementAppel::de(moment(c, heure), f.contains(&c.id)))
+            .collect()
+    });
+    let avancement = etats.map(|etats| {
+        let total = etats.len();
+        let faits = etats
+            .iter()
+            .filter(|e| **e == modele::AvancementAppel::Fait)
+            .count();
+        view! {
+            <Tuile id="appels-du-jour" titre="Appels du jour" largeur=Largeur::Quatre>
+                <p class="accueil-appels__chiffre">
+                    <span aria-hidden="true"><strong>{faits}</strong><span class="accueil-appels__total">{format!("/{total}")}</span></span>
+                    <span class="ui-sr">{format!("{faits} appels faits sur {total} séances")}</span>
+                </p>
+                <div class="accueil-appels__jauge" aria-hidden="true">
+                    {etats.iter().map(|e| view! { <span class=format!("accueil-appels__case accueil-appels__case--{}", e.classe())></span> }).collect_view()}
+                </div>
+                <ul class="accueil-appels__legende">
+                    {modele::legende_appels(&etats).into_iter().map(|(c, t)| view! {
+                        <li><span class=format!("accueil-appels__puce accueil-appels__case--{c}") aria-hidden="true"></span>{t}</li>
+                    }).collect_view()}
+                </ul>
+            </Tuile>
+        }
+    });
+    view! {
+        {avancement}
+        <Tuile id="seances-du-jour" titre="Séances du jour" largeur=Largeur::Douze>
+            <ul class="ui-liste accueil-seances">
+                {creneaux.into_iter().map(|c| {
+                    let m = moment(&c, heure);
+                    let fait = faits.as_ref().map(|f| f.contains(&c.id));
+                    let (libelle, ton) = crate::modules::appel::etat_seance(Some(m), fait)
+                        .unwrap_or(("À venir", TonEtat::Neutre));
+                    view! {
+                        <li>
+                            <a class="ui-liste__lien" href=lien_appel(&c, jour)>
+                                <span class="accueil-seances__heure">{heure_courte(&c.heure_debut).to_string()}</span>
+                                <span class="ui-liste__principal">
+                                    <span class="ui-liste__titre">{format!("{} · {}", c.classe, c.matiere_libelle)}</span>
+                                </span>
+                                <Badge libelle=libelle ton=ton/>
+                            </a>
+                        </li>
+                    }
+                }).collect_view()}
+            </ul>
+        </Tuile>
+    }
 }
 
 /// Mes salles réservées aujourd'hui, celle en cours signalée ; rien à afficher = pas de tuile.
@@ -316,7 +397,7 @@ fn TuileProchainCours(
 ) -> impl IntoView {
     let droits = use_droits();
     view! {
-        <Tuile id="prochain-cours" largeur=Largeur::Huit>
+        <Tuile id="prochain-cours" largeur=Largeur::Huit accent=true>
             {move || match creneaux.get() {
                 None => view! { <Squelette lignes=3 libelle="Chargement de votre journée…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| creneaux.refetch())/> }.into_any(),
@@ -334,7 +415,7 @@ fn TuileProchainCours(
                                 <p class="accueil-cours__moment" class:accueil-cours__moment--maintenant=m == Moment::EnCours>
                                     {if m == Moment::EnCours { "Cours en cours".to_string() } else { format!("Prochain cours · {}", libelle_moment(m).to_lowercase()) }}
                                 </p>
-                                <h2 class="accueil-cours__titre">{format!("{} · {}", c.classe, c.matiere_libelle)}</h2>
+                                <h2 class="accueil-cours__titre">{format!("{}, ", c.matiere_libelle)}<em>{c.classe.clone()}</em></h2>
                                 <p class="accueil-cours__detail">{horaires}</p>
                             </div>
                             <div class="accueil-cours__actions">
@@ -342,6 +423,7 @@ fn TuileProchainCours(
                                     let lien = lien.clone();
                                     view! { <LienBouton href=lien>"Faire l'appel"</LienBouton> }
                                 })}
+                                <LienBouton href=navigation::CAHIER variante=Variante::Secondaire>"Cahier de textes"</LienBouton>
                                 <LienBouton href=navigation::EMPLOI_DU_TEMPS variante=Variante::Secondaire>"Emploi du temps"</LienBouton>
                             </div>
                         }

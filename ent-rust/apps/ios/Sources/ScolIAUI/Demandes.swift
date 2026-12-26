@@ -69,7 +69,7 @@ struct EcranDemandes: View {
             switch vue {
             case .mes:
                 Chargeur(modele: modele, cle: "demandes-mes#\(version)", charger: { direct(Demandes.ordonner(try await modele.client!.mesDemandes())) }) { l, recharger in
-                    if l.isEmpty { Text("Aucune demande.").font(.subheadline) }
+                    if l.isEmpty { Text("Aucune demande.").font(Academie.police(.subheadline)) }
                     ForEach(l) { d in
                         HStack {
                             Button { ouverte = d.id } label: { Ligne(titre: Demandes.titre(d), detail: Demandes.detail(d)) }.buttonStyle(.plain)
@@ -89,7 +89,7 @@ struct EcranDemandes: View {
                 }
             case .file:
                 Chargeur(modele: modele, cle: "demandes-file#\(version)", charger: { direct(Demandes.ordonnerFile(try await modele.client!.maFileDemandes())) }) { l, recharger in
-                    if l.isEmpty { Text("Aucune demande dans votre file.").font(.subheadline) }
+                    if l.isEmpty { Text("Aucune demande dans votre file.").font(Academie.police(.subheadline)) }
                     ForEach(l) { d in
                         HStack {
                             Button { ouverte = d.id } label: { Ligne(titre: Demandes.titreFile(d), detail: Demandes.detailFile(d)) }.buttonStyle(.plain)
@@ -153,15 +153,15 @@ private struct DeposerDemande: View {
 
     var body: some View {
         Chargeur(modele: modele, cle: "demandes-guichet", charger: { direct(try await modele.client!.guichetDemandes()) }) { g, _ in
-            Text(Demandes.avertissementUrgence).font(.footnote)
-            Text("Que souhaitez-vous demander ?").font(.headline)
+            Text(Demandes.avertissementUrgence).font(Academie.police(.footnote))
+            Text("Que souhaitez-vous demander ?").font(Academie.police(.headline))
             ForEach(Demandes.nomsDeposables(g), id: \.code) { n in
                 Button { choisie = n; erreur = nil; saisies = [:] } label: {
                     Ligne(titre: (choisie?.code == n.code ? "● " : "○ ") + n.libelle, detail: Demandes.descriptionNature(n))
                 }.buttonStyle(.plain)
             }
             let web = Demandes.surLeWeb(g)
-            if !web.isEmpty { Text("Sur le web : " + web.map(\.libelle).joined(separator: ", ") + ".").font(.footnote) }
+            if !web.isEmpty { Text("Sur le web : " + web.map(\.libelle).joined(separator: ", ") + ".").font(Academie.police(.footnote)) }
             ForEach(choisie?.champs ?? [], id: \.code) { c in
                 let libelle = Demandes.libelleChamp(c.code) + (c.obligatoire ? " *" : "")
                 let saisie = Binding(get: { saisies[c.code] ?? "" }, set: { saisies[c.code] = $0 })
@@ -215,13 +215,13 @@ private struct DossierDemandeVue: View {
             Button("Retour") { onRetour() }
             Chargeur(modele: modele, cle: "demande-\(id)#\(version)", charger: { direct(try await modele.client!.dossierDemande(id)) }) { d, _ in
                 Section {
-                    Text(d.objet ?? d.nature).font(.headline)
-                    Text("\(d.numero) · \(d.nature) · \(Demandes.libelleStatut(d.statut))").font(.footnote)
+                    Text(d.objet ?? d.nature).font(Academie.police(.headline))
+                    Text("\(d.numero) · \(d.nature) · \(Demandes.libelleStatut(d.statut))").font(Academie.police(.footnote))
                     if let n = d.demandeur { Text("Demandée par \(n)") }
                     if let t = d.texte { Text(t) }
                 }
                 Section("Échanges") {
-                    if d.messages.isEmpty { Text("Aucun message pour le moment.").font(.subheadline) }
+                    if d.messages.isEmpty { Text("Aucun message pour le moment.").font(Academie.police(.subheadline)) }
                     ForEach(d.messages) { m in
                         Ligne(titre: m.texte ?? "Message retiré.", detail: m.auteur + " · " + Demandes.date(m.le) + (m.interne ? " · note interne" : ""))
                     }
@@ -300,8 +300,8 @@ struct EcranDemandesAValider: View {
                     versions = (try? await modele.client!.versionsFileDemandes()) ?? [:]
                     return direct(try await modele.client!.hseADecider())
                 }) { l, recharger in
-                    if let e = enveloppe { Text(DemandesAValider.resumeEnveloppe(e)).font(.subheadline) }
-                    if l.isEmpty { Text("Aucune demande d'HSE à décider.").font(.subheadline) }
+                    if let e = enveloppe { Text(DemandesAValider.resumeEnveloppe(e)).font(Academie.police(.subheadline)) }
+                    if l.isEmpty { Text("Aucune demande d'HSE à décider.").font(Academie.police(.subheadline)) }
                     ForEach(l) { x in
                         Button { erreur = nil; info = nil; motifCode = nil; motifDepassement = ""; volume = ""; hse = x; choixHse = true } label: {
                             Ligne(titre: DemandesAValider.titreHse(x), detail: DemandesAValider.detailHse(x))
@@ -311,7 +311,7 @@ struct EcranDemandesAValider: View {
                 }
             case .copies:
                 Chargeur(modele: modele, cle: "valider-copies#\(version)", charger: { direct(try await modele.client!.copiesAValider()) }) { l, recharger in
-                    if l.isEmpty { Text("Aucun tirage à valider.").font(.subheadline) }
+                    if l.isEmpty { Text("Aucun tirage à valider.").font(Academie.police(.subheadline)) }
                     ForEach(l) { x in
                         Button { erreur = nil; info = nil; note = ""; accepter = true; copies = x } label: {
                             Ligne(titre: DemandesAValider.titreCopies(x), detail: DemandesAValider.detailCopies(x))
@@ -388,7 +388,7 @@ struct EcranDemandesAValider: View {
     private func feuilleCopies(_ x: LigneCopies) -> some View {
         NavigationStack {
             Form {
-                Section { Text(DemandesAValider.questionCopies(x, accepter: accepter)); Text(DemandesAValider.detailCopies(x)).font(.footnote) }
+                Section { Text(DemandesAValider.questionCopies(x, accepter: accepter)); Text(DemandesAValider.detailCopies(x)).font(Academie.police(.footnote)) }
                 Section { Toggle("Valider", isOn: $accepter) }
                 Section(accepter ? "Note (facultatif)" : "Note (obligatoire pour un refus)") { TextField("Note", text: $note, axis: .vertical).lineLimit(1...4) }
                 Section {
@@ -444,9 +444,9 @@ struct EcranStages: View {
     var body: some View {
         List {
             Chargeur(modele: modele, cle: "stages-periodes", charger: { direct(PeriodesStage.ordonner(try await modele.client!.periodesStage())) }) { l, recharger in
-                if l.isEmpty { Text(PeriodesStage.aucune).font(.subheadline) }
+                if l.isEmpty { Text(PeriodesStage.aucune).font(Academie.police(.subheadline)) }
                 ForEach(l) { p in Ligne(titre: PeriodesStage.titre(p), detail: PeriodesStage.detail(p)) }
-                Text("La création des périodes et le carnet d'organismes se font sur le web.").font(.footnote)
+                Text("La création des périodes et le carnet d'organismes se font sur le web.").font(Academie.police(.footnote))
                 Button("Actualiser") { recharger() }
             }
         }

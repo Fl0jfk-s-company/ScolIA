@@ -21,7 +21,7 @@ struct EcranDisciplineFamille: View {
                             ForEach(l) { p in
                                 VStack(alignment: .leading) {
                                     Ligne(titre: p.typeLibelle, detail: DisciplineFamille.detailPunition(p))
-                                    ForEach(DisciplineFamille.complementsPunition(p), id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
+                                    ForEach(DisciplineFamille.complementsPunition(p), id: \.self) { Text($0).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                                 }
                             }
                         }
@@ -34,10 +34,10 @@ struct EcranDisciplineFamille: View {
                             ForEach(l) { f in
                                 VStack(alignment: .leading) {
                                     Ligne(titre: FaitsFamille.titre(f), detail: FaitsFamille.detail(f))
-                                    ForEach(FaitsFamille.complements(f), id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
+                                    ForEach(FaitsFamille.complements(f), id: \.self) { Text($0).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                                 }
                             }
-                            Text(FaitsFamille.mention).font(.footnote).foregroundStyle(.secondary)
+                            Text(FaitsFamille.mention).font(Academie.police(.footnote)).foregroundStyle(.secondary)
                         }
                     }
                     Section("Procédures disciplinaires") {
@@ -48,7 +48,7 @@ struct EcranDisciplineFamille: View {
                             ForEach(l) { p in
                                 VStack(alignment: .leading) {
                                     Ligne(titre: "Procédure disciplinaire", detail: DisciplineFamille.detailProcedure(p))
-                                    ForEach(DisciplineFamille.complementsProcedure(p), id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
+                                    ForEach(DisciplineFamille.complementsProcedure(p), id: \.self) { Text($0).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                                 }
                             }
                         }
@@ -62,13 +62,13 @@ struct EcranDisciplineFamille: View {
                                 VStack(alignment: .leading) {
                                     Ligne(titre: DisciplineFamille.lisible(s.motif), detail: DisciplineFamille.detailSuivi(s))
                                     ForEach(Array(s.entrees.enumerated()), id: \.offset) { _, e in
-                                        Text(DisciplineFamille.ligneEntree(e)).font(.footnote).foregroundStyle(.secondary)
+                                        Text(DisciplineFamille.ligneEntree(e)).font(Academie.police(.footnote)).foregroundStyle(.secondary)
                                     }
                                 }
                             }
                         }
                     }
-                    Section { Text(DisciplineFamille.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
+                    Section { Text(DisciplineFamille.mentionWeb).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                 }
             }
         }

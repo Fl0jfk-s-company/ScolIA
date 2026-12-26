@@ -11,7 +11,7 @@ use ent_types::imports_sts::{
     ApercuStsDto, BilanStsDto, ImportStsBody, LigneServiceStsDto, LigneStructureStsDto,
 };
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, Case, EnTetePage, EtatVide, Niveau, Squelette, TonEtat,
+    AccesRefuse, Alerte, Badge, Bouton, Case, ChargementLong, EnTetePage, EtatVide, Niveau, Squelette, TonEtat,
     Variante,
 };
 use leptos::prelude::*;
@@ -233,6 +233,9 @@ fn Depot(
                 <Case id="sts-annee" libelle="Je prépare une autre année scolaire que l'année courante" coche=autre_annee/>
                 {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                 <div class="fgc-actions"><Bouton variante=Variante::Primaire soumettre=true en_cours=ecr.en_cours>"Lire le fichier"</Bouton></div>
+                <Show when=move || ecr.en_cours.get()>
+                    <ChargementLong libelle="Lecture du fichier STS…" lignes=1/>
+                </Show>
             </form>
         </section>
     }

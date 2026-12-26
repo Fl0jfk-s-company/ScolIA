@@ -133,12 +133,12 @@ struct EcranMesAbsences: View {
         let permis = natures.first(where: { $0.code == nature })?.texteLibrePermis == true
         Section {
             Text("Vous serez absent(e) ? Prévenez ici : la direction et les personnes qui organisent la journée sont informées. Votre motif n'est jamais montré à ceux qui organisent les cours.")
-                .font(.subheadline)
+                .font(Academie.police(.subheadline))
         }
         if let r = recu {
             Section {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Absence enregistrée").font(.headline)
+                    Text("Absence enregistrée").font(Academie.police(.headline))
                     ForEach(r.absences) { a in Text("\(AbsencesPersonnel.periode(a)) · \(AbsencesPersonnel.libelleEtat(a.etat))") }
                     if !r.chevauchements.isEmpty {
                         Text("Attention : cette période en recoupe une autre déjà déclarée. Vérifiez la liste ci-dessous ; rien n'a été bloqué.")
@@ -160,7 +160,7 @@ struct EcranMesAbsences: View {
             TextField("Dernier jour (JJ/MM/AAAA)", text: $fin).keyboardType(.numbersAndPunctuation)
             TextField("De (08:30), facultatif", text: $heureDebut).keyboardType(.numbersAndPunctuation)
             TextField("À (12:00), facultatif", text: $heureFin).keyboardType(.numbersAndPunctuation)
-            Text("Laissez les heures vides pour des journées entières.").font(.footnote).foregroundStyle(.secondary)
+            Text("Laissez les heures vides pour des journées entières.").font(Academie.police(.footnote)).foregroundStyle(.secondary)
             Toggle("Je prolongerai peut-être : la fin est une estimation", isOn: $provisoire)
             if permis {
                 TextField("Précision (facultatif)", text: $texte, axis: .vertical).lineLimit(2...5)
@@ -200,11 +200,11 @@ struct EcranMesAbsences: View {
         let passees = tri.filter { !AbsencesPersonnel.estAVenir($0) }
         if liste.isEmpty { Text("Aucune absence déclarée dans cet établissement.") }
         if !avenir.isEmpty {
-            Text("En cours et à venir").font(.subheadline.bold())
+            Text("En cours et à venir").font(Academie.police(.subheadline).bold())
             ForEach(avenir) { a in carte(a, actions: true) }
         }
         if !passees.isEmpty {
-            Text("Passées ou annulées").font(.subheadline.bold())
+            Text("Passées ou annulées").font(Academie.police(.subheadline).bold())
             ForEach(passees) { a in carte(a, actions: false) }
         }
     }
@@ -212,11 +212,11 @@ struct EcranMesAbsences: View {
     @ViewBuilder
     private func carte(_ a: AbsencePersonnel, actions: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(AbsencesPersonnel.titre(a)).font(.headline)
+            Text(AbsencesPersonnel.titre(a)).font(Academie.police(.headline))
             Text(AbsencesPersonnel.periode(a))
-            Text(AbsencesPersonnel.libelleEtat(a.etat)).font(.footnote).foregroundStyle(.secondary)
+            Text(AbsencesPersonnel.libelleEtat(a.etat)).font(Academie.police(.footnote)).foregroundStyle(.secondary)
             if a.decision == "externe" {
-                Text("Décision de l'employeur ; l'établissement la prend en compte.").font(.footnote).foregroundStyle(.secondary)
+                Text("Décision de l'employeur ; l'établissement la prend en compte.").font(Academie.police(.footnote)).foregroundStyle(.secondary)
             }
         }
         .accessibilityElement(children: .combine)

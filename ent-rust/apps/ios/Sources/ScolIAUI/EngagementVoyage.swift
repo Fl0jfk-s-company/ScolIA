@@ -43,15 +43,15 @@ struct EcranEngagementVoyage: View {
                 ForEach(liste) { e in
                     Section(EngagementVoyageEcran.titre(e)) {
                         Text(EngagementVoyageEcran.periode(e))
-                        if let p = e.pointRendezVous, !p.isEmpty { Text("Rendez-vous : \(p)").font(.callout) }
-                        Text(EngagementVoyageEcran.libelleDecision(e.decision)).font(.callout)
+                        if let p = e.pointRendezVous, !p.isEmpty { Text("Rendez-vous : \(p)").font(Academie.police(.callout)) }
+                        Text(EngagementVoyageEcran.libelleDecision(e.decision)).font(Academie.police(.callout))
                         if e.signable {
                             Button("J'autorise") { choix = Choix(e: e, decision: "accepte") }.disabled(envoi)
                             Button("Je refuse", role: .destructive) { choix = Choix(e: e, decision: "refuse") }.disabled(envoi)
                         }
                     }
                 }
-                Section { Text(EngagementVoyageEcran.mentionWeb).font(.footnote).foregroundStyle(.secondary) }
+                Section { Text(EngagementVoyageEcran.mentionWeb).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
             }
         }
         .navigationTitle("Autorisation de voyage")

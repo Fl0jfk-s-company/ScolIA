@@ -26,7 +26,7 @@ struct EcranCeremoniesPersonnel: View {
                 List {
                     Section {
                         Button("Créer une cérémonie") { creation = true }
-                        Text(CeremoniesPersonnel.mentionWeb).font(.footnote).foregroundStyle(.secondary)
+                        Text(CeremoniesPersonnel.mentionWeb).font(Academie.police(.footnote)).foregroundStyle(.secondary)
                     }
                     Section("Cérémonies") {
                         Chargeur(modele: modele, cle: "ceremonies-personnel#\(rechargement)", charger: {
@@ -73,7 +73,7 @@ private struct CreationCeremonie: View {
                 TextField("Date (jj/mm/aaaa)", text: $date).keyboardType(.numbersAndPunctuation)
                 TextField("Heure (hh:mm)", text: $heure).keyboardType(.numbersAndPunctuation)
                 if let e = erreurSaisie, !(titre.isEmpty && date.isEmpty && heure.isEmpty) {
-                    Text(e).font(.footnote).foregroundStyle(.red)
+                    Text(e).font(Academie.police(.footnote)).foregroundStyle(.red)
                 }
             }
             Section {
@@ -131,8 +131,8 @@ private struct DetailCeremonie: View {
         List {
             Section {
                 Button("Les cérémonies") { retour() }
-                Text(CeremoniesPersonnel.detail(courante)).font(.subheadline)
-                if let r = resultat { Text(r).font(.footnote) }
+                Text(CeremoniesPersonnel.detail(courante)).font(Academie.police(.subheadline))
+                if let r = resultat { Text(r).font(Academie.police(.footnote)) }
             }
             if let e = erreur { Section { MessageErreur(texte: e) } }
             Section("Réponses des familles") {
@@ -140,7 +140,7 @@ private struct DetailCeremonie: View {
                     direct(try await modele.client!.reponsesCeremonie(ceremonie.id))
                 }) { r, _ in
                     Text(CeremoniesPersonnel.resumeReponses(r))
-                    ForEach(CeremoniesPersonnel.pointsDAttention(r), id: \.self) { Text($0).font(.footnote).foregroundStyle(.red) }
+                    ForEach(CeremoniesPersonnel.pointsDAttention(r), id: \.self) { Text($0).font(Academie.police(.footnote)).foregroundStyle(.red) }
                 }
             }
             if etat != "annulee" {
@@ -148,7 +148,7 @@ private struct DetailCeremonie: View {
                     Chargeur(modele: modele, cle: "ceremonie-liste-\(ceremonie.id)#\(rechargement)", charger: {
                         direct(try await modele.client!.listeCeremonie(ceremonie.id))
                     }) { l, _ in
-                        Text(CeremoniesPersonnel.resumeListe(l)).font(.footnote)
+                        Text(CeremoniesPersonnel.resumeListe(l)).font(Academie.police(.footnote))
                         ForEach(l.lignes) { Text(CeremoniesPersonnel.nomComplet($0)) }
                     }
                 }

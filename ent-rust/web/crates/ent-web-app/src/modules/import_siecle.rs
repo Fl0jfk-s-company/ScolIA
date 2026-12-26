@@ -11,7 +11,7 @@ use ent_types::inscriptions::{
     TraiterLigneBody,
 };
 use ent_web_ui::{
-    AccesRefuse, Alerte, Badge, Bouton, Case, EnTetePage, EtatVide, Niveau, Squelette, TonEtat,
+    AccesRefuse, Alerte, Badge, Bouton, Case, ChargementLong, EnTetePage, EtatVide, Niveau, Squelette, TonEtat,
     Variante,
 };
 use leptos::prelude::*;
@@ -298,6 +298,9 @@ fn Depot(apercu: RwSignal<Option<ApercuSiecleDto>>) -> impl IntoView {
                 </div>
                 {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
                 <div class="fgc-actions"><Bouton variante=Variante::Primaire soumettre=true en_cours=ecr.en_cours>"Lire les fichiers"</Bouton></div>
+                <Show when=move || ecr.en_cours.get()>
+                    <ChargementLong libelle="Lecture des fichiers SIECLE…" lignes=1/>
+                </Show>
             </form>
         </section>
     }

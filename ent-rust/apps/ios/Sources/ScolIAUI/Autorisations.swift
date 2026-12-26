@@ -25,8 +25,8 @@ struct EcranAutorisations: View {
                                     ReprendreAccord(modele: modele, s: s, a: a) { version += 1 }
                                 } label: {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("\(a.libelle) · \(s.prenom)").font(.headline)
-                                        Text("Reprendre mes choix de l'an dernier").font(.subheadline).foregroundStyle(.secondary)
+                                        Text("\(a.libelle) · \(s.prenom)").font(Academie.police(.headline))
+                                        Text("Reprendre mes choix de l'an dernier").font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                                     }
                                     .accessibilityElement(children: .combine)
                                 }
@@ -48,9 +48,9 @@ struct EcranAutorisations: View {
                                 DecisionAccord(modele: modele, s: s, a: a) { version += 1 }
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(a.libelle).font(.headline)
+                                    Text(a.libelle).font(Academie.police(.headline))
                                     ForEach(a.usages) { u in
-                                        Text("\(u.libelle) : \(Autorisations.libelleUsage(u))").font(.subheadline).foregroundStyle(.secondary)
+                                        Text("\(u.libelle) : \(Autorisations.libelleUsage(u))").font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                                     }
                                 }
                                 .accessibilityElement(children: .combine)
@@ -85,7 +85,7 @@ private struct DecisionAccord: View {
     var body: some View {
         Form {
             if let r = resultat {
-                Section { Text(r).font(.headline).accessibilityAddTraits(.updatesFrequently) }
+                Section { Text(r).font(Academie.police(.headline)).accessibilityAddTraits(.updatesFrequently) }
             } else {
                 Section { Text("Pour \(s.prenom)") }
                 if a.texteProvisoire {
@@ -97,7 +97,7 @@ private struct DecisionAccord: View {
                         Toggle(isOn: Binding(get: { choix[u.code] == true }, set: { choix[u.code] = $0 })) {
                             VStack(alignment: .leading) {
                                 Text(u.libelle)
-                                Text(libelle(choix[u.code])).font(.subheadline).foregroundStyle(.secondary)
+                                Text(libelle(choix[u.code])).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                             }
                         }
                         .disabled(envoi)
@@ -174,7 +174,7 @@ private struct ReprendreAccord: View {
     var body: some View {
         Form {
             if let r = resultat {
-                Section { Text(r).font(.headline).accessibilityAddTraits(.updatesFrequently) }
+                Section { Text(r).font(Academie.police(.headline)).accessibilityAddTraits(.updatesFrequently) }
             } else {
                 Section { Text("Pour \(s.prenom)") }
                 if a.texteProvisoire {
@@ -189,11 +189,11 @@ private struct ReprendreAccord: View {
                         HStack {
                             Text(u.libelle)
                             Spacer()
-                            Text(Renouvellement.libelleStatut(u.statut)).font(.subheadline).foregroundStyle(.secondary)
+                            Text(Renouvellement.libelleStatut(u.statut)).font(Academie.police(.subheadline)).foregroundStyle(.secondary)
                         }
                         .accessibilityElement(children: .combine)
                     }
-                    Text("Les points nouveaux ne sont jamais repris : décidez-les à part.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Les points nouveaux ne sont jamais repris : décidez-les à part.").font(Academie.police(.footnote)).foregroundStyle(.secondary)
                 }
                 Section {
                     Toggle(Renouvellement.confirmation, isOn: $lu).disabled(envoi)

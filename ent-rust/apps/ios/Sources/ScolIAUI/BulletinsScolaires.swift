@@ -81,10 +81,10 @@ private struct DetailBulletinEcran: View {
                         VStack(alignment: .leading) {
                             Ligne(titre: BulletinsScolaires.matiere(l), detail: BulletinsScolaires.ligne(l, d.contenu.presentation))
                             if let t = BulletinsScolaires.travaille(l) {
-                                Text(t).font(.footnote).foregroundStyle(.secondary)
+                                Text(t).font(Academie.police(.footnote)).foregroundStyle(.secondary)
                             }
                             if let a = l.appreciation?.trimmingCharacters(in: .whitespacesAndNewlines), !a.isEmpty {
-                                Text(a).font(.footnote).foregroundStyle(.secondary)
+                                Text(a).font(Academie.police(.footnote)).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -120,7 +120,7 @@ private struct DemandesBulletin: View {
                 ForEach(demandes) { d in
                     VStack(alignment: .leading) {
                         Ligne(titre: BulletinsScolaires.intitule(d), detail: BulletinsScolaires.etat(d))
-                        if let m = d.message { Text(m).font(.footnote).foregroundStyle(.secondary) }
+                        if let m = d.message { Text(m).font(Academie.police(.footnote)).foregroundStyle(.secondary) }
                         if let r = d.reponse, !r.isEmpty { Text("Réponse : \(r)") }
                     }
                 }
@@ -132,7 +132,7 @@ private struct DemandesBulletin: View {
             }
             TextField("Matière (facultatif)", text: $matiere)
             TextField("Votre question", text: $message, axis: .vertical).lineLimit(3...8)
-            Text(BulletinsScolaires.mentionSante).font(.footnote).foregroundStyle(.secondary)
+            Text(BulletinsScolaires.mentionSante).font(Academie.police(.footnote)).foregroundStyle(.secondary)
             if let e = erreur { MessageErreur(texte: e) }
             Button("Envoyer la demande") { confirmer = true }
                 .disabled(envoi || BulletinsScolaires.composer(cible: cible, matiere: matiere, message: message) == nil)

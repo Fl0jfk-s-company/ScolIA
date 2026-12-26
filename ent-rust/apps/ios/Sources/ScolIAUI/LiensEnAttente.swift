@@ -21,13 +21,13 @@ struct EcranLiensEnAttente: View {
                 Lecture(valeur: LiensEnAttente.trier(try await modele.client!.mesLiensEnAttente()), horsLigne: false, horodatage: Date())
             }) { liens, recharger in
                 Section {
-                    if let m = message { Text(m).font(.headline) }
-                    Text(LiensEnAttente.intro).font(.footnote)
+                    if let m = message { Text(m).font(Academie.police(.headline)) }
+                    Text(LiensEnAttente.intro).font(Academie.police(.footnote))
                     if liens.isEmpty { Text(LiensEnAttente.aucun) }
                     if let e = erreur, choix == nil { MessageErreur(texte: e) }
                     ForEach(liens) { l in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(LiensEnAttente.libelle(l)).font(.headline)
+                            Text(LiensEnAttente.libelle(l)).font(Academie.police(.headline))
                             Button("Confirmer") { erreur = nil; choix = ChoixLien(lien: l, accepter: true) }
                                 .buttonStyle(.borderless).disabled(envoi)
                                 .accessibilityLabel(LiensEnAttente.libelleBouton("Confirmer", l))

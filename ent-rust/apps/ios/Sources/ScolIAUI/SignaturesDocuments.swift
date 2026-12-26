@@ -45,9 +45,9 @@ private struct LigneSignature: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(ligne.titre).font(.headline)
-            if let e = SignaturesDocuments.echeance(ligne) { Text(e).font(.subheadline).foregroundStyle(.secondary) }
-            if let f = ligne.formuleDelegation { Text(f).font(.subheadline).foregroundStyle(.secondary) }
+            Text(ligne.titre).font(Academie.police(.headline))
+            if let e = SignaturesDocuments.echeance(ligne) { Text(e).font(Academie.police(.subheadline)).foregroundStyle(.secondary) }
+            if let f = ligne.formuleDelegation { Text(f).font(Academie.police(.subheadline)).foregroundStyle(.secondary) }
             if let e = erreur { MessageErreur(texte: e) }
             Button(pdf == nil ? "Lire le document" : "Masquer le document") {
                 if pdf != nil { pdf = nil } else {
@@ -59,7 +59,7 @@ private struct LigneSignature: View {
             }
             .buttonStyle(.borderless)
             if let p = pdf { VueSurPdf(document: p).frame(height: 420) }
-            if SignaturesDocuments.aLEtablissement(ligne) { Text(SignaturesDocuments.mentionPapier).font(.footnote) }
+            if SignaturesDocuments.aLEtablissement(ligne) { Text(SignaturesDocuments.mentionPapier).font(Academie.police(.footnote)) }
             if SignaturesDocuments.parPasskey(ligne) {
                 Button("Signer avec ma clé d'accès") {
                     lancer {
@@ -78,7 +78,7 @@ private struct LigneSignature: View {
                 .buttonStyle(.borderless)
                 .disabled(envoi)
                 if let d = defi {
-                    Text("Code envoyé à \(d.canalMasque).").font(.footnote)
+                    Text("Code envoyé à \(d.canalMasque).").font(Academie.police(.footnote))
                     TextField("Code reçu", text: $code).keyboardType(.numberPad).textContentType(.oneTimeCode)
                     Button("Valider le code") {
                         lancer {

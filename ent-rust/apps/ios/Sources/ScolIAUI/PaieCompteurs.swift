@@ -23,7 +23,7 @@ struct EcranPaieCompteurs: View {
                 Section("Mes compteurs") {
                     if l.isEmpty { Text(PaieCompteurs.aucunSolde) }
                     ForEach(l) { s in Ligne(titre: s.libelle, detail: "", droite: PaieCompteurs.solde(s)) }
-                    Text(PaieCompteurs.aideConge).font(.footnote)
+                    Text(PaieCompteurs.aideConge).font(Academie.police(.footnote))
                 }
             }
             Chargeur(modele: modele, cle: "paie-contrats", charger: {

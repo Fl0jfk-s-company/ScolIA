@@ -53,7 +53,7 @@ private struct VueFicheDialogue: View {
 
     var body: some View {
         Section("\(fiche.eleveNom) · \(fiche.campagne)") {
-            Text(FichesDialogue.statut(fiche.statut)).font(.headline)
+            Text(FichesDialogue.statut(fiche.statut)).font(Academie.police(.headline))
             Text(fiche.prochaineAction)
             if let erreur { MessageErreur(texte: erreur) }
         }
@@ -108,7 +108,7 @@ private struct VueFicheDialogue: View {
 
     @ViewBuilder private func decision(_ d: DecisionDialogue) -> some View {
         Section("Décision d'orientation") {
-            Text(d.destination).font(.headline)
+            Text(d.destination).font(Academie.police(.headline))
             if let m = d.motivation { Text("Motivation : \(m)") }
             Text("Réponse attendue avant le \(dateFr(d.limiteReponse)).")
             if let r = d.reponse {
