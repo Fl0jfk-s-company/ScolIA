@@ -20,6 +20,7 @@ pub mod accueil;
 pub mod accueil_public;
 pub mod afaire;
 pub mod agenda;
+pub mod agenda_reunion;
 pub mod annuaire_tel;
 pub mod appel;
 pub mod assiduite;

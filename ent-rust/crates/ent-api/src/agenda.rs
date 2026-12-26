@@ -24,6 +24,18 @@ type Res<T> = Result<T, (StatusCode, String)>;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/agenda", get(vue))
+        // Lot AG9 : liste du jour à l'accueil.
+        .route("/agenda/accueil", get(accueil_jour))
+        // Lot AG10 : abonnement iCal de l'agenda personnel (le flux est la seule route publique).
+        .route(
+            "/agenda/abonnements",
+            get(abonnements).post(abonnement_creer),
+        )
+        .route(
+            "/agenda/abonnements/{id}",
+            axum::routing::delete(abonnement_revoquer),
+        )
+        .route("/agenda/abonnements/flux/{jeton}", get(abonnement_flux))
         .route("/agenda/classes/{classe_id}", get(vue_classe))
         .route("/agenda/types", get(types).post(creer_type))
         .route("/agenda/evenements", post(creer_evenement))
@@ -937,4 +949,81 @@ async fn attente_retirer(
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(map_db)
+}
+
+// ───────────────────────── Lots AG9 / AG10 ─────────────────────────
+
+#[derive(Deserialize)]
+struct JourQuery {
+    #[serde(default)]
+    jour: Option<NaiveDate>,
+}
+
+/// Noms de familles : jamais gardés dans un cache.
+async fn accueil_jour(
+    State(s): State<AppState>,
+    se: EntSession,
+    Query(q): Query<JourQuery>,
+) -> Res<Response> {
+    let v = s
+        .ent
+        .agenda_accueil_jour(&acteur(&se), q.jour)
+        .await
+        .map_err(map_db)?;
+    let mut r = Json(v).into_response();
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(r)
+}
+
+async fn abonnements(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<Json<Vec<AbonnementAgenda>>> {
+    s.ent
+        .agenda_abonnements(&acteur(&se))
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn abonnement_creer(
+    State(s): State<AppState>,
+    se: EntSession,
+) -> Res<(StatusCode, Json<AbonnementAgendaCree>)> {
+    s.ent
+        .agenda_abonnement_creer(&acteur(&se))
+        .await
+        .map(|c| (StatusCode::CREATED, Json(c)))
+        .map_err(map_db)
+}
+
+async fn abonnement_revoquer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path(id): Path<Uuid>,
+) -> Res<StatusCode> {
+    s.ent
+        .agenda_abonnement_revoquer(&acteur(&se), id)
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(map_db)
+}
+
+/// Route publique : le jeton tient lieu de session. Non mise en cache, jamais indexable ; tout refus : 404.
+async fn abonnement_flux(State(s): State<AppState>, Path(jeton): Path<String>) -> Response {
+    match s.ent.agenda_flux_par_jeton(&jeton).await {
+        Ok(f) => {
+            let mut r = crate::edt_t9::rendre(&f, chrono::Utc::now()).into_response();
+            let h = r.headers_mut();
+            h.insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("text/calendar; charset=utf-8"),
+            );
+            h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            h.insert("x-robots-tag", HeaderValue::from_static("noindex"));
+            r
+        }
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
 }

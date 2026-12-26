@@ -10,11 +10,12 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ent_db::accords_fo8::{CampagneVue, PlanRenouvellement, ReprendreSaisie, RevueObjet, SuiviCampagne};
+use ent_db::accords_fo8::{CampagneVue, PlanRenouvellement, RelanceBilan, ReprendreSaisie, RevueObjet, SuiviCampagne};
 use ent_db::accords::{
     BilanReprise, DecisionDetail, DecisionSaisie, DemandeVerification, EntreeCatalogue, MaDecision, MesAccordsSujet,
     NouvelObjet, ObjetAccord, RedactionVersion, UsageAccord, VerdictEleve, VerdictSujet, VersionAccord,
 };
+use ent_db::accords_guichet::{SaisieAgent, SuiviEleve};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -46,6 +47,13 @@ pub fn routes() -> Router<AppState> {
         .route("/accords/renouvellement/reprendre", post(renouvellement_reprendre))
         .route("/accords/campagne", get(campagne_suivi).post(campagne_ouvrir))
         .route("/accords/campagne/cloturer", post(campagne_cloturer))
+        .route("/accords/campagne/relancer", post(campagne_relancer))
+        // « Qui a consenti » et saisie d'une réponse reçue sur papier ou au guichet (FO3).
+        .route(
+            "/accords/objets/{code}/eleves/{eleve_id}/suivi",
+            get(suivi_eleve),
+        )
+        .route("/accords/saisie", post(saisie_agent))
         .route("/accords/revue", get(revue_catalogue))
         // Port `verifier` pour un acteur humain, et grille d'une classe.
         .route("/accords/verifier", post(verifier))
@@ -269,6 +277,38 @@ async fn campagne_cloturer(State(s): State<AppState>, se: EntSession) -> Res<Jso
 
 async fn campagne_suivi(State(s): State<AppState>, se: EntSession) -> Res<Json<Option<SuiviCampagne>>> {
     s.ent.accords_campagne_suivi(se.etablissement_id, se.user_id, &se.role).await.map(Json).map_err(map_db)
+}
+
+async fn campagne_relancer(State(s): State<AppState>, se: EntSession) -> Res<Json<RelanceBilan>> {
+    s.ent
+        .accords_campagne_relancer(se.etablissement_id, se.user_id, &se.role)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn suivi_eleve(
+    State(s): State<AppState>,
+    se: EntSession,
+    Path((code, eleve_id)): Path<(String, Uuid)>,
+) -> Res<Json<SuiviEleve>> {
+    s.ent
+        .accords_suivi_eleve(se.etablissement_id, se.user_id, &se.role, &code, eleve_id)
+        .await
+        .map(Json)
+        .map_err(map_db)
+}
+
+async fn saisie_agent(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(d): Json<SaisieAgent>,
+) -> Res<Json<MaDecision>> {
+    s.ent
+        .accords_saisir_agent(se.etablissement_id, se.user_id, &se.role, d)
+        .await
+        .map(Json)
+        .map_err(map_db)
 }
 
 async fn revue_catalogue(State(s): State<AppState>, se: EntSession) -> Res<Json<Vec<RevueObjet>>> {

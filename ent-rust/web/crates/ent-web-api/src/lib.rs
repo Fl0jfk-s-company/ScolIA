@@ -14,6 +14,7 @@
 use serde::{Deserialize, Serialize};
 
 mod accords_famille;
+mod accords_guichet;
 mod accords_reglages;
 mod stages;
 mod transport;
@@ -27,6 +28,8 @@ mod accords_renouvellement;
 mod accueil_public;
 mod afaire;
 mod agenda;
+mod agenda_reunion;
+mod agenda_suite;
 mod appel;
 mod apprentissage_calendrier;
 mod apprentissage_imports;
@@ -145,6 +148,7 @@ mod materiel;
 mod mentions;
 mod remise_gestes;
 pub use accords_famille::*;
+pub use accords_guichet::*;
 pub use accords_reglages::*;
 mod messagerie_boites;
 mod surete;

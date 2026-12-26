@@ -1044,6 +1044,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::internat_encadrement::routes());
     // Agenda : événements, séries, audience, vue calculée (socle 19, lot AG1 : `agenda.rs`).
     let r = r.merge(crate::agenda::routes());
+    let r = r.merge(crate::agenda_reunion::routes());
     // Finances reliées (socle 2, S2-9 : `finances.rs`).
     let r = r.merge(crate::finances::routes());
     let r = r.merge(crate::finances_comptes::routes());

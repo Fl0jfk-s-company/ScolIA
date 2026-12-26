@@ -923,3 +923,49 @@ pub struct AttenteVue {
     pub creneau_fin: Option<DateTime<Utc>>,
     pub propose_jusqua: Option<DateTime<Utc>>,
 }
+
+// ───────────────────────── Lot AG9 : liste du jour à l'accueil ─────────────────────────
+
+/// Une ligne de la liste du jour de l'accueil. **Jamais de motif** ; pour un rendez-vous restreint ou un
+/// événement non public, ni titre, ni nature, ni nom d'élève (R-AG5, R-AG7).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AttenduAccueil {
+    /// `rendez_vous` ou `evenement`.
+    pub genre: String,
+    /// Vide : journée entière.
+    pub heure_debut: Option<NaiveTime>,
+    pub heure_fin: Option<NaiveTime>,
+    pub libelle: String,
+    pub lieu: Option<String>,
+    /// Personne visitée ou organisateur, à prévenir.
+    pub hote_nom: Option<String>,
+    /// Noms des personnes extérieures attendues (rendez-vous seulement).
+    pub attendus: Vec<String>,
+    /// Nombre de familles invitées (événement).
+    pub nb_familles: i64,
+    pub confidentiel: bool,
+    pub annule: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct JourAccueil {
+    pub jour: NaiveDate,
+    pub elements: Vec<AttenduAccueil>,
+}
+
+// ───────────────────────── Lot AG10 : abonnement iCal de l'agenda ─────────────────────────
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AbonnementAgenda {
+    pub id: Uuid,
+    pub expire_le: DateTime<Utc>,
+    pub cree_le: DateTime<Utc>,
+    pub dernier_acces_le: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AbonnementAgendaCree {
+    pub abonnement: AbonnementAgenda,
+    /// Adresse à donner au calendrier ; montrée une seule fois.
+    pub chemin: String,
+}

@@ -14,19 +14,21 @@
 //!   jamais le nom ni la décision d'un décideur.
 //! * **Revue du catalogue** : avant d'ouvrir, la direction voit quels textes sont provisoires, anciens ou en brouillon.
 //!
-//! Limites : l'envoi des relances (FRM-209) relève du socle 8 (notifications) et la traduction des textes (FO8,
-//! « traductions ») de `ent_acc_traduction` ; ni l'un ni l'autre n'est contourné ici.
+//! * **Relance** (FRM-209) : un geste confirmé du secrétariat ou de la direction, au plus un par jour, vers les seuls
+//!   comptes ouverts qui ont encore un choix expiré et peuvent le décider. L'avis est neutre : ni nom, ni autorisation.
+//!
+//! Limite : la traduction des textes (FO8, « traductions ») relève de `ent_acc_traduction`, qui n'existe pas encore.
 
 use crate::accords::*;
-use crate::accords_service::{introuvable, journaliser, Preuve};
+use crate::accords_service::{introuvable, journaliser, publier_evt, Preuve};
 use crate::accords_verifier::{objet_par_code, version_en_cours};
-use crate::notifications::db;
+use crate::notifications::{db, notifier_personne, EnvoiAPlanifier};
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use ent_auth::Action;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 
 /// Ancienneté (en jours) au-delà de laquelle le texte d'un accord est à revoir avant la rentrée.
@@ -191,6 +193,15 @@ pub struct SuiviCampagne {
     pub objets: Vec<SuiviObjet>,
     pub total_a_reprendre: i64,
     pub total_renouveles: i64,
+    /// Comptes qu'une relance préviendrait aujourd'hui.
+    pub a_relancer: i64,
+    /// Jour de la dernière relance envoyée.
+    pub derniere_relance: Option<NaiveDate>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RelanceBilan {
+    pub destinataires: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -477,8 +488,152 @@ impl PgEnt {
         }
         journaliser(&mut tx, etab, "lecture_detaillee", None, None, None, None, acteur, Some(i32::try_from(lignes.len()).unwrap_or(i32::MAX)), Some("campagne_suivi"))
             .await?;
+        let a_relancer = self.comptes_a_relancer(&mut tx, etab, jour, maintenant).await?.len();
+        let derniere_relance: Option<NaiveDate> =
+            sqlx::query_scalar("SELECT max(jour) FROM ent_acc_relance WHERE etablissement_id = $1 AND campagne_id = $2")
+                .bind(etab)
+                .bind(campagne.id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(Some(SuiviCampagne { campagne, objets: sortie, total_a_reprendre: total_a, total_renouveles: total_r }))
+        Ok(Some(SuiviCampagne {
+            campagne,
+            objets: sortie,
+            total_a_reprendre: total_a,
+            total_renouveles: total_r,
+            a_relancer: i64::try_from(a_relancer).unwrap_or(i64::MAX),
+            derniere_relance,
+        }))
+    }
+
+    /// Comptes ouverts qui ont encore un choix expiré **et** peuvent toujours le décider (mêmes règles que le plan de
+    /// renouvellement : objet actif, échéance non passée, qualité de décideur actuelle).
+    async fn comptes_a_relancer(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        etab: Uuid,
+        jour: NaiveDate,
+        maintenant: DateTime<Utc>,
+    ) -> Result<Vec<Uuid>, EntDbError> {
+        #[allow(clippy::type_complexity)]
+        let lignes: Vec<(Uuid, String, Option<Uuid>, bool, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT DISTINCT ON (x.objet_id, COALESCE(x.sujet_eleve_id, x.sujet_personne_id), x.decideur_user_id, u.usage_id)
+                    x.decideur_user_id, o.code, x.sujet_eleve_id, u.accorde, x.decide_le
+               FROM ent_acc_decision x
+               JOIN ent_acc_decision_usage u ON u.decision_id = x.id AND u.etablissement_id = x.etablissement_id
+               JOIN ent_acc_objet o ON o.etablissement_id = x.etablissement_id AND o.id = x.objet_id
+               JOIN ent_membership m ON m.etablissement_id = x.etablissement_id AND m.user_id = x.decideur_user_id
+                    AND m.etat = 'ouvert' AND (m.date_fin IS NULL OR m.date_fin >= $2)
+              WHERE x.etablissement_id = $1 AND o.actif AND o.validite <> 'evenement' AND x.decision <> 'annulee_par_etablissement'
+              ORDER BY x.objet_id, COALESCE(x.sujet_eleve_id, x.sujet_personne_id), x.decideur_user_id, u.usage_id,
+                       x.decide_le DESC, x.id DESC",
+        )
+        .bind(etab)
+        .bind(jour)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        let mut comptes: BTreeSet<Uuid> = BTreeSet::new();
+        for (user, code, eleve, accorde, le) in lignes {
+            if comptes.contains(&user) {
+                continue;
+            }
+            let Some(o) = objet_par_code(&mut *conn, etab, &code).await? else { continue };
+            if echeance_objet_passee(&o.validite, o.valide_jusqu_au, jour)
+                || statut_usage(&o.validite, o.valide_jusqu_au, Some(accorde), Some(le), jour, maintenant)
+                    != STATUT_A_REPRENDRE
+            {
+                continue;
+            }
+            if let Some(e) = eleve {
+                if self.qualite_decideur(&mut *conn, etab, user, e, &o, jour, false).await?.is_none() {
+                    continue;
+                }
+            }
+            comptes.insert(user);
+        }
+        Ok(comptes.into_iter().collect())
+    }
+
+    /// Relance les familles qui n'ont pas renouvelé. Campagne ouverte exigée, un envoi par jour au plus.
+    pub async fn accords_campagne_relancer(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<RelanceBilan, EntDbError> {
+        self.exiger_action_etab(etab, acteur, role, Action::AutorisationsGerer).await?;
+        let jour = self.aujourdhui_etablissement(etab).await?;
+        let maintenant = Utc::now();
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let campagne: Uuid = sqlx::query_scalar(
+            "SELECT id FROM ent_acc_campagne WHERE etablissement_id = $1 AND cloturee_le IS NULL
+              ORDER BY annee_scolaire DESC LIMIT 1",
+        )
+        .bind(etab)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or(EntDbError::ConflitDossier("aucune campagne ouverte"))?;
+        let comptes = self.comptes_a_relancer(&mut tx, etab, jour, maintenant).await?;
+        if comptes.is_empty() {
+            return Err(EntDbError::ConflitDossier("personne à relancer"));
+        }
+        let nb = i32::try_from(comptes.len()).unwrap_or(i32::MAX);
+        let relance = Uuid::new_v4();
+        let inseree = sqlx::query(
+            "INSERT INTO ent_acc_relance (id, etablissement_id, campagne_id, jour, nb_destinataires, envoyee_par_user_id)
+             VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (etablissement_id, campagne_id, jour) DO NOTHING",
+        )
+        .bind(relance)
+        .bind(etab)
+        .bind(campagne)
+        .bind(jour)
+        .bind(nb)
+        .bind(acteur)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if inseree == 0 {
+            return Err(EntDbError::ConflitDossier("une relance a déjà été envoyée aujourd'hui"));
+        }
+        let evt = publier_evt(
+            &mut tx,
+            etab,
+            "accords.campagne_relancee",
+            campagne,
+            None,
+            acteur,
+            serde_json::json!({ "relance_id": relance, "destinataires": nb }),
+        )
+        .await?;
+        for user in &comptes {
+            notifier_personne(
+                &mut tx,
+                EnvoiAPlanifier {
+                    etablissement_id: etab,
+                    user_id: *user,
+                    kind: "campagne_accords_relance",
+                    titre: "Autorisations à renouveler",
+                    corps: "Des autorisations de l'an dernier attendent votre choix. Ouvrez « Accords » pour les relire.",
+                    eleve_id: None,
+                    notification_id: None,
+                    source_type: "campagne",
+                    source_id: campagne,
+                    cle_dedup: format!("acc_relance:{relance}"),
+                    droit_requis: None,
+                    regroupable: false,
+                    canaux_voulus: &["email", "push"],
+                },
+                evt,
+                maintenant,
+            )
+            .await?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(RelanceBilan { destinataires: i64::from(nb) })
     }
 
     /// Revue du catalogue avant la rentrée : pour chaque objet actif, la version en vigueur et ce qui est à revoir.

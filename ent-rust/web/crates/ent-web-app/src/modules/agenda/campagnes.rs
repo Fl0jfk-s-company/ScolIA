@@ -7,7 +7,8 @@ use ent_types::agenda::{
     AjouterHoteCampagne, CampagneVue, CreneauCampagneVue, GenererCreneaux, NouvelleCampagne,
 };
 use ent_web_ui::{
-    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Taille, TonEtat, Variante,
+    Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Selection, Squelette, Taille, TonEtat,
+    Variante,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -38,7 +39,11 @@ pub fn actions_campagne(statut: &str) -> &'static [(&'static str, &'static str)]
     }
 }
 
-pub fn composer_campagne(nom: &str, duree: &str, plafond: &str) -> Result<NouvelleCampagne, String> {
+pub fn composer_campagne(
+    nom: &str,
+    duree: &str,
+    plafond: &str,
+) -> Result<NouvelleCampagne, String> {
     let nom = nom.trim();
     if nom.is_empty() {
         return Err("Donnez un nom à la campagne.".into());
@@ -307,7 +312,11 @@ pub fn par_hote(l: Vec<CreneauCampagneVue>) -> Vec<(Uuid, String, Vec<CreneauCam
     for c in l {
         match v.iter_mut().find(|g| g.0 == c.hote_user_id) {
             Some(g) => g.2.push(c),
-            None => v.push((c.hote_user_id, c.hote_nom.clone().unwrap_or_default(), vec![c])),
+            None => v.push((
+                c.hote_user_id,
+                c.hote_nom.clone().unwrap_or_default(),
+                vec![c],
+            )),
         }
     }
     v
@@ -320,7 +329,9 @@ fn CreneauxCampagne(campagne: Uuid, nom: String, eleve: Uuid, ecriture: Ecriture
         let o = ouvert.get();
         async move {
             if o {
-                session::client().agenda_campagne_creneaux(campagne, eleve).await
+                session::client()
+                    .agenda_campagne_creneaux(campagne, eleve)
+                    .await
             } else {
                 Ok(Vec::new())
             }
@@ -385,7 +396,10 @@ mod tests {
         assert!(composer_campagne(" ", "10", "12").is_err());
         assert!(composer_campagne("Rentrée", "4", "12").is_err());
         assert!(composer_campagne("Rentrée", "10", "31").is_err());
-        assert_eq!(composer_campagne("Rentrée", "15", "3").unwrap().duree_min, Some(15));
+        assert_eq!(
+            composer_campagne("Rentrée", "15", "3").unwrap().duree_min,
+            Some(15)
+        );
     }
 
     #[test]

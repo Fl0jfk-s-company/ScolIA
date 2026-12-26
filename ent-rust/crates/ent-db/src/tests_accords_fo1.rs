@@ -32,6 +32,7 @@ pub(crate) async fn vider_accords(ent: &PgEnt, etab: Uuid) {
         "ent_acc_version",
         "ent_acc_usage",
         "ent_acc_journal",
+        "ent_acc_relance",
         "ent_acc_campagne",
         "ent_acc_objet",
     ] {

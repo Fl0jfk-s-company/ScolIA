@@ -29,6 +29,12 @@ pub struct VersionTexteAccord {
 pub struct ObjetAutorisation {
     pub code: String,
     #[serde(default)]
+    pub libelle: String,
+    #[serde(default)]
+    pub actif: bool,
+    #[serde(default)]
+    pub sujet_type: String,
+    #[serde(default)]
     pub version_publiee: Option<i32>,
 }
 

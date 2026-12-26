@@ -55,6 +55,7 @@ pub fn ligne_de(kind: &str) -> Option<&'static str> {
         "annonce",
         "campagne",
         "agenda_",
+        "reunion_",
         "rdv_",
         "rencontre",
         "rendezvous_",

@@ -498,6 +498,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_absp_sollicitation", "personnels_absences", Portee::Etablissement).perso().export(),
     // Socle 18 (accords, autorisations, consentements) : catalogue de référence, objets, versions, décisions en ajout seul.
     t("ent_acc_campagne", "dossier_eleve", Portee::Etablissement),
+    t("ent_acc_relance", "dossier_eleve", Portee::Etablissement),
     t("ent_acc_catalogue", "dossier_eleve", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "catalogue de référence fourni par ScolIA (R-FC6), évolue par migration, jamais modifié par un établissement"),
     t("ent_acc_catalogue_usage", "dossier_eleve", Portee::ReferentielGlobal).exc(Exception::SansHorodatage, "usages du catalogue de référence, statiques"),
     t("ent_acc_decision", "dossier_eleve", Portee::Etablissement).perso().export(),
@@ -533,6 +534,8 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_afaire_prise", "portails", Portee::Etablissement).perso(),
     t("ent_affectation", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_affectation_supprimee", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    // Socle 19, lot AG10 : abonnements iCal de l'agenda (empreinte du jeton seule).
+    t("ent_agenda_abonnement", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_agenda_audience", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_agenda_campagne", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_agenda_campagne_attente", "emploi_du_temps_structure", Portee::Etablissement).perso(),
@@ -2090,6 +2093,10 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_repas_point_service", "vie_pratique", Portee::Etablissement),
     t("ent_reservation", "vie_pratique", Portee::Etablissement).perso(),
     t("ent_retard", "assiduite", Portee::Etablissement).perso().export(),
+    t("ent_reunion", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    t("ent_reunion_point", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    t("ent_reunion_presence", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    t("ent_reunion_suite", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_revue_acces", "personnels", Portee::Etablissement).perso().export(),
     t("ent_revue_acces_constat", "personnels", Portee::Etablissement).perso().export(),
     t("ent_revue_acces_ligne", "personnels", Portee::Etablissement).perso().export(),

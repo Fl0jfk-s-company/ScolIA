@@ -3,6 +3,7 @@
 
 mod modele;
 pub mod reglages;
+pub mod suivi;
 
 use ent_web_api::{AccordsDuSujet, ApiError, MonAccordFamille};
 use ent_web_ui::{

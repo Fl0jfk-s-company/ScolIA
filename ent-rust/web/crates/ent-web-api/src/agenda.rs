@@ -2,12 +2,14 @@
 //! lecteur (R-AG5) et l'audience sous les droits de l'auteur (R-AG8) sont décidés par le serveur.
 
 use chrono::NaiveDate;
-use ent_types::agenda::{AjouterHoteCampagne, AttenteVue, CampagneOuverteVue, CampagneVue, CreneauCampagneVue, GenererCreneaux, InscrireAttente, NouvelleCampagne, ReserverCreneau, 
-    AnnulationEvenement, AnnulationReservation, ApercuPublication, ChoixCreneau, CreneauSemaine,
-    DemandePublication, DemanderRdv, EvenementCree, EvenementDetail, HoteRdvVue, MarquerRdv,
-    ModifEvenement, MotifRdv, NouvelEvenement, NouvelleReservation, PlanningSalle,
-    ProposerCreneaux, ProposerRdv, RapportReservation, RdvVue, RechercheSalle, ReponseCoupon,
-    ReponseInvitation, ReservationVue, SalleDispo, VueAgenda,
+use ent_types::agenda::{
+    AjouterHoteCampagne, AnnulationEvenement, AnnulationReservation, ApercuPublication, AttenteVue,
+    CampagneOuverteVue, CampagneVue, ChoixCreneau, CreneauCampagneVue, CreneauSemaine,
+    DemandePublication, DemanderRdv, EvenementCree, EvenementDetail, GenererCreneaux, HoteRdvVue,
+    InscrireAttente, MarquerRdv, ModifEvenement, MotifRdv, NouvelEvenement, NouvelleCampagne,
+    NouvelleReservation, PlanningSalle, ProposerCreneaux, ProposerRdv, RapportReservation, RdvVue,
+    RechercheSalle, ReponseCoupon, ReponseInvitation, ReservationVue, ReserverCreneau, SalleDispo,
+    VueAgenda,
 };
 use ent_types::agenda::{
     ContexteLieux, DecisionReservation, LieuResume, ModificationReservation, RegleLieu,
@@ -323,7 +325,10 @@ impl ApiClient {
         self.appel(Methode::Get, "/agenda/campagnes", None).await
     }
 
-    pub async fn agenda_campagne_creer(&self, n: &NouvelleCampagne) -> Result<CampagneVue, ApiError> {
+    pub async fn agenda_campagne_creer(
+        &self,
+        n: &NouvelleCampagne,
+    ) -> Result<CampagneVue, ApiError> {
         self.appel(Methode::Post, "/agenda/campagnes", Some(corps(n)?))
             .await
     }
@@ -333,8 +338,12 @@ impl ApiClient {
         id: Uuid,
         h: &AjouterHoteCampagne,
     ) -> Result<CampagneVue, ApiError> {
-        self.appel(Methode::Post, &format!("/agenda/campagnes/{id}/hotes"), Some(corps(h)?))
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/campagnes/{id}/hotes"),
+            Some(corps(h)?),
+        )
+        .await
     }
 
     /// Rend le nombre de créneaux créés.
@@ -343,8 +352,12 @@ impl ApiClient {
         id: Uuid,
         g: &GenererCreneaux,
     ) -> Result<i64, ApiError> {
-        self.appel(Methode::Post, &format!("/agenda/campagnes/{id}/generer"), Some(corps(g)?))
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/campagnes/{id}/generer"),
+            Some(corps(g)?),
+        )
+        .await
     }
 
     /// `action` : `ouvrir`, `suspendre` ou `fermer`.
@@ -353,8 +366,12 @@ impl ApiClient {
         id: Uuid,
         action: &str,
     ) -> Result<CampagneVue, ApiError> {
-        self.appel(Methode::Post, &format!("/agenda/campagnes/{id}/statut/{action}"), None)
-            .await
+        self.appel(
+            Methode::Post,
+            &format!("/agenda/campagnes/{id}/statut/{action}"),
+            None,
+        )
+        .await
     }
 
     /// `GET /agenda/campagnes-ouvertes?eleve_id=` : ce que la famille peut réserver.
@@ -362,8 +379,12 @@ impl ApiClient {
         &self,
         eleve: Uuid,
     ) -> Result<Vec<CampagneOuverteVue>, ApiError> {
-        self.appel(Methode::Get, &format!("/agenda/campagnes-ouvertes?eleve_id={eleve}"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/agenda/campagnes-ouvertes?eleve_id={eleve}"),
+            None,
+        )
+        .await
     }
 
     pub async fn agenda_campagne_creneaux(
@@ -371,8 +392,12 @@ impl ApiClient {
         id: Uuid,
         eleve: Uuid,
     ) -> Result<Vec<CreneauCampagneVue>, ApiError> {
-        self.appel(Methode::Get, &format!("/agenda/campagnes/{id}/creneaux?eleve_id={eleve}"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/agenda/campagnes/{id}/creneaux?eleve_id={eleve}"),
+            None,
+        )
+        .await
     }
 
     pub async fn agenda_campagne_reserver(

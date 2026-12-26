@@ -31,3 +31,7 @@ Faits (2026-12-13). Conception : `18_FORMULAIRES.md` §10, §29 (FO8), FRM-209, 
 ## Vérifications faites
 
 Tests de base de données (`tests_accords_fo8`, normal et RLS stricte), régression accords FO1 et formulaires FO2, tests unitaires (validité d'août, statuts, raisons de revue), séparation entre établissements, tests web et clippy. Les applis Android et iOS n'ont pas pu être compilées dans l'environnement de rédaction (hôtes Google et Swift indisponibles) : leur CI fait foi.
+
+## Suite du 2026-12-26 : relances (FRM-209)
+
+Migration `7205_acc_relance` (un envoi au plus par campagne et par jour), `POST /accords/campagne/relancer` (droit `autorisations.gerer`, avis neutre aux comptes qui ont encore un choix expiré et peuvent le décider), bouton avec confirmation sur `/web/frm/campagne`. Reste : traductions des textes, écran mobile (rien de nouveau : l'avis arrive par les notifications).
