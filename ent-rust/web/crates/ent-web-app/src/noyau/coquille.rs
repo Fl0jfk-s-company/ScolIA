@@ -3,7 +3,7 @@
 //! dans les autres onglets) et la reconnexion rapide quand la session expire.
 
 use ent_web_api::{ApiError, MoiSecurite};
-use ent_web_ui::{Coquille, Identite};
+use ent_web_ui::{Coquille, DroitsEnAttente, Identite};
 use leptos::prelude::*;
 use leptos_router::components::Outlet;
 use leptos_router::hooks::{use_location, use_navigate};
@@ -176,15 +176,19 @@ pub fn AppCoquille() -> impl IntoView {
         let connue = moi.get().is_some_and(|m| m.is_ok());
         async move {
             if connue {
-                session::client().mes_droits().await.ok()
+                Some(session::client().mes_droits().await.ok())
             } else {
                 None
             }
         }
     });
+    provide_context(DroitsEnAttente(Signal::derive(move || {
+        !matches!(droits_res.get(), Some(Some(_)))
+    })));
     let moteur = Signal::derive(move || {
         droits_res
             .get()
+            .flatten()
             .flatten()
             .map(DroitsMoteur::new)
             .unwrap_or_default()

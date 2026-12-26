@@ -75,7 +75,15 @@ fn Contenu() -> impl IntoView {
 
 #[component]
 fn DuJour(version: RwSignal<u32>) -> impl IntoView {
-    let audience = RwSignal::new("restauration".to_string());
+    // Un professeur ne lit pas la liste de la restauration : on lui ouvre d'abord la sienne.
+    let audience = RwSignal::new(
+        if use_droits().get_untracked().mes_classes {
+            "professeurs"
+        } else {
+            "restauration"
+        }
+        .to_string(),
+    );
     let liste = LocalResource::new(move || {
         let _ = version.get();
         let a = audience.get();
