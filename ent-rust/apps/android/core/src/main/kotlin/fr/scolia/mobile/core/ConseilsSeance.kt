@@ -112,14 +112,19 @@ object ConseilsSeance {
         return "$moyenne · ${e.absences} demi-journée(s) d'absence · ${e.retards} retard(s)"
     }
 
-    fun avisValide(texte: String) = texte.trim().let { it.isNotEmpty() && it.length <= 2000 }
+    fun avisValide(texte: String) = texte.trim().let { it.isNotEmpty() && it.length <= 600 }
 
-    /** La séance s'ouvre depuis la préparation, par qui préside. */
-    fun peutOuvrirSeance(f: FicheConseil) = f.conseil.etat == "prepare" && f.preside
+    /** La séance s'ouvre depuis la préparation, par le président ou le secrétaire. */
+    fun peutOuvrirSeance(f: FicheConseil) = f.conseil.etat == "prepare" && (f.preside || f.secretaireDeSeance)
 
-    fun peutDeposerAvis(f: FicheConseil) = f.peutPreparer && (f.conseil.etat == "prepare" || f.conseil.etat == "en_seance")
+    /** Les avis se ferment à l'ouverture de la séance. */
+    fun peutDeposerAvis(f: FicheConseil) = f.peutPreparer && f.conseil.etat == "prepare"
 
-    fun peutArreter(f: FicheConseil) = f.conseil.etat == "en_seance" && (f.preside || f.secretaireDeSeance)
+    /** Émarger : président ou secrétaire. */
+    fun peutEmarger(f: FicheConseil) = f.conseil.etat == "en_seance" && (f.preside || f.secretaireDeSeance)
+
+    /** Arrêter un examen et clore : le président seul. */
+    fun peutArreter(f: FicheConseil) = f.conseil.etat == "en_seance" && f.preside
 
     /** Élèves sans examen arrêté : ceux que « arrêter les autres sans remarque » concerne. */
     fun restants(f: FicheConseil, examens: List<ExamenConseil>): List<String> {

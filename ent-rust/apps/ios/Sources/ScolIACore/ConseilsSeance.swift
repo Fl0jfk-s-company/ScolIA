@@ -127,19 +127,24 @@ public enum ConseilsSeance {
 
     public static func avisValide(_ texte: String) -> Bool {
         let t = texte.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !t.isEmpty && t.count <= 2000
+        return !t.isEmpty && t.count <= 600
     }
 
-    /// La séance s'ouvre depuis la préparation, par qui préside.
-    public static func peutOuvrirSeance(_ f: FicheConseil) -> Bool { f.conseil.etat == "prepare" && f.preside }
-
-    public static func peutDeposerAvis(_ f: FicheConseil) -> Bool {
-        f.peutPreparer && (f.conseil.etat == "prepare" || f.conseil.etat == "en_seance")
+    /// La séance s'ouvre depuis la préparation, par le président ou le secrétaire.
+    public static func peutOuvrirSeance(_ f: FicheConseil) -> Bool {
+        f.conseil.etat == "prepare" && (f.preside || f.secretaireDeSeance)
     }
 
-    public static func peutArreter(_ f: FicheConseil) -> Bool {
+    /// Les avis se ferment à l'ouverture de la séance.
+    public static func peutDeposerAvis(_ f: FicheConseil) -> Bool { f.peutPreparer && f.conseil.etat == "prepare" }
+
+    /// Émarger : président ou secrétaire.
+    public static func peutEmarger(_ f: FicheConseil) -> Bool {
         f.conseil.etat == "en_seance" && (f.preside || f.secretaireDeSeance)
     }
+
+    /// Arrêter un examen et clore : le président seul.
+    public static func peutArreter(_ f: FicheConseil) -> Bool { f.conseil.etat == "en_seance" && f.preside }
 
     /// Élèves sans examen arrêté : ceux que « arrêter les autres sans remarque » concerne.
     public static func restants(_ f: FicheConseil, _ examens: [ExamenConseil]) -> [String] {

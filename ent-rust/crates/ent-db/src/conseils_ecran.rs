@@ -273,12 +273,20 @@ impl PgEnt {
         let peut_planifier = self.cns_peut(etab, actor, role, Action::ConseilsPlanifier).await?;
         let peut_deleguer = self.cns_peut(etab, actor, role, Action::ConseilsDeleguer).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let (acteur, preside) = match self
+        // `lit_les_eleves` : les acteurs, et le secrétaire de séance (il émarge et rédige) même s'il n'enseigne pas à la
+        // classe ; lui ne lit ni ne dépose d'avis.
+        let (acteur, preside, lit_les_eleves) = match self
             .exiger_acteur_du_conseil(&mut tx, etab, actor, role, id, maintenant)
             .await
         {
-            Ok((_, preside)) => (true, preside),
-            Err(EntDbError::Forbidden) if peut_planifier => (false, false),
+            Ok((_, preside)) => (true, preside, true),
+            Err(EntDbError::Forbidden) => {
+                match self.exiger_seance(&mut tx, etab, actor, role, id, false, maintenant).await {
+                    Ok(_) => (false, false, true),
+                    Err(EntDbError::Forbidden) if peut_planifier => (false, false, false),
+                    Err(e) => return Err(e),
+                }
+            }
             Err(e) => return Err(e),
         };
         let fuseau = structure::fuseau(&mut tx, etab).await?;
@@ -325,7 +333,7 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let mut eleves: Vec<(Uuid, String)> = Vec::new();
-        if acteur {
+        if lit_les_eleves {
             let jour = crate::conseils_b1::date_arret(&mut tx, etab, periode_id, classe_id)
                 .await?
                 .unwrap_or_else(|| resume.debut.date_naive());
@@ -396,6 +404,7 @@ impl PgEnt {
             conseil,
             classe_id,
             periode_id,
+            periode_de_notes_id: periode_de_notes,
             president_user_id: president,
             secretaire,
             participants: participants

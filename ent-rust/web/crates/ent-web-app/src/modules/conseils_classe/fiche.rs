@@ -114,9 +114,12 @@ fn Contenu(d: Donnees, ecriture: Ecriture) -> impl IntoView {
         <p>
             <Badge libelle=libelle_etat(&etat) ton=ton_etat(&etat)/>
             " "<a href=RACINE>"Tous les conseils"</a>
-            " · "<a href=format!("/web/evaluations/classes/{}?periode={}", f.classe_id, f.periode_id)>"Moyennes de la classe"</a>
-            {matches!(etat.as_str(), "tenu" | "clos").then(|| view! {
-                " · "<a href=format!("/web/evaluations/bulletins?classe={}&periode={}", f.classe_id, f.periode_id)>"Bulletins et livrets"</a>
+            // Les pages des évaluations attendent la période de notes, pas la période de l'année.
+            {f.periode_de_notes_id.map(|p| view! {
+                " · "<a href=format!("/web/evaluations/classes/{}?periode={p}", f.classe_id)>"Moyennes de la classe"</a>
+                {matches!(etat.as_str(), "tenu" | "clos").then(|| view! {
+                    " · "<a href=format!("/web/evaluations/bulletins?classe={}&periode={p}", f.classe_id)>"Bulletins et livrets"</a>
+                })}
             })}
         </p>
         <Gestes f=f.clone() ecriture=ecriture/>
@@ -232,7 +235,9 @@ fn Organisation(f: FicheConseilDto, ecriture: Ecriture) -> impl IntoView {
             eleve_cas_id: None,
         };
         ecriture.lancer(async move {
-            session::client().conseil_ajouter_participant(id, &body).await?;
+            session::client()
+                .conseil_ajouter_participant(id, &body)
+                .await?;
             Ok("Personne convoquée.".into())
         });
     });
@@ -410,6 +415,11 @@ fn Eleve(
                 .unwrap_or_else(|| "Un membre du conseil".into())
         }
     };
+    let miens: Vec<AvisDto> = avis
+        .iter()
+        .filter(|a| a.auteur_user_id == f.moi)
+        .cloned()
+        .collect();
     let examine = examen.as_ref().is_some_and(|x| x.etat == "arrete");
     let noms_mentions: Vec<String> = examen
         .as_ref()
@@ -456,7 +466,7 @@ fn Eleve(
                             </li>
                         }).collect_view()}
                     </ul>
-                    {preparation.then(|| view! { <Contribution conseil=id eleve=eleve_id prefixe=prefixe.clone() ecriture=ecriture/> })}
+                    {preparation.then(|| view! { <Contribution conseil=id eleve=eleve_id miens=miens.clone() prefixe=prefixe.clone() ecriture=ecriture/> })}
                     {examinable.then(|| view! { <Examen conseil=id eleve=eleve_id examen=examen.clone() mentions=f.mentions.clone() prefixe=prefixe.clone() ecriture=ecriture/> })}
                 </details>
             })}
@@ -466,9 +476,35 @@ fn Eleve(
 
 /// Avis et signalement « à discuter » pendant la préparation.
 #[component]
-fn Contribution(conseil: Uuid, eleve: Uuid, prefixe: String, ecriture: Ecriture) -> impl IntoView {
-    let texte = RwSignal::new(String::new());
-    let au_president = RwSignal::new(false);
+fn Contribution(
+    conseil: Uuid,
+    eleve: Uuid,
+    miens: Vec<AvisDto>,
+    prefixe: String,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    // Un avis déjà déposé est repris dans la zone : l'enregistrer de nouveau le remplace.
+    let deja = |nature: &str| {
+        miens
+            .iter()
+            .find(|a| a.nature == nature)
+            .map(|a| a.texte.clone())
+    };
+    let (mon_avis, ma_note) = (deja("avis"), deja("note_president"));
+    let au_president = RwSignal::new(mon_avis.is_none() && ma_note.is_some());
+    let texte = RwSignal::new(mon_avis.clone().or(ma_note.clone()).unwrap_or_default());
+    let retraits: Vec<(&'static str, &'static str)> = [
+        ("avis", "Retirer mon avis", mon_avis.is_some()),
+        (
+            "note_president",
+            "Retirer ma note au président",
+            ma_note.is_some(),
+        ),
+    ]
+    .into_iter()
+    .filter(|r| r.2)
+    .map(|r| (r.0, r.1))
+    .collect();
     let motif = RwSignal::new("difficultes".to_string());
     let deposer = Callback::new(move |_| {
         let body = AvisSaisieDto {
@@ -517,6 +553,13 @@ fn Contribution(conseil: Uuid, eleve: Uuid, prefixe: String, ecriture: Ecriture)
             <ZoneTexte id=format!("av-{prefixe}") libelle="Mon avis (600 caractères)" valeur=texte/>
             <Case id=format!("np-{prefixe}") libelle="Réservé au président" coche=au_president/>
             <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=deposer>"Enregistrer mon avis"</Bouton>
+            {retraits.into_iter().map(|(nature, libelle)| {
+                let retirer = Callback::new(move |_| ecriture.lancer(async move {
+                    session::client().conseil_retirer_avis(conseil, eleve, nature).await?;
+                    Ok("Avis retiré.".into())
+                }));
+                view! { <Bouton variante=Variante::Discret on_click=retirer>{libelle}</Bouton> }
+            }).collect_view()}
             <Selection id=format!("mt-{prefixe}") libelle="À discuter pour" valeur=motif options=motifs/>
             <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=marquer>"Signaler"</Bouton>
             <Bouton variante=Variante::Discret on_click=demarquer>"Retirer mon signalement"</Bouton>

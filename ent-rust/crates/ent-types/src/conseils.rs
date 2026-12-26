@@ -425,6 +425,9 @@ pub struct FicheConseilDto {
     pub conseil: ConseilResumeDto,
     pub classe_id: Uuid,
     pub periode_id: Uuid,
+    /// Période de notes qui sert ce conseil : celle qu'attendent les pages des moyennes et des bulletins.
+    #[serde(default)]
+    pub periode_de_notes_id: Option<Uuid>,
     pub president_user_id: Uuid,
     pub secretaire: Option<String>,
     pub participants: Vec<ParticipantNommeDto>,

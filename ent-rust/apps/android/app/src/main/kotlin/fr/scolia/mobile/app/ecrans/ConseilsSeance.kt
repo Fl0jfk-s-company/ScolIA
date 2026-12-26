@@ -137,7 +137,7 @@ private fun Fiche(modele: AppModele, id: String) {
         if (ConseilsSeance.peutOuvrirSeance(fiche)) {
             Button(onClick = { geste.lancer("conseil-ouvrir:$id") { k -> client.ouvrirSeanceConseil(id, k) } }, enabled = !geste.envoi, modifier = Modifier.heightIn(min = 48.dp).testTag("conseil-ouvrir")) { Text("Ouvrir la séance") }
         }
-        if (ConseilsSeance.peutArreter(fiche)) Emargement(modele, id, fiche, geste)
+        if (ConseilsSeance.peutEmarger(fiche)) Emargement(modele, id, fiche, geste)
         Text("Élèves (${fiche.eleves.size})", style = MaterialTheme.typography.titleSmall)
         fiche.eleves.forEach { e ->
             Eleve(modele, id, fiche, e, avis.filter { it.eleveId == e.eleveId }, examens.firstOrNull { it.eleveId == e.eleveId }, geste)
@@ -148,8 +148,15 @@ private fun Fiche(modele: AppModele, id: String) {
                 OutlinedButton(onClick = { geste.lancer("conseil-lot:$id:${restants.size}") { k -> client.arreterEnLotConseil(id, restants, k) } }, enabled = !geste.envoi, modifier = Modifier.heightIn(min = 48.dp).testTag("conseil-lot")) {
                     Text("Arrêter les ${restants.size} autres sans remarque")
                 }
-            } else if (fiche.preside) {
-                Button(onClick = { geste.lancer("conseil-cloturer:$id") { k -> client.cloturerSeanceConseil(id, k) } }, enabled = !geste.envoi, modifier = Modifier.heightIn(min = 48.dp).testTag("conseil-cloturer")) { Text("Clore la séance") }
+            } else {
+                var confirmer by remember { mutableStateOf(false) }
+                if (!confirmer) {
+                    Button(onClick = { confirmer = true }, enabled = !geste.envoi, modifier = Modifier.heightIn(min = 48.dp).testTag("conseil-cloturer")) { Text("Clore la séance") }
+                } else {
+                    Text("Après la clôture, les examens ne se modifient plus et les bulletins les reprennent.")
+                    Button(onClick = { geste.lancer("conseil-cloturer:$id") { k -> client.cloturerSeanceConseil(id, k) } }, enabled = !geste.envoi, modifier = Modifier.heightIn(min = 48.dp).testTag("conseil-cloturer-confirmer")) { Text("Confirmer la clôture") }
+                    TextButton(onClick = { confirmer = false }, enabled = !geste.envoi, modifier = Modifier.heightIn(min = 48.dp)) { Text("Revenir") }
+                }
             }
         }
     }
@@ -184,7 +191,7 @@ private fun Eleve(
     Ligne(e.nom, ConseilsSeance.resumeEleve(e), droite = if (examen?.etat == "arrete") "Arrêté" else null)
     TextButton(onClick = { deplie = !deplie }, modifier = Modifier.heightIn(min = 48.dp).testTag("conseil-eleve-${e.eleveId}")) { Text(if (deplie) "Replier" else "Avis et appréciation (${avis.size} avis)") }
     if (!deplie) return
-    avis.forEach { Text("« ${it.texte} »") }
+    avis.forEach { Text((if (it.nature == "note_president") "Note au président : " else "") + "« ${it.texte} »") }
     if (ConseilsSeance.peutDeposerAvis(fiche)) {
         var texte by rememberSaveable(e.eleveId) { mutableStateOf("") }
         OutlinedTextField(texte, { texte = it }, label = { Text("Mon avis") }, modifier = Modifier.fillMaxWidth().testTag("conseil-avis-${e.eleveId}"))

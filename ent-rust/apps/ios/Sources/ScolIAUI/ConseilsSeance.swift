@@ -44,6 +44,7 @@ private struct FicheConseilSeance: View {
     @State private var version = 0
     @State private var envoi = false
     @State private var erreur: String?
+    @State private var confirmerCloture = false
 
     var body: some View {
         List {
@@ -102,7 +103,7 @@ private struct FicheConseilSeance: View {
                 .disabled(envoi)
             }
         }
-        if ConseilsSeance.peutArreter(fiche) {
+        if ConseilsSeance.peutEmarger(fiche) {
             Section("Présents") {
                 // Une même personne peut avoir deux rôles (PP et secrétaire) : une seule ligne d'émargement.
                 ForEach(fiche.participants.enumerated().filter { i, p in fiche.participants.firstIndex { $0.userId == p.userId } == i }.map(\.element), id: \.userId) { p in
@@ -149,11 +150,16 @@ private struct FicheConseilSeance: View {
                         geste("conseil-lot:\(id):\(restants.count)") { try await client.arreterEnLotConseil(id, restants, cle: $0) }
                     }
                     .disabled(envoi)
-                } else if fiche.preside {
-                    Button("Clore la séance") {
-                        geste("conseil-cloturer:\(id)") { try await client.cloturerSeanceConseil(id, cle: $0) }
-                    }
-                    .disabled(envoi)
+                } else {
+                    Button("Clore la séance") { confirmerCloture = true }
+                        .disabled(envoi)
+                        .confirmationDialog("Clore la séance ?", isPresented: $confirmerCloture, titleVisibility: .visible) {
+                            Button("Confirmer la clôture") {
+                                geste("conseil-cloturer:\(id)") { try await client.cloturerSeanceConseil(id, cle: $0) }
+                            }
+                        } message: {
+                            Text("Après la clôture, les examens ne se modifient plus et les bulletins les reprennent.")
+                        }
                 }
             }
         }
@@ -177,7 +183,7 @@ private struct EleveDuConseil: View {
         Form {
             Section {
                 Text(ConseilsSeance.resumeEleve(eleve))
-                ForEach(Array(avis.enumerated()), id: \.offset) { Text("« \($0.element.texte) »") }
+                ForEach(Array(avis.enumerated()), id: \.offset) { Text(($0.element.nature == "note_president" ? "Note au président : " : "") + "« \($0.element.texte) »") }
             }
             if ConseilsSeance.peutDeposerAvis(fiche) {
                 Section("Mon avis") {
