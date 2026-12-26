@@ -1,15 +1,18 @@
 //! Socle 45 (CDI), lot BIB5 (première tranche) : récolement, propositions de désherbage, registre d'inventaire et import
 //! du catalogue (`45_CDI.md` §9, CDI-136 à CDI-143). Aucun statut ne change sans décision (R-CDI12).
 
+use std::collections::HashSet;
+
 use chrono::NaiveDate;
+use domain_eleve::{normaliser_texte, refus_transition_statut, StatutExemplaire};
 use ent_auth::Action;
 use ent_types::cdi_stock::*;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use crate::cdi::{journaliser_exemplaire, AuteurSaisi, CreerAutorite, CreerExemplaires, NoticeSaisie};
+use crate::cdi::{journaliser_exemplaire, valider_notice, AuteurSaisi, CreerAutorite, CreerExemplaires, NoticeSaisie, NoticeValide};
 use crate::ref_commun::db;
-use crate::sante_s1::{introuvable, refus};
+use crate::sante_s1::{introuvable, refus, texte_ligne};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
 use crate::tenant_tx::TenantTx;
 
@@ -52,8 +55,21 @@ const ATTENDUS: &str = "FROM ent_exemplaire e JOIN ent_cdi_notice n ON n.etablis
 
 const SCANNE: &str = "EXISTS (SELECT 1 FROM ent_cdi_recolement_scan s WHERE s.etablissement_id = e.etablissement_id AND s.recolement_id = $2 AND s.code_barres = e.code_barres)";
 
+/// Verrouille la campagne : un scan tardif n'entre pas pendant qu'on la clôt, et l'inverse.
+async fn verrouiller_tx(c: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<RecolementCdiDto, EntDbError> {
+    sqlx::query("SELECT 1 FROM ent_cdi_recolement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE").bind(etab).bind(id).execute(&mut *c).await.map_err(db)?;
+    campagnes_tx(c, etab, Some(id)).await?.pop().ok_or_else(introuvable)
+}
+
 async fn bilan_tx(c: &mut PgConnection, etab: Uuid, r: &RecolementCdiDto) -> Result<BilanRecolementCdi, EntDbError> {
     let attendus: i64 = sqlx::query_scalar(&format!("SELECT count(*) {ATTENDUS}"))
+        .bind(etab)
+        .bind(r.id)
+        .bind(r.localisation_id)
+        .fetch_one(&mut *c)
+        .await
+        .map_err(db)?;
+    let manquants_total: i64 = sqlx::query_scalar(&format!("SELECT count(*) {ATTENDUS} AND NOT {SCANNE}"))
         .bind(etab)
         .bind(r.id)
         .bind(r.localisation_id)
@@ -98,6 +114,7 @@ async fn bilan_tx(c: &mut PgConnection, etab: Uuid, r: &RecolementCdiDto) -> Res
     Ok(BilanRecolementCdi {
         attendus,
         scannes: r.scannes,
+        manquants_total,
         manquants: manquants.iter().map(ligne).collect(),
         en_pret_mais_presents: pretes.iter().map(ligne).collect(),
         mal_ranges: mal.iter().map(ligne).collect(),
@@ -144,9 +161,64 @@ fn lire_ligne(l: &str) -> Result<LigneImport, String> {
     Ok(LigneImport { titre, auteur: opt(1), isbn: opt(2), nature: opt(3).unwrap_or_else(|| "livre".into()).to_lowercase(), nombre, cote: opt(5) })
 }
 
+fn notice_importee(l: &LigneImport) -> NoticeSaisie {
+    NoticeSaisie {
+        nature: l.nature.clone(),
+        titre: l.titre.clone(),
+        sous_titre: None,
+        serie_id: None,
+        rang_serie: None,
+        editeur: None,
+        collection: None,
+        annee: None,
+        isbn: l.isbn.clone(),
+        issn: None,
+        langue: None,
+        pages: None,
+        niveau: None,
+        genre_code: None,
+        resume: None,
+        cote: l.cote.clone(),
+        adaptation: None,
+        avertissement: None,
+        lien_ressource: None,
+        origine: None,
+        date_parution: None,
+        auteurs: vec![],
+        sujets: vec![],
+        confirmer_doublon: false,
+        version: None,
+    }
+}
+
 impl PgEnt {
     async fn cdi_stock_exiger(&self, etab: Uuid, acteur: Uuid, role: &str, action: Action) -> Result<(), EntDbError> {
         self.pret_exiger(etab, acteur, role, action).await
+    }
+
+    /// Le même doublon que `cdi_notice_creer_for_actor` : ISBN connu, ou à défaut même titre, nature et premier auteur.
+    async fn cdi_import_doublon(&self, etab: Uuid, v: &NoticeValide, auteur: Option<&str>) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let connu: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_cdi_notice n
+                WHERE n.etablissement_id = $1 AND n.etat = 'active'
+                  AND CASE WHEN $2::text IS NOT NULL THEN n.isbn13 = $2
+                      ELSE n.titre_normalise = $3 AND n.nature_code = $4 AND n.rang_serie IS NULL
+                           AND (SELECT x.nom_normalise FROM ent_cdi_notice_auteur a
+                                  JOIN ent_cdi_autorite x ON x.etablissement_id = a.etablissement_id AND x.id = a.autorite_id
+                                 WHERE a.etablissement_id = n.etablissement_id AND a.notice_id = n.id ORDER BY a.ordre LIMIT 1)
+                               IS NOT DISTINCT FROM $5::text END)",
+        )
+        .bind(etab)
+        .bind(&v.isbn13)
+        .bind(&v.titre_normalise)
+        .bind(v.nature.code())
+        .bind(auteur)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(connu)
     }
 
     pub async fn cdi_recolements_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<RecolementCdiDto>, EntDbError> {
@@ -198,7 +270,7 @@ impl PgEnt {
             return Err(conflit("code-barres invalide"));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let campagne = campagnes_tx(&mut tx, etab, Some(id)).await?.pop().ok_or_else(introuvable)?;
+        let campagne = verrouiller_tx(&mut tx, etab, id).await?;
         if campagne.clos_le.is_some() {
             return Err(conflit("cette campagne est close"));
         }
@@ -228,14 +300,7 @@ impl PgEnt {
     pub async fn cdi_recolement_clore_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid, c: CloreRecolementCdi) -> Result<(), EntDbError> {
         self.cdi_stock_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        // Deux clôtures simultanées : la seconde attend la première et la trouve close.
-        sqlx::query("SELECT 1 FROM ent_cdi_recolement WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-            .bind(etab)
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
-        let campagne = campagnes_tx(&mut tx, etab, Some(id)).await?.pop().ok_or_else(introuvable)?;
+        let campagne = verrouiller_tx(&mut tx, etab, id).await?;
         if campagne.clos_le.is_some() {
             return Err(conflit("cette campagne est déjà close"));
         }
@@ -250,6 +315,11 @@ impl PgEnt {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?;
+            // Mêmes règles qu'à la main : un exemplaire prêté ou réservé entre-temps ne devient pas « perdu » d'ici.
+            let de = StatutExemplaire::parse(&av).ok_or_else(|| conflit("statut actuel inconnu"))?;
+            if let Some(m) = refus_transition_statut(de, StatutExemplaire::Perdu) {
+                return Err(conflit(m));
+            }
             sqlx::query("UPDATE ent_exemplaire SET statut = 'perdu', version = version + 1, modifie_le = now(), modifie_par = $3 WHERE etablissement_id = $1 AND id = $2")
                 .bind(etab)
                 .bind(e)
@@ -355,6 +425,11 @@ impl PgEnt {
     pub async fn cdi_importer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, i: ImportCatalogueCdi) -> Result<ResultatImportCdi, EntDbError> {
         self.cdi_stock_exiger(etab, acteur, role, Action::CdiCataloguer).await?;
         self.cdi_stock_exiger(etab, acteur, role, Action::CdiExemplaires).await?;
+        // Sans en-tête, le premier document serait perdu sans un mot ; avec un autre séparateur, tout irait dans le titre.
+        let entete = i.csv.lines().next().map(|l| champs(l.trim_start_matches('\u{feff}'))).unwrap_or_default();
+        if entete.len() < 2 || !entete[0].eq_ignore_ascii_case("titre") {
+            return Err(conflit("la première ligne doit être l'en-tête : titre;auteur;isbn;nature;nombre;cote (séparés par des points-virgules)"));
+        }
         let lignes: Vec<&str> = i.csv.lines().skip(1).filter(|l| !l.trim().is_empty()).collect();
         if lignes.is_empty() {
             return Err(conflit("le fichier ne contient aucune ligne après l'en-tête"));
@@ -363,6 +438,7 @@ impl PgEnt {
             return Err(conflit("plus de 2000 lignes : découpez le fichier"));
         }
         let mut r = ResultatImportCdi { notices: 0, exemplaires: 0, erreurs: Vec::new() };
+        let mut vus = HashSet::new();
         for (n, brute) in lignes.iter().enumerate() {
             let numero = n + 2;
             let l = match lire_ligne(brute) {
@@ -372,48 +448,39 @@ impl PgEnt {
                     continue;
                 }
             };
+            if l.auteur.as_deref().is_some_and(|a| !texte_ligne(a, 1, 200)) {
+                r.erreurs.push(format!("ligne {numero} : nom de l'auteur trop long (200 caractères au plus)"));
+                continue;
+            }
+            let mut saisie = notice_importee(&l);
+            // Contrôlée avant de créer l'auteur, et de la même façon à l'aperçu : une ligne refusée ne laisse rien.
+            let valide = match valider_notice(&saisie) {
+                Ok(v) => v,
+                Err(e) => {
+                    r.erreurs.push(format!("ligne {numero} : {e}"));
+                    continue;
+                }
+            };
             if i.apercu {
+                let auteur = l.auteur.as_deref().map(normaliser_texte);
+                let cle = valide.isbn13.clone().unwrap_or_else(|| format!("{}|{}|{auteur:?}", valide.titre_normalise, valide.nature.code()));
+                if !vus.insert(cle) || self.cdi_import_doublon(etab, &valide, auteur.as_deref()).await? {
+                    r.erreurs.push(format!("ligne {numero} : document déjà au catalogue ou plus haut dans le fichier, ajoutez plutôt un exemplaire"));
+                    continue;
+                }
                 r.notices += 1;
                 r.exemplaires += i64::from(l.nombre);
                 continue;
             }
-            let mut auteurs = Vec::new();
             if let Some(nom) = l.auteur {
                 match self.cdi_autorite_creer_for_actor(etab, acteur, role, CreerAutorite { nom, prenom: None }).await {
-                    Ok(x) => auteurs.push(AuteurSaisi { autorite_id: x.id, role: "auteur".into() }),
+                    Ok(x) => saisie.auteurs.push(AuteurSaisi { autorite_id: x.id, role: "auteur".into() }),
                     Err(e) => {
                         r.erreurs.push(format!("ligne {numero} : auteur refusé ({e})"));
                         continue;
                     }
                 }
             }
-            let saisie = NoticeSaisie {
-                nature: l.nature,
-                titre: l.titre,
-                sous_titre: None,
-                serie_id: None,
-                rang_serie: None,
-                editeur: None,
-                collection: None,
-                annee: None,
-                isbn: l.isbn,
-                issn: None,
-                langue: None,
-                pages: None,
-                niveau: None,
-                genre_code: None,
-                resume: None,
-                cote: l.cote.clone(),
-                adaptation: None,
-                avertissement: None,
-                lien_ressource: None,
-                origine: None,
-                date_parution: None,
-                auteurs,
-                sujets: vec![],
-                confirmer_doublon: false,
-                version: None,
-            };
             let notice = match self.cdi_notice_creer_for_actor(etab, acteur, role, saisie).await {
                 Ok(v) => v,
                 Err(e @ (EntDbError::Refus(..) | EntDbError::Domain(_))) => {

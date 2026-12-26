@@ -20,10 +20,15 @@ fn conflit(m: &'static str) -> EntDbError {
 
 /// Élèves concernés par un titre : dans une classe du niveau, et, pour un titre d'enseignement optionnel, qui le suivent.
 /// `$1` = établissement ; `t` = le titre ; `a`, `c` = l'affectation de classe en cours et la classe.
-const CONCERNE: &str = "a.etablissement_id = $1 AND c.etablissement_id = $1 AND a.classe_id = c.id AND c.niveau = t.niveau
-    AND a.date_debut <= current_date AND (a.date_fin IS NULL OR a.date_fin >= current_date)
+/// L'offre change d'identifiant chaque année : on compare son code, dans l'année de la classe.
+const CONCERNE: &str = "a.etablissement_id = $1 AND c.etablissement_id = $1 AND a.classe_id = c.id
+    AND COALESCE(NULLIF(btrim(c.niveau), ''), (SELECT nv.libelle FROM ent_niveau nv WHERE nv.etablissement_id = $1 AND nv.id = c.niveau_id)) = t.niveau
+    AND a.date_debut <= ent_aujourdhui_etab($1) AND (a.date_fin IS NULL OR a.date_fin >= ent_aujourdhui_etab($1))
     AND (t.offre_id IS NULL OR EXISTS (SELECT 1 FROM ent_eleve_enseignement ee
-          WHERE ee.etablissement_id = $1 AND ee.eleve_id = a.eleve_id AND ee.offre_id = t.offre_id AND ee.etat IN ('choisi', 'accepte')))";
+          JOIN ent_offre_enseignement suivie ON suivie.etablissement_id = $1 AND suivie.id = ee.offre_id
+          JOIN ent_offre_enseignement voulue ON voulue.etablissement_id = $1 AND voulue.id = t.offre_id AND voulue.code = suivie.code
+          WHERE ee.etablissement_id = $1 AND ee.eleve_id = a.eleve_id AND ee.annee_id = c.annee_id AND ee.etat IN ('choisi', 'accepte')
+            AND (ee.quitte_le IS NULL OR ee.quitte_le >= ent_aujourdhui_etab($1))))";
 
 async fn titres_tx(c: &mut PgConnection, etab: Uuid) -> Result<Vec<TitreManuelDto>, EntDbError> {
     let l = sqlx::query(
@@ -51,10 +56,13 @@ async fn choix_tx(c: &mut PgConnection, etab: Uuid, requete: &'static str) -> Re
 
 async fn classes_tx(c: &mut PgConnection, etab: Uuid) -> Result<Vec<ClasseManuelsDto>, EntDbError> {
     let l = sqlx::query(
-        "SELECT c.id, c.libelle, c.niveau FROM ent_classe c
-          WHERE c.etablissement_id = $1 AND c.niveau IS NOT NULL AND EXISTS (SELECT 1 FROM ent_affectation a
-                WHERE a.etablissement_id = $1 AND a.classe_id = c.id AND a.date_debut <= current_date AND (a.date_fin IS NULL OR a.date_fin >= current_date))
-          ORDER BY c.niveau, c.libelle",
+        "SELECT c.id, c.libelle, v.niveau FROM ent_classe c
+          CROSS JOIN LATERAL (SELECT COALESCE(NULLIF(btrim(c.niveau), ''),
+                (SELECT nv.libelle FROM ent_niveau nv WHERE nv.etablissement_id = $1 AND nv.id = c.niveau_id)) AS niveau) v
+          WHERE c.etablissement_id = $1 AND v.niveau IS NOT NULL AND EXISTS (SELECT 1 FROM ent_affectation a
+                WHERE a.etablissement_id = $1 AND a.classe_id = c.id AND a.date_debut <= ent_aujourdhui_etab($1)
+                  AND (a.date_fin IS NULL OR a.date_fin >= ent_aujourdhui_etab($1)))
+          ORDER BY v.niveau, c.libelle",
     )
     .bind(etab)
     .fetch_all(c)
@@ -88,7 +96,10 @@ impl PgEnt {
             titres: titres_tx(&mut tx, etab).await?,
             classes: classes_tx(&mut tx, etab).await?,
             notices: choix_tx(&mut tx, etab, "SELECT id, titre FROM ent_cdi_notice WHERE etablissement_id = $1 AND nature_code = 'manuel' AND retiree_le IS NULL ORDER BY titre LIMIT 500").await?,
-            enseignements: choix_tx(&mut tx, etab, "SELECT id, libelle FROM ent_offre_enseignement WHERE etablissement_id = $1 ORDER BY ordre, libelle LIMIT 500").await?,
+            enseignements: choix_tx(&mut tx, etab, "SELECT o.id, o.libelle FROM ent_offre_enseignement o
+                JOIN ent_annee_scolaire y ON y.etablissement_id = $1 AND y.id = o.annee_id
+                WHERE o.etablissement_id = $1 AND o.ferme_le IS NULL AND y.date_debut <= ent_aujourdhui_etab($1) AND y.date_fin >= ent_aujourdhui_etab($1)
+                ORDER BY o.ordre, o.libelle LIMIT 500").await?,
         };
         tx.commit().await.map_err(db)?;
         Ok(r)
@@ -244,6 +255,8 @@ impl PgEnt {
         .map_err(db)?
         .ok_or_else(|| conflit("cet élève n'est pas concerné par ce manuel"))?;
         let (titre_id, libelle): (Uuid, String) = (titre.get(0), titre.get(1));
+        // Verrou sur l'élève : deux guichets ne lui remettent pas deux fois le même titre.
+        sqlx::query("SELECT 1 FROM ent_eleve WHERE etablissement_id = $1 AND id = $2 FOR NO KEY UPDATE").bind(etab).bind(m.eleve_id).execute(&mut *tx).await.map_err(db)?;
         let deja: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM ent_manuel_remise WHERE etablissement_id = $1 AND titre_id = $2 AND eleve_id = $3 AND rendu_le IS NULL)",
         )
@@ -331,19 +344,25 @@ impl PgEnt {
         tx.commit().await.map_err(db)
     }
 
+    /// Dégradations et non-rendus à traiter, et manuels encore dehors que la page d'une classe ne montre plus : élève
+    /// parti ou changé de niveau, titre retiré du programme.
     pub async fn cdi_manuels_suites_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<SuiteManuelDto>, EntDbError> {
         self.pret_exiger(etab, acteur, role, Action::CdiPreter).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let l = sqlx::query(
-            "SELECT r.id, trim(concat_ws(' ', el.prenom, el.nom)), n.titre, x.code_barres, r.suite
+        let l = sqlx::query(&format!(
+            "SELECT r.id, trim(concat_ws(' ', el.prenom, el.nom)), n.titre, x.code_barres, COALESCE(r.suite, 'a_rendre')
                FROM ent_manuel_remise r
-               JOIN ent_manuel_titre t ON t.etablissement_id = $1 AND t.id = r.titre_id
-               JOIN ent_cdi_notice n ON n.etablissement_id = $1 AND n.id = t.notice_id
+               JOIN ent_manuel_titre tr ON tr.etablissement_id = $1 AND tr.id = r.titre_id
+               JOIN ent_cdi_notice n ON n.etablissement_id = $1 AND n.id = tr.notice_id
                JOIN ent_exemplaire x ON x.etablissement_id = $1 AND x.id = r.exemplaire_id
                JOIN ent_eleve el ON el.etablissement_id = $1 AND el.id = r.eleve_id
-              WHERE r.etablissement_id = $1 AND r.suite IS NOT NULL AND r.classe_le IS NULL
-              ORDER BY el.nom, el.prenom, n.titre LIMIT 500",
-        )
+              WHERE r.etablissement_id = $1
+                AND ((r.suite IS NOT NULL AND r.classe_le IS NULL)
+                  OR (r.rendu_le IS NULL AND NOT EXISTS (
+                        SELECT 1 FROM ent_manuel_titre t JOIN ent_classe c ON c.etablissement_id = $1 JOIN ent_affectation a ON {CONCERNE}
+                         WHERE t.etablissement_id = $1 AND t.id = r.titre_id AND t.retire_le IS NULL AND a.eleve_id = r.eleve_id)))
+              ORDER BY el.nom, el.prenom, n.titre LIMIT 500"
+        ))
         .bind(etab)
         .fetch_all(&mut *tx)
         .await

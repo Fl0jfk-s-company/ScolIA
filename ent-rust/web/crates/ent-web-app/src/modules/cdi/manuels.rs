@@ -8,9 +8,33 @@ use leptos::prelude::*;
 use uuid::Uuid;
 
 use super::modele::{nettoyer_code, resume_besoin, ETATS_RETOUR};
-use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
+
+/// Un scan part seul, sans attendre le précédent : une douchette va plus vite que le réseau. Les refus s'ajoutent,
+/// avec leur code, jusqu'à la prochaine action.
+fn envoyer_scan<F>(ecriture: Ecriture, code: String, futur: F)
+where
+    F: std::future::Future<Output = Result<String, ent_web_api::ApiError>> + 'static,
+{
+    leptos::task::spawn_local(async move {
+        match futur.await {
+            Ok(m) => {
+                ecriture.annonce.try_set(m);
+            }
+            Err(e) => {
+                let m = format!("{code} : {}", message_echec(e));
+                ecriture.erreur.try_update(|x| {
+                    *x = Some(match x.take() {
+                        Some(avant) => format!("{avant} · {m}"),
+                        None => m,
+                    });
+                });
+            }
+        }
+    });
+}
 
 #[component]
 pub fn Manuels(cataloguer: bool) -> impl IntoView {
@@ -23,7 +47,7 @@ pub fn Manuels(cataloguer: bool) -> impl IntoView {
     let classe = RwSignal::new(String::new());
     view! {
         <RetourEcriture ecriture=ecriture/>
-        <Retour ecriture=ecriture/>
+        <Retour ecriture=ecriture version=version/>
         {move || match reference.get() {
             None => view! { <Squelette lignes=4 libelle="Chargement des manuels…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| reference.refetch())/> }.into_any(),
@@ -44,7 +68,7 @@ pub fn Manuels(cataloguer: bool) -> impl IntoView {
 }
 
 #[component]
-fn Retour(ecriture: Ecriture) -> impl IntoView {
+fn Retour(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
     let code = RwSignal::new(String::new());
     let etat = RwSignal::new("bon".to_string());
     let rendre = move |ev: leptos::ev::SubmitEvent| {
@@ -57,13 +81,15 @@ fn Retour(ecriture: Ecriture) -> impl IntoView {
             code_barres,
             etat: etat.get_untracked(),
         };
-        ecriture.lancer(async move {
+        code.set(String::new());
+        let lu = m.code_barres.clone();
+        envoyer_scan(ecriture, lu.clone(), async move {
             let degrade = session::client().cdi_rendre_manuel(&m).await?;
-            code.try_set(String::new());
+            version.try_update(|v| *v += 1);
             Ok(if degrade {
-                "Retour enregistré : dégradation à traiter.".to_string()
+                format!("{lu} rendu : dégradation à traiter.")
             } else {
-                "Retour enregistré.".to_string()
+                format!("{lu} rendu.")
             })
         });
     };
@@ -76,6 +102,7 @@ fn Retour(ecriture: Ecriture) -> impl IntoView {
                     options={ETATS_RETOUR.iter().map(|(c, l)| (c.to_string(), l.to_string())).collect::<Vec<_>>()}/>
                 <button type="submit" class="ui-btn ui-btn--primaire">"Enregistrer le retour"</button>
             </form>
+            <p>{move || ecriture.annonce.get()}</p>
         </section>
     }
 }
@@ -114,6 +141,9 @@ fn Eleve(e: EleveManuelsDto, ecriture: Ecriture) -> impl IntoView {
     let eleve_id = e.eleve_id;
     let champ = format!("cdi-man-code-{eleve_id}");
     let libelle = format!("Scanner un manuel pour {}", e.eleve);
+    let a_remettre = RwSignal::new(e.a_remettre);
+    let remis_ici = RwSignal::new(Vec::<String>::new());
+    // Pas de rechargement après une remise : le champ garde le focus pour le manuel suivant du même élève.
     let remettre = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let code_barres = match nettoyer_code(&code.get_untracked()) {
@@ -124,40 +154,50 @@ fn Eleve(e: EleveManuelsDto, ecriture: Ecriture) -> impl IntoView {
             eleve_id,
             code_barres,
         };
-        ecriture.lancer(async move {
+        code.set(String::new());
+        let lu = m.code_barres.clone();
+        envoyer_scan(ecriture, lu.clone(), async move {
             let titre = session::client().cdi_remettre_manuel(&m).await?;
+            a_remettre.try_update(|l| l.retain(|t| *t != titre));
+            remis_ici.try_update(|l| l.push(format!("{titre} ({lu})")));
             Ok(format!("Remis : {titre}."))
         });
     };
-    let attendus = e.a_remettre.join(", ");
+    let reste = Memo::new(move |_| !a_remettre.with(Vec::is_empty));
     view! {
         <li class="voy-ligne">
             <strong>{e.eleve}</strong>
-            {(!attendus.is_empty()).then(|| view! {
-                <span>{format!("À remettre : {attendus}")}</span>
+            {move || reste.get().then(|| view! {
+                <span>{move || format!("À remettre : {}", a_remettre.get().join(", "))}</span>
                 <form class="dis-ligne" on:submit=remettre>
                     <ChampTexte id=champ.clone() libelle=libelle.clone() valeur=code/>
                     <button type="submit" class="ui-btn ui-btn--secondaire">"Remettre"</button>
                 </form>
             })}
+            {move || remis_ici.get().into_iter().map(|r| view! { <p>{format!("Remis à l'instant : {r}")}</p> }).collect_view()}
             {e.remises.into_iter().map(|r| {
                 let id = r.id;
-                let confirmer = RwSignal::new(false);
                 view! {
-                    <p>
-                        {format!("{} ({}) ", r.titre, r.code_barres)}
-                        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| confirmer.set(true))>"Non rendu"</Bouton>
-                        <Confirmation ouvert=confirmer id=format!("cdi-man-non-rendu-{id}") titre="Déclarer ce manuel non rendu ?"
-                            message="L'exemplaire sera déclaré perdu et un dossier s'ouvrira au nom de l'élève." libelle_confirmer="Déclarer non rendu"
-                            on_confirmer=Callback::new(move |_| {
-                                ecriture.lancer(async move {
-                                    session::client().cdi_manuel_non_rendu(id).await.map(|()| "Manuel déclaré non rendu.".to_string())
-                                });
-                            })/>
-                    </p>
+                    <p>{format!("{} ({}) ", r.titre, r.code_barres)}<NonRendu id=id ecriture=ecriture/></p>
                 }
             }).collect_view()}
         </li>
+    }
+}
+
+/// Déclarer un manuel non rendu : l'exemplaire devient perdu, on le fait confirmer.
+#[component]
+fn NonRendu(id: Uuid, ecriture: Ecriture) -> impl IntoView {
+    let ouvert = RwSignal::new(false);
+    view! {
+        <Bouton variante=Variante::Discret on_click=Callback::new(move |_| ouvert.set(true))>"Non rendu"</Bouton>
+        <Confirmation ouvert=ouvert id=format!("cdi-man-perdu-{id}") titre="Déclarer ce manuel non rendu ?"
+            message="L'exemplaire sera déclaré perdu et un dossier restera à traiter pour l'élève." libelle_confirmer="Déclarer non rendu"
+            on_confirmer=Callback::new(move |_| {
+                ecriture.lancer(async move {
+                    session::client().cdi_manuel_non_rendu(id).await.map(|()| "Manuel déclaré non rendu.".to_string())
+                });
+            })/>
     }
 }
 
@@ -242,23 +282,30 @@ fn Suites(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
             Some(Ok(l)) if l.is_empty() => ().into_any(),
             Some(Ok(l)) => view! {
                 <section aria-labelledby="cdi-suites">
-                    <h3 id="cdi-suites" class="vs-section-titre">"Dégradations et manuels non rendus"</h3>
+                    <h3 id="cdi-suites" class="vs-section-titre">"Dégradations et manuels à récupérer"</h3>
                     <ul class="voy-liste voy-liste--simple">
                         {l.into_iter().map(|s| {
                             let id = s.id;
-                            let suite = if s.suite == "non_rendu" { "non rendu" } else { "dégradé" };
                             let confirmer = RwSignal::new(false);
+                            let dehors = s.suite == "a_rendre";
+                            let suite = match s.suite.as_str() {
+                                "non_rendu" => "non rendu",
+                                "a_rendre" => "à rendre : l'élève a quitté la classe ou le niveau, ou le manuel n'est plus au programme",
+                                _ => "dégradé",
+                            };
                             view! {
                                 <li class="voy-ligne">
                                     <span>{format!("{} · {} ({}) · {suite}", s.eleve, s.titre, s.code_barres)}</span>
-                                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| confirmer.set(true))>"Classer"</Bouton>
-                                    <Confirmation ouvert=confirmer id=format!("cdi-man-classer-{id}") titre="Classer ce dossier ?"
-                                        message="Le nom de l'élève sera détaché de ce manuel, sans retour possible." libelle_confirmer="Classer"
-                                        on_confirmer=Callback::new(move |_| {
-                                            ecriture.lancer(async move {
-                                                session::client().cdi_classer_manuel(id).await.map(|()| "Dossier classé.".to_string())
-                                            });
-                                        })/>
+                                    {if dehors { view! { <NonRendu id=id ecriture=ecriture/> }.into_any() } else { view! {
+                                        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| confirmer.set(true))>"Classer"</Bouton>
+                                        <Confirmation ouvert=confirmer id=format!("cdi-man-classer-{id}") titre="Classer ce dossier ?"
+                                            message="Le nom de l'élève sera détaché de ce manuel, sans retour possible." libelle_confirmer="Classer"
+                                            on_confirmer=Callback::new(move |_| {
+                                                ecriture.lancer(async move {
+                                                    session::client().cdi_classer_manuel(id).await.map(|()| "Dossier classé.".to_string())
+                                                });
+                                            })/>
+                                    }.into_any() }}
                                 </li>
                             }
                         }).collect_view()}

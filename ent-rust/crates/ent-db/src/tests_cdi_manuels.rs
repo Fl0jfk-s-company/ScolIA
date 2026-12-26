@@ -24,7 +24,7 @@ async fn manuels_distribution_et_retour() {
     sqlx::query("INSERT INTO ent_eleve (id, etablissement_id, nom, prenom, status) VALUES ($1,$2,$3,'Zoé','actif')")
         .bind(eleve).bind(etab).bind(&marque).execute(pool).await.unwrap();
     sqlx::query("INSERT INTO ent_affectation (id, etablissement_id, annee_id, eleve_id, classe_id, date_debut)
-                 SELECT $1, $2, annee_id, $3, $4, current_date - 1 FROM ent_classe WHERE id = $4")
+                 SELECT $1, $2, annee_id, $3, $4, ent_aujourdhui_etab($2) - 1 FROM ent_classe WHERE id = $4")
         .bind(Uuid::new_v4()).bind(etab).bind(eleve).bind(classe).execute(pool).await.unwrap();
 
     let loc = ent
@@ -80,4 +80,12 @@ async fn manuels_distribution_et_retour() {
     for s in miennes {
         ent.cdi_manuel_classer_for_actor(etab, adm, "admin", s.id).await.unwrap();
     }
+
+    // Titre retiré du programme : le manuel encore dehors ne disparaît pas des écrans.
+    ent.cdi_manuel_remettre_for_actor(etab, adm, "admin", remettre(&codes[0])).await.unwrap();
+    let dehors = |l: Vec<SuiteManuelDto>| l.into_iter().filter(|s| s.eleve.contains(&marque)).map(|s| s.suite).collect::<Vec<_>>();
+    assert!(dehors(ent.cdi_manuels_suites_for_actor(etab, adm, "admin").await.unwrap()).is_empty());
+    let titre_id = ent.cdi_manuels_reference_for_actor(etab, adm, "admin").await.unwrap().titres.iter().find(|t| t.niveau == niveau).unwrap().id;
+    ent.cdi_manuel_titre_retirer_for_actor(etab, adm, "admin", titre_id).await.unwrap();
+    assert_eq!(dehors(ent.cdi_manuels_suites_for_actor(etab, adm, "admin").await.unwrap()), ["a_rendre"]);
 }

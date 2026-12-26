@@ -9,7 +9,7 @@ use leptos::prelude::*;
 use uuid::Uuid;
 
 use super::modele::{nettoyer_code, resume_recolement};
-use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::ecriture::{message_echec, Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::{aujourdhui, date_longue};
@@ -99,13 +99,17 @@ fn Recolements(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
 
 #[component]
 fn Campagne(id: Uuid, close: bool, ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    // Recalculé sans recharger la liste des campagnes : le champ de scan garde le focus d'un livre à l'autre.
+    let scans = RwSignal::new(0u32);
     let bilan = LocalResource::new(move || {
-        let _ = version.get();
+        let _ = (version.get(), scans.get());
         async move { session::client().cdi_bilan_recolement(id).await }
     });
     let code = RwSignal::new(String::new());
     let perdus = RwSignal::new(Vec::<Uuid>::new());
-    let confirmer = RwSignal::new(false);
+    let suivi = RwSignal::new(String::new());
+    let echecs = RwSignal::new(Vec::<String>::new());
+    // Une douchette va plus vite que le réseau : chaque code part seul et le champ se vide tout de suite.
     let scanner = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let code_barres = match nettoyer_code(&code.get_untracked()) {
@@ -115,14 +119,26 @@ fn Campagne(id: Uuid, close: bool, ecriture: Ecriture, version: RwSignal<u32>) -
                 return;
             }
         };
-        ecriture.lancer(async move {
-            session::client()
-                .cdi_scanner_recolement(id, &ScanRecolementCdi { code_barres })
-                .await?;
-            code.try_set(String::new());
-            Ok("Scanné.".to_string())
+        code.set(String::new());
+        ecriture.erreur.set(None);
+        leptos::task::spawn_local(async move {
+            let s = ScanRecolementCdi { code_barres };
+            match session::client().cdi_scanner_recolement(id, &s).await {
+                Ok(r) => {
+                    suivi.try_set(format!(
+                        "{} enregistré, {} scanné(s).",
+                        s.code_barres, r.scannes
+                    ));
+                    scans.try_update(|n| *n += 1);
+                }
+                Err(e) => {
+                    let m = format!("{} non enregistré : {}", s.code_barres, message_echec(e));
+                    echecs.try_update(|l| l.push(m));
+                }
+            }
         });
     };
+    let confirmer = RwSignal::new(false);
     let clore = move |_| {
         let c = CloreRecolementCdi {
             perdus: perdus.get_untracked(),
@@ -141,6 +157,8 @@ fn Campagne(id: Uuid, close: bool, ecriture: Ecriture, version: RwSignal<u32>) -
                     <ChampTexte id=format!("cdi-scan-{id}") libelle="Code-barres scanné" valeur=code/>
                     <button type="submit" class="ui-btn ui-btn--secondaire">"Ajouter"</button>
                 </form>
+                <p role="status">{move || suivi.get()}</p>
+                <ul>{move || echecs.get().into_iter().map(|m| view! { <li>{m}</li> }).collect_view()}</ul>
             })}
             {move || match bilan.get() {
                 None => view! { <Squelette lignes=2 libelle="Calcul du bilan…"/> }.into_any(),
@@ -149,6 +167,9 @@ fn Campagne(id: Uuid, close: bool, ecriture: Ecriture, version: RwSignal<u32>) -
                     let resume = resume_recolement(&b);
                     view! {
                         <p>{resume}</p>
+                        {(b.manquants_total > b.manquants.len() as i64).then(|| view! {
+                            <p>{format!("Seuls les {} premiers manquants sont détaillés : continuez à scanner.", b.manquants.len())}</p>
+                        })}
                         {(!b.en_pret_mais_presents.is_empty()).then(|| view! {
                             <p>{format!("En prêt mais en rayon (retour oublié ?) : {}", b.en_pret_mais_presents.iter().map(|x| format!("{} ({})", x.titre, x.code_barres)).collect::<Vec<_>>().join(", "))}</p>
                         })}
@@ -180,10 +201,12 @@ fn Campagne(id: Uuid, close: bool, ecriture: Ecriture, version: RwSignal<u32>) -
                     }.into_any()
                 }
             }}
-            {(!close).then(|| view! { <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| confirmer.set(true))>"Clore la campagne"</Bouton> })}
-            <Confirmation ouvert=confirmer id=format!("cdi-clore-{id}") titre="Clore la campagne ?"
-                message="Les exemplaires cochés seront déclarés perdus. La campagne ne se rouvre pas." libelle_confirmer="Clore la campagne"
-                on_confirmer=Callback::new(clore)/>
+            {(!close).then(|| view! {
+                <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| confirmer.set(true))>"Clore la campagne"</Bouton>
+                <Confirmation ouvert=confirmer id=format!("cdi-clore-{id}") titre="Clore la campagne ?"
+                    message="Les manquants cochés seront déclarés perdus. Une campagne close ne se rouvre pas."
+                    libelle_confirmer="Clore" danger=true on_confirmer=Callback::new(clore)/>
+            })}
         </div>
     }
 }
@@ -252,6 +275,7 @@ fn Import(ecriture: Ecriture) -> impl IntoView {
     let lieu = RwSignal::new(String::new());
     let lieux = localisations();
     let resultat = RwSignal::new(None::<(bool, ResultatImportCdi)>);
+    let confirmer = RwSignal::new(false);
     let lancer = move |apercu: bool| {
         let Ok(localisation_id) = lieu.get_untracked().parse() else {
             ecriture
@@ -285,7 +309,10 @@ fn Import(ecriture: Ecriture) -> impl IntoView {
                     options={std::iter::once((String::new(), "Choisir…".to_string())).chain(l).collect::<Vec<_>>()}/>
             })}
             <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| lancer(true))>"Aperçu"</Bouton>
-            <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| lancer(false))>"Importer"</Bouton>
+            <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| confirmer.set(true))>"Importer"</Bouton>
+            <Confirmation ouvert=confirmer id="cdi-import-confirmer" titre="Importer ce catalogue ?"
+                message="Les documents et leurs exemplaires seront créés. L'aperçu montre d'abord ce qui sera écarté."
+                libelle_confirmer="Importer" on_confirmer=Callback::new(move |_| lancer(false))/>
             {move || resultat.get().map(|(apercu, r)| view! {
                 <p>{format!("{} : {} document(s), {} exemplaire(s), {} ligne(s) écartée(s).", if apercu { "Aperçu" } else { "Importé" }, r.notices, r.exemplaires, r.erreurs.len())}</p>
                 <ul>{r.erreurs.into_iter().take(50).map(|e| view! { <li>{e}</li> }).collect_view()}</ul>

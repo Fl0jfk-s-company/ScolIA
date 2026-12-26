@@ -295,12 +295,12 @@ fn opt_bloc(t: &Option<String>, max: usize, m: &'static str) -> Result<Option<St
 }
 
 /// Champs d'une notice validés, prêts à écrire.
-struct NoticeValide {
-    nature: NatureNotice,
+pub(crate) struct NoticeValide {
+    pub(crate) nature: NatureNotice,
     titre: String,
-    titre_normalise: String,
+    pub(crate) titre_normalise: String,
     sous_titre: Option<String>,
-    isbn13: Option<String>,
+    pub(crate) isbn13: Option<String>,
     issn: Option<String>,
     langue: String,
     niveau: NiveauLecture,
@@ -315,7 +315,7 @@ struct NoticeValide {
     origine: String,
 }
 
-fn valider_notice(n: &NoticeSaisie) -> Result<NoticeValide, EntDbError> {
+pub(crate) fn valider_notice(n: &NoticeSaisie) -> Result<NoticeValide, EntDbError> {
     let nature = NatureNotice::parse(&n.nature).ok_or_else(|| invalide("nature de notice inconnue"))?;
     if !texte_ligne(&n.titre, 1, 500) {
         return Err(invalide("titre : 1 à 500 caractères sur une ligne"));
