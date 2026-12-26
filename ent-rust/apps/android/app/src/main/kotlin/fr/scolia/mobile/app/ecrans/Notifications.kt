@@ -64,6 +64,7 @@ fun EcranNotifications(modele: AppModele) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Titre("Mes notifications")
         CeTelephone()
+        SectionAvisRecus(modele)
         Chargeur(version, modele::sessionPerdue, {
             Lecture(Triple(client.mesPreferencesNotif(), client.mesReglagesFinsNotif(), client.mesEnvoisNotif()), false, System.currentTimeMillis())
         }) { (prefs, fins, envois), _ ->

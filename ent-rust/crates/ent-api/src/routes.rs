@@ -1005,6 +1005,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::eleve_synthese::routes());
     // Communication complète (S2-8, module séparé : `communication_s28.rs`).
     let r = r.merge(crate::communication_s28::routes());
+    let r = r.merge(crate::ntf_routes::routes());
     // Socle 17, lot AN1a : publications de l'établissement (`publications_an1a.rs`).
     let r = r.merge(crate::publications_an1a::routes());
     let r = r.merge(crate::publications_an2a::routes());

@@ -151,3 +151,98 @@ suspend fun ApiClient.definirReglagesFinsNotif(r: ReglagesFinsNotif, cle: String
 
 suspend fun ApiClient.mesEnvoisNotif(): List<EnvoiNotif> =
     get("/notifications/envois", ListSerializer(EnvoiNotif.serializer()))
+
+// ---------- Ce que j'ai reçu (socle 8, lots N8 et N14) ----------
+// Source : `ent-api/src/ntf_routes.rs` et `ent-db/src/ntf/acces.rs`. Les avis remis à **moi** seulement, jamais le contenu d'un
+// message (il se lit dans l'ENT) : le libellé est celui de la nature (« Absence constatée »), jamais un nom ni une valeur.
+
+/** `GET /notifications/avis` : un avis remis, son état pour moi et les canaux utilisés. */
+@Serializable
+data class AvisRecu(
+    @SerialName("avis_id") val avisId: String,
+    val libelle: String,
+    val urgence: String = "u1",
+    /** `remis`, `ouvert`, `lu`, `accuse`, `repondu`. */
+    val statut: String = "remis",
+    val annule: Boolean = false,
+    @SerialName("remis_le") val remisLe: String? = null,
+    @SerialName("ouvert_le") val ouvertLe: String? = null,
+    val canaux: List<String> = emptyList(),
+    /** Un geste « J'ai pris connaissance » est attendu (urgence 2 ou 3) et pas encore fait. */
+    @SerialName("accuse_attendu") val accuseAttendu: Boolean = false,
+)
+
+@Serializable
+data class CanalAvis(val canal: String, val statut: String)
+
+/** `GET /notifications/avis/{id}/pourquoi`. */
+@Serializable
+data class PourquoiAvis(val libelle: String, val raison: String, val canaux: List<CanalAvis> = emptyList())
+
+@Serializable
+private data class ToutLuCorps(@SerialName("eleve_id") val eleveId: String? = null)
+
+@Serializable
+private data class ToutLuReponse(val nombre: Long = 0)
+
+suspend fun ApiClient.mesAvisRecus(): List<AvisRecu> =
+    get("/notifications/avis", ListSerializer(AvisRecu.serializer()))
+
+/** Ouvrir un avis : il vaut lu et arrête les rappels par SMS ou e-mail qui n'ont plus lieu d'être. 404 : avis qui n'est pas à moi. */
+suspend fun ApiClient.ouvrirAvis(id: String, cle: String? = null) {
+    postSansReponse("/notifications/avis/${ApiClient.seg(id)}/ouvrir", "{}", cle)
+}
+
+/** « J'ai pris connaissance » : geste explicite, jamais déduit d'une ouverture. 409 : l'avis ne demande pas d'accusé. */
+suspend fun ApiClient.accuserAvis(id: String, cle: String? = null) {
+    postSansReponse("/notifications/avis/${ApiClient.seg(id)}/accuser", "{}", cle)
+}
+
+suspend fun ApiClient.pourquoiAvis(id: String): PourquoiAvis =
+    get("/notifications/avis/${ApiClient.seg(id)}/pourquoi", PourquoiAvis.serializer())
+
+/** Tout marquer lu : l'affichage seulement, un accusé attendu reste attendu. Renvoie le nombre d'éléments marqués. */
+suspend fun ApiClient.toutMarquerLu(eleveId: String? = null, cle: String? = null): Long =
+    post("/notifications/tout-lu", json.encodeToString(ToutLuCorps.serializer(), ToutLuCorps(eleveId)), ToutLuReponse.serializer(), cle = cle).nombre
+
+/** Logique d'écran pure de « Ce que j'ai reçu ». */
+object AvisRecus {
+    const val INTENTION_ACCUSE = "avis-accuse"
+    const val INTENTION_TOUT_LU = "avis-tout-lu"
+
+    fun intention(id: String) = "$INTENTION_ACCUSE:$id"
+
+    /** Les avis à accuser d'abord, puis du plus récent au plus ancien. */
+    fun trier(l: List<AvisRecu>): List<AvisRecu> =
+        l.sortedWith(compareByDescending<AvisRecu> { it.accuseAttendu }.thenByDescending { it.remisLe ?: "" })
+
+    fun etat(a: AvisRecu): String = when {
+        a.annule -> "Annulé par l'établissement"
+        a.accuseAttendu -> "À confirmer : « J'ai pris connaissance »"
+        a.statut == "accuse" || a.statut == "repondu" -> "Pris en compte"
+        a.statut == "lu" || a.statut == "ouvert" || a.ouvertLe != null -> "Lu"
+        else -> "Non lu"
+    }
+
+    fun libelleCanal(c: String) = when (c) {
+        "inapp" -> "dans l'application"
+        "push" -> "notification du téléphone"
+        "email" -> "e-mail"
+        "sms" -> "SMS"
+        else -> c
+    }
+
+    fun canaux(a: AvisRecu): String =
+        if (a.canaux.isEmpty()) "dans l'application" else a.canaux.joinToString(", ") { libelleCanal(it) }
+
+    fun libelleRaison(code: String) = when (code) {
+        "responsable_lien_actif", "responsable_sans_compte" -> "Vous êtes déclaré(e) responsable de l'élève concerné."
+        "eleve" -> "Vous êtes l'élève concerné."
+        else -> "Vous faites partie des personnes à prévenir pour cet avis."
+    }
+
+    fun libellesCanaux(p: PourquoiAvis): String =
+        if (p.canaux.isEmpty()) "Aucun envoi" else p.canaux.joinToString(", ") { "${libelleCanal(it.canal)} (${it.statut})" }
+
+    fun aAccuser(l: List<AvisRecu>) = l.count { it.accuseAttendu && !it.annule }
+}

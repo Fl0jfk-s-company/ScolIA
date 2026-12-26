@@ -15,6 +15,7 @@ struct EcranNotifications: View {
     var body: some View {
         Form {
             CeTelephone()
+            SectionAvisRecus(modele: modele)
             Chargeur(modele: modele, cle: "notifications", charger: {
                 let prefs = try await modele.client!.mesPreferencesNotif()
                 let envois = try await modele.client!.mesEnvoisNotif()
