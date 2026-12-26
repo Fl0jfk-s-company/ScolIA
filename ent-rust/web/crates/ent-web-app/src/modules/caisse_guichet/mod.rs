@@ -30,9 +30,18 @@ pub fn PageCaisseGuichet() -> impl IntoView {
     let section = RwSignal::new("caisses".to_string());
     let version = RwSignal::new(0u32);
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    let moteur = use_droits_moteur();
+    // Sans lecture des finances (accueil, secrétariat : seulement `facturation.guichet`), l'écran se réduit au dépôt d'une enveloppe.
     let reglements: Reglements = LocalResource::new(move || {
         let _ = version.get();
-        async { session::client().reglements_liste(None).await }
+        let lire = moteur.get_untracked().peut_lire_facturation();
+        async move {
+            if lire {
+                session::client().reglements_liste(None).await
+            } else {
+                Ok(Vec::new())
+            }
+        }
     });
     let options = vec![
         OptionSegment::new("caisses", "Caisses"),
@@ -47,11 +56,20 @@ pub fn PageCaisseGuichet() -> impl IntoView {
             sous_titre="Espèces et chèques reçus au guichet : une session de caisse par jour, comptée à la clôture, puis les chèques remis à la banque par bordereau.".to_string()
         />
         <RetourEcriture ecriture=ecriture/>
-        <Segmente nom="gch-section" legende="Section" options=options valeur=section/>
-        {move || match section.get().as_str() {
-            "enveloppes" => view! { <Enveloppes version=version ecriture=ecriture/> }.into_any(),
-            "remises" => view! { <Remises version=version ecriture=ecriture reglements=reglements/> }.into_any(),
-            _ => view! { <Caisses version=version ecriture=ecriture reglements=reglements/> }.into_any(),
+        {move || if moteur.get().peut_lire_facturation() {
+            view! {
+                <Segmente nom="gch-section" legende="Section" options=options.clone() valeur=section/>
+                {move || match section.get().as_str() {
+                    "enveloppes" => view! { <Enveloppes version=version ecriture=ecriture/> }.into_any(),
+                    "remises" => view! { <Remises version=version ecriture=ecriture reglements=reglements/> }.into_any(),
+                    _ => view! { <Caisses version=version ecriture=ecriture reglements=reglements/> }.into_any(),
+                }}
+            }.into_any()
+        } else {
+            view! {
+                <p class="texte-attenue">"Votre profil enregistre les enveloppes déposées à l'accueil ; la comptabilité les réceptionne."</p>
+                <NouvelleEnveloppe ecriture=ecriture/>
+            }.into_any()
         }}
     }
 }
