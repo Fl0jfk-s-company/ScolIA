@@ -28,7 +28,7 @@ pub fn PageDureesConservation() -> impl IntoView {
         <EnTetePage
             surtitre="Protection des données".to_string()
             titre="Durées de conservation".to_string()
-            sous_titre="ScolIA propose une durée pour chaque type de donnée. Rien n'est détruit tant qu'elle n'est pas validée.".to_string()
+            sous_titre="ScolIA propose une durée pour chaque type de donnée. Valider une durée ne détruit rien ; les nettoyages techniques déjà en place (traces d'accès, par exemple) suivent leurs propres réglages.".to_string()
         />
         <p><a href="/web/rgpd">"Retour à la protection des données"</a></p>
         <div class="rgpd-retour"><RetourEcriture ecriture=ecriture/></div>

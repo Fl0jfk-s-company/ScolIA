@@ -327,3 +327,13 @@ async fn sous_traitant_retire_et_ecritures_reservees() {
         6
     );
 }
+
+#[test]
+fn le_total_utilite_et_archive_respecte_la_loi() {
+    use crate::conservation::{controler_durees, Profil};
+    let prive = Profil::PriveSousContrat;
+    assert!(controler_durees("acc.trace", prive, Some(36), Some(1200)).is_err());
+    assert!(controler_durees("acc.trace", prive, Some(12), None).is_ok());
+    assert!(controler_durees("fin.piece", prive, Some(0), Some(108)).is_err());
+    assert!(controler_durees("fin.piece", prive, Some(12), Some(120)).is_ok());
+}

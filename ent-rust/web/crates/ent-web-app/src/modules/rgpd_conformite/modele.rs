@@ -93,7 +93,8 @@ pub fn corps_fiche(s: &SaisieFiche, base_proposee: &str) -> Result<FicheBody, &'
     if finalite.chars().count() > 1000 {
         return Err("La finalité est trop longue (1 000 caractères au plus).");
     }
-    let motif = non_vide(&s.motif);
+    // Champ masqué quand aucun motif n'est demandé : une ancienne saisie ne doit pas partir avec la fiche.
+    let motif = non_vide(&s.motif).filter(|_| motif_exige(&s.base_legale, base_proposee));
     if motif_exige(&s.base_legale, base_proposee) && motif.is_none() {
         return Err("Expliquez pourquoi vous retenez cette base légale.");
     }

@@ -240,6 +240,37 @@ pub fn bornes(code: &str, profil: Profil) -> Bornes {
     }
 }
 
+/// Contrôle d'une paire de durées : chaque durée dans ses bornes, et le **total** dans le plafond ou le
+/// plancher légal (sans quoi l'archive contournerait le maximum des traces, ou l'utilité nulle le
+/// minimum des pièces comptables).
+pub fn controler_durees(code: &str, profil: Profil, utilite: Option<i32>, intermediaire: Option<i32>) -> Result<(), &'static str> {
+    let b = bornes(code, profil);
+    for (v, min, max) in [
+        (utilite, b.utilite_min, b.utilite_max),
+        (intermediaire, b.intermediaire_min, b.intermediaire_max),
+    ] {
+        if let Some(v) = v {
+            if v > i32::from(DUREE_MAX_MOIS) {
+                return Err("durée trop longue");
+            }
+            if min.is_some_and(|m| v < i32::from(m)) {
+                return Err("durée inférieure au minimum légal connu");
+            }
+            if max.is_some_and(|m| v > i32::from(m)) {
+                return Err("durée supérieure au maximum légal connu");
+            }
+        }
+    }
+    let total = utilite.unwrap_or(0) + intermediaire.unwrap_or(0);
+    if code == "acc.trace" && total > 36 {
+        return Err("les traces d'accès se gardent 36 mois au plus, archive comprise");
+    }
+    if code == "fin.piece" && profil != Profil::Public && total < 120 {
+        return Err("les pièces comptables se gardent 10 ans au moins");
+    }
+    Ok(())
+}
+
 // Le sort final d'une catégorie ne s'ajuste pas (registre à conserver, sanctions effacées selon
 // R511-13 IV…) : seules les durées s'ajustent, dans leurs bornes.
 

@@ -386,7 +386,8 @@ fn construire_politique(profil: &Gouvernance, lignes: &[LigneRegle]) -> Politiqu
     let synthese = if profil.dpo_nomme {
         format!(
             "{nb_validees} catégorie(s) sur {total} validée(s). Tant qu'une catégorie n'est pas validée, \
-             aucune donnée de cette catégorie n'est détruite : elle est conservée."
+             la conservation automatique ne détruit aucune donnée de cette catégorie (les nettoyages techniques \
+             déjà en place, comme les traces d'accès, suivent leurs propres réglages)."
         )
     } else {
         format!(
@@ -546,6 +547,13 @@ impl PgEnt {
                 .map_err(db)?;
             journaliser(&mut tx, etab, o.id, code, "remplacee", acteur, role).await?;
         }
+        conservation::controler_durees(
+            code,
+            profil,
+            utilite_mois.map(i32::from).or(base.utilite_mois),
+            intermediaire_mois.map(i32::from).or(base.intermediaire_mois),
+        )
+        .map_err(invalide)?;
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO cons_regle (id, etablissement_id, categorie_code, version, utilite_mois, intermediaire_mois,
@@ -625,6 +633,14 @@ impl PgEnt {
                 .ok_or(EntDbError::ConflitDossier(
                     "aucune proposition à valider pour cette catégorie",
                 ))?;
+            // Les bornes dépendent du statut de l'établissement, qui a pu changer depuis la proposition.
+            conservation::controler_durees(
+                code,
+                Profil::parse(&gouv.profil).unwrap_or(Profil::PriveSousContrat),
+                ouverte.utilite_mois,
+                ouverte.intermediaire_mois,
+            )
+            .map_err(invalide)?;
             // L'ancienne règle validée est remplacée AVANT la nouvelle : l'index n'admet qu'une validée.
             if let Some(ancienne) = lignes
                 .iter()
