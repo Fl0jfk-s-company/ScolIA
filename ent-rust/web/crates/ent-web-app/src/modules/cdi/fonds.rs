@@ -1,0 +1,289 @@
+//! **Le fonds** (socle 45, lot BIB5) : récolement, propositions de désherbage, registre d'inventaire et import du
+//! catalogue. Rien n'est retiré ni déclaré perdu sans une décision (R-CDI12).
+
+use ent_types::cdi_stock::*;
+use ent_web_ui::{Bouton, Case, ChampTexte, EtatVide, Selection, Squelette, Variante, ZoneTexte};
+use leptos::prelude::*;
+use uuid::Uuid;
+
+use super::modele::{nettoyer_code, resume_recolement};
+use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use crate::noyau::erreurs::ErreurChargement;
+use crate::noyau::session;
+use crate::noyau::temps::{aujourdhui, date_longue};
+
+#[component]
+pub fn Fonds(cataloguer: bool) -> impl IntoView {
+    let version = RwSignal::new(0u32);
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    view! {
+        <RetourEcriture ecriture=ecriture/>
+        <Recolements ecriture=ecriture version=version/>
+        <Desherbage/>
+        <Inventaire/>
+        {cataloguer.then(|| view! { <Import ecriture=ecriture/> })}
+    }
+}
+
+fn localisations() -> LocalResource<Vec<(String, String)>> {
+    LocalResource::new(|| async {
+        session::client()
+            .cdi_localisations()
+            .await
+            .map(|l| {
+                l.into_iter()
+                    .map(|x| (x.id.to_string(), x.libelle))
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+}
+
+#[component]
+fn Recolements(ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let campagnes = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().cdi_recolements().await }
+    });
+    let lieux = localisations();
+    let libelle = RwSignal::new(String::new());
+    let lieu = RwSignal::new(String::new());
+    let choisie = RwSignal::new(None::<Uuid>);
+    let ouvrir = move |_| {
+        let n = NouveauRecolementCdi {
+            libelle: libelle.get_untracked(),
+            localisation_id: lieu.get_untracked().parse().ok(),
+        };
+        ecriture.lancer(async move {
+            let r = session::client().cdi_ouvrir_recolement(&n).await?;
+            choisie.try_set(Some(r.id));
+            libelle.try_set(String::new());
+            Ok("Campagne ouverte : scannez le rayon.".to_string())
+        });
+    };
+    view! {
+        <section aria-labelledby="cdi-recolement">
+            <h3 id="cdi-recolement" class="vs-section-titre">"Récolement"</h3>
+            <div class="dis-ligne">
+                <ChampTexte id="cdi-rec-nom" libelle="Nom de la campagne" valeur=libelle/>
+                {move || lieux.get().map(|l| view! {
+                    <Selection id="cdi-rec-lieu" libelle="Rayon" valeur=lieu
+                        options={std::iter::once((String::new(), "Tout le fonds".to_string())).chain(l).collect::<Vec<_>>()}/>
+                })}
+            </div>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(ouvrir)>"Ouvrir une campagne"</Bouton>
+            {move || match campagnes.get() {
+                None => view! { <Squelette lignes=2 libelle="Chargement des campagnes…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| campagnes.refetch())/> }.into_any(),
+                Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucune campagne" message="Ouvrez une campagne pour contrôler un rayon."/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    <ul class="voy-liste voy-liste--simple">
+                        {l.into_iter().map(|r| {
+                            let id = r.id;
+                            view! {
+                                <li class="voy-ligne">
+                                    <span>{format!("{} · ouverte le {} · {} scanné(s){}", r.libelle, date_longue(r.ouvert_le), r.scannes, r.clos_le.map(|d| format!(" · close le {}", date_longue(d))).unwrap_or_default())}</span>
+                                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| choisie.set(Some(id)))>"Ouvrir"</Bouton>
+                                    {move || (choisie.get() == Some(id)).then(|| view! { <Campagne id=id close=r.clos_le.is_some() ecriture=ecriture version=version/> })}
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn Campagne(id: Uuid, close: bool, ecriture: Ecriture, version: RwSignal<u32>) -> impl IntoView {
+    let bilan = LocalResource::new(move || {
+        let _ = version.get();
+        async move { session::client().cdi_bilan_recolement(id).await }
+    });
+    let code = RwSignal::new(String::new());
+    let perdus = RwSignal::new(Vec::<Uuid>::new());
+    let scanner = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let code_barres = match nettoyer_code(&code.get_untracked()) {
+            Ok(c) => c,
+            Err(m) => {
+                ecriture.erreur.set(Some(m));
+                return;
+            }
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .cdi_scanner_recolement(id, &ScanRecolementCdi { code_barres })
+                .await?;
+            code.try_set(String::new());
+            Ok("Scanné.".to_string())
+        });
+    };
+    let clore = move |_| {
+        let c = CloreRecolementCdi {
+            perdus: perdus.get_untracked(),
+        };
+        ecriture.lancer(async move {
+            session::client()
+                .cdi_clore_recolement(id, &c)
+                .await
+                .map(|()| "Campagne close.".to_string())
+        });
+    };
+    view! {
+        <div>
+            {(!close).then(|| view! {
+                <form class="dis-ligne" on:submit=scanner>
+                    <ChampTexte id=format!("cdi-scan-{id}") libelle="Code-barres scanné" valeur=code/>
+                    <button type="submit" class="ui-btn ui-btn--secondaire">"Ajouter"</button>
+                </form>
+            })}
+            {move || match bilan.get() {
+                None => view! { <Squelette lignes=2 libelle="Calcul du bilan…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| bilan.refetch())/> }.into_any(),
+                Some(Ok(b)) => {
+                    let resume = resume_recolement(&b);
+                    view! {
+                        <p>{resume}</p>
+                        {(!b.en_pret_mais_presents.is_empty()).then(|| view! {
+                            <p>{format!("En prêt mais en rayon (retour oublié ?) : {}", b.en_pret_mais_presents.iter().map(|x| format!("{} ({})", x.titre, x.code_barres)).collect::<Vec<_>>().join(", "))}</p>
+                        })}
+                        {(!b.mal_ranges.is_empty()).then(|| view! {
+                            <p>{format!("Mal rangés : {}", b.mal_ranges.iter().map(|x| format!("{} ({})", x.titre, x.code_barres)).collect::<Vec<_>>().join(", "))}</p>
+                        })}
+                        {(!b.inconnus.is_empty()).then(|| view! { <p>{format!("Codes inconnus : {}", b.inconnus.join(", "))}</p> })}
+                        <ul class="voy-liste voy-liste--simple" aria-label="Manquants">
+                            {b.manquants.iter().map(|m| {
+                                let e = m.exemplaire_id;
+                                let coche = RwSignal::new(false);
+                                Effect::new(move |_| {
+                                    let c = coche.get();
+                                    perdus.update(|p| {
+                                        p.retain(|x| *x != e);
+                                        if c {
+                                            p.push(e);
+                                        }
+                                    });
+                                });
+                                view! {
+                                    <li class="voy-ligne">
+                                        <span>{format!("Manquant : {} ({})", m.titre, m.code_barres)}</span>
+                                        {(!close).then(|| view! { <Case id=format!("cdi-perdu-{e}") libelle="Déclarer perdu" coche=coche/> })}
+                                    </li>
+                                }
+                            }).collect_view()}
+                        </ul>
+                    }.into_any()
+                }
+            }}
+            {(!close).then(|| view! { <Bouton variante=Variante::Primaire on_click=Callback::new(clore)>"Clore la campagne"</Bouton> })}
+        </div>
+    }
+}
+
+#[component]
+fn Desherbage() -> impl IntoView {
+    let annees = RwSignal::new("5".to_string());
+    let demande = RwSignal::new(None::<i32>);
+    let liste = LocalResource::new(move || {
+        let d = demande.get();
+        async move {
+            match d {
+                Some(a) => session::client().cdi_desherbage(a).await.map(Some),
+                None => Ok(None),
+            }
+        }
+    });
+    view! {
+        <section aria-labelledby="cdi-desherbage">
+            <h3 id="cdi-desherbage" class="vs-section-titre">"Désherbage"</h3>
+            <p>"Documents acquis depuis longtemps et plus empruntés. La liste propose ; le retrait se décide document par document dans sa fiche."</p>
+            <ChampTexte id="cdi-des-annees" libelle="Sans emprunt depuis (années)" valeur=annees genre="number"/>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| demande.set(annees.get_untracked().trim().parse().ok()))>"Proposer"</Bouton>
+            {move || match liste.get() {
+                None => view! { <Squelette lignes=2 libelle="Recherche…"/> }.into_any(),
+                Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
+                Some(Ok(None)) => ().into_any(),
+                Some(Ok(Some(l))) if l.is_empty() => view! { <EtatVide titre="Rien à proposer" message="Aucun document ne correspond."/> }.into_any(),
+                Some(Ok(Some(l))) => view! {
+                    <ul class="voy-liste voy-liste--simple">
+                        {l.into_iter().map(|p| view! {
+                            <li class="voy-ligne">{format!(
+                                "{} ({}) · dernier prêt : {} · état : {}",
+                                p.titre,
+                                p.code_barres,
+                                p.dernier_pret.map_or("jamais".to_string(), date_longue),
+                                p.etat
+                            )}</li>
+                        }).collect_view()}
+                    </ul>
+                }.into_any(),
+            }}
+        </section>
+    }
+}
+
+#[component]
+fn Inventaire() -> impl IntoView {
+    let annee = RwSignal::new(String::new());
+    Effect::new(move |_| {
+        annee.set(chrono::Datelike::year(&aujourdhui()).to_string());
+    });
+    view! {
+        <section aria-labelledby="cdi-inventaire">
+            <h3 id="cdi-inventaire" class="vs-section-titre">"Registre d'inventaire"</h3>
+            <ChampTexte id="cdi-inv-annee" libelle="Année" valeur=annee genre="number"/>
+            <a class="ui-btn ui-btn--secondaire" download="inventaire.csv"
+                href=move || format!("/web/api/cdi/inventaire/csv?annee={}", annee.get())>"Télécharger les entrées et sorties (CSV)"</a>
+        </section>
+    }
+}
+
+#[component]
+fn Import(ecriture: Ecriture) -> impl IntoView {
+    let csv = RwSignal::new(String::new());
+    let lieu = RwSignal::new(String::new());
+    let lieux = localisations();
+    let resultat = RwSignal::new(None::<(bool, ResultatImportCdi)>);
+    let lancer = move |apercu: bool| {
+        let Ok(localisation_id) = lieu.get_untracked().parse() else {
+            ecriture
+                .erreur
+                .set(Some("Choisissez le rayon des exemplaires.".into()));
+            return;
+        };
+        let i = ImportCatalogueCdi {
+            csv: csv.get_untracked(),
+            localisation_id,
+            apercu,
+        };
+        ecriture.lancer(async move {
+            let r = session::client().cdi_importer(&i).await?;
+            resultat.try_set(Some((i.apercu, r)));
+            Ok(if i.apercu {
+                "Aperçu prêt : rien n'a été écrit."
+            } else {
+                "Import terminé."
+            }
+            .to_string())
+        });
+    };
+    view! {
+        <section aria-labelledby="cdi-import">
+            <h3 id="cdi-import" class="vs-section-titre">"Importer un catalogue"</h3>
+            <ZoneTexte id="cdi-import-csv" libelle="Contenu du fichier" valeur=csv
+                aide="Une ligne d'en-tête puis, par document : titre;auteur;isbn;nature;nombre;cote."/>
+            {move || lieux.get().map(|l| view! {
+                <Selection id="cdi-import-lieu" libelle="Rayon" valeur=lieu
+                    options={std::iter::once((String::new(), "Choisir…".to_string())).chain(l).collect::<Vec<_>>()}/>
+            })}
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| lancer(true))>"Aperçu"</Bouton>
+            <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| lancer(false))>"Importer"</Bouton>
+            {move || resultat.get().map(|(apercu, r)| view! {
+                <p>{format!("{} : {} document(s), {} exemplaire(s), {} ligne(s) écartée(s).", if apercu { "Aperçu" } else { "Importé" }, r.notices, r.exemplaires, r.erreurs.len())}</p>
+                <ul>{r.erreurs.into_iter().take(50).map(|e| view! { <li>{e}</li> }).collect_view()}</ul>
+            })}
+        </section>
+    }
+}

@@ -40,6 +40,9 @@ pub fn sections(d: DroitsCdi) -> Vec<(&'static str, &'static str)> {
         v.push(("series", "Séries de classe"));
         v.push(("pertes", "Pertes"));
     }
+    if d.exemplaires {
+        v.push(("fonds", "Le fonds"));
+    }
     if d.preter || d.localiser {
         v.push(("lieu", "Présences"));
     }
@@ -85,6 +88,16 @@ pub fn libelle_issue(code: &str) -> &'static str {
         "remise" => "Remise gracieuse",
         _ => "Classé sans suite",
     }
+}
+
+/// « 12 attendus, 10 scannés, 2 manquants » : ce qui frappe d'abord.
+pub fn resume_recolement(b: &ent_types::cdi_stock::BilanRecolementCdi) -> String {
+    format!(
+        "{} attendu(s), {} scanné(s), {} manquant(s).",
+        b.attendus,
+        b.scannes,
+        b.manquants.len()
+    )
 }
 
 pub const JOURS_SEMAINE: [(&str, &str); 7] = [
@@ -738,6 +751,7 @@ mod tests {
                 "comptoir",
                 "series",
                 "pertes",
+                "fonds",
                 "lieu",
                 "mes-prets",
                 "reglages"
