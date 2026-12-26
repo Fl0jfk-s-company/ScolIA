@@ -403,15 +403,6 @@ public struct Effectif: Codable, Sendable {
     public let eleves: [EleveEffectif]
 }
 
-public struct CahierTexte: Codable, Identifiable, Sendable {
-    public let id: String
-    public let classe: String
-    public let matiereLibelle: String
-    public let titre: String
-    public let consigne: String
-    public let pourLe: String
-}
-
 // MARK: - Messagerie, annonces
 
 public struct MsgFil: Codable, Identifiable, Sendable {

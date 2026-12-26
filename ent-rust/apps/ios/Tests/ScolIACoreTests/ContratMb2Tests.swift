@@ -57,8 +57,6 @@ final class ContratMb2Tests: XCTestCase {
         "devoirs": { _ = try await $0.devoirsClasse(periodeId: "p1", classe: "4B") },
         "eleves_devoirs": { _ = try await $0.devoirsEleve("e1", periodeId: "p1") },
         "classes_effectif": { _ = try await $0.effectif(classe: "4B", jour: "2027-03-08") },
-        "cahier_texte": { _ = try await $0.cahierTexte(classe: "4B") },
-        "cahier_texte_eleve": { _ = try await $0.cahierTexte(eleveId: "e1") },
         "messages_fils": { _ = try await $0.fils() },
         "messages_fil": { _ = try await $0.fil("f1") },
         "messages_repondre": { _ = try await $0.repondre(filId: "f1", corps: "Merci") },
@@ -182,8 +180,8 @@ final class ContratMb2Tests: XCTestCase {
         _ = try? await c.accepterInvitationAgent(jeton: String(repeating: "ab", count: 48), InvitationAgentAcceptation(motDePasse: "x"))
         _ = try? await c.passkeyRegisterStart()
         try? await c.passkeyRegisterFinish(token: "t", credential: [:], nom: "iPhone", motDePasse: "x")
-        for chemin in [Chemins.mesCreneaux("2027-03-08"), Chemins.edtEleve("e1", "2027-03-08"), Chemins.cahierClasse("4B"),
-                       Chemins.cahier("e1"), Chemins.notes("e1"), Chemins.fils, Chemins.enfants] {
+        for chemin in [Chemins.mesCreneaux("2027-03-08"), Chemins.edtEleve("e1", "2027-03-08"), Chemins.cahierSeances(jour: "2027-03-08"),
+                       Chemins.cahierEleve("e1", jour: "2027-03-08"), Chemins.notes("e1"), Chemins.fils, Chemins.enfants] {
             _ = try? await c.getBrut(chemin)
         }
         XCTAssertEqual(s.recues.count, 13)

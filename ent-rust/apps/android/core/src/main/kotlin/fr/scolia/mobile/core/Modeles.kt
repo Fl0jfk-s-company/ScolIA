@@ -360,19 +360,6 @@ data class Devoir(
     val sur: Double = 20.0,
 )
 
-/** Entrée du cahier de textes (`GET /cahier-texte`). */
-@Serializable
-data class CahierTexte(
-    val id: String,
-    val classe: String,
-    @SerialName("matiere_libelle") val matiereLibelle: String,
-    val titre: String,
-    val consigne: String,
-    @SerialName("pour_le") val pourLe: String,
-    @SerialName("cree_le") val creeLe: String,
-    @SerialName("created_at") val createdAt: String = "",
-)
-
 // ---------- Messagerie ----------
 
 @Serializable
