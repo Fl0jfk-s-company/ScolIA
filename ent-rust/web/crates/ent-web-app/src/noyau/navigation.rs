@@ -318,6 +318,10 @@ pub const FICHES_RELIEES: &str = "/web/direction/fiches-reliees";
 pub const PERSONNES: &str = "/web/personnes";
 /// Remettre un élève à l'accueil (socle 4, A5) : `accueil.remise`.
 pub const REMISE_ELEVE: &str = "/web/accueil-remise";
+/// Procurations temporaires (secrétariat : `remise.gerer` ; famille : la sienne) et cartes de retrait.
+pub const PROCURATIONS: &str = "/web/procurations";
+pub const CARTES_RETRAIT: &str = "/web/cartes-retrait";
+pub const MES_PROCURATIONS: &str = "/web/famille/procurations";
 pub const MES_COMPTES: &str = "/web/securite/mes-comptes";
 pub const ROLES: &str = "/web/direction/roles";
 pub const ROLES_NOUVEAU: &str = "/web/direction/roles/nouveau";
@@ -1251,6 +1255,11 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             SIGNALER_CHANGEMENT,
             NomIcone::Personne,
         ));
+        v.push(entree(
+            "Procuration temporaire",
+            MES_PROCURATIONS,
+            NomIcone::Personne,
+        ));
     }
     // Socle 42 : la liste minimale des sorties est ouverte au personnel (`voyages.annuaire`) ; les
     // familles et les élèves voient les sorties où l'enfant est inscrit.
@@ -1558,6 +1567,17 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Personne,
         ));
     }
+    if droits.personnel && moteur.a("remise.gerer") {
+        v.push(entree("Procurations", PROCURATIONS, NomIcone::Personne));
+    }
+    // La carte se vérifie à l'accueil (`accueil.remise`) et s'émet au secrétariat (`remise.gerer`).
+    if droits.personnel && (moteur.a("remise.gerer") || moteur.a("accueil.remise")) {
+        v.push(entree(
+            "Cartes de retrait",
+            CARTES_RETRAIT,
+            NomIcone::Passkey,
+        ));
+    }
     // Transverse « individu » : relier les fiches d'une même personne (direction, secrétariat ; le serveur reste juge).
     if moteur.a_etablissement("personnes.individu.relier") {
         v.push(entree("Fiches reliées", FICHES_RELIEES, NomIcone::Personne));
@@ -1856,6 +1876,7 @@ mod tests {
                 SANTE_ENFANT,
                 ACTIVITES_ENFANT,
                 SIGNALER_CHANGEMENT,
+                MES_PROCURATIONS,
                 VOYAGES,
                 AUTORISATIONS,
                 INTERNAT_FAMILLE,
@@ -1992,6 +2013,18 @@ mod tests {
         for absent in [REFERENTIEL, SIGNALEMENTS] {
             assert!(!seul.contains(&absent.to_string()));
         }
+    }
+
+    #[test]
+    fn les_ecrans_de_remise_suivent_leurs_droits() {
+        let moteur = |action: &str| DroitsMoteur::new(vec![droit(action, "etablissement")]);
+        let v = adresses(droits_du_role("administratif"), &moteur("remise.gerer"));
+        assert!(v.contains(&PROCURATIONS.to_string()) && v.contains(&CARTES_RETRAIT.to_string()));
+        let v = adresses(droits_du_role("administratif"), &moteur("accueil.remise"));
+        assert!(!v.contains(&PROCURATIONS.to_string()));
+        assert!(v.contains(&REMISE_ELEVE.to_string()) && v.contains(&CARTES_RETRAIT.to_string()));
+        let v = adresses(droits_du_role("administratif"), &DroitsMoteur::default());
+        assert!(!v.contains(&CARTES_RETRAIT.to_string()));
     }
 
     #[test]
@@ -2391,6 +2424,7 @@ mod tests {
                 SANTE_ENFANT,
                 ACTIVITES_ENFANT,
                 SIGNALER_CHANGEMENT,
+                MES_PROCURATIONS,
                 VOYAGES,
                 AUTORISATIONS,
                 INTERNAT_FAMILLE,
