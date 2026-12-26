@@ -1,0 +1,13 @@
+{
+  "corps": [
+    {
+      "demande_le": "2026-12-20T10:00:00Z",
+      "eleve_initiale": "M.",
+      "eleve_prenom": "Léa",
+      "id": "l1",
+      "lien": "mère"
+    }
+  ],
+  "route": "GET /dossier/mes-liens-en-attente",
+  "statut": 200
+}

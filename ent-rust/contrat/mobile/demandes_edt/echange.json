@@ -1,0 +1,5 @@
+{
+  "corps": { "etablissement_id": null, "seance_id": null, "lieu_id": null, "collegue_seance_id": null, "collegue_repond_le": null, "decide_par": null, "decide_le": null, "modification_id": null, "id": "d2", "nature": "echange", "demandeur_user_id": "u1", "nouveau_jour": null, "heure_debut": null, "heure_fin": null, "collegue_user_id": "u2", "collegue_accepte": true, "raison": null, "etat": "en_attente_adjoint", "decision_motif": null, "auto": false, "cree_le": "2026-12-24T09:00:00Z" },
+  "route": "POST /edt/demandes/{id}/echange",
+  "statut": 200
+}

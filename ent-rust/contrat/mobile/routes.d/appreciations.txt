@@ -1,0 +1,6 @@
+# Appréciations de bulletin par cours (socle 21, V6), professeur : la série d'un cours pour une période et la saisie d'une
+# appréciation (brouillon ou validée). Cours et périodes viennent de `GET /eva/enseignements` et `/eva/cours/{id}/periodes`.
+# Appréciation générale, banque de phrases, aide de l'IA, historique et remarques restent sur le web (D-003).
+# Fixtures dans `contrat/mobile/appreciations/`, décodées par `AppreciationsTest` (Kotlin) et `AppreciationsTests` (Swift).
+GET /eva/v6/cours/{id}/serie
+POST /eva/v6/appreciations
