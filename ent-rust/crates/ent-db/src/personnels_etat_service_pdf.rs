@@ -7,12 +7,17 @@ use ent_pdf::{
 
 use crate::documents::{DemandeRendu, ErreurRendu};
 
-fn toutes<'a>(d: &'a DemandeRendu<'_>, cle: &str) -> Vec<&'a str> {
-    d.donnees.iter().filter(|x| x.cle == cle).map(|x| x.valeur.as_str()).collect()
+/// Lignes numérotées d'une même famille : `cours.000`, `cours.001`…
+fn toutes<'a>(d: &'a DemandeRendu<'_>, famille: &str) -> Vec<&'a str> {
+    d.donnees
+        .iter()
+        .filter(|x| x.cle.strip_prefix(famille).is_some_and(|r| r.starts_with('.')))
+        .map(|x| x.valeur.as_str())
+        .collect()
 }
 
 fn une<'a>(d: &'a DemandeRendu<'_>, cle: &str) -> &'a str {
-    toutes(d, cle).first().copied().unwrap_or("")
+    d.donnees.iter().find(|x| x.cle == cle).map_or("", |x| x.valeur.as_str())
 }
 
 fn tableau(entetes: &[(&str, f32)], lignes: Vec<Vec<String>>) -> Bloc {

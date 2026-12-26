@@ -60,7 +60,7 @@ fn Qualite() -> impl IntoView {
     let q = LocalResource::new(|| async { session::client().personnels_qualite().await });
     view! {
         <section class="rva-section" aria-labelledby="rva-qualite">
-            <h2 id="rva-qualite" class="vs-section-titre">"Qualité des accès"</h2>
+            <h2 id="rva-qualite" class="vs-section-titre">"Qualité des personnels"</h2>
             {move || match q.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement du tableau de qualité…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| q.refetch())/> }.into_any(),

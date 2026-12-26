@@ -217,12 +217,13 @@ fn donnees(c: &Value) -> Vec<DonneeRendu> {
             mettre(cle, v);
         }
     }
-    for x in c["composantes"].as_array().into_iter().flatten() {
+    // Une clé par ligne, numérotée : le module Documents n'en garde qu'une valeur, et l'ordre se conserve.
+    for (i, x) in c["composantes"].as_array().into_iter().flatten().enumerate() {
         let nature = libelle_code(COMPOSANTES_SERVICE, x["nature"].as_str().unwrap_or(""));
-        mettre("composante", format!("{nature}|{}|{}", t(&x["libelle"]).replace('|', " "), h(&x["heures"]).unwrap_or_default()));
+        mettre(&format!("composante.{i:03}"), format!("{nature}|{}|{}", t(&x["libelle"]).replace('|', " "), h(&x["heures"]).unwrap_or_default()));
     }
-    for x in c["cours"].as_array().into_iter().flatten() {
-        mettre("cours", format!("{}|{}", t(&x["libelle"]).replace('|', " "), h(&x["heures"]).unwrap_or_else(|| "non précisé".into())));
+    for (i, x) in c["cours"].as_array().into_iter().flatten().enumerate() {
+        mettre(&format!("cours.{i:03}"), format!("{}|{}", t(&x["libelle"]).replace('|', " "), h(&x["heures"]).unwrap_or_else(|| "non précisé".into())));
     }
     out
 }
@@ -718,8 +719,9 @@ impl PgEnt {
         type L = (Uuid, String, String, NaiveDate, Option<NaiveDate>, Option<String>, Option<f64>, Option<String>);
         let l: Vec<L> = sqlx::query_as(
             "SELECT m.id, btrim(coalesce(p.prenom || ' ', '') || p.nom), t.libelle, m.du, m.au,
-                    m.remuneration_nature, m.remuneration_volume::float8, m.remuneration_unite
+                    r.nature, r.volume::float8, r.unite
                FROM ent_mission m
+               LEFT JOIN ent_rh_mission_remuneration r ON r.etablissement_id = m.etablissement_id AND r.mission_id = m.id
                JOIN ent_mission_type t ON t.id = m.type_id
                JOIN ent_agent a ON a.etablissement_id = m.etablissement_id AND a.id = m.agent_id
                JOIN ent_personne p ON p.etablissement_id = a.etablissement_id AND p.id = a.personne_id
@@ -741,20 +743,37 @@ impl PgEnt {
         self.exiger_personnels(etab, actor, role, Action::PersonnelsServiceDuGerer).await?;
         let (nature, volume, unite) = remuneration_valide(b)?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let agent: Option<Uuid> = sqlx::query_scalar(
-            "UPDATE ent_mission SET remuneration_nature = $3, remuneration_volume = $4::float8::numeric(6,2), remuneration_unite = $5
-              WHERE etablissement_id = $1 AND id = $2 AND annule_le IS NULL RETURNING agent_id",
-        )
-        .bind(etab)
-        .bind(mission)
-        .bind(&nature)
-        .bind(volume)
-        .bind(&unite)
-        .fetch_optional(&mut *tx)
+        let agent: Option<Uuid> =
+            sqlx::query_scalar("SELECT agent_id FROM ent_mission WHERE etablissement_id = $1 AND id = $2 AND annule_le IS NULL FOR UPDATE")
+                .bind(etab)
+                .bind(mission)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+        let agent = agent.ok_or_else(introuvable)?;
+        match &nature {
+            None => {
+                sqlx::query("DELETE FROM ent_rh_mission_remuneration WHERE etablissement_id = $1 AND mission_id = $2").bind(etab).bind(mission)
+            }
+            Some(n) => sqlx::query(
+                "INSERT INTO ent_rh_mission_remuneration (etablissement_id, mission_id, nature, volume, unite, modifie_par_user_id)
+                 VALUES ($1,$2,$3,$4::float8::numeric(6,2),$5,$6)
+                 ON CONFLICT (etablissement_id, mission_id) DO UPDATE
+                    SET nature = EXCLUDED.nature, volume = EXCLUDED.volume, unite = EXCLUDED.unite, modifie_le = now(),
+                        modifie_par_user_id = EXCLUDED.modifie_par_user_id",
+            )
+            .bind(etab)
+            .bind(mission)
+            .bind(n)
+            .bind(volume)
+            .bind(&unite)
+            .bind(actor),
+        }
+        .execute(&mut *tx)
         .await
         .map_err(ecriture)?;
-        let agent = agent.ok_or_else(introuvable)?;
-        let faits = json!({ "mission_id": mission, "agent_id": agent, "nature": nature, "volume": volume, "unite": unite });
+        // Ni nature ni volume hors de la brique paie : le journal et l'événement disent seulement qu'elle a changé.
+        let faits = json!({ "mission_id": mission, "agent_id": agent });
         journal_tx(&mut tx, etab, "mission_remuneration", "Nature de rémunération d'une mission modifiée", faits.clone(), actor).await?;
         publier_tx(&mut tx, etab, types::MISSION_REMUNERATION_MODIFIEE, agent, faits, actor).await?;
         tx.commit().await.map_err(db)
@@ -817,8 +836,8 @@ mod tests {
         let d = donnees(&v);
         let une = |cle: &str| d.iter().find(|x| x.cle == cle).map(|x| x.valeur.as_str());
         assert_eq!(une("obligation"), Some("18 h"));
-        assert_eq!(une("composante"), Some("Décharge|x|1,5 h"));
-        assert_eq!(une("cours"), Some("4A : Maths|3,5 h"));
+        assert_eq!(une("composante.000"), Some("Décharge|x|1,5 h"));
+        assert_eq!(une("cours.000"), Some("4A : Maths|3,5 h"));
         assert_eq!(une("ecart"), None);
     }
 }

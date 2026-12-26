@@ -1738,10 +1738,12 @@ Ordre recommandé : **P0** (indépendant, immédiatement utile) → P1 → (P2, 
 | **PRS-129** publication prévisionnelle | l'enseignant lit ses cours de l'année à venir ; **aucun service ne s'ouvre, donc aucun accès aux élèves** ; un changement ultérieur le prévient, une fois par jour au plus | idem |
 | **PRS-130** service dû | obligation, décharges, pondérations ; écart et heures supplémentaires année calculés par le serveur ; ni grade, ni montant | `service_du_calcule_…` |
 | **PRS-131** état de service | version figée, document PDF au dossier, réserve possible avant de signer, signature par passkey de l'agent puis de la direction (ou papier) ; un changement de service rend la version « dépassée » | idem |
-| **PRS-132** rémunération des missions | nature et volume indicatifs, export CSV pour la paie ; jamais de montant | `remuneration_indicative_…` |
+| **PRS-132** rémunération des missions | nature et volume indicatifs, export CSV pour la paie ; jamais de montant. Rangés dans la brique paie (`ent_rh_mission_remuneration`) et non sur `ent_mission` : la garde RHP-255 interdit toute rémunération dans les tables du personnel ; journal et événement n'en portent ni nature ni volume | `remuneration_indicative_…` |
 | **PRS-126** pièces d'un contrôle | trois exports (personnels, structure, emplois du temps), sans coordonnée ni nom d'élève, tracés | idem |
 
 Écrans : `/web/personnels/prevision` (direction et coordinateurs), `/web/personnels/service-du` (gestion), `/web/personnels/mon-service` (enseignant).
+
+Le tableau de qualité (**PRS-100**) compte désormais aussi les invitations sans réponse, les services sans enseignant, les classes sans professeur principal, les créneaux sans service, les qualifications expirées et les intervenants sans référent.
 
 **Décisions par défaut.** (1) Le contreseing revient à la direction qui envoie l'état, à défaut à la première personne de direction ayant une fiche. (2) Un état de service refusé ou remplacé avant signature est annulé ; signé, il reste au dossier. (3) Une proposition de coordinateur ne contient que les services de sa discipline.
 

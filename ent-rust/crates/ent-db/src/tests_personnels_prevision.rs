@@ -49,7 +49,7 @@ async fn coordonner_maths(c: &Cadre) -> Uuid {
 }
 
 async fn avis(c: &Cadre, user: Uuid, titre: &str) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND user_id = $2 AND titre = $3")
+    sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND destinataire_user_id = $2 AND titre = $3")
         .bind(c.etab)
         .bind(user)
         .bind(titre)
@@ -261,6 +261,8 @@ async fn service_du_calcule_puis_signe_avec_reserve() {
 async fn remuneration_indicative_et_pieces_d_un_controle() {
     let Some(c) = Cadre::nouveau().await else { return eprintln!("skip: ENT_DATABASE_URL") };
     let mission = coordonner_maths(&c).await;
+    let q = c.ent.qualite_personnels_for_actor(c.etab, c.dir, "direction").await.unwrap();
+    assert_eq!((q.services_vacants, q.classes_sans_pp), (1, 1));
     let b = RemunerationMissionBody { nature: Some("hse".into()), volume: Some(12.0), unite: Some("heures".into()) };
     assert!(est_interdit(&c.ent.mission_remuneration_for_actor(c.etab, c.prof, "prof", mission, &b).await.unwrap_err()));
     let faux = RemunerationMissionBody { nature: Some("prime".into()), ..Default::default() };

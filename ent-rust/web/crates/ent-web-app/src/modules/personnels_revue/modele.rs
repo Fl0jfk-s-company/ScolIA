@@ -176,6 +176,42 @@ pub fn tuiles(q: &QualitePersonnelsDto) -> Vec<TuileQualite> {
             ton: alerte(q.delegations_ouvertes_60_jours, TonEtat::Avertissement),
             aide: "À confirmer ou à révoquer.",
         },
+        TuileQualite {
+            libelle: "Invitations sans réponse",
+            valeur: q.invitations_en_attente,
+            ton: alerte(q.invitations_en_attente, TonEtat::Avertissement),
+            aide: "Envoyées, mais pas encore acceptées : à relancer depuis la fiche.",
+        },
+        TuileQualite {
+            libelle: "Services sans enseignant",
+            valeur: q.services_vacants,
+            ton: alerte(q.services_vacants, TonEtat::Avertissement),
+            aide: "Cours ouverts cette année, sans titulaire ni suppléant aujourd'hui.",
+        },
+        TuileQualite {
+            libelle: "Classes sans professeur principal",
+            valeur: q.classes_sans_pp,
+            ton: alerte(q.classes_sans_pp, TonEtat::Avertissement),
+            aide: "À nommer depuis les missions.",
+        },
+        TuileQualite {
+            libelle: "Créneaux sans service",
+            valeur: q.creneaux_sans_service,
+            ton: alerte(q.creneaux_sans_service, TonEtat::Avertissement),
+            aide: "L'emploi du temps ne dit pas quel cours ils servent.",
+        },
+        TuileQualite {
+            libelle: "Qualifications expirées",
+            valeur: q.qualifications_expirees,
+            ton: alerte(q.qualifications_expirees, TonEtat::Avertissement),
+            aide: "Secourisme, conduite, baignade… à renouveler, pour des personnes en poste.",
+        },
+        TuileQualite {
+            libelle: "Intervenants sans référent",
+            valeur: q.intervenants_sans_referent,
+            ton: alerte(q.intervenants_sans_referent, TonEtat::Avertissement),
+            aide: "Chaque personne de passage doit avoir un référent.",
+        },
     ]
 }
 
@@ -278,9 +314,16 @@ mod tests {
             sans_passkey: 4,
             engagements_limites_sans_fin: 0,
             delegations_ouvertes_60_jours: 1,
+            invitations_en_attente: 0,
+            services_vacants: 3,
+            classes_sans_pp: 0,
+            creneaux_sans_service: 0,
+            qualifications_expirees: 0,
+            intervenants_sans_referent: 0,
         };
         let t = tuiles(&q);
-        assert_eq!(t.len(), 5);
+        assert_eq!(t.len(), 11);
+        assert_eq!((t[6].valeur, t[6].ton), (3, TonEtat::Avertissement));
         assert_eq!(t[0].ton, TonEtat::Mal);
         assert_eq!(t[1].ton, TonEtat::Ok);
         assert_eq!(t[2].ton, TonEtat::Avertissement);

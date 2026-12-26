@@ -2,7 +2,7 @@
 -- Rien ici ne donne de droit : les services de l'année suivante restent « prévus » jusqu'à leur ouverture.
 
 -- ── Vœux de service ─────────────────────────────────────────────────────────────────────────────────────────────────
-CREATE TABLE ent_voeu_campagne (
+CREATE TABLE IF NOT EXISTS ent_voeu_campagne (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL
         CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
@@ -18,7 +18,7 @@ CREATE TABLE ent_voeu_campagne (
         REFERENCES ent_annee_scolaire (id, etablissement_id) ON DELETE CASCADE
 );
 
-CREATE TABLE ent_agent_voeu_service (
+CREATE TABLE IF NOT EXISTS ent_agent_voeu_service (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL
         CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
@@ -36,11 +36,11 @@ CREATE TABLE ent_agent_voeu_service (
     CONSTRAINT ent_agent_voeu_service_agent_fk FOREIGN KEY (etablissement_id, agent_id)
         REFERENCES ent_agent (etablissement_id, id) ON DELETE CASCADE
 );
-CREATE INDEX ent_agent_voeu_service_agent_idx ON ent_agent_voeu_service (etablissement_id, agent_id);
+CREATE INDEX IF NOT EXISTS ent_agent_voeu_service_agent_idx ON ent_agent_voeu_service (etablissement_id, agent_id);
 
 -- ── Scénarios et propositions de répartition ────────────────────────────────────────────────────────────────────────
 -- Un scénario de la direction n'a pas de discipline ; une proposition de coordinateur en a une.
-CREATE TABLE ent_repartition_scenario (
+CREATE TABLE IF NOT EXISTS ent_repartition_scenario (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL
         CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
@@ -65,12 +65,12 @@ CREATE TABLE ent_repartition_scenario (
     CONSTRAINT ent_repartition_scenario_agent_fk FOREIGN KEY (etablissement_id, propose_par_agent_id)
         REFERENCES ent_agent (etablissement_id, id) ON DELETE RESTRICT
 );
-CREATE INDEX ent_repartition_scenario_annee_idx ON ent_repartition_scenario (etablissement_id, annee_id);
+CREATE INDEX IF NOT EXISTS ent_repartition_scenario_annee_idx ON ent_repartition_scenario (etablissement_id, annee_id);
 -- Un seul scénario retenu par année, une seule proposition retenue par discipline.
-CREATE UNIQUE INDEX ent_repartition_scenario_retenu_uq
+CREATE UNIQUE INDEX IF NOT EXISTS ent_repartition_scenario_retenu_uq
     ON ent_repartition_scenario (etablissement_id, annee_id, coalesce(discipline_code, '')) WHERE etat = 'retenu';
 
-CREATE TABLE ent_repartition_scenario_ligne (
+CREATE TABLE IF NOT EXISTS ent_repartition_scenario_ligne (
     etablissement_id UUID NOT NULL
         CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     scenario_id UUID NOT NULL,
@@ -88,7 +88,7 @@ CREATE TABLE ent_repartition_scenario_ligne (
 );
 
 -- ── Publication prévisionnelle (R-P17) ──────────────────────────────────────────────────────────────────────────────
-CREATE TABLE ent_annee_repartition_publication (
+CREATE TABLE IF NOT EXISTS ent_annee_repartition_publication (
     etablissement_id UUID NOT NULL
         CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     annee_id UUID NOT NULL,
@@ -99,7 +99,7 @@ CREATE TABLE ent_annee_repartition_publication (
         REFERENCES ent_annee_scolaire (id, etablissement_id) ON DELETE CASCADE
 );
 -- Ce qui a été annoncé à chacun : sert à montrer ce qui a changé depuis. Aucun élève.
-CREATE TABLE ent_annee_repartition_annonce (
+CREATE TABLE IF NOT EXISTS ent_annee_repartition_annonce (
     etablissement_id UUID NOT NULL
         CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
     annee_id UUID NOT NULL,
@@ -115,7 +115,7 @@ CREATE TABLE ent_annee_repartition_annonce (
 );
 
 -- ── Service dû : obligation et composantes. Ni grade, ni échelon, ni montant. ───────────────────────────────────────
-CREATE TABLE ent_agent_service_du (
+CREATE TABLE IF NOT EXISTS ent_agent_service_du (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL
         CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
@@ -131,7 +131,7 @@ CREATE TABLE ent_agent_service_du (
     CONSTRAINT ent_agent_service_du_annee_fk FOREIGN KEY (annee_id, etablissement_id)
         REFERENCES ent_annee_scolaire (id, etablissement_id) ON DELETE CASCADE
 );
-CREATE TABLE ent_agent_service_du_composante (
+CREATE TABLE IF NOT EXISTS ent_agent_service_du_composante (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL
         CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
@@ -142,10 +142,10 @@ CREATE TABLE ent_agent_service_du_composante (
     CONSTRAINT ent_agent_service_du_composante_fk FOREIGN KEY (etablissement_id, service_du_id)
         REFERENCES ent_agent_service_du (etablissement_id, id) ON DELETE CASCADE
 );
-CREATE INDEX ent_agent_service_du_composante_idx ON ent_agent_service_du_composante (etablissement_id, service_du_id);
+CREATE INDEX IF NOT EXISTS ent_agent_service_du_composante_idx ON ent_agent_service_du_composante (etablissement_id, service_du_id);
 
 -- ── État de service : version figée, signée par le module Documents ─────────────────────────────────────────────────
-CREATE TABLE ent_etat_service (
+CREATE TABLE IF NOT EXISTS ent_etat_service (
     id UUID PRIMARY KEY,
     etablissement_id UUID NOT NULL
         CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
@@ -170,7 +170,7 @@ CREATE TABLE ent_etat_service (
 );
 
 -- Figé : seuls le rattachement du document (une fois) et les réserves (une fois) s'ajoutent.
-CREATE FUNCTION ent_etat_service_garde() RETURNS trigger
+CREATE OR REPLACE FUNCTION ent_etat_service_garde() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
@@ -188,22 +188,29 @@ BEGIN
     RETURN NEW;
 END
 $$;
+DROP TRIGGER IF EXISTS ent_etat_service_garde_trg ON ent_etat_service;
 CREATE TRIGGER ent_etat_service_garde_trg BEFORE UPDATE OR DELETE ON ent_etat_service
     FOR EACH ROW EXECUTE FUNCTION ent_etat_service_garde();
 
 -- ── Rémunération indicative d'une mission (R-P11) : nature et volume, jamais de montant ─────────────────────────────
-ALTER TABLE ent_mission
-    ADD COLUMN remuneration_nature TEXT CONSTRAINT ent_mission_remuneration_nature_chk
-        CHECK (remuneration_nature IS NULL
-               OR remuneration_nature IN ('aucune', 'imp', 'part_modulable_pp', 'pacte', 'hse', 'ogec', 'autre')),
-    ADD COLUMN remuneration_volume NUMERIC(6, 2) CONSTRAINT ent_mission_remuneration_volume_chk
-        CHECK (remuneration_volume IS NULL OR remuneration_volume BETWEEN 0 AND 1000),
-    ADD COLUMN remuneration_unite TEXT CONSTRAINT ent_mission_remuneration_unite_chk
-        CHECK (remuneration_unite IS NULL OR remuneration_unite IN ('heures', 'taux', 'forfait')),
-    ADD CONSTRAINT ent_mission_remuneration_forme_chk CHECK (
-        (remuneration_volume IS NULL) = (remuneration_unite IS NULL)
-        AND (remuneration_volume IS NULL OR (remuneration_nature IS NOT NULL AND remuneration_nature <> 'aucune')));
+-- Dans la brique paie (`ent_rh_*`) : aucune table du personnel ne porte de colonne de rémunération (RHP-255).
+CREATE TABLE IF NOT EXISTS ent_rh_mission_remuneration (
+    etablissement_id UUID NOT NULL
+        CHECK (etablissement_id <> '00000000-0000-0000-0000-000000000000'::uuid),
+    mission_id UUID NOT NULL,
+    nature TEXT NOT NULL CHECK (nature IN ('aucune', 'imp', 'part_modulable_pp', 'pacte', 'hse', 'ogec', 'autre')),
+    volume NUMERIC(6, 2) CHECK (volume IS NULL OR volume BETWEEN 0 AND 1000),
+    unite TEXT CHECK (unite IS NULL OR unite IN ('heures', 'taux', 'forfait')),
+    modifie_le TIMESTAMPTZ NOT NULL DEFAULT now(),
+    modifie_par_user_id UUID NOT NULL REFERENCES ent_user (id),
+    PRIMARY KEY (etablissement_id, mission_id),
+    CONSTRAINT ent_rh_mission_remuneration_forme_chk CHECK (
+        (volume IS NULL) = (unite IS NULL) AND (volume IS NULL OR nature <> 'aucune')),
+    CONSTRAINT ent_rh_mission_remuneration_mission_fk FOREIGN KEY (etablissement_id, mission_id)
+        REFERENCES ent_mission (etablissement_id, id) ON DELETE CASCADE
+);
 
 SELECT ent_rls_poser(ARRAY['ent_voeu_campagne', 'ent_agent_voeu_service', 'ent_repartition_scenario',
     'ent_repartition_scenario_ligne', 'ent_annee_repartition_publication', 'ent_annee_repartition_annonce',
-    'ent_agent_service_du', 'ent_agent_service_du_composante', 'ent_etat_service']);
+    'ent_agent_service_du', 'ent_agent_service_du_composante', 'ent_etat_service',
+    'ent_rh_mission_remuneration']);
