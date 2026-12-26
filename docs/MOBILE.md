@@ -152,6 +152,8 @@ Ne plus modifier `Capacites`, le `when` d'`EcranModule`, `icone()`, `routes.txt`
 
 **Élève et personnes (socle 4, 2026-12-26)** : famille, « Signaler un changement » (`/dossier/demandes-famille/mes`, déposer, relire, retirer) et « Procurations » (`/famille/procurations`, demander, relire, révoquer) ; personnel, « Appeler la famille » sur la fiche élève (`/dossier/eleves/{id}/joignables`, à la demande, appel par `tel:`) ; accueil (`accueil.remise`), vérification d'une carte de retrait depuis « Remise d'un élève » (scan QR ou saisie, `POST /accueil/cartes-retrait/verifier`). Écritures confirmées, lectures directes (aucun cache), routes dans `contrat/mobile/routes.d/`. **Restent** : fixtures dorées de ces routes (banc serveur), compilation et essai des écrans.
 
+**Mes rendez-vous (socle 19, AG4, 2026-12-26)** : tous les profils. Liste triée (actions d'abord), choix d'un créneau, refus d'une demande reçue, annulation, « Je ne peux plus », marquage tenu / non venu et jusqu'à trois créneaux proposés par l'hôte ; la famille demande un rendez-vous. Heures de Paris, gestes confirmés, aucun cache. API : `GET /agenda/rdv`, `/agenda/rdv/hotes`, `POST /agenda/rdv/demandes`, `/agenda/rdv/{id}/…` (`contrat/mobile/routes.d/mes_rendez_vous.txt`). Proposer un nouveau rendez-vous : web. **Restent** : fixtures dorées, compilation et essai des écrans.
+
 ## 9. API manquantes ou à adapter pour le mobile
 
 | # | Besoin | État | Proposition |
