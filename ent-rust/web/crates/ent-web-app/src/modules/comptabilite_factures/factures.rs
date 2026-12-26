@@ -168,8 +168,8 @@ fn ActionFacture(
                     <ActionMotif id=format!("ff-{action}-{id}") libelle_bouton=libelle libelle_motif="Motif" ecriture=ecriture
                         action=Callback::new(move |m: String| {
                             ecriture.lancer(async move {
-                                session::client().cg_decider_facture(id, action, &m).await?;
-                                Ok(format!("{libelle} : fait."))
+                                let d = session::client().cg_decider_facture(id, action, &m).await?;
+                                Ok(message_apres_action(libelle, &d.facture.etat))
                             })
                         })/>
                 }
@@ -180,12 +180,12 @@ fn ActionFacture(
                 view! {
                     <Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                         ecriture.lancer(async move {
-                            if action == "rapprocher" {
-                                session::client().cg_rapprocher_facture(id).await?;
+                            let d = if action == "rapprocher" {
+                                session::client().cg_rapprocher_facture(id).await?
                             } else {
-                                session::client().cg_bon_a_payer(id).await?;
-                            }
-                            Ok(format!("{libelle} : fait."))
+                                session::client().cg_bon_a_payer(id).await?
+                            };
+                            Ok(message_apres_action(libelle, &d.facture.etat))
                         })
                     })>{libelle}</Bouton>
                 }
@@ -277,6 +277,8 @@ struct LigneSaisie {
     pu: RwSignal<String>,
     tva: RwSignal<String>,
     compte: RwSignal<String>,
+    /// Ligne de la commande rapprochée (vide : ligne hors commande, compte à saisir).
+    ligne_commande: RwSignal<String>,
 }
 
 impl LigneSaisie {
@@ -288,16 +290,19 @@ impl LigneSaisie {
             pu: RwSignal::new(String::new()),
             tva: RwSignal::new("20".to_string()),
             compte: RwSignal::new(String::new()),
+            ligne_commande: RwSignal::new(String::new()),
         }
     }
     fn composer(&self) -> Result<LigneFactureBody, String> {
-        composer_ligne_facture(
+        let mut l = composer_ligne_facture(
             &self.designation.get_untracked(),
             &self.quantite.get_untracked(),
             &self.pu.get_untracked(),
             &self.tva.get_untracked(),
             &self.compte.get_untracked(),
-        )
+        )?;
+        l.commande_ligne_id = Uuid::parse_str(self.ligne_commande.get_untracked().trim()).ok();
+        Ok(l)
     }
 }
 
@@ -317,6 +322,16 @@ fn Deposer(ecriture: Ecriture) -> impl IntoView {
         session::client().cg_fournisseurs(Some("actif"), None).await
     });
     let commandes = LocalResource::new(|| async { session::client().cg_commandes(None).await });
+    // Lignes de la commande choisie : chaque ligne de facture se rattache à l'une d'elles (rapprochement à trois voies).
+    let detail_commande = LocalResource::new(move || {
+        let c = commande.get();
+        async move {
+            match Uuid::parse_str(c.trim()) {
+                Ok(id) => session::client().cg_commande(id).await.map(|d| d.lignes),
+                Err(_) => Ok(Vec::new()),
+            }
+        }
+    });
     view! {
         <section aria-labelledby="ff-deposer">
             <h2 id="ff-deposer" class="vs-section-titre">"Déposer une facture"</h2>
@@ -346,6 +361,28 @@ fn Deposer(ecriture: Ecriture) -> impl IntoView {
             <For each=move || lignes.get() key=|l| l.cle let:l>
                 <fieldset class="ui-champ">
                     <legend class="ui-champ__libelle">{format!("Ligne {}", l.cle + 1)}</legend>
+                    {move || {
+                        let lignes_cmd = detail_commande.get().and_then(Result::ok).unwrap_or_default();
+                        (!lignes_cmd.is_empty()).then(|| {
+                            let mut options = vec![(String::new(), "Hors commande".to_string())];
+                            options.extend(lignes_cmd.iter().map(|c| (
+                                c.id.to_string(),
+                                format!("{} — {} × {}", c.designation, c.quantite, euros_ligne(c.prix_unitaire_ht_centimes)),
+                            )));
+                            let source = lignes_cmd.clone();
+                            Effect::new(move |_| {
+                                let choix = l.ligne_commande.get();
+                                if let Some(c) = source.iter().find(|c| c.id.to_string() == choix) {
+                                    l.designation.set(c.designation.clone());
+                                    l.quantite.set(c.quantite.to_string());
+                                    l.pu.set(format!("{}.{:02}", c.prix_unitaire_ht_centimes / 100, c.prix_unitaire_ht_centimes % 100));
+                                    l.tva.set(format!("{}", f64::from(c.tva_bp) / 100.0));
+                                }
+                            });
+                            view! { <Selection id=format!("ff-l-cmd-{}", l.cle) libelle="Ligne de la commande" valeur=l.ligne_commande options=options
+                                aide="Préremplit la ligne ; modifiez la quantité ou le prix si la facture diffère : l'écart sera signalé."/> }
+                        })
+                    }}
                     <ChampTexte id=format!("ff-l-des-{}", l.cle) libelle="Désignation" valeur=l.designation/>
                     <ChampTexte id=format!("ff-l-q-{}", l.cle) libelle="Quantité" valeur=l.quantite inputmode="numeric"/>
                     <ChampTexte id=format!("ff-l-pu-{}", l.cle) libelle="Prix unitaire HT (€)" valeur=l.pu inputmode="decimal"/>
@@ -384,4 +421,9 @@ fn Deposer(ecriture: Ecriture) -> impl IntoView {
             })>"Déposer la facture"</Bouton>
         </section>
     }
+}
+
+/// Prix unitaire en euros pour un libellé de choix (« 4,20 € »).
+fn euros_ligne(centimes: i64) -> String {
+    format!("{},{:02} €", centimes / 100, centimes % 100)
 }

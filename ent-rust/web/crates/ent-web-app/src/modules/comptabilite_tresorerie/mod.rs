@@ -583,7 +583,11 @@ fn Caisse(
 
 #[component]
 fn NouvelleOperation(caisse: Uuid, ecriture: Ecriture) -> impl IntoView {
-    let jour_op = RwSignal::new(String::new());
+    let jour_op = RwSignal::new(
+        crate::noyau::temps::aujourdhui()
+            .format("%Y-%m-%d")
+            .to_string(),
+    );
     let sens = RwSignal::new("entree".to_string());
     let montant = RwSignal::new(String::new());
     let libelle = RwSignal::new(String::new());
@@ -620,7 +624,11 @@ fn NouvelleOperation(caisse: Uuid, ecriture: Ecriture) -> impl IntoView {
 
 #[component]
 fn NouveauComptage(caisse: Uuid, theorique: i64, ecriture: Ecriture) -> impl IntoView {
-    let jour_c = RwSignal::new(String::new());
+    let jour_c = RwSignal::new(
+        crate::noyau::temps::aujourdhui()
+            .format("%Y-%m-%d")
+            .to_string(),
+    );
     let compte = RwSignal::new(String::new());
     let motif = RwSignal::new(String::new());
     let erreur = RwSignal::new(None::<String>);
@@ -718,7 +726,11 @@ fn Previsionnel(version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
 
 #[component]
 fn NouvellePrevision(ecriture: Ecriture) -> impl IntoView {
-    let jour_p = RwSignal::new(String::new());
+    let jour_p = RwSignal::new(
+        crate::noyau::temps::aujourdhui()
+            .format("%Y-%m-%d")
+            .to_string(),
+    );
     let montant = RwSignal::new(String::new());
     let nature = RwSignal::new("paie".to_string());
     let libelle = RwSignal::new(String::new());
