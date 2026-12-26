@@ -476,14 +476,42 @@ impl PgEnt {
         tx.commit().await.map_err(db)?;
 
         let nature = nature_de_lot(&code)?;
+        // Le profil est **relu** : un envoi programmé ne survit pas au retrait du compte ou à un changement de profil.
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let profil: Option<(String,)> = sqlx::query_as(
+            "SELECT role FROM ent_membership WHERE etablissement_id = $1 AND user_id = $2",
+        )
+        .bind(etab)
+        .bind(cree_par)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        let role = profil.map(|(r,)| r).unwrap_or_default();
+        if role != cree_role {
+            tracing::info!(%etab, lot = %lot_id, "documents : le profil de l'auteur du lot a changé, droits relus");
+        }
         let a = Acteur {
             etablissement_id: etab,
             user_id: cree_par,
-            role: &cree_role,
+            role: &role,
         };
         let mut bilan = BilanTraitement::default();
+        let mut panne = None;
         for (rang, eleve) in pris {
             let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+            // « Arrêter » prend effet tout de suite, y compris au milieu d'une tranche.
+            let (etat,): (String,) = sqlx::query_as(
+                "SELECT etat FROM ent_doc_lot WHERE etablissement_id = $1 AND id = $2",
+            )
+            .bind(etab)
+            .bind(lot_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if etat == "annule" {
+                break;
+            }
             // Reprise après coupure : un document émis pour ce lot avant que l'élément ne soit noté est repris.
             let deja: Option<(Uuid,)> = sqlx::query_as(
                 "SELECT id FROM ent_doc_document
@@ -517,8 +545,12 @@ impl PgEnt {
                 }
                 Err(e) => match motif_de(&e) {
                     Some(m) => (None, Some(m)),
-                    // Panne passagère : l'élément sera repris plus tard.
-                    None => return Err(e),
+                    // Panne : l'élément sera repris plus tard, sans bloquer les suivants.
+                    None => {
+                        tracing::warn!(%etab, lot = %lot_id, rang, erreur = %e, "documents : élément de lot reporté");
+                        panne = Some(e);
+                        continue;
+                    }
                 },
             };
             if document.is_some() {
@@ -540,6 +572,9 @@ impl PgEnt {
             .await
             .map_err(db)?;
             tx.commit().await.map_err(db)?;
+        }
+        if let Some(e) = panne.filter(|_| bilan.emis + bilan.ecartes == 0) {
+            return Err(e);
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let (restants,): (i64,) = sqlx::query_as(

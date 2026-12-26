@@ -9,7 +9,7 @@ use ent_web_ui::{Bouton, Case, ChampTexte, EtatVide, Selection, Squelette, Varia
 use leptos::prelude::*;
 use uuid::Uuid;
 
-use crate::noyau::coquille::use_droits_moteur;
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -41,17 +41,21 @@ pub fn AccesTemporaires() -> impl IntoView {
         let _ = version.get();
         async move { session::client().acces_temporaires().await }
     });
+    // Qui n'est pas du personnel (famille, élève) ne voit la rubrique que si un accès lui est ouvert.
+    let droits = use_droits();
+    let visible =
+        move || droits.get().personnel || matches!(liste.get(), Some(Ok(ref l)) if !l.is_empty());
     view! {
-        <section aria-labelledby="acc-titre">
+        <section aria-labelledby="acc-titre" hidden=move || !visible()>
             <h2 id="acc-titre" class="vs-section-titre">"Accès temporaires"</h2>
             <RetourEcriture ecriture=ecriture/>
-            {move || gere.get().a("documents.registre.lire").then(|| view! { <Ouvrir ecriture=ecriture/> })}
+            {move || (droits.get().personnel && gere.get().a("documents.registre.lire")).then(|| view! { <Ouvrir ecriture=ecriture/> })}
             {move || match liste.get() {
                 None => view! { <Squelette lignes=2 libelle="Chargement…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| liste.refetch())/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun accès" message="Aucun dossier ne vous est ouvert."/> }.into_any(),
                 Some(Ok(l)) => view! {
-                    <ul class="ui-liste">{l.into_iter().map(|x| view! { <LigneAcces a=x ecriture=ecriture/> }).collect_view()}</ul>
+                    <ul class="ui-liste">{l.into_iter().map(|x| view! { <LigneAcces a=x ecriture=ecriture gestion=droits.get_untracked().personnel/> }).collect_view()}</ul>
                 }.into_any(),
             }}
         </section>
@@ -59,14 +63,14 @@ pub fn AccesTemporaires() -> impl IntoView {
 }
 
 #[component]
-fn LigneAcces(a: AccesTemporaireDto, ecriture: Ecriture) -> impl IntoView {
+fn LigneAcces(a: AccesTemporaireDto, ecriture: Ecriture, gestion: bool) -> impl IntoView {
     let id = a.id;
     let etat = if a.clos {
         "Fermé".to_string()
     } else {
         format!("Jusqu'au {}", a.jusqu_au.format("%d/%m/%Y"))
     };
-    let gestion = a.documents.is_empty() && !a.clos;
+    let gestion = gestion && a.documents.is_empty() && !a.clos;
     let fermer = move |_| {
         ecriture.lancer(async move {
             session::client().acces_clore(id).await?;
