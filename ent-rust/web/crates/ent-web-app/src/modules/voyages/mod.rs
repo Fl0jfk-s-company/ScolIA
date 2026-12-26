@@ -27,6 +27,7 @@ pub use famille::PageSortieFamille;
 mod jour_j;
 mod message_transporteur;
 pub mod argent;
+pub mod argent_suite;
 pub mod modele;
 mod modele_achats;
 mod modele_bilan;

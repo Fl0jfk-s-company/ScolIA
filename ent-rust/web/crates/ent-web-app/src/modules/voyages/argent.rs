@@ -8,6 +8,7 @@ use ent_web_ui::{Badge, Bouton, ChampTexte, Selection, Squelette, Taille, Varian
 use leptos::prelude::*;
 use uuid::Uuid;
 
+use super::argent_suite;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -95,8 +96,12 @@ pub fn PanneauArgent(id: Uuid) -> impl IntoView {
                     <Situation lignes=l.clone()/>
                     <FormulaireVersement id=id lignes=l.clone() ecriture=ecriture/>
                     <ListeVersements id=id versements=versements ecriture=ecriture/>
-                    <FormulaireAide id=id lignes=l ecriture=ecriture/>
+                    <FormulaireAide id=id lignes=l.clone() ecriture=ecriture/>
                     <ListeAides id=id aides=aides ecriture=ecriture/>
+                    <argent_suite::PanneauReports id=id lignes=l.clone()/>
+                    <argent_suite::PanneauAvoirs id=id/>
+                    <argent_suite::PanneauAcomptes id=id/>
+                    <argent_suite::PanneauBordereaux id=id/>
                 </section>
             }.into_any(),
         }}
@@ -158,7 +163,7 @@ fn Situation(lignes: Vec<LignePaiementVoyage>) -> impl IntoView {
 }
 
 /// Choix d'une part (participant et compte) : les deux identifiants voyagent ensemble.
-fn options_parts(lignes: &[LignePaiementVoyage]) -> Vec<(String, String)> {
+pub(crate) fn options_parts(lignes: &[LignePaiementVoyage]) -> Vec<(String, String)> {
     lignes
         .iter()
         .map(|l| {
@@ -176,7 +181,7 @@ fn options_parts(lignes: &[LignePaiementVoyage]) -> Vec<(String, String)> {
         .collect()
 }
 
-fn lire_part(v: &str) -> Option<(Uuid, Uuid)> {
+pub(crate) fn lire_part(v: &str) -> Option<(Uuid, Uuid)> {
     let (p, c) = v.split_once('|')?;
     Some((p.parse().ok()?, c.parse().ok()?))
 }
