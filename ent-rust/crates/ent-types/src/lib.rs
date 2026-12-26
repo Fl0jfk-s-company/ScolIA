@@ -165,6 +165,7 @@ pub mod referentiel_admin;
 pub mod reglages;
 pub mod remplacements_surveillants;
 pub mod repartition;
+pub mod rgpd_conformite;
 pub mod rgpd_droits;
 pub mod rgpd_effacement;
 pub mod rgpd_extrait;

@@ -710,7 +710,10 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        if PUBLICS_REQUIS.iter().all(|p| publies.iter().any(|x| x == p)) {
+        if PUBLICS_REQUIS
+            .iter()
+            .all(|p| publies.iter().any(|x| x == p))
+        {
             crate::registre_rgpd::document_valide_tx(&mut tx, etab, acteur, "mentions_information")
                 .await?;
         }

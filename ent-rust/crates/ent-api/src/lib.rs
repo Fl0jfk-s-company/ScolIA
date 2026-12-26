@@ -244,6 +244,7 @@ mod ia;
 mod ia_envoi;
 mod formulaires_s18;
 // Socle 27, lot G3a : guichet des demandes de droits (`/rgpd/demandes`).
+mod rgpd_conformite;
 mod rgpd_droits;
 mod rgpd_effacement;
 mod acces_traces;
@@ -794,6 +795,8 @@ mod tests_acces_g4_http;
 mod tests_rgpd_g5_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_rgpd_g12_http;
+#[cfg(all(test, feature = "labo"))]
+mod tests_rgpd_conformite_http;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure_s5;
 #[cfg(all(test, feature = "labo"))]

@@ -1017,6 +1017,8 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::formulaires_s18::routes());
     // Socle 27, lot G3a : guichet des demandes de droits (`rgpd_droits.rs`).
     let r = r.merge(crate::rgpd_droits::routes());
+    // Socle 27, G1, G2, G9 : registre des traitements, durées, analyse d'impact (`rgpd_conformite.rs`).
+    let r = r.merge(crate::rgpd_conformite::routes());
     // Socle 27, G12 : effacements accordés et accès après la sortie (`rgpd_effacement.rs`).
     let r = r.merge(crate::rgpd_effacement::routes());
     // Socle 27, lot G3b : extrait d'accès (`rgpd_extrait.rs`).

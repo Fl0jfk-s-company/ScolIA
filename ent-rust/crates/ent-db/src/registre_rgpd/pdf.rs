@@ -8,7 +8,8 @@ use crate::gouvernance_rgpd::{base_legale_texte, SousTraitants};
 use chrono::{DateTime, Utc};
 use ent_pdf::{Align, Document, Meta, Police};
 
-const PIED: &str = "Registre des activités de traitement (RGPD, art. 30). Document interne de l'établissement.";
+const PIED: &str =
+    "Registre des activités de traitement (RGPD, art. 30). Document interne de l'établissement.";
 
 fn etat_en_clair(etat: &str) -> &'static str {
     match etat {
@@ -42,14 +43,24 @@ fn rubrique(d: &mut Document, libelle: &str, texte: &str) {
     d.espace(3.0);
 }
 
-fn commun(d: &mut Document, base: &str, motif: Option<&str>, resp: &str, resp_libelle: Option<&str>) {
+fn commun(
+    d: &mut Document,
+    base: &str,
+    motif: Option<&str>,
+    resp: &str,
+    resp_libelle: Option<&str>,
+) {
     let base = base_legale_texte(base);
     let base = match motif {
         Some(m) => format!("{base} ({m})"),
         None => base.to_string(),
     };
     rubrique(d, "Base légale", &base);
-    rubrique(d, "Responsable du traitement", &responsable(resp, resp_libelle));
+    rubrique(
+        d,
+        "Responsable du traitement",
+        &responsable(resp, resp_libelle),
+    );
 }
 
 fn fiche(d: &mut Document, f: &FicheRegistre, quand: &dyn Fn(DateTime<Utc>) -> String) {
@@ -85,7 +96,12 @@ fn fiche(d: &mut Document, f: &FicheRegistre, quand: &dyn Fn(DateTime<Utc>) -> S
         &ou_aucun(&f.fiche.destinataires_externes),
     );
     rubrique(d, "Sous-traitants", &ou_aucun(&f.fiche.soustraitants));
-    d.texte("Durées de conservation", Police::HelveticaGras, 10.5, Align::Gauche);
+    d.texte(
+        "Durées de conservation",
+        Police::HelveticaGras,
+        10.5,
+        Align::Gauche,
+    );
     for l in &f.fiche.durees {
         let reserve = match l.etat {
             EtatAffichage::Validee => "",

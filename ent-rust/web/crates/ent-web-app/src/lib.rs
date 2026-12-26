@@ -374,7 +374,6 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("frm/:id/resultats") view=modules::frm::PageFrmResultats/>
                     <Route path=path!("frm/:id/publies") view=modules::frm::PageFrmResultatsPublie/>
                     // Socle 27, lot G3a : guichet des demandes de droits et page « Mes données ».
-                    <Route path=path!("rgpd/acces") view=modules::acces_controle::PageAccesDossiers/>
                     <Route path=path!("rgpd/demandes") view=modules::rgpd_droits::PageGuichetDroits/>
                     <Route path=path!("rgpd/demandes/saisir") view=modules::rgpd_droits::PageSaisirDemandeDroit/>
                     <Route path=path!("conservation/sorties") view=modules::sorties_acces::PageSortiesAcces/>
@@ -562,6 +561,12 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("mes-informations") view=modules::eleves_famille::PageInformationsEnfant/>
                     </ParentRoute>
                     <ParentRoute path=path!("") view=GroupeRoutes>
+                        // Socle 27 : protection des données (vue d'ensemble, registre, durées, analyse d'impact, accès aux dossiers).
+                        <Route path=path!("rgpd") view=modules::rgpd_conformite::PageConformite/>
+                        <Route path=path!("rgpd/registre") view=modules::rgpd_conformite::PageRegistreTraitements/>
+                        <Route path=path!("rgpd/durees") view=modules::rgpd_conformite::PageDureesConservation/>
+                        <Route path=path!("rgpd/analyse-impact") view=modules::rgpd_conformite::PageAnalyseImpact/>
+                        <Route path=path!("rgpd/acces") view=modules::acces_controle::PageAccesDossiers/>
                         <Route path=path!("stages") view=modules::stages::PageStages/>
                         <Route path=path!("stages/mes-conventions") view=modules::stages::PageMesConventions/>
                         <Route path=path!("stages/organismes/:id") view=modules::stages::PageOrganisme/>

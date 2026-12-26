@@ -302,6 +302,10 @@ pub const REGLAGES_DEMANDES: &str = "/web/demandes/reglages";
 /// Protections (adresses à protéger, « ne pas solliciter ») : direction, le serveur reste juge.
 pub const PROTECTIONS: &str = "/web/direction/protections";
 /// Fiches reliées (transverse « individu ») : `personnes.individu.relier` ; « Mes autres comptes » sous le compte.
+/// Socle 27 : la rubrique mène au registre, aux durées, à l'analyse d'impact, aux demandes, aux violations et aux accès.
+pub const PROTECTION_DONNEES: &str = "/web/rgpd";
+pub const SIGNALER_INCIDENT_DONNEES: &str = "/web/incident";
+pub const MES_DONNEES: &str = "/web/mes-donnees";
 pub const FICHES_RELIEES: &str = "/web/direction/fiches-reliees";
 pub const MES_COMPTES: &str = "/web/securite/mes-comptes";
 pub const ROLES: &str = "/web/direction/roles";
@@ -1524,6 +1528,24 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a_etablissement("instances.lire") {
         v.push(entree("Instances", INSTANCES, NomIcone::Personne));
     }
+    if droits.personnel && moteur.peut_declarer_violations() {
+        v.push(entree(
+            "Incident de données",
+            SIGNALER_INCIDENT_DONNEES,
+            NomIcone::Annonce,
+        ));
+    }
+    if moteur.a_etablissement("conformite.lire")
+        || moteur.peut_recevoir_demandes_droits()
+        || moteur.peut_gerer_violations()
+        || moteur.peut_consulter_traces_acces()
+    {
+        v.push(entree(
+            "Protection des données",
+            PROTECTION_DONNEES,
+            NomIcone::Passkey,
+        ));
+    }
     // Administration des rôles : toujours en dernier.
     if droits.gerer_roles {
         v.push(entree("Rôles et droits", ROLES, NomIcone::Passkey));
@@ -1543,6 +1565,7 @@ pub fn liens_compte() -> Vec<EntreeNav> {
     vec![
         entree("Compte", SECURITE, NomIcone::Passkey),
         entree("Notifications", NOTIFICATIONS, NomIcone::Annonce),
+        entree("Mes données", MES_DONNEES, NomIcone::Personne),
     ]
 }
 
@@ -1920,6 +1943,30 @@ mod tests {
         for absent in [REFERENTIEL, SIGNALEMENTS] {
             assert!(!seul.contains(&absent.to_string()));
         }
+    }
+
+    #[test]
+    fn la_protection_des_donnees_suit_les_droits_du_moteur() {
+        for action in [
+            "conformite.lire",
+            "droits.recevoir",
+            "violations.gerer",
+            "acces.consulter_traces",
+        ] {
+            let m = DroitsMoteur::new(vec![droit(action, "etablissement")]);
+            let v = adresses(droits_du_role("direction"), &m);
+            assert!(v.contains(&PROTECTION_DONNEES.to_string()), "{action}");
+        }
+        let declarer = DroitsMoteur::new(vec![droit("violations.declarer", "etablissement")]);
+        let prof = adresses(droits_du_role("prof"), &declarer);
+        assert!(prof.contains(&SIGNALER_INCIDENT_DONNEES.to_string()));
+        assert!(!prof.contains(&PROTECTION_DONNEES.to_string()));
+        let parent = adresses(droits_du_role("parent"), &declarer);
+        assert!(!parent.contains(&SIGNALER_INCIDENT_DONNEES.to_string()));
+        assert!(ent_web_ui::lien_actif(
+            PROTECTION_DONNEES,
+            "/web/rgpd/registre"
+        ));
     }
 
     #[test]
@@ -2689,7 +2736,8 @@ mod tests {
     #[test]
     fn le_compte_est_accessible_a_tous_les_profils() {
         let liens = liens_compte();
-        assert_eq!(liens.len(), 2);
+        assert_eq!(liens.len(), 3);
+        assert_eq!(liens[2].href, MES_DONNEES);
         assert_eq!(liens[0].href, SECURITE);
         assert_eq!(
             liens[1].href, NOTIFICATIONS,
