@@ -203,6 +203,7 @@ mod alertes_suivi;
 mod annuaire_tel;
 mod appel_hors_ligne;
 mod automatismes;
+mod regles;
 mod dispenses_presence;
 mod dossier_annuel;
 pub mod internat;
