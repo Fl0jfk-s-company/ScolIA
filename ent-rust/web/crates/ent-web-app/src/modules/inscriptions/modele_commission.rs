@@ -35,6 +35,18 @@ fn libelle<'a>(liste: &[(&str, &'a str)], code: &str) -> &'a str {
         .map_or("Autre", |(_, l)| l)
 }
 
+/// États d'une séance, tels que le serveur les enregistre.
+pub fn libelle_statut_commission(code: &str) -> &'static str {
+    libelle(
+        &[
+            ("preparee", "préparée"),
+            ("tenue", "tenue"),
+            ("cloturee", "close"),
+        ],
+        code,
+    )
+}
+
 pub fn libelle_contexte_avis(code: &str) -> &'static str {
     libelle(&CONTEXTES_AVIS, code)
 }
@@ -84,6 +96,7 @@ mod tests {
     #[test]
     fn libelles_avis_et_texte() {
         assert_eq!(libelle_sens_avis("reserve"), "Réservé");
+        assert_eq!(libelle_statut_commission("cloturee"), "close");
         assert_eq!(libelle_contexte_avis("x"), "Autre");
         assert_eq!(texte_avis_valide("  ok "), None);
         assert_eq!(texte_avis_valide(" bien ").as_deref(), Some("bien"));

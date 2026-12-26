@@ -14,6 +14,7 @@
 mod accord;
 mod avis;
 mod commission;
+mod decision_famille;
 mod decisions;
 mod departs;
 mod famille;
