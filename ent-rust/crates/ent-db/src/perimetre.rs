@@ -74,6 +74,11 @@ impl PgEnt {
                  FROM ent_ecole_classe_equipe q
                  JOIN ent_affectation a ON a.etablissement_id = q.etablissement_id AND a.classe_id = q.classe_id
                   AND a.date_debut <= $4 AND (a.date_fin IS NULL OR a.date_fin >= $4)
+                 JOIN ent_eleve e ON e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id
+                  AND (e.date_sortie IS NULL OR e.date_sortie > $4)
+                 JOIN ent_classe cl ON cl.etablissement_id = q.etablissement_id AND cl.id = q.classe_id
+                 JOIN ent_annee_scolaire y ON y.etablissement_id = cl.etablissement_id AND y.id = cl.annee_id
+                  AND y.date_debut <= $4 AND y.date_fin >= $4
                 WHERE q.etablissement_id = $1 AND q.user_id = $2 AND a.eleve_id = $3 AND q.annule_le IS NULL
                   AND q.fonction IN ('titulaire', 'remplacant', 'decloisonne', 'decharge')
                   AND q.du <= $4 AND (q.au IS NULL OR q.au >= $4))",
@@ -193,11 +198,17 @@ impl PgEnt {
               CROSS JOIN LATERAL ent_public_cours_jour($1, $3, k.id, NULL, NULL) p
              UNION
              -- Premier degré : sans cours à l'emploi du temps, le professeur des écoles suit les élèves de la classe
-             -- dont il tient l'équipe (ATSEM exclu), comme à l'appel et au livret de l'école (E50-5).
+             -- dont il tient l'équipe (ATSEM exclu), comme à l'appel et au livret de l'école (E50-5), pendant l'année
+             -- de la classe et tant que l'élève n'est pas sorti.
              SELECT a.eleve_id
                FROM ent_ecole_classe_equipe q
                JOIN ent_affectation a ON a.etablissement_id = q.etablissement_id AND a.classe_id = q.classe_id
                 AND a.date_debut <= $3 AND (a.date_fin IS NULL OR a.date_fin >= $3)
+               JOIN ent_eleve e ON e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id
+                AND (e.date_sortie IS NULL OR e.date_sortie > $3)
+               JOIN ent_classe cl ON cl.etablissement_id = q.etablissement_id AND cl.id = q.classe_id
+               JOIN ent_annee_scolaire y ON y.etablissement_id = cl.etablissement_id AND y.id = cl.annee_id
+                AND y.date_debut <= $3 AND y.date_fin >= $3
               WHERE q.etablissement_id = $1 AND q.user_id = $2 AND q.annule_le IS NULL
                 AND q.fonction IN ('titulaire', 'remplacant', 'decloisonne', 'decharge')
                 AND q.du <= $3 AND (q.au IS NULL OR q.au >= $3)
