@@ -18,7 +18,7 @@ use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
 
-use crate::noyau::coquille::use_droits_moteur;
+use crate::noyau::coquille::{use_droits, use_droits_moteur};
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -63,6 +63,7 @@ fn FormulairesFamille(
     mes: LocalResource<Result<Vec<FormulaireFamilleDto>, ent_web_api::ApiError>>,
 ) -> impl IntoView {
     let ecriture = Ecriture::nouveau(Callback::new(move |_| mes.refetch()));
+    let est_eleve = use_droits().get_untracked().mes_absences;
     let n = a_traiter(&formulaires);
     view! {
         <RetourEcriture ecriture=ecriture/>
@@ -73,7 +74,7 @@ fn FormulairesFamille(
                     let (id, eleve) = (f.formulaire_id, f.eleve_id);
                     let g = gestes(&f);
                     let ma = f.ma_decision.clone().unwrap_or_default();
-                    let effet = rappel_effet(&f);
+                    let effet = rappel_effet(&f, est_eleve);
                     let etat = f.etat.clone();
                     let intitule = format!("{} — {}", f.titre, f.eleve_prenom);
                     let (a1, a2, a3) = (

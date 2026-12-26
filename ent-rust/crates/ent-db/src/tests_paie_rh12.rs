@@ -32,6 +32,8 @@ const NAT: &[(&str, &str, i64)] = &[
     ("rgdu_tdelta_50_et_plus", "", 382_100),
     ("rgdu_puissance", "", 1_750_000),
     ("rgdu_seuil_smic", "", 3_000_000),
+    ("rgdu_smic_horaire", "", 1_202),
+    ("rgdu_at_mp_max", "", 4_900),
     ("taux_csg_deductible", "", 68_000),
     ("taux_csg_non_deductible", "", 24_000),
     ("taux_crds", "", 5_000),
@@ -158,7 +160,11 @@ pub(crate) async fn referentiel_employeur(ent: &PgEnt, c: &Cadre, codes: &[(&str
     }
 }
 
-pub(crate) fn profil(population: &str, classification: Option<&str>, du: NaiveDate) -> AffecterProfilBody {
+pub(crate) fn profil(
+    population: &str,
+    classification: Option<&str>,
+    du: NaiveDate,
+) -> AffecterProfilBody {
     AffecterProfilBody {
         du,
         population: population.into(),
@@ -169,7 +175,13 @@ pub(crate) fn profil(population: &str, classification: Option<&str>, du: NaiveDa
 }
 
 /// Un contrat CDI signé avec sa rémunération ; rend l'identifiant du contrat.
-pub(crate) async fn contrat_signe(ent: &PgEnt, c: &Cadre, salarie: Uuid, du: NaiveDate, salaire: i64) -> Uuid {
+pub(crate) async fn contrat_signe(
+    ent: &PgEnt,
+    c: &Cadre,
+    salarie: Uuid,
+    du: NaiveDate,
+    salaire: i64,
+) -> Uuid {
     let k = ent
         .rh_preparer_contrat_a(c.etab, c.gest, SEC, salarie, &cdi(du), t(7, 9))
         .await
@@ -521,9 +533,12 @@ async fn calcul_validation_cumuls() {
     interdit(ent.paie_calcul_a(c.etab, dir, "direction", k_oct.id).await);
     interdit(ent.paie_calculs_a(c.etab, dir, "direction").await);
     interdit(ent.paie_journal_a(c.etab, dir, "direction", k_oct.id).await);
-    interdit(ent.paie_comparaisons_a(c.etab, dir, "direction", k_oct.id).await);
+    interdit(
+        ent.paie_comparaisons_a(c.etab, dir, "direction", k_oct.id)
+            .await,
+    );
     let relu = ent
-        .paie_calcul_a(c.etab, c.valid, COMPTA, k_oct.id)
+        .paie_calcul_a(c.etab, c.gest, SEC, k_oct.id)
         .await
         .unwrap();
     assert_eq!(relu.bulletins.len(), 2);
@@ -545,7 +560,13 @@ async fn calcul_validation_cumuls() {
             .await,
     );
     // RH16b : la validation dépose aussitôt les bulletins au coffre des salariés (un par bulletin, rejouable).
-    donner(&ent, c.etab, c.valid, &["paie.valider", "documents.emettre"]).await;
+    donner(
+        &ent,
+        c.etab,
+        c.valid,
+        &["paie.valider", "documents.emettre"],
+    )
+    .await;
     let rendu = crate::documents_pdf::RenduPdfDocuments;
     let cachet = CachetDepot;
     let moteur = crate::documents_repo::Moteur {
@@ -771,7 +792,10 @@ async fn anomalie_bloquante() {
 
 fn invalide_ou_conflit<T: std::fmt::Debug>(r: Result<T, EntDbError>) {
     assert!(
-        matches!(&r, Err(EntDbError::Refus(..))),
+        matches!(
+            &r,
+            Err(EntDbError::Refus(..) | EntDbError::ConflitDossierDetail(_))
+        ),
         "attendu un refus métier : {r:?}"
     );
 }

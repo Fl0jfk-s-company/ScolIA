@@ -2335,6 +2335,8 @@ pub(crate) async fn imputer_credit_tx(
         let r: Option<(String, Option<String>, NaiveDate)> = sqlx::query_as(
             "UPDATE ent_fin_reglement SET non_impute_centimes = non_impute_centimes - $3
               WHERE etablissement_id = $1 AND id = $2 AND non_impute_centimes >= $3
+                AND NOT EXISTS (SELECT 1 FROM ent_fin_reglement_annulation a
+                     WHERE a.etablissement_id = $1 AND a.reglement_id = $2)
               RETURNING moyen, reference, recu_le",
         )
         .bind(etab)

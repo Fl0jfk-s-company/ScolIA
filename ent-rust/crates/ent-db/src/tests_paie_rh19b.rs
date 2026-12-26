@@ -20,7 +20,10 @@ async fn journal_refus() {
     let c = cadre(&ent, &cast).await;
     // Le droit de consultation seul (direction) ne donne pas le journal : il rend l'impôt et le net (R-RH58).
     donner(&ent, c.etab, c.gest, &["paie.bulletins.lire"]).await;
-    interdit(ent.paie_journal_a(c.etab, c.gest, SEC, Uuid::new_v4()).await);
+    interdit(
+        ent.paie_journal_a(c.etab, c.gest, SEC, Uuid::new_v4())
+            .await,
+    );
     donner(&ent, c.etab, c.gest, &["paie.calculer"]).await;
     interdit(
         ent.paie_journal_a(c.etab, c.valid, COMPTA, Uuid::new_v4())
@@ -116,4 +119,19 @@ async fn taxe_salaires_refus() {
         .await
         .unwrap()
         .is_empty());
+}
+
+/// Les réductions entrent dans les totaux des bulletins des deux côtés : pas de fausse alerte ; un vrai écart reste signalé.
+#[test]
+fn concordance_avec_reductions() {
+    use crate::paie_rh19b::controles_concordance;
+    let l = |r: &str, n: &str, sal: i64, pat: i64| (r.to_string(), n.to_string(), sal, pat);
+    let lignes = vec![
+        l("salaire_base", "gain", 200_000, 0),
+        l("vieillesse", "cotisation", 14_000, 17_000),
+        l("reduction_hs", "reduction", -1_000, -500),
+    ];
+    assert!(controles_concordance(&lignes, 13_000, 16_500).is_empty());
+    assert_eq!(controles_concordance(&lignes, 14_000, 16_500).len(), 1);
+    assert_eq!(controles_concordance(&lignes, 13_000, 17_000).len(), 1);
 }

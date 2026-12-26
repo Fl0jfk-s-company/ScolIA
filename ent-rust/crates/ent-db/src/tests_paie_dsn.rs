@@ -182,7 +182,10 @@ async fn bloquante_et_motivation() {
         .await;
     assert!(r.is_err());
     // refaire la DSN corrigée : la fautive, jamais déposée, est abandonnée
-    let refaite = ent.dsn_enregistrer_a(c.etab, c.gest, SEC, &corps(a, m, vec![]), t(8, 10)).await.unwrap();
+    let refaite = ent
+        .dsn_enregistrer_a(c.etab, c.gest, SEC, &corps(a, m, vec![]), t(8, 10))
+        .await
+        .unwrap();
     assert_eq!(refaite.etat, "controlee");
     let l = ent.dsn_lister_a(c.etab, c.gest, SEC).await.unwrap();
     assert!(l.iter().any(|d| d.id == g.id && d.etat == "abandonnee"));
@@ -493,7 +496,8 @@ async fn gardes_sql() {
             .is_err()
     );
     assert!(
-        sqlx::query("UPDATE ent_dsn_declaration SET mois = 1 WHERE id = $1")
+        // un autre mois que le sien : le mois tiré au sort peut être janvier
+        sqlx::query("UPDATE ent_dsn_declaration SET mois = CASE WHEN mois = 1 THEN 2 ELSE 1 END WHERE id = $1")
             .bind(d.id)
             .execute(pool)
             .await

@@ -22,15 +22,14 @@ use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use crate::documents::{DonneeRendu, CONVENTION_STAGE};
-use crate::documents_repo::{DemandeEmission, SujetDoc};
+use crate::documents_repo::{journaliser as journaliser_document, publier, DemandeEmission, SujetDoc};
 use crate::documents_signature::{ModeSignature, Ordre, RoleSignataire};
 use crate::documents_signature_repo::{
     charger_circuit, clore_circuit, compte_du_signataire, jour_etab, masquer_nom_vide,
     titulaire_en_droit, DemandeCircuit, Externe, SignataireDemande,
 };
 use crate::documents_signature_signer::{
-    contact_du_signataire, masquer_adresse, ContexteSignature, DecisionPapier, DefiPasskey,
-    EnvoiCodeSignature, FutureEnvoi,
+    contact_du_signataire, masquer_adresse, responsables_sortis, ContexteSignature, DecisionPapier, DefiPasskey, EnvoiCodeSignature, FutureEnvoi,
 };
 use crate::ref_commun::Acteur;
 use crate::service::{EntDbError, PgEnt, RefusMetier};
@@ -172,9 +171,54 @@ pub(crate) async fn annuler_convention_tx(
     )
     .bind(a.etablissement_id)
     .bind(c.id)
-    .execute(conn)
+    .execute(&mut *conn)
     .await
     .map_err(ecriture)?;
+    // Le document ne doit pas rester « émis » : une convention annulée ne fait plus foi.
+    let motif: String = format!("convention annulée : {motif}").chars().take(500).collect();
+    let version: Option<(i32,)> = sqlx::query_as(
+        "UPDATE ent_doc_document SET etat = 'annule', annule_le = now(), annule_par = $3, annule_motif = $4, maj_le = now()
+          WHERE etablissement_id = $1 AND id = $2 AND etat = 'emis' RETURNING version_courante",
+    )
+    .bind(a.etablissement_id)
+    .bind(c.document_id)
+    .bind(a.user_id)
+    .bind(&motif)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(ecriture)?;
+    let Some((version,)) = version else {
+        return Ok(());
+    };
+    sqlx::query(
+        "UPDATE ent_doc_mise_a_disposition SET retiree_le = now(), retrait_motif = 'document annulé'
+          WHERE etablissement_id = $1 AND document_id = $2 AND retiree_le IS NULL",
+    )
+    .bind(a.etablissement_id)
+    .bind(c.document_id)
+    .execute(&mut *conn)
+    .await
+    .map_err(ecriture)?;
+    journaliser_document(
+        conn,
+        a,
+        Some(c.document_id),
+        Some(version),
+        "annule",
+        (Some("emis"), Some("annule")),
+        Some(CONVENTION_STAGE.code),
+        Some(&motif),
+    )
+    .await?;
+    publier(
+        conn,
+        a,
+        "documents.annule",
+        c.document_id,
+        Some(eleve_id),
+        json!({ "nature": CONVENTION_STAGE.code }),
+    )
+    .await?;
     Ok(())
 }
 
@@ -192,6 +236,21 @@ async fn signataires(
     etab: Uuid,
     circuit_id: Uuid,
 ) -> R<Vec<Destinataire>> {
+    let (eleve, nature): (Option<Uuid>, String) = sqlx::query_as(
+        "SELECT d.eleve_id, c.nature_code FROM ent_doc_circuit c
+           JOIN ent_doc_document d ON d.etablissement_id = c.etablissement_id AND d.id = c.document_id
+          WHERE c.etablissement_id = $1 AND c.id = $2",
+    )
+    .bind(etab)
+    .bind(circuit_id)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(ecriture)?;
+    let jour = jour_etab(conn, etab).await?;
+    let sortis = match eleve {
+        Some(e) => responsables_sortis(conn, etab, e, jour, &nature).await?,
+        None => false,
+    };
     let lignes = sqlx::query(
         "SELECT s.id, s.role, s.libelle_role, s.etat, s.requis,
                 COALESCE(s.externe_nom,
@@ -219,7 +278,8 @@ async fn signataires(
             libelle: l.get("libelle_role"),
             nom: masquer_nom_vide(l.get("nom")),
             etat: l.get("etat"),
-            requis: l.get("requis"),
+            // Élève devenu majeur : la signature de ses responsables n'est plus attendue.
+            requis: l.get::<bool, _>("requis") && !(sortis && l.get::<String, _>("role") == "titulaire"),
         })
         .collect())
 }
@@ -265,6 +325,25 @@ async fn encore_en_droit(
     };
     if matches!(etat.as_str(), "retire" | "remplace") {
         return Ok(false);
+    }
+    if role == "externe" {
+        // Un tuteur ou représentant désactivé au carnet perd son lien.
+        let (actif,): (bool,) = sqlx::query_as(
+            "SELECT COALESCE(bool_or(k.actif), true)
+               FROM ent_doc_signataire s
+               JOIN ent_stage_convention v ON v.etablissement_id = s.etablissement_id AND v.circuit_id = s.circuit_id
+               JOIN ent_stage st ON st.etablissement_id = v.etablissement_id AND st.id = v.stage_id
+               JOIN ent_entreprise_contact k ON k.etablissement_id = st.etablissement_id
+                AND k.id IN (st.tuteur_contact_id, st.signataire_contact_id)
+                AND trim(concat_ws(' ', k.prenom, k.nom)) = s.externe_nom
+              WHERE s.etablissement_id = $1 AND s.id = $2",
+        )
+        .bind(etab)
+        .bind(signataire_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(ecriture)?;
+        return Ok(actif);
     }
     if role != "titulaire" {
         return Ok(true);
@@ -1102,6 +1181,15 @@ impl PgEnt {
                 )
             })?;
         let tous = signataires(&mut tx, etab, c.circuit_id).await?;
+        // Vérifié avant tout dépôt : un responsable hors droit ne doit pas laisser le lot à moitié saisi.
+        for s in tous.iter().filter(|s| s.role == "titulaire" && b.signataires.contains(&s.id)) {
+            if !encore_en_droit(&mut tx, etab, s.id).await? {
+                return Err(refus(
+                    RefusMetier::Conflit,
+                    "un responsable coché ne peut plus signer pour cet élève",
+                ));
+            }
+        }
         fin(tx).await?;
         // Un scan déposé par le signataire se contrôle à part, après lecture : ici il serait validé sans
         // avoir été vu, et le fichier envoyé ignoré.
@@ -1128,6 +1216,9 @@ impl PgEnt {
     async fn papier_a_controler(&self, a: &Acteur<'_>, stage_id: Uuid, signataire_id: Uuid) -> R<Uuid> {
         let etab = a.etablissement_id;
         self.exiger_stage(etab, a.user_id, a.role, Action::StagesPreparer)
+            .await?;
+        // Le scan est une lecture de la convention : même 404 que le dossier d'un élève protégé.
+        self.dossier_stage_for_actor(etab, a.user_id, a.role, stage_id)
             .await?;
         let mut tx = tenant(self.pool(), etab).await?;
         let c = convention_active(&mut tx, etab, stage_id)

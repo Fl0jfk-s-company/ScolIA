@@ -501,6 +501,7 @@ textarea.ui-champ__controle { min-height: 96px; resize: vertical; padding: var(-
   .ui-coquille .ui-coquille__compte { justify-content: center; padding: var(--esp-2) 0; }
   .ui-coquille__principal { padding: 28px var(--esp-8) var(--esp-14); }
 }
+.ui-coquille .ui-coquille__plus { display: none; }
 /* Téléphone : barre d'onglets en bas, même liste de liens */
 @media (max-width: 767px) {
   .ui-coquille { flex-direction: column; }
@@ -521,6 +522,15 @@ textarea.ui-champ__controle { min-height: 96px; resize: vertical; padding: var(-
   .ui-coquille .ui-coquille__pied { margin: 0; padding: 0; display: flex; }
   .ui-coquille .ui-coquille__compte { display: none; }
   .ui-coquille .ui-coquille__pied .ui-coquille__lien { flex: 1; }
+  /* Barre repliée : les entrées épinglées et « Plus » ; le reste s'ouvre au-dessus, avec défilement. */
+  .ui-coquille .ui-coquille__nav--repliable .ui-coquille__plus { display: flex; order: 1; flex: 0 0 72px; }
+  .ui-coquille .ui-coquille__nav--repliable:not(.ui-coquille__nav--ouvert) .ui-coquille__liens > li:not(.ui-coquille__epingle),
+  .ui-coquille .ui-coquille__nav--repliable:not(.ui-coquille__nav--ouvert) .ui-coquille__pied { display: none; }
+  .ui-coquille .ui-coquille__nav--ouvert { flex-direction: column; max-height: 80dvh; overflow-y: auto; overscroll-behavior: contain; }
+  .ui-coquille .ui-coquille__nav--ouvert .ui-coquille__liens { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); flex: none; }
+  .ui-coquille .ui-coquille__nav--ouvert .ui-coquille__lien { flex-shrink: 0; height: auto; min-height: 56px; }
+  .ui-coquille .ui-coquille__nav--ouvert .ui-coquille__libelle { flex: none; white-space: normal; }
+  .ui-coquille .ui-coquille__nav--ouvert .ui-coquille__plus { flex: none; }
   .ui-coquille__principal, .ui-coquille--rail .ui-coquille__principal { padding: var(--esp-5) var(--esp-4) calc(var(--hauteur-onglets) + 96px); gap: var(--esp-4); }
   .ui-entete-page__titre { font-size: var(--taille-xl); }
   .ui-barre-action { bottom: calc(var(--hauteur-onglets) + 12px + env(safe-area-inset-bottom)); }

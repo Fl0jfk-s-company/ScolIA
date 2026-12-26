@@ -100,7 +100,12 @@ fn FoyerPayeur(valeur: RwSignal<String>) -> impl IntoView {
             None => view! { <Squelette lignes=1 libelle="Chargement de vos foyers…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| espace.refetch())/> }.into_any(),
             Some(Ok(e)) => {
-                let mut options: Vec<(String, String)> = e.comptes.into_iter().map(|c| (c.foyer_id.to_string(), c.foyer)).collect();
+                let mut options = modele::foyers_proposes(e.comptes.into_iter().map(|c| (c.foyer_id, c.foyer)));
+                if options.is_empty() {
+                    return view! {
+                        <Alerte niveau=Niveau::Info titre="Aucun compte de facturation n'est à votre nom : adressez-vous à la comptabilité.".to_string()/>
+                    }.into_any();
+                }
                 if options.len() == 1 && valeur.get_untracked().is_empty() {
                     valeur.set(options[0].0.clone());
                 }

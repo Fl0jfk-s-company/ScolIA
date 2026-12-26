@@ -418,6 +418,25 @@ async fn pd05_annonceur_limite_a_ses_classes_n_ecrit_pas_a_tout_l_etablissement(
 }
 
 /// Ne laisse aucun envoi en attente derrière le test (les expéditeurs d'autres tests ne les ramassent pas).
+/// « À la une » mène à un texte lisible : le fil d'une famille contient les annonces qui lui sont adressées.
+#[tokio::test]
+async fn une_annonce_a_la_une_se_lit_dans_les_informations_de_la_famille() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let etab = cast.etablissement_id;
+    let (dir, dir_role) = (cast.direction.user_id, Role::Direction.as_str());
+    let ap = ent.apercu_annonce_for_actor(dir_role, cmd(etab, dir, "parents", None)).await.unwrap();
+    let a = ent.confirmer_annonce_for_actor(dir_role, etab, dir, ap.annonce.id).await.unwrap();
+    let parent = &cast.parent_lea;
+    let fil = ent.pub_fil_complet_for_actor(etab, parent.user_id, parent.role.as_str()).await.unwrap();
+    let l = fil.iter().find(|p| p.id == a.id).expect("annonce lisible par la famille");
+    assert!(l.lue && l.nature == "annonce" && l.corps == a.corps);
+    let personnel = ent.pub_fil_complet_for_actor(etab, dir, dir_role).await.unwrap();
+    assert!(!personnel.iter().any(|p| p.id == a.id), "le personnel garde son fil de publications");
+    solder_envois(&ent, etab).await;
+}
+
 async fn solder_envois(ent: &PgEnt, etab: Uuid) {
     sqlx::query("UPDATE ent_notification_envoi SET statut = 'annule' WHERE etablissement_id = $1 AND statut = 'en_attente'")
         .bind(etab)

@@ -370,6 +370,12 @@ pub struct PreparationConseilDto {
     pub appreciations_generales_manquantes: u32,
     /// L'acteur peut saisir les décisions (direction ou professeur principal).
     pub peut_decider: bool,
+    /// Mentions que l'établissement ne propose pas (codes).
+    #[serde(default)]
+    pub mentions_ecartees: Vec<String>,
+    /// La décision (passage, redoublement, orientation) est réservée à la direction, et l'acteur n'en est pas.
+    #[serde(default)]
+    pub decision_reservee: bool,
     /// Instant de la dernière décision enregistrée (élèves partis compris) : à renvoyer dans [`TenirConseilBody`].
     /// Donné seulement à qui peut décider.
     #[serde(default)]

@@ -18,6 +18,7 @@ use crate::structure_calendrier::{calendrier, Cible, Jour};
 use chrono::{NaiveDate, NaiveDateTime};
 use domain_eleve::EdtExceptionKind;
 use ent_auth::{Action, Role};
+use ent_types::afaire::MENTION_ABSENCES_EN_ATTENTE;
 use ent_types::portail::{
     repartir_bandeaux, ActionPortail, Bandeau, EtatTuile, LignePortail, ModePortail,
     PortailAujourdhui, ProfilPortail, TonLigne, TuilePortail,
@@ -306,6 +307,18 @@ impl PgEnt {
         t
     }
 
+    /// Familles et élèves : le texte des annonces se lit dans « Informations »
+    /// ([`PgEnt::pub_fil_complet_for_actor`]).
+    fn lisibles(mut t: TuilePortail) -> TuilePortail {
+        for l in &mut t.lignes {
+            l.lien = Some("/web/informations".into());
+        }
+        if !t.lignes.is_empty() {
+            t.action = action("Lire les informations", "/web/informations");
+        }
+        t
+    }
+
     async fn tuile_annonces_personnel(&self, e: Uuid, u: Uuid, r: &str) -> Source {
         let list = self.list_annonces_for_actor(e, u, r, 3).await?;
         Ok(Some(Self::lignes_annonces(list)))
@@ -323,14 +336,14 @@ impl PgEnt {
             }
         }
         vues.sort_by_key(|a| std::cmp::Reverse(a.created_at));
-        Ok(Some(Self::lignes_annonces(vues)))
+        Ok(Some(Self::lisibles(Self::lignes_annonces(vues))))
     }
 
     async fn tuile_annonces_eleve(&self, e: Uuid, u: Uuid, r: &str) -> Source {
         let eleve = self.eleve_id_for_compte(e, u).await?.ok_or(EntDbError::Forbidden)?;
         let mut list = self.list_annonces_famille_for_actor(e, u, r, eleve).await?;
         list.sort_by_key(|a| std::cmp::Reverse(a.created_at));
-        Ok(Some(Self::lignes_annonces(list)))
+        Ok(Some(Self::lisibles(Self::lignes_annonces(list))))
     }
 
     /// Prochaine sortie où mon enfant (ou moi) est inscrit : projection déjà minimale du socle 42.
@@ -378,7 +391,7 @@ impl PgEnt {
                     libelle: if plusieurs { format!("{prenom} · pas de cours aujourd'hui") } else { "Pas de cours aujourd'hui".into() },
                     detail: None,
                     ton: TonLigne::Neutre,
-                    lien: Some("/web/emploi-du-temps".into()),
+                    lien: Some("/web/edt/semaine".into()),
                 });
                 continue;
             }
@@ -403,11 +416,11 @@ impl PgEnt {
                 } else {
                     format!("{} {}", hhmm(c.heure_debut), c.matiere_libelle)
                 };
-                t.lignes.push(LignePortail { libelle, detail, ton, lien: Some("/web/emploi-du-temps".into()) });
+                t.lignes.push(LignePortail { libelle, detail, ton, lien: Some("/web/edt/semaine".into()) });
             }
         }
         t.etat = EtatTuile::Ok;
-        t.action = action("Emploi du temps", "/web/emploi-du-temps");
+        t.action = action("Emploi du temps", "/web/edt/semaine");
         Ok(Some(t))
     }
 
@@ -448,6 +461,10 @@ impl PgEnt {
             t.etat = EtatTuile::Ok;
             t.principal = Some(pluriel(total, "chose à faire", "choses à faire"));
             t.action = action("Voir et traiter", "/web/a-faire");
+        } else if liste.mention.as_deref() == Some(MENTION_ABSENCES_EN_ATTENTE) {
+            t.etat = EtatTuile::Ok;
+            t.principal = Some("Des absences attendent un motif".into());
+            t.action = action("Voir les absences", "/web/absences");
         } else {
             t.principal = Some("Rien à faire pour l'instant".into());
         }

@@ -70,3 +70,9 @@ pub struct ChoisirRemplacantBody {
     /// `None` : revenir sur le choix.
     pub user_id: Option<Uuid>,
 }
+
+/// Combien d'années scolaires une demande est gardée après celle du jour demandé (réglable, 1 par défaut).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConservationRsvDto {
+    pub annees_apres: i16,
+}

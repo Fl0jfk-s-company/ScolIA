@@ -13,6 +13,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
 
+use super::reglage_activites::ReglageActivites;
+
 pub fn libelle_raison(code: &str) -> &'static str {
     match code {
         "debut" => "avant son premier cours",
@@ -84,6 +86,7 @@ pub fn PagePermanence() -> impl IntoView {
                 <ListeAppel eleves=l.eleves debut=d fin=f ecriture=ecriture/>
             }.into_any(),
         }}
+        <ReglageActivites/>
     }
 }
 

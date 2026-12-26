@@ -693,7 +693,7 @@ impl PgEnt {
     }
 
     /// Parmi `ids`, les élèves cachés à ce tiers (à retirer d'une liste avant de la servir).
-    pub(crate) async fn eleves_caches_au_tiers(
+    pub async fn eleves_caches_au_tiers(
         &self,
         etab: Uuid,
         acteur: Uuid,
@@ -704,8 +704,23 @@ impl PgEnt {
             return Ok(HashSet::new());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await?;
-        let profil = self.profil_champs_conn(&mut tx, etab, acteur, role).await?;
-        self.proteges_caches_conn(&mut tx, etab, role, &profil, ids).await
+        self.eleves_caches_au_tiers_conn(&mut tx, etab, acteur, role, ids).await
+    }
+
+    /// Même calcul sur la connexion **déjà ouverte** de l'appelant (F7).
+    pub(crate) async fn eleves_caches_au_tiers_conn(
+        &self,
+        conn: &mut PgConnection,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, EntDbError> {
+        if ids.is_empty() || !Role::parse(role).is_some_and(Role::is_staff) {
+            return Ok(HashSet::new());
+        }
+        let profil = self.profil_champs_conn(&mut *conn, etab, acteur, role).await?;
+        self.proteges_caches_conn(&mut *conn, etab, role, &profil, ids).await
     }
 
     /// `NotFound` quand la fiche est cachée à ce tiers (à placer avant toute lecture par

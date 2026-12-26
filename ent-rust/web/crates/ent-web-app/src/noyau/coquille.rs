@@ -312,6 +312,7 @@ pub fn AppCoquille() -> impl IntoView {
     let courant = Signal::derive(move || location.pathname.get());
     let liens_pied = Signal::derive(navigation::liens_compte);
     let rail = Signal::derive(move || navigation::ecran_de_saisie(&location.pathname.get()));
+    let epingles = Signal::derive(navigation::entrees_epinglees);
     let identite = Signal::derive(move || {
         moi.get().and_then(Result::ok).map(|m| Identite {
             nom: m.email.clone(),
@@ -353,6 +354,7 @@ pub fn AppCoquille() -> impl IntoView {
                         identite=identite
                         rail=rail
                         liens_pied=liens_pied
+                        epingles=epingles
                         on_deconnexion=deconnecter
                     >
                         <div id="annonce-page" class="ui-sr" role="status" aria-live="polite" aria-atomic="true"></div>

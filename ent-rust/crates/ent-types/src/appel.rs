@@ -26,6 +26,9 @@ pub struct AppelLigneDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub eleve_label: Option<String>,
     pub etat: String,
+    /// Où est l'élève quand une situation le dit (« en sortie », « en stage », « prévenu »…), sans motif.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub libelle_court: Option<String>,
 }
 
 /// Appel. `statut` : `ouvert` | `clos`.

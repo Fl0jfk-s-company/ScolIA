@@ -21,8 +21,8 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
 use modele::{
-    euros, jour_valide, libelle_dossier, libelle_nature, libelle_plan, libelle_plan_famille,
-    modes_pour, nb_valide, ton_plan, ISSUES, NATURES_DOSSIER,
+    euros, foyers_sans_plan, jour_valide, libelle_dossier, libelle_nature, libelle_plan,
+    libelle_plan_famille, modes_pour, nb_valide, ton_plan, ISSUES, NATURES_DOSSIER,
 };
 
 pub const ADRESSE_PLANS_APUREMENT: &str = "/web/plans-apurement";
@@ -69,6 +69,8 @@ pub fn SectionPlanFamille() -> impl IntoView {
                         .and_then(|r| r.ok())
                         .map(|e| e.comptes.into_iter().map(|c| (c.foyer_id.to_string(), c.foyer)).collect())
                         .unwrap_or_default();
+                    // Un foyer qui a déjà un plan en cours ne peut pas en demander un second.
+                    let foyers = foyers_sans_plan(foyers, &l);
                     view! {
                         {l.into_iter().map(|p| view! { <CartePlanFamille p=p ecriture=ecriture/> }).collect_view()}
                         <FormulaireDemandePlan foyers=foyers ecriture=ecriture/>

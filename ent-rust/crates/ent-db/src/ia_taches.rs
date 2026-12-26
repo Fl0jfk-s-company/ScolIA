@@ -30,16 +30,27 @@ struct ExecTache<'a> {
     ent: &'a PgEnt,
     etab: Uuid,
     profil: Profil,
+    acteur: Uuid,
+    role: &'a str,
 }
 
 impl ExecTache<'_> {
     async fn lire_vue(&self, id: &'static str) -> Result<(String, u32), EntDbError> {
+        // CH6a : même périmètre que les écrans, jamais celui du modèle. Lu avant d'ouvrir la transaction (une connexion à la fois).
+        let perimetre = if id == "structure.classe.lire" {
+            self.ent
+                .classes_dans_perimetre(self.etab, self.acteur, self.role)
+                .await?
+        } else {
+            None
+        };
         let mut tx = TenantTx::begin(self.ent.pool(), self.etab)
             .await
             .map_err(db)?;
         let vue = match id {
             "assistant.etat.lire" => lire_etat(&mut tx, self.etab, self.profil).await?,
             "assistant.journal.resumer" => resumer_journal(&mut tx, self.etab).await?,
+            "structure.classe.lire" => lire_classes(&mut tx, self.etab, perimetre).await?,
             _ => return Err(EntDbError::Forbidden),
         };
         tx.commit().await.map_err(db)?;
@@ -112,6 +123,8 @@ impl PgEnt {
             ent: self,
             etab,
             profil,
+            acteur,
+            role,
         };
         let pseudo = Pseudonymiseur::new();
         let nonce = Uuid::new_v4().simple().to_string();
@@ -256,4 +269,32 @@ async fn resumer_journal(
         })
         .collect();
     Ok((format!("Sur les 7 derniers jours : {total} demande(s), dont {refus} refusée(s) ou coupée(s). {}.", detail.join(" ; ")), lignes.len() as u32))
+}
+
+/// Classes et effectifs (socle 5), **dans le périmètre de la personne** : `None` = aucune restriction, sinon seulement ces classes.
+/// Un élève sorti, archivé ou absorbé par une fusion ne compte pas. Aucune liste nominative. Volume borné par le registre (100).
+async fn lire_classes(
+    conn: &mut sqlx::PgConnection,
+    etab: Uuid,
+    perimetre: Option<std::collections::HashSet<String>>,
+) -> Result<(String, u32), EntDbError> {
+    let mut lignes: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT classe, count(*)::bigint FROM ent_eleve
+          WHERE etablissement_id = $1 AND btrim(classe) <> '' AND fusionne_dans IS NULL
+            AND COALESCE(statut, 'scolarise') NOT IN ('sorti', 'archive')
+          GROUP BY classe ORDER BY classe LIMIT 500",
+    )
+    .bind(etab)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    if let Some(p) = &perimetre {
+        lignes.retain(|(c, _)| p.contains(c));
+    }
+    lignes.truncate(100);
+    if lignes.is_empty() {
+        return Ok(("Aucune classe dans votre périmètre.".to_owned(), 0));
+    }
+    let detail: Vec<String> = lignes.iter().map(|(c, n)| format!("{c} : {n} élève(s)")).collect();
+    Ok((format!("Classes de votre périmètre : {}.", detail.join(" ; ")), lignes.len() as u32))
 }

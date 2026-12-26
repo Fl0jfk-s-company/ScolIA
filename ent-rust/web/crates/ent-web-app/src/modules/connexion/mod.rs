@@ -13,6 +13,7 @@ use leptos_router::hooks::{use_navigate, use_query_map};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::modules::mentions::avec_etab;
 use crate::noyau::session;
 
 /// Configuration publique de la page de connexion (aucun secret).
@@ -508,7 +509,14 @@ pub fn PageConnexion() -> impl IntoView {
                         "Continuer"
                     </Bouton>
                 </form>
+                <p class="connexion__aide">
+                    "Nouvelle famille ? "
+                    <a href=crate::noyau::navigation::PREINSCRIPTION>"Faire une préinscription"</a>
+                </p>
             </div>
+            <p class="connexion__pied">
+                <a href="/mot-de-passe-oublie">"Mot de passe oublié ?"</a>
+            </p>
             <p class="connexion__pied">
                 <a href=move || super::recuperation::modele::adresse_demande(&etablissement.get())>
                     "J'ai perdu ma passkey"
@@ -516,6 +524,11 @@ pub fn PageConnexion() -> impl IntoView {
             </p>
             <p class="connexion__pied">
                 "Pas encore de compte ? Votre établissement vous envoie une invitation par e-mail."
+            </p>
+            <p class="connexion__pied">
+                <a href=move || avec_etab("/mentions-legales", Uuid::parse_str(etablissement.get().trim()).ok())>"Mentions légales"</a>
+                " · "
+                <a href=move || avec_etab("/confidentialite", Uuid::parse_str(etablissement.get().trim()).ok())>"Confidentialité"</a>
             </p>
         </main>
     }

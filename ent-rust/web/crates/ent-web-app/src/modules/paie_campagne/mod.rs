@@ -6,8 +6,8 @@ pub mod modele;
 
 use chrono::Datelike;
 use ent_web_ui::{
-    AccesRefuse, Badge, Bouton, ChampTexte, EnTetePage, EtatVide, Squelette, TonEtat, Variante,
-    ZoneTexte,
+    AccesRefuse, Badge, Bouton, ChampTexte, Confirmation, EnTetePage, EtatVide, Squelette, TonEtat,
+    Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;
@@ -59,6 +59,22 @@ fn Campagne() -> impl IntoView {
     let preuve = RwSignal::new(String::new());
     let titre = RwSignal::new(String::new());
     let contenu = RwSignal::new(String::new());
+    let a_signer = RwSignal::new(None::<uuid::Uuid>);
+    let confirmer_signature = RwSignal::new(false);
+    let signer = Callback::new(move |_| {
+        if let Some(id) = a_signer.get_untracked() {
+            ecriture.lancer(async move {
+                session::client().paie_note_signer(id).await?;
+                Ok("Note signée.".to_string())
+            });
+        }
+    });
+    // Changer d'année ferme le panneau « Marquer faite » : sa preuve visait l'année quittée.
+    let changer_annee = move |pas: i32| {
+        etape.set(None);
+        preuve.set(String::new());
+        annee.update(|a| *a += pas);
+    };
     let faite = Callback::new(move |_| {
         if let Some(code) = etape.get_untracked() {
             let (a, p) = (annee.get_untracked(), preuve.get_untracked());
@@ -89,10 +105,18 @@ fn Campagne() -> impl IntoView {
     });
     view! {
         <RetourEcriture ecriture=ecriture/>
+        <Confirmation
+            ouvert=confirmer_signature
+            id="rhc-confirmer-signature"
+            titre="Signer cette note ?"
+            message="La signature est définitive : relisez la note avant de signer."
+            libelle_confirmer="Signer la note"
+            on_confirmer=signer
+        />
         <div class="rhe-actions">
-            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| annee.update(|a| *a -= 1))>"Année précédente"</Bouton>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| changer_annee(-1))>"Année précédente"</Bouton>
             <strong>{move || format!("Campagne du 1er janvier {}", annee.get())}</strong>
-            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| annee.update(|a| *a += 1))>"Année suivante"</Bouton>
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| changer_annee(1))>"Année suivante"</Bouton>
         </div>
         {move || etape.get().map(|code| view! {
             <section class="rhe-preuve" aria-label="Marquer faite">
@@ -151,10 +175,8 @@ fn Campagne() -> impl IntoView {
                                     <span class="texte-attenue">{phrase_signature(n.signe_le)}</span>
                                     {(!signee).then(|| view! {
                                         <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
-                                            ecriture.lancer(async move {
-                                                session::client().paie_note_signer(id).await?;
-                                                Ok("Note signée.".to_string())
-                                            });
+                                            a_signer.set(Some(id));
+                                            confirmer_signature.set(true);
                                         })>"Signer"</Bouton>
                                     })}
                                 </li>

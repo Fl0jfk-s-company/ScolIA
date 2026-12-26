@@ -83,7 +83,13 @@ impl PgEnt {
     }
 
     fn droits_modele(base: Role) -> Vec<Droit> {
-        modele_par_defaut(base)
+        // « Parler à quelqu'un » : l'élève émet sa propre demande sans aucun réglage (le serveur l'admet déjà) ; il faut
+        // l'annoncer, sinon les applications masquent l'écran. Ce seul droit, aucun accès au suivi.
+        let mut droits = modele_par_defaut(base);
+        if base == Role::Eleve && ent_auth::suivi_defaut_hors_personnel(base, Action::SuiviDemandeEmettre) {
+            droits.push((Action::SuiviDemandeEmettre, Portee::Etablissement));
+        }
+        droits
             .into_iter()
             .map(|(action, portee)| Droit {
                 action,
@@ -101,6 +107,18 @@ impl PgEnt {
         etablissement_id: Uuid,
         user_id: Uuid,
         role_base: &str,
+    ) -> Result<Vec<Droit>, EntDbError> {
+        self.droits_effectifs_le_conn(conn, etablissement_id, user_id, role_base, None).await
+    }
+
+    /// Les mêmes droits à un `jour` donné (aujourd'hui si absent) : dit si un droit daté dure encore ce jour-là.
+    async fn droits_effectifs_le_conn(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        etablissement_id: Uuid,
+        user_id: Uuid,
+        role_base: &str,
+        jour: Option<NaiveDate>,
     ) -> Result<Vec<Droit>, EntDbError> {
         crate::tenant_tx::verifier_connexion_etablissement(&mut *conn, etablissement_id, "droits_effectifs_conn").await;
         let Some(base) = Role::parse(role_base) else {
@@ -121,7 +139,10 @@ impl PgEnt {
         // Bord de journée dans le fuseau de l'établissement (et non en UTC) : une attribution qui
         // finit le 31 août s'éteint le soir du 31 août à l'heure locale. Les lignes closes
         // (retrait, modification) ne donnent plus aucun droit, même dans leurs dates.
-        let jour = self.aujourdhui_etablissement_conn(&mut *conn, etablissement_id).await?;
+        let jour = match jour {
+            Some(j) => j,
+            None => self.aujourdhui_etablissement_conn(&mut *conn, etablissement_id).await?,
+        };
         let rows: Vec<(String, String, Vec<Uuid>)> = sqlx::query_as(
             "SELECT d.action, d.portee,
                     CASE WHEN d.portee = 'mon_perimetre'
@@ -538,6 +559,15 @@ impl PgEnt {
         let actuel = self.role_par_id(etablissement_id, role_id).await?;
         self.exiger_couverture(etablissement_id, actor_user_id, actor_role, &actuel.droits)
             .await?;
+        // Ce qu'on ajoute vaut pour tous les porteurs du rôle, sans date : un droit temporaire ne suffit pas.
+        let ajoutes: Vec<Droit> = saisie
+            .droits
+            .iter()
+            .filter(|d| Self::couverts(&actuel.droits, std::slice::from_ref(d)).is_err())
+            .cloned()
+            .collect();
+        self.exiger_couverture_periode(etablissement_id, actor_user_id, actor_role, &ajoutes, None, None)
+            .await?;
         // Ajouter un droit de secret professionnel à un rôle que l'on porte reviendrait à se l'accorder.
         let ajoute_secret = saisie.droits.iter().any(|d| {
             d.action.est_secret_professionnel()
@@ -664,7 +694,7 @@ impl PgEnt {
         self.exiger_roles_gerer(etablissement_id, actor_user_id, actor_role)
             .await?;
         let role = self.role_par_id(etablissement_id, role_id).await?;
-        self.exiger_couverture(etablissement_id, actor_user_id, actor_role, &role.droits)
+        self.exiger_couverture_periode(etablissement_id, actor_user_id, actor_role, &role.droits, debut, fin)
             .await?;
         if user_id == actor_user_id && role.droits.iter().any(|d| d.action.est_secret_professionnel()) {
             return Err(EntDbError::Forbidden);
@@ -964,6 +994,44 @@ impl PgEnt {
         let miens = self
             .droits_effectifs(etablissement_id, actor_user_id, actor_role)
             .await?;
+        Self::couverts(&miens, droits)
+    }
+
+    /// Comme [`Self::exiger_couverture`], et l'acteur doit détenir ces droits du début à la fin de ce qu'il transmet : un
+    /// droit temporaire ne se donne pas au-delà de sa propre durée. `fin` absente : sans limite.
+    pub(crate) async fn exiger_couverture_periode(
+        &self,
+        etablissement_id: Uuid,
+        actor_user_id: Uuid,
+        actor_role: &str,
+        droits: &[Droit],
+        debut: Option<NaiveDate>,
+        fin: Option<NaiveDate>,
+    ) -> Result<(), EntDbError> {
+        self.exiger_couverture(etablissement_id, actor_user_id, actor_role, droits).await?;
+        let sur_modele = Role::parse(actor_role).is_some_and(|r| {
+            r == Role::Admin || Self::couverts(&Self::droits_modele(r), droits).is_ok()
+        });
+        if sur_modele {
+            return Ok(());
+        }
+        let mut tx = TenantTx::begin(self.pool(), etablissement_id).await.map_err(db)?;
+        let sans_fin = NaiveDate::from_ymd_opt(9999, 12, 31);
+        for jour in [debut, fin.or(sans_fin)].into_iter().flatten() {
+            let miens = self
+                .droits_effectifs_le_conn(&mut tx, etablissement_id, actor_user_id, actor_role, Some(jour))
+                .await?;
+            if Self::couverts(&miens, droits).is_err() {
+                return Err(EntDbError::Refus(
+                    RefusMetier::Interdit,
+                    "Vous ne détenez ce droit que pour une durée limitée : choisissez une fin qui ne la dépasse pas.",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn couverts(miens: &[Droit], droits: &[Droit]) -> Result<(), EntDbError> {
         for d in droits {
             let couvert = miens.iter().any(|m| {
                 m.action == d.action

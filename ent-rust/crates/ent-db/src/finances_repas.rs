@@ -141,14 +141,13 @@ impl PgEnt {
             let (chevauche,): (bool,) = sqlx::query_as(
                 "SELECT EXISTS (SELECT 1 FROM ent_fac_ligne l
                                   JOIN ent_fac_facture f ON f.etablissement_id = l.etablissement_id AND f.id = l.facture_id
-                                 WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.article_id = $3
+                                 WHERE l.etablissement_id = $1 AND l.eleve_id = $2
                                    AND f.statut <> 'annulee' AND l.source_cle LIKE 'repas:%'
-                                   AND l.periode_debut <= $5 AND l.periode_fin >= $4
-                                   AND NOT (f.statut = 'brouillon' AND l.source_cle LIKE $6 || ':%'))",
+                                   AND l.periode_debut <= $4 AND l.periode_fin >= $3
+                                   AND NOT (f.statut = 'brouillon' AND l.source_cle LIKE $5 || ':%'))",
             )
             .bind(etab)
             .bind(eleve)
-            .bind(b.article_id)
             .bind(b.du)
             .bind(b.au)
             .bind(&cle_periode)
@@ -160,7 +159,7 @@ impl PgEnt {
             if b.exclus.contains(&eleve) {
                 ecarter(&mut ligne, "Laissé de côté à la main");
             } else if chevauche {
-                ecarter(&mut ligne, "Repas déjà facturés sur une partie de cette période");
+                ecarter(&mut ligne, "Repas déjà facturés sur une partie de cette période (avec cet article ou un autre article repas)");
             } else {
                 match au_forfait(&mut tx, etab, annee, eleve).await? {
                     Some(false) => {}
@@ -173,10 +172,31 @@ impl PgEnt {
                 continue;
             }
             let lus = payeurs_pour_facturer(&mut tx, etab, eleve, "restauration", b.du).await?;
+            // Rang 1 seulement : le payeur suivant ne reçoit que ce qu'un plafond d'organisme ne couvre pas.
+            let organisme = lus.as_ref().is_some_and(|l| l.rang1().any(|p| p.type_debiteur == "organisme"));
             let parts: Vec<(Uuid, i64)> =
-                lus.map(|l| l.parts.iter().map(|p| (p.foyer_id, p.part_bps)).collect()).unwrap_or_default();
+                lus.map(|l| l.rang1().map(|p| (p.foyer_id, p.part_bps)).collect()).unwrap_or_default();
             if parts.is_empty() {
                 ecarter(&mut ligne, "Aucun payeur pour la restauration");
+                lignes.push(ligne);
+                continue;
+            }
+            // La prise en charge (période, plafond) n'est pas vérifiée ici : rien à un organisme d'office.
+            if organisme {
+                ecarter(&mut ligne, "Payeur organisme : vérifiez la prise en charge et facturez à la main");
+                lignes.push(ligne);
+                continue;
+            }
+            let tranches = crate::facturation_payeurs::tranches(&mut tx, etab, eleve, "restauration", b.du, b.au).await?;
+            let repartitions: Vec<Vec<(Uuid, i64)>> = tranches
+                .into_iter()
+                .map(|mut t| {
+                    t.parts.sort_unstable();
+                    t.parts
+                })
+                .collect();
+            if repartitions.windows(2).any(|w| w[0] != w[1]) {
+                ecarter(&mut ligne, "Le payeur change pendant la période : préparez une période avant et une après");
                 lignes.push(ligne);
                 continue;
             }

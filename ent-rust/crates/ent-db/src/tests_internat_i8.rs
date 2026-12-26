@@ -1197,7 +1197,10 @@ async fn voeux_saisis_par_la_famille_limites_aux_camarades_de_classe() {
         .await
         .unwrap();
     assert!(vue.camarades.iter().any(|c| c.eleve_id == n2));
-    assert!(!vue.camarades.iter().any(|c| c.eleve_id == n3 || c.eleve_id == n1));
+    assert!(!vue
+        .camarades
+        .iter()
+        .any(|c| c.eleve_id == n3 || c.eleve_id == n1));
     let saisie = |avec: Vec<Uuid>| VoeuxSaisieDto {
         annee_id: annee,
         eleve_id: n1,
@@ -1225,5 +1228,47 @@ async fn voeux_saisis_par_la_famille_limites_aux_camarades_de_classe() {
         &b.ent
             .saisir_voeux_famille_a(b.etab, b.cpe, CPE, &saisie(vec![n2]), juin)
             .await
+    ));
+}
+
+#[tokio::test]
+async fn annees_de_voeux_de_la_famille_par_enfant_interne() {
+    let Some(b) = banc().await else { return };
+    let (_, annee) = annees(&b).await;
+    let n1 = nouvel_interne(&b, "Lou", "2nde A", "M").await;
+    let n3 = nouvel_interne(&b, "Sacha", "1re B", "M").await;
+    let juin = paris(6, 15, 10);
+    let (p1, _) = parent(&b, n1, false).await;
+
+    // Le parent voit l'année de la rentrée pour son enfant interne, et seulement lui (l'année échue est écartée).
+    let l = b
+        .ent
+        .voeux_annees_famille_a(b.etab, p1, PARENT, juin)
+        .await
+        .unwrap();
+    assert!(l.iter().all(|v| v.eleve_id == n1));
+    let v = l
+        .iter()
+        .find(|v| v.annee_id == annee)
+        .expect("année de la rentrée");
+    assert_eq!(v.prenom, "Lou");
+    assert_eq!(v.rentree.to_string(), "2026-09-01");
+    assert!(!l.iter().any(|v| v.eleve_id == n3));
+    // Une fois la rentrée passée, l'année commencée n'est plus proposée aux vœux.
+    let apres = b
+        .ent
+        .voeux_annees_famille_a(b.etab, p1, PARENT, paris(10, 15, 10))
+        .await
+        .unwrap();
+    assert!(!apres.iter().any(|v| v.annee_id == annee));
+    // L'identifiant servi ouvre bien la vue des vœux.
+    assert!(b
+        .ent
+        .voeux_famille_a(b.etab, p1, PARENT, Some(v.annee_id), v.eleve_id, juin)
+        .await
+        .is_ok());
+    // Le personnel n'a pas de vue famille.
+    assert!(est_interdit(
+        &b.ent.voeux_annees_famille_a(b.etab, b.cpe, CPE, juin).await
     ));
 }

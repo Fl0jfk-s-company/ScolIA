@@ -32,7 +32,13 @@ struct EcranCalendrier: View {
     var body: some View {
         switch espace.profil {
         case .famille: AvecEnfants(modele: modele, rubrique: "emploi_du_temps") { Calendrier(modele: modele, eleveId: $0.id) }
-        default: Calendrier(modele: modele, eleveId: nil)
+        case .eleve: Calendrier(modele: modele, eleveId: nil)
+        case .personnel:
+            // Personnel : la réservation de salles part de l'agenda (le serveur juge les droits).
+            Calendrier(modele: modele, eleveId: nil)
+                .toolbar {
+                    NavigationLink("Réserver une salle") { EcranSalles(modele: modele) }
+                }
         }
     }
 }

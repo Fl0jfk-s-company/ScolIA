@@ -269,7 +269,9 @@ async fn ecrire_jours_ouvres(
         .await
         .map_err(db)?;
     for jour in JOURS {
-        let Some(dj) = v.get(jour).and_then(Value::as_array) else { continue };
+        let Some(dj) = v.get(jour).and_then(Value::as_array) else {
+            continue;
+        };
         let a = |d: &str| dj.iter().any(|x| x.as_str() == Some(d));
         sqlx::query(
             "INSERT INTO ent_etablissement_jour_ouvre (id, etablissement_id, jour, matin, apres_midi)
@@ -518,11 +520,12 @@ impl PgEnt {
                 .await
                 .map_err(db)?;
                 if !existe {
-                    let defaut: Value = sqlx::query_scalar("SELECT ent_etablissement_jours_ouvres($1)")
-                        .bind(a.etablissement_id)
-                        .fetch_one(&mut *tx)
-                        .await
-                        .map_err(db)?;
+                    let defaut: Value =
+                        sqlx::query_scalar("SELECT ent_etablissement_jours_ouvres($1)")
+                            .bind(a.etablissement_id)
+                            .fetch_one(&mut *tx)
+                            .await
+                            .map_err(db)?;
                     ecrire_jours_ouvres(&mut tx, a.etablissement_id, &defaut).await?;
                 }
             }
@@ -805,13 +808,69 @@ pub fn registre() -> Vec<DefinitionParam> {
             socle_proprietaire: 42,
         },
         DefinitionParam {
+            cle: "voyages.relances_familles_automatiques",
+            libelle: "Les familles sont relancées automatiquement (J-21, J-10, J-5) pour les autorisations de sortie manquantes",
+            type_param: TypeParam::Booleen,
+            min: None,
+            max: None,
+            defaut: json!(true),
+            socle_proprietaire: 42,
+        },
+        DefinitionParam {
             cle: "structure.salles_reservables_par_defaut",
             libelle: "Une salle nouvellement créée est réservable",
             type_param: TypeParam::Booleen,
             min: None,
             max: None,
-            defaut: json!(false),
+            // D-058 : toutes les salles sont réservables, sauf choix contraire.
+            defaut: json!(true),
             socle_proprietaire: 5,
+        },
+        DefinitionParam {
+            cle: "salles.reserver_pour_collegue_ouvert",
+            libelle: "Tout le personnel peut réserver une salle pour un collègue (sinon les seuls gestionnaires)",
+            type_param: TypeParam::Booleen,
+            min: None,
+            max: None,
+            // Comme l'application d'origine : réservé aux gestionnaires, sauf choix de l'établissement.
+            defaut: json!(false),
+            socle_proprietaire: 19,
+        },
+        DefinitionParam {
+            cle: "salles.confirmation_demandeur",
+            libelle: "La personne qui réserve, déplace ou annule reçoit une confirmation",
+            type_param: TypeParam::Booleen,
+            min: None,
+            max: None,
+            defaut: json!(true),
+            socle_proprietaire: 19,
+        },
+        DefinitionParam {
+            cle: "salles.horizon_jours",
+            libelle: "Jusqu'à combien de jours à l'avance on réserve une salle sans réglage propre (gestionnaires exemptés)",
+            type_param: TypeParam::Entier,
+            min: Some(1),
+            max: Some(400),
+            defaut: json!(56),
+            socle_proprietaire: 19,
+        },
+        DefinitionParam {
+            cle: "salles.heure_debut_journee",
+            libelle: "Début de la première ligne du planning des salles quand aucune grille horaire n'est saisie",
+            type_param: TypeParam::Heure,
+            min: None,
+            max: None,
+            defaut: json!("08:30"),
+            socle_proprietaire: 19,
+        },
+        DefinitionParam {
+            cle: "salles.planning_montre_professeur",
+            libelle: "Le planning des salles nomme le professeur du cours (sinon matière et classe seules)",
+            type_param: TypeParam::Booleen,
+            min: None,
+            max: None,
+            defaut: json!(true),
+            socle_proprietaire: 19,
         },
         booleen("suivi.avis_danger_immediat", "En cas de danger immédiat signalé, envoyer à la cellule de protection un avis sans aucun détail", true, 36),
         booleen("repas.annulation_eleve_majeur", "Un élève majeur peut lui-même annuler ou remettre son repas", true, 40),
@@ -825,6 +884,34 @@ pub fn registre() -> Vec<DefinitionParam> {
         entier("dossier.echange_garde_jours_max", "Durée maximale (jours) d'un échange ponctuel de résidence", 1, 62, 14, 2),
         entier("personnels.invitation_jours", "Durée de validité (jours) du lien d'invitation d'un personnel envoyé par courriel", 1, 30, 7, 6),
         entier("rendezvous.annulation_famille_heures", "Heures avant un rendez-vous en deçà desquelles une famille ne peut plus l'annuler en ligne", 0, 72, 2, 19),
+        entier("rendezvous.rappel_heures", "Rappel envoyé avant un rendez-vous, en heures (0 : aucun rappel)", 0, 72, 24, 19),
+        entier("rendezvous.choix_heures", "Heures avant un créneau proposé en deçà desquelles il ne peut plus être choisi", 0, 72, 1, 19),
+        entier("rendezvous.demandes_par_personne", "Demandes de rendez-vous en attente qu'une famille peut avoir auprès d'une même personne (trois fois plus au total)", 1, 10, 2, 19),
+        entier("rencontres.reservation_heures", "Rencontres : heures avant un créneau en deçà desquelles une famille ne peut plus le réserver", 0, 72, 12, 19),
+        entier("retards.avis_minutes_min", "Ne prévenir la famille d'un retard qu'à partir de ce nombre de minutes (0 : tous les retards)", 0, 60, 0, 12),
+        booleen("evaluations.avis_note", "Prévenir les familles et les élèves à chaque évaluation publiée", true, 15),
+        booleen("evaluations.demandes_revision", "Les familles et les élèves peuvent demander en ligne la révision d'une note", true, 15),
+        booleen("evaluations.demandes_explication", "Les familles et les élèves peuvent demander en ligne une explication sur un bulletin", true, 15),
+        booleen("edt.rappel_matin", "Rappeler le matin même un changement de cours annoncé la veille au soir", true, 10),
+        DefinitionParam {
+            cle: "edt.heure_rappel_matin",
+            libelle: "Heure de ce rappel du matin (entre 05:00 et 09:00)",
+            type_param: TypeParam::Heure,
+            min: None,
+            max: None,
+            defaut: json!("06:30"),
+            socle_proprietaire: 10,
+        },
+        entier("afaire.justifier_absence_jours", "Jours laissés aux familles pour justifier une absence", 1, 30, 3, 9),
+        entier("afaire.signer_carnet_jours", "Jours laissés aux familles pour signer un mot du carnet", 1, 30, 7, 9),
+        entier("formulaires.seuil_validation", "Formulaires : nombre d'élèves au-delà duquel la publication attend une seconde personne", 1, 5000, 200, 18),
+        booleen("conseils.pp_fixe_decision", "Le professeur principal enregistre lui-même la décision du conseil (passage, redoublement, orientation) ; sinon la direction seule", true, 15),
+        booleen("conseils.mention_felicitations", "Mention du conseil proposée : Félicitations", true, 15),
+        booleen("conseils.mention_complement", "Mention du conseil proposée : Compliments", true, 15),
+        booleen("conseils.mention_encouragements", "Mention du conseil proposée : Encouragements", true, 15),
+        booleen("conseils.mention_mise_en_garde_travail", "Mention du conseil proposée : Mise en garde (travail)", true, 15),
+        booleen("conseils.mention_mise_en_garde_conduite", "Mention du conseil proposée : Mise en garde (conduite)", true, 15),
+        booleen("voyages.rappels_organisateur_auto", "Voyages : rappeler automatiquement à l'organisateur ce qui reste à faire avant le départ", true, 42),
     ]
 }
 
