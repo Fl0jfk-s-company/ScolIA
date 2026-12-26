@@ -1464,6 +1464,8 @@ mod tests_paiements_p6a_p7;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p7b;
 #[cfg(all(test, feature = "labo"))]
+mod tests_facturation_annee;
+#[cfg(all(test, feature = "labo"))]
 mod tests_controle_remboursements;
 #[cfg(all(test, feature = "labo"))]
 mod tests_paiements_p6bc;
