@@ -4,7 +4,7 @@ Empilé sur la PR 655 (PI4, routes `/pilotage/*`, branche `claude/pilotage-pi4`)
 plateforme (D-003) ; Android (`Pilotage.kt`, cœur et écran) et iOS (`Pilotage.swift`, cœur et écran). 
 
 ## Livré
-- **Pilotage** (personnel avec `pilotage.lire`, ordre 136) : choix de la période (mois en cours, aujourd'hui, année scolaire : jamais un
+- **Pilotage** (personnel avec `pilotage.lire`, ordre 283) : choix de la période (mois en cours, aujourd'hui, année scolaire : jamais un
   intervalle libre) et du profil de tableau (direction, adjoint, vie scolaire, secrétariat, gestion, inclusion) ; tuiles du modèle avec
   leurs valeurs ; comparaison à la même période de l'an dernier à la demande.
 - Enchaînement, en lecture seule : `GET /pilotage/periodes?nature=` (le client retient la période qui contient aujourd'hui) →
