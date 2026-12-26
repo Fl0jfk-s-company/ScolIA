@@ -267,7 +267,7 @@ impl ApiClient {
         .await
     }
 
-    /// `GET /discipline/contestations` (direction et vie scolaire).
+    /// `GET /discipline/contestations` (direction).
     pub async fn discipline_contestations(&self) -> Result<Vec<ContestationDto>, ApiError> {
         self.appel(Methode::Get, "/discipline/contestations", None)
             .await
@@ -382,6 +382,8 @@ pub mod quotidien {
         pub punition_id: Uuid,
         pub numero: String,
         pub eleve_id: Uuid,
+        pub eleve_nom: String,
+        pub classe: Option<String>,
         pub texte: String,
         pub recue_le: DateTime<Utc>,
         pub echeance: NaiveDate,
@@ -404,6 +406,10 @@ pub mod quotidien {
         pub retenue_lieu: Option<String>,
         pub contestable: bool,
         pub contestation_en_cours: bool,
+        #[serde(default)]
+        pub contestation_issue: Option<String>,
+        #[serde(default)]
+        pub contestation_reponse: Option<String>,
     }
 
     /// Observation sur un élève (`GET /eleves/{id}/discipline/observations`).
@@ -411,6 +417,8 @@ pub mod quotidien {
     pub struct ObservationDto {
         pub id: Uuid,
         pub eleve_id: Uuid,
+        #[serde(default)]
+        pub auteur_user_id: Option<Uuid>,
         pub sens: String,
         pub texte: String,
         pub visible_famille: bool,

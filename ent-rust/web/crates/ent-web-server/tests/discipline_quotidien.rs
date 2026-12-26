@@ -45,7 +45,10 @@ async fn pages_du_quotidien_dans_la_coquille() {
         ("/web/discipline/exclusions", "Exclusions de cours"),
         ("/web/discipline/exclusions", "Chargement des exclusions"),
         ("/web/discipline/confiscations", "Objets confisqués"),
-        ("/web/discipline/contestations", "Contestations de punitions"),
+        (
+            "/web/discipline/contestations",
+            "Contestations de punitions",
+        ),
     ] {
         let page = html(&base, chemin).await;
         assert!(page.contains(attendu), "{chemin} : {attendu}");
