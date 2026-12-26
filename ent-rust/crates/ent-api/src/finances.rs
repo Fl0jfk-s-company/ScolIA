@@ -48,7 +48,7 @@ pub fn routes() -> Router<AppState> {
         )
         // Génération et facturation (FIN-02 → FIN-06).
         .route("/finances/generation", post(generer))
-        .route("/finances/consommations", post(consommation))
+        .route("/finances/consommations", get(consommations_eleve).post(consommation))
         .route("/finances/factures", get(factures))
         .route("/finances/factures/emettre", post(emettre))
         .route("/finances/factures/{id}", get(facture))
@@ -329,14 +329,36 @@ async fn generer(
     ))
 }
 
+#[derive(Deserialize)]
+struct FiltreConsommation {
+    eleve: Option<Uuid>,
+    #[serde(default)]
+    confirmer: bool,
+}
+
 async fn consommation(
     State(st): State<AppState>,
     s: EntSession,
+    Query(f): Query<FiltreConsommation>,
     Json(b): Json<ConsommationBody>,
 ) -> Res<Json<ResultatSourceDto>> {
     Ok(Json(
         st.ent
-            .facturer_consommation_for_actor(s.etablissement_id, s.user_id, &s.role, &b)
+            .facturer_consommation_controlee_for_actor(s.etablissement_id, s.user_id, &s.role, &b, f.confirmer)
+            .await
+            .map_err(map_db)?,
+    ))
+}
+
+async fn consommations_eleve(
+    State(st): State<AppState>,
+    s: EntSession,
+    Query(f): Query<FiltreConsommation>,
+) -> Res<Json<Vec<ConsommationDejaDto>>> {
+    let eleve = f.eleve.ok_or_else(|| (StatusCode::BAD_REQUEST, "eleve obligatoire".to_string()))?;
+    Ok(Json(
+        st.ent
+            .consommations_eleve_for_actor(s.etablissement_id, s.user_id, &s.role, eleve)
             .await
             .map_err(map_db)?,
     ))

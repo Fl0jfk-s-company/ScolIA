@@ -4828,6 +4828,44 @@ impl PgEnt {
         Ok(rapport)
     }
 
+    /// Consommations déjà facturées à un élève (clé `conso:`), regroupées par saisie, les plus récentes d'abord (50 au plus) :
+    /// de quoi voir ce qui existe avant d'en ajouter une. Même droit que la saisie.
+    pub async fn consommations_eleve_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        eleve: Uuid,
+    ) -> Result<Vec<ConsommationDejaDto>, EntDbError> {
+        self.fin_exiger(etab, actor, role, Action::FacturationGerer).await?;
+        let mut tx = self.fin_tx(etab).await?;
+        let rows: Vec<(String, Option<chrono::NaiveDate>, Option<chrono::NaiveDate>, i64, i64, String)> = sqlx::query_as(
+            "SELECT l.libelle, l.periode_debut, l.periode_fin,
+                    SUM(l.quantite::bigint * l.montant_unitaire_centimes)::bigint, COUNT(*)::bigint, MIN(f.statut)
+               FROM ent_fac_ligne l JOIN ent_fac_facture f ON f.id = l.facture_id
+              WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.source_cle LIKE 'conso:%'
+              GROUP BY regexp_replace(l.source_cle, ':[^:]+$', ''), l.libelle, l.periode_debut, l.periode_fin
+              ORDER BY MAX(f.created_at) DESC LIMIT 50",
+        )
+        .bind(etab)
+        .bind(eleve)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(rows
+            .into_iter()
+            .map(|(libelle, periode_debut, periode_fin, total_centimes, nb_foyers, statut)| ConsommationDejaDto {
+                libelle,
+                periode_debut,
+                periode_fin,
+                total_centimes,
+                nb_foyers,
+                statut,
+            })
+            .collect())
+    }
+
     /// FIN-06 : facturer une consommation (repas, activité, séjour…) — au plus une
     /// ligne par (source, foyer payeur).
     pub async fn facturer_consommation_for_actor(
@@ -4836,6 +4874,21 @@ impl PgEnt {
         actor: Uuid,
         role: &str,
         b: &ConsommationBody,
+    ) -> Result<ResultatSourceDto, EntDbError> {
+        self.facturer_consommation_controlee_for_actor(etab, actor, role, b, true)
+            .await
+    }
+
+    /// Saisie à l'écran : sans `confirmer_doublon`, une consommation identique déjà facturée (même élève, article, libellé,
+    /// montant par foyer et période, sous une autre clé de source) est refusée en conflit « doublon probable » ; l'écran
+    /// demande confirmation puis renvoie avec `confirmer_doublon`. Les sources automatiques passent par la voie sans contrôle.
+    pub async fn facturer_consommation_controlee_for_actor(
+        &self,
+        etab: Uuid,
+        actor: Uuid,
+        role: &str,
+        b: &ConsommationBody,
+        confirmer_doublon: bool,
     ) -> Result<ResultatSourceDto, EntDbError> {
         self.fin_exiger(etab, actor, role, Action::FacturationGerer)
             .await?;
@@ -4887,7 +4940,7 @@ impl PgEnt {
         let total = b.montant_unitaire_centimes * b.quantite as i64;
         let p = params_tx(&mut tx, etab).await?;
         let annee = annee_de(&p, b.periode_debut.unwrap_or_else(aujourd_hui));
-        let lignes = calcul::repartir(total, &parts)
+        let lignes: Vec<LigneAFacturer> = calcul::repartir(total, &parts)
             .into_iter()
             .filter(|(_, m)| *m != 0)
             .map(|(foyer, m)| LigneAFacturer {
@@ -4902,6 +4955,35 @@ impl PgEnt {
                 periode: b.periode_debut.zip(b.periode_fin),
             })
             .collect();
+        if !confirmer_doublon {
+            for l in &lignes {
+                let (existe,): (bool,) = sqlx::query_as(
+                    "SELECT EXISTS (
+                        SELECT 1 FROM ent_fac_ligne x JOIN ent_fac_facture f ON f.id = x.facture_id
+                         WHERE x.etablissement_id = $1 AND f.foyer_id = $2 AND x.eleve_id = $3 AND x.article_id = $4
+                           AND lower(btrim(x.libelle)) = lower(btrim($5)) AND x.montant_unitaire_centimes = $6
+                           AND x.periode_debut IS NOT DISTINCT FROM $7 AND x.periode_fin IS NOT DISTINCT FROM $8
+                           AND x.source_cle LIKE 'conso:%' AND x.source_cle <> $9)",
+                )
+                .bind(etab)
+                .bind(l.foyer_id)
+                .bind(b.eleve_id)
+                .bind(b.article_id)
+                .bind(&l.libelle)
+                .bind(l.unitaire)
+                .bind(b.periode_debut)
+                .bind(b.periode_fin)
+                .bind(&l.source_cle)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+                if existe {
+                    return Err(conflit(
+                        "doublon probable : la même consommation est déjà facturée à cet élève ; confirmez pour la facturer de nouveau",
+                    ));
+                }
+            }
+        }
         let r = inserer_lignes(
             &mut tx,
             etab,

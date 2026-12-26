@@ -233,6 +233,19 @@ pub struct ConsommationBody {
     pub periode_fin: Option<NaiveDate>,
 }
 
+/// `GET /finances/consommations?eleve=` : ce qui a déjà été facturé à l'élève, saisie par saisie.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConsommationDejaDto {
+    pub libelle: String,
+    pub periode_debut: Option<NaiveDate>,
+    pub periode_fin: Option<NaiveDate>,
+    /// Total de la saisie, tous foyers payeurs confondus.
+    pub total_centimes: i64,
+    pub nb_foyers: i64,
+    /// `brouillon`, `emise` ou `soldee` (le moins avancé des foyers).
+    pub statut: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResultatSourceDto {
     pub lignes_creees: i64,
