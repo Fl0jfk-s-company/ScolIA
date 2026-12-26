@@ -2,9 +2,10 @@ import Foundation
 
 // MARK: Comptabilité (socle 48, lot CG6b) : notes de frais, photographier le ticket depuis le mobile (CG-M1)
 // Miroir de `NotesFrais.kt`. Un agent photographie son ticket, saisit une dépense, soumet sa note et suit son état ; un valideur
-// (`achats.valider`, direction) ouvre le justificatif, valide, refuse ou renvoie. Le serveur juge tout (droits, séparation des tâches,
-// plafonds, antivirus du fichier). Trajets au barème kilométrique, plusieurs dépenses par note, comptabilisation et règlement restent
-// sur le web. Montants en centimes entiers. Lecture directe, aucune copie hors ligne.
+// (`achats.valider`, direction) ouvre le justificatif, valide, refuse ou renvoie. Une note porte une ou plusieurs lignes (dépenses et
+// trajets au barème kilométrique) ; une pièce se joint à une dépense d'une note encore ouverte. Le serveur juge tout (droits, séparation
+// des tâches, plafonds, antivirus du fichier, barème et cumul de kilomètres : l'estimation affichée à la saisie n'engage rien). La
+// comptabilisation et le règlement restent sur le web. Montants en centimes entiers. Lecture directe, aucune copie hors ligne.
 
 public struct NoteFrais: Codable, Equatable, Identifiable, Sendable {
     public let id: String
@@ -29,11 +30,18 @@ public struct LigneNoteFrais: Codable, Equatable, Identifiable, Sendable {
     public let nature: String
     public let libelle: String
     public let montantTtcCentimes: Int64
+    public let tvaBp: Int?
+    public let compteNumero: String?
+    public let trajet: String?
+    public let distanceKm: Int?
+    public let cvFiscaux: Int?
     public let justificatifObjetId: String?
 
-    public init(id: String, dateDepense: String, nature: String, libelle: String, montantTtcCentimes: Int64 = 0, justificatifObjetId: String? = nil) {
+    public init(id: String, dateDepense: String, nature: String, libelle: String, montantTtcCentimes: Int64 = 0, justificatifObjetId: String? = nil,
+                tvaBp: Int? = nil, compteNumero: String? = nil, trajet: String? = nil, distanceKm: Int? = nil, cvFiscaux: Int? = nil) {
         self.id = id; self.dateDepense = dateDepense; self.nature = nature; self.libelle = libelle
         self.montantTtcCentimes = montantTtcCentimes; self.justificatifObjetId = justificatifObjetId
+        self.tvaBp = tvaBp; self.compteNumero = compteNumero; self.trajet = trajet; self.distanceKm = distanceKm; self.cvFiscaux = cvFiscaux
     }
 }
 
@@ -50,17 +58,31 @@ public struct NoteFraisDetail: Codable, Equatable, Sendable {
     public let alertes: [String]
 }
 
+/// Ligne envoyée : une dépense (montant TTC et TVA) ou un trajet `kilometrique` (trajet, distance, puissance fiscale : le montant est
+/// ignoré par le serveur, le barème décide).
 public struct LigneNoteFraisBody: Codable, Equatable, Sendable {
     public let dateDepense: String
     public let nature: String
     public let libelle: String
-    public let montantTtcCentimes: Int64
-    public let tvaBp: Int
+    public let montantTtcCentimes: Int64?
+    public let tvaBp: Int?
+    public let compteNumero: String?
+    public let trajet: String?
+    public let distanceKm: Int?
+    public let cvFiscaux: Int?
     public let justificatifObjetId: String?
 
-    public init(dateDepense: String, nature: String, libelle: String, montantTtcCentimes: Int64, tvaBp: Int = 0, justificatifObjetId: String? = nil) {
+    public init(dateDepense: String, nature: String, libelle: String, montantTtcCentimes: Int64? = nil, tvaBp: Int? = nil, compteNumero: String? = nil,
+                trajet: String? = nil, distanceKm: Int? = nil, cvFiscaux: Int? = nil, justificatifObjetId: String? = nil) {
         self.dateDepense = dateDepense; self.nature = nature; self.libelle = libelle
-        self.montantTtcCentimes = montantTtcCentimes; self.tvaBp = tvaBp; self.justificatifObjetId = justificatifObjetId
+        self.montantTtcCentimes = montantTtcCentimes; self.tvaBp = tvaBp; self.compteNumero = compteNumero
+        self.trajet = trajet; self.distanceKm = distanceKm; self.cvFiscaux = cvFiscaux; self.justificatifObjetId = justificatifObjetId
+    }
+
+    /// Même ligne avec le justificatif `objet` posé dessus.
+    public func avecJustificatif(_ objet: String) -> LigneNoteFraisBody {
+        LigneNoteFraisBody(dateDepense: dateDepense, nature: nature, libelle: libelle, montantTtcCentimes: montantTtcCentimes, tvaBp: tvaBp,
+                           compteNumero: compteNumero, trajet: trajet, distanceKm: distanceKm, cvFiscaux: cvFiscaux, justificatifObjetId: objet)
     }
 }
 
@@ -69,6 +91,18 @@ public struct CreerNoteFraisBody: Codable, Equatable, Sendable {
     public let lignes: [LigneNoteFraisBody]
 
     public init(objet: String, lignes: [LigneNoteFraisBody]) { self.objet = objet; self.lignes = lignes }
+}
+
+/// `PUT /comptabilite/notes-frais/{id}` : `lignes` présent remplace toutes les lignes (brouillon ou « à compléter », son agent).
+struct ModifierNoteFraisBody: Codable { let objet: String?; let lignes: [LigneNoteFraisBody]? }
+
+/// Indemnité d'un trajet au barème, cumul de l'agent sur l'année compris (`GET .../bareme/estimer`) : information, rien n'est engagé.
+public struct EstimationKm: Codable, Equatable, Sendable {
+    public let annee: Int
+    public let distanceKm: Int
+    public let cvFiscaux: Int
+    public let cumulAvantKm: Int
+    public let indemniteCentimes: Int64
 }
 
 struct DeposerJustificatifBody: Codable { let nom: String; let contenuBase64: String }
@@ -102,8 +136,13 @@ public enum NotesFrais {
     /// Le serveur refuse au-delà de 10 Mio (politique de fichiers) : on garde de la marge.
     public static let maxOctets = 8 * 1024 * 1024
     public static let coteMaxPhoto = 2000
+    /// Nature d'un trajet au barème kilométrique.
+    public static let natureKm = "kilometrique"
+    public static let maxLignes = 100
+    public static let maxKm = 5000
+    public static let maxCv = 50
 
-    /// Natures de dépense connues du serveur (la nature kilométrique reste sur le web).
+    /// Natures de dépense connues du serveur (le trajet kilométrique a sa propre saisie : `natureKm`).
     public static let natures: [(code: String, libelle: String)] = [
         ("repas", "Repas"), ("transport", "Transport"), ("hebergement", "Hébergement"),
         ("peage_parking", "Péage, parking"), ("fournitures", "Fournitures"), ("autre", "Autre"),
@@ -155,7 +194,7 @@ public enum NotesFrais {
 
     public static func libelleNature(_ n: String) -> String {
         if let x = natures.first(where: { $0.code == n }) { return x.libelle }
-        return n == "kilometrique" ? "Trajet" : n
+        return n == natureKm ? "Trajet" : n
     }
 
     public static func jour(_ iso: String) -> String {
@@ -171,7 +210,11 @@ public enum NotesFrais {
     }
 
     public static func ligne(_ l: LigneNoteFrais) -> String {
-        "\(jour(l.dateDepense)) · \(libelleNature(l.nature)) · \(l.libelle) · \(euros(l.montantTtcCentimes))" + (l.justificatifObjetId != nil ? " · justificatif joint" : " · justificatif manquant")
+        let km = l.nature == natureKm
+        var base = "\(jour(l.dateDepense)) · \(libelleNature(l.nature)) · \(l.libelle)"
+        if km, let d = l.distanceKm { base += " · \(l.trajet ?? "trajet"), \(d) km, \(l.cvFiscaux.map(String.init) ?? "?") CV" }
+        // Un trajet n'a pas de ticket : le barème le justifie.
+        return base + " · \(euros(l.montantTtcCentimes))" + (km ? "" : (l.justificatifObjetId != nil ? " · justificatif joint" : " · justificatif manquant"))
     }
 
     private static func rang(_ e: String) -> Int {
@@ -197,7 +240,7 @@ public enum NotesFrais {
 
     /// Tous les justificatifs sont joints : sinon le serveur refuse la soumission (on le dit avant).
     public static func justificatifsComplets(_ d: NoteFraisDetail) -> Bool {
-        d.lignes.allSatisfy { $0.nature == "kilometrique" || $0.justificatifObjetId != nil }
+        d.lignes.allSatisfy { $0.nature == natureKm || $0.justificatifObjetId != nil }
     }
 
     public static func motifRecevable(_ m: String) -> Bool {
@@ -208,13 +251,84 @@ public enum NotesFrais {
     /// Note d'une dépense. `nil` si la saisie est incohérente : le bouton reste alors inactif. Le justificatif (identifiant rendu par le
     /// serveur au dépôt de la photo) est obligatoire ici : une dépense sans ticket ne se soumettrait pas.
     public static func corps(objet: String, date: String, nature: String, libelle: String, montantTtc: String, tva: String, justificatifId: String?, aujourdhui: String) -> CreerNoteFraisBody? {
-        let o = objet.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let l = ligneDepense(date: date, nature: nature, libelle: libelle, montantTtc: montantTtc, tva: tva, justificatifId: justificatifId, aujourdhui: aujourdhui) else { return nil }
+        return note(objet: objet, lignes: [l])
+    }
+
+    private static func dateRecevable(_ date: String, _ aujourdhui: String) -> Bool {
+        date.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil && date <= aujourdhui
+    }
+
+    /// Une dépense saisie → ligne à envoyer, ou `nil` si la saisie est incohérente (le bouton « Ajouter » reste inactif).
+    public static func ligneDepense(date: String, nature: String, libelle: String, montantTtc: String, tva: String, justificatifId: String?, aujourdhui: String) -> LigneNoteFraisBody? {
         let l = libelle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !o.isEmpty, o.count <= maxLibelle, !l.isEmpty, l.count <= maxLibelle,
-              let m = centimes(montantTtc), let t = tvaBp(tva), natures.contains(where: { $0.code == nature }),
-              date.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil, date <= aujourdhui,
-              let j = justificatifId, !j.isEmpty else { return nil }
-        return CreerNoteFraisBody(objet: o, lignes: [LigneNoteFraisBody(dateDepense: date, nature: nature, libelle: l, montantTtcCentimes: m, tvaBp: t, justificatifObjetId: j)])
+        guard !l.isEmpty, l.count <= maxLibelle, let m = centimes(montantTtc), let t = tvaBp(tva), natures.contains(where: { $0.code == nature }),
+              dateRecevable(date, aujourdhui), let j = justificatifId, !j.isEmpty else { return nil }
+        return LigneNoteFraisBody(dateDepense: date, nature: nature, libelle: l, montantTtcCentimes: m, tvaBp: t, justificatifObjetId: j)
+    }
+
+    private static func entierBorne(_ saisie: String, _ min: Int, _ max: Int) -> Int? {
+        let t = saisie.trimmingCharacters(in: .whitespaces)
+        guard t.range(of: #"^\d{1,5}$"#, options: .regularExpression) != nil, let v = Int(t), v >= min, v <= max else { return nil }
+        return v
+    }
+
+    /// Un trajet saisi → ligne à envoyer. Distance de 1 à 5000 km, puissance fiscale de 1 à 50 CV ; le barème calcule l'indemnité.
+    public static func ligneTrajet(date: String, libelle: String, trajet: String, distanceKm: String, cvFiscaux: String, aujourdhui: String) -> LigneNoteFraisBody? {
+        let l = libelle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = trajet.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !l.isEmpty, l.count <= maxLibelle, !t.isEmpty, t.count <= maxLibelle,
+              let d = entierBorne(distanceKm, 1, maxKm), let cv = entierBorne(cvFiscaux, 1, maxCv), dateRecevable(date, aujourdhui) else { return nil }
+        return LigneNoteFraisBody(dateDepense: date, nature: natureKm, libelle: l, trajet: t, distanceKm: d, cvFiscaux: cv)
+    }
+
+    /// Note de une ou plusieurs lignes (dépenses et trajets mêlés).
+    public static func note(objet: String, lignes: [LigneNoteFraisBody]) -> CreerNoteFraisBody? {
+        let o = objet.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !o.isEmpty, o.count <= maxLibelle, !lignes.isEmpty, lignes.count <= maxLignes else { return nil }
+        return CreerNoteFraisBody(objet: o, lignes: lignes)
+    }
+
+    /// Résumé d'une ligne en attente d'envoi (avant confirmation).
+    public static func resume(_ l: LigneNoteFraisBody) -> String {
+        if l.nature == natureKm {
+            return "\(jour(l.dateDepense)) · Trajet · \(l.libelle) · \(l.distanceKm ?? 0) km, \(l.cvFiscaux ?? 0) CV (indemnité calculée par le barème)"
+        }
+        return "\(jour(l.dateDepense)) · \(libelleNature(l.nature)) · \(l.libelle) · \(euros(l.montantTtcCentimes ?? 0))"
+    }
+
+    /// Montant TTC des dépenses en attente (hors trajets, que le barème chiffre).
+    public static func totalDepenses(_ lignes: [LigneNoteFraisBody]) -> Int64 {
+        lignes.filter { $0.nature != natureKm }.reduce(0) { $0 + ($1.montantTtcCentimes ?? 0) }
+    }
+
+    /// Lignes d'une note existante renvoyées telles quelles : `PUT` remplace toutes les lignes. Un trajet repart sans montant (le barème
+    /// le recalcule, cumul compris) ; une dépense garde son montant et sa TVA ; toutes gardent leur compte et leur pièce.
+    public static func lignesEnCorps(_ lignes: [LigneNoteFrais]) -> [LigneNoteFraisBody] {
+        lignes.map { l in
+            if l.nature == natureKm {
+                return LigneNoteFraisBody(dateDepense: l.dateDepense, nature: l.nature, libelle: l.libelle, compteNumero: l.compteNumero, trajet: l.trajet, distanceKm: l.distanceKm, cvFiscaux: l.cvFiscaux, justificatifObjetId: l.justificatifObjetId)
+            }
+            return LigneNoteFraisBody(dateDepense: l.dateDepense, nature: l.nature, libelle: l.libelle, montantTtcCentimes: l.montantTtcCentimes, tvaBp: l.tvaBp,
+                                      compteNumero: l.compteNumero, justificatifObjetId: l.justificatifObjetId)
+        }
+    }
+
+    /// Note ouverte : une dépense ou un trajet s'y ajoute, une pièce s'y joint (son agent, brouillon ou « à compléter »).
+    public static func modifiable(_ n: NoteFrais) -> Bool { soumettable(n) }
+
+    /// Une pièce se joint à une dépense (pas à un trajet) encore sans justificatif.
+    public static func piecePossible(_ n: NoteFrais, _ l: LigneNoteFrais) -> Bool { modifiable(n) && l.nature != natureKm && l.justificatifObjetId == nil }
+
+    /// Lignes de la note avec le justificatif `objetId` posé sur la ligne `ligneId` ; les autres lignes ne changent pas.
+    public static func avecPiece(_ lignes: [LigneNoteFrais], ligneId: String, objetId: String) -> [LigneNoteFraisBody] {
+        zip(lignes, lignesEnCorps(lignes)).map { $0.id == ligneId ? $1.avecJustificatif(objetId) : $1 }
+    }
+
+    /// Lignes de la note suivies de la ligne neuve (ajout d'une dépense ou d'un trajet à une note ouverte).
+    public static func avecLigne(_ lignes: [LigneNoteFrais], _ neuve: LigneNoteFraisBody) -> [LigneNoteFraisBody]? {
+        let l = lignesEnCorps(lignes) + [neuve]
+        return l.count <= maxLignes ? l : nil
     }
 
     /// Nom de fichier propre à l'envoi (aucun chemin).
@@ -253,8 +367,11 @@ public enum NotesFrais {
 
     public static func intention(_ geste: String, _ id: String, motif: String? = nil) -> String { "ndf-\(geste):\(id):\(motif ?? "")" }
     public static func intentionCreer(_ b: CreerNoteFraisBody) -> String {
-        "ndf-creer:\(b.objet):" + b.lignes.map { "\($0.libelle)/\($0.montantTtcCentimes)/\($0.justificatifObjetId ?? "")" }.joined(separator: ",")
+        "ndf-creer:\(b.objet):" + b.lignes.map { signature($0) }.joined(separator: ",")
     }
+    public static func intentionModifier(_ id: String, _ lignes: [LigneNoteFraisBody]) -> String { "ndf-modifier:\(id):" + lignes.map { signature($0) }.joined(separator: ",") }
+    /// Toute la ligne fait partie de l'intention : corriger une date ou une TVA après une coupure est un autre envoi (autre clé).
+    private static func signature(_ l: LigneNoteFraisBody) -> String { String(describing: l) }
     public static func intentionDeposer(_ nom: String, _ taille: Int) -> String { "ndf-justificatif:\(nom):\(taille)" }
 }
 
@@ -270,6 +387,16 @@ public extension ApiClient {
 
     func creerNoteFrais(_ corps: CreerNoteFraisBody, cle: String? = nil) async throws -> NoteFraisDetail {
         try decoder(try await envoyer("POST", "/comptabilite/notes-frais", corps: try Self.encodeur.encode(corps), cle: cle))
+    }
+
+    func modifierNoteFrais(_ id: String, lignes: [LigneNoteFraisBody], cle: String? = nil) async throws -> NoteFraisDetail {
+        let corps = try Self.encodeur.encode(ModifierNoteFraisBody(objet: nil, lignes: lignes))
+        return try decoder(try await envoyer("PUT", "/comptabilite/notes-frais/\(seg(id))", corps: corps, cle: cle))
+    }
+
+    /// Indemnité d'un trajet au barème de l'année de `date`, cumul de l'agent compris.
+    func estimerKm(date: String, distanceKm: Int, cvFiscaux: Int) async throws -> EstimationKm {
+        try await get("/comptabilite/notes-frais/bareme/estimer?date=\(q(date))&distance_km=\(distanceKm)&cv_fiscaux=\(cvFiscaux)")
     }
 
     func soumettreNoteFrais(_ id: String, cle: String? = nil) async throws -> NoteFraisDetail {

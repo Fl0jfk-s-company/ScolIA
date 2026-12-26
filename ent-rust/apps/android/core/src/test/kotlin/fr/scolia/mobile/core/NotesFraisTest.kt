@@ -88,4 +88,86 @@ class NotesFraisTest {
         assertFalse(NotesFrais.soumettable(n("a", "soumise")))
         assertTrue(NotesFrais.decidable(n("a", "soumise")))
     }
+
+    private val detailMixte = """{"note":$note,"lignes":[
+        {"id":"l1","ordre":1,"date_depense":"2026-12-05","nature":"repas","libelle":"Déjeuner","montant_ht_centimes":2000,"tva_bp":2000,"montant_tva_centimes":400,"montant_ttc_centimes":2400,"compte_numero":"625600","justificatif_objet_id":"o1"},
+        {"id":"l2","ordre":2,"date_depense":"2026-12-05","nature":"transport","libelle":"Train","montant_ht_centimes":4000,"tva_bp":1000,"montant_tva_centimes":400,"montant_ttc_centimes":4400,"compte_numero":"625100"},
+        {"id":"l3","ordre":3,"date_depense":"2026-12-06","nature":"kilometrique","libelle":"Visite","montant_ht_centimes":5000,"tva_bp":0,"montant_tva_centimes":0,"montant_ttc_centimes":5000,"compte_numero":"625100","trajet":"Rouen - Caen","distance_km":120,"cv_fiscaux":5,"cumul_avant_km":0}
+        ],"decisions":[],"alertes":[]}"""
+
+    @Test
+    fun une_note_peut_porter_plusieurs_depenses_et_un_trajet() = runTest {
+        val s = FauxServeur(mapOf("POST /comptabilite/notes-frais" to ReponseHttp(201, detailMixte)))
+        val depense = NotesFrais.ligneDepense("2026-12-05", "repas", "Déjeuner", "24", "20", "o1", "2026-12-19")!!
+        val trajet = NotesFrais.ligneTrajet("2026-12-06", "Visite", "Rouen - Caen", "120", "5", "2026-12-19")!!
+        val corps = NotesFrais.note("Mission", listOf(depense, trajet))!!
+        val d = client(s).creerNoteFrais(corps, "k1")
+        val envoye = s.recues.last().corps!!
+        assertTrue(envoye.contains("\"distance_km\":120"))
+        assertTrue(envoye.contains("\"cv_fiscaux\":5"))
+        assertTrue(envoye.contains("\"nature\":\"kilometrique\""))
+        // Un trajet n'envoie ni montant ni pièce : le barème décide.
+        assertFalse(envoye.substringAfter("kilometrique").contains("montant_ttc_centimes"))
+        assertEquals(3, d.lignes.size)
+        assertEquals(120, d.lignes[2].distanceKm)
+        assertEquals(2400L, NotesFrais.totalDepenses(corps.lignes))
+        assertTrue(NotesFrais.justificatifsComplets(d.copy(lignes = d.lignes.filter { it.id != "l2" })))
+        assertFalse(NotesFrais.justificatifsComplets(d))
+        assertTrue(NotesFrais.ligne(d.lignes[2]).contains("120 km, 5 CV"))
+        assertFalse(NotesFrais.ligne(d.lignes[2]).contains("justificatif"))
+    }
+
+    @Test
+    fun le_trajet_est_valide_avant_envoi() {
+        fun t(date: String = "2026-12-06", lib: String = "Visite", trajet: String = "Rouen - Caen", km: String = "120", cv: String = "5") =
+            NotesFrais.ligneTrajet(date, lib, trajet, km, cv, "2026-12-19")
+        assertNotNull(t())
+        assertNull(t(km = "0"))
+        assertNull(t(km = "5001"))
+        assertNull(t(km = "12,5"))
+        assertNull(t(cv = "0"))
+        assertNull(t(cv = "51"))
+        assertNull(t(trajet = " "))
+        assertNull(t(date = "2027-01-01"))
+        assertNull(t(lib = ""))
+        assertNull(NotesFrais.note("Objet", emptyList()))
+        assertNull(NotesFrais.note(" ", listOf(t()!!)))
+        // Corriger la date ou la puissance après une coupure est un autre envoi ; le même contenu garde sa clé.
+        fun cle(l: LigneNoteFraisBody?) = NotesFrais.intentionModifier("n1", listOf(l!!))
+        assertEquals(cle(t()), cle(t()))
+        assertEquals(3, setOf(cle(t()), cle(t(date = "2026-12-07")), cle(t(cv = "6"))).size)
+    }
+
+    @Test
+    fun la_piece_se_joint_a_la_bonne_ligne_d_une_note_ouverte() = runTest {
+        val s = FauxServeur(mapOf("PUT /comptabilite/notes-frais/n1" to ReponseHttp(200, detailMixte)))
+        val d = client(s).decoder(detailMixte, NoteFraisDetail.serializer())
+        assertTrue(NotesFrais.piecePossible(d.note, d.lignes[1]))
+        assertFalse(NotesFrais.piecePossible(d.note, d.lignes[0]))
+        assertFalse(NotesFrais.piecePossible(d.note, d.lignes[2]))
+        assertFalse(NotesFrais.piecePossible(d.note.copy(etat = "soumise"), d.lignes[1]))
+        val lignes = NotesFrais.avecPiece(d.lignes, "l2", "o2")
+        assertEquals(listOf("o1", "o2", null), lignes.map { it.justificatifObjetId })
+        assertEquals(4400L, lignes[1].montantTtcCentimes)
+        assertEquals(1000, lignes[1].tvaBp)
+        assertNull(lignes[2].montantTtcCentimes)
+        assertEquals(120, lignes[2].distanceKm)
+        // La pièce jointe à un trajet sur le web n'est pas effacée par le remplacement des lignes.
+        val peage = d.lignes[2].copy(justificatifObjetId = "o9")
+        assertEquals("o9", NotesFrais.lignesEnCorps(listOf(peage))[0].justificatifObjetId)
+        client(s).modifierNoteFrais("n1", lignes, "k9")
+        val envoye = s.recues.last()
+        assertEquals("PUT", envoye.methode)
+        assertTrue(envoye.corps!!.contains("\"justificatif_objet_id\":\"o2\""))
+        assertTrue(NotesFrais.avecLigne(d.lignes, NotesFrais.ligneDepense("2026-12-05", "autre", "Colle", "3", "", "o3", "2026-12-19")!!)!!.size == 4)
+    }
+
+    @Test
+    fun l_estimation_du_trajet_passe_par_le_bareme_du_serveur() = runTest {
+        val s = FauxServeur(mapOf("GET /comptabilite/notes-frais/bareme/estimer?date=2026-12-06&distance_km=120&cv_fiscaux=5" to
+            ReponseHttp(200, """{"annee":2026,"distance_km":120,"cv_fiscaux":5,"cumul_avant_km":300,"indemnite_centimes":6000}""")))
+        val e = client(s).estimerKm("2026-12-06", 120, 5)
+        assertEquals(6000L, e.indemniteCentimes)
+        assertEquals(300, e.cumulAvantKm)
+    }
 }
