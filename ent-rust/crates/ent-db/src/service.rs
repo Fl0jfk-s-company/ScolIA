@@ -8136,7 +8136,6 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
         Ok(liste)
     }
 
-    /// Créneaux du jour en tenant compte des exceptions (annulation filtrée).
     /// Jour fermé pour tout l'établissement au calendrier (un jour propre à un site ne ferme pas les autres).
     async fn jour_sans_cours(&self, etab: Uuid, jour: NaiveDate) -> Result<bool, EntDbError> {
         Ok(self
@@ -8146,6 +8145,7 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             .any(|j| j.site_id.is_none()))
     }
 
+    /// Créneaux du jour en tenant compte des exceptions (annulation filtrée).
     pub async fn list_mes_creneaux(
         &self,
         etablissement_id: Uuid,
