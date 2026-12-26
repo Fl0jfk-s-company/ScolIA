@@ -164,7 +164,13 @@ impl PgEnt {
                 AND ent_aujourdhui_etab($1, a.debut) >= $2 \
                 AND NOT EXISTS (SELECT 1 FROM ent_rh_compteur_mvt m WHERE m.etablissement_id = $1 AND m.type_id = $3 \
                                    AND m.origine = 'prise' AND m.source_id = a.id) \
-              ORDER BY a.id, s.cree_le",
+                AND NOT EXISTS (SELECT 1 FROM ent_rh_compteur_mvt r WHERE r.etablissement_id = $1 AND r.salarie_id = s.id \
+                                   AND r.type_id = $3 AND r.origine = 'reprise' AND r.date_mvt > ent_aujourdhui_etab($1, a.debut)) \
+              ORDER BY a.id, EXISTS (SELECT 1 FROM ent_rh_contrat k WHERE k.etablissement_id = s.etablissement_id \
+                        AND k.salarie_id = s.id AND k.etat IN ('signe', 'en_cours', 'rompu', 'termine') \
+                        AND k.du <= ent_aujourdhui_etab($1, a.debut) \
+                        AND (COALESCE(k.fin_le, k.au) IS NULL OR COALESCE(k.fin_le, k.au) >= ent_aujourdhui_etab($1, a.debut))) DESC, \
+                    s.cree_le",
         )
         .bind(etab)
         .bind(depuis)

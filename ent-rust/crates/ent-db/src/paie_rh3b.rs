@@ -18,7 +18,7 @@ use crate::paie_rh1::journaliser_detail;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
-use domain_eleve::paie_rh::{acquisition_mois, ecart_annualisation, jours_ouvres};
+use domain_eleve::paie_rh::{acquisition_mois, conge_millis, ecart_annualisation};
 use domain_eleve::DomainError;
 use ent_auth::Action;
 use ent_types::paie_rh::*;
@@ -97,13 +97,13 @@ pub(crate) async fn est_ma_fiche(
 
 type LigneHeure = (Uuid, Uuid, NaiveDate, String, i32, String, bool);
 
-/// Jours du lundi au vendredi de `du`..=`au` qui sont fériés (code du territoire) ou marqués « ferie » au calendrier.
-async fn feries_en_semaine(
+/// Jours fériés (code du territoire) ou marqués « ferie » au calendrier entre `du` et `au`.
+async fn feries(
     conn: &mut sqlx::PgConnection,
     etab: Uuid,
     du: NaiveDate,
     au: NaiveDate,
-) -> Result<i64, EntDbError> {
+) -> Result<std::collections::BTreeSet<NaiveDate>, EntDbError> {
     use crate::structure_feries::{est_alsace_moselle, feries_entre, Territoire};
     let profil: Option<(Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT departement_code, regime_local FROM ent_etablissement_profil WHERE etablissement_id = $1",
@@ -132,10 +132,7 @@ async fn feries_en_semaine(
     .await
     .map_err(db)?;
     jours.extend(calendrier);
-    Ok(jours
-        .into_iter()
-        .filter(|j| jours_ouvres(*j, *j) == 1)
-        .count() as i64)
+    Ok(jours)
 }
 
 fn heure_dto(l: LigneHeure) -> HeureDto {
@@ -392,7 +389,9 @@ impl PgEnt {
                     "SELECT EXISTS (SELECT 1 FROM ent_rh_compteur_mvt WHERE etablissement_id = $1 AND type_id = $2 \
                         AND origine = 'acquisition' AND source_id = md5($3::uuid::text || $2::uuid::text || $4::date::text)::uuid) \
                      OR EXISTS (SELECT 1 FROM ent_rh_acquisition_faite WHERE etablissement_id = $1 AND type_id = $2 \
-                        AND salarie_id = $3 AND mois = $4)",
+                        AND salarie_id = $3 AND mois = $4) \
+                     OR EXISTS (SELECT 1 FROM ent_rh_compteur_mvt WHERE etablissement_id = $1 AND type_id = $2 \
+                        AND salarie_id = $3 AND origine = 'reprise' AND date_mvt > $4)",
                 )
                 .bind(etab)
                 .bind(type_id)
@@ -528,9 +527,8 @@ impl PgEnt {
         }
         // L'intervalle est [début, fin[ : la dernière journée absente est celle de l'instant précédant la fin, jours pris dans le
         // fuseau de l'établissement.
-        let (du, dernier, etat): (NaiveDate, NaiveDate, String) = sqlx::query_as(
-            "SELECT ent_aujourdhui_etab($1, a.debut), ent_aujourdhui_etab($1, a.fin - interval '1 second'), a.etat \
-               FROM ent_absp_absence a \
+        let (du, etat): (NaiveDate, String) = sqlx::query_as(
+            "SELECT ent_aujourdhui_etab($1, a.debut), a.etat FROM ent_absp_absence a \
                JOIN ent_rh_salarie s ON s.etablissement_id = a.etablissement_id AND s.agent_id = a.agent_id \
               WHERE a.etablissement_id = $1 AND a.id = $2 AND s.id = $3",
         )
@@ -544,9 +542,27 @@ impl PgEnt {
         if !["validee", "prise_en_compte", "traitee", "close", "passee"].contains(&etat.as_str()) {
             return Err(conflit("seule une absence validée se décompte"));
         }
-        let au = dernier.max(du);
+        // Absence discontinue : seules ses plages comptent. Heures locales de l'établissement, pour les demi-journées.
+        let intervalles: Vec<(chrono::NaiveDateTime, chrono::NaiveDateTime)> = sqlx::query_as(
+            "WITH f AS (SELECT COALESCE((SELECT p.fuseau FROM ent_etablissement_parametre p WHERE p.etablissement_id = $1), \
+                               'Europe/Paris') AS z) \
+             SELECT x.debut AT TIME ZONE f.z, x.fin AT TIME ZONE f.z FROM f, ( \
+                 SELECT debut, fin FROM ent_absp_plage WHERE etablissement_id = $1 AND absence_id = $2 AND retiree_le IS NULL \
+                 UNION ALL \
+                 SELECT debut, fin FROM ent_absp_absence a WHERE a.etablissement_id = $1 AND a.id = $2 \
+                    AND NOT EXISTS (SELECT 1 FROM ent_absp_plage WHERE etablissement_id = $1 AND absence_id = $2 AND retiree_le IS NULL) \
+             ) x ORDER BY 1",
+        )
+        .bind(etab)
+        .bind(absence)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let premier_jour = intervalles.first().map_or(du, |i| i.0.date());
+        let dernier_jour = intervalles.iter().map(|i| i.1.date()).max().unwrap_or(du);
         // Un jour férié chômé n'est pas un jour de congé : fériés légaux du territoire et fériés posés au calendrier.
-        let jours = i64::from(jours_ouvres(du, au)) - feries_en_semaine(&mut tx, etab, du, au).await?;
+        let chomes = feries(&mut tx, etab, premier_jour, dernier_jour).await?;
+        let jours = conge_millis(&intervalles, &chomes);
         if jours <= 0 {
             return Err(refus("aucun jour ouvré à décompter"));
         }
@@ -586,7 +602,7 @@ impl PgEnt {
         .bind(salarie)
         .bind(type_id)
         .bind(du)
-        .bind(-jours * 1000)
+        .bind(-jours)
         .bind(absence)
         .bind(actor)
         .bind(maintenant)

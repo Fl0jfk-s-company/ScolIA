@@ -632,7 +632,7 @@ impl PgEnt {
         }
 
         let mut corps = Vec::new();
-        for (salarie, c) in par_salarie {
+        for (salarie, mut c) in par_salarie {
             let autre_que_absence = !c.hs_par_semaine.is_empty()
                 || c.hc_centiemes > 0
                 || !c.primes.is_empty()
@@ -650,6 +650,19 @@ impl PgEnt {
                     ));
                     continue;
                 }
+            }
+            // Une absence ne réduit le plafond que pour les jours où le contrat court (CSS art. R242-2).
+            if !c.jours_non_payes.is_empty() {
+                let contrats: Vec<(NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
+                    "SELECT du, COALESCE(fin_le, au) FROM ent_rh_contrat WHERE etablissement_id = $1 AND salarie_id = $2 \
+                        AND etat IN ('signe', 'en_cours', 'rompu', 'termine')",
+                )
+                .bind(etab)
+                .bind(salarie)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db)?;
+                c.jours_non_payes.retain(|j| contrats.iter().any(|(du, au)| du <= j && au.is_none_or(|a| *j <= a)));
             }
             let mut v = VariablesSalarie {
                 salarie_id: salarie,

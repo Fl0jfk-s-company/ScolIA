@@ -218,14 +218,17 @@ async fn composer(
     tx: &mut TenantTx<'static>,
     etab: Uuid,
     bulletin: Uuid,
+    maintenant: DateTime<Utc>,
 ) -> Result<BulletinComplet, EntDbError> {
     let r = sqlx::query(
-        "SELECT b.*, k.annee, k.mois, s.matricule, s.agent_id, p.nom AS p_nom, p.prenom AS p_prenom, \
+        "SELECT b.*, k.annee, k.mois, k.valide_le, s.matricule, s.agent_id, p.nom AS p_nom, p.prenom AS p_prenom, \
                 c.type_contrat, c.du AS contrat_du, c.anciennete_du, \
                 e.raison_sociale, e.siret, e.idcc, e.adresse AS e_adresse, e.code_ape, \
                 (SELECT ep.adresse FROM ent_etablissement_profil ep WHERE ep.etablissement_id = b.etablissement_id) AS etab_adresse, \
                 (SELECT f.libelle FROM ent_agent_fonction af JOIN ent_fonction f ON f.id = af.fonction_id \
                   WHERE af.etablissement_id = b.etablissement_id AND af.agent_id = s.agent_id AND af.annule_le IS NULL \
+                    AND af.du < make_date(k.annee, abs(k.mois), 1) + interval '1 month' \
+                    AND (af.au IS NULL OR af.au >= make_date(k.annee, abs(k.mois), 1)) \
                   ORDER BY af.principale DESC, af.du DESC LIMIT 1) AS emploi \
            FROM ent_paie_bulletin b \
            JOIN ent_paie_calcul k ON k.etablissement_id = b.etablissement_id AND k.id = b.calcul_id \
@@ -281,8 +284,9 @@ async fn composer(
 
     let conges: Vec<(NaiveDate, NaiveDate)> = sqlx::query_as(
         "SELECT (debut AT TIME ZONE 'Europe/Paris')::date, ((fin AT TIME ZONE 'Europe/Paris') - interval '1 second')::date \
-           FROM ent_absp_absence WHERE etablissement_id = $1 AND agent_id = $2 AND traitement = 'conge_paye' \
-            AND etat NOT IN ('annulee', 'refusee') \
+           FROM ent_absp_absence a WHERE a.etablissement_id = $1 AND a.agent_id = $2 \
+            AND (a.traitement = 'conge_paye' OR EXISTS (SELECT 1 FROM ent_absp_nature n WHERE n.id = a.nature_id AND n.code = 'conge_paye')) \
+            AND a.etat IN ('validee', 'prise_en_compte', 'traitee', 'close', 'passee') \
             AND (debut AT TIME ZONE 'Europe/Paris')::date <= $4 AND (fin AT TIME ZONE 'Europe/Paris') > $3 ORDER BY debut",
     )
     .bind(etab)
@@ -426,6 +430,15 @@ async fn composer(
             dates.join(", ")
         ));
     }
+    // Bulletin conservé après coup : on le dit, les mentions d'identité sont celles du jour de composition.
+    let valide_le: Option<DateTime<Utc>> = r.try_get("valide_le").map_err(db)?;
+    if let Some(v) = valide_le.filter(|v| v.date_naive() < maintenant.date_naive()) {
+        notes.push(format!(
+            "Exemplaire composé le {} à partir du bulletin validé le {}.",
+            jj(maintenant.date_naive()),
+            jj(v.date_naive())
+        ));
+    }
     notes.push("Pour la définition des termes de ce bulletin : www.service-public.fr, rubrique « bulletin de paie ».".into());
     notes.push("Conservez ce bulletin sans limitation de durée.".into());
     Ok(BulletinComplet {
@@ -456,7 +469,7 @@ pub(crate) async fn figer(
     if let Some((pdf, contenu)) = deja {
         return Ok((pdf, BulletinComplet::donnees_du_contenu(&contenu)));
     }
-    let b = composer(tx, etab, bulletin).await?;
+    let b = composer(tx, etab, bulletin, maintenant).await?;
     let pdf = b.rendre();
     let empreinte: String = Sha256::digest(&pdf)
         .iter()

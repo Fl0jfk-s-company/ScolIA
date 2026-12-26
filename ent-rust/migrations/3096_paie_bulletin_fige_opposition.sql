@@ -1,7 +1,7 @@
 -- 3096 — Socle 49 (paie), lot RH16 : bulletin complet FIGÉ à la validation (mentions de l'art. R3243-1), mentions de
 -- l'employeur qui manquaient (adresse, code APE), opposition au bulletin électronique et archives. Additive et rejouable.
 
-SELECT public.ent_rh_journal_autoriser('bulletin_opposition_posee,bulletin_opposition_levee,bulletins_archive_lue,employeur_mentions_definies,certificat_travail_edite,recu_solde_edite');
+SELECT public.ent_rh_journal_autoriser('bulletin_opposition_posee,bulletin_opposition_levee,bulletins_archive_lue,employeur_mentions_definies,certificat_travail_edite,recu_solde_edite,aesh_noms_lus');
 
 ALTER TABLE public.ent_rh_employeur ADD COLUMN IF NOT EXISTS adresse TEXT CHECK (adresse IS NULL OR char_length(btrim(adresse)) BETWEEN 5 AND 300);
 ALTER TABLE public.ent_rh_employeur ADD COLUMN IF NOT EXISTS code_ape TEXT CHECK (code_ape IS NULL OR code_ape ~ '^[0-9]{2}\.[0-9]{2}[A-Z]$');

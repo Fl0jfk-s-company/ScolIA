@@ -102,6 +102,8 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
+        // La liste dit quels élèves ont un accompagnant : la consultation laisse une trace.
+        crate::paie_rh1::journaliser_detail(&mut tx, etab, actor, "aesh_noms_lus", None, Some(suivi), None, chrono::Utc::now()).await?;
         tx.commit().await.map_err(db)?;
         Ok(l.into_iter()
             .map(|(eleve_id, nom)| EleveNommeDto { eleve_id, nom })

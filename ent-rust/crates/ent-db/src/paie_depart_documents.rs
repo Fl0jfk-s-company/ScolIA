@@ -207,8 +207,8 @@ impl PgEnt {
             .await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let d = lire_depart(&mut tx, etab, actor, solde).await?;
-        let b: Option<(Uuid, i64, i64, i64, i64)> = sqlx::query_as(
-            "SELECT b.id, b.brut_centimes, b.total_cotisations_sal_centimes, b.pas_centimes, b.net_a_payer_centimes \
+        let b: Option<(Uuid, i64, i64)> = sqlx::query_as(
+            "SELECT b.id, b.total_cotisations_sal_centimes, b.net_a_payer_centimes \
                FROM ent_paie_bulletin b JOIN ent_paie_calcul k ON k.etablissement_id = b.etablissement_id AND k.id = b.calcul_id \
               WHERE b.etablissement_id = $1 AND b.contrat_id = $2 AND k.etat = 'valide' AND k.annee = $3 AND k.mois = $4",
         )
@@ -219,13 +219,13 @@ impl PgEnt {
         .fetch_optional(&mut *tx)
         .await
         .map_err(db)?;
-        let (bulletin, brut, cotisations, pas, net) = b.ok_or_else(|| {
+        let (bulletin, cotisations, net) = b.ok_or_else(|| {
             conflit(
                 "le bulletin du mois de sortie n'est pas validé : le reçu en reprend les sommes",
             )
         })?;
-        let lignes: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT rubrique, montant_sal_centimes FROM ent_paie_bulletin_ligne WHERE etablissement_id = $1 AND bulletin_id = $2 \
+        let lignes: Vec<(String, String, i64)> = sqlx::query_as(
+            "SELECT nature, rubrique, montant_sal_centimes FROM ent_paie_bulletin_ligne WHERE etablissement_id = $1 AND bulletin_id = $2 \
               AND nature IN ('gain', 'non_soumis', 'retenue') ORDER BY ordre, rubrique",
         )
         .bind(etab)
@@ -246,23 +246,8 @@ impl PgEnt {
             Colonne::new("Somme", 3.0, Align::Gauche),
             Colonne::new("Montant", 1.6, Align::Droite),
         ]);
-        for (rubrique, montant) in lignes {
-            let libelle = ent_paie::catalogue::libelle(&rubrique)
-                .map(str::to_string)
-                .unwrap_or_else(|| {
-                    format!(
-                        "Prime {}",
-                        rubrique.trim_start_matches(ent_paie::catalogue::PRIME_PREFIXE)
-                    )
-                });
+        for (libelle, montant) in inventaire(&lignes, cotisations, net) {
             t.lignes.push(Ligne::new(vec![libelle, euros(montant)]));
-        }
-        for (lib, v) in [
-            ("Salaire brut", brut),
-            ("Cotisations salariales", -cotisations.abs()),
-            ("Prélèvement à la source", -pas.abs()),
-        ] {
-            t.lignes.push(Ligne::new(vec![lib.to_string(), euros(v)]));
         }
         t.lignes
             .push(Ligne::grasse(vec!["NET VERSÉ".to_string(), euros(net)]));
@@ -299,5 +284,47 @@ impl PgEnt {
         .await?;
         tx.commit().await.map_err(db)?;
         Ok(doc.octets())
+    }
+}
+
+/// Inventaire du reçu : chaque somme une seule fois, avec son signe, de sorte que la colonne s'additionne au net versé.
+/// `lignes` : (nature, rubrique, montant) des lignes `gain`, `non_soumis` et `retenue` du bulletin.
+fn inventaire(lignes: &[(String, String, i64)], cotisations: i64, net: i64) -> Vec<(String, i64)> {
+    let libelle = |r: &str| {
+        ent_paie::catalogue::libelle(r).map(str::to_string).unwrap_or_else(|| {
+            format!("Prime {}", r.trim_start_matches(ent_paie::catalogue::PRIME_PREFIXE))
+        })
+    };
+    let de = |n: &'static str| lignes.iter().filter(move |l| l.0 == n && l.2 != 0);
+    let mut v: Vec<(String, i64)> = de("gain").map(|l| (libelle(&l.1), l.2)).collect();
+    if cotisations != 0 {
+        v.push(("Cotisations et contributions salariales".into(), -cotisations));
+    }
+    v.extend(de("non_soumis").map(|l| (libelle(&l.1), l.2)));
+    v.extend(de("retenue").map(|l| (libelle(&l.1), -l.2)));
+    let reste = net - v.iter().map(|l| l.1).sum::<i64>();
+    if reste != 0 {
+        v.push(("Ajustements (détail au bulletin)".into(), reste));
+    }
+    v
+}
+
+#[cfg(test)]
+mod tests_inventaire {
+    use super::*;
+
+    #[test]
+    fn la_colonne_s_additionne_au_net_et_l_impot_n_y_est_qu_une_fois() {
+        let l = |n: &str, r: &str, m| (n.to_string(), r.to_string(), m);
+        let lignes = vec![
+            l("gain", "prime_a", 200_000),
+            l("non_soumis", "prime_b", 5_000),
+            l("retenue", ent_paie::catalogue::PAS, 10_000),
+            l("retenue", ent_paie::catalogue::ACOMPTE, 0),
+        ];
+        let v = inventaire(&lignes, 45_000, 150_000);
+        assert_eq!(v.iter().map(|x| x.1).sum::<i64>(), 150_000);
+        assert_eq!(v.len(), 4);
+        assert_eq!(v.iter().filter(|x| x.1 == -10_000).count(), 1);
     }
 }

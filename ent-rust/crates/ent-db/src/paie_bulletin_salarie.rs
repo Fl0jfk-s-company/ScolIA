@@ -6,7 +6,7 @@ use crate::documents_zip::EcrivainZip;
 use crate::internat_nuit::{conflit, db, refus};
 use crate::paie_rh1::journaliser_detail;
 use crate::paie_rh13a::{est_moi, introuvable};
-use crate::paie_rh16::mon_salarie;
+use crate::paie_rh16::mes_fiches;
 use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 use chrono::{DateTime, Utc};
@@ -37,16 +37,16 @@ async fn lire_opposition(
 async fn archive(
     tx: &mut TenantTx<'static>,
     etab: Uuid,
-    salarie: Uuid,
+    fiches: &[Uuid],
     maintenant: DateTime<Utc>,
 ) -> Result<Vec<u8>, EntDbError> {
     let l: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT b.id, b.numero FROM ent_paie_bulletin b \
            JOIN ent_paie_calcul k ON k.etablissement_id = b.etablissement_id AND k.id = b.calcul_id \
-          WHERE b.etablissement_id = $1 AND b.salarie_id = $2 AND k.etat = 'valide' ORDER BY k.annee, k.mois, b.numero",
+          WHERE b.etablissement_id = $1 AND b.salarie_id = ANY($2) AND k.etat = 'valide' ORDER BY k.annee, k.mois, b.numero",
     )
     .bind(etab)
-    .bind(salarie)
+    .bind(fiches)
     .fetch_all(&mut **tx)
     .await
     .map_err(db)?;
@@ -80,7 +80,8 @@ impl PgEnt {
         actor: Uuid,
     ) -> Result<OppositionBulletinDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let salarie = mon_salarie(&mut tx, etab, actor).await?;
+        let fiches = mes_fiches(&mut tx, etab, actor).await?;
+        let salarie = fiches[0];
         let o = lire_opposition(&mut tx, etab, salarie).await?;
         tx.commit().await.map_err(db)?;
         Ok(o)
@@ -95,13 +96,14 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<OppositionBulletinDto, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let salarie = mon_salarie(&mut tx, etab, actor).await?;
+        let fiches = mes_fiches(&mut tx, etab, actor).await?;
+        let salarie = fiches[0];
         let n = sqlx::query(
             "UPDATE ent_rh_salarie SET opposition_bulletin_electronique = $3, opposition_le = CASE WHEN $3 THEN $4::timestamptz END, modifie_le = $4 \
-             WHERE etablissement_id = $1 AND id = $2 AND opposition_bulletin_electronique <> $3",
+             WHERE etablissement_id = $1 AND id = ANY($2) AND opposition_bulletin_electronique <> $3",
         )
         .bind(etab)
-        .bind(salarie)
+        .bind(&fiches)
         .bind(opposition)
         .bind(maintenant)
         .execute(&mut *tx)
@@ -139,8 +141,9 @@ impl PgEnt {
         maintenant: DateTime<Utc>,
     ) -> Result<Vec<u8>, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let salarie = mon_salarie(&mut tx, etab, actor).await?;
-        let z = archive(&mut tx, etab, salarie, maintenant).await?;
+        let fiches = mes_fiches(&mut tx, etab, actor).await?;
+        let salarie = fiches[0];
+        let z = archive(&mut tx, etab, &fiches, maintenant).await?;
         journaliser_detail(
             &mut tx,
             etab,
@@ -171,7 +174,7 @@ impl PgEnt {
         if est_moi(&mut tx, etab, actor, salarie).await? {
             return Err(introuvable());
         }
-        let z = archive(&mut tx, etab, salarie, maintenant).await?;
+        let z = archive(&mut tx, etab, &[salarie], maintenant).await?;
         journaliser_detail(
             &mut tx,
             etab,
