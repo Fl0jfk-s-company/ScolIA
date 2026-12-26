@@ -23,6 +23,7 @@ pub mod attestations;
 pub mod automatismes;
 pub mod bourses;
 pub mod cahier;
+pub mod caisse_guichet;
 pub mod calendrier_structure;
 pub mod campagnes;
 pub mod cdi;
