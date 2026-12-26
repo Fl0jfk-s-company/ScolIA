@@ -508,6 +508,24 @@ fn rs3_jeton_mobile_de_a_ne_voit_rien_de_b() {
 /// rs3_01, rs3_02 et rs3_03 touchent le même compte famille (celui de Harry), partagé par tous les essais du
 /// fichier : rs3_01 retire un temps sa payeuse, rs3_03 le passe en paiement manuel. Un seul à la fois.
 static COMPTE_DE_HARRY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// Verrou de session PostgreSQL partagé entre les essais de ce fichier qui **changent la charge de paiement du foyer de labo**
+/// (RS3-01 retire un moment la payeuse) et ceux qui **ont besoin d'une payeuse joignable** (planifier un prélèvement :
+/// « aucun payeur joignable » sinon). Les essais tournent en parallèle, dans des processus différents, sur la même base : sans ce
+/// verrou, RS3-02 et RS3-03 échouaient par moments quand la série complète tournait, et passaient seuls. La connexion est détachée
+/// du pool : la fin du processus, ou l'abandon de la valeur, libère le verrou.
+const VERROU_PAYEUSE_DU_FOYER: i64 = 730_301;
+
+async fn verrou_payeuse_du_foyer() -> sqlx::PgConnection {
+    let pool = pool_de_test().await;
+    let mut c = pool.acquire().await.expect("connexion du verrou").detach();
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(VERROU_PAYEUSE_DU_FOYER)
+        .execute(&mut c)
+        .await
+        .expect("verrou de la payeuse du foyer");
+    pool.close().await;
+    c
+}
 
 /// Bascule `est_payeur` du lien d'un parent sur un foyer donné et renvoie
 /// l'ancienne valeur (pour restauration). Opère sur le lien actif du foyer.
@@ -548,6 +566,8 @@ fn rs3_01_parent_non_payeur_sans_acces_a_la_facturation() {
     let foyer = m.a.objets.foyer;
     let lily = m.a.user_ids[&Parent];
     rt().block_on(async {
+        // Tant que la payeuse est retirée du foyer, personne d'autre ne planifie de prélèvement dessus.
+        let _verrou = verrou_payeuse_du_foyer().await;
         let jeton = m.jeton(Parent).to_string();
         // Référence : payeuse, elle accède à sa facture.
         let avant = m.appel("GET", &format!("/facturation/factures/{facture}"), Some(&jeton), None).await;
@@ -756,6 +776,8 @@ async fn facture_emise_sans_echeance(m: &Monde, total: i64) -> Uuid {
 /// du foyer de Harry, via Direction de A. Renvoie `(prelevement_id, e2e)`.
 async fn preparer_prelevement(m: &Monde) -> Option<(Uuid, String)> {
     m.a.objets.facture?;
+    // La planification exige une payeuse joignable : pas pendant que RS3-01 la retire du foyer.
+    let _verrou = verrou_payeuse_du_foyer().await;
     let facture = facture_emise_sans_echeance(m, 1_000).await;
     let foyer = m.a.objets.foyer;
     let dir = m.jeton(Direction).to_string();
@@ -869,6 +891,7 @@ fn rs3_03_prelevement_historique_refuse_un_foyer_en_paiement_manuel() {
     let _seul = COMPTE_DE_HARRY.lock().unwrap_or_else(|e| e.into_inner());
     let Some(_) = m.a.objets.facture else { return };
     rt().block_on(async {
+        let _verrou = verrou_payeuse_du_foyer().await;
         let facture = facture_emise_sans_echeance(m, 1_000).await;
         let foyer = m.a.objets.foyer;
         let pool = pool_de_test().await;
