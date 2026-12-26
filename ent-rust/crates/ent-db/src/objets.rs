@@ -25,6 +25,20 @@ pub(crate) fn cle_reprise(etablissement_id: Uuid, espace: &str, id: Uuid, nom: &
     ent_object::ObjectStore::key_for(etablissement_id, espace, id, ext)
 }
 
+/// Lot C3 : une clé commence par l'établissement propriétaire. Une clé d'un **autre** établissement (ligne mal copiée,
+/// clé falsifiée) est refusée ici, quel que soit l'appelant ; elle se présente comme un fichier absent.
+pub(crate) fn exiger_cle_de(etablissement_id: Uuid, key: &str) -> Result<(), EntDbError> {
+    let proprietaire = key.split('/').next().and_then(|s| Uuid::parse_str(s).ok());
+    match proprietaire {
+        Some(e) if e != etablissement_id => {
+            tracing::error!(etablissement = %etablissement_id, "clé d'objet d'un autre établissement refusée");
+            Err(EntDbError::FichierAbsent)
+        }
+        // Une clé ancienne sans préfixe reste lisible : sa ligne métier a déjà été filtrée par l'établissement.
+        _ => Ok(()),
+    }
+}
+
 /// Enregistre (idempotent) l'empreinte et la taille d'un objet déjà écrit et vérifié.
 /// À appeler dans la **même transaction** que la ligne métier qui référence la clé.
 pub(crate) async fn enregistrer_objet<'e, E: PgExecutor<'e>>(
@@ -126,6 +140,7 @@ impl PgEnt {
         mime: Option<&str>,
         bytes: &[u8],
     ) -> Result<ObjectInfo, EntDbError> {
+        exiger_cle_de(etablissement_id, key)?;
         let info = self.objet_put(key, bytes).await?;
         let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etablissement_id).await?;
         enregistrer_objet(&mut *tx, etablissement_id, &info, mime).await?;
@@ -158,6 +173,7 @@ impl PgEnt {
         etablissement_id: Uuid,
         key: &str,
     ) -> Result<Vec<u8>, EntDbError> {
+        exiger_cle_de(etablissement_id, key)?;
         Ok(match self.objet_attendu(etablissement_id, key).await? {
             Some(a) => self.objet_get_attendu(key, a).await?,
             None => self.objet_get(key).await?,
@@ -202,6 +218,15 @@ impl PgEnt {
 #[cfg(test)]
 mod tests_non_bloquant {
     use super::*;
+
+    #[test]
+    fn la_cle_d_un_autre_etablissement_est_refusee() {
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        let cle = ent_object::ObjectStore::key_for(a, "documents", Uuid::new_v4(), "pdf");
+        assert!(exiger_cle_de(a, &cle).is_ok());
+        assert!(matches!(exiger_cle_de(b, &cle), Err(EntDbError::FichierAbsent)));
+        assert!(exiger_cle_de(a, "ancien/chemin.pdf").is_ok());
+    }
     use ent_object::provider::{ObjectHead, StorageProvider, StoredObject};
     use ent_object::{ObjectStore, ObjectStoreError};
     use std::sync::Arc;

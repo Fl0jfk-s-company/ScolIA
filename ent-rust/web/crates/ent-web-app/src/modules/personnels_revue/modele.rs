@@ -2,6 +2,7 @@
 //! l'écran propose. Aucune règle métier : le serveur décide (hiérarchie, dernier administrateur, constat disparu…).
 
 use ent_types::personnels_revue::{LigneRevueDto, QualitePersonnelsDto, RevueAccesDto};
+use ent_types::personnels_temporaires::{SecoursOuvertLigneDto, VisiteDto};
 use ent_web_ui::TonEtat;
 
 /// Libellé d'un constat figé à l'ouverture d'une revue (codes fermés du serveur).
@@ -95,6 +96,41 @@ pub fn phrase_ligne(l: &LigneRevueDto) -> String {
         l.role,
         libelle_decision(l.decision.as_deref()).to_lowercase()
     )
+}
+
+/// Visites et accès de secours encore ouverts : une phrase et l'adresse où agir.
+pub fn phrases_temporaires(
+    visites: &[VisiteDto],
+    secours: &[SecoursOuvertLigneDto],
+) -> Vec<(String, String)> {
+    let v = visites
+        .iter()
+        .filter(|v| matches!(v.etat.as_str(), "a_venir" | "actif"))
+        .map(|v| {
+            (
+                format!(
+                    "Visite de {} chez {}, jusqu'au {}",
+                    v.visiteur,
+                    v.enseignant,
+                    v.jour_au.format("%d/%m/%Y")
+                ),
+                crate::noyau::navigation::VISITES.to_string(),
+            )
+        });
+    let s = secours.iter().map(|s| {
+        (
+            format!(
+                "Accès de secours de {}, jusqu'au {}",
+                s.personne,
+                crate::noyau::temps::date_heure_paris(s.expire_le)
+            ),
+            match s.agent_id {
+                Some(a) => format!("/web/personnels/agents/{a}"),
+                None => "/web/personnels/annuaire".to_string(),
+            },
+        )
+    });
+    s.chain(v).collect()
 }
 
 /// Une tuile du tableau de qualité : libellé, valeur et ton (un compte à zéro est bon, sinon alerte).

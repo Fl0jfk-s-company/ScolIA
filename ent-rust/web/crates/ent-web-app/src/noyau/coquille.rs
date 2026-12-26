@@ -303,14 +303,32 @@ pub fn AppCoquille() -> impl IntoView {
             total_non_lus.get(),
         )
     });
+    // Personnel et parent à la fois : « Changer d'espace » (PRS-29). Un compte de famille seul n'est pas interrogé.
+    let securite = session::use_session().securite;
+    let casquettes = LocalResource::new(move || {
+        let concerne =
+            droits.get().personnel || securite.get().is_some_and(|m| m.casquette == "parent");
+        async move {
+            concerne
+                && session::client()
+                    .casquettes()
+                    .await
+                    .is_ok_and(|l| l.casquettes.len() > 1)
+        }
+    });
+    let liens_compte = Signal::derive(move || {
+        navigation::avec_espaces(
+            navigation::liens_compte(),
+            casquettes.get().unwrap_or(false),
+        )
+    });
     // Palette de commandes (lot P6) : « Aller à » = la navigation de l'écran + le compte.
     let palette_entrees = Signal::derive(move || {
         let mut v = entrees.get();
-        v.extend(navigation::liens_compte());
+        v.extend(liens_compte.get());
         v
     });
     let courant = Signal::derive(move || location.pathname.get());
-    let liens_pied = Signal::derive(navigation::liens_compte);
     let rail = Signal::derive(move || navigation::ecran_de_saisie(&location.pathname.get()));
     let epingles = Signal::derive(navigation::entrees_epinglees);
     let identite = Signal::derive(move || {
@@ -353,7 +371,7 @@ pub fn AppCoquille() -> impl IntoView {
                         etablissement=etablissement
                         identite=identite
                         rail=rail
-                        liens_pied=liens_pied
+                        liens_pied=liens_compte
                         epingles=epingles
                         on_deconnexion=deconnecter
                     >

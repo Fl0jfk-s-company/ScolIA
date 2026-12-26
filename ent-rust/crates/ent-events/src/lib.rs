@@ -565,6 +565,12 @@ pub mod types {
     pub const SERVICE_POURVU: &str = "service.pourvu";
     /// Socle 6, lot P8 : reconduction de la répartition vers l'année suivante (un événement par lot, comptes seulement).
     pub const SERVICE_REPARTITION_RECONDUITE: &str = "service.repartition_reconduite";
+    pub const SERVICE_VOEUX_DEPOSES: &str = "service.voeux_deposes";
+    pub const SERVICE_REPARTITION_PROPOSEE: &str = "service.repartition_proposee";
+    pub const SERVICE_REPARTITION_PUBLIEE: &str = "service.repartition_publiee";
+    pub const PERSONNEL_SERVICE_DU_MODIFIE: &str = "personnel.service_du_modifie";
+    pub const PERSONNEL_ETAT_SERVICE_SIGNE: &str = "personnel.etat_service_signe";
+    pub const MISSION_REMUNERATION_MODIFIEE: &str = "mission.remuneration_modifiee";
     /// Socle 6, lot P9 : export CSV des personnels tracé (nature et nombre de lignes, jamais le contenu).
     pub const PERSONNEL_EXPORT_REALISE: &str = "personnel.export_realise";
     /// Socle 6, lot P4 : missions (agrégat `Referentiel`, identifiant = mission). Identifiants, codes, dates.
@@ -598,6 +604,9 @@ pub mod types {
     pub const PLANNING_ECHANGE_VALIDE: &str = "planning.echange_valide";
     pub const REVUE_ACCES_OUVERTE: &str = "acces.revue_ouverte";
     pub const REVUE_ACCES_CLOSE: &str = "acces.revue_close";
+    pub const ACCES_TEMPORAIRE_OUVERT: &str = "acces.temporaire_ouvert";
+    pub const ACCES_TEMPORAIRE_PROLONGE: &str = "acces.temporaire_prolonge";
+    pub const ACCES_TEMPORAIRE_CLOS: &str = "acces.temporaire_clos";
     /// Socle 5 (R-S23, R-P26) : noms que le socle 6 consomme (alignés, pas ceux de la première
     /// conception `annee.ouverte`, `classe.archivee`…). Aucun consommateur dans le lot P1.
     pub const REFERENTIEL_ANNEE_OUVERTE: &str = "referentiel.annee_ouverte";

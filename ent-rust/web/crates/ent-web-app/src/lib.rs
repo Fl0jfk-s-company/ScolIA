@@ -497,6 +497,7 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("referentiel/semaines") view=modules::semaines_structure::PageSemaines/>
                         <Route path=path!("referentiel/grilles") view=modules::grilles_structure::PageGrilles/>
                         <Route path=path!("referentiel/periodisations") view=modules::periodisations_structure::PagePeriodisations/>
+                        <Route path=path!("changer-espace") view=modules::securite::PageEspaces/>
                         <Route path=path!("direction/securite") view=modules::securite::PagePolitiqueSecurite/>
                         <Route path=path!("direction/mentions-legales") view=modules::mentions::PageReglageMentions/>
                         <Route path=path!("documents") view=modules::documents::PageDocuments/>
@@ -546,6 +547,10 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("edt/abonnements") view=modules::edt_abonnements::PageAbonnementsEdt/>
                         <Route path=path!("inclusion/parametres") view=modules::inclusion::PageParametresInclusion/>
                         <Route path=path!("personnels/missions/types") view=modules::personnels_types_mission::PageTypesMission/>
+                        <Route path=path!("personnels/visites") view=modules::visites::PageVisites/>
+                        <Route path=path!("personnels/prevision") view=modules::preparation_annee::PagePreparationAnnee/>
+                        <Route path=path!("personnels/service-du") view=modules::service_enseignant::gestion::PageServicesDus/>
+                        <Route path=path!("personnels/mon-service") view=modules::service_enseignant::PageMonService/>
                         <Route path=path!("personnels/equipes") view=modules::personnels_equipes::PageEquipes/>
                         <Route path=path!("inscriptions/propositions") view=modules::inscriptions::PagePropositions/>
                         <Route path=path!("personnel/rattrapages") view=modules::absences_personnels::PageRattrapages/>

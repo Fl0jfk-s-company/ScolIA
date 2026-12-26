@@ -12,6 +12,7 @@ const FICHIERS_SANS_CONTEXTE: &[(&str, &str)] = &[
     ("oidc_repo", "SSO : fournisseur et état OIDC résolus avant toute authentification"),
     ("passkey_repo", "passkeys et défis : par compte, avant le choix d'établissement"),
     ("recuperation_repo", "récupération de compte par passkey : par compte"),
+    ("comptes_securite_repo", "codes de secours et appareils connus : par compte (D-013), avant le choix d'établissement"),
     ("email_change_repo", "changement d'adresse : par compte"),
     ("rate_limit", "limitation de débit : table sans établissement"),
     ("etablissement_repo", "racine des établissements et domaines (D-012) : lue avant de connaître l'établissement"),

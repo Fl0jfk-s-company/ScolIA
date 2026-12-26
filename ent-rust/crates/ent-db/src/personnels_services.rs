@@ -97,7 +97,8 @@ pub(crate) async fn publier_service_tx(
         actor_user_id: Some(actor.to_string()),
     })
     .await?;
-    Ok(())
+    // Répartition déjà publiée : l'intéressé est prévenu de ce qui change (R-P17).
+    crate::personnels_prevision::signaler_changement_prevision_tx(conn, etab, service_id).await
 }
 
 fn heures_valides(h: Option<f64>, max: f64) -> Result<(), EntDbError> {

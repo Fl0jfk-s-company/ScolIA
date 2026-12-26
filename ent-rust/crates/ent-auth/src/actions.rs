@@ -730,6 +730,12 @@ pub enum Action {
     /// Expliquer l'accès d'un agent à un élève et simuler une attribution (PRS-101, 102). Ne se
     /// donne que par qui la détient (anti-escalade).
     AccesRevue,
+    /// Ouvrir une visite d'une journée (inspection, formateur…) ou un accès de secours (PRS-120, 125).
+    AccesTemporaire,
+    /// Ouvrir une campagne de vœux, arbitrer les propositions, publier la répartition prévisionnelle (PRS-127 à 129).
+    ServicesVoeux,
+    /// Service dû, états de service et rémunération indicative des missions (PRS-130 à 132).
+    PersonnelsServiceDuGerer,
     // ── Socle 15, lots A0–A1 : absences des personnels (`15_ABSENCES_PERSONNELS.md` §23.1) ──
     /// Déclarer l'absence d'un AUTRE agent (secrétariat, comptabilité, direction). Déclarer la sienne ne demande aucun droit (portée « moi » traitée par le service : aucune action n'admet encore `Portee::Moi`).
     PersonnelsAbsencesDeclarer,
@@ -1372,6 +1378,9 @@ impl Action {
         MissionsGerer,
         MissionsTypesGerer,
         AccesRevue,
+        AccesTemporaire,
+        ServicesVoeux,
+        PersonnelsServiceDuGerer,
         // Socle 29 (portails), lot P2.
         AfaireRapprocher,
         AfairePrendre,
@@ -2101,6 +2110,9 @@ impl Action {
             Self::MissionsGerer => "missions.gerer",
             Self::MissionsTypesGerer => "missions.types.gerer",
             Self::AccesRevue => "acces.revue",
+            Self::AccesTemporaire => "acces.temporaire",
+            Self::ServicesVoeux => "services.voeux",
+            Self::PersonnelsServiceDuGerer => "personnels.service_du.gerer",
             Self::PersonnelsAbsencesDeclarer => "personnels.absences.declarer",
             Self::PersonnelsAbsencesSignaler => "personnels.absences.signaler",
             Self::PersonnelsAbsencesLireOrganisation => "personnels.absences.lire_organisation",
@@ -2617,6 +2629,9 @@ impl Action {
             Self::MissionsGerer => "Nommer, terminer et transférer les missions (professeur principal, référents…)",
             Self::MissionsTypesGerer => "Créer les types de missions propres à l'établissement",
             Self::AccesRevue => "Expliquer l'accès d'un agent à un élève et simuler une attribution",
+            Self::AccesTemporaire => "Ouvrir une visite d'une journée (inspection, formateur) ou un accès de secours",
+            Self::ServicesVoeux => "Recueillir les vœux de service, arbitrer et publier la répartition à venir",
+            Self::PersonnelsServiceDuGerer => "Tenir le service dû, les états de service et la nature de rémunération des missions",
             Self::PersonnelsAbsencesDeclarer => "Déclarer l'absence d'un collègue (la sienne ne demande aucun droit)",
             Self::PersonnelsAbsencesSignaler => "Signaler l'absence d'un agent, sans nature (accueil, vie scolaire)",
             Self::PersonnelsAbsencesLireOrganisation => "Voir les absences des personnels pour organiser la journée (sans la nature)",
@@ -3247,7 +3262,10 @@ impl Action {
             | Self::AutomatismesRegler
             | Self::AutomatismesCreer
             | Self::AutomatismesValider
-            | Self::AccesRevue => &[Portee::Etablissement],
+            | Self::AccesRevue
+            | Self::AccesTemporaire
+            | Self::ServicesVoeux
+            | Self::PersonnelsServiceDuGerer => &[Portee::Etablissement],
             // Socle 5, S6 : affecter peut être délégué à des classes ou groupes désignés (un adjoint « niveau 6e ») ;
             // composer son groupe : établissement, mes groupes, désignés.
             Self::AffectationsGerer => &[Portee::Etablissement, Portee::Designes],
@@ -3459,6 +3477,14 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     }
     if matches!(role, Role::Admin | Role::Direction) {
         d.push(etab(AccesRevue));
+        d.push(etab(AccesTemporaire));
+    }
+    // Lot P8 (§14.1) : la direction ouvre les vœux et arbitre ; le secrétariat prépare aussi les états de service.
+    if role == Role::Direction {
+        d.push(etab(ServicesVoeux));
+    }
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif) {
+        d.push(etab(PersonnelsServiceDuGerer));
     }
     // Modèles des socles récents : une fonction par socle (voir plus bas). Un nouveau socle ajoute
     // sa fonction et UNE ligne ici, dans l'ordre des lots ; l'ordre de la liste est conservé.

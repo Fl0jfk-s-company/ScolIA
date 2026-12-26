@@ -173,8 +173,19 @@ fn Preparation(annees: Vec<AnneeStatutDto>) -> impl IntoView {
         </section>
         {move || apercu.get().map(|r| view! { <ResultatReconduction r=r/> })}
         {move || {
-            let _ = version.get();
-            ids().map(|(s, c)| view! { <Comparaison source=s cible=c version=version/> })
+            let _ = (version.get(), source.get(), cible.get());
+            ids().map(|(s, c)| view! {
+                <Comparaison source=s cible=c version=version/>
+                <section class="rpa-section" aria-labelledby="rpa-fichiers">
+                    <h2 id="rpa-fichiers" class="vs-section-titre">"Télécharger l'année à préparer"</h2>
+                    <div class="rpa-actions">
+                        <a class="ui-btn ui-btn--secondaire" download="services.csv"
+                            href=format!("/web/api/personnels/exports/services?annee_id={c}")>"Un service par ligne"</a>
+                        <a class="ui-btn ui-btn--secondaire" download="repartition.csv"
+                            href=format!("/web/api/personnels/exports/repartition?annee_id={c}")>"Une personne par ligne"</a>
+                    </div>
+                </section>
+            })
         }}
         <ConfirmationDetaillee
             ouvert=confirmer_reconduction

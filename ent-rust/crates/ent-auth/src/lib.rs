@@ -6,6 +6,7 @@
 mod actions;
 mod env;
 mod minimisation;
+mod mots_connus;
 mod password;
 mod passkey;
 mod roles;
@@ -19,7 +20,8 @@ pub use passkey::{
     PasskeyAuthentication, PasskeyEngine, PasskeyError, PasskeyRegistration, PublicKeyCredential,
     RegisterPublicKeyCredential, RequestChallengeResponse, DEFAULT_RP_NAME,
 };
-pub use password::{hash_password, verify_password, PasswordError};
+pub use mots_connus::mot_de_passe_trop_connu;
+pub use password::{besoin_de_rehacher, hash_password, verify_password, PasswordError};
 pub use actions::{modele_par_defaut, suivi_defaut_hors_personnel, Action, Portee};
 pub use roles::Role;
 pub use minimisation::{
@@ -46,6 +48,9 @@ pub enum AuthError {
     EmptyEmail,
     #[error("mot de passe trop court (min. 10)")]
     WeakPassword,
+    /// Lot A8 : figure parmi les mots de passe les plus devinables.
+    #[error("mot de passe trop facile à deviner : il figure parmi les plus connus, choisissez une phrase ou un mot de passe plus personnel")]
+    PasswordTropConnu,
     #[error("trop de tentatives de connexion — réessayez plus tard")]
     TooManyAttempts,
     #[error("lien de réinitialisation invalide ou expiré")]
@@ -88,6 +93,18 @@ pub fn assert_password_policy(password: &str) -> Result<(), AuthError> {
     assert_password_max_len(password)?;
     if password.chars().count() < 10 {
         return Err(AuthError::WeakPassword);
+    }
+    if mot_de_passe_trop_connu(password, None) {
+        return Err(AuthError::PasswordTropConnu);
+    }
+    Ok(())
+}
+
+/// Même règle, en refusant aussi l'adresse du compte employée comme mot de passe.
+pub fn assert_password_policy_pour(password: &str, email: &str) -> Result<(), AuthError> {
+    assert_password_policy(password)?;
+    if mot_de_passe_trop_connu(password, Some(email)) {
+        return Err(AuthError::PasswordTropConnu);
     }
     Ok(())
 }

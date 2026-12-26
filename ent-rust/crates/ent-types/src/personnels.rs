@@ -82,7 +82,24 @@ pub struct CorrespondancesAConfirmerDto {
 }
 
 /// Corps de `PUT /personnels/agents/{id}/identite` (PRS-02) : identité de la personne (socle 4).
-pub type ModifierIdentiteBody = PersonneAgentBody;
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModifierIdentiteBody {
+    pub nom: String,
+    #[serde(default)]
+    pub prenom: Option<String>,
+    #[serde(default)]
+    pub civilite: Option<String>,
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default)]
+    pub telephone: Option<String>,
+    #[serde(default)]
+    pub adresse: Option<String>,
+    /// `true` : `telephone` et `adresse` sont ignorés et gardent leur valeur. La fiche ne les rend jamais :
+    /// l'écran qui ne les a pas lus ne doit pas pouvoir les effacer.
+    #[serde(default)]
+    pub coordonnees_inchangees: bool,
+}
 
 /// Engagement à créer (PRS-03).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -270,6 +287,9 @@ pub struct AgentDisciplineBody {
 pub struct AgentDisciplineDto {
     pub id: Uuid,
     pub matiere_id: Option<Uuid>,
+    /// Rendu par la fiche seulement.
+    #[serde(default)]
+    pub matiere_libelle: Option<String>,
     pub code_discipline_poste: Option<String>,
     pub principale: bool,
     pub du: NaiveDate,
@@ -438,6 +458,24 @@ pub struct FicheAgentDto {
     pub identifiants: Vec<IdentifiantAgentDto>,
     /// `null` sans `personnels.personnel.lire` (et hors de l'agent lui-même).
     pub contacts_urgence: Option<Vec<ContactUrgenceAgentDto>>,
+    /// Accès au compte : `null` sans `personnels.gerer`, ou si l'agent n'a pas de compte ici.
+    #[serde(default)]
+    pub acces: Option<AccesAgentDto>,
+}
+
+/// Accès de l'agent à cet établissement (PRS-24, PRS-41).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccesAgentDto {
+    pub user_id: Uuid,
+    /// Profil de base du compte (`prof`, `cpe`, `administratif`…).
+    pub profil: String,
+    /// `ouvert`, `suspendu` ou `ferme`.
+    pub etat: String,
+    pub date_fin: Option<NaiveDate>,
+    /// Nombre de passkeys enregistrées.
+    pub passkeys: i64,
+    /// Le lecteur peut fermer, suspendre, rouvrir et réinitialiser (hiérarchie des comptes jugée par le serveur).
+    pub gerable: bool,
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -32,10 +32,10 @@ use crate::service::{EntDbError, PgEnt};
 use crate::tenant_tx::TenantTx;
 
 #[derive(sqlx::FromRow)]
-struct Annee {
-    date_debut: NaiveDate,
-    date_fin: NaiveDate,
-    statut: String,
+pub(crate) struct Annee {
+    pub(crate) date_debut: NaiveDate,
+    pub(crate) date_fin: NaiveDate,
+    pub(crate) statut: String,
 }
 
 #[derive(sqlx::FromRow)]
@@ -69,7 +69,7 @@ fn cle(l: &LigneSrv) -> Cle {
     )
 }
 
-async fn annee_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Annee, EntDbError> {
+pub(crate) async fn annee_tx(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<Annee, EntDbError> {
     sqlx::query_as(
         "SELECT date_debut, date_fin, statut FROM ent_annee_scolaire WHERE etablissement_id = $1 AND id = $2",
     )
@@ -139,7 +139,7 @@ async fn cibles_tx(
 }
 
 /// L'agent existe, n'est pas fusionné et a un engagement en cours à `jour`.
-async fn agent_disponible_tx(
+pub(crate) async fn agent_disponible_tx(
     conn: &mut PgConnection,
     etab: Uuid,
     agent: Uuid,

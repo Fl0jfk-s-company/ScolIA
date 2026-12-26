@@ -477,6 +477,10 @@
 .securite__texte { display: grid; gap: 2px; min-width: 0; flex: 1 1 220px; overflow-wrap: anywhere; }
 .securite__texte span { font-size: var(--taille-s); color: var(--c-attenue); }
 .securite__texte strong { display: flex; align-items: center; gap: var(--esp-2); flex-wrap: wrap; }
+.securite__codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: var(--esp-2); margin: var(--esp-3) 0; padding: 0; list-style: none; font-size: var(--taille-m); }
+.connexion__code { display: grid; gap: var(--esp-3); }
+.connexion__code summary { cursor: pointer; font-size: var(--taille-s); }
+.confirmer-passkey { display: flex; align-items: center; gap: var(--esp-2); flex-wrap: wrap; margin: 0; }
 .securite__formulaire { display: grid; gap: var(--esp-3); }
 .securite__roles { border: 0; padding: 0; margin: 0; display: grid; gap: var(--esp-1); min-width: 0; }
 .enrolement__points { display: grid; gap: var(--esp-2); padding-left: var(--esp-5); color: var(--c-attenue); font-size: var(--taille-s); }

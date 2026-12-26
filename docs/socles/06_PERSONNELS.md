@@ -1725,3 +1725,24 @@ Ordre recommandé : **P0** (indépendant, immédiatement utile) → P1 → (P2, 
 | Éléments liés | interventions, missions, responsabilités de groupes et équipes qui prenaient fin à la même date sont **comptés** dans l'aperçu ; **non prolongés** automatiquement (leurs déclencheurs recalculent des droits : ils gardent leurs commandes) | idem |
 
 **Reste à faire** : prolongation en cascade des éléments liés après décision, alertes J-7 et J-1 de fin d'engagement (R-P9), PRS-116 (procès-verbal, événement `personnel.installe`), PRS-117 à 119, 122, 123, 140, 142 (dépendent du socle 7 pour les pièces et trames).
+
+## 36. État du paquet L3 « comptes, visites, préparation de l'année » (2026-12-26, branche `claude/project-thread-ngsacv-l3`)
+
+**Niveau : implémenté + testé en local, avec écrans web ; non validé par Florian ; pas prêt pilote.** Migrations **7020** (codes de secours, appareils : `docs/SOCLE1_SECURITE.md`), **7021** (visites et accès de secours) et **7022** (vœux, scénarios, publication, service dû, état de service, rémunération indicative). Actions ajoutées : `acces.temporaire`, `services.voeux` (direction), `personnels.service_du.gerer` (direction, secrétariat).
+
+| Besoin | Réalisation | Test |
+|---|---|---|
+| Visite d'une journée, accès de secours (P15) | `ent-db/src/personnels_temporaires.rs`, écran `/web/personnels/visites` : lecture bornée au jour et aux cours cochés, chaque lecture tracée et montrée à l'enseignant visité ; accès de secours ouvert une fois, clos avec la récupération | `tests_cahier_c8.rs`, `tests_comptes_securite.rs` |
+| **PRS-127** vœux | campagne datée par la direction ; l'enseignant dépose jusqu'à la date ; lus par la direction et par le coordinateur **pour sa discipline seulement** | `tests_personnels_prevision.rs`, `voeux_ouverts_…` |
+| **PRS-51, PRS-128** scénarios et propositions | brouillons sans effet sur la répartition ; un seul retenu par année et discipline ; refus d'une proposition motivé ; un enseignant parti à la rentrée est refusé | `scenario_propose_…` |
+| **PRS-129** publication prévisionnelle | l'enseignant lit ses cours de l'année à venir ; **aucun service ne s'ouvre, donc aucun accès aux élèves** ; un changement ultérieur le prévient, une fois par jour au plus | idem |
+| **PRS-130** service dû | obligation, décharges, pondérations ; écart et heures supplémentaires année calculés par le serveur ; ni grade, ni montant | `service_du_calcule_…` |
+| **PRS-131** état de service | version figée, document PDF au dossier, réserve possible avant de signer, signature par passkey de l'agent puis de la direction (ou papier) ; un changement de service rend la version « dépassée » | idem |
+| **PRS-132** rémunération des missions | nature et volume indicatifs, export CSV pour la paie ; jamais de montant | `remuneration_indicative_…` |
+| **PRS-126** pièces d'un contrôle | trois exports (personnels, structure, emplois du temps), sans coordonnée ni nom d'élève, tracés | idem |
+
+Écrans : `/web/personnels/prevision` (direction et coordinateurs), `/web/personnels/service-du` (gestion), `/web/personnels/mon-service` (enseignant).
+
+**Décisions par défaut.** (1) Le contreseing revient à la direction qui envoie l'état, à défaut à la première personne de direction ayant une fiche. (2) Un état de service refusé ou remplacé avant signature est annulé ; signé, il reste au dossier. (3) Une proposition de coordinateur ne contient que les services de sa discipline.
+
+**Reste à faire** : mobile (casquette, « où est-il », équipe de mon enfant : P12), trames du procès-verbal d'installation et du dossier de l'arrivant (P16), correspondance explicite de classes entre deux années.

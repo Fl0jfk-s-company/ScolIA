@@ -148,6 +148,7 @@ pub fn router() -> Router<AppState> {
         .route("/auth/passkeys", get(list_passkeys))
         .route("/auth/passkeys/{id}", delete(delete_passkey))
         .route("/auth/users/{id}/passkeys", delete(reset_passkeys_admin))
+        .merge(crate::comptes_securite::routes())
         .route("/auth/oidc/callback", get(ui_page))
         .route("/auth/oidc/public", get(oidc_public_providers))
         .route("/auth/oidc/providers", get(list_oidc_providers).put(upsert_oidc_provider))
@@ -1117,6 +1118,7 @@ pub fn router() -> Router<AppState> {
     let r = r.merge(crate::personnels_delegations::routes());
     // Revue des accès du personnel et tableau de qualité (socle 6, lot P10 : `personnels_revue.rs`).
     let r = r.merge(crate::personnels_revue::routes());
+    let r = r.merge(crate::personnels_temporaires::routes()).merge(crate::personnels_prevision::routes());
     // Départ guidé d'un agent (socle 6, lot P7 : `personnels_depart.rs`).
     let r = r.merge(crate::personnels_depart::routes());
     let r = r.merge(crate::remplacements_surveillants::routes());
@@ -2488,6 +2490,9 @@ pub struct LoginBody {
     /// `web` (défaut) ou `mobile` : durée de session (D-011).
     #[serde(default)]
     pub client: Option<String>,
+    /// Lot A8 : code de secours, à la place de la passkey perdue (avec le mot de passe).
+    #[serde(default)]
+    pub code_secours: Option<String>,
 }
 
 /// Libellé d'appareil lisible (écran « appareils connectés »), tiré du User-Agent.
@@ -2732,6 +2737,21 @@ async fn login(
 ) -> Result<Json<LoginResponseDto>, (StatusCode, String)> {
     let etablissement_id = tenant.etablissement_effectif(body.etablissement_id)?;
     let ip = ip.0;
+    if let Some(code) = body.code_secours.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        let outcome = state
+            .ent
+            .connexion_code_secours(
+                &body.email,
+                &body.password,
+                etablissement_id,
+                ip.as_deref(),
+                libelle_appareil(&headers),
+                code,
+            )
+            .await
+            .map_err(map_auth)?;
+        return Ok(Json(login_response(outcome)));
+    }
     let outcome = state
         .ent
         .login_start_client(
@@ -2901,13 +2921,15 @@ async fn passkey_login_start(
 async fn passkey_login_finish(
     State(state): State<AppState>,
     tenant: TenantHote,
+    ip: ClientIp,
+    headers: HeaderMap,
     Json(body): Json<PasskeyLoginFinishBody>,
 ) -> Result<Json<AuthSessionDto>, (StatusCode, String)> {
     let credential: ent_auth::PublicKeyCredential = serde_json::from_value(body.credential)
         .map_err(|e| (StatusCode::BAD_REQUEST, format!("credential invalide: {e}")))?;
     let session = state
         .ent
-        .passkey_login_finish(&body.token, &credential)
+        .passkey_login_finish_appareil(&body.token, &credential, libelle_appareil(&headers), ip.0)
         .await
         .map_err(map_passkey)?;
     // C2 : parcours commencé sur l'adresse d'un autre établissement → aucun jeton.
@@ -2931,17 +2953,21 @@ async fn reset_passkeys_admin(
     session: EntSession,
     Path(user_id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    let removed = state
+    let r = state
         .ent
-        .reset_passkeys_admin_for_actor(
+        .reset_passkeys_direction(
             session.etablissement_id,
             session.user_id,
             &session.role,
             user_id,
+            &base_url_publique(),
         )
         .await
-        .map_err(map_passkey)?;
-    Ok(Json(serde_json::json!({ "removed": removed })))
+        .map_err(|e| match e {
+            ent_db::EntDbError::ConflitDossier(_) => map_db(e),
+            e => map_compte_sensible(&e).unwrap_or_else(|| map_passkey(e)),
+        })?;
+    Ok(Json(serde_json::json!({ "removed": r.retirees, "effectif_le": r.effectif_le })))
 }
 
 /// Fournisseurs SSO visibles sur la page de connexion (public : slug + libellé).
@@ -11439,6 +11465,7 @@ fn map_auth(err: ent_db::EntDbError) -> (StatusCode, String) {
     } else if msg.contains("déjà") {
         (StatusCode::CONFLICT, msg)
     } else if msg.contains("trop court")
+        || msg.contains("trop facile")
         || msg.contains("trop long")
         || msg.contains("e-mail vide")
         || msg.contains("réinitialisation")
@@ -14019,7 +14046,7 @@ debug_masque!(PersonnelProvisionneDto { user_id, role, invitation_envoyee } masq
 debug_masque!(MotDePasseReinitialiseDto { user_id, lien_envoye } masque { });
 #[cfg(feature = "labo")]
 debug_masque!(RegisterBody { etablissement_id, role } masque { email, password });
-debug_masque!(LoginBody { etablissement_id } masque { email, password });
+debug_masque!(LoginBody { etablissement_id } masque { email, password, code_secours });
 debug_masque!(AuthSessionDto { user_id, etablissement_id, role, expires_at } masque { token, email });
 debug_masque!(PasskeyChallengeDto { expires_at } masque { token, options });
 debug_masque!(PasskeyRegisterStartDto { } masque { token, options });
@@ -14120,6 +14147,10 @@ async fn revoquer_session_appareil(
 pub struct PolitiqueSecuriteDto {
     /// Rôles pour lesquels la passkey est obligatoire (ex. `["prof", "cpe"]`).
     pub passkey_obligatoire_roles: Vec<String>,
+    /// Délai avant l'effet d'une réinitialisation de passkeys par la direction : 0, 4 ou 24 heures. Absent à
+    /// l'écriture : inchangé.
+    #[serde(default)]
+    pub passkey_reset_delai_heures: Option<i32>,
 }
 
 async fn get_politique_securite(
@@ -14136,6 +14167,7 @@ async fn get_politique_securite(
         .map_err(map_db)?;
     Ok(Json(PolitiqueSecuriteDto {
         passkey_obligatoire_roles: p.passkey_obligatoire_roles,
+        passkey_reset_delai_heures: Some(p.passkey_reset_delai_heures),
     }))
 }
 
@@ -14151,11 +14183,13 @@ async fn put_politique_securite(
             session.user_id,
             &session.role,
             &body.passkey_obligatoire_roles,
+            body.passkey_reset_delai_heures,
         )
         .await
         .map_err(map_db)?;
     Ok(Json(PolitiqueSecuriteDto {
         passkey_obligatoire_roles: p.passkey_obligatoire_roles,
+        passkey_reset_delai_heures: Some(p.passkey_reset_delai_heures),
     }))
 }
 

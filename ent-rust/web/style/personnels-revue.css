@@ -11,3 +11,11 @@
 .rva-constats { margin-block: 0.5rem; }
 .rva-constats li::before { content: "• "; }
 @media (max-width: 640px) { .rva-tuiles { grid-template-columns: 1fr; } }
+/* Visites d'une journée et accès de secours (socle 6, P10). */
+.vis-ouvrir { border: 1px solid var(--ui-bordure, #d0d5dd); border-radius: 0.5rem; padding: 0.75rem 1rem; margin-bottom: 1rem; }
+.vis-ouvrir > summary { cursor: pointer; font-weight: 600; }
+.vis-formulaire { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.75rem; margin-block: 0.75rem; }
+.vis-lectures { border: 0; padding: 0; margin: 0 0 0.75rem; display: grid; gap: 0.25rem; }
+.vis-lectures > legend { font-weight: 600; margin-bottom: 0.25rem; }
+.vis-texte { white-space: pre-line; margin-block: 0.25rem; }
+.vis-code { font-size: 1.5rem; letter-spacing: 0.1em; }

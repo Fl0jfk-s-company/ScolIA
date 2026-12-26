@@ -3,6 +3,7 @@
 //! exige `personnels.lire`. Le serveur reste l'autorité : pas de téléphone, contacts d'urgence et motif d'identité
 //! restreinte rendus seulement aux droits concernés, l'écran affiche ce qu'il reçoit.
 
+mod gestion;
 pub mod modele;
 
 use ent_types::personnels::{AgentResumeDto, FicheAgentDto};
@@ -21,6 +22,10 @@ use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::aujourdhui;
+use gestion::{
+    AccesCompte, AjouterALaFiche, GesteEngagement, IdentiteRestreinte, ModifierIdentite,
+    NouvelEngagement, Secours, TerminerLigne,
+};
 use modele::{
     engagement_en_cours, etats_du_filtre, libelle_alerte, libelle_etat, libelle_etat_invitation,
     libelle_motif_fin, libelle_systeme, options_filtres, options_profils, periode, peut_annuler,
@@ -79,6 +84,7 @@ fn Annuaire() -> impl IntoView {
             <div class="anp-actions">
                 <LienBouton href="/web/personnels/arrivee".to_string() variante=Variante::Secondaire>"Accueillir un nouvel agent"</LienBouton>
                 <LienBouton href="/web/personnels/import".to_string() variante=Variante::Secondaire>"Importer une liste"</LienBouton>
+                <a class="ui-btn ui-btn--secondaire" href="/web/api/personnels/exports/agents" download="personnels.csv">"Télécharger la liste"</a>
             </div>
         })}
         {move || match liste.get() {
@@ -166,18 +172,32 @@ pub fn PageFicheAgent() -> impl IntoView {
 fn Fiche(agent: Uuid) -> impl IntoView {
     let fiche =
         LocalResource::new(move || async move { session::client().fiche_agent(agent).await });
+    // Au-dessus de la fiche : le retour d'une écriture survit à son rechargement.
+    let ecriture = Ecriture::nouveau(Callback::new(move |_| fiche.refetch()));
     view! {
+        <RetourEcriture ecriture=ecriture/>
         {move || match fiche.get() {
             None => view! { <Squelette lignes=6 libelle="Chargement de la fiche…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| fiche.refetch())/> }.into_any(),
-            Some(Ok(f)) => view! { <CorpsFiche fiche=f/> }.into_any(),
+            Some(Ok(f)) => view! { <CorpsFiche fiche=f ecriture=ecriture/> }.into_any(),
         }}
     }
 }
 
 #[component]
-fn CorpsFiche(fiche: FicheAgentDto) -> impl IntoView {
+fn CorpsFiche(fiche: FicheAgentDto, ecriture: Ecriture) -> impl IntoView {
     let moteur = use_droits_moteur();
+    let gere = Memo::new(move |_| moteur.get().peut_gerer_personnels());
+    let protege = Memo::new(move |_| moteur.get().peut_proteger_identite());
+    let restreinte = fiche.identite_restreinte;
+    let mineur = fiche.personnel_mineur;
+    let identite = fiche.identite.clone();
+    let pour_ajout = fiche.clone();
+    let compte = fiche.acces.clone();
+    let nom_compte = match &fiche.identite.prenom {
+        Some(p) => format!("{p} {}", fiche.identite.nom),
+        None => fiche.identite.nom.clone(),
+    };
     let jour = aujourdhui();
     let nom = match &fiche.identite.prenom {
         Some(p) => format!("{p} {}", fiche.identite.nom),
@@ -202,7 +222,20 @@ fn CorpsFiche(fiche: FicheAgentDto) -> impl IntoView {
                 let depart = depart.clone();
                 view! { <div class="anp-actions"><LienBouton href=depart variante=Variante::Secondaire>"Planifier un départ"</LienBouton></div> }
             })}
+            {move || gere.get().then(|| view! {
+                <ModifierIdentite agent=id identite=identite.clone() mineur=mineur ecriture=ecriture/>
+            })}
+            {move || protege.get().then(|| view! {
+                <IdentiteRestreinte agent=id restreinte=restreinte ecriture=ecriture/>
+            })}
         </section>
+        {compte.map(|a| view! {
+            <section class="anp-section" aria-labelledby="anp-compte">
+                <h2 id="anp-compte" class="vs-section-titre">"Compte"</h2>
+                <Secours user=a.user_id passkeys=a.passkeys gerable=a.gerable/>
+                <AccesCompte acces=a nom=nom_compte ecriture=ecriture/>
+            </section>
+        })}
         {move || moteur.get().peut_gerer_personnels().then(|| view! {
             <Acces agent=id email=email_fiche.clone() nom=nom_acces.clone()/>
         })}
@@ -215,6 +248,7 @@ fn CorpsFiche(fiche: FicheAgentDto) -> impl IntoView {
                     <ul class="anp-liste">
                         {fiche.engagements.iter().map(|e| {
                             let en_cours = engagement_en_cours(e, jour);
+                            let pour_geste = e.clone();
                             view! {
                                 <li class="anp-ligne">
                                     <span>{phrase_engagement(e)}</span>
@@ -222,31 +256,38 @@ fn CorpsFiche(fiche: FicheAgentDto) -> impl IntoView {
                                     {e.suspendu.then(|| view! { <Badge libelle="Suspendu" ton=ent_web_ui::TonEtat::Avertissement/> })}
                                     {e.motif_fin.clone().map(|m| view! { <span class="texte-attenue">{libelle_motif_fin(&m)}</span> })}
                                     {e.alertes.iter().map(|a| view! { <Badge libelle=libelle_alerte(a) ton=ent_web_ui::TonEtat::Avertissement/> }).collect_view()}
+                                    {move || gere.get().then(|| view! {
+                                        <GesteEngagement engagement=pour_geste.clone() ecriture=ecriture/>
+                                    })}
                                 </li>
                             }
                         }).collect_view()}
                     </ul>
                 }.into_any()
             }}
+            {move || gere.get().then(|| view! { <NouvelEngagement agent=id ecriture=ecriture/> })}
         </section>
         <section class="anp-section" aria-labelledby="anp-fonctions">
             <h2 id="anp-fonctions" class="vs-section-titre">"Fonctions et disciplines"</h2>
             <ul class="anp-liste">
-                {fiche.fonctions.iter().map(|f| view! {
+                {fiche.fonctions.iter().map(|f| { let (l, l_id, fini) = (f.libelle.clone(), f.id, f.au.is_some()); view! {
                     <li class="anp-ligne">
                         <strong>{f.libelle.clone()}</strong>
                         {f.principale.then(|| view! { <Badge libelle="Principale" ton=ent_web_ui::TonEtat::Info/> })}
                         <span class="texte-attenue">{periode(f.du, f.au)}</span>
+                        {move || (gere.get() && !fini).then(|| view! { <TerminerLigne element="fonctions-agent" id=l_id libelle=l.clone() ecriture=ecriture/> })}
                     </li>
-                }).collect_view()}
-                {fiche.disciplines.iter().map(|d| view! {
+                }}).collect_view()}
+                {fiche.disciplines.iter().map(|d| { let (l_id, fini) = (d.id, d.au.is_some()); view! {
                     <li class="anp-ligne">
-                        <strong>{d.code_discipline_poste.clone().unwrap_or_else(|| "Discipline".to_string())}</strong>
+                        <strong>{d.matiere_libelle.clone().or_else(|| d.code_discipline_poste.clone()).unwrap_or_else(|| "Discipline".to_string())}</strong>
                         {d.principale.then(|| view! { <Badge libelle="Principale" ton=ent_web_ui::TonEtat::Info/> })}
                         <span class="texte-attenue">{periode(d.du, d.au)}</span>
+                        {move || (gere.get() && !fini).then(|| view! { <TerminerLigne element="disciplines-agent" id=l_id libelle="discipline".to_string() ecriture=ecriture/> })}
                     </li>
-                }).collect_view()}
+                }}).collect_view()}
             </ul>
+            {move || gere.get().then(|| view! { <AjouterALaFiche fiche=pour_ajout.clone() ecriture=ecriture/> })}
         </section>
         <section class="anp-section" aria-labelledby="anp-qualifications">
             <h2 id="anp-qualifications" class="vs-section-titre">"Qualifications"</h2>
@@ -311,7 +352,7 @@ fn Acces(agent: Uuid, email: Option<String>, nom: String) -> impl IntoView {
     view! {
         <RetourEcriture ecriture=ecriture/>
         <section class="anp-section" aria-labelledby="anp-acces">
-            <h2 id="anp-acces" class="vs-section-titre">"Accès au compte"</h2>
+            <h2 id="anp-acces" class="vs-section-titre">"Invitations"</h2>
             {(!adresse_connue).then(|| view! {
                 <Alerte niveau=Niveau::Avertissement titre="Aucune adresse e-mail sur la fiche : renseignez-la avant d'inviter par e-mail."/>
             })}
