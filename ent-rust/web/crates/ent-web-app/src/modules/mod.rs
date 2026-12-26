@@ -99,7 +99,6 @@ pub mod finances;
 pub mod finances_comptes;
 pub mod finances_consommations;
 pub mod finances_grilles;
-pub mod finances_reductions;
 pub mod finances_suivi;
 pub mod formulaires;
 pub mod frm;

@@ -398,7 +398,7 @@ fn QuiRecevra(eleve: RwSignal<Option<(Uuid, String)>>) -> impl IntoView {
         let id = eleve.get().map(|(id, _)| id);
         async move {
             match id {
-                Some(id) => session::client().apercu_destinataires(id).await.ok(),
+                Some(id) => session::client().apercu_destinataires_message(id).await.ok(),
                 None => None,
             }
         }

@@ -337,7 +337,7 @@ impl ApiClient {
     }
 
     /// `GET /messagerie/eleves/{id}/destinataires` : qui recevra le message du personnel à propos de cet élève.
-    pub async fn apercu_destinataires(
+    pub async fn apercu_destinataires_message(
         &self,
         eleve_id: Uuid,
     ) -> Result<ApercuDestinataires, ApiError> {
