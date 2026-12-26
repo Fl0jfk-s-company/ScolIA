@@ -374,7 +374,7 @@ pub use ecole_appel::{
 };
 pub use repas_droit::{
     calculer_droit, causes_classees, expliquer_droit, service_ouvert_le, CauseNonRepas, Droit, EntreeDroit,
-    FormuleCode, SourceNonRepas, StatutDroit,
+    FormuleCode, SourceNonRepas, StatutDroit, limite_reservation,
 };
 pub use repas_r0::{
     controle_jour_dispense, controle_jour_dispense_regle, controle_jour_passage, empreinte_badge, heure_limite_defaut, heure_paris,

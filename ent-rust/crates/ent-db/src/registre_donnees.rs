@@ -2051,6 +2051,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_repas_menu_option", "vie_pratique", Portee::Etablissement).exc(Exception::SansHorodatage, "option d'un menu, figée avec la version publiée (déclencheur de gel)"),
     t("ent_repas_menu_version", "vie_pratique", Portee::Etablissement),
     t("ent_repas_non_repas", "vie_pratique", Portee::Etablissement).perso().export(),
+    t("ent_repas_reservation", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_repas_passage", "vie_pratique", Portee::Etablissement).perso().export(),
     t("ent_repas_plat", "vie_pratique", Portee::Etablissement),
     t("ent_repas_plat_allergene", "vie_pratique", Portee::Etablissement),

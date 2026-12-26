@@ -424,6 +424,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     d("ent_repas_badge", &["id"]),
     r("ent_repas_consigne_lecture", &["id"], "journal des lectures de consignes alimentaires en ajout seul (R-RS15) : reste sur la fiche lue"),
     d("ent_repas_non_repas", &["id"]),
+    d("ent_repas_reservation", &["id"]),
     d("ent_repas_passage", &["id"]),
     d("ent_retard", &["id"]),
     r("ent_rh_aesh_eleve", &["id"], "élève accompagné par un AESH sur une période (socle 49, RH25) : suivi de service daté, sans chevauchement par AESH et par élève (exclusion) ; il reste sur la fiche concernée, lisible via la fusion"),
