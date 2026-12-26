@@ -175,6 +175,7 @@ fn ListeChangements(eleve: Signal<Option<Uuid>>) -> impl IntoView {
             <a href=navigation::EDT_SEMAINE>"Voir l'emploi du temps de la semaine"</a>
             " · "
             <a href=navigation::EDT_ABONNEMENTS>"L'ajouter à mon agenda"</a>
+            " · " <a href=navigation::EDT_ATELIERS>"Mes ateliers à inscription"</a>
         </p>
     }
 }

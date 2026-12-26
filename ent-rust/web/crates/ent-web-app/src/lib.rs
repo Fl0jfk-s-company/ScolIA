@@ -563,6 +563,8 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("edt/demandes") view=modules::edt_demandes::PageMesDemandesEdt/>
                         <Route path=path!("edt/demandes/file") view=modules::edt_demandes::PageFileDemandesEdt/>
                         <Route path=path!("edt/abonnements") view=modules::edt_abonnements::PageAbonnementsEdt/>
+                        <Route path=path!("edt/ateliers-inscription") view=modules::edt_ateliers::PageAteliersInscription/>
+                        <Route path=path!("edt/voeux") view=modules::edt_voeux::PageVoeuxEdt/>
                         <Route path=path!("inclusion/parametres") view=modules::inclusion::PageParametresInclusion/>
                         <Route path=path!("personnels/missions/types") view=modules::personnels_types_mission::PageTypesMission/>
                         <Route path=path!("personnels/equipes") view=modules::personnels_equipes::PageEquipes/>

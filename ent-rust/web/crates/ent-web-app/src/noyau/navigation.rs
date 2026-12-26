@@ -24,6 +24,10 @@ pub const EDT_DEMANDES: &str = "/web/edt/demandes";
 pub const EDT_DEMANDES_FILE: &str = "/web/edt/demandes/file";
 /// Abonnement de l'emploi du temps à un agenda (T9, `edt.abonner` ; les familles y accèdent depuis « Changements d'EDT »).
 pub const EDT_ABONNEMENTS: &str = "/web/edt/abonnements";
+/// Ateliers à inscription (T14) : gestion (`edt.choix_eleves`) ; élèves et familles depuis « Changements d'EDT ».
+pub const EDT_ATELIERS: &str = "/web/edt/ateliers-inscription";
+/// Campagne de vœux des professeurs (T6) : saisie (`edt.voeux_saisir`) ou pilotage (`edt.voeux_gerer`).
+pub const EDT_VOEUX: &str = "/web/edt/voeux";
 /// Délégations de droits (« mes délégations » pour le personnel, gestion avec `delegations.gerer`).
 pub const DELEGATIONS: &str = "/web/delegations";
 /// Annuaire du personnel (socle 6, P11a) : ouvert à tout le personnel.
@@ -561,10 +565,23 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Agenda,
         ));
     }
+    if moteur.a("edt.voeux_saisir") {
+        v.push(entree("Mes vœux d'EDT", EDT_VOEUX, NomIcone::Agenda));
+    } else if moteur.a("edt.voeux_gerer") {
+        v.push(entree("Vœux des professeurs", EDT_VOEUX, NomIcone::Agenda));
+    }
     if moteur.a("edt.abonner") {
         v.push(entree(
             "EDT dans mon agenda",
             EDT_ABONNEMENTS,
+            NomIcone::Agenda,
+        ));
+    }
+    // Les élèves et les familles y arrivent depuis « Changements d'EDT ».
+    if moteur.a("edt.choix_eleves") {
+        v.push(entree(
+            "Ateliers à inscription",
+            EDT_ATELIERS,
             NomIcone::Agenda,
         ));
     }

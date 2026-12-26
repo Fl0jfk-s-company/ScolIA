@@ -1118,6 +1118,12 @@ pub const REGISTRE: &[ClasseTable] = &[
     t("ent_edt_annulation_masse", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
     t("ent_edt_besoin", "emploi_du_temps_structure", Portee::Etablissement).export(),
     t("ent_edt_calendrier_ab", "emploi_du_temps_structure", Portee::Etablissement),
+    // Socle 10, lot T14 : ateliers à inscription (campagnes, public, ateliers ; vœux et affectations des élèves).
+    t("ent_edt_choix", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    t("ent_edt_choix_affectation", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),
+    t("ent_edt_choix_campagne", "emploi_du_temps_structure", Portee::Etablissement),
+    t("ent_edt_choix_public", "emploi_du_temps_structure", Portee::Etablissement),
+    t("ent_edt_choix_session", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_edt_contrainte", "emploi_du_temps_structure", Portee::Etablissement),
     t("ent_edt_contrainte_etab", "emploi_du_temps_structure", Portee::Etablissement).export(),
     t("ent_edt_creneau", "emploi_du_temps_structure", Portee::Etablissement).perso().export(),

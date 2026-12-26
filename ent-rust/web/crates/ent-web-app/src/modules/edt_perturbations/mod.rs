@@ -41,18 +41,25 @@ pub fn PagePerturbationsEdt() -> impl IntoView {
 }
 
 fn options(l: &[(&str, &str)]) -> Vec<(String, String)> {
-    l.iter().map(|(c, n)| (c.to_string(), n.to_string())).collect()
+    l.iter()
+        .map(|(c, n)| (c.to_string(), n.to_string()))
+        .collect()
 }
 
 /// Cases à cocher d'une liste (identifiant, libellé) ; renvoie les cochées à la demande.
 type Cases = Vec<(Uuid, String, RwSignal<bool>)>;
 
 fn cases(l: impl IntoIterator<Item = (Uuid, String)>) -> Cases {
-    l.into_iter().map(|(i, n)| (i, n, RwSignal::new(false))).collect()
+    l.into_iter()
+        .map(|(i, n)| (i, n, RwSignal::new(false)))
+        .collect()
 }
 
 fn cochees(c: &Cases) -> Vec<Uuid> {
-    c.iter().filter(|x| x.2.get_untracked()).map(|x| x.0).collect()
+    c.iter()
+        .filter(|x| x.2.get_untracked())
+        .map(|x| x.0)
+        .collect()
 }
 
 fn liste_cases(prefixe: &'static str, c: &Cases) -> impl IntoView {
@@ -72,15 +79,21 @@ fn Greve() -> impl IntoView {
         apercu.set(None);
         let (j, d) = (date(&jour.get_untracked()), demi.get_untracked());
         ecr.lancer(async move {
-            let Some(j) = j else { return Ok("Choisissez le jour.".to_string()) };
+            let Some(j) = j else {
+                return Ok("Choisissez le jour.".to_string());
+            };
             let l = session::client().candidats_greve(j, &d).await?;
             let n = l.len();
-            profs.set(cases(l.into_iter().map(|c| (c.user_id, format!("{} ({} cours)", c.nom, c.nb_seances)))));
+            profs.set(cases(l.into_iter().map(|c| {
+                (c.user_id, format!("{} ({} cours)", c.nom, c.nb_seances))
+            })));
             Ok(format!("{n} professeur(s) ont cours."))
         });
     };
     let envoyer = move |a_blanc: bool| {
-        let Some(j) = date(&jour.get_untracked()) else { return };
+        let Some(j) = date(&jour.get_untracked()) else {
+            return;
+        };
         let b = GreveEdtBody {
             jour: j,
             demi_journee: demi.get_untracked(),
@@ -165,7 +178,13 @@ fn FormulaireLot(classes: Vec<(Uuid, String)>) -> impl IntoView {
     let choisies = StoredValue::new(classes.clone());
     let envoyer = move |a_blanc: bool| {
         let c = choisies.with_value(cochees);
-        let b = corps_lot(&nature.get_untracked(), &motif.get_untracked(), &du.get_untracked(), &au.get_untracked(), &c);
+        let b = corps_lot(
+            &nature.get_untracked(),
+            &motif.get_untracked(),
+            &du.get_untracked(),
+            &au.get_untracked(),
+            &c,
+        );
         ecr.lancer(async move {
             let b = match b {
                 Ok(b) => b,
@@ -236,8 +255,19 @@ fn FormulaireSalle(salles: Vec<(Uuid, String)>) -> impl IntoView {
     let props = RwSignal::new(Vec::<PropositionSalleDto>::new());
     let ecr = Ecriture::nouveau(Callback::new(|_| ()));
     let noms = StoredValue::new(salles.clone());
-    let nom = move |id: Uuid| noms.with_value(|l| l.iter().find(|s| s.0 == id).map_or_else(|| "salle inconnue".to_string(), |s| s.1.clone()));
-    let demande = move || Some((Uuid::parse_str(&salle.get_untracked()).ok()?, periode(&du.get_untracked(), &au.get_untracked())));
+    let nom = move |id: Uuid| {
+        noms.with_value(|l| {
+            l.iter()
+                .find(|s| s.0 == id)
+                .map_or_else(|| "salle inconnue".to_string(), |s| s.1.clone())
+        })
+    };
+    let demande = move || {
+        Some((
+            Uuid::parse_str(&salle.get_untracked()).ok()?,
+            periode(&du.get_untracked(), &au.get_untracked()),
+        ))
+    };
     let chercher = move |_| {
         props.set(Vec::new());
         let Some((s, p)) = demande() else { return };
@@ -253,11 +283,17 @@ fn FormulaireSalle(salles: Vec<(Uuid, String)>) -> impl IntoView {
         });
     };
     let appliquer = move |_| {
-        let Some((s, Ok((d, a)))) = demande() else { return };
+        let Some((s, Ok((d, a)))) = demande() else {
+            return;
+        };
         let b = SalleFermeeBody {
             du: d,
             au: a,
-            propositions: props.with_untracked(|l| l.iter().filter_map(|p| p.lieu_propose.map(|x| (p.seance_id, x))).collect()),
+            propositions: props.with_untracked(|l| {
+                l.iter()
+                    .filter_map(|p| p.lieu_propose.map(|x| (p.seance_id, x)))
+                    .collect()
+            }),
             motif_public_code: None,
             cle: None,
         };
@@ -274,7 +310,10 @@ fn FormulaireSalle(salles: Vec<(Uuid, String)>) -> impl IntoView {
             Ok(t)
         });
     };
-    let options = salles.iter().map(|s| (s.0.to_string(), s.1.clone())).collect::<Vec<_>>();
+    let options = salles
+        .iter()
+        .map(|s| (s.0.to_string(), s.1.clone()))
+        .collect::<Vec<_>>();
     view! {
         <Selection id="per-s-salle" libelle="Salle fermée" valeur=salle options=options/>
         <ChampTexte id="per-s-du" libelle="Du" genre="date" valeur=du/>

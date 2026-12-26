@@ -108,6 +108,8 @@ public enum RegistreModules {
             EcrireEtablissement.declaration,
             DroitsDonnees.declaration,
             PropositionsDossier.declaration,
+            EdtMobile.declarationDemain,
+            EdtMobile.declarationDemandes,
         ]
 
     public static func priorite(_ m: Module) -> Int? {

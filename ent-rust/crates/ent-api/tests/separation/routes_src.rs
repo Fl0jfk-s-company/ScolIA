@@ -21,6 +21,7 @@ const METHODES: [(&str, &str); 5] = [
 /// `routes.rs` : cahier, communication_s28, dossier, edt_s2, évaluations, finances, inscriptions, santé, référentiel, référentiel S2-2, rôles,
 /// vie scolaire, personnels, services d'enseignement). Une nouvelle source de routes doit être ajoutée ici (le test d'inventaire compare avec les fichiers de `src/`).
 pub const SOURCES: &[&str] = &[
+    include_str!("../../src/edt_ateliers.rs"),
     include_str!("../../src/routes.rs"),
     include_str!("../../src/examens_errata.rs"),
     include_str!("../../src/paie_dsn.rs"),
@@ -305,10 +306,13 @@ pub const SOURCES: &[&str] = &[
     include_str!("../../src/specialites.rs"),
     include_str!("../../src/repartition.rs"),
     include_str!("../../src/repas_menus.rs"),
+    include_str!("../../src/edt_logiciels.rs"),
 ];
 
 /// Fichiers de `src/` contenant `.route(` : doit être couvert par `SOURCES`.
 pub const NOMS_SOURCES: &[&str] = &[
+    "edt_ateliers.rs",
+    "edt_logiciels.rs",
     "routes.rs",
     "examens_errata.rs",
     "paie_dsn.rs",
