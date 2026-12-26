@@ -1406,6 +1406,8 @@ mod tests_structure_s2;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure_s3;
 #[cfg(all(test, feature = "labo"))]
+mod tests_structure_l4;
+#[cfg(all(test, feature = "labo"))]
 mod tests_structure_s4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_structure_s6;

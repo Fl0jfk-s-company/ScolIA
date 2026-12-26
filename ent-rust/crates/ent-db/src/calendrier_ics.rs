@@ -48,7 +48,7 @@ pub fn lire_ics(texte: &str) -> Vec<PeriodeIcs> {
     for l in texte.lines() {
         match (l.strip_prefix(' ').or_else(|| l.strip_prefix('\t')), lignes.last_mut()) {
             (Some(suite), Some(derniere)) => derniere.push_str(suite),
-            _ => lignes.push(l.trim_end().to_string()),
+            _ => lignes.push(l.trim_end_matches('\r').to_string()),
         }
     }
     let mut sortie = Vec::new();
@@ -131,7 +131,9 @@ impl PgEnt {
                 "aucune période de vacances dans ce fichier : déposez le calendrier scolaire officiel au format .ics",
             ));
         }
-        // Les droits et l'année sont vérifiés par la lecture, puis par chaque création.
+        // Droit d'écriture exigé dès l'aperçu : l'écran ne s'ouvre qu'à la gestion du référentiel.
+        self.exiger_referentiel(a, ent_auth::Action::ReferentielGerer)
+            .await?;
         let existants = self
             .structure_calendrier_evenements(a, annee_id, None, false)
             .await?;
@@ -174,7 +176,7 @@ impl PgEnt {
                                 effet: None,
                                 cibles: vec![],
                                 publie_familles: true,
-                                publie_personnels: true,
+                                publie_personnels: false,
                                 motif: None,
                                 jour_reference: None,
                             },

@@ -77,6 +77,16 @@ const EXCEPTIONS_ACCES_DIRECTS: &[(&str, &str, &str)] = &[
     ("auto_taches", "self.pool().acquire()", "verrou consultatif d'une tâche de fond, tenu sur la connexion qui écrit son passage ; ent_plateforme_tache_passage : journal de plateforme sans établissement ni RLS (socle 31, AU0)"),
     ("auto_taches", ".execute(self.pool())", "ent_plateforme_tache_passage : journal de plateforme sans établissement ni RLS (socle 31, AU0) ; purge"),
     ("auto_taches", ".fetch_all(self.pool())", "ent_plateforme_tache_passage : journal de plateforme sans établissement ni RLS (socle 31, AU0) ; derniers passages"),
+    (
+        "referentiels_globaux",
+        "self.pool().begin()",
+        "tables `ref_*` globales, sans établissement : chargement par l'opérateur de la plateforme seulement",
+    ),
+    (
+        "referentiels_globaux",
+        ".fetch_all(self.pool())",
+        "lecture des tables `ref_*` globales (communes, pays, adresses, versions), aucune donnée d'établissement",
+    ),
 ];
 
 /// Lignes de code où le pool est employé comme exécuteur sans passer par `TenantTx`, `lire_par_etablissement`
@@ -130,6 +140,8 @@ const OCCURRENCES_EXACTES: &[(&str, &str, usize)] = &[
     ("auto_taches", "self.pool().acquire()", 2),
     ("auto_taches", ".execute(self.pool())", 1),
     ("auto_taches", ".fetch_all(self.pool())", 1),
+    ("referentiels_globaux", "self.pool().begin()", 3),
+    ("referentiels_globaux", ".fetch_all(self.pool())", 4),
 ];
 
 /// **Aucun accès direct au pool** dans le code d'`ent-db` hors exceptions motivées : tout accès à une table

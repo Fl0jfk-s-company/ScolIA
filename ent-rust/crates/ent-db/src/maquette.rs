@@ -125,7 +125,10 @@ impl PgEnt {
                           AND (m.niveau_id IS NULL OR c.niveau_id = m.niveau_id))
                     ELSE
                       (SELECT count(*) FROM ent_groupe g
-                        WHERE g.etablissement_id = $1 AND g.annee_id = m.annee_id AND g.offre_id = m.offre_id
+                        WHERE g.etablissement_id = $1 AND g.annee_id = m.annee_id
+                          AND EXISTS (SELECT 1 FROM ent_offre_groupe og
+                                       WHERE og.etablissement_id = $1 AND og.offre_id = m.offre_id
+                                         AND og.groupe_id = g.id)
                           AND (g.ferme_le IS NULL OR g.ferme_le >= ent_aujourdhui_etab($1))
                           AND (m.niveau_id IS NULL OR EXISTS (
                                 SELECT 1 FROM ent_groupe_classe gc JOIN ent_classe c
