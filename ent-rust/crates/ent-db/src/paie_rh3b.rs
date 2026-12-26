@@ -201,7 +201,8 @@ async fn jours_chomes(
 type Intervalle = (NaiveDateTime, NaiveDateTime);
 
 /// Congés payés à décompter pour les intervalles d'une absence (heure locale), dans le mode de l'employeur. Les plages qui
-/// se suivent forment un bloc ; chaque bloc se compte selon `conges_pris_milli`, les demi-journées en moins aux extrémités.
+/// se suivent sans demi-journée travaillée entre elles forment un bloc ; chaque bloc
+/// se compte selon `conges_pris_milli`, les demi-journées en moins aux extrémités.
 fn decompte_cp(
     intervalles: &[Intervalle],
     mode: &str,
@@ -209,11 +210,22 @@ fn decompte_cp(
 ) -> i64 {
     let dernier = |i: &Intervalle| (i.1 - chrono::Duration::hours(3)).date().max(i.0.date());
     let mut blocs: Vec<Vec<Intervalle>> = Vec::new();
+    // Le jour même, ou le lendemain sans demi-journée travaillée entre les deux (fin l'après-midi, reprise le matin).
+    let suit = |b: &[Intervalle], i: &Intervalle| {
+        b.iter()
+            .map(|x| (dernier(x), x.1))
+            .max()
+            .is_some_and(|(jour, fin)| {
+                let soir = fin.date() > jour
+                    || fin.time() > NaiveTime::from_hms_opt(13, 0, 0).unwrap_or_default();
+                let matin = i.0.time() < NaiveTime::from_hms_opt(12, 0, 0).unwrap_or_default();
+                i.0.date() <= jour
+                    || (i.0.date() == jour + chrono::Duration::days(1) && soir && matin)
+            })
+    };
     for i in intervalles {
         match blocs.last_mut() {
-            Some(b) if b.iter().any(|x| i.0.date() <= dernier(x) + chrono::Duration::days(1)) => {
-                b.push(*i)
-            }
+            Some(b) if suit(b, i) => b.push(*i),
             _ => blocs.push(vec![*i]),
         }
     }
@@ -1537,4 +1549,91 @@ async fn solde_du(
     .fetch_one(conn)
     .await
     .map_err(db)
+}
+
+/// Cas calculés à la main (calendrier 2026-2027).
+#[cfg(test)]
+mod tests_decompte_cp {
+    use super::*;
+
+    fn h(a: i32, m: u32, j: u32, heure: u32) -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(a, m, j)
+            .unwrap()
+            .and_hms_opt(heure, 0, 0)
+            .unwrap()
+    }
+    fn nov(j: u32, de: u32, a: u32) -> Intervalle {
+        (h(2026, 11, j, de), h(2026, 11, j, a))
+    }
+    /// (ouvrables, ouvrés), fériés chômés : 11/11, 15/8, 25/12, 1/1.
+    fn compte(i: &[Intervalle]) -> (i64, i64) {
+        let chomes = [(2026, 8, 15), (2026, 11, 11), (2026, 12, 25), (2027, 1, 1)]
+            .into_iter()
+            .map(|(a, m, j)| NaiveDate::from_ymd_opt(a, m, j).unwrap())
+            .collect();
+        (
+            decompte_cp(i, CONGES_OUVRABLES, &chomes),
+            decompte_cp(i, CONGES_OUVRES, &chomes),
+        )
+    }
+
+    #[test]
+    fn semaines_vendredis_et_feries() {
+        // Lundi 2 au vendredi 6 : reprise le 9, samedi compté en ouvrables.
+        assert_eq!(
+            compte(&[(h(2026, 11, 2, 0), h(2026, 11, 7, 0))]),
+            (6000, 5000)
+        );
+        assert_eq!(
+            compte(&[(h(2026, 11, 9, 0), h(2026, 11, 14, 0))]),
+            (5000, 4000)
+        );
+        assert_eq!(compte(&[nov(6, 8, 18)]), (2000, 1000));
+        // Férié un samedi : en ouvrés, jamais plus que les 5/6 des ouvrables.
+        assert_eq!(
+            compte(&[(h(2026, 8, 10, 0), h(2026, 8, 15, 0))]),
+            (5000, 4166)
+        );
+        // Noël et jour de l'an : 10 ouvrables, 8 ouvrés.
+        assert_eq!(
+            compte(&[(h(2026, 12, 21, 0), h(2027, 1, 2, 0))]),
+            (10000, 8000)
+        );
+    }
+
+    #[test]
+    fn demi_journees_aux_extremites() {
+        assert_eq!(compte(&[nov(2, 13, 18)]), (500, 500));
+        assert_eq!(
+            compte(&[(h(2026, 11, 5, 13), h(2026, 11, 6, 18))]),
+            (2500, 1500)
+        );
+        assert_eq!(
+            compte(&[(h(2026, 11, 2, 8), h(2026, 11, 4, 12))]),
+            (2500, 2500)
+        );
+        assert_eq!(
+            compte(&[(h(2026, 11, 6, 13), h(2026, 11, 9, 18))]),
+            (2500, 1500)
+        );
+        assert_eq!(compte(&[nov(2, 8, 12), nov(2, 14, 18)]), (1000, 1000));
+    }
+
+    #[test]
+    fn plages_discontinues() {
+        assert_eq!(compte(&[nov(2, 8, 18), nov(5, 8, 18)]), (2000, 2000));
+        assert_eq!(compte(&[nov(6, 8, 18), nov(9, 8, 18)]), (3000, 2000));
+        assert_eq!(
+            compte(&(2..=6).map(|j| nov(j, 8, 18)).collect::<Vec<_>>()),
+            (6000, 5000)
+        );
+        // Demi-journées de jours qui se suivent : seules les demi-journées prises comptent.
+        assert_eq!(
+            compte(&[nov(2, 8, 12), nov(3, 8, 12), nov(4, 8, 12)]),
+            (1500, 1500)
+        );
+        assert_eq!(compte(&[nov(2, 14, 18), nov(3, 14, 18)]), (1000, 1000));
+        assert_eq!(compte(&[nov(2, 8, 18), nov(3, 8, 12)]), (1500, 1500));
+        assert_eq!(compte(&[nov(2, 14, 18), nov(3, 8, 18)]), (1500, 1500));
+    }
 }
