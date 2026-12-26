@@ -90,13 +90,13 @@ pub struct RendreManuel {
     pub etat: String,
 }
 
-/// Dégradation ou non-rendu à traiter.
+/// Dégradation, non-rendu, ou manuel encore dehors qu'aucune page de classe ne montre.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SuiteManuelDto {
     pub id: Uuid,
     pub eleve: String,
     pub titre: String,
     pub code_barres: String,
-    /// `degrade` ou `non_rendu`.
+    /// `degrade`, `non_rendu` ou `a_rendre`.
     pub suite: String,
 }
