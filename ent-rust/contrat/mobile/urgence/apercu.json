@@ -1,0 +1,18 @@
+{
+  "corps": {
+    "audience": {
+      "exclus": 2,
+      "familles": 480,
+      "non_joignables": 5,
+      "personnels": 12
+    },
+    "exercice": true,
+    "expire_le": "2026-12-26T10:03:00Z",
+    "modele": "confinement",
+    "preparation_id": "p1",
+    "remise_simulee": true,
+    "texte": "EXERCICE — ALERTE — Confinement. Ceci est un exercice : aucune action n'est demandée."
+  },
+  "route": "POST /notifications/urgence/preparer",
+  "statut": 200
+}

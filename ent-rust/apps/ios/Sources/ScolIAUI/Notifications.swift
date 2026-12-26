@@ -1,6 +1,7 @@
 #if os(iOS)
 import ScolIACore
 import SwiftUI
+import UserNotifications
 
 private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
 
@@ -13,6 +14,9 @@ struct EcranNotifications: View {
 
     var body: some View {
         Form {
+            CeTelephone()
+            SectionAlertesRecues(modele: modele)
+            SectionAvisRecus(modele: modele)
             Chargeur(modele: modele, cle: "notifications", charger: {
                 let prefs = try await modele.client!.mesPreferencesNotif()
                 let envois = try await modele.client!.mesEnvoisNotif()
@@ -35,6 +39,33 @@ struct EcranNotifications: View {
         }
         .navigationTitle("Mes notifications")
         .masqueSiCapture()
+    }
+}
+
+/// Notifications sur ce téléphone : l'état de l'autorisation et le raccourci vers les Réglages quand elle est refusée.
+private struct CeTelephone: View {
+    @Environment(\.openURL) private var ouvrirURL
+    @State private var statut: UNAuthorizationStatus?
+
+    var body: some View {
+        Section("Sur ce téléphone") {
+            switch statut {
+            case .denied:
+                Text("Les notifications sont désactivées pour ScolIA.")
+                Button("Les activer dans Réglages") {
+                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) { ouvrirURL(url) }
+                }
+            case .authorized, .provisional, .ephemeral:
+                Text("Les notifications sont activées. Elles n'affichent jamais le détail : ouvrez ScolIA pour lire.")
+            default:
+                Text("L'autorisation vous est demandée à la connexion.")
+            }
+        }
+        .task {
+            // Hors d'une appli (tests, captures : pas de bundle d'application), le centre de notifications n'existe pas.
+            guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+            statut = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        }
     }
 }
 

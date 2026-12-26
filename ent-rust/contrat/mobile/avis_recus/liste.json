@@ -1,0 +1,20 @@
+{
+  "corps": [
+    {
+      "accuse_attendu": true,
+      "annule": false,
+      "avis_id": "a1",
+      "canaux": [
+        "inapp",
+        "push"
+      ],
+      "libelle": "Absence constatée",
+      "ouvert_le": null,
+      "remis_le": "2026-12-26T08:25:00Z",
+      "statut": "remis",
+      "urgence": "u2"
+    }
+  ],
+  "route": "GET /notifications/avis",
+  "statut": 200
+}

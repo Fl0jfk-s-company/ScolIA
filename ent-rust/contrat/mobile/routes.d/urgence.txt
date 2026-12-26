@@ -1,0 +1,9 @@
+# Alerte d'urgence (socle 8, lot N10) : modèles, aperçu puis confirmation en deux gestes, suivi des accusés, alertes reçues, « J'ai pris connaissance ».
+# Fixtures dans `contrat/mobile/urgence/`, décodées par `UrgenceTest` (Kotlin) et `UrgenceTests` (Swift).
+GET /notifications/urgence
+GET /notifications/urgence/modeles
+POST /notifications/urgence/preparer
+POST /notifications/urgence/declencher
+GET /notifications/urgence/mes-alertes
+GET /notifications/urgence/{id}/suivi
+POST /notifications/urgence/{id}/accuser

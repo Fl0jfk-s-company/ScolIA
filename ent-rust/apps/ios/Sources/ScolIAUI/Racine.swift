@@ -271,6 +271,15 @@ struct Coquille: View {
                 .tag(m)
             }
         }
+        // Toucher d'une notification : on ouvre l'écran visé si la personne y a droit, sinon « Mes notifications ».
+        .onChange(of: modele.cibleNotification) { _, _ in ouvrirCibleNotification() }
+        .onAppear { ouvrirCibleNotification() }
+    }
+
+    private func ouvrirCibleNotification() {
+        guard let cible = modele.cibleNotification else { return }
+        if let m = OuverturePush.moduleDans(cible, espace.modules) { courant = m }
+        modele.cibleNotification = nil
     }
 }
 
