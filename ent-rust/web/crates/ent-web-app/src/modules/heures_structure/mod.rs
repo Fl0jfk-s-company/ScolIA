@@ -4,9 +4,7 @@
 
 use ent_types::referentiel_admin::AnneeStatutDto;
 use ent_web_api::{MaquetteSaisie, TableauHeures};
-use ent_web_ui::{
-    Alerte, Bouton, ChampTexte, EtatVide, Niveau, Selection, Squelette, Variante,
-};
+use ent_web_ui::{Alerte, Bouton, ChampTexte, EtatVide, Niveau, Selection, Squelette, Variante};
 use leptos::prelude::*;
 use leptos_meta::Title;
 use uuid::Uuid;
@@ -37,9 +35,15 @@ pub fn afficher_heures(h: f64) -> String {
 /// Phrase de l'écart entre la dotation et les besoins de la maquette.
 pub fn phrase_ecart(ecart: f64) -> String {
     if ecart < -0.005 {
-        format!("Il manque {} h par semaine pour couvrir la maquette.", afficher_heures(-ecart))
+        format!(
+            "Il manque {} h par semaine pour couvrir la maquette.",
+            afficher_heures(-ecart)
+        )
     } else if ecart > 0.005 {
-        format!("La dotation dépasse les besoins de {} h par semaine.", afficher_heures(ecart))
+        format!(
+            "La dotation dépasse les besoins de {} h par semaine.",
+            afficher_heures(ecart)
+        )
     } else {
         "La dotation couvre exactement les besoins de la maquette.".to_string()
     }
@@ -120,7 +124,11 @@ fn Contenu(annees: Vec<AnneeStatutDto>) -> impl IntoView {
 
 #[component]
 fn Tableau(t: TableauHeures, gerer: Signal<bool>, ecriture: Ecriture) -> impl IntoView {
-    let niveau = if t.ecart < -0.005 { Niveau::Avertissement } else { Niveau::Info };
+    let niveau = if t.ecart < -0.005 {
+        Niveau::Avertissement
+    } else {
+        Niveau::Info
+    };
     let synthese = format!(
         "Besoins de la maquette : {} h. Dotation : {} h. {} Heures des cours déjà posés : {} h{}.",
         afficher_heures(t.besoin_total),
@@ -231,14 +239,18 @@ fn Saisies(annee: RwSignal<String>, ecriture: Ecriture) -> impl IntoView {
             annee.get_untracked().parse::<Uuid>(),
             offre.get_untracked().parse::<Uuid>(),
         ) else {
-            ecriture.erreur.set(Some("Choisissez l'enseignement.".to_string()));
+            ecriture
+                .erreur
+                .set(Some("Choisissez l'enseignement.".to_string()));
             return;
         };
         let (Some(h), Some(d)) = (
             lire_heures(&heures.get_untracked()).filter(|h| *h > 0.0),
             lire_heures(&dedoublement.get_untracked()),
         ) else {
-            ecriture.erreur.set(Some("Indiquez les heures par élève (par exemple 3,5).".to_string()));
+            ecriture.erreur.set(Some(
+                "Indiquez les heures par élève (par exemple 3,5).".to_string(),
+            ));
             return;
         };
         let saisie = MaquetteSaisie {
@@ -258,7 +270,9 @@ fn Saisies(annee: RwSignal<String>, ecriture: Ecriture) -> impl IntoView {
             annee.get_untracked().parse::<Uuid>(),
             lire_heures(&dotation.get_untracked()).filter(|h| *h > 0.0),
         ) else {
-            ecriture.erreur.set(Some("Indiquez le nombre d'heures.".to_string()));
+            ecriture
+                .erreur
+                .set(Some("Indiquez le nombre d'heures.".to_string()));
             return;
         };
         let n = nature.get_untracked();

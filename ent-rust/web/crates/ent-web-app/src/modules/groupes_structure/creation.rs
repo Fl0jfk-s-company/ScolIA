@@ -96,7 +96,9 @@ fn NouveauGroupe(
             return;
         };
         if c.is_empty() {
-            ecriture.erreur.set(Some("Donnez un code au groupe.".to_string()));
+            ecriture
+                .erreur
+                .set(Some("Donnez un code au groupe.".to_string()));
             return;
         }
         let cap = capacite.get_untracked().trim().parse::<i32>().ok();
@@ -138,7 +140,12 @@ fn GroupesDUnEnseignement(
     let choix = cases(&classes);
     let offres = LocalResource::new(move || {
         let id = annee.get().parse::<Uuid>().ok();
-        async move { session::client().offres_structure(id).await.unwrap_or_default() }
+        async move {
+            session::client()
+                .offres_structure(id)
+                .await
+                .unwrap_or_default()
+        }
     });
     let offre = RwSignal::new(String::new());
     let mode = RwSignal::new("par_classe".to_string());
@@ -210,7 +217,9 @@ fn DemiGroupes(classes: Vec<(Uuid, String)>, ecriture: Ecriture) -> impl IntoVie
     o.extend(classes.into_iter().map(|(i, c)| (i.to_string(), c)));
     let creer = move |_| {
         let Ok(c) = classe.get_untracked().parse::<Uuid>() else {
-            ecriture.erreur.set(Some("Choisissez la classe.".to_string()));
+            ecriture
+                .erreur
+                .set(Some("Choisissez la classe.".to_string()));
             return;
         };
         let m = mode.get_untracked();
@@ -292,7 +301,11 @@ fn Ajustements(annee: RwSignal<String>, ecriture: Ecriture) -> impl IntoView {
         dedoublement.set(None);
         ecriture.lancer(async move {
             let d = session::client().dedoubler_groupe(g, &r, false).await?;
-            Ok(format!("Groupe dédoublé : {} et {} élèves.", d.reste_dans_a.len(), d.passent_dans_b.len()))
+            Ok(format!(
+                "Groupe dédoublé : {} et {} élèves.",
+                d.reste_dans_a.len(),
+                d.passent_dans_b.len()
+            ))
         });
     };
     view! {

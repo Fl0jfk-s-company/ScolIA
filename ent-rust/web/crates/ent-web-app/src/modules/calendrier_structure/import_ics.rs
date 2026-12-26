@@ -57,7 +57,10 @@ pub(super) fn ImportIcs(annee: RwSignal<String>, ecriture: Ecriture) -> impl Int
         apercu.set(None);
         leptos::task::spawn_local(async move {
             match lire_texte(&input).await {
-                Ok(Some(texte)) => match session::client().importer_calendrier_ics(id, &texte, true).await {
+                Ok(Some(texte)) => match session::client()
+                    .importer_calendrier_ics(id, &texte, true)
+                    .await
+                {
                     Ok(r) => apercu.set(Some((id, texte, r))),
                     Err(e) => erreur.set(Some(e.to_string())),
                 },

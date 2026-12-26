@@ -55,11 +55,16 @@ fn nom_jour(j: i16) -> &'static str {
 }
 
 fn options(l: &[(&str, &str)]) -> Vec<(String, String)> {
-    l.iter().map(|(c, v)| (c.to_string(), v.to_string())).collect()
+    l.iter()
+        .map(|(c, v)| (c.to_string(), v.to_string()))
+        .collect()
 }
 
 #[component]
-pub(super) fn SectionIndisponibilites(salles: Vec<SalleDetailDto>, commun: Commun) -> impl IntoView {
+pub(super) fn SectionIndisponibilites(
+    salles: Vec<SalleDetailDto>,
+    commun: Commun,
+) -> impl IntoView {
     let mut choix = vec![(String::new(), "Choisir une salle…".to_string())];
     choix.extend(salles.iter().map(|s| (s.id.to_string(), s.code.clone())));
     let salle = RwSignal::new(String::new());
@@ -93,7 +98,10 @@ pub(super) fn SectionIndisponibilites(salles: Vec<SalleDetailDto>, commun: Commu
             match id {
                 Some(id) => {
                     let c = session::client();
-                    Some((c.indisponibilites_salle(id).await, c.disponibilites_salle(id).await))
+                    Some((
+                        c.indisponibilites_salle(id).await,
+                        c.disponibilites_salle(id).await,
+                    ))
                 }
                 None => None,
             }
@@ -102,18 +110,24 @@ pub(super) fn SectionIndisponibilites(salles: Vec<SalleDetailDto>, commun: Commu
     let ecriture = commun.ecriture;
     let declarer = move |_| {
         let Ok(id) = salle.get_untracked().parse::<Uuid>() else {
-            ecriture.erreur.set(Some("Choisissez la salle.".to_string()));
+            ecriture
+                .erreur
+                .set(Some("Choisissez la salle.".to_string()));
             return;
         };
         let (Some(du), Some(au)) = (
             instant(&du_j.get_untracked(), &du_h.get_untracked()),
             instant(&au_j.get_untracked(), &au_h.get_untracked()),
         ) else {
-            ecriture.erreur.set(Some("Indiquez le début et la fin.".to_string()));
+            ecriture
+                .erreur
+                .set(Some("Indiquez le début et la fin.".to_string()));
             return;
         };
         if au <= du {
-            ecriture.erreur.set(Some("La fin doit suivre le début.".to_string()));
+            ecriture
+                .erreur
+                .set(Some("La fin doit suivre le début.".to_string()));
             return;
         }
         let mut salles = vec![id];
@@ -153,7 +167,9 @@ pub(super) fn SectionIndisponibilites(salles: Vec<SalleDetailDto>, commun: Commu
             lire_heure(&debut.get_untracked()),
             lire_heure(&fin.get_untracked()),
         ) else {
-            ecriture.erreur.set(Some("Choisissez la salle et les heures.".to_string()));
+            ecriture
+                .erreur
+                .set(Some("Choisissez la salle et les heures.".to_string()));
             return;
         };
         ecriture.lancer(async move {
@@ -202,9 +218,16 @@ pub(super) fn SectionIndisponibilites(salles: Vec<SalleDetailDto>, commun: Commu
 }
 
 #[component]
-fn ListeIndispo(liste: Vec<Indisponibilite>, version: RwSignal<u32>, commun: Commun) -> impl IntoView {
+fn ListeIndispo(
+    liste: Vec<Indisponibilite>,
+    version: RwSignal<u32>,
+    commun: Commun,
+) -> impl IntoView {
     let ecriture = commun.ecriture;
-    let actives: Vec<Indisponibilite> = liste.into_iter().filter(|i| i.annulee_le.is_none()).collect();
+    let actives: Vec<Indisponibilite> = liste
+        .into_iter()
+        .filter(|i| i.annulee_le.is_none())
+        .collect();
     if actives.is_empty() {
         return view! { <EtatVide titre="Aucune indisponibilité" message="Cette salle n'a pas d'indisponibilité à venir."/> }.into_any();
     }

@@ -131,7 +131,10 @@ pub struct PropositionsGroupe {
 }
 
 impl ApiClient {
-    pub async fn indisponibilites_salle(&self, salle: Uuid) -> Result<Vec<Indisponibilite>, ApiError> {
+    pub async fn indisponibilites_salle(
+        &self,
+        salle: Uuid,
+    ) -> Result<Vec<Indisponibilite>, ApiError> {
         self.appel(
             Methode::Get,
             &format!("/structure/salles/{salle}/indisponibilites"),
@@ -156,7 +159,11 @@ impl ApiClient {
         .await
     }
 
-    pub async fn annuler_indisponibilite(&self, id: Uuid, tout_le_lot: bool) -> Result<Value, ApiError> {
+    pub async fn annuler_indisponibilite(
+        &self,
+        id: Uuid,
+        tout_le_lot: bool,
+    ) -> Result<Value, ApiError> {
         self.appel(
             Methode::Post,
             &format!("/structure/indisponibilites/{id}/annuler"),
@@ -280,7 +287,11 @@ impl ApiClient {
             .await
     }
 
-    pub async fn creer_demi_groupes(&self, classe: Uuid, mode: &str) -> Result<DemiGroupes, ApiError> {
+    pub async fn creer_demi_groupes(
+        &self,
+        classe: Uuid,
+        mode: &str,
+    ) -> Result<DemiGroupes, ApiError> {
         self.appel(
             Methode::Post,
             "/structure/groupes/demi-groupes",
