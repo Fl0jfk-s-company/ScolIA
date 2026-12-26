@@ -1,0 +1,24 @@
+/* Socle 28 : mise en service, modules, activation des comptes, contrat. */
+.mes-portes, .mes-modules { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--esp-4); align-items: start; margin: var(--esp-4) 0 0; padding: 0; list-style: none; }
+.mes-porte, .mes-module { display: grid; gap: var(--esp-2); justify-items: start; padding: var(--esp-4); min-width: 0; background: var(--c-surface); border-radius: var(--rayon); box-shadow: var(--ombre-1); }
+.mes-porte > *, .mes-module > * { min-width: 0; max-width: 100%; }
+.mes-porte > .mac-details, .mes-porte > .mac-formulaire, .mes-porte > .mes-points { width: 100%; }
+.mes-porte__tete, .mes-point__tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); }
+.mes-porte__tete h2 { margin: 0; font-size: var(--taille-l); }
+.mes-points { list-style: none; margin: 0; padding: 0; }
+.mes-point { display: grid; gap: var(--esp-1, .25rem); justify-items: start; padding: var(--esp-3) 0; border-top: 1px solid var(--c-ligne); overflow-wrap: anywhere; }
+.mes-point p { margin: 0; }
+.mes-point__titre { font-weight: var(--graisse-forte); }
+.mes-etapes { margin: 0; padding: 0; list-style: none; width: 100%; max-width: 52rem; }
+.mes-etape { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); padding: var(--esp-3) 0; border-top: 1px solid var(--c-ligne); }
+.mes-etape__corps { flex: 1 1 14rem; min-width: 0; display: grid; }
+.mes-contrat { display: grid; grid-template-columns: minmax(8rem, 18rem) 1fr; gap: var(--esp-2) var(--esp-4); margin: var(--esp-4) 0; }
+.mes-contrat dt { color: var(--c-attenue); }
+.mes-contrat dd { margin: 0; overflow-wrap: anywhere; }
+.mes-facture { flex-wrap: wrap; }
+.mes-code { display: block; width: 15rem; max-width: 100%; height: auto; }
+.mes-code__fond { fill: #fff; }
+.mes-code__traits { fill: #000; }
+.mes-lien { overflow-wrap: anywhere; }
+.mes-regime { margin: 0 0 var(--esp-3); }
+@media (max-width: 40rem) { .mes-contrat { grid-template-columns: 1fr; } .mes-contrat dd { margin-bottom: var(--esp-2); } }

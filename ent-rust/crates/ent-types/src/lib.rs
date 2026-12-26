@@ -117,6 +117,7 @@ pub mod invitations;
 pub mod materiel;
 pub mod mentions;
 pub mod messagerie_boites;
+pub mod mise_en_service;
 pub mod organismes;
 pub mod orientation;
 pub mod paie_moi;

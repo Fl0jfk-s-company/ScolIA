@@ -71,7 +71,9 @@ import fr.scolia.mobile.app.ecrans.EcranModule
 import fr.scolia.mobile.core.Avertissement
 import fr.scolia.mobile.core.EtatConnexion
 import fr.scolia.mobile.core.Module
+import fr.scolia.mobile.core.Ouverture
 import fr.scolia.mobile.core.Portail
+import fr.scolia.mobile.core.PorteFermee
 
 /** Aiguillage : rattachement → connexion → verrou → enrôlement → coquille selon le rôle. */
 @Composable
@@ -91,7 +93,27 @@ fun RacineScolIA(modele: AppModele, onDeverrouiller: () -> Unit) {
         modele.verrouille -> EcranVerrou(onDeverrouiller, modele.erreur)
         else -> {
             val c = modele.etat as EtatConnexion.Connecte
-            if (c.espace.enrolementRequis) EcranEnrolement(modele) else Coquille(modele, c)
+            val porte = modele.ouverture?.porteFermee
+            LaunchedEffect(c.me) { if (!c.espace.enrolementRequis) modele.lireOuverture() }
+            when {
+                c.espace.enrolementRequis -> EcranEnrolement(modele)
+                porte != null -> EcranPorteFermee(modele, porte)
+                else -> Coquille(modele, c.copy(espace = Ouverture.appliquer(c.espace, modele.ouverture)))
+            }
+        }
+    }
+}
+
+/** L'ENT n'est pas encore ouvert à cette personne : une page claire, jamais une suite d'erreurs. */
+@Composable
+private fun EcranPorteFermee(modele: AppModele, porte: PorteFermee) {
+    Page {
+        Titre("Bientôt ouvert")
+        Text("Votre compte est prêt.")
+        Text(porte.message)
+        Ouverture.datePrevue(porte)?.let { Text(it) }
+        OutlinedButton(onClick = { modele.deconnexion() }, enabled = !modele.occupe, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text("Se déconnecter")
         }
     }
 }
@@ -399,6 +421,9 @@ fun Coquille(modele: AppModele, connecte: EtatConnexion.Connecte) {
                 } else {
                     null
                 })
+            }
+            Ouverture.bandeau(courant.name, modele.ouverture)?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
             }
             EcranModule(courant, modele, connecte, ouvrir = { courant = it })
         }

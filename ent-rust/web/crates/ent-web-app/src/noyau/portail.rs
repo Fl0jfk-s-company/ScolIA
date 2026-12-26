@@ -1,6 +1,7 @@
 //! Ce que le portail dit de la session (socle 29) : langue de l'accueil, poste partagé, mesure permise. Lu une fois, puis
 //! quand un réglage change. Un échec laisse le comportement ordinaire : français, poste personnel, rien de compté.
 
+use ent_types::mise_en_service::EtatModules;
 use ent_types::portail_langue::traduire;
 use ent_types::portail_perso::SessionPortail;
 use leptos::prelude::*;
@@ -21,6 +22,12 @@ impl Portail {
     pub fn langue(&self) -> String {
         self.session
             .with(|s| s.as_ref().map_or_else(|| "fr".into(), |s| s.langue.clone()))
+    }
+
+    /// Modules fermés, régimes et lecture seule ; tout est ouvert tant que le serveur n'a rien dit.
+    pub fn modules(&self) -> EtatModules {
+        self.session
+            .with(|s| s.as_ref().map(|s| s.modules.clone()).unwrap_or_default())
     }
 
     pub fn traduire(&self, fr: &str) -> String {

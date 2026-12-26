@@ -36,6 +36,8 @@ import fr.scolia.mobile.core.InvitationAgentAcceptee
 import fr.scolia.mobile.core.InvitationAgentApercu
 import fr.scolia.mobile.core.LecteurRattachement
 import fr.scolia.mobile.core.mesurerPortail
+import fr.scolia.mobile.core.SessionPortail
+import fr.scolia.mobile.core.sessionPortail
 import fr.scolia.mobile.core.ParcoursInvitation
 import fr.scolia.mobile.core.PasskeyChallenge
 import fr.scolia.mobile.core.Rattachement
@@ -445,6 +447,16 @@ class AppModele(app: Application) : AndroidViewModel(app) {
 
     fun portailChange() { versionPortail++ }
 
+    /** Portes, modules fermés, lecture seule (socle 28) ; `null` : pas encore lu, rien n'est retiré. */
+    var ouverture by mutableStateOf<SessionPortail?>(null)
+        private set
+
+    /** À l'ouverture de la coquille : sans réseau, l'appli reste telle quelle et le serveur garde le dernier mot. */
+    suspend fun lireOuverture() {
+        val c = client ?: return
+        try { ouverture = c.sessionPortail() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+    }
+
     /** Au mieux, après l'accueil : langue, nombre du widget, ouverture comptée. Une panne ici ne se voit pas. */
     fun actualiserPortail() {
         val c = client ?: return
@@ -457,6 +469,7 @@ class AppModele(app: Application) : AndroidViewModel(app) {
 
     private fun oublierPortail() {
         dictionnaire = null
+        ouverture = null
         WidgetAccueil.ecrire(getApplication(), null)
     }
 

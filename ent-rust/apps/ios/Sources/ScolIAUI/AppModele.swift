@@ -36,6 +36,15 @@ public final class AppModele {
     /// Change quand un réglage du portail est modifié : l'accueil se relit.
     public var versionPortail = 0
 
+    /// Portes, modules fermés, lecture seule (socle 28) ; `nil` : pas encore lu, rien n'est retiré.
+    public private(set) var ouverture: SessionPortail?
+
+    /// À l'ouverture de la coquille : sans réseau, l'appli reste telle quelle et le serveur garde le dernier mot.
+    public func lireOuverture() async {
+        guard let c = client else { return }
+        if let o = try? await c.sessionPortail() { ouverture = o }
+    }
+
     /// Au mieux, après l'accueil : langue, nombre du widget, ouverture comptée. Une panne ici ne se voit pas.
     public func actualiserPortail() async {
         guard let c = client else { return }
@@ -53,6 +62,7 @@ public final class AppModele {
 
     private func oublierPortail() {
         dictionnaire = nil
+        ouverture = nil
         publierWidget(nil)
     }
 

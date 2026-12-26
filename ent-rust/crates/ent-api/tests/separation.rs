@@ -4114,3 +4114,19 @@ fn evaluations_v16_famille_et_eleve_recoivent_403_sur_toutes_les_routes() {
         }
     });
 }
+
+/// Socle 28 (MS3) : chaque module que l'établissement peut fermer porte sur des routes qui existent ; sinon le fermer ne ferait rien.
+#[test]
+fn chaque_module_fermable_a_ses_routes() {
+    let routes = routes_src::routes();
+    for m in ent_types::mise_en_service::MODULES {
+        for p in m.api {
+            let prefixe = format!("/{p}");
+            assert!(
+                routes.iter().any(|r| r.chemin == prefixe || r.chemin.starts_with(&format!("{prefixe}/"))),
+                "{} : aucune route sous {prefixe}",
+                m.code
+            );
+        }
+    }
+}

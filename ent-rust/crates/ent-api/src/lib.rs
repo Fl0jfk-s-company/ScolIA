@@ -173,6 +173,8 @@ mod routes;
 mod afaire;
 mod recherche;
 mod demandes;
+mod mise_en_service;
+mod ouverture;
 mod portail;
 mod assiduite;
 mod assiduite_familles;

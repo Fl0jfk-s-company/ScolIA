@@ -488,6 +488,18 @@ pub struct SessionPortail {
     pub poste: Option<PosteReconnu>,
     /// Faux : l'établissement ou la personne a refusé la mesure, rien n'est envoyé.
     pub mesure: bool,
+    /// Modules fermés, régimes à afficher, contrat suspendu (socle 28).
+    #[serde(default)]
+    pub modules: crate::mise_en_service::EtatModules,
+    /// L'ENT n'est pas encore ouvert à cette personne : seule cette information s'affiche.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub porte_fermee: Option<PorteFermee>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PorteFermee {
+    pub message: String,
+    pub prevue_le: Option<chrono::NaiveDate>,
 }
 
 /// Ce que l'établissement règle pour tous.

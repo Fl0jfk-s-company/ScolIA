@@ -117,11 +117,22 @@ async fn session_portail(
         .portail_mesure_permise(se.etablissement_id, se.user_id)
         .await
         .map_err(map_db)?;
+    let (modules, prevue_le) = s
+        .ent
+        .ouverture_vue(se.etablissement_id, &se.role)
+        .await
+        .map_err(map_db)?;
+    let porte_fermee = prevue_le.map(|(porte, prevue_le)| PorteFermee {
+        message: crate::ouverture::info_porte(porte).into(),
+        prevue_le,
+    });
     Ok(Json(SessionPortail {
         droite_a_gauche: droite_a_gauche(&langue),
         langue,
         poste,
         mesure,
+        modules,
+        porte_fermee,
     }))
 }
 

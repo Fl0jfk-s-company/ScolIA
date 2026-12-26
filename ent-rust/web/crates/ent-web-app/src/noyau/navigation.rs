@@ -328,6 +328,11 @@ pub const DEMANDES_FAMILLES: &str = "/web/demandes-familles";
 /// Assurance, identifiants, décès, désaccord (socle 4, A9 et A10).
 pub const SITUATIONS_ELEVE: &str = "/web/situations-eleve";
 /// Files des personnels (socle 29, lot P4) : « Mes files » et supervision par nombres.
+/// Socle 28 : mise en service, modules, activation des comptes, contrat avec la plateforme.
+pub const MISE_EN_SERVICE: &str = "/web/direction/mise-en-service";
+pub const MODULES: &str = "/web/direction/modules";
+pub const ACTIVATION: &str = "/web/direction/activation";
+pub const MON_CONTRAT: &str = "/web/direction/contrat";
 /// Socle 29 : régler son accueil, ses rappels, signaler un problème ; l'accueil proposé à chaque profil.
 pub const MON_ACCUEIL: &str = "/web/mon-accueil";
 pub const MES_RAPPELS: &str = "/web/mes-rappels";
@@ -706,6 +711,10 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             v.push(entree("Équipe de classe", EQUIPE_ECOLE, NomIcone::Ecole));
         }
         v.push(entree("ONDE et commune", ECOLE_COMMUNE, NomIcone::Ecole));
+    }
+    // Socle 28 : une seule entrée ; modules, comptes et contrat s'ouvrent depuis cet écran.
+    if moteur.a_etablissement("mise_en_service.lire") {
+        v.push(entree("Mise en service", MISE_EN_SERVICE, NomIcone::Ecole));
     }
     // Socle 29 : accueil proposé à chaque profil, liens, postes partagés ; messages des utilisateurs.
     if moteur.a_etablissement("portail.modeles.gerer")
@@ -1951,6 +1960,17 @@ pub fn libelle_compteur(n: i64) -> Option<String> {
     }
 }
 
+/// Retire les écrans des modules fermés par l'établissement (socle 28) : ils restent lisibles par leur adresse.
+pub fn sans_modules_fermes(entrees: Vec<EntreeNav>, fermes: &[String]) -> Vec<EntreeNav> {
+    entrees
+        .into_iter()
+        .filter(|e| {
+            ent_types::mise_en_service::module_d_ecran(&e.href)
+                .is_none_or(|m| !fermes.iter().any(|f| f == m.code))
+        })
+        .collect()
+}
+
 /// Pose le compteur de messages non lus sur l'entrée « Messages ».
 pub fn avec_compteur_messages(mut entrees: Vec<EntreeNav>, non_lus: i64) -> Vec<EntreeNav> {
     if let Some(e) = entrees.iter_mut().find(|e| e.href == MESSAGES) {
@@ -3177,6 +3197,29 @@ mod tests {
             "pas pour les familles"
         );
         assert!(!adresses(droits_du_role("eleve"), &tout).contains(&ELEVES.to_string()));
+    }
+
+    #[test]
+    fn module_ferme_quitte_le_menu_et_chaque_module_a_ses_ecrans() {
+        use ent_types::mise_en_service::MODULES as CATALOGUE;
+        let l = vec![
+            entree("CDI", "/web/cdi/mes-prets", NomIcone::Personne),
+            entree("Accueil", "/web", NomIcone::Accueil),
+        ];
+        let v = sans_modules_fermes(l.clone(), &["cdi".to_string()]);
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].href, "/web");
+        assert_eq!(sans_modules_fermes(l, &[]).len(), 2);
+        let routes = include_str!("../lib.rs");
+        for m in CATALOGUE {
+            for w in m.web {
+                let s = w.trim_start_matches("/web/");
+                let connu = [format!("path!(\"{s}\")"), format!("path!(\"{s}/")]
+                    .iter()
+                    .any(|r| routes.contains(r.as_str()));
+                assert!(connu, "{} : aucun écran sous {w}", m.code);
+            }
+        }
     }
 
     #[test]

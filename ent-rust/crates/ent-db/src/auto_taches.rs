@@ -116,6 +116,13 @@ pub const TACHES: &[TacheDeclaree] = &[
     ),
     // Le socle N1 (demandes) n'a pas de numéro : rattaché au 29 (à-faire), comme dans SOCLES.md.
     t(
+        "comptes.relances_activation",
+        28,
+        "Rappel des comptes invités jamais activés, trois jours puis dix jours après",
+        3600,
+        false,
+    ),
+    t(
         "demandes.ouverture",
         29,
         "Ouverture des démarches par défaut",

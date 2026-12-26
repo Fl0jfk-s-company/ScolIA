@@ -19,6 +19,7 @@ use super::reconnexion::{self, BandeauExpiration, ReconnexionRapide};
 use super::session::{self, ContexteSession, SuiteDiffusion};
 use crate::modules::connexion::config_connexion;
 use crate::modules::ia::PanneauAssistant;
+use crate::modules::mise_en_service::{BandeauModule, PorteFermee};
 use crate::modules::palette::Palette;
 
 /// Droits de la personne connectée (aucun tant que `/auth/me` n'a pas répondu).
@@ -314,6 +315,10 @@ pub fn AppCoquille() -> impl IntoView {
             ),
             total_non_lus.get(),
         );
+        // Socle 28 : un module fermé quitte le menu ; qui peut le rouvrir le garde, pour consulter.
+        if !moteur.get().a_etablissement("modules.activer") {
+            v = navigation::sans_modules_fermes(v, &portail.modules().fermes);
+        }
         // Familles et élèves : le menu suit la langue choisie quand la phrase est connue du dictionnaire.
         for e in &mut v {
             e.libelle = portail.traduire(&e.libelle);
@@ -369,6 +374,13 @@ pub fn AppCoquille() -> impl IntoView {
     });
     portail::surveiller_inactivite(portail, deconnecter);
 
+    let etat_modules = Memo::new(move |_| portail.modules());
+    let porte_fermee = Memo::new(move |_| {
+        portail
+            .session
+            .with(|s| s.as_ref().and_then(|s| s.porte_fermee.clone()))
+    });
+
     // Pendant la révocation, toute l'interface est démontée : aucune donnée de la
     // personne ni aucun bouton ne reste dans la page (la CSP interdit les styles en
     // ligne, donc pas de simple recouvrement).
@@ -402,8 +414,10 @@ pub fn AppCoquille() -> impl IntoView {
                             if en_enrolement.get() {
                                 view! { <p role="status">"Redirection vers l'enregistrement de votre passkey…"</p> }
                                     .into_any()
+                            } else if let Some(p) = porte_fermee.get() {
+                                view! { <PorteFermee message=p.message prevue_le=p.prevue_le on_deconnexion=deconnecter/> }.into_any()
                             } else {
-                                view! { <Outlet/> }.into_any()
+                                view! { <BandeauModule etat=etat_modules chemin=courant/><Outlet/> }.into_any()
                             }
                         }}
                     </Coquille>

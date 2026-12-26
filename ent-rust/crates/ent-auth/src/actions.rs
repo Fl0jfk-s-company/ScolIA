@@ -783,6 +783,18 @@ pub enum Action {
     /// Socle 29, lot P10 : ordre des tuiles et raccourcis de l'accueil par profil, « voir comme », postes partagés,
     /// mesure d'audience (POR-220, POR-221, POR-223). N'ouvre aucune donnée de personne.
     PortailModelesGerer,
+    /// Socle 28, MS2 : portes, prérequis et étapes de la mise en service (MSE-120 et suivants).
+    MiseEnServiceLire,
+    /// Socle 28, MS2 : attester un point, cocher une étape, régler les référents.
+    MiseEnServiceGerer,
+    /// Socle 28, MS2 : décision du chef d'établissement (MSE-126).
+    MiseEnServiceOuvrirPorte,
+    /// Socle 28, MS3.
+    ModulesActiver,
+    /// Socle 28, MS6.
+    ComptesActiverLot,
+    /// Socle 28, MS12 et MS13.
+    ContratLire,
     /// Socle 29, lot P10 : liens externes de l'établissement (POR-222).
     PortailLiensGerer,
     /// Socle 28, lot MS10 : lire et traiter les problèmes, idées et défauts d'accessibilité signalés.
@@ -1416,6 +1428,12 @@ impl Action {
         AfaireReattribuer,
         AfaireSuperviser,
         PortailModelesGerer,
+        MiseEnServiceLire,
+        MiseEnServiceGerer,
+        MiseEnServiceOuvrirPorte,
+        ModulesActiver,
+        ComptesActiverLot,
+        ContratLire,
         PortailLiensGerer,
         RetoursTraiter,
         RechercheGlobale,
@@ -2171,6 +2189,12 @@ impl Action {
             Self::AfaireReattribuer => "afaire.file.reattribuer",
             Self::AfaireSuperviser => "afaire.superviser",
             Self::PortailModelesGerer => "portail.modeles.gerer",
+            Self::MiseEnServiceLire => "mise_en_service.lire",
+            Self::MiseEnServiceGerer => "mise_en_service.gerer",
+            Self::MiseEnServiceOuvrirPorte => "mise_en_service.ouvrir_porte",
+            Self::ModulesActiver => "modules.activer",
+            Self::ComptesActiverLot => "comptes.activer_lot",
+            Self::ContratLire => "contrat.lire",
             Self::PortailLiensGerer => "portail.liens.gerer",
             Self::RetoursTraiter => "retours.traiter",
             Self::RechercheGlobale => "recherche.globale",
@@ -2703,6 +2727,12 @@ impl Action {
             Self::AfaireReattribuer => "Réattribuer une tâche prise à un collègue de la file (service)",
             Self::AfaireSuperviser => "Superviser les files par nombres (ouvertes, en retard, délai médian, tâches orphelines)",
             Self::PortailModelesGerer => "Régler l'accueil de chaque profil : ordre des tuiles, raccourcis, postes partagés, mesure d'audience",
+            Self::MiseEnServiceLire => "Voir où en est la mise en service (portes, points à remplir, étapes)",
+            Self::MiseEnServiceGerer => "Remplir les points de la mise en service, cocher les étapes, essayer l'avis d'absence",
+            Self::MiseEnServiceOuvrirPorte => "Ouvrir ou fermer l'ENT aux personnels et aux familles",
+            Self::ModulesActiver => "Fermer ou rouvrir un module, dire s'il est en usage réel ou en doublon",
+            Self::ComptesActiverLot => "Suivre l'activation des comptes et aider une personne au guichet",
+            Self::ContratLire => "Lire le contrat avec ScolIA et les factures de l'abonnement",
             Self::PortailLiensGerer => "Tenir la liste des liens utiles de l'établissement",
             Self::RetoursTraiter => "Lire et traiter les problèmes, idées et défauts d'accessibilité signalés",
             Self::RechercheGlobale => "Rechercher dans l'ENT (élèves de sa portée, personnes, personnels, classes, salles), plafonné par jour",
@@ -3341,6 +3371,12 @@ impl Action {
             | Self::AfaireReattribuer
             | Self::AfaireSuperviser
             | Self::PortailModelesGerer
+            | Self::MiseEnServiceLire
+            | Self::MiseEnServiceGerer
+            | Self::MiseEnServiceOuvrirPorte
+            | Self::ModulesActiver
+            | Self::ComptesActiverLot
+            | Self::ContratLire
             | Self::PortailLiensGerer
             | Self::RetoursTraiter
             | Self::RechercheGlobale
@@ -3563,6 +3599,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     socle_47_pilotage(role, &mut d);
     socle_12_assiduite(role, &mut d);
     socle_29_afaire(role, &mut d);
+    socle_28_mise_en_service(role, &mut d);
     socle_42_voyages(role, &mut d);
     socle_41_internat(role, &mut d);
     socle_14_accueil(role, &mut d);
@@ -4621,6 +4658,23 @@ fn socle_29_afaire(role: Role, d: &mut Vec<(Action, Portee)>) {
     }
     if role == Role::Admin {
         d.push(etab(RechercheDebloquer));
+    }
+}
+
+/// Socle 28 (mise en service). Le secrétariat prépare et aide au guichet ; ouvrir une porte, fermer un module et lire le contrat
+/// reviennent à la direction et à l'administrateur.
+fn socle_28_mise_en_service(role: Role, d: &mut Vec<(Action, Portee)>) {
+    use Action::*;
+    let etab = |a: Action| (a, Portee::Etablissement);
+    if matches!(role, Role::Admin | Role::Direction | Role::Administratif) {
+        d.push(etab(MiseEnServiceLire));
+        d.push(etab(MiseEnServiceGerer));
+        d.push(etab(ComptesActiverLot));
+    }
+    if matches!(role, Role::Admin | Role::Direction) {
+        d.push(etab(MiseEnServiceOuvrirPorte));
+        d.push(etab(ModulesActiver));
+        d.push(etab(ContratLire));
     }
 }
 

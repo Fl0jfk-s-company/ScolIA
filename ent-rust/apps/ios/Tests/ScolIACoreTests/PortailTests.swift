@@ -43,6 +43,7 @@ final class PortailTests: XCTestCase {
         try await ContratModule.verifier("portail", cas: [
             "aujourdhui": { _ = try await $0.accueilAujourdhui() },
             "langue": { _ = try await $0.dictionnairePortail() },
+            "session": { _ = try await $0.sessionPortail() },
             "preferences": { _ = try await $0.preferencesPortail() },
             "preferences_enregistrer": { _ = try await $0.reglerPortail(ReglerPortail(modeDiscret: true)) },
             "mesurer": { try await $0.mesurerPortail("accueil") },

@@ -34,8 +34,11 @@ public struct RacineScolIA: View {
                         EcranVerrou(modele: modele)
                     } else if espace.enrolementRequis {
                         EcranEnrolement(modele: modele)
+                    } else if let porte = modele.ouverture?.porteFermee {
+                        EcranPorteFermee(modele: modele, porte: porte)
                     } else {
-                        Coquille(modele: modele, me: me, espace: espace)
+                        Coquille(modele: modele, me: me, espace: Ouverture.appliquer(espace, modele.ouverture))
+                            .task { await modele.lireOuverture() }
                     }
                 }
             }
@@ -57,6 +60,27 @@ public struct RacineScolIA: View {
         }
         // Masque le contenu dans le sélecteur d'applis (données d'élèves).
         .overlay { if phase != .active { Color(.systemBackground).ignoresSafeArea() } }
+    }
+}
+
+/// L'ENT n'est pas encore ouvert à cette personne : une page claire, jamais une suite d'erreurs.
+struct EcranPorteFermee: View {
+    let modele: AppModele
+    let porte: PorteFermee
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("Votre compte est prêt.")
+                    Text(porte.message ?? "")
+                    if let d = Ouverture.datePrevue(porte) { Text(d) }
+                }
+                Section { Button("Se déconnecter") { modele.deconnexion() }.disabled(modele.occupe) }
+            }
+            .navigationTitle("Bientôt ouvert")
+            .refreshable { await modele.lireOuverture() }
+        }
     }
 }
 
@@ -262,6 +286,9 @@ struct Coquille: View {
                             VStack(spacing: 6) {
                                 ForEach(Avertissement.pour(me, appareilSansVerrou: modele.appareilSansVerrou), id: \.self) {
                                     BandeauAvertissement(avertissement: $0)
+                                }
+                                if let b = Ouverture.bandeau(m.id, modele.ouverture) {
+                                    Text(b).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }
                             .padding(.horizontal)

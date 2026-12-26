@@ -107,6 +107,10 @@ pub fn App() -> impl IntoView {
                         <Route path=path!("mon-accueil") view=modules::mon_accueil::PageMonAccueil/>
                         <Route path=path!("mes-rappels") view=modules::mon_accueil::PageMesRappels/>
                         <Route path=path!("signaler") view=modules::mon_accueil::PageSignaler/>
+                        <Route path=path!("direction/mise-en-service") view=modules::mise_en_service::PageMiseEnService/>
+                        <Route path=path!("direction/modules") view=modules::mise_en_service::PageModules/>
+                        <Route path=path!("direction/activation") view=modules::mise_en_service::PageActivation/>
+                        <Route path=path!("direction/contrat") view=modules::mise_en_service::PageMonContrat/>
                         <Route path=path!("direction/accueils") view=modules::mon_accueil::PageGestionAccueils/>
                         <Route path=path!("direction/retours") view=modules::mon_accueil::PageRetoursATraiter/>
                         <Route path=path!("mes-files") view=modules::mes_files::PageMesFiles/>

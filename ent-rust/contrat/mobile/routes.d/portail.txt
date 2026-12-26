@@ -2,6 +2,7 @@
 # Fixtures dans `contrat/mobile/portail/`, décodées par `PortailTest` (Kotlin) et `PortailTests` (Swift).
 GET /portail/aujourdhui
 GET /portail/langue
+GET /portail/session
 GET /portail/preferences
 PUT /portail/preferences
 POST /portail/audience

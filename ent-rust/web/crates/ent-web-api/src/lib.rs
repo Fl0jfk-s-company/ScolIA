@@ -247,6 +247,7 @@ mod personnels_temporaires;
 mod personnels_types_mission;
 pub mod pilotage;
 mod planning_service;
+mod mise_en_service;
 mod portail;
 mod publications;
 mod referentiel;
