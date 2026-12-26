@@ -1,9 +1,9 @@
 //! Dictionnaire des rubriques écrites par ce lot. **Seul endroit** où figurent numéros, formats et obligations : toute correction
 //! issue de la recette (DSN-Val, plateforme éditeurs, RR-32 et RR-33) se fait ici.
 //!
-//! [NV] Les numéros de rubrique, les longueurs et les listes de codes sont écrits d'après la structure NEODeS connue, sans relecture du
-//! cahier technique en vigueur (le site de net-entreprises n'était pas joignable depuis l'environnement de développement) : le lot RH17a
-//! n'est pas recetté tant que la brique officielle DSN-Val n'a pas accepté un mois fictif complet (K-RH4).
+//! [NV] Les blocs 20, 22, 23, 50 (PAS), 60, 62 et les natures de signalement ont été recoupés avec des guides officiels ou
+//! d'organismes (net-entreprises, MSA, Agirc-Arrco) ; le reste, les longueurs et les listes de codes n'ont pas été relus dans le
+//! cahier technique en vigueur. Le lot RH17a n'est pas recetté tant que DSN-Val n'a pas accepté un mois fictif complet (K-RH4).
 
 /// Format d'une valeur.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +22,7 @@ pub enum Format {
     Code(&'static [&'static str]),
     Siren,
     Nic,
+    /// NIR tel que déclaré : 13 caractères, sans la clé (département 2A ou 2B possible).
     Nir,
 }
 
@@ -187,7 +188,7 @@ pub const BLOCS: &[Bloc] = &[
 ];
 
 const OUI_NON_01_02: &[&str] = &["01", "02"];
-const NATURE_DECLARATION: &[&str] = &["01", "02", "04", "05"];
+const NATURE_DECLARATION: &[&str] = &["01", "04", "05", "07"];
 const TYPE_DECLARATION: &[&str] = &["01", "02", "03"];
 const NORMES: &[&str] = &["P26V01", "P27V01"];
 const SEXE: &[&str] = &["01", "02"];
@@ -196,7 +197,9 @@ const NATURE_CONTRAT: &[&str] = &[
     "90",
 ];
 const MODALITE_TEMPS: &[&str] = &["10", "20", "21"];
-const MOTIF_ARRET: &[&str] = &["01", "02", "03", "04", "05", "06", "07", "08"];
+const MOTIF_ARRET: &[&str] = &[
+    "01", "02", "03", "04", "05", "06", "07", "09", "15", "16", "17", "18", "99",
+];
 const UNITE_QUOTITE: &[&str] = &["10", "20", "21", "30", "31", "32"];
 
 pub const RUBRIQUES: &[Rubrique] = &[
@@ -260,8 +263,8 @@ pub const RUBRIQUES: &[Rubrique] = &[
     ),
     r(
         "S10.G00.02.001",
-        "nature du contact",
-        Format::Code(OUI_NON_01_02),
+        "code civilité du contact",
+        Format::ChiffresExact(2),
         true,
     ),
     r("S10.G00.02.002", "nom du contact", Format::Texte(80), true),
@@ -303,14 +306,19 @@ pub const RUBRIQUES: &[Rubrique] = &[
     ),
     r(
         "S20.G00.05.007",
-        "date de début du mois",
+        "date de constitution du fichier",
         Format::Date,
         true,
     ),
-    r("S20.G00.05.008", "date de fin du mois", Format::Date, true),
+    r(
+        "S20.G00.05.008",
+        "champ de la déclaration",
+        Format::ChiffresExact(2),
+        true,
+    ),
     r(
         "S20.G00.05.010",
-        "champ de la déclaration",
+        "devise de la déclaration",
         Format::Code(&["01"]),
         true,
     ),
@@ -352,34 +360,46 @@ pub const RUBRIQUES: &[Rubrique] = &[
         Format::Texte(14),
         true,
     ),
-    r("S21.G00.20.002", "BIC", Format::Texte(11), false),
-    r("S21.G00.20.003", "IBAN", Format::Texte(34), false),
     r(
-        "S21.G00.20.004",
+        "S21.G00.20.002",
+        "entité d'affectation des opérations",
+        Format::Texte(14),
+        false,
+    ),
+    r("S21.G00.20.003", "BIC", Format::Texte(11), false),
+    r("S21.G00.20.004", "IBAN", Format::Texte(34), false),
+    r(
+        "S21.G00.20.005",
         "montant du versement",
         Format::Decimal,
         true,
     ),
     r(
         "S21.G00.22.001",
-        "identifiant du bordereau",
-        Format::Texte(50),
+        "identifiant de l'organisme du bordereau",
+        Format::Texte(14),
         true,
     ),
     r(
         "S21.G00.22.002",
+        "entité d'affectation du bordereau",
+        Format::Texte(14),
+        false,
+    ),
+    r(
+        "S21.G00.22.003",
         "début de période du bordereau",
         Format::Date,
         true,
     ),
     r(
-        "S21.G00.22.003",
+        "S21.G00.22.004",
         "fin de période du bordereau",
         Format::Date,
         true,
     ),
     r(
-        "S21.G00.22.004",
+        "S21.G00.22.005",
         "montant du bordereau",
         Format::Decimal,
         true,
@@ -390,9 +410,15 @@ pub const RUBRIQUES: &[Rubrique] = &[
         Format::ChiffresExact(3),
         true,
     ),
-    r("S21.G00.23.002", "assiette agrégée", Format::Decimal, true),
-    r("S21.G00.23.003", "montant agrégé", Format::Decimal, true),
-    r("S21.G00.23.004", "taux agrégé", Format::Decimal, false),
+    r(
+        "S21.G00.23.002",
+        "qualifiant d'assiette",
+        Format::Chiffres(3),
+        true,
+    ),
+    r("S21.G00.23.003", "taux agrégé", Format::Decimal, false),
+    r("S21.G00.23.004", "assiette agrégée", Format::Decimal, true),
+    r("S21.G00.23.005", "montant agrégé", Format::Decimal, true),
     r("S21.G00.30.001", "NIR", Format::Nir, true),
     r("S21.G00.30.002", "nom de famille", Format::Texte(80), true),
     r("S21.G00.30.004", "prénoms", Format::Texte(80), true),
@@ -591,17 +617,17 @@ pub const RUBRIQUES: &[Rubrique] = &[
         Format::Date,
         false,
     ),
-    r("S21.G00.60.004", "date de reprise", Format::Date, false),
     r(
-        "S21.G00.60.010",
+        "S21.G00.60.004",
         "subrogation",
         Format::Code(OUI_NON_01_02),
         true,
     ),
+    r("S21.G00.60.010", "date de la reprise", Format::Date, false),
     r(
         "S21.G00.60.011",
-        "date de connaissance de l'arrêt",
-        Format::Date,
+        "motif de la reprise",
+        Format::Code(OUI_NON_01_02),
         false,
     ),
     r(
@@ -617,7 +643,7 @@ pub const RUBRIQUES: &[Rubrique] = &[
         true,
     ),
     r(
-        "S21.G00.62.003",
+        "S21.G00.62.006",
         "dernier jour travaillé et payé",
         Format::Date,
         false,
@@ -636,6 +662,14 @@ pub const RUBRIQUES: &[Rubrique] = &[
         true,
     ),
     r("S21.G00.50.004", "net versé", Format::Decimal, true),
+    r("S21.G00.50.006", "taux du PAS", Format::Decimal, false),
+    r(
+        "S21.G00.50.007",
+        "type du taux du PAS",
+        Format::ChiffresExact(2),
+        false,
+    ),
+    r("S21.G00.50.009", "montant du PAS", Format::Decimal, false),
     r(
         "S21.G00.51.001",
         "début de période de rémunération",

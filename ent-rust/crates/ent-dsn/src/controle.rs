@@ -107,7 +107,12 @@ fn valide(f: Format, v: &str) -> bool {
         Format::Code(liste) => liste.contains(&v),
         Format::Siren => v.len() == 9 && luhn_valide(v),
         Format::Nic => v.len() == 5 && v.bytes().all(|b| b.is_ascii_digit()),
-        Format::Nir => nir_valide(v),
+        Format::Nir => {
+            v.len() == 13
+                && v.bytes().enumerate().all(|(i, b)| {
+                    b.is_ascii_digit() || (i == 6 && matches!(b, b'A' | b'B') && &v[5..6] == "2")
+                })
+        }
     }
 }
 
@@ -178,6 +183,15 @@ pub fn controler_texte(texte: &str, norme: Norme) -> Vec<Anomalie> {
             continue;
         }
         nb_lignes += 1;
+        if l.chars().any(|c| u32::from(c) > 0xFF) {
+            an.push(anomalie(
+                "CARACTERE_NON_ISO_8859_1",
+                Gravite::Bloquante,
+                l.get(..14).unwrap_or("-"),
+                Some(no),
+                "caractère absent d'ISO-8859-1 : corriger la saisie",
+            ));
+        }
         let Some((n, v)) = lire_ligne(l) else {
             an.push(anomalie(
                 "LIGNE_ILLISIBLE",
@@ -416,7 +430,7 @@ pub fn controler_declaration(d: &Declaration) -> Vec<Anomalie> {
         if somme(o.bordereaux.iter().map(|b| &b.montant_centimes)) != o.versement_centimes {
             bloque(
                 "VERSEMENT_ORGANISME_INCOHERENT",
-                "S21.G00.20.004",
+                "S21.G00.20.005",
                 "le versement d'un organisme n'égale pas la somme de ses bordereaux",
             );
         }
@@ -424,14 +438,14 @@ pub fn controler_declaration(d: &Declaration) -> Vec<Anomalie> {
             if b.fin < b.debut {
                 bloque(
                     "BORDEREAU_DATES",
-                    "S21.G00.22.003",
+                    "S21.G00.22.004",
                     "période de bordereau inversée",
                 );
             }
             if somme(b.cotisations.iter().map(|c| &c.montant_centimes)) != b.montant_centimes {
                 bloque(
                     "BORDEREAU_INCOHERENT",
-                    "S21.G00.22.004",
+                    "S21.G00.22.005",
                     "le bordereau n'égale pas la somme de ses cotisations",
                 );
             }
@@ -573,6 +587,28 @@ pub fn controler_declaration(d: &Declaration) -> Vec<Anomalie> {
             if v.net_verse_centimes < 0 {
                 bloque("NET_VERSE_NEGATIF", "S21.G00.50.004", "net versé négatif");
             }
+            if let Some(p) = &v.pas {
+                if p.type_taux == "99" {
+                    if p.taux_centiemes != 0 || p.montant_centimes != 0 {
+                        bloque(
+                            "PAS_INDU_NON_NUL",
+                            "S21.G00.50.009",
+                            "type de taux 99 : taux et montant du PAS doivent être nuls",
+                        );
+                    }
+                } else {
+                    // montant = net fiscal × taux, à 1 euro près (le « montant soumis au PAS » n'est pas géré)
+                    let attendu =
+                        i128::from(v.net_fiscal_centimes) * i128::from(p.taux_centiemes) / 10_000;
+                    if (attendu - i128::from(p.montant_centimes)).abs() > 100 {
+                        bloque(
+                            "PAS_MONTANT_INCOHERENT",
+                            "S21.G00.50.009",
+                            "montant du PAS différent du net fiscal multiplié par le taux",
+                        );
+                    }
+                }
+            }
             if v.remunerations.is_empty() {
                 bloque(
                     "VERSEMENT_SANS_REMUNERATION",
@@ -616,7 +652,7 @@ pub fn controler_declaration(d: &Declaration) -> Vec<Anomalie> {
             Some(a) if a == individuel => {}
             _ => bloque(
                 "AGREGE_INDIVIDUEL_ECART",
-                "S21.G00.23.003",
+                "S21.G00.23.005",
                 "une cotisation agrégée ne correspond pas à la somme des cotisations individuelles",
             ),
         }

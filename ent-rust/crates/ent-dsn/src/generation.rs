@@ -3,7 +3,7 @@
 
 use crate::controle::{controler_declaration, controler_texte};
 use crate::date::Date;
-use crate::types::*;
+use crate::types::{latin1, *};
 use ent_paie::empreinte::sha256_hex;
 
 /// Montant décimal à deux chiffres : `-1234` → `-12.34`.
@@ -13,13 +13,27 @@ pub fn decimal(centimes: i64) -> String {
     format!("{signe}{}.{:02}", a / 100, a % 100)
 }
 
-/// Valeur de texte : les caractères de contrôle deviennent des espaces, les apostrophes sont doublées à l'écriture.
+/// Valeur de texte : les caractères de contrôle deviennent des espaces, les signes typographiques courants absents
+/// d'ISO-8859-1 sont translittérés (les autres sont laissés et bloqués par le contrôle), les apostrophes sont doublées à
+/// l'écriture.
 pub(crate) fn nettoyer(v: &str) -> String {
-    v.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect::<String>()
-        .trim()
-        .to_string()
+    let mut s = String::with_capacity(v.len());
+    for c in v.chars() {
+        match c {
+            c if c.is_control() => s.push(' '),
+            'œ' => s.push_str("oe"),
+            'Œ' => s.push_str("OE"),
+            'Ÿ' => s.push('Y'),
+            '‘' | '’' => s.push('\''),
+            '“' | '”' => s.push('"'),
+            '‐' | '‑' | '–' | '—' => s.push('-'),
+            '…' => s.push_str("..."),
+            '€' => s.push_str("EUR"),
+            '\u{202f}' | '\u{2009}' => s.push(' '),
+            c => s.push(c),
+        }
+    }
+    s.trim().to_string()
 }
 
 struct Ecrivain {
@@ -81,7 +95,7 @@ pub(crate) fn rubriques(d: &Declaration) -> Vec<(String, String)> {
     w.r("S10.G00.01.002", &d.emetteur.nic);
     w.r("S10.G00.01.003", &d.emetteur.raison_sociale);
     w.adresse("S10.G00.01", &d.emetteur.adresse, "004", "005", "006");
-    w.r("S10.G00.02.001", "01");
+    w.r("S10.G00.02.001", &d.emetteur.contact_civilite);
     w.r("S10.G00.02.002", &d.emetteur.contact_nom);
     w.r("S10.G00.02.004", &d.emetteur.contact_courriel);
     // déclaration
@@ -97,8 +111,8 @@ pub(crate) fn rubriques(d: &Declaration) -> Vec<(String, String)> {
     w.r("S20.G00.05.003", "11");
     w.r("S20.G00.05.004", d.ordre.to_string());
     w.d("S20.G00.05.005", premier);
-    w.d("S20.G00.05.007", premier);
-    w.d("S20.G00.05.008", premier.dernier_jour_du_mois());
+    w.d("S20.G00.05.007", d.date_constitution);
+    w.r("S20.G00.05.008", &d.champ_declaration);
     w.r("S20.G00.05.010", "01");
     // entreprise et établissement
     let e = &d.etablissement;
@@ -109,30 +123,42 @@ pub(crate) fn rubriques(d: &Declaration) -> Vec<(String, String)> {
     w.adresse("S21.G00.11", &e.adresse, "003", "004", "005");
     for o in &d.organismes {
         w.r("S21.G00.20.001", &o.identifiant);
+        if let Some(e) = &o.entite_affectation {
+            w.r("S21.G00.20.002", e);
+        }
         if let Some(bic) = &o.bic {
-            w.r("S21.G00.20.002", bic);
+            w.r("S21.G00.20.003", bic);
         }
         if let Some(iban) = &o.iban {
-            w.r("S21.G00.20.003", iban);
+            w.r("S21.G00.20.004", iban);
         }
-        w.m("S21.G00.20.004", o.versement_centimes);
+        w.m("S21.G00.20.005", o.versement_centimes);
         for b in &o.bordereaux {
-            w.r("S21.G00.22.001", &b.identifiant);
-            w.d("S21.G00.22.002", b.debut);
-            w.d("S21.G00.22.003", b.fin);
-            w.m("S21.G00.22.004", b.montant_centimes);
+            w.r("S21.G00.22.001", &o.identifiant);
+            if let Some(e) = &o.entite_affectation {
+                w.r("S21.G00.22.002", e);
+            }
+            w.d("S21.G00.22.003", b.debut);
+            w.d("S21.G00.22.004", b.fin);
+            w.m("S21.G00.22.005", b.montant_centimes);
             for c in &b.cotisations {
                 w.r("S21.G00.23.001", &c.code);
-                w.m("S21.G00.23.002", c.assiette_centimes);
-                w.m("S21.G00.23.003", c.montant_centimes);
+                w.r("S21.G00.23.002", &c.qualifiant_assiette);
                 if let Some(t) = c.taux_centiemes {
-                    w.m("S21.G00.23.004", t);
+                    w.m("S21.G00.23.003", t);
                 }
+                w.m("S21.G00.23.004", c.assiette_centimes);
+                w.m("S21.G00.23.005", c.montant_centimes);
             }
         }
     }
     for i in &d.individus {
-        w.r("S21.G00.30.001", &i.nir);
+        // la clé (deux derniers caractères) ne se déclare pas
+        let nir = match i.nir.get(..13) {
+            Some(corps) if i.nir.len() == 15 => corps,
+            _ => &i.nir,
+        };
+        w.r("S21.G00.30.001", nir);
         w.r("S21.G00.30.002", &i.nom);
         w.r("S21.G00.30.004", &i.prenoms);
         w.r(
@@ -188,6 +214,11 @@ pub(crate) fn rubriques(d: &Declaration) -> Vec<(String, String)> {
             w.m("S21.G00.50.002", v.net_fiscal_centimes);
             w.r("S21.G00.50.003", (n + 1).to_string());
             w.m("S21.G00.50.004", v.net_verse_centimes);
+            if let Some(p) = &v.pas {
+                w.m("S21.G00.50.006", p.taux_centiemes);
+                w.r("S21.G00.50.007", &p.type_taux);
+                w.m("S21.G00.50.009", p.montant_centimes);
+            }
             for r in &v.remunerations {
                 w.d("S21.G00.51.001", r.debut);
                 w.d("S21.G00.51.002", r.fin);
@@ -212,7 +243,7 @@ pub fn generer(d: &Declaration) -> Fichier {
     let mut anomalies = controler_declaration(d);
     anomalies.extend(controler_texte(&texte, d.norme));
     Fichier {
-        empreinte: sha256_hex(texte.as_bytes()),
+        empreinte: sha256_hex(&latin1(&texte)),
         nombre_rubriques: lignes.len(),
         texte,
         anomalies,

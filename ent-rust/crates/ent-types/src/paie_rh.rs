@@ -1495,6 +1495,9 @@ pub struct CalculPaieDto {
     /// `calcule`, `valide` ou `annule`.
     pub etat: String,
     pub bulletins: Vec<BulletinPaieDto>,
+    /// Salariés sous contrat ce mois-là qui n'ont pas de bulletin dans ce calcul, avec ce qu'il faut faire.
+    #[serde(default)]
+    pub sans_bulletin: Vec<String>,
 }
 
 /// Corps de `POST /paie/calculs/{id}/annulation` : motif de 5 à 300 caractères.
