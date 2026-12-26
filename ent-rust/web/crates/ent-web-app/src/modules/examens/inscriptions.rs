@@ -7,8 +7,8 @@ use ent_web_api::{
     NouvelleInscription, OptionInscription,
 };
 use ent_web_ui::{
-    Alerte, Badge, Bouton, ChampTexte, Confirmation, EtatVide, Niveau, Selection,
-    Squelette, TonEtat, Variante, ZoneTexte,
+    Alerte, Badge, Bouton, ChampTexte, Confirmation, EtatVide, Niveau, Selection, Squelette,
+    TonEtat, Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos_meta::Title;

@@ -379,19 +379,18 @@ pub use examens_certifs_ceremonie::{
     CeremonieDto, CertificationRefDto, LigneListeDto, ListeImprimableDto, MonInvitationDto,
     MonPassageDto, NouveauPassageDto, NouvelleCeremonieDto, PassageDto,
 };
-pub use examens_inscriptions::{
-    AnomalieInscription, ConfirmationNonSignee, CorrectionInscription, InscriptionExamen,
-    MonInscription, NouvelleInscription, OptionInscription, SignatureConfirmation,
-};
 pub use examens_conformite::{
     CandidatExterne, LectureAmenagement, LigneRegistreExamens, RapportPurge,
     RubriqueDonneesExamens, SurveillantCentre,
 };
 pub use examens_gestes::{
-    ReponsesCeremonie, SujetPublie,
     AccesSujet, ComptageCopies, CopieExamen, DecisionAmenagement, IncidentExamen, LotImpression,
     MesCopiesEpreuve, MesureDecision, MesureLue, MesuresCandidat, NouvelleDecision, OuvertureSujet,
-    PaireASeparer, SujetExamen,
+    PaireASeparer, ReponsesCeremonie, SujetExamen, SujetPublie,
+};
+pub use examens_inscriptions::{
+    AnomalieInscription, ConfirmationNonSignee, CorrectionInscription, InscriptionExamen,
+    MonInscription, NouvelleInscription, OptionInscription, SignatureConfirmation,
 };
 pub use examens_resultats::{
     BilanLotDto, DiplomeDto, LigneResultatDto, LotResultatsDto, MonResultatDto, RejetDto,
