@@ -412,10 +412,17 @@ data class Message(
     @SerialName("lu_par_moi") val luParMoi: Boolean = false,
     @SerialName("nb_accuses") val nbAccuses: Long = 0,
     val pieces: List<MsgPiece> = emptyList(),
+    /** Traduction pour la langue du lecteur ; `corps` reste l'original. */
+    val traduction: Traduction? = null,
 )
 
 @Serializable
-data class FilDetail(val fil: MsgFil, val messages: List<Message> = emptyList())
+data class FilDetail(
+    val fil: MsgFil,
+    val messages: List<Message> = emptyList(),
+    /** Personnel : langue d'une famille du fil qui n'est pas le français. */
+    @SerialName("langue_famille") val langueFamille: String? = null,
+)
 
 @Serializable
 data class RepondreFilBody(val corps: String)

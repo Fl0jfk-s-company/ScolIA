@@ -438,11 +438,15 @@ public struct Message: Codable, Identifiable, Sendable {
     public let corps: String
     public let createdAt: String
     public let pieces: [MsgPiece]
+    /// Traduction pour la langue du lecteur ; `corps` reste l'original.
+    public let traduction: Traduction?
 }
 
 public struct FilDetail: Codable, Sendable {
     public let fil: MsgFil
     public let messages: [Message]
+    /// Personnel : langue lue par la famille, quand ce n'est pas le français.
+    public let langueFamille: String?
 }
 
 public struct Annonce: Codable, Identifiable, Sendable {
