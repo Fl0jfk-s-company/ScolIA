@@ -610,6 +610,8 @@ pub mod types {
     pub const FOYER_MEMBRES_MODIFIES: &str = "foyer.membres_modifies";
     pub const FOYER_ADRESSE_CHANGEE: &str = "foyer.adresse_changee";
     pub const FOYER_ADRESSE_CORRIGEE: &str = "foyer.adresse_corrigee";
+    /// ADM-21 : un foyer s'est scindé (identifiants du foyer d'origine et des foyers issus seulement).
+    pub const FOYER_SEPARE: &str = "foyer.separe";
     pub const ELEVE_RESIDENCE_CHANGEE: &str = "eleve.residence_changee";
     pub const ELEVE_RESIDENCE_EXCEPTION: &str = "eleve.residence_exception";
     /// Socle 4, lot A4a : qualité d'un lien et fin d'un lien (qualités et codes seulement, jamais de motif).

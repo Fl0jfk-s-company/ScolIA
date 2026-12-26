@@ -14,6 +14,7 @@ use leptos_meta::Title;
 use uuid::Uuid;
 
 use crate::composants_metier::recherche_eleve::RechercheEleve;
+use crate::composants_metier::fiche_secours::BoutonFicheSecours;
 use crate::noyau::coquille::use_droits_moteur;
 use crate::noyau::ecriture::message_echec;
 use crate::noyau::erreurs::ErreurChargement;
@@ -30,6 +31,8 @@ pub fn PageRemiseEleve() -> impl IntoView {
         <Title text="Remettre un élève"/>
         <EnTetePage titre="Remettre un élève".to_string()
             sous_titre="Uniquement à une personne autorisée, pièce d'identité vérifiée.".to_string()/>
+        <p><a href="/web/cartes-retrait">"Cartes de retrait"</a></p>
+        <BoutonFicheSecours/>
         <RechercheEleve id="remise-eleve" libelle="Élève"
             on_choisir=Callback::new(move |v| eleve.set(Some(v)))/>
         {move || eleve.get().map(|(id, nom)| view! {

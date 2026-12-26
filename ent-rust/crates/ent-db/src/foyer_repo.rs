@@ -570,19 +570,10 @@ impl PgFoyerRepo {
         eleve_id: Uuid,
         droit: Option<DroitLien>,
     ) -> Result<Vec<Uuid>, DomainError> {
-        let vue = DroitLien::vue_sql(droit);
-        sqlx::query_scalar(&format!(
-            "SELECT DISTINCT l.user_id FROM {vue} l
-              WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.user_id IS NOT NULL
-                AND NOT EXISTS (SELECT 1 FROM ent_personne_reserve nps
-                                 WHERE nps.etablissement_id = l.etablissement_id AND nps.personne_id = l.personne_id
-                                   AND nps.ne_pas_solliciter)"
-        ))
-        .bind(etablissement_id)
-        .bind(eleve_id)
-        .fetch_all(&mut *TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?)
-        .await
-        .map_err(map_sqlx)
+        let mut tx = TenantTx::begin(&self.pool, etablissement_id).await.map_err(map_sqlx)?;
+        crate::dossier_destinataires::comptes_a_prevenir(&mut tx, etablissement_id, eleve_id, droit, false)
+            .await
+            .map_err(map_sqlx)
     }
 
     /// Liens à qui une communication à propos de l'élève peut être adressée (M0a, D1 et D6) :

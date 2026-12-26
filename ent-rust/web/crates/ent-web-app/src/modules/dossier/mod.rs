@@ -9,6 +9,7 @@
 
 mod actions;
 pub mod modele;
+mod appel_famille;
 mod responsables_interdits;
 
 pub use responsables_interdits::PageResponsablesInterdits;
@@ -222,6 +223,8 @@ fn ContenuFiche(fiche: FicheEleveDto, recharger: Callback<()>) -> impl IntoView 
         </section>
 
         <ScolariteEleve eleve_id=eleve_id date_entree=date_entree/>
+
+        {(!famille).then(|| view! { <appel_famille::JoindreFamille eleve_id=eleve_id/> })}
 
         <section class="classe-section" aria-labelledby="fiche-responsables">
             <div class="fiche-section__tete">

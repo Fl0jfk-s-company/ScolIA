@@ -150,6 +150,8 @@ Ne plus modifier `Capacites`, le `when` d'`EcranModule`, `icone()`, `routes.txt`
 
 **Premier degré (socle 50, E50-8, 2026-12-19)** : module `École` (Android et iOS) : appel par demi-journée, cahier journal, livret par période, équipe de classe (lecture), sur les routes `/ecoles/*` ; liste des routes dans `contrat/mobile/routes.d/ecole.txt`. Détail : `socles/50_PREMIER_DEGRE_E50_8_LIVRAISON.md`.
 
+**Élève et personnes (socle 4, 2026-12-26)** : famille, « Signaler un changement » (`/dossier/demandes-famille/mes`, déposer, relire, retirer) et « Procurations » (`/famille/procurations`, demander, relire, révoquer) ; personnel, « Appeler la famille » sur la fiche élève (`/dossier/eleves/{id}/joignables`, à la demande, appel par `tel:`) ; accueil (`accueil.remise`), vérification d'une carte de retrait depuis « Remise d'un élève » (scan QR ou saisie, `POST /accueil/cartes-retrait/verifier`). Écritures confirmées, lectures directes (aucun cache), routes dans `contrat/mobile/routes.d/`. **Restent** : fixtures dorées de ces routes (banc serveur), compilation et essai des écrans.
+
 ## 9. API manquantes ou à adapter pour le mobile
 
 | # | Besoin | État | Proposition |

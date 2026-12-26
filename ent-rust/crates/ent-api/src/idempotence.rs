@@ -188,6 +188,8 @@ fn reponse_sensible(chemin: &str) -> bool {
         "/inclusion/",
         // Réponses de l'assistant : jamais conservées en clair au registre.
         "/ia/",
+        // Carte de retrait vérifiée à l'accueil : noms de l'élève et de l'adulte, verdict.
+        "/accueil/cartes-retrait/",
     ]
     .iter()
     .any(|m| p.contains(m))

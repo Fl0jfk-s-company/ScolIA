@@ -791,6 +791,10 @@ mod liens_juridiques;
 mod demandes_famille;
 #[path = "dossier_identifiants.rs"]
 mod identifiants_personnes;
+#[path = "dossier_joignables.rs"]
+mod joignables_appel;
+#[path = "dossier_import_identifiants.rs"]
+mod import_identifiants;
 #[path = "dossier_payeurs.rs"]
 mod payeurs;
 pub use payeurs::PayeurSaisi;
