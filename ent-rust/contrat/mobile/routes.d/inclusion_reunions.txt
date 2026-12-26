@@ -1,0 +1,17 @@
+# Inclusion : réunions et bilans (IN5a, IN5b) : planifier, convoquer, tenir, compte rendu, diffusion, bilans, mes convocations.
+# Fixtures dans `contrat/mobile/inclusion_reunions/`, décodées par `Inclusion*Test` (Kotlin) et le test Swift correspondant.
+POST /inclusion/reunions/{id}/annulation
+POST /inclusion/reunions/{id}/bilans
+GET /inclusion/reunions/{id}/bilans
+POST /inclusion/reunions/{id}/bilans/demande
+POST /inclusion/reunions/{id}/comptes-rendus
+GET /inclusion/reunions/{id}/comptes-rendus
+POST /inclusion/reunions/{id}/convoques
+DELETE /inclusion/reunions/{id}/convoques/{participant}
+POST /inclusion/reunions/{id}/diffusion
+GET /inclusion/mes-bilans-a-rediger
+GET /inclusion/mes-convocations
+POST /inclusion/reunions
+POST /inclusion/reunions/{id}/report
+GET /inclusion/reunions
+POST /inclusion/reunions/{id}/tenue

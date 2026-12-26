@@ -1,0 +1,27 @@
+{
+  "corps": [
+    {
+      "accompagnement_id": "a1",
+      "eleve_id": "e1",
+      "mesures": [
+        {
+          "code": "temps_supplementaire",
+          "libelle": "Temps supplémentaire"
+        }
+      ],
+      "nom": "Martin",
+      "plages": [
+        {
+          "debut": "08:00:00",
+          "fin": "10:00:00",
+          "jour_semaine": 1,
+          "nature": "cours"
+        }
+      ],
+      "prenom": "Léa",
+      "type_accompagnement": "individuelle"
+    }
+  ],
+  "route": "GET /inclusion/mes-accompagnes",
+  "statut": 200
+}
