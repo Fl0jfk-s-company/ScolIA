@@ -122,6 +122,8 @@ mod invitations;
 mod journee_vs;
 mod materiel;
 mod mentions;
+mod messagerie_boites;
+mod surete;
 pub use espaces::*;
 mod orientation;
 mod orientation_affelnet;
