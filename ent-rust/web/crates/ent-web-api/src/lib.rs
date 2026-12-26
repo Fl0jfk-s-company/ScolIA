@@ -14,6 +14,7 @@
 use serde::{Deserialize, Serialize};
 
 mod accords_famille;
+mod accords_reglages;
 mod stages;
 mod transport;
 
@@ -124,6 +125,7 @@ mod journee_vs;
 mod materiel;
 mod mentions;
 pub use accords_famille::*;
+pub use accords_reglages::*;
 pub use espaces::*;
 mod orientation;
 mod orientation_affelnet;

@@ -2,6 +2,7 @@
 //! sortie d'internat, sans laquelle aucune sortie ne peut être demandée.
 
 mod modele;
+pub mod reglages;
 
 use ent_web_api::{AccordsDuSujet, ApiError, MonAccordFamille};
 use ent_web_ui::{
