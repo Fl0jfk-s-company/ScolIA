@@ -309,6 +309,8 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("comptabilite") view=modules::finances::PageComptabilite/>
                     <Route path=path!("comptabilite/reductions") view=modules::finances::reductions::PageReductions/>
                     <Route path=path!("comptabilite/suivi") view=modules::finances_suivi::PageSuiviFacturation/>
+                    <Route path=path!("comptabilite/consommations") view=modules::finances_consommations::PageConsommations/>
+                    <Route path=path!("comptabilite/reductions") view=modules::finances_reductions::PageReductions/>
                     <Route path=path!("comptabilite/grilles") view=modules::finances_grilles::PageGrilles/>
                     <Route path=path!("comptabilite/grilles/:id") view=modules::finances_grilles::PageGrille/>
                     <Route path=path!("restauration") view=modules::restauration::PageRestauration/>
@@ -352,6 +354,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("postbac") view=modules::postbac::PagePostbac/>
                     <Route path=path!("postbac/colles") view=modules::postbac::PageMesColles/>
                     <Route path=path!("postbac/mon-bts") view=modules::postbac::PageMonBts/>
+                    <Route path=path!("bourses/versements") view=modules::bourses::PageVersementsBourses/>
                     <Route path=path!("bourses/fonds") view=modules::bourses::PageFondsSocial/>
                     <Route path=path!("ma-commission") view=modules::bourses::PageMaCommission/>
                     <Route path=path!("orientation") view=modules::orientation::PageOrientation/>
