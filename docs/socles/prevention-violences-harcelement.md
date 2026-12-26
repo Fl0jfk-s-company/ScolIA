@@ -13,7 +13,7 @@ Statut : **implémenté, testé en local**. Non validé par un juriste, non épr
 
 ## Accès
 - `prevention.gerer` (direction par défaut) : tout.
-- Personne désignée sur une campagne : cette campagne seulement (séances, oppositions papier, enveloppes). Les entretiens sont réservés à la direction, à la personne formée et à l'examinateur.
+- Personne désignée sur une campagne : cette campagne seulement (oppositions papier ; séances et enveloppes : toutes pour la personne formée et l'examinateur, les siennes seulement pour l'enseignant du binôme). Les entretiens sont réservés à la direction, à la personne formée et à l'examinateur.
 - Responsable légal : annonce pour ses enfants et opposition. Les autres : introuvable.
 
 ## Réglages (par établissement)

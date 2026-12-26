@@ -248,7 +248,7 @@ fn CarteFamille(c: CampagneFamilleDto, version: RwSignal<u32>) -> impl IntoView 
             <h2 class="vs-section-titre">{titre.clone()}</h2>
             <p>{format!("Du {} au {}", date_fr(c.passation_debut), date_fr(c.passation_fin))}</p>
             <p>{c.texte.clone()}</p>
-            {opposee.then(|| view! { <Badge libelle="Vous vous êtes opposé à la participation".to_string() ton=TonEtat::Avertissement/> })}
+            {opposee.then(|| view! { <Badge libelle="Une opposition à la participation est enregistrée".to_string() ton=TonEtat::Avertissement/> })}
             {c.peut_ecrire.then(|| view! {
                 <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=basculer>
                     {if opposee { "Retirer mon opposition" } else { "M'opposer à la participation de mon enfant" }}

@@ -5,7 +5,24 @@ import SwiftUI
 let ecranMaPrevention = EcranDeclare(.maPrevention) { EcranMaPrevention(modele: $0.modele) }
 let ecranPassationsPrevention = EcranDeclare(.passationsPrevention) { EcranPassationsPrevention(modele: $0.modele) }
 
+private func direct<T>(_ v: T) -> Lecture<T> { Lecture(valeur: v, horsLigne: false, horodatage: Date()) }
+
 private let MESSAGE_ECHEC = "L'envoi a échoué : rouvrez l'écran pour vérifier avant de recommencer."
+
+/// Le refus du serveur se lit tel quel (« Les familles de cette classe doivent être informées… ») ; une réponse perdue dit de vérifier.
+@MainActor
+private func messageEchec(_ e: Error, _ modele: AppModele) -> String? {
+    switch e {
+    case ErreurApi.nonAuthentifie:
+        modele.sessionPerdue()
+        return nil
+    case ErreurApi.appliTropAncienne(let m):
+        modele.miseAJourRequise = m
+        return nil
+    case ErreurApi.horsLigne: return MESSAGE_ECHEC
+    default: return e.localizedDescription
+    }
+}
 
 /// Famille : ce qui est prévu pour chaque enfant et l'opposition. Aucun cache.
 struct EcranMaPrevention: View {
@@ -35,7 +52,7 @@ struct EcranMaPrevention: View {
             Text("\(c.prenom) : \(Prevention.libelleNature(c.nature))").font(.headline)
             Text(Prevention.periode(c.passationDebut, c.passationFin)).font(.subheadline).foregroundStyle(.secondary)
             Text(c.texte).font(.footnote)
-            if c.opposee { Text("Vous vous êtes opposé à la participation.").foregroundStyle(.red) }
+            if c.opposee { Text("Une opposition à la participation est enregistrée.").foregroundStyle(.red) }
             if c.peutEcrire {
                 Button(c.opposee ? "Retirer mon opposition" : "M'opposer à la participation de mon enfant") {
                     envoi = true
@@ -44,7 +61,7 @@ struct EcranMaPrevention: View {
                             try await modele.client!.preventionOpposer(campagne: c.campagneId, eleve: c.eleveId, opposer: !c.opposee)
                             erreur = nil
                         } catch {
-                            erreur = MESSAGE_ECHEC
+                            erreur = messageEchec(error, modele)
                         }
                         envoi = false
                         version += 1
@@ -143,7 +160,7 @@ private struct LigneSeancePrevention: View {
                 erreur = nil
                 apres()
             } catch {
-                erreur = MESSAGE_ECHEC
+                erreur = messageEchec(error, modele)
             }
             envoi = false
         }

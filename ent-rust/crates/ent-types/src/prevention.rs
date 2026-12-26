@@ -50,6 +50,8 @@ pub struct SeanceDto {
     pub recueillis: Option<i32>,
     pub nominatifs: Option<i32>,
     pub preoccupants: Option<i32>,
+    /// Les familles de cette classe sont informées (une classe ajoutée ensuite reste à informer).
+    pub familles_informees: bool,
     /// Élèves de la classe à qui ne pas proposer le questionnaire (opposition écrite).
     pub opposes: Vec<String>,
 }
@@ -296,6 +298,7 @@ mod tests_contrat_mobile {
                 recueillis: Some(24),
                 nominatifs: Some(3),
                 preoccupants: Some(1),
+                familles_informees: true,
                 opposes: vec!["Léa Durand".into()],
             }],
             oppositions: vec![],

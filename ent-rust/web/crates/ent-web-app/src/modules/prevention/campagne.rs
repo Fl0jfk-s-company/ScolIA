@@ -69,7 +69,7 @@ fn Detail(d: CampagneDetailDto, version: RwSignal<u32>) -> impl IntoView {
     let informer = Callback::new(move |_| {
         ecriture.lancer(async move {
             let n = session::client().prevention_informer_familles(id).await?;
-            Ok(format!("{n} responsable(s) prévenu(s)."))
+            Ok(format!("{n} responsable(s) prévenu(s) dans l'application. Remettez l'information sur papier à ceux qui n'ont pas de compte."))
         });
     });
     let clore = Callback::new(move |_| {
@@ -106,7 +106,7 @@ fn Detail(d: CampagneDetailDto, version: RwSignal<u32>) -> impl IntoView {
         {d.peut_gerer.then(|| view! { <Designations id=id liste=d.designes.clone() ouverte=ouverte version=version/> })}
         <Seances id=id liste=d.seances.clone() designes=d.designes.clone() ouverte=ouverte version=version/>
         <Enveloppes liste=d.enveloppes.clone() seances=d.seances.clone() peut_detruire=d.peut_gerer version=version/>
-        <Oppositions id=id liste=d.oppositions.clone() peut_retirer=d.peut_gerer ouverte=ouverte version=version/>
+        <Oppositions id=id liste=d.oppositions.clone() peut_retirer=d.peut_gerer voit_liste=d.voit_entretiens ouverte=ouverte version=version/>
         {d.voit_entretiens.then(|| view! { <Entretiens id=id liste=d.entretiens.clone() version=version/> })}
     }
 }
@@ -321,6 +321,9 @@ fn CarteSeance(s: SeanceDto, ouverte: bool, version: RwSignal<u32>) -> impl Into
         <article class="pile" aria-label=titre.clone()>
             <h3>{titre.clone()}" "<Badge libelle=libelle_etat(&s.etat) ton=if s.etat == "faite" { TonEtat::Ok } else { TonEtat::Neutre }/></h3>
             <p>{binome}</p>
+            {(a_noter && !s.familles_informees).then(|| view! {
+                <Alerte niveau=Niveau::Avertissement titre="Familles de cette classe à informer".to_string()>"La séance ne pourra être notée faite qu'après l'information des familles."</Alerte>
+            })}
             {(!s.opposes.is_empty()).then(|| view! {
                 <Alerte niveau=Niveau::Avertissement titre="Ne pas proposer le questionnaire à".to_string()>{s.opposes.join(", ")}</Alerte>
             })}
@@ -482,6 +485,7 @@ fn Oppositions(
     id: Uuid,
     liste: Vec<ent_types::prevention::OppositionDto>,
     peut_retirer: bool,
+    voit_liste: bool,
     ouverte: bool,
     version: RwSignal<u32>,
 ) -> impl IntoView {
@@ -501,7 +505,8 @@ fn Oppositions(
     view! {
         <section class="pile carte" aria-labelledby="pv-oppositions">
             <h2 id="pv-oppositions" class="vs-section-titre">"Oppositions des responsables"</h2>
-            {liste.is_empty().then(|| view! { <EtatVide titre="Aucune opposition" message="Aucune opposition n'est enregistrée."/> })}
+            {(!voit_liste).then(|| view! { <p class="texte-attenue">"Les élèves à ne pas solliciter sont indiqués sur chacune de vos séances."</p> })}
+            {(voit_liste && liste.is_empty()).then(|| view! { <EtatVide titre="Aucune opposition" message="Aucune opposition n'est enregistrée."/> })}
             <ul>
                 {liste.into_iter().map(|o| {
                     let oid = o.id;

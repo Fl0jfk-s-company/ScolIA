@@ -131,6 +131,7 @@ async fn prevention_de_bout_en_bout() {
     };
     assert!(interdit(ent.prev_prevoir_seance_for_actor(etab, prof.0, prof.1, c.id, &seance).await));
     ent.prev_prevoir_seance_for_actor(etab, dir.0, dir.1, c.id, &seance).await.unwrap();
+    assert!(refuse(ent.prev_prevoir_seance_for_actor(etab, dir.0, dir.1, c.id, &seance).await), "un double clic ne fait pas deux séances");
 
     // La famille ne voit rien avant d'être informée.
     assert!(ent.prev_famille_for_actor(etab, parent.0, parent.1).await.unwrap().is_empty());
@@ -148,6 +149,20 @@ async fn prevention_de_bout_en_bout() {
     ent.prev_famille_opposition_for_actor(etab, parent.0, parent.1, c.id, lea, true).await.unwrap();
     let d = ent.prev_campagne_for_actor(etab, prof.0, prof.1, c.id).await.unwrap();
     assert_eq!(d.seances[0].opposes.len(), 1, "le binôme voit à qui ne pas proposer");
+    assert!(d.oppositions.is_empty(), "la liste de toutes les classes n'est pas pour l'enseignant");
+    // Un enseignant désigné, mais d'une autre séance, ne voit ni ne tient celle-ci.
+    ent.prev_designer_for_actor(etab, dir.0, dir.1, c.id, &DesignerBody { user_id: dir.0, qualite: "enseignant".into() }).await.unwrap();
+    sqlx::query("UPDATE ent_prev_seance SET enseignant_user_id = $2 WHERE id = $1").bind(sid).bind(dir.0).execute(ent.pool_verif()).await.unwrap();
+    let vue = ent.prev_campagne_for_actor(etab, prof.0, prof.1, c.id).await.unwrap();
+    assert!(vue.seances.is_empty() && vue.enveloppes.is_empty());
+    assert!(introuvable(ent.prev_seance_etat_for_actor(etab, prof.0, prof.1, sid, &faite).await));
+    sqlx::query("UPDATE ent_prev_seance SET enseignant_user_id = $2 WHERE id = $1").bind(sid).bind(prof.0).execute(ent.pool_verif()).await.unwrap();
+    // Le papier de l'autre responsable s'ajoute une fois.
+    ent.prev_opposition_papier_for_actor(etab, dir.0, dir.1, c.id, lea).await.unwrap();
+    assert!(refuse(ent.prev_opposition_papier_for_actor(etab, dir.0, dir.1, c.id, lea).await));
+    let papier = ent.prev_campagne_for_actor(etab, dir.0, dir.1, c.id).await.unwrap().oppositions
+        .into_iter().find(|o| o.origine == "papier").unwrap();
+    ent.prev_retirer_opposition_for_actor(etab, dir.0, dir.1, papier.id).await.unwrap();
     assert!(introuvable(ent.prev_famille_opposition_for_actor(etab, parent.0, parent.1, c.id, cast.eleve_tom_id, true)
         .await), "pas l'enfant d'un autre");
     ent.prev_famille_opposition_for_actor(etab, parent.0, parent.1, c.id, lea, false).await.unwrap();
@@ -164,6 +179,10 @@ async fn prevention_de_bout_en_bout() {
     })
     .await
     .unwrap();
+    let reportee = EtatSeanceBody { etat: "reportee".into(), recueillis: None, nominatifs: None, preoccupants: None };
+    assert!(refuse(ent.prev_seance_etat_for_actor(etab, prof.0, prof.1, sid, &reportee).await), "l'enveloppe prouve la séance");
+    let enveloppe = ent.prev_campagne_for_actor(etab, dir.0, dir.1, c.id).await.unwrap().enveloppes[0].id;
+    assert!(refuse(ent.prev_detruire_for_actor(etab, dir.0, dir.1, enveloppe).await), "pas avant la date");
 
     // Entretiens : la personne formée, jamais l'enseignant.
     let ouvrir = NouvelEntretienBody { eleve_id: lea, origine: "questionnaire".into() };

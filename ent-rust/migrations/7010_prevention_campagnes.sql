@@ -60,6 +60,8 @@ CREATE TABLE IF NOT EXISTS public.ent_prev_seance (
     recueillis INTEGER CHECK (recueillis BETWEEN 0 AND 100),
     nominatifs INTEGER CHECK (nominatifs BETWEEN 0 AND 100),
     preoccupants INTEGER CHECK (preoccupants BETWEEN 0 AND 100),
+    -- Par séance : une classe ajoutée après l'information des autres familles reste à informer.
+    familles_informees_le DATE,
     modifie_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     cree_par UUID NOT NULL,
     CONSTRAINT ent_prev_seance_etab_id_uq UNIQUE (etablissement_id, id),
@@ -85,6 +87,7 @@ CREATE TABLE IF NOT EXISTS public.ent_prev_enveloppe (
     detruire_apres DATE NOT NULL,
     detruite_le DATE,
     detruite_par UUID,
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_prev_enveloppe_etab_id_uq UNIQUE (etablissement_id, id),
     CONSTRAINT ent_prev_enveloppe_destruction_chk CHECK ((detruite_le IS NULL) = (detruite_par IS NULL)),
     CONSTRAINT ent_prev_enveloppe_seance_fk FOREIGN KEY (etablissement_id, seance_id)
@@ -102,6 +105,7 @@ CREATE TABLE IF NOT EXISTS public.ent_prev_opposition (
     par_user_id UUID NOT NULL,
     retiree_le DATE,
     retiree_par UUID,
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_prev_opposition_etab_id_uq UNIQUE (etablissement_id, id),
     CONSTRAINT ent_prev_opposition_retrait_chk CHECK ((retiree_le IS NULL) = (retiree_par IS NULL)),
     CONSTRAINT ent_prev_opposition_campagne_fk FOREIGN KEY (etablissement_id, campagne_id)
@@ -111,6 +115,12 @@ CREATE TABLE IF NOT EXISTS public.ent_prev_opposition (
 );
 CREATE INDEX IF NOT EXISTS ent_prev_opposition_campagne_idx
     ON public.ent_prev_opposition (etablissement_id, campagne_id, eleve_id);
+-- Deux envois du même geste ne font pas deux oppositions actives.
+CREATE UNIQUE INDEX IF NOT EXISTS ent_prev_opposition_papier_uq
+    ON public.ent_prev_opposition (etablissement_id, campagne_id, eleve_id) WHERE origine = 'papier' AND retiree_le IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS ent_prev_opposition_en_ligne_uq
+    ON public.ent_prev_opposition (etablissement_id, campagne_id, eleve_id, par_user_id)
+    WHERE origine = 'en_ligne' AND retiree_le IS NULL;
 
 -- Entretien avec un élève : qui, quand, quelle suite. Jamais ce qu'il a dit ni répondu.
 CREATE TABLE IF NOT EXISTS public.ent_prev_entretien (
@@ -125,6 +135,7 @@ CREATE TABLE IF NOT EXISTS public.ent_prev_entretien (
     fait_par UUID,
     suite TEXT CHECK (suite IN ('aucune', 'accompagnement', 'information_preoccupante', 'signalement_procureur')),
     parents_informes BOOLEAN,
+    cree_le TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ent_prev_entretien_etab_id_uq UNIQUE (etablissement_id, id),
     CONSTRAINT ent_prev_entretien_fait_chk CHECK ((fait_le IS NULL) = (fait_par IS NULL)
         AND (fait_le IS NULL) = (suite IS NULL) AND (fait_le IS NULL) = (parents_informes IS NULL)),

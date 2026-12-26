@@ -6,7 +6,8 @@
 //!
 //! **Accès** : `prevention.gerer` (direction par défaut) pour tout ; une personne **désignée** sur une campagne la lit
 //! et tient ses séances, oppositions et enveloppes ; les entretiens ne s'ouvrent qu'à la direction, aux personnes
-//! formées et aux examinateurs. Le registre des faits graves est réservé à `prevention.gerer`. Les responsables
+//! formées et aux examinateurs. L'enseignant du binôme ne voit et ne tient que **ses** séances : les autres classes, la liste des
+//! oppositions et l'endroit des autres enveloppes ne le regardent pas. Le registre des faits graves est réservé à `prevention.gerer`. Les responsables
 //! titulaires de l'autorité parentale voient la campagne annoncée de leurs enfants, jamais une séance ni un entretien.
 //! L'identité de l'établissement et celle de l'appelant viennent de la session.
 
@@ -125,9 +126,15 @@ async fn journaliser(conn: &mut PgConnection, etab: Uuid, objet: &str, id: Uuid,
     Ok(())
 }
 
+/// Campagne verrouillée, pour un geste : une clôture concurrente attend, puis le geste la voit.
 async fn lire_campagne(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<CampagneDto, EntDbError> {
+    lire_campagne_avec(conn, etab, id, " FOR UPDATE").await
+}
+
+async fn lire_campagne_avec(conn: &mut PgConnection, etab: Uuid, id: Uuid, verrou: &str)
+    -> Result<CampagneDto, EntDbError> {
     let l: Option<LigneCampagne> = sqlx::query_as(&format!(
-        "SELECT {COLONNES_CAMPAGNE} FROM ent_prev_campagne WHERE etablissement_id = $1 AND id = $2 FOR UPDATE"
+        "SELECT {COLONNES_CAMPAGNE} FROM ent_prev_campagne WHERE etablissement_id = $1 AND id = $2{verrou}"
     ))
     .bind(etab)
     .bind(id)
@@ -340,7 +347,8 @@ impl PgEnt {
         -> Result<CampagneDetailDto, EntDbError> {
         let acces = self.prev_acces(etab, acteur, role, id).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let campagne = lire_campagne(&mut tx, etab, id).await?;
+        let campagne = lire_campagne_avec(&mut tx, etab, id, "").await?;
+        let tout = acces.voit_entretiens();
         let designes: Vec<(Uuid, Uuid, String, String)> = sqlx::query_as(
             "SELECT d.id, d.user_id, u.display_name, d.qualite FROM ent_prev_designe d
                JOIN ent_user u ON u.id = d.user_id
@@ -353,18 +361,22 @@ impl PgEnt {
         .await
         .map_err(db)?;
         type LigneSeance = (Uuid, Uuid, String, NaiveDate, Option<String>, Option<String>, String, Option<i32>,
-                            Option<i32>, Option<i32>);
+                            Option<i32>, Option<i32>, bool);
         let seances: Vec<LigneSeance> = sqlx::query_as(
             "SELECT s.id, s.classe_id, c.libelle, s.prevue_le, u1.display_name, u2.display_name, s.etat,
-                    s.recueillis, s.nominatifs, s.preoccupants
+                    s.recueillis, s.nominatifs, s.preoccupants, s.familles_informees_le IS NOT NULL
                FROM ent_prev_seance s
                JOIN ent_classe c ON c.etablissement_id = s.etablissement_id AND c.id = s.classe_id
                LEFT JOIN ent_user u1 ON u1.id = s.enseignant_user_id
                LEFT JOIN ent_user u2 ON u2.id = s.formee_user_id
-              WHERE s.etablissement_id = $1 AND s.campagne_id = $2 ORDER BY s.prevue_le, c.libelle",
+              WHERE s.etablissement_id = $1 AND s.campagne_id = $2
+                AND ($3 OR $4 IN (s.enseignant_user_id, s.formee_user_id))
+              ORDER BY s.prevue_le, c.libelle",
         )
         .bind(etab)
         .bind(id)
+        .bind(tout)
+        .bind(acteur)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -385,10 +397,12 @@ impl PgEnt {
         let oppositions: Vec<(Uuid, Uuid, String, String, NaiveDate)> = sqlx::query_as(&format!(
             "SELECT o.id, o.eleve_id, {NOM_ELEVE}, o.origine, o.recue_le FROM ent_prev_opposition o
                JOIN ent_eleve e ON e.etablissement_id = o.etablissement_id AND e.id = o.eleve_id
-              WHERE o.etablissement_id = $1 AND o.campagne_id = $2 AND o.retiree_le IS NULL ORDER BY 3, o.recue_le"
+              WHERE o.etablissement_id = $1 AND o.campagne_id = $2 AND o.retiree_le IS NULL AND $3
+              ORDER BY 3, o.recue_le"
         ))
         .bind(etab)
         .bind(id)
+        .bind(tout)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -419,10 +433,14 @@ impl PgEnt {
                FROM ent_prev_enveloppe v
                JOIN ent_prev_seance s ON s.etablissement_id = v.etablissement_id AND s.id = v.seance_id
                JOIN ent_classe c ON c.etablissement_id = s.etablissement_id AND c.id = s.classe_id
-              WHERE v.etablissement_id = $1 AND s.campagne_id = $2 ORDER BY v.detruire_apres, c.libelle",
+              WHERE v.etablissement_id = $1 AND s.campagne_id = $2
+                AND ($3 OR $4 IN (s.enseignant_user_id, s.formee_user_id))
+              ORDER BY v.detruire_apres, c.libelle",
         )
         .bind(etab)
         .bind(id)
+        .bind(tout)
+        .bind(acteur)
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
@@ -437,7 +455,7 @@ impl PgEnt {
                 .collect(),
             seances: seances
                 .into_iter()
-                .map(|(sid, classe_id, classe, prevue_le, enseignant, formee, etat, recueillis, nominatifs, preoccupants)| {
+                .map(|(sid, classe_id, classe, prevue_le, enseignant, formee, etat, recueillis, nominatifs, preoccupants, familles_informees)| {
                     SeanceDto {
                         id: sid,
                         campagne_id: id,
@@ -450,6 +468,7 @@ impl PgEnt {
                         recueillis,
                         nominatifs,
                         preoccupants,
+                        familles_informees,
                         opposes: opposes.iter().filter(|(c, _)| *c == classe_id).map(|(_, n)| n.clone()).collect(),
                     }
                 })
@@ -577,6 +596,19 @@ impl PgEnt {
         if b.enseignant_user_id.is_some() && b.enseignant_user_id == b.formee_user_id {
             return Err(invalide("Le binôme réunit deux personnes différentes."));
         }
+        let deja: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_prev_seance
+                             WHERE etablissement_id = $1 AND campagne_id = $2 AND classe_id = $3 AND etat = 'prevue')",
+        )
+        .bind(etab)
+        .bind(campagne)
+        .bind(b.classe_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if deja {
+            return Err(conflit("Une séance est déjà prévue pour cette classe."));
+        }
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO ent_prev_seance (id, etablissement_id, campagne_id, classe_id, prevue_le,
@@ -611,11 +643,32 @@ impl PgEnt {
         c.ok_or_else(introuvable)
     }
 
+    /// Une séance se tient par qui voit toute la campagne, ou par le binôme de cette séance ; sinon elle est introuvable.
+    async fn prev_exiger_seance(&self, etab: Uuid, acteur: Uuid, role: &str, campagne: Uuid, seance: Uuid)
+        -> Result<(), EntDbError> {
+        if self.prev_acces(etab, acteur, role, campagne).await?.voit_entretiens() {
+            return Ok(());
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let sienne: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM ent_prev_seance WHERE etablissement_id = $1 AND id = $2
+                               AND $3 IN (enseignant_user_id, formee_user_id))",
+        )
+        .bind(etab)
+        .bind(seance)
+        .bind(acteur)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        if sienne { Ok(()) } else { Err(introuvable()) }
+    }
+
     /// Déclarer une séance faite (avec ses comptes, sans aucun nom), reportée ou annulée.
     pub async fn prev_seance_etat_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, seance: Uuid,
                                             b: &EtatSeanceBody) -> Result<(), EntDbError> {
         let campagne = self.prev_campagne_de_seance(etab, seance).await?;
-        self.prev_acces(etab, acteur, role, campagne).await?;
+        self.prev_exiger_seance(etab, acteur, role, campagne, seance).await?;
         parmi(&b.etat, &["faite", "reportee", "annulee", "prevue"], "État de séance inconnu.")?;
         let comptes = if b.etat == "faite" {
             match (b.recueillis, b.nominatifs, b.preoccupants) {
@@ -631,8 +684,9 @@ impl PgEnt {
         let c = lire_campagne(&mut tx, etab, campagne).await?;
         ouverte(&c)?;
         if b.etat == "faite" {
-            let (binome, prevue_le): (bool, NaiveDate) = sqlx::query_as(
-                "SELECT enseignant_user_id IS NOT NULL AND ($3 = 'harcelement' OR formee_user_id IS NOT NULL), prevue_le
+            let (binome, prevue_le, informees): (bool, NaiveDate, bool) = sqlx::query_as(
+                "SELECT enseignant_user_id IS NOT NULL AND ($3 = 'harcelement' OR formee_user_id IS NOT NULL), prevue_le,
+                        familles_informees_le IS NOT NULL
                    FROM ent_prev_seance WHERE etablissement_id = $1 AND id = $2",
             )
             .bind(etab)
@@ -647,8 +701,20 @@ impl PgEnt {
             if prevue_le > aujourdhui(&mut tx, etab).await? {
                 return Err(conflit("La séance n'a pas encore eu lieu."));
             }
-            if c.familles_informees_le.is_none() {
-                return Err(conflit("Les familles doivent être informées avant la passation."));
+            if !informees {
+                return Err(conflit("Les familles de cette classe doivent être informées avant la passation."));
+            }
+        } else {
+            let copies: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM ent_prev_enveloppe WHERE etablissement_id = $1 AND seance_id = $2)",
+            )
+            .bind(etab)
+            .bind(seance)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if copies {
+                return Err(conflit("Une enveloppe est enregistrée pour cette séance : elle a eu lieu."));
             }
         }
         sqlx::query(
@@ -671,7 +737,7 @@ impl PgEnt {
     pub async fn prev_sceller_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, b: &NouvelleEnveloppeBody)
         -> Result<(), EntDbError> {
         let campagne = self.prev_campagne_de_seance(etab, b.seance_id).await?;
-        self.prev_acces(etab, acteur, role, campagne).await?;
+        self.prev_exiger_seance(etab, acteur, role, campagne, b.seance_id).await?;
         parmi(&b.nature, &["courante", "violence"], "Nature d'enveloppe inconnue.")?;
         if !(1..=100).contains(&b.nombre) {
             return Err(invalide("Nombre de copies : 1 à 100."));
@@ -681,6 +747,16 @@ impl PgEnt {
         let c = lire_campagne(&mut tx, etab, campagne).await?;
         if b.scellee_le > aujourdhui(&mut tx, etab).await? {
             return Err(invalide("La date de scellement est future."));
+        }
+        let faite: bool =
+            sqlx::query_scalar("SELECT etat = 'faite' FROM ent_prev_seance WHERE etablissement_id = $1 AND id = $2")
+                .bind(etab)
+                .bind(b.seance_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+        if !faite {
+            return Err(conflit("Notez d'abord la séance comme faite."));
         }
         let r = reglages(&mut tx, etab).await?;
         let ans = if c.nature == "vss" { r.conservation_vss_ans } else { r.conservation_harcelement_ans };
@@ -711,6 +787,17 @@ impl PgEnt {
         self.prev_exiger_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let jour = aujourdhui(&mut tx, etab).await?;
+        let apres: Option<NaiveDate> = sqlx::query_scalar(
+            "SELECT detruire_apres FROM ent_prev_enveloppe WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        if apres.is_some_and(|d| jour <= d) {
+            return Err(conflit("La durée de conservation de cette enveloppe n'est pas écoulée."));
+        }
         let n = sqlx::query(
             "UPDATE ent_prev_enveloppe SET detruite_le = $3, detruite_par = $4
               WHERE etablissement_id = $1 AND id = $2 AND detruite_le IS NULL",
@@ -741,10 +828,10 @@ impl PgEnt {
         exiger_eleve_concerne(&mut tx, etab, campagne, eleve).await?;
         let jour = aujourdhui(&mut tx, etab).await?;
         let id = Uuid::new_v4();
-        sqlx::query(
+        let n = sqlx::query(
             "INSERT INTO ent_prev_opposition (id, etablissement_id, campagne_id, eleve_id, origine, recue_le,
                                               par_user_id)
-             VALUES ($1, $2, $3, $4, 'papier', $5, $6)",
+             VALUES ($1, $2, $3, $4, 'papier', $5, $6) ON CONFLICT DO NOTHING",
         )
         .bind(id)
         .bind(etab)
@@ -754,7 +841,11 @@ impl PgEnt {
         .bind(acteur)
         .execute(&mut *tx)
         .await
-        .map_err(db)?;
+        .map_err(db)?
+        .rows_affected();
+        if n == 0 {
+            return Err(conflit("Une opposition sur papier est déjà enregistrée pour cet élève."));
+        }
         journaliser(&mut tx, etab, "opposition", id, "saisie", acteur).await?;
         tx.commit().await.map_err(db)
     }
@@ -881,8 +972,19 @@ impl PgEnt {
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-        if comptes.is_empty() {
-            return Err(conflit("Prévoyez d'abord les séances : aucun responsable à informer."));
+        // Les séances de la campagne deviennent annoncées, même si aucun responsable n'a de compte (information sur papier).
+        let seances = sqlx::query(
+            "UPDATE ent_prev_seance SET familles_informees_le = COALESCE(familles_informees_le, ent_aujourdhui_etab($1))
+              WHERE etablissement_id = $1 AND campagne_id = $2 AND etat <> 'annulee'",
+        )
+        .bind(etab)
+        .bind(campagne)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if seances == 0 {
+            return Err(conflit("Prévoyez d'abord les séances : aucune classe à informer."));
         }
         let (titre, corps) = if c.nature == "vss" {
             ("Questionnaire annuel à l'école",
@@ -938,7 +1040,7 @@ impl PgEnt {
                               AND o.par_user_id = $2 AND o.origine = 'en_ligne')
                FROM ent_prev_campagne c
                JOIN ent_prev_seance s ON s.etablissement_id = c.etablissement_id AND s.campagne_id = c.id
-                                     AND s.etat <> 'annulee'
+                                     AND s.etat <> 'annulee' AND s.familles_informees_le IS NOT NULL
                JOIN ent_affectation a ON a.etablissement_id = s.etablissement_id AND a.classe_id = s.classe_id
                                      AND (a.date_fin IS NULL OR a.date_fin >= ent_aujourdhui_etab($1))
                JOIN ent_eleve e ON e.etablissement_id = a.etablissement_id AND e.id = a.eleve_id
@@ -1003,7 +1105,7 @@ impl PgEnt {
             sqlx::query(
                 "INSERT INTO ent_prev_opposition (id, etablissement_id, campagne_id, eleve_id, origine, recue_le,
                                                   par_user_id)
-                 VALUES ($1, $2, $3, $4, 'en_ligne', $5, $6)",
+                 VALUES ($1, $2, $3, $4, 'en_ligne', $5, $6) ON CONFLICT DO NOTHING",
             )
             .bind(id)
             .bind(etab)

@@ -86,7 +86,7 @@ fun EcranMaPrevention(modele: AppModele) {
                         Text("${c.prenom} : ${Prevention.libelleNature(c.nature)}", style = MaterialTheme.typography.titleMedium)
                         Text(Prevention.periode(c.debut, c.fin))
                         Text(c.texte)
-                        if (c.opposee) Text("Vous vous êtes opposé à la participation.", color = MaterialTheme.colorScheme.error)
+                        if (c.opposee) Text("Une opposition à la participation est enregistrée.", color = MaterialTheme.colorScheme.error)
                         if (c.peutEcrire) {
                             OutlinedButton(
                                 enabled = !envoi,

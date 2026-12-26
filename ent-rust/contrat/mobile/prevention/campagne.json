@@ -21,6 +21,7 @@
         "classe_id": "00000000-0000-0000-0000-000000000004",
         "enseignant": "Camille Martin",
         "etat": "faite",
+        "familles_informees": true,
         "formee": "Sacha Petit",
         "id": "00000000-0000-0000-0000-000000000003",
         "nominatifs": 3,
