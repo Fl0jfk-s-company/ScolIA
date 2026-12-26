@@ -157,6 +157,7 @@ pub mod postbac;
 pub mod postbac_crous;
 pub mod postbac_statut;
 pub mod prelevements;
+pub mod prevention;
 pub mod protections;
 pub mod publications;
 pub mod qui_appeler;

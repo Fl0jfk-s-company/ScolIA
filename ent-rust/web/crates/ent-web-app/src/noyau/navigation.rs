@@ -176,6 +176,8 @@ pub const ACCUEIL_DISCIPLINE: &str = "/web/discipline/accueil";
 pub const SUIVIS_DISCIPLINE: &str = "/web/discipline/suivis";
 pub const COMMISSION_DISCIPLINE: &str = "/web/discipline/commission";
 pub const HARCELEMENT_DISCIPLINE: &str = "/web/discipline/harcelement";
+/// Prévention (migration 7010) : campagnes annuelles (personnel) et information des familles.
+pub use crate::modules::prevention::{ADRESSE_MA_PREVENTION, ADRESSE_PREVENTION};
 pub const SIGNALER_HARCELEMENT: &str = "/web/discipline/signaler";
 pub const PROCEDURE_FAMILLE: &str = "/web/discipline/famille";
 /// Infirmerie (S2-11) : tableau du jour ; fiche d'un élève : `/web/infirmerie/eleves/{id}`.
@@ -731,6 +733,17 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Harcèlement",
             HARCELEMENT_DISCIPLINE,
+            NomIcone::Personne,
+        ));
+    }
+    // Prévention : la désignation sur une campagne ouvre la page sans droit particulier, le serveur filtre.
+    if droits.personnel {
+        v.push(entree("Prévention", ADRESSE_PREVENTION, NomIcone::Personne));
+    }
+    if droits.portail_famille {
+        v.push(entree(
+            "Prévention",
+            ADRESSE_MA_PREVENTION,
             NomIcone::Personne,
         ));
     }
@@ -1640,6 +1653,7 @@ mod tests {
                 CAHIER_JOURNAL,
                 LIVRET_ECOLE,
                 EQUIPE_ECOLE,
+                ADRESSE_PREVENTION,
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
@@ -1687,6 +1701,7 @@ mod tests {
                 CLASSES,
                 VIE_SCOLAIRE,
                 JOURNEE,
+                ADRESSE_PREVENTION,
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
@@ -1732,6 +1747,7 @@ mod tests {
                 MON_AGENDA,
                 EDT_SEMAINE,
                 CLASSES,
+                ADRESSE_PREVENTION,
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
@@ -1771,6 +1787,7 @@ mod tests {
                 CHANGEMENTS_EDT,
                 AGENDA,
                 MON_CAHIER,
+                ADRESSE_MA_PREVENTION,
                 EVALUATIONS,
                 ABSENCES,
                 PROCEDURE_FAMILLE,
@@ -1821,6 +1838,7 @@ mod tests {
                 CLASSES,
                 VIE_SCOLAIRE,
                 JOURNEE,
+                ADRESSE_PREVENTION,
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
@@ -2305,6 +2323,7 @@ mod tests {
                 CHANGEMENTS_EDT,
                 AGENDA,
                 MON_CAHIER,
+                ADRESSE_MA_PREVENTION,
                 EVALUATIONS,
                 ABSENCES,
                 PROCEDURE_FAMILLE,

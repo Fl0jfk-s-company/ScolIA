@@ -202,6 +202,9 @@ pub enum Action {
     /// Socle 13, lot D9 : ouvrir et conduire les situations de harcèlement (DIS-251 à DIS-258). Les référents
     /// désignés sur une situation y agissent par leur désignation, sans ce droit ; personne d'autre ne la lit (R-DS23).
     DisciplineHarcelementGerer,
+    /// Prévention des atteintes aux élèves (migration 7010) : campagnes annuelles, désignations, registre des faits
+    /// graves. Les personnes désignées agissent sur leur campagne sans ce droit.
+    PreventionGerer,
     /// Socle 13, lot D10 : pilotage de la discipline sans nom (registre anonymisé des sanctions, bilan au conseil
     /// d'administration, indicateurs sous secret statistique, bilan des situations de harcèlement) et signalements
     /// externes tracés (« Faits établissement », RG-17 ; DIS-259, DIS-264, DIS-286). Direction.
@@ -1677,6 +1680,8 @@ impl Action {
         EdtAbonner,
         CompetencesAttestationsSaisir,
         CompetencesAttestationsCorriger,
+        // Prévention des atteintes aux élèves (migration 7010).
+        PreventionGerer,
         FacturationGuichet,
         FacturationEmettre,
         FacturationAvoirs,
@@ -1849,6 +1854,7 @@ impl Action {
             Self::DisciplineRecoursGerer => "discipline.recours.gerer",
             Self::DisciplineSuiviGerer => "discipline.suivi.gerer",
             Self::DisciplineHarcelementGerer => "discipline.harcelement.gerer",
+            Self::PreventionGerer => "prevention.gerer",
             Self::DisciplinePilotageLire => "discipline.pilotage.lire",
             Self::AuditLire => "audit.lire",
             Self::FacturationGerer => "facturation.gerer",
@@ -2363,6 +2369,7 @@ impl Action {
             Self::DisciplineRecoursGerer => "Recours contre une sanction : enregistrement, issue, dossier d'appel",
             Self::DisciplineSuiviGerer => "Suivis éducatifs et mesures éducatives (ouvrir, équipe, entrées, bilan)",
             Self::DisciplineHarcelementGerer => "Situations de harcèlement : ouvrir, référents, étapes, éloignements, transmissions",
+            Self::PreventionGerer => "Prévention : questionnaires annuels, personnes désignées, faits graves à transmettre",
             Self::DisciplinePilotageLire => "Pilotage de la discipline sans nom (registre, bilan au CA, indicateurs) et signalements externes",
             Self::AuditLire => "Consulter le journal d'audit et des consultations sensibles",
             Self::FacturationGerer => "Facturation : créer, émettre, encaisser",
@@ -2877,6 +2884,7 @@ impl Action {
             | Self::DisciplineRecoursGerer
             | Self::DisciplineSuiviGerer
             | Self::DisciplineHarcelementGerer
+            | Self::PreventionGerer
             | Self::DisciplinePilotageLire => {
                 &[Portee::Etablissement]
             }
@@ -3751,6 +3759,7 @@ pub fn modele_par_defaut(role: Role) -> Vec<(Action, Portee)> {
     // Lot D9 : la direction seule par défaut ; les référents agissent par leur désignation sur la situation (R-DS23).
     if matches!(role, Role::Admin | Role::Direction) {
         d.push(etab(DisciplineHarcelementGerer));
+        d.push(etab(PreventionGerer));
         // Lot D10 : le pilotage sans nom et les signalements externes relèvent de la direction.
         d.push(etab(DisciplinePilotageLire));
     }

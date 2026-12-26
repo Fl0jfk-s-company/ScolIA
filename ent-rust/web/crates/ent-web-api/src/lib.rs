@@ -154,6 +154,7 @@ mod personnels_delegations;
 mod personnels_invitation;
 mod postbac;
 mod postbac_bts;
+mod prevention;
 mod reglages;
 mod structure_lieux;
 mod suivi;

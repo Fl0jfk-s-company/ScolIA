@@ -157,6 +157,7 @@ pub mod personnels_services;
 pub mod personnels_suivi;
 pub mod pilotage;
 pub mod portail;
+pub mod prevention;
 pub mod propositions;
 pub mod publications;
 pub mod recherche;

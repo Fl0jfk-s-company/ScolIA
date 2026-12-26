@@ -1,0 +1,17 @@
+{
+  "corps": [
+    {
+      "campagne_id": "00000000-0000-0000-0000-000000000001",
+      "eleve_id": "00000000-0000-0000-0000-000000000002",
+      "nature": "vss",
+      "opposee": false,
+      "passation_debut": "2027-03-01",
+      "passation_fin": "2027-03-12",
+      "peut_ecrire": true,
+      "prenom": "Léa",
+      "texte": "Questionnaire annuel proposé en classe sur papier."
+    }
+  ],
+  "route": "GET /prevention/famille",
+  "statut": 200
+}

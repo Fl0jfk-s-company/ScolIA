@@ -83,6 +83,8 @@ object RegistreModules {
         declarationPorteMonnaie,
         declarationRecus,
         declarationAttestations,
+        declarationMaPrevention,
+        declarationPassationsPrevention,
         declarationPrelevements,
         declarationRencontres,
         DossierAssiduiteModule.declaration,
