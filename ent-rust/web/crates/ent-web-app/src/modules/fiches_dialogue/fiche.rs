@@ -8,8 +8,8 @@ use ent_types::orientation::{
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
-    Alerte, Badge, Bouton, Case, ChampTexte, Niveau, Selection, Squelette, TonEtat, Variante,
-    ZoneTexte,
+    Alerte, Badge, Bouton, Case, ChampTexte, Confirmation, Niveau, Selection, Squelette, TonEtat,
+    Variante, ZoneTexte,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -753,7 +753,9 @@ fn Constat(id: Uuid, non_notifies: Vec<String>, ecriture: Ecriture) -> impl Into
 #[component]
 fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
     let id = f.id;
-    let gestion = f.actions.decider;
+    let conduire = f.actions.conduire_appel;
+    let juger = f.actions.juger_appel;
+    let confirme_jugement = RwSignal::new(false);
     let retirer = f.actions.retirer_appel;
     let exigee = f.actions.preuve_passkey;
     let commission = RwSignal::new(a.commission.clone().unwrap_or_default());
@@ -761,14 +763,17 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
     let piece = RwSignal::new(String::new());
     let destination = RwSignal::new(String::new());
     let observations = RwSignal::new(String::new());
-    let options: Vec<(String, String)> =
-        std::iter::once((String::new(), "Maintenir la décision".to_string()))
-            .chain(
-                f.destinations
-                    .iter()
-                    .map(|d| (d.id.to_string(), format!("Réformer : {}", d.libelle))),
-            )
-            .collect();
+    let options: Vec<(String, String)> = [
+        (String::new(), "Choisir…".to_string()),
+        ("maintien".to_string(), "Maintenir la décision".to_string()),
+    ]
+    .into_iter()
+    .chain(
+        f.destinations
+            .iter()
+            .map(|d| (d.id.to_string(), format!("Réformer : {}", d.libelle))),
+    )
+    .collect();
     let ouvert = !matches!(a.etat.as_str(), "decide" | "retire" | "clos");
     let juge = a.etat == "decide";
     let demander_maintien = f.actions.demander_maintien;
@@ -795,7 +800,7 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
                         view! {
                             <li>
                                 {p.libelle} " : " {recue.map(|d| format!("reçue le {}", date_fr(d))).unwrap_or_else(|| "attendue".into())}
-                                {(gestion && ouvert && recue.is_none()).then(|| view! {
+                                {(conduire && ouvert && recue.is_none()).then(|| view! {
                                     " " <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                         ecriture.lancer(async move {
                                             session::client().fdo_appel_dossier(id, None, None, None, Some(pid)).await?;
@@ -816,7 +821,7 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
                         view! {
                             <li>
                                 {m.nom} " (" {m.qualite} ")"
-                                {(gestion && ouvert).then(|| view! {
+                                {(conduire && ouvert).then(|| view! {
                                     " " <Bouton variante=Variante::Discret en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                                         ecriture.lancer(async move {
                                             session::client().fdo_commission_retirer(id, mid).await?;
@@ -841,7 +846,7 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
                     })>"Demander le maintien dans la classe actuelle"</Bouton>
                 </div>
             })}
-            {(gestion && maintien_demande.is_some() && maintien_accorde.is_none()).then(|| view! {
+            {(juger && maintien_demande.is_some() && maintien_accorde.is_none()).then(|| view! {
                 <div class="fgc-actions">
                     <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                         ecriture.lancer(async move {
@@ -851,7 +856,7 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
                     })>"Enregistrer le maintien"</Bouton>
                 </div>
             })}
-            {(gestion && juge).then(|| view! {
+            {(juger && juge).then(|| view! {
                 <div class="fgc-actions">
                     <Bouton variante=Variante::Secondaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
                         ecriture.lancer(async move {
@@ -872,7 +877,7 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
                     })>"Retirer mon appel"</Bouton>
                 </div>
             })}
-            {(gestion && ouvert).then(|| view! {
+            {(conduire && ouvert).then(|| view! {
                 <details>
                     <summary>"Conduire l'appel"</summary>
                     <ChampTexte id="fdo-com" libelle="Commission" valeur=commission/>
@@ -907,18 +912,37 @@ fn Appel(f: FicheDto, a: AppelDto, ecriture: Ecriture) -> impl IntoView {
                             });
                         })>"Ajouter le membre"</Bouton>
                     </div>
+                </details>
+            })}
+            {(juger && ouvert).then(|| view! {
+                <details>
+                    <summary>"Enregistrer la décision de la commission"</summary>
                     <Selection id="fdo-jug" libelle="Décision de la commission" valeur=destination options=options.clone()/>
                     <ZoneTexte id="fdo-obs" libelle="Observations" valeur=observations/>
                     <div class="fgc-actions">
                         <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            if destination.get_untracked().is_empty() {
+                                ecriture.erreur.set(Some("Choisissez la décision de la commission.".to_string()));
+                            } else {
+                                confirme_jugement.set(true);
+                            }
+                        })>"Enregistrer la décision d'appel"</Bouton>
+                    </div>
+                    <Confirmation
+                        ouvert=confirme_jugement
+                        id="fdo-jug-conf"
+                        titre="Enregistrer la décision d'appel ?"
+                        message="La décision devient définitive et la famille est prévenue tout de suite."
+                        libelle_confirmer="Enregistrer et prévenir"
+                        on_confirmer=Callback::new(move |_| {
                             let d = Uuid::parse_str(&destination.get_untracked()).ok();
                             let o = facultatif(&observations.get_untracked());
                             ecriture.lancer(async move {
                                 session::client().fdo_appel_decider(id, d, o).await?;
                                 Ok("Décision d'appel enregistrée et notifiée.".to_string())
                             });
-                        })>"Enregistrer la décision d'appel"</Bouton>
-                    </div>
+                        })
+                    />
                 </details>
             })}
         </section>

@@ -153,7 +153,8 @@ pub(crate) struct Faits {
     anciens: Vec<(Uuid, String, Uuid, Option<String>)>,
     /// Étapes dont un désaccord a été tranché par la direction : (fiche, étape).
     tranches: Vec<(Uuid, String)>,
-    appels: Vec<(Uuid, Uuid, String)>,
+    /// Fiche, décision, état, maintien demandé et pas encore enregistré.
+    appels: Vec<(Uuid, Uuid, String, bool)>,
 }
 
 impl Faits {
@@ -201,7 +202,7 @@ impl Faits {
                 .bind(etab).bind(&ids).fetch_all(&mut *conn).await.map_err(db)?,
             tranches: sqlx::query_as("SELECT DISTINCT fiche_id, etape FROM orn_depot WHERE etablissement_id = $1 AND fiche_id = ANY($2) AND resolution IS NOT NULL")
                 .bind(etab).bind(&ids).fetch_all(&mut *conn).await.map_err(db)?,
-            appels: sqlx::query_as("SELECT fiche_id, decision_id, etat FROM orn_appel WHERE etablissement_id = $1 AND fiche_id = ANY($2) AND etat <> 'retire'")
+            appels: sqlx::query_as("SELECT fiche_id, decision_id, etat, maintien_demande_le IS NOT NULL AND maintien_accorde_le IS NULL FROM orn_appel WHERE etablissement_id = $1 AND fiche_id = ANY($2) AND etat <> 'retire'")
                 .bind(etab).bind(&ids).fetch_all(&mut *conn).await.map_err(db)?,
             depots,
         })
@@ -402,6 +403,10 @@ impl Faits {
                     "Appel reçu : compléter le dossier et le transmettre".into(),
                 ),
                 "transmis" => ("appel", "Appel transmis : attendre la commission".into()),
+                _ if a.3 => (
+                    "appel",
+                    "Maintien demandé par la famille : à enregistrer par la direction".into(),
+                ),
                 _ => ("definitive", "Décision définitive après appel".into()),
             };
         }
@@ -1594,6 +1599,9 @@ impl PgEnt {
                         || faits.etat_accord(&f, d, maintenant) == "en_attente_second"
                 }),
             gerer: qui == Qui::Gestion,
+            // `decider` est faux dès qu'un appel existe : conduire et juger l'appel ont leurs propres droits.
+            conduire_appel: vivante && qui == Qui::Gestion && appel.is_some(),
+            juger_appel: vivante && decideur && appel.is_some(),
         };
         let etapes = faits
             .etapes
