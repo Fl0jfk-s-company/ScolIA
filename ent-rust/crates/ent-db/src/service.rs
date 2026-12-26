@@ -18272,13 +18272,14 @@ Sans action de votre part, l'adresse changera dès que la nouvelle aura été co
             return Err(EntDbError::FichierAbsent);
         }
         let (nom, mime) = nom_fichier_document(&doc);
-        // Bulletin dont ce lecteur ne doit pas lire la rubrique « accompagnements » : le lien vise une copie sans elle.
+        // Bulletin dont ce lecteur ne doit pas lire la rubrique « accompagnements » : le lien vise une copie sans elle,
+        // détruite par le passage quotidien (`passages_quotidiens::COPIES_DOCUMENTS`).
         let sans_rubrique = self
             .bulletin_du_document_sans_accompagnements(etablissement_id, role, doc.id)
             .await?;
         let copie = match &sans_rubrique {
             Some(octets) => {
-                let copie = ent_object::ObjectStore::key_for(etablissement_id, "documents", Uuid::new_v4(), "pdf");
+                let copie = ent_object::ObjectStore::key_for(etablissement_id, "documents-copies", Uuid::new_v4(), "pdf");
                 self.refleter_dans_magasin(etablissement_id, &copie, &mime, octets).await?;
                 Some(copie)
             }
