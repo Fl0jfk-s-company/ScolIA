@@ -4,7 +4,7 @@
 
 pub const NAT: &[(&str, &str, i64)] = &[
     ("plafond_ss_mensuel", "", 400_500),
-    ("plafond_ss_horaire", "", 2_600),
+    ("plafond_ss_horaire", "", 3_000),
     ("smic_horaire", "", 1_202),
     ("heures_temps_plein_mensuelles", "", 15_167),
     ("pss_multiple_t2", "", 8_000_000),
@@ -57,9 +57,9 @@ pub const NAT: &[(&str, &str, i64)] = &[
     ("taux_cpf_cdd", "", 10_000),
     ("seuil_effectif_11", "", 11),
     ("seuil_effectif_50", "", 50),
-    ("apprenti_seuil_smic", "", 790_000),
+    ("apprenti_seuil_smic", "", 500_000),
     ("stagiaire_taux_franchise", "", 150_000),
-    ("hs_reduction_sal_taux", "", 111_310),
+    ("hs_reduction_sal_taux", "", 113_100),
     ("hs_exoneration_ir_plafond", "", 750_000),
     ("contingent_heures_sup", "", 22_000),
     ("grille_neutre_pas", "0", 0),
