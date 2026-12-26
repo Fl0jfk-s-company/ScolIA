@@ -24,10 +24,10 @@ mod fil;
 mod guichet;
 mod modele_famille;
 pub use famille::PageSortieFamille;
-mod jour_j;
-mod message_transporteur;
 pub mod argent;
 pub mod argent_suite;
+mod jour_j;
+mod message_transporteur;
 pub mod modele;
 mod modele_achats;
 mod modele_bilan;
@@ -560,7 +560,7 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         {d.acces.participants.then(|| view! { <engagement::PanneauEngagement id=id/> })}
         {d.acces.autoriser.then(|| view! { <guichet::PanneauDesaccords id=id/> })}
         {d.acces.participants.then(|| view! { <guichet::PanneauGuichet id=id/> })}
-        {d.acces.participants.then(|| view! { <argent::PanneauArgent id=id/> })}
+        {d.acces.detail.then(|| view! { <argent::PanneauArgent id=id/> })}
         {d.acces.participants.then(|| view! { <suivi::SuiviSignatures id=id direction=d.acces.autoriser/> })}
         <repercussions::Repercussions d=d.clone() ecriture=ecriture/>
         <annulation::Annulation d=d.clone() ecriture=ecriture/>

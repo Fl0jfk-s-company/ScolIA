@@ -45,11 +45,7 @@ impl ApiClient {
     }
 
     /// `POST /finances/reductions/{id}/eleves` : accorde une réduction `personnel` ou `autre` à un élève.
-    pub async fn accorder_reduction(
-        &self,
-        id: Uuid,
-        eleve_id: Uuid,
-    ) -> Result<(), ApiError> {
+    pub async fn accorder_reduction(&self, id: Uuid, eleve_id: Uuid) -> Result<(), ApiError> {
         self.appel::<()>(
             Methode::Post,
             &format!("/finances/reductions/{id}/eleves"),

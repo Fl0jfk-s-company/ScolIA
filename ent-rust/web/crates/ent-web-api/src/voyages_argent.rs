@@ -100,7 +100,7 @@ pub struct AvoirVoyage {
     #[serde(default)]
     pub frais_retenus_centimes: i64,
     pub montant_propose_centimes: i64,
-    /// `propose`, `retenu` ou `ecarte`.
+    /// `propose`, `a_revoir`, `retenu` ou `ecarte`.
     pub statut: String,
     #[serde(default)]
     pub montant_retenu_centimes: Option<i64>,
@@ -135,6 +135,7 @@ pub struct AcompteVoyage {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct LigneBordereauVoyage {
     pub id: Uuid,
+    pub participant_id: Uuid,
     pub eleve_nom: String,
     pub eleve_prenom: String,
     pub numero_cheque: String,
@@ -167,7 +168,67 @@ pub struct BordereauVoyage {
     pub lignes: Vec<LigneBordereauVoyage>,
 }
 
+/// Demande d'aide ou de report ; au-delà du seuil, elle attend une seconde personne.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DemandeArgentVoyage {
+    pub id: Uuid,
+    /// `aide` ou `report`.
+    pub nature: String,
+    pub participant_id: Uuid,
+    #[serde(default)]
+    pub vers_participant_id: Option<Uuid>,
+    #[serde(default)]
+    pub source: Option<String>,
+    pub montant_centimes: i64,
+    pub motif: String,
+    pub demande_par_user_id: Uuid,
+    /// `en_attente`, `expiree`, `appliquee`, `refusee` ou `retiree`.
+    pub statut: String,
+}
+
 impl ApiClient {
+    /// `GET /voyages/{id}/argent/demandes`.
+    pub async fn voyage_argent_demandes(
+        &self,
+        id: Uuid,
+    ) -> Result<Vec<DemandeArgentVoyage>, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/voyages/{id}/argent/demandes"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/argent/demandes/{did}/validation` : par une **autre** personne que le demandeur.
+    pub async fn voyage_argent_valider_demande(
+        &self,
+        id: Uuid,
+        demande: Uuid,
+    ) -> Result<DecisionAideVoyage, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/argent/demandes/{demande}/validation"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/argent/demandes/{did}/refus` : refus, ou retrait par le demandeur. Rend le statut.
+    pub async fn voyage_argent_refuser_demande(
+        &self,
+        id: Uuid,
+        demande: Uuid,
+        motif: &str,
+    ) -> Result<String, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/argent/demandes/{demande}/refus"),
+            Some(json!({ "motif": motif })),
+        )
+        .await
+    }
+
     /// `GET /voyages/{id}/argent/avoirs` : avoirs proposés par le calcul (annulation, désistement).
     pub async fn voyage_argent_avoirs(&self, id: Uuid) -> Result<Vec<AvoirVoyage>, ApiError> {
         self.appel(Methode::Get, &format!("/voyages/{id}/argent/avoirs"), None)
@@ -248,8 +309,12 @@ impl ApiClient {
 
     /// `GET /voyages/{id}/argent/acomptes` : acomptes à verser aux prestataires.
     pub async fn voyage_argent_acomptes(&self, id: Uuid) -> Result<Vec<AcompteVoyage>, ApiError> {
-        self.appel(Methode::Get, &format!("/voyages/{id}/argent/acomptes"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/voyages/{id}/argent/acomptes"),
+            None,
+        )
+        .await
     }
 
     /// `POST /voyages/{id}/argent/acomptes` (201).
@@ -309,8 +374,27 @@ impl ApiClient {
         &self,
         id: Uuid,
     ) -> Result<Vec<BordereauVoyage>, ApiError> {
-        self.appel(Methode::Get, &format!("/voyages/{id}/argent/bordereaux"), None)
-            .await
+        self.appel(
+            Methode::Get,
+            &format!("/voyages/{id}/argent/bordereaux"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /voyages/{id}/argent/bordereaux/lignes/{lid}/pointage` : le chèque reçu devient un versement du payeur choisi.
+    pub async fn voyage_argent_pointer_cheque(
+        &self,
+        id: Uuid,
+        ligne: Uuid,
+        compte_id: Uuid,
+    ) -> Result<VersementVoyage, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/voyages/{id}/argent/bordereaux/lignes/{ligne}/pointage"),
+            Some(json!({ "compte_id": compte_id })),
+        )
+        .await
     }
 
     /// `POST /voyages/{id}/argent/bordereaux/{bid}/remise` : les lignes `recues` ; les autres sont « manquantes ».

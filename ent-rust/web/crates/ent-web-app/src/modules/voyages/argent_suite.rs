@@ -3,14 +3,18 @@
 //! transporte et affiche ses refus. Aucune facturation ici : elle reste hors d'ScolIA tant que D-034 le décide.
 
 use ent_web_api::{
-    AcompteVoyage, ApiError, AvoirVoyage, BordereauVoyage, LignePaiementVoyage, ReportVoyage,
+    AcompteVoyage, ApiError, AvoirVoyage, BordereauVoyage, LigneBordereauVoyage,
+    LignePaiementVoyage, ReportVoyage,
 };
 use ent_web_ui::{Bouton, Case, ChampTexte, Selection, Squelette, Taille, Variante};
 use leptos::prelude::*;
 use uuid::Uuid;
 
-use super::argent::{euros, lire_part, montant_renseigne, options_parts};
-use crate::noyau::ecriture::{Ecriture, RetourEcriture};
+use super::argent::{
+    euros, lire_part, montant_renseigne, nom_de, noms_des_parts, options_parts, sans_doublon, Noms,
+};
+use crate::noyau::cle_envoi::CleEnvoi;
+use crate::noyau::ecriture::Ecriture;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 
@@ -18,6 +22,7 @@ pub(crate) fn libelle_statut_avoir(code: &str) -> &'static str {
     match code {
         "retenu" => "Retenu",
         "ecarte" => "Écarté",
+        "a_revoir" => "À revoir (les versements ont changé)",
         _ => "À décider",
     }
 }
@@ -32,12 +37,16 @@ pub(crate) fn libelle_statut_acompte(code: &str) -> &'static str {
     }
 }
 
-/// Avoirs proposés : l'organisateur retient (au montant proposé) ou écarte, toujours avec un motif.
+/// Un avoir se décide tant qu'il est proposé, ou à revoir parce que la situation a changé depuis.
+pub(crate) fn avoir_a_decider(statut: &str) -> bool {
+    matches!(statut, "propose" | "a_revoir")
+}
+
+/// Avoirs proposés : la comptabilité retient (au montant proposé) ou écarte, toujours avec un motif.
 #[component]
-pub fn PanneauAvoirs(id: Uuid) -> impl IntoView {
+pub fn PanneauAvoirs(id: Uuid, noms: StoredValue<Noms>, ecriture: Ecriture) -> impl IntoView {
     let l =
         LocalResource::new(move || async move { session::client().voyage_argent_avoirs(id).await });
-    let ecriture = Ecriture::nouveau(Callback::new(move |_| l.refetch()));
     let motif = RwSignal::new(String::new());
     view! {
         {move || match l.get() {
@@ -47,10 +56,9 @@ pub fn PanneauAvoirs(id: Uuid) -> impl IntoView {
             Some(Ok(v)) if v.is_empty() => ().into_any(),
             Some(Ok(v)) => view! {
                 <h3 class="vs-section-titre">"Avoirs proposés"</h3>
-                <RetourEcriture ecriture=ecriture/>
                 <ChampTexte id="voy-avoir-motif" libelle="Motif de votre décision (obligatoire)" valeur=motif/>
                 <ul class="voy-liste">
-                    {v.into_iter().map(|a| view! { <CarteAvoir id=id a=a motif=motif ecriture=ecriture/> }).collect_view()}
+                    {v.into_iter().map(|a| view! { <CarteAvoir id=id nom=nom_de(&noms.get_value(), a.participant_id) a=a motif=motif ecriture=ecriture/> }).collect_view()}
                 </ul>
             }.into_any(),
         }}
@@ -60,12 +68,13 @@ pub fn PanneauAvoirs(id: Uuid) -> impl IntoView {
 #[component]
 fn CarteAvoir(
     id: Uuid,
+    nom: String,
     a: AvoirVoyage,
     motif: RwSignal<String>,
     ecriture: Ecriture,
 ) -> impl IntoView {
     let aid = a.id;
-    let a_decider = a.statut == "propose";
+    let a_decider = avoir_a_decider(&a.statut);
     let propose = a.montant_propose_centimes;
     let decider = move |decision: &'static str| {
         Callback::new(move |_| {
@@ -92,7 +101,7 @@ fn CarteAvoir(
     view! {
         <li class="voy-carte">
             <span>{format!(
-                "Payé net {} · frais retenus {} · avoir proposé {} · {}",
+                "{nom} · payé net {} · frais retenus {} · avoir proposé {} · {}",
                 euros(a.paye_net_centimes), euros(a.frais_retenus_centimes), euros(propose), libelle_statut_avoir(&a.statut)
             )}</span>
             {a.montant_retenu_centimes.map(|m| view! { <span>{format!(" · retenu : {}", euros(m))}</span> })}
@@ -108,11 +117,18 @@ fn CarteAvoir(
 
 /// Reports : l'argent versé pour un enfant passe à un autre enfant du même payeur (jamais d'un payeur à un autre).
 #[component]
-pub fn PanneauReports(id: Uuid, lignes: Vec<LignePaiementVoyage>) -> impl IntoView {
+pub fn PanneauReports(
+    id: Uuid,
+    lignes: Vec<LignePaiementVoyage>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let noms = StoredValue::new(noms_des_parts(&lignes));
+    // Gardée tant que le report n'est pas enregistré : un nouvel essai après une coupure n'en crée pas un second.
+    let cle = CleEnvoi::nouvelle();
+    let envoye = StoredValue::new(None::<(Uuid, Uuid, Uuid, String, String)>);
     let l = LocalResource::new(
         move || async move { session::client().voyage_argent_reports(id).await },
     );
-    let ecriture = Ecriture::nouveau(Callback::new(move |_| l.refetch()));
     let de = RwSignal::new(String::new());
     let vers = RwSignal::new(String::new());
     let montant = RwSignal::new(String::new());
@@ -121,7 +137,6 @@ pub fn PanneauReports(id: Uuid, lignes: Vec<LignePaiementVoyage>) -> impl IntoVi
     let choix2 = choix.clone();
     view! {
         <h3 class="vs-section-titre">"Reporter un versement d'un enfant à un autre"</h3>
-        <RetourEcriture ecriture=ecriture/>
         <Selection id="voy-rep-de" libelle="Depuis (enfant et payeur)" valeur=de options=choix/>
         <Selection id="voy-rep-vers" libelle="Vers (même payeur)" valeur=vers options=choix2/>
         <ChampTexte id="voy-rep-montant" libelle="Montant en euros (ex. 50,00)" valeur=montant requis=true inputmode="decimal"/>
@@ -141,19 +156,29 @@ pub fn PanneauReports(id: Uuid, lignes: Vec<LignePaiementVoyage>) -> impl IntoVi
                     ecriture.erreur.set(Some("Le montant et le motif sont obligatoires.".into()));
                     return;
                 }
-                let cle = format!("report-{}-{}", p1.simple(), chrono::Utc::now().timestamp_micros());
+                let contenu = (p1, p2, c1, mt.clone(), mo.clone());
+                if envoye.with_value(|e| e.as_ref().is_some_and(|x| *x != contenu)) {
+                    cle.renouveler();
+                }
+                envoye.set_value(Some(contenu));
+                let Some(k) = cle.courante() else {
+                    ecriture.erreur.set(Some("Votre navigateur ne permet pas cet envoi : mettez-le à jour.".into()));
+                    return;
+                };
                 ecriture.lancer(async move {
-                    let d = session::client().voyage_argent_reporter(id, p1, p2, c1, &mt, &mo, &cle).await?;
+                    let d = session::client().voyage_argent_reporter(id, p1, p2, c1, &mt, &mo, &k.to_string()).await?;
+                    cle.renouveler();
                     Ok(if d.statut == "en_attente" { "Report au-delà du seuil : il attend la validation d'une seconde personne." } else { "Report effectué." }.to_string())
                 });
             })>"Reporter"</Bouton>
-        <ListeReports id=id l=l ecriture=ecriture/>
+        <ListeReports id=id noms=noms l=l ecriture=ecriture/>
     }
 }
 
 #[component]
 fn ListeReports(
     id: Uuid,
+    noms: StoredValue<Noms>,
     l: LocalResource<Result<Vec<ReportVoyage>, ApiError>>,
     ecriture: Ecriture,
 ) -> impl IntoView {
@@ -170,7 +195,7 @@ fn ListeReports(
                             let annulable = x.sens == "report" && !annules.contains(&rid);
                             view! {
                                 <li class="voy-carte">
-                                    <span>{format!("{} · {}{}", euros(x.montant_centimes), x.motif, if x.sens == "report" { "" } else { " (annulation)" })}</span>
+                                    <span>{format!("{} vers {} · {} · {}{}", nom_de(&noms.get_value(), x.de_participant_id), nom_de(&noms.get_value(), x.vers_participant_id), euros(x.montant_centimes), x.motif, if x.sens == "report" { "" } else { " (annulation)" })}</span>
                                     {annulable.then(|| view! {
                                         <Bouton variante=Variante::Danger taille=Taille::Compacte en_cours=ecriture.en_cours
                                             libelle_accessible="Annuler ce report".to_string()
@@ -192,6 +217,7 @@ fn ListeReports(
                     </ul>
                 }.into_any()
             }
+            Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| l.refetch())/> }.into_any(),
             _ => ().into_any(),
         }}
     }
@@ -199,13 +225,12 @@ fn ListeReports(
 
 /// Acomptes aux prestataires : créer, constater le paiement, annuler avec motif.
 #[component]
-pub fn PanneauAcomptes(id: Uuid) -> impl IntoView {
+pub fn PanneauAcomptes(id: Uuid, version: RwSignal<u32>, ecriture: Ecriture) -> impl IntoView {
     let l =
         LocalResource::new(
             move || async move { session::client().voyage_argent_acomptes(id).await },
         );
     let prestataires = LocalResource::new(|| async { session::client().prestataires().await });
-    let ecriture = Ecriture::nouveau(Callback::new(move |_| l.refetch()));
     let presta = RwSignal::new(String::new());
     let libelle = RwSignal::new(String::new());
     let montant = RwSignal::new(String::new());
@@ -218,16 +243,20 @@ pub fn PanneauAcomptes(id: Uuid) -> impl IntoView {
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| l.refetch())/> }.into_any(),
             Some(Ok(v)) => view! {
                 <h3 class="vs-section-titre">"Acomptes aux prestataires"</h3>
-                <RetourEcriture ecriture=ecriture/>
                 {(!v.is_empty()).then(|| view! {
                     <ChampTexte id="voy-acompte-motif" libelle="Motif d'une annulation (obligatoire)" valeur=motif/>
                 })}
                 <ul class="voy-liste">
                     {v.into_iter().map(|a| view! { <CarteAcompte id=id a=a motif=motif ecriture=ecriture/> }).collect_view()}
                 </ul>
-                {move || prestataires.get().and_then(|r| r.ok()).map(|p| {
-                    let choix: Vec<(String, String)> = p.into_iter().filter(|x| x.actif).map(|x| (x.id.to_string(), x.raison_sociale)).collect();
-                    view! { <Selection id="voy-acompte-presta" libelle="Prestataire" valeur=presta options=choix/> }
+                {move || prestataires.get().map(|r| match r {
+                    Err(e) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| prestataires.refetch())/> }.into_any(),
+                    Ok(p) => {
+                        let choix: Vec<(String, String)> = std::iter::once((String::new(), "Choisir…".to_string()))
+                            .chain(p.into_iter().filter(|x| x.actif).map(|x| (x.id.to_string(), x.raison_sociale)))
+                            .collect();
+                        view! { <Selection id="voy-acompte-presta" libelle="Prestataire" valeur=presta options=choix/> }.into_any()
+                    }
                 })}
                 <ChampTexte id="voy-acompte-libelle" libelle="Libellé (ex. acompte de 30 % à la réservation)" valeur=libelle requis=true/>
                 <ChampTexte id="voy-acompte-montant" libelle="Montant en euros" valeur=montant requis=true inputmode="decimal"/>
@@ -248,7 +277,7 @@ pub fn PanneauAcomptes(id: Uuid) -> impl IntoView {
                             return;
                         }
                         ecriture.lancer(async move {
-                            session::client().voyage_argent_creer_acompte(id, pid, &li, &mt, jour).await?;
+                            sans_doublon(session::client().voyage_argent_creer_acompte(id, pid, &li, &mt, jour).await, version)?;
                             Ok("Acompte prévu.".to_string())
                         });
                     })>"Prévoir l'acompte"</Bouton>
@@ -266,7 +295,6 @@ fn CarteAcompte(
 ) -> impl IntoView {
     let aid = a.id;
     let a_payer = matches!(a.statut.as_str(), "a_payer" | "bientot" | "en_retard");
-    let paye = a.statut == "paye";
     view! {
         <li class="voy-carte">
             <span>{format!("{} · {} · {} · échéance {} · {}", a.raison_sociale, a.libelle, euros(a.montant_centimes),
@@ -282,7 +310,8 @@ fn CarteAcompte(
                         });
                     })>"Constater le paiement"</Bouton>
             })}
-            {(a_payer || paye).then(|| view! {
+            // Un acompte payé ne s'annule plus (le serveur le refuse).
+            {a_payer.then(|| view! {
                 <Bouton variante=Variante::Danger taille=Taille::Compacte en_cours=ecriture.en_cours
                     libelle_accessible=format!("Annuler l'acompte {}", a.libelle)
                     on_click=Callback::new(move |_| {
@@ -301,14 +330,20 @@ fn CarteAcompte(
     }
 }
 
-/// Bordereaux de chèques : l'organisateur les remet à l'établissement ; la comptabilité coche ce qu'elle a reçu.
+/// Bordereaux de chèques : l'organisateur les remet à l'établissement ; le secrétariat ou la comptabilité coche ce qui
+/// est reçu, puis chaque chèque reçu devient le versement d'un payeur. `lignes` est vide pour qui ne voit pas les
+/// paiements : la réception reste possible, le versement revient à la comptabilité.
 #[component]
-pub fn PanneauBordereaux(id: Uuid) -> impl IntoView {
+pub fn PanneauBordereaux(
+    id: Uuid,
+    lignes: Vec<LignePaiementVoyage>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let parts = StoredValue::new(lignes);
     let l =
         LocalResource::new(
             move || async move { session::client().voyage_argent_bordereaux(id).await },
         );
-    let ecriture = Ecriture::nouveau(Callback::new(move |_| l.refetch()));
     view! {
         {move || match l.get() {
             None => view! { <Squelette lignes=2 libelle="Chargement des bordereaux…"/> }.into_any(),
@@ -317,15 +352,25 @@ pub fn PanneauBordereaux(id: Uuid) -> impl IntoView {
             Some(Ok(v)) if v.is_empty() => ().into_any(),
             Some(Ok(v)) => view! {
                 <h3 class="vs-section-titre">"Bordereaux de chèques"</h3>
-                <RetourEcriture ecriture=ecriture/>
-                {v.into_iter().map(|b| view! { <CarteBordereau id=id b=b ecriture=ecriture/> }).collect_view()}
+                {v.into_iter().map(|b| view! { <CarteBordereau id=id b=b parts=parts ecriture=ecriture/> }).collect_view()}
             }.into_any(),
         }}
     }
 }
 
 #[component]
-fn CarteBordereau(id: Uuid, b: BordereauVoyage, ecriture: Ecriture) -> impl IntoView {
+fn CarteBordereau(
+    id: Uuid,
+    b: BordereauVoyage,
+    parts: StoredValue<Vec<LignePaiementVoyage>>,
+    ecriture: Ecriture,
+) -> impl IntoView {
+    let recus: Vec<LigneBordereauVoyage> = b
+        .lignes
+        .iter()
+        .filter(|x| x.recue == Some(true))
+        .cloned()
+        .collect();
     let bid = b.id;
     let remis = b.remise.is_some();
     let cases: Vec<(Uuid, RwSignal<bool>, String)> = b
@@ -334,7 +379,8 @@ fn CarteBordereau(id: Uuid, b: BordereauVoyage, ecriture: Ecriture) -> impl Into
         .map(|x| {
             (
                 x.id,
-                RwSignal::new(true),
+                // Jamais coché d'avance : une réception se constate chèque par chèque.
+                RwSignal::new(false),
                 format!(
                     "{} {} · chèque {} · {}",
                     x.eleve_prenom,
@@ -346,6 +392,7 @@ fn CarteBordereau(id: Uuid, b: BordereauVoyage, ecriture: Ecriture) -> impl Into
         })
         .collect();
     let a_cocher = cases.clone();
+    let tout = cases.clone();
     let note = RwSignal::new(String::new());
     view! {
         <section class="voy-carte">
@@ -359,25 +406,95 @@ fn CarteBordereau(id: Uuid, b: BordereauVoyage, ecriture: Ecriture) -> impl Into
                 {cases.into_iter().map(|(cid, coche, lib)| view! {
                     <Case id=format!("voy-bord-{cid}") libelle=lib coche=coche/>
                 }).collect_view()}
-                <ChampTexte id=format!("voy-bord-note-{bid}") libelle="Note (facultative)" valeur=note/>
+                <Bouton variante=Variante::Discret taille=Taille::Compacte
+                    on_click=Callback::new(move |_| tout.iter().for_each(|c| c.1.set(true)))>"Tout cocher"</Bouton>
+                <ChampTexte id=format!("voy-bord-note-{bid}") libelle="Note (obligatoire s'il manque un chèque)" valeur=note/>
                 <Bouton variante=Variante::Primaire en_cours=ecriture.en_cours libelle_accessible="Enregistrer la remise du bordereau".to_string()
                     on_click=Callback::new(move |_| {
                         let recues: Vec<Uuid> = a_cocher.iter().filter(|c| c.1.get_untracked()).map(|c| c.0).collect();
                         let n = note.get_untracked();
                         let n = if n.trim().is_empty() { None } else { Some(n) };
+                        if recues.len() < a_cocher.len() && n.is_none() {
+                            ecriture.erreur.set(Some("Il manque un chèque : expliquez-le dans la note.".into()));
+                            return;
+                        }
                         ecriture.lancer(async move {
                             session::client().voyage_argent_remettre_bordereau(id, bid, &recues, n).await?;
                             Ok("Remise enregistrée.".to_string())
                         });
                     })>"Enregistrer la remise"</Bouton>
             })}
+            {(remis && !recus.is_empty()).then(|| view! {
+                <ul class="voy-liste">
+                    {recus.into_iter().map(|x| {
+                        let lid = x.id;
+                        let payeurs = if x.pointee { Vec::new() } else { payeurs_de(&parts.get_value(), x.participant_id) };
+                        view! {
+                            <li>
+                                <span>{format!("{} {} · chèque {} · {}{}", x.eleve_prenom, x.eleve_nom, x.numero_cheque, euros(x.montant_centimes),
+                                    if x.pointee { " · versement enregistré" } else { " · versement à enregistrer" })}</span>
+                                {payeurs.into_iter().map(|(compte, payeur)| view! {
+                                    <Bouton variante=Variante::Primaire taille=Taille::Compacte en_cours=ecriture.en_cours
+                                        on_click=Callback::new(move |_| ecriture.lancer(async move {
+                                            session::client().voyage_argent_pointer_cheque(id, lid, compte).await?;
+                                            Ok("Versement enregistré.".to_string())
+                                        }))>
+                                        {format!("Enregistrer pour {payeur}")}
+                                    </Bouton>
+                                }).collect_view()}
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+            })}
         </section>
     }
+}
+
+/// Payeurs d'un participant : à qui attribuer le chèque reçu.
+pub(crate) fn payeurs_de(parts: &[LignePaiementVoyage], participant: Uuid) -> Vec<(Uuid, String)> {
+    parts
+        .iter()
+        .filter(|l| l.participant_id == participant)
+        .map(|l| (l.compte_id, l.payeur.clone()))
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn un_avoir_a_revoir_se_decide_encore() {
+        assert!(avoir_a_decider("propose") && avoir_a_decider("a_revoir"));
+        assert!(!avoir_a_decider("retenu") && !avoir_a_decider("ecarte"));
+    }
+
+    #[test]
+    fn un_cheque_se_rattache_aux_seuls_payeurs_de_l_eleve() {
+        let l = |p: u128, c: u128, payeur: &str| LignePaiementVoyage {
+            participant_id: Uuid::from_u128(p),
+            eleve_nom: "Martin".into(),
+            eleve_prenom: "Léa".into(),
+            compte_id: Uuid::from_u128(c),
+            payeur: payeur.into(),
+            part_centimes: 10_000,
+            verse_centimes: 0,
+            aides_centimes: 0,
+            reste_centimes: 10_000,
+            retard_centimes: 0,
+            etat: "a_jour".into(),
+        };
+        let v = [
+            l(1, 11, "Foyer A"),
+            l(1, 12, "Foyer B"),
+            l(2, 13, "Foyer C"),
+        ];
+        let p = payeurs_de(&v, Uuid::from_u128(1));
+        assert_eq!(p.len(), 2);
+        assert!(p.iter().all(|x| x.1 != "Foyer C"));
+        assert!(payeurs_de(&[], Uuid::from_u128(1)).is_empty());
+    }
 
     #[test]
     fn les_statuts_se_lisent_en_clair() {

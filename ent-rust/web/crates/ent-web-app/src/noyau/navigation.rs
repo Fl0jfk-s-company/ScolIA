@@ -1084,7 +1084,7 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if droits.personnel && moteur.peut_lire_periscolaire() {
         v.push(entree("Périscolaire", PERISCOLAIRE, NomIcone::Agenda));
     }
-    if droits.personnel && moteur.peut_lire_periscolaire() && moteur.peut_lire_facturation() {
+    if droits.personnel && moteur.peut_gerer_periscolaire() && moteur.peut_gerer_facturation() {
         v.push(entree(
             "Facturation périscolaire",
             FACTURATION_PERISCOLAIRE,
@@ -1475,11 +1475,22 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     }
     if moteur.a_etablissement("paiements.lire") || moteur.a_etablissement("paiements.encaisser") {
         v.push(entree("Règlements et reçus", REGLEMENTS, NomIcone::Salle));
-        v.push(entree("Prélèvements et recouvrement", PRELEVEMENTS, NomIcone::Salle));
-        v.push(entree("Mandats de prélèvement", MANDATS_PRELEVEMENT, NomIcone::Salle));
         v.push(entree(
             "Porte-monnaie de cantine",
             PORTE_MONNAIE,
+            NomIcone::Salle,
+        ));
+    }
+    // Ces deux pages lisent la facturation : le secrétariat, qui encaisse sans la lire, y serait refusé.
+    if moteur.peut_lire_facturation() {
+        v.push(entree(
+            "Prélèvements et recouvrement",
+            PRELEVEMENTS,
+            NomIcone::Salle,
+        ));
+        v.push(entree(
+            "Mandats de prélèvement",
+            MANDATS_PRELEVEMENT,
             NomIcone::Salle,
         ));
     }
@@ -1913,6 +1924,20 @@ mod tests {
             .into_iter()
             .map(|e| e.href)
             .collect()
+    }
+
+    /// Le secrétariat encaisse sans lire la facturation : pas d'entrée vers une page qui lui serait refusée.
+    #[test]
+    fn prelevements_et_mandats_suivent_la_lecture_de_la_facturation() {
+        let secretariat = DroitsMoteur::new(vec![droit("paiements.encaisser", "etablissement")]);
+        let v = adresses(droits_du_role("administratif"), &secretariat);
+        assert!(v.contains(&REGLEMENTS.to_string()));
+        assert!(!v.contains(&PRELEVEMENTS.to_string()));
+        assert!(!v.contains(&MANDATS_PRELEVEMENT.to_string()));
+        let compta = DroitsMoteur::new(vec![droit("facturation.lire", "etablissement")]);
+        let v = adresses(droits_du_role("compta"), &compta);
+        assert!(v.contains(&PRELEVEMENTS.to_string()));
+        assert!(v.contains(&MANDATS_PRELEVEMENT.to_string()));
     }
 
     #[test]

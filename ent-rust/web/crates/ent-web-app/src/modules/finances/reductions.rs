@@ -14,6 +14,7 @@ use uuid::Uuid;
 use super::modele::annee_valide;
 use crate::composants_metier::recherche_eleve::RechercheEleve;
 use crate::noyau::coquille::use_droits_moteur;
+use crate::noyau::droits_moteur::DroitsMoteur;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -32,6 +33,34 @@ pub(crate) const CATEGORIES: [(&str, &str); 6] = [
     ("activite", "Activités"),
     ("frais", "Frais"),
 ];
+
+/// Codes attendus par le serveur : « toutes » est un raccourci de l'écran, il part en toutes lettres.
+pub(crate) fn categories_pour_serveur(choix: &str) -> Vec<String> {
+    if choix != "toutes" {
+        return vec![choix.to_string()];
+    }
+    CATEGORIES
+        .iter()
+        .filter(|c| c.0 != "toutes")
+        .map(|c| c.0.to_string())
+        .collect()
+}
+
+pub(crate) fn libelle_categories(codes: &[String]) -> String {
+    if codes.len() == CATEGORIES.len() - 1 {
+        return CATEGORIES[0].1.to_string();
+    }
+    codes
+        .iter()
+        .map(|c| {
+            CATEGORIES
+                .iter()
+                .find(|x| x.0 == c)
+                .map_or(c.as_str(), |x| x.1)
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 pub(crate) fn libelle_nature(code: &str) -> &'static str {
     NATURES
@@ -58,13 +87,14 @@ pub(crate) fn bps_depuis_pourcentage(s: &str) -> Result<i32, String> {
     {
         return Err("Taux invalide : au plus deux décimales (ex. 7,5).".into());
     }
-    let e: i32 = ent.parse().map_err(|_| "Taux invalide.".to_string())?;
+    let hors_bornes = || "Le taux est compris entre 0,01 % et 100 %.".to_string();
+    let e: i32 = ent.parse().map_err(|_| hors_bornes())?;
     let d: i32 = format!("{dec:0<2}").parse().unwrap_or(0);
-    let bps = e * 100 + d;
-    if bps == 0 || bps > 10_000 {
-        return Err("Le taux est compris entre 0,01 % et 100 %.".into());
-    }
-    Ok(bps)
+    // Le nombre saisi peut être très grand : aucun calcul qui déborde.
+    e.checked_mul(100)
+        .and_then(|x| x.checked_add(d))
+        .filter(|b| (1..=10_000).contains(b))
+        .ok_or_else(hors_bornes)
 }
 
 pub(crate) fn phrase_taux(bps: i32) -> String {
@@ -72,6 +102,31 @@ pub(crate) fn phrase_taux(bps: i32) -> String {
         format!("{} %", bps / 100)
     } else {
         format!("{},{:02} %", bps / 100, bps % 100)
+    }
+}
+
+/// Ce que le serveur accorde ici, action par action (`facturation.gerer` n'en donne aucune à lui seul).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct DroitsReductions {
+    /// Créer une réduction (`facturation.tarifs`).
+    pub creer: bool,
+    /// Créer une réduction fratrie, qui s'applique d'elle-même à toutes les familles (`facturation.voter`).
+    pub fratrie: bool,
+    /// Accorder une réduction à un élève (`facturation.reductions`).
+    pub accorder: bool,
+    /// Fixer l'échéancier de l'année (`facturation.parametrer`).
+    pub echeancier: bool,
+}
+
+impl DroitsReductions {
+    pub(crate) fn lire(m: &DroitsMoteur) -> Self {
+        let creer = m.a_etablissement("facturation.tarifs");
+        Self {
+            creer,
+            fratrie: creer && m.a_etablissement("facturation.voter"),
+            accorder: m.a_etablissement("facturation.reductions"),
+            echeancier: m.a_etablissement("facturation.parametrer"),
+        }
     }
 }
 
@@ -88,13 +143,13 @@ pub fn PageReductions() -> impl IntoView {
             Some(Ok(_)) if !moteur.get().peut_lire_facturation() => {
                 view! { <AccesRefuse message="Les réductions ne sont pas ouvertes à votre profil."/> }.into_any()
             }
-            Some(Ok(_)) => view! { <Corps gerer=moteur.get().peut_gerer_facturation()/> }.into_any(),
+            Some(Ok(_)) => view! { <Corps droits=DroitsReductions::lire(&moteur.get())/> }.into_any(),
         }}
     }
 }
 
 #[component]
-fn Corps(gerer: bool) -> impl IntoView {
+fn Corps(droits: DroitsReductions) -> impl IntoView {
     let annee = RwSignal::new(String::new());
     let charge = RwSignal::new(None::<String>);
     let liste = LocalResource::new(move || {
@@ -132,20 +187,20 @@ fn Corps(gerer: bool) -> impl IntoView {
             Some(Ok(Some(l))) if l.is_empty() => view! { <EtatVide titre="Aucune réduction" message="Aucune réduction n'est définie pour cette année."/> }.into_any(),
             Some(Ok(Some(l))) => view! {
                 <ul class="fin-liste">
-                    {l.into_iter().map(|r| view! { <CarteReduction r=r gerer=gerer ecriture=ecriture/> }).collect_view()}
+                    {l.into_iter().map(|r| view! { <CarteReduction r=r accorder=droits.accorder ecriture=ecriture/> }).collect_view()}
                 </ul>
             }.into_any(),
         }}
-        {gerer.then(|| view! { <Creation annee=annee ecriture=ecriture/> })}
-        <Echeancier annee=annee gerer=gerer ecriture=ecriture/>
+        {droits.creer.then(|| view! { <Creation annee=annee fratrie=droits.fratrie ecriture=ecriture/> })}
+        <Echeancier annee=annee gerer=droits.echeancier ecriture=ecriture/>
     }
 }
 
 /// Dates saisies (une par ligne ou séparées par des virgules ou points-virgules), au format AAAA-MM-JJ : triées,
-/// sans doublon, 1 à 12 dates. Refus clair sinon ; les règles de fond (dans l'année, écart) restent au serveur.
+/// sans doublon, 1 à 24 dates (maximum du serveur). Refus clair sinon ; les règles de fond (dans l'année, écart) restent au serveur.
 pub(crate) fn dates_depuis_saisie(s: &str) -> Result<Vec<chrono::NaiveDate>, String> {
     let mut v = Vec::new();
-    for morceau in s.split(|c: char| c == '\n' || c == ',' || c == ';') {
+    for morceau in s.split(['\n', ',', ';']) {
         let t = morceau.trim();
         if t.is_empty() {
             continue;
@@ -156,8 +211,8 @@ pub(crate) fn dates_depuis_saisie(s: &str) -> Result<Vec<chrono::NaiveDate>, Str
     }
     v.sort();
     v.dedup();
-    if v.is_empty() || v.len() > 12 {
-        return Err("Indiquez de 1 à 12 dates d'échéance.".into());
+    if v.is_empty() || v.len() > 24 {
+        return Err("Indiquez de 1 à 24 dates d'échéance.".into());
     }
     Ok(v)
 }
@@ -196,8 +251,8 @@ fn Echeancier(annee: RwSignal<String>, gerer: bool, ecriture: Ecriture) -> impl 
         {move || lu.get().filter(|e| e.repris).map(|_| view! {
             <p class="texte-attenue">"Dates reprises de l'année précédente : enregistrez-les pour les confirmer."</p>
         })}
-        {move || lu.get().map(|_| view! {
-            <ZoneTexte id="red-echeancier" libelle="Dates d'échéance (une par ligne, AAAA-MM-JJ)" valeur=saisie/>
+        {move || lu.get().map(|e| view! {
+            <ZoneTexte id="red-echeancier" libelle=format!("Dates d'échéance {} (une par ligne, AAAA-MM-JJ)", e.annee_scolaire) valeur=saisie/>
         })}
         {move || (gerer && lu.get().is_some()).then(|| view! {
             <Bouton
@@ -209,9 +264,12 @@ fn Echeancier(annee: RwSignal<String>, gerer: bool, ecriture: Ecriture) -> impl 
                         Ok(d) => d,
                         Err(m) => { ecriture.erreur.set(Some(m)); return; }
                     };
-                    let corps = EcheancierTypeDto { annee_scolaire: annee.get_untracked().trim().to_string(), dates, repris: false };
+                    // L'année des dates affichées, même si le champ du haut a changé depuis.
+                    let Some(a) = lu.with_untracked(|l| l.as_ref().map(|e| e.annee_scolaire.clone())) else { return };
+                    let corps = EcheancierTypeDto { annee_scolaire: a, dates, repris: false };
                     ecriture.lancer(async move {
-                        session::client().poser_echeancier_type(&corps).await?;
+                        let e = session::client().poser_echeancier_type(&corps).await?;
+                        lu.set(Some(e));
                         Ok("Échéancier enregistré.".to_string())
                     });
                 })
@@ -223,7 +281,7 @@ fn Echeancier(annee: RwSignal<String>, gerer: bool, ecriture: Ecriture) -> impl 
 }
 
 #[component]
-fn CarteReduction(r: ReductionDto, gerer: bool, ecriture: Ecriture) -> impl IntoView {
+fn CarteReduction(r: ReductionDto, accorder: bool, ecriture: Ecriture) -> impl IntoView {
     let id = r.id;
     let par_eleve = r.nature != "fratrie";
     let choix = RwSignal::new(None::<(Uuid, String)>);
@@ -235,10 +293,10 @@ fn CarteReduction(r: ReductionDto, gerer: bool, ecriture: Ecriture) -> impl Into
             <p class="texte-attenue">
                 {libelle_nature(&r.nature)}
                 {r.rang_min.map(|n| format!(" · à partir du rang {n}")).unwrap_or_default()}
-                {if r.categories.is_empty() { String::new() } else { format!(" · {}", r.categories.join(", ")) }}
+                {if r.categories.is_empty() { String::new() } else { format!(" · {}", libelle_categories(&r.categories)) }}
             </p>
             {par_eleve.then(|| view! { <p>{format!("{} élève(s) bénéficiaire(s).", r.eleves.len())}</p> })}
-            {(gerer && par_eleve).then(|| view! {
+            {(accorder && par_eleve).then(|| view! {
                 <RechercheEleve
                     id=format!("red-eleve-{id}")
                     libelle="Accorder à un élève"
@@ -263,15 +321,16 @@ fn CarteReduction(r: ReductionDto, gerer: bool, ecriture: Ecriture) -> impl Into
 }
 
 #[component]
-fn Creation(annee: RwSignal<String>, ecriture: Ecriture) -> impl IntoView {
+fn Creation(annee: RwSignal<String>, fratrie: bool, ecriture: Ecriture) -> impl IntoView {
     let code = RwSignal::new(String::new());
     let libelle = RwSignal::new(String::new());
-    let nature = RwSignal::new("fratrie".to_string());
+    let nature = RwSignal::new(if fratrie { "fratrie" } else { "personnel" }.to_string());
     let rang = RwSignal::new("2".to_string());
     let taux = RwSignal::new(String::new());
     let categorie = RwSignal::new("scolarite".to_string());
     let choix_natures: Vec<(String, String)> = NATURES
         .iter()
+        .filter(|n| fratrie || n.0 != "fratrie")
         .map(|n| (n.0.to_string(), n.1.to_string()))
         .collect();
     let choix_categories: Vec<(String, String)> = CATEGORIES
@@ -283,7 +342,9 @@ fn Creation(annee: RwSignal<String>, ecriture: Ecriture) -> impl IntoView {
         <ChampTexte id="red-code" libelle="Code" valeur=code requis=true/>
         <ChampTexte id="red-libelle" libelle="Libellé" valeur=libelle requis=true/>
         <Selection id="red-nature" libelle="Nature" valeur=nature options=choix_natures/>
-        <ChampTexte id="red-rang" libelle="Rang minimal de l'enfant (fratrie)" valeur=rang genre="number"/>
+        {move || (nature.get() == "fratrie").then(|| view! {
+            <ChampTexte id="red-rang" libelle="Rang minimal de l'enfant (2 à 20)" valeur=rang genre="number"/>
+        })}
         <ChampTexte id="red-taux" libelle="Taux en % (ex. 10 ou 7,5)" valeur=taux requis=true inputmode="decimal"/>
         <Selection id="red-cat" libelle="Catégorie concernée" valeur=categorie options=choix_categories/>
         <Bouton
@@ -309,7 +370,7 @@ fn Creation(annee: RwSignal<String>, ecriture: Ecriture) -> impl IntoView {
                     nature: n,
                     rang_min,
                     taux_bps: bps,
-                    categories: vec![categorie.get_untracked()],
+                    categories: categories_pour_serveur(&categorie.get_untracked()),
                 };
                 ecriture.lancer(async move {
                     session::client().creer_reduction(&corps).await?;
@@ -336,9 +397,56 @@ mod tests {
 
     #[test]
     fn un_taux_incoherent_est_refuse_avant_l_envoi() {
-        for t in ["", "0", "101", "7,555", "abc", "-5"] {
+        for t in [
+            "",
+            "0",
+            "101",
+            "7,555",
+            "abc",
+            "-5",
+            "30000000",
+            "99999999999",
+        ] {
             assert!(bps_depuis_pourcentage(t).is_err(), "{t}");
         }
+    }
+
+    #[test]
+    fn toutes_les_categories_partent_en_toutes_lettres() {
+        let v = categories_pour_serveur("toutes");
+        assert_eq!(
+            v,
+            ["scolarite", "restauration", "internat", "activite", "frais"]
+        );
+        assert_eq!(libelle_categories(&v), "Toutes les catégories");
+        assert_eq!(categories_pour_serveur("internat"), ["internat"]);
+        assert_eq!(libelle_categories(&["internat".into()]), "Internat");
+    }
+
+    #[test]
+    fn chaque_action_suit_son_propre_droit() {
+        let moteur = |actions: &[&str]| {
+            DroitsMoteur::new(
+                actions
+                    .iter()
+                    .map(|a| ent_web_api::DroitEffectif {
+                        action: (*a).into(),
+                        portee: "etablissement".into(),
+                        cibles: Vec::new(),
+                    })
+                    .collect(),
+            )
+        };
+        // Gérer la facturation ne suffit pas : le serveur refuserait chacun de ces boutons.
+        assert_eq!(
+            DroitsReductions::lire(&moteur(&["facturation.gerer"])),
+            DroitsReductions::default()
+        );
+        let compta = DroitsReductions::lire(&moteur(&["facturation.tarifs"]));
+        assert!(compta.creer && !compta.fratrie, "la fratrie se vote");
+        assert!(
+            DroitsReductions::lire(&moteur(&["facturation.tarifs", "facturation.voter"])).fratrie
+        );
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! lignes en attente (aucun montant n'est calculé ici : le socle 24 reste l'autorité) et délivre l'attestation de
 //! présence d'un élève sur une période. Le serveur refuse ce que le profil n'a pas le droit de faire.
 
+use chrono::{Datelike, NaiveDate};
 use ent_types::finances::ArticleDto;
 use ent_types::periscolaire::{LigneAFacturerDto, ResultatFacturationDto};
 use ent_web_ui::{
@@ -50,6 +51,21 @@ pub(crate) fn phrase_resultat(r: &ResultatFacturationDto) -> String {
     p
 }
 
+/// Lignes encore à facturer : `consommee` dit qu'une ligne est **déjà** passée en facturation.
+pub(crate) fn en_attente(lignes: Vec<LigneAFacturerDto>) -> Vec<LigneAFacturerDto> {
+    lignes.into_iter().filter(|x| !x.consommee).collect()
+}
+
+/// 1er septembre de l'année scolaire en cours : début proposé de l'attestation.
+pub(crate) fn debut_annee_scolaire(jour: NaiveDate) -> NaiveDate {
+    let an = if jour.month() >= 9 {
+        jour.year()
+    } else {
+        jour.year() - 1
+    };
+    NaiveDate::from_ymd_opt(an, 9, 1).unwrap_or(jour)
+}
+
 /// Montant d'une ligne en euros, virgule décimale.
 pub(crate) fn euros(c: i64) -> String {
     format!("{},{:02} €", c / 100, (c % 100).abs())
@@ -73,10 +89,17 @@ pub fn PageFacturationPeriscolaire() -> impl IntoView {
             Some(Ok(_)) if !droits.get().personnel => {
                 view! { <AccesRefuse message="Cette page est réservée au personnel de l'établissement."/> }.into_any()
             }
-            Some(Ok(_)) if !(moteur.get().peut_lire_periscolaire() && moteur.get().peut_lire_facturation()) => {
+            Some(Ok(_)) if !moteur.get().peut_lire_periscolaire() => {
                 view! { <AccesRefuse message="La facturation du périscolaire n'est pas ouverte à votre profil."/> }.into_any()
             }
-            Some(Ok(_)) => view! { <Corps/> }.into_any(),
+            // Facturer demande les deux droits de gestion ; l'attestation, la seule lecture du périscolaire.
+            Some(Ok(_)) => {
+                let facturer = moteur.get().peut_gerer_periscolaire() && moteur.get().peut_gerer_facturation();
+                view! {
+                    {facturer.then(|| view! { <Corps/> })}
+                    <Attestation/>
+                }.into_any()
+            }
         }}
     }
 }
@@ -95,26 +118,31 @@ fn Corps() -> impl IntoView {
                 None => view! { <Squelette lignes=3 libelle="Chargement…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| lignes.refetch())/> }.into_any(),
                 Some(Ok(l)) => {
-                    let a_facturer: Vec<LigneAFacturerDto> = l.into_iter().filter(|x| x.consommee).collect();
+                    let a_facturer = en_attente(l);
                     if a_facturer.is_empty() {
                         return view! { <EtatVide titre="Rien à facturer" message="Aucune activité suivie n'attend sa mise en facturation."/> }.into_any();
                     }
                     let total: i64 = a_facturer.iter().map(|x| i64::from(x.montant_centimes)).sum();
                     view! {
                         <p>{format!("{} ligne(s) pour {} au total.", a_facturer.len(), euros(total))}</p>
-                        {move || articles.get().and_then(|r| r.ok()).map(|a| {
-                            let choix: Vec<(String, String)> = a
+                        {move || articles.get().map(|r| {
+                            let a = match r {
+                                Ok(a) => a,
+                                Err(e) => return view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| articles.refetch())/> }.into_any(),
+                            };
+                            let choix: Vec<(String, String)> = std::iter::once((String::new(), "Choisir…".to_string())).chain(a
                                 .into_iter()
                                 .filter(|x: &ArticleDto| x.actif && matches!(x.categorie.as_str(), "activite" | "frais"))
-                                .map(|x| (x.id.to_string(), format!("{} · {}", x.code, x.libelle)))
+                                .map(|x| (x.id.to_string(), format!("{} · {}", x.code, x.libelle))))
                                 .collect();
                             view! {
                                 <Selection id="pf-article" libelle="Article de facturation" valeur=article options=choix/>
-                            }
+                            }.into_any()
                         })}
                         <Bouton
                             variante=Variante::Primaire
                             taille=Taille::Normale
+                            en_cours=ecriture.en_cours
                             libelle_accessible="Mettre en facturation les lignes en attente".to_string()
                             on_click=Callback::new(move |_| {
                                 let Ok(id) = article.get_untracked().parse::<Uuid>() else {
@@ -133,7 +161,6 @@ fn Corps() -> impl IntoView {
                 }
             }}
         </section>
-        <Attestation/>
     }
 }
 
@@ -141,7 +168,7 @@ fn Corps() -> impl IntoView {
 #[component]
 fn Attestation() -> impl IntoView {
     let eleve = RwSignal::new(None::<(Uuid, String)>);
-    let du = RwSignal::new(aujourdhui().format("%Y-09-01").to_string());
+    let du = RwSignal::new(debut_annee_scolaire(aujourdhui()).to_string());
     let au = RwSignal::new(aujourdhui().format("%Y-%m-%d").to_string());
     view! {
         <section class="per-section" aria-labelledby="pf-attestation">
@@ -188,6 +215,29 @@ mod tests {
         assert!(p.contains("3 ligne(s) mise(s) en facturation, 1 déjà présente(s)"));
         assert!(p.contains("aucun payeur désigné"));
         assert!(p.contains("rien n'est facturé deux fois"));
+    }
+
+    #[test]
+    fn seules_les_lignes_pas_encore_facturees_sont_a_facturer() {
+        let ligne = |consommee| LigneAFacturerDto {
+            id: Uuid::from_u128(u128::from(consommee)),
+            inscription_id: Uuid::nil(),
+            activite_id: Uuid::nil(),
+            eleve_id: Uuid::nil(),
+            montant_centimes: 1_000,
+            consommee,
+        };
+        let v = en_attente(vec![ligne(true), ligne(false)]);
+        assert_eq!(v.len(), 1);
+        assert!(!v[0].consommee);
+    }
+
+    #[test]
+    fn l_attestation_part_du_debut_de_l_annee_scolaire() {
+        let j = |a, m, d| NaiveDate::from_ymd_opt(a, m, d).unwrap();
+        assert_eq!(debut_annee_scolaire(j(2027, 1, 15)), j(2026, 9, 1));
+        assert_eq!(debut_annee_scolaire(j(2026, 9, 1)), j(2026, 9, 1));
+        assert_eq!(debut_annee_scolaire(j(2027, 8, 31)), j(2026, 9, 1));
     }
 
     #[test]
