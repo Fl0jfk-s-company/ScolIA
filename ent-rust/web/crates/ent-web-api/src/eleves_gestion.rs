@@ -8,6 +8,7 @@ use ent_types::dossier::{
     CoordonneesDto,
 };
 use ent_types::dossier_foyers::{AdresseFoyerBody, EffetAdresseDto, FoyerDto};
+use ent_types::eleve_protection::CoordonneeEleveDto;
 use ent_types::identifiants::AjouterIdentifiantBody;
 use ent_types::identite::{CorrigerIdentiteBody, ResultatIdentiteDto};
 use ent_types::internat::{
@@ -150,6 +151,44 @@ impl ApiClient {
             Some(serde_json::json!({
                 "activite_id": activite_id, "jours": jours, "date_debut": date_debut,
             })),
+        )
+        .await
+    }
+
+    /// `GET /eleves/{id}/coordonnees` : coordonnées **propres** de l'élève (son e-mail, son mobile).
+    pub async fn coordonnees_eleve(
+        &self,
+        eleve: Uuid,
+    ) -> Result<Vec<CoordonneeEleveDto>, ApiError> {
+        self.appel(Methode::Get, &format!("/eleves/{eleve}/coordonnees"), None)
+            .await
+    }
+
+    /// `POST /eleves/{id}/coordonnees` : ajoute une adresse e-mail à l'élève.
+    pub async fn ajouter_email_eleve(
+        &self,
+        eleve: Uuid,
+        valeur: &str,
+        usages: &[String],
+    ) -> Result<CoordonneeEleveDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/eleves/{eleve}/coordonnees"),
+            Some(serde_json::json!({ "type": "email", "valeur": valeur, "usages": usages })),
+        )
+        .await
+    }
+
+    /// `POST /eleves/coordonnees/{coord}/retirer` : la valeur reste à l'historique.
+    pub async fn retirer_coordonnee_eleve(
+        &self,
+        coordonnee: Uuid,
+        motif_code: &str,
+    ) -> Result<CoordonneeEleveDto, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/eleves/coordonnees/{coordonnee}/retirer"),
+            Some(serde_json::json!({ "motif_code": motif_code })),
         )
         .await
     }

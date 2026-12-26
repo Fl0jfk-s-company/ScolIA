@@ -167,6 +167,55 @@ pub struct ExclusionVueDto {
     pub travail: Option<String>,
 }
 
+/// Créer une séance de retenue (`POST /discipline/retenues/seances`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NouvelleSeanceRetenueBody {
+    pub jour: NaiveDate,
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
+    pub salle_id: Option<Uuid>,
+    pub lieu_texte: Option<String>,
+    pub surveillant_user_id: Option<Uuid>,
+    pub capacite: i16,
+}
+
+/// Retenue de chaque semaine : le modèle dont on génère les séances.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GabaritRetenueDto {
+    pub id: Uuid,
+    pub libelle: String,
+    /// 1 = lundi … 7 = dimanche.
+    pub jour_semaine: i16,
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
+    pub salle_id: Option<Uuid>,
+    pub lieu_texte: Option<String>,
+    pub surveillant_user_id: Option<Uuid>,
+    pub capacite: i16,
+    pub actif: bool,
+}
+
+/// `POST /discipline/retenues/gabarits`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NouveauGabaritRetenueBody {
+    pub libelle: String,
+    pub jour_semaine: i16,
+    pub heure_debut: NaiveTime,
+    pub heure_fin: NaiveTime,
+    pub salle_id: Option<Uuid>,
+    pub lieu_texte: Option<String>,
+    pub surveillant_user_id: Option<Uuid>,
+    pub capacite: i16,
+}
+
+/// Résultat de la génération : `ignorees` = jours fériés ou salle occupée.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BilanGenerationRetenueDto {
+    pub creees: usize,
+    pub deja_presentes: usize,
+    pub ignorees: Vec<(NaiveDate, Uuid)>,
+}
+
 #[cfg(test)]
 mod tests_contrat_mobile {
     use super::*;

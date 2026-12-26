@@ -9,6 +9,22 @@ use uuid::Uuid;
 
 use crate::{ApiClient, ApiError, Methode};
 
+/// Saisie d'un cours (`POST /structure/cours`).
+#[derive(Debug, Default, Clone, PartialEq, serde::Serialize)]
+pub struct NouveauCours {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub classe_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub groupe_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matiere_id: Option<Uuid>,
+    /// Obligatoire sans matière ; sinon le serveur prend le libellé de la matière.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub libelle: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heures_hebdo: Option<f64>,
+}
+
 fn corps<T: serde::Serialize>(valeur: &T) -> Result<serde_json::Value, ApiError> {
     serde_json::to_value(valeur).map_err(|e| ApiError::Decodage(e.to_string()))
 }
@@ -45,6 +61,12 @@ impl ApiClient {
             requete_cours(annee_id, vacants, fermes)
         );
         self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `POST /structure/cours` : ce qui est enseigné à une classe ou à un groupe (exactement l'un des deux).
+    pub async fn creer_cours(&self, c: &NouveauCours) -> Result<CoursDto, ApiError> {
+        self.appel(Methode::Post, "/structure/cours", Some(corps(c)?))
+            .await
     }
 
     /// `GET /structure/cours/{id}` : le cours et ses professeurs (droit de gestion).

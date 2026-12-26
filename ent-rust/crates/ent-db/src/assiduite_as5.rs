@@ -598,11 +598,25 @@ async fn avis_absence_ouverte(
     .await
     .map_err(db)?
     .flatten();
-    let Some(heure) = heure else {
-        return Ok(());
-    };
     let coupure = coupure_du_jour(tx, etab, eleve_id, jour).await?;
-    let periode = periode_de(heure, coupure);
+    // École (E1) : l'appel est tenu à la demi-journée, sans horaire.
+    let (heure, periode) = match heure {
+        Some(h) => (h, periode_de(h, coupure)),
+        None => match sqlx::query_scalar::<_, String>(
+            "SELECT demi_journee FROM ent_ecole_appel WHERE etablissement_id = $1 AND id = $2",
+        )
+        .bind(etab)
+        .bind(appel_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .as_deref()
+        {
+            Some("matin") => (NaiveTime::from_hms_opt(8, 30, 0).expect("heure"), "matin"),
+            Some(_) => (NaiveTime::from_hms_opt(13, 30, 0).expect("heure"), "apres_midi"),
+            None => return Ok(()),
+        },
+    };
     // La demi-journée compte-t-elle encore une absence à avertir (déjà corrigée, déjà localisée…) ?
     if !periode_vivante(tx, etab, eleve_id, jour, periode, coupure).await? {
         return Ok(());
