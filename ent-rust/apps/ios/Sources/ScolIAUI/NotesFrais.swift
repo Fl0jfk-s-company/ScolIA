@@ -25,8 +25,8 @@ private enum VueNdf: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// Notes de frais (socle 48, CG6b ; CG-M1), miroir de `NotesFrais.kt` : photographier le ticket, saisir la dépense, soumettre sa note
-/// et suivre son état ; pour un valideur, la liste « À valider » avec ouverture du justificatif, puis valider, refuser ou renvoyer.
+/// Notes de frais (socle 48, CG6b ; CG-M1), miroir de `NotesFrais.kt` : photographier le ticket, saisir une ou plusieurs dépenses et des
+/// trajets au barème kilométrique, joindre une pièce à une note encore ouverte, soumettre sa note et suivre son état ; pour un valideur, la liste « À valider » avec ouverture du justificatif, puis valider, refuser ou renvoyer.
 /// Rien n'est mis en cache hors ligne ; chaque geste passe par une confirmation, et le serveur juge les droits, l'antivirus et les plafonds.
 struct EcranNotesFrais: View {
     let modele: AppModele
@@ -68,7 +68,7 @@ struct EcranNotesFrais: View {
                             Button("Actualiser") { recharger() }
                         }
                     }
-                    Text("Les trajets au barème kilométrique et les notes de plusieurs dépenses se saisissent sur le web.").font(.footnote)
+                    Text("La comptabilisation et le règlement des notes se font sur le web.").font(.footnote)
                 }
             }
         }
@@ -126,58 +126,25 @@ private enum PhotoJustificatif {
     }
 }
 
-private struct NouvelleNdf: View {
+/// Photographier un ticket ou choisir un fichier, puis le déposer : le serveur rend l'identifiant à joindre à la ligne. Rien n'est gardé
+/// sur l'appareil, la position GPS de la photo est retirée avant l'envoi.
+private struct SelecteurJustificatifNdf: View {
     let modele: AppModele
-    let onCreee: (NoteFrais) -> Void
-    @State private var objet = ""
-    @State private var date = Self.aujourdhui()
-    @State private var nature = "repas"
-    @State private var libelle = ""
-    @State private var montant = ""
-    @State private var tva = "0"
-    @State private var justificatif: String?
-    @State private var nomFichier = ""
-    @State private var photoEnCours = false
-    @State private var erreur: String?
-    @State private var envoi = false
-    @State private var confirmer = false
+    let actif: Bool
+    let onEnCours: (Bool) -> Void
+    let onDepose: (String, String) -> Void
+    let onErreur: (String?) -> Void
     @State private var appareil = false
     @State private var choixFichier = false
     @State private var photoLibrairie: PhotosPickerItem?
 
-    private static func aujourdhui() -> String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        f.timeZone = TimeZone(identifier: "Europe/Paris")
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return f.string(from: Date())
-    }
-
-    private var corps: CreerNoteFraisBody? {
-        NotesFrais.corps(objet: objet, date: date, nature: nature, libelle: libelle, montantTtc: montant, tva: tva, justificatifId: justificatif, aujourdhui: Self.aujourdhui())
-    }
-
     var body: some View {
-        Section("Nouvelle note de frais") {
-            TextField("Objet de la note", text: $objet)
-            Picker("Nature", selection: $nature) { ForEach(NotesFrais.natures, id: \.code) { Text($0.libelle).tag($0.code) } }
-            TextField("Date de la dépense (AAAA-MM-JJ)", text: $date).keyboardType(.numbersAndPunctuation)
-            TextField("Libellé", text: $libelle)
-            TextField("Montant TTC (€)", text: $montant).keyboardType(.decimalPad)
-            TextField("Dont TVA (%)", text: $tva).keyboardType(.decimalPad)
+        VStack(alignment: .leading, spacing: 8) {
+            Button("Photographier le ticket") { onErreur(nil); appareil = true }.disabled(!actif)
+            PhotosPicker("Choisir une photo", selection: $photoLibrairie, matching: .images).disabled(!actif)
+            Button("Choisir un PDF ou une image") { onErreur(nil); choixFichier = true }.disabled(!actif)
         }
-        Section("Justificatif (obligatoire)") {
-            Button("Photographier le ticket") { erreur = nil; appareil = true }.disabled(photoEnCours)
-            PhotosPicker("Choisir une photo", selection: $photoLibrairie, matching: .images).disabled(photoEnCours)
-            Button("Choisir un PDF ou une image") { erreur = nil; choixFichier = true }.disabled(photoEnCours)
-            if photoEnCours { Text("Envoi du justificatif…").accessibilityAddTraits(.updatesFrequently) }
-            if justificatif != nil {
-                Text("Justificatif joint : \(nomFichier)").accessibilityAddTraits(.updatesFrequently)
-                Button("Retirer le justificatif") { justificatif = nil; nomFichier = "" }
-            }
-            if let e = erreur { MessageErreur(texte: e) }
-            Button("Créer la note") { erreur = nil; confirmer = true }.disabled(corps == nil || envoi || photoEnCours)
-        }
+        .buttonStyle(.borderless)
         .fullScreenCover(isPresented: $appareil) {
             AppareilPhoto { image in
                 appareil = false
@@ -193,15 +160,7 @@ private struct NouvelleNdf: View {
             Task {
                 defer { photoLibrairie = nil }
                 if let d = try? await item.loadTransferable(type: Data.self) { await deposer(donnees: d) }
-                else { erreur = NotesFrais.messagePhotoIllisible }
-            }
-        }
-        .confirmationDialog("Enregistrer cette note en brouillon ?", isPresented: $confirmer, titleVisibility: .visible) {
-            Button("Enregistrer") { if let b = corps { Task { await creer(b) } } }
-            Button("Annuler", role: .cancel) {}
-        } message: {
-            if let b = corps, let l = b.lignes.first {
-                Text("\(b.objet) · \(NotesFrais.euros(l.montantTtcCentimes)) TTC. Vous la soumettrez ensuite à validation.")
+                else { onErreur(NotesFrais.messagePhotoIllisible) }
             }
         }
     }
@@ -209,14 +168,14 @@ private struct NouvelleNdf: View {
     @MainActor
     private func deposer(image: UIImage) async {
         let h = String(Int(Date().timeIntervalSince1970 * 1000))
-        guard let (octets, nom) = PhotoJustificatif.depuis(image, horodatage: h) else { erreur = NotesFrais.messagePhotoIllisible; return }
+        guard let (octets, nom) = PhotoJustificatif.depuis(image, horodatage: h) else { onErreur(NotesFrais.messagePhotoIllisible); return }
         await envoyer(octets, nom)
     }
 
     @MainActor
     private func deposer(donnees: Data) async {
         let h = String(Int(Date().timeIntervalSince1970 * 1000))
-        guard let (octets, nom) = PhotoJustificatif.depuis(donnees: donnees, horodatage: h) else { erreur = NotesFrais.messagePhotoIllisible; return }
+        guard let (octets, nom) = PhotoJustificatif.depuis(donnees: donnees, horodatage: h) else { onErreur(NotesFrais.messagePhotoIllisible); return }
         await envoyer(octets, nom)
     }
 
@@ -224,29 +183,180 @@ private struct NouvelleNdf: View {
     private func deposer(fichier url: URL) async {
         let acces = url.startAccessingSecurityScopedResource()
         defer { if acces { url.stopAccessingSecurityScopedResource() } }
-        guard let d = try? Data(contentsOf: url) else { erreur = NotesFrais.messagePhotoIllisible; return }
+        guard let d = try? Data(contentsOf: url) else { onErreur(NotesFrais.messagePhotoIllisible); return }
         await deposer(donnees: d)
     }
 
     @MainActor
     private func envoyer(_ octets: Data, _ nom: String) async {
-        photoEnCours = true
-        erreur = nil
-        defer { photoEnCours = false }
+        onEnCours(true)
+        onErreur(nil)
+        defer { onEnCours(false) }
         do {
             let r: JustificatifDepose = try await modele.cles.executer(NotesFrais.intentionDeposer(nom, octets.count)) { (k: String) in
                 try await modele.client!.deposerJustificatif(nom: nom, octets: octets, cle: k)
             }
-            justificatif = r.objetId
-            nomFichier = nom
+            onDepose(r.objetId, nom)
         } catch ErreurApi.nonAuthentifie {
             modele.sessionPerdue()
         } catch ErreurApi.appliTropAncienne(let m) {
             modele.miseAJourRequise = m
         } catch ErreurApi.horsLigne {
-            erreur = NotesFrais.messageCoupure
+            onErreur(NotesFrais.messageCoupure)
+        } catch {
+            onErreur(error.localizedDescription)
+        }
+    }
+}
+
+private func aujourdhuiNdf() -> String {
+    let f = DateFormatter()
+    f.dateFormat = "yyyy-MM-dd"
+    f.timeZone = TimeZone(identifier: "Europe/Paris")
+    f.locale = Locale(identifier: "en_US_POSIX")
+    return f.string(from: Date())
+}
+
+/// Saisie d'une ligne : une dépense (nature, montant, TVA, justificatif obligatoire) ou un trajet au barème kilométrique (trajet,
+/// distance, puissance fiscale, estimation de l'indemnité). Rend la ligne validée à `onLigne` ; le serveur reste seul juge à l'envoi.
+private struct FormulaireLigneNdf: View {
+    let modele: AppModele
+    let libelleAjout: String
+    /// Rend vrai si la saisie peut être vidée (faux tant que la ligne attend sa confirmation).
+    let onLigne: (LigneNoteFraisBody) -> Bool
+    @State private var trajetMode = false
+    @State private var date = aujourdhuiNdf()
+    @State private var nature = "repas"
+    @State private var libelle = ""
+    @State private var montant = ""
+    @State private var tva = "0"
+    @State private var justificatif: String?
+    @State private var nomFichier = ""
+    @State private var photoEnCours = false
+    @State private var trajet = ""
+    @State private var km = ""
+    @State private var cv = ""
+    @State private var erreur: String?
+    @State private var estimation: (signature: String, valeur: EstimationKm)?
+    @State private var estimationEnCours = false
+
+    private var ligne: LigneNoteFraisBody? {
+        trajetMode
+            ? NotesFrais.ligneTrajet(date: date, libelle: libelle, trajet: trajet, distanceKm: km, cvFiscaux: cv, aujourdhui: aujourdhuiNdf())
+            : NotesFrais.ligneDepense(date: date, nature: nature, libelle: libelle, montantTtc: montant, tva: tva, justificatifId: justificatif, aujourdhui: aujourdhuiNdf())
+    }
+
+    private var signature: String { "\(date)|\(km)|\(cv)" }
+
+    var body: some View {
+        Group {
+            Picker("Type de ligne", selection: $trajetMode) {
+                Text("Dépense").tag(false)
+                Text("Trajet kilométrique").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: trajetMode) { _, _ in erreur = nil }
+            if !trajetMode {
+                Picker("Nature", selection: $nature) { ForEach(NotesFrais.natures, id: \.code) { Text($0.libelle).tag($0.code) } }
+            }
+            TextField(trajetMode ? "Date du trajet (AAAA-MM-JJ)" : "Date de la dépense (AAAA-MM-JJ)", text: $date).keyboardType(.numbersAndPunctuation)
+            TextField("Libellé", text: $libelle)
+            if trajetMode {
+                TextField("Trajet (départ, arrivée, motif)", text: $trajet)
+                TextField("Distance (km)", text: $km).keyboardType(.numberPad)
+                TextField("Puissance fiscale (CV)", text: $cv).keyboardType(.numberPad)
+                Button(estimationEnCours ? "Estimation…" : "Estimer l'indemnité") { Task { await estimer() } }
+                    .disabled(ligne == nil || estimationEnCours)
+                if let e = estimation, e.signature == signature {
+                    Text("Indemnité estimée : \(NotesFrais.euros(e.valeur.indemniteCentimes)) (\(e.valeur.cumulAvantKm) km déjà indemnisés cette année). Le barème du serveur fait foi à l'enregistrement.")
+                        .font(.subheadline)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
+                Text("Un trajet n'a pas de justificatif : le barème le justifie.").font(.footnote)
+            } else {
+                TextField("Montant TTC (€)", text: $montant).keyboardType(.decimalPad)
+                TextField("Dont TVA (%)", text: $tva).keyboardType(.decimalPad)
+                Text("Justificatif (obligatoire)").font(.headline).accessibilityAddTraits(.isHeader)
+                SelecteurJustificatifNdf(modele: modele, actif: !photoEnCours, onEnCours: { photoEnCours = $0 },
+                                         onDepose: { id, nom in justificatif = id; nomFichier = nom }, onErreur: { erreur = $0 })
+                if photoEnCours { Text("Envoi du justificatif…").accessibilityAddTraits(.updatesFrequently) }
+                if justificatif != nil {
+                    Text("Justificatif joint : \(nomFichier)").accessibilityAddTraits(.updatesFrequently)
+                    Button("Retirer le justificatif") { justificatif = nil; nomFichier = "" }
+                }
+            }
+            if let e = erreur { MessageErreur(texte: e) }
+            Button(libelleAjout) {
+                guard let l = ligne else { return }
+                if onLigne(l) {
+                    libelle = ""; montant = ""; justificatif = nil; nomFichier = ""; trajet = ""; km = ""; erreur = nil
+                }
+            }
+            .disabled(ligne == nil || photoEnCours)
+        }
+    }
+
+    @MainActor
+    private func estimer() async {
+        guard let l = ligne, let d = l.distanceKm, let c = l.cvFiscaux else { return }
+        estimationEnCours = true
+        erreur = nil
+        defer { estimationEnCours = false }
+        let sig = signature
+        do {
+            estimation = (sig, try await modele.client!.estimerKm(date: l.dateDepense, distanceKm: d, cvFiscaux: c))
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
         } catch {
             erreur = error.localizedDescription
+        }
+    }
+}
+
+private struct NouvelleNdf: View {
+    let modele: AppModele
+    let onCreee: (NoteFrais) -> Void
+    @State private var objet = ""
+    @State private var lignes: [LigneNoteFraisBody] = []
+    @State private var erreur: String?
+    @State private var envoi = false
+    @State private var confirmer = false
+
+    private var corps: CreerNoteFraisBody? { NotesFrais.note(objet: objet, lignes: lignes) }
+
+    var body: some View {
+        Section("Nouvelle note de frais") {
+            TextField("Objet de la note", text: $objet)
+        }
+        Section("Lignes de la note") {
+            if lignes.isEmpty { Text("Ajoutez une dépense ou un trajet : une note peut en porter plusieurs.").font(.subheadline) }
+            ForEach(Array(lignes.enumerated()), id: \.offset) { i, l in
+                HStack {
+                    Text(NotesFrais.resume(l)).font(.subheadline)
+                    Spacer()
+                    Button("Retirer") { lignes.remove(at: i) }.buttonStyle(.borderless)
+                }
+            }
+        }
+        Section("Ajouter une ligne") {
+            FormulaireLigneNdf(modele: modele, libelleAjout: "Ajouter à la note") { l in
+                lignes.append(l)
+                return true
+            }
+        }
+        Section {
+            if let e = erreur { MessageErreur(texte: e) }
+            Button("Créer la note") { erreur = nil; confirmer = true }.disabled(corps == nil || envoi)
+        }
+        .confirmationDialog("Enregistrer cette note en brouillon ?", isPresented: $confirmer, titleVisibility: .visible) {
+            Button("Enregistrer") { if let b = corps { Task { await creer(b) } } }
+            Button("Annuler", role: .cancel) {}
+        } message: {
+            if let b = corps {
+                Text("\(b.objet) · \(b.lignes.count) ligne(s) · \(NotesFrais.euros(NotesFrais.totalDepenses(b.lignes))) TTC de dépenses"
+                    + (b.lignes.contains { $0.nature == NotesFrais.natureKm } ? ", trajets chiffrés par le barème" : "")
+                    + ". Vous la soumettrez ensuite à validation.")
+            }
         }
     }
 
@@ -269,6 +379,13 @@ private struct NouvelleNdf: View {
     }
 }
 
+/// Modification d'une note ouverte en attente de confirmation : la question posée et toutes les lignes à enregistrer (`PUT`).
+private struct ModifNdf: Identifiable {
+    let question: String
+    let lignes: [LigneNoteFraisBody]
+    var id: String { question }
+}
+
 private struct DetailNdf: View {
     let modele: AppModele
     let note: NoteFrais
@@ -281,6 +398,11 @@ private struct DetailNdf: View {
     @State private var motif = ""
     @State private var envoi = false
     @State private var erreur: String?
+    @State private var modif: ModifNdf?
+    /// Modification qui n'a pas abouti : elle se renvoie telle quelle, sans reprendre la photo.
+    @State private var echec: ModifNdf?
+    @State private var ajout = false
+    @State private var pieceEnCours = false
 
     var body: some View {
         List {
@@ -290,11 +412,41 @@ private struct DetailNdf: View {
                 let x = det.note
                 Ligne(titre: NotesFrais.titre(x), detail: NotesFrais.detail(x))
                 if let m = x.motifDecision { Text("Motif : \(m)").font(.subheadline) }
-                Text("Dépenses").font(.headline).accessibilityAddTraits(.isHeader)
+                Text("Dépenses et trajets").font(.headline).accessibilityAddTraits(.isHeader)
                 ForEach(det.lignes) { l in
                     Ligne(titre: l.libelle, detail: NotesFrais.ligne(l))
                     if l.justificatifObjetId != nil {
                         Button("Voir le justificatif") { Task { await voir(x.id, l.id) } }
+                    }
+                    if !aValider && NotesFrais.piecePossible(x, l) {
+                        // Une pièce se joint à une dépense d'une note encore ouverte ; la note est ré-enregistrée avec ses autres lignes inchangées.
+                        Text("Joindre le justificatif de « \(l.libelle) »").font(.subheadline).accessibilityAddTraits(.isHeader)
+                        SelecteurJustificatifNdf(modele: modele, actif: !pieceEnCours, onEnCours: { pieceEnCours = $0 },
+                                                 onDepose: { objet, nom in
+                                                     modif = ModifNdf(question: "Joindre « \(nom) » à la dépense « \(l.libelle) » ?",
+                                                                      lignes: NotesFrais.avecPiece(det.lignes, ligneId: l.id, objetId: objet))
+                                                 },
+                                                 onErreur: { erreur = $0 })
+                    }
+                }
+                if let m = echec {
+                    Text("Non enregistré : \(m.question)").font(.subheadline)
+                    Button("Réessayer l'enregistrement") { Task { await modifier(m) } }.disabled(envoi)
+                }
+                if pieceEnCours { Text("Envoi du justificatif…").accessibilityAddTraits(.updatesFrequently) }
+                if !aValider && NotesFrais.modifiable(x) {
+                    Button(ajout ? "Fermer la saisie" : "Ajouter une dépense ou un trajet") { ajout.toggle() }
+                    if ajout {
+                        FormulaireLigneNdf(modele: modele, libelleAjout: "Ajouter à la note") { neuve in
+                            erreur = nil
+                            if let lignes = NotesFrais.avecLigne(det.lignes, neuve) {
+                                modif = ModifNdf(question: "Ajouter « \(neuve.libelle) » (\(NotesFrais.resume(neuve))) à la note \(x.numero) ?", lignes: lignes)
+                            } else {
+                                erreur = "Une note porte au plus \(NotesFrais.maxLignes) lignes."
+                            }
+                            // La saisie et sa photo restent jusqu'à l'enregistrement, qui ferme le formulaire.
+                            return false
+                        }
                     }
                 }
                 ForEach(det.alertes, id: \.self) { Text($0).foregroundStyle(.red).font(.subheadline) }
@@ -305,7 +457,7 @@ private struct DetailNdf: View {
                     }
                 }
                 if !aValider && NotesFrais.soumettable(x) && !NotesFrais.justificatifsComplets(det) {
-                    Text("Un justificatif manque : joignez-le sur le web avant de soumettre.").foregroundStyle(.red).font(.subheadline)
+                    Text("Un justificatif manque : joignez-le à la dépense concernée avant de soumettre.").foregroundStyle(.red).font(.subheadline)
                 }
                 if !aValider && NotesFrais.soumettable(x) {
                     Button("Soumettre") { demander(GesteNdf(code: "soumettre", libelle: "Soumettre", question: NotesFrais.questionSoumettre(x), motifObligatoire: false)) }
@@ -323,6 +475,38 @@ private struct DetailNdf: View {
             }
         }
         .sheet(item: $geste) { g in feuille(g) }
+        .confirmationDialog(modif?.question ?? "", isPresented: Binding(get: { modif != nil }, set: { if !$0 { modif = nil } }), titleVisibility: .visible) {
+            if let m = modif {
+                Button("Enregistrer") { Task { await modifier(m) } }
+                Button("Retour", role: .cancel) {}
+            }
+        }
+    }
+
+    @MainActor
+    private func modifier(_ m: ModifNdf) async {
+        envoi = true
+        erreur = nil
+        echec = nil
+        defer { envoi = false; modif = nil }
+        do {
+            let _: NoteFraisDetail = try await modele.cles.executer(NotesFrais.intentionModifier(note.id, m.lignes)) { (k: String) in
+                try await modele.client!.modifierNoteFrais(note.id, lignes: m.lignes, cle: k)
+            }
+            onInfo("Note \(note.numero) : enregistrée.")
+            ajout = false
+            version += 1
+        } catch ErreurApi.nonAuthentifie {
+            modele.sessionPerdue()
+        } catch ErreurApi.appliTropAncienne(let mm) {
+            modele.miseAJourRequise = mm
+        } catch ErreurApi.horsLigne {
+            erreur = NotesFrais.messageCoupure
+            echec = m
+        } catch {
+            erreur = error.localizedDescription
+            echec = m
+        }
     }
 
     @MainActor

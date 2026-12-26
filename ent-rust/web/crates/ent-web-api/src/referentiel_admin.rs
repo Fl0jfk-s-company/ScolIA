@@ -326,6 +326,23 @@ impl ApiClient {
         self.appel(Methode::Get, &chemin, None).await
     }
 
+    /// `POST /referentiel/classes` : classe de l'année courante (le niveau est déduit du code s'il est vide).
+    pub async fn creer_classe(
+        &self,
+        code: &str,
+        libelle: Option<&str>,
+        niveau: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                "/referentiel/classes",
+                Some(json!({ "code": code, "libelle": libelle, "niveau": niveau })),
+            )
+            .await?;
+        Ok(())
+    }
+
     /// `POST /referentiel/groupes` : groupe d'une classe, ou atelier transverse si `classe_id` est nul.
     pub async fn creer_groupe(
         &self,

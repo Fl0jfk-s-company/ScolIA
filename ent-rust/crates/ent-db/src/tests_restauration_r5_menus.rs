@@ -180,3 +180,46 @@ async fn un_choix_vegetarien_un_autre_jour_de_la_semaine_leve_l_avertissement() 
         autre => panic!("{autre:?}"),
     }
 }
+
+#[tokio::test]
+async fn semaine_de_la_cuisine_et_report_au_menu_du_jour_pour_le_midi() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, role, user) = (cast.etablissement_id, Role::Direction.as_str(), cast.direction.user_id);
+    let act = service(&ent, etab).await;
+    sqlx::query("UPDATE ent_repas_activite SET kind = 'midi' WHERE id = $1")
+        .bind(act)
+        .execute(ent.pool_verif())
+        .await
+        .unwrap();
+    let jour = lundi(20);
+    let gratin = plat(&ent, etab, role, "Gratin R5s", true, true).await;
+    let (menu, _) = ent
+        .menu_brouillon_poser_for_actor(etab, role, act, jour, &[LigneMenuSaisie { option: None, plat_id: gratin }])
+        .await
+        .unwrap();
+    let semaine = ent.menus_semaine_for_actor(etab, role, act, jour).await.unwrap();
+    assert_eq!(semaine.len(), 1);
+    assert_eq!(semaine[0].version_publiee, None);
+    assert_eq!(semaine[0].brouillon.as_ref().map(Vec::len), Some(1));
+    assert!(matches!(
+        ent.menus_semaine_for_actor(etab, Role::Parent.as_str(), act, jour).await,
+        Err(EntDbError::Forbidden)
+    ));
+
+    ent.menu_publier_for_actor(etab, role, user, menu, None).await.unwrap();
+    ent.menu_reporter_au_menu_du_jour(etab, role, user, menu).await.unwrap();
+    let semaine = ent.menus_semaine_for_actor(etab, role, act, jour).await.unwrap();
+    assert_eq!(semaine[0].version_publiee, Some(1));
+    assert_eq!(semaine[0].publiees[0].plat_id, gratin);
+    assert_eq!(semaine[0].brouillon, None);
+    // Les familles le lisent par la route historique du menu du jour.
+    let du_jour = ent
+        .list_menus_cantine_for_actor(etab, user, Role::Parent.as_str(), jour, jour)
+        .await
+        .unwrap();
+    assert_eq!(du_jour.len(), 1);
+    assert_eq!(du_jour[0].plat, "Gratin R5s");
+    assert!(du_jour[0].publie);
+}

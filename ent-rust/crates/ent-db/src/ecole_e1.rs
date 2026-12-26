@@ -311,16 +311,21 @@ impl PgEnt {
         if a.attendus.iter().any(|e| !a.lignes.iter().any(|l| l.eleve_id == *e)) {
             return Err(conflit("des élèves attendus n'ont pas de ligne d'appel"));
         }
-        sqlx::query(
+        // Double envoi : la seconde clôture attend la première, puis ne trouve plus d'appel ouvert.
+        let closes = sqlx::query(
             "UPDATE public.ent_ecole_appel SET cloture_le = now(), cloture_par = $3
-              WHERE etablissement_id = $1 AND id = $2",
+              WHERE etablissement_id = $1 AND id = $2 AND cloture_le IS NULL",
         )
         .bind(etablissement_id)
         .bind(appel_id)
         .bind(user_id)
         .execute(&mut *tx)
         .await
-        .map_err(db)?;
+        .map_err(db)?
+        .rows_affected();
+        if closes == 0 {
+            return Err(conflit("appel déjà clôturé"));
+        }
         sqlx::query(
             "INSERT INTO public.ent_ecole_appel_journal (id, etablissement_id, appel_id, action, par_user_id)
              VALUES ($1, $2, $3, 'cloture', $4)",
@@ -333,6 +338,9 @@ impl PgEnt {
         .await
         .map_err(db)?;
         let r = Self::appel_lire_tx(&mut tx, etablissement_id, appel_id).await?;
+        // Les absences et retards constatés entrent dans la vie scolaire commune : la famille les voit, est
+        // prévenue et les justifie comme au second degré. Même transaction que la clôture.
+        self.ecole_appel_repercuter_tx(&mut tx, etablissement_id, &r, user_id).await?;
         tx.commit().await.map_err(db)?;
         Ok(r)
     }
@@ -427,10 +435,19 @@ impl PgEnt {
         let mode: String = reglage.get("mois_signalement");
         let (debut, fin) = periode_comptage(&mode, jour);
         let rows = sqlx::query(
-            "SELECT a.jour, a.demi_journee, l.motif FROM public.ent_ecole_appel_ligne l
+            "SELECT a.jour, a.demi_journee,
+                    CASE WHEN x.qualification = 'non_valable' THEN 'inconnu' ELSE l.motif END AS motif
+               FROM public.ent_ecole_appel_ligne l
                JOIN public.ent_ecole_appel a ON a.etablissement_id = l.etablissement_id AND a.id = l.appel_id
+               LEFT JOIN LATERAL (
+                    SELECT e.qualification FROM public.ent_asd_absence_seance s
+                      JOIN public.ent_asd_absence e ON e.etablissement_id = s.etablissement_id AND e.id = s.absence_id
+                     WHERE s.etablissement_id = l.etablissement_id AND s.appel_id = l.appel_id
+                       AND s.eleve_id = l.eleve_id AND s.retiree_le IS NULL AND e.etat <> 'retire'
+                     LIMIT 1) x ON true
               WHERE l.etablissement_id = $1 AND l.eleve_id = $2 AND l.statut = 'absent'
-                AND a.cloture_le IS NOT NULL AND a.jour BETWEEN $3 AND $4",
+                AND a.cloture_le IS NOT NULL AND a.jour BETWEEN $3 AND $4
+                AND COALESCE(x.qualification, '') NOT IN ('reputee_legitime', 'excuse_valable')",
         )
         .bind(etablissement_id)
         .bind(eleve_id)

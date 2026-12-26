@@ -2,8 +2,8 @@
 //! `/paie/decisions`, `/paie/contestations*`, `/rh/heures*` d'`ent-api`, inchangées. Types d'`ent-types::paie_rh`.
 
 use ent_types::paie_rh::{
-    AnomaliePeriodeDto, ContestationDto, DecisionPaieDto, EmployeurDto, HeureDto,
-    ImportVariablesDto, PeriodeDto, SalarieDto, VariableDto,
+    AnomaliePeriodeDto, ContestationDto, DecisionPaieDto, DecompteCongesBody, EmployeurDto,
+    HeureDto, ImportVariablesDto, PeriodeDto, SalarieDto, VariableDto,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -14,6 +14,20 @@ impl ApiClient {
     /// `GET /rh/employeurs` : les employeurs de l'établissement.
     pub async fn rh_employeurs(&self) -> Result<Vec<EmployeurDto>, ApiError> {
         self.appel(Methode::Get, "/rh/employeurs", None).await
+    }
+
+    /// `PUT /rh/employeurs/{id}/conges` : décompte des congés payés et fériés travaillés.
+    pub async fn rh_regler_decompte_conges(
+        &self,
+        employeur: Uuid,
+        corps: &DecompteCongesBody,
+    ) -> Result<EmployeurDto, ApiError> {
+        self.appel(
+            Methode::Put,
+            &format!("/rh/employeurs/{employeur}/conges"),
+            Some(serde_json::to_value(corps).unwrap_or_default()),
+        )
+        .await
     }
 
     /// `GET /rh/salaries` : les salariés de l'établissement (matricule, jamais de NIR ni d'IBAN en clair).

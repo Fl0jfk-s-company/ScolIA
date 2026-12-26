@@ -24,6 +24,8 @@ mod fil;
 mod guichet;
 mod modele_famille;
 pub use famille::PageSortieFamille;
+pub mod argent;
+pub mod argent_suite;
 mod jour_j;
 mod message_transporteur;
 pub mod modele;
@@ -558,6 +560,8 @@ fn Fiche(d: SortieDetailDto, recharger: Callback<()>) -> impl IntoView {
         {d.acces.participants.then(|| view! { <engagement::PanneauEngagement id=id/> })}
         {d.acces.autoriser.then(|| view! { <guichet::PanneauDesaccords id=id/> })}
         {d.acces.participants.then(|| view! { <guichet::PanneauGuichet id=id/> })}
+        {d.acces.detail.then(|| view! { <argent::PanneauArgent id=id porteur=d.acces.porteur
+            collecte=argent_suite::collecte_ouverte(d.acces.porteur, &d.sortie.nature, &d.sortie.etat)/> })}
         {d.acces.participants.then(|| view! { <suivi::SuiviSignatures id=id direction=d.acces.autoriser/> })}
         <repercussions::Repercussions d=d.clone() ecriture=ecriture/>
         <annulation::Annulation d=d.clone() ecriture=ecriture/>

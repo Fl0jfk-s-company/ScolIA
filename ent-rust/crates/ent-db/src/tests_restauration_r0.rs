@@ -800,3 +800,36 @@ async fn l_evenement_du_menu_porte_l_identifiant_de_la_ligne_en_base() {
         "les deux événements portent l'identifiant de la ligne"
     );
 }
+
+#[tokio::test]
+async fn un_repas_se_pointe_par_le_nom_avec_les_memes_controles_que_par_badge() {
+    let Some((ent, cast)) = labo().await else {
+        return eprintln!("skip: ENT_DATABASE_URL");
+    };
+    let (etab, lea) = (cast.etablissement_id, cast.eleve_lea_id);
+    let badge = badge_de(&ent, etab, lea).await;
+    // Un autre jour que les autres scénarios, pour ne pas croiser leurs passages.
+    let mut j = jour_ouvre_futur() + Duration::days(28);
+    while matches!(j.weekday(), Weekday::Sat | Weekday::Sun) {
+        j += Duration::days(1);
+    }
+    let (cpe, role) = (cast.cpe.user_id, Role::Cpe.as_str());
+    let midi = RepasActiviteKind::Midi;
+
+    let prof = ent
+        .passage_repas_nominatif_for_actor(etab, Role::Prof.as_str(), lea, midi, j, cast.prof.user_id, instant(j), None)
+        .await;
+    assert!(matches!(prof, Err(EntDbError::Forbidden)), "{prof:?}");
+
+    let (p, eleve, _) = ent
+        .passage_repas_nominatif_for_actor(etab, role, lea, midi, j, cpe, instant(j), None)
+        .await
+        .unwrap();
+    assert_eq!(eleve.id, lea);
+    assert_eq!(p.source.as_str(), "manuel");
+
+    let doublon = ent
+        .scan_badge_repas_for_actor(etab, role, &badge, midi, j, cpe, instant(j), None)
+        .await;
+    assert!(doublon.is_err(), "déjà passé : le badge ne compte pas un second repas");
+}

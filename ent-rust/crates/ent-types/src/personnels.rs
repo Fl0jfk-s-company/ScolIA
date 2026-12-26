@@ -703,6 +703,9 @@ pub struct ResultatImportPersonnelDto {
     pub crees: u32,
     pub deja_presents: u32,
     pub a_verifier: u32,
+    /// Fiches existantes sans adresse, complétées (ou à compléter) par le fichier.
+    #[serde(default)]
+    pub completes: u32,
     pub erreurs: u32,
     pub lignes: Vec<LigneImportDto>,
 }

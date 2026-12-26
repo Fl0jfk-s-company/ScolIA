@@ -46,6 +46,22 @@ impl Ecriture {
     where
         F: std::future::Future<Output = Result<String, ApiError>> + 'static,
     {
+        self.lancer_ou_relire(futur, None)
+    }
+
+    /// Même chose pour une écriture qui se doublerait si on la refaisait. Réponse perdue : elle est peut-être passée ; l'écran se
+    /// relit et affiche `consigne`, plutôt que d'inviter à recommencer.
+    pub fn lancer_unique<F>(&self, consigne: &'static str, futur: F)
+    where
+        F: std::future::Future<Output = Result<String, ApiError>> + 'static,
+    {
+        self.lancer_ou_relire(futur, Some(consigne))
+    }
+
+    fn lancer_ou_relire<F>(&self, futur: F, consigne: Option<&'static str>)
+    where
+        F: std::future::Future<Output = Result<String, ApiError>> + 'static,
+    {
         if self.en_cours.get_untracked() {
             return;
         }
@@ -60,11 +76,22 @@ impl Ecriture {
                     // La page a pu être quittée : ne pas paniquer sur un rappel libéré.
                     let _ = ctx.recharger.try_run(());
                 }
-                Err(e) => ctx.erreur.set(Some(message_echec(e))),
+                Err(e) => match consigne.filter(|_| reponse_perdue(&e)) {
+                    Some(c) => {
+                        ctx.erreur.set(Some(c.to_string()));
+                        let _ = ctx.recharger.try_run(());
+                    }
+                    None => ctx.erreur.set(Some(message_echec(e))),
+                },
             }
             ctx.en_cours.set(false);
         });
     }
+}
+
+/// La demande est partie, sa réponse n'a pas été lue : on ne sait pas si elle a été enregistrée.
+fn reponse_perdue(e: &ApiError) -> bool {
+    matches!(e, ApiError::Reseau(_) | ApiError::Decodage(_))
 }
 
 /// Zone commune : annonce `aria-live` et erreur de la dernière écriture.
@@ -73,5 +100,17 @@ pub fn RetourEcriture(ecriture: Ecriture) -> impl IntoView {
     view! {
         <Annonce message=Signal::derive(move || ecriture.annonce.get())/>
         {move || ecriture.erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seule_une_reponse_perdue_laisse_un_doute() {
+        assert!(reponse_perdue(&ApiError::Reseau("coupure".into())));
+        assert!(!reponse_perdue(&ApiError::Conflit("déjà fait".into())));
+        assert!(!reponse_perdue(&ApiError::Interdit(String::new())));
     }
 }

@@ -308,3 +308,54 @@ pub struct RepriseEtatDto {
     pub compteurs: Vec<CompteurRepriseDto>,
     pub quarantaine: Vec<QuarantaineDto>,
 }
+
+#[cfg(test)]
+mod contrat_mobile_tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    /// Fixtures lues par les applis (Kotlin et Swift) ; `ENT_ECRIRE_FIXTURES=1` les réécrit.
+    fn verifier(nom: &str, route: &str, corps: serde_json::Value) {
+        let attendu = serde_json::json!({ "route": route, "statut": 200, "corps": corps });
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../contrat/mobile/cahier/{nom}.json"));
+        if std::env::var("ENT_ECRIRE_FIXTURES").is_ok() {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, serde_json::to_string_pretty(&attendu).unwrap() + "\n").unwrap();
+        }
+        let lu: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p:?} : {e}")),
+        )
+        .unwrap();
+        assert_eq!(lu, attendu, "fixture {nom}");
+    }
+
+    #[test]
+    fn fixtures_mobiles_identiques_aux_types() {
+        let seance = Uuid::from_u128(1);
+        let s = SeanceCahierDto {
+            seance_id: seance,
+            jour: NaiveDate::from_ymd_opt(2027, 3, 8).unwrap(),
+            heure_debut: "08:00".into(),
+            heure_fin: "09:00".into(),
+            classe_id: Some(Uuid::from_u128(2)),
+            classe: "4B".into(),
+            matiere_libelle: "Potions".into(),
+            statut: "tenue".into(),
+            contenu: Some(SeanceContenuDto {
+                id: Uuid::from_u128(3),
+                seance_id: seance,
+                auteur: "Severus Rogue".into(),
+                contenu: "Potion de croissance, chapitre 4.".into(),
+                ressources: "Manuel p. 52".into(),
+                version: 1,
+                pieces: vec![],
+                updated_at: "2027-03-08T09:00:00Z".parse().unwrap(),
+            }),
+            nb_travaux: 1,
+        };
+        let corps = serde_json::to_value(vec![s]).unwrap();
+        verifier("mon_cahier", "GET /cahier/mon-cahier", corps.clone());
+        verifier("seances", "GET /cahier/seances", corps);
+    }
+}

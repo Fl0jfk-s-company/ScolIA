@@ -11,23 +11,30 @@
 //! (droits `inscriptions.gerer` / `inscriptions.decider`, transitions, effets de la
 //! validation) ; l'écran n'affiche que les actions annoncées par le dossier.
 
+mod accord;
+mod avis;
+mod commission;
+mod decision_famille;
 mod decisions;
 mod departs;
 mod famille;
 mod invitations;
 mod lot;
 pub mod modele;
+pub mod modele_commission;
 pub mod modele_decisions;
 pub mod modele_pieces;
-mod pieces;
+pub(crate) mod pieces;
 mod validation;
 
+pub use accord::PageAccord;
+pub use commission::PageCommissions;
 pub use decisions::PagePropositions;
 pub use famille::{PageInvitation, PagePreinscription};
 
 use ent_web_api::types_inscriptions::{
     CampagneBody, CampagneDto, CommentaireBody, ConfirmationReinscriptionBody, DepartBody,
-    DossierDto, PieceDecisionBody, StatutBody,
+    DossierDto, PieceDecisionBody, ReglageFormulaireBody, StatutBody,
 };
 use ent_web_api::ApiError;
 use ent_web_ui::{
@@ -42,8 +49,9 @@ use uuid::Uuid;
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::{reconnexion, session};
 use modele::{
-    libelle_nature, libelle_regime, libelle_statut, libelle_statut_campagne, niveaux_depuis_texte,
-    peut, piece_a_decider, pieces_depuis_texte, regles_saisies, ton_statut, REGIMES,
+    filtrer_dossiers, libelle_nature, libelle_regime, libelle_statut, libelle_statut_campagne,
+    niveaux_depuis_texte, peut, piece_a_decider, pieces_depuis_texte, regles_saisies,
+    site_du_niveau, ton_statut, REGIMES,
 };
 
 /// Message d'échec d'une écriture ; une session perdue ouvre la reconnexion.
@@ -71,6 +79,7 @@ pub fn PageInscriptions() -> impl IntoView {
         <Title text="Inscriptions"/>
         <EnTetePage titre="Inscriptions" sous_titre="Campagnes d'admission et de réinscription, instruction des dossiers".to_string()>
             <LienBouton href="/web/inscriptions/propositions" variante=Variante::Secondaire>"Places proposées"</LienBouton>
+            <LienBouton href="/web/inscriptions/commissions" variante=Variante::Secondaire>"Commissions et liste d'attente"</LienBouton>
         </EnTetePage>
         {move || match campagnes.get() {
             None => view! { <Squelette lignes=5 libelle="Chargement des campagnes…"/> }.into_any(),
@@ -132,6 +141,32 @@ fn ListeCampagnes(
             }
         })
     });
+    // Champs facultatifs du formulaire des familles, réglés par campagne.
+    let formulaire = RwSignal::new(false);
+    let regle = RwSignal::new(None::<Uuid>);
+    let lieu = RwSignal::new(true);
+    let filiere = RwSignal::new(true);
+    let enregistrer_formulaire = Callback::new(move |_| {
+        let Some(id) = regle.get_untracked() else {
+            return;
+        };
+        formulaire.set(false);
+        let b = ReglageFormulaireBody {
+            lieu_naissance: lieu.get_untracked(),
+            filiere: filiere.get_untracked(),
+        };
+        spawn_local(async move {
+            match session::client().regler_formulaire_campagne(id, &b).await {
+                Ok(_) => {
+                    notifications.succes("Formulaire des familles enregistré.".to_string());
+                    recharger.run(());
+                }
+                Err(e) => {
+                    notifications.info(message_echec(e));
+                }
+            }
+        })
+    });
     // La copie est un brouillon sans effet sur les familles : pas de confirmation.
     let reprendre = move |id: Uuid| {
         spawn_local(async move {
@@ -184,6 +219,13 @@ fn ListeCampagnes(
                         let total: i64 = c.compteurs.iter().map(|x| x.nombre).sum();
                         let ouverte = c.statut == "ouverte";
                         let libelle_campagne = c.libelle.clone();
+                        let champs = c.formulaire.clone();
+                        let regler = Callback::new(move |_| {
+                            regle.set(Some(id));
+                            lieu.set(champs.lieu_naissance);
+                            filiere.set(champs.filiere);
+                            formulaire.set(true);
+                        });
                         let basculer = Callback::new(move |_| {
                             cible.set(Some((id, ouverte, libelle_campagne.clone())));
                             confirmer.set(true);
@@ -205,12 +247,22 @@ fn ListeCampagnes(
                                         <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| programmer(id, "brouillon"))>"Annuler la programmation"</Bouton>
                                     })}
                                     <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=Callback::new(move |_| reprendre(id))>"Reprendre pour l'année suivante"</Bouton>
+                                    <Bouton taille=Taille::Compacte variante=Variante::Discret on_click=regler>"Formulaire"</Bouton>
                                 </td>
                             </tr>
                         }
                     }).collect_view()}
                 </tbody>
             </table>
+            <Dialogue ouvert=formulaire titre="Formulaire des familles" id="ins-formulaire-campagne">
+                <p>"Champs demandés aux familles, en plus de l'identité, du niveau et du responsable."</p>
+                <Case id="ins-form-lieu" libelle="Lieu de naissance de l'élève" coche=lieu/>
+                <Case id="ins-form-filiere" libelle="Filière (si l'offre du niveau en propose)" coche=filiere/>
+                <div class="ui-dialogue__actions">
+                    <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| formulaire.set(false))>"Annuler"</Bouton>
+                    <Bouton variante=Variante::Primaire on_click=enregistrer_formulaire>"Enregistrer"</Bouton>
+                </div>
+            </Dialogue>
             <Dialogue ouvert=confirmer titre="Confirmer l'action" id="ins-confirmer-campagne">
                 <p>{move || match cible.get() {
                     Some((_, true, l)) => format!("Fermer la campagne « {l} » ? Les familles ne pourront plus déposer de nouveau dossier ; les dossiers déjà déposés restent instruits."),
@@ -323,6 +375,9 @@ fn DossiersCampagne(campagne_id: Uuid) -> impl IntoView {
     });
     let recharger = Callback::new(move |_| dossiers.refetch());
     let ouvert = RwSignal::new(None::<Uuid>);
+    let recherche = RwSignal::new(String::new());
+    let etat = RwSignal::new(String::new());
+    let site = RwSignal::new(String::new());
     view! {
         <section aria-labelledby="ins-dossiers" class="pile">
             <h2 id="ins-dossiers">"Dossiers"</h2>
@@ -330,7 +385,33 @@ fn DossiersCampagne(campagne_id: Uuid) -> impl IntoView {
                 None => view! { <Squelette lignes=4 libelle="Chargement des dossiers…"/> }.into_any(),
                 Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=recharger/> }.into_any(),
                 Some(Ok(l)) if l.is_empty() => view! { <EtatVide titre="Aucun dossier pour cette campagne"/> }.into_any(),
-                Some(Ok(l)) => view! {
+                Some(Ok(l)) => {
+                    let mut etats: Vec<String> = l.iter().map(|d| d.statut.clone()).collect();
+                    etats.sort();
+                    etats.dedup();
+                    let options: Vec<(String, String)> = std::iter::once((String::new(), "Tous les états".to_string()))
+                        .chain(etats.into_iter().map(|e| (e.clone(), libelle_statut(&e).to_string())))
+                        .collect();
+                    let mut sites: Vec<&'static str> = l.iter().filter_map(|d| d.niveau_demande.as_deref().and_then(site_du_niveau)).collect();
+                    sites.sort();
+                    sites.dedup();
+                    let options_sites: Vec<(String, String)> = std::iter::once((String::new(), "Tous les sites".to_string()))
+                        .chain(sites.iter().map(|x| (x.to_string(), x.to_string())))
+                        .collect();
+                    let tous = StoredValue::new(l);
+                    view! {
+                    <div class="barre-actions">
+                        <ChampTexte id="ins-recherche" libelle="Chercher (nom, prénom, numéro)" valeur=recherche/>
+                        <Selection id="ins-etat" libelle="État" valeur=etat options=options/>
+                        {(sites.len() > 1).then(|| view! { <Selection id="ins-site" libelle="Site" valeur=site options=options_sites/> })}
+                    </div>
+                    {move || {
+                        let l = filtrer_dossiers(tous.get_value(), &recherche.get(), &etat.get(), &site.get());
+                        if l.is_empty() {
+                            return view! { <p>"Aucun dossier ne correspond."</p> }.into_any();
+                        }
+                        view! {
+                    <p class="texte-attenue">{format!("{} dossier(s)", l.len())}</p>
                     <table class="tableau"><caption class="ui-sr">"Dossiers de la campagne"</caption>
                         <thead><tr>
                             <th scope="col">"Élève"</th><th scope="col">"Niveau"</th><th scope="col">"État"</th>
@@ -351,7 +432,10 @@ fn DossiersCampagne(campagne_id: Uuid) -> impl IntoView {
                             }).collect_view()}
                         </tbody>
                     </table>
-                }.into_any(),
+                        }.into_any()
+                    }}
+                    }.into_any()
+                },
             }}
             {move || ouvert.get().map(|id| view! { <Instruction id=id apres=recharger/> })}
         </section>
@@ -509,6 +593,10 @@ fn DetailDossier(dossier: DossierDto, recharger: Callback<()>) -> impl IntoView 
             })}
         </div>
         {a("pieces").then(|| view! { <pieces::PanneauPieces dossier_id=id recharger=recharger/> <pieces::PanneauAccords dossier_id=id recharger=recharger/> })}
+        {(dossier.nature == "admission").then(|| view! {
+            <avis::PanneauAvis dossier_id=id/>
+            <avis::PanneauConditions dossier_id=id recharger=recharger/>
+        })}
         // Lecture : le serveur refuse qui n'a pas le droit ; l'écriture suit le moteur, dans le panneau.
         {(dossier.nature == "admission").then(|| view! {
             <decisions::PanneauDecisions dossier_id=id etat=dossier.etat.clone() recharger=recharger/>
