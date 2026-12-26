@@ -307,7 +307,21 @@ fn Suivi() -> impl IntoView {
                 Some(Ok(l)) if l.is_empty() => view! {
                     <EtatVide titre="Tout a été ouvert" message="Aucun document de ce type n'attend d'être ouvert."/>
                 }.into_any(),
-                Some(Ok(l)) => view! { <ListeNonOuverts lignes=trier_non_ouverts(l) doc=doc ouvert=ouvert_accuses/> }.into_any(),
+                Some(Ok(l)) => view! {
+                    {moteur.get().a("documents.classer").then(|| view! {
+                        <p><Bouton en_cours=ecriture.en_cours on_click=Callback::new(move |_| {
+                            let f = applique.get_untracked();
+                            ecriture.lancer(async move {
+                                let b = session::client().documents_relancer(&f).await?;
+                                Ok(format!(
+                                    "{} personne(s) relancée(s), {} déjà relancée(s) récemment, {} à joindre autrement.",
+                                    b.relances, b.deja_relances, b.sans_adresse
+                                ))
+                            });
+                        })>"Relancer par courriel ceux qui n'ont pas ouvert"</Bouton></p>
+                    })}
+                    <ListeNonOuverts lignes=trier_non_ouverts(l) doc=doc ouvert=ouvert_accuses/>
+                }.into_any(),
             }}
         </section>
         <Dialogue ouvert=ouvert_accuses titre="Accusés d'ouverture" id="dlg-accuses">

@@ -407,6 +407,16 @@ fn charger(dossier: &str, url: &str) -> ExitCode {
                             return ExitCode::from(1);
                         }
                     }
+                    match ent_demo::charger_documents::charger_documents(&ent, etab, admin).await {
+                        Ok((c, d, refus)) => {
+                            println!("documents : {c} certificat(s) au coffre des familles, {d} signature(s) demandée(s)");
+                            refus.iter().take(5).for_each(|r| println!("  refus : {r}"));
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            return ExitCode::from(1);
+                        }
+                    }
                     // Voyage en dernier : ses versements exigent la facturation des familles.
                     match ent_demo::charger_voyages::charger_voyages(&ent, &jeu, etab, admin).await {
                         Ok((n, v, refus)) => {

@@ -2,9 +2,9 @@
 //! publique d'un document (lot D3, sans session). Types d'`ent-types::documents_signature` ; le serveur décide de tout.
 
 use ent_types::documents_signature::{
-    AgentSignataireDto, CircuitDto, CircuitLanceDto, DefiCodeDto, DefiPasskeyDocumentDto,
+    AgentSignataireDto, BilanRelanceDto, CircuitDto, CircuitLanceDto, DefiCodeDto, DefiPasskeyDocumentDto,
     DemandeLibreServiceDto, DocumentDemandeDto, LancerCircuitDto, LigneASignerDto,
-    MotifSignatureDto, NatureLibreServiceDto, OffreLibreServiceDto, ReglageLibreServiceDto,
+    MotifSignatureDto, NatureLibreServiceDto, OffreLibreServiceDto, ReglageLibreServiceDto, RelanceDto,
     SignatureFaiteDto, SignerCodeDto, SignerPasskeyDto, VerificationSignaturesDto,
 };
 use serde_json::{json, Value};
@@ -54,6 +54,15 @@ impl ApiClient {
             )
             .await?;
         Ok(())
+    }
+
+    /// `POST /documents/non-ouverts/relance` : relance les familles qui n'ont pas ouvert leurs documents.
+    pub async fn documents_relancer(&self, famille: &str) -> Result<BilanRelanceDto, ApiError> {
+        let b = RelanceDto {
+            famille: famille.to_string(),
+        };
+        self.appel(Methode::Post, "/documents/non-ouverts/relance", Some(corps(&b)))
+            .await
     }
 
     pub async fn document_annuler(&self, id: Uuid, motif: &str) -> Result<(), ApiError> {

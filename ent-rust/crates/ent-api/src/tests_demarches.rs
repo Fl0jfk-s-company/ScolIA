@@ -124,6 +124,41 @@ async fn libre_service_reemission_annulation_et_signature() {
     let (_, b) = appel(&app, "GET", "/documents/coffre", Some(&famille.jeton), None).await;
     assert_eq!(b.as_array().unwrap().len(), 1, "{b}");
 
+    // La famille n'a pas ouvert : l'établissement relance, une seule fois tous les trois jours.
+    let relance = json!({"famille": "eleve."});
+    let (st, _) = appel(
+        &app,
+        "POST",
+        "/documents/non-ouverts/relance",
+        Some(&famille.jeton),
+        Some(relance.clone()),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, b) = appel(
+        &app,
+        "POST",
+        "/documents/non-ouverts/relance",
+        Some(&dir.jeton),
+        Some(relance.clone()),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    assert_eq!(b["relances"], 1, "{b}");
+    let (_, b) = appel(
+        &app,
+        "POST",
+        "/documents/non-ouverts/relance",
+        Some(&dir.jeton),
+        Some(relance),
+    )
+    .await;
+    assert_eq!(
+        (b["relances"].clone(), b["deja_relances"].clone()),
+        (json!(0), json!(1)),
+        "{b}"
+    );
+
     // L'établissement ferme ce libre-service : réponse claire, la nature disparaît de l'offre.
     let reglage = json!({"nature_code": "eleve.certificat_scolarite", "actif": false});
     let (st, _) = appel(

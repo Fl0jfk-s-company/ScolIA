@@ -162,3 +162,15 @@ pub struct ReglageLibreServiceDto {
 pub struct DocumentDemandeDto {
     pub document_id: Uuid,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelanceDto {
+    pub famille: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BilanRelanceDto {
+    pub relances: usize,
+    pub deja_relances: usize,
+    pub sans_adresse: usize,
+}

@@ -7,12 +7,14 @@
 //! * L'établissement peut fermer le libre-service d'une nature (`libre_service_actif = false`) ; ouvert par défaut.
 //! * Une demande répétée le même jour ne crée **pas** un second document : celui du jour est rendu.
 
+use chrono::Utc;
 use ent_auth::Action;
+use ent_mail::OutgoingMail;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::documents::{Correction, NatureDecl, ATTESTATION_INSCRIPTION, CERTIFICAT_SCOLARITE};
-use crate::documents_repo::{DemandeReemission, DocumentEmis, Moteur};
+use crate::documents_repo::{journaliser, DemandeReemission, DocumentEmis, Moteur};
 use crate::documents_signature_signer::DefiCode;
 use crate::ref_commun::{db, introuvable, Acteur};
 use crate::service::{EntDbError, PgEnt, RefusMetier};
@@ -329,5 +331,132 @@ impl PgEnt {
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
         Ok(l)
+    }
+}
+
+/// Délai avant de relancer une même personne pour le même document.
+const RELANCE_JOURS: i64 = 3;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BilanRelance {
+    pub relances: usize,
+    /// Déjà relancées depuis moins de trois jours : laissées tranquilles.
+    pub deja_relances: usize,
+    /// Pas de compte ou courriel non parti : à joindre autrement.
+    pub sans_adresse: usize,
+}
+
+impl PgEnt {
+    /// **Relance** les personnes qui n'ont pas ouvert un document de la famille de natures donnée. Envoi **demandé**
+    /// par un agent (jamais automatique) : un message neutre, sans le nom du document ni de l'élève, une fois tous les
+    /// trois jours au plus. Exige `documents.classer` en plus de la lecture du registre et du domaine.
+    pub async fn relancer_non_ouverts_for_actor(
+        &self,
+        a: &Acteur<'_>,
+        famille: &str,
+    ) -> Result<BilanRelance, EntDbError> {
+        self.exiger_action_documents(a, Action::DocumentsClasser)
+            .await?;
+        let lignes = self.non_ouverts_for_actor(a, famille, Utc::now()).await?;
+        let mut bilan = BilanRelance::default();
+        for l in lignes {
+            let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+                .await
+                .map_err(db)?;
+            let cible = l.mise_a_disposition_id.to_string();
+            let (recente,): (bool,) = sqlx::query_as(
+                "SELECT EXISTS (SELECT 1 FROM ent_doc_journal
+                                 WHERE etablissement_id = $1 AND document_id = $2 AND action = 'relance'
+                                   AND cible = $3 AND le > now() - make_interval(days => $4))",
+            )
+            .bind(a.etablissement_id)
+            .bind(l.document_id)
+            .bind(&cible)
+            .bind(RELANCE_JOURS as i32)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if recente {
+                bilan.deja_relances += 1;
+                tx.commit().await.map_err(db)?;
+                continue;
+            }
+            let adresse: Option<(String,)> = sqlx::query_as(
+                "SELECT u.email FROM ent_doc_mise_a_disposition m
+                   JOIN ent_personne p ON p.etablissement_id = m.etablissement_id AND p.id = m.personne_id
+                   JOIN ent_user u ON u.id = p.user_id
+                  WHERE m.etablissement_id = $1 AND m.id = $2",
+            )
+            .bind(a.etablissement_id)
+            .bind(l.mise_a_disposition_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            tx.commit().await.map_err(db)?;
+            let Some((adresse,)) = adresse else {
+                bilan.sans_adresse += 1;
+                continue;
+            };
+            let parti = self.mailer().is_ready()
+                && self
+                    .mailer()
+                    .send(OutgoingMail {
+                        to: adresse,
+                        subject: "Un document vous attend".to_string(),
+                        body_text: "Un document de l'établissement vous attend dans votre espace ScolIA, rubrique « Mes documents ».".to_string(),
+                        attachments: vec![],
+                    })
+                    .await
+                    .is_ok_and(|r| self.envoi_reussi(&r));
+            if !parti {
+                bilan.sans_adresse += 1;
+                continue;
+            }
+            let mut tx = TenantTx::begin(self.pool(), a.etablissement_id)
+                .await
+                .map_err(db)?;
+            journaliser(
+                &mut tx,
+                a,
+                Some(l.document_id),
+                None,
+                "relance",
+                (None, None),
+                Some(&cible),
+                None,
+            )
+            .await?;
+            tx.commit().await.map_err(db)?;
+            bilan.relances += 1;
+        }
+        Ok(bilan)
+    }
+}
+
+impl PgEnt {
+    /// Élèves scolarisés dont un responsable avec autorité a un compte (le chargeur de démonstration leur remet des
+    /// documents). Lecture seule.
+    pub async fn eleves_avec_famille_connectee(
+        &self,
+        etab: Uuid,
+        limite: i64,
+    ) -> Result<Vec<Uuid>, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let l: Vec<(Uuid,)> = sqlx::query_as(
+            "SELECT DISTINCT l.eleve_id FROM ent_eleve_lien_documents l
+               JOIN ent_personne p ON p.etablissement_id = l.etablissement_id AND p.id = l.personne_id
+               JOIN ent_eleve_scolarisation s ON s.etablissement_id = l.etablissement_id AND s.eleve_id = l.eleve_id
+              WHERE l.etablissement_id = $1 AND p.user_id IS NOT NULL AND l.autorite_parentale AND l.suspendu_le IS NULL
+                AND s.date_entree <= ent_aujourdhui_etab($1)
+                AND (s.date_sortie IS NULL OR s.date_sortie > ent_aujourdhui_etab($1))
+              ORDER BY l.eleve_id LIMIT $2",
+        )
+        .bind(etab)
+        .bind(limite)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(l.into_iter().map(|x| x.0).collect())
     }
 }

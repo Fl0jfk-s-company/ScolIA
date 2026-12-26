@@ -18,11 +18,11 @@ use ent_db::documents_signature_repo::{
 use ent_db::documents_signature_signer::{ContexteSignature, SignatureFaite};
 use ent_db::Acteur;
 use ent_types::documents_signature::{
-    AgentSignataireDto, CircuitDto, CircuitLanceDto, DefiCodeDto, DefiPasskeyDocumentDto,
-    DemandeLibreServiceDto, DocumentDemandeDto, EnfantLibreServiceDto, LancerCircuitDto,
-    LigneASignerDto, MotifSignatureDto, NatureLibreServiceDto, OffreLibreServiceDto,
-    ReglageLibreServiceDto, SignataireDto, SignatureFaiteDto, SignerCodeDto, SignerPasskeyDto,
-    VerificationSignaturesDto,
+    AgentSignataireDto, BilanRelanceDto, CircuitDto, CircuitLanceDto, DefiCodeDto,
+    DefiPasskeyDocumentDto, DemandeLibreServiceDto, DocumentDemandeDto, EnfantLibreServiceDto,
+    LancerCircuitDto, LigneASignerDto, MotifSignatureDto, NatureLibreServiceDto,
+    OffreLibreServiceDto, ReglageLibreServiceDto, RelanceDto, SignataireDto, SignatureFaiteDto,
+    SignerCodeDto, SignerPasskeyDto, VerificationSignaturesDto,
 };
 use uuid::Uuid;
 
@@ -44,6 +44,7 @@ pub fn routes() -> Router<AppState> {
             "/documents/attestations-inscription/{eleve_id}",
             post(attestation_inscription),
         )
+        .route("/documents/non-ouverts/relance", post(relancer))
         .route("/documents/{id}/annulation", post(annuler))
         .route("/documents/{id}/reemission", post(reemettre))
         .route(
@@ -217,6 +218,23 @@ async fn attestation_inscription(
         .await
         .map_err(map_db)?;
     remettre(&s, &se, emis, "attestation-inscription").await
+}
+
+async fn relancer(
+    State(s): State<AppState>,
+    se: EntSession,
+    Json(b): Json<RelanceDto>,
+) -> Res<Response> {
+    let r = s
+        .ent
+        .relancer_non_ouverts_for_actor(&acteur(&se), &b.famille)
+        .await
+        .map_err(map_db)?;
+    Ok(sans_cache(BilanRelanceDto {
+        relances: r.relances,
+        deja_relances: r.deja_relances,
+        sans_adresse: r.sans_adresse,
+    }))
 }
 
 async fn annuler(
