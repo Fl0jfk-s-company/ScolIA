@@ -11,7 +11,7 @@ async fn le_pre_controle_designe_les_manques_et_reste_reserve_aux_exports() {
     let (etab, dir, prof) = (m.etab, cast.direction.user_id, cast.prof.user_id);
 
     let avant = ent.competences_pre_controle_for_actor(etab, dir, "direction", m.classe, m.periode).await.unwrap();
-    assert!(avant.effectif > 0);
+    assert!(avant.effectif > 0 && avant.peut_completer);
     let maths = avant.matieres.iter().find(|x| x.matiere_id == m.maths).expect("mathématiques");
     assert!(maths.elements_travailles_absents);
 

@@ -405,7 +405,7 @@ mod tests {
 
     fn question(type_question: &str) -> QuestionDto {
         serde_json::from_value(serde_json::json!({
-            "id": uuid::Uuid::from_u128(2), "ordre": 1, "type_question": type_question, "enonce": "Capitale ?", "points": 1.0,
+            "id": uuid::Uuid::from_u128(2), "ordre": 1, "type": type_question, "enonce": "Capitale ?", "points": 1.0,
             "explication": "Voir la leçon", "facultative": false, "choix": [], "reponses": [{"trou": 1, "valeur": "Paris"}],
             "tolerance": null, "casse": true, "accents": true
         }))

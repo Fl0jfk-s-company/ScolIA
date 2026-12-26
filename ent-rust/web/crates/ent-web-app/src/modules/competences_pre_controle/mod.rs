@@ -1,6 +1,8 @@
 //! **Pré-contrôle avant le LSU** (`/web/competences/pre-controle`, socle 22, lot C8a) : ce qui manquera à la saisie
 //! d'une classe pour une période, avec l'écran ou le champ qui le corrige. Le serveur décide de tout.
 
+use std::collections::HashMap;
+
 use ent_types::evaluations::PeriodeNotesDto;
 use ent_web_api::competences_c8a::{ElementsTravailles, ManqueMatiere, PreControle};
 use ent_web_api::{ApiError, ClasseApi};
@@ -102,12 +104,15 @@ fn Resultat(classe: Uuid, periode: Uuid) -> impl IntoView {
         async move { session::client().cmp_pre_controle(classe, periode).await }
     });
     let ecriture = Ecriture::nouveau(Callback::new(move |_| version.update(|v| *v += 1)));
+    // Textes en cours, par matière : enregistrer une matière relit la page et ne doit pas effacer les autres.
+    let brouillons = StoredValue::new(HashMap::<Uuid, String>::new());
     view! {
         <RetourEcriture ecriture=ecriture/>
         {move || match donnees.get() {
             None => view! { <Squelette lignes=4 libelle="Contrôle en cours…"/> }.into_any(),
             Some(Err(e)) => view! { <ErreurChargement erreur=e on_reessayer=Callback::new(move |_| donnees.refetch())/> }.into_any(),
             Some(Ok(p)) => {
+                let completer = p.peut_completer;
                 let texte = resume(&p);
                 let avec_elements: Vec<ManqueMatiere> = p.matieres.iter().filter(|m| m.elements_travailles_absents).cloned().collect();
                 let avec_syntheses: Vec<ManqueMatiere> = p.matieres.iter().filter(|m| m.syntheses_manquantes > 0).cloned().collect();
@@ -127,22 +132,31 @@ fn Resultat(classe: Uuid, periode: Uuid) -> impl IntoView {
                             <ul>{avec_syntheses.into_iter().map(|m| view! {
                                 <li>{format!("{} : {} élève(s)", m.matiere_libelle, m.syntheses_manquantes)}</li>
                             }).collect_view()}</ul>
-                            <p><a href="/web/competences/eleves">"Poser les synthèses élève par élève"</a></p>
+                            {if completer {
+                                view! { <p><a href="/web/competences/eleves">"Poser les synthèses élève par élève"</a></p> }.into_any()
+                            } else {
+                                view! { <p>"À demander aux professeurs de ces matières."</p> }.into_any()
+                            }}
                         </section>
                     })}
                     {(!avec_elements.is_empty()).then(|| view! {
                         <section class="classe-section">
                             <h2>"Éléments du programme travaillés"</h2>
                             <ul>{avec_elements.into_iter().map(|m| view! {
-                                <li><Elements classe=classe periode=periode matiere=m ecriture=ecriture/></li>
+                                <li>{if completer {
+                                    view! { <Elements classe=classe periode=periode matiere=m ecriture=ecriture brouillons=brouillons/> }.into_any()
+                                } else {
+                                    m.matiere_libelle.into_any()
+                                }}</li>
                             }).collect_view()}</ul>
+                            {(!completer).then(|| view! { <p>"À demander aux professeurs de ces matières."</p> })}
                         </section>
                     })}
                     {(!p.projets_sans_eleves.is_empty()).then(|| view! {
                         <section class="classe-section">
                             <h2>"Projets sans élève"</h2>
                             <ul>{p.projets_sans_eleves.iter().map(|t| view! { <li>{t.clone()}</li> }).collect_view()}</ul>
-                            <p><a href="/web/competences/projets">"Rattacher des élèves aux projets"</a></p>
+                            {completer.then(|| view! { <p><a href="/web/competences/projets">"Rattacher des élèves aux projets"</a></p> })}
                         </section>
                     })}
                 }.into_any()
@@ -157,9 +171,18 @@ fn Elements(
     periode: Uuid,
     matiere: ManqueMatiere,
     ecriture: Ecriture,
+    brouillons: StoredValue<HashMap<Uuid, String>>,
 ) -> impl IntoView {
     let id = matiere.matiere_id;
-    let texte = RwSignal::new(String::new());
+    let repris = brouillons.with_value(|b| b.get(&id).cloned().unwrap_or_default());
+    let ouvert = !repris.is_empty();
+    let texte = RwSignal::new(repris);
+    Effect::new(move |_| {
+        let t = texte.get();
+        brouillons.update_value(|b| {
+            b.insert(id, t);
+        });
+    });
     let erreur = RwSignal::new(None::<String>);
     let envoyer = move |_| {
         let t = texte.get_untracked().trim().to_string();
@@ -181,7 +204,7 @@ fn Elements(
         });
     };
     view! {
-        <details>
+        <details open=ouvert>
             <summary>{matiere.matiere_libelle.clone()}</summary>
             <ZoneTexte
                 id=format!("pc-el-{id}")
