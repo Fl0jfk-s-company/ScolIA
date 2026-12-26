@@ -1,0 +1,15 @@
+{
+  "corps": [
+    {
+      "annee": 2026,
+      "close": false,
+      "familles_informees_le": "2027-03-01",
+      "id": "00000000-0000-0000-0000-000000000001",
+      "nature": "vss",
+      "passation_debut": "2027-03-01",
+      "passation_fin": "2027-03-12"
+    }
+  ],
+  "route": "GET /prevention/campagnes",
+  "statut": 200
+}

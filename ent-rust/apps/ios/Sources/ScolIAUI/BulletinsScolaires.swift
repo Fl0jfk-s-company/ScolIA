@@ -44,6 +44,19 @@ struct EcranBulletins: View {
                     .buttonStyle(.plain)
                 }
             }
+            // Livret du premier degré : la section n'apparaît que s'il y a une période validée.
+            Chargeur(modele: modele, cle: "livret-\(eleveId)", charger: {
+                Lecture(valeur: try await modele.client!.livretFamille(eleveId), horsLigne: false, horodatage: Date())
+            }) { periodes, _ in
+                ForEach(Array(periodes.enumerated()), id: \.offset) { _, p in
+                    Section("Livret scolaire · \(p.periode) · \(p.annee)") {
+                        ForEach(Array(p.domaines.enumerated()), id: \.offset) { _, d in
+                            Ligne(titre: d.domaine, detail: d.maitrise)
+                        }
+                        if let a = p.appreciation, !a.isEmpty { Text(a) }
+                    }
+                }
+            }
         }
     }
 }

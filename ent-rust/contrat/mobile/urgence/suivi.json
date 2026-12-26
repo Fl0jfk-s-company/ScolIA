@@ -1,0 +1,44 @@
+{
+  "corps": {
+    "exclus": 2,
+    "familles": {
+      "accuses": 120,
+      "total": 480
+    },
+    "non_joignables": 5,
+    "personnels": {
+      "accuses": 9,
+      "total": 12
+    },
+    "sans_accuse": [
+      {
+        "compte_id": "c1",
+        "nom": "A. Martin"
+      },
+      {
+        "compte_id": "c2",
+        "nom": null
+      }
+    ],
+    "suites": [],
+    "urgence": {
+      "audience": {
+        "exclus": 2,
+        "familles": 480,
+        "non_joignables": 5,
+        "personnels": 12
+      },
+      "clos_le": null,
+      "declenche_le": "2026-12-26T10:00:00Z",
+      "exercice": false,
+      "id": "u1",
+      "modele": "confinement",
+      "remise_simulee": true,
+      "statut": "en_cours",
+      "suite_de": null,
+      "texte": "ALERTE — Confinement en cours à l'établissement."
+    }
+  },
+  "route": "GET /notifications/urgence/u1/suivi",
+  "statut": 200
+}

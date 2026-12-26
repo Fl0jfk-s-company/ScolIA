@@ -23,7 +23,7 @@ use crate::noyau::{navigation, session};
 
 use modele::{
     mention_defaut, options, options_cadre, options_contrat, options_secteur, par_rubrique,
-    preparer_discipline, preparer_dpo, preparer_fiche, texte_valeur, valeur_saisie, SaisieFiche,
+    preparer_discipline, preparer_dpo, preparer_fiche, texte_de, valeur_saisie, SaisieFiche,
     DEGRES, JOURS,
 };
 
@@ -290,17 +290,20 @@ fn Parametre(p: ParametreDto) -> impl IntoView {
     let booleen = p.type_param == "booleen";
     let genre = if p.type_param == "heure" {
         "time"
+    } else if p.cle.ends_with("_centimes") {
+        "text"
     } else {
         "number"
     };
-    let texte = RwSignal::new(texte_valeur(&p.valeur));
+    let texte = RwSignal::new(texte_de(&p, &p.valeur));
     let coche = RwSignal::new(p.valeur.as_bool().unwrap_or(false));
     let erreur = RwSignal::new(None::<String>);
     // Seule cette ligne est relue après enregistrement : les saisies des autres restent.
     let ecriture = Ecriture::nouveau(Callback::new(|_| ()));
     let libelle = p.libelle.clone();
     let aide = mention_defaut(&p);
-    let personnalise = RwSignal::new(p.personnalise);
+    // « Revenir » n'a de sens que si la valeur diffère de la valeur de départ.
+    let differe = RwSignal::new(p.valeur != p.defaut);
     let p = StoredValue::new(p);
     let envoyer = move |valeur: Result<serde_json::Value, String>| match valeur {
         Err(m) => erreur.set(Some(m)),
@@ -311,9 +314,9 @@ fn Parametre(p: ParametreDto) -> impl IntoView {
                 let enregistre = session::client()
                     .definir_parametre(&cle, v, version)
                     .await?;
-                texte.set(texte_valeur(&enregistre.valeur));
+                texte.set(texte_de(&enregistre, &enregistre.valeur));
                 coche.set(enregistre.valeur.as_bool().unwrap_or(false));
-                personnalise.set(enregistre.personnalise);
+                differe.set(enregistre.valeur != enregistre.defaut);
                 p.set_value(enregistre);
                 Ok("Réglage enregistré.".to_string())
             });
@@ -343,7 +346,7 @@ fn Parametre(p: ParametreDto) -> impl IntoView {
             <Show when=move || !lecture_seule.get()>
                 <div class="reg-actions">
                     <Bouton soumettre=true variante=Variante::Secondaire>"Enregistrer"</Bouton>
-                    {move || personnalise.get().then(|| view! {
+                    {move || differe.get().then(|| view! {
                         <Bouton
                             variante=Variante::Discret
                             on_click=Callback::new(move |_| envoyer(Ok(p.with_value(|p| p.defaut.clone()))))

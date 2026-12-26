@@ -1,0 +1,78 @@
+{
+  "corps": {
+    "appreciations_generales_manquantes": 1,
+    "appreciations_manquantes": 2,
+    "arrondi": "centieme",
+    "conseil": {
+      "classe": "3e A",
+      "classe_id": "00000000-0000-4000-8000-000000000002",
+      "heure": "17:30:00",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "jour": "2026-12-15",
+      "lieu": "Salle des professeurs",
+      "periode_id": "00000000-0000-4000-8000-000000000003",
+      "periode_libelle": "Trimestre 1",
+      "statut": "planifie"
+    },
+    "eleves": [
+      {
+        "absences": 3,
+        "absences_non_justifiees": 1,
+        "appreciation_generale": "Bon trimestre.",
+        "appreciations_manquantes": [
+          "Histoire-géographie"
+        ],
+        "decision": {
+          "appreciation": "Félicitations du conseil.",
+          "avis_orientation": null,
+          "decided_at": "2026-12-15T17:45:00Z",
+          "decision_code": "passage",
+          "mention": "felicitations"
+        },
+        "eleve_id": "00000000-0000-4000-8000-000000000004",
+        "moyenne_generale": 15.25,
+        "nom": "Martin",
+        "prenom": "Léa",
+        "retards": 2,
+        "sanctions": 0,
+        "voeux": [
+          {
+            "avis": null,
+            "avis_id": null,
+            "filiere_libelle": "Seconde générale et technologique",
+            "motivation": "",
+            "rang": 1,
+            "reponse_famille": null,
+            "voeu_id": "00000000-0000-4000-8000-000000000005"
+          }
+        ]
+      },
+      {
+        "absences": null,
+        "absences_non_justifiees": null,
+        "appreciation_generale": null,
+        "appreciations_manquantes": [],
+        "decision": null,
+        "eleve_id": "00000000-0000-4000-8000-000000000006",
+        "moyenne_generale": null,
+        "nom": "Durand",
+        "prenom": "Hugo",
+        "retards": null,
+        "sanctions": null,
+        "voeux": []
+      }
+    ],
+    "moyenne_classe": 12.4,
+    "peut_decider": true,
+    "periode": {
+      "code": "T1",
+      "date_debut": "2026-09-01",
+      "date_fin": "2026-12-05",
+      "id": "00000000-0000-4000-8000-000000000003",
+      "libelle": "Trimestre 1",
+      "statut": "arretee"
+    }
+  },
+  "route": "GET /evaluations/conseils/{id}/preparation",
+  "statut": 200
+}

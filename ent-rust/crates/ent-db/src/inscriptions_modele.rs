@@ -193,6 +193,7 @@ pub(crate) async fn ecrire_version_tx(
             "delai_annulation_validation_h": c.delai_annulation_validation_h,
             "page_publique": c.page_publique, "au_fil_de_l_eau": c.au_fil_de_l_eau,
         },
+        "formulaire": { "lieu_naissance": c.demande_lieu_naissance, "filiere": c.demande_filiere },
         "offres": offres.iter().map(|o| json!({
             "id": o.0, "niveau": o.1, "parcours": o.2, "regime": o.3, "capacite": o.4,
         })).collect::<Vec<_>>(),
@@ -1943,14 +1944,14 @@ impl PgEnt {
                JOIN ent_inscription_responsable r
                  ON r.etablissement_id = d.etablissement_id AND r.dossier_id = d.id
               WHERE d.etablissement_id = $1 AND d.id = ANY($2) AND r.email IS NOT NULL
-                AND (r.rang = 1 OR ($3 AND r.autorite_parentale
-                -- jamais l'autre parent si son lien est suspendu ou frappé d'une interdiction de communiquer
+                AND (r.rang = 1 OR ($3 AND r.autorite_parentale))
+                -- ni le déposant ni l'autre parent si son lien est suspendu ou frappé d'une interdiction de communiquer
                 AND NOT EXISTS (
                     SELECT 1 FROM ent_eleve_lien l
                      WHERE l.etablissement_id = d.etablissement_id AND l.eleve_id = d.eleve_id AND l.personne_id = r.personne_id
                        AND (l.suspendu_le IS NOT NULL OR EXISTS (
                              SELECT 1 FROM ent_lien_interdictions(l.etablissement_id, l.eleve_id, l.id, l.personne_id, l.created_at) i
-                              WHERE 'communication' = ANY (i.objet) OR i.fondement = 'ordonnance_protection')))))
+                              WHERE 'communication' = ANY (i.objet) OR i.fondement = 'ordonnance_protection')))
                 AND NOT EXISTS (
                     SELECT 1 FROM ent_personne_reserve nps
                       JOIN ent_personne p ON p.id = nps.personne_id AND p.etablissement_id = nps.etablissement_id
@@ -2240,9 +2241,21 @@ impl PgEnt {
             autres.push((r, enfants.cloned().unwrap_or_default()));
         }
         let mut tx = crate::tenant_tx::TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let c: Option<(String, String, Option<NaiveDate>, Option<NaiveDate>, Option<NaiveDate>, bool)> =
+        #[derive(sqlx::FromRow)]
+        struct CampagneOuverte {
+            nature: String,
+            statut: String,
+            date_ouverture: Option<NaiveDate>,
+            date_cloture: Option<NaiveDate>,
+            date_cloture_depot: Option<NaiveDate>,
+            au_fil_de_l_eau: bool,
+            demande_lieu_naissance: bool,
+            demande_filiere: bool,
+        }
+        let c: Option<CampagneOuverte> =
             sqlx::query_as(
-                "SELECT nature, statut, date_ouverture, date_cloture, date_cloture_depot, au_fil_de_l_eau
+                "SELECT nature, statut, date_ouverture, date_cloture, date_cloture_depot, au_fil_de_l_eau,
+                        demande_lieu_naissance, demande_filiere
                    FROM ent_inscription_campagne WHERE etablissement_id = $1 AND id = $2 FOR SHARE",
             )
             .bind(etab)
@@ -2250,9 +2263,17 @@ impl PgEnt {
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
-        let Some((nature, statut, ouv, clo, depot, fil)) = c else {
+        let Some(campagne) = c else {
             return Err(introuvable());
         };
+        let (nature, statut, ouv, clo, depot, fil) = (
+            campagne.nature.clone(),
+            campagne.statut.clone(),
+            campagne.date_ouverture,
+            campagne.date_cloture,
+            campagne.date_cloture_depot,
+            campagne.au_fil_de_l_eau,
+        );
         let today = domain_eleve::horloge::jour_paris();
         let limite = if fil { None } else { depot.or(clo) };
         if !matches!(nature.as_str(), "admission" | "en_cours_annee")
@@ -2347,7 +2368,29 @@ impl PgEnt {
                     {
                         return Err(invalide("niveau demandé non proposé par cette campagne"));
                     }
-                    (eleve.niveau_demande.clone(), None, eleve.regime_demande.clone())
+                    // Filière choisie : seulement si la campagne la demande, et parmi celles du niveau.
+                    let filiere = match (&eleve.parcours_demande, campagne.demande_filiere) {
+                        (Some(f), true) => {
+                            let connue: bool = sqlx::query_scalar(
+                                "SELECT EXISTS (SELECT 1 FROM ent_inscription_offre
+                                  WHERE etablissement_id = $1 AND campagne_id = $2 AND parcours_code = $3
+                                    AND niveau_code = $4 AND archivee_le IS NULL AND ouverte_candidature)",
+                            )
+                            .bind(etab)
+                            .bind(b.campagne_id)
+                            .bind(f)
+                            .bind(eleve.niveau_demande.as_deref().unwrap_or_default())
+                            .fetch_one(&mut *tx)
+                            .await
+                            .map_err(db)?;
+                            if !connue {
+                                return Err(invalide("filière non proposée pour ce niveau"));
+                            }
+                            Some(f.clone())
+                        }
+                        _ => None,
+                    };
+                    (eleve.niveau_demande.clone(), filiere, eleve.regime_demande.clone())
                 }
             };
             let dossier_id = Uuid::new_v4();
@@ -2356,8 +2399,8 @@ impl PgEnt {
                     (id, etablissement_id, campagne_id, nature, etat, eleve_nom, eleve_prenom,
                      eleve_date_naissance, eleve_sexe, eleve_ine, niveau_demande, regime_demande,
                      parcours_demande, etablissement_origine, deposant_email, deposant_user_id,
-                     reutilise_identite, depose_le, demarche_id)
-                 VALUES ($1,$2,$3,$4,'deposee',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16, now(), $17)",
+                     reutilise_identite, depose_le, demarche_id, eleve_lieu_naissance)
+                 VALUES ($1,$2,$3,$4,'deposee',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16, now(), $17, $18)",
             )
             .bind(dossier_id)
             .bind(etab)
@@ -2376,6 +2419,8 @@ impl PgEnt {
             .bind(v.user_id)
             .bind(reutilise)
             .bind(demarche_id)
+            // Minimisation : rien n'est gardé si la campagne ne le demande pas.
+            .bind(eleve.lieu_naissance.as_ref().filter(|_| campagne.demande_lieu_naissance))
             .execute(&mut *tx)
             .await
             .map_err(db)?;
@@ -2385,11 +2430,12 @@ impl PgEnt {
                 let o: Option<Uuid> = sqlx::query_scalar(
                     "SELECT id FROM ent_inscription_offre
                       WHERE etablissement_id = $1 AND campagne_id = $2 AND upper(niveau_code) = upper($3)
-                        AND parcours_code = '' AND regime IS NULL AND archivee_le IS NULL AND ouverte_candidature",
+                        AND parcours_code = $4 AND regime IS NULL AND archivee_le IS NULL AND ouverte_candidature",
                 )
                 .bind(etab)
                 .bind(b.campagne_id)
                 .bind(niveau.as_deref())
+                .bind(parcours.as_deref().unwrap_or(""))
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(db)?;

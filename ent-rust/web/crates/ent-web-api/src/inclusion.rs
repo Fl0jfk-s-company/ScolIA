@@ -7,7 +7,85 @@ use ent_types::inclusion::{
     ParametresInclusionDto,
 };
 
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::Deserialize;
+use uuid::Uuid;
+
 use crate::{ApiClient, ApiError, Methode};
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct BesoinInclusion {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub signale_le: DateTime<Utc>,
+    pub texte: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct VersionResumeInclusion {
+    pub id: Uuid,
+    pub numero: i32,
+    pub soumise_le: Option<DateTime<Utc>>,
+    pub abandonnee_le: Option<DateTime<Utc>>,
+    pub en_vigueur_du: Option<NaiveDate>,
+    pub en_vigueur_au: Option<NaiveDate>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct DossierInclusion {
+    pub id: Uuid,
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    /// `ppre`, `pap` ou `mdph` (PPS).
+    pub piste: String,
+    /// `preparation`, `avis`, `redaction`, `signature`, `en_vigueur`, `revision` ou `clos`.
+    pub etape: String,
+    pub echeance: Option<NaiveDate>,
+    pub clos_le: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub versions: Vec<VersionResumeInclusion>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct MesureVersionInclusion {
+    pub code: String,
+    pub libelle: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct SignatureVersionInclusion {
+    pub partie: String,
+    pub signe_le: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct VersionInclusion {
+    pub id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub piste: String,
+    pub numero: i32,
+    /// Empreinte du contenu lu : renvoyée telle quelle avec la signature (R-INC9).
+    pub empreinte: String,
+    pub soumise_le: Option<DateTime<Utc>>,
+    pub abandonnee_le: Option<DateTime<Utc>>,
+    pub en_vigueur_du: Option<NaiveDate>,
+    pub mesures: Vec<MesureVersionInclusion>,
+    pub signatures: Vec<SignatureVersionInclusion>,
+    pub parties_manquantes: Vec<String>,
+    pub vous_avez_signe: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct AvisARendreInclusion {
+    pub dossier_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+    pub demande_le: DateTime<Utc>,
+}
 
 impl ApiClient {
     /// `GET /inclusion/mes-acces` : capacités de l'appelant (menu seulement, le serveur revérifie chaque route).
@@ -162,5 +240,137 @@ impl ApiClient {
             _ => "/inclusion/mes-convocations".to_string(),
         };
         self.appel(Methode::Get, &chemin, None).await
+    }
+
+    /// `GET /inclusion/besoins` : besoins signalés, à traiter.
+    pub async fn inclusion_besoins(&self) -> Result<Vec<BesoinInclusion>, ApiError> {
+        self.appel(Methode::Get, "/inclusion/besoins", None).await
+    }
+
+    /// `POST /inclusion/besoins/{id}/sans-suite`.
+    pub async fn inclusion_besoin_sans_suite(&self, id: Uuid) -> Result<(), ApiError> {
+        let chemin = format!("/inclusion/besoins/{id}/sans-suite");
+        let _: serde_json::Value = self.appel(Methode::Post, &chemin, None).await?;
+        Ok(())
+    }
+
+    /// `GET /inclusion/dossiers` : dossiers ouverts.
+    pub async fn inclusion_dossiers(&self) -> Result<Vec<DossierInclusion>, ApiError> {
+        self.appel(Methode::Get, "/inclusion/dossiers", None).await
+    }
+
+    /// `POST /inclusion/dossiers`.
+    pub async fn inclusion_dossier_ouvrir(
+        &self,
+        eleve: Uuid,
+        piste: &str,
+        besoin: Option<Uuid>,
+    ) -> Result<DossierInclusion, ApiError> {
+        let corps = serde_json::json!({ "eleve_id": eleve, "piste": piste, "besoin_id": besoin });
+        self.appel(Methode::Post, "/inclusion/dossiers", Some(corps))
+            .await
+    }
+
+    /// `POST /inclusion/dossiers/{id}/redaction` (hors PAP) ou `/avis` (PAP : avis du médecin d'abord).
+    pub async fn inclusion_dossier_avancer(
+        &self,
+        id: Uuid,
+        avis: bool,
+    ) -> Result<DossierInclusion, ApiError> {
+        let geste = if avis { "avis" } else { "redaction" };
+        self.appel(
+            Methode::Post,
+            &format!("/inclusion/dossiers/{id}/{geste}"),
+            None,
+        )
+        .await
+    }
+
+    /// `POST /inclusion/dossiers/{id}/cloture`.
+    pub async fn inclusion_dossier_clore(
+        &self,
+        id: Uuid,
+        motif: &str,
+    ) -> Result<DossierInclusion, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inclusion/dossiers/{id}/cloture"),
+            Some(serde_json::json!({ "motif": motif })),
+        )
+        .await
+    }
+
+    /// `GET /inclusion/avis-a-rendre` : médecin du cercle de soins.
+    pub async fn inclusion_avis_a_rendre(&self) -> Result<Vec<AvisARendreInclusion>, ApiError> {
+        self.appel(Methode::Get, "/inclusion/avis-a-rendre", None)
+            .await
+    }
+
+    /// `POST /inclusion/dossiers/{id}/avis/reponse` : `favorable` ou `defavorable`.
+    pub async fn inclusion_avis_rendre(&self, dossier: Uuid, sens: &str) -> Result<(), ApiError> {
+        let chemin = format!("/inclusion/dossiers/{dossier}/avis/reponse");
+        let _: serde_json::Value = self
+            .appel(
+                Methode::Post,
+                &chemin,
+                Some(serde_json::json!({ "sens": sens })),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// `GET /inclusion/versions/{id}`.
+    pub async fn inclusion_version(&self, id: Uuid) -> Result<VersionInclusion, ApiError> {
+        self.appel(Methode::Get, &format!("/inclusion/versions/{id}"), None)
+            .await
+    }
+
+    /// `POST /inclusion/dossiers/{id}/versions` : nouvelle version à partir des codes du catalogue.
+    pub async fn inclusion_version_creer(
+        &self,
+        dossier: Uuid,
+        codes: &[String],
+    ) -> Result<VersionInclusion, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inclusion/dossiers/{dossier}/versions"),
+            Some(serde_json::json!({ "codes": codes })),
+        )
+        .await
+    }
+
+    /// `POST /inclusion/versions/{id}/soumission` ou `/abandon`.
+    pub async fn inclusion_version_geste(
+        &self,
+        id: Uuid,
+        soumettre: bool,
+    ) -> Result<VersionInclusion, ApiError> {
+        let geste = if soumettre { "soumission" } else { "abandon" };
+        self.appel(
+            Methode::Post,
+            &format!("/inclusion/versions/{id}/{geste}"),
+            None,
+        )
+        .await
+    }
+
+    /// `GET /inclusion/a-signer` : les versions qui attendent ma signature.
+    pub async fn inclusion_a_signer(&self) -> Result<Vec<VersionInclusion>, ApiError> {
+        self.appel(Methode::Get, "/inclusion/a-signer", None).await
+    }
+
+    /// `POST /inclusion/versions/{id}/signature`.
+    pub async fn inclusion_version_signer(
+        &self,
+        id: Uuid,
+        partie: &str,
+        empreinte: &str,
+    ) -> Result<VersionInclusion, ApiError> {
+        self.appel(
+            Methode::Post,
+            &format!("/inclusion/versions/{id}/signature"),
+            Some(serde_json::json!({ "partie": partie, "empreinte": empreinte })),
+        )
+        .await
     }
 }

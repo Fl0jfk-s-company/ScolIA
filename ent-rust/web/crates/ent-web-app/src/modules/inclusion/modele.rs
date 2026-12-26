@@ -24,6 +24,12 @@ pub fn accueil(acces: &AccesInclusion) -> Accueil {
 /// Écrans ouverts depuis l'accueil, selon les capacités (aucun lien vers un écran qui n'existe pas encore).
 pub fn liens(acces: &AccesInclusion) -> Vec<(&'static str, &'static str)> {
     let mut v = Vec::new();
+    if acces.gere() {
+        v.push(("PAP, PPS et PPRE", "/web/inclusion/dossiers"));
+    }
+    if acces.gere() || acces.famille() || acces.eleve() {
+        v.push(("Documents à signer", "/web/inclusion/a-signer"));
+    }
     if acces.gere() || acces.coordonnateur_upe2a() {
         v.push((
             "Modèles de documents traduits",
@@ -79,7 +85,7 @@ mod tests {
         // La gestion ouvre aussi les réglages ; le coordonnateur seul n'a que les modèles.
         assert_eq!(
             liens(&dto(|d| d.gestion = Some("referent".into()))).len(),
-            2
+            4
         );
         assert!(liens(&dto(|d| d.coordonnateur_upe2a = true)).len() == 1);
         // La famille n'a pas les modèles traduits (ses écrans sont « mes aménagements » et « mes convocations »).
@@ -115,6 +121,7 @@ mod tests {
             assert_eq!(
                 l,
                 vec![
+                    ("Documents à signer", "/web/inclusion/a-signer"),
                     ("Mes aménagements", "/web/inclusion/mes-amenagements"),
                     ("Mes convocations", "/web/inclusion/mes-convocations"),
                 ]

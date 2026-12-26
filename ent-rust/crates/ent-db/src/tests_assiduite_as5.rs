@@ -10,7 +10,7 @@ use crate::ntf::catalogue::{
     ABSENCE_CONSTATEE, ABSENCE_DECISION, ABSENCE_DEMENTI, RELANCE_JUSTIFICATIF,
 };
 use crate::ntf::expedition::expedier_avis_dus;
-use crate::tests_notifications_n1::{basculer, config, distribuer, notifications_legacy};
+use crate::tests_notifications_n1::{ancien_chemin, basculer, config, distribuer, notifications_legacy};
 use chrono::{Duration, NaiveDate, NaiveTime, Utc};
 use domain_eleve::DomainError;
 use uuid::Uuid;
@@ -366,6 +366,7 @@ async fn as5_sans_bascule_l_ancien_circuit_previent_seul() {
         cast.eleve_lea_id,
         cast.parent_lea.user_id,
     );
+    ancien_chemin(&ent, etab, &[ABSENCE_CONSTATEE.code]).await;
     let jour = aujourdhui(&ent, &cast).await;
     appel(&ent, &cast, jour, (8, 0), (9, 0), &[lea]).await;
     distribuer(&ent, etab).await;
@@ -690,7 +691,7 @@ async fn as5_requalification_qui_change_le_sens_est_notifiee_une_fois() {
     );
 }
 
-/// Sans bascule de `absence_decision`, l'ancien circuit garde sa notification et la brique n'en ajoute pas.
+/// Quand la direction revient à l'ancien chemin pour `absence_decision`, l'ancien circuit garde sa notification et la brique n'en ajoute pas.
 #[tokio::test]
 async fn as5_sans_bascule_la_requalification_reste_a_l_ancien_circuit() {
     let Some((ent, cast)) = labo().await else {
@@ -702,6 +703,7 @@ async fn as5_sans_bascule_la_requalification_reste_a_l_ancien_circuit() {
         cast.parent_lea.user_id,
         cast.cpe.user_id,
     );
+    ancien_chemin(&ent, etab, &[ABSENCE_DECISION.code, "vie_scolaire.absence_justifiee"]).await;
     let jour = aujourdhui(&ent, &cast).await;
     appel(&ent, &cast, jour, (8, 0), (9, 0), &[lea]).await;
     let ep = episodes(&ent, &cast, lea).await.remove(0);
@@ -1141,7 +1143,7 @@ async fn as5_relance_en_retard_ne_spamme_pas() {
     );
 }
 
-/// Épisode justifié, qualifié ou déjà expliqué : plus de relance. Inactive sans bascule. Rythme réglable.
+/// Épisode justifié, qualifié ou déjà expliqué : plus de relance. Coupée par la direction : inactive. Rythme réglable.
 #[tokio::test]
 async fn as5_relance_s_arrete_quand_le_motif_arrive_et_suit_le_rythme() {
     let Some((ent, cast)) = labo().await else {
@@ -1151,7 +1153,8 @@ async fn as5_relance_s_arrete_quand_le_motif_arrive_et_suit_le_rythme() {
     let fin = NaiveDate::from_ymd_opt(2026, 9, 8).unwrap();
     let ep = episode_sans_motif(&ent, etab, lea, fin).await;
     let j = jours_de_relance(&ent, etab, lea, fin, [1, 3, 5, 8]).await;
-    // Inactive tant que la nature n'est pas basculée.
+    // Coupée par la direction : aucune relance.
+    ancien_chemin(&ent, etab, &[RELANCE_JUSTIFICATIF.code]).await;
     assert_eq!(
         ent.relancer_jour(etab, j[3], Utc::now()).await.unwrap(),
         BilanRelance::default()
@@ -1599,7 +1602,13 @@ async fn as5_delai_de_consolidation_vient_de_la_regle_et_plafonne_a_30() {
         (10, "standard"),
         "valeurs du code sans règle"
     );
-    assert!(p.avis_demi_journee_actif && !p.decision_active && !p.relance_active);
+    assert!(p.avis_demi_journee_actif && p.decision_active && p.relance_active, "actifs par défaut");
+    ancien_chemin(&ent, etab, &[ABSENCE_DECISION.code, RELANCE_JUSTIFICATIF.code]).await;
+    let p = ent
+        .param_famille_for_actor(etab, cast.cpe.user_id, "cpe")
+        .await
+        .unwrap();
+    assert!(p.avis_demi_journee_actif && !p.decision_active && !p.relance_active, "coupés par la direction");
     appel(&ent, &cast, jour, (8, 0), (9, 0), &[lea]).await;
     distribuer(&ent, etab).await;
     assert_eq!(delai(&ent).await, Duration::minutes(10));

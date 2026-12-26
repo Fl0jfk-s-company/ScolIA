@@ -82,6 +82,15 @@ pub struct DeclarationAbsenceRh {
     pub motif: String,
 }
 
+/// Réponse de `POST /edt/import`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct RapportImportEdtApi {
+    pub lines: usize,
+    pub ok_count: usize,
+    pub conflicts: usize,
+    pub dry_run: bool,
+}
+
 /// Conflits d'un créneau refusé (409 de `POST/PUT /edt/admin/creneaux`) ; `None` pour toute
 /// autre erreur (le corps d'un 409 est alors un texte simple).
 pub fn conflits_de(erreur: &ApiError) -> Option<ConflitsReponseDto> {
@@ -191,6 +200,21 @@ impl ApiClient {
             .appel(Methode::Delete, &format!("/edt/admin/creneaux/{id}"), None)
             .await?;
         Ok(())
+    }
+
+    /// `POST /edt/import` : `format` = `native` ou `pronote` ; `dry_run` vérifie sans rien écrire.
+    pub async fn importer_edt_csv(
+        &self,
+        csv: &str,
+        dry_run: bool,
+        format: &str,
+    ) -> Result<RapportImportEdtApi, ApiError> {
+        self.appel(
+            Methode::Post,
+            "/edt/import",
+            Some(json!({ "csv": csv, "dry_run": dry_run, "format": format })),
+        )
+        .await
     }
 
     /// `GET /edt/admin/conflits` : conflits de l'emploi du temps en place.

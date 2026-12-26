@@ -1,0 +1,26 @@
+{
+  "corps": [
+    {
+      "actif": true,
+      "code": "confinement",
+      "declenchable": true,
+      "personnalise": false,
+      "revision_due": false,
+      "revu_le": null,
+      "texte": "ALERTE — Confinement en cours à l'établissement.",
+      "titre": "Confinement"
+    },
+    {
+      "actif": true,
+      "code": "fin_alerte",
+      "declenchable": false,
+      "personnalise": true,
+      "revision_due": true,
+      "revu_le": "2025-09-01",
+      "texte": "FIN D'ALERTE — L'alerte est levée.",
+      "titre": "Fin d'alerte"
+    }
+  ],
+  "route": "GET /notifications/urgence/modeles",
+  "statut": 200
+}

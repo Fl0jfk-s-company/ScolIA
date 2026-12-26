@@ -28,7 +28,7 @@ use crate::noyau::temps::aujourdhui;
 #[component]
 pub fn PageEquipeEcole() -> impl IntoView {
     let classes =
-        LocalResource::new(|| async { session::client().mes_classes(aujourdhui()).await });
+        LocalResource::new(|| async { session::client().mes_classes_ecole(aujourdhui()).await });
     let classe = RwSignal::new(String::new());
     view! {
         <Title text="Équipe de classe"/>

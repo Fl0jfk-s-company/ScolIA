@@ -66,8 +66,6 @@ class ContratClesTest {
         "devoirs" to ListSerializer(Devoir.serializer()),
         "eleves_devoirs" to ListSerializer(Devoir.serializer()),
         "classes_effectif" to Effectif.serializer(),
-        "cahier_texte" to ListSerializer(CahierTexte.serializer()),
-        "cahier_texte_eleve" to ListSerializer(CahierTexte.serializer()),
         "messages_fils" to ListSerializer(MsgFil.serializer()),
         "messages_fil" to FilDetail.serializer(),
         "messages_repondre" to Message.serializer(),

@@ -4,9 +4,12 @@
 //! les accepter, refuser ou dispenser, chaque refus et chaque dispense étant motivé. [`PanneauAccords`] affiche l'accord
 //! de chaque responsable et les gestes du secrétariat : relancer, consigner un accord papier ou un désaccord, dispenser,
 //! lever un désaccord. Le serveur décide (droits, règle d'accord, pièces justificatives) et son refus est affiché tel quel.
-//! Le dépôt et la lecture des fichiers ne sont pas dans ces écrans.
+//! [`DepotPiece`] dépose les fichiers (PDF ou photos), à la famille comme au guichet ; le personnel télécharge le
+//! fichier analysé par un lien (jamais affiché dans la page).
 
-use ent_web_api::types_inscriptions_pieces::{AccordDto, AccordsDossierDto, PieceAttendueDto};
+use ent_web_api::types_inscriptions_pieces::{
+    AccordDto, AccordsDossierDto, DepotFichiersBody, PieceAttendueDto,
+};
 use ent_web_ui::{
     Alerte, Badge, Bouton, ChampTexte, EtatVide, Niveau, Selection, Squelette, Taille, Variante,
 };
@@ -14,11 +17,12 @@ use leptos::prelude::*;
 use uuid::Uuid;
 
 use super::modele_pieces::{
-    a_confirmer, controlable, corps_controle, corps_desaccord, corps_dispense, corps_levee,
-    corps_papier, dispensable, libelle_moyen, libelle_piece, libelle_reponse_accord,
-    phrase_accords, phrase_pieces, pieces_justificatives, relancable, ton_accord, ton_piece,
-    MOTIFS_REFUS,
+    a_confirmer, chemin_fichier, controlable, corps_controle, corps_depot, corps_desaccord,
+    corps_dispense, corps_levee, corps_papier, deposable, dispensable, etat_fichier, libelle_moyen,
+    libelle_piece, libelle_reponse_accord, lisible, phrase_accords, phrase_pieces,
+    pieces_justificatives, relancable, ton_accord, ton_piece, MOTIFS_REFUS,
 };
+use crate::modules::evaluations_cohabitation::fichiers::lire_fichiers;
 use crate::noyau::ecriture::{Ecriture, RetourEcriture};
 use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
@@ -108,6 +112,25 @@ fn LignePiece(p: PieceAttendueDto, dossier_id: Uuid, apres: Callback<()>) -> imp
             {p.dispense_motif.clone().map(|m| view! { <p>"Motif de la dispense : "{m}</p> })}
             {(!p.conseil.is_empty()).then(|| view! { <p class="texte-attenue">{p.conseil.clone()}</p> })}
             <RetourEcriture ecriture=ecriture/>
+            {etat_fichier(&p).map(|m| view! { <p class="texte-attenue">{m}</p> })}
+            {lisible(&p).then(|| view! {
+                <p><a href=chemin_fichier(dossier_id, &p.code) download="piece.pdf">
+                    {format!("Télécharger le fichier : {}", p.libelle)}
+                </a></p>
+            })}
+            {deposable(&p).then(|| view! {
+                <DepotPiece champ=format!("ins-piece-depot-{}", p.code) libelle=p.libelle.clone()
+                    en_cours=Signal::derive(move || ecriture.en_cours.get())
+                    envoyer=Callback::new(move |corps: DepotFichiersBody| {
+                        let c = code.get_value();
+                        ecriture.lancer(async move {
+                            session::client()
+                                .inscription_deposer_guichet(dossier_id, &c, &corps)
+                                .await
+                                .map(|_| "Fichier reçu, en cours d'analyse.".to_string())
+                        });
+                    })/>
+            })}
             {(a_controler || a_dispenser).then(|| {
                 let id = code.get_value();
                 view! {
@@ -139,6 +162,46 @@ fn LignePiece(p: PieceAttendueDto, dossier_id: Uuid, apres: Callback<()>) -> imp
                 }
             })}
         </li>
+    }
+}
+
+/// Champ de dépôt : un PDF, ou des photos des pages (dans l'ordre). Le serveur contrôle le contenu réel.
+#[component]
+pub fn DepotPiece(
+    champ: String,
+    libelle: String,
+    envoyer: Callback<DepotFichiersBody>,
+    /// Envoi en cours : le bouton est bloqué (pas de double envoi).
+    #[prop(into)]
+    en_cours: Signal<bool>,
+) -> impl IntoView {
+    let entree = NodeRef::<leptos::html::Input>::new();
+    let erreur = RwSignal::new(None::<String>);
+    let valider = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let Some(input) = entree.get_untracked() else {
+            return;
+        };
+        leptos::task::spawn_local(async move {
+            match corps_depot(lire_fichiers(&input).await) {
+                Ok(corps) => {
+                    erreur.set(None);
+                    // Le champ garde les fichiers : un échec se relance sans tout rechoisir, un succès redessine la liste.
+                    envoyer.run(corps);
+                }
+                Err(m) => erreur.set(Some(m)),
+            }
+        });
+    };
+    view! {
+        <form class="pile" on:submit=valider>
+            <label class="ui-champ__libelle" for=champ.clone()>{format!("Déposer le fichier : {libelle}")}</label>
+            <input id=champ class="ui-champ__controle" type="file" multiple=true node_ref=entree
+                accept="application/pdf,image/jpeg,image/png"/>
+            <p class="texte-attenue">"Un PDF, ou des photos de chaque page, 10 Mo au plus par fichier."</p>
+            {move || erreur.get().map(|m| view! { <Alerte niveau=Niveau::Erreur titre=m/> })}
+            <Bouton taille=Taille::Compacte variante=Variante::Secondaire soumettre=true en_cours=en_cours>"Envoyer"</Bouton>
+        </form>
     }
 }
 

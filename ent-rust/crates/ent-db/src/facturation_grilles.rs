@@ -2557,7 +2557,8 @@ impl PgEnt {
             ));
         }
         let (_, second) = reglages_tx(&mut tx, etab).await?;
-        if second && auteurs_grille_tx(&mut tx, etab, &v).await?.contains(&actor) {
+        let auteurs = if second { auteurs_grille_tx(&mut tx, etab, &v).await? } else { BTreeSet::new() };
+        if second && crate::individu::comptes_de(&mut tx, etab, actor).await?.iter().any(|c| auteurs.contains(c)) {
             return Err(refus(
                 "second regard : l'auteur de la grille (créateur, proposant ou auteur d'un tarif) ne l'enregistre pas comme votée",
             ));

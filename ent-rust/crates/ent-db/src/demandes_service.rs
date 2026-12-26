@@ -782,6 +782,9 @@ pub(crate) async fn avis_demande(
         "echange_au_demandeur" => ("demandes.complement_demande", "Réponse à votre demande", format!("Votre demande {numero} a reçu une réponse."), false),
         "prise" => ("demandes.prise_en_charge", "Demande prise en charge", format!("Votre demande {numero} est prise en charge."), false),
         "close" => ("demandes.terminee", "Demande terminée", format!("Votre demande {numero} est terminée."), false),
+        "hse_decidee" => ("demandes.terminee", "Réponse à votre demande", format!("Votre demande {numero} a reçu une décision."), false),
+        "repro_prete" => ("demandes.complement_demande", "Réponse à votre demande", format!("Votre demande {numero} est prête."), false),
+        "transferee" => ("demandes.deposee", "Nouvelle demande", format!("La demande {numero} attend votre service."), true),
         _ => return Ok(()),
     };
     let (file_id, demandeur, attribuee): (Uuid, Option<Uuid>, Option<Uuid>) = sqlx::query_as(
@@ -811,8 +814,11 @@ pub(crate) async fn avis_demande(
     };
     personnes.retain(|p| !vises.contains(p));
     let comptes: Vec<(Uuid,)> = sqlx::query_as(
-        "SELECT user_id FROM ent_personne WHERE etablissement_id = $1 AND id = ANY($2) AND user_id IS NOT NULL
-            AND user_id IS DISTINCT FROM $3",
+        // La fiche d'un élève ne porte pas de compte : le sien se retrouve par `ent_eleve_compte`.
+        "SELECT COALESCE(p.user_id, c.user_id) FROM ent_personne p
+           LEFT JOIN ent_eleve_compte c ON c.etablissement_id = p.etablissement_id AND c.eleve_id = p.eleve_id
+          WHERE p.etablissement_id = $1 AND p.id = ANY($2) AND COALESCE(p.user_id, c.user_id) IS NOT NULL
+            AND COALESCE(p.user_id, c.user_id) IS DISTINCT FROM $3",
     )
     .bind(etab)
     .bind(&personnes)
