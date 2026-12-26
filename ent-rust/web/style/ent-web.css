@@ -278,7 +278,7 @@
 /* Écrans moyens et téléphone : une carte par élève, sans défilement horizontal */
 @media (max-width: 899px) {
   .appel-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ui-tableau-defile { overflow-x: visible; }
+  .ui-tableau-defile:has(> .appel-tableau) { overflow-x: visible; }
   .appel-tableau, .appel-tableau thead, .appel-tableau tbody { display: block; }
   /* En-tête réduit à la case « tout sélectionner » ; les titres restent lisibles par lecteur d'écran. */
   .appel-tableau thead tr { display: flex; padding: var(--esp-2) var(--esp-4); background: var(--c-surface-2); border-bottom: 1px solid var(--c-ligne); }
@@ -365,7 +365,7 @@
 
 @media (max-width: 899px) {
   .vs-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ui-tableau-defile { overflow-x: visible; }
+  .ui-tableau-defile:has(> .vs-tableau) { overflow-x: visible; }
   .vs-tableau, .vs-tableau thead, .vs-tableau tbody { display: block; }
   .vs-tableau thead tr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .vs-ligne { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--esp-1) var(--esp-3); padding: var(--esp-3) var(--esp-4); border-bottom: 1px solid var(--c-ligne); }
@@ -839,4 +839,12 @@
   display: block;
   max-width: min(100%, 32rem);
   height: auto;
+}
+
+/* Listes d'action des écrans (bâtiment, calendrier de l'année…) : sur téléphone, le libellé prend sa ligne
+   et les boutons passent dessous ; un formulaire déplié prend toute la largeur. */
+.classe-section .ui-liste__element { flex-wrap: wrap; }
+.classe-section .ui-liste__element > details[open] { flex: 1 1 100%; }
+@media (max-width: 899px) {
+  .classe-section .ui-liste__element > .ui-liste__principal { flex: 1 1 100%; }
 }

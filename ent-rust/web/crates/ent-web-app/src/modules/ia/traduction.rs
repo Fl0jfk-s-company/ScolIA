@@ -109,7 +109,7 @@ fn Formulaire(r: ReglageTraductionDto, ecriture: Ecriture) -> impl IntoView {
         <Case id="trad-actif" libelle="Traduire les messages des familles" coche=actif desactive=occupe/>
         <Case id="trad-auto" libelle="Traduire d'office les 5 derniers messages à l'ouverture d'un fil" coche=automatique desactive=occupe/>
         <Case id="trad-non-latin" libelle="Traduire aussi les réponses en écriture non latine (les noms n'y sont pas masqués)" coche=non_latin desactive=occupe/>
-        <fieldset class="qualite-choix">
+        <fieldset class="pile">
             <legend>"Langues proposées"</legend>
             {langues
                 .get_value()

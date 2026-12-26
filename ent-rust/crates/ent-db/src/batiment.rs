@@ -896,7 +896,7 @@ impl PgEnt {
             auteur: etab_nom.clone(),
             creation: None,
         })
-        .avec_en_tete(&format!("{etab_nom} — Registre des contrôles du bâtiment"))
+        .avec_en_tete(&etab_nom)
         .avec_pied(&format!(
             "Édité le {} d'après les saisies de l'établissement",
             f(jour)
@@ -907,7 +907,7 @@ impl PgEnt {
             d.paragraphe("Aucun passage saisi sur la période.");
         } else {
             let mut t = Tableau::new(vec![
-                Colonne::new("Date", 1.2, Align::Gauche),
+                Colonne::new("Date", 1.5, Align::Gauche),
                 Colonne::new("Contrôle", 3.0, Align::Gauche),
                 Colonne::new("Résultat saisi", 2.0, Align::Gauche),
                 Colonne::new("Intervenant", 1.8, Align::Gauche),
