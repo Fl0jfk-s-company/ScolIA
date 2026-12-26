@@ -72,6 +72,12 @@ struct Message {
     regroupable: bool,
 }
 
+/// « de Léa », « d'Anna » : élision devant voyelle (le h est laissé tel quel, faute de savoir s'il est aspiré).
+fn de(prenom: &str) -> String {
+    let voyelle = prenom.chars().next().is_some_and(|c| "AÀÂÄEÉÈÊËIÎÏOÔÖUÙÛÜ".contains(c.to_uppercase().next().unwrap_or(c)));
+    if voyelle { format!("d'{prenom}") } else { format!("de {prenom}") }
+}
+
 fn jour_fr(iso: Option<&str>) -> String {
     iso.and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
         .map(|d| d.format("%d/%m/%Y").to_string())
@@ -98,7 +104,7 @@ fn message_pour(evt: &EvenementDistribue, prenom: &str) -> Option<Message> {
             Some(Message {
                 kind: "absence_constatee",
                 regroupable: false,
-                titre: format!("Absence de {prenom}"),
+                titre: format!("Absence {}", de(prenom)),
                 corps: format!(
                     "{prenom} a été noté(e) absent(e) à l'appel le {jour}. \
                      Vous pouvez justifier cette absence depuis le portail famille."
@@ -108,16 +114,17 @@ fn message_pour(evt: &EvenementDistribue, prenom: &str) -> Option<Message> {
         types::ELEVE_ABSENCE_JUSTIFIED => Some(Message {
             kind: "absence_justifiee",
             regroupable: true,
-            titre: format!("Absence de {prenom} justifiée"),
-            corps: format!("Le justificatif d'absence de {prenom} a été accepté."),
+            titre: format!("Absence {} justifiée", de(prenom)),
+            corps: format!("Le justificatif d'absence {} a été accepté.", de(prenom)),
         }),
         types::ELEVE_ABSENCE_REFUSED => Some(Message {
             kind: "absence_refusee",
             regroupable: true,
-            titre: format!("Justificatif de {prenom} refusé"),
+            titre: format!("Justificatif {} refusé", de(prenom)),
             corps: format!(
-                "Le justificatif d'absence de {prenom} n'a pas été accepté. \
-                 Consultez la vie scolaire depuis le portail famille."
+                "Le justificatif d'absence {} n'a pas été accepté. \
+                 Consultez la vie scolaire depuis le portail famille.",
+                de(prenom)
             ),
         }),
         types::RETARD_DECLARE => {
@@ -125,7 +132,7 @@ fn message_pour(evt: &EvenementDistribue, prenom: &str) -> Option<Message> {
             Some(Message {
                 kind: "retard",
                 regroupable: true,
-                titre: format!("Retard de {prenom}"),
+                titre: format!("Retard {}", de(prenom)),
                 corps: format!("{prenom} a été noté(e) en retard le {jour}."),
             })
         }
@@ -671,8 +678,8 @@ async fn notifier_evaluations(tx: &mut PgConnection, evt: &EvenementDistribue) -
                     user,
                     eleve_id,
                     "bulletin_publie",
-                    &format!("Bulletin de {prenom} disponible"),
-                    &format!("Le bulletin « {periode} » de {prenom} est disponible dans l'espace évaluations."),
+                    &format!("Bulletin {} disponible", de(&prenom)),
+                    &format!("Le bulletin « {periode} » {} est disponible dans l'espace évaluations.", de(&prenom)),
                     e.id,
                 )
                 .await?;
@@ -729,8 +736,8 @@ async fn notifier_evaluations(tx: &mut PgConnection, evt: &EvenementDistribue) -
                     user,
                     eleve_id,
                     "bulletin_publie",
-                    &format!("Bulletin de {prenom} disponible"),
-                    &format!("Le bulletin « {periode} » de {prenom} est disponible dans ses documents."),
+                    &format!("Bulletin {} disponible", de(&prenom)),
+                    &format!("Le bulletin « {periode} » {} est disponible dans ses documents.", de(&prenom)),
                     e.id,
                 )
                 .await?;

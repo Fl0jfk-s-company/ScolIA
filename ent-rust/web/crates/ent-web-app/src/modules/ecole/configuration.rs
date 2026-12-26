@@ -150,7 +150,7 @@ fn FormulaireProfil(
 #[component]
 pub fn NiveauxClasse() -> impl IntoView {
     let fond = LocalResource::new(|| async {
-        let classes = session::client().mes_classes(aujourdhui()).await?;
+        let classes = session::client().mes_classes_ecole(aujourdhui()).await?;
         let niveaux = session::client().niveaux().await?;
         Ok::<_, ent_web_api::ApiError>((classes, niveaux))
     });

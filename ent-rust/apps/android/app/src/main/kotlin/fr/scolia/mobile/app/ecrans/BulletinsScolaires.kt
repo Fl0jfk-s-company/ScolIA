@@ -49,6 +49,7 @@ import fr.scolia.mobile.core.MODULE_BULLETINS
 import fr.scolia.mobile.core.bulletinsEleve
 import fr.scolia.mobile.core.bulletinPdf
 import fr.scolia.mobile.core.detailBulletin
+import fr.scolia.mobile.core.livretFamille
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -83,6 +84,24 @@ private fun ListeBulletins(modele: AppModele, eleveId: String, prenom: String?, 
                 BulletinsScolaires.titre(b), BulletinsScolaires.detail(b),
                 modifier = Modifier.clickable { ouvrir(b.id) }.testTag("bulletin-${b.id}"),
             )
+            HorizontalDivider()
+        }
+    }
+    LivretPremierDegre(modele, eleveId)
+}
+
+/** Livret du premier degré : la section n'apparaît que s'il y a une période validée. */
+@Composable
+private fun LivretPremierDegre(modele: AppModele, eleveId: String) {
+    val client = modele.client!!
+    Chargeur("livret-$eleveId", modele::sessionPerdue, {
+        Lecture(client.livretFamille(eleveId), false, System.currentTimeMillis())
+    }) { periodes, _ ->
+        if (periodes.isNotEmpty()) Titre("Livret scolaire")
+        periodes.forEach { p ->
+            Text("${p.periode} · ${p.annee}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("livret-periode"))
+            p.domaines.forEach { d -> Ligne(d.domaine, d.maitrise, modifier = Modifier.testTag("livret-ligne")) }
+            p.appreciation?.takeIf { it.isNotBlank() }?.let { Text(it) }
             HorizontalDivider()
         }
     }
