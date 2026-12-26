@@ -23,7 +23,7 @@ data class EquipeCalculee(val jour: String, val membres: List<MembreEquipe> = em
 
 /** Logique d'écran pure. Miroir : `EquipeEnfant.swift`. */
 object EquipeEnfant {
-    val MODULE = Module("EQUIPE_ENFANT", "Les enseignants", 211, "personne")
+    val MODULE = Module("EQUIPE_ENFANT", "Les enseignants", 146, "personne")
 
     val DECLARATION: DeclarationModule = declarer(MODULE) { c -> c.profil == Profil.FAMILLE || c.profil == Profil.ELEVE }
 
