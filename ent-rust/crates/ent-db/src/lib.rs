@@ -1629,6 +1629,8 @@ mod tests_sante_s6;
 #[cfg(all(test, feature = "labo"))]
 mod tests_sante_s10;
 #[cfg(all(test, feature = "labo"))]
+mod tests_sante_accidents;
+#[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in1;
 #[cfg(all(test, feature = "labo"))]
 mod tests_inclusion_in2;

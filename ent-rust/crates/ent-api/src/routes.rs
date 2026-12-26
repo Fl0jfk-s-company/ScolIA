@@ -3485,7 +3485,7 @@ async fn create_eleve(
     if let (Some(classe), Some(entree)) = (eleve.classe.as_deref(), eleve.date_entree) {
         if let Err(e) = state
             .ent
-            .sync_affectation_classe(session.etablissement_id, eleve.id, classe, entree)
+            .inscrire_classe_a_la_creation(session.etablissement_id, eleve.id, classe, entree)
             .await
         {
             tracing::warn!(error = %e, "synchronisation du référentiel après création d'un élève");
