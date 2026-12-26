@@ -634,6 +634,9 @@ impl ApiError {
             ApiError::Interdit(_) if self.est_enrolement_requis() => {
                 "Vous devez d'abord enregistrer une passkey pour utiliser votre compte.".into()
             }
+            ApiError::Interdit(corps) if corps.to_lowercase().contains("mot de passe") => {
+                "Mot de passe incorrect : l'action n'a pas été enregistrée.".into()
+            }
             ApiError::Interdit(_) => {
                 "Vous n'avez pas les droits nécessaires pour cette action.".into()
             }
@@ -894,6 +897,16 @@ mod tests {
                 .est_enrolement_requis()
         );
         assert!(e.message_utilisateur().contains("passkey"));
+    }
+
+    #[test]
+    fn un_mot_de_passe_faux_est_dit_comme_tel() {
+        let e = ApiError::depuis_statut(403, "mot de passe actuel requis ou incorrect".into());
+        assert!(e
+            .message_utilisateur()
+            .starts_with("Mot de passe incorrect"));
+        let autre = ApiError::depuis_statut(403, "droit manquant".into());
+        assert!(autre.message_utilisateur().contains("droits nécessaires"));
     }
 
     #[test]
