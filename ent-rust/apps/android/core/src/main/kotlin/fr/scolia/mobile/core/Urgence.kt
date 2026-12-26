@@ -161,7 +161,8 @@ object Urgence {
     const val AUCUNE_ALERTE = "Aucune alerte en cours."
     const val AUCUNE_RECUE = "Aucune alerte reçue."
     const val APERCU_EXPLICATION = "Voici exactement ce qui sera envoyé. Rien ne part tant que vous ne confirmez pas."
-    const val ENVOYEE = "L'alerte est envoyée."
+    const val VRAIE_ALERTE = "VRAIE ALERTE"
+    const val VRAIE_ALERTE_EXPLICATION = "Ce n'est pas un exercice : les personnes jointes agiront."
     const val PHRASE_MAX = 200
     const val EXERCICE_FAMILLES = "Joindre aussi les familles pendant l'exercice"
 
@@ -169,9 +170,9 @@ object Urgence {
     const val MODELE_FIN = "fin_alerte"
     const val MODELE_ERREUR = "envoye_par_erreur"
 
-    fun libelleStatut(code: String): String = when (code) {
-        "en_cours" -> "En cours"
-        "levee" -> "Alerte levée"
+    fun libelleStatut(code: String, exercice: Boolean = false): String = when (code) {
+        "en_cours" -> if (exercice) "Exercice en cours" else "En cours"
+        "levee" -> if (exercice) "Exercice terminé" else "Alerte levée"
         "annulee" -> "Envoyée par erreur"
         else -> "État inconnu"
     }
@@ -211,6 +212,29 @@ object Urgence {
 
     /** En exercice, le texte porte déjà « EXERCICE » (posé par le serveur) ; le badge le répète sans rien changer. */
     fun badge(exercice: Boolean): String? = if (exercice) "EXERCICE" else null
+
+    /** Avant l'envoi, les deux cas sont nommés : un exercice, ou une vraie alerte (case « exercice » oubliée). */
+    fun badgeEnvoi(exercice: Boolean): String = badge(exercice) ?: VRAIE_ALERTE
+
+    fun boutonConfirmer(exercice: Boolean): String = if (exercice) "Lancer l'exercice" else "Envoyer une vraie alerte"
+
+    /** Ce qui vient de se passer : jamais « envoyée » quand rien n'est parti. */
+    fun messageApresEnvoi(a: AlerteUrgence): String {
+        val fait = when {
+            a.suiteDe != null -> "Le message est enregistré."
+            a.exercice -> "L'exercice est lancé."
+            else -> "L'alerte est déclenchée."
+        }
+        return if (a.remiseSimulee) "$fait Remise simulée : aucune notification, aucun SMS, aucun e-mail n'est parti. Prévenez les personnes par un autre moyen." else fait
+    }
+
+    /** Une suite se nomme par ce qu'elle est : son état est celui de l'alerte d'origine. */
+    fun titreSuite(modele: String): String = when (modele) {
+        MODELE_POINT -> "Point de situation"
+        MODELE_FIN -> "Fin d'alerte"
+        MODELE_ERREUR -> "Envoyée par erreur"
+        else -> "Message"
+    }
 
     /** Alertes d'origine en cours seulement : on ne publie une suite que sur une alerte en cours. */
     fun suivables(l: List<AlerteUrgence>): List<AlerteUrgence> = l.filter { it.suiteDe == null }

@@ -85,7 +85,6 @@ fun EcranUrgence(modele: AppModele) {
     var message by remember { mutableStateOf<String?>(null) }
     val fini: (String?) -> Unit = { message = it; version++ }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(Urgence.SIMULEE, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("urgence-simulee"))
         message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("urgence-message")) }
         Chargeur("urgence-modeles-$version", modele::sessionPerdue, { directUrgence(modele.client!!.urgenceModeles()) }) { modeles, _ ->
             val a = Urgence.modelesARevoir(modeles)
@@ -109,6 +108,7 @@ private fun Declencheur(modele: AppModele, modeles: List<ModeleUrgence>, fini: (
     var phrase by remember { mutableStateOf("") }
     var apercu by remember { mutableStateOf<ApercuUrgence?>(null) }
     var envoi by remember { mutableStateOf(false) }
+    var erreur by remember { mutableStateOf<String?>(null) }
     val portee = rememberCoroutineScope()
     Text("Déclencher", style = MaterialTheme.typography.titleMedium)
     modeles.forEach { m ->
@@ -139,6 +139,7 @@ private fun Declencheur(modele: AppModele, modeles: List<ModeleUrgence>, fini: (
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("urgence-apercu"),
             onClick = {
                 envoi = true
+                erreur = null
                 portee.launch {
                     try {
                         apercu = modele.client!!.urgencePreparer(code, exercice, exercice && familles, phrase)
@@ -149,18 +150,23 @@ private fun Declencheur(modele: AppModele, modeles: List<ModeleUrgence>, fini: (
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        fini(e.message ?: "L'aperçu n'a pas pu être préparé.")
+                        // Message sur place : la saisie est gardée.
+                        erreur = e.message ?: "L'aperçu n'a pas pu être préparé."
                     }
                     envoi = false
                 }
             },
         ) { Text("Voir l'aperçu") }
+        fr.scolia.mobile.app.ui.MessageErreur(erreur)
     }
     apercu?.let { a ->
         ConfirmationUrgence(modele, a, { apercu = null }) { retour ->
             apercu = null
             choix = null
             phrase = ""
+            // Le mode ne reste pas coché d'une alerte à la suivante.
+            exercice = false
+            familles = false
             fini(retour)
         }
     }
@@ -174,22 +180,28 @@ private fun ConfirmationUrgence(modele: AppModele, a: ApercuUrgence, annuler: ()
     Card(Modifier.fillMaxWidth().testTag("urgence-confirmation")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(Urgence.APERCU_EXPLICATION, style = MaterialTheme.typography.bodySmall)
-            Urgence.badge(a.exercice)?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+            Text(
+                Urgence.badgeEnvoi(a.exercice), style = MaterialTheme.typography.titleLarge,
+                color = if (a.exercice) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("urgence-mode"),
+            )
+            if (!a.exercice) Text(Urgence.VRAIE_ALERTE_EXPLICATION, style = MaterialTheme.typography.bodyMedium)
             Text(a.texte, style = MaterialTheme.typography.bodyLarge)
             Text(Urgence.resumeAudience(a.audience), style = MaterialTheme.typography.bodyMedium)
-            if (a.remiseSimulee) Text(Urgence.SIMULEE, style = MaterialTheme.typography.bodySmall)
+            if (a.remiseSimulee) Text(Urgence.SIMULEE, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("urgence-simulee"))
             Button(
                 enabled = !envoi,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("urgence-confirmer"),
                 onClick = {
                     envoi = true
+                    var fait: AlerteUrgence? = null
                     agirUrgence(
-                        modele, portee, Urgence.ENVOYEE, "L'alerte n'a pas été envoyée.",
-                        { modele.cles.executer(Urgence.intentionDeclencher(a.preparationId)) { k -> modele.client!!.urgenceDeclencher(a.preparationId, k) } },
-                        { envoi = false; fini(it) },
+                        modele, portee, null, "L'alerte n'a pas été envoyée.",
+                        { fait = modele.cles.executer(Urgence.intentionDeclencher(a.preparationId)) { k -> modele.client!!.urgenceDeclencher(a.preparationId, k) } },
+                        { envoi = false; fini(it ?: fait?.let(Urgence::messageApresEnvoi)) },
                     )
                 },
-            ) { Text(if (a.exercice) "Confirmer l'exercice" else "Confirmer l'envoi") }
+            ) { Text(Urgence.boutonConfirmer(a.exercice)) }
             OutlinedButton(enabled = !envoi, onClick = annuler, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Annuler") }
         }
     }
@@ -199,18 +211,19 @@ private fun ConfirmationUrgence(modele: AppModele, a: ApercuUrgence, annuler: ()
 private fun AlerteVue(modele: AppModele, a: AlerteUrgence, version: Int, fini: (String?) -> Unit) {
     Card(Modifier.fillMaxWidth().testTag("urgence-${a.id}")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Urgence.badge(a.exercice)?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+            Urgence.badge(a.exercice)?.let { Text(it, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary) }
             Text(a.texte, style = MaterialTheme.typography.bodyMedium)
-            Text(Urgence.libelleStatut(a.statut), style = MaterialTheme.typography.titleSmall)
+            Text(Urgence.libelleStatut(a.statut, a.exercice), style = MaterialTheme.typography.titleSmall)
             Chargeur("urgence-suivi-${a.id}-$version", modele::sessionPerdue, { directUrgence(modele.client!!.urgenceSuivi(a.id)) }) { s, _ ->
                 Text("Personnels : ${Urgence.taux(s.personnels)}", Modifier.testTag("urgence-taux-personnels"))
                 if (s.familles.total > 0) Text("Familles : ${Urgence.taux(s.familles)}")
                 if (s.sansAccuse.isNotEmpty()) {
                     Text("Sans confirmation après deux minutes :", style = MaterialTheme.typography.bodySmall)
                     s.sansAccuse.take(20).forEach { Text("• ${it.nom ?: "Personne sans nom"}", style = MaterialTheme.typography.bodySmall) }
+                    if (s.sansAccuse.size > 20) Text("et ${s.sansAccuse.size - 20} autres", style = MaterialTheme.typography.bodySmall)
                 }
                 if (s.exclus > 0 || s.nonJoignables > 0) Text(Urgence.resumeAudience(s.urgence.audience), style = MaterialTheme.typography.bodySmall)
-                s.suites.forEach { Text("${Urgence.libelleStatut(it.statut)} : ${it.texte}", style = MaterialTheme.typography.bodySmall) }
+                s.suites.forEach { Text("${Urgence.titreSuite(it.modele)} : ${it.texte}", style = MaterialTheme.typography.bodySmall) }
             }
             if (a.statut == "en_cours") SuiteUrgence(modele, a, fini)
         }
@@ -224,6 +237,7 @@ private fun SuiteUrgence(modele: AppModele, a: AlerteUrgence, fini: (String?) ->
     var phrase by remember(a.id) { mutableStateOf("") }
     var apercu by remember(a.id) { mutableStateOf<ApercuUrgence?>(null) }
     var envoi by remember(a.id) { mutableStateOf(false) }
+    var erreur by remember(a.id) { mutableStateOf<String?>(null) }
     val portee = rememberCoroutineScope()
     if (apercu == null) {
         listOf(Urgence.MODELE_POINT to "Point de situation", Urgence.MODELE_FIN to "Fin d'alerte", Urgence.MODELE_ERREUR to "Envoyée par erreur").forEach { (code, titre) ->
@@ -246,6 +260,7 @@ private fun SuiteUrgence(modele: AppModele, a: AlerteUrgence, fini: (String?) ->
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             onClick = {
                 envoi = true
+                erreur = null
                 portee.launch {
                     try {
                         apercu = modele.client!!.urgencePreparer(code, a.exercice, false, phrase, a.id)
@@ -256,12 +271,14 @@ private fun SuiteUrgence(modele: AppModele, a: AlerteUrgence, fini: (String?) ->
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        fini(e.message ?: "L'aperçu n'a pas pu être préparé.")
+                        // Message sur place : la saisie est gardée.
+                        erreur = e.message ?: "L'aperçu n'a pas pu être préparé."
                     }
                     envoi = false
                 }
             },
         ) { Text("Voir l'aperçu") }
+        fr.scolia.mobile.app.ui.MessageErreur(erreur)
     }
     apercu?.let { ap ->
         ConfirmationUrgence(modele, ap, { apercu = null }) { retour ->
@@ -296,9 +313,9 @@ private fun CarteAlerteRecue(modele: AppModele, a: AlerteRecue, portee: kotlinx.
     var envoi by remember(a.urgenceId) { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth().testTag("alerte-${a.urgenceId}")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Urgence.badge(a.exercice)?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+            Urgence.badge(a.exercice)?.let { Text(it, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary) }
             Text(a.texte, style = MaterialTheme.typography.bodyMedium)
-            Text(Urgence.libelleStatut(a.statut), style = MaterialTheme.typography.bodySmall)
+            Text(Urgence.libelleStatut(a.statut, a.exercice), style = MaterialTheme.typography.bodySmall)
             if (a.accuseLe == null && a.statut == "en_cours") {
                 Button(
                     enabled = !envoi,

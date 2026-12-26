@@ -64,6 +64,22 @@ class UrgenceTest {
     }
 
     @Test
+    fun un_exercice_ne_se_confond_pas_avec_une_vraie_alerte() {
+        assertEquals("EXERCICE", Urgence.badgeEnvoi(true))
+        assertEquals("VRAIE ALERTE", Urgence.badgeEnvoi(false))
+        assertEquals("Lancer l'exercice", Urgence.boutonConfirmer(true))
+        assertEquals("Envoyer une vraie alerte", Urgence.boutonConfirmer(false))
+        assertEquals("Exercice terminé", Urgence.libelleStatut("levee", exercice = true))
+        assertEquals("Exercice en cours", Urgence.libelleStatut("en_cours", exercice = true))
+        val vraie = AlerteUrgence("u1", "confinement", exercice = false, texte = "t", remiseSimulee = false)
+        assertEquals("L'alerte est déclenchée.", Urgence.messageApresEnvoi(vraie))
+        assertEquals("L'exercice est lancé.", Urgence.messageApresEnvoi(vraie.copy(exercice = true)))
+        assertEquals("Le message est enregistré.", Urgence.messageApresEnvoi(vraie.copy(suiteDe = "u0")))
+        assertTrue(Urgence.messageApresEnvoi(vraie.copy(remiseSimulee = true)).contains("aucun SMS"))
+        assertEquals("Point de situation", Urgence.titreSuite(Urgence.MODELE_POINT))
+    }
+
+    @Test
     fun alertes_recues_a_confirmer_d_abord() {
         fun r(id: String, accuse: String? = null, statut: String = "en_cours", le: String) = AlerteRecue(id, "confinement", false, "t", statut, le, accuse)
         val l = listOf(

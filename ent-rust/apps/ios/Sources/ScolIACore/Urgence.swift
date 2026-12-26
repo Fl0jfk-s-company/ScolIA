@@ -134,7 +134,8 @@ public enum Urgence {
     public static let simulee = "Remise simulée : aucun fournisseur n'est encore branché. Aucune notification, aucun SMS et aucun e-mail ne part ; l'alerte, le suivi et les accusés fonctionnent pour de bon."
     public static let aucuneAlerte = "Aucune alerte en cours."
     public static let apercuExplication = "Voici exactement ce qui sera envoyé. Rien ne part tant que vous ne confirmez pas."
-    public static let envoyee = "L'alerte est envoyée."
+    public static let vraieAlerte = "VRAIE ALERTE"
+    public static let vraieAlerteExplication = "Ce n'est pas un exercice : les personnes jointes agiront."
     public static let phraseMax = 200
     public static let exerciceFamilles = "Joindre aussi les familles pendant l'exercice"
 
@@ -142,10 +143,10 @@ public enum Urgence {
     public static let modeleFin = "fin_alerte"
     public static let modeleErreur = "envoye_par_erreur"
 
-    public static func libelleStatut(_ code: String) -> String {
+    public static func libelleStatut(_ code: String, exercice: Bool = false) -> String {
         switch code {
-        case "en_cours": return "En cours"
-        case "levee": return "Alerte levée"
+        case "en_cours": return exercice ? "Exercice en cours" : "En cours"
+        case "levee": return exercice ? "Exercice terminé" : "Alerte levée"
         case "annulee": return "Envoyée par erreur"
         default: return "État inconnu"
         }
@@ -191,6 +192,32 @@ public enum Urgence {
 
     /// En exercice, le texte porte déjà « EXERCICE » (posé par le serveur) ; le badge le répète sans rien changer.
     public static func badge(_ exercice: Bool) -> String? { exercice ? "EXERCICE" : nil }
+
+    /// Avant l'envoi, les deux cas sont nommés : un exercice, ou une vraie alerte (case « exercice » oubliée).
+    public static func badgeEnvoi(_ exercice: Bool) -> String { badge(exercice) ?? vraieAlerte }
+
+    public static func boutonConfirmer(_ exercice: Bool) -> String { exercice ? "Lancer l'exercice" : "Envoyer une vraie alerte" }
+
+    /// Ce qui vient de se passer : jamais « envoyée » quand rien n'est parti.
+    public static func messageApresEnvoi(_ a: AlerteUrgence) -> String {
+        let fait: String
+        if a.suiteDe != nil {
+            fait = "Le message est enregistré."
+        } else {
+            fait = a.exercice ? "L'exercice est lancé." : "L'alerte est déclenchée."
+        }
+        return a.remiseSimulee ? fait + " Remise simulée : aucune notification, aucun SMS, aucun e-mail n'est parti. Prévenez les personnes par un autre moyen." : fait
+    }
+
+    /// Une suite se nomme par ce qu'elle est : son état est celui de l'alerte d'origine.
+    public static func titreSuite(_ modele: String) -> String {
+        switch modele {
+        case modelePoint: return "Point de situation"
+        case modeleFin: return "Fin d'alerte"
+        case modeleErreur: return "Envoyée par erreur"
+        default: return "Message"
+        }
+    }
 
     /// Alertes d'origine seulement : les suites s'affichent dans le suivi de leur alerte.
     public static func suivables(_ l: [AlerteUrgence]) -> [AlerteUrgence] { l.filter { $0.suiteDe == nil } }

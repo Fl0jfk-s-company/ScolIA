@@ -33,10 +33,7 @@ struct EcranUrgence: View {
 
     var body: some View {
         List {
-            Section {
-                Text(Urgence.simulee).font(.footnote).accessibilityIdentifier("urgence-simulee")
-                if let message { Text(message).accessibilityIdentifier("urgence-message") }
-            }
+            if let message { Section { Text(message).accessibilityIdentifier("urgence-message") } }
             Chargeur(modele: modele, cle: "urgence-modeles-\(version)", charger: { direct(try await modele.client!.urgenceModeles()) }) { modeles, _ in
                 let a = Urgence.modelesARevoir(modeles)
                 if a > 0 {
@@ -70,6 +67,7 @@ private struct Declencheur: View {
     @State private var phrase = ""
     @State private var apercu: ApercuUrgence?
     @State private var envoi = false
+    @State private var erreur: String?
 
     var body: some View {
         Section("Déclencher") {
@@ -90,12 +88,16 @@ private struct Declencheur: View {
                     .disabled(envoi || !Urgence.phraseValide(phrase))
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("urgence-apercu")
+                if let erreur { MessageErreur(texte: erreur) }
             }
             if let a = apercu {
                 ConfirmationUrgence(modele: modele, a: a, annuler: { apercu = nil }) { retour in
                     apercu = nil
                     choix = nil
                     phrase = ""
+                    // Le mode ne reste pas coché d'une alerte à la suivante.
+                    exercice = false
+                    familles = false
                     fini(retour)
                 }
             }
@@ -106,12 +108,10 @@ private struct Declencheur: View {
     private func preparer(_ code: String) async {
         envoi = true
         defer { envoi = false }
-        var retour: String?
-        let r = await gesteUrgence(modele, succes: nil) {
+        // Message sur place : la saisie est gardée.
+        erreur = await gesteUrgence(modele, succes: nil) {
             apercu = try await modele.client!.urgencePreparer(modele: code, exercice: exercice, avecFamilles: exercice && familles, phrase: phrase)
         }
-        retour = r
-        if let retour { fini(retour) }
     }
 }
 
@@ -126,16 +126,20 @@ private struct ConfirmationUrgence: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(Urgence.apercuExplication).font(.footnote)
-            if let b = Urgence.badge(a.exercice) { Text(b).font(.headline) }
+            Text(Urgence.badgeEnvoi(a.exercice)).font(.title2.bold()).foregroundStyle(a.exercice ? Color.accentColor : Color.red)
+                .accessibilityIdentifier("urgence-mode")
+            if !a.exercice { Text(Urgence.vraieAlerteExplication).font(.subheadline) }
             Text(a.texte)
             Text(Urgence.resumeAudience(a.audience)).font(.subheadline)
-            if a.remiseSimulee { Text(Urgence.simulee).font(.footnote) }
-            Button(a.exercice ? "Confirmer l'exercice" : "Confirmer l'envoi") { Task { await confirmer() } }
+            if a.remiseSimulee { Text(Urgence.simulee).font(.subheadline).accessibilityIdentifier("urgence-simulee") }
+            Button(Urgence.boutonConfirmer(a.exercice)) { Task { await confirmer() } }
                 .disabled(envoi)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("urgence-confirmer")
             Button("Annuler", role: .cancel) { annuler() }.disabled(envoi).frame(minHeight: 44)
         }
+        // Dans une liste, sans ce style, toucher la ligne déclencherait tous ses boutons à la fois.
+        .buttonStyle(.borderless)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("urgence-confirmation")
     }
@@ -144,10 +148,11 @@ private struct ConfirmationUrgence: View {
     private func confirmer() async {
         envoi = true
         defer { envoi = false }
-        let r = await gesteUrgence(modele, succes: Urgence.envoyee) {
-            _ = try await modele.cles.executer(Urgence.intentionDeclencher(a.preparationId)) { k in try await modele.client!.urgenceDeclencher(a.preparationId, cle: k) }
+        var fait: AlerteUrgence?
+        let r = await gesteUrgence(modele, succes: nil) {
+            fait = try await modele.cles.executer(Urgence.intentionDeclencher(a.preparationId)) { k in try await modele.client!.urgenceDeclencher(a.preparationId, cle: k) }
         }
-        fini(r)
+        fini(r ?? fait.map(Urgence.messageApresEnvoi))
     }
 }
 
@@ -159,21 +164,23 @@ private struct AlerteVue: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let b = Urgence.badge(a.exercice) { Text(b).font(.headline) }
+            if let b = Urgence.badge(a.exercice) { Text(b).font(.title2.bold()).foregroundStyle(Color.accentColor) }
             Text(a.texte)
-            Text(Urgence.libelleStatut(a.statut)).font(.subheadline)
+            Text(Urgence.libelleStatut(a.statut, exercice: a.exercice)).font(.subheadline)
             Chargeur(modele: modele, cle: "urgence-suivi-\(a.id)-\(version)", charger: { direct(try await modele.client!.urgenceSuivi(a.id)) }) { s, _ in
                 Text("Personnels : \(Urgence.taux(s.personnels))").accessibilityIdentifier("urgence-taux-personnels")
                 if s.familles.total > 0 { Text("Familles : \(Urgence.taux(s.familles))") }
                 if !s.sansAccuse.isEmpty {
                     Text("Sans confirmation après deux minutes :").font(.footnote)
                     ForEach(s.sansAccuse.prefix(20)) { p in Text("• \(p.nom ?? "Personne sans nom")").font(.footnote) }
+                    if s.sansAccuse.count > 20 { Text("et \(s.sansAccuse.count - 20) autres").font(.footnote) }
                 }
                 if s.exclus > 0 || s.nonJoignables > 0 { Text(Urgence.resumeAudience(s.urgence.audience)).font(.footnote) }
-                ForEach(s.suites) { x in Text("\(Urgence.libelleStatut(x.statut)) : \(x.texte)").font(.footnote) }
+                ForEach(s.suites) { x in Text("\(Urgence.titreSuite(x.modele)) : \(x.texte)").font(.footnote) }
             }
             if a.statut == "en_cours" { SuiteUrgence(modele: modele, a: a, fini: fini) }
         }
+        .buttonStyle(.borderless)
     }
 }
 
@@ -186,6 +193,7 @@ private struct SuiteUrgence: View {
     @State private var phrase = ""
     @State private var apercu: ApercuUrgence?
     @State private var envoi = false
+    @State private var erreur: String?
 
     private let suites = [(Urgence.modelePoint, "Point de situation"), (Urgence.modeleFin, "Fin d'alerte"), (Urgence.modeleErreur, "Envoyée par erreur")]
 
@@ -204,6 +212,7 @@ private struct SuiteUrgence: View {
             Button("Voir l'aperçu") { Task { await preparer(code) } }
                 .disabled(envoi || !Urgence.phraseValide(phrase) || (Urgence.phraseRequise(code) && phrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                 .frame(minHeight: 44)
+            if let erreur { MessageErreur(texte: erreur) }
         }
         if let ap = apercu {
             ConfirmationUrgence(modele: modele, a: ap, annuler: { apercu = nil }) { retour in
@@ -219,10 +228,9 @@ private struct SuiteUrgence: View {
     private func preparer(_ code: String) async {
         envoi = true
         defer { envoi = false }
-        let r = await gesteUrgence(modele, succes: nil) {
+        erreur = await gesteUrgence(modele, succes: nil) {
             apercu = try await modele.client!.urgencePreparer(modele: code, exercice: a.exercice, avecFamilles: false, phrase: phrase, suiteDe: a.id)
         }
-        if let r { fini(r) }
     }
 }
 
@@ -245,9 +253,9 @@ struct SectionAlertesRecues: View {
                     if n > 0 { Text(n == 1 ? "Une alerte attend votre confirmation." : "\(n) alertes attendent votre confirmation.").font(.headline) }
                     ForEach(l.prefix(10)) { a in
                         VStack(alignment: .leading, spacing: 6) {
-                            if let b = Urgence.badge(a.exercice) { Text(b).font(.headline) }
+                            if let b = Urgence.badge(a.exercice) { Text(b).font(.title2.bold()).foregroundStyle(Color.accentColor) }
                             Text(a.texte)
-                            Text(Urgence.libelleStatut(a.statut)).font(.footnote)
+                            Text(Urgence.libelleStatut(a.statut, exercice: a.exercice)).font(.footnote)
                             if a.accuseLe == nil && a.statut == "en_cours" {
                                 Button("J'ai pris connaissance") { Task { await accuser(a, recharger) } }
                                     .buttonStyle(.borderless).disabled(envoi)

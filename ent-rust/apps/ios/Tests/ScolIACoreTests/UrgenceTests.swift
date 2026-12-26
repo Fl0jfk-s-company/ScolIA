@@ -53,6 +53,25 @@ final class UrgenceTests: XCTestCase {
         XCTAssertTrue(Urgence.simulee.contains("Aucune notification"))
     }
 
+    func testUnExerciceNeSeConfondPasAvecUneVraieAlerte() {
+        func a(exercice: Bool = false, suiteDe: String? = nil, simulee: Bool = false) -> AlerteUrgence {
+            AlerteUrgence(
+                id: "u1", modele: "confinement", exercice: exercice, texte: "t", statut: "en_cours", suiteDe: suiteDe, declencheLe: nil, closLe: nil,
+                audience: AudienceUrgence(personnels: 1, familles: 0, exclus: 0, nonJoignables: 0), remiseSimulee: simulee)
+        }
+        XCTAssertEqual("EXERCICE", Urgence.badgeEnvoi(true))
+        XCTAssertEqual("VRAIE ALERTE", Urgence.badgeEnvoi(false))
+        XCTAssertEqual("Lancer l'exercice", Urgence.boutonConfirmer(true))
+        XCTAssertEqual("Envoyer une vraie alerte", Urgence.boutonConfirmer(false))
+        XCTAssertEqual("Exercice terminé", Urgence.libelleStatut("levee", exercice: true))
+        XCTAssertEqual("Exercice en cours", Urgence.libelleStatut("en_cours", exercice: true))
+        XCTAssertEqual("L'alerte est déclenchée.", Urgence.messageApresEnvoi(a()))
+        XCTAssertEqual("L'exercice est lancé.", Urgence.messageApresEnvoi(a(exercice: true)))
+        XCTAssertEqual("Le message est enregistré.", Urgence.messageApresEnvoi(a(suiteDe: "u0")))
+        XCTAssertTrue(Urgence.messageApresEnvoi(a(simulee: true)).contains("aucun SMS"))
+        XCTAssertEqual("Point de situation", Urgence.titreSuite(Urgence.modelePoint))
+    }
+
     func testAlertesRecuesAConfirmerDAbord() {
         func r(_ id: String, accuse: String? = nil, statut: String = "en_cours", le: String) -> AlerteRecue {
             AlerteRecue(urgenceId: id, modele: "confinement", exercice: false, texte: "t", statut: statut, declencheLe: le, accuseLe: accuse)
