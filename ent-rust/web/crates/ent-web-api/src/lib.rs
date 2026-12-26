@@ -263,6 +263,7 @@ mod roles;
 mod sante;
 mod sante_accidents;
 mod sante_consignes;
+mod sante_crises;
 mod sante_inaptitudes;
 mod sante_module;
 mod sante_mouvements;
@@ -412,6 +413,10 @@ pub use sante_accidents::{AccidentEleve, SaisieAccidentEleve};
 pub use sante_consignes::{
     ConsigneSante, ConsignesDuJour, ConsignesEleveSante, EntreeConsigne, LigneConsignesDuJour,
     SaisieConsigne, TrousseConsigne,
+};
+pub use sante_crises::{
+    AdmissionVaccin, CasCrise, ContactArs, ContactsArs, CriseSanitaire, DecompteCrise,
+    EcheanceVaccin, EleveARisque, Eviction, EvictionSaisie, StatutVaccin,
 };
 pub use sante_inaptitudes::{InaptitudeEps, ResultatInaptitudeEps, SaisieInaptitude};
 pub use sante_module::{

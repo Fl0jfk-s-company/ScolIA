@@ -197,6 +197,7 @@ pub mod rh_recrutement;
 pub mod roles;
 pub mod sante_accidents;
 pub mod sante_consignes;
+pub mod sante_crises;
 pub mod sante_famille;
 pub mod sante_inaptitudes;
 pub mod sante_module;
