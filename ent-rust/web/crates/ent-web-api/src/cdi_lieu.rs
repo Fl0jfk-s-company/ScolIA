@@ -1,0 +1,88 @@
+//! Le CDI comme lieu (socle 45, lot BIB6) : routes `/cdi/lieu/*` d'`ent-api`. Les règles d'accueil sont jugées par le serveur.
+
+use chrono::NaiveDate;
+use ent_types::cdi_lieu::*;
+use uuid::Uuid;
+
+use crate::{ApiClient, ApiError, Methode};
+
+fn corps<T: serde::Serialize>(valeur: &T) -> Result<Option<serde_json::Value>, ApiError> {
+    serde_json::to_value(valeur)
+        .map(Some)
+        .map_err(|e| ApiError::Decodage(e.to_string()))
+}
+
+impl ApiClient {
+    pub async fn cdi_journee(&self, jour: NaiveDate) -> Result<JourneeCdiDto, ApiError> {
+        self.appel(
+            Methode::Get,
+            &format!("/cdi/lieu/journee?jour={jour}"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn cdi_creneaux(&self) -> Result<Vec<CreneauCdiDto>, ApiError> {
+        self.appel(Methode::Get, "/cdi/lieu/creneaux", None).await
+    }
+
+    pub async fn cdi_ajouter_creneau(
+        &self,
+        n: &NouveauCreneauCdi,
+    ) -> Result<CreneauCdiDto, ApiError> {
+        self.appel(Methode::Post, "/cdi/lieu/creneaux", corps(n)?)
+            .await
+    }
+
+    pub async fn cdi_retirer_creneau(&self, id: Uuid) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/cdi/lieu/creneaux/{id}/retrait"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn cdi_fermer(&self, n: &NouvelleFermetureCdi) -> Result<FermetureCdiDto, ApiError> {
+        self.appel(Methode::Post, "/cdi/lieu/fermetures", corps(n)?)
+            .await
+    }
+
+    pub async fn cdi_declarer_responsable(
+        &self,
+        d: &DeclarerResponsableCdi,
+    ) -> Result<(), ApiError> {
+        self.appel::<()>(Methode::Post, "/cdi/lieu/responsables", corps(d)?)
+            .await
+    }
+
+    pub async fn cdi_ajouter_venues(
+        &self,
+        n: &NouvelleVenueCdi,
+    ) -> Result<Vec<VenueCdiDto>, ApiError> {
+        self.appel(Methode::Post, "/cdi/lieu/venues", corps(n)?)
+            .await
+    }
+
+    pub async fn cdi_pointer_venue(&self, id: Uuid, p: &PointageVenueCdi) -> Result<(), ApiError> {
+        self.appel::<()>(
+            Methode::Post,
+            &format!("/cdi/lieu/venues/{id}/pointage"),
+            corps(p)?,
+        )
+        .await
+    }
+
+    pub async fn cdi_pertes(&self) -> Result<Vec<PerteCdiDto>, ApiError> {
+        self.appel(Methode::Get, "/cdi/pertes", None).await
+    }
+
+    pub async fn cdi_constater_perte(&self, n: &NouvellePerteCdi) -> Result<PerteCdiDto, ApiError> {
+        self.appel(Methode::Post, "/cdi/pertes", corps(n)?).await
+    }
+
+    pub async fn cdi_clore_perte(&self, id: Uuid, i: &IssuePerteCdi) -> Result<(), ApiError> {
+        self.appel::<()>(Methode::Post, &format!("/cdi/pertes/{id}/issue"), corps(i)?)
+            .await
+    }
+}
