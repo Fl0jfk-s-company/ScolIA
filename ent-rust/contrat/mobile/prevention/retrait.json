@@ -1,0 +1,5 @@
+{
+  "corps": null,
+  "route": "POST /prevention/famille/campagnes/{id}/retrait",
+  "statut": 204
+}

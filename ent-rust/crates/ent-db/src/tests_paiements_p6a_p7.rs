@@ -630,6 +630,26 @@ async fn remboursement_virement_vers_le_mandat_double_validation_et_restitution(
             .is_err()
     );
 
+    // La banque renvoie finalement le virement : le montant revient au crédit, une seule fois, et le payeur est prévenu.
+    let reste = ent.credits_for_actor(etab, gu, gr, Some(f.foyer), false).await.unwrap()[0].reste_centimes;
+    let rejet = RejeterRemboursementBody { rejete_le: aujourd_hui(), motif: "Compte clos".into() };
+    let trop_tot = RejeterRemboursementBody { rejete_le: aujourd_hui() - chrono::Duration::days(1), ..rejet.clone() };
+    assert!(ent.rejeter_remboursement_for_actor(etab, gu, gr, id, &trop_tot).await.is_err());
+    let rj = ent.rejeter_remboursement_for_actor(etab, gu, gr, id, &rejet).await.unwrap();
+    assert_eq!((rj.statut.as_str(), rj.motif_rejet.as_deref()), ("rejete", Some("Compte clos")));
+    let rendu = ent.credits_for_actor(etab, gu, gr, Some(f.foyer), false).await.unwrap()[0].reste_centimes;
+    assert_eq!(rendu, reste + rj.montant_centimes);
+    assert!(matches!(
+        ent.rejeter_remboursement_for_actor(etab, gu, gr, id, &rejet).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
+    let avis: i64 = sqlx::query_scalar("SELECT count(*) FROM ent_notification WHERE etablissement_id = $1 AND kind = 'paiements.remboursement_rejete'")
+        .bind(etab)
+        .fetch_one(ent.pool_verif())
+        .await
+        .unwrap();
+    assert!(avis >= 1);
+
     // Annulation avant la remise : le montant revient au crédit.
     let dem2 = ent
         .demander_remboursement_for_actor(
@@ -658,11 +678,15 @@ async fn remboursement_virement_vers_le_mandat_double_validation_et_restitution(
         .await
         .unwrap();
     assert_eq!(a.statut, "annule");
+    assert!(matches!(
+        ent.rejeter_remboursement_for_actor(etab, gu, gr, dem2.id, &rejet).await,
+        Err(EntDbError::ConflitDossier(_))
+    ));
     let fin = ent
         .credits_for_actor(etab, gu, gr, Some(f.foyer), false)
         .await
         .unwrap();
-    assert_eq!(fin[0].reste_centimes, 2_000);
+    assert_eq!(fin[0].reste_centimes, rendu);
 
     // Le demandeur ne valide jamais sa propre demande.
     if ex.iter().any(|p| p.0 == gu) {

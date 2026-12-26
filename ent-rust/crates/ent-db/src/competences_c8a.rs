@@ -1,0 +1,150 @@
+//! Socle 22, lot C8a (NOT-10, T-28) : **pré-contrôle avant le LSU**. Lecture seule : ce qui manquera à la saisie d'une
+//! classe pour une période, chaque manque désignant l'écran qui le corrige. Le format officiel du LSU reste hors
+//! périmètre (D-2) ; le bilan de fin de cycle (C4) n'existe pas encore et n'est donc pas contrôlé.
+
+use chrono::NaiveDate;
+use ent_auth::{Action, Role};
+use serde::Serialize;
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::sante_s1::introuvable;
+use crate::ref_commun::db;
+use crate::service::{EntDbError, PgEnt};
+use crate::tenant_tx::TenantTx;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EleveSansIne {
+    pub eleve_id: Uuid,
+    pub nom: String,
+    pub prenom: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ManqueMatiere {
+    pub matiere_id: Uuid,
+    pub matiere_libelle: String,
+    /// Élèves de la classe sans synthèse pour la période ; vide en classe évaluée par les seules notes.
+    pub syntheses_manquantes: i64,
+    pub elements_travailles_absents: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PreControle {
+    pub effectif: i64,
+    /// `notes`, `positionnements` ou `les_deux` : les synthèses ne sont attendues que hors « notes ».
+    pub mode: String,
+    pub sans_ine: Vec<EleveSansIne>,
+    pub matieres: Vec<ManqueMatiere>,
+    /// Projets de l'année déclarés sans aucun élève.
+    pub projets_sans_eleves: Vec<String>,
+    /// Le lecteur peut-il compléter lui-même (direction) ? Le secrétariat des exports voit les manques et les transmet.
+    pub peut_completer: bool,
+}
+
+impl PgEnt {
+    /// CMP-222 : état de préparation d'une classe pour une période de notes (direction et secrétariat des exports).
+    pub async fn competences_pre_controle_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        classe: Uuid,
+        periode: Uuid,
+    ) -> Result<PreControle, EntDbError> {
+        if !self.a_action_etablissement(etab, acteur, role, Action::ExportsOfficiels).await? {
+            return Err(EntDbError::Forbidden);
+        }
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let c = sqlx::query("SELECT annee_id, niveau_id FROM ent_classe WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(classe)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
+        let annee: Uuid = c.try_get("annee_id").map_err(db)?;
+        let niveau: Option<Uuid> = c.try_get("niveau_id").map_err(db)?;
+        let p = sqlx::query("SELECT date_debut, date_fin FROM ent_note_periode WHERE etablissement_id = $1 AND id = $2")
+            .bind(etab)
+            .bind(periode)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or_else(introuvable)?;
+        let debut: NaiveDate = p.try_get("date_debut").map_err(db)?;
+        let fin: NaiveDate = p.try_get("date_fin").map_err(db)?;
+        let mode: String = sqlx::query_scalar(
+            "SELECT mode FROM cmp_parametre_annee WHERE etablissement_id = $1 AND annee_id = $2 AND niveau_id = $3",
+        )
+        .bind(etab)
+        .bind(annee)
+        .bind(niveau)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .unwrap_or_else(|| "notes".to_string());
+        let eleves = sqlx::query(
+            "SELECT e.id, e.nom, e.prenom, e.ine FROM ent_eleve e
+              WHERE e.etablissement_id = $1 AND e.status = 'actif'
+                AND EXISTS (SELECT 1 FROM ent_affectation f WHERE f.etablissement_id = e.etablissement_id AND f.eleve_id = e.id
+                               AND f.classe_id = $2 AND f.date_debut <= $4 AND (f.date_fin IS NULL OR f.date_fin >= $3))
+              ORDER BY e.nom, e.prenom, e.id",
+        )
+        .bind(etab)
+        .bind(classe)
+        .bind(debut)
+        .bind(fin)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let ids: Vec<Uuid> = eleves.iter().map(|r| r.get("id")).collect();
+        let sans_ine = eleves
+            .iter()
+            .filter(|r| r.get::<Option<String>, _>("ine").is_none_or(|i| i.trim().is_empty()))
+            .map(|r| EleveSansIne { eleve_id: r.get("id"), nom: r.get("nom"), prenom: r.get("prenom") })
+            .collect();
+        // Cours de la classe (les groupes inter-classes ne sont pas contrôlés ici).
+        let matieres = sqlx::query(
+            "SELECT m.id, m.libelle,
+                    (SELECT count(*) FROM unnest($4::uuid[]) AS x(eleve)
+                      WHERE NOT EXISTS (SELECT 1 FROM cmp_synthese s WHERE s.etablissement_id = $1 AND s.eleve_id = x.eleve
+                                           AND s.matiere_id = m.id AND s.periode_id = $3)) AS manquantes,
+                    NOT EXISTS (SELECT 1 FROM cmp_elements_travailles t WHERE t.etablissement_id = $1 AND t.classe_id = $2
+                                   AND t.matiere_id = m.id AND t.periode_id = $3) AS sans_elements
+               FROM ent_matiere m
+              WHERE m.etablissement_id = $1
+                AND EXISTS (SELECT 1 FROM ent_cours c WHERE c.etablissement_id = $1 AND c.classe_id = $2 AND c.matiere_id = m.id
+                              AND (c.ferme_le IS NULL OR c.ferme_le >= $5))
+              ORDER BY m.libelle, m.id",
+        )
+        .bind(etab)
+        .bind(classe)
+        .bind(periode)
+        .bind(&ids)
+        .bind(debut)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(|r| ManqueMatiere {
+            matiere_id: r.get("id"),
+            matiere_libelle: r.get("libelle"),
+            syntheses_manquantes: if mode == "notes" { 0 } else { r.get("manquantes") },
+            elements_travailles_absents: r.get("sans_elements"),
+        })
+        .collect();
+        let projets_sans_eleves: Vec<String> = sqlx::query_scalar(
+            "SELECT p.intitule FROM cmp_projet p WHERE p.etablissement_id = $1 AND p.annee_id = $2
+                AND NOT EXISTS (SELECT 1 FROM cmp_projet_eleve e WHERE e.etablissement_id = p.etablissement_id AND e.projet_id = p.id)
+              ORDER BY p.intitule",
+        )
+        .bind(etab)
+        .bind(annee)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let peut_completer = matches!(Role::parse(role), Some(Role::Admin | Role::Direction));
+        Ok(PreControle { effectif: ids.len() as i64, mode, sans_ine, matieres, projets_sans_eleves, peut_completer })
+    }
+}

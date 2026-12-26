@@ -293,8 +293,14 @@ impl PgEnt {
             }
             None => false,
         };
-        let instructeur = self.peut_instruire_abs(&mut tx, etab, actor, role, &a).await?;
-        let lecteur_nature = lire_nature && (matches!(r, Role::Direction) || instruit(r, &a.employeur));
+        // R-AP10 sur l'individu : avec un second compte, l'absent n'instruit pas son propre dossier (il garde ce que lui donne
+        // `suis_absent` sur son compte d'agent).
+        let absent_individu =
+            suis_absent || crate::individu::compte_est_agent(&mut tx, etab, actor, a.agent_id).await?;
+        let instructeur = !absent_individu && self.peut_instruire_abs(&mut tx, etab, actor, role, &a).await?;
+        let valideur = valideur && !absent_individu;
+        let lecteur_nature = !absent_individu
+            && lire_nature && (matches!(r, Role::Direction) || instruit(r, &a.employeur));
         let acces = Acces { absence: a, direction: r == Role::Direction, suis_absent, valideur, instructeur, lecteur_nature };
         if !acces.cercle() {
             return Err(introuvable());

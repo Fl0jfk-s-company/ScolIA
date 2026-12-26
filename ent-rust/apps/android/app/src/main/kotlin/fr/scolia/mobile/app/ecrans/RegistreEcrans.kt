@@ -89,6 +89,8 @@ object RegistreEcrans {
         ecranPorteMonnaie,
         ecranRecus,
         ecranAttestations,
+        ecranMaPrevention,
+        ecranPassationsPrevention,
         ecranPrelevements,
         ecranOrientation,
         ecranSpecialites,
@@ -102,6 +104,15 @@ object RegistreEcrans {
         ecranDemandesAchat,
         EcranDeclare(Apprentissage.MODULE) { m, c, _ -> EcranApprentissage(m, c.espace.profil) },
         EcranDeclare(Instances.MODULE) { m, _, _ -> EcranInstances(m) },
+        ecranRevisionsNotes,
+        ecranMesCoordonnees,
+        ecranPlansPaiement,
+        ecranRepartitionsPaiement,
+        ecranFicheRentree,
+        ecranEngagementVoyage,
+        ecranEcrireEtablissement,
+        ecranDroitsDonnees,
+        ecranPropositionsDossier,
     )
 
     fun pour(module: Module): EcranDeclare? = declares.firstOrNull { it.module == module }

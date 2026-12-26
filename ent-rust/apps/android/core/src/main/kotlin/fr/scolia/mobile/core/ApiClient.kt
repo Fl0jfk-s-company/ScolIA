@@ -334,16 +334,10 @@ class ApiClient(
     suspend fun effectif(classe: String, jour: String): Effectif =
         get("/classes/${seg(classe)}/effectif?jour=${q(jour)}", Effectif.serializer())
 
-    suspend fun cahierTexte(eleveId: String? = null, classe: String? = null, du: String? = null, au: String? = null): List<CahierTexte> {
-        val params = listOfNotNull(
-            eleveId?.let { "eleve_id=${q(it)}" },
-            classe?.let { "classe=${q(it)}" },
-            du?.let { "from=${q(it)}" },
-            au?.let { "to=${q(it)}" },
-        )
-        val suffixe = if (params.isEmpty()) "" else params.joinToString("&", prefix = "?")
-        return get("/cahier-texte$suffixe", ListSerializer(CahierTexte.serializer()))
-    }
+    suspend fun cahierEleve(eleveId: String?, jour: String): List<SeanceCahier> =
+        get(Chemins.cahierEleve(eleveId, jour), Chemins.listeCahier)
+
+    suspend fun cahierSeances(jour: String): List<SeanceCahier> = get(Chemins.cahierSeances(jour), Chemins.listeCahier)
 
     // ---------- Messagerie ----------
 

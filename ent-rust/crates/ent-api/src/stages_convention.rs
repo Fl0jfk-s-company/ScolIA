@@ -213,6 +213,19 @@ async fn suivi(
     se: EntSession,
     Path(id): Path<Uuid>,
 ) -> Res<Json<ConventionStageSuiviDto>> {
+    let m = MoteurDocuments::depuis_env();
+    let ctx = ContexteSignature {
+        moteur: m.moteur(),
+        horodatage: &HorodatageAucun,
+    };
+    // Un échec de clôture ne prive pas de la lecture ; un refus de droit se retrouve à la ligne suivante.
+    if let Err(e) = s
+        .ent
+        .clore_convention_eleve_majeur_for_actor(&acteur(&se), &ctx, id, &base_url_publique())
+        .await
+    {
+        tracing::debug!("stages : clôture à la majorité non faite : {e}");
+    }
     s.ent
         .convention_stage_for_actor(&acteur(&se), id)
         .await

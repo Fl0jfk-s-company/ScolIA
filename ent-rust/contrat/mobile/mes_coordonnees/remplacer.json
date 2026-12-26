@@ -1,0 +1,20 @@
+{
+  "corps": {
+    "a_verifier": false,
+    "au": null,
+    "delivrabilite": "ok",
+    "du": "2026-09-01T08:00:00Z",
+    "id": "00000000-0000-4000-8000-000000000051",
+    "libelle": "Perso",
+    "principal": false,
+    "remplace_id": null,
+    "source": "personne",
+    "type_": "email",
+    "usages": ["notifications"],
+    "valeur": "a@b.fr",
+    "verification_voie": null,
+    "verifiee_le": null
+  },
+  "route": "PUT /dossier/moi/coordonnees/{cid}",
+  "statut": 200
+}

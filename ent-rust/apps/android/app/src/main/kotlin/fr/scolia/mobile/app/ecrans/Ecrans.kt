@@ -239,6 +239,7 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
         OutlinedButton(onClick = { appel = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retour") }
         if (!a.estClos) Button(onClick = { confirmer = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Valider l'appel") }
+        if (a.estClos) BoutonIncoherencesAppel(modele, a.id, a.lignes.associate { it.eleveId to (it.eleveLabel ?: "Élève") })
     }
     LazyColumn(Modifier.fillMaxWidth()) {
         items(a.lignes, key = { it.eleveId }) { l ->
@@ -248,6 +249,7 @@ private fun EcranAppel(modele: AppModele, observe: Boolean, punit: Boolean = fal
                 BoutonAmenagements(modele, l.eleveId, l.eleveLabel ?: "l'élève")
                 if (observe) BoutonObservation(modele, l.eleveId, l.eleveLabel ?: "l'élève")
                 if (punit || incident) BoutonSanctions(modele, a.id, l.eleveId, l.eleveLabel ?: "l'élève", punit, incident)
+                if (a.estClos) BoutonHistoriqueAppel(modele, a.id, l.eleveId, l.eleveLabel ?: "l'élève")
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     EtatAppel.entries.forEachIndexed { i, e ->
                         SegmentedButton(
@@ -438,8 +440,11 @@ private fun EcranAbsences(modele: AppModele) {
             if (!enfant.peutJustifierAbsence) Text("Votre compte n'a pas le droit de justifier les absences de cet enfant.")
             if (r.carnetASigner.isNotEmpty()) {
                 Titre("Carnet à signer")
-                r.carnetASigner.forEach { Ligne(it.titre, dateFr(it.dateEntree)) }
-                Text("La signature du carnet se fait sur le web pour le moment.", style = MaterialTheme.typography.bodySmall)
+                r.carnetASigner.forEach {
+                    Ligne(it.titre, dateFr(it.dateEntree))
+                    if (it.corps.isNotBlank()) Text(it.corps, style = MaterialTheme.typography.bodyMedium)
+                    SignerCarnet(modele, it.id, it.titre, recharger)
+                }
             }
             MessageErreur(erreur)
             val a = aJustifier
@@ -508,13 +513,15 @@ private fun EcranNotes(modele: AppModele, c: EtatConnexion.Connecte) {
 // ---------- Cahier de textes ----------
 
 @Composable
-private fun ListeCahier(modele: AppModele, chemin: String) {
+private fun ListeCahier(modele: AppModele, chemin: String, classe: String? = null) {
     Chargeur(chemin, modele::sessionPerdue, { modele.lecteur!!.lire(chemin, Chemins.listeCahier) }) { liste, _ ->
-        val aVenir = liste.filter { it.pourLe >= aujourdHui() }.sortedBy { it.pourLe }
-        if (aVenir.isEmpty()) Text("Rien à faire pour les prochains jours.")
+        val saisies = liste.filter { (classe == null || it.classe == classe) && it.contenu != null }
+            .sortedByDescending { it.jour + it.heureDebut }
+        if (saisies.isEmpty()) Text("Aucune séance renseignée ces deux dernières semaines.")
         // Colonne simple : l'écran parent défile déjà (travaux à faire au-dessus).
-        aVenir.forEach { e ->
-            Ligne("${e.matiereLibelle} · pour le ${dateFr(e.pourLe)}", "${e.titre}\n${e.consigne}".trim())
+        saisies.forEach { s ->
+            val c = s.contenu ?: return@forEach
+            Ligne("${s.matiereLibelle} · ${dateFr(s.jour)}", listOf(c.contenu, c.ressources).filter { it.isNotBlank() }.joinToString("\n"))
             HorizontalDivider()
         }
     }
@@ -527,12 +534,12 @@ private fun EcranAgenda(modele: AppModele, c: EtatConnexion.Connecte) {
         Profil.ELEVE -> Column(Modifier.verticalScroll(rememberScrollState())) {
             TravauxAFaire(modele, null, peutCocher = true)
             Titre("Cahier de textes")
-            ListeCahier(modele, Chemins.cahier(c.me.eleveId))
+            ListeCahier(modele, Chemins.cahierEleve(c.me.eleveId, aujourdHui()))
         }
         Profil.FAMILLE -> Column(Modifier.verticalScroll(rememberScrollState())) { AvecEnfants(modele, "cahier") {
             TravauxAFaire(modele, it.id, peutCocher = false)
             Titre("Cahier de textes")
-            ListeCahier(modele, Chemins.cahier(it.id))
+            ListeCahier(modele, Chemins.cahierEleve(it.id, aujourdHui()))
         } }
         else -> AgendaPersonnel(modele)
     }
@@ -555,7 +562,7 @@ private fun AgendaPersonnel(modele: AppModele) {
                     }
                 }
             }
-            Column(Modifier.verticalScroll(rememberScrollState())) { ListeCahier(modele, Chemins.cahierClasse(classe)) }
+            Column(Modifier.verticalScroll(rememberScrollState())) { ListeCahier(modele, Chemins.cahierSeances(aujourdHui()), classe) }
         }
     }
 }

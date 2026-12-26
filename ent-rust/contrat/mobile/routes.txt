@@ -40,7 +40,6 @@ GET /eleves/{id}/moyennes
 GET /devoirs
 GET /eleves/{id}/devoirs
 GET /classes/{classe}/effectif
-GET /cahier-texte
 
 GET /messages/fils
 GET /messages/fils/{id}

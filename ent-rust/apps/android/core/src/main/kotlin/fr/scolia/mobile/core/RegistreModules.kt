@@ -83,6 +83,8 @@ object RegistreModules {
         declarationPorteMonnaie,
         declarationRecus,
         declarationAttestations,
+        declarationMaPrevention,
+        declarationPassationsPrevention,
         declarationPrelevements,
         declarationRencontres,
         DossierAssiduiteModule.declaration,
@@ -101,6 +103,15 @@ object RegistreModules {
         Instances.DECLARATION,
         Invitations.DECLARATION,
         Partenariats.DECLARATION,
+        RevisionsNotes.DECLARATION,
+        MesCoordonnees.DECLARATION,
+        PlansPaiement.DECLARATION,
+        RepartitionsPaiement.DECLARATION,
+        FicheRentreeMobile.DECLARATION,
+        EngagementVoyageEcran.DECLARATION,
+        EcrireEtablissement.DECLARATION,
+        DroitsDonnees.DECLARATION,
+        PropositionsDossier.DECLARATION,
     )
 
     fun priorite(m: Module): Int? = declarations.firstOrNull { it.module == m }?.priorite

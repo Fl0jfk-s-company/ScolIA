@@ -165,6 +165,22 @@ fn motif_libelle(code: &str, texte: Option<&str>) -> String {
     }
 }
 
+/// Raison écrite à un destinataire : l'établissement peut taire l'absence du professeur aux familles et aux élèves
+/// (`edt.familles_motif_absence`) ; les intervenants la voient toujours.
+fn motif_pour<'a>(code: &str, motif: &'a str, dest: Dest, dire_absence: bool) -> &'a str {
+    if code == "absence_professeur" && dest != Dest::Intervenant && !dire_absence {
+        ""
+    } else {
+        motif
+    }
+}
+
+async fn dire_absence_professeur(conn: &mut PgConnection, etab: Uuid) -> Result<bool, String> {
+    crate::structure_etab::structure::booleen(conn, etab, "edt.familles_motif_absence")
+        .await
+        .map_err(|e| e.to_string())
+}
+
 fn jour_fr(j: NaiveDate) -> String {
     j.format("%d/%m/%Y").to_string()
 }
@@ -727,6 +743,7 @@ async fn traiter_modification(
         None
     };
     let motif = motif_libelle(&m.motif_public_code, m.motif_public.as_deref());
+    let dire_absence = dire_absence_professeur(&mut *conn, etab).await?;
     let (kind, titre, corps) = if retablie {
         (
             "edt_retabli",
@@ -763,6 +780,23 @@ async fn traiter_modification(
                 continue;
             }
         }
+        // Sans la raison : même message, motif retiré pour ce destinataire.
+        let sans_raison = (!retablie
+            && motif_pour(&m.motif_public_code, &motif, d.dest, dire_absence) != motif)
+            .then(|| {
+                message(
+                    &m.type_code,
+                    &s.matiere,
+                    s.jour,
+                    s.heure_debut,
+                    "",
+                    m.apres_jour,
+                    m.apres_debut,
+                    m.apres_salle_texte.as_deref(),
+                )
+                .2
+            });
+        let corps = sans_raison.as_ref().unwrap_or(&corps);
         let mut plan = planifier(local, debut, veille, d.dest, d.affecte_la_journee);
         plan.rappel_local = plan.rappel_local.zip(rappel).map(|(j, h)| j.date().and_time(h));
         // Le remplaçant désigné apprend qu'il assure le cours (jamais le motif de l'absence).
@@ -794,11 +828,11 @@ async fn traiter_modification(
             continue;
         }
         envoyer(
-            &mut *conn, etab, evt, &d, kind, &titre, &corps, &plan, maintenant, "",
+            &mut *conn, etab, evt, &d, kind, &titre, corps, &plan, maintenant, "",
         )
         .await?;
         rappeler(
-            &mut *conn, etab, evt, &d, kind, &titre, &corps, &plan, maintenant,
+            &mut *conn, etab, evt, &d, kind, &titre, corps, &plan, maintenant,
         )
         .await?;
     }
@@ -883,11 +917,7 @@ async fn traiter_lot(conn: &mut PgConnection, evt: &EvenementDistribue) -> Resul
         format!("du {} au {}", jour_fr(du), jour_fr(au))
     };
     let motif = motif_libelle(&motif_code, motif_texte.as_deref());
-    let suffixe = if motif.is_empty() {
-        String::new()
-    } else {
-        format!(" ({motif})")
-    };
+    let dire_absence = dire_absence_professeur(&mut *conn, etab).await?;
     let debut = seances.iter().map(|s| s.debut_local).min().unwrap_or(local);
     let nature: String = p
         .get("nature")
@@ -900,6 +930,12 @@ async fn traiter_lot(conn: &mut PgConnection, evt: &EvenementDistribue) -> Resul
                 continue;
             }
         }
+        let raison = motif_pour(&motif_code, &motif, d.dest, dire_absence);
+        let suffixe = if raison.is_empty() {
+            String::new()
+        } else {
+            format!(" ({raison})")
+        };
         let (kind, titre, corps) = if levee {
             (
                 "edt_retabli",

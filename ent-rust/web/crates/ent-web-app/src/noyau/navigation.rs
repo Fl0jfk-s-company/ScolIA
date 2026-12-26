@@ -176,6 +176,8 @@ pub const ACCUEIL_DISCIPLINE: &str = "/web/discipline/accueil";
 pub const SUIVIS_DISCIPLINE: &str = "/web/discipline/suivis";
 pub const COMMISSION_DISCIPLINE: &str = "/web/discipline/commission";
 pub const HARCELEMENT_DISCIPLINE: &str = "/web/discipline/harcelement";
+/// Prévention (migration 7010) : campagnes annuelles (personnel) et information des familles.
+pub use crate::modules::prevention::{ADRESSE_MA_PREVENTION, ADRESSE_PREVENTION};
 pub const SIGNALER_HARCELEMENT: &str = "/web/discipline/signaler";
 pub const PROCEDURE_FAMILLE: &str = "/web/discipline/famille";
 /// Infirmerie (S2-11) : tableau du jour ; fiche d'un élève : `/web/infirmerie/eleves/{id}`.
@@ -210,6 +212,7 @@ pub const RATTRAPAGES: &str = "/web/personnel/rattrapages";
 pub const GREVES: &str = "/web/personnel/greves";
 pub const CAHIER: &str = "/web/cahier";
 /// Lot C6 : reports proposés, élèves en continuité.
+pub const CAHIER_AESH: &str = "/web/cahier/aesh";
 pub const CONTINUITE: &str = "/web/cahier/continuite";
 /// Lot C9 : progressions (plan privé de l'année, partage, planification, reconduction).
 pub const PROGRESSIONS: &str = "/web/cahier/progressions";
@@ -265,6 +268,9 @@ pub const CORRECTIONS_NOTES: &str = "/web/evaluations/corrections";
 /// Référentiels de compétences et paramètres de l'année (socle 22, C1) : direction et administrateur ; le serveur reste juge.
 pub const COMPETENCES: &str = "/web/competences/referentiels";
 pub const COMPETENCES_ELEVES: &str = "/web/competences/eleves";
+pub const PROJETS_ANNEE: &str = "/web/competences/projets";
+pub const PRE_CONTROLE_LSU: &str = "/web/competences/pre-controle";
+pub const ATTESTATIONS_ELEVES: &str = "/web/competences/attestations";
 pub const MESSAGES: &str = "/web/messages";
 /// Messagerie entre collègues : tout le personnel.
 pub const MESSAGES_COLLEGUES: &str = "/web/collegues";
@@ -386,6 +392,10 @@ pub const ELEVES: &str = "/web/eleves";
 /// (`lien_actif` fonctionne par préfixe) ; atteints depuis la liste des élèves, sans entrée de menu propre.
 pub const FICHES_PROPOSITIONS: &str = "/web/fiches/propositions";
 pub const MES_COORDONNEES: &str = "/web/mes-coordonnees";
+/// Autorisations et consentements à signer (socle 18) : familles.
+pub const AUTORISATIONS: &str = "/web/autorisations";
+/// Autorisations demandées aux familles : direction (`autorisations.parametrer`).
+pub const REGLAGES_AUTORISATIONS: &str = "/web/autorisations/reglages";
 pub const NOTIFICATIONS_RECUES: &str = "/web/mes-notifications";
 pub const MES_INFORMATIONS: &str = "/web/mes-informations";
 pub const FICHES_DOUBLONS: &str = "/web/fiches/doublons";
@@ -730,6 +740,25 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
             NomIcone::Personne,
         ));
     }
+    // Prévention : la désignation sur une campagne ouvre la page sans droit particulier, le serveur filtre.
+    if droits.personnel {
+        v.push(entree("Prévention", ADRESSE_PREVENTION, NomIcone::Personne));
+    }
+    if droits.portail_famille {
+        v.push(entree(
+            "Prévention",
+            ADRESSE_MA_PREVENTION,
+            NomIcone::Personne,
+        ));
+    }
+    // Inclusion (C7) : l'AESH n'a aucun droit propre, ses élèves viennent de son affectation.
+    if droits.profil_de_base {
+        v.push(entree(
+            "Élèves accompagnés",
+            CAHIER_AESH,
+            NomIcone::Personne,
+        ));
+    }
     // Évaluations : personnel qui lit ou saisit des notes (moteur), familles, élèves.
     if (droits.personnel && (moteur.a("notes.saisir") || moteur.a("notes.lire")))
         || droits.portail_famille
@@ -809,6 +838,26 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
         v.push(entree(
             "Compétences des élèves",
             COMPETENCES_ELEVES,
+            NomIcone::Ecole,
+        ));
+    }
+    if droits.personnel && moteur.a("exports.officiels") {
+        v.push(entree(
+            "Pré-contrôle LSU",
+            PRE_CONTROLE_LSU,
+            NomIcone::Ecole,
+        ));
+    }
+    if droits.personnel && moteur.a("competences.evaluer") {
+        v.push(entree("Projets de l'année", PROJETS_ANNEE, NomIcone::Ecole));
+    }
+    if droits.personnel
+        && (moteur.a("competences.attestations_saisir")
+            || moteur.a("competences.attestations_corriger"))
+    {
+        v.push(entree(
+            "Attestations des élèves",
+            ATTESTATIONS_ELEVES,
             NomIcone::Ecole,
         ));
     }
@@ -1201,6 +1250,21 @@ pub fn entrees_avec_moteur(droits: Droits, moteur: &DroitsMoteur) -> Vec<EntreeN
     if moteur.a("voyages.annuaire") || droits.portail_famille || droits.mes_absences {
         v.push(entree("Sorties", VOYAGES, NomIcone::Agenda));
     }
+    // Socle 18 : autorisations que la famille (ou le majeur) signe, dont la sortie d'internat.
+    if droits.portail_famille || droits.mes_absences {
+        v.push(entree(
+            "Autorisations à signer",
+            AUTORISATIONS,
+            NomIcone::Messages,
+        ));
+    }
+    if droits.personnel && moteur.a("autorisations.parametrer") {
+        v.push(entree(
+            "Autorisations des familles",
+            REGLAGES_AUTORISATIONS,
+            NomIcone::Messages,
+        ));
+    }
     // Socle 41 : appels de la nuit à l'internat.
     if moteur.a("internat.lire") || moteur.a("internat.appel") {
         v.push(entree("Internat", INTERNAT, NomIcone::Ecole));
@@ -1551,6 +1615,13 @@ pub fn sans_premier_degre(mut entrees: Vec<EntreeNav>) -> Vec<EntreeNav> {
     entrees
 }
 
+/// Retire l'appel par séance et le cahier de textes au professeur des écoles (toutes ses classes sont du premier
+/// degré) : il a « Appel de l'école » et « Cahier journal », les deux paires se confondent.
+pub fn sans_second_degre(mut entrees: Vec<EntreeNav>) -> Vec<EntreeNav> {
+    entrees.retain(|e| ![APPEL, CAHIER].contains(&e.href.as_str()));
+    entrees
+}
+
 /// Texte du compteur de messages non lus (rien à zéro, « 99+ » au-delà de 99).
 pub fn libelle_compteur(n: i64) -> Option<String> {
     match n {
@@ -1586,6 +1657,17 @@ mod tests {
     }
 
     #[test]
+    fn les_eleves_accompagnes_sont_proposes_au_profil_de_base() {
+        let a_la_page = |role: &str| {
+            entrees(droits_du_role(role))
+                .iter()
+                .any(|e| e.href == CAHIER_AESH)
+        };
+        assert!(a_la_page("personnel"));
+        assert!(!a_la_page("prof") && !a_la_page("parent"));
+    }
+
+    #[test]
     fn entrees_selon_le_profil() {
         let prof: Vec<String> = entrees(droits_du_role("prof"))
             .into_iter()
@@ -1614,6 +1696,7 @@ mod tests {
                 CAHIER_JOURNAL,
                 LIVRET_ECOLE,
                 EQUIPE_ECOLE,
+                ADRESSE_PREVENTION,
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
@@ -1661,6 +1744,7 @@ mod tests {
                 CLASSES,
                 VIE_SCOLAIRE,
                 JOURNEE,
+                ADRESSE_PREVENTION,
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
@@ -1706,6 +1790,7 @@ mod tests {
                 MON_AGENDA,
                 EDT_SEMAINE,
                 CLASSES,
+                ADRESSE_PREVENTION,
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
@@ -1745,6 +1830,7 @@ mod tests {
                 CHANGEMENTS_EDT,
                 AGENDA,
                 MON_CAHIER,
+                ADRESSE_MA_PREVENTION,
                 EVALUATIONS,
                 ABSENCES,
                 PROCEDURE_FAMILLE,
@@ -1759,6 +1845,7 @@ mod tests {
                 SANTE_ENFANT,
                 ACTIVITES_ENFANT,
                 VOYAGES,
+                AUTORISATIONS,
                 INTERNAT_FAMILLE,
                 CDI_FAMILLE,
                 MESSAGES,
@@ -1794,6 +1881,7 @@ mod tests {
                 CLASSES,
                 VIE_SCOLAIRE,
                 JOURNEE,
+                ADRESSE_PREVENTION,
                 DELEGATIONS,
                 SIGNALER_HARCELEMENT,
                 ANNUAIRE_PERSONNEL,
@@ -1846,6 +1934,7 @@ mod tests {
                 FORMULAIRES_A_REPONDRE,
                 INFORMATIONS,
                 VOYAGES,
+                AUTORISATIONS,
                 CDI_MES_PRETS,
                 PARLER,
                 MESSAGES,
@@ -2277,6 +2366,7 @@ mod tests {
                 CHANGEMENTS_EDT,
                 AGENDA,
                 MON_CAHIER,
+                ADRESSE_MA_PREVENTION,
                 EVALUATIONS,
                 ABSENCES,
                 PROCEDURE_FAMILLE,
@@ -2291,6 +2381,7 @@ mod tests {
                 SANTE_ENFANT,
                 ACTIVITES_ENFANT,
                 VOYAGES,
+                AUTORISATIONS,
                 INTERNAT_FAMILLE,
                 CDI_FAMILLE,
                 MESSAGES,
@@ -2700,5 +2791,16 @@ mod tests_inclusion {
         // Chemins disjoints : l'inclusion ne s'allume pas sur l'accompagnement ni l'inverse.
         assert!(!ent_web_ui::lien_actif(ACCOMPAGNEMENT, INCLUSION));
         assert!(!ent_web_ui::lien_actif(INCLUSION, ACCOMPAGNEMENT));
+    }
+
+    #[test]
+    fn le_professeur_des_ecoles_garde_les_seuls_ecrans_de_l_ecole() {
+        let e = |h: &str| entree("x", h, NomIcone::Ecole);
+        let reste: Vec<String> =
+            sans_second_degre(vec![e(APPEL), e(APPEL_ECOLE), e(CAHIER), e(CAHIER_JOURNAL)])
+                .into_iter()
+                .map(|e| e.href)
+                .collect();
+        assert_eq!(reste, [APPEL_ECOLE, CAHIER_JOURNAL]);
     }
 }

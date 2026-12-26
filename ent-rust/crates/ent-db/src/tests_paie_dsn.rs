@@ -423,6 +423,19 @@ async fn retours_et_taux() {
         ent.dsn_retour_a(c.etab, c.valid, SEC, d.id, &bilan, t(9, 11))
             .await,
     );
+    // personne n'enregistre son propre taux
+    let mut sien = retour("crm_nominatif", &body.empreinte);
+    let a_valid = agent_de(&ent, c.etab, c.valid).await;
+    let soi = salarie(&ent, &c, a_valid).await;
+    sien.taux = vec![TauxPasBody {
+        salarie_id: soi.id,
+        taux_centiemes: 0,
+        date_effet: jour(9, 1),
+    }];
+    en_conflit(
+        ent.dsn_retour_a(c.etab, c.valid, SEC, d.id, &sien, t(9, 12))
+            .await,
+    );
     // CRM nominatif : bornes, salarié inconnu, puis enregistrement et doublon
     let mut crm = retour("crm_nominatif", &body.empreinte);
     crm.taux = vec![TauxPasBody {

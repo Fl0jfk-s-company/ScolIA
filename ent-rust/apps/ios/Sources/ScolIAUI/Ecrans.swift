@@ -328,6 +328,7 @@ struct EcranAppel: View {
                     Button("Envoyer maintenant") { lancer { try await envoyerLot(a.id, valider: false) } }
                 }
                 if let b = bilan { Text(b).font(.footnote) }
+                if a.estClos { BoutonIncoherencesAppel(modele: modele, appelId: a.id, noms: Dictionary(a.lignes.map { ($0.eleveId, $0.eleveLabel ?? "Élève") }, uniquingKeysWith: { p, _ in p })) }
             }
             ForEach(a.lignes) { l in
                 VStack(alignment: .leading) {
@@ -336,6 +337,7 @@ struct EcranAppel: View {
                     BoutonAmenagements(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève")
                     if observe { BoutonObservation(modele: modele, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève") }
                     if punit || incident { BoutonSanctions(modele: modele, appelId: a.id, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève", punit: punit, incident: incident) }
+                    if a.estClos { BoutonHistoriqueAppel(modele: modele, appelId: a.id, eleveId: l.eleveId, nom: l.eleveLabel ?? "l'élève") }
                     Picker(l.eleveLabel ?? "Élève", selection: Binding<EtatAppel?>(
                         get: { EtatAppel(rawValue: l.etat) },
                         set: { nouvel in
@@ -496,8 +498,12 @@ struct EcranAbsences: View {
                     if !enfant.peutJustifierAbsence { Text("Votre compte n'a pas le droit de justifier les absences de cet enfant.").font(.footnote) }
                 }
                 if !r.carnetASigner.isEmpty {
-                    Section("Carnet à signer (sur le web)") {
-                        ForEach(r.carnetASigner) { Ligne(titre: $0.titre, detail: dateFr($0.dateEntree)) }
+                    Section("Carnet à signer") {
+                        ForEach(r.carnetASigner) { c in
+                            Ligne(titre: c.titre, detail: dateFr(c.dateEntree))
+                            if let t = c.corps, !t.isEmpty { Text(t).font(.callout) }
+                            SignerCarnet(modele: modele, entreeId: c.id, titre: c.titre, recharger: { rechargement += 1 })
+                        }
                     }
                 }
                 if let e = erreur { MessageErreur(texte: e) }
@@ -578,13 +584,25 @@ struct EcranNotes: View {
 struct ListeCahier: View {
     let modele: AppModele
     let chemin: String
+    var classe: String? = nil
     var body: some View {
         List {
-            Chargeur(modele: modele, cle: chemin, charger: { try await modele.lecteur!.lire(chemin, [CahierTexte].self) }) { liste, _ in
-                let aVenir = liste.filter { $0.pourLe >= aujourdHui() }.sorted { $0.pourLe < $1.pourLe }
-                if aVenir.isEmpty { Text("Rien à faire pour les prochains jours.") }
-                ForEach(aVenir) { e in Ligne(titre: "\(e.matiereLibelle) · pour le \(dateFr(e.pourLe))", detail: "\(e.titre)\n\(e.consigne)") }
+            Chargeur(modele: modele, cle: chemin, charger: { try await modele.lecteur!.lire(chemin, [SeanceCahier].self) }) { liste, _ in
+                SeancesSaisies(liste: liste, classe: classe)
             }
+        }
+    }
+}
+
+struct SeancesSaisies: View {
+    let liste: [SeanceCahier]
+    var classe: String? = nil
+    var body: some View {
+        let saisies = liste.filter { (classe == nil || $0.classe == classe) && $0.contenu != nil }
+            .sorted { ($0.jour + $0.heureDebut) > ($1.jour + $1.heureDebut) }
+        if saisies.isEmpty { Text("Aucune séance renseignée ces deux dernières semaines.") }
+        ForEach(saisies) { s in
+            Ligne(titre: "\(s.matiereLibelle) · \(dateFr(s.jour))", detail: [s.contenu?.contenu, s.contenu?.ressources].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n"))
         }
     }
 }
@@ -621,7 +639,7 @@ struct AgendaPersonnel: View {
                         .pickerStyle(.segmented)
                         .padding(.horizontal)
                     }
-                    ListeCahier(modele: modele, chemin: Chemins.cahierClasse(classe)).id(classe)
+                    ListeCahier(modele: modele, chemin: Chemins.cahierSeances(jour: aujourdHui()), classe: classe).id(classe)
                 }
             } else {
                 Text("Aucune classe dans vos séances du jour. Le cahier de textes complet est sur le web.")

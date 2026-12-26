@@ -1,0 +1,5 @@
+# « Fiche de rentrée » (socle 4, A8, famille) : confirmer ou corriger chaque section de la fiche du titulaire, puis l'envoyer.
+# Fixtures dans `contrat/mobile/fiche_rentree/`, décodées par `FicheRentreeTest` (Kotlin) et `FicheRentreeTests` (Swift).
+GET /fiche-rentree/mes-fiches
+PUT /fiche-rentree/mes-fiches/{id}/sections/{section}
+POST /fiche-rentree/mes-fiches/{id}/envoyer

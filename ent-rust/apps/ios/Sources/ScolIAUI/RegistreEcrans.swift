@@ -83,6 +83,8 @@ enum RegistreEcrans {
             ecranPorteMonnaie,
             ecranRecus,
             ecranAttestations,
+            ecranMaPrevention,
+            ecranPassationsPrevention,
             ecranPrelevements,
             ecranSpecialites,
             ecranRegieAvances,
@@ -98,6 +100,15 @@ enum RegistreEcrans {
             ecranRetards,
             EcranDeclare(.apprentissage) { EcranApprentissage(modele: $0.modele, profil: $0.espace.profil) },
             EcranDeclare(.instances) { EcranInstances(modele: $0.modele) },
+            ecranRevisionsNotes,
+            ecranMesCoordonnees,
+            ecranPlansPaiement,
+            ecranRepartitionsPaiement,
+            ecranFicheRentree,
+            ecranEngagementVoyage,
+            ecranEcrireEtablissement,
+            ecranDroitsDonnees,
+            ecranPropositionsDossier,
         ]
 
     static func pour(_ module: Module) -> EcranDeclare? {
