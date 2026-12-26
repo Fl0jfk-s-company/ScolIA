@@ -11,11 +11,11 @@ const ADRESSES_VERIFIEES: &[&str] = &[
     // `data:` fabriquée sur place par `courriers/serie.rs::pdf`.
     "pdf(g)",
     "pdf(&d.pdf_base64)",
-    "lien",   // `data:` (FEC, grilles, virement) ou `lien_pdf_mon_bulletin`
+    "lien",    // `data:` (FEC, grilles, virement) ou `lien_pdf_mon_bulletin`
     "adresse", // `data:` CSV fabriqué par `espace_elu.rs::adresse_csv`
-    "href",   // `data:` (exports de la facturation)
-    "export", // `lien_export_coffre`
-    "ics",    // littéral `/web/api/agenda/…` (contrôle 2)
+    "href",    // `data:` (exports de la facturation)
+    "export",  // `lien_export_coffre`
+    "ics",     // littéral `/web/api/agenda/…` (contrôle 2)
     "ADRESSE_EXPORT_BOURSES_CSV", // `/web/api/assiduite/export/…`
     "adresse_export_employeur(id, d, f)", // test de `ent-web-api`
     "adresse_export_signalement(id, \"pdf\")", // test de `ent-web-api`

@@ -110,7 +110,8 @@ pub fn PageAnnuaireElus() -> impl IntoView {
 
 #[component]
 fn MesAccordsAssociations() -> impl IntoView {
-    let donnees = LocalResource::new(|| async { session::client().mes_accords_associations().await });
+    let donnees =
+        LocalResource::new(|| async { session::client().mes_accords_associations().await });
     let ecr = Ecriture::nouveau(Callback::new(move |_| donnees.refetch()));
     view! {
         <RetourEcriture ecriture=ecr/>

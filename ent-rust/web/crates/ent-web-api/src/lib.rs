@@ -140,9 +140,16 @@ mod inscriptions_pieces;
 mod instances;
 mod instances_l28;
 mod vie_eleves;
-pub use vie_eleves::{AbsenceMandat, ChoixVieEleves, DelegueFormation, FormationDelegues, MesProjetsEleves, ProjetEleves, SuiviProjets};
+pub use vie_eleves::{
+    AbsenceMandat, ChoixVieEleves, DelegueFormation, FormationDelegues, MesProjetsEleves,
+    ProjetEleves, SuiviProjets,
+};
 mod espace_elu;
-pub use espace_elu::{AccordAsso, AnnuaireElus, AssociationGeree, AssociationPublique, ConservationElections, DureeConservation, EluAnnuaire, ElectionAPurger, ExportAssociation, MesAccords, PurgeElection, RepresentantAsso};
+pub use espace_elu::{
+    AccordAsso, AnnuaireElus, AssociationGeree, AssociationPublique, ConservationElections,
+    DureeConservation, ElectionAPurger, EluAnnuaire, ExportAssociation, MesAccords, PurgeElection,
+    RepresentantAsso,
+};
 mod invitations;
 mod journee_vs;
 mod lsl;

@@ -137,8 +137,16 @@ pub struct ConservationElections {
 }
 
 impl PgEnt {
-    async fn elu_exiger_gestion(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, Action::InstancesGerer).await? {
+    async fn elu_exiger_gestion(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::InstancesGerer)
+            .await?
+        {
             Ok(())
         } else {
             Err(EntDbError::Forbidden)
@@ -146,8 +154,16 @@ impl PgEnt {
     }
 
     /// Personnel, élève, ou responsable d'un élève de l'établissement.
-    async fn elu_exiger_membre(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<(), EntDbError> {
-        if self.a_action_etablissement(etab, acteur, role, Action::InstancesLire).await? {
+    async fn elu_exiger_membre(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<(), EntDbError> {
+        if self
+            .a_action_etablissement(etab, acteur, role, Action::InstancesLire)
+            .await?
+        {
             return Ok(());
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -170,7 +186,12 @@ impl PgEnt {
     }
 
     /// IVD-112 : annuaire des élus et des associations de parents.
-    pub async fn annuaire_elus_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<AnnuaireElus, EntDbError> {
+    pub async fn annuaire_elus_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<AnnuaireElus, EntDbError> {
         self.elu_exiger_membre(etab, acteur, role).await?;
         let jour = domain_eleve::horloge::jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -210,10 +231,17 @@ impl PgEnt {
     }
 
     /// L'état de mes accords, association par association.
-    pub async fn mes_accords_associations(&self, etab: Uuid, acteur: Uuid) -> Result<MesAccords, EntDbError> {
+    pub async fn mes_accords_associations(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+    ) -> Result<MesAccords, EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let Some(personne) = parent_du_compte(&mut tx, etab, acteur).await? else {
-            return Ok(MesAccords { concerne: false, accords: Vec::new() });
+            return Ok(MesAccords {
+                concerne: false,
+                accords: Vec::new(),
+            });
         };
         let accords = sqlx::query(
             "SELECT a.id, a.nom, d.accorde, d.cree_le FROM ent_asso_parents a
@@ -235,13 +263,24 @@ impl PgEnt {
             depuis: r.get("cree_le"),
         })
         .collect();
-        Ok(MesAccords { concerne: true, accords })
+        Ok(MesAccords {
+            concerne: true,
+            accords,
+        })
     }
 
     /// IVD-284 : le parent donne ou retire son accord exprès, pour lui seul.
-    pub async fn accord_association_poser(&self, etab: Uuid, acteur: Uuid, association_id: Uuid, accorde: bool) -> Result<(), EntDbError> {
+    pub async fn accord_association_poser(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        association_id: Uuid,
+        accorde: bool,
+    ) -> Result<(), EntDbError> {
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        let personne = parent_du_compte(&mut tx, etab, acteur).await?.ok_or(EntDbError::Forbidden)?;
+        let personne = parent_du_compte(&mut tx, etab, acteur)
+            .await?
+            .ok_or(EntDbError::Forbidden)?;
         association_active(&mut tx, etab, association_id).await?;
         sqlx::query("INSERT INTO ent_asso_consentement (id, etablissement_id, association_id, personne_id, accorde, donne_par) VALUES ($1,$2,$3,$4,$5,$6)")
             .bind(Uuid::new_v4())
@@ -258,18 +297,41 @@ impl PgEnt {
     }
 
     /// IVD-213 : déclarer une association.
-    pub async fn association_creer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, cmd: CreerAssociation) -> Result<Uuid, EntDbError> {
+    pub async fn association_creer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        cmd: CreerAssociation,
+    ) -> Result<Uuid, EntDbError> {
         self.elu_exiger_gestion(etab, acteur, role).await?;
         if !texte_ligne(&cmd.nom, 1, 120) {
-            return Err(refus(RefusMetier::Invalide, "nom : 1 à 120 caractères, sur une ligne"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "nom : 1 à 120 caractères, sur une ligne",
+            ));
         }
-        let presentation = cmd.presentation.as_deref().map(str::trim).filter(|t| !t.is_empty());
+        let presentation = cmd
+            .presentation
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty());
         if presentation.is_some_and(|t| t.chars().count() > 1000) {
-            return Err(refus(RefusMetier::Invalide, "présentation : 1 000 caractères au plus"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "présentation : 1 000 caractères au plus",
+            ));
         }
-        let contact = cmd.contact_public.as_deref().map(str::trim).filter(|t| !t.is_empty());
+        let contact = cmd
+            .contact_public
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty());
         if contact.is_some_and(|t| !texte_ligne(t, 1, 200)) {
-            return Err(refus(RefusMetier::Invalide, "contact de l'association : 200 caractères au plus, sur une ligne"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "contact de l'association : 200 caractères au plus, sur une ligne",
+            ));
         }
         let id = Uuid::new_v4();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -290,7 +352,13 @@ impl PgEnt {
         Ok(id)
     }
 
-    pub async fn association_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+    pub async fn association_retirer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
         self.elu_exiger_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_asso_parents SET retiree_le = now(), retiree_par = $3 WHERE etablissement_id = $1 AND id = $2 AND retiree_le IS NULL")
@@ -308,10 +376,20 @@ impl PgEnt {
     }
 
     /// Les représentants sont désignés par l'association et enregistrés par la direction (R-IVD43).
-    pub async fn representant_ajouter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, association_id: Uuid, cmd: AjouterRepresentant) -> Result<(), EntDbError> {
+    pub async fn representant_ajouter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        association_id: Uuid,
+        cmd: AjouterRepresentant,
+    ) -> Result<(), EntDbError> {
         self.elu_exiger_gestion(etab, acteur, role).await?;
         if !texte_ligne(&cmd.qualite, 1, 80) {
-            return Err(refus(RefusMetier::Invalide, "qualité : 1 à 80 caractères, sur une ligne"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "qualité : 1 à 80 caractères, sur une ligne",
+            ));
         }
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         association_active(&mut tx, etab, association_id).await?;
@@ -339,7 +417,13 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn representant_retirer_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, id: Uuid) -> Result<(), EntDbError> {
+    pub async fn representant_retirer_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        id: Uuid,
+    ) -> Result<(), EntDbError> {
         self.elu_exiger_gestion(etab, acteur, role).await?;
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let n = sqlx::query("UPDATE ent_asso_representant SET fin_le = now(), fin_par = $3 WHERE etablissement_id = $1 AND id = $2 AND fin_le IS NULL")
@@ -356,26 +440,43 @@ impl PgEnt {
         Ok(())
     }
 
-    pub async fn associations_gestion_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<Vec<AssociationGeree>, EntDbError> {
+    pub async fn associations_gestion_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<Vec<AssociationGeree>, EntDbError> {
         self.elu_exiger_gestion(etab, acteur, role).await?;
         let jour = domain_eleve::horloge::jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
         let mut out = Vec::new();
         for association in associations_actives(&mut tx, etab).await? {
-            let consentants = communicables(&mut tx, etab, association.id, jour).await?.len() as u32;
+            let consentants = communicables(&mut tx, etab, association.id, jour)
+                .await?
+                .len() as u32;
             let (dernier_export,): (Option<DateTime<Utc>>,) = sqlx::query_as("SELECT max(cree_le) FROM ent_asso_export WHERE etablissement_id = $1 AND association_id = $2")
                 .bind(etab)
                 .bind(association.id)
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?;
-            out.push(AssociationGeree { association, consentants, dernier_export });
+            out.push(AssociationGeree {
+                association,
+                consentants,
+                dernier_export,
+            });
         }
         Ok(out)
     }
 
     /// R-IVD12 : la liste des seuls consentants, journalisée dans la même transaction.
-    pub async fn association_exporter_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, association_id: Uuid) -> Result<ExportAssociation, EntDbError> {
+    pub async fn association_exporter_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        association_id: Uuid,
+    ) -> Result<ExportAssociation, EntDbError> {
         self.elu_exiger_gestion(etab, acteur, role).await?;
         let jour = domain_eleve::horloge::jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -383,10 +484,17 @@ impl PgEnt {
         let lignes = communicables(&mut tx, etab, association_id, jour).await?;
         let mut csv = String::from("Nom;Prénom;Adresse postale;Courriel\n");
         for l in &lignes {
-            csv.push_str(&[&l.nom, &l.prenom, &l.adresse, &l.courriel].map(|c| cellule_csv(c)).join(";"));
+            csv.push_str(
+                &[&l.nom, &l.prenom, &l.adresse, &l.courriel]
+                    .map(|c| cellule_csv(c))
+                    .join(";"),
+            );
             csv.push('\n');
         }
-        let empreinte = Sha256::digest(csv.as_bytes()).iter().map(|o| format!("{o:02x}")).collect::<String>();
+        let empreinte = Sha256::digest(csv.as_bytes())
+            .iter()
+            .map(|o| format!("{o:02x}"))
+            .collect::<String>();
         sqlx::query("INSERT INTO ent_asso_export (id, etablissement_id, association_id, exporte_par, nombre, empreinte) VALUES ($1,$2,$3,$4,$5,$6)")
             .bind(Uuid::new_v4())
             .bind(etab)
@@ -398,10 +506,19 @@ impl PgEnt {
             .await
             .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        Ok(ExportAssociation { nom_fichier: format!("parents-consentants-{jour}.csv"), nombre: lignes.len() as u32, csv })
+        Ok(ExportAssociation {
+            nom_fichier: format!("parents-consentants-{jour}.csv"),
+            nombre: lignes.len() as u32,
+            csv,
+        })
     }
 
-    pub async fn conservation_elections_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str) -> Result<ConservationElections, EntDbError> {
+    pub async fn conservation_elections_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+    ) -> Result<ConservationElections, EntDbError> {
         self.elu_exiger_gestion(etab, acteur, role).await?;
         let jour = domain_eleve::horloge::jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
@@ -412,17 +529,38 @@ impl PgEnt {
             .map_err(db)?;
         let durees = CATEGORIES
             .iter()
-            .map(|c| DureeConservation { categorie: (*c).to_string(), duree_mois: reglees.iter().find(|(k, _)| k == c).map(|(_, d)| *d) })
+            .map(|c| DureeConservation {
+                categorie: (*c).to_string(),
+                duree_mois: reglees.iter().find(|(k, _)| k == c).map(|(_, d)| *d),
+            })
             .collect();
-        let apercu = echues(&mut tx, etab, jour, None).await?.into_iter().map(|(e, _)| e).collect();
+        let apercu = echues(&mut tx, etab, jour, None)
+            .await?
+            .into_iter()
+            .map(|(e, _)| e)
+            .collect();
         let purges = purges_faites(&mut tx, etab, None).await?;
-        Ok(ConservationElections { durees, apercu, purges })
+        Ok(ConservationElections {
+            durees,
+            apercu,
+            purges,
+        })
     }
 
-    pub async fn conservation_duree_regler_for_actor(&self, etab: Uuid, acteur: Uuid, role: &str, categorie: &str, duree_mois: i16) -> Result<(), EntDbError> {
+    pub async fn conservation_duree_regler_for_actor(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        categorie: &str,
+        duree_mois: i16,
+    ) -> Result<(), EntDbError> {
         self.elu_exiger_gestion(etab, acteur, role).await?;
         if !CATEGORIES.contains(&categorie) {
-            return Err(refus(RefusMetier::Invalide, "catégorie d'élection inconnue"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "catégorie d'élection inconnue",
+            ));
         }
         if !(3..=120).contains(&duree_mois) {
             return Err(refus(RefusMetier::Invalide, "durée : de 3 à 120 mois"));
@@ -455,21 +593,29 @@ impl PgEnt {
     ) -> Result<PurgeElection, EntDbError> {
         self.elu_exiger_gestion(etab, acteur, role).await?;
         if !confirmation {
-            return Err(refus(RefusMetier::Invalide, "la purge est définitive : confirmation obligatoire"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "la purge est définitive : confirmation obligatoire",
+            ));
         }
         let visa = visa_ref.as_deref().map(str::trim).filter(|v| !v.is_empty());
         if visa.is_some_and(|v| !texte_ligne(v, 1, 120)) {
-            return Err(refus(RefusMetier::Invalide, "référence du visa : 120 caractères au plus, sur une ligne"));
+            return Err(refus(
+                RefusMetier::Invalide,
+                "référence du visa : 120 caractères au plus, sur une ligne",
+            ));
         }
         let jour = domain_eleve::horloge::jour_paris();
         let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
-        sqlx::query("SELECT id FROM ent_election WHERE etablissement_id = $1 AND id = $2 FOR UPDATE")
-            .bind(etab)
-            .bind(election_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?
-            .ok_or_else(introuvable)?;
+        sqlx::query(
+            "SELECT id FROM ent_election WHERE etablissement_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(etab)
+        .bind(election_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(introuvable)?;
         let (cible, duree) = echues(&mut tx, etab, jour, Some(election_id))
             .await?
             .pop()
@@ -500,15 +646,27 @@ impl PgEnt {
             "DELETE FROM ent_election_reclamation WHERE etablissement_id = $1 AND election_id = $2",
             "DELETE FROM ent_election_electeur WHERE etablissement_id = $1 AND election_id = $2",
         ] {
-            sqlx::query(requete).bind(etab).bind(election_id).execute(&mut *tx).await.map_err(db)?;
+            sqlx::query(requete)
+                .bind(etab)
+                .bind(election_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
         }
-        let trace = purges_faites(&mut tx, etab, Some(election_id)).await?.pop().ok_or_else(introuvable)?;
+        let trace = purges_faites(&mut tx, etab, Some(election_id))
+            .await?
+            .pop()
+            .ok_or_else(introuvable)?;
         tx.commit().await.map_err(db)?;
         Ok(trace)
     }
 }
 
-async fn parent_du_compte(conn: &mut PgConnection, etab: Uuid, acteur: Uuid) -> Result<Option<Uuid>, EntDbError> {
+async fn parent_du_compte(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    acteur: Uuid,
+) -> Result<Option<Uuid>, EntDbError> {
     let r: Option<(Uuid,)> = sqlx::query_as(
         "SELECT p.id FROM ent_personne p
           WHERE p.etablissement_id = $1 AND p.user_id = $2 AND p.eleve_id IS NULL AND p.fusionnee_dans IS NULL
@@ -522,7 +680,11 @@ async fn parent_du_compte(conn: &mut PgConnection, etab: Uuid, acteur: Uuid) -> 
     Ok(r.map(|(i,)| i))
 }
 
-async fn association_active(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Result<(), EntDbError> {
+async fn association_active(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    id: Uuid,
+) -> Result<(), EntDbError> {
     sqlx::query("SELECT id FROM ent_asso_parents WHERE etablissement_id = $1 AND id = $2 AND retiree_le IS NULL")
         .bind(etab)
         .bind(id)
@@ -534,7 +696,10 @@ async fn association_active(conn: &mut PgConnection, etab: Uuid, id: Uuid) -> Re
 }
 
 /// Ordre alphabétique pour toutes : aucune association n'est mise en avant (R-IVD23).
-async fn associations_actives(conn: &mut PgConnection, etab: Uuid) -> Result<Vec<AssociationPublique>, EntDbError> {
+async fn associations_actives(
+    conn: &mut PgConnection,
+    etab: Uuid,
+) -> Result<Vec<AssociationPublique>, EntDbError> {
     let reps = sqlx::query(
         "SELECT r.id, r.association_id, r.qualite, btrim(COALESCE(p.prenom, '') || ' ' || p.nom) AS nom FROM ent_asso_representant r
            JOIN ent_personne p ON p.etablissement_id = r.etablissement_id AND p.id = r.personne_id
@@ -561,7 +726,11 @@ async fn associations_actives(conn: &mut PgConnection, etab: Uuid) -> Result<Vec
                 representants: reps
                     .iter()
                     .filter(|r| r.get::<Uuid, _>("association_id") == id)
-                    .map(|r| RepresentantAsso { id: r.get("id"), nom: r.get("nom"), qualite: r.get("qualite") })
+                    .map(|r| RepresentantAsso {
+                        id: r.get("id"),
+                        nom: r.get("nom"),
+                        qualite: r.get("qualite"),
+                    })
                     .collect(),
             }
         })
@@ -576,7 +745,12 @@ struct Communicable {
 }
 
 /// Dernier choix = accord, parent titulaire de l'autorité parentale d'un élève présent, hors « ne pas solliciter ».
-async fn communicables(conn: &mut PgConnection, etab: Uuid, association: Uuid, jour: NaiveDate) -> Result<Vec<Communicable>, EntDbError> {
+async fn communicables(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    association: Uuid,
+    jour: NaiveDate,
+) -> Result<Vec<Communicable>, EntDbError> {
     Ok(sqlx::query(
         "SELECT p.nom, COALESCE(p.prenom, '') AS prenom,
                 CASE WHEN x.protege THEN '' ELSE COALESCE(p.adresse, '') END AS adresse,
@@ -609,7 +783,12 @@ async fn communicables(conn: &mut PgConnection, etab: Uuid, association: Uuid, j
 }
 
 /// Élections proclamées ou annulées, durée réglée et échue, recours clos, pas encore purgées.
-async fn echues(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate, seule: Option<Uuid>) -> Result<Vec<(ElectionAPurger, i16)>, EntDbError> {
+async fn echues(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    jour: NaiveDate,
+    seule: Option<Uuid>,
+) -> Result<Vec<(ElectionAPurger, i16)>, EntDbError> {
     let rows = sqlx::query(
         "SELECT e.id, e.libelle, e.categorie, e.date_scrutin, c.duree_mois,
                 (SELECT count(*) FROM ent_election_electeur x WHERE x.etablissement_id = e.etablissement_id AND x.election_id = e.id) AS electeurs,
@@ -634,7 +813,8 @@ async fn echues(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate, seule: Opt
         .filter_map(|r| {
             let date_scrutin: NaiveDate = r.get("date_scrutin");
             let duree: i16 = r.get("duree_mois");
-            let purgeable_le = date_scrutin.checked_add_months(Months::new(u32::try_from(duree).ok()?))?;
+            let purgeable_le =
+                date_scrutin.checked_add_months(Months::new(u32::try_from(duree).ok()?))?;
             let electeurs = r.get::<i64, _>("electeurs") as u32;
             let emargements = r.get::<i64, _>("emargements") as u32;
             let reclamations = r.get::<i64, _>("reclamations") as u32;
@@ -657,7 +837,11 @@ async fn echues(conn: &mut PgConnection, etab: Uuid, jour: NaiveDate, seule: Opt
         .collect())
 }
 
-async fn purges_faites(conn: &mut PgConnection, etab: Uuid, seule: Option<Uuid>) -> Result<Vec<PurgeElection>, EntDbError> {
+async fn purges_faites(
+    conn: &mut PgConnection,
+    etab: Uuid,
+    seule: Option<Uuid>,
+) -> Result<Vec<PurgeElection>, EntDbError> {
     Ok(sqlx::query(
         "SELECT g.election_id, e.libelle, g.cree_le, g.electeurs, g.emargements, g.reclamations, g.duree_mois, g.visa_ref
            FROM ent_election_purge g JOIN ent_election e ON e.etablissement_id = g.etablissement_id AND e.id = g.election_id
