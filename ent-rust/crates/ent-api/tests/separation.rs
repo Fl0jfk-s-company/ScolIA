@@ -1581,6 +1581,8 @@ const PUBLIQUES: &[(&str, &str)] = &[
     // Vérification publique des documents (socle 7, D3) : le code (60 bits) ou l'empreinte du fichier fait foi ;
     // l'établissement vient de l'adresse, réponses identiques pour inconnu et autre établissement.
     ("GET", "/verifier/{code}"),
+    // Sans donnée : renvoie le navigateur vers la page publique de vérification.
+    ("GET", "/verifier"),
     ("POST", "/verifier"),
     // Préinscription (S2-3, D-014) : e-mail vérifié par code, invitation par jeton.
     ("POST", "/preinscription/demarrer"),
