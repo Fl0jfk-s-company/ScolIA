@@ -582,6 +582,8 @@ mod tests_agenda_ag3;
 mod tests_agenda_ag4;
 #[cfg(all(test, feature = "labo"))]
 mod tests_agenda_ag5;
+#[cfg(all(test, feature = "labo"))]
+mod tests_agenda_l12;
 mod ecole_e0;
 mod ecole_e1;
 mod ecole_famille;
