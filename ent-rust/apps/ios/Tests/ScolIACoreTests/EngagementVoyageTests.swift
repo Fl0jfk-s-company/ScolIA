@@ -37,8 +37,38 @@ final class EngagementVoyageTests: XCTestCase {
         XCTAssertEqual(EngagementVoyageEcran.phrase("refuse"), "Participation refusée.")
     }
 
-    func testLeModuleSeMontreAuxFamillesSeulement() {
+    func testAccepterUneSortieAPrixRenvoieLePrixAfficheEtRefuserNon() async throws {
+        let s = FauxServeur(["POST /voyages/s1/engagement/p1/signer": (200, #"{"etat":"accepte"}"#)])
+        let e = EngagementVoyage(sortieId: "s1", participantId: "p1", titre: "Voyage à Rome", debut: "2027-03-01T06:00:00Z", fin: "2027-03-06T20:00:00Z", enfantPrenom: "Léa", signable: true, destinationLibelle: "Rome", paiementModalites: "3 fois", prixCentimes: 45000)
+        _ = try await client(s).signerEngagementVoyage(e, decision: "accepte", cle: "k1")
+        XCTAssertEqual(String(data: s.recues.last?.corps ?? Data(), encoding: .utf8), #"{"decision":"accepte","prix_centimes":45000}"#)
+        _ = try await client(s).signerEngagementVoyage(e, decision: "refuse", cle: "k2")
+        XCTAssertEqual(String(data: s.recues.last?.corps ?? Data(), encoding: .utf8), #"{"decision":"refuse"}"#)
+        XCTAssertEqual(EngagementVoyageEcran.libellePrix(e), "Participation : 450,00 € par élève")
+        XCTAssertEqual(EngagementVoyageEcran.libellePaiement(e), "Paiement : 3 fois")
+        XCTAssertEqual(EngagementVoyageEcran.resumeConfirmation(e), "Voyage à Rome · Léa, du 01/03/2027 au 06/03/2027. Participation : 450,00 € par élève")
+    }
+
+    func testSansPrixAnnonceRienNEstAffiche() {
+        let e = EngagementVoyage(sortieId: "s1", participantId: "p1", titre: "Sortie", debut: "2027-03-01T06:00:00Z", fin: "2027-03-01T16:00:00Z", enfantPrenom: "Léa", signable: true)
+        XCTAssertNil(EngagementVoyageEcran.libellePrix(e))
+        XCTAssertNil(EngagementVoyageEcran.libellePaiement(e))
+        XCTAssertEqual(EngagementVoyageEcran.resumeConfirmation(e), "Sortie · Léa, le 01/03/2027.")
+    }
+
+    func testOppositionPourLeTitulaireSeulement() async throws {
+        let s = FauxServeur(["POST /voyages/s1/engagement/p1/opposition": (204, "")])
+        let e = EngagementVoyage(sortieId: "s1", participantId: "p1", titre: "Sortie", debut: "2027-03-01T06:00:00Z", fin: "2027-03-01T16:00:00Z", enfantPrenom: "Léa", signable: true)
+        try await client(s).opposerEngagementVoyage(e, cle: "k1")
+        XCTAssertEqual(s.recues.last?.methode, "POST")
+        XCTAssertTrue(EngagementVoyageEcran.peutOpposer(.famille, e))
+        XCTAssertFalse(EngagementVoyageEcran.peutOpposer(.eleve, e))
+        XCTAssertTrue(EngagementVoyageEcran.intentionOpposition(e).hasPrefix(EngagementVoyageEcran.famille(e)))
+    }
+
+    func testLeModuleSeMontreAuxFamillesEtAuxElevesPasAuPersonnel() {
         XCTAssertTrue(Capacites.espace(me: me("parent"), droits: []).contient(.engagementVoyage))
+        XCTAssertTrue(Capacites.espace(me: me("eleve"), droits: []).contient(.engagementVoyage))
         XCTAssertFalse(Capacites.espace(me: me("prof"), droits: []).contient(.engagementVoyage))
     }
 
@@ -46,6 +76,7 @@ final class EngagementVoyageTests: XCTestCase {
         try await ContratModule.verifier("engagement_voyage", cas: [
             "liste": { _ = try await $0.engagementsVoyage() },
             "signer": { _ = try await $0.signerEngagementVoyage(EngagementVoyage(sortieId: "s1", participantId: "p1", titre: "V", debut: "2027-03-01T06:00:00Z", fin: "2027-03-02T06:00:00Z", enfantPrenom: "Léa"), decision: "accepte") },
+            "opposition": { try await $0.opposerEngagementVoyage(EngagementVoyage(sortieId: "s1", participantId: "p1", titre: "V", debut: "2027-03-01T06:00:00Z", fin: "2027-03-02T06:00:00Z", enfantPrenom: "Léa")) },
         ])
     }
 }

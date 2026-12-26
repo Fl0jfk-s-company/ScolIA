@@ -33,22 +33,26 @@ import fr.scolia.mobile.core.EngagementVoyage
 import fr.scolia.mobile.core.EngagementVoyageEcran
 import fr.scolia.mobile.core.ErreurApi
 import fr.scolia.mobile.core.Lecture
+import fr.scolia.mobile.core.Profil
+import fr.scolia.mobile.core.opposerEngagementVoyage
 import fr.scolia.mobile.core.engagementsVoyage
 import fr.scolia.mobile.core.signerEngagementVoyage
 import kotlinx.coroutines.launch
 
 /** Déclaration de l'écran « Autorisation de voyage » (une ligne dans [RegistreEcrans]). */
-val ecranEngagementVoyage = EcranDeclare(EngagementVoyageEcran.MODULE) { m, _, _ -> EcranEngagementVoyage(m) }
+val ecranEngagementVoyage = EcranDeclare(EngagementVoyageEcran.MODULE) { m, c, _ -> EcranEngagementVoyage(m, c.espace.profil) }
 
-// « Autorisation de voyage » (famille) : accepter ou refuser, pour son enfant, l'engagement d'une sortie ou d'un voyage. Le serveur juge
-// tout (lien parent-enfant, sortie ouverte). Rien en cache hors ligne ; paiements et pièces restent sur le web.
+// « Autorisation de voyage » (famille, élève majeur) : accepter ou refuser l'engagement d'une sortie ou d'un voyage, pour son enfant ou pour
+// soi-même quand on est majeur ; un titulaire peut aussi s'opposer. Le serveur juge tout (lien, majorité, sortie ouverte, prix à jour).
+// Rien en cache hors ligne ; paiements et pièces restent sur le web.
 
 private data class Choix(val e: EngagementVoyage, val decision: String)
 
 @Composable
-fun EcranEngagementVoyage(modele: AppModele) {
+fun EcranEngagementVoyage(modele: AppModele, profil: Profil = Profil.FAMILLE) {
     val portee = rememberCoroutineScope()
     var choix by remember { mutableStateOf<Choix?>(null) }
+    var opposition by remember { mutableStateOf<EngagementVoyage?>(null) }
     var envoi by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var succes by remember { mutableStateOf(false) }
@@ -86,6 +90,33 @@ fun EcranEngagementVoyage(modele: AppModele) {
                 }
             }
 
+            fun opposer(e: EngagementVoyage) {
+                envoi = true
+                portee.launch {
+                    message = null
+                    try {
+                        modele.cles.executer(EngagementVoyageEcran.intentionOpposition(e), EngagementVoyageEcran.famille(e)) { k ->
+                            modele.client!!.opposerEngagementVoyage(e, k)
+                        }
+                        succes = true
+                        message = EngagementVoyageEcran.OPPOSITION
+                        recharger()
+                    } catch (x: ErreurApi.NonAuthentifie) {
+                        modele.sessionPerdue()
+                    } catch (x: ErreurApi.AppliTropAncienne) {
+                        MiseAJour.exiger(x.message)
+                    } catch (x: kotlinx.coroutines.CancellationException) {
+                        throw x
+                    } catch (x: Exception) {
+                        succes = false
+                        message = x.message ?: "L'opération n'a pas abouti."
+                    } finally {
+                        envoi = false
+                        opposition = null
+                    }
+                }
+            }
+
             if (succes) message?.let { Text(it, Modifier.testTag("engagement-succes")) } else MessageErreur(message)
             if (liste.isEmpty()) Text(EngagementVoyageEcran.AUCUN, Modifier.testTag("engagements-vide"))
             liste.forEach { e ->
@@ -93,23 +124,42 @@ fun EcranEngagementVoyage(modele: AppModele) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(EngagementVoyageEcran.titre(e), style = MaterialTheme.typography.titleMedium)
                         Text(EngagementVoyageEcran.periode(e))
+                        e.destinationLibelle?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                         e.pointRendezVous?.takeIf { it.isNotBlank() }?.let { Text("Rendez-vous : $it", style = MaterialTheme.typography.bodyMedium) }
+                        EngagementVoyageEcran.libellePrix(e)?.let { Text(it, style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("engagement-prix-${e.participantId}")) }
+                        EngagementVoyageEcran.libellePaiement(e)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                         Text(EngagementVoyageEcran.libelleDecision(e.decision), style = MaterialTheme.typography.bodyMedium)
                         if (e.signable) {
                             Button(enabled = !envoi, onClick = { choix = Choix(e, "accepte") }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("engagement-accepter-${e.participantId}")) { Text("J'autorise") }
                             OutlinedButton(enabled = !envoi, onClick = { choix = Choix(e, "refuse") }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("engagement-refuser-${e.participantId}")) { Text("Je refuse") }
+                        }
+                        if (EngagementVoyageEcran.peutOpposer(profil, e)) {
+                            TextButton(enabled = !envoi, onClick = { opposition = e }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("engagement-opposer-${e.participantId}")) { Text("Je m'oppose à cette sortie") }
                         }
                     }
                 }
             }
             Text(EngagementVoyageEcran.MENTION_WEB, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+            opposition?.let { e ->
+                AlertDialog(
+                    properties = DIALOGUE_SECURISE,
+                    onDismissRequest = { if (!envoi) opposition = null },
+                    title = { Text("Confirmer votre opposition ?") },
+                    text = { Text("${EngagementVoyageEcran.titre(e)}. ${EngagementVoyageEcran.MENTION_OPPOSITION}") },
+                    confirmButton = {
+                        TextButton(enabled = !envoi, modifier = Modifier.testTag("engagement-opposition-confirmer"), onClick = { opposer(e) }) { Text("Confirmer mon opposition") }
+                    },
+                    dismissButton = { TextButton(enabled = !envoi, onClick = { opposition = null }) { Text("Retour") } },
+                )
+            }
+
             choix?.let { c ->
                 AlertDialog(
                     properties = DIALOGUE_SECURISE,
                     onDismissRequest = { if (!envoi) choix = null },
                     title = { Text(if (c.decision == "accepte") "Autoriser la participation ?" else "Refuser la participation ?") },
-                    text = { Text("${EngagementVoyageEcran.titre(c.e)}, ${EngagementVoyageEcran.periode(c.e)}.") },
+                    text = { Text(EngagementVoyageEcran.resumeConfirmation(c.e)) },
                     confirmButton = {
                         TextButton(enabled = !envoi, modifier = Modifier.testTag("engagement-confirmer"), onClick = { agir(c) }) { Text(if (c.decision == "accepte") "Autoriser" else "Refuser") }
                     },
