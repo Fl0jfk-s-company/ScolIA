@@ -73,4 +73,12 @@ impl ApiClient {
     ) -> Result<ResultatImportCdi, ApiError> {
         self.appel(Methode::Post, "/cdi/import", corps(i)?).await
     }
+
+    pub async fn cdi_importer_unimarc(
+        &self,
+        i: &ImportUnimarcCdi,
+    ) -> Result<ResultatImportCdi, ApiError> {
+        self.appel(Methode::Post, "/cdi/import-unimarc", corps(i)?)
+            .await
+    }
 }

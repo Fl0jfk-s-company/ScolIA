@@ -89,6 +89,10 @@ private struct FileDeLInfirmerie: View {
                     if f.presents.isEmpty { Text("Personne à l'infirmerie.") }
                     ForEach(f.presents) { m in
                         LignePresent(modele: modele, mouvement: m) { retour in message = retour; recharger() }
+                        NavigationLink("Famille et remise") {
+                            FicheFamilleSante(modele: modele, mouvement: m, remis: recharger)
+                        }
+                        .accessibilityIdentifier("famille-\(m.id)")
                     }
                 }
                 if !f.aValider.isEmpty {
@@ -195,7 +199,7 @@ private struct DialogueIssue: View {
                 if let c = choix, Sante.issueGrave(c) {
                     Text("Cette issue est enregistrée au registre et signalée à la vie scolaire.").font(.footnote)
                 }
-                Text("La remise à la famille, à l'internat ou au transport se fait sur le web (contrôle d'identité).").font(.footnote)
+                Text("La remise à la famille, à l'internat ou au transport se fait depuis « Famille et remise ».").font(.footnote)
             }
             .navigationTitle("Issue de \(mouvement.eleveNom)")
             .toolbar {

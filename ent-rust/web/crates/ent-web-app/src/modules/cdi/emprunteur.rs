@@ -23,6 +23,7 @@ pub fn PageMesPretsCdi() -> impl IntoView {
             titre="Mes prêts du CDI".to_string()
             sous_titre="Les documents que j'ai empruntés et mes réservations.".to_string()
         />
+        <p><a href="/web/cdi/portail">"Portail du CDI : sélections, avis, listes, suggestions et projets"</a></p>
         <MesPrets/>
     }
 }

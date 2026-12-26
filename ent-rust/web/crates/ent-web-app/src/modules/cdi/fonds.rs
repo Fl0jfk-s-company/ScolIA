@@ -1,6 +1,7 @@
 //! **Le fonds** (socle 45, lot BIB5) : récolement, propositions de désherbage, registre d'inventaire et import du
 //! catalogue. Rien n'est retiré ni déclaré perdu sans une décision (R-CDI12).
 
+use base64::Engine as _;
 use ent_types::cdi_stock::*;
 use ent_web_ui::{
     Bouton, Case, ChampTexte, Confirmation, EtatVide, Selection, Squelette, Variante, ZoneTexte,
@@ -23,7 +24,10 @@ pub fn Fonds(cataloguer: bool) -> impl IntoView {
         <Recolements ecriture=ecriture version=version/>
         <Desherbage/>
         <Inventaire/>
-        {cataloguer.then(|| view! { <Import ecriture=ecriture/> })}
+        {cataloguer.then(|| view! {
+            <Import ecriture=ecriture/>
+            <ImportUnimarc ecriture=ecriture/>
+        })}
     }
 }
 
@@ -315,6 +319,106 @@ fn Import(ecriture: Ecriture) -> impl IntoView {
                 libelle_confirmer="Importer" on_confirmer=Callback::new(move |_| lancer(false))/>
             {move || resultat.get().map(|(apercu, r)| view! {
                 <p>{format!("{} : {} document(s), {} exemplaire(s), {} ligne(s) écartée(s).", if apercu { "Aperçu" } else { "Importé" }, r.notices, r.exemplaires, r.erreurs.len())}</p>
+                <ul>{r.erreurs.into_iter().take(50).map(|e| view! { <li>{e}</li> }).collect_view()}</ul>
+            })}
+        </section>
+    }
+}
+
+/// Le fichier choisi, lu en octets (un export UNIMARC n'est pas forcément en UTF-8).
+#[cfg(target_arch = "wasm32")]
+async fn octets_choisis(input: &web_sys::HtmlInputElement) -> Result<Option<Vec<u8>>, String> {
+    let Some(f) = input.files().and_then(|l| l.get(0)) else {
+        return Ok(None);
+    };
+    if f.size() > 5.0 * 1024.0 * 1024.0 {
+        return Err("Ce fichier dépasse 5 Mo : découpez-le.".into());
+    }
+    let tampon = wasm_bindgen_futures::JsFuture::from(f.array_buffer())
+        .await
+        .map_err(|_| "Ce fichier n'a pas pu être lu.".to_string())?;
+    Ok(Some(web_sys::js_sys::Uint8Array::new(&tampon).to_vec()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn octets_choisis(_input: &web_sys::HtmlInputElement) -> Result<Option<Vec<u8>>, String> {
+    Ok(None)
+}
+
+#[component]
+fn ImportUnimarc(ecriture: Ecriture) -> impl IntoView {
+    let champ = NodeRef::<leptos::html::Input>::new();
+    let lieu = RwSignal::new(String::new());
+    let lieux = localisations();
+    let resultat = RwSignal::new(None::<(bool, ResultatImportCdi)>);
+    let confirmer = RwSignal::new(false);
+    let lancer = move |apercu: bool| {
+        let Ok(localisation_id) = lieu.get_untracked().parse::<Uuid>() else {
+            ecriture
+                .erreur
+                .set(Some("Choisissez le rayon des exemplaires.".into()));
+            return;
+        };
+        let Some(input) = champ.get_untracked() else {
+            return;
+        };
+        if ecriture.en_cours.get_untracked() {
+            return;
+        }
+        ecriture.erreur.set(None);
+        ecriture.en_cours.set(true);
+        leptos::task::spawn_local(async move {
+            let lu = octets_choisis(&input).await;
+            ecriture.en_cours.try_set(false);
+            match lu {
+                Err(m) => {
+                    ecriture.erreur.try_set(Some(m));
+                }
+                Ok(None) => {
+                    ecriture
+                        .erreur
+                        .try_set(Some("Choisissez le fichier UNIMARC.".into()));
+                }
+                Ok(Some(octets)) => {
+                    let i = ImportUnimarcCdi {
+                        fichier_base64: base64::engine::general_purpose::STANDARD.encode(octets),
+                        localisation_id,
+                        apercu,
+                    };
+                    ecriture.lancer(async move {
+                        let r = session::client().cdi_importer_unimarc(&i).await?;
+                        resultat.try_set(Some((i.apercu, r)));
+                        Ok(if i.apercu {
+                            "Aperçu prêt : rien n'a été écrit."
+                        } else {
+                            "Import terminé."
+                        }
+                        .to_string())
+                    });
+                }
+            }
+        });
+    };
+    view! {
+        <section aria-labelledby="cdi-unimarc">
+            <h3 id="cdi-unimarc" class="vs-section-titre">"Importer depuis un autre logiciel (UNIMARC)"</h3>
+            <p>"Export ISO 2709 de votre logiciel de CDI : notices et exemplaires. Aucun prêt ni lecteur n'est repris."</p>
+            <div class="ui-champ">
+                <label class="ui-champ__libelle" for="cdi-unimarc-fichier">"Fichier d'export (5 Mo au plus)"</label>
+                <input id="cdi-unimarc-fichier" class="ui-champ__controle" type="file" accept=".iso,.mrc,.uni,.pan,.txt" node_ref=champ
+                    on:change=move |_| resultat.set(None)/>
+            </div>
+            {move || lieux.get().map(|l| view! {
+                <Selection id="cdi-unimarc-lieu" libelle="Rayon" valeur=lieu
+                    options={std::iter::once((String::new(), "Choisir…".to_string())).chain(l).collect::<Vec<_>>()}/>
+            })}
+            <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| lancer(true))>"Aperçu"</Bouton>
+            <Bouton variante=Variante::Primaire on_click=Callback::new(move |_| confirmer.set(true))>"Importer"</Bouton>
+            <Confirmation ouvert=confirmer id="cdi-unimarc-confirmer" titre="Importer ce fichier ?"
+                message="Les documents et leurs exemplaires seront créés. L'aperçu montre d'abord ce qui sera écarté."
+                libelle_confirmer="Importer" on_confirmer=Callback::new(move |_| lancer(false))/>
+            {move || resultat.get().map(|(apercu, r)| view! {
+                <p>{format!("{} : {} document(s), {} exemplaire(s), {} signalement(s).", if apercu { "Aperçu" } else { "Importé" }, r.notices, r.exemplaires, r.erreurs.len())}</p>
                 <ul>{r.erreurs.into_iter().take(50).map(|e| view! { <li>{e}</li> }).collect_view()}</ul>
             })}
         </section>

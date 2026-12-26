@@ -298,6 +298,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("materiel") view=modules::materiel::PageMateriel/>
                     <Route path=path!("cdi") view=modules::cdi::PageCdi/>
                     <Route path=path!("cdi/mes-prets") view=modules::cdi::PageMesPretsCdi/>
+                    <Route path=path!("cdi/portail") view=modules::cdi::PagePortailCdi/>
                     <Route path=path!("famille/cdi") view=modules::cdi::PageCdiFamille/>
                     <Route path=path!("voyages/nouveau") view=modules::voyages::PageNouveauVoyage/>
                     <Route path=path!("voyages/reglages-argent") view=modules::voyages::reglages_argent::PageReglagesArgent/>

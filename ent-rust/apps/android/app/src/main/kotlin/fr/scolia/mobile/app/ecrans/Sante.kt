@@ -66,19 +66,26 @@ private fun heureHm(iso: String?): String = iso?.let { if (it.length >= 16) it.s
 @Composable
 fun EcranInfirmerie(modele: AppModele) {
     var onglet by remember { mutableIntStateOf(0) }
+    // Fiche « famille et remise » ouverte : en mémoire seulement (ni sauvegarde d'état).
+    var fiche by remember { mutableStateOf<MouvementInfirmerie?>(null) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("À l'infirmerie", "PAI").forEachIndexed { i, t ->
-                if (i == onglet) Button(onClick = {}, modifier = Modifier.heightIn(min = 48.dp).testTag("onglet-sante-$i")) { Text(t) }
-                else OutlinedButton(onClick = { onglet = i }, modifier = Modifier.heightIn(min = 48.dp).testTag("onglet-sante-$i")) { Text(t) }
+        val ouverte = fiche
+        if (ouverte != null) {
+            FicheFamilleSante(modele, ouverte) { fiche = null }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("À l'infirmerie", "PAI").forEachIndexed { i, t ->
+                    if (i == onglet) Button(onClick = {}, modifier = Modifier.heightIn(min = 48.dp).testTag("onglet-sante-$i")) { Text(t) }
+                    else OutlinedButton(onClick = { onglet = i }, modifier = Modifier.heightIn(min = 48.dp).testTag("onglet-sante-$i")) { Text(t) }
+                }
             }
+            if (onglet == 0) FileDeLInfirmerie(modele) { fiche = it } else RegistreDesPai(modele)
         }
-        if (onglet == 0) FileDeLInfirmerie(modele) else RegistreDesPai(modele)
     }
 }
 
 @Composable
-private fun FileDeLInfirmerie(modele: AppModele) {
+private fun FileDeLInfirmerie(modele: AppModele, ouvrirFamille: (MouvementInfirmerie) -> Unit) {
     val client = modele.client!!
     var version by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -92,7 +99,7 @@ private fun FileDeLInfirmerie(modele: AppModele) {
         f.enRoute.forEach { m -> LigneEnRoute(modele, m) { message = it; recharger() } }
         Titre("À l'infirmerie (${f.presents.size})")
         if (f.presents.isEmpty()) Text("Personne à l'infirmerie.")
-        f.presents.forEach { m -> LignePresent(modele, m) { message = it; recharger() } }
+        f.presents.forEach { m -> LignePresent(modele, m, ouvrirFamille) { message = it; recharger() } }
         if (f.aValider.isNotEmpty()) {
             Titre("Premiers secours à valider (${f.aValider.size})")
             f.aValider.forEach { Ligne(it.eleveNom, it.classe, heureHm(it.arriveeLe)) }
@@ -136,10 +143,14 @@ private fun LigneEnRoute(modele: AppModele, m: MouvementInfirmerie, termine: (St
 }
 
 @Composable
-private fun LignePresent(modele: AppModele, m: MouvementInfirmerie, termine: (String?) -> Unit) {
+private fun LignePresent(modele: AppModele, m: MouvementInfirmerie, ouvrirFamille: (MouvementInfirmerie) -> Unit, termine: (String?) -> Unit) {
     var dialogue by remember(m.id) { mutableStateOf(false) }
     val repos = m.reposJusqua?.let { "repos jusqu'à ${heureHm(it)}" }
     Ligne(m.eleveNom, listOfNotNull(m.classe, repos).joinToString(" · ").ifBlank { null }, heureHm(m.arriveeLe).ifBlank { null })
+    OutlinedButton(
+        onClick = { ouvrirFamille(m) },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("famille-${m.id}"),
+    ) { Text("Famille et remise") }
     OutlinedButton(
         onClick = { dialogue = true },
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("issue-${m.id}"),
@@ -182,7 +193,7 @@ private fun DialogueIssue(modele: AppModele, m: MouvementInfirmerie, fermer: () 
                 if (issue != null && Sante.issueGrave(issue)) {
                     Text("Cette issue est enregistrée au registre et signalée à la vie scolaire.", style = MaterialTheme.typography.bodySmall)
                 }
-                Text("La remise à la famille, à l'internat ou au transport se fait sur le web (contrôle d'identité).", style = MaterialTheme.typography.bodySmall)
+                Text("La remise à la famille, à l'internat ou au transport se fait depuis « Famille et remise ».", style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {

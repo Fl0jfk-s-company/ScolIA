@@ -30,6 +30,7 @@ use modele::{
 
 #[component]
 pub fn PageMouvementsSante() -> impl IntoView {
+    provide_context(famille::FicheOuverte(RwSignal::new(None)));
     let droits = use_droits();
     let moteur = use_droits_moteur();
     let ctx = session::use_session();

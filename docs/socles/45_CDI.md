@@ -1040,7 +1040,7 @@ Notes :
 Codé et testé : le lieu (BIB6), les pertes sans facturation (BIB7), récolement, désherbage, inventaire et import CSV (BIB5), titres de manuels, distribution et retour par classe (BIB8). La facturation des livres perdus attend la comptabilité (L7).
 
 Reste :
-- **BIB5** : périodiques et bulletinage, import UNIMARC/MARC, mode passerelle.
+- **BIB5** : mode passerelle, import MARC21, export UNIMARC ; dépouillement d'articles et reprise des sujets UNIMARC (périodiques, bulletinage et import UNIMARC sont codés).
 - **BIB8** : campagnes datées (classes, dates, salles), kits, accusé de réception des familles, échange au changement de groupe, retour demandé au départ.
 - **Morceau 3** : relances et avis (reste de BIB3), portail complet (BIB10), enseignement, projets et acquisitions (BIB11), conformité (BIB13).
 - **Mobile** (BIB9), en un seul bloc.

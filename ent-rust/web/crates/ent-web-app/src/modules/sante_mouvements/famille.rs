@@ -14,12 +14,19 @@ use crate::noyau::erreurs::ErreurChargement;
 use crate::noyau::session;
 use crate::noyau::temps::date_heure_paris;
 
+/// La fiche ouverte vit au niveau de la page : la file est relue après chaque écriture, la ligne est
+/// recréée et un état local refermerait la fiche au milieu d'un appel.
+#[derive(Clone, Copy)]
+pub struct FicheOuverte(pub RwSignal<Option<Uuid>>);
+
 #[component]
 pub fn FamilleEtRemise(mouvement: Uuid, ecriture: Ecriture) -> impl IntoView {
-    let ouvert = RwSignal::new(false);
+    let FicheOuverte(fiche) = expect_context();
     view! {
-        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| ouvert.update(|o| *o = !*o))>"Famille et remise"</Bouton>
-        {move || ouvert.get().then(|| view! { <Panneau mouvement=mouvement ecriture=ecriture/> })}
+        <Bouton variante=Variante::Secondaire on_click=Callback::new(move |_| {
+            fiche.update(|f| *f = (*f != Some(mouvement)).then_some(mouvement));
+        })>"Famille et remise"</Bouton>
+        {move || (fiche.get() == Some(mouvement)).then(|| view! { <Panneau mouvement=mouvement ecriture=ecriture/> })}
     }
 }
 

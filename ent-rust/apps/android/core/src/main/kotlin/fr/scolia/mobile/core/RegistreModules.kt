@@ -35,6 +35,7 @@ object RegistreModules {
         Collegues.DECLARATION,
         ConseilClasse.DECLARATION,
         ComptoirCdi.DECLARATION,
+        RecolementCdiRegles.DECLARATION,
         ExamensCentre.DECLARATION,
         PaieCompteurs.DECLARATION,
         ArretPaie.DECLARATION,

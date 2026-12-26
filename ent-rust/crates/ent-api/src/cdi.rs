@@ -16,6 +16,7 @@ use ent_db::cdi_pret::{
 use ent_db::EntDbError;
 use ent_types::cdi_lieu::*;
 use ent_types::cdi_manuels::*;
+use ent_types::cdi_periodiques::*;
 use ent_types::cdi_stock::*;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -91,8 +92,15 @@ pub fn routes() -> Router<AppState> {
         .route("/cdi/recolements/{id}/bilan", get(bilan_recolement))
         .route("/cdi/recolements/{id}/cloture", post(clore_recolement))
         .route("/cdi/desherbage", get(desherbage))
+        .route("/cdi/abonnements", get(abonnements).post(creer_abonnement))
+        .route("/cdi/abonnements/{id}/decision", post(decider_abonnement))
+        .route("/cdi/abonnements/{id}/numeros", get(numeros).post(ajouter_numero))
+        .route("/cdi/numeros/a-traiter", get(numeros_a_traiter))
+        .route("/cdi/numeros/{id}", post(bulletiner))
+        .route("/cdi/import-unimarc", post(importer_unimarc).layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)))
         .route("/cdi/inventaire/csv", get(inventaire_csv))
         .route("/cdi/import", post(importer).layer(axum::extract::DefaultBodyLimit::max(1024 * 1024)))
+        .merge(crate::cdi_portail::routes())
         .layer(axum::middleware::map_response(sans_cache))
 }
 
@@ -549,4 +557,36 @@ async fn inventaire_csv(State(state): State<AppState>, s: EntSession, Query(q): 
 
 async fn importer(State(state): State<AppState>, s: EntSession, Json(b): Json<ImportCatalogueCdi>) -> Res<Json<ResultatImportCdi>> {
     json(state.ent.cdi_importer_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
+}
+
+async fn abonnements(State(state): State<AppState>, s: EntSession) -> Res<Json<Vec<AbonnementCdiDto>>> {
+    json(state.ent.cdi_abonnements_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn creer_abonnement(State(state): State<AppState>, s: EntSession, Json(b): Json<NouvelAbonnementCdi>) -> Res<(StatusCode, Json<AbonnementCdiDto>)> {
+    cree(state.ent.cdi_abonnement_creer_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
+}
+
+async fn decider_abonnement(State(state): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<DecisionAbonnementCdi>) -> Res<StatusCode> {
+    state.ent.cdi_abonnement_decider_for_actor(s.etablissement_id, s.user_id, &s.role, id, b).await.map(|()| StatusCode::NO_CONTENT).map_err(map_db)
+}
+
+async fn numeros(State(state): State<AppState>, s: EntSession, Path(id): Path<Uuid>) -> Res<Json<Vec<NumeroCdiDto>>> {
+    json(state.ent.cdi_numeros_for_actor(s.etablissement_id, s.user_id, &s.role, id).await)
+}
+
+async fn ajouter_numero(State(state): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<AjoutNumeroCdi>) -> Res<(StatusCode, Json<NumeroCdiDto>)> {
+    cree(state.ent.cdi_numero_ajouter_for_actor(s.etablissement_id, s.user_id, &s.role, id, b).await)
+}
+
+async fn numeros_a_traiter(State(state): State<AppState>, s: EntSession) -> Res<Json<Vec<NumeroCdiDto>>> {
+    json(state.ent.cdi_numeros_a_traiter_for_actor(s.etablissement_id, s.user_id, &s.role).await)
+}
+
+async fn bulletiner(State(state): State<AppState>, s: EntSession, Path(id): Path<Uuid>, Json(b): Json<BulletinageCdi>) -> Res<Json<ResultatBulletinageCdi>> {
+    json(state.ent.cdi_numero_bulletiner_for_actor(s.etablissement_id, s.user_id, &s.role, id, b).await)
+}
+
+async fn importer_unimarc(State(state): State<AppState>, s: EntSession, Json(b): Json<ImportUnimarcCdi>) -> Res<Json<ResultatImportCdi>> {
+    json(state.ent.cdi_importer_unimarc_for_actor(s.etablissement_id, s.user_id, &s.role, b).await)
 }

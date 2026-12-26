@@ -140,6 +140,7 @@ pub const TABLES_ELEVE: &[TableEleve] = &[
     r("ent_bulletin", &["id"], "bulletin émis : document figé (contenu et élève immuables)"),
     d("ent_campagne_destinataire", &["campagne_id", "user_id"]),
     d("ent_carnet_entree", &["id"]),
+    d("ent_cdi_projet_inscrit", &["id"]),
     d("ent_cdi_venue", &["id"]),
     d("ent_cdt_abonnement", &["id"]),
     r("ent_cdt_affichage", &["eleve_id"], "réglages d'affichage de l'élève (une ligne par élève) : outil personnel, reste sur la fiche conservée"),

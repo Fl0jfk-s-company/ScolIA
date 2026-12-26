@@ -73,6 +73,16 @@ pub struct ImportCatalogueCdi {
     pub apercu: bool,
 }
 
+/// Export UNIMARC (ISO 2709) d'un SIGB.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ImportUnimarcCdi {
+    /// Le fichier, tel quel, en base64 (il n'est pas forcément en UTF-8).
+    pub fichier_base64: String,
+    pub localisation_id: Uuid,
+    /// Vrai : ne rien écrire, seulement dire ce qui se passerait.
+    pub apercu: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResultatImportCdi {
     pub notices: i64,

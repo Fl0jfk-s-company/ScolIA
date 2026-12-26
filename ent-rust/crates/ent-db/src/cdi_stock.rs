@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use chrono::NaiveDate;
-use domain_eleve::{normaliser_texte, refus_transition_statut, StatutExemplaire};
+use domain_eleve::{code_barres_saisi_admis, normaliser_texte, refus_transition_statut, StatutExemplaire};
 use ent_auth::Action;
 use ent_types::cdi_stock::*;
 use sqlx::{PgConnection, Row};
@@ -159,6 +159,28 @@ fn lire_ligne(l: &str) -> Result<LigneImport, String> {
         Some(n) => n.parse::<i32>().ok().filter(|n| (0..=200).contains(n)).ok_or("nombre d'exemplaires invalide")?,
     };
     Ok(LigneImport { titre, auteur: opt(1), isbn: opt(2), nature: opt(3).unwrap_or_else(|| "livre".into()).to_lowercase(), nombre, cote: opt(5) })
+}
+
+/// Des exemplaires à créer pour une fiche importée ; sans code, le compteur de l'établissement le donne.
+pub(crate) struct LotImport {
+    pub(crate) nombre: i32,
+    pub(crate) code_barres: Option<String>,
+    pub(crate) cote: Option<String>,
+}
+
+/// Un document lu dans un fichier d'import, quel que soit son format.
+pub(crate) struct FicheImport {
+    pub(crate) saisie: NoticeSaisie,
+    /// Nom, prénom, rôle ; le premier est l'auteur principal.
+    pub(crate) auteurs: Vec<(String, Option<String>, &'static str)>,
+    pub(crate) lots: Vec<LotImport>,
+}
+
+/// Ce qu'un fichier a déjà annoncé, pour voir les doublons internes dès l'aperçu.
+#[derive(Default)]
+pub(crate) struct VusImport {
+    documents: HashSet<String>,
+    codes: HashSet<String>,
 }
 
 fn notice_importee(l: &LigneImport) -> NoticeSaisie {
@@ -438,78 +460,131 @@ impl PgEnt {
             return Err(conflit("plus de 2000 lignes : découpez le fichier"));
         }
         let mut r = ResultatImportCdi { notices: 0, exemplaires: 0, erreurs: Vec::new() };
-        let mut vus = HashSet::new();
+        let mut vus = VusImport::default();
         for (n, brute) in lignes.iter().enumerate() {
-            let numero = n + 2;
+            let ou = format!("ligne {}", n + 2);
             let l = match lire_ligne(brute) {
                 Ok(l) => l,
                 Err(m) => {
-                    r.erreurs.push(format!("ligne {numero} : {m}"));
+                    r.erreurs.push(format!("{ou} : {m}"));
                     continue;
                 }
             };
-            if l.auteur.as_deref().is_some_and(|a| !texte_ligne(a, 1, 200)) {
-                r.erreurs.push(format!("ligne {numero} : nom de l'auteur trop long (200 caractères au plus)"));
-                continue;
-            }
-            let mut saisie = notice_importee(&l);
-            // Contrôlée avant de créer l'auteur, et de la même façon à l'aperçu : une ligne refusée ne laisse rien.
-            let valide = match valider_notice(&saisie) {
-                Ok(v) => v,
-                Err(e) => {
-                    r.erreurs.push(format!("ligne {numero} : {e}"));
-                    continue;
-                }
+            let saisie = notice_importee(&l);
+            let fiche = FicheImport {
+                saisie,
+                auteurs: l.auteur.map(|a| (a, None, "auteur")).into_iter().collect(),
+                lots: if l.nombre > 0 { vec![LotImport { nombre: l.nombre, code_barres: None, cote: l.cote }] } else { Vec::new() },
             };
-            if i.apercu {
-                let auteur = l.auteur.as_deref().map(normaliser_texte);
-                let cle = valide.isbn13.clone().unwrap_or_else(|| format!("{}|{}|{auteur:?}", valide.titre_normalise, valide.nature.code()));
-                if !vus.insert(cle) || self.cdi_import_doublon(etab, &valide, auteur.as_deref()).await? {
-                    r.erreurs.push(format!("ligne {numero} : document déjà au catalogue ou plus haut dans le fichier, ajoutez plutôt un exemplaire"));
-                    continue;
-                }
-                r.notices += 1;
-                r.exemplaires += i64::from(l.nombre);
-                continue;
+            self.cdi_importer_fiche(etab, acteur, role, i.localisation_id, i.apercu, &ou, fiche, &mut vus, &mut r).await?;
+        }
+        Ok(r)
+    }
+
+    /// Le tronc commun des imports : mêmes contrôles que la saisie à la main ; ce qui est écarté est dit, jamais forcé.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn cdi_importer_fiche(
+        &self,
+        etab: Uuid,
+        acteur: Uuid,
+        role: &str,
+        localisation_id: Uuid,
+        apercu: bool,
+        ou: &str,
+        fiche: FicheImport,
+        vus: &mut VusImport,
+        r: &mut ResultatImportCdi,
+    ) -> Result<(), EntDbError> {
+        let FicheImport { mut saisie, auteurs, lots } = fiche;
+        if auteurs.iter().any(|(nom, prenom, _)| !texte_ligne(nom, 1, 200) || prenom.as_deref().is_some_and(|p| !texte_ligne(p, 1, 200))) {
+            r.erreurs.push(format!("{ou} : nom de l'auteur trop long (200 caractères au plus)"));
+            return Ok(());
+        }
+        // Contrôlée avant de créer l'auteur, et de la même façon à l'aperçu : une ligne refusée ne laisse rien.
+        let valide = match valider_notice(&saisie) {
+            Ok(v) => v,
+            Err(e) => {
+                r.erreurs.push(format!("{ou} : {e}"));
+                return Ok(());
             }
-            if let Some(nom) = l.auteur {
-                match self.cdi_autorite_creer_for_actor(etab, acteur, role, CreerAutorite { nom, prenom: None }).await {
-                    Ok(x) => saisie.auteurs.push(AuteurSaisi { autorite_id: x.id, role: "auteur".into() }),
-                    Err(e) => {
-                        r.erreurs.push(format!("ligne {numero} : auteur refusé ({e})"));
-                        continue;
+        };
+        if apercu {
+            let auteur = auteurs.first().map(|(nom, prenom, _)| normaliser_texte(&format!("{nom} {}", prenom.as_deref().unwrap_or(""))));
+            let cle = valide.isbn13.clone().unwrap_or_else(|| format!("{}|{}|{auteur:?}", valide.titre_normalise, valide.nature.code()));
+            if !vus.documents.insert(cle) || self.cdi_import_doublon(etab, &valide, auteur.as_deref()).await? {
+                r.erreurs.push(format!("{ou} : document déjà au catalogue ou plus haut dans le fichier, ajoutez plutôt un exemplaire"));
+                return Ok(());
+            }
+            r.notices += 1;
+            for lot in &lots {
+                match &lot.code_barres {
+                    None => r.exemplaires += i64::from(lot.nombre),
+                    Some(code) if !code_barres_saisi_admis(code) => r.erreurs.push(format!("{ou} : code-barres « {code} » refusé")),
+                    Some(code) => {
+                        if !vus.codes.insert(code.clone()) || self.cdi_import_code_pris(etab, code).await? {
+                            r.erreurs.push(format!("{ou} : le code-barres « {code} » est déjà pris"));
+                        } else {
+                            r.exemplaires += i64::from(lot.nombre);
+                        }
                     }
                 }
             }
-            let notice = match self.cdi_notice_creer_for_actor(etab, acteur, role, saisie).await {
-                Ok(v) => v,
+            return Ok(());
+        }
+        for (nom, prenom, role_auteur) in auteurs {
+            match self.cdi_autorite_creer_for_actor(etab, acteur, role, CreerAutorite { nom, prenom }).await {
+                Ok(x) => {
+                    if !saisie.auteurs.iter().any(|a| a.autorite_id == x.id && a.role == role_auteur) {
+                        saisie.auteurs.push(AuteurSaisi { autorite_id: x.id, role: role_auteur.into() });
+                    }
+                }
                 Err(e @ (EntDbError::Refus(..) | EntDbError::Domain(_))) => {
-                    r.erreurs.push(format!("ligne {numero} : {e}"));
-                    continue;
+                    r.erreurs.push(format!("{ou} : auteur refusé ({e})"));
+                    return Ok(());
                 }
                 Err(e) => return Err(e),
-            };
-            r.notices += 1;
-            if l.nombre > 0 {
-                let ex = CreerExemplaires {
-                    notice_id: notice.id,
-                    nombre: l.nombre,
-                    localisation_id: i.localisation_id,
-                    etat: None,
-                    acquisition_mode: None,
-                    acquis_le: None,
-                    prix_centimes: None,
-                    cote: l.cote,
-                    code_barres: None,
-                };
-                match self.cdi_exemplaires_creer_for_actor(etab, acteur, role, ex).await {
-                    Ok(v) => r.exemplaires += v.len() as i64,
-                    Err(e @ (EntDbError::Refus(..) | EntDbError::Domain(_))) => r.erreurs.push(format!("ligne {numero} : exemplaires non créés ({e})")),
-                    Err(e) => return Err(e),
-                }
             }
         }
-        Ok(r)
+        let notice = match self.cdi_notice_creer_for_actor(etab, acteur, role, saisie).await {
+            Ok(v) => v,
+            Err(e @ (EntDbError::Refus(..) | EntDbError::Domain(_))) => {
+                r.erreurs.push(format!("{ou} : {e}"));
+                return Ok(());
+            }
+            Err(e) => return Err(e),
+        };
+        r.notices += 1;
+        for lot in lots {
+            let ex = CreerExemplaires {
+                notice_id: notice.id,
+                nombre: lot.nombre,
+                localisation_id,
+                etat: None,
+                acquisition_mode: None,
+                acquis_le: None,
+                prix_centimes: None,
+                cote: lot.cote,
+                code_barres: lot.code_barres,
+            };
+            match self.cdi_exemplaires_creer_for_actor(etab, acteur, role, ex).await {
+                Ok(v) => r.exemplaires += v.len() as i64,
+                Err(e @ (EntDbError::Refus(..) | EntDbError::Domain(_))) => r.erreurs.push(format!("{ou} : exemplaires non créés ({e})")),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    async fn cdi_import_code_pris(&self, etab: Uuid, code: &str) -> Result<bool, EntDbError> {
+        let mut tx = TenantTx::begin(self.pool(), etab).await.map_err(db)?;
+        let pris: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ent_exemplaire WHERE etablissement_id = $1 AND code_barres = $2)")
+            .bind(etab)
+            .bind(code)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(pris)
     }
 }
 
