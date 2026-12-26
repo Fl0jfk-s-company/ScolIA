@@ -3684,7 +3684,7 @@ fn evaluations_v5_le_professeur_n_a_que_sa_portee_sur_les_routes() {
                 AND c2.matiere_id IS NOT NULL
               WHERE c1.etablissement_id = $1 AND c1.id = $2
                 AND NOT EXISTS (SELECT 1 FROM ent_cours c3 WHERE c3.etablissement_id = c2.etablissement_id
-                                  AND c3.matiere_id = c2.matiere_id AND ent_prof_sur_cours($1, c3.id, $3, CURRENT_DATE, false))
+                                  AND c3.matiere_id = c2.matiere_id AND ent_prof_sur_cours($1, c3.id, $3, ent_aujourdhui_etab(c2.etablissement_id), false))
               ORDER BY c2.id LIMIT 1",
         )
         .bind(o.etab)

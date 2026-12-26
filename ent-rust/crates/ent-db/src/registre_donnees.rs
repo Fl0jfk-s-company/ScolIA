@@ -2124,6 +2124,7 @@ pub const REGISTRE: &[ClasseTable] = &[
     // accès rouverts par l'élève majeur.
     t("ent_san_acces", "sante", Portee::Etablissement).perso().sante(),
     t("ent_san_acces_majeur", "sante", Portee::Etablissement).perso().sante(),
+    t("ent_san_accident", "sante", Portee::Etablissement).perso().sante().export(),
     // Socle 34, lot S2b (6411) : appels à la famille (ajout seul).
     t("ent_san_appel_famille", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_attestation", "sante", Portee::Etablissement).perso(),
@@ -2167,7 +2168,6 @@ pub const REGISTRE: &[ClasseTable] = &[
     // Socle 34, lot S7-min (6416) : trousses emportées en sortie, fiches hors ligne remises, clôture du volet santé.
     t("ent_san_sortie_fiche", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_sortie_pai_decision", "sante", Portee::Etablissement).perso().sante().export(),
-    t("ent_san_accident", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_sortie_secours", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_sortie_trousse", "sante", Portee::Etablissement).perso().sante().export(),
     t("ent_san_sortie_volet", "sante", Portee::Etablissement).perso(),
