@@ -94,13 +94,13 @@ private fun CarteAvis(modele: AppModele, a: AvisRecu, surErreur: (String?) -> Un
     var envoi by remember(a.avisId) { mutableStateOf(false) }
     var pourquoi by remember(a.avisId) { mutableStateOf<PourquoiAvis?>(null) }
 
-    fun agir(bloc: suspend () -> Unit) {
+    fun agir(relire: Boolean = true, bloc: suspend () -> Unit) {
         envoi = true
         portee.launch {
             try {
                 bloc()
                 surErreur(null)
-                recharger()
+                if (relire) recharger()
             } catch (e: Exception) {
                 surErreur(messageAvis(modele, e))
             } finally {
@@ -131,7 +131,7 @@ private fun CarteAvis(modele: AppModele, a: AvisRecu, surErreur: (String?) -> Un
             if (p == null) {
                 TextButton(
                     enabled = !envoi,
-                    onClick = { agir { pourquoi = modele.client!!.pourquoiAvis(a.avisId) } },
+                    onClick = { agir(relire = false) { pourquoi = modele.client!!.pourquoiAvis(a.avisId) } },
                     modifier = Modifier.testTag("avis-pourquoi-${a.avisId}"),
                 ) { Text("Pourquoi ai-je reçu cela ?") }
             } else {

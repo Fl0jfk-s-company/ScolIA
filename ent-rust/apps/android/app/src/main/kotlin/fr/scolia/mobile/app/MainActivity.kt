@@ -19,6 +19,9 @@ class ScolIAApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         fr.scolia.mobile.app.push.Notifieur.creerCanal(this)
+        // Un push peut réveiller l'appli sans écran : Firebase doit être prêt dès le processus, sinon le message est perdu. Aucun
+        // jeton n'est demandé ici (`firebase_messaging_auto_init_enabled` à false dans le manifeste) : seulement une fois connecté.
+        fr.scolia.mobile.app.push.ConfigFcm.initialiser(this)
     }
 }
 
@@ -40,6 +43,8 @@ class MainActivity : FragmentActivity() {
             traiterPush(intent)
         }
         setContent {
+            // La demande d'autorisation suit la connexion, sans attendre un retour dans l'appli.
+            androidx.compose.runtime.LaunchedEffect(modele.etat) { demanderAutorisationNotifications() }
             ThemeScolIA { RacineScolIA(modele, onDeverrouiller = ::deverrouiller) }
         }
     }
@@ -86,6 +91,7 @@ class MainActivity : FragmentActivity() {
     /** Android 13+ : une seule demande, juste après la connexion (jamais à l'ouverture, avant de savoir à quoi elles servent). */
     private fun demanderAutorisationNotifications() {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
+        if (!fr.scolia.mobile.app.push.ConfigFcm.disponible()) return
         if (modele.etat !is fr.scolia.mobile.core.EtatConnexion.Connecte) return
         if (fr.scolia.mobile.app.push.Notifieur.permissionAccordee(this)) return
         val prefs = getSharedPreferences("scolia_prefs", MODE_PRIVATE)
